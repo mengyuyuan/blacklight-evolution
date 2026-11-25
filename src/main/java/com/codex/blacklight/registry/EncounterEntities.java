@@ -34,6 +34,15 @@ public final class EncounterEntities {
     public static final DeferredHolder<Item,Item> COMMON_EGG=legacyEgg("common_infected",ModEntities.COMMON_INFECTED,0x655951,0x792323);
     public static final DeferredHolder<Item,Item> HOST_EGG=legacyEgg("infected_host",ModEntities.INFECTED_HOST,0x4d5243,0x9c3025);
     public static final DeferredHolder<Item,Item> STALKER_EGG=legacyEgg("blacklight_stalker",ModEntities.BLACKLIGHT_STALKER,0x382522,0xad3d2a);
+    static {
+        legacyEgg("spine_beast", ModEntities.SPINE_BEAST, 0x34232c, 0xddb298);
+        legacyEgg("reclaimer", ModEntities.RECLAIMER, 0x483031, 0xad554b);
+        legacyEgg("lurker", ModEntities.LURKER, 0x293035, 0x8a6163);
+        legacyEgg("relay_host", ModEntities.RELAY_HOST, 0x31242d, 0xd4484b);
+        legacyEgg("choir_arbiter",ModEntities.CHOIR_ARBITER,0x463339,0xdacaab);
+        legacyEgg("trail_seer",ModEntities.TRAIL_SEER,0x33484a,0x90c7b9);
+        legacyEgg("city_resident",ModEntities.CITY_RESIDENT,0x537e81,0xedcfaa);
+    }
     public static final DeferredHolder<Item,Item> SPITTER_EGG=legacyEgg("blacklight_spitter",ModEntities.BLACKLIGHT_SPITTER,0x4d4732,0xa4ad59);
     public static final DeferredHolder<Item,Item> BRUTE_EGG=legacyEgg("blacklight_brute",ModEntities.BLACKLIGHT_BRUTE,0x382c2a,0x994438);
     public static final DeferredHolder<Item,Item> HIVE_EGG=legacyEgg("blacklight_hive",ModEntities.BLACKLIGHT_HIVE,0x351718,0x991e23);

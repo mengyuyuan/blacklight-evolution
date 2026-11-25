@@ -37,6 +37,7 @@ public final class TargetLockHud {
         readyCount=0;
         if(mc.player==null||mc.level==null||mc.options.hideGui)return;
         consumeMarkers(g,mc);
+        squadMarks(g,mc);
         var dive=mc.player.getData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
         if(dive.kind()==3&&dive.phase()==com.codex.blacklight.combat.DevastatorSystem.FLIGHT&&dive.diveAim()!=null){
             Vec3 delta=dive.diveAim().subtract(mc.player.position());
@@ -92,10 +93,30 @@ public final class TargetLockHud {
             panel(g,growthCost,g.guiWidth()/2,g.guiHeight()-96,0xFFB9B0A3);
         }
     }
+    private static void squadMarks(GuiGraphics g,Minecraft mc){
+        var f=world;if(mc.screen!=null||f==null||f.level!=mc.level||f.frame!=frame)return;
+        var ids=ClientSwarmCommands.responders(mc.player.tickCount);if(ids.isEmpty())return;
+        var focus=mc.level.getEntity(ClientSwarmCommands.markedTarget());int visible=0,contact=0;
+        for(int i=-1;i<ids.size();i++){
+            var mob=mc.level.getEntity(i<0?ClientSwarmCommands.markedTarget():ids.get(i));
+            if(!(mob instanceof net.minecraft.world.entity.Mob living)||!living.isAlive()||!mc.player.hasLineOfSight(living))continue;
+            var p=mob.getPosition(f.partial).add(0,mob.getBbHeight()+.6,0);var e=f.camera;
+            var point=WorldHudProjection.project(f.view,f.projection,e.x,e.y,e.z,p.x,p.y,p.z,g.guiWidth(),g.guiHeight());
+            if(!point.onScreen())continue;int x=Math.round(point.x()),y=Math.round(point.y());
+            if(i>=0){visible++;if(focus!=null&&living.getBoundingBox().inflate(2).intersects(focus.getBoundingBox()))contact++;}
+            if(i<0&&ready(mc,living))x+=13;
+            int color=i<0?0xFFFF8068:0xFF8DE8C9;
+            for(int k=-4;k<=4;k++){int yy=y-Math.abs(k);g.fill(x+k,yy-1,x+k+1,yy+3,0xBC161816);g.fill(x+k,yy,x+k+1,yy+2,color);}
+            if(i<0)g.fill(x-1,y-9,x+2,y-5,color);
+        }
+        var label=net.minecraft.network.chat.Component.translatable("desk.blacklight.contact_report",ids.size(),visible,contact);
+        int width=mc.font.width(label),left=(g.guiWidth()-width)/2,top=g.guiHeight()-60;
+        g.fill(left-4,top-3,left+width+4,top+10,0xbe17282a);g.drawString(mc.font,label,left,top,0xffa5e1cb,false);
+    }
     private static boolean ready(Minecraft mc,net.minecraft.world.entity.Mob mob){return mob.isAlive()&&!mob.isRemoved()&&com.codex.blacklight.combat.ConsumeSystem.eligible(mob)&&com.codex.blacklight.combat.ConsumeSystem.healthReady(mc.player,mob);}
     private static void consumeMarkers(GuiGraphics g,Minecraft mc){
         var state=mc.player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);var captured=world;
-        if(!state.isInfected()||!state.isPrototypeMode()||captured==null||captured.level!=mc.level||captured.frame!=frame)return;
+        if(mc.screen!=null||!state.isInfected()||!state.isPrototypeMode()||captured==null||captured.level!=mc.level||captured.frame!=frame)return;
         if(candidateLevel!=mc.level||mc.player.tickCount-candidateTick>=10||mc.player.tickCount<candidateTick){
             candidateLevel=mc.level;candidateTick=mc.player.tickCount;
             candidates=mc.level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,mc.player.getBoundingBox().inflate(16),mob->ready(mc,mob)&&mc.player.hasLineOfSight(mob)).stream()

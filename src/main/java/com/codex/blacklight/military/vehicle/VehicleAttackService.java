@@ -19,7 +19,7 @@ public final class VehicleAttackService {
         if(vehicle==null||!(vehicle.level() instanceof ServerLevel level)||!VehicleDamageBridge.valid(actor,level)
                 ||vehicle.isRemoved()||vehicle.controlLocked()||vehicle.health()<=0||vehicle.weaponOperator()!=actor||actor.getVehicle()!=vehicle
                 ||!vehicle.getPassengers().contains(actor)||!MilitaryVehicle.crewOperational(actor)||!vehicle.definition().weapons().containsKey(weapon))return false;
-        if(actor instanceof ServerPlayer player&&vehicle.controlLease(player.getUUID())==null)return false;
+        if(!vehicle.fieldEquipment().supports(weapon)||actor instanceof ServerPlayer player&&vehicle.controlLease(player.getUUID())==null)return false;
         VehicleWeaponDefinition specification;
         try{specification=VehicleWeaponDefinition.require(weapon);}catch(IllegalArgumentException invalid){return false;}
         var definition=specification.weapon();var origin=new VehicleDefinition.Vec3(vehicle.getX(),vehicle.getY(),vehicle.getZ());

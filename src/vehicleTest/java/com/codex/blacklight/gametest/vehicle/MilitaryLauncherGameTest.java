@@ -85,9 +85,16 @@ public final class MilitaryLauncherGameTest {
     public static void actualAlliedSoldierInTheLinePreventsLauncherAndCarbineAmmoConsumption(GameTestHelper h){
         var f=new MilitaryVehicleGameTest.Fixture(h,265000);var s=soldier(f);
         issue(h,f,s,"qa-ally");
+        // Fix the firing position, not the firing goal: a flanking shooter can legitimately clear this line.
+        s.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
         var ally=ModEntities.BLACKWATCH_SOLDIER.get().create(f.level);ally.setNoAi(true);ally.setAutomaticUnitJoin(false);ally.setPos(f.x+.5,81,8);f.level.addFreshEntity(ally);f.entities.add(ally);
         var target=target(f,16);s.setTarget(target);float health=healthFraction(target);
-        h.runAfterDelay(120,()->{try(f){h.assertTrue(rocketTotal(s)==3&&FirearmItem.state(s.getMainHandItem(),0).magazine()==24,"actual allied line obstruction prevents both weapon debits");h.assertTrue(Math.abs(healthFraction(target)-health)<1e-6,"no projectile passes through the actual allied soldier");}h.succeed();});
+        h.runAfterDelay(120,()->{try(f){
+            var hit=FirearmsCombat.firstBulletBody(f.level,s,s.getEyePosition().add(0,-.18,0),target.getBoundingBox().getCenter());
+            h.assertTrue(s.getTarget()==target&&hit!=null&&hit.getEntity()==ally,"fixture: the live shooter's first contact is still the allied soldier");
+            h.assertTrue(rocketTotal(s)==3&&FirearmItem.state(s.getMainHandItem(),0).magazine()==24,"actual allied line obstruction prevents both weapon debits");
+            h.assertTrue(Math.abs(healthFraction(target)-health)<1e-6,"no projectile passes through the actual allied soldier");
+        }h.succeed();});
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6_loadout",timeoutTicks=220)
     public static void actualEmptyLauncherSwitchesToSameCarbineWithoutInventingRockets(GameTestHelper h){

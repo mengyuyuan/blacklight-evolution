@@ -25,9 +25,9 @@ class VehicleDeformationTest {
         }
     }
     @Test void broadHullContactResolvesToActualTurretOrDeckAlongTheAttackRay(){
-        var turret=VehicleDeformation.contact("tank",new Vec3(2,2.6,.2),new Vec3(-1,0,0),0,0,40,420);
+        var turret=VehicleDeformation.contact("tank",new Vec3(1.83,1.85,.2),new Vec3(-1,0,0),0,0,40,420);
         assertNotNull(turret);assertEquals("turret_yaw",turret.bone());
-        var deck=VehicleDeformation.contact("tank",new Vec3(1.1,3.4,2.8),new Vec3(0,-1,0),0,0,40,420);
+        var deck=VehicleDeformation.contact("tank",new Vec3(1.1,2.37,2.8),new Vec3(0,-1,0),0,0,40,420);
         assertNotNull(deck);assertEquals("body",deck.bone());
         assertTrue(deck.inward().y<-.9);
     }

@@ -115,12 +115,14 @@ public final class BlackwatchSquadSystem {
             }
         }
         var shared = contact(soldier);
+        shared.ifPresent(c->soldier.temper().remember(c.observedAt(),!c.observer().equals(soldier.getUUID())));
         if (shared.isPresent() && (target == null || !soldier.hasLineOfSight(target))) {
             var entity = level.getEntity(shared.get().target());
             if (entity instanceof LivingEntity living) soldier.setTarget(living);
         } else if (shared.isEmpty() && target != null && !soldier.hasLineOfSight(target)) {
             soldier.setTarget(null); release(soldier);
         }
+        MilitaryFieldCommand.tick(soldier);
     }
 
     private static boolean knownThreat(MilitarySoldier soldier, Group group, LivingEntity target, long now) {
@@ -218,12 +220,20 @@ public final class BlackwatchSquadSystem {
 
     public static void reposition(MilitarySoldier soldier, LivingEntity target) {
         if (!soldier.hasLineOfSight(target)) return;
-        var away = soldier.position().subtract(target.position()).multiply(1, 0, 1).normalize();
-        if (away.lengthSqr() < .1) return;
+        var station=soldier.districtSlot();
+        if(station!=null&&!com.codex.blacklight.city.MilitaryHomeSystem.ordered(soldier)){
+            if(!station.closerToCenterThan(soldier.position(),2.5))navigate(soldier,station.getBottomCenter(),.9);
+            else soldier.getNavigation().stop();
+            return;
+        }
         var group = group(soldier);
         int slot = group.squad.members().indexOf(soldier.getUUID());
-        var side = new Vec3(away.z, 0, -away.x).scale(slot % 2 == 0 ? -2.5 : 2.5);
-        var point = target.position().add(away.scale(9)).add(side);
+        var home=Vec3.atBottomCenterOf(group.home);
+        var delta=target.position().subtract(home).multiply(1,0,1);var facing=delta.lengthSqr()<1?new Vec3(0,0,1):delta.normalize();
+        var side=new Vec3(facing.z,0,-facing.x);
+        var point=home.add(facing.scale(Math.clamp(delta.length()-14,-5,12)-slot/4*3))
+                .add(side.scale((slot%4-1.5)*2.75));
+        if(soldier.distanceToSqr(point)<2.5*2.5){soldier.getNavigation().stop();return;}
         if (withinTerritory(soldier, point)) navigate(soldier, point, .8);
     }
 

@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:planks",
+    "#minecraft:logs",
+    "#minecraft:base_stone_overworld",
+    "minecraft:stone_bricks",
+    "minecraft:cobblestone",
+    "minecraft:smooth_stone"
+  ]
+}

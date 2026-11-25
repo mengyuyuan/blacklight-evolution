@@ -163,7 +163,7 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
     public CreatureAttack attackMove(){return CreatureAttack.byId(entityData.get(MOVE));}
     public float attackAge(float partial){return Math.max(0,level().getGameTime()-entityData.get(STARTED)+partial);}
     public boolean counterBarrage(){return entityData.get(COUNTER_RELEASE);}
-    private void cancelAttack(){attackEpoch++;entityData.set(ATTACK,0);entityData.set(MOVE,0);entityData.set(COUNTER_RELEASE,false);swipeTarget=null;attackCooldown=Math.max(attackCooldown,12);previousAttackAge=-1;previousAttackPosition=position();}
+    public void cancelAttack(){attackEpoch++;entityData.set(ATTACK,0);entityData.set(MOVE,0);entityData.set(COUNTER_RELEASE,false);swipeTarget=null;attackCooldown=Math.max(attackCooldown,12);previousAttackAge=-1;previousAttackPosition=position();}
     private boolean advanceCounterRoot(CreatureAttack move,float age){
         // Never replay unobserved source travel or sweep claws across a teleport.
         // Loaded attacks are canceled below, rather than stored as root debt.
@@ -194,9 +194,14 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
     }
     private boolean validCombatTarget(LivingEntity target){
         return target!=null&&target.isAlive()&&!target.isRemoved()&&target.level()==level()&&canAttack(target)&&!isAlliedTo(target)
+                &&com.codex.blacklight.swarm.SwarmController.permits(this,target)
                 &&!(target instanceof Player player&&(player.isCreative()||player.isSpectator()))
-                &&(target instanceof Player||!BlacklightInfectionSystem.isInfected(target))
+                &&(target instanceof Player||!BlacklightInfectionSystem.isInfected(target)||ChoirMind.opponents(this,target))
                 &&!com.codex.blacklight.combat.ConsumeControl.protectedEntity(target);
+    }
+    @Override public boolean doHurtTarget(net.minecraft.world.entity.Entity target) {
+        if (target instanceof LivingEntity living && !com.codex.blacklight.swarm.SwarmController.permits(this,living)) return false;
+        return super.doHurtTarget(target);
     }
     private boolean releaseCounter(){
         // Continue only the original commitment: no new target, no snap-turn, no deferred task.
@@ -278,7 +283,8 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
         // The FIG has a separate low-damage ground radius. MC adapts its scale to the
         // authored hand and terrain; the primary fist and ground pulse cannot double-hit.
         for(var victim:level.getEntitiesOfClass(LivingEntity.class,new net.minecraft.world.phys.AABB(groundImpact,groundImpact).inflate(2,.8,2),v->v!=this&&v.isAlive()&&canAttack(v))){
-            if((victim==swipeTarget&&connectedWindows[0])||(!(victim instanceof Player)&&BlacklightInfectionSystem.isInfected(victim))||!hasLineOfSight(victim))continue;
+            if((victim==swipeTarget&&connectedWindows[0])||(!(victim instanceof Player)&&BlacklightInfectionSystem.isInfected(victim))
+                    ||!com.codex.blacklight.swarm.SwarmController.permits(this,victim)||!hasLineOfSight(victim))continue;
             var at=HunterContactPose.nearest(victim.getBoundingBox(),groundImpact);
             if(at.distanceToSqr(groundImpact)>4)continue;
             damageContact=at;try{

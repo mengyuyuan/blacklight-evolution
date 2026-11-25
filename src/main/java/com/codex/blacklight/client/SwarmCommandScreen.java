@@ -1,0 +1,701 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.network.SwarmCommandPayload;
+import com.codex.blacklight.network.SwarmCampaignStatePayload;
+import com.codex.blacklight.network.SwarmStatePayload;
+import com.codex.blacklight.swarm.SwarmUnits;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+import org.lwjgl.glfw.GLFW;
+
+/** Commands operate on the living world behind the panel, including in single player. */
+public final class SwarmCommandScreen extends LiveCommandScreen {
+    private static final int MARGIN = 5, TOP = 29;
+    private static final int PAN_RADIUS = 32;
+    private static final List<String> ESCORT_ACTIONS = List.of("recruit", "follow", "release");
+    private static final List<String> SQUAD_ACTIONS = List.of("recruit", "follow", "hold", "move", "attack", "select");
+    private static final List<String> SQUAD_MANAGEMENT = List.of("group", "release", "aggregate", "separate");
+    private static final List<String> STANCES = List.of("stance_guard", "stance_defend", "stance_advance", "stance_resume", "stance_off");
+    private static final List<String> ESCORT_STANCES = List.of("stance_guard", "stance_resume", "stance_off");
+    private final Map<String, Button> actions = new LinkedHashMap<>();
+    private final Button[] groups = new Button[4];
+    private final Set<Integer> selection = new LinkedHashSet<>();
+    private final Set<Integer> panKeys = new LinkedHashSet<>();
+    private final Map<Integer, WorldHudProjection.Point> points = new LinkedHashMap<>();
+    private final SwarmFieldOverlay overlay = new SwarmFieldOverlay();
+    private final SwarmTacticalMap localMap = new SwarmTacticalMap();
+    private final SwarmReservePanel reservePanel = new SwarmReservePanel(SwarmReservePanel.Desk.HIVE);
+    private final MindCommandScreen parent;
+    private boolean openHorde;
+    private Boolean mapPreference;
+    private ClientSwarmCommands.Aim aim;
+    private final ClientSwarmCommands.Aim bodyAim;
+    private SwarmStatePayload state;
+    private boolean overhead, explicitSelection, choosingGroup, dragging, more, auto, extendSelection;
+    private String armed = "";
+    private double dragX, dragY;
+    private int ticks;
+    private float distance = 18;
+    private Vec3 pan = Vec3.ZERO, previousPan = Vec3.ZERO;
+    private Matrix4f inverse;
+    private Vec3 eye;
+    private Button tactical, expedition, cityBoard, moreButton, mapToggle, directTab, autoTab;
+
+    SwarmCommandScreen(ClientSwarmCommands.Aim aim,MindCommandScreen parent,boolean horde) {
+        super(label("title"));
+        this.bodyAim = aim;
+        this.aim = aim;
+        this.parent=parent;openHorde=horde;
+    }
+
+    private static Component label(String key, Object... args) {
+        return Component.translatable("screen.blacklight.swarm." + key, args);
+    }
+
+    @Override protected void init() {
+        actions.clear();
+        for (int i = 0; i < groups.length; i++) {
+            int group = i + 1;
+            groups[i] = addRenderableWidget(SwarmHudVisuals.button(label("current", group), b -> chooseGroup(group), "group"));
+        }
+        for (String name : SQUAD_ACTIONS) addAction(name);
+        for (String name : SQUAD_MANAGEMENT) addAction(name);
+        actions.get("recruit").setTooltip(Tooltip.create(label("recruit_costs")));
+        actions.get("aggregate").setTooltip(Tooltip.create(label("aggregate_tip")));
+        actions.get("separate").setTooltip(Tooltip.create(label("separate_tip")));
+        addAction("host");
+        actions.get("host").setTooltip(Tooltip.create(label("host_tip")));
+        for (String name : STANCES) {
+            addAction(name);
+            actions.get(name).setTooltip(Tooltip.create(label(name + "_tip")));
+        }
+        tactical = addRenderableWidget(SwarmHudVisuals.button(label("tactical"), b -> {
+            overhead = !overhead;
+            resetField();
+            if (!overhead) aim = bodyAim;
+            choosingGroup = more = false;
+            armed = "";
+            refresh();
+        }, "tactical"));
+        expedition = addRenderableWidget(SwarmHudVisuals.button(label("expedition"),
+                button -> openReserve(SwarmReservePanel.Tab.TARGETS), "expedition"));
+        cityBoard=addRenderableWidget(SwarmHudVisuals.button(CommandDesk.txt("mind_room"),
+                button->onClose(),"nerve"));
+        directTab = addRenderableWidget(SwarmHudVisuals.button(label("direct"), b -> page(false, false), "direct"));
+        autoTab = addRenderableWidget(SwarmHudVisuals.button(label("auto"), b -> page(true, false), "auto"));
+        autoTab.setTooltip(Tooltip.create(label("auto_tip")));
+        moreButton = addRenderableWidget(SwarmHudVisuals.button(label("more"), b -> page(false, true), "group"));
+        mapToggle = addRenderableWidget(SwarmHudVisuals.button(label("map"), b -> toggleMap(), "map"));
+        mapToggle.setTooltip(Tooltip.create(label("map_tip")));
+        reservePanel.init(this::addRenderableWidget, this::refresh, this::closeReserve);
+        for(var child:children())if(child instanceof Button b)SwarmHudVisuals.organic(b,true);
+        refresh();
+        requestState();
+    }
+
+    private void openReserve(SwarmReservePanel.Tab tab) {
+        if (state == null || !state.tactical()) return;
+        dragging = false;
+        panKeys.clear();
+        setFocused(null);
+        reservePanel.open(tab);
+        refresh();
+    }
+
+    private void closeReserve() {
+        reservePanel.close();
+        setFocused(null);
+        refresh();
+    }
+
+    void updateReserve(SwarmCampaignStatePayload payload) { reservePanel.accept(payload); }
+
+    private void addAction(String name) {
+        actions.put(name, addRenderableWidget(SwarmHudVisuals.button(label(name), b -> action(name), name)));
+    }
+
+    private void page(boolean autonomous, boolean management) {
+        auto = autonomous;
+        more = management;
+        armed = "";
+        choosingGroup = false;
+        refresh();
+    }
+
+    void update(SwarmStatePayload fresh) {
+        state = fresh;
+        selection.removeIf(id -> !member(id));
+        if (!fresh.active() || !fresh.tactical()) {
+            reservePanel.close();
+            if (overhead) aim = bodyAim;
+            overhead = false;
+            resetField();
+        }
+        if (!fresh.active() || fresh.tier() == 0) {
+            choosingGroup = false;
+            explicitSelection = false;
+            selection.clear();
+        }
+        refresh();
+        if(openHorde){openHorde=false;if(fresh.tactical())openReserve(SwarmReservePanel.Tab.CITY);}
+    }
+
+    @Override public void tick() {
+        if (!ClientSwarmCommands.canCommand(minecraft)) { onClose(); return; }
+        if (reservePanel.isOpen()) reservePanel.tick();
+        else if (tactical()) moveCamera();
+        if (++ticks % 20 == 0) requestState();
+    }
+
+    private void requestState() {
+        SwarmCommandPayload.send("status", ClientSwarmCommands.group, -1, null, List.of());
+    }
+
+    private boolean member(int id) {
+        return state != null && state.members().stream().anyMatch(m -> m.entityId() == id);
+    }
+
+    private List<Integer> assignable() {
+        if (explicitSelection) return List.copyOf(selection);
+        if (!overhead && member(aim.entity())) return List.of(aim.entity());
+        if (state == null) return List.of();
+        return state.members().stream().filter(m -> m.group() == ClientSwarmCommands.group)
+                .map(SwarmStatePayload.Member::entityId).toList();
+    }
+
+    private void chooseGroup(int group) {
+        if (state == null || !state.active() || state.tier() < 1) return;
+        if (choosingGroup) {
+            var ids = assignable();
+            if (!ids.isEmpty()) SwarmCommandPayload.send("group", group, -1, null, ids);
+            more = false;
+        }
+        choosingGroup = false;
+        armed = "";
+        explicitSelection = false;
+        selection.clear();
+        ClientSwarmCommands.group = group;
+        refresh();
+    }
+
+    private void action(String name) {
+        if (tactical() && (pointOrder(name) || "attack".equals(name) || "recruit".equals(name))) {
+            armed = name.equals(armed) ? "" : name;
+            choosingGroup = false;
+            refresh();
+            return;
+        }
+        armed = "";
+        switch (name) {
+            case "select" -> {
+                selection.clear();
+                if (member(aim.entity())) selection.add(aim.entity());
+                explicitSelection = true;
+                choosingGroup = false;
+            }
+            case "group" -> choosingGroup = !choosingGroup;
+            case "host" -> openReserve(SwarmReservePanel.Tab.RESERVE);
+            case "recruit" -> SwarmCommandPayload.send(name, ClientSwarmCommands.group, aim.entity(), null, List.of());
+            default -> issue(name);
+        }
+        refresh();
+    }
+
+    private static boolean pointOrder(String name) {
+        return "move".equals(name) || "stance_advance".equals(name) || "stance_defend".equals(name);
+    }
+
+    private void issue(String name) {
+        if (state == null || !state.active() || explicitSelection && selection.isEmpty()) return;
+        if (tactical() && state.members().stream().noneMatch(this::isSelected)) return;
+        var selected = state.tier() == 0 && "release".equals(name) ? List.of(aim.entity()) : List.copyOf(selection);
+        SwarmCommandPayload.send(name, ClientSwarmCommands.group, aim.entity(), aim.ground(), selected);
+        if (tactical()) {
+            if (pointOrder(name) && aim.ground() != null)
+                overlay.mark("stance_defend".equals(name) ? "hold" : "move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
+            if ("attack".equals(name) && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity enemy)
+                overlay.mark(name, enemy.getBoundingBox().getCenter(), minecraft.level.getGameTime());
+            if ("hold".equals(name)) {
+                for (var m : state.members()) if (isSelected(m) && minecraft.level.getEntity(m.entityId()) instanceof LivingEntity unit)
+                    overlay.mark(name, unit.position(), minecraft.level.getGameTime());
+            }
+        }
+    }
+
+    private boolean isSelected(SwarmStatePayload.Member member) {
+        return explicitSelection ? selection.contains(member.entityId()) : member.group() == ClientSwarmCommands.group;
+    }
+
+    private int deckWidth() { return Math.min(490, width - 2 * MARGIN); }
+    private int deckLeft() { return (width - deckWidth()) / 2; }
+    private int deckTop() { return height - 83; }
+    private int cardWidth() { return Math.min(51, Math.max(15, (deckWidth() - 12) / 8)); }
+    private int cardLeft() { return deckLeft() + deckWidth() - 4 * cardWidth() - 4; }
+    private int compactWidth() { return Math.min(206, Math.max(128, width / 2 - 9)); }
+    private int bodyTabY() { return MARGIN + (state.tier() >= 1 ? 51 : 31); }
+    private int belowBodyActions() {
+        int count = bodyActions(state.tier()>=1).size();
+        return bodyTabY() + 20 + (count + 1) / 2 * 19;
+    }
+    private List<String> bodyActions(boolean squads) {
+        if(auto)return squads?STANCES:ESCORT_STANCES;
+        if(!squads)return ESCORT_ACTIONS;
+        return more?SQUAD_MANAGEMENT:SQUAD_ACTIONS;
+    }
+    private boolean mapShown() { return tactical() && (mapPreference == null ? width >= 420 : mapPreference); }
+    private void toggleMap() { mapPreference = !mapShown(); refresh(); }
+    private ScreenRectangle mapBounds() {
+        int size = Math.clamp(width / 6, 54, 84);
+        return new ScreenRectangle(width - MARGIN - size, TOP + 1, size, Math.min(size, Math.max(1, deckTop() - TOP - 3)));
+    }
+    private boolean battlefield(double x, double y) {
+        return !reservePanel.isOpen() && tactical() && x >= 0 && x < width && y >= TOP && y < deckTop()
+                && !(mapShown() && mapBounds().containsPoint((int)x,(int)y));
+    }
+    private static void place(Button button, int x, int y, int width, int height) {
+        button.setX(x); button.setY(y); button.setWidth(width); button.setHeight(height);
+    }
+
+    private void refresh() {
+        if (tactical == null) return;
+        reservePanel.layout(width, height, state);
+        if (reservePanel.isOpen()) {
+            for (var child : children()) if (child instanceof Button button && !reservePanel.owns(button)) {
+                button.visible = button.active = false;
+            }
+            return;
+        }
+        boolean active = state != null && state.active();
+        boolean squads = active && state.tier() >= 1;
+        boolean field = tactical();
+        int[] counts = new int[4];
+        float[] hp = new float[4], maxHp = new float[4];
+        if (state != null) for (var member : state.members()) {
+            int i = member.group() - 1;
+            if (i < 0 || i >= 4) continue;
+            counts[i]++;
+            if (minecraft.level.getEntity(member.entityId()) instanceof LivingEntity unit) {
+                hp[i] += unit.getHealth();
+                maxHp[i] += unit.getMaxHealth();
+            }
+        }
+        for (int i = 0; i < groups.length; i++) {
+            groups[i].active = groups[i].visible = squads;
+            int cell = field ? cardWidth() : (compactWidth() - 8) / 4;
+            place(groups[i], (field ? cardLeft() : MARGIN + 4) + i * cell,
+                    field ? deckTop() + 6 : MARGIN + 31, cell - 2, 17);
+            SwarmHudVisuals.style(groups[i], !explicitSelection && ClientSwarmCommands.group == i + 1,
+                    i + 1, counts[i], maxHp[i] > 0 ? hp[i] / maxHp[i] : -1);
+            groups[i].setTooltip(Tooltip.create(label("group_tip", i + 1, counts[i])));
+        }
+        boolean hasUnits = active && (explicitSelection ? !selection.isEmpty()
+                : squads ? counts[ClientSwarmCommands.group - 1] > 0 : !state.members().isEmpty());
+        List<String> shown = auto ? (squads ? STANCES : ESCORT_STANCES)
+                : field ? (more ? List.of("recruit","group","release","host","aggregate","separate") : List.of("follow","hold","move","attack"))
+                : bodyActions(squads);
+        int index = 0, compactCell = (compactWidth() - 8) / 2;
+        int fieldCell = (deckWidth() - 8) / shown.size();
+        for (var entry : actions.entrySet()) {
+            var button = entry.getValue();
+            String name = entry.getKey();
+            button.visible = active && shown.contains(name);
+            if (button.visible) {
+                if (field) {
+                    place(button, deckLeft() + 4 + shown.indexOf(name) * fieldCell,
+                            deckTop() + 48, fieldCell - 2, 18);
+                } else {
+                    place(button, MARGIN + 4 + index % 2 * compactCell,
+                            bodyTabY() + 20 + index / 2 * 19, compactCell - 2, 17);
+                }
+                index++;
+            }
+            button.active = button.visible && switch (name) {
+                case "select" -> active && member(aim.entity());
+                case "recruit" -> field || aim.entity() >= 0 && !member(aim.entity());
+                case "host" -> field;
+                case "group" -> active && !assignable().isEmpty();
+                case "move", "stance_defend", "stance_advance" -> hasUnits && (field || aim.ground() != null);
+                case "stance_resume" -> state.members().stream().anyMatch(m -> isSelected(m) && m.paused() && !"off".equals(m.stance()));
+                case "stance_off" -> state.members().stream().anyMatch(m -> isSelected(m) && !"off".equals(m.stance()));
+                case "attack" -> hasUnits && (field || aim.entity() >= 0 && !member(aim.entity()));
+                case "release" -> squads ? hasUnits : member(aim.entity());
+                default -> hasUnits;
+            };
+            var selectedStance = auto && hasUnits && state.members().stream().filter(this::isSelected)
+                    .allMatch(m -> !m.paused() && name.equals("stance_" + m.stance()));
+            SwarmHudVisuals.style(button, name.equals(armed) || choosingGroup && "group".equals(name) || selectedStance, null, 0, -1);
+        }
+        tactical.visible = tactical.active = active && state.tactical();
+        expedition.visible = expedition.active = tactical.active;
+        cityBoard.visible=cityBoard.active=active;
+        tactical.setMessage(label(field ? "body" : "tactical"));
+        int topCell = Math.min(72, (width - 18) / 4);
+        int afterActions = active ? belowBodyActions() : MARGIN;
+        place(tactical, field ? width - MARGIN - topCell : MARGIN + 4,
+                field ? MARGIN : afterActions, field ? topCell : compactCell - 2, 18);
+        place(expedition, field ? width - MARGIN - 2 * topCell - 3 : MARGIN + 4 + compactCell,
+                field ? MARGIN : afterActions, field ? topCell : compactCell - 2, 18);
+        mapToggle.visible = mapToggle.active = field;
+        int mapWidth = Math.max(33, topCell * 2 / 3);
+        place(mapToggle, expedition.getX() - mapWidth - 3, MARGIN, mapWidth, 18);
+        place(cityBoard,field ? MARGIN : MARGIN+compactWidth()+4,field ? TOP+2 : MARGIN,77,18);
+        SwarmHudVisuals.style(mapToggle, mapShown(), null, 0, -1);
+        int tabX = field ? deckLeft() + 4 : MARGIN + 4;
+        int tabY = field ? deckTop() + 27 : active ? bodyTabY() : MARGIN;
+        int tabWidth = field ? Math.min(66, deckWidth()/5) : squads?(compactWidth()-8)/3:compactCell;
+        directTab.active = directTab.visible = autoTab.active = autoTab.visible = active;
+        place(directTab, tabX, tabY, tabWidth - 2, 17);
+        place(autoTab, tabX + tabWidth, tabY, tabWidth - 2, 17);
+        SwarmHudVisuals.style(directTab, !auto && !more, null, 0, -1);
+        SwarmHudVisuals.style(autoTab, auto, null, 0, -1);
+        moreButton.active = moreButton.visible = field||squads;
+        place(moreButton, tabX + 2 * tabWidth, tabY, tabWidth - 2, 17);
+        SwarmHudVisuals.style(moreButton, more, null, 0, -1);
+        describeSelection();
+    }
+
+    boolean tactical() { return overhead && state != null && state.active() && state.tactical(); }
+    float distance() { return distance; }
+    Vec3 pan(float partial) { return previousPan.lerp(pan, partial); }
+
+    private void moveCamera() {
+        previousPan = pan;
+        if (!canFocus(pan)) pan = previousPan = Vec3.ZERO;
+        if (!minecraft.isWindowActive()) { panKeys.clear(); return; }
+        int right = (panKeys.contains(GLFW.GLFW_KEY_RIGHT) ? 1 : 0) - (panKeys.contains(GLFW.GLFW_KEY_LEFT) ? 1 : 0);
+        int forward = (panKeys.contains(GLFW.GLFW_KEY_UP) ? 1 : 0) - (panKeys.contains(GLFW.GLFW_KEY_DOWN) ? 1 : 0);
+        if (right == 0 && forward == 0) return;
+        double yaw = Math.toRadians(minecraft.player.getYRot());
+        var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
+                -Math.sin(yaw) * right + Math.cos(yaw) * forward).normalize();
+        var next = pan.add(delta);
+        if (next.lengthSqr() > PAN_RADIUS * PAN_RADIUS) next = next.normalize().scale(PAN_RADIUS);
+        if (canFocus(next)) pan = next;
+    }
+
+    private boolean canFocus(Vec3 offset) {
+        var at = BlockPos.containing(minecraft.player.position().add(offset));
+        return minecraft.level.hasChunkAt(at) && minecraft.level.getWorldBorder().isWithinBounds(at);
+    }
+
+    private void resetField() {
+        dragging = false;
+        pan = previousPan = Vec3.ZERO;
+        panKeys.clear();
+        inverse = null;
+        points.clear();
+        overlay.clear();
+    }
+
+    void capture(RenderLevelStageEvent event) {
+        if (minecraft.level == null || !tactical()) return;
+        var view = event.getModelViewMatrix();
+        var projection = event.getProjectionMatrix();
+        eye = event.getCamera().getPosition();
+        inverse = new Matrix4f(projection).mul(view).invert();
+        points.clear();
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        overlay.capture(view, projection, eye, width, height, minecraft.level.getGameTime(), partial);
+        for (var member : state.members()) {
+            var unit = minecraft.level.getEntity(member.entityId());
+            if (unit == null || !unit.isAlive()) continue;
+            var pos = unit.getPosition(partial).add(0, unit.getBbHeight() * .58, 0);
+            var point = WorldHudProjection.project(view, projection, eye.x, eye.y, eye.z,
+                    pos.x, pos.y, pos.z, width, height);
+            if (point.onScreen() && battlefield(point.x(), point.y())) points.put(unit.getId(), point);
+        }
+    }
+
+    private ClientSwarmCommands.Aim fieldAim(double x, double y) {
+        var clip = new Vector4f((float)(2 * x / width - 1), (float)(1 - 2 * y / height), 0, 1);
+        inverse.transform(clip);
+        var direction = new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w).normalize();
+        return ClientSwarmCommands.aim(minecraft, eye, direction, 96);
+    }
+
+    private void finishSelection(double x, double y) {
+        dragging = false;
+        if (!extendSelection) selection.clear();
+        else if (!explicitSelection) {
+            for (var m : state.members()) if (m.group() == ClientSwarmCommands.group) selection.add(m.entityId());
+        }
+        explicitSelection = true;
+        choosingGroup = false;
+        if (Math.hypot(x - dragX, y - dragY) < 4) {
+            aim = fieldAim(x, y);
+            int bestId = member(aim.entity()) ? aim.entity() : -1;
+            if (bestId < 0) {
+                double nearest = 8;
+                for (var entry : points.entrySet()) {
+                    var p = entry.getValue();
+                    double delta = Math.hypot(p.x() - x, p.y() - y);
+                    if (delta < nearest) { bestId = entry.getKey(); nearest = delta; }
+                }
+            }
+            if (bestId >= 0) {
+                if (!extendSelection || !selection.remove(bestId)) selection.add(bestId);
+                var unit = minecraft.level.getEntity(bestId);
+                if (unit != null) overlay.mark("select", unit.position(), minecraft.level.getGameTime());
+            }
+        } else {
+            for (var entry : points.entrySet()) {
+                var p = entry.getValue();
+                if (p.x() >= Math.min(dragX,x) && p.x() <= Math.max(dragX,x)
+                        && p.y() >= Math.min(dragY,y) && p.y() <= Math.max(dragY,y)) {
+                    selection.add(entry.getKey());
+                }
+            }
+        }
+        refresh();
+    }
+
+    @Override public boolean mouseClicked(double x, double y, int button) {
+        if (reservePanel.isOpen()) return reservePanel.mapClick(x,y,button) || super.mouseClicked(x, y, button);
+        if (mapShown() && mapBounds().containsPoint((int)x,(int)y)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                var next = localMap.offset(x, y, mapBounds());
+                if (next.lengthSqr() > PAN_RADIUS * PAN_RADIUS) next = next.normalize().scale(PAN_RADIUS);
+                if (canFocus(next)) pan = previousPan = next;
+            }
+            return true;
+        }
+        if (battlefield(x, y) && inverse != null) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                if (!armed.isEmpty()) {
+                    aim = fieldAim(x, y);
+                    String order = armed;
+                    boolean valid = switch (order) {
+                        case "move", "stance_advance", "stance_defend" -> aim.ground() != null;
+                        case "attack", "recruit" -> aim.entity() >= 0 && !member(aim.entity());
+                        default -> false;
+                    };
+                    if (valid) {
+                        if ("recruit".equals(order))
+                            SwarmCommandPayload.send(order, ClientSwarmCommands.group, aim.entity(), null, List.of());
+                        else issue(order);
+                        armed = ""; more = false; refresh();
+                    }
+                    return true;
+                }
+                extendSelection = hasShiftDown();
+                dragX = x; dragY = y; dragging = true;
+                return true;
+            }
+            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                aim = fieldAim(x, y);
+                armed = ""; choosingGroup = false;
+                refresh();
+                if (aim.entity() >= 0 && !member(aim.entity())) issue("attack");
+                else if (aim.ground() != null) issue("move");
+                return true;
+            }
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        if (dragging && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && inverse != null) {
+            finishSelection(x, y);
+            return true;
+        }
+        return super.mouseReleased(x, y, button);
+    }
+
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if(reservePanel.mapScroll(x,y,vertical))return true;
+        if (!battlefield(x,y)) return super.mouseScrolled(x, y, horizontal, vertical);
+        distance = Math.clamp(distance - (float)vertical * 2, 8, 36);
+        return true;
+    }
+    @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
+        return reservePanel.mapDrag(x,y,button,dx,dy)||super.mouseDragged(x,y,button,dx,dy);
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (ClientSwarmCommands.PANEL.matches(key, scan)) { onClose(); return true; }
+        if(key==GLFW.GLFW_KEY_G||ClientSwarmCommands.ATLAS.matches(key,scan)){
+            minecraft.setScreen(new FieldDeskScreen(SwarmReservePanel.Desk.CITY,this,reservePanel.mapLocation(),null));return true;}
+        if (reservePanel.isOpen()) {
+        if (key == GLFW.GLFW_KEY_ESCAPE) { closeReserve(); return true; }
+            if(reservePanel.mapKey(key))return true;
+            return super.keyPressed(key, scan, mods);
+        }
+        if (tactical() && key == GLFW.GLFW_KEY_ESCAPE && (!armed.isEmpty() || choosingGroup || more)) {
+            armed = ""; choosingGroup = more = false; refresh(); return true;
+        }
+        if (tactical() && key == GLFW.GLFW_KEY_SPACE) {
+            pan = previousPan = Vec3.ZERO; panKeys.clear(); return true;
+        }
+        if (tactical() && key == GLFW.GLFW_KEY_M) { toggleMap(); return true; }
+        if (tactical() && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
+                || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
+            panKeys.add(key);
+            return true;
+        }
+        if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_4 && state != null && state.active() && state.tier() >= 1) {
+            if (hasControlDown() && !assignable().isEmpty()) choosingGroup = true;
+            chooseGroup(key - GLFW.GLFW_KEY_0); return true;
+        }
+        return super.keyPressed(key, scan, mods);
+    }
+
+    @Override public boolean keyReleased(int key, int scan, int mods) {
+        return panKeys.remove(key) || super.keyReleased(key, scan, mods);
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+    @Override public void onClose(){minecraft.setScreen(parent);}
+    @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) {}
+
+    private String selectionName = "", selectionOrder = "", selectionStance = "";
+
+    private void describeSelection() {
+        if (state == null || !state.active()) { selectionName = selectionOrder = selectionStance = ""; return; }
+        var selected = state.members().stream().filter(this::isSelected).toList();
+        if (selected.isEmpty()) {
+            selectionName = label(explicitSelection ? "none" : "current", ClientSwarmCommands.group).getString();
+            selectionOrder = label("none_hint").getString();
+            selectionStance = "";
+            return;
+        }
+        var first = selected.getFirst();
+        boolean shared = selected.stream().allMatch(m -> m.stance().equals(first.stance()) && m.paused() == first.paused());
+        if (!shared) selectionStance = label("stance_mixed").getString();
+        else if ("off".equals(first.stance())) selectionStance = label("stance_inactive").getString();
+        else {
+            String mode = label("stance_" + first.stance()).getString();
+            selectionStance = label(first.paused() ? "stance_paused" : "stance_running", mode).getString();
+            if (first.anchor() != null && selected.stream().allMatch(m -> first.anchor().equals(m.anchor())))
+                selectionStance += " · " + first.anchor().toShortString();
+        }
+        var entity = minecraft.level.getEntity(first.entityId());
+        boolean sameKind = entity != null && selected.stream().map(m -> minecraft.level.getEntity(m.entityId()))
+                .allMatch(unit -> unit != null && entity.getType() == unit.getType());
+        String kind = selected.size() == 1 && entity != null ? entity.getDisplayName().getString()
+                : sameKind ? entity.getType().getDescription().getString() : label("mixed").getString();
+        selectionName = label("unit_count", kind, selected.size()).getString();
+        if (selected.stream().anyMatch(m -> m.subordinates() >= 0)) {
+            int followers = selected.stream().mapToInt(m -> Math.max(0, m.subordinates())).sum();
+            selectionName = label("command_strength", selected.size(), followers).getString();
+        }
+        boolean sameOrder = selected.stream().allMatch(m -> m.order().equals(first.order()));
+        if (!sameOrder) { selectionOrder = label("mixed_orders").getString(); return; }
+        selectionOrder = label(first.order().equals("campaign") ? "field_order" : first.order()).getString();
+        if (first.destination() != null && selected.stream().allMatch(m -> first.destination().equals(m.destination()))) {
+            selectionOrder += " · " + first.destination().toShortString();
+        } else if (first.targetId() >= 0 && selected.stream().allMatch(m -> m.targetId() == first.targetId())
+                && minecraft.level.getEntity(first.targetId()) instanceof LivingEntity enemy) {
+            selectionOrder += " · " + enemy.getDisplayName().getString();
+        }
+    }
+
+    private void line(GuiGraphics g, String text, int x, int y, int room, int color) {
+        if (room <= 0) return;
+        String shown = text;
+        if (font.width(text) > room) shown = font.plainSubstrByWidth(text, Math.max(0, room - font.width("…"))) + "…";
+        g.drawString(font, shown, x, y, color, false);
+    }
+
+    private void fieldHud(GuiGraphics g, int mouseX, int mouseY) {
+        int top = deckTop(), left = deckLeft(), right = left + deckWidth();
+        var view = new ScreenRectangle(0, TOP, width, Math.max(1, top - TOP));
+        overlay.render(g, font, points, state.members(), this::isSelected, view);
+        if (dragging) {
+            int mx = Math.clamp(mouseX, 0, width - 1), my = Math.clamp(mouseY, TOP, top - 1);
+            int x0 = (int)Math.min(mx, dragX), y0 = (int)Math.min(my, dragY);
+            int w = Math.max(1, (int)Math.max(mx, dragX) - x0), h = Math.max(1, (int)Math.max(my, dragY) - y0);
+            g.fill(x0, y0, x0 + w, y0 + h, 0x3189C7AB);
+            g.renderOutline(x0, y0, w, h, 0xEABDE3CD);
+        }
+        int headerWidth = Math.min(182, mapToggle.getX() - MARGIN - 3);
+        SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + headerWidth, TOP - 2);
+        line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 9, 0xFFFFC6A5);
+        line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);
+        if (mapShown()) localMap.render(g, minecraft, state, pan, mapBounds(), this::isSelected);
+        if (!armed.isEmpty() && battlefield(mouseX, mouseY)) {
+            int color = "attack".equals(armed) ? 0xFFE9807C : 0xFFB0E6CD;
+            g.renderOutline(mouseX - 4, mouseY - 4, 9, 9, color);
+            g.fill(mouseX, mouseY, mouseX + 1, mouseY + 1, color);
+        }
+        SwarmHudVisuals.panel(g, left, top, right, height - MARGIN);
+        int infoWidth = cardLeft() - left - 9;
+        line(g, selectionName, left + 6, top + 5, infoWidth, 0xFFF6E8DA);
+        line(g, selectionOrder, left + 6, top + 16, infoWidth, 0xFFB8AAA4);
+        int stanceX = moreButton.getX() + moreButton.getWidth() + 5;
+        line(g, selectionStance, stanceX, top + 32, right - stanceX - 4, 0xFFEDB7A6);
+        String hint = !armed.isEmpty() ? "aim_" + armed : choosingGroup ? "choose_group" : more ? "manage_hint" : auto ? "auto_hint" : "controls_hint";
+        Component instruction = label(hint);
+        if ("recruit".equals(armed) && inverse != null && battlefield(mouseX, mouseY)) {
+            var hovered = fieldAim(mouseX, mouseY);
+            if (minecraft.level.getEntity(hovered.entity()) instanceof Mob mob && SwarmUnits.isEligible(mob))
+                instruction = label("aim_recruit_cost", SwarmUnits.commandCost(mob), mob.getDisplayName());
+        }
+        line(g, instruction.getString(), left + 6, top + 68, deckWidth() - 12,
+                !armed.isEmpty() || choosingGroup ? 0xFFFFC781 : 0xFFC9BDB9);
+    }
+
+    private String capacityText(int room) {
+        int nearby = state.members().size();
+        String full = label("field_capacity", nearby, state.usedPoints(), state.capacity(), state.ownedCount()).getString();
+        if (font.width(full) <= room) return full;
+        return label("compact_capacity", nearby, state.usedPoints(), state.capacity()).getString();
+    }
+
+    private void bodyHud(GuiGraphics g) {
+        boolean active = state != null && state.active(), squads = active && state.tier() >= 1;
+        int w = compactWidth();
+        int targetY = active ? belowBodyActions() - MARGIN + (state.tactical() ? 22 : 3) : 0;
+        int hintY = !active ? 32 : targetY + 24;
+        var hint = !active ? label(state == null ? "waiting" : "inactive") :
+                choosingGroup ? label("choose_group") : label(auto ? "auto_body_hint" : !squads ? "escort_hint" : "body_hint");
+        var lines = font.split(hint, w - 12);
+        int bottom = Math.min(height - MARGIN, MARGIN + hintY + 5 + lines.size() * (font.lineHeight + 1));
+        SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + w, bottom);
+        line(g, active ? label("tier_" + state.tier()).getString() : title.getString(),
+                MARGIN + 5, MARGIN + 4, w - 10, 0xFFFFC6A5);
+        if (active) line(g, capacityText(w - 10), MARGIN + 5, MARGIN + 17, w - 10, 0xFFDBCFC9);
+        if (active) {
+            var target = minecraft.level.getEntity(aim.entity());
+            Component info = label("target", aim.label(minecraft));
+            if (target instanceof Mob mob && SwarmUnits.isEligible(mob)) {
+                int cost = SwarmUnits.commandCost(mob);
+                boolean weaken = state.tier() == 0 && cost == 1 && !member(mob.getId())
+                        && SwarmUnits.needsWeakening(minecraft.player, mob);
+                info = weaken ? label("target_weaken", cost, Math.round(100 * SwarmUnits.recruitHealthLimit(minecraft.player)), mob.getDisplayName())
+                        : label("target_cost", cost, mob.getDisplayName());
+            }
+            line(g, info.getString(), MARGIN + 5, MARGIN + targetY, w - 10, 0xFFF0DBC0);
+        }
+        if (active) line(g, selectionStance, MARGIN + 5, MARGIN + targetY + 12, w - 10, 0xFFEDB7A6);
+        int y = MARGIN + hintY;
+        for (var text : lines) {
+            if (y + font.lineHeight > bottom) break;
+            g.drawString(font, text, MARGIN + 5, y, 0xFFC9BDB9, false);
+            y += font.lineHeight + 1;
+        }
+    }
+
+    @Override public void render(GuiGraphics g, int x, int y, float partial) {
+        if (minecraft.level == null) return;
+        if (reservePanel.isOpen()) reservePanel.render(g,font,x,y);
+        else if (tactical()) fieldHud(g, x, y);
+        else bodyHud(g);
+        super.render(g, x, y, partial);
+    }
+}

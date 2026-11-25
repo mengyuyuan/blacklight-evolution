@@ -47,6 +47,9 @@ public final class VehicleKinematics {
             var support = support(vehicle,x,start.y,z,vehicle.getYRot());
             if (support.reason != StopReason.NONE) { setMotion(vehicle,before); return result(vehicle,completed,turned,support.reason); }
             Vec3 destination = new Vec3(x,support.height,z);
+            if(!com.codex.blacklight.city.CrisisDistrict.roadOpen(vehicle,start,destination)){
+                setMotion(vehicle,before);return result(vehicle,completed,turned,StopReason.BLOCKED);
+            }
             // A step rises before forward motion; a descent moves above the edge before lowering.
             Vec3 bend = destination.y > start.y ? new Vec3(start.x,destination.y,start.z) : new Vec3(destination.x,start.y,destination.z);
             StopReason reason = clearTranslation(vehicle,shape,start,bend,vehicle.getYRot());

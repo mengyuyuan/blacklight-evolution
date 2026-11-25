@@ -47,10 +47,10 @@ class VehicleHullShapeTest {
     }
     @Test void cannonIsIncludedWhenItsGunPitchAndTurretYawChange() {
         var d=VehicleCatalog.loadDefault().require("tank");
-        // New authoring: muzzle z=6.03076923 plus radius .15785714; full body is 4x8.
-        var forwards=VehicleHullShape.from(d,0,0).bounds(origin,0); assertEquals(6.18862637,forwards.maxZ(),1e-9);
-        var side=VehicleHullShape.from(d,90,0).bounds(origin,0); assertEquals(6.18862637,side.maxX(),1e-9);
-        assertEquals(4,side.maxZ(),1e-9); assertEquals(2,forwards.maxX(),1e-9);
+        double tip=d.anchors().get("muzzle_primary").position().z()+d.barrelRadius();
+        var forwards=VehicleHullShape.from(d,0,0).bounds(origin,0); assertEquals(tip,forwards.maxZ(),1e-9);
+        var side=VehicleHullShape.from(d,90,0).bounds(origin,0); assertEquals(tip,side.maxX(),1e-9);
+        assertEquals(d.length()/2,side.maxZ(),1e-9); assertEquals(d.width()/2,forwards.maxX(),1e-9);
     }
     @Test void invalidGeometryIsRejectedBeforeItCanCreateAnUnboundedSweep() {
         assertThrows(IllegalArgumentException.class,()->new VehicleHullShape(Double.NaN,6,3));
@@ -70,16 +70,17 @@ class VehicleHullShapeTest {
     @Test void diagonalBarrelRaycastRejectsItsEnvelopeCornerAndStillHitsTheRealBarrel() {
         var hull=VehicleHullShape.from(VehicleCatalog.loadDefault().require("tank"),45,0);
         assertTrue(hull.raycast(origin,0,new Vec3(3.3,10,1),new Vec3(0,-1,0),20).isEmpty());
-        // Main barrel upper face is y=2.55+.15785714, so the y=10 ray travels 7.29214286.
-        assertEquals(7.29214286,hull.raycast(origin,0,new Vec3(3,10,3),new Vec3(0,-1,0),20).orElseThrow(),1e-9);
-        assertEquals(7.29214286,hull.raycast(new Vec3(5,3,-7),90,new Vec3(8,13,-10),new Vec3(0,-1,0),20).orElseThrow(),1e-9);
+        // Cast vertically at the exposed diagonal tube, both before and after rotating the body.
+        double depth=10-1.7775-.14443928;
+        assertEquals(depth,hull.raycast(origin,0,new Vec3(3,10,3),new Vec3(0,-1,0),20).orElseThrow(),1e-9);
+        assertEquals(depth,hull.raycast(new Vec3(5,3,-7),90,new Vec3(8,13,-10),new Vec3(0,-1,0),20).orElseThrow(),1e-9);
     }
     @Test void pitchedBarrelRaycastUsesTheBarrelsOwnAxes() {
         var hull=VehicleHullShape.from(VehicleCatalog.loadDefault().require("tank"),45,30);
         assertTrue(hull.raycast(origin,0,new Vec3(2.6,10,1),new Vec3(0,-1,0),20).isEmpty());
-        // Pivot (0,2.55,1.16923077), rest z=4: pitch30 gives y=1.134615385, z=3.6207488354313145.
-        // Yaw45 gives x=z=2.5602560545067773; upper face y=centerY+.15785714/cos30.
-        double center=2.5602560545067773;
-        assertEquals(8.683106890454991,hull.raycast(origin,0,new Vec3(center,10,center),new Vec3(0,-1,0),20).orElseThrow(),1e-9);
+        double cos=Math.cos(Math.PI/6),span=4-1.15753846;
+        double center=(1.15753846+cos*span)/Math.sqrt(2);
+        double upperFace=1.7775-.5*span+.14443928/cos;
+        assertEquals(10-upperFace,hull.raycast(origin,0,new Vec3(center,10,center),new Vec3(0,-1,0),20).orElseThrow(),1e-9);
     }
 }

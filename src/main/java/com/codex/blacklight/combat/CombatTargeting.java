@@ -79,7 +79,8 @@ public final class CombatTargeting {
     public static boolean damageableFrom(Player player, LivingEntity target, Entity origin) {
         return player!=null && origin!=null && target!=null && target!=player && target.level()==origin.level()
                 && target.isAlive() && !target.isRemoved() && !target.isSpectator() && !target.isInvulnerable()
-                && !player.isAlliedTo(target) && !ModAttachments.peekData(target, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
+                && !player.isAlliedTo(target) && !com.codex.blacklight.swarm.SwarmUnits.ownEscort(player,target)
+                && !ModAttachments.peekData(target, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
                 && (!(target instanceof Player other) || !other.getAbilities().invulnerable && player.canHarmPlayer(other)
                     && (!(player instanceof ServerPlayer server) || server.server.isPvpAllowed()));
     }

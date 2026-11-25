@@ -39,7 +39,9 @@ public final class VehicleCamera {
         // Orbit outside the tallest authored body/turret, looking back at the real chassis.
         var pivot=origin.add(0,definition.height()+.35,0);
         float viewYaw=Mth.wrapDegrees(yaw+(reverse?180:0));
-        double distance=Math.hypot(definition.width(),definition.length())*.6+2.5;
+        double overhang=definition.anchors().containsKey("muzzle_primary")
+                ?Math.max(0,definition.anchors().get("muzzle_primary").position().z()-definition.length()/2):0;
+        double distance=Math.hypot(definition.width(),definition.length())*.6+2.5+overhang*.45;
         var position=pivot.subtract(Vec3.directionFromRotation(Mth.clamp(pitch,10,75),viewYaw).scale(distance));
         var target=origin.add(0,definition.height()*.6,0);
         float viewPitch=(float)Math.toDegrees(Math.atan2(position.y-target.y,position.subtract(target).horizontalDistance()));

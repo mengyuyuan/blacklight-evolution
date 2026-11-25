@@ -5,12 +5,14 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** Shared rules, independently stored operations in each actual dimension. */
 public final class MilitaryCampaignConfig {
     public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec.IntValue STRATEGIC_BATTLEFIELD_LIMIT;
     public static final ModConfigSpec.BooleanValue ENABLED, NATURAL_BASES, REINFORCEMENTS, VEHICLE_PATROLS;
     public static final ModConfigSpec.IntValue INTERVAL, RANGE, SQUAD, ACTIVE, TIMEOUT, COOLDOWN,
             SABOTAGE, RECOVERY, REDUCTION, SECURED_PRESSURE, SURVIVORS, DESTROY_REWARD, INFILTRATE_REWARD,
             REINFORCEMENT_INTERVAL, FIELD_LIMIT, FIELD_LIFETIME, VEHICLE_PATROL_LIMIT, VEHICLE_PATROL_INTERVAL;
     static {
         var b=new ModConfigSpec.Builder();
+        STRATEGIC_BATTLEFIELD_LIMIT=b.comment("战略尸潮在战区96格内可占用的现场总兵力，已在场的感染者、军人和军车共用。0暂停上场，最高1000。").defineInRange("strategicBattlefieldLimit",96,0,1000);
         ENABLED=b.comment("启用主世界和黑光维度的军事清剿与基地争夺。关闭不删除已有实体或据点。").define("enabled",true);
         NATURAL_BASES=b.comment("在新的主世界与黑光城市区块选择不同阵营的天然军事基地；不覆盖已探索区块。").define("naturalBases",true);
         VEHICLE_PATROLS=b.comment("疫情开始后在红区随机派入带真实乘员的巡逻车辆，不需要基地或车库。已有基地车辆仍可巡逻和返库补给；不接管玩家命令。").define("vehiclePatrols",true);

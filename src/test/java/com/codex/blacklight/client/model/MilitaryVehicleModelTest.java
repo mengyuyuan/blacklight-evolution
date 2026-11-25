@@ -13,12 +13,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class MilitaryVehicleModelTest {
     @Test void dentsBendInteriorFaceVerticesAndNeverLeakToTheNextVehicle(){
         var model=new MilitaryVehicleModel("tank");model.pose(0,0,0);
-        var dent=new com.codex.blacklight.military.vehicle.VehicleDeformation.Dent("body",new Vec3(2,1.6,.4),new Vec3(-1,0,0),.9,.4);
+        var dent=new com.codex.blacklight.military.vehicle.VehicleDeformation.Dent("body",new Vec3(1.83,1,.4),new Vec3(-1,0,0),.9,.4);
         var counts=new int[3];var bent=new AtomicInteger();
         VertexConsumer collector=(VertexConsumer)Proxy.newProxyInstance(VertexConsumer.class.getClassLoader(),new Class<?>[]{VertexConsumer.class},(proxy,method,args)->{
             if(method.getName().equals("addVertex")&&args.length>=11){
                 counts[0]++;double x=((Number)args[0]).doubleValue(),y=((Number)args[1]).doubleValue(),z=((Number)args[2]).doubleValue();
-                if(x>1.5&&x<1.8&&y>1.45&&y<1.75&&z>.2&&z<.6) bent.incrementAndGet();
+                if(x>1.4&&x<1.53&&y>.85&&y<1.15&&z>.2&&z<.6) bent.incrementAndGet();
                 for(int axis=0;axis<3;axis++)assertTrue(Double.isFinite(((Number)args[axis]).doubleValue()));
             }
             return method.getReturnType()==void.class?null:proxy;
@@ -66,8 +66,8 @@ class MilitaryVehicleModelTest {
             }
         }
     }
-    @Test void actualBakedRenderingContainsAll377AuthoredCuboids() {
-        for(var entry:java.util.Map.of("truck",78,"apc",138,"tank",161).entrySet()) {
+    @Test void actualBakedRenderingContainsAllAuthoredCuboids() {
+        for(var entry:java.util.Map.of("truck",146,"apc",191,"tank",218).entrySet()) {
             var model=new MilitaryVehicleModel(entry.getKey());
             var count=new AtomicInteger();
             var bounds=new double[]{Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY,
@@ -86,9 +86,9 @@ class MilitaryVehicleModelTest {
             assertEquals(entry.getValue()*24,count.get(),entry.getKey()+" actual rendered faces");
             // Authoring extrema, including the actual muzzle overhang; no catalogue-derived expected box.
             double[] expected=switch(entry.getKey()){
-                case "truck"->new double[]{-1.45,0,-3.75,1.45,3.7,3.75};
-                case "apc"->new double[]{-1.65,.02946429,-3.5,1.65,3.3,4.22413793};
-                case "tank"->new double[]{-2,.03035714,-3.84615385,2,3.4,6.03076923};
+                case "truck"->new double[]{-1.2445,0,-4.0115,1.2445,3.556,4.0115};
+                case "apc"->new double[]{-1.665,.03223215,-3.275,1.665,3.61,3.275};
+                case "tank"->new double[]{-1.83,.02116071,-3.80769231,1.83,2.37,6.02230769};
                 default->throw new AssertionError(entry.getKey());
             };
             assertArrayEquals(expected,bounds,2e-5,entry.getKey()+" actual rendered bounds");
@@ -98,15 +98,15 @@ class MilitaryVehicleModelTest {
         var model=new MilitaryVehicleModel("tank");var origin=new Vec3(10,64,20);
         model.pose(90,0,0);
         var seat=model.anchorWorld("seat_driver",origin,90);
-        assertEquals(12.03076923,seat.x,2e-5);assertEquals(64.06071429,seat.y,2e-5);assertEquals(20,seat.z,2e-5);
+        assertEquals(12.01046154,seat.x,2e-5);assertEquals(64.04232143,seat.y,2e-5);assertEquals(20,seat.z,2e-5);
         var muzzle=model.anchorWorld("muzzle_primary",origin,0);
-        assertEquals(16.03076923,muzzle.x,2e-5);assertEquals(66.55,muzzle.y,2e-5);assertEquals(20,muzzle.z,2e-5);
+        assertEquals(16.02230769,muzzle.x,2e-5);assertEquals(65.7775,muzzle.y,2e-5);assertEquals(20,muzzle.z,2e-5);
         model.pose(90,90,0);
         var optic=model.anchorWorld("camera_gunner",origin,0);
-        assertEquals(9.78,optic.x,2e-5);assertEquals(67.35142857,optic.y,2e-5);assertEquals(19.44705882,optic.z,2e-5);
+        assertEquals(9.7822,optic.x,2e-5);assertEquals(66.33614286,optic.y,2e-5);assertEquals(19.49405882,optic.z,2e-5);
         model.pose(0,90,0);
         var lowered=model.anchorWorld("muzzle_primary",origin,0);
-        assertEquals(10,lowered.x,2e-5);assertEquals(61.68846154,lowered.y,2e-5);assertEquals(21.16923077,lowered.z,2e-5);
+        assertEquals(10,lowered.x,2e-5);assertEquals(60.91273077,lowered.y,2e-5);assertEquals(21.15753846,lowered.z,2e-5);
     }
     @Test void allActualBoneMountsMatchServerAcrossBodyTurretAndPitch() {
         var origin=new Vec3(100,70,-120);

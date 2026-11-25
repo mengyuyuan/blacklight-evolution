@@ -3,12 +3,15 @@ package com.codex.blacklight.gametest.vehicle;
 import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.military.vehicle.VehicleDefinition;
 import com.codex.blacklight.registry.ModEntities;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -32,12 +35,13 @@ public final class VehicleContactGameTest {
             h.assertTrue(f.level.addFreshEntity(tank),"fixture adds the real tank to the already ticking level");
 
             var player=MilitaryVehicleGameTest.mockPlayer(h);f.entities.add(player);
-            player.setGameMode(GameType.SURVIVAL);player.setPos(tank.getX()+7,81,tank.getZ());
+            player.setGameMode(GameType.SURVIVAL);player.setPos(tank.getX()+7,80,tank.getZ());
             h.assertTrue(!player.noPhysics&&!player.isSpectator()&&!player.getAbilities().flying&&!player.isPassenger(),
                     "fixture uses an ordinary unmounted survival player with native collision enabled");
             Vec3 start=player.position(),motion=new Vec3(-3,0,0),expected=start.add(motion);
             var destination=player.getBoundingBox().move(motion);
             var route=player.getBoundingBox().expandTowards(motion);
+            lowerWalkway(f,route);
             var breech=tank.definition().mountWorld("breech_primary",
                     new VehicleDefinition.Vec3(tank.getX(),tank.getY(),tank.getZ()),0,90,0);
             h.assertTrue(player.getBoundingBox().minX>tank.getBoundingBox().maxX,
@@ -79,22 +83,26 @@ public final class VehicleContactGameTest {
             var tank=tank(h,f,0,90);var player=player(h,f,new Vec3(tank.getX()+7,81,tank.getZ()+2));
             for(int step=0;step<30;step++)player.move(MoverType.SELF,new Vec3(-.2,0,0));
             double contact=player.getX()-tank.getX();
-            h.assertTrue(contact>2.25&&contact<2.4&&Math.abs(player.getY()-81)<.001,
-                    "native player reaches and stops at the full four-block body, without an early barrel envelope or lost body collision; contactX="+contact+" actual="+player.position());
+            double expected=(MilitaryVehicleGameTest.TANK_WIDTH+player.getBbWidth())/2;
+            h.assertTrue(Math.abs(contact-expected)<1e-5&&Math.abs(player.getY()-81)<.001,
+                    "native player must stop at the authored tank side; expected contactX="+expected+" actual="+contact+" position="+player.position());
         });
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6contact",timeoutTicks=120)
     public static void actualSidewaysBarrelStopsNativePlayerAtItsRealHeight(GameTestHelper h){
         var f=new MilitaryVehicleGameTest.Fixture(h,734000);VehicleTestReadiness.run(h,f,()->{
-            var tank=tank(h,f,0,90);var player=player(h,f,new Vec3(tank.getX()+7,83.45,tank.getZ()));
+            var tank=tank(h,f,0,90);
             var muzzle=tank.definition().mountWorld("muzzle_primary",new VehicleDefinition.Vec3(tank.getX(),tank.getY(),tank.getZ()),0,90,0);
-            var probe=new net.minecraft.world.phys.AABB(muzzle.x()-.05,83.5,tank.getZ()-.05,muzzle.x()+.01,83.6,tank.getZ()+.05);
-            h.assertTrue(tank.getBoundingBox().intersects(probe)
+            double feetY=muzzle.y()-.1;
+            var player=player(h,f,new Vec3(tank.getX()+7,feetY,muzzle.z()));
+            var probe=new AABB(muzzle.x()-.05,muzzle.y()-.05,muzzle.z()-.05,muzzle.x()+.01,muzzle.y()+.05,muzzle.z()+.05);
+            h.assertTrue(player.getBoundingBox().minX>tank.getBoundingBox().maxX&&probe.minX>tank.getX()+MilitaryVehicleGameTest.TANK_WIDTH/2
+                            &&tank.getBoundingBox().intersects(probe)
                             &&f.level.getEntities((Entity)null,probe,entity->entity.is(tank)).stream().anyMatch(entity->entity.is(tank)),
                     "barrel outside the body remains discoverable through the native broad-phase query");
             for(int step=0;step<20;step++)player.move(MoverType.SELF,new Vec3(-.2,0,0));
             double expected=muzzle.x()+player.getBbWidth()/2;
-            h.assertTrue(Math.abs(player.getX()-expected)<.08&&Math.abs(player.getY()-83.45)<.001,
+            h.assertTrue(Math.abs(player.getX()-expected)<.08&&Math.abs(player.getY()-feetY)<.001,
                     "real barrel still stops the native airborne body at barrel height; expectedX="+expected+" actual="+player.position());
         });
     }
@@ -120,7 +128,8 @@ public final class VehicleContactGameTest {
             var player=player(h,f,new Vec3(truck.getX(),81,21));
             for(int step=0;step<30;step++)player.move(MoverType.SELF,new Vec3(0,0,-.2));
             double contact=player.getZ()-truck.getZ();
-            h.assertTrue(contact>4&&contact<4.12,"full 7.5-block truck remains a physical wall across the section boundary; contactZ="+contact);
+            double expected=(MilitaryVehicleGameTest.TRUCK_LENGTH+player.getBbWidth())/2;
+            h.assertTrue(Math.abs(contact-expected)<1e-5,"full truck remains a physical wall across the section boundary; expected contactZ="+expected+" actual="+contact);
         });
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6contactcontract",timeoutTicks=120)
@@ -137,8 +146,9 @@ public final class VehicleContactGameTest {
         }catch(RuntimeException|Error error){f.close();throw error;}
         VehicleTestReadiness.run(h,f,()->{
             var tank=tank(h,f,0,0);
-            var player=player(h,f,new Vec3(tank.getX()-2.5,81,tank.getZ()+6));
+            var player=player(h,f,new Vec3(tank.getX()-2.5,80,tank.getZ()+6));
             var oldPosition=player.position();var oldBox=player.getBoundingBox();var next=oldPosition.add(.8,0,0);var empty=oldBox.move(.8,0,0);
+            lowerWalkway(f,oldBox.expandTowards(.8,0,0));
             h.assertTrue(!oldBox.intersects(tank.getBoundingBox())&&empty.intersects(tank.getBoundingBox())
                             &&empty.minZ>tank.getZ()+tank.definition().length()/2
                             &&empty.maxY<tank.definition().mountWorld("breech_primary",new VehicleDefinition.Vec3(tank.getX(),tank.getY(),tank.getZ()),0,0,0).y()-tank.definition().barrelRadius()-.4,
@@ -157,11 +167,21 @@ public final class VehicleContactGameTest {
             }catch(ReflectiveOperationException error){throw new net.minecraft.gametest.framework.GameTestAssertException("actual native movement validator must be exercised: "+error);}
             h.assertTrue(player.position().distanceTo(oldPosition)<.000001&&player.getBoundingBox().equals(oldBox),
                     "the actual validator check computes geometry without moving or teleporting the fixture player");
-            var body=empty.move(tank.getX()-empty.getCenter().x,0,tank.getZ()-empty.getCenter().z);
+            var body=empty.move(tank.getX()-empty.getCenter().x,tank.getY()-empty.minY,tank.getZ()-empty.getCenter().z);
             var solid=f.level.getEntityCollisions(player,body);
             h.assertTrue(!solid.isEmpty()&&solid.stream().allMatch(shape->!shape.isEmpty()),
                     "the same native query still retains real nonempty full-width body collision");
         });
+    }
+    // At rest the new horizontal barrel underside is 1.633 blocks above the chassis base.
+    // Give the upright player a solid walkway one block lower, only outside the hull footprint.
+    private static void lowerWalkway(MilitaryVehicleGameTest.Fixture f,AABB route){
+        var first=BlockPos.containing(route.minX,80,route.minZ);
+        var last=BlockPos.containing(Math.nextDown(route.maxX),80,Math.nextDown(route.maxZ));
+        for(var pos:BlockPos.betweenClosed(first,last)){
+            f.level.setBlock(pos.below(),Blocks.STONE.defaultBlockState(),2);
+            f.level.setBlock(pos,Blocks.AIR.defaultBlockState(),2);
+        }
     }
     private static MilitaryVehicle tank(GameTestHelper h,MilitaryVehicleGameTest.Fixture f,float bodyYaw,float turretYaw){
         var tank=ModEntities.MILITARY_TANK.get().create(f.level);f.entities.add(tank);tank.setPos(f.x+.5,81,.5);tank.setYRot(bodyYaw);

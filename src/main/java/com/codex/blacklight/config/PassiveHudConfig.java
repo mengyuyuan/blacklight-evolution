@@ -7,6 +7,7 @@ public final class PassiveHudConfig {
     public static final ModConfigSpec.DoubleValue HEALTH_X,HEALTH_Y;
     public static final ModConfigSpec.BooleanValue CINEMATIC_COMBAT,FULLSCREEN_MENU_CURSOR;
     public static final ModConfigSpec.DoubleValue CINEMATIC_STRENGTH;
+    public static final ModConfigSpec.BooleanValue DISTANT_CROWD_MODELS;
     static {
         var b = new ModConfigSpec.Builder();
         SHOW_STACKS = b.comment("Show this mod's passive stack HUD. Does not change gameplay.").define("showPassiveStacks", true);
@@ -16,6 +17,7 @@ public final class PassiveHudConfig {
         CINEMATIC_COMBAT=b.comment("Local hit accents: impact flash, zoom blur, colour split, red vignette and FOV punch. Display only.").define("cinematicCombat",true);
         CINEMATIC_STRENGTH=b.comment("Strength of the local hit accents. Also scaled by vanilla Screen Effect and FOV Effect sliders.").defineInRange("cinematicStrength",1D,.25D,1.5D);
         FULLSCREEN_MENU_CURSOR=b.comment("Draw a software cursor in fullscreen menus, for drivers that hide the native pointer. Windowed mode and camera controls keep their native cursor behavior.").define("fullscreenMenuCursor",true);
+        DISTANT_CROWD_MODELS=b.comment("Use low-detail bodies for distant ordinary infected and soldiers in battles of 128 or more.").define("distantCrowdModels",true);
         SPEC = b.build();
     }
     private PassiveHudConfig() {}

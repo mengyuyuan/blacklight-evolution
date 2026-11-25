@@ -15,12 +15,13 @@ import net.minecraft.world.phys.Vec3;
 
 /** Native authored ModelParts with the same positive-Y coordinate system as server mounts. */
 public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicle> {
-    private final MilitaryVehicleModel model;
+    private final MilitaryVehicleModel base;
+    private final java.util.Map<String,MilitaryVehicleModel> exteriors=new java.util.HashMap<>();
     private final com.codex.blacklight.client.vehicle.VehicleViewRendering interior;
     private final WeakHashMap<MilitaryVehicle,Travel> movement=new WeakHashMap<>();
     private record Travel(Vec3 position,double distance){}
     public MilitaryVehicleRenderer(EntityRendererProvider.Context context,String chassis) {
-        super(context);model=new MilitaryVehicleModel(chassis);interior=new com.codex.blacklight.client.vehicle.VehicleViewRendering(model,chassis);shadowRadius=1.5F;
+        super(context);base=new MilitaryVehicleModel(chassis);interior=new com.codex.blacklight.client.vehicle.VehicleViewRendering(base,chassis);shadowRadius=1.5F;
     }
     @Override public ResourceLocation getTextureLocation(MilitaryVehicle entity) {
         return ResourceLocation.fromNamespaceAndPath("blacklight","textures/entity/military_vehicles_"+entity.faction().id()+".png");
@@ -32,7 +33,18 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
             if(delta<2)distance+=delta;
         }
         distance%=Math.PI*100;movement.put(entity,new Travel(at,distance));
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        boolean local=mc.player!=null&&mc.player.getVehicle()==entity&&mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson();
+        var model=base;
+        if(!local&&entity.fieldEquipment().armed()){
+            boolean radar=entity.fieldEquipment()==com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE;
+            if(entity.chassisId().equals(radar?"apc":"tank")){
+                String shell=radar?(entity.emplacement()?"flak_post":"air_defence"):(entity.emplacement()?"field_gun":"howitzer");
+                model=exteriors.computeIfAbsent(shell,MilitaryVehicleModel::new);
+            }
+        }
         model.pose(entity.turretYaw(),entity.gunPitch(),distance);
+        model.scan((entity.tickCount+partial)*2);
         model.feedback(entity.feedback(partial));
         model.deformation(entity.dents());
         for(String id:entity.definition().weapons().keySet()){
@@ -42,12 +54,27 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
         stack.pushPose();
         try {
             stack.mulPose(Axis.YP.rotationDegrees(yaw));
-            var mc=net.minecraft.client.Minecraft.getInstance();
-            boolean local=mc.player!=null&&mc.player.getVehicle()==entity&&mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson();
             String seat=local?entity.seatOf(mc.player.getUUID()):null;
             var view=seat==null?null:com.codex.blacklight.client.vehicle.VehicleCamera.view(entity.definition(),seat,Vec3.ZERO,0,entity.turretYaw(),entity.gunPitch(),
                     mc.player.getViewYRot(partial)+yaw,mc.player.getViewXRot(partial),true,false);
-            interior.render(stack,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,local,view);
+            var buffer=buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity)));
+            if(model==base)interior.render(stack,buffer,light,OverlayTexture.NO_OVERLAY,local,view);
+            else model.render(stack,buffer,light,OverlayTexture.NO_OVERLAY);
+            if(!local && !entity.fieldEquipment().armed()&&entity.fieldEquipment()!=com.codex.blacklight.military.vehicle.FieldEquipment.NONE){
+                var shell=switch(entity.fieldEquipment()){
+                    case KITCHEN->net.minecraft.world.level.block.Blocks.SMOKER;
+                    case MEDICAL->net.minecraft.world.level.block.Blocks.WHITE_CONCRETE;
+                    default->net.minecraft.world.level.block.Blocks.SMITHING_TABLE;
+                };
+                stack.pushPose();
+                stack.translate(-.8,entity.definition().height()-.14,-1.65); stack.scale(1.6F,.8F,1.3F);
+                mc.getBlockRenderer().renderSingleBlock(shell.defaultBlockState(),stack,buffers,light,OverlayTexture.NO_OVERLAY);
+                if(entity.fieldEquipment()==com.codex.blacklight.military.vehicle.FieldEquipment.MEDICAL){
+                    stack.translate(-.015,.4,.36);stack.scale(1.03F,.23F,.3F);
+                    mc.getBlockRenderer().renderSingleBlock(net.minecraft.world.level.block.Blocks.CYAN_CONCRETE.defaultBlockState(),stack,buffers,light,OverlayTexture.NO_OVERLAY);
+                }
+                stack.popPose();
+            }
         } finally {stack.popPose();}
         super.render(entity,yaw,partial,stack,buffers,light);
     }

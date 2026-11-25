@@ -1,6 +1,7 @@
 package com.codex.blacklight.mixin.client;
 
 import com.codex.blacklight.client.camera.PrototypeChaseCamera;
+import com.codex.blacklight.client.ClientSwarmCommands;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.client.Camera;
@@ -15,7 +16,9 @@ public abstract class PrototypeChaseCameraMixin {
     private void blacklight$finishCamera(BlockGetter level,Entity entity,boolean detached,
             boolean reverse,float partial,Operation<Void> original) {
         boolean cinematic=com.codex.blacklight.client.camera.HydraCinematicCamera.update();
-        original.call(level,entity,cinematic||detached,cinematic?false:reverse,partial);
+        boolean tactical=ClientSwarmCommands.tactical();
+        original.call(level,entity,tactical||cinematic||detached,tactical||cinematic?false:reverse,partial);
+        if(tactical){ClientSwarmCommands.placeCamera((Camera)(Object)this,partial);return;}
         if(cinematic){com.codex.blacklight.client.camera.HydraCinematicCamera.apply((Camera)(Object)this);return;}
         if(com.codex.blacklight.client.vehicle.VehicleCamera.apply((Camera)(Object)this,partial))return;
         PrototypeChaseCamera.apply((Camera)(Object)this,partial);

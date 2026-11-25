@@ -8,9 +8,14 @@ import net.minecraft.world.phys.Vec3;
 /** Interruptible radio calls and suppression, layered over finite ammunition and safe fire control. */
 public final class MilitaryTactics {
     public static final int RADIO_TICKS=77;
-    public static void hurt(MilitarySoldier soldier){if(soldier.level().isClientSide)return;var tag=soldier.getPersistentData();tag.putLong("SuppressedUntil",soldier.level().getGameTime()+40);soldier.cancelRadio();}
+    public static void hurt(MilitarySoldier soldier){if(soldier.level().isClientSide)return;soldier.temper().hurt();var tag=soldier.getPersistentData();tag.putLong("SuppressedUntil",soldier.level().getGameTime()+40);soldier.cancelRadio();}
     public static boolean tick(MilitarySoldier soldier,LivingEntity target){
         long now=soldier.level().getGameTime();var tag=soldier.getPersistentData();
+        if(soldier.retreatingForDistrict()){
+            soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);soldier.setTarget(null);
+            return true;
+        }
+        if(MilitaryFieldCommand.withdraw(soldier,target))return true;
         if(tag.getLong("SuppressedUntil")>now&&soldier.distanceToSqr(target)>16){
             soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);if(!soldier.cover().move(target))BlackwatchSquadSystem.reposition(soldier,target);return true;
         }
@@ -32,7 +37,6 @@ public final class MilitaryTactics {
         Vec3 pos=soldier.position().add(0,3,0);uav.setPos(pos);
         if(!level.hasChunkAt(uav.blockPosition())||!level.noCollision(uav)||!level.getWorldBorder().isWithinBounds(uav.blockPosition()))return;
         uav.assign(soldier);if(level.addFreshEntity(uav))soldier.getPersistentData().putLong("UavLeaseUntil",level.getGameTime()+6000);
-        for(var ally:level.getEntitiesOfClass(MilitarySoldier.class,soldier.getBoundingBox().inflate(24),MilitarySoldier::tacticsAvailable))if(ally.getTarget()==null&&ally.validTarget(soldier.getTarget())&&BlackwatchSquadSystem.withinTerritory(ally,soldier.getTarget().position()))ally.setTarget(soldier.getTarget());
     }
     private MilitaryTactics(){}
 }

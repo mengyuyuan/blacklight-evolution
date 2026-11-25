@@ -18,6 +18,11 @@ import net.neoforged.neoforge.gametest.*;
 public final class VehicleFireGameTest {
     private static final Set<UUID> REJECT=new HashSet<>();
     private static final Map<UUID,Integer> REJECTIONS=new HashMap<>();
+    private static final Map<UUID,List<HitResult>> WATCHED_IMPACTS=new HashMap<>();
+    @SubscribeEvent public static void observeImpact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent event){
+        var hits=WATCHED_IMPACTS.get(event.getProjectile().getUUID());
+        if(hits!=null)hits.add(event.getRayTraceResult());
+    }
     @SubscribeEvent public static void spawning(EntityJoinLevelEvent event){
         if(event.getEntity() instanceof VehicleOrdnanceProjectile projectile&&projectile.getOwner()!=null&&REJECT.contains(projectile.getOwner().getUUID())){
             REJECTIONS.merge(projectile.getOwner().getUUID(),1,Integer::sum);event.setCanceled(true);
@@ -79,9 +84,20 @@ public final class VehicleFireGameTest {
     public static void liveAutocannonProjectileDamagesOneMechanicalHullExactlyOnce(GameTestHelper h){
         var f=new MilitaryVehicleGameTest.Fixture(h,200000);var v=apc(f);var p=driver(h,f,v);v.inventory().addAmmunition("autocannon_round",1);
         var target=ModEntities.MILITARY_TANK.get().create(f.level);target.setPos(f.x+.5,81,12);f.level.addFreshEntity(target);f.entities.add(target);
-        h.runAfterDelay(20,()->{
-            h.assertTrue(VehicleAttackService.fire(v,p,"autocannon"),"actual projectile is fired towards the real armored target");
-            h.runAfterDelay(8,()->{try(f){h.assertTrue(Math.abs(target.health()-(target.maxHealth()-2.4F))<.001,"direct projectile plus splash/parent/part must not double-hit the same heavy hull");h.assertTrue(v.inventory().ammunition("autocannon_round")==0,"the live impact retains its one actual debit");}h.succeed();});
+        VehicleTestReadiness.await(h,f,()->{
+            // The level APC muzzle is above the .34 tank roof. Aim into the hull using the driver's real input.
+            if(!v.acceptControl(p,v.controlLease(p.getUUID()),0,0,0,0,8,0)){f.close();h.fail("fixture: driver could not aim the APC");}
+            h.runAfterDelay(5,()->{
+                if(!VehicleAttackService.fire(v,p,"autocannon")){f.close();h.fail("actual projectile is fired towards the real armored target");}
+                var shots=f.level.getEntitiesOfClass(VehicleOrdnanceProjectile.class,v.getBoundingBox().inflate(8),shell->shell.getOwner()==p&&shell.weaponId().equals("autocannon"));
+                if(shots.size()!=1){f.close();h.fail("expected one actual autocannon projectile from the driver");}
+                var shot=shots.getFirst();var hits=new ArrayList<HitResult>();WATCHED_IMPACTS.put(shot.getUUID(),hits);
+                h.runAfterDelay(8,()->{try(f){
+                    h.assertTrue(hits.size()==1&&hits.getFirst() instanceof EntityHitResult hit&&VehicleDamageBridge.vehicle(hit.getEntity())==target,"the sole native impact must be on the intended mechanical hull");
+                    h.assertTrue(Math.abs(target.health()-(target.maxHealth()-2.4F))<.001,"direct projectile plus splash/parent/part must not double-hit the same heavy hull");
+                    h.assertTrue(v.inventory().ammunition("autocannon_round")==0,"the live impact retains its one actual debit");
+                }finally{WATCHED_IMPACTS.remove(shot.getUUID());}h.succeed();});
+            });
         });
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6_fire",timeoutTicks=100)

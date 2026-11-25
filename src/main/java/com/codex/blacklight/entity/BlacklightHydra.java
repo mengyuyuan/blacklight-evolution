@@ -182,6 +182,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     @Override public boolean isPushable(){return false;}
     @Override public void knockback(double strength,double x,double z){}
     public boolean planted(){return entityData.get(PLANTED);}
+    public boolean freeWild(){return !planted()&&!arrivalOnly&&greeneOwner==null&&scenePlayerId()<0;}
     public float growth(){return entityData.get(GROWTH);}
     public int action(){return entityData.get(ACTION);}
     public int actionTime(){return entityData.get(TIME);}
@@ -426,6 +427,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     }
     private boolean combatTarget(LivingEntity target){
         if(target==null||target==this||!target.isAlive()||target.level()!=level()||isAlliedTo(target))return false;
+        if(com.codex.blacklight.swarm.SwarmController.bound(this)&&!com.codex.blacklight.swarm.SwarmController.permits(this,target))return false;
         if(target instanceof Player p)return !p.isCreative()&&!p.isSpectator()&&!com.codex.blacklight.disguise.DisguiseSystem.fooled(this,p);
         return target instanceof Mob&&!com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(target);
     }

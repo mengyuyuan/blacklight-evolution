@@ -1,5 +1,6 @@
 package com.codex.blacklight.infection;
 
+import com.codex.blacklight.swarm.SwarmController;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
@@ -33,7 +34,7 @@ public final class PopulationGuard {
         int removed=0;
         for(var entity:level.getAllEntities()){
             if(removed>=16)break;
-            if(!(entity instanceof Mob mob)||!infected(mob))continue;
+            if(!(entity instanceof Mob mob)||!infected(mob)||SwarmController.bound(mob))continue;
             var nearest=level.getNearestPlayer(mob,-1);
             double sq=nearest==null?Double.MAX_VALUE:nearest.distanceToSqr(mob);
             if(trimmable(mob.getPersistentData().getBoolean(AMBIENT),mob.hasCustomName(),mob.getTarget()!=null,mob.isPassenger()||mob.isVehicle(),sq,distance)){

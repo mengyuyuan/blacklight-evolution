@@ -36,6 +36,7 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     private final Map<MilitarySoldier,ActorState> actors=new WeakHashMap<>();
     private final ModelPart[][] commandParts = new ModelPart[3][6];
     private final ModelPart[] hoodShell;
+    private final ModelPart[] secondIssue;
     private final ModelPart[] patrolPacks = new ModelPart[5];
     private MilitarySoldier drawnActor;
     public org.joml.Vector3f muzzlePosition(com.mojang.blaze3d.vertex.PoseStack pose,String weapon){
@@ -83,6 +84,7 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
             "gear_hood_rear","gear_hood_right","gear_hood_left"};
         hoodShell=new ModelPart[shellNames.length];
         for(int i=0;i<shellNames.length;i++) hoodShell[i]=equipment[0].getChild(shellNames[i]);
+        secondIssue=military?new ModelPart[0]:new ModelPart[]{equipment[0].getChild("gear_second_helmet"),equipment[0].getChild("gear_second_visor"),equipment[1].getChild("gear_second_yoke")};
         String[] packNames={"gear_patrol_pack","gear_radio","gear_aerial","gear_supply_pack","gear_supply_lid"};
         for(int i=0;i<packNames.length;i++)
             patrolPacks[i]=equipment[1].hasChild(packNames[i])?equipment[1].getChild(packNames[i]):null;
@@ -376,6 +378,9 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
         piece(root,military,heavy,"bwRole_commander","body","role_coat_rear",88,195,-4.1F,9.8F,2.25F,8.2F,4.15F,0.65F);
         piece(root,military,heavy,"bwRole_commander","body","role_belt_buckle",108,195,-1F,9.25F,-2.75F,2F,1.05F,0.65F);
         piece(root,military,heavy,"bwRole_commander","body","role_command_back_tab",116,195,-1.65F,3.25F,4.62F,3.3F,2F,0.25F);
+        piece(root,military,heavy,"bw","head","gear_second_helmet",144,75,-4.48F,-8.96F,-4.18F,8.96F,2.4F,8.6F);
+        piece(root,military,heavy,"bw","head","gear_second_visor",184,75,-3.82F,-5.65F,-5.02F,7.64F,1.65F,.38F);
+        piece(root,military,heavy,"bw","body","gear_second_yoke",184,82,-4.26F,-.28F,-3.0F,8.52F,2.1F,1.0F);
         return LayerDefinition.create(mesh,256,256);
     }
     /** Retain role/gear filtering while binding cloth, armour and boots to the real joints. */
@@ -436,8 +441,8 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
     }
     private void applyVehicleSeatPose(boolean driver,float drop){
         carry.visible=false;
-        body.setPos(0,drop,0);body.setRotation(0,0,0);head.setPos(0,drop,0);
-        rightArm.setPos(-6,drop,0);leftArm.setPos(6,drop,0);
+        body.setPos(0,drop,0);body.setRotation(0,0,0);head.setPos(0,drop+.25F,0);
+        rightArm.setPos(-5.25F,drop,0);leftArm.setPos(5.25F,drop,0);
         rightArm.setRotation(driver?-1.05F:-.35F,0,0);leftArm.setRotation(driver?-1.05F:-.35F,0,0);
         rightForearm.setRotation(driver?-.4F:-.2F,0,0);leftForearm.setRotation(driver?-.4F:-.2F,0,0);
         rightForearm.setPos(0,6,0);leftForearm.setPos(0,6,0);
@@ -469,7 +474,10 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
         int role=switch(entity.commandRole()){case TEAM_LEADER->0;case OFFICER->1;case COMMANDER->2;default->-1;};
         for(int i=0;i<3;i++){for(var part:commandParts[i])part.visible=entity.equipped()&&i==role;for(var part:forearmCommands[i])part.visible=entity.equipped()&&i==role;for(var part:shinCommands[i])part.visible=entity.equipped()&&i==role;}
         boolean commandHead=role>=1;if(military&&commandHead)equipment[0].visible=false;
-        for(var part:hoodShell)part.visible=!commandHead;for(var part:patrolPacks)if(part!=null)part.visible=!commandHead;
+        boolean second=entity instanceof com.codex.blacklight.entity.BlackwatchSoldier bw&&bw.uniform()==2;
+        for(var part:secondIssue)part.visible=second;
+        for(var part:hoodShell)part.visible=!commandHead&&!second;for(var part:patrolPacks)if(part!=null)part.visible=!commandHead;
+        if(second&&commandHead)commandParts[role][0].visible=false;
         for(int i=0;i<ranks.length;i++)ranks[i].visible=entity.equipped()&&i==entity.rank().ordinal();
         var stack=entity.getMainHandItem();var gun=stack.getItem() instanceof FirearmItem item?item:null;
         var state=actors.computeIfAbsent(entity,ignored->new ActorState());

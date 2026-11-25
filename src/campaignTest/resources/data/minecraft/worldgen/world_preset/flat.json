@@ -1,5 +1,11 @@
 {
   "dimensions": {
+    "blacklight:crisis_story": {
+      "type":"blacklight:city", "generator":{"type":"blacklight:city","settings":{"biome":"blacklight:city","layers":[{"height":1,"block":"minecraft:bedrock"}],"structure_overrides":[],"features":false,"lakes":false},"futian":true,"civilian":true}
+    },
+    "blacklight:crisis_sandbox": {
+      "type":"blacklight:city", "generator":{"type":"blacklight:city","settings":{"biome":"blacklight:city","layers":[{"height":1,"block":"minecraft:bedrock"}],"structure_overrides":[],"features":false,"lakes":false},"futian":true,"civilian":true}
+    },
     "minecraft:overworld": {
       "type": "minecraft:overworld",
       "generator": {

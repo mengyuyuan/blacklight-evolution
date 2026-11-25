@@ -19,7 +19,7 @@ public final class VehicleThreatBridge {
     public static boolean legalTarget(MilitaryVehicle vehicle,LivingEntity target){
         var actor=actor(vehicle);
         return actor!=null&&!vehicle.controlLocked()&&vehicle.playerOwner()==null&&vehicle.getPassengers().stream().noneMatch(Player.class::isInstance)
-                &&target!=null&&target.getVehicle()!=vehicle&&BlacklightInfectionSystem.isInfected(target)&&actor.validTarget(target)
+                &&target!=null&&vehicle.fieldEquipment().accepts(target)&&target.getVehicle()!=vehicle&&BlacklightInfectionSystem.isInfected(target)&&actor.validTarget(target)
                 &&!FirearmsCombat.protectedTarget(actor,target)&&vehicle.distanceToSqr(target)<=32*32
                 &&VehicleKinematics.loaded(vehicle.level(),new AABB(actor.getEyePosition(),target.getBoundingBox().getCenter()).inflate(.1))
                 &&actor.hasLineOfSight(target);
@@ -27,7 +27,15 @@ public final class VehicleThreatBridge {
     public static Optional<LivingEntity> find(MilitaryVehicle vehicle){
         if(!(vehicle.level() instanceof ServerLevel level)||actor(vehicle)==null)return Optional.empty();
         return level.getEntitiesOfClass(LivingEntity.class,vehicle.getBoundingBox().inflate(32),target->legalTarget(vehicle,target)).stream()
-                .sorted(Comparator.comparingDouble((LivingEntity target)->vehicle.distanceToSqr(target)).thenComparing(LivingEntity::getUUID)).findFirst();
+                .sorted(Comparator.comparingDouble((LivingEntity target)->vehicle.distanceToSqr(target)).thenComparing(LivingEntity::getUUID))
+                .filter(t->selectable(vehicle,t)).findFirst();
+    }
+    static boolean selectable(MilitaryVehicle vehicle,LivingEntity target){
+        return vehicle.fieldEquipment()!=FieldEquipment.HOWITZER||clearSplash(vehicle,target,VehicleWeaponDefinition.require("tank_he").weapon().radius());
+    }
+    private static boolean clearSplash(MilitaryVehicle vehicle,LivingEntity target,float radius){
+        return vehicle.distanceToSqr(target)>=100&&vehicle.level().getEntitiesOfClass(LivingEntity.class,target.getBoundingBox().inflate(radius+2),
+                other->other!=target&&!legalTarget(vehicle,other)).isEmpty();
     }
     public static boolean engage(MilitaryVehicle vehicle,LivingEntity target){
         if(!legalTarget(vehicle,target))return false;var actor=actor(vehicle);
@@ -37,14 +45,12 @@ public final class VehicleThreatBridge {
         var weapons=new ArrayList<>(vehicle.definition().weapons().keySet());
         weapons.sort(Comparator.comparingInt((String id)->VehicleFireControl.priority(VehicleWeaponDefinition.require(id),armored,largeOrGroup)).thenComparing(Comparator.naturalOrder()));
         for(var id:weapons){
+            if(!vehicle.fieldEquipment().supports(id))continue;
             var spec=VehicleWeaponDefinition.require(id);var weapon=spec.weapon();if(vehicle.inventory().ammunition(weapon.ammoId())==0)continue;
             if(vehicle.level().getGameTime()<vehicle.inventory().cooldownUntil(id))continue;
             // Select one safe weapon before rotating. Never turn the turret several times per tick.
             var end=target.getBoundingBox().getCenter();
-            if(weapon.radius()>0){
-                if(vehicle.distanceToSqr(target)<100)continue;
-                if(!((ServerLevel)vehicle.level()).getEntitiesOfClass(LivingEntity.class,target.getBoundingBox().inflate(weapon.radius()+2),other->other!=target&&!legalTarget(vehicle,other)).isEmpty())continue;
-            }
+            if(weapon.radius()>0&&!clearSplash(vehicle,target,weapon.radius()))continue;
             if(!vehicle.aimAiWeapon(actor,target,id))return false;
             var origin=new VehicleDefinition.Vec3(vehicle.getX(),vehicle.getY(),vehicle.getZ());var mount=vehicle.definition().mountWorld(spec.muzzle(),origin,vehicle.getYRot(),vehicle.turretYaw(),vehicle.gunPitch());
             var muzzle=new Vec3(mount.x(),mount.y(),mount.z());

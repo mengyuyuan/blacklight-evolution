@@ -2,6 +2,7 @@ package com.codex.blacklight.infection;
 
 import com.codex.blacklight.config.InfectionEcologyConfig;
 import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.swarm.SwarmController;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
@@ -44,7 +45,7 @@ public final class NativeInfectionCombat {
     }
     public static boolean validTarget(Mob source,LivingEntity target){
         if(target==null||target==source||!target.isAlive()||target.isRemoved()||target.level()!=source.level()
-                ||source.isAlliedTo(target)||!source.canAttack(target))return false;
+                ||source.isAlliedTo(target)||!source.canAttack(target)||!SwarmController.permits(source,target))return false;
         if(source instanceof OwnableEntity own&&own.getOwnerUUID()!=null){
             if(own.getOwnerUUID().equals(target.getUUID()))return false;
             if(target instanceof OwnableEntity other&&own.getOwnerUUID().equals(other.getOwnerUUID()))return false;
@@ -55,7 +56,7 @@ public final class NativeInfectionCombat {
     }
     private static boolean available(Mob mob){
         return ModAttachments.available(mob)&&mob.isAlive()&&!mob.isNoAi()&&NativeInfection.active(mob)
-                &&mob.level().getDifficulty()!=Difficulty.PEACEFUL&&mob.getTarget()==null
+                &&mob.level().getDifficulty()!=Difficulty.PEACEFUL&&(mob.getTarget()==null||SwarmController.bound(mob))
                 &&!com.codex.blacklight.combat.ImpactControl.stunned(mob)
                 &&!ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()
                 &&com.codex.blacklight.power.BiomassSystem.claimant(mob)==null;
@@ -64,7 +65,12 @@ public final class NativeInfectionCombat {
         final Mob mob;LivingEntity prey;int searchAt,attackAt,windup=-1;
         Attack(Mob mob){this.mob=mob;setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){
-            if(!available(mob)||mob.tickCount<searchAt)return false;searchAt=mob.tickCount+20;
+            if(!available(mob))return false;
+            if(SwarmController.bound(mob)){
+                prey=mob.getTarget();
+                return validTarget(mob,prey);
+            }
+            if(mob.tickCount<searchAt)return false;searchAt=mob.tickCount+20;
             double range=InfectionEcologyConfig.value(InfectionEcologyConfig.FALLBACK_RADIUS);
             prey=mob.level().getEntitiesOfClass(LivingEntity.class,mob.getBoundingBox().inflate(range),p->validTarget(mob,p)&&mob.hasLineOfSight(p))
                     .stream().min(Comparator.comparingDouble(mob::distanceToSqr)).orElse(null);
@@ -72,7 +78,8 @@ public final class NativeInfectionCombat {
         }
         @Override public boolean canContinueToUse(){
             double range=InfectionEcologyConfig.value(InfectionEcologyConfig.FALLBACK_RADIUS)*1.5;
-            return available(mob)&&validTarget(mob,prey)&&mob.distanceToSqr(prey)<=range*range;
+            return available(mob)&&validTarget(mob,prey)&&(SwarmController.bound(mob)
+                    ?mob.getTarget()==prey:mob.distanceToSqr(prey)<=range*range);
         }
         @Override public void stop(){prey=null;windup=-1;mob.getNavigation().stop();}
         @Override public boolean requiresUpdateEveryTick(){return true;}

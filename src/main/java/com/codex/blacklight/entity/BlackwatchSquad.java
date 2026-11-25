@@ -94,6 +94,9 @@ public final class BlackwatchSquad {
     }
 
     private int fireLimit() { return (members.size() + 1) / 2; }
+    public boolean canTakeTurn(UUID member,long now){
+        expire(now);return members.contains(member)&&(firing.containsKey(member)||firing.size()<fireLimit()&&(waiting.isEmpty()||waiting.getFirst().equals(member)));
+    }
 
     private void expire(long now) {
         firing.entrySet().removeIf(entry -> !fresh(now, entry.getValue().since(), entry.getValue().ticks()));

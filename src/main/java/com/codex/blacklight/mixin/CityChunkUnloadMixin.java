@@ -1,6 +1,7 @@
 package com.codex.blacklight.mixin;
 
 import com.codex.blacklight.city.CityTravel;
+import com.codex.blacklight.city.CrisisDistrict;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
@@ -25,6 +26,7 @@ public abstract class CityChunkUnloadMixin {
         // generation reference, rescheduling the obsolete callback forever.
         // Only retire obsolete callbacks in our dimensions. A holder still in
         // pendingUnloads retains the complete vanilla generation/save path.
-        if(CityTravel.isCity(level.dimension())&&pendingUnloads.get(position)!=holder)ci.cancel();
+        var dimension=level.dimension();
+        if((CityTravel.isCity(dimension)||CrisisDistrict.lab(dimension))&&pendingUnloads.get(position)!=holder)ci.cancel();
     }
 }

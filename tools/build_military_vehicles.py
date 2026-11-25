@@ -65,6 +65,16 @@ def resize_authoring(source, sizes):
                 anchor["position"][1] = .1
         chassis["barrelRadius"] = round(chassis["barrelRadius"]*max(sx, sy), 8)
         chassis["dimensions"] = dimensions
+        # Overall length includes the forward silhouette; dimensions refer to the hull.
+        if "overallLength" in chassis:
+            end=min(p["box"][2] for p in chassis["parts"])+chassis["overallLength"]
+            gate=next(p["box"][2] for p in chassis["parts"] if p["name"]=="main_barrel")
+            anchor=chassis["anchors"]["muzzle_primary"]["position"]
+            factor=(end-gate)/(anchor[2]-gate)
+            for part in chassis["parts"]:
+                if part["name"] in ("main_barrel","main_muzzle"):
+                    b=part["box"];b[2]=round(gate+(b[2]-gate)*factor,8);b[5]=round(b[5]*factor,8)
+            anchor[2]=round(end,8)
     return source
 
 
@@ -117,42 +127,50 @@ def validate(source):
 def layout(source):
     cursor_x, cursor_y, row_h = 2, 2, 0
     result = {}
-    for name, chassis in source["chassis"].items():
-        for part in chassis["parts"]:
-            _, _, _, w, h, d = [n * 16 for n in part["box"]]
-            tw, th = math.ceil(2*(w+d)) + 2, math.ceil(h+d) + 2
-            if cursor_x + tw + 2 > ATLAS:
-                cursor_x, cursor_y, row_h = 2, cursor_y + row_h + 2, 0
-            assert cursor_y + th + 2 <= ATLAS, "atlas full"
-            result[(name, part["name"])] = [cursor_x, cursor_y, tw, th]
-            cursor_x += tw + 2
-            row_h = max(row_h, th)
+    shared = {}
+    pieces = [(name, p) for name, c in source["chassis"].items() for p in c["parts"]]
+    for name, part in sorted(pieces, key=lambda item: -sum(item[1]["box"][4:])):
+        signature = json.dumps(part, sort_keys=True)
+        if signature in shared:
+            result[name, part["name"]] = shared[signature]
+            continue
+        _, _, _, w, h, d = [n * 16 for n in part["box"]]
+        tw, th = math.ceil(2*(w+d)) + 2, math.ceil(h+d) + 2
+        if cursor_x + tw + 2 > ATLAS:
+            cursor_x, cursor_y, row_h = 2, cursor_y + row_h + 2, 0
+        assert cursor_y + th + 2 <= ATLAS, "atlas full"
+        result[(name, part["name"])] = [cursor_x, cursor_y, tw, th]
+        shared[signature] = result[name, part["name"]]
+        cursor_x += tw + 2
+        row_h = max(row_h, th)
     return result
 
 
 def atlas(source, rectangles, faction):
     pixels = bytearray(b"\x1b\x20\x20" * ATLAS * ATLAS)
     palette = source["palettes"][faction]
+    painted = set()
     for name, chassis in source["chassis"].items():
         for part in chassis["parts"]:
             u, v, width, height = rectangles[(name, part["name"])]
+            if (u, v) in painted: continue
+            painted.add((u, v))
             base = bytes.fromhex(palette[part["material"]].lstrip("#"))
             paint = part["material"] in {"armor", "armor_light", "armor_dark", "canvas"}
             seed = int(hashlib.sha256(part["name"].encode("ascii")).hexdigest()[:4], 16)
             for y in range(v, v+height):
                 for x in range(u, u+width):
                     # Small authored pixel variation; no photo textures or random seed.
-                    jitter = ((x*17 + y*31 + (x//5)*7) % 9) - 4
+                    jitter = ((x*17 + y*31 + (x//5)*7) % 5) - 2
                     pigment = base
                     lx, ly = x-u, y-v
                     if paint:
-                        patch = (lx//13 + ly//9 + (lx+ly)//19 + seed) % 7
-                        if faction == "military" and patch in (0, 1, 4):
-                            pigment = bytes.fromhex(palette["armor_dark" if patch < 2 else "armor_light"][1:])
-                        elif faction == "blackwatch":
-                            pigment = bytes.fromhex(palette["armor_dark" if patch < 3 else part["material"]][1:])
-                            if ("side" in part["name"] or "skirt" in part["name"] or "door" in part["name"]) and (lx+ly//2+seed) % 53 < 2:
-                                pigment = bytes.fromhex(palette["marker"][1:])
+                        # Broken bands in concrete, slate and asphalt tones; lower frequency than a bolt head.
+                        gx=(lx+int(part["box"][2]*16))//4
+                        gy=(ly+int(part["box"][1]*16))//4
+                        band=(gx+gy//2+(gx//7%3)*2+(gy//4%2)*3+seed%7)%19
+                        shade="armor_dark" if band<5 else "armor_light" if band<9 else part["material"]
+                        pigment=bytes.fromhex(palette[shade][1:])
                     if part["material"] in {"glass", "lamp", "marker", "tail_lamp"}:
                         jitter = 0
                     color = bytes(max(0, min(255, c+jitter)) for c in pigment)
@@ -178,7 +196,24 @@ def atlas(source, rectangles, faction):
                 if material=="rubber" and "wheel" in part["name"]:
                     for xx in range(left+1,right,4):
                         pixel(xx,top,palette["metal"])
+                if part['name'].endswith('_hub') and 'wheel' in part['bone'] and right-left>=4:
+                    # Paint an axle cap and bolt circle, not another rectangle inside a rectangle.
+                    cx,cy=(left+right)/2,(top+bottom)/2;rad=min(right-left,bottom-top)/2
+                    for yy in range(top,bottom+1):
+                        for xx in range(left,right+1):
+                            dist=math.hypot(xx-cx,yy-cy)/max(1,rad)
+                            pixel(xx,yy,palette['rubber' if dist>.98 else 'metal' if dist>.78 else 'armor_dark' if dist>.45 else 'armor_light'])
+                    for j in range(6):
+                        a=j*math.pi/3;pixel(round(cx+.69*rad*math.cos(a)),round(cy+.69*rad*math.sin(a)),palette['armor_light'])
                 if paint and right-left>=12 and bottom-top>=8:
+                    for xx in range(left+1,right):pixel(xx,top,palette['armor_light'])
+                    for yy in range(top+1,bottom):pixel(right,yy,palette['armor_dark'])
+                    if part['material']!='canvas' and right-left>=19:
+                        for xx in range(left+3,right-1,12):
+                            pixel(xx,top+2,palette['hub']);pixel(xx,top+1,palette['armor_light']);pixel(xx,bottom-2,palette['hub'])
+                if part['name'] in ('upper_deck','rear_door','upper_hull','cab_roof','rear_turret_basket') and right-left>16 and bottom-top>12:
+                    for xx in range(left+4,right-4,16):
+                        for yy in range(top+3,min(top+10,bottom-2)):pixel(xx,yy,palette['armor_dark'])
                     for xx in range(left+1,right):
                         offset=3*(bottom*ATLAS+xx)
                         pixels[offset:offset+3]=bytes(max(0,ch-9) for ch in pixels[offset:offset+3])
@@ -236,7 +271,7 @@ def blockbench(name, chassis, rectangles, textures):
         element_id = uid(name+"/part/"+part["name"])
         elements.append({"name": part["name"], "uuid": element_id, "type": "cube", "box_uv": False,
             "from": [x*16, y*16, z*16], "to": [(x+w)*16, (y+h)*16, (z+d)*16],
-            "origin": groups[part["bone"]]["origin"], "rotation": [0, 0, 0],
+            "origin": [(x+w/2)*16,(y+h/2)*16,(z+d/2)*16] if 'rotation' in part else groups[part["bone"]]["origin"], "rotation":part.get('rotation',[0,0,0]),
             "faces": {f: {"uv": coords, "texture": 0} for f, coords in faces_uv(part, rectangles[(name, part["name"])]).items()}})
         groups[part["bone"]]["children"].append(element_id)
     for anchor_name, anchor in chassis["anchors"].items():
@@ -258,8 +293,10 @@ def blockbench(name, chassis, rectangles, textures):
 def outputs(source):
     validate(source)
     source_hash = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
-    rects = layout(source)
-    textures = {f: atlas(source, rects, f) for f in source["palettes"]}
+    from vehicle_exteriors import variants
+    authored={"chassis":{**source["chassis"],**variants(source)}, "palettes":source["palettes"]}
+    rects = layout(authored)
+    textures = {f: atlas(authored, rects, f) for f in source["palettes"]}
     generated = {}
     runtime = {"schemaVersion": 1, "source": "art/military-vehicles/vehicle-authoring.json", "sourceSha256": source_hash,
         "coordinateSystem": source["coordinateSystem"],
@@ -271,7 +308,7 @@ def outputs(source):
         "textures": {f: "blacklight:textures/entity/military_vehicles_"+f+".png" for f in textures},
         "palettes": source["palettes"], "chassis": {}}
     mounts = {"schemaVersion": 1, "sourceSha256": source_hash, "coordinateSystem": source["coordinateSystem"], "chassis": {}}
-    for name, chassis in source["chassis"].items():
+    for name, chassis in authored["chassis"].items():
         pivots = {b["name"]: b["pivot"] for b in chassis["bones"]}
         bones = []
         for bone in chassis["bones"]:
@@ -284,8 +321,10 @@ def outputs(source):
             box = [round((part["box"][i]-pivot[i])*16, 6) for i in range(3)] + [round(v*16, 6) for v in part["box"][3:]]
             parts.append({"name": part["name"], "parent": part["bone"], "box": box,
                 "uv": rects[(name,part["name"])][:2], "material": part["material"], "weaponOverhang": part.get("weaponOverhang", False)})
+            if 'rotation' in part:parts[-1]['rotation']=part['rotation']
         runtime["chassis"][name] = {"dimensions": chassis["dimensions"], "referenceStatus": chassis["referenceStatus"],
             "bones": bones, "parts": parts, "anchors": chassis["anchors"]}
+        if name not in source["chassis"]:continue
         mounts["chassis"][name] = {"turretPivot": pivots.get("turret_yaw",[0,0,0]), "gunPivot": pivots.get("gun_pitch",[0,0,0]),
             "barrelRadius": chassis["barrelRadius"], "anchors": chassis["anchors"]}
         generated[ART/(name+".bbmodel")] = encoded_json(blockbench(name,chassis,rects,textures))

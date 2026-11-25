@@ -29,6 +29,7 @@ public final class UpgradeScreen extends Screen {
     private String selected="mode";
     private int rail,listX,listWidth,detailX,detailWidth,bottom,listScroll,detailScroll,detailHeight;
     private Button purchase;
+    private Button commandMenu;
     private final TutorialGif gif=new TutorialGif();
     private long selectedAt=System.nanoTime(),pausedAt;
     private boolean paused;
@@ -39,6 +40,8 @@ public final class UpgradeScreen extends Screen {
         listWidth=Math.clamp((width-rail)/3,85,170);detailX=listX+listWidth+10;
         detailWidth=width-detailX-12;bottom=height-31;
         clearWidgets();
+        commandMenu=addRenderableWidget(com.codex.blacklight.client.CommandMenuScreen.entry(this));
+        commandMenu.setX(width-119-commandMenu.getWidth());commandMenu.setY(8);commandMenu.setHeight(20);
         addRenderableWidget(new TutorialButton(width-114,8,78,20,Component.translatable("tutorial.blacklight.configure"),b->minecraft.setScreen(new KeyBindsScreen(this,minecraft.options))));
         addRenderableWidget(new TutorialButton(width-31,8,22,20,Component.literal("×"),b->onClose()));
         purchase=addRenderableWidget(new TutorialButton(detailX,height-25,Math.max(60,detailWidth),20,Component.empty(),b->activate()));
@@ -190,9 +193,10 @@ public final class UpgradeScreen extends Screen {
     @Override public void renderBackground(GuiGraphics g,int x,int y,float partial){}
     @Override public void render(GuiGraphics g,int mx,int my,float partial){
         g.fill(0,0,width,height,BG);g.fill(0,0,rail,height,0xFF0B0C0E);g.fill(0,37,width,38,0xFF74302D);
-        g.fill(10,10,13,27,RED);g.drawString(font,title,20,13,TEXT,false);
+        g.fill(10,10,13,27,RED);g.drawString(font,font.plainSubstrByWidth(title.getString(),Math.max(10,commandMenu.getX()-26)),20,13,TEXT,false);
         var ep=Component.translatable("screen.blacklight.ep_balance",balance());
-        if(width>460)g.drawString(font,ep,width-126-font.width(ep),14,0xFFE6C68A,false);
+        boolean headerBalance=commandMenu.getX()-font.width(ep)-8>font.width(title)+23;
+        if(headerBalance)g.drawString(font,ep,commandMenu.getX()-font.width(ep)-8,14,0xFFE6C68A,false);
         int step=Math.max(14,Math.min(27,(height-54)/Category.values().length)),y=TOP;
         for(var c:Category.values()){
             if(c==category){g.fill(4,y,rail-3,y+step-2,0xFF4A2020);g.fill(4,y,6,y+step-2,RED);}
@@ -216,7 +220,7 @@ public final class UpgradeScreen extends Screen {
             }
             g.disableScissor();bar(g,listX+listWidth-2,TOP,bottom,listScroll,entries.size()*ROW);
             renderDetail(g,mx,my);refreshButton();
-            if(width<=460)g.drawString(font,ep,listX,height-19,0xFFE6C68A,false);
+            if(!headerBalance)g.drawString(font,ep,listX,height-19,0xFFE6C68A,false);
         }
         super.render(g,mx,my,partial);
     }

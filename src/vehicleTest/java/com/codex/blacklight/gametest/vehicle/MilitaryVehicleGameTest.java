@@ -17,6 +17,8 @@ import net.neoforged.neoforge.gametest.*;
 
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class MilitaryVehicleGameTest {
+    // Independent authored chassis dimensions in blocks (the registration itself is under test).
+    static final double TRUCK_WIDTH=2.489, TRUCK_LENGTH=8.023, TRUCK_HEIGHT=3.556, TANK_WIDTH=3.66;
     @GameTest(template="blackwatch_arena",batch="vehicle6",timeoutTicks=100)
     public static void actualMountedSoldierBodyFacesTheTurningVehicle(GameTestHelper h){
         try(var f=new Fixture(h,179000)){
@@ -29,12 +31,12 @@ public final class MilitaryVehicleGameTest {
     @GameTest(template="blackwatch_arena",batch="vehicle6",timeoutTicks=100)
     public static void independentMechanicalIdentityHealthEmptyInventoryAndSave(GameTestHelper h){
         try(var f=new Fixture(h,180000)){
-            double[][] sizes={{2.9,7.5,3.7},{3.3,7,3.3},{4,8,3.4}};int i=0;
+            double[][] sizes={{TRUCK_WIDTH,TRUCK_LENGTH,TRUCK_HEIGHT},{3.33,6.55,3.61},{TANK_WIDTH,7.92,2.37}};int i=0;
             for(var type:List.of(ModEntities.MILITARY_TRUCK.get(),ModEntities.MILITARY_APC.get(),ModEntities.MILITARY_TANK.get(),ModEntities.BLACKWATCH_TRUCK.get(),ModEntities.BLACKWATCH_APC.get(),ModEntities.BLACKWATCH_TANK.get())){
                 var v=type.create(f.level);f.entities.add(v);v.setPos(f.x+.5,81,.5);
                 var size=sizes[i++%3];
-                h.assertTrue(Math.abs(type.getWidth()-size[0])<1e-6&&Math.abs(type.getHeight()-size[2])<1e-6,"installed entity registration retains the literal enlarged width and height: "+type);
-                h.assertTrue(v.definition().width()==size[0]&&v.definition().length()==size[1]&&v.definition().height()==size[2],"installed entity uses the literal enlarged body dimensions: "+type);
+                h.assertTrue(v.definition().width()==size[0]&&v.definition().length()==size[1]&&v.definition().height()==size[2],"installed entity uses the authored body dimensions: "+type);
+                h.assertTrue(Math.abs(type.getWidth()-size[0])<1e-6&&Math.abs(type.getHeight()-size[2])<1e-6,"registered "+type+" width/height expected "+size[0]+"/"+size[2]+" actual "+type.getWidth()+"/"+type.getHeight());
                 h.assertTrue(!(((Entity)v) instanceof LivingEntity),"mechanical chassis must never be a living infection/consume/identity target");
                 h.assertTrue(v.health()==v.maxHealth()&&v.fuelTicks()==0,"new empty chassis has real full HP and zero fuel");
                 for(var ammo:v.definition().ammunitionCapacities().keySet())h.assertTrue(v.inventory().ammunition(ammo)==0,"empty chassis never spawns free ammunition");
@@ -47,14 +49,15 @@ public final class MilitaryVehicleGameTest {
     @GameTest(template="blackwatch_arena",batch="vehicle6",timeoutTicks=100)
     public static void realTruckMovesAlongNineWideRoadAndStopsAtTwoWideDoor(GameTestHelper h){
         try(var f=new Fixture(h,181000)){
-            var v=f.truck();assertClearFixture(h,f,v,"nine-wide road");
-            for(int i=0;i<24;i++)v.moveVehicle(.28,0);
-            h.assertTrue(v.getZ()>6,"actual 7.5-block truck moves on actual nine-wide road");
+            var v=f.truck();v.setPos(f.x+1,81,.5); // centered on the opening [x, x+2]
+            assertClearFixture(h,f,v,"nine-wide road");
+            for(int i=0;i<22;i++)v.moveVehicle(.28,0);
+            h.assertTrue(v.getZ()>6,"actual long truck moves on the nine-wide road");
             h.assertTrue(12-v.getBoundingBox().maxZ>=1,"fixture precondition: the new two-wide door starts at least one block beyond the actual front");
             for(int x=-5;x<=5;x++)if(x<0||x>1)for(int y=81;y<86;y++)f.level.setBlock(new BlockPos(f.x+x,y,12),Blocks.STONE.defaultBlockState(),2);
             assertClearFixture(h,f,v,"two-wide door");
             for(int i=0;i<40;i++)v.moveVehicle(.28,0);
-            h.assertTrue(v.getBoundingBox().maxZ<=12.001&&v.getZ()<9,"full long hull cannot pass the actual two-block door");
+            h.assertTrue(v.getBoundingBox().maxZ>11.8&&v.getBoundingBox().maxZ<=12.001&&v.getZ()<9,"full long hull reaches but cannot pass the actual two-block door");
             h.assertTrue(f.level.noCollision(v,v.getBoundingBox()),"stopped actual truck never penetrates the door wall");
         }h.succeed();
     }
@@ -79,7 +82,7 @@ public final class MilitaryVehicleGameTest {
     public static void realTruckClimbsOneStepAndRefusesThreeDeepPit(GameTestHelper h){
         try(var f=new Fixture(h,182000)){
             var v=f.truck();
-            h.assertTrue(v.getZ()==.5&&Math.abs(v.getBoundingBox().maxZ-4.25)<1e-9,"fixture precondition: the 7.5-block truck really starts with its front at z=4.25");
+            h.assertTrue(v.getZ()==.5&&Math.abs(v.getBoundingBox().maxZ-(.5+TRUCK_LENGTH/2))<1e-9,"fixture precondition: the truck starts at z=.5 with its full authored length");
             int stepStart=(int)Math.ceil(v.getBoundingBox().maxZ+1),pitStart=stepStart+10;
             h.assertTrue(stepStart==6&&pitStart==16,"fixture precondition: enlarged step and pit retain their independently planned positions");
             for(int x=-5;x<=5;x++)for(int z=stepStart;z<pitStart;z++)f.level.setBlock(new BlockPos(f.x+x,81,z),Blocks.STONE.defaultBlockState(),2);
@@ -180,7 +183,7 @@ public final class MilitaryVehicleGameTest {
         try(var f=new Fixture(h,187000)){
             int unknown=3;while(unknown<32&&f.level.getChunkSource().getChunkNow(f.x>>4,unknown)!=null)unknown++;
             h.assertTrue(unknown<32,"fixture has an actually unknown neighboring full chunk");int edge=unknown*16;
-            for(int dx=-4;dx<=4;dx++)for(int z=edge-10;z<edge;z++){
+            for(int dx=-4;dx<=4;dx++)for(int z=edge-12;z<edge;z++){
                 h.assertTrue(f.level.getChunkSource().getChunkNow((f.x+dx)>>4,z>>4)!=null,"fixture only edits already loaded cells");
                 var known=f.level.getChunkSource().getChunkNow((f.x+dx)>>4,z>>4);
                 known.setBlockState(new BlockPos(f.x+dx,80,z),Blocks.STONE.defaultBlockState(),false);for(int y=81;y<87;y++)known.setBlockState(new BlockPos(f.x+dx,y,z),Blocks.AIR.defaultBlockState(),false);
@@ -192,7 +195,8 @@ public final class MilitaryVehicleGameTest {
             h.assertTrue(grazingResult==com.codex.blacklight.military.vehicle.VehicleKinematics.StopReason.UNKNOWN_CHUNK&&f.level.getChunkSource().getChunkNow(f.x>>4,unknown)==null&&f.level.getChunkSource().getLoadedChunksCount()==edgeChunks,
                 "edge preflight must cover exactly the cells it will query without loading: result="+grazingResult+" unknown="+(f.level.getChunkSource().getChunkNow(f.x>>4,unknown)==null)+" chunksBefore="+edgeChunks+" chunksAfter="+f.level.getChunkSource().getLoadedChunksCount());
             v.setPos(f.x+.5,81,edge-6);
-            h.assertTrue(Math.abs(v.getBoundingBox().minZ-(edge-9.75))<1e-9&&Math.abs(v.getBoundingBox().maxZ-(edge-2.25))<1e-9,"fixture precondition: the enlarged hull starts wholly on the ten-block known approach with query padding");
+            h.assertTrue(Math.abs(v.getBoundingBox().minZ-(edge-6-TRUCK_LENGTH/2))<1e-9&&Math.abs(v.getBoundingBox().maxZ-(edge-6+TRUCK_LENGTH/2))<1e-9
+                    &&v.getBoundingBox().minZ>=edge-11&&v.getBoundingBox().maxZ<=edge-1,"fixture precondition: the full hull starts on the twelve-block known approach with at least one block of query padding at both ends");
             assertClearFixture(h,f,v,"unknown-neighbor approach");double startZ=v.getZ();int chunks=f.level.getChunkSource().getLoadedChunksCount();
             com.codex.blacklight.military.vehicle.VehicleKinematics.MoveResult result=null;for(int i=0;i<12;i++)result=v.moveVehicle(.28,0);
             h.assertTrue(result.reason()==com.codex.blacklight.military.vehicle.VehicleKinematics.StopReason.UNKNOWN_CHUNK,"unknown actual neighbor is reported as a conservative stop: result="+result+" position="+v.position()+" box="+v.getBoundingBox()+" edge="+edge+" unknown="+(f.level.getChunkSource().getChunkNow(f.x>>4,unknown)==null)+" chunksBefore="+chunks+" chunksAfter="+f.level.getChunkSource().getLoadedChunksCount());

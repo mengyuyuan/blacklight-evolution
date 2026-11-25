@@ -42,7 +42,7 @@ public final class BuildingOccupation {
         colony.lastOccupationTick = now;
         if (!colony.autonomous || colony.dead || colony.assimilating || colony.brooding
                 || !BuildingInfectionConfig.AUTONOMOUS.get() || !BuildingInfectionConfig.ENABLED.get()
-                || !WorldOutbreakSystem.active(level) || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
+                || !(WorldOutbreakSystem.active(level)||com.codex.blacklight.city.CrisisDistrict.sandboxEcology(level)) || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
                 || !level.hasChunkAt(colony.origin) || !level.isPositionEntityTicking(colony.origin)
                 || !BuildingInfectionSystem.allowedSite(level, colony.origin)) return;
         var root = level.getBlockState(colony.origin);

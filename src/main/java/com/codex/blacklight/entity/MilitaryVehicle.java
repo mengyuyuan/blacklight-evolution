@@ -44,6 +44,22 @@ public final class MilitaryVehicle extends Entity {
     private boolean destroyed;
     private long destructionEpoch;
     private float mechanicalHealth;
+    private FieldEquipment fieldEquipment=FieldEquipment.NONE;
+    private int serviceStock;
+    public FieldEquipment fieldEquipment(){return level().isClientSide?FieldEquipment.from(entityData.get(STATE).getInt("FieldEquipment")):fieldEquipment;}
+    private final FieldEquipment factoryEquipment;
+    public boolean fixedEquipment(){return factoryEquipment!=FieldEquipment.NONE;}
+    public boolean emplacement(){var type=getType();return type==com.codex.blacklight.registry.ModEntities.MILITARY_FIELD_GUN.get()||type==com.codex.blacklight.registry.ModEntities.WATCH_FIELD_GUN.get()||type==com.codex.blacklight.registry.ModEntities.MILITARY_FLAK.get()||type==com.codex.blacklight.registry.ModEntities.WATCH_FLAK.get();}
+    public int serviceStock(){
+        if(fieldEquipment().armed())return inventory().ammunition(fieldEquipment()==FieldEquipment.AIR_DEFENCE?"autocannon_round":"tank_he_shell");
+        return level().isClientSide?entityData.get(STATE).getInt("ServiceStock"):serviceStock;
+    }
+    public void fitEquipment(FieldEquipment module){if(!level().isClientSide&&!fixedEquipment()&&serviceStock==0){fieldEquipment=module;syncVehicleState();}}
+    public int loadServiceStock(int count){
+        if(level().isClientSide||fieldEquipment==FieldEquipment.NONE||fieldEquipment.armed())return 0;
+        int accepted=Math.clamp(count,0,FieldEquipment.CAPACITY-serviceStock);
+        serviceStock+=accepted;if(accepted>0)syncVehicleState();return accepted;
+    }
     private float turretYaw;
     private float gunPitch;
     private String nativeOrigin = "";
@@ -54,8 +70,8 @@ public final class MilitaryVehicle extends Entity {
     private long driveAt=Long.MIN_VALUE;
     private float driveLoad;
     /** This mod's vehicles are fuel-free; dormant fuel inventory must not mute engines. */
-    public boolean engineRunning(){return level().isClientSide?entityData.get(STATE).getBoolean("EngineRunning"):
-            !destroyed&&!isRemoved()&&mechanicalHealth>0&&!controlLocked()&&crewOperational(occupant(VehicleDefinition.Job.DRIVER));}
+    public boolean engineRunning(){return !emplacement()&&(level().isClientSide?entityData.get(STATE).getBoolean("EngineRunning"):
+            !destroyed&&!isRemoved()&&mechanicalHealth>0&&!controlLocked()&&crewOperational(occupant(VehicleDefinition.Job.DRIVER)));}
     public float driveLoad(){return level().isClientSide?entityData.get(STATE).getFloat("DriveLoad"):
             driveAt!=Long.MIN_VALUE&&level().getGameTime()-driveAt<=1?driveLoad:0;}
     public void recordDrive(double distance,float yaw){if(level().isClientSide)return;driveAt=level().getGameTime();driveLoad=VehicleAudioState.load(distance,yaw,definition.maxSpeed());}
@@ -70,7 +86,11 @@ public final class MilitaryVehicle extends Entity {
     private VehicleKinematics.StopReason stopReason = VehicleKinematics.StopReason.NONE;
 
     public MilitaryVehicle(EntityType<? extends MilitaryVehicle> type, Level level, String chassis, MilitaryFaction faction) {
+        this(type,level,chassis,faction,FieldEquipment.NONE);
+    }
+    public MilitaryVehicle(EntityType<? extends MilitaryVehicle> type, Level level, String chassis, MilitaryFaction faction,FieldEquipment factory) {
         super(type, level);
+        factoryEquipment=fieldEquipment=factory;
         definition = CATALOG.require(chassis);
         this.faction = Objects.requireNonNull(faction);
         inventory = new VehicleInventory(definition);
@@ -296,6 +316,8 @@ public final class MilitaryVehicle extends Entity {
         if (hand != InteractionHand.MAIN_HAND || destroyed || player.distanceToSqr(this) > 36) return InteractionResult.PASS;
         if (player.getItemInHand(hand).getItem() instanceof com.codex.blacklight.firearms.FirearmItem) return InteractionResult.PASS;
         if (level().isClientSide) return InteractionResult.SUCCESS;
+        var service=FieldEquipment.use(player,this,player.getItemInHand(hand));
+        if(service!=InteractionResult.PASS)return service;
         var supply=com.codex.blacklight.military.vehicle.VehicleRegistry.supply(player,this,hand);
         if(supply!=InteractionResult.PASS)return supply;
         if(player instanceof ServerPlayer server && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
@@ -303,7 +325,7 @@ public final class MilitaryVehicle extends Entity {
         return player.startRiding(this) ? InteractionResult.CONSUME : InteractionResult.PASS;
     }
     /** Trusted server movement primitive used by actual AI and terrain QA; never accepts a client position. */
-    public VehicleKinematics.MoveResult moveVehicle(double distance, float yawDelta) { if(controlLocked())return new VehicleKinematics.MoveResult(0,0,VehicleKinematics.StopReason.BLOCKED); return VehicleKinematics.advance(this, distance, yawDelta); }
+    public VehicleKinematics.MoveResult moveVehicle(double distance, float yawDelta) { if(emplacement()||controlLocked())return new VehicleKinematics.MoveResult(0,0,VehicleKinematics.StopReason.BLOCKED); return VehicleKinematics.advance(this, distance, yawDelta); }
     @Override public void tick() {
         super.tick();
         if (level().isClientSide) { setBoundingBox(makeBoundingBox()); updateHullPart(); return; }
@@ -317,6 +339,9 @@ public final class MilitaryVehicle extends Entity {
         if (mechanicalHealth <= 0) { destroyOnce(); return; }
         reconcileCrew();
         if(controlLocked()){setDeltaMovement(Vec3.ZERO);syncVehicleState();return;}
+        if(serviceStock>0 && tickCount%40==0 && driveLoad()==0 && fieldEquipment.service((net.minecraft.server.level.ServerLevel)level(),this)){
+            serviceStock--;syncVehicleState();
+        }
         Entity driver = occupant(VehicleDefinition.Job.DRIVER);
         if (driver instanceof ServerPlayer player && crewOperational(player)) {
             var input = controlState(player);
@@ -324,6 +349,7 @@ public final class MilitaryVehicle extends Entity {
             else setDeltaMovement(Vec3.ZERO);
         } else setDeltaMovement(Vec3.ZERO);
         Entity operator = weaponOperator();
+        if((emplacement()||getPersistentData().hasUUID("BlacklightBatteryPost"))&&operator instanceof MilitarySoldier&&tickCount%4==0)VehicleThreatBridge.find(this).ifPresent(t->VehicleThreatBridge.engage(this,t));
         if (operator instanceof ServerPlayer player && crewOperational(player) && !definition.weapons().isEmpty()) {
             var input = controlState(player);
             // Body steering cannot aim the gun instantaneously. Every turret/pitch transition is swept.
@@ -378,7 +404,10 @@ public final class MilitaryVehicle extends Entity {
         }
         mechanicalHealth = Math.max(0, mechanicalHealth-amount); markHurt(); lastHurt=level().getGameTime();
         hitFeedback(source,amount,contact,incoming,kind);
-        if (mechanicalHealth == 0) destroyOnce(); else syncVehicleState();
+        if (mechanicalHealth == 0) {
+            com.codex.blacklight.city.ConvoyChapter.destroyedBy(this,source.getEntity());
+            destroyOnce();
+        } else syncVehicleState();
         return true;
     }
     private long lastHurt=-100;
@@ -453,6 +482,7 @@ public final class MilitaryVehicle extends Entity {
     public void syncVehicleState() {
         if (definition == null || level().isClientSide) return;
         var tag=new CompoundTag();tag.putLong("PrimaryShot",primaryShot);tag.putLong("SecondaryShot",secondaryShot);tag.putFloat("Health",mechanicalHealth);tag.putLong("HurtAt",lastHurt);tag.putFloat("TurretYaw",turretYaw);tag.putFloat("GunPitch",gunPitch);
+        if(fieldEquipment!=FieldEquipment.NONE){tag.putInt("FieldEquipment",fieldEquipment.ordinal());tag.putInt("ServiceStock",serviceStock);}
         tag.putString("ShotWeapon",lastPrimaryWeapon);tag.putLong("ImpactAt",impactAt);tag.putFloat("ImpactStrength",impactStrength);
         tag.putFloat("ImpactX",(float)impactPush.x);tag.putFloat("ImpactY",(float)impactPush.y);tag.putFloat("ImpactZ",(float)impactPush.z);
         tag.putFloat("ImpactLeverX",(float)impactLever.x);tag.putFloat("ImpactLeverZ",(float)impactLever.z);
@@ -478,6 +508,7 @@ public final class MilitaryVehicle extends Entity {
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         tag.put("VehicleDents",VehicleDeformation.write(dents));
         tag.putBoolean("VehicleDestructionCommitted",destroyed);
+        if(fieldEquipment!=FieldEquipment.NONE){tag.putInt("FieldEquipment",fieldEquipment.ordinal());tag.putInt("ServiceStock",serviceStock);}
         tag.putInt("VehicleSchemaVersion",1);tag.putString("VehicleChassis",chassisId());tag.putString("VehicleFaction",faction.id());tag.putFloat("VehicleHealth",mechanicalHealth);
         if(playerOwner!=null)tag.putUUID("VehiclePlayerOwner",playerOwner);
         tag.putFloat("VehicleTurretYaw",turretYaw);tag.putFloat("VehicleGunPitch",gunPitch);tag.putString("VehicleSelectedPrimary",selectedPrimary);tag.put("VehicleInventory",writeInventory());
@@ -488,6 +519,10 @@ public final class MilitaryVehicle extends Entity {
         // A same-object load replaces the old destruction transaction, including
         // loads invoked by dismount, sound or damage callbacks.
         destructionEpoch++;
+        fieldEquipment=fixedEquipment()?factoryEquipment:FieldEquipment.from(tag.getInt("FieldEquipment"));
+        // Old save slot 4 was fitted to tanks. Its modern replacement must match that original hull.
+        if(fieldEquipment.armed())fieldEquipment=chassisId().equals("apc")?FieldEquipment.AIR_DEFENCE:FieldEquipment.HOWITZER;
+        serviceStock=fieldEquipment==FieldEquipment.NONE||fieldEquipment.armed()?0:Math.clamp(tag.getInt("ServiceStock"),0,FieldEquipment.CAPACITY);
         // Vanilla supplies no owned vehicle fields for an ordinary new /summon.
         // Any partial vehicle record still takes the strict schema path below.
         if(tag.getAllKeys().stream().noneMatch(key->key.startsWith("Vehicle"))){

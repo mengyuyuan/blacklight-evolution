@@ -1,0 +1,230 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.mixin.client.PrototypeCameraAccess;
+import com.codex.blacklight.network.SwarmCommandPayload;
+import com.codex.blacklight.network.SwarmStatePayload;
+import com.codex.blacklight.network.SwarmCampaignStatePayload;
+import com.mojang.blaze3d.platform.InputConstants;
+import java.util.List;
+import net.minecraft.client.Camera;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.lwjgl.glfw.GLFW;
+
+@EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
+public final class ClientSwarmCommands {
+    static final KeyMapping PANEL = binding("swarm_command", GLFW.GLFW_KEY_SEMICOLON);
+    static final KeyMapping RECALL = binding("swarm_recall", GLFW.GLFW_KEY_APOSTROPHE);
+    static final KeyMapping FOCUS = binding("swarm_focus", GLFW.GLFW_KEY_COMMA);
+    static final KeyMapping ARMY=binding("army_desk",GLFW.GLFW_KEY_LEFT_BRACKET);
+    static final KeyMapping ATLAS=binding("city_atlas",GLFW.GLFW_KEY_RIGHT_BRACKET);
+    static final KeyMapping RETURN_TO_BODY=binding("command_return",GLFW.GLFW_KEY_END);
+    static final KeyMapping NEXT_SQUAD=binding("swarm_next",GLFW.GLFW_KEY_BACKSLASH);
+    static int group = 1;
+    private static Object lastLevel;
+    private static int requestedFocus=-1, markedTarget=-1, markUntil;
+    private static List<Integer> responders=List.of();
+    private static boolean chooseSquad;
+
+    private ClientSwarmCommands() {}
+    public static void sandbox(com.codex.blacklight.network.SandboxBoard b){
+        var mc=Minecraft.getInstance();
+        if(b.state().equals("stage")&&mc.screen instanceof CrisisLaunchScreen s)s.current(b.stage(),b.at());
+        if(b.state().equals("locate")&&canCommand(mc))mc.setScreen(new FieldDeskScreen(cityDesk(mc),null,b.at(),null));
+    }
+
+    private static KeyMapping binding(String name, int key) {
+        return new KeyMapping("key.blacklight." + name, InputConstants.Type.KEYSYM, key, "key.categories.blacklight");
+    }
+
+    @SubscribeEvent public static void register(RegisterKeyMappingsEvent event) {
+        event.register(PANEL);
+        event.register(RECALL);
+        event.register(FOCUS);
+        event.register(ARMY);event.register(ATLAS);
+        event.register(RETURN_TO_BODY);
+        event.register(NEXT_SQUAD);
+    }
+
+    @SubscribeEvent public static void returnToBody(ScreenEvent.KeyPressed.Pre event){
+        if(!RETURN_TO_BODY.matches(event.getKeyCode(),event.getScanCode()))return;
+        var screen=event.getScreen();
+        if(screen instanceof CommandBoardScreen||screen instanceof MindCommandScreen||screen instanceof MusterScreen
+                ||screen instanceof FieldDeskScreen||screen instanceof SwarmCommandScreen){
+            event.setCanceled(true);
+            Minecraft.getInstance().setScreen(null);
+        }
+    }
+
+    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
+        var mc = Minecraft.getInstance();
+        if (lastLevel != mc.level) {
+            group = 1;chooseSquad=false;
+            requestedFocus=markedTarget=-1;responders=List.of();
+            lastLevel = mc.level;
+        }
+        while (PANEL.consumeClick()) {
+            if (mc.screen == null && canCommand(mc)) mc.setScreen(new MindCommandScreen(null));
+        }
+        while(ARMY.consumeClick())if(mc.screen==null&&canCommand(mc)){
+            if(com.codex.blacklight.city.CommandAccess.wearingOfficer(mc.player))mc.setScreen(new FieldDeskScreen(SwarmReservePanel.Desk.ARMY,null,null,null));
+            else mc.player.displayClientMessage(CommandDesk.txt("officer_required"),true);
+        }
+        while(ATLAS.consumeClick())if(mc.screen==null&&canCommand(mc)){
+            if(net.minecraft.client.gui.screens.Screen.hasShiftDown())mc.player.connection.sendCommand("blacklightcity crisis watch locate");
+            else mc.setScreen(new FieldDeskScreen(cityDesk(mc),null,null,null));}
+        while(NEXT_SQUAD.consumeClick())if(mc.screen==null&&canCommand(mc)){
+            chooseSquad=true;
+            SwarmCommandPayload.send("status",group,-1,null,List.of());
+        }
+        while (RECALL.consumeClick()) {
+            if (mc.screen == null && canCommand(mc)) {
+                requestedFocus=markedTarget=-1;responders=List.of();
+                SwarmCommandPayload.send("follow", group, -1, null, List.of());
+            }
+        }
+        while (FOCUS.consumeClick()) if (mc.screen == null && canCommand(mc)) {
+            var locked = ClientTargetLock.target();
+            var camera=mc.gameRenderer.getMainCamera();
+            int target = locked != null ? locked.getId() : aim(mc,camera.getPosition(),Vec3.directionFromRotation(camera.getXRot(),camera.getYRot()),64).entity();
+            requestedFocus=target;markedTarget=-1;responders=List.of();markUntil=mc.player.tickCount+40;
+            SwarmCommandPayload.send("focus", group, target, null, List.of());
+        }
+    }
+
+    static SwarmReservePanel.Desk cityDesk(Minecraft mc){
+        return com.codex.blacklight.city.CommandAccess.wearingOfficer(mc.player)?SwarmReservePanel.Desk.MILITARY_CITY:SwarmReservePanel.Desk.CITY;
+    }
+    static boolean canCommand(Minecraft mc) {
+        return mc.level != null && mc.player != null && mc.getConnection() != null
+                && mc.player.isAlive() && !mc.player.isPassenger() && mc.getCameraEntity() == mc.player;
+    }
+
+    public static void accept(SwarmStatePayload payload) {
+        if(chooseSquad){
+            chooseSquad=false;
+            var player=Minecraft.getInstance().player;
+            if(player!=null&&payload.active()&&Minecraft.getInstance().screen==null){
+                int[] counts=new int[4];
+                for(var member:payload.members())if(member.group()>=1&&member.group()<=4)counts[member.group()-1]++;
+                for(int i=1;i<=4;i++){
+                    int next=(group-1+i)%4;
+                    if(counts[next]>0){group=next+1;break;}
+                }
+                requestedFocus=markedTarget=-1;responders=List.of();
+                player.displayClientMessage(CommandDesk.txt("field_squad",group,counts[group-1]),true);
+            }
+        }
+        if(requestedFocus>=0){
+            var player=Minecraft.getInstance().player;
+            if(player!=null&&player.tickCount<markUntil){
+                responders=payload.members().stream().filter(m->m.group()==group&&m.targetId()==requestedFocus&&"attack".equals(m.order())).map(SwarmStatePayload.Member::entityId).toList();
+                if(!responders.isEmpty())markedTarget=requestedFocus;
+            }
+            requestedFocus=-1;
+        }
+        if (payload.active() && payload.tier() == 0) group = 1;
+        if (Minecraft.getInstance().screen instanceof SwarmCommandScreen screen) screen.update(payload);
+        if(Minecraft.getInstance().screen instanceof MindCommandScreen network)network.update(payload);
+    }
+
+    static List<Integer> responders(int tick){return tick<markUntil?responders:List.of();}
+    static int markedTarget(){return markedTarget;}
+
+    public static void acceptReserve(SwarmCampaignStatePayload payload) {
+        if (Minecraft.getInstance().screen instanceof SwarmCommandScreen screen) screen.updateReserve(payload);
+        if(Minecraft.getInstance().screen instanceof FieldDeskScreen desk)desk.update(payload);
+    }
+    public static void acceptBook(com.codex.blacklight.network.FormationBook book){
+        if(Minecraft.getInstance().screen instanceof FieldDeskScreen desk)desk.updateBook(book);
+    }
+    public static void acceptMind(com.codex.blacklight.network.MindWeb web){
+        if(Minecraft.getInstance().screen instanceof MindCommandScreen screen)screen.update(web);
+    }
+
+    record Aim(int entity, BlockPos ground) {
+        Component label(Minecraft mc) {
+            var target = mc.level == null ? null : mc.level.getEntity(entity);
+            if (target != null) return target.getDisplayName();
+            if (ground != null) return Component.literal(ground.toShortString());
+            return Component.translatable("screen.blacklight.swarm.no_target");
+        }
+    }
+
+    static Aim bodyAim(Minecraft mc) {
+        if (mc.hitResult instanceof EntityHitResult hit) return new Aim(hit.getEntity().getId(), null);
+        if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+            return new Aim(-1, hit.getBlockPos().relative(hit.getDirection()));
+        }
+        return aim(mc, mc.player.getEyePosition(), mc.player.getLookAngle(), 48);
+    }
+
+    static Aim aim(Minecraft mc, Vec3 from, Vec3 direction, double range) {
+        var end = from.add(direction.scale(range));
+        var block = mc.level.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+        var to = block.getLocation();
+        var hit = ProjectileUtil.getEntityHitResult(mc.player, from, to, new AABB(from, to).inflate(1),
+                entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable() && !entity.isSpectator(),
+                from.distanceToSqr(to));
+        if (hit != null) return new Aim(hit.getEntity().getId(), null);
+        return new Aim(-1, block.getType() == HitResult.Type.BLOCK ? block.getBlockPos().relative(block.getDirection()) : null);
+    }
+
+    public static boolean tactical() {
+        var mc = Minecraft.getInstance();
+        return mc.screen instanceof SwarmCommandScreen screen && screen.tactical() && canCommand(mc);
+    }
+
+    public static void placeCamera(Camera camera, float partial) {
+        var mc = Minecraft.getInstance();
+        var screen = (SwarmCommandScreen) mc.screen;
+        float yaw = mc.player.getViewYRot(partial);
+        float pitch = 62;
+        var pivot = mc.player.getPosition(partial).add(0, mc.player.getEyeHeight(), 0).add(screen.pan(partial));
+        var access = (PrototypeCameraAccess) camera;
+        access.blacklight$setPosition(pivot);
+        access.blacklight$setRotation(yaw, pitch, 0);
+        access.blacklight$move(-access.blacklight$getMaxZoom(screen.distance()), 0, 0);
+    }
+
+    @SubscribeEvent public static void capture(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL
+                && Minecraft.getInstance().screen instanceof SwarmCommandScreen screen && screen.tactical()) {
+            screen.capture(event);
+        }
+    }
+
+    @SubscribeEvent public static void hand(RenderHandEvent event) {
+        if (tactical()) event.setCanceled(true);
+    }
+
+    @SubscribeEvent public static void fieldHud(RenderGuiLayerEvent.Pre event) {
+        if (!tactical()) return;
+        var layer = event.getName();
+        if (layer.equals(VanillaGuiLayers.CROSSHAIR) || layer.equals(VanillaGuiLayers.HOTBAR)
+                || layer.equals(VanillaGuiLayers.EXPERIENCE_BAR) || layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
+                || layer.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) || layer.equals(VanillaGuiLayers.EFFECTS)) {
+            event.setCanceled(true);
+        }
+    }
+}

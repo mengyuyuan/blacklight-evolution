@@ -36,6 +36,19 @@ public final class GunplayVisuals {
     private static int count;
     private static double kickAt=-1000,kickStrength;
     public static long received(){return received;}
+    @SubscribeEvent public static void afterimage(net.neoforged.neoforge.client.event.RenderGuiEvent.Pre e){
+        var mc=Minecraft.getInstance();if(mc.player==null||world==null||world!=mc.level||mc.screen!=null)return;
+        double intensity=0,now=world.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);
+        for(var fx:ACTIVE){
+            var p=fx.data;if(p.event()!=1||p.weapon()!=GunplayEffects.weapon(com.codex.blacklight.firearms.WeaponCatalog.THERMOBARIC))continue;
+            double age=now-fx.at;if(age<0||age>=23)continue;
+            double distance=mc.gameRenderer.getMainCamera().getPosition().distanceTo(new Vec3(p.x(),p.y(),p.z()));
+            double envelope=Math.min(1,(age+1)/3)*(1-age/23);
+            intensity=Math.max(intensity,(1-Math.clamp(distance/50,0,1))*envelope);
+        }
+        int alpha=(int)(156*intensity*mc.options.screenEffectScale().get());if(alpha<=0)return;
+        var g=e.getGuiGraphics();g.fillGradient(0,0,g.guiWidth(),g.guiHeight(),alpha<<24|0xffbb74,(alpha*4/5)<<24|0xca6344);
+    }
     public static void accept(GunplayFeedbackPayload p){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||!p.valid())return;
         if(world!=mc.level){ACTIVE.clear();world=mc.level;window=-1;kickAt=-1000;}
@@ -128,6 +141,13 @@ public final class GunplayVisuals {
         }
     }
     private static void explosion(PoseStack pose,VertexConsumer out,Vec3 at,GunplayFeedbackPayload p,double age){
+        if(p.weapon()==GunplayEffects.weapon(com.codex.blacklight.firearms.WeaponCatalog.THERMOBARIC)&&age<18){
+            double front=p.size()*(.2+1.45*Math.sin(Math.min(1,age/16)*Math.PI*.5)),fade=1-age/18;
+            for(int i=0;i<28;i++){
+                double a=2*Math.PI*i/28,b=2*Math.PI*(i+1)/28;
+                GunplayGeometry.rod(pose,out,at.add(front*Math.cos(a),.35+age*.035,front*Math.sin(a)),at.add(front*Math.cos(b),.35+age*.035,front*Math.sin(b)),.04+.09*fade,.04+.09*fade,GunplayGeometry.alpha(0xffb66a,.85*fade),LightTexture.FULL_BRIGHT);
+            }
+        }
         boolean hellfire=p.weapon()==13,rapid=p.weapon()==14;double radius=Math.max(.5,p.size()),t=age/20,fade=Math.max(0,1-age/(hellfire?60:rapid?20:24));boolean infected=p.weapon()==7;
         var normal=new Vec3(p.nx(),p.ny(),p.nz()).normalize();if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
         var side=normal.cross(new Vec3(0,1,0));if(side.lengthSqr()<.01)side=new Vec3(1,0,0);side=side.normalize();var up=normal.cross(side);

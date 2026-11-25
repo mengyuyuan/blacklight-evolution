@@ -20,7 +20,28 @@ public final class ModNetwork {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         // Configurable ecology, consume variants and military payloads share one negotiated layout.
-        event.registrar("standalone-89-torso-air-cannon")
+        event.registrar("standalone-119-sandbox")
+                .playToClient(SandboxBoard.TYPE,SandboxBoard.CODEC,(p,c)->c.enqueueWork(()->com.codex.blacklight.client.ClientSwarmCommands.sandbox(p)))
+                .playToServer(MindWeb.Query.TYPE,MindWeb.Query.CODEC,(payload,ctx)->ctx.enqueueWork(()->{
+                    if(ctx.player() instanceof ServerPlayer p)PacketDistributor.sendToPlayer(p,com.codex.blacklight.city.InfectedIntelligence.listen(p));}))
+                .playToClient(MindWeb.TYPE,MindWeb.CODEC,(payload,ctx)->ctx.enqueueWork(()->com.codex.blacklight.client.ClientSwarmCommands.acceptMind(payload)))
+                .playToServer(FormationBook.Query.TYPE,FormationBook.Query.CODEC,(payload,ctx)->ctx.enqueueWork(()->{
+                    if(ctx.player() instanceof ServerPlayer p)com.codex.blacklight.city.FormationDesk.handle(p,payload);}))
+                .playToClient(FormationBook.TYPE,FormationBook.CODEC,(payload,ctx)->ctx.enqueueWork(()->com.codex.blacklight.client.ClientSwarmCommands.acceptBook(payload)))
+                .playToClient(SoldierFilePayload.TYPE,SoldierFilePayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.SoldierFileScreen.open(payload)))
+                .playToClient(HordeVistaPayload.TYPE,HordeVistaPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.HordeVista.accept(payload)))
+                .playToServer(SwarmCampaignRequestPayload.TYPE, SwarmCampaignRequestPayload.STREAM_CODEC, (payload, context) ->
+                        context.enqueueWork(() -> {
+                            if (context.player() instanceof ServerPlayer player) payload.handle(player);
+                        }))
+                .playToClient(SwarmCampaignStatePayload.TYPE, SwarmCampaignStatePayload.STREAM_CODEC, (payload, context) ->
+                        context.enqueueWork(() -> com.codex.blacklight.client.ClientSwarmCommands.acceptReserve(payload)))
+                .playToServer(SwarmCommandPayload.TYPE, SwarmCommandPayload.STREAM_CODEC, (payload, context) ->
+                        context.enqueueWork(() -> {
+                            if (context.player() instanceof ServerPlayer player) payload.handle(player);
+                        }))
+                .playToClient(SwarmStatePayload.TYPE, SwarmStatePayload.STREAM_CODEC, (payload, context) ->
+                        context.enqueueWork(() -> com.codex.blacklight.client.ClientSwarmCommands.accept(payload)))
                 .playToClient(ContactEffectsPayload.TYPE,ContactEffectsPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.ContactEffectsPresentation.accept(payload)))
                 .playToServer(ContextActionPayload.TYPE,ContextActionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player)com.codex.blacklight.combat.ContextActionSystem.request(player);}))
                 .playToClient(RagdollImpactPayload.TYPE,RagdollImpactPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.animation.ImpactRagdoll.accept(payload)))
@@ -197,4 +218,3 @@ public final class ModNetwork {
         player.syncData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
     }
 }
-

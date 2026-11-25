@@ -56,9 +56,27 @@ public abstract class MilitarySoldier extends Monster {
     private static final EntityDataAccessor<Long> MELEE_STARTED=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Integer> RANK=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> EQUIPPED=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> CANOPY=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.BOOLEAN);
+    public boolean underCanopy(){return entityData.get(CANOPY);}
+    private static final EntityDataAccessor<Integer> CIVIC_UNIFORM=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.INT);
+    public int civicUniform(){return entityData.get(CIVIC_UNIFORM);}
+    public void setCivicUniform(int duty){entityData.set(CIVIC_UNIFORM,Math.clamp(duty,0,3));}
+    public void openCanopy(){entityData.set(CANOPY,true);fallDistance=0;suspendTactics();}
+    public boolean issueCrewKit(String assignment){
+        return initializeLoadout(MilitaryLoadoutProfile.forDuty(MilitaryLoadoutProfile.Duty.CARBINE),assignment);
+    }
     private static final EntityDataAccessor<Integer> COMMAND_ROLE=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.INT);
     private final MilitaryRole entityDefaultRole;
     private final MilitaryCover cover=new MilitaryCover(this);
+    private SoldierTemper temper;
+    public SoldierTemper temper(){if(temper==null)temper=SoldierTemper.issue(getUUID(),faction());return temper;}
+    @Override protected net.minecraft.world.InteractionResult mobInteract(Player p,net.minecraft.world.InteractionHand hand){
+        if(hand!=net.minecraft.world.InteractionHand.MAIN_HAND||!p.isShiftKeyDown()||!p.getMainHandItem().isEmpty()||p.isSpectator())
+            return super.mobInteract(p,hand);
+        if(p instanceof net.minecraft.server.level.ServerPlayer viewer&&p.distanceToSqr(this)<=36&&p.hasLineOfSight(this))
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(viewer,com.codex.blacklight.network.SoldierFilePayload.of(this,reloadingWeapon()));
+        return net.minecraft.world.InteractionResult.sidedSuccess(level().isClientSide);
+    }
     public MilitaryCover cover(){return cover;}
     public MilitaryRole commandRole(){int ordinal=entityData.get(COMMAND_ROLE);return ordinal>=0&&ordinal<MilitaryRole.values().length?MilitaryRole.values()[ordinal]:MilitaryRole.TROOPER;}
     /** Identity changes neither reissue equipment nor change finite ammunition. */
@@ -231,7 +249,7 @@ public abstract class MilitarySoldier extends Monster {
     public int phase(){return entityData.get(PHASE);}
     /** Separate bank sampling permits deterministic actor fixtures without bypassing geometry. */
     protected double firingPostureSample(){return getRandom().nextDouble();}
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(PHASE,0);builder.define(GUN_AIM_YAW,Float.NaN);builder.define(MELEE_STARTED,-1L);builder.define(RADIO_STARTED,-1L);builder.define(HIT_STARTED,-1L);builder.define(RANK,0);builder.define(EQUIPPED,true);builder.define(COMMAND_ROLE,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(PHASE,0);builder.define(GUN_AIM_YAW,Float.NaN);builder.define(MELEE_STARTED,-1L);builder.define(RADIO_STARTED,-1L);builder.define(HIT_STARTED,-1L);builder.define(RANK,0);builder.define(EQUIPPED,true);builder.define(COMMAND_ROLE,0);builder.define(CANOPY,false);builder.define(CIVIC_UNIFORM,0);}
     public static AttributeSupplier.Builder attributes(boolean heavy){return attributes(MilitaryFaction.BLACKWATCH,heavy);}
     public static AttributeSupplier.Builder attributes(MilitaryFaction faction,boolean heavy){
         var p=MilitaryCombatProfile.of(faction,heavy);
@@ -241,6 +259,7 @@ public abstract class MilitarySoldier extends Monster {
     }
     @Override protected void registerGoals(){
         goalSelector.addGoal(0,new FloatGoal(this));fireTeamGoal=new FireTeamGoal();goalSelector.addGoal(2,fireTeamGoal);
+        goalSelector.addGoal(3,new DistrictMarchGoal());
         goalSelector.addGoal(6,new PatrolGoal());
         goalSelector.addGoal(7,new LookAtPlayerGoal(this,Player.class,10));goalSelector.addGoal(8,new RandomLookAroundGoal(this));
         targetSelector.addGoal(1,new HurtByTargetGoal(this,MilitarySoldier.class).setAlertOthers());
@@ -259,7 +278,7 @@ public abstract class MilitarySoldier extends Monster {
                 &&super.canBeAffected(effect);
     }
     public boolean tacticsAvailable() {
-        return isAlive() && !isRemoved() && !isNoAi() && !isPassenger()
+        return isAlive() && !isRemoved() && !isNoAi() && !isPassenger() && !underCanopy()
                 && !com.codex.blacklight.combat.ImpactControl.stunned(this)
                 && !BlacklightInfectionSystem.isInfected(this)
                 && !ModAttachments.peekData(this, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
@@ -299,12 +318,15 @@ public abstract class MilitarySoldier extends Monster {
     }
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        if(underCanopy())tag.putBoolean("PilotCanopy",true);
+        if(civicUniform()>0)tag.putInt("CivicUniform",civicUniform());
         tag.putBoolean("MilitaryEquipped",equipped());tag.putBoolean("MilitaryWeaponInitialized",weaponInitialized);
         tag.putInt("MilitaryAmmoReserve",reserveAmmo());
         tag.put("MilitaryLoadout",saveLoadout());
         if(!stowedWeapon.isEmpty())tag.put("MilitaryStowedWeapon",stowedWeapon.save(registryAccess()));
         if(!stowedSecondary.isEmpty())tag.put("MilitaryStowedSecondary",stowedSecondary.save(registryAccess()));
         tag.putString("MilitaryRole",commandRole().id());
+        tag.put("MilitaryTemper",temper().save());
         tag.putString("MilitaryRank",rank().id()); if(unitId!=null)tag.putUUID("MilitaryUnit",unitId);
         tag.putBoolean("MilitaryAutomaticJoin",automaticUnitJoin);
         if(!deployment.isEmpty()){tag.putString("MilitaryDeployment",deployment);tag.putInt("MilitaryDeploymentCapacity",deploymentCapacity);tag.putDouble("MilitaryDeploymentX",deploymentOffset.x);tag.putDouble("MilitaryDeploymentY",deploymentOffset.y);tag.putDouble("MilitaryDeploymentZ",deploymentOffset.z);}
@@ -314,6 +336,9 @@ public abstract class MilitarySoldier extends Monster {
         if(fireTeamGoal!=null)fireTeamGoal.interrupt();
         cover.clear();entityData.set(HIT_STARTED,-1L);
         super.readAdditionalSaveData(tag);
+        entityData.set(CANOPY,tag.getBoolean("PilotCanopy"));
+        setCivicUniform(tag.getInt("CivicUniform"));
+        temper=tag.contains("MilitaryTemper",10)?SoldierTemper.load(tag.getCompound("MilitaryTemper")):null;
         // Vanilla bare /summon calls load before finalizeSpawn; only persisted equipment closes new issue.
         if(!tag.contains("HandItems")&&tag.getAllKeys().stream().noneMatch(key->key.startsWith("Military")||key.startsWith("Blackwatch")))return;
         entityData.set(EQUIPPED,!tag.contains("MilitaryEquipped")||tag.getBoolean("MilitaryEquipped"));
@@ -345,13 +370,23 @@ public abstract class MilitarySoldier extends Monster {
     @Override public void tick() {
         previousGunAimYaw=entityData.get(GUN_AIM_YAW);
         if (!level().isClientSide) {
+            if(underCanopy()){
+                if(onGround()||isInWaterOrBubble()||isPassenger()||!isAlive()){
+                    entityData.set(CANOPY,false);
+                    if(!isPassenger()&&isAlive())adoptFieldPost();
+                }else{
+                    var motion=getDeltaMovement();
+                    setDeltaMovement(motion.x*.85,Math.max(-.16,motion.y),motion.z*.85);
+                    fallDistance=0;
+                }
+            }
             BlacklightInfectionSystem.preserveBlackwatch(this);
             initializeWeapon();
             if(fireTeamGoal!=null)fireTeamGoal.recoverPosture();
             home();
             com.codex.blacklight.military.MilitaryOrganizationSystem.ensureMember(this);
             if (!tacticsAvailable()) suspendTactics();
-            else BlackwatchSquadSystem.tick(this);
+            else {BlackwatchSquadSystem.tick(this);temper().observe(this,(ServerLevel)level());}
         }
         super.tick();
     }
@@ -366,6 +401,49 @@ public abstract class MilitarySoldier extends Monster {
     }
     @Override public boolean isAlliedTo(Entity other){return other instanceof MilitarySoldier&&!BlacklightInfectionSystem.isInfected((LivingEntity)other)&&!BlacklightInfectionSystem.isInfected(this)||super.isAlliedTo(other);}
     @Override public boolean removeWhenFarAway(double distance){return !isPersistenceRequired();}
+    private BlockPos districtDestination;
+    private int districtRadius;
+    private long districtLease;
+    private long districtRetreat;
+    private long formationLease=-1;
+    public void holdDistrictSlot(BlockPos destination,boolean withdrawing){
+        marchForDistrict(destination,2);formationLease=districtLease;districtRetreat=withdrawing?districtLease:0;
+    }
+    public BlockPos districtSlot(){return formationLease>=level().getGameTime()&&formationLease==districtLease?districtDestination:null;}
+    public void withdrawForDistrict(BlockPos destination){
+        marchForDistrict(destination,5);
+        districtRetreat=level().getGameTime()+30;
+    }
+    public boolean retreatingForDistrict(){
+        return districtRetreat>level().getGameTime() && districtDestination!=null
+                && !districtDestination.closerToCenterThan(position(),5)
+                && !com.codex.blacklight.city.MilitaryHomeSystem.ordered(this);
+    }
+    /** The saved campaign renews this local order. It owns MOVE ahead of idle/home patrol, but yields to combat. */
+    public void marchForDistrict(BlockPos destination,int radius){
+        formationLease=-1;
+        districtDestination=destination.immutable();districtRadius=radius;districtLease=level().getGameTime()+30;
+    }
+    /** Work requires standing at the actual bench or block, not the formation's two-block standoff. */
+    public void walkToWork(BlockPos stand){marchForDistrict(stand,1);formationLease=districtLease;districtRetreat=0;}
+    private final class DistrictMarchGoal extends Goal {
+        private int countdown;
+        DistrictMarchGoal(){setFlags(EnumSet.of(Flag.MOVE));}
+        @Override public boolean canUse(){return districtDestination!=null && level().getGameTime()<=districtLease
+                && tacticsAvailable() && getTarget()==null && !com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this);}
+        @Override public boolean canContinueToUse(){return canUse();}
+        @Override public boolean requiresUpdateEveryTick(){return true;}
+        @Override public void start(){countdown=0;}
+        @Override public void stop(){getNavigation().stop();}
+        @Override public void tick(){
+            if(distanceToSqr(districtDestination.getCenter())<=districtRadius*districtRadius){getNavigation().stop();return;}
+            if(--countdown>0)return;countdown=10;
+            // MilitaryGroundNavigation only enqueues raw moveTo calls. Use the fleet's budgeted service to execute them.
+            var center=districtDestination.getBottomCenter();
+            var nearSide=position().subtract(center).multiply(1,0,1).normalize().scale(2);
+             MilitaryFormationSystem.navigate(MilitarySoldier.this,districtSlot()!=null?center:center.add(nearSide),1);
+        }
+    }
     private final class PatrolGoal extends Goal {
         PatrolGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
         @Override public boolean canUse() { return tacticsAvailable() && getTarget() == null; }
@@ -384,13 +462,14 @@ public abstract class MilitarySoldier extends Monster {
         private Vec3 meleeWrist;
         private boolean meleeHit,coverPose,firingCrouch;
         private final MilitaryRiflePosture riflePosture=new MilitaryRiflePosture();
+        private final InfantrySpacing spacing=new InfantrySpacing();
         private java.util.UUID postureTarget;
         private ItemStack postureWeapon=ItemStack.EMPTY;
         private long postureChangedAt=-1;
         private java.util.UUID aimingTarget;
         FireTeamGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){return equipped() && tacticsAvailable() && validTarget(getTarget());}
-        @Override public void stop(){cover.clear();cancelRadio();interrupt();entityData.set(PHASE,0);getNavigation().stop();}
+        @Override public void stop(){spacing.clear();cover.clear();cancelRadio();interrupt();entityData.set(PHASE,0);getNavigation().stop();}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public void tick(){
             var target=getTarget();if(target==null)return;
@@ -400,10 +479,29 @@ public abstract class MilitarySoldier extends Monster {
             long now = level().getGameTime();
             if(aimingTarget!=null&&!aimingTarget.equals(target.getUUID()))interrupt();
             if(meleeStarted()>=0){tickMelee(target,now);return;}
-            if(com.codex.blacklight.military.MilitaryTactics.tick(MilitarySoldier.this,target)){interrupt();entityData.set(PHASE,radioStarted()>=0?6:MilitaryFireControl.RECOVER);return;}
+            boolean hold=canFinishBeforeContact(target,now);
+            var room=hold?InfantrySpacing.Choice.NORMAL:spacing.choose(MilitarySoldier.this,target,getHealth()<getMaxHealth()*.45F||reloadingWeapon()||magazineAmmo()==0,now);
+            if(hold){spacing.clear();getNavigation().stop();}
+            if(room==InfantrySpacing.Choice.MAKE_ROOM){
+                temper().decision(temper().shaken()?"break_contact":"make_room");
+                cancelRadio();interrupt();readyWeapon();getLookControl().setLookAt(target,30,30);
+                entityData.set(PHASE,reloadingWeapon()?MilitaryFireControl.RELOAD:MilitaryFireControl.RECOVER);return;
+            }
+            boolean cornered=room==InfantrySpacing.Choice.NO_EXIT&&distanceToSqr(target)<=MilitaryFireControl.MELEE_RANGE*MilitaryFireControl.MELEE_RANGE;
+            temper().decision(cornered?"no_exit":hold?"hold_shot":hasLineOfSight(target)?"engaged":"reported");
+            if(!cornered&&com.codex.blacklight.military.MilitaryTactics.tick(MilitarySoldier.this,target)){interrupt();entityData.set(PHASE,radioStarted()>=0?6:MilitaryFireControl.RECOVER);return;}
             selectWeapon(target);
             if(burstAt>=0&&!weaponDefinition().id().equals(firingWeapon))interrupt();
             double distance=distanceToSqr(target);boolean sight=hasLineOfSight(target);
+            var station=districtSlot();if(station!=null&&com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this))station=null;
+            if(!hold&&station!=null&&distance>9&&!spacing.delayFormation(now,station,target)){
+                if(!station.closerToCenterThan(position(),2.5)){
+                    interrupt();getLookControl().setLookAt(target,30,30);
+                    if((now+getId())%8==0)MilitaryFormationSystem.navigate(MilitarySoldier.this,station.getBottomCenter(),1);
+                    return;
+                }
+                if(!sight||!withinFiringRange(target)){setTarget(null);stop();return;}
+            }
             var contact = BlackwatchSquadSystem.contact(MilitarySoldier.this);
             if (!sight || !withinFiringRange(target)) {
                 interrupt(); entityData.set(PHASE,reloadingWeapon()?MilitaryFireControl.RELOAD:MilitaryFireControl.IDLE);
@@ -416,9 +514,8 @@ public abstract class MilitarySoldier extends Monster {
             }
             if (!BlackwatchSquadSystem.withinTerritory(MilitarySoldier.this, target.position())) { setTarget(null); stop(); return; }
             getLookControl().setLookAt(target,30,30);
-            if(now>=meleeReadyAt&&distance<=MilitaryFireControl.MELEE_RANGE*MilitaryFireControl.MELEE_RANGE
-                    &&getMainHandItem().getItem() instanceof FirearmItem&&weaponDefinition().kind()==WeaponDefinition.Kind.BULLET
-                    &&!reloadingWeapon()&&!FirearmsCombat.protectedTarget(MilitarySoldier.this,target)&&clearLine(target)){
+            if(cornered&&now>=meleeReadyAt&&getMainHandItem().getItem() instanceof FirearmItem
+                    &&!FirearmsCombat.protectedTarget(MilitarySoldier.this,target)&&clearLine(target)){
                 interrupt();getNavigation().stop();meleeTarget=target.getUUID();meleeHit=false;meleeMotionAge=0;meleeWrist=null;
                 meleeWeapon=getMainHandItem();
                 meleeDirection=target.position().subtract(position()).multiply(1,0,1).normalize();
@@ -440,9 +537,9 @@ public abstract class MilitarySoldier extends Monster {
             updateFiringPosture(target,distance,now);
             boolean holdingPosture=firingCrouch&&riflePosture.stance()==MilitaryRiflePosture.Stance.CROUCHING;
             if(holdingPosture)getNavigation().stop();
-            else if (distance < 5 * 5) BlackwatchSquadSystem.reposition(MilitarySoldier.this, target);
-            else if (distance > 14 * 14 && contact.isPresent())
-                BlackwatchSquadSystem.navigate(MilitarySoldier.this, BlackwatchSquadSystem.vector(contact.get().position()), .8);
+            else if (!hold&&distance < 5 * 5) BlackwatchSquadSystem.reposition(MilitarySoldier.this, target);
+            else if (station==null && distance > 14 * 14 && contact.isPresent())
+                BlackwatchSquadSystem.reposition(MilitarySoldier.this,target);
             else if (burstAt >= 0 && now - burstAt < plan.leaseTicks()) getNavigation().stop();
             var squad = BlackwatchSquadSystem.squad(MilitarySoldier.this);
             if (burstAt >= 0 && now >= readyAt) {
@@ -482,6 +579,30 @@ public abstract class MilitarySoldier extends Monster {
                 entityData.set(PHASE, 0);
                 if(!holdingPosture)BlackwatchSquadSystem.reposition(MilitarySoldier.this, target);
             }
+        }
+        private boolean canFinishBeforeContact(LivingEntity enemy,long now){
+            if(!(enemy instanceof BlacklightCommonInfected ordinary)||enemy.isInvulnerable()||temper().shaken()||temper().contacts()>1
+                    ||retreatingForDistrict()||reloadingWeapon()||!(getMainHandItem().getItem() instanceof FirearmItem))return false;
+            double distance=distanceTo(enemy);if(distance<=MilitaryFireControl.MELEE_RANGE||distance>11||!hasLineOfSight(enemy))return false;
+            var gun=weaponDefinition();if(gun.kind()!=WeaponDefinition.Kind.BULLET)return false;
+            double damage=profile().damage()*(1-Math.min(.8,enemy.getArmorValue()*.04));
+            int hits=(int)Math.ceil((enemy.getHealth()+enemy.getAbsorptionAmount())/damage);
+            if(hits<1||hits>4)return false;
+            var ammo=FirearmItem.state(getMainHandItem(),0);
+            if(ammo.magazine()<hits||!clearShot(enemy))return false;
+            var towards=position().subtract(enemy.position()).multiply(1,0,1).normalize();
+            double closing=towards.x*(enemy.getX()-enemy.xOld)+towards.z*(enemy.getZ()-enemy.zOld);
+            int window=(int)Math.min(60,(distance-MilitaryFireControl.MELEE_RANGE)/Math.max(.065,closing));
+            if(ordinary.attackStarted()>=0)window=Math.min(window,6);
+            window-=1+(100-temper().training)/11+temper().pressure()/12;
+            if(window<=0)return false;
+            var fire=MilitaryFireControl.plan(gun,profile());long start=burstAt>=0?burstAt:Math.max(now,readyAt)+(rifleAimReady(enemy)?0:3);
+            long next=Math.max(now,ammo.readyAt());next=Math.max(next,now+Math.max(0,enemy.invulnerableTime-10));
+            if(!BlackwatchSquadSystem.squad(MilitarySoldier.this).canTakeTurn(getUUID(),now))return false;
+            for(long t=Math.max(next,start);t<=now+window;t++){
+                if(fire.phase((int)((t-start)%fire.cycleTicks()))!=MilitaryFireControl.FIRE)continue;
+                if(--hits==0)return true;t+=Math.max(10,gun.cooldownTicks())-1;
+            }return false;
         }
         private void updateGunAim(LivingEntity target){
             if(!rifleAimBank()){clearGunAim();aimingTarget=null;return;}

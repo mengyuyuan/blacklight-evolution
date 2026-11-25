@@ -1,0 +1,1 @@
+{"type":"minecraft:crafting_shapeless","category":"equipment","ingredients":[{"item":"minecraft:piston"},{"item":"minecraft:dispenser"},{"item":"minecraft:iron_block"}],"result":{"id":"blacklight:howitzer_module","count":1}}

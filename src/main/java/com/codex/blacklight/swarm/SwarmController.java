@@ -1,0 +1,366 @@
+package com.codex.blacklight.swarm;
+
+import com.codex.blacklight.city.SwarmCampaignSystem;
+import com.codex.blacklight.mode.PrototypeModeSystem;
+import com.codex.blacklight.network.SwarmStatePayload;
+import com.codex.blacklight.power.EvolutionProgression;
+import com.codex.blacklight.power.GrowthUpgrade;
+import com.codex.blacklight.registry.ModAttachments;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+
+public final class SwarmController {
+    static final String KEY = "BlacklightSwarm";
+    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "attack", "group", "release", "aggregate", "separate");
+    private static final Set<String> ESCORT_ORDERS = Set.of("recruit", "follow", "release");
+    private static final int GUARD_RADIUS = 12;
+
+    private SwarmController() {}
+
+    public static boolean bound(Mob unit) {
+        return unit.getPersistentData().contains(KEY, 10) && order(unit).hasUUID("Owner");
+    }
+
+    public static CompoundTag order(Mob unit) {
+        return unit.getPersistentData().getCompound(KEY);
+    }
+
+    public static int groupOf(Mob unit) {
+        return bound(unit) ? Math.clamp(order(unit).getInt("Group"), 1, 4) : 0;
+    }
+
+    public static String stanceOf(Mob unit) { return SwarmStance.mode(order(unit)); }
+    public static boolean stancePaused(Mob unit) { return order(unit).getBoolean("StancePaused"); }
+    public static BlockPos stanceAnchor(Mob unit) { return SwarmStance.anchor(order(unit)); }
+
+    public static boolean active(ServerPlayer player) {
+        return player.isAlive() && !player.isSpectator() && !player.isPassenger() && PrototypeModeSystem.isActive(player);
+    }
+
+    public static int tier(ServerPlayer player) {
+        if (EvolutionProgression.infiniteUnlocked(player)) return 2;
+        return player.getData(ModAttachments.GROWTH).owns(GrowthUpgrade.ASSIMILATION_II) ? 1 : 0;
+    }
+
+    private static int range(int tier) {
+        return tier == 2 ? 48 : tier == 1 ? 32 : 24;
+    }
+    public static int sendScout(ServerPlayer p,BlockPos at){
+        int tier=tier(p);var level=p.serverLevel();
+        if(!active(p)||tier<1||!at.closerToCenterThan(p.position(),range(tier))||!level.isPositionEntityTicking(at))return 0;
+        var scouts=nearby(p,tier).stream().filter(m->(m instanceof com.codex.blacklight.entity.ChoirMind c&&!c.arbiter()||m instanceof com.codex.blacklight.entity.Lurker)
+                &&!m.isNoAi()&&!m.isPassenger()&&!m.isLeashed()&&m.getTarget()==null&&order(m).getString("Order").equals("follow"))
+                .sorted(Comparator.comparingDouble(m->m.distanceToSqr(at.getCenter()))).toList();
+        for(var scout:scouts){var path=scout.getNavigation().createPath(at,2);if(path==null||!path.canReach())continue;
+            SwarmStance.pause(scout);setOrder(scout,"move",at,null);order(scout).putBoolean("CheckTrace",true);return 1;}return 0;
+    }
+
+    private static int capacity(int tier) {
+        return tier == 2 ? SwarmRoster.MAX_COMMAND_POINTS : tier == 1 ? 10 : 3;
+    }
+
+    private static List<Mob> nearby(ServerPlayer player, int tier) {
+        var result = new ArrayList<Mob>();
+        var ids = SwarmRoster.get(player.serverLevel()).members(player.getUUID());
+        int radius = range(tier);
+        for (var id : ids) {
+            if (player.serverLevel().getEntity(id) instanceof Mob mob && mob.isAlive() && bound(mob)
+                    && order(mob).getUUID("Owner").equals(player.getUUID()) && mob.distanceToSqr(player) <= radius * radius) {
+                result.add(mob);
+            }
+        }
+        result.sort(Comparator.comparingInt(Entity::getId));
+        return result;
+    }
+
+    public static SwarmStatePayload snapshot(ServerPlayer player) {
+        var level = player.serverLevel();
+        var roster = SwarmRoster.get(level);
+        int ownedCount = roster.count(player.getUUID());
+        int usedPoints = roster.usedPoints(player.getUUID());
+        if (!active(player)) return new SwarmStatePayload(false, 0, 0, ownedCount, usedPoints, List.of());
+        int tier = tier(player);
+        var members = nearby(player, tier).stream().map(mob -> {
+            var tag = order(mob);
+            String action = tag.getString("Order");
+            BlockPos destination = ("move".equals(action) || "hold".equals(action)) && tag.contains("Pos", 4)
+                    ? BlockPos.of(tag.getLong("Pos")) : null;
+            Entity target = switch (action) {
+                case "attack" -> tag.hasUUID("Target") ? level.getEntity(tag.getUUID("Target")) : null;
+                case "campaign" -> mob.getTarget();
+                default -> null;
+            };
+            int targetId = target instanceof LivingEntity living && permits(mob, living) ? target.getId() : -1;
+            return new SwarmStatePayload.Member(mob.getId(), groupOf(mob), action, destination, targetId,
+                    stanceOf(mob), stancePaused(mob), stanceAnchor(mob),
+                    tier == 2 && SwarmHierarchy.commander(mob)
+                            ? SwarmHierarchy.subordinates(level, mob.getUUID()) : -1);
+        }).toList();
+        return new SwarmStatePayload(true, tier, capacity(tier), ownedCount, usedPoints, members);
+    }
+
+    private static void message(ServerPlayer player, String key, Object... args) {
+        player.displayClientMessage(Component.translatable("message.blacklight.swarm." + key, args), true);
+    }
+
+    /** Same server assessment for the species book and the actual claim; never exposes another owner's identity. */
+    public static String claimStatus(ServerPlayer player,Mob mob){
+        if(!active(player))return "inactive";
+        if(!SwarmUnits.isEligible(mob))return "reserved_body";
+        var roster=SwarmRoster.get(player.serverLevel());if(bound(mob)||roster.owner(mob.getUUID())!=null)return "unavailable";
+        int tier=tier(player),cost=SwarmUnits.commandCost(mob);
+        if(tier==0&&(mob instanceof com.codex.blacklight.entity.BlacklightHunter||mob instanceof com.codex.blacklight.entity.HiveVariant||cost>1&&!(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost)))return "heavy_locked";
+        boolean apex=SwarmUnits.apex(mob)||SwarmUnits.anchored(mob);
+        if(tier<2&&(apex||SwarmHierarchy.commander(mob)))return "commander_locked";
+        if((tier==0||apex)&&SwarmUnits.needsWeakening(player,mob))return "weaken";
+        if(mob.distanceToSqr(player)>64||!player.hasLineOfSight(mob))return "approach";
+        if(cost+roster.usedPoints(player.getUUID())>capacity(tier))return "points_needed";return "ready";
+    }
+    public static void handle(ServerPlayer player, String action, int group, int targetId, BlockPos ground, List<Integer> selected) {
+        if (SwarmStance.ACTIONS.contains(action)) {
+            setStance(player, action, group, ground, selected);
+            return;
+        }
+        if (!active(player)) { message(player, "inactive"); return; }
+        if (group < 1 || group > 4) return;
+        int tier = tier(player);
+        if (tier == 0 && (group != 1 || !ESCORT_ORDERS.contains(action))) {
+            message(player, "squad_locked");
+            return;
+        }
+        boolean focus = "focus".equals(action);
+        if (focus) action = "attack";
+        var level = player.serverLevel();
+        var target = level.getEntity(targetId);
+        if(action.equals("rescue")){var chosen=recipients(player,tier,group,selected);if(tier<1||selected.size()!=1||chosen.size()!=1||!(chosen.getFirst() instanceof com.codex.blacklight.entity.Reclaimer carrier)||!(target instanceof com.codex.blacklight.entity.BlacklightHunter patient)||!player.getUUID().equals(SwarmRoster.get(level).owner(patient.getUUID()))||patient.distanceToSqr(player)>range(tier)*range(tier)||!player.hasLineOfSight(patient)||!carrier.canCarryOrder(patient)){message(player,"rescue_refused");return;}
+            SwarmStance.pause(carrier);setOrder(carrier,"hold",player.blockPosition(),null);order(carrier).putUUID("Patient",patient.getUUID());message(player,"rescue_sent");return;}
+        if ("recruit".equals(action)) {
+            if(!(target instanceof Mob mob)||mob.distanceToSqr(player)>64||!player.hasLineOfSight(mob)){message(player,"approach");return;}
+            var roster = SwarmRoster.get(level);
+            int cost = SwarmUnits.commandCost(mob);
+            String status=claimStatus(player,mob);if(!status.equals("ready")){if(status.equals("weaken"))message(player,status,Math.round(SwarmUnits.recruitHealthLimit(player)*100));else if(status.equals("points_needed"))message(player,status,cost,capacity(tier)-roster.usedPoints(player.getUUID()));else message(player,status);return;}
+            if (!roster.claim(mob.getUUID(), player.getUUID(), capacity(tier), cost)) {
+                message(player, "points_needed", cost, Math.max(0, capacity(tier) - roster.usedPoints(player.getUUID())));
+                return;
+            }
+            var tag = new CompoundTag();
+            tag.putUUID("Owner", player.getUUID());
+            tag.putInt("Group", group);
+            mob.getPersistentData().put(KEY, tag);
+            if (mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected common && common.aggregate != null) common.aggregate.shed(common);
+            SwarmUnits.attach(mob);
+            setOrder(mob,SwarmUnits.anchored(mob)?"hold":"follow", mob.blockPosition(), null);
+            if(tier==0)message(player,"escort_ready",group,Component.keybind("key.blacklight.swarm_recall"));
+            else message(player,"squad_ready",group,Component.keybind("key.blacklight.swarm_focus"),Component.keybind("key.blacklight.swarm_recall"));
+            return;
+        }
+        if (!ORDERS.contains(action) || ("group".equals(action) && selected.isEmpty())) return;
+        var units = recipients(player, tier, group, selected);
+        if (units.isEmpty()) { message(player, "empty"); return; }
+        if ("aggregate".equals(action)) {
+            message(player, AggregateFormation.form(units, player.getYRot()) ? "aggregate_formed" : "aggregate_short");
+            return;
+        }
+        if ("separate".equals(action)) {
+            message(player, AggregateFormation.disband(units) > 0 ? "aggregate_open" : "aggregate_none");
+            return;
+        }
+        if (Set.of("move", "hold", "attack", "follow").contains(action))
+            units = AggregateFormation.includeLinked(units, player, range(tier));
+        int radius = range(tier);
+        if ("move".equals(action) && (ground == null || !ground.closerToCenterThan(player.position(), radius)
+                || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground))) {
+            message(player, "outside");
+            return;
+        }
+        LivingEntity enemy = target instanceof LivingEntity living ? living : null;
+        if ("attack".equals(action) && (enemy == null || enemy.distanceToSqr(player) > radius * radius
+                || player.isAlliedTo(enemy) || enemy.isAlliedTo(player) || !player.hasLineOfSight(enemy))) {
+            message(player, "enemy");
+            return;
+        }
+        Map<Mob, BlockPos> rallies = "move".equals(action) ? SwarmHierarchy.rallyPoints(player, units, ground, radius) : Map.of();
+        int accepted = 0;
+        for (var unit : units) {
+            if(SwarmUnits.anchored(unit)&&!(action.equals("hold")||action.equals("release")||action.equals("group")||action.equals("attack")))continue;
+            switch (action) {
+                case "release" -> release(unit);
+                case "group" -> order(unit).putInt("Group", group);
+                case "attack" -> {
+                    if (!SwarmUnits.validTarget(unit, enemy)) continue;
+                    if (focus && !unit.hasLineOfSight(enemy)) continue;
+                    SwarmStance.pause(unit);
+                    setOrder(unit, action, unit.blockPosition(), enemy);
+                    if (focus) order(unit).putBoolean("FieldFocus", true);
+                }
+                default -> {
+                    SwarmStance.pause(unit);
+                    setOrder(unit, action, "move".equals(action) ? rallies.getOrDefault(unit, ground) : unit.blockPosition(), null);
+                }
+            }
+            accepted++;
+        }
+        if (focus && accepted > 0) message(player, "focus", group, accepted, enemy.getDisplayName());
+        else if (accepted > 0 && action.equals("follow") && selected.isEmpty()) message(player,"recalling",group,accepted);
+        else if (accepted > 0) message(player, "accepted", accepted);
+        else message(player, "enemy");
+    }
+
+    private static List<Mob> recipients(ServerPlayer player, int tier, int group, List<Integer> selected) {
+        var ids = new HashSet<>(selected);
+        return nearby(player, tier).stream().filter(mob ->
+                ids.isEmpty() ? tier == 0 || groupOf(mob) == group : ids.contains(mob.getId())).toList();
+    }
+
+    public static int setStance(ServerPlayer player, String action, int group, BlockPos ground, List<Integer> selected) {
+        if (!active(player)) { message(player, "inactive"); return 0; }
+        if (!SwarmStance.ACTIONS.contains(action) || group < 1 || group > 4) return 0;
+        int tier = tier(player);
+        boolean anchored = action.equals("stance_defend") || action.equals("stance_advance");
+        if (tier == 0 && (group != 1 || anchored)) { message(player, "squad_locked"); return 0; }
+        var level = player.serverLevel();
+        if (anchored && (ground == null || !ground.closerToCenterThan(player.position(), range(tier))
+                || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground))) {
+            message(player, "outside"); return 0;
+        }
+        var units = recipients(player, tier, group, selected);
+        Map<Mob, BlockPos> rallies = anchored ? SwarmHierarchy.rallyPoints(player, units, ground, range(tier)) : Map.of();
+        int count = 0;
+        for (var unit : units) {
+            if (SwarmStance.configure(unit, player, action, rallies.getOrDefault(unit, ground))) count++;
+        }
+        if (count == 0) message(player, "empty");
+        else message(player, "accepted", count);
+        return count;
+    }
+
+    static void setOrder(Mob unit, String action, BlockPos pos, LivingEntity enemy) {
+        var tag = order(unit);
+        tag.putString("Order", action);
+        tag.remove("FieldFocus");
+        tag.remove("CheckTrace");
+        tag.remove("Patient");
+        tag.putLong("Pos", pos.asLong());
+        tag.remove("Target");
+        tag.remove("GuardTarget");
+        SwarmCampaignSystem.leaveField(unit);
+        if (enemy != null) tag.putUUID("Target", enemy.getUUID());
+        SwarmUnits.cancelAttack(unit);
+        unit.getNavigation().stop();
+        SwarmUnits.setTarget(unit, enemy);
+    }
+
+    static void release(Mob unit) {
+        if (unit instanceof com.codex.blacklight.entity.BlacklightCommonInfected common && common.aggregate != null) common.aggregate.shed(common);
+        SwarmCampaignSystem.leaveField(unit);
+        if (unit.level() instanceof ServerLevel level) {
+            if (SwarmHierarchy.commander(unit)) SwarmHierarchy.disband(unit, level);
+            SwarmRoster.get(level).release(unit.getUUID());
+        }
+        unit.getPersistentData().remove(KEY);
+        SwarmUnits.detach(unit);
+    }
+
+    public static void removed(Mob unit, Entity.RemovalReason reason) {
+        if (reason.shouldDestroy() && unit.level() instanceof ServerLevel level && bound(unit)) {
+            SwarmCampaignSystem.leaveField(unit);
+            if (SwarmHierarchy.commander(unit)) SwarmHierarchy.disband(unit, level);
+            SwarmRoster.get(level).release(unit.getUUID());
+        }
+    }
+
+    public static boolean permits(Mob unit, LivingEntity target) {
+        if (!bound(unit)) return true;
+        if (target == null || !target.isAlive() || target.level() != unit.level()) return false;
+        if (SwarmHierarchy.subordinate(unit)) return SwarmHierarchy.permits(unit, target);
+        if (SwarmCampaignSystem.fieldEnemy(unit, target)) return true;
+        var tag = order(unit);
+        String key = switch (tag.getString("Order")) {
+            case "attack" -> "Target";
+            case "follow" -> "GuardTarget";
+            default -> "";
+        };
+        if (key.isEmpty() || !tag.hasUUID(key) || !target.getUUID().equals(tag.getUUID(key))) return false;
+        return unit.level().getPlayerByUUID(tag.getUUID("Owner")) instanceof ServerPlayer owner && active(owner)
+                && !owner.isAlliedTo(target) && !target.isAlliedTo(owner) && SwarmUnits.validTarget(unit, target)
+                && SwarmStance.allows(unit, owner, target, tag);
+    }
+
+    public static void updateAttack(Mob unit) {
+        if (!(unit.level() instanceof ServerLevel level) || !unit.isAlive() || !bound(unit)) return;
+        if (SwarmHierarchy.subordinate(unit)) {
+            if (Math.floorMod(unit.tickCount + unit.getId(), 10) == 0) SwarmHierarchy.sync(unit);
+            return;
+        }
+        if (unit instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved()
+                && Math.floorMod(unit.tickCount + unit.getId(), 40) == 0) SwarmHierarchy.update(host);
+        if (SwarmCampaignSystem.updateFieldOrder(unit)) { SwarmStance.pause(unit); return; }
+        var tag = order(unit);
+        if (SwarmStance.update(unit, level, tag)) return;
+        String action = tag.getString("Order");
+        if(tag.getBoolean("CheckTrace")&&action.equals("move")&&BlockPos.of(tag.getLong("Pos")).closerToCenterThan(unit.position(),3.5)
+                &&level.getPlayerByUUID(tag.getUUID("Owner")) instanceof ServerPlayer keeper&&active(keeper)&&tier(keeper)>0){
+            com.codex.blacklight.city.StreetTrails.checked(keeper,unit);setOrder(unit,"hold",unit.blockPosition(),null);return;
+        }
+        if (!"follow".equals(action) && Math.floorMod(unit.tickCount + unit.getId(), 20) == 0
+                && level.getPlayerByUUID(tag.getUUID("Owner")) instanceof ServerPlayer player && active(player)
+                && tier(player) == 0) {
+            setOrder(unit, "follow", unit.blockPosition(), null);
+            return;
+        }
+        if ("attack".equals(action)) {
+            boolean focus = tag.getBoolean("FieldFocus");
+            if (!tag.hasUUID("Target") || !(level.getEntity(tag.getUUID("Target")) instanceof LivingEntity target)
+                    || !(level.getPlayerByUUID(tag.getUUID("Owner")) instanceof ServerPlayer owner)
+                    || !permits(unit, target) || target.distanceToSqr(owner) > Math.pow(range(tier(owner)), 2)
+                    || focus && (!unit.hasLineOfSight(target) || unit.distanceToSqr(owner) > Math.pow(range(tier(owner)), 2))) {
+                setOrder(unit, focus && !SwarmUnits.anchored(unit) ? "follow" : "hold", unit.blockPosition(), null);
+            } else if (unit.getTarget() != target) SwarmUnits.setTarget(unit, target);
+        } else if ("follow".equals(action)) {
+            updateGuard(unit, level, tag);
+        }
+    }
+
+    private static void updateGuard(Mob unit, ServerLevel level, CompoundTag tag) {
+        var owner = level.getPlayerByUUID(tag.getUUID("Owner"));
+        boolean nearby = owner instanceof ServerPlayer player && active(player) && unit.distanceToSqr(owner) <= 16 * 16;
+        if (tag.hasUUID("GuardTarget")) {
+            if (nearby && level.getEntity(tag.getUUID("GuardTarget")) instanceof Mob guardTarget
+                    && threat(unit, owner, guardTarget)) {
+                if (unit.getTarget() != guardTarget) SwarmUnits.setTarget(unit, guardTarget);
+                return;
+            }
+            tag.remove("GuardTarget");
+            SwarmUnits.cancelAttack(unit);
+            SwarmUnits.setTarget(unit, null);
+        }
+        if (!nearby || Math.floorMod(unit.tickCount + unit.getId(), 10) != 0) return;
+        Mob target;
+        if (owner.getLastHurtByMob() instanceof Mob attacker && threat(unit, owner, attacker)) target = attacker;
+        else target = level.getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(GUARD_RADIUS),
+                mob -> threat(unit, owner, mob)).stream().min(Comparator.comparingDouble(owner::distanceToSqr)).orElse(null);
+        if (target != null) {
+            tag.putUUID("GuardTarget", target.getUUID());
+            SwarmUnits.setTarget(unit, target);
+        }
+    }
+
+    private static boolean threat(Mob unit, LivingEntity owner, Mob candidate) {
+        boolean attackedOwner = owner.getLastHurtByMob() == candidate && owner.tickCount - owner.getLastHurtByMobTimestamp() < 100;
+        return (candidate.getTarget() == owner || attackedOwner) && candidate.distanceToSqr(owner) <= GUARD_RADIUS * GUARD_RADIUS
+                && !owner.isAlliedTo(candidate) && !candidate.isAlliedTo(owner) && SwarmUnits.validTarget(unit, candidate)
+                && unit.hasLineOfSight(candidate);
+    }
+}

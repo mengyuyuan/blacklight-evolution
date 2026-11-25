@@ -29,6 +29,9 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     private static final EntityDataAccessor<Boolean> GROUND_RECOVERY=SynchedEntityData.defineId(BlacklightMutant.class,EntityDataSerializers.BOOLEAN);
     private final AnimatableInstanceCache cache=GeckoLibUtil.createInstanceCache(this);
     private final Kind kind;
+    private com.codex.blacklight.city.StrategicHordeSystem.FieldOrder strategic;
+    public com.codex.blacklight.city.StrategicHordeSystem.FieldOrder strategicOrder(){return strategic;}
+    public void bindStrategicOrder(com.codex.blacklight.city.StrategicHordeSystem.FieldOrder order){strategic=order;}
     private int cooldown,sequence,lastProcessed=-1;
     private UUID committedTarget;
     private Vec3 aim=Vec3.ZERO,direction=Vec3.ZERO;
@@ -84,10 +87,11 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     @Override protected void defineSynchedData(SynchedEntityData.Builder b){super.defineSynchedData(b);b.define(MOVE,0);b.define(STARTED,0L);b.define(RECOIL,-1F);b.define(GROUND_RECOVERY,false);}
     public boolean validTarget(LivingEntity target){
         if(target==null||target==this||!target.isAlive()||target.level()!=level()||isAlliedTo(target))return false;
+        if(strategic!=null)return strategic.permits(this,target);
         if(target instanceof Player p)return !p.isCreative()&&!p.isSpectator()&&!com.codex.blacklight.disguise.DisguiseSystem.fooled(this,p);
-        return target instanceof Mob&&!BlacklightInfectionSystem.isInfected(target);
+        return target instanceof Mob&&(!BlacklightInfectionSystem.isInfected(target)||ChoirMind.opponents(this,target));
     }
-    @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)||super.isAlliedTo(other);}
+    @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)&&!ChoirMind.opponents(this,other)||super.isAlliedTo(other);}
     @Override protected void registerGoals(){
         goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(1,new MoveTowardsRestrictionGoal(this,1.1));goalSelector.addGoal(2,new AssaultGoal());goalSelector.addGoal(5,new WaterAvoidingRandomStrollGoal(this,.7));goalSelector.addGoal(6,new LookAtPlayerGoal(this,Player.class,12));
         targetSelector.addGoal(1,new HurtByTargetGoal(this));targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,this::validTarget));

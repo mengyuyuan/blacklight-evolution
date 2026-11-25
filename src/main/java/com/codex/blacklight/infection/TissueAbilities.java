@@ -107,6 +107,7 @@ public final class TissueAbilities {
         return true;
     }
     private boolean valid(LivingEntity target){return ModAttachments.available(target)&&target!=null&&target!=host&&target.isAlive()&&!target.isRemoved()&&target.level()==host.level()&&!host.isAlliedTo(target)
+            &&com.codex.blacklight.swarm.SwarmController.permits(host,target)
             &&!(target instanceof Player p&&(p.isCreative()||p.isSpectator()))&&!TissueCompetition.controls(target)
             &&com.codex.blacklight.power.BiomassSystem.claimant(target)==null&&(TissueGrapples.owner(target)==null||TissueGrapples.owner(target)==host)
             &&!ModAttachments.peekData(target,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();}

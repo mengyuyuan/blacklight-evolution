@@ -3,6 +3,11 @@ package com.codex.blacklight.registry;
 import com.codex.blacklight.BlacklightNeoMod;
 import com.codex.blacklight.entity.BlacklightVirusVialEntity;
 import com.codex.blacklight.entity.GroundSpikeEntity;
+import com.codex.blacklight.entity.HiveVariant;
+import com.codex.blacklight.entity.SpineBeast;
+import com.codex.blacklight.entity.Reclaimer;
+import com.codex.blacklight.entity.Lurker;
+import com.codex.blacklight.entity.RelayHost;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
@@ -12,7 +17,32 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 
 public final class ModEntities {
     private static final DeferredRegister<EntityType<?>> ENTITIES =
-            DeferredRegister.create(Registries.ENTITY_TYPE, BlacklightNeoMod.MOD_ID);
+             DeferredRegister.create(Registries.ENTITY_TYPE, BlacklightNeoMod.MOD_ID);
+
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.military.aircraft.WingAircraft>> STRIKE_PLANE=wing("strike_plane",false),PATROL_FIGHTER=wing("patrol_fighter",true);
+    private static DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.military.aircraft.WingAircraft>> wing(String key,boolean fighter){return ENTITIES.register(key,()->EntityType.Builder.<com.codex.blacklight.military.aircraft.WingAircraft>of((t,l)->new com.codex.blacklight.military.aircraft.WingAircraft(t,l,fighter),MobCategory.MISC).sized(3.6f,1.6f).clientTrackingRange(12).updateInterval(2).build(key));}
+
+    public static final DeferredHolder<EntityType<?>, EntityType<SpineBeast>> SPINE_BEAST = variant("spine_beast", SpineBeast::new, 1.15F, 1.5F);
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.city.CityResident>> CITY_RESIDENT =
+            ENTITIES.register("city_resident",()->EntityType.Builder.of(com.codex.blacklight.city.CityResident::new,MobCategory.CREATURE)
+                    .sized(.6F,1.8F).clientTrackingRange(8).build("city_resident"));
+    public static final DeferredHolder<EntityType<?>, EntityType<Reclaimer>> RECLAIMER = variant("reclaimer", Reclaimer::new, 1.3F, 1.85F);
+    public static final DeferredHolder<EntityType<?>, EntityType<Lurker>> LURKER = variant("lurker", Lurker::new, 1.25F, .65F);
+    public static final DeferredHolder<EntityType<?>, EntityType<RelayHost>> RELAY_HOST = variant("relay_host", RelayHost::new, 1.05F, 2.25F);
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.ChoirMind>> CHOIR_ARBITER =
+            variant("choir_arbiter",(t,l)->new com.codex.blacklight.entity.ChoirMind(t,l,true),1.25F,2.35F);
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.ChoirMind>> TRAIL_SEER =
+            variant("trail_seer",(t,l)->new com.codex.blacklight.entity.ChoirMind(t,l,false),1.05F,1.15F);
+    public static final DeferredHolder<EntityType<?>, EntityType<net.minecraft.world.entity.projectile.Arrow>> SPINE_QUILL =
+            ENTITIES.register("spine_quill", () -> EntityType.Builder.<net.minecraft.world.entity.projectile.Arrow>of(
+                    net.minecraft.world.entity.projectile.Arrow::new, MobCategory.MISC).sized(.3F, .3F)
+                    .clientTrackingRange(8).updateInterval(1).build("spine_quill"));
+
+    private static <T extends HiveVariant> DeferredHolder<EntityType<?>, EntityType<T>> variant(
+            String id, EntityType.EntityFactory<T> factory, float width, float height) {
+        return ENTITIES.register(id, () -> EntityType.Builder.of(factory, MobCategory.MONSTER)
+                .sized(width, height).clientTrackingRange(10).updateInterval(2).build(id));
+    }
 
     public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.BlacklightInfectedHost>> INFECTED_HOST =
             ENTITIES.register("infected_host", () -> EntityType.Builder
@@ -73,12 +103,22 @@ public final class ModEntities {
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.BlackwatchSoldier>> BLACKWATCH_TEAM_LEADER=ENTITIES.register("blackwatch_team_leader",()->EntityType.Builder.<com.codex.blacklight.entity.BlackwatchSoldier>of((type,level)->new com.codex.blacklight.entity.BlackwatchSoldier(type,level,com.codex.blacklight.military.MilitaryRole.TEAM_LEADER),MobCategory.MONSTER).sized(.6F,1.95F).clientTrackingRange(10).updateInterval(2).build("blackwatch_team_leader"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.BlackwatchSoldier>> BLACKWATCH_OFFICER=ENTITIES.register("blackwatch_officer",()->EntityType.Builder.<com.codex.blacklight.entity.BlackwatchSoldier>of((type,level)->new com.codex.blacklight.entity.BlackwatchSoldier(type,level,com.codex.blacklight.military.MilitaryRole.OFFICER),MobCategory.MONSTER).sized(.6F,1.95F).clientTrackingRange(10).updateInterval(2).build("blackwatch_officer"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.BlackwatchSoldier>> BLACKWATCH_COMMANDER=ENTITIES.register("blackwatch_commander",()->EntityType.Builder.<com.codex.blacklight.entity.BlackwatchSoldier>of((type,level)->new com.codex.blacklight.entity.BlackwatchSoldier(type,level,com.codex.blacklight.military.MilitaryRole.COMMANDER),MobCategory.MONSTER).sized(.6F,1.95F).clientTrackingRange(10).updateInterval(2).build("blackwatch_commander"));
-    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_TRUCK = vehicle("military_truck", "truck", com.codex.blacklight.military.MilitaryFaction.MILITARY, 2.9F, 3.7F);
-    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_APC = vehicle("military_apc", "apc", com.codex.blacklight.military.MilitaryFaction.MILITARY, 3.3F, 3.3F);
-    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_TANK = vehicle("military_tank", "tank", com.codex.blacklight.military.MilitaryFaction.MILITARY, 4.0F, 3.4F);
-    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> BLACKWATCH_TRUCK = vehicle("blackwatch_truck", "truck", com.codex.blacklight.military.MilitaryFaction.BLACKWATCH, 2.9F, 3.7F);
-    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> BLACKWATCH_APC = vehicle("blackwatch_apc", "apc", com.codex.blacklight.military.MilitaryFaction.BLACKWATCH, 3.3F, 3.3F);
-    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> BLACKWATCH_TANK = vehicle("blackwatch_tank", "tank", com.codex.blacklight.military.MilitaryFaction.BLACKWATCH, 4.0F, 3.4F);
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_TRUCK = vehicle("military_truck", "truck", com.codex.blacklight.military.MilitaryFaction.MILITARY, 2.489F, 3.556F);
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_APC = vehicle("military_apc", "apc", com.codex.blacklight.military.MilitaryFaction.MILITARY, 3.33F, 3.61F);
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_TANK = vehicle("military_tank", "tank", com.codex.blacklight.military.MilitaryFaction.MILITARY, 3.66F, 2.37F);
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> BLACKWATCH_TRUCK = vehicle("blackwatch_truck", "truck", com.codex.blacklight.military.MilitaryFaction.BLACKWATCH, 2.489F, 3.556F);
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> BLACKWATCH_APC = vehicle("blackwatch_apc", "apc", com.codex.blacklight.military.MilitaryFaction.BLACKWATCH, 3.33F, 3.61F);
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> BLACKWATCH_TANK = vehicle("blackwatch_tank", "tank", com.codex.blacklight.military.MilitaryFaction.BLACKWATCH, 3.66F, 2.37F);
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_AA=special("military_air_defence",false,true),
+            WATCH_AA=special("blackwatch_air_defence",true,true),MILITARY_SPG=special("military_howitzer",false,false),WATCH_SPG=special("blackwatch_howitzer",true,false);
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_FIELD_GUN=special("military_field_gun",false,false),WATCH_FIELD_GUN=special("blackwatch_field_gun",true,false),MILITARY_FLAK=special("military_flak_post",false,true),WATCH_FLAK=special("blackwatch_flak_post",true,true);
+    private static DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> special(String id,boolean watch,boolean air){
+        return ENTITIES.register(id,()->EntityType.Builder.<com.codex.blacklight.entity.MilitaryVehicle>of((t,l)->
+                new com.codex.blacklight.entity.MilitaryVehicle(t,l,air?"apc":"tank",watch?com.codex.blacklight.military.MilitaryFaction.BLACKWATCH:
+                        com.codex.blacklight.military.MilitaryFaction.MILITARY,air?com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE:
+                        com.codex.blacklight.military.vehicle.FieldEquipment.HOWITZER),MobCategory.MISC)
+                .sized(air?3.3F:4F,air?3.3F:3.4F).clientTrackingRange(16).updateInterval(1).build(id));
+    }
     private static DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.MilitaryVehicle>> vehicle(String id, String chassis, com.codex.blacklight.military.MilitaryFaction faction, float width, float height) {
         return ENTITIES.register(id, () -> EntityType.Builder.<com.codex.blacklight.entity.MilitaryVehicle>of((type, level) -> new com.codex.blacklight.entity.MilitaryVehicle(type, level, chassis, faction), MobCategory.MISC)
                 .sized(width, height).clientTrackingRange(16).updateInterval(1).build(id));
@@ -100,6 +140,7 @@ public final class ModEntities {
         bus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent e)->e.put(BLACKLIGHT_HYDRA.get(),com.codex.blacklight.entity.BlacklightHydra.attributes().build()));
         bus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent e)->e.put(BIOMASS_HUSK.get(),com.codex.blacklight.entity.BiomassHusk.attributes().build()));
         bus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent event)->{
+            event.put(STRIKE_PLANE.get(),com.codex.blacklight.military.aircraft.WingAircraft.attributes().build());event.put(PATROL_FIGHTER.get(),com.codex.blacklight.military.aircraft.WingAircraft.attributes().build());
             event.put(BLACKWATCH_SOLDIER.get(),com.codex.blacklight.entity.BlackwatchSoldier.attributes(false).build());
             event.put(BLACKWATCH_HEAVY.get(),com.codex.blacklight.entity.BlackwatchSoldier.attributes(true).build());
             event.put(MILITARY_SOLDIER.get(),com.codex.blacklight.entity.MilitarySoldier.attributes(com.codex.blacklight.military.MilitaryFaction.MILITARY,false).build());
@@ -113,6 +154,13 @@ public final class ModEntities {
             event.put(HIVE_TENDRIL.get(),com.codex.blacklight.entity.HiveTendril.attributes().build());
             event.put(INFECTED_HOST.get(),com.codex.blacklight.entity.BlacklightInfectedHost.attributes().build());
             event.put(COMMON_INFECTED.get(),com.codex.blacklight.entity.BlacklightCommonInfected.attributes().build());
+            event.put(SPINE_BEAST.get(), HiveVariant.attributes(34, .26, 6).build());
+            event.put(RECLAIMER.get(), HiveVariant.attributes(50, .24, 5).build());
+            event.put(LURKER.get(), HiveVariant.attributes(23, .33, 6).build());
+            event.put(RELAY_HOST.get(), HiveVariant.attributes(56, .22, 5).build());
+            event.put(CHOIR_ARBITER.get(),HiveVariant.attributes(68,.24,5).build());
+            event.put(CITY_RESIDENT.get(),com.codex.blacklight.city.CityResident.attributes().build());
+            event.put(TRAIL_SEER.get(),HiveVariant.attributes(36,.30,4).build());
             event.put(BLACKLIGHT_STALKER.get(),com.codex.blacklight.entity.BlacklightMutant.attributes(com.codex.blacklight.entity.BlacklightMutant.Kind.STALKER).build());
             event.put(BLACKLIGHT_SPITTER.get(),com.codex.blacklight.entity.BlacklightMutant.attributes(com.codex.blacklight.entity.BlacklightMutant.Kind.SPITTER).build());
             event.put(BLACKLIGHT_BRUTE.get(),com.codex.blacklight.entity.BlacklightMutant.attributes(com.codex.blacklight.entity.BlacklightMutant.Kind.BRUTE).build());

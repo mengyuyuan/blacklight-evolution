@@ -22,12 +22,68 @@ public final class BlacklightCommonInfected extends Monster {
     private static final EntityDataAccessor<Integer> APPEARANCE=SynchedEntityData.defineId(BlacklightCommonInfected.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Long> LEAP_PUNCH=SynchedEntityData.defineId(BlacklightCommonInfected.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Long> LEAP_LANDED=SynchedEntityData.defineId(BlacklightCommonInfected.class,EntityDataSerializers.LONG);
+    private static final EntityDataAccessor<Integer> AGGREGATE_SLOT = SynchedEntityData.defineId(BlacklightCommonInfected.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> AGGREGATE_START = SynchedEntityData.defineId(BlacklightCommonInfected.class, EntityDataSerializers.LONG);
+    public com.codex.blacklight.swarm.AggregateFormation aggregate;
+    public long aggregateRestUntil;
+    public RelayHost wildRelay;
+    public net.minecraft.core.BlockPos relayRecall;
+    public LivingEntity relayContact;
+    public long relayUntil;
+    private Goal nearestTarget;
+    private Mob chorusCaptain;
+    private net.minecraft.core.BlockPos chorusGoal;
+    private long chorusUntil;
+    private boolean chorusRecall;
+    private boolean chorusSide;
+    public net.minecraft.core.BlockPos chorusSideMark(){return chorusSide&&chorusActive()?chorusGoal:null;}
+    void takeSide(ChoirMind chief,net.minecraft.core.BlockPos mark){if(receiveChorus(chief,mark,null,true))chorusSide=true;}
+    public java.util.UUID chorusLeader(){return chorusActive()?chorusCaptain.getUUID():null;}
+    ChoirMind chorusArbiter(){return chorusActive()&&chorusCaptain instanceof ChoirMind chief&&chief.arbiter()?chief:null;}
+    public boolean chorusActive(){return chorusCaptain!=null&&chorusCaptain.isAlive()&&!chorusCaptain.isRemoved()
+            &&!com.codex.blacklight.swarm.SwarmController.bound(chorusCaptain)&&!com.codex.blacklight.swarm.SwarmController.bound(this)
+            &&level().getGameTime()<chorusUntil;}
+    public boolean receiveChorus(Mob captain,net.minecraft.core.BlockPos goal,LivingEntity contact,boolean recall){
+        boolean ours=chorusActive()&&chorusCaptain==captain;
+        if((!ours&&!com.codex.blacklight.city.EvolvedFieldCommand.availableToCommander(this))||!combatAvailable()
+                ||com.codex.blacklight.swarm.SwarmController.bound(this)||strategicOrder!=null||isPassenger()||isVehicle()||isLeashed())return false;
+        chorusCaptain=captain;chorusGoal=goal;chorusUntil=level().getGameTime()+65;chorusRecall=recall;chorusSide=false;
+        if(recall){cancelAttack();setTarget(null);}else if(contact!=null && validTarget(contact))setTarget(contact);
+        return true;
+    }
+    private com.codex.blacklight.city.StrategicHordeSystem.FieldOrder strategicOrder;
+
+    public com.codex.blacklight.city.StrategicHordeSystem.FieldOrder strategicOrder() { return strategicOrder; }
+
+    /** The same sight, interval and nearest-target AI, searching only the class this army can fight. */
+    public void bindStrategicOrder(com.codex.blacklight.city.StrategicHordeSystem.FieldOrder order) {
+        if (strategicOrder == null) {
+            targetSelector.removeGoal(nearestTarget);
+            nearestTarget = new NearestAttackableTargetGoal<>(this, MilitarySoldier.class, 10, true, false, this::validTarget);
+            targetSelector.addGoal(2, nearestTarget);
+        }
+        strategicOrder = order;
+    }
+
+    public void linkAggregate(com.codex.blacklight.swarm.AggregateFormation formation, int slot, long start) {
+        aggregate = formation;
+        entityData.set(AGGREGATE_SLOT, slot);
+        entityData.set(AGGREGATE_START, start);
+    }
+    public int aggregateSlot() { return entityData.get(AGGREGATE_SLOT); }
+    public float aggregateClosure(float partial) {
+        int slot = aggregateSlot();
+        if (slot < 0) return 0;
+        int delay = (int)(2.5F - Math.abs(slot - 2.5F)) * 4;
+        return Math.clamp((level().getGameTime() - entityData.get(AGGREGATE_START) + partial - delay) / 20F, 0, 1);
+    }
+    @Override public boolean canBeCollidedWith() { return aggregateSlot() >= 0 || super.canBeCollidedWith(); }
     private int meals;
     private long attackGeneration;
     private boolean promoting,leapFlight,leapExitTravel;
     private final com.codex.blacklight.infection.CommonInfectedLeap.RootExit leapExit=new com.codex.blacklight.infection.CommonInfectedLeap.RootExit();
     public BlacklightCommonInfected(EntityType<? extends BlacklightCommonInfected> type, Level level) { super(type, level); xpReward=3; }
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(ATTACK_STARTED,-1L);builder.define(ATTACK_HAND,0);builder.define(APPEARANCE,-1);builder.define(LEAP_PUNCH,-1L);builder.define(LEAP_LANDED,-1L);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(ATTACK_STARTED,-1L);builder.define(ATTACK_HAND,0);builder.define(APPEARANCE,-1);builder.define(LEAP_PUNCH,-1L);builder.define(LEAP_LANDED,-1L);builder.define(AGGREGATE_SLOT,-1);builder.define(AGGREGATE_START,0L);}
     public long attackStarted(){return getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).active()?-1:entityData.get(ATTACK_STARTED);}
     public void cancelAttack(){endAttack(false);}
     private void endAttack(boolean releaseRoot){
@@ -50,22 +106,42 @@ public final class BlacklightCommonInfected extends Monster {
     public int attackHand(){return entityData.get(ATTACK_HAND);}
     public int appearance(){return entityData.get(APPEARANCE)<0?CommonInfectedMotion.appearance(getUUID().getMostSignificantBits(),getUUID().getLeastSignificantBits()):entityData.get(APPEARANCE);}
     public static AttributeSupplier.Builder attributes() {
-        return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,12).add(Attributes.ATTACK_DAMAGE,2)
+        return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,com.codex.blacklight.city.BlacklightCommonHealth.BASE).add(Attributes.ATTACK_DAMAGE,2)
                 .add(Attributes.ARMOR,0).add(Attributes.MOVEMENT_SPEED,.21).add(Attributes.FOLLOW_RANGE,32);
     }
     @Override protected void registerGoals(){
+        goalSelector.addGoal(2,new Goal(){
+            private int repath;
+            {setFlags(java.util.EnumSet.of(Flag.MOVE));}
+            @Override public boolean canUse(){return chorusActive()&&combatAvailable()&&(chorusRecall||getTarget()==null);}
+            @Override public boolean requiresUpdateEveryTick(){return true;}
+            @Override public void start(){repath=0;}
+            @Override public void tick(){if(chorusRecall&&getTarget()!=null)setTarget(null);
+                if(--repath<=0&&level().hasChunkAt(chorusGoal)){repath=10;
+                    if(distanceToSqr(chorusGoal.getBottomCenter())>(chorusSide?1.5:9))getNavigation().moveTo(chorusGoal.getX()+.5,chorusGoal.getY(),chorusGoal.getZ()+.5,1);
+                    else if(chorusSide)getNavigation().stop();}}
+            @Override public void stop(){getNavigation().stop();}
+        });
+        goalSelector.addGoal(-2, new com.codex.blacklight.swarm.AggregateFormation.MemberGoal(this));
+        goalSelector.addGoal(-1, new com.codex.blacklight.swarm.RelaySignal.WildRecall(this));
+        goalSelector.addGoal(1,new com.codex.blacklight.swarm.SwarmOrderGoal(this));
         goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(2,new CivilianAttackGoal());
         goalSelector.addGoal(6,new WaterAvoidingRandomStrollGoal(this,.70));
         goalSelector.addGoal(7,new LookAtPlayerGoal(this,Player.class,8));goalSelector.addGoal(8,new RandomLookAroundGoal(this));
         targetSelector.addGoal(1,new HurtByTargetGoal(this));
-        targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,this::validTarget));
+        nearestTarget = new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,this::validTarget);
+        targetSelector.addGoal(2,nearestTarget);
     }
     public boolean validTarget(LivingEntity target){
+        if(strategicOrder != null) return strategicOrder.permits(this, target);
+        if(chorusRecall && chorusActive())return false;
+        if (wildRelay != null && target != relayContact) return false;
+        if(!com.codex.blacklight.swarm.SwarmController.permits(this,target))return false;
         if(target==null||target==this||!target.isAlive()||isAlliedTo(target))return false;
         if(target instanceof Player p)return !p.isCreative()&&!p.isSpectator()&&!com.codex.blacklight.disguise.DisguiseSystem.fooled(this,p);
-        return target instanceof Mob&&!BlacklightInfectionSystem.isInfected(target);
+        return target instanceof Mob&&(!BlacklightInfectionSystem.isInfected(target)||ChoirMind.opponents(this,target));
     }
-    @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)||super.isAlliedTo(other);}
+    @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)&&!ChoirMind.opponents(this,other)||super.isAlliedTo(other);}
     private boolean restrained(){return com.codex.blacklight.combat.ImpactControl.stunned(this)
             ||getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).active()
             ||com.codex.blacklight.power.BiomassSystem.claimant(this)!=null;}
@@ -277,6 +353,10 @@ public final class BlacklightCommonInfected extends Monster {
         return accepted;
     }
     @Override public void tick() {
+        if (aggregate != null && (!isAlive() || isNoAi() || restrained() || isPassenger() || hurtTime > 0)) aggregate.shed(this);
+        com.codex.blacklight.swarm.RelaySignal.updateWild(this);
+        com.codex.blacklight.swarm.AggregateFormation.considerWild(this);
+        com.codex.blacklight.swarm.SwarmController.updateAttack(this);
         super.tick();
         // The final vanilla death tick can remove this body during super.tick().
         if(isRemoved())return;
@@ -289,6 +369,7 @@ public final class BlacklightCommonInfected extends Monster {
     }
     /** Same-body promotion, never a random replacement species, death or extra scheduled birth. */
     public com.codex.blacklight.entity.BlacklightInfectedHost promote() {
+        if(aggregate != null || com.codex.blacklight.swarm.SwarmController.bound(this)||com.codex.blacklight.city.StrategicHordeSystem.member(this))return null;
         if(!(level() instanceof ServerLevel level)||promoting||!isAlive()||isRemoved()||isBaby()||isPassenger()||isVehicle()||isLeashed()
                 ||getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).active()
                 ||com.codex.blacklight.power.BiomassSystem.claimant(this)!=null
@@ -309,6 +390,12 @@ public final class BlacklightCommonInfected extends Monster {
             for(var slot:EquipmentSlot.values())host.setItemSlot(slot,getItemBySlot(slot).copyAndClear());
             discard();return host;
         }finally{promoting=false;}
+    }
+    @Override public boolean removeWhenFarAway(double distance){return !com.codex.blacklight.swarm.SwarmController.bound(this)&&super.removeWhenFarAway(distance);}
+    @Override public void remove(RemovalReason reason){if(aggregate != null)aggregate.shed(this);com.codex.blacklight.swarm.SwarmController.removed(this,reason);super.remove(reason);}
+    @Override public void setTarget(LivingEntity target){
+        boolean allowed = strategicOrder != null ? strategicOrder.permits(this,target) : com.codex.blacklight.swarm.SwarmController.permits(this,target);
+        super.setTarget(allowed ? target : null);
     }
     @Override public void addAdditionalSaveData(CompoundTag tag) { super.addAdditionalSaveData(tag);tag.putInt("BlacklightMeals",meals);tag.putInt("BlacklightCivilianAppearance",appearance()); }
     @Override public void readAdditionalSaveData(CompoundTag tag) { super.readAdditionalSaveData(tag);cancelAttack();leapExitTravel=false;meals=Math.clamp(tag.getInt("BlacklightMeals"),0,3);entityData.set(APPEARANCE,tag.contains("BlacklightCivilianAppearance")?Math.clamp(tag.getInt("BlacklightCivilianAppearance"),0,3):-1); }

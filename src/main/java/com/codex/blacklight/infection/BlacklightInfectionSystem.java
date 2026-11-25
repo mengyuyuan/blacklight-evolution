@@ -55,7 +55,7 @@ public final class BlacklightInfectionSystem {
     }
 
     public static boolean infectionImmune(LivingEntity target){
-        return target instanceof com.codex.blacklight.entity.MilitaryUav || target instanceof com.codex.blacklight.entity.EncounterMob encounter && encounter.kind().military || com.codex.blacklight.config.InfectionEcologyConfig.immune(target) || target instanceof com.codex.blacklight.entity.MilitarySoldier soldier
+        return target instanceof com.codex.blacklight.military.aircraft.WingAircraft||target instanceof com.codex.blacklight.entity.MilitaryUav || target instanceof com.codex.blacklight.entity.EncounterMob encounter && encounter.kind().military || com.codex.blacklight.config.InfectionEcologyConfig.immune(target) || target instanceof com.codex.blacklight.entity.MilitarySoldier soldier
                 &&soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH;
     }
     /** Migrate still-native saved soldiers before any infection conversion/AI tick. */
@@ -91,6 +91,7 @@ public final class BlacklightInfectionSystem {
 
     public static boolean isInfected(LivingEntity entity) {
         if(infectionImmune(entity))return false;
+        if (entity instanceof com.codex.blacklight.entity.HiveVariant) return true;
         if(entity instanceof Mob mob&&entity.level().isClientSide&&NativeInfection.active(mob))return true;
         if (entity instanceof Player player) {
             return !player.isRemoved() && player.hasData(ModAttachments.PLAYER_STATE)
@@ -133,10 +134,15 @@ public final class BlacklightInfectionSystem {
         if(event.getEntity() instanceof LivingEntity immune&&infectionImmune(immune)){preserveBlackwatch(immune);return;}
         if (!(event.getEntity() instanceof Mob mob)
                 || !(mob.level() instanceof ServerLevel serverLevel)
+                || mob instanceof com.codex.blacklight.entity.HiveVariant
                 || mob.isRemoved() || !mob.isAlive() || mob instanceof com.codex.blacklight.entity.EncounterMob || mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected || mob instanceof com.codex.blacklight.entity.BlacklightHydra || mob instanceof com.codex.blacklight.entity.HiveTendril || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost || mob instanceof com.codex.blacklight.entity.BlacklightHunter || mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || mob instanceof com.codex.blacklight.entity.BlacklightMutant || mob instanceof com.codex.blacklight.entity.BlacklightHive) return;
         // A cure during capability invalidation is reconciled on the first live tick.
         if(!isInfected(mob)){if(mob.getPersistentData().contains(NativeInfection.DATA,10))NativeInfection.clear(mob);return;}
         if(NativeInfection.preserve(mob)){NativeInfection.tick(mob,serverLevel);return;}
+        // Swarm membership is attached to the original UUID, AI and persistent tag. Replacing
+        // the body mid-command would silently orphan its roster slot and field orders. Keep the
+        // infected source organism controllable; normal conversion resumes after it is released.
+        if(com.codex.blacklight.swarm.SwarmController.bound(mob))return;
         if(!com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.CONVERSION_ENABLED))return;
         long onset=ModAttachments.peekData(mob, ModAttachments.INFECTION_START, -1L);
         // Migrate existing saved infections too, without removing infection or other effects.
@@ -165,6 +171,7 @@ public final class BlacklightInfectionSystem {
 
     private static boolean liveReplacement(Mob source, com.codex.blacklight.entity.BlacklightInfectedHost infected, ServerLevel level) {
         return source.isAlive() && !source.isRemoved() && source.level() == level && isInfected(source)
+                && !com.codex.blacklight.swarm.SwarmController.bound(source)
                 && infected.isAlive() && !infected.isRemoved() && infected.level() == level;
     }
 

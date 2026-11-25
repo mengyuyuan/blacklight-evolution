@@ -1,0 +1,159 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.military.aircraft.Airframe;
+import com.codex.blacklight.network.TheaterView;
+import java.util.*;
+import java.util.function.BiConsumer;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import static com.codex.blacklight.client.CommandDesk.*;
+
+/** One real station at a time. Never turn a missing selected airframe into a type-wide order. */
+final class JointBoard {
+    private static final ResourceLocation SHAPES=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/fleet_elevations.png");
+    private static final ResourceLocation PLANES=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/airframe_profiles.png");
+    private static final ResourceLocation PLANS=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/hull_survey_plans.png");
+    private record Hit(int x,int y,int w,int h,Runnable action){}
+    private final List<Hit> hits=new ArrayList<>();
+    private UUID station,plane;
+    private int hull,offset,maxOffset;
+    void bind(UUID id){if(!Objects.equals(id,station)){station=id;plane=null;hull=offset=0;hits.clear();}}
+    UUID plane(){return plane;}
+    Component title(TheaterView view){
+        var v=selected(view);if(v!=null)return Component.literal(Airframe.of(v.fighter(),v.fleet()).label);
+        return hull!=0?Component.literal(hull==1?"CVN-78":"DDG-79"):txt(style(view)==ServiceStyle.NAVY?"task_group":"wing_manifest");
+    }
+    void back(){if(plane!=null)plane=null;else hull=0;offset=0;}
+    private void pickHull(int i){hull=i;plane=null;offset=0;}
+    boolean click(double x,double y){for(var hit:hits)if(x>=hit.x&&x<hit.x+hit.w&&y>=hit.y&&y<hit.y+hit.h){hit.action.run();return true;}return false;}
+    void wheel(double dy){offset=Math.clamp(offset-(int)Math.round(dy*19),0,maxOffset);}
+    TheaterView.Wing selected(TheaterView view){return plane==null?null:view.wings().stream().filter(v->v.id().equals(plane)&&v.post().equals(station)).findFirst().orElse(null);}
+    private static String serial(UUID id){return id.toString().substring(0,8).toUpperCase(Locale.ROOT);}
+    static void planeShape(GuiGraphics g,Airframe frame,int x,int y,int w,int h,int ink){
+        int sw=(int)Math.ceil(frame.length*5)+2,sh=(int)Math.ceil(frame.span*5)+2;
+        float scale=Math.min((w-4f)/sw,(h-2f)/sh);
+        int dw=Math.max(1,Math.round(sw*scale)),dh=Math.max(1,Math.round(sh*scale));
+        g.setColor((ink>>16&255)/255f,(ink>>8&255)/255f,(ink&255)/255f,1);
+        g.blit(PLANES,x+(w-dw)/2,y+(h-dh)/2,dw,dh,100f-sw/2f,frame.ordinal()*100+50f-sh/2f,sw,sh,200,400);g.setColor(1,1,1,1);
+    }
+    ServiceStyle style(TheaterView view){
+        var s=view.station(station);
+        return s==null?ServiceStyle.ARMY:switch(s.service()){case "navy","escort"->ServiceStyle.NAVY;case "air"->ServiceStyle.AIR;case "watch"->ServiceStyle.WATCH;default->ServiceStyle.ARMY;};
+    }
+    private static int roll(GuiGraphics g,Font f,TheaterView.Station roster,ServiceStyle style,int x,int y,int w){
+        clipped(g,f,txt("duty_title").getString(),x,y,w,style.ink);y+=13;
+        String[] keys={"planned","present","away","lost"};
+        boolean narrow=w<185;
+        if(!narrow){
+            g.fill(x,y,x+w,y+16,style.ink);g.drawString(f,txt("duty_post"),x+4,y+4,INK,false);
+            for(int i=0;i<4;i++)center(g,f,txt("col_"+keys[i]).getString(),x+ManifestLayout.numberCenter(w,i),y+4,INK);
+            y+=16;
+        }
+        for(var b:roster.billets()){
+            String role=b.duty().equals("STATION")?txt(roster.service().equals("air")?"base_crew":"ship_crew").getString():txt("duty_"+b.duty().toLowerCase(Locale.ROOT)).getString();
+            String[] values={b.authorized()<0?"?":String.format(Locale.ROOT,"%,d",b.authorized()),""+b.present(),""+b.unknown(),""+b.lost()};
+            g.fill(x,y,x+w,y+(narrow?45:17),style.panel);
+            clipped(g,f,role,x+4,y+4,narrow?w-8:Math.min(87,w/3)-6,style.ink);
+            for(int i=0;i<4;i++){
+                if(narrow){int left=x+i%2*w/2+4,yy=y+17+i/2*13;clipped(g,f,txt("col_"+keys[i]).getString()+" "+values[i],left,yy,w/2-5,style.ink);}
+                else center(g,f,values[i],x+ManifestLayout.numberCenter(w,i),y+4,style.ink);
+            }
+            y+=narrow?46:18;
+        }
+        int registered=0,present=0,slots=0;boolean known=true;
+        for(var b:roster.billets()){
+            registered+=b.present()+b.unknown();present+=b.present();slots+=Math.max(0,b.authorized());known&=b.authorized()>=0;
+        }
+        var summary=txt(known?"roll_fill":"roll_fill_unknown",registered,present,Math.max(0,slots-registered));
+        for(var line:f.split(summary,w-8)){g.drawString(f,line,x+4,y+3,style.ink,false);y+=f.lineHeight+2;}
+        return y+4;
+    }
+    private static int plan(GuiGraphics g,Font f,int x,int y,int w,boolean escort,int report,int mx,int my){
+        int sw=w-16,sh=Math.clamp(sw/4,28,65),start=x+8;
+        int[] colors={0xffa6b8c2,0xff8dd2bf,0xffedbc74,0xffef8a79};
+        g.fill(x,y,x+w,y+sh+32,0xff173343);
+        for(int i=0;i<4;i++){
+            int state=report>>(i*2)&3,ink=colors[state],left=start+i*sw/4,right=start+(i+1)*sw/4,cx=(left+right)/2;
+            boolean hover=mx>=left&&mx<right&&my>=y&&my<y+sh+32;
+            if(hover)g.fill(left,y+1,right,y+sh+31,0xff314d5e);
+            if(i>0)for(int py=y+2;py<y+sh+29;py+=5)g.vLine(left,py,py+1,0xff607887);
+            g.setColor((ink>>16&255)/255f,(ink>>8&255)/255f,(ink&255)/255f,1);
+            g.blit(PLANS,left,y+3,right-left,sh,i*128f,escort?128f:0f,128,128,512,256);
+            g.setColor(1,1,1,1);g.vLine(cx,y+sh+3,y+sh+7,ink);
+            center(g,f,txt("hull_zone"+i).getString(),cx,y+sh+9,INK);
+            center(g,f,txt("hull_state"+state).getString(),cx,y+sh+21,ink);
+        }
+        return y+sh+37;
+    }
+    private static void center(GuiGraphics g,Font f,String text,int cx,int y,int color){g.drawString(f,text,cx-f.width(text)/2,y,color,false);}
+    void draw(GuiGraphics g,Font f,int x,int y,int w,int h,TheaterView view,int mx,int my){hits.clear();var s=view.station(station);var style=style(view);int dark=style.ink;
+        g.fill(x,y,x+w,y+h,style.paper);g.enableScissor(x,y,x+w,y+h);
+        try{if(s==null){clipped(g,f,txt("find_post").getString(),x+7,y+7,w-14,dark);return;}
+            var all=view.wings().stream().filter(v->v.post().equals(station)).sorted(Comparator.comparing(TheaterView.Wing::berth).thenComparing(TheaterView.Wing::id)).toList();
+            boolean escort=s.service().equals("escort"),navy=s.service().equals("navy")||escort;if(escort)hull=2;int top=y+4-offset;
+            String heading=navy?(hull==2?"DDG-79  ·  USS Oscar Austin":hull==1?"CVN-78  ·  USS Gerald R. Ford":txt("task_group").getString()):txt("org_"+s.service()).getString()+"  /  "+txt("wing_manifest").getString();
+            String chain=navy?txt(hull==2?"escort_chain":hull==0?"choose_ship":"naval_chain").getString():txt(s.service().equals("air")?"air_chain":"inspect_silhouette").getString();
+            style.heading(g,f,x+4,top,w-8,heading,chain);top+=38;
+            if(navy){int count=!escort&&s.escort()?2:1,room=w-8;
+                int split=count==1?room:hull==2?room*2/5:hull==1?room*3/5:room/2;
+                int plate=w>=250?73:55;
+                for(int k=0;k<count;k++){int i=escort?1:k,id=i+1,xx=x+4+(k==0?0:split),cell=(k==0?split:room-split)-2;
+                    boolean on=hull==id,hover=mx>=xx&&mx<xx+cell&&my>=top&&my<top+plate;
+                    g.fill(xx,top,xx+cell,top+plate,on?dark:hover?0xff3c5868:0xff284454);
+                    for(int t=xx+7;t<xx+cell-4;t+=16)g.vLine(t,top+3,top+plate-18,0xff2d4e60);
+                    for(int t=top+7;t<top+plate-17;t+=12)g.hLine(xx+4,xx+cell-4,t,0xff2d4e60);
+                    int sw=Math.min(cell-10,(plate-24)*5),sh=Math.max(1,sw/5);
+                    g.blit(SHAPES,xx+(cell-sw)/2,top+2+(plate-20-sh)/2,sw,sh,0f,i*64f,320,64,320,128);
+                    g.hLine(xx+4,xx+cell-4,top+plate-18,0xff537180);
+                    if(on)g.fill(xx,top+plate-2,xx+cell,top+plate,style.accent);
+                    clipped(g,f,(i==0?"CVN-78":"DDG-79")+"   "+txt(i==0?"carrier":"escort").getString(),xx+5,top+plate-13,cell-9,on?style.accent:INK);
+                    hits.add(new Hit(xx,top,cell,plate,()->pickHull(id)));
+                }top+=plate+5;}
+            if(hull!=2){clipped(g,f,txt(navy?"carrier_air_group":s.service().equals("air")?"land_air_group":"attached_air",all.size()).getString(),x+8,top,w-16,dark);top+=14;
+                var grid=ManifestLayout.fit(w-8,all.size(),Math.max(48,h-(top+offset-y)-91));int k=0;for(var v:all){int xx=x+4+grid.left(k),yy=top+grid.top(k),cell=grid.right(k)-grid.left(k),ch=grid.height()-2;boolean on=v.id().equals(plane);var frame=Airframe.of(v.fighter(),v.fleet());int ink=on?INK:dark;
+                    g.fill(xx,yy,xx+cell,yy+ch,on?dark:style.panel);if(on)g.fill(xx,yy,xx+2,yy+ch,style.accent);
+                    if(ch>=46&&cell>=92){
+                        int drawW=cell*2/5;planeShape(g,frame,xx,yy,drawW,ch,ink);
+                        clipped(g,f,frame.label,xx+drawW+2,yy+5,cell-drawW-6,ink);
+                        clipped(g,f,"#"+serial(v.id()),xx+drawW+2,yy+19,cell-drawW-6,ink);
+                        clipped(g,f,txt("wing_"+v.status()).getString(),xx+drawW+2,yy+ch-13,cell-drawW-6,ink);
+                    }else{planeShape(g,frame,xx,yy,cell,ch-14,ink);clipped(g,f,frame.label+" · "+serial(v.id()),xx+4,yy+ch-11,cell-8,ink);}
+                    if(v.hp()<0||v.hp()<v.max())g.drawString(f,v.status().equals("lost")?"×":v.hp()<0?"?":"!",xx+4,yy+3,ink,false);
+                    hits.add(new Hit(xx,yy,cell,ch,()->{plane=v.id();hull=navy?1:0;}));k++;}top+=grid.rows()*grid.height();
+                if(all.isEmpty()){clipped(g,f,txt("wing_empty").getString(),x+9,top+3,w-18,dark);top+=18;}}
+            else {clipped(g,f,txt("escort_detail").getString(),x+8,top,w-16,dark);top+=18;}
+            var roster=hull==2&&!escort?view.station(s.escortPost()):s;
+            if(navy&&roster!=null&&roster.hullReport()>=0){
+                var report=roster.hullReport();
+                String age=roster.hullTime()<0?txt("survey_none").getString():txt("survey_age",Math.max(0,view.atlas().clock()-roster.hullTime())/20).getString();
+                clipped(g,f,txt((report&512)!=0?(report&256)!=0?"fleet_wreck":"fleet_report":(report&256)!=0?"wreck":"shell_report").getString()+" · "+age,x+8,top+3,w-16,dark);top+=17;
+                top=plan(g,f,x+5,top,w-10,hull==2,report,mx,my);
+            }
+            if(roster!=null&&!roster.billets().isEmpty()){
+                top=roll(g,f,roster,style,x+5,top+4,w-10);
+                if(hull==2&&!roster.people().isEmpty()){
+                    top+=6;clipped(g,f,txt("muster_roll",roster.people().size()).getString(),x+9,top,w-18,dark);top+=14;
+                    for(var p:roster.people()){
+                        g.hLine(x+7,x+w-7,top,style.panel);
+                        clipped(g,f,FormationCanvas.personRole(p).getString(),x+9,top+4,w/2-12,dark);
+                        clipped(g,f,"#"+serial(p.id()),x+w/2,top+4,w/2-10,dark);top+=16;
+                    }
+                }
+            }
+            maxOffset=Math.max(0,top+offset-y-h+2);offset=Math.min(offset,maxOffset);
+            if(maxOffset>0){int thumb=Math.max(8,h*h/(h+maxOffset)),sy=y+(h-thumb)*offset/maxOffset;g.fill(x+w-2,sy,x+w,sy+thumb,dark);}
+        }finally{g.disableScissor();}}
+    void details(TheaterView view,BiConsumer<Component,Integer> row){var s=view.station(station);if(s==null)return;var v=selected(view);
+        if(v!=null){var a=Airframe.of(v.fighter(),v.fleet());row.accept(Component.literal(a.label+"  #"+serial(v.id())),JADE);row.accept(txt("wing_"+v.status()),INK);row.accept(txt("wing_size",a.length,a.span,a.height),MUTED);
+             row.accept(txt(v.status().equals("unknown")||v.status().equals("lost")?"last_pilot":"wing_pilot",v.pilot()==null?"?":"#"+serial(v.pilot())),INK);row.accept(txt("wing_hp",v.hp()<0?"?":v.hp()+"/"+v.max(),v.hp()<0?"?":v.loaded()?1:0),AMBER);
+        }else if(plane!=null)row.accept(txt("wing_unknown"),MUTED);
+        else if(hull!=0){row.accept(Component.literal(hull==1?"USS Gerald R. Ford · CVN-78":"USS Oscar Austin · DDG-79"),JADE);row.accept(txt(hull==1?"ford_detail":"escort_detail"),INK);row.accept(txt(hull==1&&s.hullReport()>=0&&(s.hullReport()&512)!=0?"fleet_report":"anchored_exterior"),MUTED);
+            if(hull==1)for(var p:s.people())row.accept(FormationCanvas.personRole(p).copy().append(" #"+serial(p.id())),MUTED);}
+        else row.accept(txt("inspect_silhouette"),JADE);
+        row.accept(txt("roll_guide"),MUTED);
+        if(hull!=2&&s.service().equals("air")||style(view)==ServiceStyle.NAVY)row.accept(txt("bench_help"),MUTED);
+        if(hull!=2&&s.signed()!=null){row.accept(txt(s.automatic()?"auto_air_receipt":"player_air_receipt",serial(s.signed()),serial(s.airframe())),AMBER);}
+    }
+}

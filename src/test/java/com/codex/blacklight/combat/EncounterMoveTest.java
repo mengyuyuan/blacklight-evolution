@@ -21,7 +21,14 @@ class EncounterMoveTest {
         assertEquals(-1.4267103,right.x,.002);assertEquals(.3602344,right.y,.002);assertEquals(-8.870415,right.z,.002);
         var regions=GoliathContact.regions(pose,net.minecraft.world.phys.Vec3.ZERO,0,0);
         assertEquals("weak_0",regions.get(0).bone());assertEquals("weak_1",regions.get(1).bone());
-        assertEquals(96,regions.stream().mapToInt(r->r.boxes().size()).sum(),"the authored middle torso cube is split between two source spine joints");
+        try(var skin=getClass().getResourceAsStream("/assets/blacklight/geo/goliath_mc.geo.json")){
+            assertNotNull(skin);
+            var bones=com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(skin,java.nio.charset.StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones");
+            int expected=0;
+            for(var entry:bones){var cubes=entry.getAsJsonObject().getAsJsonArray("cubes");if(cubes!=null)expected+=cubes.size();}
+            assertEquals(expected,regions.stream().mapToInt(r->r.boxes().size()).sum(),"every authored cube has a contact region");
+        }catch(java.io.IOException e){throw new AssertionError(e);}
         assertTrue(regions.stream().anyMatch(r->r.bone().equals("left_hand")&&!r.boxes().isEmpty()));
         var broken=GoliathContact.regions(pose,net.minecraft.world.phys.Vec3.ZERO,0,1);
         assertTrue(broken.get(0).boxes().isEmpty());assertFalse(broken.get(1).boxes().isEmpty());
@@ -229,4 +236,3 @@ class EncounterMoveTest {
         }
     }}
 }
-

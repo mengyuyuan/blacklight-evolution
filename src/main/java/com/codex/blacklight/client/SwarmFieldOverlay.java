@@ -1,0 +1,236 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.network.SwarmStatePayload.Member;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+
+/** Client input echoes and squad labels. Picking always uses the screen's original entity points. */
+final class SwarmFieldOverlay {
+    private static final int LIFETIME = 32, MAX_MARKS = 8;
+    private static final int FRIENDLY = 0xA9D8C5, SELECTED = 0xFFD18B, ENEMY = 0xFF7874;
+    private static final int MOVE = 0x8AE8C6, HOLD = 0xFFD087, SELECT = 0xCBF4E3;
+    private final ArrayDeque<Mark> marks = new ArrayDeque<>();
+    private final List<ProjectedMark> projected = new ArrayList<>();
+    private final Matrix4f lastView = new Matrix4f(), lastProjection = new Matrix4f();
+    private Vec3 lastEye;
+    private int screenWidth, screenHeight;
+    private float partialTick;
+
+    private record Mark(String order, Vec3 position, long tick) {}
+    private record ProjectedMark(String order, WorldHudProjection.Point point, float age) {}
+
+    /** Mark the position of input just sent, or the position of a selection click. */
+    void mark(String order, Vec3 at, long tick) {
+        if (at == null || order == null || !(order.equals("move") || order.equals("hold")
+                || order.equals("attack") || order.equals("select"))) return;
+        marks.removeIf(old -> old.order.equals(order) && old.position.distanceToSqr(at) < .25);
+        if (marks.size() == MAX_MARKS) marks.removeFirst();
+        marks.addLast(new Mark(order, at, tick));
+    }
+
+    /** Use the same view, camera origin and GUI dimensions as the entity projection. */
+    void capture(Matrix4f view, Matrix4f projection, Vec3 eye, int width, int height, long tick, float partial) {
+        lastView.set(view);
+        lastProjection.set(projection);
+        lastEye = eye;
+        screenWidth = width;
+        screenHeight = height;
+        partialTick = partial;
+        projected.clear();
+        marks.removeIf(mark -> tick < mark.tick || tick - mark.tick >= LIFETIME);
+        for (var mark : marks) {
+            var p = mark.position;
+            var point = WorldHudProjection.project(view, projection, eye.x, eye.y, eye.z, p.x, p.y, p.z, width, height);
+            if (point.onScreen()) projected.add(new ProjectedMark(mark.order, point, tick - mark.tick + partial));
+        }
+    }
+
+    void clear() {
+        marks.clear();
+        projected.clear();
+        lastEye = null;
+    }
+
+    void render(GuiGraphics g, Font font, Map<Integer, WorldHudProjection.Point> points, List<Member> members,
+                Predicate<Member> selected, ScreenRectangle viewport) {
+        if (viewport.width() <= 0 || viewport.height() <= 0) return;
+        g.enableScissor(viewport.left(), viewport.top(), viewport.right(), viewport.bottom());
+        try {
+            var occupied = new ArrayList<ScreenRectangle>();
+            var clusters = new ArrayList<Cluster>();
+            for (var member : members) {
+                var point = points.get(member.entityId());
+                if (point == null || !point.onScreen() || member.group() < 1 || member.group() > 4) continue;
+                int x = Math.round(point.x()), y = Math.round(point.y());
+                if (!viewport.containsPoint(x, y)) continue;
+                boolean chosen = selected.test(member);
+                var body = bodyBounds(member.entityId(), x, y);
+                unitMark(g, x, Math.min(viewport.bottom() - 6, body.bottom() - 3), chosen);
+                occupied.add(body);
+                Cluster nearest = null;
+                int distance = 12 * 12;
+                for (var cluster : clusters) {
+                    int dx = x - cluster.x(), dy = y - cluster.y();
+                    int next = dx * dx + dy * dy;
+                    if (next < distance) { nearest = cluster; distance = next; }
+                }
+                if (nearest == null) { nearest = new Cluster(); clusters.add(nearest); }
+                nearest.add(x, y, body, member.group(), chosen);
+            }
+            for (var mark : projected) {
+                int x = Math.round(mark.point.x()), y = Math.round(mark.point.y());
+                if (!viewport.containsPoint(x, y)) continue;
+                commandMark(g, mark, x, y);
+                occupied.add(new ScreenRectangle(x - 10, y - 8, 21, 17));
+            }
+            // Give an actively selected formation the first available label position.
+            clusters.sort((a, b) -> Boolean.compare(b.selected, a.selected));
+            for (var cluster : clusters) drawLabel(g, font, cluster, viewport, occupied);
+        } finally {
+            g.disableScissor();
+        }
+    }
+
+    /** Protect the model at the current zoom, while keeping the original click point independent. */
+    private ScreenRectangle bodyBounds(int entityId, int x, int y) {
+        var level = Minecraft.getInstance().level;
+        var unit = level == null ? null : level.getEntity(entityId);
+        int left = x - 4, right = x + 4, top = y - 4, bottom = y + 4;
+        if (unit != null && lastEye != null) {
+            var box = unit.getBoundingBox().move(unit.getPosition(partialTick).subtract(unit.position()));
+            for (int corner = 0; corner < 8; corner++) {
+                var p = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                        (corner & 1) == 0 ? box.minX : box.maxX, (corner & 2) == 0 ? box.minY : box.maxY,
+                        (corner & 4) == 0 ? box.minZ : box.maxZ, screenWidth, screenHeight);
+                if (!p.inFront() || !Float.isFinite(p.x()) || !Float.isFinite(p.y())) continue;
+                int px = Math.clamp(Math.round(p.x()), 0, screenWidth), py = Math.clamp(Math.round(p.y()), 0, screenHeight);
+                left = Math.min(left, px);
+                right = Math.max(right, px);
+                top = Math.min(top, py);
+                bottom = Math.max(bottom, py);
+            }
+        }
+        return new ScreenRectangle(left - 1, top - 1, right - left + 3, bottom - top + 3);
+    }
+
+    private static void unitMark(GuiGraphics g, int x, int y, boolean chosen) {
+        int ink = 0xFF000000 | (chosen ? SELECTED : FRIENDLY);
+        if (chosen) {
+            g.fill(x - 5, y + 2, x - 4, y + 6, ink);
+            g.fill(x - 5, y + 5, x - 2, y + 6, ink);
+            g.fill(x + 4, y + 2, x + 5, y + 6, ink);
+            g.fill(x + 2, y + 5, x + 5, y + 6, ink);
+        } else {
+            g.fill(x - 2, y + 4, x + 2, y + 5, 0xB8232B29);
+            g.fill(x - 1, y + 4, x + 1, y + 5, ink);
+        }
+    }
+
+    private static void commandMark(GuiGraphics g, ProjectedMark mark, int x, int y) {
+        float age = Math.max(0, mark.age);
+        int alpha = Math.clamp(Math.round(Math.min(1, (LIFETIME - age) / 12F) * 245), 0, 245);
+        int pulse = Math.max(0, 4 - (int) (age / 2));
+        switch (mark.order) {
+            case "move" -> {
+                int ink = alpha << 24 | MOVE;
+                int rx = 7 + pulse, ry = 3 + pulse / 2;
+                for (int dx = -rx; dx <= rx; dx++) {
+                    int dy = Math.round(ry * (1 - Math.abs(dx) / (float) rx));
+                    g.fill(x + dx, y - dy, x + dx + 1, y - dy + 1, ink);
+                    if (dy > 0) g.fill(x + dx, y + dy, x + dx + 1, y + dy + 1, ink);
+                }
+                // A short pin at the back of the ground diamond.
+                g.fill(x, y - ry - 4, x + 1, y - ry, ink);
+                g.fill(x + 1, y - ry - 4, x + 4, y - ry - 3, ink);
+            }
+            case "attack" -> {
+                int ink = alpha << 24 | ENEMY;
+                int r = 6 + pulse;
+                corners(g, x, y, r, r, 3, ink);
+                g.fill(x, y - r - 2, x + 1, y - r + 1, ink);
+                g.fill(x, y + r, x + 1, y + r + 3, ink);
+            }
+            case "hold" -> {
+                int ink = alpha << 24 | HOLD;
+                corners(g, x, y, 6 + pulse, 4 + pulse / 2, 3, ink);
+                g.fill(x - 2, y - 2, x - 1, y + 2, ink);
+                g.fill(x + 1, y - 2, x + 2, y + 2, ink);
+            }
+            case "select" -> corners(g, x, y, 5 + pulse, 5 + pulse, 2, alpha << 24 | SELECT);
+        }
+    }
+
+    private static void corners(GuiGraphics g, int x, int y, int rx, int ry, int length, int ink) {
+        for (int side = -1; side <= 1; side += 2) {
+            int edge = x + side * rx;
+            int inner = edge - side * (length - 1);
+            for (int vertical = -1; vertical <= 1; vertical += 2) {
+                int tip = y + vertical * ry;
+                int base = tip - vertical * (length - 1);
+                g.fill(Math.min(edge, inner), tip, Math.max(edge, inner) + 1, tip + 1, ink);
+                g.fill(edge, Math.min(tip, base), edge + 1, Math.max(tip, base) + 1, ink);
+            }
+        }
+    }
+
+    private static final class Cluster {
+        private final int[] groups = new int[4];
+        private int total, sx, sy;
+        private int left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = Integer.MIN_VALUE, bottom = Integer.MIN_VALUE;
+        private boolean selected;
+        int x() { return sx / total; }
+        int y() { return sy / total; }
+        void add(int x, int y, ScreenRectangle body, int group, boolean chosen) {
+            groups[group - 1]++;
+            total++;
+            sx += x;
+            sy += y;
+            left = Math.min(left, body.left());
+            top = Math.min(top, body.top());
+            right = Math.max(right, body.right());
+            bottom = Math.max(bottom, body.bottom());
+            selected |= chosen;
+        }
+        String label() {
+            var text = new StringBuilder();
+            for (int i = 0; i < groups.length; i++) {
+                if (groups[i] == 0) continue;
+                if (!text.isEmpty()) text.append(" / ");
+                text.append(i + 1);
+                if (groups[i] > 1) text.append('×').append(groups[i]);
+            }
+            return text.toString();
+        }
+    }
+
+    private static void drawLabel(GuiGraphics g, Font font, Cluster cluster, ScreenRectangle viewport,
+                                  List<ScreenRectangle> occupied) {
+        String text = cluster.label();
+        int width = font.width(text) + 7, height = font.lineHeight + 2;
+        int x = cluster.x(), y = cluster.y();
+        int[][] candidates = {{x - width / 2, cluster.top - height - 2}, {x - width / 2, cluster.bottom + 4},
+                {cluster.right + 2, y - height / 2}, {cluster.left - width - 2, y - height / 2},
+                {x - width / 2, cluster.top - height * 2 - 4}, {x - width / 2, cluster.bottom + height + 6}};
+        for (var pos : candidates) {
+            var box = new ScreenRectangle(pos[0], pos[1], width, height);
+            if (box.left() < viewport.left() || box.top() < viewport.top()
+                    || box.right() > viewport.right() || box.bottom() > viewport.bottom()
+                    || occupied.stream().anyMatch(box::overlaps)) continue;
+            int ink = 0xFF000000 | (cluster.selected ? SELECTED : FRIENDLY);
+            g.fill(box.left(), box.top(), box.right(), box.bottom(), 0xDA171C1C);
+            g.fill(box.left(), box.top() + 2, box.left() + 1, box.bottom() - 2, ink);
+            g.drawString(font, text, box.left() + 4, box.top() + 1, ink, false);
+            occupied.add(box);
+            return;
+        }
+    }
+}

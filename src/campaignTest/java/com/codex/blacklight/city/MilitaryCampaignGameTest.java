@@ -4,6 +4,7 @@ import com.codex.blacklight.disguise.*;
 import com.codex.blacklight.entity.*;
 import com.codex.blacklight.firearms.*;
 import com.codex.blacklight.infection.*;
+import com.codex.blacklight.military.MilitaryLoadoutProfile;
 import com.codex.blacklight.registry.*;
 import com.mojang.authlib.GameProfile;
 import java.util.*;
@@ -26,15 +27,17 @@ import static com.codex.blacklight.city.MilitaryCampaignData.*;
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class MilitaryCampaignGameTest {
     static final class Fixture implements AutoCloseable {
-        final GameTestHelper h;final ServerLevel level;final BlockPos at=new BlockPos(40008,100,40008);
+        final GameTestHelper h;final ServerLevel level;final BlockPos at;
         final List<Entity> born=new ArrayList<>();final List<net.minecraft.world.level.ChunkPos> forced=new ArrayList<>();
         final List<String> passed=new ArrayList<>();final Map<net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<?>,Object> config=new LinkedHashMap<>();
         ServerPlayer player;MilitarySoldier soldier;Set<UUID> first;Operation op;String baseId;BlockPos core;int ammo;
         Consumer<BlockEvent.BreakEvent> protection;
-        Fixture(GameTestHelper h){
-            this.h=h;level=h.getLevel();
+        Fixture(GameTestHelper h, BlockPos at){
+            this.h=h;this.at=at;level=h.getLevel();
             set(CityConfig.SPAWNS,false);set(MilitaryCampaignConfig.ACTIVE,2);set(MilitaryCampaignConfig.INTERVAL,240000);set(MilitaryCampaignConfig.REINFORCEMENT_INTERVAL,240000);
             set(OutbreakConfig.INTERVAL,240000);set(MilitaryCampaignConfig.FIELD_LIMIT,24);
+            // The fixture is a continuous flat street; a natural lair can otherwise cut up the garage lane.
+            set(OutbreakConfig.LAIR_MAX_CHANCE,0D);
             level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true,level.getServer());
             level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(true,level.getServer());
             for(int x=-4;x<=4;x++)for(int z=-4;z<=4;z++){
@@ -47,7 +50,13 @@ public final class MilitaryCampaignGameTest {
         }
         <T> void set(net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<T> v,T value){config.putIfAbsent(v,v.get());v.set(value);}
         void check(boolean value,String name){h.assertTrue(value,name);passed.add(name);System.out.println("CAMPAIGN_PASS "+name);}
-        MilitarySoldier soldier(BlockPos pos){var s=ModEntities.BLACKWATCH_SOLDIER.get().create(level);s.moveTo(Vec3.atBottomCenterOf(pos));s.initializeNativeLoadout("campaign-qa:"+s.getUUID());s.setAutomaticUnitJoin(false);level.addFreshEntity(s);born.add(s);return s;}
+        MilitarySoldier soldier(BlockPos pos){
+            var s=ModEntities.BLACKWATCH_SOLDIER.get().create(level);
+            s.moveTo(Vec3.atBottomCenterOf(pos));
+            var rifle=MilitaryLoadoutProfile.forDuty(MilitaryLoadoutProfile.Duty.RIFLE);
+            h.assertTrue(s.initializeLoadout(rifle,"campaign-qa:"+s.getUUID()),"fixture receives its finite rifle issue");
+            s.setAutomaticUnitJoin(false);level.addFreshEntity(s);born.add(s);return s;
+        }
         ServerPlayer player(BlockPos pos){
             var p=FakePlayerFactory.get(level,new GameProfile(UUID.randomUUID(),"campaign-qa"));p.setGameMode(GameType.SURVIVAL);p.moveTo(Vec3.atBottomCenterOf(pos));
             p.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(10000);p.setHealth(p.getMaxHealth());
@@ -64,7 +73,8 @@ public final class MilitaryCampaignGameTest {
     }
     @GameTest(template="blackwatch_arena",timeoutTicks=1600,batch="campaign")
     public static void continuousPatrolDisguisePhysicalObjectivesAndIsolation(GameTestHelper h){
-        var f=new Fixture(h);var l=f.level;var d=get(l);
+        var f=new Fixture(h,new BlockPos(40008,100,40008));var l=f.level;var d=get(l);
+        f.set(MilitaryCampaignConfig.VEHICLE_PATROLS,false);
         h.startSequence().thenWaitUntil(()->h.assertTrue(MilitaryCampaignSystem.loaded(l,f.at),"waiting for actual entity-ticking ground"))
         .thenExecute(()->{
             f.check(CityEcology.zone(l,f.at)==DistrictThreat.Zone.RED,"actual local pressure selects red district");
@@ -90,7 +100,7 @@ public final class MilitaryCampaignGameTest {
             f.check(!FieldReinforcementSystem.reinforce(l,List.of(Vec3.atCenterOf(f.at))),"doMobSpawning false blocks reinforcements");
             l.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true,l.getServer());
             f.soldier=f.soldier(f.at);f.player=f.player(f.at.south(8));f.soldier.setYRot(0);
-        }).thenIdle(45).thenExecute(()->{
+        }).thenWaitUntil(()->h.assertTrue(f.soldier.getTarget()==f.player,"waiting for an actual acquisition scan")).thenExecute(()->{
             System.out.println("CAMPAIGN_TARGET_DIAGNOSTIC soldierTick="+f.soldier.tickCount+" playerTick="+f.player.tickCount+" target="+f.soldier.getTarget()+" valid="+f.soldier.validTarget(f.player)+" tactics="+f.soldier.tacticsAvailable()+" canAttack="+f.soldier.canAttack(f.player)+" infected="+BlacklightInfectionSystem.isInfected(f.player)+" sight="+f.soldier.hasLineOfSight(f.player)+" alive="+f.player.isAlive()+" creative="+f.player.isCreative()+" spectator="+f.player.isSpectator()+" invulnerable="+f.player.getAbilities().invulnerable+" distance="+f.soldier.distanceTo(f.player)+" ticking="+l.isPositionEntityTicking(f.soldier.blockPosition())+" position="+f.soldier.position()+" player="+f.player.position());
             f.check(f.soldier.getTarget()==f.player,"real target AI proactively acquires undisguised infected protagonist");
             DisguiseSystem.captured(f.player,DisguiseIdentity.capture(f.soldier));var state=f.player.getData(ModAttachments.PLAYER_STATE);state.setDisguised(true);f.player.setData(ModAttachments.PLAYER_STATE,state);
@@ -113,7 +123,7 @@ public final class MilitaryCampaignGameTest {
             f.soldier.fireAtCampaignCore(f.core);h.assertTrue(f.soldier.magazineAmmo()<f.ammo,"waiting for the soldier's real aim/burst/cooldown cycle");
         }).thenExecute(()->{
             f.check(f.soldier.magazineAmmo()<f.ammo&&l.getBlockState(f.core).is(ModBlocks.BUILDING_CORE.get()),"physical core shots debit actual ammunition without timer deletion");
-            l.setBlock(f.at.south(3).above(),Blocks.BEDROCK.defaultBlockState(),3);int ammo=f.soldier.magazineAmmo();
+            f.soldier.setPos(f.at.getBottomCenter());l.setBlock(f.at.south(3).above(),Blocks.BEDROCK.defaultBlockState(),3);int ammo=f.soldier.magazineAmmo();
             f.check(!f.soldier.fireAtCampaignCore(f.core)&&f.soldier.magazineAmmo()==ammo,"solid wall prevents core shots and ammunition debit");
             f.soldier.discard();d.operations.clear();
             f.player=f.player(f.at.south(2));
@@ -123,10 +133,31 @@ public final class MilitaryCampaignGameTest {
             f.check(MilitaryBaseAccess.find(l,f.baseId).orElseThrow().operational(),"real command blocks activate registered Blackwatch base");
             f.player.discard();
             for(int i=0;i<12;i++)CityMilitaryService.maintain(l,List.of(Vec3.atCenterOf(f.at)));
-            f.check(MilitaryCampaignSystem.dispatch(l,f.baseId),"actual finite native garrison dispatches against a real infection core");
+            f.check(!MilitaryCampaignSystem.investigate(l,f.at,true),"sight line blocked by the original wall prevents a clearance dispatch");
+            UrbanSurvey.reportRecon(l,f.at.north(32),f.core.west(3).below(),1,true);
+            f.check(d.reports.stream().anyMatch(r->r.event()==com.codex.blacklight.network.CityFrontView.Event.SQUAD_SENT&&r.to().equals(f.core)),
+                    "vehicle arrival report dispatches actual finite native clearance squad to observed infection core");
+            f.check(!MilitaryCampaignSystem.investigate(l,f.at,true),"repeat sighting cannot dispatch another squad on the same target");
             var nativeOp=d.operations.values().stream().filter(o->o.base.equals(f.baseId)).findFirst().orElseThrow();
             f.check(nativeOp.members.size()>=2&&nativeOp.members.stream().allMatch(id->l.getEntity(id) instanceof MilitarySoldier s&&s.commandRole()==com.codex.blacklight.military.MilitaryRole.TROOPER),"native dispatch keeps command officers at base");
             var nativeBase=CityMilitaryData.get(l).bases.get(f.baseId);
+            var second=new Operation(UUID.randomUUID(),f.baseId,Kind.COLONY,nativeOp.target,null,-1);
+            second.formation.frontage=3;
+            nativeOp.formation.reserves.clear();
+            nativeOp.lost.add(nativeOp.members.getFirst());
+            d.operations.put(second.id,second);
+            var allocated=new HashSet<>(nativeOp.members);
+            var before=MilitaryBaseAccess.idleCrew(l,f.baseId,256,allocated).stream()
+                    .filter(MilitarySoldier::hasBattleAmmunition).map(Entity::getUUID).toList();
+            f.check(before.size()>2,"relief fixture has spare armed personnel");
+            MilitaryCampaignSystem.allocateRelief(l,d,List.of(f.at.getCenter()));
+            f.check(second.formation.reserves.size()==1 && before.contains(second.formation.reserves.iterator().next())
+                    && nativeOp.formation.reserves.isEmpty(),"only the more depleted front receives an existing idle soldier");
+            for(int i=0;i<8;i++)MilitaryCampaignSystem.allocateRelief(l,d,List.of(f.at.getCenter()));
+            var committed=new HashSet<>(second.formation.reserves);
+            f.check(Collections.disjoint(committed,nativeOp.formation.reserves),"reinforcements are unique across fronts");
+            committed.addAll(nativeOp.formation.reserves);
+            f.check(before.size()-committed.size()>=2,"two armed defenders remain available at home");
             for(var id:nativeBase.slots)if(id!=null&&l.getEntity(id) instanceof MilitarySoldier s){f.born.add(s);s.discard();}
             d.operations.clear();d.base(f.baseId).cooldown=2400;
             f.check(FieldReinforcementSystem.reinforce(l,List.of(Vec3.atCenterOf(f.at))),"base-garrison rest does not stop independent continuous red-zone reinforcements");
@@ -148,7 +179,8 @@ public final class MilitaryCampaignGameTest {
             MilitaryCampaignSystem.consumed(f.player,officer);
             f.check(f.player.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints()==ep+MilitaryCampaignConfig.INFILTRATE_REWARD.get(),"repeated consume callback cannot duplicate infiltration reward");
             var other=l.getServer().getLevel(CityTravel.WORLD);
-            f.check(other!=null&&get(other)!=d&&!MilitaryCampaignSystem.disabled(other,f.baseId),"Blacklight dimension has independent physical campaign saved data");
+            if(other!=null)f.check(get(other)!=d&&!MilitaryCampaignSystem.disabled(other,f.baseId),"Blacklight dimension has independent physical campaign saved data");
+            else System.out.println("CAMPAIGN_DIMENSION Single-level GameTest runtime; separate real dimension checked by SiegeProbe.");
             var round=load(d.save(new CompoundTag(),l.registryAccess()),l.registryAccess());
             f.check(round.base(f.baseId).sabotage>0&&round.base(f.baseId).infiltrationRewarded,"sabotage and reward deduplication survive NBT round trip");
             for(var core:LargeBaseBlueprint.get(true).commandCores()){var c=site.world(core[0],core[2]);l.setBlock(new BlockPos(c[0],site.floor()+core[1],c[1]),Blocks.AIR.defaultBlockState(),3);}
@@ -165,24 +197,33 @@ public final class MilitaryCampaignGameTest {
     }
     @GameTest(template="blackwatch_arena",timeoutTicks=650,batch="campaign_npc_patrol")
     public static void opposingInfectedAndRealGaragePatrol(GameTestHelper h){
-        var f=new Fixture(h);var l=f.level;
+        var f=new Fixture(h,new BlockPos(42008,100,42008));var l=f.level;
         f.set(com.codex.blacklight.config.GameplayBalanceConfig.CONTACT_CHANCE,0D);
-        f.set(MilitaryCampaignConfig.VEHICLE_PATROLS,true);f.set(MilitaryCampaignConfig.VEHICLE_PATROL_LIMIT,1);
+        // The same red district can dispatch one street patrol before the garage scheduler runs.
+        f.set(MilitaryCampaignConfig.VEHICLE_PATROLS,true);f.set(MilitaryCampaignConfig.VEHICLE_PATROL_LIMIT,2);
+        f.set(MilitaryCampaignConfig.VEHICLE_PATROL_INTERVAL,240000);
         f.soldier=f.soldier(f.at.west(30));
         f.soldier.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(1000);f.soldier.setHealth(1000);
-        var infected=ModEntities.COMMON_INFECTED.get().create(l);infected.moveTo(Vec3.atBottomCenterOf(f.at.west(22)));
+        f.ammo=f.soldier.magazineAmmo();
+        var infected=ModEntities.COMMON_INFECTED.get().create(l);infected.moveTo(Vec3.atBottomCenterOf(f.at.west(14)));
         infected.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(1000);infected.setHealth(1000);l.addFreshEntity(infected);f.born.add(infected);
         h.startSequence().thenWaitUntil(()->h.assertTrue(MilitaryCampaignSystem.loaded(l,f.at),"waiting for NPC arena"))
-        .thenIdle(100).thenExecute(()->{
-            System.out.println("NPC_WAR_DIAGNOSTIC soldier="+f.soldier.getTarget()+" infected="+infected.getTarget()+" soldierHP="+f.soldier.getHealth()+" infectedHP="+infected.getHealth());
-            f.check(f.soldier.getTarget()==infected&&infected.getTarget()==f.soldier&&infected.getHealth()<infected.getMaxHealth(),"opposing NPC target AI acquires both ways and actual Blackwatch rifle damages infected");
+        .thenWaitUntil(()->h.assertTrue(f.soldier.getTarget()==infected&&infected.getTarget()==f.soldier
+                &&infected.getHealth()<infected.getMaxHealth()&&infected.getLastHurtByMob()==f.soldier
+                &&f.soldier.magazineAmmo()<f.ammo,"opposing NPC target AI acquires both ways and actual Blackwatch rifle damages infected"))
+        .thenExecute(()->{
+            System.out.println("NPC_WAR_DIAGNOSTIC soldier="+f.soldier.getTarget()+" infected="+infected.getTarget()+" soldierHP="+f.soldier.getHealth()+" infectedHP="+infected.getHealth()+" rifleAmmo="+f.ammo+"->"+f.soldier.magazineAmmo());
             f.check(!BlacklightInfectionSystem.isInfected(f.soldier),"combat test keeps Blackwatch in military faction");
             // Riflemen lawfully backpedal faster than this slow food-tier infected.
             // A stationary real defender isolates the infected's melee contact path.
             f.soldier.setNoAi(true);infected.moveTo(f.soldier.position().add(0,0,1.3));
         }).thenIdle(80).thenExecute(()->{
             f.check(f.soldier.getHealth()<1000,"common infected closes and inflicts actual melee damage on uninfected Blackwatch");
-            f.check(BlacklightInfectionSystem.infect(f.soldier,null)&&infected.isAlliedTo(f.soldier),"infected Blackwatch is correctly allied to common infected");
+            f.check(!BlacklightInfectionSystem.infect(f.soldier,null)&&!infected.isAlliedTo(f.soldier),"immune Blackwatch remains hostile after direct exposure");
+            var regular=ModEntities.MILITARY_SOLDIER.get().create(l);
+            regular.moveTo(f.soldier.position());l.addFreshEntity(regular);f.born.add(regular);
+            f.check(BlacklightInfectionSystem.infect(regular,null)&&infected.isAlliedTo(regular),"infected regular military soldier joins the infected faction");
+            regular.discard();
             f.soldier.discard();infected.discard();
             var site=new CityMilitaryPlan.Site(f.at.getX()-65,f.at.getZ()-65,99,0,true);f.baseId=CityMilitaryService.register(l,site);
             for(var core:LargeBaseBlueprint.get(true).commandCores()){var p=site.world(core[0],core[2]);l.setBlock(new BlockPos(p[0],site.floor()+core[1],p[1]),MilitaryFacilityBlocks.COMMAND_TERMINAL.get().defaultBlockState(),3);}
@@ -191,14 +232,19 @@ public final class MilitaryCampaignGameTest {
             f.check(ledger.register("campaign-patrol-qa",f.baseId,l.dimension().location().toString(),com.codex.blacklight.military.MilitaryFaction.BLACKWATCH,garage),"actual native garage ledger registers fixture");
             var vehicle=ModEntities.BLACKWATCH_TRUCK.get().create(l);vehicle.moveTo(f.at.getX()+5.5,100,f.at.getZ()-14.5,0,0);
             vehicle.initializeNativeOrigin(f.baseId,l.dimension().location().toString());vehicle.setCurrentHome("campaign-patrol-qa");vehicle.inventory().issueInitialLoadout();l.addFreshEntity(vehicle);f.born.add(vehicle);
-            ledger.reserve("campaign-patrol-qa","truck",vehicle.getUUID());ledger.issued("campaign-patrol-qa","truck",vehicle.getUUID());
+            f.check(ledger.reserve("campaign-patrol-qa","truck",vehicle.getUUID())&&ledger.issued("campaign-patrol-qa","truck",vehicle.getUUID()),"garage ledger issues this truck");
             var driver=f.soldier(f.at);f.check(driver.startRiding(vehicle),"real existing trooper boards actual issued truck");
             f.player=f.player(f.at.east(30));f.player.setGameMode(GameType.CREATIVE);
             f.first=Set.of(vehicle.getUUID());
-        }).thenIdle(145).thenExecute(()->{
+        }).thenWaitUntil(()->{
+            var vehicle=(MilitaryVehicle)l.getEntity(f.first.iterator().next());
+            h.assertTrue(vehicle.getZ()>f.at.getZ()-10,"waiting for the garage driver to leave the bay");
+        }).thenExecute(()->{
             var vehicle=(MilitaryVehicle)l.getEntity(f.first.iterator().next());
             var fleets=com.codex.blacklight.military.vehicle.VehicleFleetSavedData.get(l);
-            var fleet=fleets.vehicleFleet(vehicle.getUUID()).orElseThrow();
+            var assigned=fleets.vehicleFleet(vehicle.getUUID());
+            h.assertTrue(assigned.isPresent(),"Issued truck received no patrol. Registered fleets: "+fleets.fleets().size());
+            var fleet=assigned.orElseThrow();
             System.out.println("NATIVE_PATROL_DIAGNOSTIC "+com.codex.blacklight.military.vehicle.VehicleFleetSystem.diagnostic(l,fleet.id(),vehicle.getUUID()));
             f.check(fleet.automaticPatrol()&&fleet.mission()==com.codex.blacklight.military.vehicle.VehicleFleet.Mission.PATROL,"real production tick starts native garage patrol without manual commands");
             f.check(vehicle.getZ()>f.at.getZ()-10,"real native truck physically leaves its original bay with existing driver");

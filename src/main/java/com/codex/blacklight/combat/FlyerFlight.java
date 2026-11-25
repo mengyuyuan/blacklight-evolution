@@ -60,7 +60,12 @@ public final class FlyerFlight {
     private void tickFlight(){
         int stage=mob.flyerStage();
         if((stage==IDLE||stage==PREPARE)&&mob.tickCount%23==0)mob.playSound(net.minecraft.sounds.SoundEvents.ENDER_DRAGON_FLAP,.3F,1.7F);
-        if(stage==IDLE){mob.flightPitch(Mth.approachDegrees(mob.flightPitch(),0,4));return;}
+        if(stage==IDLE){mob.flightPitch(Mth.approachDegrees(mob.flightPitch(),0,4));
+            if(com.codex.blacklight.swarm.SwarmController.bound(mob)&&mob.getTarget()==null){var t=com.codex.blacklight.swarm.SwarmController.order(mob);String order=t.getString("Order");var goal=BlockPos.of(t.getLong("Pos")).getCenter();
+                if(order.equals("follow")){var owner=mob.level().getPlayerByUUID(t.getUUID("Owner"));if(owner==null||!owner.isAlive()||owner.distanceToSqr(mob)>64*64)return;goal=owner.position().add(0,3,0);}
+                var delta=goal.subtract(mob.position());if((order.equals("follow")||order.equals("move")||order.equals("hold"))&&delta.lengthSqr()>(order.equals("follow")?16:2)){
+                    var step=delta.normalize().scale(.2);face(step,8);move(previousPose==null?mob.flyerPose(0):previousPose,mob.flyerPose(0),step,false);}}
+            return;}
         float age=mob.flyerAge(0);var before=previousPose==null?mob.flyerPose(0):previousPose;
         var v=victim();
         if(stage==PREPARE){

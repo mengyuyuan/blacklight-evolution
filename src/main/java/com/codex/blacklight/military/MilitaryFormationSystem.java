@@ -33,6 +33,7 @@ public final class MilitaryFormationSystem {
         final Set<UUID> failed=new HashSet<>();
         final Map<CommandKey,UUID> movingCommanders=new HashMap<>();
         long commandTick=-1,commandRevision=-1;
+        long cleanedAt=Long.MIN_VALUE;
         long planTick=-1,relayTick=-1,total;int inTick,peak,shortest=Integer.MAX_VALUE;
     }
     public record Metrics(long plans,int peakPlans,int shortestInterval,int plannedMembers){}
@@ -164,8 +165,11 @@ public final class MilitaryFormationSystem {
             if(reachable){member.getNavigation().moveTo(path,job.speed());s.failed.remove(id);}else s.failed.add(id);
             s.results.put(id,new PlanResult(job.point(),level.getGameTime(),reachable));
         }
-        s.jobs.entrySet().removeIf(e->level.getGameTime()-e.getValue().at()>100);
-        s.results.entrySet().removeIf(e->level.getGameTime()-e.getValue().at()>100);
+        long now=level.getGameTime();
+        if(now%20==0&&s.cleanedAt!=now){
+            s.cleanedAt=now;s.jobs.entrySet().removeIf(e->now-e.getValue().at()>100);
+            s.results.entrySet().removeIf(e->now-e.getValue().at()>100);
+        }
     }
     static void request(MilitarySoldier soldier,Vec3 destination,double speed){
         request(soldier,destination,speed,false);

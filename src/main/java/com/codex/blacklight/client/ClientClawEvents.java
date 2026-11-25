@@ -98,6 +98,8 @@ public final class ClientClawEvents {
     @SubscribeEvent
     public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.BLACKWATCH_HELICOPTER.get(),com.codex.blacklight.client.renderer.HelicopterRenderer::new);
+        event.registerEntityRenderer(ModEntities.STRIKE_PLANE.get(),c->new com.codex.blacklight.client.renderer.WingRenderer(c,false));
+        event.registerEntityRenderer(ModEntities.PATROL_FIGHTER.get(),c->new com.codex.blacklight.client.renderer.WingRenderer(c,true));
         com.codex.blacklight.registry.EncounterEntities.CREATURES.values().forEach(type->event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.EncounterMob>(context,com.codex.blacklight.entity.EncounterMob::asset)));
         event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.UAV.get(),com.codex.blacklight.client.renderer.UavRenderer::new);
         event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.PROJECTILE.get(),context->new net.minecraft.client.renderer.entity.ThrownItemRenderer<>(context));
@@ -111,6 +113,8 @@ public final class ClientClawEvents {
         event.registerEntityRenderer(ModEntities.BLACKWATCH_TRUCK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"truck"));
         event.registerEntityRenderer(ModEntities.BLACKWATCH_APC.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"apc"));
         event.registerEntityRenderer(ModEntities.BLACKWATCH_TANK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"tank"));
+        for(var type:java.util.List.of(ModEntities.MILITARY_AA,ModEntities.WATCH_AA,ModEntities.MILITARY_FLAK,ModEntities.WATCH_FLAK))event.registerEntityRenderer(type.get(),c->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(c,"apc"));
+        for(var type:java.util.List.of(ModEntities.MILITARY_SPG,ModEntities.WATCH_SPG,ModEntities.MILITARY_FIELD_GUN,ModEntities.WATCH_FIELD_GUN))event.registerEntityRenderer(type.get(),c->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(c,"tank"));
         event.registerEntityRenderer(ModEntities.BLACKWATCH_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
         event.registerEntityRenderer(ModEntities.BLACKWATCH_HEAVY.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,true));
         event.registerEntityRenderer(ModEntities.MILITARY_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
@@ -126,6 +130,13 @@ public final class ClientClawEvents {
         event.registerEntityRenderer(ModEntities.BIOMASS_HUSK.get(),com.codex.blacklight.client.renderer.BiomassHuskRenderer::new);
         event.registerEntityRenderer(ModEntities.INFECTED_HOST.get(), com.codex.blacklight.client.renderer.InfectedHostRenderer::new);
         event.registerEntityRenderer(ModEntities.COMMON_INFECTED.get(), com.codex.blacklight.client.renderer.CommonInfectedRenderer::new);
+        event.registerEntityRenderer(ModEntities.SPINE_BEAST.get(), c -> new com.codex.blacklight.client.renderer.HiveVariantRenderer<>(c,com.codex.blacklight.client.model.HiveVariantModel.Shape.SPINE,"spine_beast"));
+        event.registerEntityRenderer(ModEntities.RECLAIMER.get(), c -> new com.codex.blacklight.client.renderer.HiveVariantRenderer<>(c,com.codex.blacklight.client.model.HiveVariantModel.Shape.RECLAIMER,"reclaimer"));
+        event.registerEntityRenderer(ModEntities.LURKER.get(), c -> new com.codex.blacklight.client.renderer.HiveVariantRenderer<>(c,com.codex.blacklight.client.model.HiveVariantModel.Shape.LURKER,"lurker"));
+        event.registerEntityRenderer(ModEntities.RELAY_HOST.get(), c -> new com.codex.blacklight.client.renderer.HiveVariantRenderer<>(c,com.codex.blacklight.client.model.HiveVariantModel.Shape.RELAY,"relay_host"));
+        event.registerEntityRenderer(ModEntities.CHOIR_ARBITER.get(),c->new com.codex.blacklight.client.renderer.HiveVariantRenderer<>(c,com.codex.blacklight.client.model.HiveVariantModel.Shape.ARBITER,"choir_arbiter"));
+        event.registerEntityRenderer(ModEntities.TRAIL_SEER.get(),c->new com.codex.blacklight.client.renderer.HiveVariantRenderer<>(c,com.codex.blacklight.client.model.HiveVariantModel.Shape.SEER,"trail_seer"));
+        event.registerEntityRenderer(ModEntities.CITY_RESIDENT.get(),com.codex.blacklight.client.renderer.CityResidentRenderer::new);
         event.registerEntityRenderer(ModEntities.GROUND_SPIKE.get(), GroundSpikeRenderer::new);
         for(var type:java.util.List.of(ModEntities.BLACKLIGHT_STALKER,ModEntities.BLACKLIGHT_SPITTER,ModEntities.BLACKLIGHT_BRUTE))
             event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightMutant>(context,com.codex.blacklight.entity.BlacklightMutant::asset));
@@ -133,6 +144,7 @@ public final class ClientClawEvents {
         event.registerEntityRenderer(ModEntities.BLACKLIGHT_HIVE.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightHive>(context,e->"blacklight_hive"));
         event.registerEntityRenderer(ModEntities.BLACKLIGHT_SPIT.get(),com.codex.blacklight.client.renderer.BlacklightSpitRenderer::new);
         event.registerEntityRenderer(ModEntities.EVOLVED_QUILL.get(),com.codex.blacklight.client.renderer.EvolvedQuillRenderer::new);
+        event.registerEntityRenderer(ModEntities.SPINE_QUILL.get(),com.codex.blacklight.client.renderer.EvolvedQuillRenderer::new);
         event.registerEntityRenderer(ModEntities.INFECTED_TUMOR.get(),com.codex.blacklight.client.renderer.InfectedTumorRenderer::new);
         event.registerEntityRenderer(ModEntities.BLACKLIGHT_HUNTER.get(), com.codex.blacklight.client.renderer.BlacklightHunterRenderer::new);
         event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.LEGACY_BRAWLER.get(), com.codex.blacklight.client.renderer.BlacklightHunterRenderer::new);

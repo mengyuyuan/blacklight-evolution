@@ -43,7 +43,9 @@ public final class VehicleSeatPose {
         }
     }
     public static Saved save(HumanoidModel<?> model){return new Saved(model);}
-    public static float drop(com.codex.blacklight.military.vehicle.VehicleDefinition vehicle){return vehicle.id().equals("truck")?0:5;}
+    public static float drop(com.codex.blacklight.military.vehicle.VehicleDefinition vehicle){
+        return switch(vehicle.id()){case "truck"->0;case "tank"->13;default->5;};
+    }
     public static void apply(HumanoidModel<?> model,boolean driver,float yaw,float pitch) {
         apply(model,driver,yaw,pitch,0);
     }

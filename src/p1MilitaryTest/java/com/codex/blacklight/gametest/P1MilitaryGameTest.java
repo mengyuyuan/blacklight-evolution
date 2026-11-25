@@ -70,7 +70,9 @@ public final class P1MilitaryGameTest {
         }
     }
     private static BlackwatchSoldier soldier(GameTestHelper h,WeaponDefinition weapon){
-        var actor=ModEntities.BLACKWATCH_SOLDIER.get().create(h.getLevel());
+        return issue(h,weapon,ModEntities.BLACKWATCH_SOLDIER.get().create(h.getLevel()));
+    }
+    private static <T extends MilitarySoldier>T issue(GameTestHelper h,WeaponDefinition weapon,T actor){
         actor.setPos(h.absoluteVec(new Vec3(7.5,2,3.5)));actor.setPersistenceRequired();actor.setAutomaticUnitJoin(false);
         actor.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
         h.assertTrue(h.getLevel().addFreshEntity(actor),"real soldier registered");actor.initializeWeapon();
@@ -126,10 +128,11 @@ public final class P1MilitaryGameTest {
         arena(h);var tank=ModEntities.BLACKWATCH_TANK.get().create(h.getLevel());tank.setPos(h.absoluteVec(new Vec3(7.5,2,4.5)));h.getLevel().addFreshEntity(tank);
         var driver=soldier(h,WeaponCatalog.RIFLE);driver.startRiding(tank);tank.inventory().addAmmunition("tank_he_shell",2);tank.inventory().addAmmunition("machine_gun_round",3);
         h.runAtTickTime(3,()->{
-            h.setBlock(7,4,9,Blocks.STONE);
+            var tip=tank.definition().mountWorld("muzzle_primary",new com.codex.blacklight.military.vehicle.VehicleDefinition.Vec3(tank.getX(),tank.getY(),tank.getZ()),tank.getYRot(),tank.turretYaw(),tank.gunPitch());
+            var block=net.minecraft.core.BlockPos.containing(tip.x(),tip.y(),tip.z());h.getLevel().setBlockAndUpdate(block,Blocks.STONE.defaultBlockState());
             h.assertTrue(!VehicleAttackService.fire(tank,driver,"tank_he"),"barrel obstruction rejects shot");
             h.assertTrue(tank.primaryShot()<0&&tank.inventory().ammunition("tank_he_shell")==2,"no false kick or debit");
-            h.setBlock(7,4,9,Blocks.AIR);
+            h.getLevel().setBlockAndUpdate(block,Blocks.AIR.defaultBlockState());
             h.assertTrue(VehicleAttackService.fire(tank,driver,"tank_he"),"clear main gun fires");
             long shot=tank.primaryShot();h.assertTrue(shot==h.getLevel().getGameTime()&&tank.lastPrimaryWeapon().equals("tank_he"),"server synchronizes actual weapon and shot time");
             h.assertTrue(!VehicleAttackService.fire(tank,driver,"tank_he")&&tank.primaryShot()==shot,"cooldown cannot restart recoil");
@@ -166,12 +169,15 @@ public final class P1MilitaryGameTest {
     @GameTest(template="blackwatch_arena",batch="p1CoverDisarm",timeoutTicks=120)
     public static void disarmingCancelsCoverPoseAndRestoresHull(GameTestHelper h){coverReload(h,true);}
     private static void coverReload(GameTestHelper h,boolean disarm){
-        arena(h);var actor=soldier(h,WeaponCatalog.RIFLE);var target=victim(h,12.5);actor.setTarget(target);
+        arena(h);var actor=issue(h,WeaponCatalog.RIFLE,new MilitarySoldier(ModEntities.BLACKWATCH_SOLDIER.get(),h.getLevel()){
+            @Override public MilitaryFaction faction(){return MilitaryFaction.BLACKWATCH;}
+            @Override protected double firingPostureSample(){return 0;} // Observe the reload crouch, not an unrelated firing posture.
+        });var target=victim(h,12.5);actor.setTarget(target);
         for(int x=6;x<=9;x++)h.setBlock(x,2,5,Blocks.STONE_BRICKS);
         FirearmItem.store(actor.getMainHandItem(),new AmmoState(1,0,0));
         float standing=actor.getBbHeight(),eye=actor.getEyeHeight();long[] entered={-1};boolean[] cancelled={false};
         h.onEachTick(()->{
-            if(actor.isCrouching()){
+            if(actor.isCrouching()&&(entered[0]>=0||actor.phase()==MilitaryFireControl.RELOAD)){
                 if(entered[0]<0)entered[0]=h.getTick();
                 h.assertTrue(actor.getBbHeight()<standing-.2&&actor.getEyeHeight()<eye-.2,"crouch changes real dimensions and eye height");
                 if(disarm&&!cancelled[0]){cancelled[0]=true;actor.setEquipped(false);}

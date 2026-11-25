@@ -327,13 +327,14 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
     @Override protected void registerGoals(){goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(2,new FightGoal());goalSelector.addGoal(7,new WaterAvoidingRandomStrollGoal(this,.65));targetSelector.addGoal(1,new HurtByTargetGoal(this));targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,15,true,false,this::enemy));}
     public boolean enemy(LivingEntity target){
         if(target==null||target==this||!target.isAlive()||target.isRemoved()||target.level()!=level()||isAlliedTo(target))return false;
+        if(com.codex.blacklight.swarm.SwarmController.bound(this)&&!com.codex.blacklight.swarm.SwarmController.permits(this,target))return false;
         if(target instanceof Player p)return !p.isCreative()&&!p.isSpectator()&&!com.codex.blacklight.disguise.DisguiseSystem.fooled(this,p)&&(kind==null||!kind.military||BlacklightInfectionSystem.isInfected(p)||getLastHurtByMob()==p);
         if(!(target instanceof Mob))return false;
-        return kind!=null&&kind.military?BlacklightInfectionSystem.isInfected(target)||getLastHurtByMob()==target:!BlacklightInfectionSystem.isInfected(target);
+        return kind!=null&&kind.military?BlacklightInfectionSystem.isInfected(target)||getLastHurtByMob()==target:!BlacklightInfectionSystem.isInfected(target)||ChoirMind.opponents(this,target);
     }
     @Override public boolean isAlliedTo(Entity other){if(kind!=null&&other instanceof LivingEntity living&&!(other instanceof Player)){
         if(kind.military&&(other instanceof MilitarySoldier||other instanceof MilitaryUav||other instanceof EncounterMob m&&m.kind.military))return true;
-        if(!kind.military&&BlacklightInfectionSystem.isInfected(living))return true;
+        if(!kind.military&&BlacklightInfectionSystem.isInfected(living)&&!ChoirMind.opponents(this,other))return true;
     }return super.isAlliedTo(other);}
     private boolean disabled(){return !kind.enabled()||!isAlive()||isNoAi()||isPassenger()||ImpactControl.stunned(this)||ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active()||com.codex.blacklight.power.BiomassSystem.claimant(this)!=null||level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL;}
     public boolean begin(EncounterMove move,LivingEntity target){

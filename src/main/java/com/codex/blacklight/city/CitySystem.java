@@ -119,7 +119,7 @@ public final class CitySystem {
         mob.getPersistentData().putBoolean(POPULATION,true);
         mob.addTag(POPULATION); // Infection replacements preserve vanilla entity tags.
         // Residents persist in their district; hostile vanilla mobs may despawn normally.
-        if(type==EntityType.VILLAGER)mob.setPersistenceRequired();
+        if(mob instanceof CityResident||type==EntityType.VILLAGER)mob.setPersistenceRequired();
         if(infected){if(!BlacklightInfectionSystem.isInfected(mob))BlacklightInfectionSystem.infect(mob,null);}
         if(mob instanceof Zombie zombie)zombie.setBaby(false);
         return com.codex.blacklight.infection.WorldOutbreakSystem.addScheduled(level,mob);
@@ -138,9 +138,9 @@ public final class CitySystem {
         var zone=CityEcology.zone(level,p);
         if(zone!=DistrictThreat.Zone.RED&&level.getEntitiesOfClass(Mob.class,new AABB(p).inflate(48),m->m.isAlive()&&!BlacklightInfectionSystem.isInfected(m)).size()>=8)return;
         if(zone!=DistrictThreat.Zone.GREEN&&level.getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL)return;
-        if(zone==DistrictThreat.Zone.RED){if(!com.codex.blacklight.infection.InfectionEcology.hasSource(level,p)||!CityEcology.ambientAllowed(level,p,level.random.nextInt(100)))return;com.codex.blacklight.infection.WorldOutbreakSystem.spawnAt(level,p,
+        if(zone==DistrictThreat.Zone.RED){if(!com.codex.blacklight.infection.InfectionEcology.hasSource(level,p)||!CityEcology.ambientAllowed(level,p,level.random.nextInt(100)))return;com.codex.blacklight.infection.WorldOutbreakSystem.spawnAmbient(level,p,
                 com.codex.blacklight.infection.WorldOutbreakSystem.tierForPopulation(level,p,level.random.nextDouble()));return;}
-        EntityType<? extends Mob> type=zone==DistrictThreat.Zone.GREEN?EntityType.VILLAGER:
+        EntityType<? extends Mob> type=zone==DistrictThreat.Zone.GREEN?ModEntities.CITY_RESIDENT.get():
             level.random.nextBoolean()?ModEntities.BLACKWATCH_SOLDIER.get():EntityType.ZOMBIE;
         if(type!=EntityType.ZOMBIE||CityEcology.ambientAllowed(level,p,level.random.nextInt(100)))spawn(level,type,p,type==EntityType.ZOMBIE);
     }
@@ -201,11 +201,11 @@ public final class CitySystem {
             var pos=center.offset(i*3-5,0,0);
             if(zone==DistrictThreat.Zone.RED){
                 if(infectionRoll&&com.codex.blacklight.infection.InfectionEcology.hasSource(level,pos)
-                        &&com.codex.blacklight.infection.WorldOutbreakSystem.spawnAt(level,pos,
+                        &&com.codex.blacklight.infection.WorldOutbreakSystem.spawnAmbient(level,pos,
                         com.codex.blacklight.infection.WorldOutbreakSystem.tierForPopulation(level,pos,level.random.nextDouble()))!=null)spawned++;
                 continue;
             }
-            EntityType<? extends Mob> type=zone==DistrictThreat.Zone.GREEN?EntityType.VILLAGER:
+            EntityType<? extends Mob> type=zone==DistrictThreat.Zone.GREEN?ModEntities.CITY_RESIDENT.get():
                     zone==DistrictThreat.Zone.YELLOW&&i<2?ModEntities.BLACKWATCH_SOLDIER.get():EntityType.ZOMBIE;
             if((type!=EntityType.ZOMBIE||infectionRoll)&&spawn(level,type,pos,type==EntityType.ZOMBIE))spawned++;
         }
@@ -224,7 +224,8 @@ public final class CitySystem {
                 if(!adjacent)continue;
                 data.infectedMask|=1L<<(x+z*8);data.setDirty();
                 int size=cell(level);
-                for(var e:level.getEntitiesOfClass(net.minecraft.world.entity.npc.Villager.class,new AABB(x*size,63,z*size,x*size+size,100,z*size+size),v->v.getPersistentData().getBoolean(POPULATION)))
+                for(var e:level.getEntitiesOfClass(Mob.class,new AABB(x*size,63,z*size,x*size+size,100,z*size+size),
+                        v->(v instanceof net.minecraft.world.entity.npc.Villager||v instanceof CityResident)&&v.getPersistentData().getBoolean(POPULATION)))
                     if(!futian(level)||!FutianLayout.sanctuary(e.getBlockX(),e.getBlockZ()))BlacklightInfectionSystem.infectNaturally(e,null);
                 return;
             }

@@ -21,6 +21,7 @@ public final class BlacklightCommands {
     public static void register(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal("blacklight")
+                .then(SwarmCommands.commands())
                 .then(HiveCommands.commands())
                 .then(CompatibilityCommands.commands())
                 .then(MilitaryCommands.commands())

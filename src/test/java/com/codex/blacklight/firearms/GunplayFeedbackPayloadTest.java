@@ -6,7 +6,10 @@ class GunplayFeedbackPayloadTest {
     @Test void renderReceiptsRejectNonfiniteAndUnboundedGeometry(){
         assertTrue(new GunplayFeedbackPayload(1,0,0,1,0,80,0,60,80,0,0,1,0,1,7).valid());
         assertTrue(new GunplayFeedbackPayload(1,13,0,1,0,80,0,60,80,0,0,1,0,1,7).valid());
-        assertFalse(new GunplayFeedbackPayload(1,15,0,1,0,80,0,60,80,0,0,1,0,1,7).valid());
+        var chinGun=com.codex.blacklight.military.vehicle.VehicleWeaponDefinition.require("helicopter_30mm").weapon();
+        assertEquals(15,GunplayEffects.weapon(chinGun));
+        assertTrue(new GunplayFeedbackPayload(1,15,0,1,0,80,0,60,80,0,0,1,0,1,7).valid());
+        assertFalse(new GunplayFeedbackPayload(1,16,0,1,0,80,0,60,80,0,0,1,0,1,7).valid());
         assertFalse(new GunplayFeedbackPayload(1,0,0,1,Double.NaN,80,0,60,80,0,0,1,0,1,7).valid());
         assertFalse(new GunplayFeedbackPayload(1,0,0,1,0,80,0,6000,80,0,0,1,0,1,7).valid());
     }

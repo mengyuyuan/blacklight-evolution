@@ -35,10 +35,16 @@ public final class DisguiseSystem {
     }
     private static boolean enabled(Player p){var s=p.getData(ModAttachments.PLAYER_STATE);return p.isAlive()&&s.isInfected()&&s.isPrototypeMode();}
     public static boolean morphing(Player p){return p.getData(ModAttachments.DISGUISE_MORPH).active(p.level().getGameTime());}
+    public static boolean acceptedIdentity(ServerPlayer p){return active(p)&&!morphing(p)&&!p.isSpectator()&&DisguiseAwareness.exposure(p,true)==0;}
     public static void captured(ServerPlayer p,DisguiseIdentity identity){
         if(!identity.valid())return;
         identity=identity.compact();
         remember(p,identity);
+        if(com.codex.blacklight.city.CommandAccess.remember(p,identity)&&active(p)){
+            // Keep the form actually being worn. Selecting the new officer runs the normal morph.
+            p.displayClientMessage(Component.translatable("message.blacklight.identity_captured",identity.entityType().getDescription()),true);
+            return;
+        }
         DisguiseAwareness.rememberIdentity(p,p.getData(ModAttachments.DISGUISE_IDENTITY).type());
         boolean seen=active(p)&&!witnesses(p).isEmpty();
         p.setData(ModAttachments.DISGUISE_IDENTITY,identity);p.syncData(ModAttachments.DISGUISE_IDENTITY);

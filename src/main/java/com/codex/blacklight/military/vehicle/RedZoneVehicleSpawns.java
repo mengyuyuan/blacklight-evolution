@@ -53,7 +53,7 @@ final class RedZoneVehicleSpawns {
         var players=level.players().stream().filter(p->!p.isSpectator()&&p.isAlive()).toList();
         if(players.isEmpty())return;
         var player=players.get(level.random.nextInt(players.size()));
-        String chassis=switch(level.random.nextInt(4)){case 0,1->"truck";case 2->"apc";default->"tank";};
+        String chassis=switch(level.random.nextInt(6)){case 0,1->"truck";case 2->"apc";case 3->"tank";case 4->"air_defence";default->"howitzer";};
         var faction=level.random.nextInt(3)==0?MilitaryFaction.MILITARY:MilitaryFaction.BLACKWATCH;
         for(int attempt=0;attempt<12;attempt++){
             double angle=level.random.nextDouble()*Math.PI*2,range=48+level.random.nextInt(33);
@@ -93,12 +93,20 @@ final class RedZoneVehicleSpawns {
             tag.putBoolean("BlacklightCampaignField",true);
             tag.putString(MilitaryHomeSystem.MODE_TAG,"field");tag.putLong(MilitaryHomeSystem.FIELD_ANCHOR_TAG,pos.asLong());
             tag.putString(MilitaryHomeSystem.FIELD_DIMENSION_TAG,level.dimension().location().toString());
-            if(!soldier.initializeNativeLoadout("street:"+vehicle.getUUID()+":"+seat.id()))return Optional.empty();
+            String assignment="street:"+vehicle.getUUID()+":"+seat.id();
+            boolean operator=seat.job()==VehicleDefinition.Job.DRIVER||seat.job()==VehicleDefinition.Job.GUNNER;
+            if(!(operator?soldier.issueCrewKit(assignment):soldier.initializeNativeLoadout(assignment)))return Optional.empty();
             soldiers.add(soldier);
         }
         var marker=vehicle.getPersistentData();marker.putBoolean(MARKER,true);
         marker.putString(DIMENSION,level.dimension().location().toString());marker.putLong(BORN,level.getGameTime());
         vehicle.inventory().issueInitialLoadout();vehicle.syncVehicleState();
+        var equipment=switch(chassis){
+            case "tank","air_defence","howitzer"->FieldEquipment.NONE;
+            case "apc"->FieldEquipment.MEDICAL;
+            default->faction==MilitaryFaction.MILITARY?FieldEquipment.KITCHEN:FieldEquipment.WORKSHOP;
+        };
+        vehicle.fitEquipment(equipment);vehicle.loadServiceStock(4);
         if(!level.addFreshEntity(vehicle)){vehicle.discard();return Optional.empty();}
         for(var soldier:soldiers)if(!level.addFreshEntity(soldier)||!soldier.startRiding(vehicle)){
             soldiers.forEach(Entity::discard);vehicle.discard();return Optional.empty();

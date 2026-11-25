@@ -39,7 +39,6 @@ final class FieldReinforcementSystem {
         int total=0,field=0;
         for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()){total++;if(ambient(soldier))field++;}
         int size=Math.min(MilitaryCampaignConfig.SQUAD.get(),Math.min(MilitaryCampaignConfig.FIELD_LIMIT.get()-field,CityConfig.MILITARY_GARRISON_LIMIT.get()-total));
-        if(size<2)return false;
         // One finite candidate list per dimension, not one unbounded spawn loop per player.
         var districts=new LinkedHashMap<CityEcologyData.Key,BlockPos>();
         for(var observer:observers)for(int[] offset:new int[][]{{0,0},{64,0},{-64,0},{0,64},{0,-64}}){
@@ -62,7 +61,11 @@ final class FieldReinforcementSystem {
                     ||baseState!=null&&(baseState.destroyed||baseState.sabotage>0)))continue;
             // An unobserved distant base is not evidence of destruction and is not a local supply source.
             if(nearest!=null&&!nearest.loaded())nearest=null;
-            String source=nearest!=null?nearest.id():"cordon:"+UUID.nameUUIDFromBytes(entry.getKey().toString().getBytes(StandardCharsets.UTF_8));
+            // Use available garrison personnel first. The separately configured incoming cordon can still
+            // arrive while a base is resting; its new identities never replace the base's issued slots.
+            if(nearest!=null&&MilitaryCampaignSystem.dispatch(level,nearest.id(),center))return true;
+            if(size<2)continue;
+            String source="cordon:"+UUID.nameUUIDFromBytes(entry.getKey().toString().getBytes(StandardCharsets.UTF_8));
             var state=data.base(source);if(state==null||state.sabotage>0)continue;
             var incoming=new ArrayList<MilitarySoldier>();
             UUID id=UUID.randomUUID();BlockPos origin=null;
@@ -105,6 +108,7 @@ final class FieldReinforcementSystem {
             var op=new Operation(id,source,objective==null?Kind.PATROL:objective.kind,objective==null?center:objective.target,
                     objective==null?null:objective.entity,objective==null?-1:objective.hive);
             op.origin=origin;op.expedition=true;
+            op.side=incoming.getFirst().faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH?2:1;
             // Publish membership before EntityJoin listeners run; a canceled join is never a successful member.
             data.operations.put(op.id,op);
             for(var soldier:incoming){op.members.add(soldier.getUUID());if(!level.addFreshEntity(soldier))op.members.remove(soldier.getUUID());}

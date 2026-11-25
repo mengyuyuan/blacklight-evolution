@@ -35,7 +35,8 @@ public final class TissueVascular {
     private static boolean free(Mob host){return com.codex.blacklight.registry.ModAttachments.available(host)
             &&(host instanceof BlacklightInfectedHost h?TissueFeeding.free(h)&&!h.isEvolved():NativeTissueFeeding.free(host)
                 &&host.getDeltaMovement().horizontalDistanceSqr()<.0025&&Math.abs(host.getDeltaMovement().y)<.12)
-            &&!host.isNoAi()&&host.getHealth()>=host.getMaxHealth()*.6F
+            &&!host.isNoAi()&&!(host instanceof BlacklightInfectedHost&&com.codex.blacklight.swarm.SwarmController.bound(host))
+            &&host.getHealth()>=host.getMaxHealth()*.6F
             &&(host.getTarget()==null||!host.getTarget().isAlive()||host.distanceToSqr(host.getTarget())>16*16);}
     private ColonyNutrients.Mouth colony(Mob host){return host.level() instanceof ServerLevel level&&target!=null?ColonyNutrients.resolve(level,target):null;}
     public static Vec3 mouth(ServerLevel level,BlockPos pos){var s=level.getBlockState(pos);return Vec3.atCenterOf(pos).relative(s.getValue(com.codex.blacklight.world.BuildingInfectionCoreBlock.FACING),.7);}

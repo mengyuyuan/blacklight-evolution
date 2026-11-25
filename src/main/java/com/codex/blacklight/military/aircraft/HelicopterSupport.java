@@ -44,7 +44,7 @@ public final class HelicopterSupport {
             var soldier=ModEntities.BLACKWATCH_SOLDIER.get().create(level);
             if(soldier==null){rollback(helicopter,created);return false;}
             soldier.setPos(origin);soldier.setPersistenceRequired();soldier.setAutomaticUnitJoin(false);
-            soldier.initializeNativeLoadout("air-support:"+helicopter.getUUID()+":"+slot);
+            soldier.issueCrewKit("air-support:"+helicopter.getUUID()+":"+slot);
             soldier.getPersistentData().putBoolean("HelicopterTroop",false);
             // Native passengers receive their own bounded inventory and cannot act while riding.
             if(!level.addFreshEntity(soldier)){soldier.discard();rollback(helicopter,created);return false;}

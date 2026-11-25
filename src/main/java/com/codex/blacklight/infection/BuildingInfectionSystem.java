@@ -67,7 +67,7 @@ public final class BuildingInfectionSystem {
     }
     public static void considerNaturalCore(ServerLevel level, BlockPos tissue, RandomSource random) {
         if (!BuildingInfectionConfig.ENABLED.get() || !BuildingInfectionConfig.NATURAL_SEEDS.get()
-                || !WorldOutbreakSystem.active(level)
+                || !(WorldOutbreakSystem.active(level)||com.codex.blacklight.city.CrisisDistrict.sandboxEcology(level))
                 || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
                 || random.nextDouble() >= com.codex.blacklight.config.GameplayBalanceConfig.CORE_CHANCE.get() || !ready(level, tissue) || !allowedSite(level, tissue)) return;
         var state = level.getBlockState(tissue);
@@ -102,7 +102,7 @@ public final class BuildingInfectionSystem {
         var data = BuildingInfectionData.get(level);
         if (data.colonies.isEmpty()) return 0;
         int recovered=BuildingAssimilation.recover(level,data,BuildingInfectionConfig.WORK.get());
-        if(data.colonies.isEmpty()||!WorldOutbreakSystem.active(level))return recovered;
+        if(data.colonies.isEmpty()||!(WorldOutbreakSystem.active(level)||com.codex.blacklight.city.CrisisDistrict.sandboxEcology(level)))return recovered;
         for (var c : data.colonies) {
             c.sustained=false;
             if (c.dead || c.assimilating || c.brooding || !ready(level, c.origin) || !level.isPositionEntityTicking(c.origin) || !allowedSite(level, c.origin)) continue;

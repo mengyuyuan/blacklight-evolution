@@ -25,6 +25,7 @@ public final class MilitaryBaseAccess {
             int issuedPeople, int personnelCapacity) { }
 
     private MilitaryBaseAccess() { }
+    public static net.minecraft.nbt.CompoundTag officerPosting(ServerLevel level,MilitarySoldier soldier){return TheaterCommand.basePosting(level,soldier);}
 
     /** Bounded read-only command suggestions; no core state or rosters are rewritten. */
     public static List<BaseView> nearby(ServerLevel level,net.minecraft.world.phys.Vec3 observer) {
@@ -87,10 +88,12 @@ public final class MilitaryBaseAccess {
         if (!nativePeople.containsAll(unit.members().keySet())) return List.of();
 
         var result = new ArrayList<MilitarySoldier>();
+        var supplyLines = MilitaryCampaignData.get(level).lines;
         for (int slot = 0; slot < base.slots.length && result.size() < limit; slot++) {
             UUID id = base.slots[slot];
             if (id == null || reserved.contains(id) || (base.losses & (1 << slot)) != 0
-                    || !(level.getEntity(id) instanceof MilitarySoldier soldier)) continue;
+                     || !(level.getEntity(id) instanceof MilitarySoldier soldier)) continue;
+            if (supplyLines.stream().anyMatch(c->c.posts.stream().anyMatch(post -> post.guards.contains(id)))) continue;
             var tag = soldier.getPersistentData();
             if (soldier.level() != level || soldier.faction() != view.faction()
                     || !level.isPositionEntityTicking(soldier.blockPosition())

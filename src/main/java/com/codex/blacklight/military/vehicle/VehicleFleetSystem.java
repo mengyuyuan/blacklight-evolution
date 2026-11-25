@@ -81,6 +81,10 @@ public final class VehicleFleetSystem {
     public static Optional<UUID> create(ServerLevel level,List<MilitaryVehicle> selected,UUID formalCommander){
         return create(level,selected,formalCommander,false);
     }
+    public static Optional<UUID> civicTransport(ServerLevel level,MilitaryVehicle truck,MilitarySoldier driver){
+        if(!truck.chassisId().equals("truck")||truck.occupant(VehicleDefinition.Job.DRIVER)!=driver)return Optional.empty();
+        return create(level,List.of(truck),driver.getUUID(),true);
+    }
     /** A validated street reinforcement or issued native chassis uses its real seated driver. */
     static Optional<UUID> createAutomaticPatrol(ServerLevel level,MilitaryVehicle vehicle){
         if(!VehiclePatrolSystem.eligible(level,vehicle))return Optional.empty();
@@ -349,7 +353,7 @@ public final class VehicleFleetSystem {
         UUID previous=state.targets.get(fleet.id());
         if(previous!=null){var entity=level.getEntity(previous);if(entity instanceof LivingEntity living){
             if(!living.isAlive()){fleet.resolvedContact();state.data.setDirty();}
-            else if(vehicles.stream().anyMatch(v->VehicleThreatBridge.legalTarget(v,living)))return living;
+            else if(vehicles.stream().anyMatch(v->VehicleThreatBridge.legalTarget(v,living)&&VehicleThreatBridge.selectable(v,living)))return living;
         }state.targets.remove(fleet.id());}
         if(now-state.scans.getOrDefault(fleet.id(),Long.MIN_VALUE/2)<20)return null;
         state.scans.put(fleet.id(),now);

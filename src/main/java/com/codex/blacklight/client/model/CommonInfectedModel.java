@@ -42,6 +42,21 @@ public final class CommonInfectedModel extends HumanoidModel<BlacklightCommonInf
                 ?CommonInfectedMotion.leap(attack,e.leapPunchAge(partial),e.leapLandAge(partial))
                 :CommonInfectedMotion.sample(age,swing,amount,e.isAggressive(),attack,e.attackHand());
         applyPose(p,yaw,pitch);
+        float lock = e.aggregateClosure(partial);
+        if (lock > 0) {
+            int slot = e.aggregateSlot();
+            float flank = slot < 3 ? 1 : -1;
+            body.yRot += flank * lock * .32F;
+            head.yRot *= 1 - lock * .8F;
+            hat.copyFrom(head);
+            rightArm.zRot += lock * (slot == 0 ? .3F : 1.22F);
+            leftArm.zRot -= lock * (slot == 5 ? .3F : 1.22F);
+            elbowR.xRot -= lock * .58F;
+            elbowL.xRot -= lock * .58F;
+            float stride = (float)Math.sin(swing * .65 - (2.5 - Math.abs(slot - 2.5)) * .55);
+            rightLeg.xRot += lock * (stride * amount - rightLeg.xRot);
+            leftLeg.xRot += lock * (-stride * amount - leftLeg.xRot);
+        }
         if(e.isPassenger()){rightLeg.xRot=leftLeg.xRot=-1.1F;rightLeg.yRot=.25F;leftLeg.yRot=-.25F;kneeR.xRot=kneeL.xRot=.5F;}
         if(e.hurtTime>0){float flinch=(float)Math.sin((e.hurtTime-partial)*Math.PI/10)*.16F;body.xRot-=flinch;head.xRot+=flinch;}
     }

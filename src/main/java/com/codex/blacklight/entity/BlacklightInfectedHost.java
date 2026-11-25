@@ -673,6 +673,7 @@ public final class BlacklightInfectedHost extends Monster {
         data.putFloat("ModelScale",source instanceof Slime slime?slime.getSize():source.isBaby()?.5F:1);
         data.putBoolean("Tamed",source instanceof TamableAnimal tame&&tame.isTame()
                 ||source instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse&&horse.isTamed());
+        if(com.codex.blacklight.swarm.SwarmUnits.protectedSource(source))data.putBoolean("SwarmProtectedSource",true);
         if(colossal)data.putInt("BossProfileVersion",2);
         // Only visual variants cross into the detached proxy, never inventory/brain/UUID.
         CompoundTag saved=new CompoundTag(),visual=new CompoundTag();source.saveWithoutId(saved);
@@ -807,14 +808,21 @@ public final class BlacklightInfectedHost extends Monster {
         if(devourerIdentity()||DevourerFeedingSystem.isDevourer(this))return Component.translatable("entity.blacklight.devourer");
         return Component.translatable(giantBoss()?"entity.blacklight.infected_boss_name":"entity.blacklight.infected_host_name",sourceType().getDescription());
     }
+    public void cancelSwarmCombat() {
+        if (!nativeAction().isEmpty()) nativeCombat.interrupt();
+        if (organActionCore() != null) organAbilities.interrupt();
+        if (evolvedEngaged() || !evolvedAction().isEmpty()) evolvedCombat.interrupt();
+        if (tissueStrikeElapsed(0) >= 0) clearTissueStrike();
+    }
     private boolean validTarget(LivingEntity target) {
+        if(!com.codex.blacklight.swarm.SwarmController.permits(this,target))return false;
         if(target==this||!target.isAlive()||target instanceof HiveTendril)return false;
         if(DevourerFeedingSystem.isDevourer(this)&&!giantBoss())return false;
         if(DevourerFeedingSystem.isDevourer(this)&&(!(target instanceof Player)
                 ||!DevourerFeedingSystem.withinTerritory(this,target)))return false;
         // Player infection grants powers, not allegiance to hostile infected hosts.
         if(target instanceof Player player)return !player.isCreative()&&!player.isSpectator();
-        return TissueCompetition.contender(this,target)||!BlacklightInfectionSystem.isInfected(target);
+        return TissueCompetition.contender(this,target)||!BlacklightInfectionSystem.isInfected(target)||ChoirMind.opponents(this,target);
     }
     @Override protected void registerGoals() {
         targetSelector.addGoal(0,new NearestAttackableTargetGoal<>(this,Player.class,5,true,false,target->isEvolved()&&validTarget(target)){{setUnseenMemoryTicks(200);}});
@@ -928,13 +936,17 @@ public final class BlacklightInfectedHost extends Monster {
             if(attackCooldown>0)attackCooldown--;
             clearTissueStrike();return;
         }
+        if(isEvolved()&&Math.floorMod(tickCount+getId(),40)==0)com.codex.blacklight.city.EvolvedFieldCommand.command(this);
         if(isEvolved()&&evolvedCombat.tick())return;
         if(nativeCombat.tick())return;
         if(organAbilities.tick())return;
         if(attackCooldown>0)attackCooldown--;
         if(tickTissueStrike())return;
         if(!isAlive()||isNoAi()||level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL||family().equals("ground"))return;
-        var target=getTarget();if(target==null||!validTarget(target)){if(family().equals("air"))roamInAir();else if(family().equals("water"))roamInWater();return;}
+        var target=getTarget();if(target==null||!validTarget(target)){
+            if(com.codex.blacklight.swarm.SwarmController.bound(this))return;
+            if(family().equals("air"))roamInAir();else if(family().equals("water"))roamInWater();return;
+        }
         if(family().equals("water")&&!isInWater())return;
         getLookControl().setLookAt(target,20,20);
         Vec3 direction=target.getBoundingBox().getCenter().subtract(getBoundingBox().getCenter());

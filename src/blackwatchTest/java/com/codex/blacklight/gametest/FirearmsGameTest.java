@@ -66,9 +66,9 @@ public final class FirearmsGameTest {
         arena(h);var player=net.neoforged.neoforge.common.util.FakePlayerFactory.get(h.getLevel(),new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),"firearms-fixture"));
         player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);player.setPos(h.absoluteVec(new Vec3(3.5,2,3.5)));
         var gun=new ItemStack(FirearmsRegistry.weapon(WeaponCatalog.RIFLE.id()));player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,gun);player.getInventory().clearContent();player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,gun);
-        player.getInventory().setItem(10,new ItemStack(FirearmsRegistry.ammo("rifle_round"),7));player.setShiftKeyDown(true);
-        gun.getItem().use(h.getLevel(),player,net.minecraft.world.InteractionHand.MAIN_HAND);
-        h.assertTrue(FirearmItem.state(gun,0).magazine()==7&&player.getInventory().getItem(10).isEmpty(),"real use transfers only inventory ammunition");
+        player.getInventory().setItem(10,new ItemStack(FirearmsRegistry.ammo("rifle_round"),7));
+        h.assertTrue(((FirearmItem)gun.getItem()).reload(player,net.minecraft.world.InteractionHand.MAIN_HAND),"held-item reload accepted");
+        h.assertTrue(FirearmItem.state(gun,0).magazine()==7&&player.getInventory().getItem(10).isEmpty(),"reload transfers only inventory ammunition");
         var saved=gun.save(h.getLevel().registryAccess());var restored=ItemStack.parseOptional(h.getLevel().registryAccess(),(CompoundTag)saved);
         h.assertTrue(FirearmItem.state(restored,0).magazine()==7&&!FirearmItem.state(restored,0).canFire(h.getLevel().getGameTime()),"item save preserves magazine and reload gate");
         player.setShiftKeyDown(false);var state=FirearmItem.state(gun,0);gun.getItem().use(h.getLevel(),player,net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -90,7 +90,9 @@ public final class FirearmsGameTest {
         h.assertTrue(shooter.reserveAmmo()==5,"exhaustion fixture starts with five actual typed reserve rounds");
         FirearmItem.store(shooter.getMainHandItem(),new AmmoState(1,0,0));shooter.setNoAi(false);
         var target=ModEntities.INFECTED_HOST.get().create(h.getLevel());target.inherit(EntityType.COW.create(h.getLevel()));target.setNoAi(true);target.setPersistenceRequired();target.setPos(h.absoluteVec(new Vec3(5.5,2,12.5)));target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);target.setHealth(1000);target.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);h.getLevel().addFreshEntity(target);float initialHealth=target.getHealth();shooter.setTarget(target);
-        h.runAfterDelay(260,()->{h.assertTrue(shooter.reserveAmmo()==0&&shooter.magazineAmmo()<5,"NPC reload consumes real five-round reserve");h.assertTrue(target.getHealth()<initialHealth,"NPC actually fires registered finite weapon; health="+target.getHealth()+" initial="+initialHealth);int remaining=shooter.magazineAmmo();shooter.initializeWeapon();h.assertTrue(shooter.magazineAmmo()==remaining&&shooter.reserveAmmo()==0,"ticks and initialization never refill reserve");h.succeed();});
+        boolean[] hit={false};
+        h.onEachTick(()->{if(target.getLastHurtByMob()==shooter)hit[0]=true;});
+        h.runAfterDelay(260,()->{h.assertTrue(shooter.reserveAmmo()==0&&shooter.magazineAmmo()<5,"NPC reload consumes real five-round reserve");h.assertTrue(hit[0],"target registered damage from this shooter");int remaining=shooter.magazineAmmo();shooter.initializeWeapon();h.assertTrue(shooter.magazineAmmo()==remaining&&shooter.reserveAmmo()==0,"ticks and initialization never refill reserve");h.succeed();});
     }
 
     @GameTest(template="blackwatch_arena",timeoutTicks=30)

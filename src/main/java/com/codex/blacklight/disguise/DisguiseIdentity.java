@@ -35,7 +35,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
             "CatType","CollarColor","Tame","RabbitType","Type","Size","VillagerData",
             "HandItems","ArmorItems","CustomName","CustomNameVisible","Profession",
             "Pumpkin","player_created","carriedBlockState","HasChest","MainGene","HiddenGene",
-            "MooshroomType","Strength","DecorItem","SaddleItem","Saddle","ArmorItem","BodyArmorItem","MilitaryRank","MilitaryRole","MilitaryEquipped"};
+            "MooshroomType","Strength","DecorItem","SaddleItem","Saddle","ArmorItem","BodyArmorItem","MilitaryRank","MilitaryRole","MilitaryEquipped","WatchUniform"};
     public EntityType<?> entityType() {
         var id=ResourceLocation.tryParse(type);
         return id==null?null:BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
@@ -64,18 +64,25 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
     public static DisguiseIdentity capture(Mob mob) {
         var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
         // Bosses, giants and custom infected bodies are not civilian identities.
-        if((!id.getNamespace().equals("minecraft")&&!(mob instanceof com.codex.blacklight.entity.MilitarySoldier))||mob.getBbHeight()>3||mob.getBbWidth()>2.5
+        if((!id.getNamespace().equals("minecraft")&&!(mob instanceof com.codex.blacklight.entity.MilitarySoldier)&&!(mob instanceof com.codex.blacklight.city.CityResident))||mob.getBbHeight()>3||mob.getBbWidth()>2.5
                 ||mob.getType()==EntityType.WITHER||mob.getType()==EntityType.ENDER_DRAGON
                 ||mob.getType()==EntityType.WARDEN||mob.getType()==EntityType.IRON_GOLEM
                 ||mob.getType()==EntityType.RAVAGER)return EMPTY;
         var source=mob.saveWithoutId(new CompoundTag());var appearance=new CompoundTag();
         for(var key:APPEARANCE_KEYS)if(source.contains(key))appearance.put(key,source.get(key).copy());
+        if(mob instanceof com.codex.blacklight.entity.MilitarySoldier && mob.getPersistentData().contains("BlacklightPosting",10))
+            appearance.put("Posting",mob.getPersistentData().getCompound("BlacklightPosting").copy());
+        else if(mob instanceof com.codex.blacklight.entity.MilitarySoldier soldier && mob.level() instanceof net.minecraft.server.level.ServerLevel level){
+            var posting=com.codex.blacklight.city.MilitaryBaseAccess.officerPosting(level,soldier);
+            if(posting!=null)appearance.put("Posting",posting);
+        }
+        if(appearance.contains("Posting",10))appearance.getCompound("Posting").putUUID("holder",mob.getUUID());
         // Pets cannot be consumed. Owner is not needed to select a texture and must never be cloned.
         if(mob instanceof net.minecraft.world.entity.animal.Sheep sheep){
             appearance.putByte("Color",(byte)sheep.getColor().getId());appearance.putBoolean("Sheared",sheep.isSheared());
         }
         String family=mob instanceof com.codex.blacklight.entity.MilitarySoldier soldier?soldier.faction().id():mob instanceof Zombie||mob instanceof AbstractSkeleton?"undead":
-                mob instanceof AbstractIllager?"illager":mob instanceof AbstractVillager?"civilian":
+                mob instanceof AbstractIllager?"illager":mob instanceof AbstractVillager||mob instanceof com.codex.blacklight.city.CityResident?"civilian":
                 mob instanceof Animal?"animal":"other";
         return new DisguiseIdentity(id.toString(),family,appearance);
     }

@@ -1,6 +1,6 @@
 package com.codex.blacklight.client.renderer;
 
-import com.codex.blacklight.entity.EvolvedQuill;
+import net.minecraft.world.entity.projectile.Projectile;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.*;
@@ -9,10 +9,10 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
-public final class EvolvedQuillRenderer extends EntityRenderer<EvolvedQuill> {
+public final class EvolvedQuillRenderer<T extends Projectile> extends EntityRenderer<T> {
     public EvolvedQuillRenderer(EntityRendererProvider.Context context){super(context);}
-    @Override public ResourceLocation getTextureLocation(EvolvedQuill quill){return ConsumedMobVisuals.WHITE;}
-    @Override public void render(EvolvedQuill quill,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
+    @Override public ResourceLocation getTextureLocation(T quill){return ConsumedMobVisuals.WHITE;}
+    @Override public void render(T quill,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
         pose.pushPose();pose.mulPose(Axis.YP.rotationDegrees(Mth.lerp(partial,quill.yRotO,quill.getYRot())));pose.mulPose(Axis.XP.rotationDegrees(-Mth.lerp(partial,quill.xRotO,quill.getXRot())));
         var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
         for(int i=0;i<4;i++){

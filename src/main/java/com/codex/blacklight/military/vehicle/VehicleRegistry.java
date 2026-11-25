@@ -24,11 +24,17 @@ public final class VehicleRegistry {
     private static final DeferredRegister<CreativeModeTab> TABS=DeferredRegister.create(Registries.CREATIVE_MODE_TAB,"blacklight");
     private static final Map<String,Supplier<? extends Item>> ALL=new LinkedHashMap<>();
     static {
-        for(var faction:MilitaryFaction.values())for(String chassis:new String[]{"truck","apc","tank"}) {
+        for(var faction:MilitaryFaction.values())for(String chassis:new String[]{"truck","apc","tank","air_defence","howitzer","field_gun","flak_post"}) {
             String id=faction.id()+"_"+chassis+"_chassis";
             ALL.put(id,ITEMS.register(id,()->new ChassisItem(new Item.Properties().stacksTo(1),faction,chassis)));
         }
         ALL.put("blackwatch_helicopter_chassis",ITEMS.register("blackwatch_helicopter_chassis",()->new com.codex.blacklight.military.aircraft.HelicopterChassisItem(new Item.Properties().stacksTo(1))));
+        for(var module:List.of(FieldEquipment.KITCHEN,FieldEquipment.MEDICAL,FieldEquipment.WORKSHOP,FieldEquipment.AIR_DEFENCE,FieldEquipment.HOWITZER)){
+            String id=module.id()+"_module";ALL.put(id,ITEMS.register(id,()->new FieldEquipment.Kit(module)));
+        }
+        // Existing items migrate in place; only the modern IDs are offered in the tab and recipes.
+        ITEMS.register("aegis_module",()->new FieldEquipment.Kit(FieldEquipment.AIR_DEFENCE));
+        ITEMS.register("stasis_module",()->new FieldEquipment.Kit(FieldEquipment.HOWITZER));
         for(String id:new String[]{"autocannon_round","tank_he_shell","tank_ap_shell","military_fuel_can","vehicle_repair_parts","helicopter_cannon_round","helicopter_hellfire_missile","helicopter_70mm_rocket"})
             ALL.put(id,ITEMS.register(id,()->new SupplyItem(new Item.Properties(),id)));
         TABS.register("military_vehicles",()->CreativeModeTab.builder().title(Component.translatable("itemGroup.blacklight.military_vehicles"))
@@ -37,7 +43,7 @@ public final class VehicleRegistry {
     private VehicleRegistry(){}
     /** Explicit logistics items keep normal use while Prototype combat owns empty hands. */
     public static boolean isVehicleTool(ItemStack stack){return stack.getItem() instanceof ChassisItem
-            ||stack.getItem() instanceof com.codex.blacklight.military.aircraft.HelicopterChassisItem||stack.getItem() instanceof SupplyItem;}
+            ||stack.getItem() instanceof com.codex.blacklight.military.aircraft.HelicopterChassisItem||stack.getItem() instanceof SupplyItem||stack.getItem() instanceof FieldEquipment.Kit;}
     public static final class SupplyItem extends Item {
         private final String id;
         SupplyItem(Properties properties,String id){super(properties);this.id=id;}
@@ -52,6 +58,10 @@ public final class VehicleRegistry {
             case "truck"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_TRUCK.get():ModEntities.BLACKWATCH_TRUCK.get();
             case "apc"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_APC.get():ModEntities.BLACKWATCH_APC.get();
             case "tank"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_TANK.get():ModEntities.BLACKWATCH_TANK.get();
+            case "air_defence"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_AA.get():ModEntities.WATCH_AA.get();
+            case "howitzer"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_SPG.get():ModEntities.WATCH_SPG.get();
+            case "field_gun"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_FIELD_GUN.get():ModEntities.WATCH_FIELD_GUN.get();
+            case "flak_post"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_FLAK.get():ModEntities.WATCH_FLAK.get();
             default->throw new IllegalArgumentException("Unknown chassis");
         };
     }

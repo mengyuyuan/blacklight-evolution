@@ -22,7 +22,7 @@ class VehicleDimensionsTest(unittest.TestCase):
         cls.definitions = json.loads(cls.generated[builder.VEHICLES])
 
     def test_public_outputs_use_full_size_bodies_on_client_and_server(self):
-        expected = {"truck": [2.9, 7.5, 3.7], "apc": [3.3, 7.0, 3.3], "tank": [4.0, 8.0, 3.4]}
+        expected = {"truck": [2.489, 8.023, 3.556], "apc": [3.33, 6.55, 3.61], "tank": [3.66, 7.92, 2.37]}
         for vehicle in self.definitions["vehicles"]:
             name = vehicle["id"]
             self.assertEqual(expected[name], self.models["chassis"][name]["dimensions"], name)

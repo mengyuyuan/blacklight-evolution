@@ -64,6 +64,7 @@ __pycache__/
 /src/main/resources/data/blacklight/city/los_angeles_compact/
 
 /run-standalone-gametest/
+/run-swarm-gametest/
 /run-model-qa/
 /model-qa*/
 # Native game and unit-test logging is local runtime output.

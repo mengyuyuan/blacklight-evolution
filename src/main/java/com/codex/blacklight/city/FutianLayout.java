@@ -59,19 +59,22 @@ public final class FutianLayout {
         private final int x,z;
         private final FutianMap.Tile tile;
         private final FutianCivicCentre.Geometry geometry;
-        final int top;
+        final int top;private final boolean harbor;
         Column(long seed,int x,int z,FutianMap.Tile tile){
             this.seed=seed;this.x=x;this.z=z;this.tile=tile;
             geometry=FutianCivicCentre.geometry(x,z);
-            top=Math.max(72,Math.max(tile==null?63:tile.top(x&15,z&15),
+            harbor=HarborLayout.bounds(x,z);top=harbor?HarborLayout.DECK+40:Math.max(72,Math.max(tile==null?63:tile.top(x&15,z&15),
                 Math.max(geometry.inside()?geometry.cover()+2:63,FutianPublicSpace.top(x,z))));
         }
-        BlockState state(int y){
+        BlockState state(int y){return state(y,false);}
+        BlockState state(int y,boolean civilian){
             if(y<0||y>=FutianMap.HEIGHT)return Blocks.VOID_AIR.defaultBlockState();
             if(y>top)return Blocks.AIR.defaultBlockState();
+            if(harbor&&y>=47){var material=HarborLayout.state(x,y,z);if(material!=null)return material;}
             var base=y<63||tile==null?FutianMap.state(x,y,z):tile.state(x&15,y,z&15);
             if(y<63)return base;
-            return finishOverlay(seed,x,y,z,FutianCivicCentre.state(x,y,z,base,geometry));
+            var civic=FutianCivicCentre.state(x,y,z,base,geometry);
+            return civilian?FutianPublicSpace.state(x,y,z,civic):finishOverlay(seed,x,y,z,civic);
         }
     }
     static Column column(long seed,int x,int z){

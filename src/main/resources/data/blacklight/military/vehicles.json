@@ -4,9 +4,9 @@
   "vehicles": [
     {
       "id": "truck",
-      "width": 2.9,
-      "length": 7.5,
-      "height": 3.7,
+      "width": 2.489,
+      "length": 8.023,
+      "height": 3.556,
       "maxHealth": 100,
       "maxSpeed": 0.28,
       "maxFuelTicks": 12000,
@@ -64,9 +64,9 @@
     },
     {
       "id": "apc",
-      "width": 3.3,
-      "length": 7.0,
-      "height": 3.3,
+      "width": 3.33,
+      "length": 6.55,
+      "height": 3.61,
       "maxHealth": 240,
       "maxSpeed": 0.2,
       "maxFuelTicks": 9000,
@@ -140,9 +140,9 @@
     },
     {
       "id": "tank",
-      "width": 4.0,
-      "length": 8.0,
-      "height": 3.4,
+      "width": 3.66,
+      "length": 7.92,
+      "height": 2.37,
       "maxHealth": 420,
       "maxSpeed": 0.16,
       "maxFuelTicks": 7200,

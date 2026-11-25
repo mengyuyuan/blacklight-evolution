@@ -48,8 +48,9 @@ public final class MilitaryVehicleModel {
             var part=raw.getAsJsonObject();var box=part.getAsJsonArray("box");var uv=part.getAsJsonArray("uv");
             var owner=definitions.get(part.get("parent").getAsString());
             if(owner==null)throw new IllegalArgumentException("Unknown geometry owner");
-            owner.addOrReplaceChild(part.get("name").getAsString(),CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
-                    .addBox(box.get(0).getAsFloat(),box.get(1).getAsFloat(),box.get(2).getAsFloat(),box.get(3).getAsFloat(),box.get(4).getAsFloat(),box.get(5).getAsFloat()),PartPose.ZERO);
+            float x=box.get(0).getAsFloat(),y=box.get(1).getAsFloat(),z=box.get(2).getAsFloat(),w=box.get(3).getAsFloat(),h=box.get(4).getAsFloat(),d=box.get(5).getAsFloat();var pose=PartPose.ZERO;
+            if(part.has("rotation")){var rot=vector(part.getAsJsonArray("rotation")).scale(Math.PI/180);pose=PartPose.offsetAndRotation(x+w/2,y+h/2,z+d/2,(float)rot.x,(float)rot.y,(float)rot.z);x=-w/2;y=-h/2;z=-d/2;}
+            owner.addOrReplaceChild(part.get("name").getAsString(),CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt()).addBox(x,y,z,w,h,d),pose);
         }
         root=LayerDefinition.create(mesh,document.get("textureWidth").getAsInt(),document.get("textureHeight").getAsInt()).bakeRoot();
         bones.put("root",root);
@@ -66,6 +67,7 @@ public final class MilitaryVehicleModel {
     private static Vec3 vector(JsonArray value) { return new Vec3(value.get(0).getAsDouble(),value.get(1).getAsDouble(),value.get(2).getAsDouble()); }
     private static void finite(double value) { if(!Double.isFinite(value) || Math.abs(value)>360000)throw new IllegalArgumentException("Invalid vehicle model pose"); }
     public ModelPart root() { return root; }
+    public void scan(float angle){var scanner=bones.get("scanner");if(scanner!=null)scanner.yRot=(float)Math.toRadians(angle);}
     public void deformation(List<com.codex.blacklight.military.vehicle.VehicleDeformation.Dent> value){dents=value;}
     public void render(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay){
         if(dents.isEmpty()){root.render(stack,out,light,overlay);return;}

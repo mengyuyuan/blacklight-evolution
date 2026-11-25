@@ -5,6 +5,7 @@ import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.codex.blacklight.mixin.LivingDeathAccess;
 import com.codex.blacklight.power.BiomassSystem;
 import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.swarm.SwarmController;
 import java.util.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -38,7 +39,7 @@ public final class TissueCompetition {
         return subject!=null&&subject.competitionEligible()&&subject.age()>=TissueGrowth.ANCIENT_TICKS;
     }
     public static boolean contender(Mob actor,LivingEntity target){
-        return target instanceof Mob prey&&prey!=actor&&participant(actor)&&participant(prey)&&ready(actor)
+        return target instanceof Mob prey&&prey!=actor&&!SwarmController.bound(actor)&&participant(actor)&&participant(prey)&&ready(actor)
                 &&TissueCompetitionConfig.ENABLED.get()&&actor.level()==prey.level();
     }
     public static boolean controls(Entity entity){return entity!=null&&!entity.level().isClientSide&&(ACTIVE.containsKey(entity)||CLAIMS.containsKey(entity));}
@@ -106,7 +107,7 @@ public final class TissueCompetition {
             if(!contender(claimed.actor(),host)||!free(claimed.actor())||!free(host))release(claimed.actor());
             return CLAIMS.containsKey(host);
         }
-        if(!participant(host)||!ready(host)||host.isNoAi()||!TissueCompetitionConfig.ENABLED.get())return false;
+        if(SwarmController.bound(host)||!participant(host)||!ready(host)||host.isNoAi()||!TissueCompetitionConfig.ENABLED.get())return false;
         if(host.getTarget() instanceof Mob prey&&contender(host,prey)){
             if(tryStart(host,prey))return true;
         }

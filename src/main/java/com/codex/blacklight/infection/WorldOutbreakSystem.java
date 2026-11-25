@@ -38,9 +38,10 @@ public final class WorldOutbreakSystem {
         return value;
     }
     private WorldOutbreakSystem(){}
-    public static boolean active(ServerLevel level){return OutbreakConfig.ENABLED.get()&&OutbreakData.get(level.getServer()).active();}
+    public static boolean active(ServerLevel level){return !com.codex.blacklight.city.CrisisDistrict.lab(level.dimension())&&OutbreakConfig.ENABLED.get()&&OutbreakData.get(level.getServer()).active();}
     public static int stage(ServerLevel level){return OutbreakRules.stage(OutbreakData.get(level.getServer()).elapsed(level.getServer().overworld().getGameTime()),OutbreakConfig.DAY_TICKS.get());}
     public static void release(ServerLevel level,BlockPos pos){
+        if(com.codex.blacklight.city.CrisisDistrict.lab(level.dimension())){com.codex.blacklight.city.CrisisDistrict.incident(level,pos);return;}
         if(!OutbreakConfig.ENABLED.get())return;
         if(OutbreakData.get(level.getServer()).start(level.getServer().overworld().getGameTime()))
             for(var p:level.getServer().getPlayerList().getPlayers())p.sendSystemMessage(Component.translatable("message.blacklight.outbreak_started"));
@@ -131,7 +132,9 @@ public final class WorldOutbreakSystem {
         long developed=local.stream().filter(m->m instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()).count();
         int reserve=Math.min(OutbreakConfig.COMMON_RESERVE.get(),OutbreakConfig.LOCAL_CAP.get());
         if(common.size()<=reserve||developed>=OutbreakRules.lineageFloor(CityEcology.stage(level,pos),reserve,OutbreakConfig.LOCAL_CAP.get()))return null;
-        var candidates=common.stream().filter(candidate->candidate.tickCount>=200&&!candidate.isNoAi()&&!candidate.hasCustomName()&&candidate.getPersistentData().getBoolean("blacklight:outbreak_spawn"))
+         var candidates=common.stream().filter(candidate->candidate.tickCount>=200&&!candidate.isNoAi()
+                 &&!com.codex.blacklight.swarm.SwarmController.bound(candidate)&&!candidate.hasCustomName()
+                 &&candidate.getPersistentData().getBoolean("blacklight:outbreak_spawn"))
                 .sorted(java.util.Comparator.comparingInt(Entity::getId)).toList();
         if(!candidates.isEmpty()){
             int after=PROMOTED_AFTER.getOrDefault(level,Integer.MIN_VALUE);
@@ -260,16 +263,37 @@ public final class WorldOutbreakSystem {
         return spawnAt(level,pos,tier,false);
     }
     public static Mob spawnFromBuilding(ServerLevel level,BlockPos pos,OutbreakRules.Tier tier){return spawnAt(level,pos,tier,false,true);}
+    /** Use part of the ambient hunter allocation for specialists once a district has matured. */
+    public static Mob spawnAmbient(ServerLevel level, BlockPos pos, OutbreakRules.Tier tier) {
+        EntityType<? extends Mob> specialist = null;
+        if (tier == OutbreakRules.Tier.HUNTER && CityEcology.stage(level, pos) >= 2) {
+            specialist = switch (level.random.nextInt(8)) {
+                case 0 -> ModEntities.SPINE_BEAST.get();
+                case 1 -> ModEntities.RECLAIMER.get();
+                case 2 -> ModEntities.LURKER.get();
+                case 3 -> CityEcology.stage(level, pos) >= 3 ? ModEntities.RELAY_HOST.get() : null;
+                case 4 -> CityEcology.stage(level,pos)>=3 ? ModEntities.CHOIR_ARBITER.get() : null;
+                case 5 -> ModEntities.TRAIL_SEER.get();
+                default -> null;
+            };
+        }
+        return spawnAt(level, pos, tier, false, false, specialist);
+    }
     public static Mob spawnHydraAt(ServerLevel level,BlockPos pos){return CityEcology.stage(level,pos)<3?null:spawnAt(level,pos,OutbreakRules.Tier.ANCIENT,true);}
     private static Mob spawnAt(ServerLevel level,BlockPos pos,OutbreakRules.Tier tier,boolean hydra){
         return spawnAt(level,pos,tier,hydra,false);
     }
     private static Mob spawnAt(ServerLevel level,BlockPos pos,OutbreakRules.Tier tier,boolean hydra,boolean requireExit){
+        return spawnAt(level,pos,tier,hydra,requireExit,null);
+    }
+    private static Mob spawnAt(ServerLevel level, BlockPos pos, OutbreakRules.Tier tier, boolean hydra,
+                               boolean requireExit, EntityType<? extends Mob> specialist) {
         if(!active(level)||level.getDifficulty()==Difficulty.PEACEFUL||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                 ||sanctuary(level,pos)||!ready(level,pos)||!populationRoom(level,pos)
                 ||!level.getBlockState(pos.below()).isFaceSturdy(level,pos.below(),Direction.UP))return null;
         Mob mob;
-        if(hydra)mob=ModEntities.BLACKLIGHT_HYDRA.get().create(level);
+        if(specialist!=null)mob=specialist.create(level);
+        else if(hydra)mob=ModEntities.BLACKLIGHT_HYDRA.get().create(level);
         else if(tier==OutbreakRules.Tier.HUNTER)mob=ModEntities.BLACKLIGHT_HUNTER.get().create(level);
         else if(tier==OutbreakRules.Tier.FRESH)mob=ModEntities.COMMON_INFECTED.get().create(level);
         else{
@@ -348,7 +372,7 @@ public final class WorldOutbreakSystem {
                     ||players.stream().anyMatch(p->p.distanceToSqr(pos.getCenter())<(double)safety*safety))continue;
             var tier=OutbreakRules.ambientTier(CityEcology.stage(level,pos),(int)common,developed,mature,ancient,
                     OutbreakConfig.COMMON_RESERVE.get(),CityEcology.populationCap(level,pos),level.random.nextDouble());
-            if(spawnAt(level,pos,tier)!=null){births++;playerBirths++;total++;allMobs++;if(CityEcology.zone(level,pos)!=DistrictThreat.Zone.GREEN&&level.random.nextDouble()<GameplayBalanceConfig.SEED_CHANCE.get())seed(level,pos);if(births>=OutbreakConfig.BATCH.get())break;
+            if(spawnAmbient(level,pos,tier)!=null){births++;playerBirths++;total++;allMobs++;if(CityEcology.zone(level,pos)!=DistrictThreat.Zone.GREEN&&level.random.nextDouble()<GameplayBalanceConfig.SEED_CHANCE.get())seed(level,pos);if(births>=OutbreakConfig.BATCH.get())break;
                 var newborn=level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(96),m->m.isAlive()&&nativeMob(m));
                 common=newborn.stream().filter(m->m instanceof com.codex.blacklight.entity.BlacklightCommonInfected).count();developed=0;mature=0;ancient=0;
                 for(var body:newborn)if(body instanceof BlacklightInfectedHost host&&!host.hasMultipartBody()){developed++;if(host.tissueAge()>=TissueGrowth.MATURITY_TICKS)mature++;if(host.tissueAge()>=TissueGrowth.ANCIENT_TICKS)ancient++;}

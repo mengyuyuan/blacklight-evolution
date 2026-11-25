@@ -10,8 +10,10 @@ import org.junit.jupiter.api.Test;
 class VehicleCollisionGeometryTest {
     @Test void sidewaysBarrelDoesNotFillTheWalkingSpaceBelowIt(){
         var geometry=new VehicleCollisionGeometry(VehicleCatalog.loadDefault().require("tank"),0,90,0);
-        assertTrue(geometry.rasterize(new Bounds(3.7,0,-.3,7.3,1.8,.3)).isEmpty(),
-                "native contact raster must leave the full player route below the sideways barrel empty");
+        assertTrue(geometry.rasterize(new Bounds(3.7,0,-.3,7.3,1.5,.3)).isEmpty(),
+                "the crouched player fits below the current barrel");
+        assertFalse(geometry.rasterize(new Bounds(3.7,0,-.3,7.3,1.8,.3)).isEmpty(),
+                "a standing player contacts the low barrel");
     }
     @Test void diagonalHullDoesNotFillItsEmptyBroadPhaseCorner(){
         var geometry=new VehicleCollisionGeometry(VehicleCatalog.loadDefault().require("tank"),45,0,0);
@@ -19,10 +21,10 @@ class VehicleCollisionGeometryTest {
     }
     @Test void fullWidthBodyAndTrueBarrelHeightRemainSolid(){
         var geometry=new VehicleCollisionGeometry(VehicleCatalog.loadDefault().require("tank"),0,90,0);
-        var body=geometry.rasterize(new Bounds(1.9,.2,1.9,2.5,1.8,2.5));assertFalse(body.isEmpty());
-        assertEquals(-2,body.xs()[0],1e-9);assertEquals(2,body.xs()[body.xSize()],1e-9);assertEquals(0,body.maximumError());
-        var barrel=geometry.rasterize(new Bounds(3.7,2.4,-.3,6.3,2.7,.3));assertFalse(barrel.isEmpty());
-        assertEquals(6.03076923,barrel.xs()[barrel.xSize()],1e-8);assertTrue(occupied(barrel,new Vec3(4,2.55,0)));
+        var body=geometry.rasterize(new Bounds(1.8,.2,1.9,2.5,1.8,2.5));assertFalse(body.isEmpty());
+        assertEquals(-1.83,body.xs()[0],1e-9);assertEquals(1.83,body.xs()[body.xSize()],1e-9);assertEquals(0,body.maximumError());
+        var barrel=geometry.rasterize(new Bounds(3.7,1.7,-.3,6.3,2,.3));assertFalse(barrel.isEmpty());
+        assertEquals(6.02230769,barrel.xs()[barrel.xSize()],1e-8);assertTrue(occupied(barrel,new Vec3(4,1.7775,0)));
     }
     @Test void arbitraryYawAndPitchCoverActualGeometryWithoutUnboundedOverfill(){
         var definition=VehicleCatalog.loadDefault().require("tank");var origin=new Vec3(0,0,0);var random=new Random(78290);
@@ -31,7 +33,7 @@ class VehicleCollisionGeometryTest {
             var grid=new VehicleCollisionGeometry(definition,pose[0],pose[1],pose[2]).rasterize(reference.bounds(origin,pose[0]));
             assertBounded(grid);
             for(int i=0;i<500;i++){
-                double x=-1.99+random.nextDouble()*3.98,y=.01+random.nextDouble()*3.38,z=-3.99+random.nextDouble()*7.98;
+                double x=(random.nextDouble()-.5)*(definition.width()-.02),y=.01+random.nextDouble()*(definition.height()-.02),z=(random.nextDouble()-.5)*(definition.length()-.02);
                 double angle=Math.toRadians(pose[0]);
                 assertTrue(occupied(grid,new Vec3(x*Math.cos(angle)+z*Math.sin(angle),y,z*Math.cos(angle)-x*Math.sin(angle))),"raster may not remove real full-size body contact");
             }

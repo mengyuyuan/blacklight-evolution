@@ -26,11 +26,15 @@ public final class CityTravel {
         return isCity(source.getLevel().dimension())?source.getLevel():source.getServer().getLevel(WORLD);
     }
     private static final String RETURN = "BlacklightCityReturn";
+    static int visitWing(ServerPlayer player,boolean fleet){return travel(player,CITY,HarborLayout.post(fleet).south(4),fleet?"desk.blacklight.arrive_harbor":"desk.blacklight.arrive_airport");}
 
     @SubscribeEvent public static void commands(RegisterCommandsEvent event) {
         var root = Commands.literal("blacklightcity")
             .then(Commands.literal("travel").requires(s -> s.hasPermission(2)).executes(c -> travel(c.getSource().getPlayerOrException())))
             .then(losAngelesCommand())
+            .then(Commands.literal("census").requires(s->s.hasPermission(2)).then(Commands.literal("start").then(Commands.argument("population",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,100_000_000)).executes(c->{var l=c.getSource().getLevel();if(l.dimension()!=CITY||!CitySystem.futian(l))return 0;var d=MilitaryCampaignData.get(l);int total=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"population");boolean issued=d.households.start(total);if(issued)d.setDirty();c.getSource().sendSuccess(()->Component.translatable(issued?"desk.blacklight.census_started":"desk.blacklight.census_existing",total),false);return issued?1:0;}))))
+            .then(Commands.literal("harbor").requires(s->s.hasPermission(2)).executes(c->visitWing(c.getSource().getPlayerOrException(),true)))
+            .then(Commands.literal("airfield").requires(s->s.hasPermission(2)).executes(c->visitWing(c.getSource().getPlayerOrException(),false)))
             .then(Commands.literal("shenzhen").requires(s -> s.hasPermission(2)).executes(c -> travelToCity(c.getSource().getPlayerOrException(),false)))
             .then(Commands.literal("cities").executes(c -> {
                 c.getSource().sendSuccess(()->Component.translatable("city.blacklight.destinations"),false);return 1;
@@ -75,7 +79,40 @@ public final class CityTravel {
                     return 1;
                 })));
         }
+        root.then(Commands.literal("pantry").executes(c->{var p=c.getSource().getPlayerOrException();var l=p.serverLevel();var d=MilitaryCampaignData.get(l);var bread=p.getMainHandItem();int n=bread.getCount();if(p.isCreative()||p.isSpectator()||!bread.is(net.minecraft.world.item.Items.BREAD)||!d.households.provision(DistrictTerritory.cell(p.blockPosition()),n))return 0;bread.shrink(n);p.getInventory().setChanged();d.setDirty();c.getSource().sendSuccess(()->Component.literal("+"+n),false);return n;}));
         root.then(CityPregenerator.command());
+        root.then(CrisisDistrict.commands());
+        root.then(Commands.literal("interiors").requires(source->source.hasPermission(2)).executes(c->{
+            var p=c.getSource().getPlayerOrException();
+            int changed=HarborInteriors.refit(p.serverLevel(),p.blockPosition());
+            p.sendSystemMessage(Component.translatable("street.blacklight.refit",changed));return changed;
+        }));
+        root.then(Commands.literal("evacuatecity").executes(c->{
+            var player=c.getSource().getPlayerOrException();var l=player.serverLevel();var d=MilitaryCampaignData.get(l);var office=CommandAccess.current(player);
+            var signer=d.lines.stream().flatMap(r->r.posts.stream()).filter(p->office!=null&&office.commands(p)&&p.box.closerToCenterThan(player.position(),12)).min(java.util.Comparator.comparingDouble(p->p.box.distToCenterSqr(player.position()))).orElse(null);
+            int issued=signer==null?0:d.civil.citywide(d,office,signer,l.getGameTime());player.displayClientMessage(Component.translatable("desk.blacklight.evac_issued",issued),true);return issued;
+        }));
+        root.then(Commands.literal("grain").executes(c->{
+            var player=c.getSource().getPlayerOrException();var stack=player.getMainHandItem();var d=MilitaryCampaignData.get(player.serverLevel());int n=stack.getCount();
+            if(player.isCreative()||player.isSpectator()||!stack.is(net.minecraft.world.item.Items.WHEAT)||!d.households.receiveGrain(DistrictTerritory.cell(player.blockPosition()),n))return 0;
+            stack.shrink(n);player.getInventory().setChanged();d.setDirty();player.displayClientMessage(Component.translatable("desk.blacklight.grain_received",n),true);return n;
+        }));
+        root.then(Commands.literal("reliefpad").then(Commands.argument("stand",net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c->{
+            var p=c.getSource().getPlayerOrException();var l=p.serverLevel();var at=net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(c,"stand");
+            boolean ok=at.closerToCenterThan(p.position(),8)&&ReliefAirfield.register(l,MilitaryCampaignData.get(l),CommandAccess.current(p),at);
+            p.displayClientMessage(Component.translatable(ok?"desk.blacklight.stand_ready":"desk.blacklight.stand_refused"),true);return ok?1:0;
+        })));
+        root.then(Commands.literal("battery").then(Commands.argument("gun",net.minecraft.commands.arguments.EntityArgument.entity()).executes(c->{var p=c.getSource().getPlayerOrException();if(!(net.minecraft.commands.arguments.EntityArgument.getEntity(c,"gun") instanceof com.codex.blacklight.entity.MilitaryVehicle gun)||!gun.fieldEquipment().armed()||gun.distanceToSqr(p)>100||gun.controlLocked()||gun.isVehicle()||gun.playerOwner()!=null&&!p.getUUID().equals(gun.playerOwner()))return 0;
+            var l=p.serverLevel();var d=MilitaryCampaignData.get(l);var office=CommandAccess.current(p);if(office==null)return 0;for(var line:d.lines)for(var post:line.posts){if(!office.commands(post)||d.occupied(post.box)||post.retreat>0||post.box.distToCenterSqr(gun.position())>96*96)continue;
+                for(var who:post.guards)if(!post.lost.contains(who)&&l.getEntity(who) instanceof com.codex.blacklight.entity.MilitarySoldier soldier&&soldier.faction()==gun.faction()&&soldier.tacticsAvailable()&&soldier.commandRole()==com.codex.blacklight.military.MilitaryRole.TROOPER&&!DistrictTerritory.assigned(d,who)&&!MilitaryHomeSystem.ordered(soldier)&&!MilitaryCampaignSystem.active(soldier)&&!post.company.knows(who)&&!who.equals(office.army().fronts.get(post.id).engineer)&&gun.getBoundingBox().inflate(2).contains(soldier.position())&&soldier.startRiding(gun)){gun.setPlayerOwner(null);gun.getPersistentData().putUUID("BlacklightBatteryPost",post.id);return 1;}}return 0;})));
+        var duty=Commands.literal("duty");for(var role:java.util.List.of(ServiceCompany.Duty.LINE,ServiceCompany.Duty.STATION))duty.then(Commands.literal(role==ServiceCompany.Duty.LINE?"ground":"ship").then(Commands.argument("workbench",net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c->{var p=c.getSource().getPlayerOrException();var l=p.serverLevel();var at=net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(c,"workbench");var office=CommandAccess.current(p);var data=MilitaryCampaignData.get(l);boolean ok=false;if(office!=null&&at.closerToCenterThan(p.position(),8))for(var site:data.lines.stream().flatMap(r->r.posts.stream()).sorted(java.util.Comparator.comparingDouble(q->q.box.distSqr(at))).toList())if(ServiceCompany.expand(l,data,office,site,at,role)){ok=true;break;}var msg=Component.translatable(ok?"fleet.blacklight.staffed":"fleet.blacklight.no_crew");p.displayClientMessage(msg,true);return ok?1:0;})));root.then(duty);
+        root.then(Commands.literal("duty").then(Commands.literal("release").then(Commands.argument("workbench",net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c->{
+            var p=c.getSource().getPlayerOrException();var l=p.serverLevel();
+            var bench=net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(c,"workbench");
+            var office=CommandAccess.current(p);var data=MilitaryCampaignData.get(l);
+            boolean ok=bench.closerToCenterThan(p.position(),8)&&data.lines.stream().flatMap(r->r.posts.stream()).anyMatch(site->ServiceCompany.release(l,data,office,site,bench));
+            p.displayClientMessage(Component.translatable(ok?"desk.blacklight.duty_ended":"desk.blacklight.no_bench"),true);return ok?1:0;
+        }))));
         event.getDispatcher().register(root);
     }
 
@@ -118,13 +155,13 @@ public final class CityTravel {
         int x=WorldAtlas.worldX(location[0]),z=WorldAtlas.worldZ(location[1]);
         return travel(player,WORLD,new BlockPos(x,WorldAtlas.ground(x,z)+1,z),"city.blacklight.los_angeles_welcome");
     }
-    private static int travel(ServerPlayer player,ResourceKey<Level> destination,BlockPos requestedOrigin,String welcome) {
+    static int travel(ServerPlayer player,ResourceKey<Level> destination,BlockPos requestedOrigin,String welcome) {
         if (!live(player)||destination==null||HydraTransport.active(player)||player.isPassenger()||player.isSleeping()||!player.isAlive()
                 ||com.codex.blacklight.power.BiomassSystem.active(player)
                 ||player.getCooldowns().isOnCooldown(CityBlocks.TRANSIT.get())) return 0;
         if(PENDING.containsKey(player))return 0;
         var server=player.getServer();if(server==null)return 0;
-        boolean returning=requestedOrigin==null&&isCity(player.level().dimension());
+        boolean returning=requestedOrigin==null&&(isCity(player.level().dimension())||CrisisDistrict.lab(player.level().dimension()));
         ServerLevel target;BlockPos origin;float yaw,pitch;
         if(returning){
             var tag=player.getPersistentData().getCompound(RETURN);
@@ -178,7 +215,7 @@ public final class CityTravel {
             p.teleportTo(pending.target,safe.getX()+.5,safe.getY(),safe.getZ()+.5,pending.yaw,pending.pitch);
             if(!live(p)||p.serverLevel()!=pending.target)return; // Hooks may cancel, redirect or invalidate the player.
             if(pending.returning)p.getPersistentData().remove(RETURN);
-            else if(!isCity(pending.source.dimension()))p.getPersistentData().put(RETURN,back);
+            else if(!isCity(pending.source.dimension())&&!CrisisDistrict.lab(pending.source.dimension()))p.getPersistentData().put(RETURN,back);
             p.fallDistance=0;p.setDeltaMovement(0,0,0);p.getCooldowns().addCooldown(CityBlocks.TRANSIT.get(),40);
             if(!pending.returning)p.displayClientMessage(Component.translatable(pending.welcome),false);
         }finally{cancelTravel(p);}

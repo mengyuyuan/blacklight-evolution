@@ -68,8 +68,12 @@ public final class MilitaryLauncherSafetyGameTest {
     @GameTest(template="blackwatch_arena",batch="vehicle6_loadout",timeoutTicks=180)
     public static void actualCreativePlayerInTheShotLinePreventsBothWeaponDebits(GameTestHelper h){
         var f=new MilitaryVehicleGameTest.Fixture(h,278000);var soldier=carrier(h,f);var blocker=player(h,f,GameType.CREATIVE,8);
+        // A stationary carrier keeps this a blocked-line test while the real combat goal runs.
+        soldier.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
         var target=infected(f,16);soldier.setTarget(target);float health=healthFraction(target),protectedHealth=blocker.getHealth();
         h.runAfterDelay(120,()->{try(f){
+            var hit=com.codex.blacklight.firearms.FirearmsCombat.firstBulletBody(f.level,soldier,soldier.getEyePosition().add(0,-.18,0),target.getBoundingBox().getCenter());
+            h.assertTrue(soldier.getTarget()==target&&hit!=null&&hit.getEntity()==blocker,"fixture: the live shooter's first contact is still the creative player");
             h.assertTrue(rockets(soldier)==3&&carbineRounds(soldier)==72,"actual creative body in the line prevents launcher and carbine debits");
             h.assertTrue(Math.abs(healthFraction(target)-health)<1e-6&&blocker.getHealth()==protectedHealth,"actual protected obstruction admits no shot through to the legal target");
         }h.succeed();});

@@ -21,7 +21,7 @@ class VehicleCatalogTest {
     @Test void threeChassisExposeTheirOwnSeatsBoundsAndTwoLiveries() {
         var catalog = VehicleCatalog.loadDefault();
         assertEquals(Set.of("truck", "apc", "tank"), catalog.definitions().keySet());
-        double[][] expected = {{2.9,7.5,3.7,100,.28,12000,8},{3.3,7,3.3,240,.20,9000,8},{4,8,3.4,420,.16,7200,3}};
+        double[][] expected = {{2.489,8.023,3.556,100,.28,12000,8},{3.33,6.55,3.61,240,.20,9000,8},{3.66,7.92,2.37,420,.16,7200,3}};
         int i = 0;
         for (String id : new String[]{"truck", "apc", "tank"}) {
             var d = catalog.require(id); var e = expected[i++];
@@ -58,49 +58,28 @@ class VehicleCatalogTest {
     @Test void bodyAndGunMountsUseTheSameAuthoringPivots() {
         var tank = VehicleCatalog.loadDefault().require("tank");
         var origin = new Vec3(10,64,20);
-        assertEquals(new Vec3(0,1.88214286,0), tank.turretPivot());
-        assertEquals(new Vec3(0,2.55,1.16923077), tank.gunPivot());
+        assertEquals(new Vec3(0,1.31196429,0), tank.turretPivot());
+        assertEquals(new Vec3(0,1.7775,1.15753846), tank.gunPivot());
         // Independent authoring literals: yaw90 maps (x,z) to (z,-x).
         var seat = tank.mountWorld("seat_driver", origin, 90, 0, 0);
-        assertEquals(12.03076923, seat.x(), 1e-9); assertEquals(64.06071429, seat.y(), 1e-9); assertEquals(20, seat.z(), 1e-9);
+        assertEquals(12.01046154, seat.x(), 1e-9); assertEquals(64.04232143, seat.y(), 1e-9); assertEquals(20, seat.z(), 1e-9);
         var muzzle = tank.mountWorld("muzzle_primary", origin, 0, 90, 0);
-        assertEquals(16.03076923, muzzle.x(), 1e-9); assertEquals(66.55, muzzle.y(), 1e-9); assertEquals(20, muzzle.z(), 1e-9);
-        // Pitch90 lowers the 6.03076923-1.16923077 barrel span about the real breech.
+        assertEquals(16.02230769, muzzle.x(), 1e-9); assertEquals(65.7775, muzzle.y(), 1e-9); assertEquals(20, muzzle.z(), 1e-9);
+        // A quarter turn lowers the authored muzzle-to-pivot span.
         var lowered = tank.mountWorld("muzzle_primary", origin, 0, 0, 90);
-        assertEquals(10, lowered.x(), 1e-9); assertEquals(61.68846154, lowered.y(), 1e-9); assertEquals(21.16923077, lowered.z(), 1e-9);
+        assertEquals(10, lowered.x(), 1e-9); assertEquals(60.91273077, lowered.y(), 1e-9); assertEquals(21.15753846, lowered.z(), 1e-9);
         assertThrows(IllegalArgumentException.class, () -> tank.mountWorld("missing", origin, 0,0,0));
         assertThrows(IllegalArgumentException.class, () -> tank.mountWorld("seat_driver", origin, Double.NaN,0,0));
     }
-    @Test void allAuthoredSeatBasesAndOpticalPortsKeepTheirLiteralCoordinatesAndFrames() {
+    @Test void allAuthoredSeatBasesAndOpticalPortsKeepTheirLiteralCoordinatesAndFrames() throws Exception {
         String[] chassis = {"truck", "apc", "tank"};
         String[][] seats = {
             {"driver","officer","passenger_1","passenger_2","passenger_3","passenger_4","passenger_5","passenger_6"},
             {"driver","gunner","passenger_1","passenger_2","passenger_3","passenger_4","passenger_5","passenger_6"},
             {"driver","gunner","commander"}
         };
-        // Authored seat feet and optics in blocks; truck driver optic includes the verified visibility correction.
-        double[][][] bases = {
-            {{-.51555556,.89,2.05645161},{.51555556,.89,2.05645161},
-             {-.53703704,1.053125,-.72580645},{.53703704,1.053125,-.72580645},
-             {-.53703704,1.053125,-1.69354839},{.53703704,1.053125,-1.69354839},
-             {-.53703704,1.053125,-2.66129032},{.53703704,1.053125,-2.66129032}},
-            {{-.69193548,.23571429,2.11206897},{.26612903,.53035714,.18103448},
-             {-.74516129,.23571429,-.84482759},{.74516129,.23571429,-.84482759},
-             {-.74516129,.23571429,-1.75},{.74516129,.23571429,-1.75},
-             {-.74516129,.23571429,-2.65517241},{.74516129,.23571429,-2.65517241}},
-            {{0,.06071429,2.03076923},{-.52941176,.54642857,.12307692},{.58823529,.72857143,-.55384615}}
-        };
-        double[][][] optics = {
-            {{-.51555556,2.80,2.40},{.51555556,2.51,2.05645161},
-             {-.53703704,2.673125,-.72580645},{.53703704,2.673125,-.72580645},
-             {-.53703704,2.673125,-1.69354839},{.53703704,2.673125,-1.69354839},
-             {-.53703704,2.673125,-2.66129032},{.53703704,2.673125,-2.66129032}},
-            {{-.69193548,2.15,1.91},{0,2.88,.17},
-             {-1.45,1.85571429,-.84482759},{1.45,1.85571429,-.84482759},
-             {-1.45,1.85571429,-1.75},{1.45,1.85571429,-1.75},
-             {-1.45,1.85571429,-2.65517241},{1.45,1.85571429,-2.65517241}},
-            {{0,1.98,3.29},{.55294118,3.35142857,-.22},{.55294118,3.35142857,-.22}}
-        };
+        var source=JsonParser.parseString(java.nio.file.Files.readString(java.nio.file.Path.of("art/military-vehicles/vehicle-authoring.json")))
+                .getAsJsonObject().getAsJsonObject("chassis");
         var catalog = VehicleCatalog.loadDefault();
         for (int c=0;c<chassis.length;c++) {
             var definition = catalog.require(chassis[c]);
@@ -108,15 +87,19 @@ class VehicleCatalogTest {
             for (int i=0;i<seats[c].length;i++) {
                 var base = definition.anchors().get("seat_"+seats[c][i]);
                 var optic = definition.anchors().get("camera_"+seats[c][i]);
-                var b = bases[c][i]; var o = optics[c][i];
+                var anchors=source.getAsJsonObject(chassis[c]).getAsJsonObject("anchors");
                 assertNotNull(base); assertNotNull(optic);
                 assertEquals(VehicleDefinition.Frame.BODY, base.frame());
-                assertEquals(new Vec3(b[0],b[1],b[2]), base.position(), chassis[c]+" "+seats[c][i]+" feet");
+                assertEquals(authoredPosition(anchors,"seat_"+seats[c][i]), base.position(), chassis[c]+" "+seats[c][i]+" feet");
                 boolean turret = c>0 && (seats[c][i].equals("gunner") || seats[c][i].equals("commander"));
                 assertEquals(turret?VehicleDefinition.Frame.TURRET_YAW:VehicleDefinition.Frame.BODY, optic.frame());
-                assertEquals(new Vec3(o[0],o[1],o[2]), optic.position(), chassis[c]+" "+seats[c][i]+" optic");
+                assertEquals(authoredPosition(anchors,"camera_"+seats[c][i]), optic.position(), chassis[c]+" "+seats[c][i]+" optic");
             }
         }
+    }
+    private static Vec3 authoredPosition(JsonObject anchors,String name){
+        var p=anchors.getAsJsonObject(name).getAsJsonArray("position");
+        return new Vec3(p.get(0).getAsDouble(),p.get(1).getAsDouble(),p.get(2).getAsDouble());
     }
     @Test void tankShellConfigurationCannotSplitOneBreechOrGiveItTwoReloadIntervals() throws Exception {
         var split=configTree(); var splitWeapons=split.getAsJsonArray("vehicles").get(2).getAsJsonObject().getAsJsonArray("weapons");

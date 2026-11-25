@@ -17,11 +17,13 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 public final class CityChunkGenerator extends FlatLevelSource {
     public static final MapCodec<CityChunkGenerator> CODEC=RecordCodecBuilder.mapCodec(i->i.group(
         FlatLevelGeneratorSettings.CODEC.fieldOf("settings").forGetter(CityChunkGenerator::settings),
-        com.mojang.serialization.Codec.BOOL.optionalFieldOf("futian",false).forGetter(CityChunkGenerator::futian)).apply(i,CityChunkGenerator::new));
+        com.mojang.serialization.Codec.BOOL.optionalFieldOf("futian",false).forGetter(CityChunkGenerator::futian),
+        com.mojang.serialization.Codec.BOOL.optionalFieldOf("civilian",false).forGetter(g->g.civilian)).apply(i,CityChunkGenerator::new));
     private volatile long seed;
-    private final boolean futian;
+    private final boolean futian,civilian;
     public CityChunkGenerator(FlatLevelGeneratorSettings settings){this(settings,false);}
-    public CityChunkGenerator(FlatLevelGeneratorSettings settings,boolean futian){super(settings);this.futian=futian;}
+    public CityChunkGenerator(FlatLevelGeneratorSettings settings,boolean futian){this(settings,futian,false);}
+    private CityChunkGenerator(FlatLevelGeneratorSettings settings,boolean futian,boolean civilian){super(settings);this.futian=futian;this.civilian=civilian;}
     public boolean futian(){return futian;}
     @Override protected MapCodec<? extends ChunkGenerator> codec(){return CODEC;}
     @Override public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> lookup,RandomState random,long seed){this.seed=seed;return super.createState(lookup,random,seed);}
@@ -51,7 +53,7 @@ public final class CityChunkGenerator extends FlatLevelSource {
         if(futian){
             var column=FutianLayout.column(seed,x,z);
             for(int y=Math.min(column.top,h.getMaxBuildHeight()-1);y>=h.getMinBuildHeight();y--)
-                if(type.isOpaque().test(column.state(y)))return y+1;
+                if(type.isOpaque().test(column.state(y,civilian)))return y+1;
             return h.getMinBuildHeight();
         }
         for(int y=top(seed,x,z);y>=h.getMinBuildHeight();y--)if(type.isOpaque().test(state(seed,x,y,z)))return y+1;
@@ -60,7 +62,7 @@ public final class CityChunkGenerator extends FlatLevelSource {
     @Override public NoiseColumn getBaseColumn(int x,int z,LevelHeightAccessor h,RandomState random){
         BlockState[] a=new BlockState[h.getHeight()];
         var column=futian?FutianLayout.column(seed,x,z):null;
-        for(int i=0;i<a.length;i++)a[i]=column!=null?column.state(h.getMinBuildHeight()+i):state(seed,x,h.getMinBuildHeight()+i,z);
+        for(int i=0;i<a.length;i++)a[i]=column!=null?column.state(h.getMinBuildHeight()+i,civilian):state(seed,x,h.getMinBuildHeight()+i,z);
         return new NoiseColumn(h.getMinBuildHeight(),a);
     }
     private CompletableFuture<ChunkAccess> fillFutian(ChunkAccess chunk){
@@ -73,9 +75,13 @@ public final class CityChunkGenerator extends FlatLevelSource {
             var column=new FutianLayout.Column(seed,bx+x,bz+z,tile);
             int top=column.top;
             for(int y=Math.max(0,chunk.getMinBuildHeight());y<=Math.min(top,chunk.getMaxBuildHeight()-1);y++){
-                var state=column.state(y);
+                var state=column.state(y,civilian);
                 if(state.isAir())continue;
                 chunk.setBlockState(position.set(bx+x,y,bz+z),state,false);surface.update(x,y,z,state);floor.update(x,y,z,state);
+                if(state.getBlock() instanceof net.minecraft.world.level.block.EntityBlock furniture&&HarborLayout.bounds(bx+x,bz+z)){
+                    var entity=furniture.newBlockEntity(position.immutable(),state);
+                    if(entity!=null)chunk.setBlockEntity(entity);
+                }
             }
         }
         return CompletableFuture.completedFuture(chunk);

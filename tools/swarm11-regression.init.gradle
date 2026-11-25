@@ -1,0 +1,17 @@
+// A different classes directory is essential: FML discovers even stale annotated classes in loose output.
+allprojects {
+    def args=gradle.startParameter.projectProperties
+    def suite=args.containsKey('swarmTest')?'swarm':args.containsKey('campaignTest')?'campaign':'ecology'
+    layout.buildDirectory.set(file("build/war11-regression/${suite}"))
+    if(suite=='ecology')afterEvaluate {
+    def selected=['src/feedbackTest/java/com/codex/blacklight/gametest/TissueCompetitionGameTest.java',
+        'src/feedbackTest/java/com/codex/blacklight/gametest/InfectionLifecycleGameTest.java']
+    def staged=layout.buildDirectory.dir('generated/swarm11-ecology/java')
+    def prepare=tasks.register('stageSwarm11Regression',Copy){
+        selected.each { from(file(it)) };into(staged)
+    }
+    sourceSets.main.java.srcDir(staged)
+    sourceSets.main.resources.srcDir('src/traversalTest/resources')
+    tasks.named('compileJava').configure { dependsOn prepare }
+    }
+}
