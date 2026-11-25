@@ -54,6 +54,16 @@ public final class ModEntities {
                     .<com.codex.blacklight.entity.BlacklightCommonInfected>of(com.codex.blacklight.entity.BlacklightCommonInfected::new,MobCategory.MONSTER)
                     .sized(.6F,1.95F).clientTrackingRange(10).updateInterval(2).build("common_infected"));
 
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.GreeneTendrilPod>> GREENE_TENDRIL_POD =
+            ENTITIES.register("greene_tendril_pod",()->EntityType.Builder.<com.codex.blacklight.entity.GreeneTendrilPod>of(
+                    com.codex.blacklight.entity.GreeneTendrilPod::new,MobCategory.MISC).sized(1.20F,.94F).clientTrackingRange(8).updateInterval(2).build("greene_tendril_pod"));
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.GoddessEmplacement>> GREENE_SPINE_CANNON =
+            ENTITIES.register("greene_spine_cannon",()->EntityType.Builder.<com.codex.blacklight.entity.GoddessEmplacement>of(
+                    com.codex.blacklight.entity.GoddessEmplacement::new,MobCategory.MISC).sized(.86F,.80F).clientTrackingRange(8).updateInterval(2).build("greene_spine_cannon"));
+    public static final DeferredHolder<EntityType<?>, EntityType<com.codex.blacklight.entity.GoddessEmplacement>> GREENE_GROUND_WRIST =
+            ENTITIES.register("greene_ground_wrist",()->EntityType.Builder.<com.codex.blacklight.entity.GoddessEmplacement>of(
+                    com.codex.blacklight.entity.GoddessEmplacement::new,MobCategory.MISC).sized(.78F,.76F).clientTrackingRange(8).updateInterval(2).build("greene_ground_wrist"));
+
     public static final DeferredHolder<EntityType<?>, EntityType<GroundSpikeEntity>> GROUND_SPIKE =
             ENTITIES.register("ground_spike", () -> EntityType.Builder
                     .<GroundSpikeEntity>of(GroundSpikeEntity::new, MobCategory.MISC)
@@ -94,6 +104,8 @@ public final class ModEntities {
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.RegularSoldier>> MILITARY_SOLDIER=ENTITIES.register("military_soldier",()->EntityType.Builder.<com.codex.blacklight.entity.RegularSoldier>of(com.codex.blacklight.entity.RegularSoldier::new,MobCategory.MONSTER).sized(.6F,1.95F).clientTrackingRange(10).updateInterval(2).build("military_soldier"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.RegularSoldier>> MILITARY_HEAVY=ENTITIES.register("military_heavy",()->EntityType.Builder.<com.codex.blacklight.entity.RegularSoldier>of(com.codex.blacklight.entity.RegularSoldier::new,MobCategory.MONSTER).sized(.6F,1.95F).clientTrackingRange(10).updateInterval(2).build("military_heavy"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.BiomassHusk>> BIOMASS_HUSK=ENTITIES.register("biomass_husk",()->EntityType.Builder.<com.codex.blacklight.entity.BiomassHusk>of(com.codex.blacklight.entity.BiomassHusk::new,MobCategory.MISC).sized(.6F,1.8F).clientTrackingRange(10).updateInterval(2).build("biomass_husk"));
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.BackspineQuill>> BACKSPINE_QUILL=ENTITIES.register("backspine_quill",()->EntityType.Builder.<com.codex.blacklight.entity.BackspineQuill>of(com.codex.blacklight.entity.BackspineQuill::new,MobCategory.MISC).sized(.25F,.25F).clientTrackingRange(12).updateInterval(1).build("backspine_quill"));
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.QuillOrgan>> QUILL_ORGAN=ENTITIES.register("quill_organ",()->EntityType.Builder.<com.codex.blacklight.entity.QuillOrgan>of(com.codex.blacklight.entity.QuillOrgan::new,MobCategory.MISC).sized(.25F,.25F).clientTrackingRange(12).updateInterval(1).build("quill_organ"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.firearms.OrdnanceProjectile>> MILITARY_ORDNANCE=ENTITIES.register("military_ordnance",()->EntityType.Builder.<com.codex.blacklight.firearms.OrdnanceProjectile>of(com.codex.blacklight.firearms.OrdnanceProjectile::new,MobCategory.MISC).sized(.25F,.25F).clientTrackingRange(12).updateInterval(1).build("military_ordnance"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.firearms.VehicleOrdnanceProjectile>> VEHICLE_ORDNANCE=ENTITIES.register("vehicle_ordnance",()->EntityType.Builder.<com.codex.blacklight.firearms.VehicleOrdnanceProjectile>of(com.codex.blacklight.firearms.VehicleOrdnanceProjectile::new,MobCategory.MISC).sized(.25F,.25F).clientTrackingRange(12).updateInterval(1).build("vehicle_ordnance"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.firearms.HellfireBlastEntity>> HELLFIRE_BLAST=ENTITIES.register("hellfire_blast",()->EntityType.Builder.<com.codex.blacklight.firearms.HellfireBlastEntity>of(com.codex.blacklight.firearms.HellfireBlastEntity::new,MobCategory.MISC).sized(.1F,.1F).clientTrackingRange(1).updateInterval(20).build("hellfire_blast"));
@@ -153,6 +165,9 @@ public final class ModEntities {
             event.put(BLACKWATCH_COMMANDER.get(),com.codex.blacklight.entity.MilitarySoldier.attributes(com.codex.blacklight.military.MilitaryFaction.BLACKWATCH,false).build());
             event.put(HIVE_TENDRIL.get(),com.codex.blacklight.entity.HiveTendril.attributes().build());
             event.put(INFECTED_HOST.get(),com.codex.blacklight.entity.BlacklightInfectedHost.attributes().build());
+            event.put(GREENE_TENDRIL_POD.get(),net.minecraft.world.entity.Mob.createMobAttributes().add(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH,2).build());
+            event.put(GREENE_SPINE_CANNON.get(),net.minecraft.world.entity.Mob.createMobAttributes().add(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH,2).build());
+            event.put(GREENE_GROUND_WRIST.get(),net.minecraft.world.entity.Mob.createMobAttributes().add(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH,2).build());
             event.put(COMMON_INFECTED.get(),com.codex.blacklight.entity.BlacklightCommonInfected.attributes().build());
             event.put(SPINE_BEAST.get(), HiveVariant.attributes(34, .26, 6).build());
             event.put(RECLAIMER.get(), HiveVariant.attributes(50, .24, 5).build());

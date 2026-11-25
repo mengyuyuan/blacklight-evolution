@@ -17,12 +17,18 @@ public final class SupremeHunterBossBar {
     private static final class Trail {float shown=-1,trail=-1;long tick,seen;}
     private SupremeHunterBossBar(){}
     private static String key(Component name){return name.getContents() instanceof TranslatableContents t?t.getKey():"";}
-    static boolean ours(Component name){return java.util.Set.of(KEY,"boss.blacklight.phase","boss.blacklight.weakpoints","boss.blacklight.exposed").contains(key(name));}
+    static boolean ours(Component name){return java.util.Set.of(KEY,"boss.blacklight.phase","boss.blacklight.greene_spider.name","boss.blacklight.greene_goddess.name","boss.blacklight.weakpoints","boss.blacklight.exposed","boss.blacklight.collapsing").contains(key(name));}
     @SubscribeEvent public static void bar(CustomizeGuiOverlayEvent.BossEventProgress event){
-        var boss=event.getBossEvent();if(!ours(boss.getName()))return;
+        var boss=event.getBossEvent();
+        if(!ours(boss.getName())){
+            int x=event.getX(),y=event.getY();
+            int half=Math.max(91,Minecraft.getInstance().font.width(boss.getName())/2+1);
+            PrototypeHealthHud.reserve(x+91-half,y-10,x+91+half,y+6);
+            return;
+        }
         var mc=Minecraft.getInstance();if(world!=mc.level){world=mc.level;TRAILS.clear();}
         String key=key(boss.getName());
-        if(key.equals("boss.blacklight.weakpoints")||key.equals("boss.blacklight.exposed")){defense(event,key.equals("boss.blacklight.exposed"));return;}
+        if(key.equals("boss.blacklight.weakpoints")||key.equals("boss.blacklight.exposed")||key.equals("boss.blacklight.collapsing")){defense(event,key.equals("boss.blacklight.exposed"));return;}
         event.setCanceled(true);event.setIncrement(30);
         var g=event.getGuiGraphics();var font=Minecraft.getInstance().font;
         int center=event.getX()+91,width=Math.min(300,g.guiWidth()-40),left=center-width/2,top=event.getY()+3,h=8;
@@ -40,7 +46,7 @@ public final class SupremeHunterBossBar {
         g.fill(left,top,left+width,top+h,0xFF1C0B0A);
         // damage trail, then live health with a darker lower half for depth
         g.fill(left,top,left+Math.round(width*state.trail),top+h,0xFFE8C9A0);
-        int fill=Math.round(width*p);boolean weak=supreme?p<=.12F:boss.getColor()==net.minecraft.world.BossEvent.BossBarColor.PURPLE;
+        int fill=Math.round(width*p);boolean weak=boss.getColor()==net.minecraft.world.BossEvent.BossBarColor.PURPLE;
         int hi=weak?0xFFB070FF:p<=.33F?0xFFD0322A:0xFFB3201A,lo=weak?0xFF5A2A90:p<=.33F?0xFF7A1410:0xFF6A100C;
         g.fill(left,top,left+fill,top+h/2,hi);g.fill(left,top+h/2,left+fill,top+h,lo);
         // sinew streaks
@@ -50,21 +56,22 @@ public final class SupremeHunterBossBar {
         if(supreme){int wx=left+Math.round(width*.12F);g.fill(wx,top-4,wx+1,top+h+4,0xFFB070FF);}
         // name plate and percentage
         Component name=boss.getName();int nw=font.width(name);
+        PrototypeHealthHud.reserve(Math.min(left-3,center-nw/2-6),top-15,
+                Math.max(left+width+3,center+nw/2+6),top+h+4+font.lineHeight);
         g.fill(center-nw/2-6,top-15,center+nw/2+6,top-4,0xC0100606);
         g.drawString(font,name,center-nw/2,top-13,0xFFF2D7B0,true);
         String pct=Math.round(p*100)+"%";g.drawString(font,pct,left+width-font.width(pct),top+h+4,weak?0xFFB070FF:0xFFD9B8A0,true);
-        if(weak)g.drawString(font,Component.translatable(supreme?"hud.blacklight.supreme_weakened":"boss.blacklight.exposed"),left,top+h+4,0xFFB070FF,true);
     }
     private static void defense(CustomizeGuiOverlayEvent.BossEventProgress event,boolean exposed){
-        event.setCanceled(true);event.setIncrement(21);
+        event.setCanceled(true);event.setIncrement(11);
         var g=event.getGuiGraphics();var font=Minecraft.getInstance().font;var boss=event.getBossEvent();
         int width=Math.min(300,g.guiWidth()-40),left=event.getX()+91-width/2,top=event.getY()+1;
+        PrototypeHealthHud.reserve(left-3,top-3,left+width+3,top+7);
         int fill=Math.round(width*net.minecraft.util.Mth.clamp(boss.getProgress(),0,1));
         g.fill(left-3,top-3,left+width+3,top+7,0xE0100606);
         g.fill(left-2,top-2,left+width+2,top-1,0xFF5A1410);g.fill(left-2,top+5,left+width+2,top+6,0xFF5A1410);
         g.fill(left,top,left+width,top+4,0xFF1C0B0A);
         g.fill(left,top,left+fill,top+2,exposed?0xFFE5B756:0xFFB070FF);
         g.fill(left,top+2,left+fill,top+4,exposed?0xFF8A5822:0xFF5A2A90);
-        g.drawString(font,boss.getName(),left,top+8,exposed?0xFFE5B756:0xFFCAA9E8,true);
     }
 }

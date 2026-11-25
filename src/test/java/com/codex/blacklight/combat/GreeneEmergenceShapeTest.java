@@ -14,7 +14,8 @@ class GreeneEmergenceShapeTest {
         // A surface target can touch the sphere while its source is underground.
         assertNotNull(GreeneEmergenceShape.contact(samples.get(0),new AABB(9.9,0,19.9,10.1,1,20.1)));
         double surfaceEdge=root.x+Math.sqrt(Math.pow(20*scale,2)-root.y*root.y);
-        assertNull(GreeneEmergenceShape.contact(samples.get(0),new AABB(surfaceEdge+.01,0,20,surfaceEdge+1,1,21)));
+        assertNotNull(GreeneEmergenceShape.contact(samples.get(0),new AABB(surfaceEdge-.02,0,20,surfaceEdge,1,21)));
+        assertNull(GreeneEmergenceShape.contact(samples.get(0),new AABB(surfaceEdge+.02,0,20,surfaceEdge+1,1,21)));
     }
     @Test void smallSphereUsesDiscreteRootSamplesRatherThanAnAnalyticCapsule(){
         // Radius3 * 1/3 =>1. Source yaw180 maps to identity root rotation.

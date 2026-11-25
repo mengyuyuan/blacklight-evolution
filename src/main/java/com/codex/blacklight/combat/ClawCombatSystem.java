@@ -1,5 +1,6 @@
 package com.codex.blacklight.combat;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.BlacklightNeoMod;
 import com.codex.blacklight.entity.GroundSpikeEntity;
 import com.codex.blacklight.animation.PlayerAction;
@@ -49,6 +50,8 @@ public final class ClawCombatSystem {
     }
 
     public static void handle(ServerPlayer player, ClawActionPayload.Action request) {
+        if(request==ClawActionPayload.Action.GAZE_RELEASE){PlayerGazeField.release(player);return;}
+        if(request==ClawActionPayload.Action.SPIDER_ESCAPE){SpiderActions.escape(player);return;}
         if(com.codex.blacklight.power.BiomassSystem.active(player))return;
         if(request==ClawActionPayload.Action.TERRAIN_GRAB_KEEPALIVE){TerrainGrabSelection.keepAlive(player);return;}
         if(request==ClawActionPayload.Action.TERRAIN_GRAB_RELEASE){TerrainGrabSelection.release(player);return;}
@@ -59,17 +62,20 @@ public final class ClawCombatSystem {
             if(request==ClawActionPayload.Action.BLOCK_THROW_START)heldBlock.startCharge(player);
             else if(request==ClawActionPayload.Action.BLOCK_THROW_RELEASE)heldBlock.releaseCharge(player);
             else if(request==ClawActionPayload.Action.BLOCK_THROW_CANCEL)heldBlock.cancelInput(player);
-            else if(request==ClawActionPayload.Action.GRAB||request==ClawActionPayload.Action.THROW||request==ClawActionPayload.Action.ATTACK)heldBlock.throwFrom(player);
+            else if(request==ClawActionPayload.Action.THROW||request==ClawActionPayload.Action.ATTACK)heldBlock.throwFrom(player);
             else if(request==ClawActionPayload.Action.CONSUME)heldBlock.drop();
             return;
         }
         if(request==ClawActionPayload.Action.BLOCK_THROW_START||request==ClawActionPayload.Action.BLOCK_THROW_RELEASE||request==ClawActionPayload.Action.BLOCK_THROW_CANCEL)return;
 
+        if ((request==ClawActionPayload.Action.GRAB || request==ClawActionPayload.Action.CONSUME)
+                && !ConsumeSystem.active(player) && GoddessEncounter.input(player,request==ClawActionPayload.Action.CONSUME)) return;
         if (request == ClawActionPayload.Action.GRAB) { ConsumeSystem.request(player); return; }
         if (request == ClawActionPayload.Action.CONSUME) { ConsumeSystem.consume(player); return; }
         if (request == ClawActionPayload.Action.THROW) { ConsumeSystem.throwTarget(player); return; }
         if (request == ClawActionPayload.Action.GRAB_THROW_START) { ConsumeSystem.startThrowCharge(player); return; }
         if (request == ClawActionPayload.Action.GRAB_THROW_RELEASE) { ConsumeSystem.releaseThrowCharge(player); return; }
+        if (request == ClawActionPayload.Action.IMPLANT_HELD) { ConsumeSystem.implantHeld(player); return; }
         if (request == ClawActionPayload.Action.GRAB_THROW_CANCEL) { ConsumeSystem.cancelThrowCharge(player); return; }
         if (player.getData(ModAttachments.CONSUMING)) return;
         if (request == ClawActionPayload.Action.CYCLE_FORM) { com.codex.blacklight.power.PowerFormSystem.cycle(player); return; }
@@ -92,7 +98,7 @@ public final class ClawCombatSystem {
             return;
         }
         if (!canUseClaws(state)) {
-            player.displayClientMessage(Component.translatable("message.blacklight.claws_required"), true);
+            FieldNotes.record(player, Component.translatable("message.blacklight.claws_required"));
             return;
         }
 
@@ -117,12 +123,12 @@ public final class ClawCombatSystem {
 
     private static void toggleClaws(ServerPlayer player, BlacklightState state, ClawCombatState combat) {
         if (!state.isInfected() || !state.hasUnlocked(PowerForm.CLAWS)) {
-            player.displayClientMessage(Component.translatable("message.blacklight.not_infected"), true);
+            FieldNotes.record(player, Component.translatable("message.blacklight.not_infected"));
             return;
         }
         if (!state.isPrototypeMode()) {
-            player.displayClientMessage(Component.translatable(
-                    "message.blacklight.prototype_mode_required"), true);
+            FieldNotes.record(player, Component.translatable(
+                    "message.blacklight.prototype_mode_required"));
             return;
         }
 
@@ -138,8 +144,8 @@ public final class ClawCombatSystem {
         player.setData(ModAttachments.PLAYER_STATE, state);
         player.syncData(ModAttachments.PLAYER_STATE);
         playPrototypeTransition(player, activate);
-        player.displayClientMessage(Component.translatable(
-                activate ? "message.blacklight.claws_enabled" : "message.blacklight.claws_disabled"), true);
+        FieldNotes.record(player, Component.translatable(
+                activate ? "message.blacklight.claws_enabled" : "message.blacklight.claws_disabled"));
     }
 
     /** Plays the biological arm transition after a server-authoritative mode change. */
@@ -170,7 +176,7 @@ public final class ClawCombatSystem {
     private static void requestGroundSpikeCharge(ServerPlayer player, ClawCombatState combat) {
         if (combat.action() != ClawCombatState.Action.IDLE) return;
         if (!player.onGround()) {
-            player.displayClientMessage(Component.translatable("message.blacklight.groundspike_ground_only"), true);
+            FieldNotes.record(player, Component.translatable("message.blacklight.groundspike_ground_only"));
             return;
         }
         combat.beginGroundSpikeCharge();
@@ -187,7 +193,7 @@ public final class ClawCombatSystem {
         }
         combat.beginGroundSpikeRecovery();
         lockGroundSpikePose(player);
-        eruptGroundSpike(player);
+        eruptGroundSpike(player,0);
         BlacklightNeoMod.LOGGER.debug("Groundspike released for {}",
                 player.getGameProfile().getName());
     }
@@ -198,8 +204,8 @@ public final class ClawCombatSystem {
                 || combat.action() == ClawCombatState.Action.SPRINT_ATTACK;
         if (combat.action() != ClawCombatState.Action.IDLE && !canBlendFromAttack) return;
         if (!state.hasClawUpgrade(ClawUpgrade.DASHING_SLICE)) {
-            player.displayClientMessage(Component.translatable(
-                    "message.blacklight.dashing_slice_locked"), true);
+            FieldNotes.record(player, Component.translatable(
+                    "message.blacklight.dashing_slice_locked"));
             return;
         }
 
@@ -307,13 +313,12 @@ public final class ClawCombatSystem {
                      target -> CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep)
                              && !alreadyHit.contains(target))) {
                 alreadyHit.add(target);
-                if (target.hurt(player.damageSources().playerAttack(player),
-                        clawDamage(state, 16.0F))) {
+                if (hurtWithClaws(player,target,sweep,clawDamage(player,state,16F))) {
                     if(!CombatTargeting.anchoredBody(target))target.push(combat.dashX() * 0.9D, 0.3D, combat.dashZ() * 0.9D);
-                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, false, null);
+                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, true, null);
                 }
             }
-            hitHulls(player,sweep,clawDamage(state,16F),alreadyHit,Integer.MAX_VALUE);
+            hitHulls(player,sweep,clawDamage(player,state,16F),alreadyHit,Integer.MAX_VALUE);
             // The slash trail and impact feedback fire on the first sweep tick, in
             // sync with the visible hit, instead of waiting for the dash to end.
             if (firstSweep) {
@@ -344,14 +349,15 @@ public final class ClawCombatSystem {
                         target -> CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep)).stream()
                         .sorted(CombatTargeting.contactPriority(player))
                         .limit(3).toList()) {
-                    if (target.hurt(player.damageSources().playerAttack(player),
-                            clawDamage(state, 9.0F))) {
+                    if (hurtWithClaws(player,target,sweep,clawDamage(player,state,9F))) {
                         if(!CombatTargeting.anchoredBody(target))target.push(forward.x * 0.48D, 0.14D, forward.z * 0.48D);
                         hitCount++;
+                        if(hitCount==1)com.codex.blacklight.registry.ModWeaponSounds.play(player,
+                                com.codex.blacklight.power.PowerForm.CLAWS,"hit",target.getBoundingBox().getCenter(),.88F,1.04F);
                         ClawPhysicalEffects.onComboTargetHit(player, target, false);
                     }
                 }
-                hitCount+=hitHulls(player,sweep,clawDamage(state,9F),new HashSet<>(),3-hitCount);
+                hitCount+=hitHulls(player,sweep,clawDamage(player,state,9F),new HashSet<>(),3-hitCount);
                 ClawPhysicalEffects.onComboImpact(player,
                         ClawCombatState.Action.AUTO_2, forward, hitCount);
             }
@@ -359,6 +365,25 @@ public final class ClawCombatSystem {
         if (elapsed >= spec.duration()) combat.finish(COMBO_GRACE_TICKS);
     }
 
+    private static boolean hurtWithClaws(ServerPlayer player,LivingEntity target,AABB sweep,float damage){
+        damage=com.codex.blacklight.power.CombatScale.weaponContact(target,damage);
+        var source=player.damageSources().playerAttack(player);
+        if(!(target instanceof com.codex.blacklight.entity.EncounterMob boss) || !boss.spider.live())return target.hurt(source,damage);
+        var eye=player.getEyePosition();
+        HydraHurtContact.Contact hit=null;
+        double nearest=Double.POSITIVE_INFINITY;
+        for(var region:boss.hurtRegions(0))if(region.bounds().intersects(sweep)){
+            for(var box:region.boxes())if(box.touches(sweep)){
+                var point=box.contact(sweep);double distance=eye.distanceToSqr(point);
+                if(distance<nearest && CombatTargeting.clearRay(player,eye,point)){
+                    hit=new HydraHurtContact.Contact(region.bone(),point,eye.subtract(point).normalize(),
+                            com.codex.blacklight.infection.InfectedAttackStyle.TEAR,FleshStrike.CLAW,false);
+                    nearest=distance;
+                }
+            }
+        }
+        return hit!=null && boss.hurtAt(source,damage,hit);
+    }
     private static void startNextAttack(ServerPlayer player, ClawCombatState combat) {
         ClawCombatState.Action action = combat.beginNextAttack();
         Vec3 forward = horizontalLook(player);
@@ -392,7 +417,7 @@ public final class ClawCombatSystem {
                 .expandTowards(forward.scale(reach));
         Vec3 attackOrigin = player.position().add(0.0D, player.getBbHeight() * 0.55D, 0.0D);
         Vec3 attackForward = forward;
-        float damage = clawDamage(state, ClawDamageRules.comboBaseDamage(action));
+        float damage = clawDamage(player,state, ClawDamageRules.comboBaseDamage(action));
         int maxTargets = ClawDamageRules.comboMaxTargets(action);
 
         var targets = CombatTargeting.candidates(player, sweep,
@@ -413,19 +438,24 @@ public final class ClawCombatSystem {
         double knockback = action == ClawCombatState.Action.AUTO_3 ? 0.65D : 0.32D;
         int hitCount = 0;
         for (LivingEntity target : targets) {
-            if (target.hurt(player.damageSources().playerAttack(player), damage)) {
+            if (hurtWithClaws(player,target,sweep,damage)) {
                 if(!CombatTargeting.anchoredBody(target))target.push(forward.x * knockback,
                         action == ClawCombatState.Action.AUTO_3 ? 0.28D : 0.08D,
                         forward.z * knockback);
                 hitCount++;
-                WeaponImpact.contact(player, target, action == ClawCombatState.Action.AUTO_3 ? ImpactTier.FINISHER : ImpactTier.LIGHT, false, null);
+                var move = switch (action) {
+                    case AUTO_2 -> WeaponMove.CLAW_AUTO2;
+                    case AUTO_3 -> WeaponMove.CLAW_AUTO3;
+                    default -> WeaponMove.CLAW_AUTO1;
+                };
+                WeaponImpact.contact(player,target,ImpactTier.of(move),hitCount==1,null,move,player.position());
             }
         }
         hitCount+=hitHulls(player,sweep,damage,new HashSet<>(),maxTargets-targets.size());
         ClawPhysicalEffects.onComboImpact(player, action, forward, hitCount);
     }
 
-    static void eruptGroundSpike(ServerPlayer player) {
+    static void eruptGroundSpike(ServerPlayer player,float heldCharge) {
         if (!canUseClaws(player.getData(ModAttachments.PLAYER_STATE))) return;
         ServerLevel level = player.serverLevel();
         BlacklightState state = player.getData(ModAttachments.PLAYER_STATE);
@@ -439,23 +469,34 @@ public final class ClawCombatSystem {
         if(lockedTarget!=null&&!ExplicitTarget.visibleWithinRange(player,lockedTarget,GroundSpikeRules.MAX_LOCKED_TARGET_DISTANCE*AttackReach.scale(player)))return;
         Vec3 requested=lockedTarget instanceof LivingEntity living?CombatTargeting.aimPoint(player,player.position(),living):
                 lockedTarget!=null?ExplicitTarget.point(player,lockedTarget):player.position().add(forward.scale(GroundSpikeRules.BASE_CAST_DISTANCE*rangeMultiplier));
-        BlockPos surface = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                BlockPos.containing(requested));
-        double x = surface.getX() + 0.5D;
-        double y = surface.getY();
-        double z = surface.getZ() + 0.5D;
-
-        double visualRadius = GroundSpikeRules.BASE_VISUAL_RADIUS * rangeMultiplier;
-        spawnGroundSpikeField(level, new Vec3(x, y, z), player.getYRot(), visualRadius);
+        var floor = ClawSpikeField.floor(player,requested);
+        if (!ClawSpikeField.supported(floor)) return;
+        Vec3 center=floor.getLocation();
+        double x=center.x, y=center.y, z=center.z;
+        BlockPos surface=floor.getBlockPos().above();
+        int tier=AttackReach.tier(player)+(state.hasClawUpgrade(ClawUpgrade.RANGE)?1:0);
+        var master=tier>=2 ? ClawSpikeField.Master.LARGE :
+                tier==1 ? ClawSpikeField.Master.MEDIUM : ClawSpikeField.Master.SMALL;
 
         double radius = GroundSpikeRules.BASE_DAMAGE_RADIUS * rangeMultiplier;
         AABB hitBox = new AABB(x - radius, y - 0.5D, z - radius,
                 x + radius, y + 6.5D, z + radius);
+        var targets=CombatTargeting.candidates(player,hitBox,target->CombatTargeting.damageable(player,target));
+        targets.sort(CombatTargeting.contactPriority(player));
+        var anchors=ClawSpikeField.spawn(player,center,master,targets);
+        float spikeDamage=clawDamage(player,state,14F)*WeaponMove.chargeMultiplier(heldCharge);
         boolean firstSpike = true;
-        for (LivingEntity target : CombatTargeting.candidates(player, hitBox,
-                target -> CombatTargeting.damageable(player,target))) {
+        for (LivingEntity target : targets) {
+            var anchor=anchors.stream().filter(root->GroundSpikePin.touches(target,root))
+                    .min(java.util.Comparator.comparingDouble(root->root.distanceToSqr(target.position()))).orElse(null);
+            if(anchor==null)continue;
             if (target.hurt(player.damageSources().playerAttack(player),
-                    clawDamage(state, 14.0F))) {
+                    com.codex.blacklight.power.CombatScale.weaponContact(target,spikeDamage))) {
+                if(GroundSpikePin.catchMob(target,anchor,GroundSpikeEntity.ERUPTION_DURATION_TICKS-4,player.getYRot())){
+                    WeaponImpact.contact(player,target,ImpactTier.of(WeaponMove.CLAW_GROUNDSPIKE),firstSpike,null,WeaponMove.CLAW_GROUNDSPIKE,anchor);
+                    firstSpike=false;
+                    continue;
+                }
                 Vec3 away = target.position().subtract(x, y, z);
                 if (away.lengthSqr() < 1.0E-5D) {
                     // A target standing exactly on the spike center gets a benign
@@ -468,7 +509,7 @@ public final class ClawCombatSystem {
                 WeaponImpact.apply(player,target,WeaponMove.CLAW_GROUNDSPIKE,away.multiply(1,0,1).normalize(),firstSpike);firstSpike=false;
             }
         }
-        hitHulls(player,hitBox,clawDamage(state,14F),new HashSet<>(),Integer.MAX_VALUE);
+        hitHulls(player,hitBox,spikeDamage,new HashSet<>(),Integer.MAX_VALUE);
         for (Entity loose : level.getEntities(player, hitBox,
                 entity -> entity instanceof ItemEntity || entity instanceof ExperienceOrb)) {
             Vec3 away = loose.position().subtract(x, loose.getY(), z)
@@ -482,44 +523,7 @@ public final class ClawCombatSystem {
             loose.push(away.x * 0.72D, 0.46D, away.z * 0.72D);
         }
 
-        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, level.getBlockState(surface.below())),
-                x, y + 0.18D, z, 64, radius * 0.60D, 0.40D,
-                radius * 0.60D, 0.19D);
-        level.playSound(null, surface, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.2F, 0.58F);
-        ClawPhysicalEffects.onGroundSpikeImpact(player, new Vec3(x, y, z), radius, surface);
-    }
-
-    private static void spawnGroundSpikeField(ServerLevel level, Vec3 center,
-                                               float baseYaw, double fieldRadius) {
-        spawnGroundSpikeVisual(level, center.x, center.z, baseYaw);
-        int[] ringCounts = {6};
-        double[] ringScales = {1.0D};
-        double yawOffset = Math.toRadians(baseYaw);
-        for (int ring = 0; ring < ringCounts.length; ring++) {
-            int count = ringCounts[ring];
-            double ringRadius = fieldRadius * ringScales[ring];
-            // A single broad ring leaves deliberate gaps between the oversized
-            // clusters instead of turning the attack into a dense spike carpet.
-            double stagger = Math.PI / count;
-            for (int index = 0; index < count; index++) {
-                double angle = yawOffset + stagger + Math.PI * 2.0D * index / count;
-                double x = center.x + Math.cos(angle) * ringRadius;
-                double z = center.z + Math.sin(angle) * ringRadius;
-                spawnGroundSpikeVisual(level, x, z,
-                        (float)Math.toDegrees(angle) + 90.0F);
-            }
-        }
-    }
-
-    private static void spawnGroundSpikeVisual(ServerLevel level, double x, double z,
-                                               float yaw) {
-        BlockPos surface = level.getHeightmapPos(
-                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                BlockPos.containing(x, level.getMinBuildHeight(), z));
-        GroundSpikeEntity visual = new GroundSpikeEntity(ModEntities.GROUND_SPIKE.get(), level);
-        visual.moveTo(surface.getX() + 0.5D, surface.getY(), surface.getZ() + 0.5D,
-                yaw, 0.0F);
-        level.addFreshEntity(visual);
+        ClawPhysicalEffects.onGroundSpikeImpact(player, new Vec3(x, y, z), radius);
     }
 
     /** Epic Fight already synchronizes its lock-on target to the server player patch. */
@@ -572,8 +576,8 @@ public final class ClawCombatSystem {
         };
     }
 
-    private static float clawDamage(BlacklightState state, float baseDamage) {
-        return ClawDamageRules.applyDamageUpgrade(baseDamage,
+    private static float clawDamage(ServerPlayer player, BlacklightState state, float baseDamage) {
+        return ClawDamageRules.applyDamageUpgrade(com.codex.blacklight.item.SymbioteCharm.attackBase(player,baseDamage),
                 state.hasClawUpgrade(ClawUpgrade.DAMAGE));
     }
 

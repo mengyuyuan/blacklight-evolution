@@ -52,7 +52,7 @@ final class DistrictTerritory {
                     .map(level::getEntity).filter(MilitarySoldier.class::isInstance).map(MilitarySoldier.class::cast)
                     .filter(s->s.tacticsAvailable()&&s.getTarget()==null&&!MilitaryHomeSystem.ordered(s)
                             &&s.distanceToSqr(donor.box.getCenter())<=32*32)
-                    .limit(Math.clamp(atHome-(civic?1:2),0,3)).toList();
+                    .limit(Math.clamp(atHome-(civic?1:2),0,4)).toList();
             if(eligible.size()<(civic?1:2))continue;
             DistrictOperations.transfer(store,4,false);donor.stock=DistrictOperations.stock(store);
             t.source=donor.id;t.started=now;t.progress=0;eligible.forEach(s->t.party.add(s.getUUID()));
@@ -75,7 +75,10 @@ final class DistrictTerritory {
             if(donor==null||d.occupied(donor.box)||t.party.size()<(civic?1:2)||now-t.started>3600){t.abort(d,donor,p,now);continue;}
             int arrived=0;
             for(var id:t.party)if(level.getEntity(id) instanceof MilitarySoldier s&&s.isAlive()&&!s.isPassenger()&&!MilitaryHomeSystem.ordered(s)){
-                if(s.getTarget()==null && level.hasChunkAt(p.box))s.marchForDistrict(p.box,5);
+                if(s.getTarget()==null && level.hasChunkAt(p.box)){
+                    BlockPos step=s.distanceToSqr(p.box.getCenter())>36*36?ReliefRoads.nextStep(s.blockPosition(),p.box,14):null;
+                    s.marchForDistrict(step!=null?step:p.box,step!=null?4:5);
+                }
                 if(s.distanceToSqr(p.box.getCenter())<=8*8)arrived++;
             }
             if(arrived!=t.party.size() || !level.hasChunkAt(p.box)){t.progress=0;continue;}
@@ -114,5 +117,5 @@ final class DistrictTerritory {
         d.watch=t.getBoolean("watch");d.captureStrength=t.contains("captureStrength")?t.getInt("captureStrength"):32;
         d.occupied=t.getBoolean("occupied");d.changes=t.getInt("changes");d.resistance=t.getInt("resistance");d.progress=t.getInt("progress");
         d.nextAttempt=t.getLong("next");d.started=t.getLong("started");if(t.hasUUID("source"))d.source=t.getUUID("source");
-        for(var id:t.getList("party",Tag.TAG_INT_ARRAY))if(((IntArrayTag)id).size()==4 && d.party.size()<3)d.party.add(NbtUtils.loadUUID(id));return d;}
+        for(var id:t.getList("party",Tag.TAG_INT_ARRAY))if(((IntArrayTag)id).size()==4 && d.party.size()<4)d.party.add(NbtUtils.loadUUID(id));return d;}
 }

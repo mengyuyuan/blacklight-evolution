@@ -103,7 +103,19 @@ public enum WeaponMove {
     }
     public static WeaponMove byId(int id){return id<0||id>=values().length?null:values()[id];}
     public static boolean supports(PowerForm form){return form==PowerForm.NONE||form==PowerForm.CLAWS||form==PowerForm.BLADE||form==PowerForm.HAMMERFISTS||form==PowerForm.WHIPFIST||form==PowerForm.MUSCLE_MASS;}
-    public static boolean controls(PowerForm form,boolean emptyHands){return supports(form)&&(form!=PowerForm.NONE||emptyHands);}
+    public static boolean controls(PowerForm form,boolean emptyHands){return form==PowerForm.BACKSPINES||supports(form)&&(form!=PowerForm.NONE||emptyHands);}
+    public float damageFor(net.minecraft.world.entity.player.Player player, PowerForm active) {
+        return com.codex.blacklight.item.SymbioteCharm.attackBase(player, damageFor(active));
+    }
+
+    public static float chargeMultiplier(float heldFraction) {
+        return 1 + .5F * heldFraction;
+    }
+
+    public float contactDamage(net.minecraft.world.entity.player.Player player, PowerForm active, float heldFraction) {
+        return damageFor(player,active) * chargeMultiplier(heldFraction);
+    }
+
     public float damageFor(PowerForm active){return damage*(active==PowerForm.NONE?.65F:active==PowerForm.MUSCLE_MASS&&shared()&&!id.startsWith("dev_")&&this!=BULLETDIVE_DROP?2F:1F);}
     public enum Input { ATTACK, SPECIAL, GROUND_POUND, CLAP, PAIN;
         public boolean chord(){return this!=ATTACK&&this!=SPECIAL;}
@@ -111,8 +123,21 @@ public enum WeaponMove {
     public boolean shared(){return form==PowerForm.NONE;}
     public boolean accepts(PowerForm active){return form==active||shared()&&supports(active)||active==PowerForm.NONE&&form==PowerForm.MUSCLE_MASS;}
     public boolean aerial(){return name().startsWith("AIR_")||name().startsWith("DEV_AIR_")||this==BULLETDIVE_DROP||this==CLAW_POUNCE||this==BLADE_DIVE||this==HAMMER_DROP||uncharged()==WHIP_AIR||this==MUSCLE_AIR||this==HAMMER_RAM||uncharged()==HAMMER_COMBO_SPECIAL;}
+    /** A physical claw or whip edge can still make contact during its three exit ticks. */
+    public int evadeRecoveryTick(){return this==CLAW_POUNCE || CombatMotion.stationaryWhip(this)?Math.min(duration,end+3):end;}
+    public boolean supportsEvadeRecovery(){
+        return !landingAttack() && (!aerial() || airCombo() || this==CLAW_POUNCE
+                || CombatMotion.stationaryWhip(this) || CombatMotion.freeFlight(this));
+    }
     public boolean airCombo(){return this==AIR_AUTO1||this==AIR_AUTO2||this==AIR_AUTO3||this==AIR_AUTO4;}
+    public boolean hammerComboSlam(){return this==HAMMER_COMBO_SPECIAL||this==HAMMER_COMBO_SPECIAL_CHARGED;}
+    public boolean aerialHeavy(){
+        return landingAttack() || this==CLAW_POUNCE || this==WHIP_AIR_CHARGED || this==MUSCLE_AIR
+                || this==AIR_KICK || this==AIR_CLAP || this==AIR_PAIN || this==BULLETDIVE_DROP;
+    }
+    public boolean divingStrike(){return this==BLADE_DIVE||this==HAMMER_DROP;}
     public boolean landingAttack(){return this==BLADE_DIVE||this==HAMMER_DROP||this==HAMMER_RAM||this==AIR_GROUND_POUND||uncharged()==HAMMER_COMBO_SPECIAL;}
+    public boolean lightLash(){return this==WHIP_LASH || this==WHIP_RETURN;}
     public boolean closeSweeper(){return uncharged()==WHIP_SWEEP;}
     public int sweeperPulse(int tick){return !closeSweeper()||tick<start||tick>=end?-1:Math.min(8,(tick-start)*9/Math.max(1,end-start));}
     public boolean groundSpike(){return this==CLAW_GROUNDSPIKE;}
@@ -223,6 +248,9 @@ public enum WeaponMove {
             case WHIP_LONGSHOT -> WHIP_LUNGE;
             default -> uncharged();
         };
+    }
+    public boolean straightWhip(){
+        return switch(uncharged()){case WHIP_AIR,WHIP_LONGSHOT,WHIP_LUNGE -> true; default -> false;};
     }
     public boolean rush(){return this==BLADE_RUSH||this==HAMMER_RAM||this==WHIP_LUNGE||this==MUSCLE_RUSH;}
     public boolean quake(){return this==GROUND_STOMP||uncharged()==HAMMER_QUAKE||uncharged()==HAMMER_COMBO_SPECIAL||this==HAMMER_DROP||this==HAMMER_RAM||this==COMBO_GROUND_POUND||this==AIR_GROUND_POUND;}

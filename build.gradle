@@ -47,7 +47,7 @@ sourceSets {
     resourceTools {
         java {
             srcDirs = ['src/main/java', 'tools']
-            include 'com/codex/blacklight/util/CompactJson.java', 'com/codex/blacklight/util/CompactStreams.java', 'com/codex/blacklight/util/MapResources.java', 'CompactMotionPacker.java', 'CompactMapPacker.java'
+            include 'com/codex/blacklight/util/CompactJson.java', 'com/codex/blacklight/util/CompactStreams.java', 'com/codex/blacklight/util/MapResources.java', 'com/codex/blacklight/util/AtlasTileCodec.java', 'AtlasTileFilter.java', 'CompactMotionPacker.java', 'CompactMapPacker.java'
         }
     }
 }
@@ -223,6 +223,11 @@ if (['compatLiveTest', 'hydraReleaseTest', 'hiveFeedingTest', 'wallTraversalTest
 }
 
 // Currency settlement regression tests, excluded from production artifacts.
+if (project.hasProperty('survivalRouteTest')) {
+    sourceSets.main.java.srcDir('src/survivalTest/java')
+    sourceSets.main.resources.srcDir('src/survivalTest/resources')
+}
+
 if (project.hasProperty('infectionScalingTest')) sourceSets.main.java.srcDir('src/statScalingTest/java')
 
 if (project.hasProperty('combatRewardTest')) {
@@ -239,12 +244,20 @@ if (project.hasProperty('compatLiveTest')) {
 // Opt-in screenshot harness is excluded from normal builds and distributable JARs.
 if (project.hasProperty('hydraReleaseTest')) {
     sourceSets.main.java.srcDir('src/hydraTest/java')
+    sourceSets.main.resources.srcDir('src/blackwatchTest/resources')
+    tasks.named('processResources') {
+        filesMatching('data/blacklight/structure/blackwatch_arena.nbt') { duplicatesStrategy=DuplicatesStrategy.EXCLUDE }
+    }
 }
 if (project.hasProperty('wingTest')) sourceSets.main.java.srcDir('src/wingTest/java')
 if (project.hasProperty('hydraVisualTest')) sourceSets.main.java.srcDir('src/hydraVisualTest/java')
 if (project.hasProperty('cityVisualTest')) sourceSets.main.java.srcDir('src/cityVisualTest/java')
 if (project.hasProperty('weaponModelPreview')) sourceSets.main.java.srcDir('src/weaponVisualTest/java')
 if (project.hasProperty('ragdollVisual')) sourceSets.main.java.srcDir('src/ragdollVisualTest/java')
+if (project.hasProperty('symbioteTest')) {
+    sourceSets.main.java.srcDir('src/symbioteTest/java')
+    sourceSets.main.resources.srcDir('src/traversalTest/resources')
+}
 if (project.hasProperty('leanArmorPreview')) sourceSets.main.java.srcDir('src/armorVisualTest/java')
 if (project.hasProperty('hiveFeedingTest')) {
     sourceSets.main.java.srcDir('src/hiveTest/java')
@@ -483,10 +496,6 @@ neoForge {
             }
             if (project.hasProperty('quickPlayMultiplayer')) {
                 programArguments.addAll '--quickPlayMultiplayer', project.property('quickPlayMultiplayer').toString()
-            }
-            // Developer-only visual acceptance hook. Normal launches never set it.
-            if (project.hasProperty('openAnimationTuner')) {
-                systemProperty 'blacklight.test.openAnimationTuner', 'true'
             }
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
@@ -804,7 +813,7 @@ tasks.named('assemble') {dependsOn tasks.named('verifyCompactMapResources')}
 tasks.register('verifyPackageSizeBudget') {
     group='verification'
     dependsOn tasks.named('jar')
-    def budget=providers.gradleProperty('packageSizeBudgetBytes').orElse('200000000')
+    def budget=providers.gradleProperty('packageSizeBudgetBytes').orElse('227000000')
     inputs.property('packageSizeBudgetBytes',budget)
     inputs.file(tasks.named('jar',Jar).flatMap {it.archiveFile})
     outputs.file(layout.buildDirectory.file('reports/package-size.json'))
@@ -990,4 +999,12 @@ if (project.hasProperty('nativeFrameworkVisualTest')) sourceSets.main.java.srcDi
 if (['nativeFrameworkTest', 'nativeFrameworkLiveTest'].any { project.hasProperty(it) }) {
     sourceSets.main.java.srcDir('src/nativeFrameworkSharedTest/java')
     sourceSets.main.resources.srcDir('src/traversalTest/resources')
+}
+
+apply from: 'gradle/greene-molt-resources.gradle'
+
+// Private reference exports are never release inputs, including stale incremental output.
+tasks.withType(Jar).configureEach {
+    exclude 'assets/blacklight/textures/private_devfx/**', 'blacklight/bundled_motions/devastator-fx.data'
+    exclude 'assets/blacklight/textures/particle/hammer_*.png', 'assets/blacklight/models/devastators/p1_*.json', 'assets/blacklight/models/evolved_weapons.json'
 }

@@ -1,5 +1,7 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.combat.GreeneMolt;
+
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.combat.HunterConsume;
 import com.codex.blacklight.combat.CreatureAttack;
@@ -26,7 +28,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
 import java.util.EnumSet;
 
 /** A separate species, with an original full-body rig and server-timed heavy swipe. */
-public final class BlacklightHunter extends Monster implements GeoEntity {
+public final class BlacklightHunter extends Monster implements GeoEntity, GreeneMolt.Captive {
     private static final EntityDataAccessor<Integer> ATTACK = SynchedEntityData.defineId(BlacklightHunter.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> MOVE = SynchedEntityData.defineId(BlacklightHunter.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Long> STARTED = SynchedEntityData.defineId(BlacklightHunter.class, EntityDataSerializers.LONG);
@@ -58,8 +60,15 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
                 .add(Attributes.ATTACK_DAMAGE, HunterBalance.DAMAGE).add(Attributes.FOLLOW_RANGE, 32)
                 .add(Attributes.KNOCKBACK_RESISTANCE, HunterBalance.KNOCKBACK_RESISTANCE).add(Attributes.STEP_HEIGHT, 1);
     }
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> MOLT_CAPTIVE=
+            SynchedEntityData.defineId(BlacklightHunter.class,net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
+    @Override public void setMoltCaptive(boolean value){entityData.set(MOLT_CAPTIVE,value);}
+    private boolean moltCaptive(){return entityData.get(MOLT_CAPTIVE);}
+    @Override public boolean shouldRenderAtSqrDistance(double distance){
+        return !moltCaptive() && super.shouldRenderAtSqrDistance(distance);
+    }
     @Override protected void defineSynchedData(SynchedEntityData.Builder b) {
-        super.defineSynchedData(b); b.define(ATTACK, 0); b.define(CONSUMER, -1); b.define(CONSUME_TICKS, 0);
+        super.defineSynchedData(b);b.define(MOLT_CAPTIVE,false); b.define(ATTACK, 0); b.define(CONSUMER, -1); b.define(CONSUME_TICKS, 0);
         b.define(REMAINS_STARTED, -1L);b.define(PARASITE,0);
         b.define(MOVE,0);b.define(STARTED,0L);b.define(COUNTER_RELEASE,false);
     }
@@ -69,13 +78,12 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
         goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, .7));
         goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 10));
         targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
-        targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, LivingEntity.class, 20, true, false,
-                e -> (e instanceof net.minecraft.world.entity.animal.Animal || e instanceof net.minecraft.world.entity.npc.AbstractVillager)
-                        && !BlacklightInfectionSystem.isInfected(e)));
+        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 10, true, false, this::validCombatTarget));
+        targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, MilitarySoldier.class, 10, true, false, this::validCombatTarget));
+        targetSelector.addGoal(4, new HuntPreyGoal());
     }
     @Override public void tick() {
-        super.tick();
+        super.tick();if(moltCaptive())return;
         if (level().isClientSide || isBeingConsumed() || !isAlive()) return;
         if(parasiteLocked()){
             // Endless stagger: refresh the heavy hit pose and pin it in place.
@@ -140,7 +148,8 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
     }
     @Override public boolean hurt(DamageSource source,float amount){
         // A locked Infected Hunter only leaves through consumption (or /kill).
-        if(parasiteLocked()&&!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY))return false;
+        if(parasiteLocked()&&!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)
+                && !com.codex.blacklight.combat.ConsumeContactDamage.owns(this,source))return false;
         return super.hurt(source,amount);
     }
     @Override public void setHealth(float health){
@@ -327,7 +336,7 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
     @Override public boolean isPushable() { return !isConsumeRemains()&&super.isPushable(); }
     @Override public boolean isPickable() { return !isConsumeRemains()&&super.isPickable(); }
     @Override public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
+        super.addAdditionalSaveData(tag);if(moltCaptive())tag.putBoolean("GreeneMoltCaptive",true);
         tag.putInt("BlacklightHunterBalanceVersion",HunterBalance.VERSION);
         tag.putInt("BlacklightParasite",entityData.get(PARASITE));
         // The transient grab must never persist as a permanently disabled AI after restart.
@@ -338,7 +347,7 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
         // Attack/target/root progress is deliberately transient. Loading into
         // this same object must not resume a stale counter or its release.
         cancelAttack();
-        super.readAdditionalSaveData(tag);
+        super.readAdditionalSaveData(tag);setMoltCaptive(tag.getBoolean("GreeneMoltCaptive"));
         restoreLegacyBrawlerAttributes(tag);
         // Upgrade only the old stock attributes. Preserve custom mobs and the current health fraction.
         double oldHealth=getAttribute(Attributes.MAX_HEALTH).getBaseValue(),oldDamage=getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue();
@@ -382,17 +391,62 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
         }));
     }
     @Override public AnimatableInstanceCache getAnimatableInstanceCache() { return cache; }
+    private final class HuntPreyGoal extends NearestAttackableTargetGoal<LivingEntity> {
+        private long nextSearchTick;
+
+        HuntPreyGoal() {
+            super(BlacklightHunter.this, LivingEntity.class, 0, true, false,
+                    candidate -> (candidate instanceof net.minecraft.world.entity.animal.Animal
+                            || candidate instanceof net.minecraft.world.entity.npc.AbstractVillager)
+                            && BlacklightHunter.this.validCombatTarget(candidate));
+        }
+
+        @Override public boolean canUse() {
+            long now = level().getGameTime();
+            if (now < nextSearchTick) return false;
+            // Recheck exposed prey, including passengers who have reboarded, once per second.
+            nextSearchTick = now + 20;
+            return super.canUse();
+        }
+    }
+
     private final class SwipeGoal extends Goal {
+        private LivingEntity quarry;
+        private Vec3 lastSeen;
+        private long seenAt, nextPath;
+
         SwipeGoal() { setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK)); }
-        @Override public boolean canUse() { return !isBeingConsumed() && getTarget() != null && getTarget().isAlive(); }
+        @Override public boolean canUse() { return !isBeingConsumed() && validCombatTarget(getTarget()); }
         @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public void tick() {
             LivingEntity target = getTarget(); if (target == null) return;
-            getLookControl().setLookAt(target, 30, 30);
             if (entityData.get(ATTACK) > 0) return;
-            getNavigation().moveTo(target, 1.15);
+            if (target != quarry) {
+                quarry = target;
+                lastSeen = null;
+                nextPath = 0;
+            }
+            long now = level().getGameTime();
+            boolean visible = getSensing().hasLineOfSight(target);
+            boolean commanded = com.codex.blacklight.swarm.SwarmController.bound(BlacklightHunter.this)
+                    || com.codex.blacklight.city.StrategicHordeSystem.member(BlacklightHunter.this);
+            if (visible) {
+                lastSeen = target.position();
+                seenAt = now;
+                getLookControl().setLookAt(target, 30, 30);
+            } else if (commanded) {
+                lastSeen = target.position();
+            } else if (lastSeen == null || now - seenAt >= 60 || position().distanceToSqr(lastSeen) < 1) {
+                setTarget(null);
+                getNavigation().stop();
+                return;
+            }
+            if (now >= nextPath) {
+                getNavigation().moveTo(lastSeen.x, lastSeen.y, lastSeen.z, 1.15);
+                nextPath = now + 6;
+            }
             double distance=distanceTo(target);
-            if (attackCooldown == 0 && distance<10 && hasLineOfSight(target)) {
+            if (attackCooldown == 0 && distance<10 && visible) {
                 boolean evade=evadeCooldown==0&&target instanceof Player p&&p.swinging&&distance<4&&random.nextFloat()<.35F;
                 var move=evade?CreatureAttack.DODGE:CreatureAttack.choose(distance,attackSequence);
                 float facing=(float)Math.toDegrees(Math.atan2(getX()-target.getX(),target.getZ()-getZ()));
@@ -402,6 +456,10 @@ public final class BlacklightHunter extends Monster implements GeoEntity {
                 }
             }
         }
-        @Override public void stop() { getNavigation().stop(); }
+        @Override public void stop() {
+            quarry = null;
+            lastSeen = null;
+            getNavigation().stop();
+        }
     }
 }

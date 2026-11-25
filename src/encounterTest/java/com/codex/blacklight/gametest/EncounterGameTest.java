@@ -155,7 +155,7 @@ public final class EncounterGameTest {
         h.runAfterDelay(25+m.actionDuration(action)+10,()->{h.assertTrue(v.getHealth()<2000,"accepted hit "+action+" health="+v.getHealth());done(h,m,v);});
     }
     @GameTest(template="blackwatch_arena",batch="e_jugger",timeoutTicks=110)public static void juggernautHammer(GameTestHelper h){attack(h,EncounterKind.JUGGERNAUT,EncounterMove.HAMMER,3);}
-    @GameTest(template="blackwatch_arena",batch="e_goliath",timeoutTicks=120)public static void goliathWave(GameTestHelper h){attack(h,EncounterKind.GOLIATH,EncounterMove.ERUPTION,5);}
+    @GameTest(template="blackwatch_arena",batch="e_goliath",timeoutTicks=120)public static void goliathStandingImpact(GameTestHelper h){attack(h,EncounterKind.GOLIATH,EncounterMove.HAMMER,5);}
     @GameTest(template="blackwatch_arena",batch="e_greene_shot",timeoutTicks=130)public static void greeneRifleOnFoot(GameTestHelper h){
         arena(h);var m=actor(h,EncounterKind.ELIZABETH_GREENE);var v=target(h,9);m.goalSelector.removeAllGoals(g->true);m.targetSelector.removeAllGoals(g->true);
         h.runAfterDelay(25,()->{h.assertTrue(!m.begin(EncounterMove.ORBS,v),"anti-vehicle program rejects an on-foot pig");h.assertTrue(m.beginGreene(GreeneWeaponProgram.RIFLE,v),"native rifle starts against a walking target");});
@@ -170,7 +170,7 @@ public final class EncounterGameTest {
     @GameTest(template="blackwatch_arena",batch="e_ally",timeoutTicks=100)public static void alliesAndRearAreSafe(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.JUGGERNAUT);var v=target(h,3);var rear=target(h,-3);var ally=hunter(h);ally.setPos(m.position().add(1,0,2));ally.setNoAi(true);h.runAfterDelay(25,()->h.assertTrue(m.begin(EncounterMove.HAMMER,v),"begin"));h.runAfterDelay(75,()->{h.assertTrue(v.getHealth()<2000&&rear.getHealth()==2000&&ally.getHealth()==ally.getMaxHealth(),"front enemy only");done(h,m,v,rear,ally);});}
     @GameTest(template="blackwatch_arena",batch="e_drone",timeoutTicks=140)public static void droneReports(GameTestHelper h){arena(h);var drone=EncounterEntities.UAV.get().create(h.getLevel());drone.setPos(h.absoluteVec(new Vec3(8,7,8)));h.getLevel().addFreshEntity(drone);var infected=hunter(h);infected.setNoAi(true);infected.setPos(h.absoluteVec(new Vec3(12,2,12)));h.runAfterDelay(90,()->{h.assertTrue(drone.scanProgress()==60&&drone.scanTargetId()==infected.getId(),"sustained scan completes");drone.setNoAi(true);});h.runAfterDelay(94,()->{h.assertTrue(drone.scanProgress()==0,"disabled scanner loses acquisition");done(h,drone,infected);});}
     @GameTest(template="blackwatch_arena",batch="e_drone_nbt",timeoutTicks=45)public static void commandSpawnDefaultsAndBatteryPersist(GameTestHelper h){arena(h);var drone=EncounterEntities.UAV.get().create(h.getLevel());drone.readAdditionalSaveData(new net.minecraft.nbt.CompoundTag());drone.setPos(h.absoluteVec(new Vec3(8,7,8)));h.getLevel().addFreshEntity(drone);h.runAfterDelay(10,()->{h.assertTrue(drone.isAlive()&&!drone.isRemoved(),"summon without custom NBT receives a full battery");var tag=new net.minecraft.nbt.CompoundTag();drone.addAdditionalSaveData(tag);h.assertTrue(tag.getInt("UavBattery")>5900&&tag.getInt("UavBattery")<6000,"battery counts down and saves");h.assertTrue(new Vec3(tag.getDouble("UavHomeX"),tag.getDouble("UavHomeY"),tag.getDouble("UavHomeZ")).distanceTo(h.absoluteVec(new Vec3(8,7,8)))<1,"default home is actual spawn, not world origin");tag.putInt("UavBattery",2);drone.readAdditionalSaveData(tag);});h.runAfterDelay(15,()->{h.assertTrue(drone.isRemoved(),"saved exhausted battery is not refilled on load");h.succeed();});}
-    @GameTest(template="blackwatch_arena",batch="e_radio",timeoutTicks=145)public static void radioCanBeInterrupted(GameTestHelper h){arena(h);var soldier=ModEntities.BLACKWATCH_OFFICER.get().create(h.getLevel());soldier.setPos(h.absoluteVec(new Vec3(8,2,3)));h.getLevel().addFreshEntity(soldier);var m=hunter(h);m.setPos(soldier.position().add(0,0,12));m.setNoAi(true);soldier.setTarget(m);h.runAfterDelay(20,()->{h.assertTrue(soldier.radioStarted()>=0,"officer calls before deploying");soldier.hurt(soldier.damageSources().mobAttack(m),1);h.assertTrue(soldier.radioStarted()<0,"damage interrupts call");soldier.setNoAi(true);});h.runAfterDelay(110,()->{h.assertTrue(h.getLevel().getEntitiesOfClass(MilitaryUav.class,soldier.getBoundingBox().inflate(35)).isEmpty(),"interrupted call cannot deploy later");done(h,soldier,m);});}
+    @GameTest(template="blackwatch_arena",batch="e_radio",timeoutTicks=145)public static void radioCanBeInterrupted(GameTestHelper h){arena(h);var soldier=ModEntities.BLACKWATCH_OFFICER.get().create(h.getLevel());soldier.setPos(h.absoluteVec(new Vec3(8,2,3)));h.getLevel().addFreshEntity(soldier);var m=hunter(h);m.setPos(soldier.position().add(0,0,12));m.setNoAi(true);soldier.setTarget(m);h.runAfterDelay(20,()->{h.assertTrue(soldier.radioStarted()>=0,"officer calls before deploying");soldier.hurt(soldier.damageSources().mobAttack(m),1);h.assertTrue(soldier.radioStarted()<0,"damage interrupts call");soldier.setNoAi(true);});h.runAfterDelay(110,()->{h.assertTrue(h.getLevel().getEntitiesOfClass(MilitaryUav.class,soldier.getBoundingBox().inflate(35),d->soldier.getUUID().equals(d.owner())).isEmpty(),"interrupted call cannot deploy later");done(h,soldier,m);});}
     @GameTest(template="blackwatch_arena",batch="e_radio_done",timeoutTicks=145)public static void completedRadioDeploysOneFallbackUav(GameTestHelper h){
         arena(h);var soldier=ModEntities.BLACKWATCH_OFFICER.get().create(h.getLevel());soldier.setPos(h.absoluteVec(new Vec3(8,2,3)));h.getLevel().addFreshEntity(soldier);
         // Exercise UAV fallback explicitly; an eligible Blackwatch radio now prefers a troop helicopter.
@@ -188,7 +188,50 @@ public final class EncounterGameTest {
             complete[0]=true;drones.forEach(Entity::discard);done(h,soldier,m);
         });
     }
-    @GameTest(template="blackwatch_arena",batch="e_radio_lost",timeoutTicks=145)public static void lostTargetCancelsRadio(GameTestHelper h){arena(h);var soldier=ModEntities.BLACKWATCH_OFFICER.get().create(h.getLevel());soldier.setPos(h.absoluteVec(new Vec3(8,2,3)));h.getLevel().addFreshEntity(soldier);var m=hunter(h);m.setPos(soldier.position().add(0,0,11));m.setNoAi(true);soldier.setTarget(m);h.runAfterDelay(20,()->{h.assertTrue(soldier.radioStarted()>=0,"radio started before target loss");m.discard();});h.runAfterDelay(28,()->h.assertTrue(soldier.radioStarted()<0,"lost target clears radio pose and timer"));h.runAfterDelay(110,()->{h.assertTrue(h.getLevel().getEntitiesOfClass(MilitaryUav.class,soldier.getBoundingBox().inflate(35)).isEmpty(),"lost target cannot produce delayed deployment");done(h,soldier);});}
+    @GameTest(template="blackwatch_arena",batch="e_radio_lost",timeoutTicks=145)
+    public static void lostTargetCancelsRadio(GameTestHelper h) {
+        arena(h);
+        var soldier=ModEntities.BLACKWATCH_OFFICER.get().create(h.getLevel());
+        soldier.setPos(h.absoluteVec(new Vec3(8,2,3)));
+        soldier.targetSelector.removeAllGoals(goal->true);
+        soldier.getPersistentData().putLong("AirSupportReady",h.getLevel().getGameTime()+300);
+        h.getLevel().addFreshEntity(soldier);
+        var first=hunter(h);
+        first.setPos(soldier.position().add(0,0,11));
+        soldier.setTarget(first);
+        h.runAfterDelay(20,()->{
+            long firstStart=soldier.radioStarted();
+            long switched=h.getLevel().getGameTime();
+            h.assertTrue(firstStart>=0&&soldier.getTarget()==first,"officer has a call in progress for its first contact");
+            soldier.setTarget(first);
+            h.assertTrue(soldier.radioStarted()==firstStart,"reconfirming the same contact preserves its call");
+            var next=hunter(h);
+            next.setPos(first.position());
+            first.discard();
+            soldier.setTarget(next);
+            h.assertTrue(soldier.getTarget()==next&&soldier.radioStarted()<0,"replacing a lost contact cancels the original radio timer");
+            h.runAfterDelay(8,()->h.assertTrue(soldier.getTarget()==next&&soldier.radioStarted()>=switched,
+                    "the replacement contact starts a fresh call"));
+            long originalDeadline=firstStart+com.codex.blacklight.military.MilitaryTactics.RADIO_TICKS;
+            h.runAfterDelay(originalDeadline-switched+1,()->{
+                var area=soldier.getBoundingBox().inflate(40);
+                h.assertTrue(h.getLevel().getEntitiesOfClass(MilitaryUav.class,area,d->soldier.getUUID().equals(d.owner())).isEmpty(),
+                        "the replacement cannot deploy on the original call's deadline");
+                long lost=h.getLevel().getGameTime();
+                next.discard();
+                h.runAfterDelay(4,()->{
+                    long call=soldier.radioStarted();
+                    h.assertTrue(soldier.getTarget()!=next&&(call<0||soldier.getTarget()!=null&&call>=lost),
+                            "the AI clears the lost contact and its radio timer");
+                });
+                h.runAfterDelay(30,()->{
+                    h.assertTrue(h.getLevel().getEntitiesOfClass(MilitaryUav.class,area,d->soldier.getUUID().equals(d.owner())).isEmpty(),
+                            "neither interrupted call leaves a delayed deployment");
+                    done(h,soldier);
+                });
+            });
+        });
+    }
     @GameTest(template="blackwatch_arena",batch="e_weapon_part",timeoutTicks=45)public static void weaponContactSelectsOneWeakpoint(GameTestHelper h){arena(h);var m=actor(h,EncounterKind.ELIZABETH_GREENE);var v=target(h,9);h.runAfterDelay(3,()->{var box=m.hurtRegions(0).stream().filter(r->r.bone().equals("weak_1")).findFirst().orElseThrow().boxes().get(0);var contact=new WeaponCutContact.Contact(32,"qa-edge",box.center,new Vec3(0,0,.3),new Vec3(1,0,0));h.assertTrue(m.hurtWeapon(m.damageSources().mobAttack(v),m.greeneSegmentMaximum()+1,new WeaponCutContact.Report(WeaponCutContact.Kind.SLICE,List.of(contact)),b->false),"blade contact accepted");h.assertTrue(!m.broken(0)&&m.broken(1)&&!m.broken(2)&&!m.exposed(),"only contacted current-wave armor breaks");done(h,m,v);});}
     @GameTest(template="blackwatch_arena",batch="e_drone_wall",timeoutTicks=120)public static void droneCannotFinishThroughWall(GameTestHelper h){arena(h);var drone=EncounterEntities.UAV.get().create(h.getLevel());drone.setPos(h.absoluteVec(new Vec3(3,5,3)));h.getLevel().addFreshEntity(drone);var infected=hunter(h);infected.setNoAi(true);infected.setPos(h.absoluteVec(new Vec3(12,2,12)));h.runAfterDelay(24,()->{for(int y=2;y<20;y++)for(int n=10;n<=14;n++){h.setBlock(10,y,n,Blocks.STONE);h.setBlock(14,y,n,Blocks.STONE);h.setBlock(n,y,10,Blocks.STONE);h.setBlock(n,y,14,Blocks.STONE);}for(int x=10;x<=14;x++)for(int z=10;z<=14;z++)h.setBlock(x,20,z,Blocks.STONE);});h.runAfterDelay(85,()->{h.assertTrue(!drone.hasLineOfSight(infected),"fixture fully occludes intended target");h.assertTrue(drone.scanTargetId()!=infected.getId()||drone.scanProgress()==0,"occlusion cancels this target; reacquiring another visible target is allowed");done(h,drone,infected);});}
 }

@@ -31,6 +31,10 @@ public final class WeaponCombatSystem {
     private static long nextCutStroke;
     private record PendingCut(LivingEntity victim,boolean lethal,Vec3 previousPosition,int expires,Set<String> edges,Map<String,WeaponCutContact.Contact> blades){}
     private static final class Session {
+        final UUID attackId=UUID.randomUUID();
+        double clawSlideSpeed;
+        float heldCharge;
+        boolean sprintBlade;
         long cutStroke=++nextCutStroke;
         int cutWindow=-1;
         final WeaponMove move;int started;final int created;float yaw,previousYaw;Vec3 direction;float clipOffset;double pursuitTravel;
@@ -39,6 +43,7 @@ public final class WeaponCombatSystem {
         final Map<UUID,PendingCut> pendingCuts=new LinkedHashMap<>();
         final Set<UUID> hit=new HashSet<>();int hitstop,hitstopHeld;long hitstopStarted;boolean effect,charging,released,queuedHeld,jumpQueued,tookOff,lifted,impactEffect,groundEffect,locked;
         WeaponMove.Input input,queued,early;boolean earlyHeld,fullyCharged;int landed=-1,contact=-1,flight=-1,travelStarted,travelBudget,stuckTicks;boolean pounceCommitted,traveling;float chargePower;double travelSpeed;Vec3 lastTargetPosition;
+        Vec3 hammerFloor;
         Vec3 previousFeet;LivingEntity target,queuedTarget;Entity mechanicalTarget;final Map<UUID,List<AABB>> previousTargets=new HashMap<>();
         Entity focus(){return mechanicalTarget!=null?mechanicalTarget:target;}
         int targetId(){Entity focus=focus();return focus==null?-1:focus.getId();}
@@ -54,15 +59,21 @@ public final class WeaponCombatSystem {
         var s=ACTIVE.get(p);if(s==null||!s.move.groundSpike()||s.charging||s.traveling)return false;
         int age=p.tickCount-s.started;return age>=0&&age<s.move.start&&p.tickCount-s.created<=s.move.start+2;
     }
-    public static boolean busy(ServerPlayer p){return ACTIVE.containsKey(p)||DevastatorSystem.busy(p);}
+    static UUID currentAttackId(ServerPlayer player) {
+        var session=ACTIVE.get(player);
+        return session!=null ? session.attackId : player.getData(ModAttachments.CLAW_COMBAT).attackId();
+    }
+    public static boolean busy(ServerPlayer p){return ACTIVE.containsKey(p)||DevastatorSystem.busy(p)||BackspineCombat.busy(p);}
     public static boolean active(ServerPlayer p){return ACTIVE.containsKey(p);}
     /** Ticks since the current session was created, or -1 without one. */
     public static int sessionAge(ServerPlayer p){var s=ACTIVE.get(p);return s==null?-1:p.tickCount-s.created;}
     /** Authored contacts are over: movement, dodge and jump may take the actor back. */
     public static boolean cancelableRecovery(ServerPlayer p){
-        var s=ACTIVE.get(p);if(s==null||s.charging||s.traveling||s.queued!=null||s.move.landingAttack())return false;
-        if(s.move.aerial()&&!s.move.airCombo())return false;
-        return p.tickCount-s.started>=s.move.end;
+        var s=ACTIVE.get(p);if(s==null||s.charging||s.traveling||s.hitstop>0||s.early!=null||s.queued!=null||s.move.landingAttack())return false;
+        if(!s.move.supportsEvadeRecovery())return false;
+        if(s.move==WeaponMove.CLAW_POUNCE && !s.pounceCommitted)return false;
+        if(CombatMotion.freeFlight(s.move) && s.focus()==null && !s.mobilityFinished)return false;
+        return p.tickCount-s.started>=s.move.evadeRecoveryTick();
     }
     /** A form swap cancels only a weapon-owned action, never a grab or devastator. */
     public static boolean canSwitchForm(ServerPlayer p){
@@ -73,7 +84,7 @@ public final class WeaponCombatSystem {
     public static void prepareFormSwitch(ServerPlayer p){
         cancel(p);BUTTONS.remove(p);
     }
-    public static boolean canSkillInterrupt(ServerPlayer p){var s=ACTIVE.get(p);return s==null||s.hit.isEmpty()&&(s.charging||p.tickCount-s.created<=2);}
+    public static boolean canSkillInterrupt(ServerPlayer p){if(BackspineCombat.busy(p))return false;var s=ACTIVE.get(p);return s==null||s.hit.isEmpty()&&(s.charging||p.tickCount-s.created<=2);}
     /** Physical traversal input remains available even while EF suppresses Input.jumping. */
     public static void movementInput(ServerPlayer p,boolean jumpPressed){
         var s=ACTIVE.get(p);
@@ -87,11 +98,12 @@ public final class WeaponCombatSystem {
         cancel(p);p.setOnGround(false);p.setDeltaMovement(s.direction.scale(.22).add(0,.75,0));p.hurtMarked=true;
         if(queued!=null)beginInput(p,WeaponMove.choose(s.form,queued,true,false,false),queued,held);
     }
-    private static boolean canRequest(ServerPlayer p){
+    static boolean canRequest(ServerPlayer p){return canRequest(p,false);}
+    static boolean canRequest(ServerPlayer p,boolean allowJumpCharge){
         if(com.codex.blacklight.power.BiomassSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p))return false;
         if(DevastatorSystem.busy(p))return false;
         var state=p.getData(ModAttachments.PLAYER_STATE);var movement=p.getData(ModAttachments.MOVEMENT_STATE);
-        return p.isAlive()&&!p.isSpectator()&&!p.isPassenger()&&state.isInfected()&&state.isPrototypeMode()&&WeaponMove.controls(state.getActivePower(),p.getMainHandItem().isEmpty()&&p.getOffhandItem().isEmpty())&&!p.getData(ModAttachments.CONSUMING)&&!movement.wallTraversal().attached()&&movement.chargeTicks()==0;
+        return p.isAlive()&&!p.isSpectator()&&!p.isPassenger()&&state.isInfected()&&state.isPrototypeMode()&&WeaponMove.controls(state.getActivePower(),p.getMainHandItem().isEmpty()&&p.getOffhandItem().isEmpty())&&!p.getData(ModAttachments.CONSUMING)&&!movement.wallTraversal().attached()&&(allowJumpCharge||movement.chargeTicks()==0);
     }
     /** A hit/terrain callback may kill, transform, travel or replace the actor's
      * action synchronously. An old stack frame never owns the replacement. */
@@ -117,6 +129,7 @@ public final class WeaponCombatSystem {
     public static void acceptInput(ServerPlayer p,boolean attack,boolean special,boolean action,boolean jump){
         if(com.codex.blacklight.power.BiomassSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p))return;
         if(DevastatorSystem.acceptInput(p,attack,special,action,jump))return;
+        if(!action&&BackspineCombat.input(p,attack,special))return;
         var empty=new WeaponButtons(false,false,false,false);
         var old=BUTTONS.getOrDefault(p,new Buttons(empty,p.tickCount));
         var keys=new WeaponButtons(attack,special,action,jump);
@@ -135,6 +148,7 @@ public final class WeaponCombatSystem {
         if(intent!=null&&keys.pressedSince(old.keys)&&!(old.keys.intent()!=null&&old.keys.intent().chord()))requestInternal(p,intent,true);
     }
     public static void cancelHeldInput(ServerPlayer p){
+        BackspineCombat.cancel(p);
         DevastatorSystem.cancel(p);
         BUTTONS.remove(p);
         var active=ACTIVE.get(p);if(active!=null&&active.charging)cancel(p);
@@ -187,12 +201,22 @@ public final class WeaponCombatSystem {
             var delta=CombatTargeting.aimPoint(p,p.position(),target).subtract(p.position());
             heading=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         }
+        double clawSlideSpeed=0;
+        if (charging && move==WeaponMove.CLAW_SPRINT && p.onGround()) {
+            var movement=p.getData(ModAttachments.MOVEMENT_STATE);
+            var forward=Vec3.directionFromRotation(0,heading);
+            double entry=Math.max(p.getDeltaMovement().dot(forward),movement.sprintDrive(p.tickCount).dot(forward));
+            // P1 GroundSlide maximum 20 source units/s, using the existing .87 retarget scale.
+            clawSlideSpeed=Math.min(.87,Math.max(0,entry));
+        }
         if(p.onGround()&&(LocalWeaponMotion.find(move.id).isPresent()||WeaponMotionProfile.forMove(move)!=null)){
             // An attack begins from its own step curve, without inherited sprint inertia.
             p.setDeltaMovement(0,p.getDeltaMovement().y,0);p.xxa=0;p.zza=0;p.hurtMarked=true;
         }
         Session s=new Session(p,move,clipOffset,heading);s.charging=charging;s.input=input;s.releaseDirection=CombatMotion.flightDirection(s.yaw,p.getXRot());ACTIVE.put(p,s);CHAINS.remove(p);p.getData(ModAttachments.MOVEMENT_STATE).cancelLandingRecovery();
         if(CombatMotion.stationaryWhip(move)&&!p.onGround()){p.setDeltaMovement(Vec3.ZERO);p.hurtMarked=true;}
+        s.clawSlideSpeed=clawSlideSpeed;
+        s.sprintBlade=move==WeaponMove.BLADE_RUSH && p.isSprinting();
         s.target=target;s.mechanicalTarget=mechanical;
         s.locked=s.mechanicalTarget!=null||target!=null&&CombatTargeting.locked(p)==target;rememberTargets(p,s);
         s.lastTargetPosition=target==null?null:target.position();
@@ -226,7 +250,18 @@ public final class WeaponCombatSystem {
         java.util.function.Predicate<LivingEntity> eligible=v->CombatTargeting.selectable(p,v)
                 &&CombatTargeting.inReach(p,v,range)&&CombatTargeting.visible(p,v);
         var locked=CombatTargeting.locked(p);
-        if(locked!=null)return eligible.test(locked)?locked:null;
+        if(locked!=null) {
+            // The HUD may retain a visible limb beyond striking distance. Aim the distant
+            // stab at that limb; the cable length, block clip and skin still bound damage.
+            if(move.straightWhip() && CombatTargeting.visibleWithinRange(p,locked,CombatTargeting.viewRange(p)))return locked;
+            // An explicitly aimed dash can select the body it is about to reach. Contacts still use local hitboxes.
+            if(move==WeaponMove.MUSCLE_RUSH || move==WeaponMove.BLADE_RUSH) {
+                double advance=move==WeaponMove.MUSCLE_RUSH?12*.87:(p.isSprinting()?17.5:10)*.87;
+                if(CombatTargeting.selectable(p,locked) && CombatTargeting.inReach(p,locked,AttackReach.reach(p,move)+advance)
+                        && CombatTargeting.visible(p,locked)) return locked;
+            }
+            return eligible.test(locked)?locked:null;
+        }
         var active=ACTIVE.get(p);
         // Releasing a held press retains its victim. New presses / combo steps
         // use the user's nearest-in-front policy, not an invented native score.
@@ -264,6 +299,7 @@ public final class WeaponCombatSystem {
     @SubscribeEvent public static void tick(PlayerTickEvent.Post event){
         if(!(event.getEntity() instanceof ServerPlayer p))return;
         if(com.codex.blacklight.city.HydraTransport.active(p)){cancel(p);cancelHeldInput(p);return;}
+        BackspineCombat.tick(p);
         if(p.onGround())AIR_HITS.remove(p);
         var s=ACTIVE.get(p);if(s==null)return;
         var state=p.getData(ModAttachments.PLAYER_STATE);
@@ -297,7 +333,16 @@ public final class WeaponCombatSystem {
             }else p.setDeltaMovement(v.x*.85,Math.max(v.y,-.04),v.z*.85);
             p.hurtMarked=true;
         }
+        if(s.move.hammerComboSlam()){
+            var visual=p.getData(ModAttachments.WEAPON_VISUAL);
+            com.codex.blacklight.animation.NativeRootMotion.hammerComboStep(p,visual,s.yaw);
+        }
         if(s.charging){
+            if (!p.onGround()) s.clawSlideSpeed=0;
+            if (s.clawSlideSpeed>0) {
+                com.codex.blacklight.animation.NativeRootMotion.groundAdvance(p,s.direction,s.clawSlideSpeed,s.target);
+                s.clawSlideSpeed=Math.max(0,s.clawSlideSpeed-60*.87/400);
+            }
             if(s.move.aerial()&&!s.move.landingAttack()&&p.onGround()){cancel(p);return;}
             if(s.move.aerial()&&!CombatMotion.stationaryWhip(s.move)&&!p.onGround()){
                 var velocity=p.getDeltaMovement();
@@ -329,8 +374,11 @@ public final class WeaponCombatSystem {
                 var released=ACTIVE.get(p);released.fullyCharged=full;released.jumpQueued=s.jumpQueued;released.queued=s.queued;released.queuedHeld=s.queuedHeld;released.queuedTarget=s.queuedTarget;released.early=s.early;released.earlyHeld=s.earlyHeld;
                 // Some source moves strengthen the same release clip instead of
                 // selecting a second animation. Preserve their actual held charge.
+                float heldFraction=(float)Math.clamp((t-minimum)/(double)charge.holdTicks(),0,1);
                 if(move==WeaponMove.AIR_KICK||move==WeaponMove.AIR_PAIN||move==WeaponMove.CLAW_POUNCE||move==WeaponMove.BLADE_DIVE||move==WeaponMove.HAMMER_DROP||move==WeaponMove.HAMMER_RAM||move==WeaponMove.BLADE_RUSH)
-                    released.chargePower=(float)Math.clamp((t-minimum)/(double)charge.holdTicks(),0,1);
+                    released.chargePower=heldFraction;
+                released.heldCharge=heldFraction;
+                released.sprintBlade=s.sprintBlade && move==WeaponMove.BLADE_RUSH;
             }
             return;
         }
@@ -342,7 +390,8 @@ public final class WeaponCombatSystem {
             double release=definition.charge().orElseThrow().releaseTime();
             double from=com.codex.blacklight.animation.NativeRootMotion.weaponClock(t-1,s.clipOffset,definition.transitionSeconds())-release;
             double to=com.codex.blacklight.animation.NativeRootMotion.weaponClock(t,s.clipOffset,definition.transitionSeconds())-release;
-            com.codex.blacklight.animation.NativeRootMotion.bladeRush(p,s.direction,CombatMotion.bladeRushStep(s.chargePower,from,to),s.target);
+            double advance=s.sprintBlade?CombatMotion.sprintBladeStep(s.chargePower,from,to):CombatMotion.bladeRushStep(s.chargePower,from,to);
+            com.codex.blacklight.animation.NativeRootMotion.bladeRush(p,s.direction,advance,s.target);
         }
         if(s.move==WeaponMove.CLAW_POUNCE){
             tickPounce(p,s,t);t=p.tickCount-s.started;
@@ -351,6 +400,10 @@ public final class WeaponCombatSystem {
             var landing=LocalWeaponMotion.find(s.move.id).flatMap(LocalWeaponMotion.Definition::landing);
             float impact=landing.map(LocalWeaponMotion.Landing::impactTime).orElse(s.move.start/20f);
             int descent=LocalWeaponMotion.find(s.move.id).flatMap(LocalWeaponMotion.Definition::charge).map(c->Math.round(c.releaseTime()*20)+2).orElse(4);
+            // The P1 finisher lifts the legs and pelvis while Motion_Root stays level.
+            // On a floor, play that short hop once. Over a ledge, wait for actual landing.
+            boolean posedHop=s.move.hammerComboSlam();
+            if(posedHop)descent=(int)Math.ceil(impact*20);
             if(s.landed<0){
                 if(p.isInWater()||p.isInLava()||t>160){cancel(p);return;}
                 p.fallDistance=0;
@@ -369,17 +422,22 @@ public final class WeaponCombatSystem {
                     p.setDeltaMovement(s.direction.scale(s.travelSpeed).add(0,s.ballisticY,0));p.hurtMarked=true;
                     s.previousFeet=p.position();return;
                 }
-                if(!freeToss&&(s.move==WeaponMove.HAMMER_RAM||s.move.uncharged()==WeaponMove.HAMMER_COMBO_SPECIAL)&&!s.tookOff){
-                    s.tookOff=true;p.setOnGround(false);p.setDeltaMovement(s.direction.scale(s.move==WeaponMove.HAMMER_RAM?.65:.18).add(0,.7,0));p.hurtMarked=true;
+                if(!freeToss&&s.move==WeaponMove.HAMMER_RAM&&!s.tookOff){
+                    s.tookOff=true;p.setOnGround(false);p.setDeltaMovement(s.direction.scale(.65).add(0,.7,0));p.hurtMarked=true;
                 }
-                if(t<descent&&!p.onGround()&&airTargetAvailable(p,s)){
+                if(!posedHop&&t<descent&&!p.onGround()&&airTargetAvailable(p,s)){
                     var delta=s.aimPoint(p).subtract(p.position()).multiply(1,0,1);double distance=delta.length();
                     var horizontal=distance>.001?delta.scale(Math.min(.8,distance*.3)/distance):Vec3.ZERO;
                     // Native blade/hammer anticipation is longer than a five-block fall.
                     // Keep approaching in the air until the authored downward strike starts.
                     p.setDeltaMovement(horizontal.x,Math.max(p.getDeltaMovement().y,-.06),horizontal.z);p.hurtMarked=true;
                 }
-                if(t>=descent&&!p.onGround()){
+                // Check the path actually travelled since the last tick, including the last step onto a floor.
+                if(s.move.divingStrike() && t>=descent && p.getY()<s.previousFeet.y){
+                    strike(p,s,s.move.start);
+                    if(!currentSession(p,s) || s.hitstop>0)return;
+                }
+                if(!posedHop&&t>=descent&&!p.onGround()){
                     double down=Math.min(1.6,.35+(t-descent)*CombatMotion.gravity(s.move));var horizontal=Vec3.ZERO;
                     if(CombatMotion.directionalDive(s.move)){
                         // The attack can cover ground without a victim. Preserve the
@@ -402,18 +460,32 @@ public final class WeaponCombatSystem {
                     p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(impact*20),s.yaw,false,impact,s.targetId()));p.syncData(ModAttachments.WEAPON_VISUAL);
                     PlayerActions.get().playWeapon(p,s.move,false,impact);
                     PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,impact));
-                }else return;
+                }else{
+                    s.previousFeet=p.position();s.previousYaw=s.yaw;
+                    return;
+                }
             }
             t=p.tickCount-s.started;
         }
         boolean physicalQuake=HammerQuakeContact.owns(s.move);
-        if(!physicalQuake&&!s.groundEffect&&s.move.groundImpactTick()>=0&&t>=s.move.groundImpactTick()){
-            s.groundEffect=true;CombatImpactEffects.ground(p,s.move,s.direction);
+        if(s.move.hammerComboSlam()){
+            if(!s.groundEffect&&s.landed>=0&&t>=s.move.start&&t<s.move.end){
+                var definition=LocalWeaponMotion.find(s.move.id).orElseThrow();
+                float seconds=com.codex.blacklight.animation.NativeRootMotion.weaponClock(t,s.clipOffset,definition.transitionSeconds());
+                var ground=HammerQuakeContact.comboLanding(p,s.move,seconds,s.yaw);
+                if(ground!=null){
+                    s.hammerFloor=ground.getLocation();
+                    s.groundEffect=CombatImpactEffects.ground(p,s.move,ground);
+                }
+            }
+        }else if(!physicalQuake&&!s.groundEffect&&s.move.groundImpactTick()>=0&&t>=s.move.groundImpactTick()){
+            s.groundEffect=CombatImpactEffects.ground(p,s.move,s.direction);
         }
-        com.codex.blacklight.animation.NativeRootMotion.weapon(p, s.move, t, s.clipOffset, s.yaw);
+        com.codex.blacklight.animation.NativeRootMotion.weapon(p, s.move, t, s.clipOffset, s.yaw, s.heldCharge);
         if(physicalQuake&&!s.groundEffect&&t<s.move.end){
             var ground=HammerQuakeContact.sweep(p,s.move,t,s.clipOffset,safeFeet(p,s),s.previousYaw,s.yaw);
             if(ground!=null){
+                s.hammerFloor=ground.getLocation();
                 s.groundEffect=true;s.effect=true;
                 CombatImpactEffects.ground(p,s.move,ground);
                 strike(p,s,t);
@@ -424,7 +496,8 @@ public final class WeaponCombatSystem {
         int contact=physicalQuake?-1:s.move.contactIndex(t);
         if(contact>=0){
             if(s.contact!=contact){
-                s.contact=contact;s.hit.clear();
+                s.contact=contact;
+                if(!s.move.divingStrike())s.hit.clear();
                 // Later authored swings can cut a receiver killed by the preceding
                 // swing. Dead receivers no longer appear among damage candidates.
                 // Give the new swing its own finite ribbon; never connect two arcs
@@ -439,7 +512,7 @@ public final class WeaponCombatSystem {
             }
             if(!s.effect){s.effect=true;CombatImpactEffects.swing(p,s.move,s.direction);}
             if(s.move.groundSpike()){
-                if(s.hit.isEmpty()){ClawCombatSystem.eruptGroundSpike(p);s.hit.add(p.getUUID());}
+                if(s.hit.isEmpty()){ClawCombatSystem.eruptGroundSpike(p,s.heldCharge);s.hit.add(p.getUUID());}
             }else strike(p,s,t);
         }else {
             s.effect=false; // A later active interval can sound again without clearing the target ledger.
@@ -466,7 +539,7 @@ public final class WeaponCombatSystem {
         // Keep all authored contacts, then let movement leave the recovery.
         // Buffered combos have priority; committed aerial/landing travel keeps its owner.
         var travelInput=p.getData(ModAttachments.MOVEMENT_STATE).wallInput();
-        if(s.queued==null&&(!s.move.aerial()||s.move.airCombo())&&t>=s.move.end
+        if(s.queued==null&&(!s.move.aerial()||s.move.airCombo())&&t>=s.move.end && !finishingDashStep(s,t)
                 &&(travelInput.forward()!=0||travelInput.sideways()!=0)){
             cancel(p);return;
         }
@@ -485,6 +558,13 @@ public final class WeaponCombatSystem {
             if(s.move.basicCombo())CHAINS.put(p,new Chain(p.tickCount,s.move,s.form,s.target));
             finish(p);
         }
+    }
+    private static boolean finishingDashStep(Session s,int tick){
+        if(!s.sprintBlade && s.move!=WeaponMove.MUSCLE_RUSH)return false;
+        var definition=LocalWeaponMotion.find(s.move.id).orElseThrow();
+        float release=definition.charge().orElseThrow().releaseTime();
+        float time=com.codex.blacklight.animation.NativeRootMotion.weaponClock(tick,s.clipOffset,definition.transitionSeconds())-release;
+        return time < (s.sprintBlade ? 29F/30 : CombatMotion.GroundStep.MUSCLE_RUSH.end);
     }
     private static void rememberTargets(ServerPlayer p,Session s){
         s.previousTargets.clear();
@@ -614,10 +694,13 @@ public final class WeaponCombatSystem {
         strike(p,s,tick,false);
     }
     private static void strike(ServerPlayer p,Session s,int tick,boolean preciseOnly){
-        if(!preciseOnly)CombatEnvironmentEffects.contact(p,s.move,tick,s.yaw,s.clipOffset,s.terrainContacts);
+        boolean diving=s.move.divingStrike() && s.landed<0;
+        if(!preciseOnly && !diving)CombatEnvironmentEffects.contact(p,s.move,tick,s.yaw,s.clipOffset,s.terrainContacts);
         if(!currentSession(p,s))return;
-        boolean bodyFlight=s.mobilityStarted>=0&&!p.onGround()&&(CombatMotion.freeFlight(s.move)||s.move==WeaponMove.HAMMER_RAM);
-        if(s.move.quake()&&!p.onGround()&&!bodyFlight)return;
+        boolean bodyFlight=diving || s.mobilityStarted>=0&&!p.onGround()&&(CombatMotion.freeFlight(s.move)||s.move==WeaponMove.HAMMER_RAM);
+        // Movement packets can briefly clear onGround after the finisher's fist hits a block.
+        boolean groundContact=s.move.hammerComboSlam()?s.groundEffect:p.onGround();
+        if(s.move.quake()&&!groundContact&&!bodyFlight)return;
         var direction=strikeDirection(s.move,s.yaw,tick);
         double arc=s.move.frenzy()?s.move.arc/2+18:s.move.form==com.codex.blacklight.power.PowerForm.WHIPFIST?s.move.arc/Math.max(1,s.move.end-s.move.start-1)+18:s.move.arc;
         var local=LocalWeaponMotion.find(s.move.id);
@@ -640,6 +723,15 @@ public final class WeaponCombatSystem {
         if(bounds!=null&&!bodyFlight&&s.mechanicalTarget!=null){
             meleePitch=WhipCurveContact.aimPitch(p);
             if(meleePitch!=0)hullSearch=hullSearch.inflate(0,moveReach,0);
+        }
+        for(var spear:p.level().getEntitiesOfClass(com.codex.blacklight.entity.EvolvedQuill.class,
+                hullSearch.inflate(2.3),com.codex.blacklight.entity.EvolvedQuill::lodgedSpear)){
+            var shaft=spear.shaft();
+            Vec3 contact=cutting.hullContact(p,List.of(shaft),whip==null?0:whip.collisionRadius());
+            if(contact==null && !preciseOnly && bounds!=null && !cutting.sharp()
+                    && meleeContact(p,s,shaft.bounds,shaft.bounds,bounds))contact=shaft.nearest(p.getEyePosition());
+            if(contact!=null && CombatTargeting.clearRay(p,p.getEyePosition(),contact))
+                spear.hurt(p.damageSources().playerAttack(p),s.move.damageFor(s.form));
         }
         for(Entity hull:ExplicitTarget.hullsIn(p,hullSearch)){
             if(!currentSession(p,s))return;
@@ -682,7 +774,7 @@ public final class WeaponCombatSystem {
             }
             if(point==null||point.distanceToSqr(p.getEyePosition())>Math.pow(whip==null?moveReach+1:30*AttackReach.scale(p),2)
                     ||!com.codex.blacklight.military.vehicle.VehicleDamageBridge.loaded(p.serverLevel(),p.getEyePosition(),point))continue;
-            float damage=s.move.damageFor(s.form)*(1+.5F*s.chargePower);
+            float damage=s.move.contactDamage(p,s.form,s.heldCharge);
             if(ExplicitTarget.hurtHull(p,hull,damage,point,()->currentSession(p,s)))s.hit.add(hull.getUUID());
             if(!currentSession(p,s))return;
         }
@@ -700,14 +792,29 @@ public final class WeaponCombatSystem {
             if(close?s.closeSweepHits.getOrDefault(v.getUUID(),-1)==pulse:s.hit.contains(v.getUUID()))continue;
             // Previous-tick sweeps never authorize a hit after the actor has escaped
             // the victim's actual current reach (teleports, dash or stale movement).
-            if(!CombatTargeting.inReach(p,v,whip==null?moveReach+1.0:30.0*AttackReach.scale(p)))continue;
+            double contactReach=whip==null?moveReach+1.0:30.0*AttackReach.scale(p);
+            if(v instanceof com.codex.blacklight.entity.EncounterMob spider && spider.spider.live()){
+                // A retained mouth lock must not discard real weapon contact with a nearer leg.
+                if(CombatTargeting.distanceSquared(p.getEyePosition(),v)>contactReach*contactReach)continue;
+            }else if(!CombatTargeting.inReach(p,v,contactReach))continue;
             var body=AnimatedHurtBody.of(v);
             boolean meshStrike=cutting.sharp() && !bodyFlight && (body!=null || RagdollImpact.supportedBody(v)&&!CombatTargeting.multipart(v)
                     &&(s.move.form==PowerForm.CLAWS || s.move.form==PowerForm.BLADE));
-            if(body==null&&!meshStrike&&!preciseOnly&&!close&&!contact(p,s,v,bounds,whip,fromTime,toTime,bodyFlight,moveReach,direction,arc))continue;
+            boolean lightLash=whip!=null && s.move.lightLash() && body==null && !CombatTargeting.multipart(v);
+            boolean missedVolume=body==null&&!lightLash&&!meshStrike&&!preciseOnly&&!close
+                    && !contact(p,s,v,bounds,whip,fromTime,toTime,bodyFlight,moveReach,direction,arc);
+            // During a dive the blade can reach the locked body before the player's capsule.
+            if(missedVolume && !(diving && s.move==WeaponMove.BLADE_DIVE && v==s.target && CombatTargeting.visible(p,v)))continue;
             var boxes=CombatTargeting.hitboxes(v);
             Vec3 oldVictim=v.position().add(previousBox(s,v,boxes,0).getCenter().subtract(boxes.getFirst().getCenter()));
-            var cut=cutting.trace(p,v,oldVictim).stroke(s.cutStroke);
+            var cut=cutting.trace(p,v,oldVictim);
+            if(missedVolume && cut.contacts().isEmpty())continue;
+            if(lightLash && (cut.contacts().isEmpty() || s.move==WeaponMove.WHIP_LASH)){
+                var cable=cutting.lashStroke(p,v,oldVictim,whip.collisionRadius());
+                if(!cable.contacts().isEmpty())cut=cable;
+            }
+            if(lightLash&&cut.contacts().isEmpty())continue;
+            cut=cut.stroke(s.cutStroke);
             if(preciseOnly&&cut.contacts().isEmpty())continue;
             var impact=cut;
             if(!bodyFlight&&cutting.sharp()&&(s.move.form==PowerForm.CLAWS||s.move.form==PowerForm.BLADE)
@@ -716,7 +823,13 @@ public final class WeaponCombatSystem {
                 // there can launch a corpse before the visible weapon reaches it.
                 // A real blade-back contact still gives ordinary hit feedback.
                 impact=cutting.bluntContact(p,v,oldVictim).stroke(s.cutStroke);
-                if(impact.contacts().isEmpty())continue;
+                if(impact.contacts().isEmpty()){
+                    // The flat raking mesh can pass over a low body approached from above.
+                    // Only the selected body within the extended claw's physical reach can take this contact.
+                    if(preciseOnly || s.move!=WeaponMove.CLAW_POUNCE || !s.pounceCommitted || v!=s.target
+                            || body!=null || CombatTargeting.multipart(v) || !pounceContact(p,s,v))continue;
+                    impact=WeaponCutContact.impact(p,v,v.getBoundingBox().getCenter().subtract(p.getEyePosition()));
+                }
             }
             HydraHurtContact.Contact hydraHit=null;
             if(body!=null){
@@ -731,12 +844,15 @@ public final class WeaponCombatSystem {
             boolean ownPrevious=last!=null&&last.owner.equals(p.getUUID())&&p.level().getGameTime()-last.time<=10;
             if(ownPrevious)v.invulnerableTime=0;
             float healthBefore=v.getHealth();
+            float contactDamage=com.codex.blacklight.power.CombatScale.weaponContact(v,s.move.contactDamage(p,s.form,s.heldCharge));
             boolean accepted=v instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()
-                    ?hydra.hurtAt(p.damageSources().playerAttack(p),s.move.damageFor(s.form)*(1+.5F*s.chargePower),hydraHit)
+                    ?hydra.hurtAt(p.damageSources().playerAttack(p),contactDamage,hydraHit)
                     :v instanceof com.codex.blacklight.entity.EncounterMob encounter
-                    ?encounter.hurtWeapon(p.damageSources().playerAttack(p),s.move.damageFor(s.form)*(1+.5F*s.chargePower),cut,box->!cutting.sharp()&&bounds!=null&&meleeContact(p,s,box,box,bounds))
-                    :v.hurt(p.damageSources().playerAttack(p),s.move.damageFor(s.form)*(1+.5F*s.chargePower));
+                    ?encounter.hurtWeapon(p.damageSources().playerAttack(p),contactDamage,cut,box->!cutting.sharp()&&bounds!=null&&meleeContact(p,s,box,box,bounds))
+                    :v.hurt(p.damageSources().playerAttack(p),contactDamage);
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Weapon contact move={} victim={} id={} accepted={} health={} -> {} cuts={} meshContacts={} preciseTail={}",s.move.id,v.getType().getDescriptionId(),v.getId(),accepted,healthBefore,v.getHealth(),cut.contacts().size(),impact.contacts().size(),preciseOnly);
+            if(accepted && hydraHit!=null && v instanceof com.codex.blacklight.entity.EncounterMob boss
+                    && boss.goddess.active() && s.move.aerialHeavy())boss.goddess.aerialImpact(hydraHit);
             // Restore only the timer we temporarily cleared, never overwrite a
             // newer protection installed by another damage callback.
             if(!accepted&&ownPrevious&&v.invulnerableTime==0)v.invulnerableTime=resistance;
@@ -744,9 +860,10 @@ public final class WeaponCombatSystem {
             if(accepted){
                 LAST_CONTACT.put(v,new LastContact(p.getUUID(),p.level().getGameTime()));
                 s.hit.add(v.getUUID());if(close)s.closeSweepHits.put(v.getUUID(),pulse);
-                if(cutting.sharp()&&cutting.kind()!=WeaponCutContact.Kind.BLUNT){
+                if(cutting.sharp()&&cutting.kind()!=WeaponCutContact.Kind.BLUNT && !WeaponCutContact.waistFinisher(s.move,v)){
                     var edges=new HashSet<String>();for(var c:cut.contacts())edges.add(c.region()+":"+c.edge());
-                    var blades=new LinkedHashMap<String,WeaponCutContact.Contact>();for(var c:cut.contacts())blades.putIfAbsent(c.edge(),c);
+                    var blades=new LinkedHashMap<String,WeaponCutContact.Contact>();
+                    for(var c:cut.contacts())if(!c.path().isEmpty())blades.putIfAbsent(c.edge(),c);
                     s.pendingCuts.put(v.getUUID(),new PendingCut(v,v.isDeadOrDying(),v.position(),Math.min(s.move.duration,s.move.end+3),edges,blades));
                 }else s.pendingCuts.remove(v.getUUID());
                 boolean resistsControl=v instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.evolvedControlProtected();
@@ -755,7 +872,18 @@ public final class WeaponCombatSystem {
                     if(!s.lifted){s.lifted=true;p.setOnGround(false);p.setDeltaMovement(s.direction.scale(.12).add(0,.72,0));p.hurtMarked=true;}
                 }else if(!resistsControl&&!CombatTargeting.anchoredBody(v)&&(s.move.quake()||s.move.airCombo())){v.setDeltaMovement(v.getDeltaMovement().add(0,s.move==WeaponMove.AIR_AUTO4?-.6:.3,0));v.hurtMarked=true;}
                 var push=s.move.quake()?v.position().subtract(p.position()).multiply(1,0,1).normalize():s.direction;
-                WeaponImpact.apply(p,v,s.move,push,s.hit.size()==1,s.chargePower,impact,s.fullyCharged);
+                if(s.move==WeaponMove.HAMMER_DROP && !s.groundEffect){
+                    var foot=v.position();
+                    var floor=p.level().clip(new net.minecraft.world.level.ClipContext(foot.add(0,.16,0),foot.add(0,-.26,0),
+                            net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
+                    if(CombatImpactEffects.ground(p,s.move,floor)){
+                        s.groundEffect=true;
+                        s.hammerFloor=floor.getLocation();
+                    }
+                }
+                if(s.hammerFloor!=null && impact.contacts().isEmpty())
+                    impact=WeaponCutContact.hammerPress(v,s.hammerFloor,AttackReach.scale(p));
+                WeaponImpact.apply(p,v,s.move,push,s.hit.size()==1,s.heldCharge,impact,s.fullyCharged);
                 if(s.hit.size()==1)beginHitstop(p,s,ImpactTier.of(s.move));
                 if(s.move.form==com.codex.blacklight.power.PowerForm.HAMMERFISTS&&!s.move.quake()&&!s.impactEffect){
                     s.impactEffect=true;hammerSplash(p,s,v);
@@ -841,17 +969,19 @@ public final class WeaponCombatSystem {
         if(!airTargetAvailable(p,s)||p.tickCount-s.travelStarted>s.travelBudget||p.isInWater()||p.isInLava()){
             p.setDeltaMovement(0,Math.min(0,p.getDeltaMovement().y),0);p.hurtMarked=true;cancel(p);return;
         }
-        var delta=s.aimPoint(p).subtract(p.position());
+        boolean pounce=s.move==WeaponMove.CLAW_POUNCE;
+        var delta=pounce?pounceDelta(p,s):s.aimPoint(p).subtract(p.position());
         boolean airborne=s.move.aerial();
         double height=s.move.landingAttack()?2.2:0;
         double standOff=CombatMotion.standOff(s.move);
         float desired=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         s.yaw=CombatPursuit.turn(s.yaw,s.yaw,desired,(float)Math.max(CombatMotion.turn(s.move,true),12),180);
         s.direction=Vec3.directionFromRotation(0,s.yaw);p.setYRot(s.yaw);p.setYHeadRot(s.yaw);p.yBodyRot=s.yaw;
-        if(delta.horizontalDistance()<=standOff+.3&&(!airborne||Math.abs(delta.y+height)<.75)){
+        boolean arrived=pounce?delta.lengthSqr()<=3.2*3.2:delta.horizontalDistance()<=standOff+.3&&(!airborne||Math.abs(delta.y+height)<.75);
+        if(arrived){
             s.traveling=false;s.clipOffset=LocalWeaponMotion.find(s.move.id).flatMap(LocalWeaponMotion.Definition::charge)
                     .map(LocalWeaponMotion.Charge::releaseTime).orElse(0F);
-            if(s.move==WeaponMove.CLAW_POUNCE)s.clipOffset=.4F;
+            if(pounce)s.clipOffset=.4F;
             s.started=p.tickCount-Math.round(s.clipOffset*20);s.previousFeet=p.position();s.previousYaw=s.yaw;
             p.setDeltaMovement(0,0,0);p.hurtMarked=true;
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(s.clipOffset*20),s.yaw,false,s.clipOffset,s.targetId()));p.syncData(ModAttachments.WEAPON_VISUAL);
@@ -871,19 +1001,27 @@ public final class WeaponCombatSystem {
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),old.targetId(),old.travelPose()));p.syncData(ModAttachments.WEAPON_VISUAL);
         }
     }
+    private static Vec3 pounceDelta(ServerPlayer p,Session s){
+        var shoulder=p.position().add(0,p.getBbHeight()*.62,0);
+        var point=s.target!=null && !CombatTargeting.multipart(s.target)?s.target.getBoundingBox().getCenter():s.aimPoint(p);
+        return point.subtract(shoulder);
+    }
     private static void tickPounce(ServerPlayer p,Session s,int tick){
         if(s.pounceCommitted){
-            var v=p.getDeltaMovement();p.setDeltaMovement(v.x*.55,Math.max(v.y,-.12),v.z*.55);p.hurtMarked=true;return;
+            var v=p.getDeltaMovement();
+            p.setDeltaMovement(v.x*.55,Math.max(v.y,-.12),v.z*.55);p.hurtMarked=true;return;
         }
         if(s.flight<0)s.flight=p.tickCount;
         int elapsed=p.tickCount-s.flight;
         boolean available=airTargetAvailable(p,s);
-        var delta=available?s.aimPoint(p).subtract(p.position()):s.direction.scale(3);
+        var delta=available?pounceDelta(p,s):s.direction.scale(3);
         double distance=delta.horizontalDistance();
-        boolean reached=available&&distance<1.55&&Math.abs(delta.y)<1.15;
+        boolean reached=available && delta.lengthSqr()<=1.48*1.48;
+        // The flight budget is set from the initial 3D distance. Contact still requires local reach.
+        int budget=available?s.travelBudget:18;
         // The travel pose lasts until physical contact range, a wall, or the
         // bounded flight budget. A failed pursuit still rakes empty air.
-        if(tick>=9&&(reached||elapsed>=18||p.horizontalCollision||p.onGround())){
+        if(tick>=9&&(reached||elapsed>=budget||p.horizontalCollision||p.onGround())){
             s.pounceCommitted=true;s.clipOffset=.5F;s.started=p.tickCount-10;
             p.setDeltaMovement(0,0,0);p.hurtMarked=true;
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-10,s.yaw,false,.5F,s.targetId()));p.syncData(ModAttachments.WEAPON_VISUAL);
@@ -908,7 +1046,7 @@ public final class WeaponCombatSystem {
             var delta=CombatTargeting.closestPoint(center,v).subtract(center);
             if(delta.horizontalDistance()>radius||Math.abs(delta.y)>1.5)continue;
             if(CombatTargeting.hitboxes(v).stream().noneMatch(box->box.intersects(search)&&CombatTargeting.visible(p,splashOrigin,box)))continue;
-            boolean accepted=v.hurt(p.damageSources().playerAttack(p),s.move.damage*.65F);
+            boolean accepted=v.hurt(p.damageSources().playerAttack(p),com.codex.blacklight.power.CombatScale.weaponContact(v,s.move.contactDamage(p,s.form,s.heldCharge)*.65F));
             if(!currentSession(p,s))return;
             if(accepted){
                 s.hit.add(v.getUUID());LAST_CONTACT.put(v,new LastContact(p.getUUID(),p.level().getGameTime()));
@@ -927,6 +1065,14 @@ public final class WeaponCombatSystem {
         // through an entire old-to-new limb corridor.
         return old.getCenter().distanceToSqr(box.getCenter())<=64?old:box;
     }
+    private static boolean pounceContact(ServerPlayer p,Session s,LivingEntity victim){
+        var shoulder=p.position().add(0,p.getBbHeight()*.62,0);
+        var surface=CombatTargeting.closestPoint(shoulder,victim);
+        var delta=surface.subtract(shoulder);
+        double reach=1.42*AttackReach.scale(p);
+        if(delta.lengthSqr()>reach*reach || delta.multiply(1,0,1).dot(s.direction)<-.12)return false;
+        return CombatTargeting.clearRay(p,shoulder,surface);
+    }
     private static boolean contact(ServerPlayer p,Session s,LivingEntity target,LocalWeaponMotion.ContactBounds bounds,
             WhipCurve whip,double fromTime,double toTime,boolean bodyFlight,double reach,Vec3 direction,double arc){
         var current=CombatTargeting.hitboxes(target);var previousFeet=safeFeet(p,s);var origin=p.getEyePosition();
@@ -935,8 +1081,14 @@ public final class WeaponCombatSystem {
             var box=current.get(part);
             if(CombatTargeting.distanceSquared(origin,box)>maxReach*maxReach)continue;
             if(bodyFlight){
-                var expanded=box.inflate(.45,.25,.45);
-                var from=previousFeet.add(0,.9,0);var to=p.position().add(s.direction.scale(1)).add(0,.9,0);
+                boolean descending=s.move.divingStrike();
+                double halfHeight=p.getBbHeight()*.5;
+                var expanded=descending?box.inflate(p.getBbWidth()*.5,halfHeight,p.getBbWidth()*.5):box.inflate(.45,.25,.45);
+                // Sweep relative to the receiver so lateral motion during one descent tick is included.
+                var boxMotion=box.getCenter().subtract(previousBox(s,target,current,part).getCenter());
+                var from=previousFeet.add(0,halfHeight,0).add(boxMotion);
+                var to=p.position().add(0,halfHeight,0);
+                if(!descending)to=to.add(s.direction);
                 if(!expanded.contains(from)&&!expanded.contains(to)&&expanded.clip(from,to).isEmpty())continue;
             }else if(whip!=null){
                 if(!WhipCurveContact.hits(whip,fromTime,toTime,previousFeet,p.position(),s.previousYaw,s.yaw,
@@ -971,6 +1123,7 @@ public final class WeaponCombatSystem {
         return false;
     }
     public static void cancel(ServerPlayer p){
+        BackspineCombat.cancel(p);
         DevastatorSystem.cancel(p);
         CHAINS.remove(p);
         finish(p);

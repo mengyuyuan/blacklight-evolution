@@ -22,11 +22,27 @@ public final class GreeneProjectileRenderer extends EntityRenderer<GreeneProject
     @Override public void render(GreeneProjectile projectile,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light){
         var profile=GreeneProjectileAppearance.of(projectile.ammo());
         if(!GreeneProjectileAppearance.meshVisible(projectile.ammo(),projectile.finished()))return;
+        if(projectile.flesh()){
+            stack.pushPose();
+            if(projectile.cannon())stack.scale(3.2F,2.4F,3.2F);
+            var dir=projectile.renderHeading(partial).normalize().toVector3f();
+            stack.mulPose(new org.joml.Quaternionf().rotationTo(0,1,0,dir.x,dir.y,dir.z));
+            stack.mulPose(com.mojang.math.Axis.YP.rotation((projectile.tickCount+partial)*.36F));
+            var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
+            var surface=GreeneTendrilPodRenderer.surface(stack,out,light);
+            BlackTendrilMesh.dart(surface);
+            SpiderRuptureMesh.dartWake(surface,projectile.tickCount+partial);
+            stack.popPose();return;
+        }
         stack.pushPose();
         stack.mulPose(GreeneProjectileAppearance.orientation(projectile.ammo(),projectile.getUUID(),projectile.renderHeading(partial),projectile.renderFlightSeconds(partial)));
         stack.scale(profile.scale(),profile.scale(),profile.scale());
-        for(var cube:SHAPES.get(profile.shape()))box(stack,buffers.getBuffer(RenderType.entityCutoutNoCull(cube.texture)),light,profile.sourceBounds(),cube);
+        for(var cube:SHAPES.get(profile.shape()))box(stack,buffers.getBuffer(RenderType.entityCutoutNoCull(cube.texture)),light,authoredBounds(profile.shape()),cube);
         stack.popPose();super.render(projectile,yaw,partial,stack,buffers,light);
+    }
+    private static AABB authoredBounds(String shape) {
+        return shape.equals("torso") ? new AABB(-.31,-.50,-.20,.31,.50,.20)
+                : new AABB(-.75,-.42,-.25,.75,.42,.25);
     }
     private static void box(PoseStack stack,VertexConsumer out,int light,AABB bounds,Cube cube){
         Vec3 a=point(bounds,cube.from),b=point(bounds,cube.to);

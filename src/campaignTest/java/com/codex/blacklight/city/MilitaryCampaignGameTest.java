@@ -44,7 +44,7 @@ public final class MilitaryCampaignGameTest {
                 var p=new net.minecraft.world.level.ChunkPos((at.getX()>>4)+x,(at.getZ()>>4)+z);
                 if(!level.getForcedChunks().contains(p.toLong())){forced.add(p);level.setChunkForced(p.x,p.z,true);}level.getChunk(p.x,p.z);
             }
-            for(int x=-70;x<=70;x++)for(int z=-70;z<=70;z++)level.setBlock(at.offset(x,-1,z),Blocks.STONE.defaultBlockState(),2);
+            for(int x=-72;x<=72;x++)for(int z=-72;z<=72;z++)level.setBlock(at.offset(x,-1,z),Blocks.STONE.defaultBlockState(),2);
             OutbreakData.get(level.getServer()).start(level.getServer().overworld().getGameTime());
             CityEcologyData.get(level).observe(CityEcology.key(level,at),level.getGameTime(),24000,2,24000,new DistrictThreat.Signal(20,3,2,4,0,0));
         }
@@ -75,12 +75,28 @@ public final class MilitaryCampaignGameTest {
     public static void continuousPatrolDisguisePhysicalObjectivesAndIsolation(GameTestHelper h){
         var f=new Fixture(h,new BlockPos(40008,100,40008));var l=f.level;var d=get(l);
         f.set(MilitaryCampaignConfig.VEHICLE_PATROLS,false);
-        h.startSequence().thenWaitUntil(()->h.assertTrue(MilitaryCampaignSystem.loaded(l,f.at),"waiting for actual entity-ticking ground"))
+        h.startSequence().thenWaitUntil(()->{
+            BlockPos[] ring={f.at,f.at.offset(66,0,0),f.at.offset(-64,0,0),f.at.offset(0,0,66),f.at.offset(0,0,-64),
+                    f.at.offset(48,0,48),f.at.offset(-48,0,-48),f.at.offset(48,0,-48),f.at.offset(-48,0,48)};
+            for(var pt:ring){
+                if(!MilitaryCampaignSystem.loaded(l,pt)){
+                    var cp=new net.minecraft.world.level.ChunkPos(pt);
+                    h.assertTrue(false,"waiting for actual entity-ticking ground at "+pt+" chunk="+cp
+                            +" chunkNow="+(l.getChunkSource().getChunkNow(cp.x,cp.z)!=null)
+                            +" entityTicking="+l.isPositionEntityTicking(pt)
+                            +" entitiesLoaded="+l.areEntitiesLoaded(cp.toLong())
+                            +" forced="+l.getForcedChunks().contains(cp.toLong())
+                            +" border="+l.getWorldBorder().isWithinBounds(pt));
+                }
+            }
+        })
         .thenExecute(()->{
             f.check(CityEcology.zone(l,f.at)==DistrictThreat.Zone.RED,"actual local pressure selects red district");
             f.check(FieldReinforcementSystem.reinforce(l,List.of(Vec3.atCenterOf(f.at))),"red district receives actual incoming ground patrol");
             f.first=new HashSet<>();for(var s:f.members()){f.first.add(s.getUUID());f.check(s.hasBattleAmmunition()&&!s.isPersistenceRequired(),"new patrol carries finite ammunition and permits ambient despawn");}
-            f.check(f.first.size()==MilitaryCampaignConfig.SQUAD.get(),"configured squad size is exact");
+            var firstOp=d.operations.values().isEmpty()?null:d.operations.values().iterator().next();
+            int totalSoldiers=0;for(var e:l.getAllEntities())if(e instanceof MilitarySoldier s&&s.isAlive())totalSoldiers++;
+            f.check(f.first.size()==MilitaryCampaignConfig.SQUAD.get(),"configured squad size is exact (got="+f.first.size()+" expected="+MilitaryCampaignConfig.SQUAD.get()+" totalSoldiers="+totalSoldiers+" origin="+(firstOp==null?"null":firstOp.origin)+")");
             var op=d.operations.values().iterator().next();
             var restored=load(d.save(new CompoundTag(),l.registryAccess()),l.registryAccess());var copy=restored.operations.get(op.id);
             f.check(copy!=null&&copy.expedition&&copy.origin.equals(op.origin)&&copy.members.equals(op.members),"operation membership and entry point survive NBT round trip");
@@ -207,10 +223,14 @@ public final class MilitaryCampaignGameTest {
         f.ammo=f.soldier.magazineAmmo();
         var infected=ModEntities.COMMON_INFECTED.get().create(l);infected.moveTo(Vec3.atBottomCenterOf(f.at.west(14)));
         infected.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(1000);infected.setHealth(1000);l.addFreshEntity(infected);f.born.add(infected);
-        h.startSequence().thenWaitUntil(()->h.assertTrue(MilitaryCampaignSystem.loaded(l,f.at),"waiting for NPC arena"))
+        h.startSequence().thenWaitUntil(()->h.assertTrue(MilitaryCampaignSystem.loaded(l,f.at)
+                &&MilitaryCampaignSystem.loaded(l,f.at.west(30))&&MilitaryCampaignSystem.loaded(l,f.at.west(14)),"waiting for NPC arena"))
         .thenWaitUntil(()->h.assertTrue(f.soldier.getTarget()==infected&&infected.getTarget()==f.soldier
                 &&infected.getHealth()<infected.getMaxHealth()&&infected.getLastHurtByMob()==f.soldier
-                &&f.soldier.magazineAmmo()<f.ammo,"opposing NPC target AI acquires both ways and actual Blackwatch rifle damages infected"))
+                &&f.soldier.magazineAmmo()<f.ammo,"opposing NPC target AI acquires both ways and actual Blackwatch rifle damages infected"
+                +" sTgt="+f.soldier.getTarget()+" iTgt="+infected.getTarget()+" dist="+f.soldier.distanceTo(infected)
+                +" iHP="+infected.getHealth()+"/"+infected.getMaxHealth()+" lastHurt="+infected.getLastHurtByMob()
+                +" ammo="+f.soldier.magazineAmmo()+"/"+f.ammo))
         .thenExecute(()->{
             System.out.println("NPC_WAR_DIAGNOSTIC soldier="+f.soldier.getTarget()+" infected="+infected.getTarget()+" soldierHP="+f.soldier.getHealth()+" infectedHP="+infected.getHealth()+" rifleAmmo="+f.ammo+"->"+f.soldier.magazineAmmo());
             f.check(!BlacklightInfectionSystem.isInfected(f.soldier),"combat test keeps Blackwatch in military faction");

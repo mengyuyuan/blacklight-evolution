@@ -41,7 +41,7 @@ final class StrategicHorde {
     BlockPos orderedAt;
     String mandate="march";
     int missionLoss;
-    final int[] missionFallen=new int[6];
+    final int[] missionFallen=new int[HordeBrood.COUNT];
     final List<com.codex.blacklight.network.WingRoll> archive=new ArrayList<>();
     void elect(){
         if(captain!=null&&(brood.field.containsKey(captain)||brood.coordinated()))return;
@@ -87,7 +87,7 @@ final class StrategicHorde {
             losses=Math.min(Long.MAX_VALUE-d.losses,losses)+d.losses;d.losses=0;
             if(d.lastRetreat>=0){lastRetreat=d.lastRetreat;lastBattleLoss=d.lastBattleLoss;d.lastRetreat=-1;}
             if(d.operation==null&&d.field.isEmpty()&&d.elites.isEmpty()){
-                for(int i=0;i<6;i++)brood.lost[i]=Math.clamp((long)brood.lost[i]+d.brood.lost[i],0,Integer.MAX_VALUE);
+                for(int i=0;i<HordeBrood.COUNT;i++)brood.lost[i]=Math.clamp((long)brood.lost[i]+d.brood.lost[i],0,Integer.MAX_VALUE);
                 d.archive.forEach(this::remember);it.remove();
             }
         }
@@ -139,13 +139,14 @@ final class StrategicHorde {
         if(returningRoll!=null&&field.isEmpty()&&elites.isEmpty()){remember(returningRoll);returningRoll=null;}
     }
     void assignField(UUID id,UUID leader){if(leader==null)squads.remove(id);else squads.put(id,leader);}
-    /** Replace the default proportional split before a new wing starts travelling. */
+    /** Replace the default proportional split before a new wing starts travelling. Accepts legacy 6-kind or full 9-kind arrays. */
     boolean selectComposition(StrategicHorde wing,int[] types,int common){
-        if(wing==null||wing.operation==null||wing.field.size()!=0||types.length!=6||common<0)return false;
+        if(wing==null||wing.operation==null||wing.field.size()!=0||(types.length!=6&&types.length!=HordeBrood.COUNT)||common<0)return false;
+        int[] full=new int[HordeBrood.COUNT];System.arraycopy(types,0,full,0,types.length);
         long n=common;int specialists=0;
-        for(int i=0;i<6;i++){if(types[i]<0||types[i]>brood.ready[i]+wing.brood.march[i])return false;n+=types[i];specialists+=brood.ready[i]+wing.brood.march[i];}
+        for(int i=0;i<HordeBrood.COUNT;i++){if(full[i]<0||full[i]>brood.ready[i]+wing.brood.march[i])return false;n+=full[i];specialists+=brood.ready[i]+wing.brood.march[i];}
         if(n!=wing.marching||common>ready+wing.marching-specialists)return false;
-        for(int i=0;i<6;i++){brood.ready[i]+=wing.brood.march[i]-types[i];wing.brood.march[i]=types[i];}
+        for(int i=0;i<HordeBrood.COUNT;i++){brood.ready[i]+=wing.brood.march[i]-full[i];wing.brood.march[i]=full[i];}
         wing.captain=wing.previous=null;wing.elect();return true;
     }
 
@@ -296,7 +297,7 @@ final class StrategicHorde {
             h.captain=tag.hasUUID("captain")?tag.getUUID("captain"):null;h.previous=tag.hasUUID("prior")?tag.getUUID("prior"):null;
             h.orderedAt=tag.contains("goal")?BlockPos.of(tag.getLong("goal")):null;
             if(tag.contains("mandate"))h.mandate=tag.getString("mandate");h.missionLoss=tag.getInt("missionLoss");
-            int[] fallen=tag.getIntArray("missionFallen");if(fallen.length==6)System.arraycopy(fallen,0,h.missionFallen,0,6);h.elect();
+            int[] fallen=tag.getIntArray("missionFallen");System.arraycopy(fallen,0,h.missionFallen,0,Math.min(fallen.length,HordeBrood.COUNT));h.elect();
             h.keep=Math.clamp(tag.getInt("keep"),0,32);h.stationed=h.keep>0&&tag.getBoolean("stationed");
             h.siegeCommitted=tag.getBoolean("siege");
             if (tag.contains("rally", Tag.TAG_LONG)) h.rally = BlockPos.of(tag.getLong("rally"));

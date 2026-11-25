@@ -11,7 +11,7 @@ public record SkillTutorial(String family,String clip,PowerForm form,String inst
         if(id.startsWith("wing_speed_"))return of("sovereign_wings","basic_glide_forward",PowerForm.NONE,"key.blacklight.cycle_form","key.jump","key.sneak","key.sprint","key.forward");
         if(id.equals("adaptation")||id.equals("tissue_regeneration")||id.equals("adaptation_percent")||id.equals("tissue_regeneration_percent"))return new SkillTutorial("health","basic_idle",PowerForm.NONE,id);
         if(id.equals("kinetic_reflection"))return of("shield","basic_run",PowerForm.NONE,"key.blacklight.defense");
-        if(id.equals("assimilation_2")||id.equals("biomass_metabolism"))return new SkillTutorial("health","basic_idle",PowerForm.NONE,id);
+        if(id.equals("assimilation_2"))return new SkillTutorial("health","basic_idle",PowerForm.NONE,id);
         if(id.startsWith("slime_"))return new SkillTutorial("health","basic_idle",PowerForm.NONE,"slime");
         if(id.startsWith("block_throw_"))return of("block_throw","block_throw_two_release",PowerForm.MUSCLE_MASS,"key.blacklight.grab","key.attack","key.use","key.sneak");
         if(id.startsWith("jump_"))return of("jump","basic_jump_charge",PowerForm.NONE,"key.jump");
@@ -34,6 +34,10 @@ public record SkillTutorial(String family,String clip,PowerForm form,String inst
             case "claws","damage" -> of("claws","claw_auto1",PowerForm.CLAWS,"key.blacklight.cycle_form","key.attack","key.use");
             case "blade" -> of("blade","blade_cut",PowerForm.BLADE,"key.blacklight.cycle_form","key.attack","key.use");
             case "hammerfists" -> of("hammer","hammer_quake",PowerForm.HAMMERFISTS,"key.blacklight.cycle_form","key.attack","key.use");
+            case "quill_relay_1", "quill_relay_2", "quill_wedge_1", "quill_wedge_2" -> new SkillTutorial("backspines", "spines_ground_return_throw", PowerForm.BACKSPINES, id, "key.attack", "key.use");
+            case "gaze_vacuole" -> of("gaze_vacuole","basic_idle",PowerForm.NONE,"key.blacklight.cycle_form","key.blacklight.gaze");
+            case "backspines" -> of("backspines","spines_ground_return_throw",PowerForm.BACKSPINES,"key.attack","key.use");
+            case "quill_reach", "quill_harvest", "quill_orbit" -> new SkillTutorial("backspines","spines_ground_return_throw",PowerForm.BACKSPINES,id,"key.blacklight.grab");
             case "whipfist" -> of("whip","whip_lash",PowerForm.WHIPFIST,"key.blacklight.cycle_form","key.attack","key.use","key.blacklight.grab");
             case "muscle_mass" -> of("muscle","muscle_jab",PowerForm.MUSCLE_MASS,"key.blacklight.cycle_form","key.attack","key.use");
             case "armor","shield" -> of(id,"basic_run",PowerForm.NONE,"key.blacklight.cycle_form","key.blacklight.defense");

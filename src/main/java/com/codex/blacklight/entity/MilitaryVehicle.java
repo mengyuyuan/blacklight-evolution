@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.combat.ConsumeControl;
 import com.codex.blacklight.combat.ConsumeVisual;
 import com.codex.blacklight.combat.ImpactControl;
@@ -318,6 +319,7 @@ public final class MilitaryVehicle extends Entity {
         if (level().isClientSide) return InteractionResult.SUCCESS;
         var service=FieldEquipment.use(player,this,player.getItemInHand(hand));
         if(service!=InteractionResult.PASS)return service;
+        if (hand==InteractionHand.MAIN_HAND && player instanceof ServerPlayer operator && com.codex.blacklight.world.FutianDispatch.intercept(this,operator)) return InteractionResult.CONSUME;
         var supply=com.codex.blacklight.military.vehicle.VehicleRegistry.supply(player,this,hand);
         if(supply!=InteractionResult.PASS)return supply;
         if(player instanceof ServerPlayer server && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
@@ -343,6 +345,7 @@ public final class MilitaryVehicle extends Entity {
             serviceStock--;syncVehicleState();
         }
         Entity driver = occupant(VehicleDefinition.Job.DRIVER);
+        com.codex.blacklight.world.FutianDispatch.drive(this,driver);
         if (driver instanceof ServerPlayer player && crewOperational(player)) {
             var input = controlState(player);
             if (input.throttle() != 0 || input.steering() != 0) moveVehicle(input.throttle() * definition.maxSpeed(), (float)(input.steering() * 3));
@@ -440,8 +443,8 @@ public final class MilitaryVehicle extends Entity {
         }
         com.codex.blacklight.firearms.GunplayEffects.vehicleImpact(this,contact,incoming.scale(-1),(float)strength,kind==VehicleFeedbackMotion.Impact.BULLET);
         if(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
-            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.vehicle_hull",getDisplayName(),
-                    (int)Math.ceil(mechanicalHealth),(int)maxHealth()),true);
+            FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.vehicle_hull",getDisplayName(),
+                    (int)Math.ceil(mechanicalHealth),(int)maxHealth()));
     }
     private void destroyOnce() {
         if (destroyed || isRemoved()) return;

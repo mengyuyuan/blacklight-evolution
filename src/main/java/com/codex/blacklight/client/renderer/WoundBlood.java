@@ -37,6 +37,8 @@ public final class WoundBlood {
     private static final Map<LivingEntity,Integer> SEVERED=new WeakHashMap<>();
     private record ConsumeMark(long started,int tick) {}
     private static final Map<LivingEntity,ConsumeMark> CONSUME_HITS=new WeakHashMap<>();
+    private static final class PressureMark {int sequence,beat;boolean burst;GoddessBubbleRenderer.Shell shell;}
+    private static final Map<com.codex.blacklight.entity.EncounterMob,PressureMark> PRESSURE=new WeakHashMap<>();
     private static ClientLevel scene;
     public record Anchor(Vec3 point,Vec3 direction,Vec3 velocity) {}
     private WoundBlood() {}
@@ -45,16 +47,48 @@ public final class WoundBlood {
     }
     private static void reset(){
         var level=Minecraft.getInstance().level;
-        if(scene!=level){scene=level;EMITTERS.clear();DROPS.clear();SPLATS.clear();FRAMES.clear();SEVERED.clear();CONSUME_HITS.clear();}
+        if(scene!=level){scene=level;PRESSURE.clear();dropTick=Long.MIN_VALUE;contactDrops=0;EMITTERS.clear();DROPS.clear();SPLATS.clear();FRAMES.clear();SEVERED.clear();CONSUME_HITS.clear();}
     }
+    private static long dropTick = Long.MIN_VALUE;
+    private static int contactDrops;
+
+    static void contact(com.codex.blacklight.network.InfectedImpactPayload hit, Vec3 point, Vec3 direction, LivingEntity victim) {
+        reset();
+        var player = Minecraft.getInstance().player;
+        if (scene == null || player == null || victim.isInvisible() || player.position().distanceToSqr(point) > 48*48) return;
+        long tick = scene.getGameTime();
+        if (dropTick != tick) { dropTick = tick; contactDrops = 0; }
+        var flight = BloodFlight.of(hit.strike(), com.codex.blacklight.infection.InfectedAttackStyle.resolve(hit.style()));
+        int count = Math.min(48 - contactDrops, Math.max(1, Math.round(flight.drops * hit.size()) + (hit.charged() ? 2 : 0)));
+        if (count <= 0) return;
+        contactDrops += count;
+        Vec3 axis = direction.lengthSqr() > 1e-8 ? direction.normalize() : new Vec3(0,1,0);
+        Vec3 across = axis.cross(Math.abs(axis.y) < .9 ? new Vec3(0,1,0) : new Vec3(1,0,0)).normalize();
+        Vec3 up = across.cross(axis);
+        var drift = victim.getDeltaMovement();
+        Vec3 inherited = drift.lengthSqr() > 1 ? drift.normalize().scale(.18) : drift.scale(.18);
+        var random = net.minecraft.util.RandomSource.create(hit.seed());
+        double force = .73 + hit.size() * .46 + (hit.charged() ? .16 : 0);
+        for (int i=0;i<count;i++) {
+            var velocity = flight.velocity(axis,across,up,inherited,force,random);
+            float radius = (.021F + random.nextFloat() * .026F) * (.70F + .48F * hit.size());
+            if (DROPS.size() >= MAX_DROPS) DROPS.remove(0);
+            DROPS.add(new Drop(point.add(axis.scale(.012)),velocity,radius,112+random.nextInt(75)));
+        }
+    }
+
     private static boolean available(LivingEntity entity){
         var consume=entity.getData(ModAttachments.CONSUME_VISUAL);
-        return entity.level()==scene&&!entity.isInvisible()&&(!consume.active()||consume.stage()==ConsumeVisual.FLIGHT);
+        return com.codex.blacklight.combat.PlayerHitEffects.fleshBody(entity)&&entity.level()==scene&&!entity.isInvisible()&&(!consume.active()||consume.stage()==ConsumeVisual.FLIGHT);
     }
     public static void accept(LivingEntity entity,RagdollImpactPayload hit){
         reset();if(scene==null||!available(entity))return;
-        for(var wound:hit.wounds())add(entity,wound.region(),wound.point(),wound.direction(),wound.strength(),
+        for(var wound:hit.wounds()) {
+            var world=entity.position().add(wound.point().yRot((float)Math.toRadians(180-entity.yBodyRot)));
+            if(com.codex.blacklight.combat.PlayerHitEffects.metalAt(entity,world)) continue;
+            add(entity,wound.region(),wound.point(),wound.direction(),wound.strength(),
                 (hit.severMask()&wound.region())!=0?20:hit.sharp()?10:6,false);
+        }
         // Generic contact bits identify wounds, not proven amputation. The mesh solver
         // emits stump blood only after its finite cutting surface actually separates skin.
         if(AdaptiveRagdoll.supports(entity))return;
@@ -70,13 +104,44 @@ public final class WoundBlood {
             if((newSevers&32)!=0)for(var plane:hit.planes())add(entity,32,plane.point(),plane.normal(),.8F,22,true);
         }
     }
+    /** The brief outward spray shares the charge centre and momentum of the rupturing rig. */
+    static void quillBurst(LivingEntity host,Vec3 mark,Vec3 inside,double kick) {
+        reset();
+        if(scene==null || !available(host))return;
+        long tick=scene.getGameTime();
+        if(dropTick!=tick){dropTick=tick;contactDrops=0;}
+        int count=Math.min(13,48-contactDrops);
+        var random=net.minecraft.util.RandomSource.create(host.getId()*71L+tick);
+        for(int i=0;i<count;i++){
+            double y=1-2*(i+.5)/count;
+            double angle=i*2.399963+host.getId(),r=Math.sqrt(1-y*y);
+            var normal=new Vec3(Math.cos(angle)*r,y,Math.sin(angle)*r);
+            var start=inside.lerp(mark,.45).add(normal.scale(host.getBbWidth()*.22));
+            var velocity=normal.scale(kick*(.36+.40*random.nextDouble())).add(0,.10,0);
+            if(DROPS.size()>=MAX_DROPS)DROPS.remove(0);
+            DROPS.add(new Drop(start,velocity,.025F+.031F*random.nextFloat(),120+random.nextInt(66)));
+        }
+        contactDrops+=count;
+    }
+    static void hookTear(LivingEntity entity,Vec3 point,Vec3 tangent){
+        reset();
+        if(scene==null || !available(entity) || com.codex.blacklight.combat.PlayerHitEffects.metalAt(entity,point))return;
+        var sound=com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.TEAR);
+        scene.playLocalSound(point.x,point.y,point.z,sound,net.minecraft.sounds.SoundSource.NEUTRAL,.68F,1.15F,false);
+        var mist=new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.43F,.015F,.028F),.57F);
+        for(int i=0;i<6;i++){
+            var v=tangent.scale(.04+i*.012).add((scene.random.nextDouble()-.5)*.07,
+                    (scene.random.nextDouble()-.5)*.07,(scene.random.nextDouble()-.5)*.07);
+            scene.addParticle(mist,point.x+v.x,point.y+v.y,point.z+v.z,v.x,v.y,v.z);
+        }
+    }
     static void meshCut(LivingEntity entity,int region,Vec3 point,Vec3 normal){
         reset();if(scene==null||!available(entity))return;
         add(entity,region,point.add(normal.scale(.015)),normal,.8F,22,true);
         add(entity,region,point.add(normal.scale(-.015)),normal.scale(-1),.8F,22,true);
     }
     static void meshSection(LivingEntity entity,int region,String key){
-        reset();if(scene==null||entity.level()!=scene||entity.isInvisible())return;
+        reset();if(scene==null||entity.level()!=scene||entity.isInvisible()||!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(entity))return;
         for(int side:new int[]{-1,1}){
             if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.remove(0);
             var emitter=new Emitter(entity,region,Vec3.ZERO,Vec3.ZERO,.8F,22,true,scene.getGameTime());
@@ -125,7 +190,8 @@ public final class WoundBlood {
         var e=emitter.entity;
         if(emitter.sectionKey!=null)return AdaptiveRagdoll.sectionAnchors(e,emitter.region,emitter.sectionKey,emitter.sectionSide);
         if(emitter.consumeStarted!=Long.MIN_VALUE){
-            Vec3 point=com.codex.blacklight.client.animation.RagdollDrive.contact(e,emitter.region,1);
+            Vec3 point=emitter.fromMesh?AdaptiveRagdoll.consumeWound(e,1):null;
+            if(point==null)point=com.codex.blacklight.client.animation.RagdollDrive.contact(e,emitter.region,1);
             return List.of(new Anchor(point,emitter.direction,e.getDeltaMovement()));
         }
         var adaptive=AdaptiveRagdoll.woundAnchors(e,emitter.point,emitter.direction);if(!adaptive.isEmpty())return adaptive;
@@ -139,6 +205,7 @@ public final class WoundBlood {
     }
     private static final class Emitter {
         final LivingEntity entity;final int region,lifetime;final Vec3 point,direction;final float strength;final boolean stump;final long started;
+        boolean fromMesh;
         boolean emitted;long consumeStarted=Long.MIN_VALUE;String sectionKey;int sectionSide;
         Emitter(LivingEntity entity,int region,Vec3 point,Vec3 direction,float strength,int lifetime,boolean stump,long started){
             this.entity=entity;this.region=region;this.point=point;this.direction=direction;this.strength=strength;this.lifetime=lifetime;this.stump=stump;this.started=started;
@@ -168,11 +235,42 @@ public final class WoundBlood {
         }
     }
     /** The synchronized receiver phase authorizes the effect; the rendered body owns its position. */
+    static void blunt(LivingEntity e,Vec3 impact,Vec3 outward){
+        reset();
+        if(scene==null||e.level()!=scene||e.isInvisible())return;
+        for(int i=0;i<7;i++){
+            var random=scene.random;
+            Vec3 velocity=outward.add(random.nextGaussian()*.25,random.nextDouble()*.25,random.nextGaussian()*.25)
+                    .normalize().scale(.10+random.nextDouble()*.15);
+            if(DROPS.size()>=MAX_DROPS)DROPS.removeFirst();
+            DROPS.add(new Drop(impact,velocity,.018F,125+random.nextInt(50)));
+        }
+    }
+    static void rupture(LivingEntity e,int region,Vec3 impact,Vec3 direction,boolean crush){
+        reset();if(scene==null || e.level()!=scene || e.isInvisible())return;
+        var visual=e.getData(ModAttachments.CONSUME_VISUAL);
+        int count=crush?5:2;
+        for(int i=0;i<count;i++){
+            double angle=i*2.39996+e.getId();
+            Vec3 jet=crush?new Vec3(Math.cos(angle),.25+i*.10,Math.sin(angle)).normalize():i==0?direction:direction.scale(-1);
+            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.remove(0);
+            var emitter=new Emitter(e,region,Vec3.ZERO,jet,crush?1.25F:1.65F,crush?6:15,true,scene.getGameTime());
+            emitter.consumeStarted=visual.started();emitter.fromMesh=true;EMITTERS.add(emitter);
+        }
+        var dust=new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.43F,.025F,.054F),.85F);
+        for(int i=0;i<(crush?18:9);i++){
+            var random=scene.random;Vec3 spray=new Vec3(random.nextGaussian(),.22+random.nextDouble()*.6,random.nextGaussian()).normalize();
+            if(!crush)spray=spray.scale(.45).add(direction).normalize();
+            Vec3 pos=impact.add(spray.scale(random.nextDouble()*.22));
+            scene.addParticle(dust,pos.x,pos.y,pos.z,spray.x*.09,spray.y*.10,spray.z*.09);
+        }
+    }
     private static void consumeHits(){
         var active=Collections.newSetFromMap(new IdentityHashMap<LivingEntity,Boolean>());
         var player=Minecraft.getInstance().player;if(player==null)return;
         for(var entity:scene.entitiesForRendering()){
-            if(!(entity instanceof LivingEntity e)||e.isInvisible()||e.distanceToSqr(player)>64*64)continue;
+            if(entity instanceof com.codex.blacklight.entity.EncounterMob boss && boss.greeneOutbreak())compression(boss);
+            if(!(entity instanceof LivingEntity e)||!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(e)||e.isInvisible()||e.distanceToSqr(player)>64*64)continue;
             var visual=e.getData(ModAttachments.CONSUME_VISUAL);
             if(!visual.consuming()||com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))continue;
             active.add(e);int elapsed=(int)(scene.getGameTime()-visual.started());
@@ -181,19 +279,33 @@ public final class WoundBlood {
             var phase=ConsumeFracture.phase(e,1);
             // Sharp absorption emits from confirmed mesh caps. An event alone
             // must not create an unrelated body-center spray when the blade misses.
-            if(phase.style()==ConsumeFracture.Style.SEVER&&AdaptiveRagdoll.active(e))continue;
+            if(AdaptiveRagdoll.active(e) && (phase.style()==ConsumeFracture.Style.SEVER || ConsumeTrauma.applies(phase.form(),visual.variant())))continue;
             var profile=com.codex.blacklight.combat.ConsumeReceiverScene.profile(phase.form(),false,visual.variant());
             int fallback=Math.round(visual.duration()*com.codex.blacklight.combat.ConsumeSequence.contact(phase.form(),false))-1;
             boolean impact=false;
             for(int t=Math.max(previous+1,elapsed-4);t<=elapsed;t++)if(profile!=null?profile.impactAt(t):t==fallback){impact=true;break;}
             if(!impact)continue;
-            int region=switch(phase.style()){case HEAD_CRUSH,HEAD_IMPACT->1;case ARM_RIP,RIP->2;default->32;};
+            int region=switch(phase.style()){case HEAD_CRUSH,HEAD_IMPACT->1;case RIP->2;default->32;};
             Vec3 point=com.codex.blacklight.client.animation.RagdollDrive.contact(e,region,1);
             var owner=scene.getEntity(visual.consumerId());
             Vec3 direction=owner==null?new Vec3(0,1,0):point.subtract(owner.position().add(0,owner.getBbHeight()*.6,0)).add(0,.2,0).normalize();
             if(direction.lengthSqr()<.5)direction=new Vec3(0,1,0);
             if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.removeFirst();
-            var emitter=new Emitter(e,region,Vec3.ZERO,direction,1.1F,12,true,scene.getGameTime());
+            int duration=switch(phase.style()) {
+                case ARM_RIP,RIP,SEVER -> 16;
+                case HEAD_CRUSH,CRUSH -> 10;
+                default -> 7;
+            };
+            float force=switch(phase.style()) {
+                case HEAD_CRUSH,CRUSH -> 1.38F;
+                case ARM_RIP,RIP -> 1.15F;
+                case COIL,CHEST_ABSORB -> .58F;
+                default -> .92F;
+            };
+            if (phase.style()==ConsumeFracture.Style.CHEST_ABSORB && owner!=null)
+                direction=owner.getBoundingBox().getCenter().subtract(point).normalize();
+            var emitter=new Emitter(e,region,Vec3.ZERO,direction,force,duration,
+                    phase.style()!=ConsumeFracture.Style.CHEST_ABSORB,scene.getGameTime());
             emitter.consumeStarted=visual.started();EMITTERS.add(emitter);
         }
         CONSUME_HITS.keySet().removeIf(e->!active.contains(e));
@@ -204,16 +316,75 @@ public final class WoundBlood {
         var e=emitter.entity;var visual=e.getData(ModAttachments.CONSUME_VISUAL);
         return e.level()==scene&&!e.isInvisible()&&!e.isRemoved()&&visual.consuming()&&visual.started()==emitter.consumeStarted;
     }
+    /** Both near players and observers use the server's cast and damage receipt. No health is changed here. */
+    private static void compression(com.codex.blacklight.entity.EncounterMob boss){
+        var attack=boss.goddess.attacks;
+        if(!boss.goddess.active() || attack.move()!=com.codex.blacklight.combat.GoddessAttacks.Move.VACUOLE || !attack.caught()){
+            PRESSURE.remove(boss);return;
+        }
+        var uuid=attack.victim();
+        var target=uuid==null?null:scene.getPlayerByUUID(uuid);
+        if(target==null || target.isInvisible() || Minecraft.getInstance().player.distanceToSqr(target)>64*64)return;
+        int age=(int)attack.age(0);
+        if(age<39||age>=62)return;
+        var mark=PRESSURE.computeIfAbsent(boss,b->new PressureMark());
+        if(mark.sequence!=attack.sequence()){mark.sequence=attack.sequence();mark.beat=0;mark.burst=false;}
+        mark.shell=GoddessBubbleRenderer.shape(boss,0);
+        int beat=age<42?0:age<46?1:age<49?2:3;
+        boolean burst=attack.bled() && !mark.burst;
+        if(!burst && (beat<=mark.beat || age>=52))return;
+        mark.beat=beat;mark.burst|=burst;
+        var pose=com.codex.blacklight.client.animation.GoddessPressurePose.sample(attack,0);
+        var chest=com.codex.blacklight.client.animation.GoddessPressurePose.contact(target,pose,"Chest",attack.captureYaw(),0);
+        var left=com.codex.blacklight.client.animation.GoddessPressurePose.contact(target,pose,"Arm_L",attack.captureYaw(),0);
+        var right=com.codex.blacklight.client.animation.GoddessPressurePose.contact(target,pose,"Arm_R",attack.captureYaw(),0);
+        var lateral=right.subtract(left).normalize();
+        var front=lateral.cross(new Vec3(0,1,0)).normalize().scale(-1);
+        var random=net.minecraft.util.RandomSource.create(boss.getId()*37L+mark.sequence*73L+beat);
+        int count=burst?22:3;
+        for(int i=0;i<count;i++){
+            boolean shoulder=(i&1)==0;
+            var normal=(shoulder?lateral.scale(-1):lateral).add(front.scale(.45+random.nextDouble()*.6)).normalize();
+            var point=(shoulder?left:chest.add(lateral.scale(.17))).add(normal.scale(.08)).add(0,random.nextDouble()*.13-.065,0);
+            var speed=burst?.24+.21*random.nextDouble():.032+.047*random.nextDouble();
+            var velocity=normal.scale(speed).add((random.nextDouble()-.5)*speed*.85,
+                    burst?(random.nextDouble()-.18)*.32:-.008,(random.nextDouble()-.5)*speed*.85);
+            var drop=new Drop(point,velocity,(burst?.030F:.023F)+.023F*random.nextFloat(),127+random.nextInt(69));
+            drop.pressure=boss;drop.cast=mark.sequence;
+            if(DROPS.size()>=MAX_DROPS)DROPS.remove(0);
+            DROPS.add(drop);
+        }
+    }
     private static final class Drop {
+        com.codex.blacklight.entity.EncounterMob pressure;
+        int cast;boolean sliding;
         Vec3 pos,old,velocity;final float radius;final int red;int age;
         Drop(Vec3 point,Vec3 velocity,float radius,int red){pos=old=point;this.velocity=velocity;this.radius=radius;this.red=red;}
         boolean tick(){
             old=pos;age++;if(age>32||!scene.hasChunkAt(BlockPos.containing(pos)))return false;
             boolean water=!scene.getFluidState(BlockPos.containing(pos)).isEmpty();
             velocity=velocity.scale(water?.65:.97).add(0,water?-.004:-.033,0);
+            if(pressure!=null){
+                var mark=PRESSURE.get(pressure);
+                if(mark==null||mark.sequence!=cast||mark.shell.rupture()>.4F||pressure.isRemoved()){
+                    pressure=null;sliding=false;
+                }else{
+                    var next=pos.add(velocity);
+                    var skin=mark.shell.inside(next);
+                    if(next.distanceToSqr(skin)>.000005 || sliding){
+                        // Stay on the inner film, slip down tangentially, fall free when the film tears.
+                        var radial=skin.subtract(mark.shell.center()).normalize();
+                        var tangent=new Vec3(0,-.051,0).add(radial.scale(.051*radial.y));
+                        Vec3 trial=skin.add(tangent);
+                        if(sliding)trial=trial.add(radial.scale(.075));
+                        var to=mark.shell.inside(trial);
+                        velocity=to.subtract(pos);sliding=true;
+                    }
+                }
+            }
             var hit=scene.clip(new ClipContext(pos,pos.add(velocity),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,CollisionContext.empty()));
             if(hit.getType()==HitResult.Type.BLOCK){
-                if(!water&&velocity.lengthSqr()>.0003)splat(hit,radius*(2.2F+(float)Math.min(2,velocity.length()*4)),red);
+                if(!water&&velocity.lengthSqr()>.0003)splat(hit,radius*(2.8F+(float)Math.min(2,velocity.length()*5)),red,velocity);
                 return false;
             }
             pos=pos.add(velocity);return !water||age<12;
@@ -235,24 +406,26 @@ public final class WoundBlood {
             vertex(out,stack,front.add(across.scale(.42)),normal,red,alpha,light);vertex(out,stack,right,normal,red,alpha,light);
         }
     }
-    private record Splat(Vec3 center,Vec3 normal,List<Vec3> rim,BlockPos block,int red,long started) {}
-    private static void splat(BlockHitResult hit,float radius,int red){
+    private record Splat(Vec3 center,Vec3 normal,List<Vec3> rim,BlockPos block,net.minecraft.world.level.block.state.BlockState state,int red,long started) {}
+    private static void splat(BlockHitResult hit,float radius,int red,Vec3 velocity){
         Vec3 normal=Vec3.atLowerCornerOf(hit.getDirection().getNormal()),center=hit.getLocation().add(normal.scale(.0025));
         Vec3 x=normal.cross(Math.abs(normal.y)<.85?new Vec3(0,1,0):new Vec3(1,0,0)).normalize(),y=normal.cross(x);
+        Vec3 stretch=BloodFlight.surfaceStretch(velocity,normal);
         var rim=new ArrayList<Vec3>();double phase=scene.random.nextDouble()*Math.PI*2;
         for(int i=0;i<8;i++){
             double angle=phase+i*Math.PI/4,length=radius*(.55+scene.random.nextDouble()*.45);
-            Vec3 offset=x.scale(Math.cos(angle)*length).add(y.scale(Math.sin(angle)*length));
+            Vec3 radial=x.scale(Math.cos(angle)).add(y.scale(Math.sin(angle)));
+            Vec3 offset=radial.add(stretch.scale(Math.max(0,radial.dot(stretch.normalize())))).scale(length);
             // Validate each edge against this exact collision face; splashes cannot hang across a stair/ledge.
             for(int shrink=0;shrink<5;shrink++){
                 Vec3 point=center.add(offset);var support=scene.clip(new ClipContext(point.add(normal.scale(.035)),point.subtract(normal.scale(.07)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,CollisionContext.empty()));
                 if(support.getType()==HitResult.Type.BLOCK&&support.getBlockPos().equals(hit.getBlockPos())&&support.getDirection()==hit.getDirection())break;
-                offset=offset.scale(.45);
+                offset=shrink==4?Vec3.ZERO:offset.scale(.45);
             }
             rim.add(offset);
         }
         if(SPLATS.size()>=MAX_SPLATS)SPLATS.removeFirst();
-        SPLATS.add(new Splat(center,normal,List.copyOf(rim),hit.getBlockPos(),red,scene.getGameTime()));
+        SPLATS.add(new Splat(center,normal,List.copyOf(rim),hit.getBlockPos(),scene.getBlockState(hit.getBlockPos()),red,scene.getGameTime()));
     }
     private static void vertex(VertexConsumer out,PoseStack stack,Vec3 point,Vec3 normal,int red,int alpha,int light){
         out.addVertex(stack.last(),(float)point.x,(float)point.y,(float)point.z).setColor(red,9,16,Math.clamp(alpha,0,255))
@@ -265,7 +438,7 @@ public final class WoundBlood {
         EMITTERS.removeIf(e->!available(e)||now-e.started>=e.lifetime||mc.player==null||mc.player.distanceToSqr(e.entity)>64*64);
         for(var e:EMITTERS)e.tick();
         DROPS.removeIf(d->!d.tick()||mc.player==null||mc.player.position().distanceToSqr(d.pos)>64*64);
-        SPLATS.removeIf(s->now-s.started>160||scene.getBlockState(s.block).isAir()||mc.player==null||mc.player.position().distanceToSqr(s.center)>64*64);
+        SPLATS.removeIf(s->now-s.started>160||scene.getBlockState(s.block)!=s.state||mc.player==null||mc.player.position().distanceToSqr(s.center)>64*64);
         var tracked=Collections.newSetFromMap(new IdentityHashMap<LivingEntity,Boolean>());for(var e:EMITTERS)tracked.add(e.entity);
         FRAMES.keySet().removeIf(e->!tracked.contains(e));
     }

@@ -43,6 +43,10 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
                 model=exteriors.computeIfAbsent(shell,MilitaryVehicleModel::new);
             }
         }
+        if("truck".equals(entity.chassisId())){
+            var roof=net.minecraft.core.BlockPos.containing(at.x,at.y+entity.getBbHeight(),at.z);
+            light=VehicleExteriorLight.combine(light,net.minecraft.client.renderer.LevelRenderer.getLightColor(entity.level(),roof));
+        }
         model.pose(entity.turretYaw(),entity.gunPitch(),distance);
         model.scan((entity.tickCount+partial)*2);
         model.feedback(entity.feedback(partial));

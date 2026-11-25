@@ -16,7 +16,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 /** One defence and one sense coexist with the selected offensive power. */
 public final class UtilityPowerSystem {
     public static final int DEFENSE = PowerForm.SHIELD.bit() | PowerForm.ARMOR.bit();
-    public static boolean supported(PowerForm f) { return f == PowerForm.SOVEREIGN_WINGS || f == PowerForm.SHIELD || f == PowerForm.ARMOR || f == PowerForm.THERMAL_VISION || f == PowerForm.INFECTED_VISION; }
+    public static boolean supported(PowerForm f) { return f == PowerForm.GAZE_VACUOLE || f == PowerForm.SOVEREIGN_WINGS || f == PowerForm.SHIELD || f == PowerForm.ARMOR || f == PowerForm.THERMAL_VISION || f == PowerForm.INFECTED_VISION; }
     public static boolean active(Player p, PowerForm form) {
         if(!p.isAlive()||p.isRemoved())return false;
         var state = p.getData(ModAttachments.PLAYER_STATE);
@@ -55,7 +55,7 @@ public final class UtilityPowerSystem {
         if (!supported(form)) return;
         int old = p.getData(ModAttachments.UTILITY_POWERS);
         if ((old & form.bit()) == 0 && ParasiteSystem.blocked(p, form)) return;
-        int group = form==PowerForm.SOVEREIGN_WINGS ? form.bit() : (form.bit() & DEFENSE) != 0 ? DEFENSE : PowerForm.THERMAL_VISION.bit() | PowerForm.INFECTED_VISION.bit();
+        int group = form==PowerForm.SOVEREIGN_WINGS || form==PowerForm.GAZE_VACUOLE ? form.bit() : (form.bit() & DEFENSE) != 0 ? DEFENSE : PowerForm.THERMAL_VISION.bit() | PowerForm.INFECTED_VISION.bit();
         int mask = (old & form.bit()) != 0 ? old & ~form.bit() : (old & ~group) | form.bit();
         if (group == DEFENSE) {
             var s = p.getData(ModAttachments.UTILITY_STATE);
@@ -102,6 +102,16 @@ public final class UtilityPowerSystem {
         }
         if (p.tickCount % 5 == 0) attributes(p);
     }
+    private static void meleeContact(ServerPlayer p,net.minecraft.world.damagesource.DamageSource source,float force,boolean shield) {
+        if (!(source.getDirectEntity() instanceof net.minecraft.world.entity.LivingEntity attacker)
+                || source.is(DamageTypeTags.IS_PROJECTILE) || attacker!=source.getEntity()) return;
+        var from=attacker.getEyePosition();
+        var center=p.getBoundingBox().getCenter();
+        var incoming=center.subtract(from).normalize();
+        if (incoming.lengthSqr()<.5) return;
+        var point=p.getBoundingBox().clip(from,center).orElse(center);
+        ProjectileDefenseSystem.recordContact(p,point,incoming,Math.min(1.25F,force),shield,force>=.65F);
+    }
     @SubscribeEvent public static void damage(LivingIncomingDamageEvent e) {
         if (!(e.getEntity() instanceof ServerPlayer p) || e.getAmount() <= 0 || e.isCanceled()) return;
         var source = e.getSource();
@@ -109,6 +119,7 @@ public final class UtilityPowerSystem {
         if (active(p, PowerForm.ARMOR)) {
             if(source.getDirectEntity()!=null){
                 float force=Math.min(1,e.getAmount()*CombatScale.units(p)/20F);
+                meleeContact(p,source,force,false);
                 ModWeaponSounds.defense(p,PowerForm.ARMOR,force>=.5F?"heavy":"hit",p.position(),force);
             }
             e.setAmount(e.getAmount() * .525F); return;
@@ -129,6 +140,7 @@ public final class UtilityPowerSystem {
         // armor pipeline's original units; CombatScale converts once after armor.
         float remaining = Math.max(0, incoming - s.shield())/units;
         if (remaining == 0) e.setCanceled(true); else e.setAmount(remaining);
+        meleeContact(p,source,incoming/20,true);
         ModWeaponSounds.defense(p,PowerForm.SHIELD,hp<=0?"break":incoming>=10?"heavy":"hit",p.position(),Math.min(1,incoming/20));
         // Surface debris is emitted once by each client from the posed shield,
         // instead of spawning unrelated critical-hit particles inside the torso.

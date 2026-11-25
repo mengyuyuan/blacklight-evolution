@@ -5,8 +5,44 @@ import net.minecraft.core.BlockPos;
 
 /** Multi-source road distance starts only at connected city-edge streets. No chunk tickets. */
 final class ReliefRoads {
-    private static final int W=FutianMap.WIDTH/4,H=FutianMap.DEPTH/4;
+    static final int W=FutianMap.WIDTH/4,H=FutianMap.DEPTH/4;
+    private static final byte[] bakedRoads=loadRawRoads();
     private static final int[] parent=build();
+    static byte[] rawRoads(){return bakedRoads;}
+    static boolean connectedRoad(int idx){return idx>=0&&idx<parent.length&&parent[idx]>=0;}
+    private static byte[] loadRawRoads(){
+        try(var in=ReliefRoads.class.getResourceAsStream("/data/blacklight/city/relief_roads.bin")){
+            if(in==null)throw new IllegalStateException("Missing Futian road map");
+            byte[] roads=in.readAllBytes();
+            if(roads.length!=W*H)throw new IllegalStateException("Futian road dimensions");
+            return roads;
+        }catch(java.io.IOException e){throw new IllegalStateException(e);}
+    }
+    static net.minecraft.core.Direction.Axis roadAxis(BlockPos pos){
+        int idx=nearest(pos);
+        if(idx<0||bakedRoads==null)return net.minecraft.core.Direction.Axis.Z;
+        int rx=idx%W,rz=idx/W,spanX=0,spanZ=0;
+        for(int d=-3;d<=3;d++){
+            if(d==0)continue;
+            if(rx+d>=0&&rx+d<W&&bakedRoads[rz*W+(rx+d)]!=0)spanX++;
+            if(rz+d>=0&&rz+d<H&&bakedRoads[(rz+d)*W+rx]!=0)spanZ++;
+        }
+        return spanX>spanZ?net.minecraft.core.Direction.Axis.X:net.minecraft.core.Direction.Axis.Z;
+    }
+    static BlockPos nextStep(BlockPos from,BlockPos to,int lookaheadBlocks){
+        if(from==null||to==null)return null;
+        if(from.getY()<58||from.getY()>76||to.getY()<58||to.getY()>76)return null;
+        if(from.distSqr(to)<36*36)return null;
+        if(!FutianMap.inside(from.getX(),from.getZ())||!FutianMap.inside(to.getX(),to.getZ()))return null;
+        var path=between(from,to);
+        if(path.size()<=1)return null;
+        int targetSteps=Math.max(1,lookaheadBlocks/4);
+        int idx=Math.min(path.size()-1,targetSteps);
+        BlockPos raw=path.get(idx);
+        BlockPos step=new BlockPos(raw.getX(),from.getY(),raw.getZ());
+        if(step.distSqr(to)>=from.distSqr(to)||step.distSqr(from)<6*6)return null;
+        return step;
+    }
     private static final class ServiceAreas {
         // Gameplay service hubs. Assign streets by reachable road distance, with stable ties.
         static final int[][] HUBS={{670,820},{1024,860},{303,149},{447,239},{256,858},{1280,960}};
@@ -32,14 +68,13 @@ final class ReliefRoads {
     }
     private static int[] build(){
         var tree=new int[W*H];Arrays.fill(tree,-1);
-        try(var in=ReliefRoads.class.getResourceAsStream("/data/blacklight/city/relief_roads.bin")){
-            byte[] roads=in.readAllBytes();if(roads.length!=tree.length)throw new IllegalStateException("Futian road dimensions");
-            var queue=new ArrayDeque<Integer>();
-            for(int i=0;i<roads.length;i++)if(roads[i]!=0&&(i%W==0||i%W==W-1||i/W==0||i/W==H-1)){tree[i]=i;queue.add(i);}
-            while(!queue.isEmpty()){
-                int p=queue.remove();for(int n:new int[]{p-1,p+1,p-W,p+W})if(n>=0&&n<tree.length&&Math.abs(n%W-p%W)<=1&&roads[n]!=0&&tree[n]<0){tree[n]=p;queue.add(n);}
-            }
-        }catch(java.io.IOException e){throw new IllegalStateException(e);}return tree;
+        byte[] roads=bakedRoads;
+        var queue=new ArrayDeque<Integer>();
+        for(int i=0;i<roads.length;i++)if(roads[i]!=0&&(i%W==0||i%W==W-1||i/W==0||i/W==H-1)){tree[i]=i;queue.add(i);}
+        while(!queue.isEmpty()){
+            int p=queue.remove();for(int n:new int[]{p-1,p+1,p-W,p+W})if(n>=0&&n<tree.length&&Math.abs(n%W-p%W)<=1&&roads[n]!=0&&tree[n]<0){tree[n]=p;queue.add(n);}
+        }
+        return tree;
     }
     private static int nearest(BlockPos post){
         // A body occupying an edge street can stand just outside the baked rectangle.

@@ -17,12 +17,16 @@ public abstract class PrototypeChaseCameraMixin {
             boolean reverse,float partial,Operation<Void> original) {
         boolean cinematic=com.codex.blacklight.client.camera.HydraCinematicCamera.update();
         boolean tactical=ClientSwarmCommands.tactical();
-        original.call(level,entity,tactical||cinematic||detached,tactical||cinematic?false:reverse,partial);
+        boolean executing=com.codex.blacklight.client.camera.GoddessExecutionCamera.update(entity);
+        boolean preserveUserOrbit=executing && com.codex.blacklight.client.camera.GoddessExecutionCamera.finalHead();
+        original.call(level,entity,tactical||cinematic||executing||detached,tactical||cinematic||executing&&!preserveUserOrbit?false:reverse,partial);
         if(tactical){ClientSwarmCommands.placeCamera((Camera)(Object)this,partial);return;}
+        if(executing){com.codex.blacklight.client.camera.GoddessExecutionCamera.apply((Camera)(Object)this,partial);return;}
         if(cinematic){com.codex.blacklight.client.camera.HydraCinematicCamera.apply((Camera)(Object)this);return;}
         if(com.codex.blacklight.client.vehicle.VehicleCamera.apply((Camera)(Object)this,partial))return;
         PrototypeChaseCamera.apply((Camera)(Object)this,partial);
         com.codex.blacklight.client.ClientBiomass.camera((Camera)(Object)this,partial);
         com.codex.blacklight.client.BlockThrowCamera.apply((Camera)(Object)this,partial);
+        com.codex.blacklight.client.animation.GoddessPressurePose.eyes((Camera)(Object)this,partial);
     }
 }

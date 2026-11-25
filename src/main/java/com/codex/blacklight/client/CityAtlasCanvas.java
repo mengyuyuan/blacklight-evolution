@@ -79,10 +79,31 @@ final class CityAtlasCanvas {
     private int px(int at){return left+(int)Math.round((at-west)*scale);}
     private int pz(int at){return top+(int)Math.round((at-north)*scale);}
     private static String code(int x,int z){return x+" / "+z;}
-    Component title(){return depth==0?txt("citywide"):depth==1?txt("district",code(Math.floorDiv(sectorX,2),Math.floorDiv(sectorZ,2))):txt("sector",code(sectorX,sectorZ));}
+    private boolean lastFutian;
+    Component title(){
+        if(depth==0)return txt("citywide");
+        if(depth==1)return txt("district",code(Math.floorDiv(sectorX,2),Math.floorDiv(sectorZ,2)));
+        if(lastFutian){
+            var at=street!=null?street:sectorCenter();
+            var geo=com.codex.blacklight.city.FutianDistricts.at(at);
+            if(geo!=null)return com.codex.blacklight.city.FutianDistricts.name(geo).copy().append(" · ").append(code(sectorX,sectorZ));
+        }
+        return txt("sector",code(sectorX,sectorZ));
+    }
+    private static void drawDistrictPill(GuiGraphics g,Font f,String s,int bx,int by,int pw,int ph,float sc,int accent,boolean active){
+        g.fill(bx,by,bx+pw,by+ph,active?0xf024373c:0xd8162226);
+        g.fill(bx,by,bx+2,by+ph,accent);
+        if(active)g.renderOutline(bx,by,pw,ph,accent);
+        g.pose().pushPose();
+        g.pose().translate(bx+4,by+1+(ph-2-f.lineHeight*sc)*0.5f,0);
+        g.pose().scale(sc,sc,1f);
+        g.drawString(f,s,0,0,active?0xfffff6e8:INK,false);
+        g.pose().popPose();
+    }
     private boolean contains(int x,int z){return x*256<east&&z*256<south&&(x+1)*256>west&&(z+1)*256>north;}
     void draw(GuiGraphics g,Font f,int x,int y,int w,int h,CityFrontView board,int mouseX,int mouseY,boolean civil){
         CensusAtlas atlas=board.theater().atlas();
+        lastFutian=atlas.futian();
         var pl=Minecraft.getInstance().player;if(pl==null)return;
         int maxX=atlas.futian()?FutianMap.WIDTH:atlas.legacy()?512:Integer.MAX_VALUE,maxZ=atlas.futian()?FutianMap.DEPTH:atlas.legacy()?512:Integer.MAX_VALUE;
         if(atlas.futian())maxZ=1810;
@@ -110,9 +131,9 @@ final class CityAtlasCanvas {
             int sx=px(ix*256),sz=pz(iz*256),ex=px(Math.min(mapW,(ix+1)*256)),ez=pz(Math.min(mapH,(iz+1)*256));if(ex<vx||ez<vy||sx>=vx+vw||sz>=vy+vh)continue;
             var c=atlas.at(ix,iz);
             int tint=c==null||c.zone()<0?0xff9caaa5:RISKS[c.zone()];
-            g.fill(sx,sz,ex,ez,(tint&0xffffff)|(c==null?0x26000000:0x55000000));
-            g.renderOutline(sx,sz,ex-sx,ez-sz,0x9b97b6b0);
-            if(depth<2&&(ex-sx)>24&&(ez-sz)>13){
+            g.fill(sx,sz,ex,ez,(tint&0xffffff)|(c==null?0x22000000:0x4a000000));
+            g.renderOutline(sx,sz,ex-sx,ez-sz,atlas.futian()?0x3c97b6b0:0x9b97b6b0);
+            if(!atlas.futian()&&depth<2&&(ex-sx)>24&&(ez-sz)>13){
                 String tag=ix+"·"+iz;g.fill(sx+2,sz+2,sx+5+f.width(tag),sz+12,0xe3203031);
                 g.drawString(f,tag,sx+3,sz+3,c==null?MUTED:INK,false);}
             if(c!=null){
@@ -126,11 +147,61 @@ final class CityAtlasCanvas {
                 }
             }
         }
+        if(atlas.futian()){
+            for(int[] seg:com.codex.blacklight.city.FutianDistricts.boundarySegments()){
+                int x1=px(seg[0]),z1=pz(seg[1]),x2=px(seg[2]),z2=pz(seg[3]);
+                if(x2<vx||x1>=vx+vw||z2<vy||z1>=vy+vh)continue;
+                if(z1==z2)g.hLine(Math.max(vx,x1),Math.min(vx+vw-1,x2),z1,0xc8c7e0d4);
+                else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xc8c7e0d4);
+            }
+            if(depth<=1){
+                int mapPxW=Math.max(1,px(FutianMap.WIDTH)-px(0));
+                float lScale=depth==0?(mapPxW<220?0.54f:0.70f):0.85f;
+                var hovered=inPlot(mouseX,mouseY)?com.codex.blacklight.city.FutianDistricts.at(
+                        west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
+                var placed=new java.util.ArrayList<int[]>();
+                int ph=Math.max(7,Math.round(f.lineHeight*lScale)+2);
+                for(var d:com.codex.blacklight.city.FutianDistricts.all()){
+                    if(hovered!=null&&d.id()==hovered.id())continue;
+                    int lx=px(com.codex.blacklight.city.FutianDistricts.labelX(d.id()));
+                    int lz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(d.id()));
+                    if(!inPlot(lx,lz))continue;
+                    String s=com.codex.blacklight.city.FutianDistricts.name(d).getString();
+                    int pw=Math.round(f.width(s)*lScale)+6;
+                    int bx=Math.clamp(lx-pw/2,vx+2,Math.max(vx+2,vx+vw-pw-2));
+                    int chosenY=-1;
+                    int[] shifts={0,-(ph+2),ph+2,-(ph+2)*2,(ph+2)*2};
+                    for(int sh:shifts){
+                        int by=Math.clamp(lz-ph/2+sh,vy+2,Math.max(vy+2,vy+vh-ph-2));
+                        boolean hit=false;
+                        for(int[] box:placed){
+                            if(bx<box[2]+2&&bx+pw+2>box[0]&&by<box[3]+1&&by+ph+1>box[1]){hit=true;break;}
+                        }
+                        if(!hit){chosenY=by;break;}
+                    }
+                    if(chosenY<0)continue;
+                    placed.add(new int[]{bx,chosenY,bx+pw,chosenY+ph});
+                    drawDistrictPill(g,f,s,bx,chosenY,pw,ph,lScale,d.tint(),false);
+                }
+                if(hovered!=null){
+                    int lx=px(com.codex.blacklight.city.FutianDistricts.labelX(hovered.id()));
+                    int lz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(hovered.id()));
+                    if(inPlot(lx,lz)){
+                        float hs=Math.max(lScale,0.72f);
+                        String s=com.codex.blacklight.city.FutianDistricts.name(hovered).getString();
+                        int pw=Math.round(f.width(s)*hs)+6,hph=Math.max(8,Math.round(f.lineHeight*hs)+2);
+                        int bx=Math.clamp(lx-pw/2,vx+2,Math.max(vx+2,vx+vw-pw-2));
+                        int by=Math.clamp(lz-hph/2,vy+2,Math.max(vy+2,vy+vh-hph-2));
+                        drawDistrictPill(g,f,s,bx,by,pw,hph,hs,hovered.tint(),true);
+                    }
+                }
+            }
+        }
         if(atlas.futian()||atlas.legacy()){
             int sx=atlas.futian()?320:0,ex=atlas.futian()?1001:128,ez=atlas.futian()?1001:128;
             g.renderOutline(px(sx),pz(0),px(ex)-px(sx),pz(ez)-pz(0),0xff6ceacb);
         }
-        if(depth==0){
+        if(depth==0&&!atlas.futian()){
             for(int i=Math.floorDiv(west,512)*512;i<=east;i+=512)g.vLine(px(i),top,pz(south),INK);
             for(int i=Math.floorDiv(north,512)*512;i<=south;i+=512)g.hLine(left,px(east),pz(i),INK);
         }

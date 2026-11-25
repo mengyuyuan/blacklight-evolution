@@ -16,26 +16,74 @@ import org.joml.Matrix4f;
 public final class TargetLockHud {
     private record WorldFrame(Object level,long frame,Matrix4f view,Matrix4f projection,Vec3 camera,float partial) { }
     public record Marker(int targetId,float x,float y,boolean inFront,boolean onScreen,String cameraType) { }
+    private static net.minecraft.core.BlockPos den;
+    private static net.minecraft.client.multiplayer.ClientLevel denLevel;
+    private static long denExpires;
+
+    public static void greeneSignal(net.minecraft.core.BlockPos site) {
+        var level = Minecraft.getInstance().level;
+        if (level == null || level.dimension() != com.codex.blacklight.city.CityTravel.WORLD) return;
+        den = site;
+        denLevel = level;
+        denExpires = level.getGameTime() + 30;
+    }
+
+    private static void drawGreeneSignal(GuiGraphics g, Minecraft mc) {
+        if (den == null || denLevel != mc.level || mc.level.getGameTime() >= denExpires) {
+            den = null;
+            denLevel = null;
+            return;
+        }
+        if (mc.player.isSpectator()) return;
+        var at = Vec3.atCenterOf(den);
+        var clip = handTarget(at);
+        if (clip == null || !clip.isFinite()) return;
+        var bearing = WorldHudProjection.waypointBearing(clip);
+        long distance = Math.round(mc.player.getPosition(world.partial).distanceTo(at));
+        var label = net.minecraft.network.chat.Component.translatable("hud.blacklight.greene_signal",distance);
+        int margin = Math.min(g.guiWidth()/2, mc.font.width(label)/2 + 3);
+        int x = net.minecraft.util.Mth.clamp(Math.round((1+bearing.x)*g.guiWidth()*.5F),margin,g.guiWidth()-margin);
+        int y = net.minecraft.util.Mth.clamp(Math.round((1-bearing.y)*g.guiHeight()*.5F),8,g.guiHeight()-34);
+        for (int row = -4; row <= 4; row++) {
+            int edge = 4 - Math.abs(row);
+            g.fill(x-edge, y+row, x+edge+1, y+row+1, 0xD52E1722);
+            g.fill(x-edge, y+row, x-edge+1, y+row+1, 0xFFF39EAD);
+            g.fill(x+edge, y+row, x+edge+1, y+row+1, 0xFFF39EAD);
+        }
+        g.drawCenteredString(mc.font,label,x,y+7,0xFFF5D6DA);
+    }
     private static long frame;
     private static WorldFrame world;
     private static Marker marker;
     private static Object candidateLevel;
+    private static int quillRadius=-1;
+    private static final java.util.Map<Integer,com.codex.blacklight.entity.QuillOrgan> rootedHosts=new java.util.HashMap<>();
     private static int candidateTick=-100,readyCount;
     private static java.util.List<net.minecraft.world.entity.Mob> candidates=java.util.List.of();
     private TargetLockHud() { }
     public static Marker lastMarker(){return marker;}
     public static int readyMarkerCount(){return readyCount;}
-    @SubscribeEvent public static void begin(RenderFrameEvent.Pre event){frame++;marker=null;if(Minecraft.getInstance().level==null){world=null;candidateLevel=null;candidateTick=-100;candidates=java.util.List.of();}}
+    @SubscribeEvent public static void begin(RenderFrameEvent.Pre event){frame++;marker=null;if(Minecraft.getInstance().level==null){den=null;denLevel=null;world=null;candidateLevel=null;candidateTick=-100;candidates=java.util.List.of();rootedHosts.clear();quillRadius=-1;}}
     @SubscribeEvent public static void captureWorld(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
         var mc=Minecraft.getInstance();
         world=new WorldFrame(mc.level,frame,new Matrix4f(event.getModelViewMatrix()),new Matrix4f(event.getProjectionMatrix()),
                 event.getCamera().getPosition(),event.getPartialTick().getGameTimeDeltaPartialTick(false));
     }
+    /** Clip coordinates from the same world draw as this frame's first-person hand. */
+    public static org.joml.Vector4f handTarget(Vec3 at){
+        var w=world;
+        if(w==null||w.level!=Minecraft.getInstance().level||w.frame!=frame)return null;
+        var d=at.subtract(w.camera);
+        var p=new org.joml.Vector4f((float)d.x,(float)d.y,(float)d.z,1);
+        w.view.transform(p);
+        return w.projection.transform(p);
+    }
     @SubscribeEvent public static void render(RenderGuiEvent.Post event) {
         var mc=Minecraft.getInstance();var g=event.getGuiGraphics();
         readyCount=0;
         if(mc.player==null||mc.level==null||mc.options.hideGui)return;
+        drawGreeneSignal(g,mc);
         consumeMarkers(g,mc);
         squadMarks(g,mc);
         var dive=mc.player.getData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
@@ -47,11 +95,7 @@ public final class TargetLockHud {
         }
         if(!ClientTargetLock.active())return;
         var target=ClientTargetLock.entityTarget();
-        if(target==null){
-            String notice=ClientTargetLock.notice();
-            if(!notice.isBlank())panel(g,notice,g.guiWidth()/2,g.guiHeight()-54,0xFFFFCA77);
-            return;
-        }
+        if(target==null)return;
         String name=(ClientTargetLock.pending()?"锁定中 · ":"锁定 · ")+ClientTargetLock.selection(target).label();
         var captured=world;
         if(captured!=null&&captured.level==mc.level&&captured.frame==frame) {
@@ -67,9 +111,8 @@ public final class TargetLockHud {
         }
         String status=name+"  "+Math.round(Math.sqrt(ClientTargetLock.selection(target).distanceSquared(mc.player)))+"m"
                 +(marker==null||!marker.onScreen()?" · 目标在视野外":"");
-        if(target instanceof net.minecraft.world.entity.Mob mob&&ready(mc,mob))status+=" · "+net.minecraft.network.chat.Component.translatable("hud.blacklight.consume_ready_short",SkillBindings.label("key.blacklight.grab")).getString();
         var shown=mc.font.plainSubstrByWidth(status,182);int statusY=g.guiHeight()-108;
-        g.fill(4,statusY-4,12+Math.min(182,mc.font.width(shown)),statusY+12,0xA6090B10);
+        BlacklightUi.hud(g,4,statusY-4,12+Math.min(182,mc.font.width(shown)),statusY+12,BlacklightUi.RED);
         g.drawString(mc.font,shown,8,statusY,0xFFE8DDD6,false);
         if(target instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle){
             int w=72,x=8,y=statusY+13;
@@ -104,7 +147,10 @@ public final class TargetLockHud {
             var point=WorldHudProjection.project(f.view,f.projection,e.x,e.y,e.z,p.x,p.y,p.z,g.guiWidth(),g.guiHeight());
             if(!point.onScreen())continue;int x=Math.round(point.x()),y=Math.round(point.y());
             if(i>=0){visible++;if(focus!=null&&living.getBoundingBox().inflate(2).intersects(focus.getBoundingBox()))contact++;}
-            if(i<0&&ready(mc,living))x+=13;
+            boolean consumeReady=ready(mc,living);
+            boolean lockedTarget=ClientTargetLock.active()&&ClientTargetLock.entityTarget()==living;
+            if(i<0&&(consumeReady||lockedTarget)){x+=13;y-=6;}
+            else if(i>=0&&(consumeReady||lockedTarget)){y-=8;}
             int color=i<0?0xFFFF8068:0xFF8DE8C9;
             for(int k=-4;k<=4;k++){int yy=y-Math.abs(k);g.fill(x+k,yy-1,x+k+1,yy+3,0xBC161816);g.fill(x+k,yy,x+k+1,yy+2,color);}
             if(i<0)g.fill(x-1,y-9,x+2,y-5,color);
@@ -113,17 +159,32 @@ public final class TargetLockHud {
         int width=mc.font.width(label),left=(g.guiWidth()-width)/2,top=g.guiHeight()-60;
         g.fill(left-4,top-3,left+width+4,top+10,0xbe17282a);g.drawString(mc.font,label,left,top,0xffa5e1cb,false);
     }
-    private static boolean ready(Minecraft mc,net.minecraft.world.entity.Mob mob){return mob.isAlive()&&!mob.isRemoved()&&com.codex.blacklight.combat.ConsumeSystem.eligible(mob)&&com.codex.blacklight.combat.ConsumeSystem.healthReady(mc.player,mob);}
+    private static boolean ready(Minecraft mc,net.minecraft.world.entity.Mob mob){return mob.isAlive()&&!mob.isRemoved()&&com.codex.blacklight.combat.ConsumeSystem.eligible(mob)&&(com.codex.blacklight.power.BiomassSystem.active(mc.player)?com.codex.blacklight.power.BiomassSystem.healthReady(mc.player,mob):com.codex.blacklight.combat.ConsumeSystem.healthReady(mc.player,mob));}
     private static void consumeMarkers(GuiGraphics g,Minecraft mc){
         var state=mc.player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);var captured=world;
         if(mc.screen!=null||!state.isInfected()||!state.isPrototypeMode()||captured==null||captured.level!=mc.level||captured.frame!=frame)return;
-        if(candidateLevel!=mc.level||mc.player.tickCount-candidateTick>=10||mc.player.tickCount<candidateTick){
+        if (mc.crosshairPickEntity instanceof com.codex.blacklight.world.GreeneHost host
+                && host.stage() == com.codex.blacklight.world.GreeneHost.SPENT && ready(mc,host)
+                && com.codex.blacklight.world.GreeneHost.aimedForGrab(mc.player) == host) {
+            var hint = net.minecraft.network.chat.Component.translatable("hud.blacklight.grab_greene",
+                    net.minecraft.network.chat.Component.keybind("key.blacklight.grab"));
+            g.drawCenteredString(mc.font,hint,g.guiWidth()/2,g.guiHeight()/2+14,0xFFFFD4D4);
+        }
+        int radius=state.getActivePower()==com.codex.blacklight.power.PowerForm.BACKSPINES ? com.codex.blacklight.combat.QuillHarvest.harvestRange(state) : -1;
+        if(candidateLevel!=mc.level||quillRadius!=radius||mc.player.tickCount-candidateTick>=5||mc.player.tickCount<candidateTick){
             candidateLevel=mc.level;candidateTick=mc.player.tickCount;
-            candidates=mc.level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,mc.player.getBoundingBox().inflate(16),mob->ready(mc,mob)&&mc.player.hasLineOfSight(mob)).stream()
+            quillRadius=radius;rootedHosts.clear();
+            if(radius>=0){
+                for(var root:mc.level.getEntitiesOfClass(com.codex.blacklight.entity.QuillOrgan.class,mc.player.getBoundingBox().inflate(radius+4),
+                        q->q.phase()==com.codex.blacklight.entity.QuillOrgan.ROOT && q.actor()==mc.player.getId()))
+                    rootedHosts.put(root.hostId(),root);
+                candidates=rootedHosts.keySet().stream().map(id->mc.level.getEntity(id))
+                        .filter(net.minecraft.world.entity.Mob.class::isInstance).map(net.minecraft.world.entity.Mob.class::cast).toList();
+            } else candidates=mc.level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,mc.player.getBoundingBox().inflate(16),mob->ready(mc,mob)&&mc.player.hasLineOfSight(mob)).stream()
                     .sorted(java.util.Comparator.comparingDouble(mc.player::distanceToSqr)).limit(8).toList();
         }
         for(var mob:candidates){
-            if(!ready(mc,mob)||!mc.player.hasLineOfSight(mob)||mc.player.distanceToSqr(mob)>16*16)continue;
+            if(!ready(mc,mob)||(radius>=0 ? !canRecall(mc,mob) : !mc.player.hasLineOfSight(mob)||mc.player.distanceToSqr(mob)>16*16))continue;
             var p=mob.getPosition(captured.partial).add(0,mob.getBbHeight()+.35,0);var eye=captured.camera;
             var screen=WorldHudProjection.project(captured.view,captured.projection,eye.x,eye.y,eye.z,p.x,p.y,p.z,g.guiWidth(),g.guiHeight());
             if(!screen.onScreen())continue;readyCount++;int x=Math.round(screen.x()),y=Math.round(screen.y());
@@ -136,6 +197,12 @@ public final class TargetLockHud {
                 if(i%2==0)g.fill(x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
             }
         }
+    }
+    private static boolean canRecall(Minecraft mc,net.minecraft.world.entity.Mob mob){
+        var root=rootedHosts.get(mob.getId());
+        return root!=null && !root.isRemoved() && root.phase()==com.codex.blacklight.entity.QuillOrgan.ROOT
+                && !com.codex.blacklight.combat.QuillHarvest.protectedPet(mob)
+                && mc.player.distanceToSqr(mob)<=quillRadius*quillRadius && com.codex.blacklight.combat.CombatTargeting.damageable(mc.player,mob);
     }
     private static void brackets(GuiGraphics g,int x,int y,int color) {
         int r=9,l=5;

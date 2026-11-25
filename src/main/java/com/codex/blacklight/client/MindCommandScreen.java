@@ -30,7 +30,7 @@ public final class MindCommandScreen extends LiveCommandScreen {
     private java.util.Map<SwarmFieldGuide,java.util.Map<String,List<MindWeb.Node>>> guide=java.util.Map.of();
     private boolean counting;
     private int wingPage,rollScroll,rollMax;
-    private static final String[] SPECIAL={"blacklight_stalker","blacklight_spitter","spine_beast","blacklight_brute","lurker","choir_arbiter"};
+    private static final String[] SPECIAL={"blacklight_stalker","blacklight_spitter","spine_beast","blacklight_brute","lurker","choir_arbiter","reclaimer","relay_host","trail_seer"};
     private final Button[] peers=new Button[3];
     private final Button[] lenses=new Button[3];
     private int lens;
@@ -192,11 +192,12 @@ public final class MindCommandScreen extends LiveCommandScreen {
         if(catalog)drawSpecies(g);else if(counting){int x=left+8,y=top+74,limit=top+h-30;var s=web.strength();
             g.fill(x,y,x+graphW,limit,0xff301c23);var rows=new java.util.ArrayList<Component>();rows.add(txt("count_seen",s.seen()+(s.limited()?"+":"")));
             if(s.owned()>=0){rows.add(txt("count_owned",s.owned(),roster==null?"?":roster.members().size()));rows.add(txt("count_reserve",s.reserve(),s.away()));rows.add(txt("count_horde",String.format(Locale.ROOT,"%,d",s.horde())));rows.add(txt("count_ready",s.ready(),s.marching()));rows.add(txt("count_field",s.field(),s.wounded()));}
-            if(s.owned()>=0&&s.special().size()==12){
-                rows.add(txt("mixed_roll",s.special().subList(0,6).stream().mapToInt(Integer::intValue).sum(),s.special().get(5)));
-                rows.add(txt("mixed_loss",s.special().subList(6,12).stream().mapToInt(Integer::intValue).sum(),s.special().get(11)));
+            int kinds=SPECIAL.length;
+            if(s.owned()>=0&&s.special().size()==kinds*2){
+                rows.add(txt("mixed_roll",s.special().subList(0,kinds).stream().mapToInt(Integer::intValue).sum(),s.special().get(5)));
+                rows.add(txt("mixed_loss",s.special().subList(kinds,kinds*2).stream().mapToInt(Integer::intValue).sum(),s.special().get(kinds+5)));
             }
-            List<Integer> current=s.special(),lost=current.size()==12?current.subList(6,12):List.of();
+            List<Integer> current=s.special(),lost=current.size()==kinds*2?current.subList(kinds,kinds*2):List.of();
             if(wingPage>0&&wingPage<=web.wings().size()){
                 rows.clear();var wing=web.wings().get(wingPage-1);current=wing.types();lost=wing.fallen();
                 rows.add(txt("wing_roll",wingPage,shortId(wing.assignment()),txt("mandate_"+wing.order())));
@@ -205,7 +206,7 @@ public final class MindCommandScreen extends LiveCommandScreen {
                 if(wing.previous()!=null)rows.add(txt("former_chief",shortId(wing.previous())));
                 rows.add(txt("wing_strength",wing.ranks(),wing.lost()));
             }
-            if(s.owned()>=0&&lost.size()==6)for(int i=0;i<6;i++)rows.add(txt("strain_roll",Component.translatable("entity.blacklight."+SPECIAL[i]),current.get(i),lost.get(i)));
+            if(s.owned()>=0&&!lost.isEmpty()){int nRows=Math.min(kinds,Math.min(current.size(),lost.size()));for(int i=0;i<nRows;i++)rows.add(txt("strain_roll",Component.translatable("entity.blacklight."+SPECIAL[i]),current.get(i),lost.get(i)));}
             var lines=rows.stream().flatMap(r->font.split(r,graphW-14).stream()).toList();int dy=font.lineHeight+4;
             rollMax=Math.max(0,lines.size()*dy+7-(limit-y));rollScroll=Math.min(rollScroll,rollMax);
             g.enableScissor(x,y,x+graphW,limit);try{int yy=y+4-rollScroll;for(var line:lines){g.drawString(font,line,x+7,yy,BONE,false);yy+=dy;}}finally{g.disableScissor();}}

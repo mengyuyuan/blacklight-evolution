@@ -86,14 +86,14 @@ public final class SwarmUnits {
     }
 
     private static boolean recruitableSpecies(Mob mob) {
-        var tags=mob.getPersistentData();if(tags.hasUUID("BlacklightGreeneOwner")||tags.hasUUID("BlacklightHiveGuard")||tags.hasUUID("EncounterOwner")||isPlayerOwned(mob))return false;
+        var tags=mob.getPersistentData();if(tags.hasUUID("BlacklightGreeneOwner")||tags.hasUUID("GreeneMoltOwner")||tags.hasUUID("BlacklightHiveGuard")||tags.hasUUID("EncounterOwner")||isPlayerOwned(mob))return false;
         if (mob instanceof BlacklightInfectedHost host) {
             return !host.hasMultipartBody() && !host.devourerIdentity() && !host.hostData().getBoolean("Tamed")
                     && !host.hostData().getBoolean("SwarmProtectedSource") && !protectedType(host.getType())
                     && EntityType.byString(host.speciesId()).filter(SwarmUnits::protectedType).isEmpty();
         }
         if(mob instanceof com.codex.blacklight.entity.BlacklightHydra hydra)return hydra.freeWild();
-        if(mob instanceof com.codex.blacklight.entity.EncounterMob encounter)return encounter.kind().enabled()&&!encounter.kind().military;
+        if(mob instanceof com.codex.blacklight.entity.EncounterMob encounter)return encounter.kind().enabled()&&!encounter.kind().military&&!encounter.greeneOutbreak();
         if(mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter s)return !s.isBeingConsumed()&&s.heldId()<0;
         if(mob instanceof com.codex.blacklight.entity.BlacklightHive)return true;
         if (protectedSource(mob)) return false;

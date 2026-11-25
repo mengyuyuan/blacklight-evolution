@@ -94,7 +94,7 @@ final class SwarmReservePanel {
         button(add, "city", () -> show(Tab.CITY));
         button(add, "city_scout", () -> submit(Action.HORDE_VANGUARD, cityMap.selected().id()));
         button(add, "city_march", () -> submit(Action.HORDE_MARCH, cityMap.selected().id()));
-        button(add,"muster_custom",()->{var mc=net.minecraft.client.Minecraft.getInstance();mc.setScreen(new MusterScreen(mc.screen,cityMap.selected().id()));});
+        button(add,"muster_custom",()->{var mc=net.minecraft.client.Minecraft.getInstance();mc.setScreen(new MusterScreen(mc.screen,cityMap.selected().id(),state==null?null:state.horde()));});
         button(add,"city_half",()->submit(Action.HORDE_HALF,cityMap.selected().id()));
         button(add,"city_guard",()->submit(Action.HORDE_GUARD,null));
         button(add,"minds",()->{if(net.minecraft.client.Minecraft.getInstance().screen instanceof SwarmCommandScreen screen)screen.onClose();});
@@ -124,7 +124,7 @@ final class SwarmReservePanel {
         }
     }
     private void armyButtons(Consumer<Button> add){
-        for(var kind:java.util.List.of("patrol","strike"))button(add,"request_"+kind,()->net.minecraft.client.Minecraft.getInstance().player.connection.sendCommand("blacklightcity crisis support "+kind));
+        for(var kind:java.util.List.of("patrol","strike","gunship"))button(add,"request_"+kind,()->net.minecraft.client.Minecraft.getInstance().player.connection.sendCommand("blacklightcity crisis support "+kind));
         button(add,"pause_line",()->{var r=route();if(r!=null)submit(r.paused()?Action.ROUTE_RESUME:Action.ROUTE_PAUSE,r.id());});
         button(add,"move_line",()->submit(Action.ROUTE_MOVE_DEPOT,route().id()));
         button(add,"remove_stop",()->submit(Action.ROUTE_REMOVE_POST,cityMap.selected().id()));
@@ -376,15 +376,16 @@ final class SwarmReservePanel {
             if(desk==Desk.HIVE)place("minds",tabWidth,28,tabWidth-2,true);
             if(sheet==Sheet.HQ)formation.bind(post());
             controls.get("city_fit").setMessage(sheet==Sheet.WINGS?CommandDesk.txt("back_group"):label(sheet==Sheet.HQ?"home_unit":atlasPage()?"atlas_back":"city_fit"));
-            place("city_fit",0,height-25,Math.min(80,split/2),state!=null);
+            int fitBtnW=Math.min(96,Math.max(80,split/2));
+            place("city_fit",0,height-25,fitBtnW,state!=null);
             if(desk!=Desk.HIVE){
                 boolean atlas=desk!=Desk.ARMY;
                 controls.get("locate").setMessage(CommandDesk.txt(atlas?"open_post":"locate_sector"));
                 if(!atlas||desk==Desk.MILITARY_CITY&&atlasPage()&&sectorPost()!=null)place("locate",inner-tabWidth,28,tabWidth,atlas||cityMap.selected()!=null);
             }
             detailBottom=height-31;
-            if(sheet==Sheet.ATLAS){controls.get("expand_atlas").setMessage(CommandDesk.txt(full?"vis_split":"vis_expand"));place("expand_atlas",83,height-25,Math.min(split-85,87),true);if(!full){controls.get("survey_records").setMessage(CommandDesk.txt(atlasRecords?"vis_overview":"vis_records"));place("survey_records",inner-sidebar,height-25,sidebar,true);}}
-            if(sheet==Sheet.SOCIETY)place("civil_find",83,height-25,Math.min(96,split-83),atlasCanvas.hasAlerts(cityMap.board()));
+            if(sheet==Sheet.ATLAS){controls.get("expand_atlas").setMessage(CommandDesk.txt(full?"vis_split":"vis_expand"));int expandW=full?Math.min(118,inner-fitBtnW-5):Math.min(split-fitBtnW-5,108);place("expand_atlas",fitBtnW+3,height-25,expandW,true);if(!full){controls.get("survey_records").setMessage(CommandDesk.txt(atlasRecords?"vis_overview":"vis_records"));place("survey_records",inner-sidebar,height-25,sidebar,true);}}
+            if(sheet==Sheet.SOCIETY)place("civil_find",fitBtnW+3,height-25,Math.min(96,split-fitBtnW-3),atlasCanvas.hasAlerts(cityMap.board()));
             if(sheet==Sheet.SOCIETY&&desk==Desk.CITY&&cityMap.board().theater().atlas().lens()==com.codex.blacklight.network.CensusAtlas.Lens.PROTOTYPE){
                 int half=sidebar/2;place("next_trace",inner-sidebar,height-45,half-1,!cityMap.board().theater().traces().isEmpty());
                 place("trace_scout",inner-sidebar+half,height-45,half-1,atlasCanvas.scoutPoint()!=null&&pending==null);detailBottom=height-49;return;
@@ -439,7 +440,7 @@ final class SwarmReservePanel {
             if(sheet==Sheet.RADIO)return;
             var mark=cityMap.selected();var route=route();
              if(sheet==Sheet.WINGS){joint.bind(post()==null?null:post().id());var v=joint.selected(cityMap.board().theater());boolean free=post()!=null&&pending==null;
-                  if(post()!=null&&post().crisis()){if(post().grade()>=3){place("request_patrol",side,height-65,sidebar,free);place("request_strike",side,height-45,sidebar,free);}return;}
+                  if(post()!=null&&post().crisis()){if(post().grade()>=3){place("request_patrol",side,height-85,sidebar,free);place("request_strike",side,height-65,sidebar,free);place("request_gunship",side,height-45,sidebar,free&&post().watch());detailBottom=height-89;}return;}
                  if(v!=null){String key=v.fighter()?"hq_cover":"hq_air";controls.get(key).setMessage(CommandDesk.txt("dispatch_serial",v.id().toString().substring(0,8)));place(key,side,height-64,sidebar,free&&(v.status().equals("berth")||v.status().equals("shore"))&&v.pilot()!=null);}
                 place("hq_guns",side,height-44,sidebar,free);detailBottom=height-67;return;}
             if(sheet==Sheet.HQ){
@@ -449,7 +450,7 @@ final class SwarmReservePanel {
                            if(post.grade()>0||!key.equals("hq_auto"))place(key,side+i%2*half,height-62+i/2*19,half-1,pending==null);i++;
                      }
                         if(!post.crisis()&&post.grade()>0)place("hq_works",side,height-24,sidebar,pending==null);
-                      if(formation.editable()){int slot=Math.min(80,split/2)+3;place("refit",slot,height-25,Math.min(96,split-69-slot),pending==null);}
+                      if(formation.editable()){int slot=Math.min(96,Math.max(80,split/2))+3;place("refit",slot,height-25,Math.min(96,split-69-slot),pending==null);}
                       controls.get("muster_roll").setMessage(CommandDesk.txt(formation.peoplePage()?"roll_back":"roll_open"));place("muster_roll",split-67,height-25,67,true);
                      detailBottom=height-81;
                 }return;
@@ -485,7 +486,7 @@ final class SwarmReservePanel {
                      && cityMap.board().forces().stream().noneMatch(f->f.guarding()&&f.to().equals(state.horde().hatch())));
             place("city_scout",side,height-65,half-1,send);
              place("city_march",side+half,height-65,sidebar-half,send);
-              int fitWidth=Math.min(80,split/2);
+              int fitWidth=Math.min(96,Math.max(80,split/2));
               place("muster_custom",fitWidth+3,height-25,Math.min(split-fitWidth-3,108),send);
             detailBottom=height-89;
             }

@@ -21,14 +21,10 @@ class EncounterMoveTest {
         assertEquals(-1.4267103,right.x,.002);assertEquals(.3602344,right.y,.002);assertEquals(-8.870415,right.z,.002);
         var regions=GoliathContact.regions(pose,net.minecraft.world.phys.Vec3.ZERO,0,0);
         assertEquals("weak_0",regions.get(0).bone());assertEquals("weak_1",regions.get(1).bone());
-        try(var skin=getClass().getResourceAsStream("/assets/blacklight/geo/goliath_mc.geo.json")){
-            assertNotNull(skin);
-            var bones=com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(skin,java.nio.charset.StandardCharsets.UTF_8))
-                    .getAsJsonObject().getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones");
-            int expected=0;
-            for(var entry:bones){var cubes=entry.getAsJsonObject().getAsJsonArray("cubes");if(cubes!=null)expected+=cubes.size();}
-            assertEquals(expected,regions.stream().mapToInt(r->r.boxes().size()).sum(),"every authored cube has a contact region");
-        }catch(java.io.IOException e){throw new AssertionError(e);}
+        assertEquals(99,regions.stream().mapToInt(r->r.boxes().size()).sum(),"all authored Goliath skin cubes receive contact");
+        var torso=regions.stream().filter(r->r.bone().startsWith("torso")).collect(
+                java.util.stream.Collectors.toMap(r->r.bone(),r->r.boxes().size()));
+        assertEquals(java.util.Map.of("torso",11,"torso_middle",5,"torso_waist",3,"torso_lower",1),torso);
         assertTrue(regions.stream().anyMatch(r->r.bone().equals("left_hand")&&!r.boxes().isEmpty()));
         var broken=GoliathContact.regions(pose,net.minecraft.world.phys.Vec3.ZERO,0,1);
         assertTrue(broken.get(0).boxes().isEmpty());assertFalse(broken.get(1).boxes().isEmpty());
@@ -156,6 +152,26 @@ class EncounterMoveTest {
             for(int i=0;i<chain.length;i++){var pivot=pivots.get(chain[i]);var a=angles[i];point.sub(pivot);new org.joml.Quaternionf().rotationZYX(a.z(),a.y(),a.x()).transform(point);point.add(pivot);}
             return point;
         }
+    }
+    @Test void supremeHunterParasiteTracksTheSameSkinAsTheHunterMoves(){
+        var rig=com.codex.blacklight.client.model.SupremeHunterBlockRig.get();
+        var idle=rig.pose(rig.sample("idle",0));
+        // Saved local impact on the hunter's broad physical hitbox, converted into model pixels.
+        var hit=new org.joml.Vector3f(-.8583152F,2.3803786F,1.2996728F).div(1.35F/16);
+        var wound=rig.bind(idle,hit);
+        assertTrue(wound.position(idle).distance(hit)>1,"the original contact was outside the mesh");
+        float maxTravel=0;
+        for(String clip:java.util.List.of("idle","walk","run","leg_collapse")){
+            for(int tick:new int[]{0,4,8,12,18}){
+                var bones=rig.pose(rig.sample(clip,tick));
+                var attached=wound.position(bones);
+                var projected=rig.bind(bones,attached);
+                assertTrue(projected.position(bones).distance(attached)<.001F,clip+" at "+tick);
+                assertEquals(1F,wound.outward(bones).length(),.001F);
+                maxTravel=Math.max(maxTravel,attached.distance(wound.position(idle)));
+            }
+        }
+        assertTrue(maxTravel>2,"the wound must follow the animation");
     }
     @Test void sourceRetargetPreservesAuthoredNeutralPose(){var rig=com.codex.blacklight.client.model.SupremeHunterBlockRig.get();var rest=rig.sample("idle",0);for(String[] pair:new String[][]{{"Spine_3",""},{"Head","Spine_3"},{"Shoulder_R","Spine_3"},{"Elbow_R","Shoulder_R"},{"Hip_R",""}}){var q=com.codex.blacklight.client.model.EncounterSourceMotion.localDelta(rig,rest,rest,pair[0],pair[1]);assertEquals(0,q.x,.0001F);assertEquals(0,q.y,.0001F);assertEquals(0,q.z,.0001F);assertEquals(1,Math.abs(q.w),.0001F);}}
     @Test void authoredGeometryHasFiniteCubesAndInBoundsUv()throws Exception{

@@ -1,0 +1,26 @@
+{
+  "name": "Your Field Notes",
+  "category": "blacklight:route",
+  "sortnum": 31,
+  "icon": "minecraft:writable_book",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Use the manual to read. Sneak-use to open your field notes: your current objective, recorded destinations and recent discoveries or field feedback. You can also open the notes with /blacklightguide."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Lost your manual? Craft a replacement with one ordinary book and one rotten flesh in any arrangement. You can also enter /blacklightguide without the book to open your field notes and check this character's current lead."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Enter /wiki and click the link in chat to open the Blacklight Wiki. Articles list their game version. Check your field notes for your current objective."
+    },
+    {
+      "type": "patchouli:link",
+      "url": "https://prototype.qibusu.com/wiki",
+      "link_text": "Community wiki",
+      "text": "Reference for infection stages, colonies, hosts and configurable defaults."
+    }
+  ]
+}

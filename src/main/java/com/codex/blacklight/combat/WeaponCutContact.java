@@ -75,9 +75,25 @@ public final class WeaponCutContact {
     }
     private static double bodyScale(LivingEntity v){return !RagdollImpact.legacyBody(v)||v instanceof net.minecraft.world.entity.animal.Pig?1:v.getBbHeight()/1.95;}
 
+    public static final String WHIP_HOOK="whip-hook-rake";
+    public static final String WHIP_WAIST="whip-sweep-waist";
+    static boolean waistFinisher(WeaponMove move,LivingEntity victim){
+        if(move.uncharged()!=WeaponMove.WHIP_SWEEP || !victim.isDeadOrDying() ||
+                victim.isBaby() || !RagdollImpact.supportedBody(victim) || CombatTargeting.anchoredBody(victim))return false;
+        return RagdollImpact.legacyBody(victim) && !(victim instanceof net.minecraft.world.entity.animal.Pig)
+                || victim instanceof net.minecraft.world.entity.npc.AbstractVillager
+                || victim instanceof net.minecraft.world.entity.monster.AbstractIllager;
+    }
+    /** P1 hitreaction's horiz_01 preset. Damage has already been accepted for this receiver. */
+    static Report waistSection(LivingEntity victim,Report impact,Vec3 direction){
+        var hit=impact.contacts().get(0);
+        Vec3 point=victim.position().add(0,victim.getBbHeight()*.46,0);
+        var travel=hit.travel().lengthSqr()>.0009?hit.travel():direction;
+        return new Report(Kind.SLICE,List.of(new Contact(32,WHIP_WAIST,point,travel,new Vec3(0,1,0),hit.stroke(),List.of())));
+    }
     static Kind contactKind(WeaponMove move){
         return switch(move.uncharged()){
-            case WHIP_LASH, WHIP_RETURN, WHIP_COMBO_C -> Kind.BLUNT;
+            case WHIP_LASH, WHIP_COMBO_C -> Kind.BLUNT;
             case WHIP_LONGSHOT, WHIP_LUNGE -> Kind.PUNCTURE;
             default -> Kind.SLICE;
         };
@@ -87,6 +103,8 @@ public final class WeaponCutContact {
     public static Sweep sweep(ServerPlayer player,WeaponMove move,double from,double to,Vec3 oldFeet,float oldYaw,float yaw,WhipCurve whip){
         if(move.quake()||move.groundSpike()||!(move.form==PowerForm.CLAWS||move.form==PowerForm.BLADE||move.form==PowerForm.WHIPFIST))return Sweep.EMPTY;
         var geometry=new ArrayList<>(geometry(move.form));
+        boolean hook=move.uncharged()==WeaponMove.WHIP_RETURN || move.uncharged()==WeaponMove.WHIP_SWEEP;
+        if(hook)geometry.replaceAll(f->new Face(WHIP_HOOK+"/"+f.edge,f.bone,f.a,f.b,f.c,f.root,f.tip,f.profile,f.sharp));
         if(whip==null && (geometry.isEmpty() || MotionLibrary.find(move.id).isEmpty()))return Sweep.EMPTY;
         if(move.form==PowerForm.CLAWS||move.form==PowerForm.BLADE)geometry.addAll(bluntGeometry(move.form));
         Kind kind=contactKind(move);
@@ -94,6 +112,7 @@ public final class WeaponCutContact {
         var alphas=new TreeSet<Double>();for(int i=0;i<=8;i++)alphas.add(i/8.0);
         if(whip!=null&&to>from)for(var sample:whip.samples())if(sample.time()>from&&sample.time()<to)alphas.add((sample.time()-from)/(to-from));
         float pitch=whip==null?0:WhipCurveContact.aimPitch(player);
+        Vec3 tipTarget=whip==null?null:WhipCurveContact.straightTarget(player);
         var frames=new ArrayList<Frame>();
         for(double alpha:alphas){
             double time=from+(to-from)*alpha;
@@ -101,7 +120,7 @@ public final class WeaponCutContact {
             var triangles=new ArrayList<Triangle>();
             List<Vec3> lash=List.of();
             if(whip!=null){
-                var points=WhipCurveContact.worldPoints(whip,time,feet,facing,player,pitch);
+                var points=WhipCurveContact.worldPoints(whip,time,feet,facing,player,pitch,tipTarget);
                 var visible=WhipCurveContact.visiblePoints(points,player.level(),player);
                 lash=visible;
                 // A wall truncating the curve must not manufacture a cutting tip at the wall.
@@ -208,6 +227,40 @@ public final class WeaponCutContact {
             }
             return null;
         }
+        /** The cable can brush a shoulder well before its terminal passes that depth.
+         * Sample the contacted material point on consecutive world-space curves. */
+        Report lashStroke(ServerPlayer actor,LivingEntity victim,Vec3 previousPosition,double radius){
+            double scale=bodyScale(victim);
+            var surfaces=zones(victim);
+            boolean bodyLocal=RagdollImpact.legacyBody(victim);
+            for(int f=1;f<frames.size();f++){
+                var before=frames.get(f-1);var now=frames.get(f);
+                Vec3 origin=previousPosition.lerp(victim.position(),now.alpha());
+                float yaw=bodyLocal?net.minecraft.util.Mth.rotLerp((float)now.alpha(),victim.yBodyRotO,victim.yBodyRot):180F;
+                int count=Math.min(before.lash.size(),now.lash.size());
+                for(int i=count-1;i>0;i--){
+                    Vec3 a=now.lash.get(i-1),b=now.lash.get(i);
+                    Vec3 start=local(a,origin,yaw,scale),end=local(b,origin,yaw,scale);
+                    var segment=end.subtract(start);
+                    if(segment.lengthSqr()<1e-8)continue;
+                    Contact first=null;double nearest=Double.POSITIVE_INFINITY;
+                    for(var zone:surfaces){
+                        var cover=zone.box().inflate(radius/scale);
+                        Vec3 entry=cover.contains(start)?start:cover.clip(start,end).orElse(null);
+                        if(entry==null)continue;
+                        double u=entry.subtract(start).dot(segment)/segment.lengthSqr();
+                        if(u>=nearest)continue;
+                        Vec3 point=closest(entry,zone.box()).scale(scale).yRot((float)Math.toRadians(180-yaw)).add(origin);
+                        Vec3 old=before.lash.get(i-1).lerp(before.lash.get(i),u);
+                        Vec3 travel=a.lerp(b,u).subtract(old).scale(1/Math.max(.001,now.alpha()-before.alpha()));
+                        if(travel.lengthSqr()<.0009 || !CombatTargeting.clearRay(actor,actor.getEyePosition(),point))continue;
+                        nearest=u;first=new Contact(zone.bit(),"whip-cable",point,travel,Vec3.ZERO);
+                    }
+                    if(first!=null)return new Report(Kind.BLUNT,List.of(first));
+                }
+            }
+            return Report.NONE;
+        }
         public Kind kind(){return kind;}
         /** Receiver-local ribbon samples, including the exit after the last triangle contact. */
         public List<BladeSpan> path(String edge,LivingEntity victim,Vec3 previousPosition){
@@ -233,6 +286,8 @@ public final class WeaponCutContact {
             boolean generic=AnimatedHurtBody.of(victim)==null && !RagdollImpact.legacyBody(victim);
             var receiverZones=generic?List.of(new Zone(32,victim.getBoundingBox().move(victim.position().scale(-1)))):zones(victim);
             Map<Double,List<HydraContact.Region>> hydraPoses=new HashMap<>();
+            var open=GoliathLockPart.openOn(AnimatedHurtBody.of(victim));
+            Map<Double,List<HydraContact.Region>> weakPoses=new HashMap<>();
             for(int i=1;i<frames.size();i++){
                 Frame a=frames.get(i-1),b=frames.get(i);
                 if(a.faces().size()!=b.faces().size())continue;
@@ -249,9 +304,18 @@ public final class WeaponCutContact {
                         float facing=net.minecraft.util.Mth.rotLerp((float)alpha,victim.yBodyRotO,victim.yBodyRot);
                         Vec3 wa=first.a().lerp(last.a(),t),wb=first.b().lerp(last.b(),t),wc=first.c().lerp(last.c(),t);
                         if(victim instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()){
-                            String key="32:"+last.edge();if(found.containsKey(key))continue;
+                            String key="32:"+last.edge();
+                            var prior=found.get(key);
+                            if(prior!=null && (open==null || open.acceptsDamage(prior.receivingBone())))continue;
                             var regions=hydraPoses.computeIfAbsent(alpha,k->hydra.hurtRegions(k.floatValue()-1));
-                            var touch=HydraHurtContact.triangle(regions,wa,wb,wc,travel,com.codex.blacklight.infection.InfectedAttackStyle.TEAR);
+                            var style=com.codex.blacklight.infection.InfectedAttackStyle.TEAR;
+                            HydraHurtContact.Contact touch=null;
+                            if(open!=null){
+                                var weak=weakPoses.computeIfAbsent(alpha,k->regions.stream().filter(r->open.acceptsDamage(r.bone())).toList());
+                                touch=HydraHurtContact.triangle(weak,wa,wb,wc,travel,style);
+                                if(touch!=null&&!CombatTargeting.clearRay(attacker,attacker.getEyePosition(),touch.point()))touch=null;
+                            }
+                            if(touch==null&&prior==null)touch=HydraHurtContact.triangle(regions,wa,wb,wc,travel,style);
                             if(touch!=null&&CombatTargeting.clearRay(attacker,attacker.getEyePosition(),touch.point())){
                                 Vec3 edge=first.tip().lerp(last.tip(),t).subtract(first.root().lerp(last.root(),t));
                                 Vec3 normal=edge.cross(travel).normalize();
@@ -291,6 +355,49 @@ public final class WeaponCutContact {
         Vec3 p=local(hit,victim.position(),victim.yBodyRot,bodyScale(victim));
         for(var zone:zones(victim))if(zone.box().inflate(.06).contains(p))return new Report(Kind.SLICE,List.of(new Contact(zone.bit(),"item-edge",hit,player.getLookAngle().scale(.25),new Vec3(0,1,0))));
         return Report.NONE;
+    }
+    /** Only a body over the fist's confirmed floor contact can be pinned by a ground slam. */
+    static Report hammerPress(LivingEntity victim,Vec3 floor,double scale){
+        var body=victim.getBoundingBox();
+        var point=closest(floor,body);
+        double radius=.52*scale;
+        if(point.subtract(floor).horizontalDistanceSqr()>radius*radius
+                ||body.minY-floor.y>.24*scale || floor.y-body.minY>.30*scale)return Report.NONE;
+        Vec3 top=new Vec3(point.x,body.maxY,point.z);
+        double modelScale=bodyScale(victim);
+        Vec3 localTop=local(top,victim.position(),victim.yBodyRot,modelScale);
+        Zone best=null;
+        double nearest=Double.POSITIVE_INFINITY;
+        for(var zone:zones(victim)){
+            Vec3 surface=closest(localTop,zone.box());
+            double distance=surface.distanceToSqr(localTop);
+            if(distance<nearest){nearest=distance;best=zone;}
+        }
+        if(best==null)return Report.NONE;
+        Vec3 skin=closest(localTop,best.box()).scale(modelScale)
+                .yRot((float)Math.toRadians(180-victim.yBodyRot)).add(victim.position());
+        return new Report(Kind.BLUNT,List.of(new Contact(best.bit(),"hammer-floor-press",skin,new Vec3(0,-.55,0),new Vec3(0,1,0))));
+    }
+
+    /** A visible arm can lie outside the standing entity box. Trace the actual anatomical
+     * boxes first, then fall back to the general accepted-impact contact on a miss. */
+    static Report aimedBlunt(ServerPlayer player,LivingEntity victim,Vec3 direction){
+        if(!RagdollImpact.legacyBody(victim))return impact(player,victim,direction);
+        double scale=bodyScale(victim);
+        Vec3 eye=player.getEyePosition(),look=player.getLookAngle();
+        Vec3 from=local(eye,victim.position(),victim.yBodyRot,scale);
+        Vec3 to=local(eye.add(look.scale(4*AttackReach.scale(player))),victim.position(),victim.yBodyRot,scale);
+        Zone nearest=null;Vec3 surface=null;double distance=Double.POSITIVE_INFINITY;
+        for(var zone:zones(victim)){
+            Vec3 point=zone.box().clip(from,to).orElse(null);
+            if(point==null)continue;
+            double d=from.distanceToSqr(point);
+            if(d<distance){nearest=zone;surface=point;distance=d;}
+        }
+        if(nearest==null)return impact(player,victim,direction);
+        Vec3 at=surface.scale(scale).yRot((float)Math.toRadians(180-victim.yBodyRot)).add(victim.position());
+        Vec3 travel=(direction.lengthSqr()>.001?direction:look).normalize().scale(.25);
+        return new Report(Kind.BLUNT,List.of(new Contact(nearest.bit(),"body-strike",at,travel,Vec3.ZERO)));
     }
     /** Accepted blunt contact gets a local wound, but can never authorize a slice. */
     public static Report impact(ServerPlayer player,LivingEntity victim,Vec3 direction){

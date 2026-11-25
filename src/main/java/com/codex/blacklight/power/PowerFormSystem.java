@@ -1,5 +1,6 @@
 package com.codex.blacklight.power;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.combat.ClawCombatState;
 import com.codex.blacklight.registry.ModAttachments;
 import net.minecraft.network.chat.Component;
@@ -7,7 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Selection is server-authoritative; unavailable and busy forms cannot be selected by packets. */
 public final class PowerFormSystem {
-    private static final PowerForm[] FORMS = {PowerForm.NONE, PowerForm.CLAWS, PowerForm.HAMMERFISTS, PowerForm.BLADE, PowerForm.WHIPFIST,PowerForm.MUSCLE_MASS};
+    private static final PowerForm[] FORMS = {PowerForm.NONE, PowerForm.CLAWS, PowerForm.HAMMERFISTS, PowerForm.BLADE, PowerForm.WHIPFIST,PowerForm.MUSCLE_MASS,PowerForm.BACKSPINES};
     private PowerFormSystem() {}
     public static boolean supported(PowerForm form) {
         if(form==PowerForm.BIOMASS||UtilityPowerSystem.supported(form))return true;
@@ -30,7 +31,8 @@ public final class PowerFormSystem {
                 : combat.action()!=ClawCombatState.Action.IDLE || !combat.canToggleTransform(player.tickCount))return false;
         // Validate the requested form before touching the current attack.
         if (form != PowerForm.NONE && !state.hasUnlocked(form) && !(purchase && state.buy(form))) {
-            player.displayClientMessage(Component.translatable("message.blacklight.form_locked", Component.translatable("power.blacklight." + form.id()), form.epCost()), true);
+            if(form==PowerForm.GAZE_VACUOLE){FieldNotes.record(player, Component.translatable("message.blacklight.gaze_source"));return false;}
+            FieldNotes.record(player, Component.translatable("message.blacklight.form_locked", Component.translatable("power.blacklight." + form.id()), form.epCost()));
             return false;
         }
         if(weapon){
@@ -46,12 +48,17 @@ public final class PowerFormSystem {
         if(UtilityPowerSystem.supported(form))UtilityPowerSystem.toggle(player,form);
         else if (!state.activate(form)) return false;
         combat.markTransformToggled(player.tickCount);
-        if(weapon)com.codex.blacklight.registry.ModWeaponSounds.play(player,form,"morph",player.position(),.7F,1F);
+        if(weapon)playWeaponMorph(player,form,true);
         player.setData(ModAttachments.PLAYER_STATE, state); player.syncData(ModAttachments.PLAYER_STATE);
         String message = UtilityPowerSystem.supported(form) && !UtilityPowerSystem.active(player, form)
                 ? "message.blacklight.form_disabled" : "message.blacklight.form_selected";
-        player.displayClientMessage(Component.translatable(message, Component.translatable("power.blacklight." + form.id())), true);
+        FieldNotes.record(player, Component.translatable(message, Component.translatable("power.blacklight." + form.id())));
         return true;
+    }
+    public static void playWeaponMorph(ServerPlayer player, PowerForm form, boolean deploying) {
+        if(deploying && form==PowerForm.BACKSPINES)
+            com.codex.blacklight.animation.PlayerActions.get().playVisual(player,"spines_scapula_deploy",0);
+        com.codex.blacklight.registry.ModWeaponSounds.play(player,form,"morph",player.position(),.7F,1F);
     }
     public static void cycle(ServerPlayer player) {
         var state = player.getData(ModAttachments.PLAYER_STATE); int index = 0;

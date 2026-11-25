@@ -26,9 +26,11 @@ final class SurvivalNavigator {
     private final Method mostRecentControl;
     private final Method clearKeys;
     private Object lastGoal;
+    private BlockPos lastGoalPos;
     private BlockPos lastPosition;
     private int stationaryTicks;
     private int vanillaFallbackTicks;
+    private boolean huntMode;
 
     SurvivalNavigator() throws ReflectiveOperationException {
         var api = Class.forName("baritone.api.BaritoneAPI");
@@ -60,20 +62,35 @@ final class SurvivalNavigator {
         command.invoke(manager, "set avoidance true");
         command.invoke(manager, "set mobAvoidanceRadius 24");
         command.invoke(manager, "set mobAvoidanceCoefficient 12");
-        command.invoke(manager, "set allowPlace true");
-        command.invoke(manager, "set allowSprint false");
+        command.invoke(manager, "set allowPlace false");
+        command.invoke(manager, "set allowBreak false");
+        command.invoke(manager, "set allowSprint true");
         command.invoke(manager, "set renderPath false");
+    }
+
+    void setHuntMode(boolean on) throws ReflectiveOperationException {
+        if (huntMode == on) return;
+        huntMode = on;
+        command.invoke(manager, on ? "set avoidance false" : "set avoidance true");
+        command.invoke(manager, "set allowParkour false");
+    }
+
+    boolean isForcingRightClick() throws ReflectiveOperationException {
+        var inputType = Class.forName("baritone.api.utils.input.Input");
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        Object clickRight = Enum.valueOf((Class) inputType, "CLICK_RIGHT");
+        return (boolean) isInputForcedDown.invoke(inputs, clickRight);
     }
 
     boolean travel(BlockPos at, BlockPos current, net.minecraft.client.player.LocalPlayer player,
                    boolean chest, int tick) throws ReflectiveOperationException {
-        if(SurvivalJourney.openDoor(net.minecraft.client.Minecraft.getInstance(),tick)){
+        if(SurvivalJourney.openDoor(net.minecraft.client.Minecraft.getInstance(),tick,isForcingRightClick())){
             cancel();
             return true;
         }
         if(vanillaFallbackTicks>0){
             vanillaInput(player,at);
-            if(--vanillaFallbackTicks==0){clearKeys.invoke(inputs);lastGoal=null;}
+            if(--vanillaFallbackTicks==0){clearKeys.invoke(inputs);lastGoal=null;lastGoalPos=null;}
             return true;
         }
         if (tick % 20 != 0) return true;
@@ -82,20 +99,32 @@ final class SurvivalNavigator {
         if(lastPosition==null||chest&&!lastPosition.equals(current)
                 ||Math.abs(lastPosition.getX()-current.getX())+Math.abs(lastPosition.getZ()-current.getZ())>=3){lastPosition=current.immutable();stationaryTicks=0;}
         else stationaryTicks=Math.min(1200,stationaryTicks+20);
-        if(stationaryTicks>=1200){
+        int stallLimit=huntMode?300:1200;
+        if(stationaryTicks>=stallLimit){
             forceCancel.invoke(behavior);
             lastGoal=null;
+            lastGoalPos=null;
             stationaryTicks=0;
-            vanillaFallbackTicks=1200;
+            vanillaFallbackTicks=huntMode?160:1200;
             vanillaInput(player,at);
             return true;
         }
-        Object goal = chest
-                ? Class.forName("baritone.api.pathing.goals.GoalGetToBlock").getConstructor(BlockPos.class).newInstance(at)
-                : Class.forName("baritone.api.pathing.goals.GoalXZ").getConstructor(int.class, int.class).newInstance(at.getX(), at.getZ());
-        if (!goal.equals(lastGoal) || tick % 100 == 0 && (!(boolean) active.invoke(process)||!(boolean) isPathing.invoke(behavior))) {
+        Object pending = getInProgress.invoke(behavior);
+        boolean calculating = pending instanceof Optional<?> optional && optional.isPresent();
+        boolean running = (boolean) active.invoke(process) && ((boolean) isPathing.invoke(behavior) || calculating);
+        if (huntMode && running && lastGoalPos != null && lastGoalPos.distManhattan(at) <= 6) {
+            return true;
+        }
+        Object goal;
+        if (chest) {
+            goal = Class.forName("baritone.api.pathing.goals.GoalBlock").getConstructor(BlockPos.class).newInstance(at);
+        } else {
+            goal = Class.forName("baritone.api.pathing.goals.GoalXZ").getConstructor(int.class, int.class).newInstance(at.getX(), at.getZ());
+        }
+        if (!goal.equals(lastGoal) || tick % 100 == 0 && !running) {
             path.invoke(process, goal);
             lastGoal = goal;
+            lastGoalPos = at.immutable();
         }
         return true;
     }
@@ -148,12 +177,11 @@ final class SurvivalNavigator {
     }
 
     void cancel() throws ReflectiveOperationException {
-        vanillaFallbackTicks=0;stationaryTicks=0;lastPosition=null;
+        vanillaFallbackTicks=0;stationaryTicks=0;lastPosition=null;lastGoalPos=null;
         if (lastGoal != null) {
             command.invoke(manager, "cancel");
             lastGoal = null;
         }
-        var inputType=Class.forName("baritone.api.utils.input.Input");
         clearKeys.invoke(inputs);
     }
 }

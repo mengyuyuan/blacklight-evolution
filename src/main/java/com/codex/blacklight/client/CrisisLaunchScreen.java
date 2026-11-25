@@ -88,33 +88,47 @@ final class CrisisLaunchScreen extends CommandBoardScreen {
         g.hLine(right-17,right,top,0xffffb47e);g.vLine(right-1,top,top+17,0xffffb47e);
         CommandArt.ATLAS.draw(g,left+12,top+11,18,0xffffca91);
         g.drawString(font,getTitle(),left+36,top+14,0xfffff1de,false);
-        CommandDesk.clipped(g,font,label("live_board").getString(),left+panelWidth/2,top+15,panelWidth/2-67,0xffbbaea4);
+        String liveText=label("live_board").getString();
+        int liveLeft=left+46+font.width(getTitle()),liveRight=right-63;
+        int liveX=Math.max(liveLeft,liveRight-font.width(liveText));
+        CommandDesk.clipped(g,font,liveText,liveX,top+15,Math.max(0,liveRight-liveX),0xffbbaea4);
         g.hLine(left+10,right-10,top+33,0xff694941);
         int captionY=top+(compact()?54:60);
-        var caption=actual>=0&&actual<PRESETS.size()?label("stage_change",preset(PRESETS.get(actual)),preset(selected),Math.floorDiv(street.getX(),128),Math.floorDiv(street.getZ(),128)):label("story_or_sandbox");
+        var geo=street==null?null:com.codex.blacklight.city.FutianDistricts.at(street);
+        var caption=actual>=0&&actual<PRESETS.size()
+                ?(geo!=null
+                    ?label("stage_change_named",com.codex.blacklight.city.FutianDistricts.name(geo),preset(PRESETS.get(actual)),preset(selected))
+                    :label("stage_change",preset(PRESETS.get(actual)),preset(selected),Math.floorDiv(street.getX(),128),Math.floorDiv(street.getZ(),128)))
+                :label("story_or_sandbox");
         CommandDesk.clipped(g,font,caption.getString(),left+11,captionY,panelWidth-66,0xffffe8d0);
         var status=label("crisis_live");
         int statusWidth=font.width(status);
         g.fill(right-statusWidth-19,captionY+2,right-statusWidth-15,captionY+6,0xff91d39b);
         CommandDesk.clipped(g,font,status.getString(),right-statusWidth-11,captionY,statusWidth,0xffadd5ab);
         int y0=tileTop();
+        int[] stageTints={0xff7bc9a4,0xff7cb7db,0xffe4be68,0xffe89658,0xffe46b59,0xffdf424a};
         for(int row=0;row<2;row++)for(int col=0;col<3;col++){
+            int idx=row*3+col;
             int x=left+10+col*(cardWidth+4),y=y0+row*(cardHeight+5);
-            g.fill(x,y+cardHeight+1,x+cardWidth,y+cardHeight+2,row==0?0xff678477:0xff76504d);
+            g.fill(x,y+cardHeight+1,x+cardWidth,y+cardHeight+3,stageTints[idx]);
+            if(idx==actual){
+                g.fill(x+cardWidth-6,y+3,x+cardWidth-2,y+7,0xff91d39b);
+            }
         }
+        int selectedIndex=Math.max(0,PRESETS.indexOf(selected));
         int infoY=y0+2*cardHeight+18,infoBottom=bottom-30;
         if(infoY+13<infoBottom){
-            g.fill(left+10,infoY-4,right-10,infoBottom,0x8a1e282b);
-            g.fill(left+10,infoY-4,left+12,infoBottom,0xffd39d67);
+            g.fill(left+10,infoY-4,right-10,infoBottom,0xce1a2327);
+            g.fill(left+10,infoY-4,left+12,infoBottom,stageTints[selectedIndex]);
             var icon=selected.equals("outbreak")?CommandArt.HQ:selected.equals("militia")?CommandArt.PROTOTYPE:CommandArt.ATLAS;
-            icon.draw(g,left+17,infoY+1,19,selected.equals("outbreak")?0xffff685d:0xffaed6bd);
+            icon.draw(g,left+17,infoY+1,19,stageTints[selectedIndex]);
             g.drawString(font,preset(selected),left+42,infoY+2,0xffffead6,false);
             int yy=infoY+14,room=panelWidth-70;
             for(var line:font.split(label("description_"+selected),room)){
                 if(yy+font.lineHeight>infoBottom-2)break;
                 g.drawString(font,line,left+42,yy,0xffd0c5b8,false);yy+=font.lineHeight+1;
             }
-            g.drawString(font,"01",right-29,infoY+1,0xffbd9275,false);
+            g.drawString(font,"0"+(selectedIndex+1),right-29,infoY+1,stageTints[selectedIndex],false);
         }
         g.hLine(left+10,right-10,bottom-4,0xff67474a);
         CommandDesk.clipped(g,font,label("key_hint").getString(),left+13,bottom-16,panelWidth-28,0xffaaa298);

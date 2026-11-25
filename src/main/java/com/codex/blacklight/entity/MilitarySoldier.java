@@ -33,6 +33,13 @@ public abstract class MilitarySoldier extends Monster {
     public long radioStarted(){return entityData.get(RADIO_STARTED);}
     public void beginRadio(){entityData.set(RADIO_STARTED,level().getGameTime());entityData.set(PHASE,6);}
     public void cancelRadio(){entityData.set(RADIO_STARTED,-1L);}
+    @Override public void setTarget(@javax.annotation.Nullable LivingEntity target) {
+        if (target instanceof net.minecraft.server.level.ServerPlayer player && !com.codex.blacklight.world.FutianDispatch.allowsTarget(this,player)) target=null;
+        var previous = getTarget();
+        super.setTarget(target);
+        // Target-change listeners can veto or replace the requested contact.
+        if (!level().isClientSide && previous != getTarget() && radioStarted() >= 0) cancelRadio();
+    }
     private static final EntityDataAccessor<Long> HIT_STARTED=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.LONG);
     public long hitStarted(){return entityData.get(HIT_STARTED);}
     @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount){boolean hit=super.hurt(source,amount);if(hit){com.codex.blacklight.military.MilitaryTactics.hurt(this);if(!level().isClientSide&&isAlive()&&amount>0)entityData.set(HIT_STARTED,level().getGameTime());}return hit;}
@@ -190,8 +197,7 @@ public abstract class MilitarySoldier extends Monster {
         if(start.distanceToSqr(end)>28*28||!com.codex.blacklight.military.vehicle.VehicleDamageBridge.loaded(server,start,end))return false;
         var wall=server.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this));
         if(wall.getType()!=HitResult.Type.BLOCK||!wall.getBlockPos().equals(at))return false;
-        var hit=ProjectileUtil.getEntityHitResult(server,this,start,wall.getLocation(),new AABB(start,end).inflate(.3),
-                entity->FirearmsCombat.bulletCandidate(this,entity));
+        var hit=FirearmsCombat.firstBulletBody(server,this,start,wall.getLocation());
         if(hit!=null)return false;
         if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.nearest(server,this,null,start,wall.getLocation())!=null)return false;
         long now=server.getGameTime();var plan=MilitaryFireControl.plan(d,profile());int age=(int)Math.floorMod(now,plan.cycleTicks());
@@ -334,6 +340,7 @@ public abstract class MilitarySoldier extends Monster {
     }
     @Override public void readAdditionalSaveData(CompoundTag tag) {
         if(fireTeamGoal!=null)fireTeamGoal.interrupt();
+        cancelRadio();
         cover.clear();entityData.set(HIT_STARTED,-1L);
         super.readAdditionalSaveData(tag);
         entityData.set(CANOPY,tag.getBoolean("PilotCanopy"));
@@ -773,9 +780,7 @@ public abstract class MilitarySoldier extends Monster {
         // Source rifle LoF gates (startup315356/316044) must see the same
         // receiving bodies as the actual gun. LivingEntity-only picking misses
         // friendly aircraft and animated parts, wasting an otherwise safe burst.
-        // ProjectileUtil's existing part narrow phase preserves real skin gaps.
-        var hit=ProjectileUtil.getEntityHitResult(level(),this,start,end,new AABB(start,end).inflate(.3),
-                entity->FirearmsCombat.bulletCandidate(this,entity));
+        var hit=FirearmsCombat.firstBulletBody(server,this,start,end);
         // Match ordinary-bullet ordering: a farther protected chassis cannot
         // veto a nearer legitimate body that would already receive the shot.
         if(mechanical!=null&&(hit==null||mechanical.distance()<=start.distanceTo(hit.getLocation())+.001))

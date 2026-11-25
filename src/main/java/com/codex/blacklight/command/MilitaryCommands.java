@@ -192,6 +192,11 @@ public final class MilitaryCommands {
         }
         MilitaryOrganizationSystem.appointHighest(org,id);return id;
     }
+    private static Component formatMember(ServerLevel level,MilitaryOrganization org,UUID member){
+        if(member==null)return Component.literal("-");
+        var rank=level.getEntity(member) instanceof MilitarySoldier s?s.rank():org.rankOf(member);
+        return Component.translatable(rank.labelKey()).append(" (").append(member.toString()).append(")");
+    }
     private static int inspect(CommandContext<CommandSourceStack> c){
         var source=c.getSource();var id=resolve(c,"unit");if(id==null)return fail(source,"unit");
         var level=source.getLevel();var org=MilitaryOrganizationSystem.organization(level);var unit=org.unit(id).orElseThrow();var members=org.allMembers(id);
@@ -199,7 +204,25 @@ public final class MilitaryCommands {
         var acting=MilitaryFormationSystem.orderCommander(level,id);
         source.sendSuccess(()->Component.translatable("command.blacklight.military.inspect",unit.name(),Component.translatable(unit.faction().labelKey()),
                 Component.translatable(unit.type().labelKey()),members.size(),unit.capacity(),loaded,unit.children().size()),false);
-        source.sendSuccess(()->Component.translatable("command.blacklight.military.commander",String.valueOf(unit.commander()),acting.map(UUID::toString).orElse("-")),false);
+        source.sendSuccess(()->Component.translatable("command.blacklight.military.commander",
+                formatMember(level,org,unit.commander()),formatMember(level,org,acting.orElse(null))),false);
+        var counts=new java.util.EnumMap<MilitaryRank,Integer>(MilitaryRank.class);
+        for(var uuid:members){
+            var rank=level.getEntity(uuid) instanceof MilitarySoldier s?s.rank():org.rankOf(uuid);
+            counts.merge(rank,1,Integer::sum);
+        }
+        if(!counts.isEmpty()){
+            var breakdown=Component.empty();
+            var ranks=MilitaryRank.values();
+            boolean first=true;
+            for(int i=ranks.length-1;i>=0;i--){
+                Integer n=counts.get(ranks[i]);if(n==null||n<=0)continue;
+                if(!first)breakdown.append(", ");
+                first=false;
+                breakdown.append(Component.translatable(ranks[i].labelKey())).append(" ×").append(String.valueOf(n));
+            }
+            source.sendSuccess(()->Component.translatable("command.blacklight.military.ranks",breakdown),false);
+        }
         if(unit.parent()!=null)source.sendSuccess(()->Component.translatable("command.blacklight.military.parent",org.unit(unit.parent()).orElseThrow().name()),false);
         return Math.max(1,members.size());
     }

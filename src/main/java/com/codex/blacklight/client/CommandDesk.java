@@ -13,6 +13,22 @@ final class CommandDesk {
     static void clipped(GuiGraphics g,Font f,String s,int x,int y,int width,int color){
         if(width<3)return;g.drawString(f,f.width(s)>width?f.plainSubstrByWidth(s,Math.max(0,width-f.width("…")))+"…":s,x,y,color,false);
     }
+    static void fitted(GuiGraphics g,Font f,String s,int x,int y,int width,int color){
+        if(width<3)return;
+        int sw=f.width(s);
+        if(sw<=width){g.drawString(f,s,x,y,color,false);return;}
+        if(sw<=width*1.4f){
+            float sc=(float)width/sw;
+            float dy=(f.lineHeight*(1f-sc))*0.5f;
+            g.pose().pushPose();
+            g.pose().translate(x,y+dy,0);
+            g.pose().scale(sc,sc,1f);
+            g.drawString(f,s,0,0,color,false);
+            g.pose().popPose();
+            return;
+        }
+        clipped(g,f,s,x,y,width,color);
+    }
     static void shell(GuiGraphics g,Font f,int x,int y,int w,int h,int sidebar,SwarmReservePanel.Desk desk,com.codex.blacklight.network.CityFrontView board,ServiceStyle service){
         int right=x+w-10-sidebar;
         boolean army=desk==SwarmReservePanel.Desk.ARMY,hive=desk==SwarmReservePanel.Desk.HIVE;
@@ -44,8 +60,8 @@ final class CommandDesk {
             var total=army?txt("station_count",board.theater().posts().size()):hive?txt("operation_count",board.forces().size()):txt("survey_count",board.theater().atlas().cells().size());
             clipped(g,f,total.getString(),hx+8,y+11,x+w-hx-84,MUTED);
         }
-        g.fill(x+7,y+37,right-5,y+h-26,staff?0x452b4136:red?0x4b672c36:0x452c5360);
-        g.fill(right-2,y+37,x+w-7,y+h-26,service!=null?service.ink:staff?0x99233630:red?0x99421e29:0x99203b46);
+        g.fill(x+7,y+37,right-5,y+h-26,staff?0xcc1b2a24:red?0xcc33161e:0xcc1a3039);
+        g.fill(right-2,y+37,x+w-7,y+h-26,service!=null?service.ink:staff?0xef1b2a25:red?0xef321620:0xef192f38);
         g.fill(right-5,y+37,right-2,y+h-26,accent);
         int locatorX=x+10,locatorY=y+h-14;
         g.fill(locatorX,locatorY,locatorX+12,locatorY+2,accent);
@@ -60,6 +76,6 @@ final class CommandDesk {
     }
     static void title(GuiGraphics g,Font f,int x,int y,int w,Component title,int tint){
         g.fill(x,y,x+w,y+19,0xff30474a);g.fill(x,y+18,x+w,y+19,LINE);
-        clipped(g,f,title.getString(),x+24,y+5,w-48,tint);
+        fitted(g,f,title.getString(),x+8,y+5,w-16,tint);
     }
 }

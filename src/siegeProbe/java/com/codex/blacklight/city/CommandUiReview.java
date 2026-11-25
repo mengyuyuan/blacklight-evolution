@@ -40,6 +40,7 @@ final class CommandUiReview {
         var w=mc.getWindow();
         if(phase==0){
             verifyDesktop(mc);
+            mc.getSoundManager().updateSourceVolume(net.minecraft.sounds.SoundSource.MASTER,0.0F);
             mc.options.pauseOnLostFocus=false;
             if(w.isFullscreen())w.toggleFullScreen();
             GLFW.glfwSetWindowSize(w.getWindow(),1280,720);
@@ -151,8 +152,8 @@ final class CommandUiReview {
             if(!b.active||!b.visible)return false;click(mc,mc.screen,b.getMessage());phase=17;return false;
         }
         if(phase==17&&mc.screen!=null&&mc.screen.getClass().getSimpleName().equals("MusterScreen")){
-            var boxes=mc.screen.children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance).map(net.minecraft.client.gui.components.EditBox.class::cast).toList();if(boxes.size()!=7)throw new AssertionError("rank rows="+boxes.size());
-            for(int i:new int[]{0,1,6}){var b=boxes.get(i);mc.screen.mouseClicked(b.getX()+5,b.getY()+6,0);mc.screen.keyPressed(GLFW.GLFW_KEY_HOME,0,0);mc.screen.keyPressed(GLFW.GLFW_KEY_DELETE,0,0);mc.screen.charTyped(i==0?'7':'1',0);}
+            var boxes=mc.screen.children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance).map(net.minecraft.client.gui.components.EditBox.class::cast).toList();if(boxes.size()!=10)throw new AssertionError("rank rows="+boxes.size());
+            for(int i:new int[]{0,1,6,7}){var b=boxes.get(i);mc.screen.mouseClicked(b.getX()+5,b.getY()+6,0);mc.screen.keyPressed(GLFW.GLFW_KEY_HOME,0,0);mc.screen.keyPressed(GLFW.GLFW_KEY_DELETE,0,0);mc.screen.charTyped(i==0?'7':'1',0);}
             phase=18;return false;
         }
         if(phase==18&&frames%8==0){screenshot(mc,directory,"muster-original-mix");click(mc,mc.screen,Component.translatable("desk.blacklight.draft_send"));phase=19;return false;}
@@ -160,8 +161,8 @@ final class CommandUiReview {
             var server=mc.getSingleplayerServer();var id=mc.player.getUUID();
             if(!compositionRead){if(++checks>60)throw new AssertionError("sent draft not observed on server");
                 server.execute(()->{var p=server.getPlayerList().getPlayer(id);var a=MilitaryCampaignData.get(p.serverLevel()).hordes.get(id);var wing=a.ordered(target);
-                    compositionRead=wing!=null&&a.ready==503&&wing.marching==9&&wing.brood.march[0]==1&&wing.brood.march[5]==1&&java.util.Arrays.stream(wing.brood.march).sum()==2;});return false;}
-            sizes.add("mouseMuster=7 common + 1 stalker + 1 arbiter; original reserve=512 remaining=503; target="+target);
+                    compositionRead=wing!=null&&a.ready==502&&wing.marching==10&&wing.brood.march[0]==1&&wing.brood.march[5]==1&&wing.brood.march[6]==1&&java.util.Arrays.stream(wing.brood.march).sum()==3;});return false;}
+            sizes.add("mouseMuster=7 common + 1 stalker + 1 arbiter + 1 reclaimer; original reserve=512 remaining=502; target="+target);
             Files.write(directory.resolve("ui-review.txt"),sizes);
             Files.writeString(directory.resolve("siege-pass.txt"),"Three display sizes, sandbox entry, window restoration, End, pinned street and exact mouse-edited muster verified on server.");
             return true;

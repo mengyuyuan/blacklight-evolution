@@ -12,7 +12,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
 import java.util.function.Function;
-public final class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity> extends AnatomicalGeoRenderer<T> {
+public class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity> extends AnatomicalGeoRenderer<T> {
     private GoliathLockPart highlightedPart;
     private float greenePartial;
     private float greeneFlash(software.bernie.geckolib.cache.object.GeoBone bone){
@@ -34,6 +34,9 @@ public final class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity
     }
     public BlacklightCreatureRenderer(EntityRendererProvider.Context context,Function<T,String> asset){super(context,new BlacklightCreatureModel<>(asset));shadowRadius=.65F;}
     @Override public void renderCubesOfBone(PoseStack stack,software.bernie.geckolib.cache.object.GeoBone bone,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay,int color){
+        if (getAnimatable() instanceof com.codex.blacklight.entity.EncounterMob mob
+                && mob.kind()==com.codex.blacklight.entity.EncounterKind.GOLIATH
+                && GoliathLockPart.severed(bone.getName(), (mob.broken(0)?1:0) | (mob.broken(1)?2:0))) return;
         if(highlightedPart!=null && GoliathLockPart.forSkin(bone.getName())==highlightedPart){
             light=LightTexture.FULL_BRIGHT;
             overlay=net.minecraft.client.renderer.texture.OverlayTexture.pack(0,net.minecraft.client.renderer.texture.OverlayTexture.v(true));
@@ -43,6 +46,14 @@ public final class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity
         super.renderCubesOfBone(stack,bone,out,light,overlay,color);
     }
     @Override public void render(T entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light){
+        if(entity instanceof com.codex.blacklight.entity.EncounterMob greene && greene.plazaTruck().isPresent()){
+            var path=com.codex.blacklight.combat.PlazaLash.points(greene,partial);
+            if(path.length>1){
+                var origin=greene.getPosition(partial);
+                for(int i=0;i<path.length;i++) path[i]=path[i].subtract(origin);
+                BiomassGeometry.strand(stack,buffer.getBuffer(RenderType.entityCutoutNoCull(BiomassGeometry.TEXTURE)),light,path,.38,.09);
+            }
+        }
         var visual=entity.getData(ModAttachments.CONSUME_VISUAL);float progress=visual.progress(entity.level().getGameTime(),partial);
         var placement=com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(entity,partial);
         stack.pushPose();if(visual.active())stack.translate(placement.x,placement.y,placement.z);
@@ -65,11 +76,5 @@ public final class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity
                 &&mob.kind()==com.codex.blacklight.entity.EncounterKind.GOLIATH &&ClientTargetLock.entityTarget()==mob
                 ? ClientTargetLock.selection(mob).goliathPart() : null;
         try{if(progress<.995F)super.render(entity,yaw,partial,stack,fragments==null?buffer:fragments,light);if(fragments!=null)fragments.finish();}finally{highlightedPart=previousPart;stack.popPose();}
-        var owner=entity.level().getEntity(visual.consumerId());
-        if(owner!=null&&visual.active()){
-            var delta=owner.getPosition(partial).subtract(entity.getPosition(partial));
-            var out=buffer.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
-            ConsumedMobVisuals.whip(entity,stack,out,light,delta,ConsumedMobVisuals.tetherProgress(entity,partial));
-        }
     }
 }

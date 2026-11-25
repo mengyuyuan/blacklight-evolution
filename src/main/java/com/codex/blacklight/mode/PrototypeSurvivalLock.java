@@ -1,5 +1,10 @@
 package com.codex.blacklight.mode;
 
+import com.codex.blacklight.world.FieldNotes;
+import com.codex.blacklight.item.GreeneTissueItem;
+import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.world.BossSiteBlock;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -18,13 +23,31 @@ public final class PrototypeSurvivalLock {
     private PrototypeSurvivalLock() {
     }
 
-    /** Explicit placement tools keep ordinary use input while Prototype combat owns empty hands. */
+    /** Mission reports and placement tools retain their use action in Prototype mode. */
     public static boolean placementItem(Player player,net.minecraft.world.item.ItemStack stack){
-        return com.codex.blacklight.military.vehicle.VehicleRegistry.isVehicleTool(stack)
+        return stack.getItem() instanceof com.codex.blacklight.item.SurvivalManualItem
+                || stack.getItem() instanceof com.codex.blacklight.item.EncounterDossierItem
+                || com.codex.blacklight.military.vehicle.VehicleRegistry.isVehicleTool(stack)
                 ||player.isCreative()&&stack.getItem() instanceof net.minecraft.world.item.SpawnEggItem;
     }
     public static boolean holdingPlacementItem(Player player){
         return player!=null&&(placementItem(player,player.getMainHandItem())||placementItem(player,player.getOffhandItem()));
+    }
+
+    private static boolean usingTissue(Player player) {
+        return !player.isPassenger() && GreeneTissueItem.held(player) && !player.getData(ModAttachments.CONSUMING);
+    }
+
+    /** Allow the encounter console while prototype combat owns ordinary empty-hand use. */
+    public static boolean canOperateConsole(Player player, BlockPos pos) {
+        if(player==null || player.isSpectator() || player.isPassenger()) return false;
+        var state=player.level().getBlockState(pos);
+        if (state.getBlock() instanceof com.codex.blacklight.world.WeaveBlock || state.is(com.codex.blacklight.registry.ModBlocks.FIELD_POST.get())) return !player.getData(ModAttachments.CONSUMING);
+        if(!(state.getBlock() instanceof BossSiteBlock) || player.getData(ModAttachments.CONSUMING)) return false;
+        return (player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty())
+                || player.isHolding(com.codex.blacklight.registry.ModItems.CONTAINMENT_DECODER.get())
+                || player.isHolding(com.codex.blacklight.registry.ModItems.BLOODTOX_COMMAND_KEY.get())
+                || BossSiteBlock.hasPumpKey(player);
     }
 
     /** Disabling pickup leaves the dropped item intact; enabling it keeps vanilla ownership/delay rules. */
@@ -45,7 +68,12 @@ public final class PrototypeSurvivalLock {
 
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!isLocked(event.getEntity())) return;
+        if (!isLocked(event.getEntity()) || canOperateConsole(event.getEntity(),event.getPos())) return;
+        if (usingTissue(event.getEntity())) {
+            event.setCancellationResult(InteractionResult.PASS);
+            event.setCanceled(true);
+            return;
+        }
         if(!event.getEntity().isSpectator()&&holdingPlacementItem(event.getEntity())){
             if(!placementItem(event.getEntity(),event.getItemStack())){
                 // Vanilla tries the main hand first. Yield without using it so the offhand tool can run.
@@ -65,6 +93,13 @@ public final class PrototypeSurvivalLock {
 
     @SubscribeEvent
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+        if (isLocked(event.getEntity()) && usingTissue(event.getEntity())) {
+            if (!GreeneTissueItem.isTissue(event.getItemStack())) {
+                event.setCancellationResult(InteractionResult.PASS);
+                event.setCanceled(true);
+            }
+            return;
+        }
         if(isLocked(event.getEntity())&&!event.getEntity().isSpectator()&&holdingPlacementItem(event.getEntity())){
             if(!placementItem(event.getEntity(),event.getItemStack())){
                 event.setCancellationResult(InteractionResult.PASS);event.setCanceled(true);
@@ -90,6 +125,11 @@ public final class PrototypeSurvivalLock {
 
     @SubscribeEvent
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (isLocked(event.getEntity()) && usingTissue(event.getEntity())) {
+            event.setCancellationResult(InteractionResult.PASS);
+            event.setCanceled(true);
+            return;
+        }
         if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter)return;
         if(event.getItemStack().getItem() instanceof com.codex.blacklight.item.ParasiteSyringeItem)return;
         if (!isLocked(event.getEntity())) return;
@@ -100,6 +140,11 @@ public final class PrototypeSurvivalLock {
 
     @SubscribeEvent
     public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (isLocked(event.getEntity()) && usingTissue(event.getEntity())) {
+            event.setCancellationResult(InteractionResult.PASS);
+            event.setCanceled(true);
+            return;
+        }
         if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter)return;
         if(event.getItemStack().getItem() instanceof com.codex.blacklight.item.ParasiteSyringeItem)return;
         if (!isLocked(event.getEntity())) return;
@@ -150,10 +195,6 @@ public final class PrototypeSurvivalLock {
         if (now - last < 20) return;
         LAST_CLIENT_NOTICE.put(player, now);
         Component message = Component.translatable("message.blacklight.survival_locked");
-        if (player.level().isClientSide()) {
-            player.displayClientMessage(message, true);
-        } else {
-            player.displayClientMessage(message, true);
-        }
+        FieldNotes.record(player, message);
     }
 }

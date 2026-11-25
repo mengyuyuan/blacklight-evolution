@@ -24,31 +24,121 @@ import net.minecraft.world.entity.HumanoidArm;
 public final class StandalonePlayerRendering {
     private static final Map<PlayerSkin.Model,BlacklightPlayerRenderer> RENDERERS=new EnumMap<>(PlayerSkin.Model.class);
     private StandalonePlayerRendering() { }
-    private record HandContext(AbstractClientPlayer player,BlacklightPlayerRenderer renderer,float partial) { }
+    private record HandContext(AbstractClientPlayer player,BlacklightPlayerRenderer renderer,float partial,HumanoidArm consumeArm,FirstPersonConsumeTendrils.Scene weave,boolean probeOnly) { }
     private static HandContext hands;
     public static boolean nativeHandPass(){return hands!=null;}
     public static boolean allowFirstPersonHands(boolean mountedVehicle){return !mountedVehicle;}
     @SubscribeEvent public static void hand(RenderHandEvent event) {
+        if(com.codex.blacklight.client.camera.GoddessExecutionCamera.active()){event.setCanceled(true);return;}
         var mc=net.minecraft.client.Minecraft.getInstance();var player=mc.player;
+        if(player!=null && com.codex.blacklight.world.WeaveCell.channelOf(player)!=null) {
+            // The planted arms are rendered in world space with the station.
+            event.setCanceled(true);
+            return;
+        }
+        if(player!=null){
+            var action=player.getData(ModAttachments.PLAYER_ACTION);
+            double clock=com.codex.blacklight.animation.PlayerMotionController.actionTime(player,event.getPartialTick());
+            var pressure=com.codex.blacklight.client.animation.GoddessPressurePose.owner(player);
+            if(pressure!=null || action.clipId().startsWith("greene_mouth_") && action.active(clock)){
+                event.setCanceled(true);
+                if(event.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND){
+                    var renderer=RENDERERS.get(player.getSkin().model());
+                    var access=(com.codex.blacklight.mixin.client.NativeHandRendererAccess)mc.gameRenderer.itemInHandRenderer;
+                    hands=renderer==null?null:new HandContext(player,renderer,event.getPartialTick(),player.getMainArm(),null,false);
+                    try{
+                        for(var side:HumanoidArm.values()){
+                            var stack=event.getPoseStack();stack.pushPose();
+                            try{
+                                if(pressure==null)mouthHand(stack,side,action.clipId(),action.seconds(clock)*20);
+                                else if(pressure.goddess.attacks.struggle.holds())
+                                    com.codex.blacklight.client.animation.GoddessFatalActor.hand(stack,side,pressure.goddess.attacks.struggle,event.getPartialTick());
+                                else if(pressure.goddess.attacks.move()==com.codex.blacklight.combat.GoddessAttacks.Move.RUSH)
+                                    com.codex.blacklight.client.animation.GoddessThrowActor.hand(stack,side,pressure.goddess.attacks,event.getPartialTick());
+                                else pressureHand(stack,side,pressure.goddess.attacks.age(event.getPartialTick()),pressure.goddess.attacks.grounded());
+                                access.blacklight$renderPlayerArm(stack,event.getMultiBufferSource(),event.getPackedLight(),0,0,side);
+                            }finally{stack.popPose();}
+                        }
+                    }finally{hands=null;}
+                }
+                return;
+            }
+        }
         if(player==null||!allowFirstPersonHands(player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)||player.isScoping()||!player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())return;
         if(com.codex.blacklight.power.BiomassSystem.active(player)){event.setCanceled(true);return;}
+        if (com.codex.blacklight.item.GreeneTissueItem.isTissue(player.getItemInHand(event.getHand()))) return;
         var form=player.getData(ModAttachments.PLAYER_STATE).getActivePower();
         var morph=WeaponMorphTracker.sample(player,event.getPartialTick());
+        if(morph.shoulder()>.001F&&event.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND)
+            com.codex.blacklight.client.renderer.layer.BackspineRack.firstPerson(player,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),event.getPartialTick(),morph);
         boolean biological=com.codex.blacklight.client.animation.WeaponMorphTiming.weapon(form)||morph.visible(false)||morph.visible(true);
         boolean armored=UtilityPowerSystem.visualWeight(player,PowerForm.ARMOR,event.getPartialTick())>0;
         boolean shielded=UtilityPowerSystem.visualWeight(player,PowerForm.SHIELD,event.getPartialTick())>0;
-        if(!biological&&!armored&&!shielded)return;
+        var weave=event.getHand()==net.minecraft.world.InteractionHand.MAIN_HAND
+                ?FirstPersonConsumeTendrils.active(player,event.getPartialTick()):null;
+        if(!biological&&!armored&&!shielded&&weave==null)return;
         var renderer=RENDERERS.get(player.getSkin().model());if(renderer==null)return;
+        var access=(com.codex.blacklight.mixin.client.NativeHandRendererAccess)mc.gameRenderer.itemInHandRenderer;
+        if(!biological&&!armored&&weave!=null){
+            boolean bareMain=player.getMainHandItem().isEmpty(),freeOff=player.getOffhandItem().isEmpty()&&!shielded;
+            if(!bareMain&&!freeOff&&weave.envelope()<=.004F&&!shielded)return;
+            var arm=bareMain||!freeOff?player.getMainArm():player.getMainArm().getOpposite();
+            // With two held items, sample the vanilla grip without submitting another arm or hiding an item.
+            hands=new HandContext(player,renderer,event.getPartialTick(),arm,weave,!bareMain&&!freeOff);
+            try{drawVanillaArm(access,event,arm);}finally{hands=null;}
+            if(bareMain)event.setCanceled(true);
+            if(!shielded)return;
+            weave=null;
+        }
         if(event.getHand()==net.minecraft.world.InteractionHand.OFF_HAND){event.setCanceled(true);return;}
         if(biological||armored)event.setCanceled(true);
-        var access=(com.codex.blacklight.mixin.client.NativeHandRendererAccess)mc.gameRenderer.itemInHandRenderer;
-        hands=new HandContext(player,renderer,event.getPartialTick());
+        boolean drawLeft=armored||com.codex.blacklight.client.animation.WeaponMorphTiming.arm(form,true)||morph.visible(true);
+        var tetherArm=drawLeft?player.getMainArm():HumanoidArm.RIGHT;
+        hands=new HandContext(player,renderer,event.getPartialTick(),tetherArm,weave,false);
         try {
             if(biological||armored)drawVanillaArm(access,event,HumanoidArm.RIGHT);
-            if(armored||com.codex.blacklight.client.animation.WeaponMorphTiming.arm(form,true)||morph.visible(true))
+            if(drawLeft)
                 drawVanillaArm(access,event,HumanoidArm.LEFT);
             if(shielded)drawVanillaShield(access,event,renderer);
         }finally{hands=null;}
+    }
+    /** Advance one palm while the other bears weight, also for an unarmed first-person player. */
+    private static void mouthHand(com.mojang.blaze3d.vertex.PoseStack stack,HumanoidArm arm,String clip,float t){
+        boolean right=arm==HumanoidArm.RIGHT;
+        float sign=right?1:-1;
+        float lift,reach,roll;
+        if(clip.equals("greene_mouth_kick")){
+            float plant=beat(t,right?0:4,right?5:9),push=beat(t,9,17),clear=beat(t,18,26);
+            lift=(.32F+.18F*plant-.13F*push)*(1-clear);reach=(.16F+.15F*plant-.22F*push)*(1-clear);
+            roll=(sign*18+24*push)*(1-clear);
+        }else if(clip.equals("greene_mouth_slip")){
+            float claw=beat(t,right?0:3,right?4:8),drop=beat(t,right?6:10,18);
+            lift=.28F+claw*.15F-.62F*drop;reach=.18F+.19F*claw-.32F*drop;roll=sign*(15+18*claw-43*drop);
+        }else{
+            float grip=beat(t,right?2:6,right?12:16);
+            float tug=(float)Math.sin((t+(right?0:4))*.50);
+            lift=grip*(.28F+.105F*tug);reach=grip*(.15F+.09F*tug);roll=sign*grip*(15+9*tug);
+        }
+        stack.translate(-sign*.10F,lift,-reach);
+        stack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(roll));
+    }
+    private static void pressureHand(com.mojang.blaze3d.vertex.PoseStack stack,HumanoidArm side,float age,boolean grounded){
+        boolean right=side==HumanoidArm.RIGHT;
+        float sign=right?1:-1;
+        float brace=beat(age,right?28:32,right?34:39);
+        float fold=beat(age,38,51);
+        float release=1-beat(age,52,61);
+        float shock=beat(age,28,31)*(1-beat(age,32,39));
+        float effort=.018F*net.minecraft.util.Mth.sin(age*1.65F)*fold;
+        stack.translate(sign*(.08F*brace-.41F*fold)*release,
+                ((right?.37F:.23F)*brace-.13F*fold+effort)*release,
+                (-.26F*brace+.21F*fold)*release);
+        stack.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(release*(sign*(24*brace-47*fold)+(grounded?5:16)*shock)));
+        stack.mulPose(com.mojang.math.Axis.XP.rotationDegrees((-13*brace+22*fold)*release));
+    }
+    private static float beat(float t,float start,float end){
+        float u=net.minecraft.util.Mth.clamp((t-start)/(end-start),0,1);
+        return u*u*(3-2*u);
     }
     private static void drawVanillaArm(com.codex.blacklight.mixin.client.NativeHandRendererAccess access,RenderHandEvent event,HumanoidArm side) {
         var stack=event.getPoseStack();stack.pushPose();
@@ -89,8 +179,8 @@ public final class StandalonePlayerRendering {
         var morph=WeaponMorphTracker.sample(event.getPlayer(),current.partial());
         boolean covered=com.codex.blacklight.client.model.BlockArmorModel.get().covers(event.getPlayer(),left?"left_arm":"right_arm",current.partial());
         // Vanilla draws the remaining skin while liquid has not yet covered the arm.
-        if(covered||morph.coverage(left)>=.72F)event.setCanceled(true);
-        current.renderer().renderPoweredArm(event.getPlayer(),event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),current.partial(),event.getArm()==HumanoidArm.LEFT);
+        if(current.probeOnly()||covered||morph.coverage(left)>=.72F)event.setCanceled(true);
+        current.renderer().renderPoweredArm(event.getPlayer(),event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),current.partial(),left,current.consumeArm()==event.getArm()?current.weave():null,current.probeOnly());
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void player(RenderPlayerEvent.Pre event) {
@@ -116,13 +206,15 @@ public final class StandalonePlayerRendering {
             return;
         }
         var state=player.getData(ModAttachments.PLAYER_STATE);
-        boolean active=com.codex.blacklight.client.animation.HydraPlayerPose.visible(player)||state.isPrototypeMode()
+        boolean weaving=com.codex.blacklight.world.WeaveCell.channelOf(player)!=null;
+        boolean active=weaving || com.codex.blacklight.client.animation.BlacklightRenderPose.mouthStruggle(player,partial)
+                ||com.codex.blacklight.client.animation.HydraPlayerPose.visible(player)||state.isPrototypeMode()
                 ||UtilityPowerSystem.visualWeight(player,PowerForm.ARMOR,partial)>0
                 ||UtilityPowerSystem.visualWeight(player,PowerForm.SHIELD,partial)>0
                 ||player.getData(ModAttachments.CONSUME_VISUAL).active();
         if(!active)return;
         var renderer=RENDERERS.get(player.getSkin().model());if(renderer==null)return;
-        if(ysm){renderer.renderYsmAttachments(player,partial,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight());return;}
+        if(ysm && !weaving){renderer.renderYsmAttachments(player,partial,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight());return;}
         event.setCanceled(true);
         renderer.render(player,player.getYRot(),partial,event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight());
     }
@@ -135,7 +227,11 @@ public final class StandalonePlayerRendering {
             com.codex.blacklight.client.model.MercerArmorMesh.invalidate();
             com.codex.blacklight.client.compat.YsmAppearanceBridge.invalidate();
             RENDERERS.clear();
-            for(var skin:event.getSkins())RENDERERS.put(skin,new BlacklightPlayerRenderer(event.getContext(),skin==PlayerSkin.Model.SLIM));
+            for(var skin:event.getSkins()){
+                net.minecraft.client.renderer.entity.player.PlayerRenderer vanilla=event.getSkin(skin);
+                if(vanilla!=null)vanilla.addLayer(new com.codex.blacklight.client.renderer.layer.SymbioteLayer(vanilla));
+                RENDERERS.put(skin,new BlacklightPlayerRenderer(event.getContext(),skin==PlayerSkin.Model.SLIM));
+            }
         }
         @SubscribeEvent public static void entities(EntityRenderersEvent.RegisterRenderers event) {
             event.registerEntityRenderer(EntityType.ZOMBIE,InfectedZombieRenderer::new);

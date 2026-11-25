@@ -45,11 +45,14 @@ final class SourceActionCamera {
             }
             highWater=Math.max(highWater,clock.seconds);
             SourceCameraEvents.Event active=null;Values from=Values.NEUTRAL;
+            // For a standing chest strike, a source offset of zero targets the action,
+            // while the Minecraft entity origin is at the soles of the feet.
+            double pivotHeight=clock.key.equals("consume_normal_actor")?player.getBbHeight()*.64/player.getScale():0;
             for(var event:events) {
                 if(!event.kind().equals("punchinCamera")||event.start()>clock.seconds)continue;
-                from=active==null?entryValue(event.start()):sample(active,from,event.start());active=event;
+                from=active==null?entryValue(event.start()):sample(active,from,event.start(),pivotHeight);active=event;
             }
-            current=active==null?entryValue(clock.seconds):sample(active,from,clock.seconds);
+            current=active==null?entryValue(clock.seconds):sample(active,from,clock.seconds,pivotHeight);
             previous=clock;facing=clock.facing;leaving=current;exitTime=0;
         }
         shake.update(dt);return current;
@@ -58,8 +61,8 @@ final class SourceActionCamera {
         if(time<entryAt-.001)return Values.NEUTRAL;
         return entry.blend(Values.NEUTRAL,Math.clamp((time-entryAt)/Math.max(.001,entryOut),0,1));
     }
-    private static Values sample(SourceCameraEvents.Event e,Values from,double time) {
-        double age=time-e.start();var target=new Values(e.dolly(),e.zoom(),e.reAim()?1:0,e.offset());
+    private static Values sample(SourceCameraEvents.Event e,Values from,double time,double pivotHeight) {
+        double age=time-e.start();var target=new Values(e.dolly(),e.zoom(),e.reAim()?1:0,e.offset().add(0,pivotHeight,0));
         double in=inSeconds(e.inTime());
         if(age<in)return from.blend(target,ease(age/in));
         if(time<e.end()-e.outTime())return target;
@@ -86,9 +89,10 @@ final class SourceActionCamera {
         // Minecraft contact/landing events bridge to source common/light/medium/heavy presets.
         // Traversal starts have no matching source shake event, so they do not invent a pulse.
         int size=switch(payload.effect()) {
-            case LIGHT_LANDING,CLAW_HIT,BLADE_CUT,BLADE_RETURN -> 0;
+            case LIGHT_LANDING,CLAW_HIT,BLADE_CUT,BLADE_RETURN,BOSS_ARMOR,BOSS_HIT -> 0;
             case HEAVY_LANDING,CLAW_HEAVY,BLADE_HEAVY,GROUND_SPIKE,SPRINT_COLLISION -> 1;
-            case DEVASTATING_LANDING -> 2;
+            case BOSS_WEAK,BOSS_STRIKE -> 1;
+            case DEVASTATING_LANDING,BOSS_BREAK -> 2;
             default -> -1;
         };
         if(size>=0&&payload.intensity()>0)shake.request(size,size,player.position(),camera);
@@ -107,9 +111,12 @@ final class SourceActionCamera {
             if(victimTick!=tick) {
                 victimTick=tick;
                 cachedVictim=player.level().getEntitiesOfClass(LivingEntity.class,player.getBoundingBox().inflate(18),
-                        e->e.getData(ModAttachments.CONSUME_VISUAL).consumerId()==player.getId()).stream().findFirst().orElse(null);
+                        e->e.getData(ModAttachments.CONSUME_VISUAL).drivesActor(player.getId())).stream().findFirst().orElse(null);
             }
-            if(cachedVictim!=null&&!cachedVictim.isRemoved())return consumeClock(player,cachedVictim.getData(ModAttachments.CONSUME_VISUAL),partial);
+            if(cachedVictim!=null&&!cachedVictim.isRemoved()){
+                var scene=cachedVictim.getData(ModAttachments.CONSUME_VISUAL);
+                if(scene.drivesActor(player.getId()))return consumeClock(player,scene,partial);
+            }
         }
         var visual=player.getData(ModAttachments.WEAPON_VISUAL);var move=visual.spec();
         if(move==null)return null;

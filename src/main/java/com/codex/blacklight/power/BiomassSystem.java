@@ -1,7 +1,9 @@
 package com.codex.blacklight.power;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.combat.*;
 import com.codex.blacklight.entity.BiomassHusk;
+import com.codex.blacklight.world.GreeneHost;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.registry.ModEntities;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +23,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 /** Same player and inventory throughout. Only the server may claim/kill a victim or restore a body. */
 public final class BiomassSystem {
     private BiomassSystem(){}
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.entity.EntityType<?>> BOSSES=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("c","bosses"));
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.entity.EntityType<?>> FORGE_BOSSES=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("forge","bosses"));
+
     private record RejectedPrey(java.util.UUID target,long until){}
     private static final java.util.Map<ServerPlayer,RejectedPrey> REJECTED=new java.util.WeakHashMap<>();
     private static final java.util.Set<ServerPlayer> STARTING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -93,24 +98,24 @@ public final class BiomassSystem {
         var s=state(p);
         if(!s.active()||!p.isAlive()||p.isSpectator())return false;
         if(!s.recallable()){
-            p.displayClientMessage(Component.translatable(s.fatal()?"message.blacklight.biomass_need_prey":"message.blacklight.biomass_reforming"),true);
+            FieldNotes.record(p, Component.translatable(s.fatal()?"message.blacklight.biomass_need_prey":"message.blacklight.biomass_reforming"));
             return false;
         }
         BiomassHusk husk=null;
         try{var found=p.serverLevel().getEntity(java.util.UUID.fromString(s.shell()));if(found instanceof BiomassHusk h)husk=h;}catch(IllegalArgumentException ignored){}
         if(husk==null||!husk.isAlive()||husk.erupted()||!p.getUUID().equals(husk.owner())){
-            p.displayClientMessage(Component.translatable("message.blacklight.biomass_no_shell"),true);return false;
+            FieldNotes.record(p, Component.translatable("message.blacklight.biomass_no_shell"));return false;
         }
         Vec3 at=husk.position();
         if(!p.level().noCollision(p,new AABB(at.x-.3,at.y,at.z-.3,at.x+.3,at.y+1.8,at.z+.3))){
-            p.displayClientMessage(Component.translatable("message.blacklight.biomass_blocked_shell"),true);return false;
+            FieldNotes.record(p, Component.translatable("message.blacklight.biomass_blocked_shell"));return false;
         }
         // Removing the shell before publishing HUMAN avoids its automatic burst.
         // Clearing the transient claim immediately releases an unfinished victim.
         husk.discard();p.teleportTo(at.x,at.y,at.z);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
         var power=p.getData(ModAttachments.PLAYER_STATE);power.activate(PowerForm.byId(s.previousPower()));
         publish(p,BiomassState.EMPTY);p.syncData(ModAttachments.PLAYER_STATE);
-        p.displayClientMessage(Component.translatable("message.blacklight.biomass_recalled"),true);
+        FieldNotes.record(p, Component.translatable("message.blacklight.biomass_recalled"));
         return true;
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent e){
@@ -124,14 +129,26 @@ public final class BiomassSystem {
             if(p.level().getGameTime()>=rejected.until())REJECTED.remove(p);
             else if(rejected.target().equals(victim.getUUID()))return false;
         }
-        return !(victim instanceof BiomassHusk)&&ConsumeSystem.eligibleBiomass(victim)
-                // Death recovery must be possible without first fighting in a helpless form.
-                // Mature organs and protected bosses still retain their physical assimilation gate.
-                &&(state(p).active()&&state(p).fatal()?AssimilationSystem.ready(victim):ConsumeSystem.healthReady(p,victim))
+        return !(victim instanceof BiomassHusk) && (!(victim instanceof GreeneHost host) || host.stage()==GreeneHost.SPENT)
+                && ConsumeSystem.eligibleBiomass(victim)
+                && healthReady(p,victim)
                 &&(claimant(victim)==null||claimant(victim)==p)&&CombatTargeting.damageable(p,victim)
                 &&inContact(p,victim)
                 &&(CombatTargeting.multipart(victim)?CombatTargeting.visibleContact(p,victim,p.getBoundingBox().inflate(1.15,.65,1.15))
                     :CombatTargeting.visible(p,p.getEyePosition(),victim.getBoundingBox()));
+    }
+    public static boolean healthReady(Player player, Mob victim) {
+        if(ConsumeSystem.isGreeneShell(victim))return false;
+        if(victim instanceof GreeneHost host && host.stage()!=GreeneHost.SPENT)return false;
+        if(!AssimilationSystem.ready(victim))return false;
+        if(victim instanceof com.codex.blacklight.entity.EncounterMob boss&&boss.kind()==com.codex.blacklight.entity.EncounterKind.GOLIATH)return boss.goliathFinisherReady();
+        if(victim instanceof com.codex.blacklight.entity.BlacklightHunter hunter && hunter.parasite() && !hunter.parasiteLocked())return false;
+        if(victim instanceof com.codex.blacklight.entity.BlacklightSupremeHunter hunter && !hunter.consumable())return false;
+        float units=CombatScale.units(victim);
+        long rank=InfiniteEvolutionSystem.effectiveRank(player,EvolutionAttribute.BIOMASS_CONSUMPTION);
+        return ConsumeProgression.withinBiomassLimit(victim.getHealth()/units, victim.getMaxHealth()/units, rank,
+                ConsumeSequence.boss(victim) || victim.getType().is(BOSSES) || victim.getType().is(FORGE_BOSSES),
+                ConsumeProgression.healthLimit(ConsumeProgression.progress(player)));
     }
     private static boolean inContact(Player player,LivingEntity victim){
         var contact=player.getBoundingBox().inflate(1.15,.65,1.15);
@@ -140,10 +157,10 @@ public final class BiomassSystem {
     }
     /** A claim is transient and valid only while its live player is absorbing nearby. */
     public static Player claimant(Entity victim){
-        if(!(victim instanceof Mob))return null;
+        if(!(victim instanceof Mob mob)||!mob.isAlive()||mob.isRemoved())return null;
         for(var p:victim.level().players()){if(!com.codex.blacklight.registry.ModAttachments.available(p))continue;var s=state(p);
             if(p.isAlive()&&s.phase()==BiomassState.ABSORBING&&s.victim()==victim.getId()
-                    &&(inContact(p,(LivingEntity)victim)||p instanceof ServerPlayer server&&BiomassAttachment.attached(server,(Mob)victim)))return p;
+                    &&BiomassAttachment.claimInReach(p,mob))return p;
         }return null;
     }
     @SubscribeEvent public static void tick(PlayerTickEvent.Post e){
@@ -169,7 +186,7 @@ public final class BiomassSystem {
             int lifetime=BiomassEvolution.lifetime(p);
             if(lifetime>=0&&s.age()>=lifetime){
                 if(s.recallable()&&cancel(p))return;
-                p.displayClientMessage(Component.translatable("message.blacklight.biomass_expired"),true);
+                FieldNotes.record(p, Component.translatable("message.blacklight.biomass_expired"));
                 // Real damage/death events preserve other mods' resurrection and death vetoes.
                 p.hurt(p.damageSources().genericKill(),Float.MAX_VALUE);return;
             }
@@ -189,7 +206,7 @@ public final class BiomassSystem {
                 boolean claimed=p.server.getPlayerList().getPlayers().stream().anyMatch(other->other!=p&&other.level()==p.level()
                     &&state(other).phase()==BiomassState.ABSORBING&&state(other).victim()==target.getId());
                 if(!claimed&&now-s.changedAt()>=12){publish(p,s.absorb(target.getId(),now));
-                    p.displayClientMessage(Component.translatable("message.blacklight.biomass_contact",target.getDisplayName()),true);}
+                    FieldNotes.record(p, Component.translatable("message.blacklight.biomass_contact",target.getDisplayName()));}
             }
         }else if(s.phase()==BiomassState.ABSORBING){
             Entity entity=p.level().getEntity(s.victim());
@@ -198,24 +215,28 @@ public final class BiomassSystem {
             target.addEffect(new net.minecraft.world.effect.MobEffectInstance(com.codex.blacklight.registry.ModEffects.BIOMASS_CONTACT,8,0,false,true,true));
             if(now-s.changedAt()<ConsumeProgression.absorbTicks(p))return;
             BiomassReformation.prepare(p);
-            var consumeReward=AssimilationSystem.quote(p,target);
-            target.invulnerableTime=0;
-            // This is the completed consumption execution, not a normal attack.
-            // Spore's calamities explicitly permit >= 10000 execution hits past their cap.
-            float execution=(float)Math.min(Float.MAX_VALUE,Math.max(10000D,(double)target.getMaxHealth()*20));
-            boolean accepted=com.codex.blacklight.combat.ConsumeLastChance.execute(target,()->target.hurt(target.damageSources().playerAttack(p),execution));
-            // hurt/die dispatch synchronous external callbacks. The player may
-            // die, travel, recall or leave this form while the prey is dying.
-            // Do not overwrite that newer state with the old scene's full heal.
-            if(!p.isAlive()||p.isRemoved()||p.isSpectator()||p.level()!=target.level()||!state(p).equals(s))return;
-            // Respect invulnerability, region protections, death vetoes and resurrection mods.
-            if(!accepted||target.isAlive()||!((com.codex.blacklight.mixin.LivingDeathAccess)target).blacklight$deathAccepted()){
-                // Do not immediately reclaim the same immune target and starve other nearby prey.
-                REJECTED.put(p,new RejectedPrey(target.getUUID(),now+BiomassState.ABSORB_TICKS));
-                publish(p,s.crawl(now));return;
+            if(target instanceof GreeneHost host) {
+                if(!host.beginEscape(p)) { publish(p,s.crawl(now)); return; }
+                // The torn tissue is enough to reform. Greene herself remains alive and grants no identity.
+            } else {
+                var consumeReward=AssimilationSystem.quote(p,target);
+                // This is the completed consumption execution, not a normal attack.
+                // Spore's calamities explicitly permit >= 10000 execution hits past their cap.
+                float execution=(float)Math.min(Float.MAX_VALUE,Math.max(10000D,(double)target.getMaxHealth()*20));
+                boolean accepted=ConsumeSystem.executeConsumption(p,target,execution);
+                // hurt/die dispatch synchronous external callbacks. The player may
+                // die, travel, recall or leave this form while the prey is dying.
+                // Do not overwrite that newer state with the old scene's full heal.
+                if(!p.isAlive()||p.isRemoved()||p.isSpectator()||p.level()!=target.level()||!state(p).equals(s))return;
+                // Respect invulnerability, region protections, death vetoes and resurrection mods.
+                if(!accepted||target.isAlive()||!((com.codex.blacklight.mixin.LivingDeathAccess)target).blacklight$deathAccepted()){
+                    // Do not immediately reclaim the same immune target and starve other nearby prey.
+                    REJECTED.put(p,new RejectedPrey(target.getUUID(),now+BiomassState.ABSORB_TICKS));
+                    publish(p,s.crawl(now));return;
+                }
+                if(!AssimilationSystem.settle(p,target,consumeReward,false)){publish(p,s.crawl(now));return;}
+                target.setInvisible(true);
             }
-            if(!AssimilationSystem.settle(p,target,consumeReward,false)){publish(p,s.crawl(now));return;}
-            target.setInvisible(true);
             Vec3 destination=BiomassReformation.completionPosition(p,target.position());
             p.teleportTo(destination.x,destination.y,destination.z);
             p.setHealth(p.getMaxHealth());p.clearFire();p.invulnerableTime=40;
@@ -227,7 +248,7 @@ public final class BiomassSystem {
             p.teleportTo(room.x,room.y,room.z);
             var power=p.getData(ModAttachments.PLAYER_STATE);power.activate(PowerForm.byId(s.previousPower()));
             publish(p,BiomassState.EMPTY);p.syncData(ModAttachments.PLAYER_STATE);
-            p.displayClientMessage(Component.translatable("message.blacklight.biomass_restored"),true);
+            FieldNotes.record(p, Component.translatable("message.blacklight.biomass_restored"));
         }
     }
     private static Vec3 standingRoom(ServerPlayer p){

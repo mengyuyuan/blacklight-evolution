@@ -26,7 +26,7 @@ final class SurveyDisplay {
     void readiness(int soldiers,int guards,int food,int hungry){g.hLine(x,x+w-1,y,FAINT);int half=w/2;
         stat(x,half,CommandArt.HQ,t("vis_duty"),guards+" / "+soldiers,JADE);
         stat(x+half, w-half,CommandArt.SUPPLY,t("vis_stock"),food<0?"?":String.valueOf(food),hungry>0?AMBER:INK);y+=31;}
-    private void stat(int xx,int ww,CommandArt icon,String title,String value,int color){icon.draw(g,xx+2,y+7,14,color);label(title,xx+19,y+4,ww-20,SOFT);label(value,xx+19,y+17,ww-20,color);}
+    private void stat(int xx,int ww,CommandArt icon,String title,String value,int color){icon.draw(g,xx+1,y+8,11,color);fitted(g,f,title,xx+14,y+4,ww-15,SOFT);fitted(g,f,value,xx+14,y+17,ww-15,color);}
     void age(long age,int fresh){label(t("vis_fresh",fresh,age),x+2,y,w-3,MUTED);y+=14;}
     void activity(int[] values){int sum=java.util.Arrays.stream(values).sum();if(sum==0)return;
         int[] colors={0xffb6bbab,0xff75c8b4,0xff8db7c3,0xffddae63,0xffa4c79a,0xffcd9568,0xffd27d71,0xff9e9fc2};int n=0;

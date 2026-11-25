@@ -75,7 +75,7 @@ public final class DisguiseRenderer {
     public static void render(RenderPlayerEvent.Pre e){
         Player p=e.getEntity();if(RENDERING.contains(p))return;
         boolean disguised=DisguiseSystem.active(p);var morph=p.getData(ModAttachments.DISGUISE_MORPH);
-        boolean transition=morph.active(p.level().getGameTime());
+        boolean transition=DisguiseSystem.morphing(p);
         if(!disguised&&!transition){CACHE.remove(p);return;}
         Mob avatar=avatar(p);if(disguised&&avatar==null)return;
         e.setCanceled(true);var stack=e.getPoseStack();stack.pushPose();RENDERING.add(p);
@@ -83,7 +83,11 @@ public final class DisguiseRenderer {
             float progress=transition?morph.progress(p.level().getGameTime(),e.getPartialTick()):0;
             float weight=transition?(float)Math.sin(progress*Math.PI):0;
             stack.scale(1-.08F*weight,1-.04F*weight,1-.08F*weight);
-            if(disguised)renderAvatar(avatar,e);
+            if(disguised){
+                renderAvatar(avatar,e);
+                if(p instanceof net.minecraft.client.player.AbstractClientPlayer owner)
+                    ConsumeExteriorWrap.captureDisguise(owner,avatar,stack,e.getPartialTick());
+            }
             else if(p instanceof net.minecraft.client.player.AbstractClientPlayer cp)
                 e.getRenderer().render(cp,p.getYRot(),e.getPartialTick(),stack,e.getMultiBufferSource(),e.getPackedLight());
             if(weight>.02F)cover(p,avatar,stack,e.getMultiBufferSource(),e.getPackedLight(),progress,weight);

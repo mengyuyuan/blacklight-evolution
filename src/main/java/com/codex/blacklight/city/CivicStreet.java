@@ -25,7 +25,10 @@ final class CivicStreet {
     private final Set<UUID> moved=new HashSet<>();
     private final int[] inherited=new int[6];
     private BlockPos depot,lastCall;
+    private Direction.Axis cordonAxis=Direction.Axis.Z;
     private boolean ownsBar;
+    Direction.Axis cordonAxis(){return cordonAxis;}
+    void setCordonAxis(Direction.Axis axis){if(axis==Direction.Axis.X||axis==Direction.Axis.Z)cordonAxis=axis;}
     private long passed,turnedBack,delivered;
     private static final String DUTY="CrisisDuty";
     private static final String SERVICE="CivicService";
@@ -58,7 +61,8 @@ final class CivicStreet {
     void moved(UUID id){moved.add(id);volunteers.remove(id);}
     boolean localOfficer(Mob m){return officers.containsKey(m.getUUID())&&!dead.contains(m.getUUID())&&healthy(m);}
     boolean hearReport(Mob m,BlockPos seen){
-        if(!(m instanceof MilitarySoldier officer)||officers.getOrDefault(m.getUUID(),0)!=1
+        int kind=officers.getOrDefault(m.getUUID(),0);
+        if(!(m instanceof MilitarySoldier officer)||kind<1||kind>5
                 ||dead.contains(m.getUUID())||!officer.tacticsAvailable())return false;
         lastCall=seen;
         if(officer.getTarget()==null)officer.holdDistrictSlot(seen,false);
@@ -155,6 +159,8 @@ final class CivicStreet {
                     ?Component.translatable(TheaterArmy.Grade.values()[grade].key(type==5)):CrisisDistrict.label(type);
             m.setCustomName(label.copy().append(" · ").append(name(task)));m.setCustomNameVisible(true);
             if(m.getTarget()==null)m.holdDistrictSlot(post.south(),false);
+            else if(call&&type==5&&w.stage>=5&&w.observedThreats>=3&&m.tacticsAvailable()&&m.validTarget(m.getTarget())&&m.hasLineOfSight(m.getTarget()))
+                com.codex.blacklight.military.aircraft.HelicopterSupport.request(m);
         }
     }
     private TheaterArmy.Policy commandPost(ServerLevel level,CrisisDistrict.Ward ward,int service){
@@ -202,9 +208,16 @@ final class CivicStreet {
         for(var e:officers.entrySet())if(e.getValue()==2&&!dead.contains(e.getKey())&&l.getEntity(e.getKey()) instanceof MilitarySoldier m&&onCall(m)&&w.cordon.closerToCenterThan(m.position(),7)&&m.tacticsAvailable())return true;
         return false;
     }
-    // One street crossing, oriented along the Z axis. Actors may leave the restricted frontage.
-    static boolean crosses(BlockPos gate,Vec3 from,Vec3 to){
+    // Street crossing oriented along the road's travel axis (Z for north-south streets, X for east-west avenues).
+    static boolean crosses(BlockPos gate,Vec3 from,Vec3 to){return crosses(gate,Direction.Axis.Z,from,to);}
+    static boolean crosses(BlockPos gate,Direction.Axis axis,Vec3 from,Vec3 to){
         if(gate==null||Math.abs(from.y-gate.getY())>4)return false;
+        if(axis==Direction.Axis.X){
+            double line=gate.getX()+2.5,start=from.x-line,end=to.x-line;
+            if((start<0)==(end<0)||from.x==to.x)return false;
+            double z=from.z+(to.z-from.z)*(-start/(to.x-from.x));
+            return Math.abs(z-gate.getZ()-.5)<=5;
+        }
         double line=gate.getZ()+2.5,start=from.z-line,end=to.z-line;
         if((start<0)==(end<0)||from.z==to.z)return false;
         double x=from.x+(to.x-from.x)*(-start/(to.z-from.z));
@@ -246,19 +259,39 @@ final class CivicStreet {
         long center=w.center.asLong();
         int direction=tag.getInt("CivicDetourDirection");
         if(tag.contains("CivicDetour")&&tag.getLong("CivicDetour")==center&&direction!=0&&w.cordon!=null){
-            double line=w.cordon.getZ()+2.5;
-            if(w.stage<2||supply||(person.getZ()-line)*direction>=1||(goal.getZ()+.5-line)*direction<=0){
-                tag.remove("CivicDetourDirection");
+            if(cordonAxis==Direction.Axis.X){
+                double line=w.cordon.getX()+2.5;
+                if(w.stage<2||supply||(person.getX()-line)*direction>=1||(goal.getX()+.5-line)*direction<=0){
+                    tag.remove("CivicDetourDirection");
+                }else{
+                    int z=tag.getInt("CivicDetourX");
+                    int x=Math.abs(person.getZ()-z-.5)<2?w.cordon.getX()+2+6*direction:w.cordon.getX()+2-3*direction;
+                    return new BlockPos(x,w.cordon.getY(),z);
+                }
             }else{
-                int x=tag.getInt("CivicDetourX");
-                int z=Math.abs(person.getX()-x-.5)<2?w.cordon.getZ()+2+6*direction:w.cordon.getZ()+2-3*direction;
-                return new BlockPos(x,w.cordon.getY(),z);
+                double line=w.cordon.getZ()+2.5;
+                if(w.stage<2||supply||(person.getZ()-line)*direction>=1||(goal.getZ()+.5-line)*direction<=0){
+                    tag.remove("CivicDetourDirection");
+                }else{
+                    int x=tag.getInt("CivicDetourX");
+                    int z=Math.abs(person.getX()-x-.5)<2?w.cordon.getZ()+2+6*direction:w.cordon.getZ()+2-3*direction;
+                    return new BlockPos(x,w.cordon.getY(),z);
+                }
             }
         }
-        if(w.stage<2||!crosses(w.cordon,person.position(),goal.getBottomCenter()))return goal;
+        if(w.stage<2||!crosses(w.cordon,cordonAxis,person.position(),goal.getBottomCenter()))return goal;
         if(supply||w.stage==2&&Math.floorMod(l.getDayTime(),24000L)<12500){
             if(w.cordon.closerToCenterThan(person.position(),7))return inspect(l,w,person,supply)?goal:person.blockPosition();
+            if(cordonAxis==Direction.Axis.X)return w.cordon.offset(person.getX()<w.cordon.getX()+2.5?-1:5,0,0);
             return w.cordon.offset(0,0,person.getZ()<w.cordon.getZ()+2.5?-1:5);
+        }
+        if(cordonAxis==Direction.Axis.X){
+            int side=person.getZ()<w.cordon.getZ()+.5?-1:1;
+            int z=w.cordon.getZ()+9*side;
+            direction=person.getX()<w.cordon.getX()+2.5?1:-1;
+            tag.putLong("CivicDetour",center);tag.putInt("CivicDetourDirection",direction);tag.putInt("CivicDetourX",z);
+            turnedBack++;CrisisDistrict.get(l).setDirty();
+            return new BlockPos(w.cordon.getX()+2-3*direction,w.cordon.getY(),z);
         }
         int side=person.getX()<w.cordon.getX()+.5?-1:1;
         int x=w.cordon.getX()+9*side;
@@ -311,7 +344,9 @@ final class CivicStreet {
         if(slot==0){r.walk(CityResident.Activity.WORK,w.market.south(),1);}
         else if(slot==2&&depot!=null){
             r.walk(CityResident.Activity.WORK,depot.south(),1);
-            if(depot.closerToCenterThan(r.position(),3.5)&&DistrictOperations.stock(DistrictOperations.box(l,depot))<10)DistrictOperations.bake(l,depot);
+            var geo=FutianDistricts.at(depot);
+            int restockTarget=geo!=null&&geo.supplyHub()?14:10;
+            if(depot.closerToCenterThan(r.position(),3.5)&&DistrictOperations.stock(DistrictOperations.box(l,depot))<restockTarget)DistrictOperations.bake(l,depot);
         }else if(r.hungry()){r.walk(CityResident.Activity.QUEUE,w.market.south(2),1);}
         else if(Math.floorMod(l.getDayTime(),24000L)<9500){r.walk(CityResident.Activity.WORK,(slot%2==0&&depot!=null?depot:w.market).offset(slot%3-1,0,3),.95);}
         else r.walk(CityResident.Activity.MEET,w.market.south(3),.9);
@@ -321,9 +356,11 @@ final class CivicStreet {
     void signage(ServerLevel l,CrisisDistrict.Ward w){
         if(w.market!=null)sign(l,w.market,isOpen(l,w)?"open":"closed");
         if(w.cordon==null)return;
-        var at=w.cordon.east(3).south(2);
+        var at=cordonAxis==Direction.Axis.X?w.cordon.east(2).south(3):w.cordon.east(3).south(2);
         if(w.stage>=2&&!ownsBar&&l.isEmptyBlock(at)&&l.getBlockState(at.below()).isFaceSturdy(l,at.below(),Direction.UP)){
-            ownsBar=l.setBlockAndUpdate(at,Blocks.ACACIA_FENCE_GATE.defaultBlockState());
+            var gate=Blocks.ACACIA_FENCE_GATE.defaultBlockState();
+            if(cordonAxis==Direction.Axis.X)gate=gate.setValue(net.minecraft.world.level.block.FenceGateBlock.FACING,Direction.EAST);
+            ownsBar=l.setBlockAndUpdate(at,gate);
         }else if(w.stage<2&&ownsBar&&l.isPositionEntityTicking(at)){
             if(l.getBlockState(at).is(Blocks.ACACIA_FENCE_GATE))l.removeBlock(at,false);ownsBar=false;
         }
@@ -347,6 +384,7 @@ final class CivicStreet {
         putIds(n,"moved",moved);
         var staff=new CompoundTag();officers.forEach((id,kind)->staff.putInt(id.toString(),kind));n.put("staff",staff);
         n.putIntArray("inherited",inherited);if(depot!=null)n.putLong("depot",depot.asLong());if(lastCall!=null)n.putLong("call",lastCall.asLong());
+        n.putString("cordonAxis",cordonAxis.getName());
         n.putBoolean("ownsBar",ownsBar);n.putLong("passed",passed);n.putLong("turned",turnedBack);n.putLong("delivered",delivered);return n;
     }
     private static void putIds(CompoundTag n,String key,Collection<UUID> ids){var list=new ListTag();for(var id:ids)list.add(NbtUtils.createUUID(id));n.put(key,list);}
@@ -357,6 +395,7 @@ final class CivicStreet {
         var staff=n.getCompound("staff");for(var id:staff.getAllKeys())officers.put(UUID.fromString(id),staff.getInt(id));
         var old=n.getIntArray("inherited");for(int i=1;i<=5;i++)inherited[i]=old.length==6?old[i]:Math.clamp(oldIssued-(i-1)*2,0,2);
         if(n.contains("depot"))depot=BlockPos.of(n.getLong("depot"));if(n.contains("call"))lastCall=BlockPos.of(n.getLong("call"));
+        cordonAxis="x".equalsIgnoreCase(n.getString("cordonAxis"))?Direction.Axis.X:Direction.Axis.Z;
         passed=n.getLong("passed");turnedBack=n.getLong("turned");delivered=n.getLong("delivered");ownsBar=n.getBoolean("ownsBar");
     }
 }

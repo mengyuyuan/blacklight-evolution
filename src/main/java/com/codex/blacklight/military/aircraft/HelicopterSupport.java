@@ -12,21 +12,40 @@ import net.minecraft.world.phys.Vec3;
 public final class HelicopterSupport {
     public static boolean request(MilitarySoldier caller){
         if(!(caller.level() instanceof ServerLevel level)||caller.faction()!=MilitaryFaction.BLACKWATCH||!caller.tacticsAvailable())return false;
-        return request(caller,caller.position(),null);
+        var target=caller.getTarget();
+        boolean observed=target!=null && caller.validTarget(target) && caller.hasLineOfSight(target);
+        return request(caller,observed?target.position():caller.position(),observed?target:null);
     }
     public static boolean request(MilitaryUav scanner,net.minecraft.world.entity.LivingEntity target){
         if(scanner==null||!scanner.confirmedForSupport(target))return false;
         return request(scanner,target.position(),target);
+    }
+    public static boolean requestAt(ServerLevel level,net.minecraft.world.entity.Entity caller,Vec3 reference,net.minecraft.world.entity.LivingEntity observed){
+        if(level==null||caller==null||caller.level()!=level||reference==null)return false;
+        return request(caller,reference,observed);
+    }
+    public static UUID lastCraft(net.minecraft.world.entity.Entity caller){
+        if(caller==null)return null;
+        var tag=caller.getPersistentData();
+        return tag.hasUUID("AirSupportCraft")?tag.getUUID("AirSupportCraft"):null;
+    }
+    public static String lastResult(net.minecraft.world.entity.Entity caller){
+        return caller==null?"":caller.getPersistentData().getString("AirSupportLastResult");
     }
     private static boolean request(net.minecraft.world.entity.Entity caller,Vec3 reference,net.minecraft.world.entity.LivingEntity observed){
         if(!(caller.level() instanceof ServerLevel level))return false;
         long now=level.getGameTime();var tag=caller.getPersistentData();
         if(tag.getLong("AirSupportReady")>now)return false;
         tag.putLong("AirSupportReady",now+200);tag.putString("AirSupportLastResult","local_budget");
+        var airBox=new net.minecraft.world.phys.AABB(reference,reference).inflate(96);
+        var troopBox=new net.minecraft.world.phys.AABB(reference,reference).inflate(64);
         if(!level.getEntitiesOfClass(BlackwatchHelicopter.class,caller.getBoundingBox().inflate(96)).isEmpty()
-                ||level.getEntitiesOfClass(MilitarySoldier.class,caller.getBoundingBox().inflate(64)).size()>16)return false;
+                ||!level.getEntitiesOfClass(BlackwatchHelicopter.class,airBox).isEmpty()
+                ||level.getEntitiesOfClass(MilitarySoldier.class,caller.getBoundingBox().inflate(64)).size()>16
+                ||level.getEntitiesOfClass(MilitarySoldier.class,troopBox).size()>16)return false;
         var helicopter=ModEntities.BLACKWATCH_HELICOPTER.get().create(level);if(helicopter==null)return false;
         Vec3 landing=helicopter.deployment().findSite(reference);
+        if(landing==null && observed!=null && caller instanceof MilitarySoldier)landing=helicopter.deployment().findSite(caller.position());
         if(landing==null){tag.putString("AirSupportLastResult","no_supported_rappel_site");return false;}
         Vec3 origin=null;
         for(int distance:new int[]{40,32,24}){
@@ -52,7 +71,11 @@ public final class HelicopterSupport {
         }
         if(caller instanceof MilitaryUav scanner){
             if(!helicopter.combat().supportScan(scanner,observed)){rollback(helicopter,created);return false;}
-        }else helicopter.combat().supportCall((MilitarySoldier)caller);
+        }else if(caller instanceof MilitarySoldier soldier){
+            helicopter.combat().supportCall(soldier);
+        }else if(!helicopter.combat().supportCommand(observed)){
+            rollback(helicopter,created);return false;
+        }
         tag.putUUID("AirSupportCraft",helicopter.getUUID());tag.putLong("AirSupportReady",now+3600);tag.putString("AirSupportLastResult","dispatched");return true;
     }
     private static void rollback(BlackwatchHelicopter craft,List<MilitarySoldier> crew){crew.forEach(MilitarySoldier::discard);craft.discard();}

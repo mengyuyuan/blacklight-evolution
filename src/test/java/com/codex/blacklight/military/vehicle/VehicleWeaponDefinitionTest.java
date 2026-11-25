@@ -5,10 +5,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VehicleWeaponDefinitionTest {
-    @Test void explicitWeaponsMatchActualAmmoAndCooldownStorage(){
+    @Test void registeredWeaponsMatchTheFeedbackOrderAndChassisInventory(){
         assertEquals(java.util.List.of("autocannon","vehicle_rocket","tank_he","tank_ap","coaxial_machine_gun",
-                "helicopter_hellfire","helicopter_70mm","helicopter_30mm"),
-                VehicleWeaponDefinition.ALL.stream().map(w->w.weapon().id()).toList());
+                        "helicopter_hellfire","helicopter_70mm","helicopter_30mm"),
+                VehicleWeaponDefinition.ALL.stream().map(entry->entry.weapon().id()).toList());
         for(String chassis:new String[]{"apc","tank"})for(var stored:VehicleCatalog.loadDefault().require(chassis).weapons().values()){
             var runtime=VehicleWeaponDefinition.require(stored.id()).weapon();
             assertEquals(stored.ammunitionId(),runtime.ammoId());assertEquals(stored.cooldownTicks(),runtime.cooldownTicks());

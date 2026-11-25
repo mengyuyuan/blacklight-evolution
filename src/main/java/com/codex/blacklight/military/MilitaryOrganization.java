@@ -138,8 +138,10 @@ public final class MilitaryOrganization {
     private Optional<UUID> best(List<UUID> members) {
         return members.stream().min(Comparator.<UUID>comparingInt(id -> rankOf(id).ordinal()).reversed().thenComparing(Comparator.naturalOrder()));
     }
-    private MilitaryRank rankOf(UUID member) {
-        var unit = units.get(owners.get(member)); return unit == null ? MilitaryRank.PRIVATE : unit.members.getOrDefault(member, MilitaryRank.PRIVATE);
+    public MilitaryRank rankOf(UUID member) {
+        var owner = member == null ? null : owners.get(member);
+        var unit = owner == null ? null : units.get(owner);
+        return unit == null ? MilitaryRank.PRIVATE : unit.members.getOrDefault(member, MilitaryRank.PRIVATE);
     }
     private void repairCommanders(UUID start) {
         for (var id : ancestors(start)) {

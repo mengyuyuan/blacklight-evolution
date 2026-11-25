@@ -162,4 +162,40 @@ public final class MilitaryOrganizationGameTest {
             otherOrg.removeUnit(unit);h.succeed();
         });
     }
+    @GameTest(template="blackwatch_facility_arena",batch="militaryOrganization",timeoutTicks=150)
+    public static void soldierChunkUnloadAndNbtReloadPreservesRosterIdentityAndRank(GameTestHelper h){
+        arena(h);var troops=troops(h,2,true);var lieutenant=troops.get(0);lieutenant.setRank(MilitaryRank.LIEUTENANT);
+        h.runAtTickTime(80,()->{
+            var unit=lieutenant.unitId();var soldierId=lieutenant.getUUID();
+            h.assertTrue(unit!=null&&org(h).allMembers(unit).contains(soldierId)&&org(h).rankOf(soldierId)==MilitaryRank.LIEUTENANT,"soldier registered with rank before chunk unload");
+            var saved=new CompoundTag();lieutenant.saveWithoutId(saved);
+            lieutenant.setRemoved(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            MilitaryOrganizationSystem.leave(new net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent(lieutenant,h.getLevel()));
+            h.assertTrue(org(h).allMembers(unit).contains(soldierId)&&org(h).rankOf(soldierId)==MilitaryRank.LIEUTENANT,"chunk unload preserves saved roster membership and rank");
+            var reloaded=ModEntities.MILITARY_SOLDIER.get().create(h.getLevel());
+            reloaded.load(saved);
+            h.assertTrue(h.getLevel().addFreshEntity(reloaded),"reloaded soldier re-enters level cleanly");
+            MilitaryOrganizationSystem.ensureMember(reloaded);
+            h.assertTrue(unit.equals(reloaded.unitId())&&reloaded.rank()==MilitaryRank.LIEUTENANT&&org(h).allMembers(unit).size()==2,"reloaded soldier rebinds to identical unit and rank without duplicates");
+            h.succeed();
+        });
+    }
+    @GameTest(template="blackwatch_facility_arena",batch="militaryOrganization",timeoutTicks=150)
+    public static void soldierCrossDimensionTransferClearsOriginRosterAndPreservesRank(GameTestHelper h){
+        arena(h);var troops=troops(h,2,true);var captain=troops.get(0);captain.setRank(MilitaryRank.CAPTAIN);
+        h.runAtTickTime(80,()->{
+            var originUnit=captain.unitId();var soldierId=captain.getUUID();
+            var nether=h.getLevel().getServer().getLevel(Level.NETHER);
+            h.assertTrue(originUnit!=null&&nether!=null,"soldier has origin unit and Nether level is loaded");
+            var moved=captain.changeDimension(new net.minecraft.world.level.portal.DimensionTransition(
+                    nether,new Vec3(8.5,65,8.5),Vec3.ZERO,0F,0F,net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING));
+            h.assertTrue(moved instanceof MilitarySoldier,"cross-dimension transition produces live soldier entity");
+            var arrived=(MilitarySoldier)moved;
+            h.assertTrue(org(h).leafOf(soldierId).isEmpty()&&!org(h).allMembers(originUnit).contains(soldierId),"origin dimension clears departed soldier from roster");
+            h.assertTrue(arrived.rank()==MilitaryRank.CAPTAIN,"rank survives dimension transition");
+            MilitaryOrganizationSystem.ensureMember(arrived);
+            arrived.discard();
+            h.succeed();
+        });
+    }
 }

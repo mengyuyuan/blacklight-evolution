@@ -23,7 +23,7 @@ public final class SurvivalLedger {
     private record Destination(UUID player,Path dir){}
     private static volatile Destination destination;
     static void observe(UUID player,Path dir){destination=new Destination(player,dir);}
-    static volatile boolean purchased,paid,deployed,reopened;
+    static volatile boolean purchased,paid,deployed,reopened,reopenLogged;
     static volatile String failure;
     private static int ep=-1,living,stock;
     private static BlockPos lastCore;
@@ -37,7 +37,7 @@ public final class SurvivalLedger {
         case GROWTH->GrowthUpgrade.byId(r.id()).cost;
     };}
     private static void row(ServerPlayer p,String type,String fields)throws IOException{
-        var file=type.equals("reopened")?"survival-reopened.tsv":"survival-ledger.tsv";
+        var file=(type.equals("reopened")||type.equals("reopen-snapshot"))?"survival-reopened.tsv":"survival-ledger.tsv";
         Files.writeString(destination.dir.resolve(file),p.serverLevel().getGameTime()+"\t"+type+"\t"+p.getUUID()+"\t"+p.level().dimension().location()+"\t"+fields+"\n",StandardOpenOption.CREATE,StandardOpenOption.APPEND);
     }
     @SubscribeEvent public static void tick(ServerTickEvent.Post event){
@@ -51,6 +51,24 @@ public final class SurvivalLedger {
                 ||l.getDifficulty()!=net.minecraft.world.Difficulty.NORMAL)throw new IllegalStateException("ordinary survival settings changed");
         var state=p.getData(ModAttachments.PLAYER_STATE);
         int now=state.getEvolutionPoints();
+        if(REOPEN&&!reopenLogged){
+            reopenLogged=true;
+            var growth=p.getData(ModAttachments.GROWTH);
+            var miss=EvolutionProgression.missing(p);
+            int owned=BaseEvolutionCatalog.REQUIREMENTS.size()-miss.size();
+            var items=new StringBuilder();
+            for(int i=0;i<p.getInventory().getContainerSize();i++){
+                var st=p.getInventory().getItem(i);
+                if(!st.isEmpty()){
+                    if(!items.isEmpty())items.append(',');
+                    items.append(BuiltInRegistries.ITEM.getKey(st.getItem())).append('x').append(st.getCount());
+                }
+            }
+            row(p,"reopen-snapshot","pos="+p.blockPosition().toShortString()+"\tep="+now+"\tabsorbed="+growth.absorbed()
+                    +"\townedUpgrades="+owned+"\tmissingUpgrades="+miss.size()
+                    +"\tprotoMode="+state.isPrototypeMode()+"\tseed="+p.server.overworld().getSeed()
+                    +"\tinventory="+items);
+        }
         if(!REOPEN&&ep>=0&&now>ep)row(p,"ep-gain","before="+ep+"\tafter="+now+"\tabsorbed="+p.getData(ModAttachments.GROWTH).absorbed());
         if(state.isInfected()){
             var next=EvolutionProgression.missing(p);

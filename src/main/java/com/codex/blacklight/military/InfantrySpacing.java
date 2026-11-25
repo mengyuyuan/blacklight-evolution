@@ -25,11 +25,11 @@ public final class InfantrySpacing {
     private BlockPos destination;
     private UUID threat;
     private int tried,heading;
-    private long nextScan,nextSend,progressAt,selectedAt,restUntil;
+    private long nextScan,nextSend,progressAt,selectedAt,restUntil,fireWindowUntil;
     private double bestDistance;
 
     public void clear(){
-        destination=null;threat=null;tried=0;nextScan=nextSend=restUntil=0;nearby.clear();
+        destination=null;threat=null;tried=0;nextScan=nextSend=restUntil=fireWindowUntil=0;nearby.clear();
     }
     public boolean delayFormation(long now,BlockPos slot,LivingEntity enemy){
         return now<restUntil&&slot!=null&&enemy.distanceToSqr(slot.getCenter())<7*7;
@@ -42,6 +42,8 @@ public final class InfantrySpacing {
             destination=null;threat=null;tried=0;return Choice.NORMAL;
         }
         if(destination==null&&distance>radius*radius)return Choice.NORMAL;
+        if(destination==null&&!vulnerable&&!s.temper().shaken()&&now<fireWindowUntil
+                &&distance>MilitaryFireControl.MELEE_RANGE*MilitaryFireControl.MELEE_RANGE)return Choice.NORMAL;
         if(s.getAttributeValue(Attributes.MOVEMENT_SPEED)<=.001)return Choice.NO_EXIT;
         // GroundPathNavigation cannot update while airborne, including the tick a new actor lands.
         if(!s.onGround()&&!s.isInWaterOrBubble()&&s.getBlockStateOn().isFaceSturdy(l,s.getOnPos(),Direction.UP))return Choice.MAKE_ROOM;
@@ -51,8 +53,9 @@ public final class InfantrySpacing {
         if(destination!=null){
             var feet=destination.getBottomCenter();double left=s.distanceToSqr(feet);
             if(left<1.4||distance>(radius+2)*(radius+2)){
-                destination=null;tried=0;nextScan=now;restUntil=now+45;s.getNavigation().stop();
-                if(distance>radius*radius)return Choice.NORMAL;
+                destination=null;tried=0;nextScan=now;restUntil=now+45;fireWindowUntil=now+35;s.getNavigation().stop();
+                if(distance>radius*radius||!vulnerable&&!s.temper().shaken()
+                        &&distance>MilitaryFireControl.MELEE_RANGE*MilitaryFireControl.MELEE_RANGE)return Choice.NORMAL;
             }else{
                 var plan=MilitaryFormationSystem.lastPlan(s).orElse(null);
                 boolean ours=plan!=null&&plan.at()>=selectedAt&&plan.requested().distanceToSqr(feet)<.01;

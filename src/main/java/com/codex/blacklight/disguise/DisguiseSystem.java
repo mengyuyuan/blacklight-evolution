@@ -1,5 +1,6 @@
 package com.codex.blacklight.disguise;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.power.UtilityPowerSystem;
@@ -34,8 +35,26 @@ public final class DisguiseSystem {
                 &&p.getData(ModAttachments.DISGUISE_IDENTITY).valid();
     }
     private static boolean enabled(Player p){var s=p.getData(ModAttachments.PLAYER_STATE);return p.isAlive()&&s.isInfected()&&s.isPrototypeMode();}
-    public static boolean morphing(Player p){return p.getData(ModAttachments.DISGUISE_MORPH).active(p.level().getGameTime());}
+    public static boolean morphing(Player p) {
+        return enabled(p) && p.getData(ModAttachments.DISGUISE_MORPH).active(p.level().getGameTime());
+    }
     public static boolean acceptedIdentity(ServerPlayer p){return active(p)&&!morphing(p)&&!p.isSpectator()&&DisguiseAwareness.exposure(p,true)==0;}
+
+    /** Cancel pending contact before another mode request can reuse it. Keep the collected identity. */
+    public static void endForModeExit(ServerPlayer p) {
+        if (p.getData(ModAttachments.DISGUISE_MORPH).started() >= 0) {
+            p.setData(ModAttachments.DISGUISE_MORPH, DisguiseMorph.EMPTY);
+            p.syncData(ModAttachments.DISGUISE_MORPH);
+        }
+        var state = p.getData(ModAttachments.PLAYER_STATE);
+        var persistent = p.getPersistentData();
+        if (state.isDisguised() || persistent.contains(DisguiseAwareness.KEY)
+                && persistent.getCompound(DisguiseAwareness.KEY).getBoolean("LastForm")) {
+            state.setDisguised(false);
+            DisguiseAwareness.advanceEpoch(p);
+            syncAlert(p);
+        }
+    }
     public static void captured(ServerPlayer p,DisguiseIdentity identity){
         if(!identity.valid())return;
         identity=identity.compact();
@@ -52,7 +71,7 @@ public final class DisguiseSystem {
         var state=p.getData(ModAttachments.PLAYER_STATE);state.captureIdentity(identity.type());
         if(seen)DisguiseAwareness.expose(p,true);
         p.setData(ModAttachments.PLAYER_STATE,state);syncAlert(p);
-        p.displayClientMessage(Component.translatable("message.blacklight.identity_captured",identity.entityType().getDescription()),true);
+        FieldNotes.record(p, Component.translatable("message.blacklight.identity_captured",identity.entityType().getDescription()));
     }
     private static void remember(ServerPlayer p,DisguiseIdentity identity) {
         var old=p.getData(ModAttachments.DISGUISE_LIBRARY);var next=old.remember(identity);
@@ -192,6 +211,14 @@ public final class DisguiseSystem {
         if(player.isCreative()||player.isSpectator()||!com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(player))return;
         DisguiseAwareness.expose(player,active(player));syncAlert(player);
     }
+    public static boolean exposedIdentity(Player player) {
+        return active(player) && DisguiseAwareness.exposure(player,true)>0;
+    }
+    public static boolean militaryClearance(Player p) {
+        if (!active(p) || DisguiseAwareness.exposure(p,true)>0) return false;
+        String family=p.getData(ModAttachments.DISGUISE_IDENTITY).family();
+        return family.equals("blackwatch") || family.equals("military");
+    }
     public static boolean fooled(Mob mob,Player p){
         return active(p)&&DisguiseAwareness.exposure(p,true)==0&&factionMatches(mob,p);
     }
@@ -239,11 +266,7 @@ public final class DisguiseSystem {
         var s=p.getData(ModAttachments.PLAYER_STATE);var m=p.getData(ModAttachments.DISGUISE_MORPH);
         long now=p.level().getGameTime();
         if(!enabled(p)){
-            if(s.isDisguised()){
-                s.setDisguised(false);DisguiseAwareness.advanceEpoch(p);
-                p.setData(ModAttachments.PLAYER_STATE,s);p.syncData(ModAttachments.PLAYER_STATE);
-            }
-            if(m.started()>=0){p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);p.syncData(ModAttachments.DISGUISE_MORPH);}
+            endForModeExit(p);
             if(!s.isInfected()){
                 p.getPersistentData().remove(DisguiseAwareness.KEY);
                 if(p.getData(ModAttachments.DISGUISE_IDENTITY).valid()){
@@ -312,5 +335,5 @@ public final class DisguiseSystem {
             p.syncData(ModAttachments.DISGUISE_LIBRARY);
         }
     }
-    private static void message(ServerPlayer p,String key){p.displayClientMessage(Component.translatable("message.blacklight."+key),true);}
+    private static void message(ServerPlayer p,String key){FieldNotes.record(p, Component.translatable("message.blacklight."+key));}
 }

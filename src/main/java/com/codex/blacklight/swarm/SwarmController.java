@@ -23,11 +23,49 @@ import net.minecraft.world.entity.Mob;
 
 public final class SwarmController {
     static final String KEY = "BlacklightSwarm";
-    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "attack", "group", "release", "aggregate", "separate");
+    public static final int MAX_WAYPOINTS = 4;
+    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "waypoint", "attack", "group", "release", "aggregate", "separate");
     private static final Set<String> ESCORT_ORDERS = Set.of("recruit", "follow", "release");
     private static final int GUARD_RADIUS = 12;
 
     private SwarmController() {}
+
+    /** Evenly spread N formation slots along a drawn ground front. */
+    public static List<BlockPos> formationLine(BlockPos start, BlockPos end, int count) {
+        if (count <= 0 || start == null) return List.of();
+        if (count == 1 || end == null || start.equals(end)) return List.of(start.immutable());
+        var slots = new ArrayList<BlockPos>(count);
+        for (int i = 0; i < count; i++) {
+            double t = i / (double) (count - 1);
+            int x = (int) Math.round(start.getX() + (end.getX() - start.getX()) * t);
+            int y = (int) Math.round(start.getY() + (end.getY() - start.getY()) * t);
+            int z = (int) Math.round(start.getZ() + (end.getZ() - start.getZ()) * t);
+            slots.add(new BlockPos(x, y, z));
+        }
+        return slots;
+    }
+
+    public static boolean enqueueWaypoint(CompoundTag tag, BlockPos next) {
+        if (tag == null || next == null) return false;
+        long[] existing = tag.getLongArray("Waypoints");
+        if (existing.length >= MAX_WAYPOINTS) return false;
+        long encoded = next.asLong();
+        if (existing.length > 0 && existing[existing.length - 1] == encoded) return false;
+        long[] updated = java.util.Arrays.copyOf(existing, existing.length + 1);
+        updated[existing.length] = encoded;
+        tag.putLongArray("Waypoints", updated);
+        return true;
+    }
+
+    public static BlockPos pollWaypoint(CompoundTag tag) {
+        if (tag == null || !tag.contains("Waypoints", 12)) return null;
+        long[] existing = tag.getLongArray("Waypoints");
+        if (existing.length == 0) { tag.remove("Waypoints"); return null; }
+        BlockPos head = BlockPos.of(existing[0]);
+        if (existing.length == 1) tag.remove("Waypoints");
+        else tag.putLongArray("Waypoints", java.util.Arrays.copyOfRange(existing, 1, existing.length));
+        return head;
+    }
 
     public static boolean bound(Mob unit) {
         return unit.getPersistentData().contains(KEY, 10) && order(unit).hasUUID("Owner");
@@ -177,10 +215,10 @@ public final class SwarmController {
             message(player, AggregateFormation.disband(units) > 0 ? "aggregate_open" : "aggregate_none");
             return;
         }
-        if (Set.of("move", "hold", "attack", "follow").contains(action))
+        if (Set.of("move", "waypoint", "hold", "attack", "follow").contains(action))
             units = AggregateFormation.includeLinked(units, player, range(tier));
         int radius = range(tier);
-        if ("move".equals(action) && (ground == null || !ground.closerToCenterThan(player.position(), radius)
+        if (("move".equals(action) || "waypoint".equals(action)) && (ground == null || !ground.closerToCenterThan(player.position(), radius)
                 || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground))) {
             message(player, "outside");
             return;
@@ -191,13 +229,23 @@ public final class SwarmController {
             message(player, "enemy");
             return;
         }
-        Map<Mob, BlockPos> rallies = "move".equals(action) ? SwarmHierarchy.rallyPoints(player, units, ground, radius) : Map.of();
+        Map<Mob, BlockPos> rallies = ("move".equals(action) || "waypoint".equals(action)) ? SwarmHierarchy.rallyPoints(player, units, ground, radius) : Map.of();
         int accepted = 0;
         for (var unit : units) {
             if(SwarmUnits.anchored(unit)&&!(action.equals("hold")||action.equals("release")||action.equals("group")||action.equals("attack")))continue;
             switch (action) {
                 case "release" -> release(unit);
                 case "group" -> order(unit).putInt("Group", group);
+                case "waypoint" -> {
+                    var spot = rallies.getOrDefault(unit, ground);
+                    var utag = order(unit);
+                    if ("move".equals(utag.getString("Order"))) {
+                        if (!enqueueWaypoint(utag, spot)) continue;
+                    } else {
+                        SwarmStance.pause(unit);
+                        setOrder(unit, "move", spot, null);
+                    }
+                }
                 case "attack" -> {
                     if (!SwarmUnits.validTarget(unit, enemy)) continue;
                     if (focus && !unit.hasLineOfSight(enemy)) continue;
@@ -214,7 +262,9 @@ public final class SwarmController {
         }
         if (focus && accepted > 0) message(player, "focus", group, accepted, enemy.getDisplayName());
         else if (accepted > 0 && action.equals("follow") && selected.isEmpty()) message(player,"recalling",group,accepted);
+        else if (accepted > 0 && "waypoint".equals(action)) message(player, "waypoint_queued", accepted);
         else if (accepted > 0) message(player, "accepted", accepted);
+        else if ("waypoint".equals(action)) message(player, "waypoint_full", MAX_WAYPOINTS);
         else message(player, "enemy");
     }
 
@@ -252,6 +302,7 @@ public final class SwarmController {
         tag.remove("FieldFocus");
         tag.remove("CheckTrace");
         tag.remove("Patient");
+        tag.remove("Waypoints");
         tag.putLong("Pos", pos.asLong());
         tag.remove("Target");
         tag.remove("GuardTarget");
@@ -328,8 +379,24 @@ public final class SwarmController {
                     || focus && (!unit.hasLineOfSight(target) || unit.distanceToSqr(owner) > Math.pow(range(tier(owner)), 2))) {
                 setOrder(unit, focus && !SwarmUnits.anchored(unit) ? "follow" : "hold", unit.blockPosition(), null);
             } else if (unit.getTarget() != target) SwarmUnits.setTarget(unit, target);
+            boostAlleyPursuit(unit);
         } else if ("follow".equals(action)) {
             updateGuard(unit, level, tag);
+            boostAlleyPursuit(unit);
+        }
+    }
+
+    /** Player-commanded common infected close the gap briskly when chasing kiting soldiers in narrow streets. */
+    private static void boostAlleyPursuit(Mob unit) {
+        if (!(unit instanceof com.codex.blacklight.entity.BlacklightCommonInfected)
+                || !(unit.getTarget() instanceof com.codex.blacklight.entity.MilitarySoldier soldier)
+                || !soldier.isAlive() || !permits(unit, soldier)) return;
+        double d2 = unit.distanceToSqr(soldier);
+        if (d2 >= 3.5 * 3.5 && d2 <= 14.0 * 14.0 && unit.onGround()) {
+            unit.getNavigation().setSpeedModifier(1.24D);
+            if (Math.floorMod(unit.tickCount + unit.getId(), 6) == 0 && unit.getNavigation().isDone()) {
+                unit.getNavigation().moveTo(soldier, 1.24D);
+            }
         }
     }
 

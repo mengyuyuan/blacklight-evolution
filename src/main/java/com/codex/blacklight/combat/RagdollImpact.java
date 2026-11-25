@@ -70,9 +70,7 @@ public final class RagdollImpact {
     private static void send(LivingEntity victim,int motion,int ticks,boolean sharp,Vec3 velocity,WeaponCutContact.Report cut,boolean refinement,WeaponCutContact.Report woundContacts){
         send(victim,motion,ticks,sharp,velocity,cut,refinement,woundContacts,0);
     }
-    static int freezeTicks(boolean refinement,boolean dead,int remaining,int corpseFreeze){
-        return refinement?0:Math.clamp(dead?corpseFreeze:remaining,0,8);
-    }
+
     private static void send(LivingEntity victim,int motion,int ticks,boolean sharp,Vec3 velocity,WeaponCutContact.Report cut,boolean refinement,WeaponCutContact.Report woundContacts,int corpseFreeze){
         if(victim.level().isClientSide || victim.isRemoved() || !supportedBody(victim) || victim instanceof Player
                 || victim.isInvisible())return;
@@ -86,16 +84,22 @@ public final class RagdollImpact {
             var flyer=(com.codex.blacklight.entity.EncounterMob)victim;
             if(ticks>=12||flyer.flyerPhysics().active())flyer.flyerPhysics().impact(velocity,
                     cut.contacts().isEmpty()?flyer.incomingPoint():cut.contacts().get(0).point(),ticks,
-                    freezeTicks(false,false,HitStop.remainingTicks(victim),0));
+                    HitStop.ragdollFreezeTicks(false,false,HitStop.remainingTicks(victim),0));
         }
         var impulses=new java.util.ArrayList<RagdollImpactPayload.CutImpulse>();
         int mask=nativePose?0:(victim.getData(ModAttachments.DISMEMBER)&WeaponDismemberment.ALL);
         for(int bit=1;bit<=32;bit<<=1){
             // Every confirmed contact drives its struck joint, including non-lethal hits.
             // Separation remains governed independently by the server's dismember mask.
-            Vec3 travel=Vec3.ZERO;for(var contact:cut.contacts())if(contact.region()==bit)travel=travel.add(contact.travel());
+            Vec3 travel=Vec3.ZERO;
+            int samples=0;
+            for(var contact:cut.contacts()) if(contact.region()==bit) {
+                travel=travel.add(contact.travel());
+                samples++;
+            }
             if(travel.lengthSqr()<1e-8)continue;
-            var impulse=velocity.scale(.5).add(travel.normalize().scale(.38));
+            double volume=victim.getBbWidth()*victim.getBbWidth()*victim.getBbHeight();
+            var impulse=JointImpact.impulse(velocity,travel,samples,volume,sharp,QuillImpact.isQuill(motion));
             impulses.add(new RagdollImpactPayload.CutImpulse(bit,(float)impulse.x,(float)impulse.y,(float)impulse.z));
         }
         var planes=new java.util.ArrayList<RagdollImpactPayload.CutPlane>();
@@ -118,17 +122,18 @@ public final class RagdollImpact {
         var woundedEdges=new java.util.HashSet<String>();float localYaw=(float)Math.toRadians(victim.yBodyRot-180);
         for(var contact:woundContacts.contacts()){
             if(!woundedEdges.add(contact.edge()))continue;
-            Vec3 point=WeaponCutContact.woundPoint(victim,contact);
+            boolean quill=QuillImpact.isQuill(motion);
+            Vec3 point=quill?contact.point().subtract(victim.position()).yRot(localYaw):WeaponCutContact.woundPoint(victim,contact);
             Vec3 travel=contact.travel().yRot(localYaw).normalize();
             if(travel.lengthSqr()<.5)continue;
             // The entry wound faces outward; the blade's travel carries the spray sideways.
             Vec3 out=point.subtract(new Vec3(0,victim.getBbHeight()*.5,0)).normalize();
-            Vec3 direction=out.scale(.65).add(travel.scale(.8)).add(0,.12,0).normalize();
+            Vec3 direction=quill?travel:out.scale(.65).add(travel.scale(.8)).add(0,.12,0).normalize();
             float strength=(float)Math.clamp((sharp?.65:.4)+contact.travel().length()*.3+(victim.isDeadOrDying()?.35:0),.35,1.8);
             wounds.add(new RagdollImpactPayload.Wound(contact.region(),point,direction,strength));
             if(wounds.size()==RagdollImpactPayload.MAX_CUT_PLANES)break;
         }
         PacketDistributor.sendToPlayersTrackingEntity(victim,new RagdollImpactPayload(victim.getId(),motion,
-                Math.clamp(ticks,4,80),freezeTicks(refinement,victim.isDeadOrDying(),HitStop.remainingTicks(victim),corpseFreeze),sharp,refinement,mask,velocity.x,velocity.y,velocity.z,impulses,planes,wounds,victim.level().getGameTime(),victim.isDeadOrDying()));
+                Math.clamp(ticks,4,80),HitStop.ragdollFreezeTicks(refinement,victim.isDeadOrDying(),HitStop.remainingTicks(victim),corpseFreeze),sharp,refinement,mask,velocity.x,velocity.y,velocity.z,impulses,planes,wounds,victim.level().getGameTime(),victim.isDeadOrDying()));
     }
 }

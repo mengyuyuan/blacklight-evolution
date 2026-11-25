@@ -66,7 +66,7 @@ class MilitaryVehicleModelTest {
             }
         }
     }
-    @Test void actualBakedRenderingContainsAllAuthoredCuboids() {
+    @Test void actualBakedRenderingMatchesAuthoredCuboidsAndWorldBounds() {
         for(var entry:java.util.Map.of("truck",146,"apc",191,"tank",218).entrySet()) {
             var model=new MilitaryVehicleModel(entry.getKey());
             var count=new AtomicInteger();

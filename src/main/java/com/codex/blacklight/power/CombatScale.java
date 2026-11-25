@@ -28,6 +28,12 @@ public final class CombatScale {
         var attribute=entity.getAttribute(Attributes.MAX_HEALTH);
         return attribute!=null&&attribute.hasModifier(HEALTH)?UNITS:1;
     }
+    /** Ordinary creatures have vanilla HP. Authored weapon hits are expressed in Blacklight health units. */
+    public static float weaponContact(LivingEntity victim,float authored) {
+        if (victim instanceof Mob mob && !com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob))
+            return authored * (UNITS / units(mob));
+        return authored;
+    }
     public static float originalMaximum(LivingEntity entity){return entity.getMaxHealth()/units(entity);}
     public static boolean modifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation){
         if(attribute==null)return false;
@@ -58,6 +64,7 @@ public final class CombatScale {
         boolean infected=com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob);
         float before=mob.getMaxHealth(),health=mob.getHealth();
         attributes(mob,infected);preserveHealthFraction(mob,before,health);
+        if(mob instanceof com.codex.blacklight.entity.EncounterMob boss && boss.greeneOutbreak())boss.spider.synchronizeShellHealth();
         INFECTION_STATE.put(mob,infected);
     }
     @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event){
@@ -72,10 +79,11 @@ public final class CombatScale {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void damage(LivingDamageEvent.Pre event){
-        if(!event.getEntity().level().isClientSide&&event.getNewDamage()>0)
-            event.setNewDamage(com.codex.blacklight.infection.TissueCompetition.finalDamage(event.getEntity(),event.getSource(),com.codex.blacklight.combat.CrossModCombat.defend(event.getEntity(), event.getSource(),
+        if(event.getEntity().level().isClientSide || event.getNewDamage()<=0) return;
+        float scaled = com.codex.blacklight.infection.TissueCompetition.finalDamage(event.getEntity(),event.getSource(),com.codex.blacklight.combat.CrossModCombat.defend(event.getEntity(), event.getSource(),
                     InfiniteEvolutionSystem.damage(event.getEntity(),event.getSource(),
-                            (float)Math.min(Float.MAX_VALUE,(double)com.codex.blacklight.compat.CultivationCompatibility.afterCultivationDefense(event.getEntity(),event.getSource(),event.getNewDamage())*units(event.getEntity()))))));
+                            (float)Math.min(Float.MAX_VALUE,(double)com.codex.blacklight.compat.CultivationCompatibility.afterCultivationDefense(event.getEntity(),event.getSource(),event.getNewDamage())*units(event.getEntity())))));
+        event.setNewDamage(com.codex.blacklight.combat.ConsumeContactDamage.limitDamage(event.getEntity(),event.getSource(),scaled));
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void heal(LivingHealEvent event){

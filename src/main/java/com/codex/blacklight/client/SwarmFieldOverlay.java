@@ -20,6 +20,7 @@ final class SwarmFieldOverlay {
     private static final int MOVE = 0x8AE8C6, HOLD = 0xFFD087, SELECT = 0xCBF4E3;
     private final ArrayDeque<Mark> marks = new ArrayDeque<>();
     private final List<ProjectedMark> projected = new ArrayList<>();
+    private final List<Vec3> waypointTrail = new ArrayList<>();
     private final Matrix4f lastView = new Matrix4f(), lastProjection = new Matrix4f();
     private Vec3 lastEye;
     private int screenWidth, screenHeight;
@@ -27,6 +28,20 @@ final class SwarmFieldOverlay {
 
     private record Mark(String order, Vec3 position, long tick) {}
     private record ProjectedMark(String order, WorldHudProjection.Point point, float age) {}
+
+    void setTrail(Vec3 at) {
+        waypointTrail.clear();
+        if (at != null) waypointTrail.add(at);
+    }
+
+    void addTrail(Vec3 at) {
+        if (at == null) return;
+        if (waypointTrail.size() >= 4) return;
+        if (!waypointTrail.isEmpty() && waypointTrail.getLast().distanceToSqr(at) < 0.25) return;
+        waypointTrail.add(at);
+    }
+
+    void clearTrail() { waypointTrail.clear(); }
 
     /** Mark the position of input just sent, or the position of a selection click. */
     void mark(String order, Vec3 at, long tick) {
@@ -57,6 +72,7 @@ final class SwarmFieldOverlay {
     void clear() {
         marks.clear();
         projected.clear();
+        waypointTrail.clear();
         lastEye = null;
     }
 
@@ -91,6 +107,35 @@ final class SwarmFieldOverlay {
                 if (!viewport.containsPoint(x, y)) continue;
                 commandMark(g, mark, x, y);
                 occupied.add(new ScreenRectangle(x - 10, y - 8, 21, 17));
+            }
+            if (waypointTrail.size() >= 2 && lastEye != null) {
+                var trailPts = new ArrayList<int[]>(waypointTrail.size());
+                for (var wp : waypointTrail) {
+                    var p = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                            wp.x, wp.y, wp.z, screenWidth, screenHeight);
+                    trailPts.add(p.onScreen() ? new int[]{Math.round(p.x()), Math.round(p.y())} : null);
+                }
+                for (int i = 0; i + 1 < trailPts.size(); i++) {
+                    var a = trailPts.get(i);
+                    var b = trailPts.get(i + 1);
+                    if (a == null || b == null) continue;
+                    int steps = Math.max(2, (int) (Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
+                    for (int s = 1; s < steps; s++) {
+                        int px = a[0] + (b[0] - a[0]) * s / steps;
+                        int py = a[1] + (b[1] - a[1]) * s / steps;
+                        if (viewport.containsPoint(px, py)) g.fill(px - 1, py - 1, px + 1, py + 1, 0xCC9BEAD0);
+                    }
+                }
+                for (int i = 0; i < trailPts.size(); i++) {
+                    var pt = trailPts.get(i);
+                    if (pt == null || !viewport.containsPoint(pt[0], pt[1])) continue;
+                    String num = Integer.toString(i + 1);
+                    int bw = font.width(num) + 6, bh = font.lineHeight + 2;
+                    int bx = pt[0] - bw / 2, by = pt[1] - bh / 2;
+                    g.fill(bx, by, bx + bw, by + bh, 0xE6182A27);
+                    g.renderOutline(bx, by, bw, bh, 0xFF9BEAD0);
+                    g.drawString(font, num, bx + 3, by + 1, 0xFFFFE5A8, false);
+                }
             }
             // Give an actively selected formation the first available label position.
             clusters.sort((a, b) -> Boolean.compare(b.selected, a.selected));

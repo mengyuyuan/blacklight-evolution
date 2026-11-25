@@ -1,5 +1,6 @@
 package com.codex.blacklight.infection;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.registry.ModEffects;
 import com.codex.blacklight.state.BlacklightState;
@@ -48,14 +49,32 @@ public final class BlacklightInfectionSystem {
         return applied || dedicatedBoss;
     }
 
+    @SubscribeEvent
+    public static void dropWitherCore(net.neoforged.neoforge.event.entity.living.LivingDropsEvent event) {
+        LivingEntity victim = event.getEntity();
+        boolean infectedWither = victim instanceof com.codex.blacklight.entity.BlacklightInfectedHost host
+                && host.bossProfile() == com.codex.blacklight.entity.InfectedBossProfile.WITHER
+                || victim instanceof net.minecraft.world.entity.boss.wither.WitherBoss && NativeInfection.active(victim);
+        if (!infectedWither || !(victim.level() instanceof ServerLevel level)
+                || !level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBLOOT)) return;
+        var core = new net.minecraft.world.entity.item.ItemEntity(level, victim.getX(), victim.getY(), victim.getZ(),
+                new net.minecraft.world.item.ItemStack(com.codex.blacklight.registry.ModItems.WITHER_CORE.get()));
+        core.setDefaultPickUpDelay();
+        event.getDrops().add(core);
+    }
+
     /** Eligibility is checked before random exposure/cooldown; players awaken voluntarily. */
     public static boolean canInfect(LivingEntity target) {
         return target != null && !target.isRemoved() && !target.level().isClientSide && target.isAlive()
-                && target instanceof Mob && !infectionImmune(target) && !(target instanceof com.codex.blacklight.entity.HiveTendril) && !isInfected(target);
+                && target instanceof Mob && !infectionImmune(target)
+                && !(target instanceof com.codex.blacklight.entity.HiveTendril)
+                && !(target instanceof com.codex.blacklight.entity.GreeneTendrilPod)
+                && !(target instanceof com.codex.blacklight.entity.GoddessEmplacement)
+                && !isInfected(target);
     }
 
     public static boolean infectionImmune(LivingEntity target){
-        return target instanceof com.codex.blacklight.military.aircraft.WingAircraft||target instanceof com.codex.blacklight.entity.MilitaryUav || target instanceof com.codex.blacklight.entity.EncounterMob encounter && encounter.kind().military || com.codex.blacklight.config.InfectionEcologyConfig.immune(target) || target instanceof com.codex.blacklight.entity.MilitarySoldier soldier
+        return target instanceof com.codex.blacklight.world.GreeneHost || target instanceof com.codex.blacklight.military.aircraft.WingAircraft || target instanceof com.codex.blacklight.entity.MilitaryUav || target instanceof com.codex.blacklight.entity.EncounterMob encounter && encounter.kind().military || com.codex.blacklight.config.InfectionEcologyConfig.immune(target) || target instanceof com.codex.blacklight.entity.MilitarySoldier soldier
                 &&soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH;
     }
     /** Migrate still-native saved soldiers before any infection conversion/AI tick. */
@@ -81,8 +100,8 @@ public final class BlacklightInfectionSystem {
         state.infect();
         player.setData(ModAttachments.PLAYER_STATE, state);
         player.syncData(ModAttachments.PLAYER_STATE);
-        player.displayClientMessage(Component.translatable("message.blacklight.infected"), false);
-        player.displayClientMessage(Component.translatable("message.blacklight.awakening_guide"), false);
+        FieldNotes.record(player, Component.translatable("message.blacklight.infected"));
+        FieldNotes.record(player, com.codex.blacklight.world.SurvivalGuide.consumeHint());
         if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
             com.codex.blacklight.power.GrowthSystem.award(serverPlayer, "awakening");
         }
@@ -97,15 +116,15 @@ public final class BlacklightInfectionSystem {
             return !player.isRemoved() && player.hasData(ModAttachments.PLAYER_STATE)
                     && player.getData(ModAttachments.PLAYER_STATE).isInfected();
         }
-        return entity instanceof com.codex.blacklight.entity.EncounterMob encounter && !encounter.kind().military || entity instanceof com.codex.blacklight.entity.BlacklightCommonInfected || entity instanceof com.codex.blacklight.entity.BlacklightHydra || entity instanceof com.codex.blacklight.entity.HiveTendril || entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost || entity instanceof com.codex.blacklight.entity.BlacklightHunter || entity instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || entity instanceof com.codex.blacklight.entity.BlacklightMutant || entity instanceof com.codex.blacklight.entity.BlacklightHive || entity.hasEffect(ModEffects.BLACKLIGHT_INFECTION)
+        return entity instanceof com.codex.blacklight.entity.EncounterMob encounter && !encounter.kind().military || entity instanceof com.codex.blacklight.entity.BlacklightCommonInfected || entity instanceof com.codex.blacklight.entity.BlacklightHydra || entity instanceof com.codex.blacklight.entity.HiveTendril || entity instanceof com.codex.blacklight.entity.GreeneTendrilPod || entity instanceof com.codex.blacklight.entity.GoddessEmplacement || entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost || entity instanceof com.codex.blacklight.entity.BlacklightHunter || entity instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || entity instanceof com.codex.blacklight.entity.BlacklightMutant || entity instanceof com.codex.blacklight.entity.BlacklightHive || entity.hasEffect(ModEffects.BLACKLIGHT_INFECTION)
                 || (ModAttachments.peekData(entity, ModAttachments.INFECTION_START, -1L)>=0
                     && com.codex.blacklight.entity.InfectedBossProfile.forSpecies(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString())!=null);
     }
 
     public static void notifyBurstOwner(Entity owner, int exposedCount) {
         if (owner instanceof Player player) {
-            player.displayClientMessage(Component.translatable(
-                    "message.blacklight.vial_burst", exposedCount), true);
+            FieldNotes.record(player, Component.translatable(
+                    "message.blacklight.vial_burst", exposedCount));
         }
     }
 
@@ -135,7 +154,7 @@ public final class BlacklightInfectionSystem {
         if (!(event.getEntity() instanceof Mob mob)
                 || !(mob.level() instanceof ServerLevel serverLevel)
                 || mob instanceof com.codex.blacklight.entity.HiveVariant
-                || mob.isRemoved() || !mob.isAlive() || mob instanceof com.codex.blacklight.entity.EncounterMob || mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected || mob instanceof com.codex.blacklight.entity.BlacklightHydra || mob instanceof com.codex.blacklight.entity.HiveTendril || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost || mob instanceof com.codex.blacklight.entity.BlacklightHunter || mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || mob instanceof com.codex.blacklight.entity.BlacklightMutant || mob instanceof com.codex.blacklight.entity.BlacklightHive) return;
+                || mob.isRemoved() || !mob.isAlive() || mob instanceof com.codex.blacklight.entity.EncounterMob || mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected || mob instanceof com.codex.blacklight.entity.BlacklightHydra || mob instanceof com.codex.blacklight.entity.HiveTendril || mob instanceof com.codex.blacklight.entity.GreeneTendrilPod || mob instanceof com.codex.blacklight.entity.GoddessEmplacement || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost || mob instanceof com.codex.blacklight.entity.BlacklightHunter || mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || mob instanceof com.codex.blacklight.entity.BlacklightMutant || mob instanceof com.codex.blacklight.entity.BlacklightHive) return;
         // A cure during capability invalidation is reconciled on the first live tick.
         if(!isInfected(mob)){if(mob.getPersistentData().contains(NativeInfection.DATA,10))NativeInfection.clear(mob);return;}
         if(NativeInfection.preserve(mob)){NativeInfection.tick(mob,serverLevel);return;}

@@ -18,13 +18,24 @@ public final class AutonomousBlockGameTest {
         var l=h.getLevel().getServer().getLevel(CrisisDistrict.SANDBOX);
         var at=new BlockPos(926,215,1134);var post=new DistrictCampaign.Post(UUID.randomUUID(),at.west(16),false);
         var data=MilitaryCampaignData.get(l);var colonies=BuildingInfectionData.get(l);
-        var tickets=new ArrayList<ChunkPos>();for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){var chunk=new ChunkPos(at);if(l.setChunkForced(chunk.x+x,chunk.z+z,true))tickets.add(new ChunkPos(chunk.x+x,chunk.z+z));}
+        var tickets=new ArrayList<ChunkPos>();for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++){var chunk=new ChunkPos(at);if(l.setChunkForced(chunk.x+x,chunk.z+z,true))tickets.add(new ChunkPos(chunk.x+x,chunk.z+z));}
         var spawn=l.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING);boolean before=spawn.get();
         var root=new BuildingInfectionData.Colony[1];var clock=new long[2];var identities=new ArrayList<UUID>();var owner=new UUID[1];var stopped=new int[1];
-        h.startSequence().thenWaitUntil(()->h.assertTrue(SwarmCampaignSystem.returnPositionLoaded(l,at)&&SwarmCampaignSystem.returnPositionLoaded(l,post.box),"street ticking"))
+        var perimeter=new ArrayList<BlockPos>();
+        for(int dz=-35;dz<=35;dz++)perimeter.add(at.offset(0,0,dz));
+        for(int dz=-35;dz<=35;dz++)perimeter.add(at.offset(-25,0,dz));
+        for(int dx=-24;dx<=-1;dx++)perimeter.add(at.offset(dx,0,-35));
+        for(int dx=-24;dx<=-1;dx++)perimeter.add(at.offset(dx,0,35));
+        h.startSequence().thenWaitUntil(()->h.assertTrue(SwarmCampaignSystem.returnPositionLoaded(l,at)&&SwarmCampaignSystem.returnPositionLoaded(l,post.box)
+                &&SwarmCampaignSystem.returnPositionLoaded(l,at.offset(-25,0,-35))&&SwarmCampaignSystem.returnPositionLoaded(l,at.offset(0,0,35)),"street ticking"))
           .thenExecute(()->{
-            spawn.set(true,l.getServer());for(var p:BlockPos.betweenClosed(at.offset(-23,-1,-16),at.offset(1,-1,16)))l.setBlock(p,Blocks.STONE.defaultBlockState(),2);
-            for(var p:BlockPos.betweenClosed(at.offset(1,0,-16),at.offset(1,14,16)))l.setBlock(p,Blocks.BRICKS.defaultBlockState(),2);
+            spawn.set(true,l.getServer());
+            for(var p:BlockPos.betweenClosed(at.offset(-26,-1,-36),at.offset(1,-1,36)))l.setBlock(p,Blocks.STONE.defaultBlockState(),2);
+            for(var p:perimeter)for(int dy=0;dy<=3;dy++)l.setBlock(p.above(dy),Blocks.AIR.defaultBlockState(),2);
+            for(var p:BlockPos.betweenClosed(at.offset(1,0,-36),at.offset(1,14,36)))l.setBlock(p,Blocks.BRICKS.defaultBlockState(),2);
+            for(var p:BlockPos.betweenClosed(at.offset(-26,0,-36),at.offset(-26,14,36)))l.setBlock(p,Blocks.BRICKS.defaultBlockState(),2);
+            for(var p:BlockPos.betweenClosed(at.offset(-25,0,-36),at.offset(0,14,-36)))l.setBlock(p,Blocks.BRICKS.defaultBlockState(),2);
+            for(var p:BlockPos.betweenClosed(at.offset(-25,0,36),at.offset(0,14,36)))l.setBlock(p,Blocks.BRICKS.defaultBlockState(),2);
             h.assertTrue(colonies.colonies.stream().noneMatch(c->c.origin.distSqr(at)<96*96),"no pre-placed core");
             var observer=ModEntities.COMMON_INFECTED.get().create(l);observer.setNoAi(true);observer.setPersistenceRequired();observer.setPos(at.west(3).getBottomCenter());
             var guard=ModEntities.MILITARY_SOLDIER.get().create(l);guard.setNoAi(true);guard.setPersistenceRequired();guard.setPos(post.box.west(2).getBottomCenter());
@@ -34,7 +45,10 @@ public final class AutonomousBlockGameTest {
             // The fixture supplies only ordinary buildable ground and field exposure. Placement uses
             // the normal blocked-cell checks and random establishment roll, never register()/give().
             root[0]=colonies.colonies.stream().filter(c->c.autonomous&&!c.dead&&c.origin.distSqr(at)<48*48).findFirst().orElse(null);
-            if(root[0]==null&&l.getGameTime()%10==0)WorldOutbreakSystem.seed(l,at.offset(0,0,(int)((l.getGameTime()-clock[0])/10%31)-15));
+            if(root[0]==null&&l.getGameTime()%10==0){
+                int step=(int)((l.getGameTime()-clock[0])/10);
+                WorldOutbreakSystem.seed(l,perimeter.get(step%perimeter.size()));
+            }
             h.assertTrue(root[0]!=null,"normal street exposure has not yet rooted on the facade");
           }).thenExecute(()->System.out.println("WILD34 rooted="+root[0].origin+" reserve="+root[0].supply.reserve()+" stage="+root[0].stage))
           .thenWaitUntil(()->{

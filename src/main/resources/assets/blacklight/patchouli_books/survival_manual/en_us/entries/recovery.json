@@ -1,0 +1,20 @@
+{
+  "name": "Recover a Lost Lead",
+  "category": "blacklight:route",
+  "sortnum": 9,
+  "icon": "minecraft:map",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Use $(bold)/blacklightguide$() to review your current objective and recorded sites. Open the vanilla advancements screen for the Blacklight tree. Read cold-storage and convoy documents in the Overworld; read operation intel in the city dimension."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "If a site is already active, return to its existing fight. For an unresponsive lock, check normal mode, the item in your hand, difficulty and the exit space. Search newly generated terrain with structures enabled for natural sites."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "If an older save recorded the underground victory at the pump, finish the pump milestone first. In Futian, sneak and hold Use with Greene's living tissue until one full pulse ends. Follow the spores to the underground chamber to replay the goddess fight."
+    }
+  ]
+}

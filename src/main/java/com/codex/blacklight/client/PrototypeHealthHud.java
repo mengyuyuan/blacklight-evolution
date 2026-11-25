@@ -16,17 +16,29 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 /** Fixed-size biological meter; health growth never adds rows of hearts. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class PrototypeHealthHud {
+    private static final java.util.List<HealthHudLayout.Bounds> occupied = new java.util.ArrayList<>();
+    private static boolean collecting;
+    static void reserve(int left,int top,int right,int bottom) {
+        if(collecting)occupied.add(new HealthHudLayout.Bounds(left,top,right,bottom));
+    }
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST)
+    public static void beginFrame(RenderGuiEvent.Pre event) {
+        occupied.clear();
+        collecting=true;
+        var g=event.getGuiGraphics();
+        reserve(g.guiWidth()/2-98,g.guiHeight()-46,g.guiWidth()/2+98,g.guiHeight());
+    }
     private static LocalPlayer owner;
     private static float lastHealth,lastMaximum,trail;
     private static double lastTime=-1,holdUntil;
     private record Bar(float x,float y,float width,float height) { }
     private static final class SourceBar {
-        // Use the same exported GFX placement as NativeHealthHud, including its GUI scale.
+        // Use the same project panel placement as NativeHealthHud, including its GUI scale.
         static final Bar VALUE=load();
         static Bar load(){
             try {
                 var data=com.codex.blacklight.combat.MotionResources.read("health-hud.data",1_000_000).orElse(null);
-                if(data==null||data.get("schema").getAsInt()!=1)return null;
+                if(data==null||data.get("schema").getAsInt()!=2)return null;
                 var b=data.getAsJsonArray("bar");float width=data.get("width").getAsFloat();
                 if(!(width>0)||!Float.isFinite(width)||b.size()!=4)return null;
                 var value=new Bar(b.get(0).getAsFloat()/width,b.get(1).getAsFloat()/width,
@@ -36,8 +48,10 @@ public final class PrototypeHealthHud {
             }catch(RuntimeException ignored){return null;}
         }
     }
+    private static final int BIOMASS_Y = 24;
+    private static final int BIOMASS_HEIGHT = 14;
     private PrototypeHealthHud(){}
-    public static boolean preview(GuiGraphics graphics,int x,int y,int width){return NativeHealthHud.render(graphics,x,y,width,.75F,.85F,0);}
+    public static boolean preview(GuiGraphics graphics,int x,int y,int width){renderBiomass(graphics,Minecraft.getInstance().player,x,y+BIOMASS_Y,width);return NativeHealthHud.render(graphics,x,y,width,.75F,.85F,0);}
     public static boolean active(){
         var p=Minecraft.getInstance().player;
         return p!=null&&!p.isSpectator()&&p.getData(ModAttachments.PLAYER_STATE).isInfected();
@@ -46,15 +60,16 @@ public final class PrototypeHealthHud {
         var p=Minecraft.getInstance().player;
         if(!active())return 10;
         if(com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get()>0||com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get()>0)return 10;
-        return Minecraft.getInstance().level!=null&&p.getData(ModAttachments.ADRENALINE).active(Minecraft.getInstance().level.getGameTime())?48:40;
+        return Minecraft.getInstance().level!=null&&p.getData(ModAttachments.ADRENALINE).active(Minecraft.getInstance().level.getGameTime())?48+BIOMASS_HEIGHT:40+BIOMASS_HEIGHT;
     }
     @SubscribeEvent public static void hideHearts(RenderGuiLayerEvent.Pre event){
         if(active()&&event.getName().equals(VanillaGuiLayers.PLAYER_HEALTH))event.setCanceled(true);
     }
-    @SubscribeEvent public static void render(RenderGuiEvent.Post event){
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST) public static void render(RenderGuiEvent.Post event){
+        collecting=false;
         var mc=Minecraft.getInstance();
         if(!active()||mc.level==null){owner=null;lastTime=-1;return;}
-        if(mc.options.hideGui)return;
+        if(mc.options.hideGui || mc.screen instanceof com.codex.blacklight.client.screen.PresentationSettingsScreen settings && settings.previewsHealth())return;
         var p=mc.player;var g=event.getGuiGraphics();
         float maximum=Math.max(1,p.getMaxHealth()),health=Mth.clamp(p.getHealth(),0,maximum);
         double now=(mc.level.getGameTime()+mc.getTimer().getGameTimeDeltaPartialTick(false))/20D;
@@ -69,10 +84,14 @@ public final class PrototypeHealthHud {
         var placement=HealthHudLayout.position(mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight(),
                 Math.min(mc.getWindow().getGuiScaledWidth()-20,w*2),com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get(),
                 com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get());
+        int drawnWidth=p.getData(ModAttachments.CRITICAL_MASS).reserve()>0 ? Math.min(g.guiWidth()-placement.x()-10,2*w) : w;
+        int drawnHeight=BIOMASS_HEIGHT + (p.getData(ModAttachments.ADRENALINE).active(mc.level.getGameTime()) ? 24+mc.font.lineHeight : 24);
+        placement=HealthHudLayout.avoid(placement,drawnWidth,drawnHeight,g.guiHeight(),occupied);
         int x=placement.x(),y=placement.y();
+        renderBiomass(g,p,x,y+BIOMASS_Y,w);
         if(SourceBar.VALUE!=null)renderCriticalMassBacking(g,p,x,y,w,true);
         if(NativeHealthHud.render(g,x,y,w,health/maximum,trail/maximum,p.getAbsorptionAmount()/maximum)){
-            renderAdrenalineStatus(g,p,x,y+24,w,mc.level.getGameTime());return;
+            renderAdrenalineStatus(g,p,x,y+BIOMASS_Y+BIOMASS_HEIGHT,w,mc.level.getGameTime());return;
         }
         boolean critical=health>0&&health/maximum<.25F;
         int accent=critical?0xFFFF5948:0xFFDB352E;
@@ -93,7 +112,17 @@ public final class PrototypeHealthHud {
             g.fill(bx,by+bh+3,bx+bw,by+bh+5,0xFF302419);
             g.fill(bx,by+bh+3,bx+Math.max(1,Math.round(bw*Math.min(1,absorb/maximum))),by+bh+5,0xFFF1C66D);
         }
-        renderAdrenalineStatus(g,p,x,y+24,w,mc.level.getGameTime());
+        renderAdrenalineStatus(g,p,x,y+BIOMASS_Y+BIOMASS_HEIGHT,w,mc.level.getGameTime());
+    }
+    private static void renderBiomass(GuiGraphics g, LocalPlayer p, int x, int y, int width) {
+        if (p == null) return;
+        int amount = p.getData(ModAttachments.PLAYER_STATE).getBiomass();
+        int capacity = com.codex.blacklight.state.BlacklightState.MAX_BIOMASS;
+        int left = x + 6, right = x + width - 4;
+        g.fill(left, y, right, y + 2, 0xCC242129);
+        g.fill(left, y, left + Math.round((right - left) * (amount / (float)capacity)), y + 2, 0xFFE18571);
+        drawStatus(g, net.minecraft.network.chat.Component.translatable("hud.blacklight.biomass_meter", amount, capacity),
+                left, y + 3, right - left, 0xFFF3DDD7);
     }
     private static void renderCriticalMassBacking(GuiGraphics g,LocalPlayer p,int x,int y,int w,boolean source){
         var state=p.getData(ModAttachments.PLAYER_STATE);

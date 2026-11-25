@@ -6,18 +6,33 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 
-/** Special ranks are a subset of the horde totals. Old saves have only common ranks. */
+/** Special ranks are a subset of the horde totals. Old saves have only common ranks or six legacy kinds. */
 final class HordeBrood {
-    enum Kind { STALKER, SPITTER, SPINE, BRUTE, LURKER, ARBITER }
-    final int[] ready=new int[Kind.values().length], march=ready.clone(), hurt=ready.clone(), lost=ready.clone();
+    enum Kind { STALKER, SPITTER, SPINE, BRUTE, LURKER, ARBITER, RECLAIMER, RELAY, SEER }
+    static final int COUNT = Kind.values().length;
+    final int[] ready=new int[COUNT], march=ready.clone(), hurt=ready.clone(), lost=ready.clone();
     final Map<UUID,Kind> field=new LinkedHashMap<>();
     int cycle, issued;
+
+    static Kind slotKind(int slot){
+        return switch(slot){
+            case 16->Kind.ARBITER;
+            case 15->Kind.SEER;
+            case 13->Kind.RELAY;
+            case 7->Kind.RECLAIMER;
+            case 8,14->Kind.LURKER;
+            case 4,12->Kind.BRUTE;
+            case 3,11->Kind.SPINE;
+            case 2,6,10->Kind.SPITTER;
+            default->Kind.STALKER;
+        };
+    }
 
     void born(int count){
         // Every sixteen paid births include one specialist. Over 256 births the last is a commander.
         int limit=cycle+count;
         for(int slot=1;slot<=16;slot++){
-            Kind k=slot==16?Kind.ARBITER:slot==8?Kind.LURKER:slot%4==0?Kind.BRUTE:slot%2==0?Kind.SPITTER:slot%4==1?Kind.STALKER:Kind.SPINE;
+            Kind k=slotKind(slot);
             ready[k.ordinal()]+=Math.floorDiv(limit-16*slot,256)-Math.floorDiv(cycle-16*slot,256);
         }
         cycle=limit%256;
@@ -49,9 +64,9 @@ final class HordeBrood {
     void returned(UUID id,int[] to){var k=field.remove(id);if(k!=null&&to!=null)to[k.ordinal()]++;}
     int count(Kind k){int i=k.ordinal();return ready[i]+march[i]+hurt[i]+(int)field.values().stream().filter(value->value==k).count();}
     int lost(Kind k){return lost[k.ordinal()];}
-    int suppression(){return march[Kind.SPITTER.ordinal()]+march[Kind.SPINE.ordinal()]+2*march[Kind.LURKER.ordinal()];}
-    int assault(){return 2*march[Kind.BRUTE.ordinal()]+march[Kind.STALKER.ordinal()]+3*march[Kind.ARBITER.ordinal()];}
-    boolean coordinated(){return march[Kind.ARBITER.ordinal()]>0;}
+    int suppression(){return march[Kind.SPITTER.ordinal()]+march[Kind.SPINE.ordinal()]+2*march[Kind.LURKER.ordinal()]+2*march[Kind.SEER.ordinal()];}
+    int assault(){return 2*march[Kind.BRUTE.ordinal()]+march[Kind.STALKER.ordinal()]+3*march[Kind.ARBITER.ordinal()]+march[Kind.RECLAIMER.ordinal()];}
+    boolean coordinated(){return march[Kind.ARBITER.ordinal()]>0||march[Kind.RELAY.ordinal()]>0;}
     void save(CompoundTag parent){
         var tag=new CompoundTag();
         tag.putInt("cycle",cycle);tag.putInt("issued",issued);tag.putIntArray("lost",lost);
@@ -64,7 +79,7 @@ final class HordeBrood {
     }
     void load(CompoundTag parent,StrategicHorde army){
         var tag=parent.getCompound("brood");cycle=Math.floorMod(tag.getInt("cycle"),256);issued=tag.getInt("issued")&0x3fffffff;
-        int[] oldLost=tag.getIntArray("lost");if(oldLost.length==lost.length)System.arraycopy(oldLost,0,lost,0,lost.length);
+        int[] oldLost=tag.getIntArray("lost");System.arraycopy(oldLost,0,lost,0,Math.min(oldLost.length,lost.length));
         int r=army.ready,m=army.marching,h=army.wounded;
         for(var k:Kind.values()){
             var a=tag.getIntArray(k.name());if(a.length!=3)continue;int i=k.ordinal();

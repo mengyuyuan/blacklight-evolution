@@ -38,7 +38,19 @@ public final class SwarmOrderGoal extends Goal {
                     ||owner.distanceToSqr(unit)>64*64){stop();return;}
             goal=owner.position();
         }
-        if(unit.distanceToSqr(goal)<(follow?7:1.8)){stop();return;}
+        if(unit.distanceToSqr(goal)<(follow?7:1.8)){
+            if("move".equals(order)){
+                BlockPos next=SwarmController.pollWaypoint(tag);
+                if(next!=null){
+                    tag.putLong("Pos",next.asLong());
+                    goal=Vec3.atBottomCenterOf(next);
+                    unit.getBrain().setMemory(MemoryModuleType.WALK_TARGET,new WalkTarget(goal,1.12F,0));
+                    unit.getNavigation().moveTo(goal.x,goal.y,goal.z,1.12);
+                    return;
+                }
+            }
+            stop();return;
+        }
         unit.getBrain().setMemory(MemoryModuleType.WALK_TARGET,new WalkTarget(goal,1.12F,follow?2:0));
         unit.getNavigation().moveTo(goal.x,goal.y,goal.z,1.12);
     }

@@ -1,9 +1,14 @@
 package com.codex.blacklight.mode;
 
+import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.combat.ClawCombatSystem;
+import com.codex.blacklight.disguise.DisguiseSystem;
 import com.codex.blacklight.animation.PlayerActions;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.state.BlacklightState;
+import com.codex.blacklight.power.PowerForm;
+import com.codex.blacklight.power.PowerFormSystem;
+import com.codex.blacklight.power.ParasiteSystem;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -18,14 +23,24 @@ public final class PrototypeModeSystem {
         if(com.codex.blacklight.power.BiomassSystem.active(player))return;
         BlacklightState state = player.getData(ModAttachments.PLAYER_STATE);
         if (!state.isInfected()) {
-            player.displayClientMessage(Component.translatable(
-                    "message.blacklight.prototype_mode_requires_infection"), true);
+            FieldNotes.record(player, Component.translatable(
+                    "message.blacklight.prototype_mode_requires_infection"));
             return;
         }
-        if (state.isPrototypeMode() == enabled) return;
+        if (!enabled) DisguiseSystem.endForModeExit(player);
+        if (state.isPrototypeMode() == enabled) {
+            // A client still displaying the old disguise can repeat its exit request.
+            if (!enabled) {
+                player.syncData(ModAttachments.DISGUISE_MORPH);
+                player.syncData(ModAttachments.PLAYER_STATE);
+            }
+            return;
+        }
 
         com.codex.blacklight.combat.WeaponCombatSystem.cancel(player);
+        PowerForm previous=state.getActivePower();
         state.setPrototypeMode(enabled);
+        if(enabled && !ParasiteSystem.allows(player,state.getActivePower()))state.activate(PowerForm.CLAWS);
         player.setData(ModAttachments.PLAYER_STATE, state);
         player.syncData(ModAttachments.PLAYER_STATE);
         player.getData(ModAttachments.MOVEMENT_STATE).reset();
@@ -40,10 +55,15 @@ public final class PrototypeModeSystem {
             player.hurtMarked = true;
         }
         synchronizePresentationMode(player, enabled);
-        ClawCombatSystem.playPrototypeTransition(player, enabled);
-        player.displayClientMessage(Component.translatable(enabled
+        PowerForm weapon=enabled ? state.getActivePower() : previous;
+        if(weapon==PowerForm.CLAWS)ClawCombatSystem.playPrototypeTransition(player, enabled);
+        else {
+            player.getData(ModAttachments.CLAW_COMBAT).reset();
+            if(weapon!=PowerForm.NONE)PowerFormSystem.playWeaponMorph(player,weapon,enabled);
+        }
+        FieldNotes.record(player, Component.translatable(enabled
                 ? "message.blacklight.prototype_mode_enabled"
-                : "message.blacklight.prototype_mode_disabled"), true);
+                : "message.blacklight.prototype_mode_disabled"));
     }
 
     public static boolean isActive(net.minecraft.world.entity.player.Player player) {

@@ -47,15 +47,17 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private ClientSwarmCommands.Aim aim;
     private final ClientSwarmCommands.Aim bodyAim;
     private SwarmStatePayload state;
-    private boolean overhead, explicitSelection, choosingGroup, dragging, more, auto, extendSelection;
+    private boolean overhead, explicitSelection, choosingGroup, dragging, rightDragging, more, auto, extendSelection, lockOverhead;
     private String armed = "";
-    private double dragX, dragY;
-    private int ticks;
+    private double dragX, dragY, rDragX, rDragY;
+    private BlockPos rDragStart;
+    private int ticks, pickLayer, hurtAlertTicks;
+    private float lastPlayerHealth = -1F;
     private float distance = 18;
     private Vec3 pan = Vec3.ZERO, previousPan = Vec3.ZERO;
     private Matrix4f inverse;
     private Vec3 eye;
-    private Button tactical, expedition, cityBoard, moreButton, mapToggle, directTab, autoTab;
+    private Button tactical, expedition, cityBoard, moreButton, mapToggle, lockToggle, layerToggle, directTab, autoTab;
 
     SwarmCommandScreen(ClientSwarmCommands.Aim aim,MindCommandScreen parent,boolean horde) {
         super(label("title"));
@@ -103,6 +105,10 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         moreButton = addRenderableWidget(SwarmHudVisuals.button(label("more"), b -> page(false, true), "group"));
         mapToggle = addRenderableWidget(SwarmHudVisuals.button(label("map"), b -> toggleMap(), "map"));
         mapToggle.setTooltip(Tooltip.create(label("map_tip")));
+        lockToggle = addRenderableWidget(SwarmHudVisuals.button(label("lock_view"), b -> toggleLock(), ""));
+        lockToggle.setTooltip(Tooltip.create(label("lock_view_tip")));
+        layerToggle = addRenderableWidget(SwarmHudVisuals.button(label("layer_0"), b -> cycleLayer(1), ""));
+        layerToggle.setTooltip(Tooltip.create(label("layer_tip")));
         reservePanel.init(this::addRenderableWidget, this::refresh, this::closeReserve);
         for(var child:children())if(child instanceof Button b)SwarmHudVisuals.organic(b,true);
         refresh();
@@ -158,6 +164,25 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
 
     @Override public void tick() {
         if (!ClientSwarmCommands.canCommand(minecraft)) { onClose(); return; }
+        if (minecraft.player != null) {
+            float hp = minecraft.player.getHealth();
+            boolean hit = minecraft.player.hurtTime > 0 || (lastPlayerHealth > 0F && hp < lastPlayerHealth - 0.5F);
+            lastPlayerHealth = hp;
+            if (hit && tactical()) {
+                hurtAlertTicks = 30;
+                if (!lockOverhead) {
+                    overhead = false;
+                    resetField();
+                    aim = bodyAim;
+                    choosingGroup = more = false;
+                    armed = "";
+                    minecraft.player.displayClientMessage(label("hurt_pullback"), true);
+                    refresh();
+                    return;
+                }
+            }
+        }
+        if (hurtAlertTicks > 0) hurtAlertTicks--;
         if (reservePanel.isOpen()) reservePanel.tick();
         else if (tactical()) moveCamera();
         if (++ticks % 20 == 0) requestState();
@@ -227,13 +252,21 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         var selected = state.tier() == 0 && "release".equals(name) ? List.of(aim.entity()) : List.copyOf(selection);
         SwarmCommandPayload.send(name, ClientSwarmCommands.group, aim.entity(), aim.ground(), selected);
         if (tactical()) {
-            if (pointOrder(name) && aim.ground() != null)
-                overlay.mark("stance_defend".equals(name) ? "hold" : "move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
-            if ("attack".equals(name) && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity enemy)
-                overlay.mark(name, enemy.getBoundingBox().getCenter(), minecraft.level.getGameTime());
-            if ("hold".equals(name)) {
-                for (var m : state.members()) if (isSelected(m) && minecraft.level.getEntity(m.entityId()) instanceof LivingEntity unit)
-                    overlay.mark(name, unit.position(), minecraft.level.getGameTime());
+            if ("waypoint".equals(name) && aim.ground() != null) {
+                overlay.mark("move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
+                overlay.addTrail(aim.ground().getBottomCenter());
+            } else {
+                overlay.clearTrail();
+                if (pointOrder(name) && aim.ground() != null) {
+                    overlay.mark("stance_defend".equals(name) ? "hold" : "move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
+                    if ("move".equals(name)) overlay.setTrail(aim.ground().getBottomCenter());
+                }
+                if ("attack".equals(name) && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity enemy)
+                    overlay.mark(name, enemy.getBoundingBox().getCenter(), minecraft.level.getGameTime());
+                if ("hold".equals(name)) {
+                    for (var m : state.members()) if (isSelected(m) && minecraft.level.getEntity(m.entityId()) instanceof LivingEntity unit)
+                        overlay.mark(name, unit.position(), minecraft.level.getGameTime());
+                }
             }
         }
     }
@@ -260,6 +293,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
     private boolean mapShown() { return tactical() && (mapPreference == null ? width >= 420 : mapPreference); }
     private void toggleMap() { mapPreference = !mapShown(); refresh(); }
+    private void toggleLock() { lockOverhead = !lockOverhead; refresh(); }
+    private void cycleLayer(int delta) { pickLayer = Math.floorMod(pickLayer + delta, 3); refresh(); }
     private ScreenRectangle mapBounds() {
         int size = Math.clamp(width / 6, 54, 84);
         return new ScreenRectangle(width - MARGIN - size, TOP + 1, size, Math.min(size, Math.max(1, deckTop() - TOP - 3)));
@@ -354,8 +389,18 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         mapToggle.visible = mapToggle.active = field;
         int mapWidth = Math.max(33, topCell * 2 / 3);
         place(mapToggle, expedition.getX() - mapWidth - 3, MARGIN, mapWidth, 18);
-        place(cityBoard,field ? MARGIN : MARGIN+compactWidth()+4,field ? TOP+2 : MARGIN,77,18);
         SwarmHudVisuals.style(mapToggle, mapShown(), null, 0, -1);
+        lockToggle.visible = lockToggle.active = field;
+        int lockWidth = Math.min(48, Math.max(36, topCell * 2 / 3));
+        place(lockToggle, mapToggle.getX() - lockWidth - 3, MARGIN, lockWidth, 18);
+        lockToggle.setMessage(label(lockOverhead ? "lock_view_on" : "lock_view"));
+        SwarmHudVisuals.style(lockToggle, lockOverhead, null, 0, -1);
+        layerToggle.visible = layerToggle.active = field;
+        int layerWidth = Math.min(54, Math.max(40, topCell * 3 / 4));
+        place(layerToggle, lockToggle.getX() - layerWidth - 3, MARGIN, layerWidth, 18);
+        layerToggle.setMessage(label("layer_" + pickLayer));
+        SwarmHudVisuals.style(layerToggle, pickLayer != 0, null, 0, -1);
+        place(cityBoard,field ? MARGIN : MARGIN+compactWidth()+4,field ? TOP+2 : MARGIN,77,18);
         int tabX = field ? deckLeft() + 4 : MARGIN + 4;
         int tabY = field ? deckTop() + 27 : active ? bodyTabY() : MARGIN;
         int tabWidth = field ? Math.min(66, deckWidth()/5) : squads?(compactWidth()-8)/3:compactCell;
@@ -396,6 +441,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
 
     private void resetField() {
         dragging = false;
+        rightDragging = false;
+        rDragStart = null;
         pan = previousPan = Vec3.ZERO;
         panKeys.clear();
         inverse = null;
@@ -426,7 +473,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         var clip = new Vector4f((float)(2 * x / width - 1), (float)(1 - 2 * y / height), 0, 1);
         inverse.transform(clip);
         var direction = new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w).normalize();
-        return ClientSwarmCommands.aim(minecraft, eye, direction, 96);
+        return ClientSwarmCommands.aimLayer(minecraft, eye, direction, 96, pickLayer);
     }
 
     private void finishSelection(double x, double y) {
@@ -501,8 +548,14 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 aim = fieldAim(x, y);
                 armed = ""; choosingGroup = false;
                 refresh();
-                if (aim.entity() >= 0 && !member(aim.entity())) issue("attack");
-                else if (aim.ground() != null) issue("move");
+                if (aim.entity() >= 0 && !member(aim.entity())) {
+                    issue("attack");
+                } else if (aim.ground() != null) {
+                    rightDragging = true;
+                    rDragX = x;
+                    rDragY = y;
+                    rDragStart = aim.ground();
+                }
                 return true;
             }
         }
@@ -514,7 +567,34 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             finishSelection(x, y);
             return true;
         }
+        if (rightDragging && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && inverse != null) {
+            rightDragging = false;
+            var endAim = fieldAim(x, y);
+            var endGround = endAim.ground();
+            if (Math.hypot(x - rDragX, y - rDragY) >= 8 && rDragStart != null && endGround != null && !rDragStart.equals(endGround)) {
+                issueFormationLine(rDragStart, endGround);
+            } else {
+                aim = endGround != null ? endAim : new ClientSwarmCommands.Aim(-1, rDragStart);
+                if (aim.ground() != null) issue(hasShiftDown() ? "waypoint" : "move");
+            }
+            rDragStart = null;
+            return true;
+        }
         return super.mouseReleased(x, y, button);
+    }
+
+    private void issueFormationLine(BlockPos start, BlockPos end) {
+        if (state == null || !state.active() || explicitSelection && selection.isEmpty()) return;
+        var unitIds = state.members().stream().filter(this::isSelected).map(SwarmStatePayload.Member::entityId).toList();
+        if (unitIds.isEmpty()) return;
+        var slots = com.codex.blacklight.swarm.SwarmController.formationLine(start, end, unitIds.size());
+        overlay.clearTrail();
+        long now = minecraft.level.getGameTime();
+        for (int i = 0; i < Math.min(unitIds.size(), slots.size()); i++) {
+            var slot = slots.get(i);
+            SwarmCommandPayload.send("move", ClientSwarmCommands.group, -1, slot, List.of(unitIds.get(i)));
+            overlay.mark("move", slot.getBottomCenter(), now);
+        }
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
@@ -543,6 +623,9 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             pan = previousPan = Vec3.ZERO; panKeys.clear(); return true;
         }
         if (tactical() && key == GLFW.GLFW_KEY_M) { toggleMap(); return true; }
+        if (tactical() && key == GLFW.GLFW_KEY_L) { toggleLock(); return true; }
+        if (tactical() && key == GLFW.GLFW_KEY_PAGE_UP) { cycleLayer(1); return true; }
+        if (tactical() && key == GLFW.GLFW_KEY_PAGE_DOWN) { cycleLayer(-1); return true; }
         if (tactical() && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
                 || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
             panKeys.add(key);
@@ -623,7 +706,34 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             g.fill(x0, y0, x0 + w, y0 + h, 0x3189C7AB);
             g.renderOutline(x0, y0, w, h, 0xEABDE3CD);
         }
-        int headerWidth = Math.min(182, mapToggle.getX() - MARGIN - 3);
+        if (rightDragging && Math.hypot(mouseX - rDragX, mouseY - rDragY) >= 8) {
+            int x0 = Math.clamp((int) rDragX, 0, width - 1), y0 = Math.clamp((int) rDragY, TOP, top - 1);
+            int x1 = Math.clamp(mouseX, 0, width - 1), y1 = Math.clamp(mouseY, TOP, top - 1);
+            int count = (int) state.members().stream().filter(this::isSelected).count();
+            int dots = Math.max(2, Math.min(16, count));
+            int steps = Math.max(4, (int) (Math.hypot(x1 - x0, y1 - y0) / 5));
+            for (int s = 0; s <= steps; s++) {
+                int px = x0 + (x1 - x0) * s / steps;
+                int py = y0 + (y1 - y0) * s / steps;
+                g.fill(px, py, px + 1, py + 1, 0xBB8CE5C4);
+            }
+            for (int i = 0; i < dots; i++) {
+                double t = dots == 1 ? 0.5 : i / (double) (dots - 1);
+                int px = (int) Math.round(x0 + (x1 - x0) * t);
+                int py = (int) Math.round(y0 + (y1 - y0) * t);
+                g.fill(px - 2, py - 2, px + 3, py + 3, 0xEE182B27);
+                g.fill(px - 1, py - 1, px + 2, py + 2, 0xFFFFD18B);
+            }
+        }
+        if (hurtAlertTicks > 0) {
+            int alpha = Math.min(160, hurtAlertTicks * 6);
+            int pulse = alpha << 24 | 0xE84242;
+            g.fill(0, TOP, width, TOP + 3, pulse);
+            g.fill(0, top - 3, width, top, pulse);
+            g.fill(0, TOP, 3, top, pulse);
+            g.fill(width - 3, TOP, width, top, pulse);
+        }
+        int headerWidth = Math.min(182, layerToggle.getX() - MARGIN - 3);
         SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + headerWidth, TOP - 2);
         line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 9, 0xFFFFC6A5);
         line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);

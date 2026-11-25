@@ -20,7 +20,12 @@ public final class RagdollDrive {
         // A throw release carries no wound and must not pretend another hit occurred.
         if(!hit.refinement()&&!hit.wounds().isEmpty())HURT_FLASH.put(e,new HurtFlashWindow(e.level().getGameTime(),10));
     }
+    public static boolean showingConsumeWound(LivingEntity e){
+        return !e.isRemoved() && e.getData(ModAttachments.CONSUME_VISUAL).consuming();
+    }
     public static boolean hurtFlash(LivingEntity e){
+        // The local tear and the receiver's skin stay readable through the recoil.
+        if(showingConsumeWound(e))return false;
         var flash=HURT_FLASH.get(e);boolean active=flash!=null&&flash.active(e.level().getGameTime());
         if(flash!=null&&!active)HURT_FLASH.remove(e);
         return active||!e.isDeadOrDying()&&!e.isRemoved()&&e.hurtTime>0;
@@ -49,10 +54,13 @@ public final class RagdollDrive {
     /** Per-part absorption front. Connected tissue keeps its joints until it reaches the sink. */
     public static float partFlow(LivingEntity e,int region,float partial) {
         float f=flow(e,partial);if(f<=0)return 0;
+        var visual=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
+        if(MobileConsumeCarry.state(e,visual)!=null)f=MobileConsumeCarry.contraction(f);
         var style=ConsumeFracture.phase(e,partial).style();
         float delay=switch(style) {
             case HEAD_CRUSH,HEAD_IMPACT -> region==1?0:region==32?.10F:.20F;
-            case ARM_RIP,RIP -> region==2?0:region==32?.10F:.18F;
+            case ARM_RIP -> 0;
+            case RIP -> region==2?0:region==32?.10F:.18F;
             default -> region==32?0:region==1?.08F:.16F;
         };
         return smooth((f-delay)/(1-delay));
@@ -63,7 +71,7 @@ public final class RagdollDrive {
         if(!v.consuming())return .36F;
         var form=PowerForm.values()[v.form()];
         var scene=ConsumeReceiverScene.profile(form,false,v.variant());
-        float seconds=(e.level().getGameTime()-v.started())/20F;
+        float seconds=v.elapsed(e.level().getGameTime(),0)/20F;
         float release=ConsumeReceiverScene.absorptionSeconds(form,v.variant());
         if(!Float.isFinite(release))release=scene==null?v.duration()/20F*.65F:scene.deformSeconds();
         return .72F*(1-smooth((seconds-release)/.18F));
@@ -71,6 +79,7 @@ public final class RagdollDrive {
     public static boolean attached(LivingEntity e) {
         if(!captured(e))return false;
         var v=e.getData(ModAttachments.CONSUME_VISUAL);
+        if(v.stage()==com.codex.blacklight.combat.ConsumeVisual.MOBILE_CONSUME)return false;
         if(!v.consuming())return true;
         return v.motionProgress(e.level().getGameTime(),1)<ConsumePlacementTrack.gripEnd(PowerForm.values()[v.form()]);
     }
@@ -86,6 +95,11 @@ public final class RagdollDrive {
         if(point!=null)return point;
         var v=e.getData(ModAttachments.CONSUME_VISUAL);
         String key=GrappleMotion.sceneKey(e,v);float time=GrappleMotion.receiverProgress(e,v,partial);
+        if(ConsumePlacementTrack.villagerReceiver(e) && v.consuming()){
+            double y=region==1?.86:region==2?.66:.5;
+            double x=region==2?e.getBbWidth()*.18:0;
+            return transform(frame(e,partial),new Vec3(x,e.getBbHeight()*y,0));
+        }
         var row=ConsumePlacementTrack.contactFrame(key,time).orElse(null);
         if(row!=null&&ConsumeSequence.humanoid(e)){
             int index=region==1?3:10;double scale=ConsumeSequence.receiverScale(e);

@@ -62,16 +62,53 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         return true;
     }
     @Override protected void registerGoals() {
+        if(getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground)ground.setCanOpenDoors(true);
         goalSelector.addGoal(0,new FloatGoal(this));
+        goalSelector.addGoal(1,new net.minecraft.world.entity.ai.goal.OpenDoorGoal(this,true));
         goalSelector.addGoal(5,new LookAtPlayerGoal(this, Player.class,6));
         goalSelector.addGoal(6,new RandomLookAroundGoal(this));
     }
     @Override protected void customServerAiStep() {
         super.customServerAiStep();
+        if(!isPassenger()&&!isLeashed()&&Math.floorMod(tickCount+getId(),8)==0&&!BlacklightInfectionSystem.isInfected(this)){
+            panicReaction((ServerLevel)level());
+        }
         if (Math.floorMod(tickCount + getId(),40) == 0 && !isPassenger() && !isLeashed()){
             var server=(ServerLevel)level();
             var d=MilitaryCampaignData.get(server);if(!BlacklightInfectionSystem.isInfected(this)){day(server);if(!isRemoved()){account(d,camp==null?CityHouseholds.LOCAL:safeHouse!=null?CityHouseholds.CAMP:CityHouseholds.ROAD);d.evacuees.note(d,this,server.getGameTime(),obstruction==com.codex.blacklight.network.TheaterView.Phase.ROAD?EvacuationRoll.State.ROAD:camp==null?EvacuationRoll.State.WAIT:safeHouse!=null?EvacuationRoll.State.CAMP:EvacuationRoll.State.WALK);}}
             else {account(d,CityHouseholds.REMOVED);d.evacuees.note(d,this,server.getGameTime(),EvacuationRoll.State.LOST);if(camp!=null)leaveCamp(d);}
+        }
+    }
+    private void panicReaction(ServerLevel level){
+        var threat=level.getEntitiesOfClass(Mob.class,getBoundingBox().inflate(10),
+                m->m.isAlive()&&BlacklightInfectionSystem.isInfected(m)&&hasLineOfSight(m))
+                .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+        if(threat==null)return;
+        long now=level.getGameTime();
+        alarmUntil=Math.max(alarmUntil,now+180);
+        for(var other:level.getEntitiesOfClass(CityResident.class,getBoundingBox().inflate(10),
+                r->r!=this&&r.isAlive()&&!BlacklightInfectionSystem.isInfected(r)&&hasLineOfSight(r))){
+            other.alarmUntil=Math.max(other.alarmUntil,alarmUntil);
+        }
+        var ward=CrisisDistrict.neighborhood(level,this);
+        for(var officer:level.getEntitiesOfClass(com.codex.blacklight.entity.MilitarySoldier.class,getBoundingBox().inflate(16),
+                s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.tacticsAvailable()&&hasLineOfSight(s))){
+            if(officer.getTarget()==null)officer.holdDistrictSlot(threat.blockPosition(),false);
+            if(ward!=null)ward.street.hearReport(officer,threat.blockPosition());
+        }
+        if(distanceToSqr(threat)<=64){
+            var away=position().subtract(threat.position()).multiply(1,0,1);
+            if(away.lengthSqr()>0.01){
+                var dir=away.normalize();
+                boolean homeBlocked=home==null||home.getBottomCenter().subtract(position()).multiply(1,0,1).dot(dir)<0.1;
+                if(homeBlocked){
+                    var target=BlockPos.containing(position().add(dir.scale(8)));
+                    var road=ReliefRoads.nextStep(blockPosition(),target,8);
+                    walk(Activity.SHELTER,road!=null?road:target,1.22);
+                    return;
+                }
+            }
+            if(home!=null)walk(Activity.SHELTER,home,1.2);
         }
     }
     private void day(ServerLevel level) {
@@ -268,6 +305,10 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         var direction=destination.getBottomCenter().subtract(position());
         // Leave room in the resident's 16-block navigation search for turns and doorways.
         if(direction.lengthSqr()<=12*12)return destination;
+        if(level() instanceof ServerLevel){
+            var roadStep=ReliefRoads.nextStep(blockPosition(),destination,12);
+            if(roadStep!=null)return roadStep;
+        }
         return BlockPos.containing(position().add(direction.normalize().scale(10)));
     }
     void walk(Activity next, BlockPos pos,double speed) {
@@ -284,9 +325,13 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         else getNavigation().moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,speed);
     }
     @Override public void move(net.minecraft.world.entity.MoverType type,net.minecraft.world.phys.Vec3 motion){
-        if(type==net.minecraft.world.entity.MoverType.SELF&&motion.z!=0&&level() instanceof ServerLevel l&&CrisisDistrict.lab(l.dimension())){
+        if(type==net.minecraft.world.entity.MoverType.SELF&&(motion.x!=0||motion.z!=0)&&level() instanceof ServerLevel l&&CrisisDistrict.lab(l.dimension())){
             var w=CrisisDistrict.get(l).crossing(position(),position().add(motion));
-            if(w!=null&&!w.street.mayWalk(l,w,this))motion=new net.minecraft.world.phys.Vec3(motion.x,motion.y,0);
+            if(w!=null&&!w.street.mayWalk(l,w,this)){
+                motion=w.street.cordonAxis()==net.minecraft.core.Direction.Axis.X
+                        ?new net.minecraft.world.phys.Vec3(0,motion.y,motion.z)
+                        :new net.minecraft.world.phys.Vec3(motion.x,motion.y,0);
+            }
         }
         super.move(type,motion);
     }

@@ -22,6 +22,7 @@ import net.minecraft.world.InteractionHand;
 
 /** Renders directly on Blacklight's animated shoulder and elbow joints; no held-item transform is involved. */
 public final class BlacklightClawLayer extends net.minecraft.client.renderer.entity.layers.RenderLayer<AbstractClientPlayer,PlayerModel<AbstractClientPlayer>> {
+    private final BackspineRack backspines=new BackspineRack();
     public BlacklightClawLayer(net.minecraft.client.renderer.entity.RenderLayerParent<AbstractClientPlayer,PlayerModel<AbstractClientPlayer>> parent){
         super(parent);
         com.codex.blacklight.combat.WeaponAttackScales.preload();
@@ -37,6 +38,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         stack.pushPose();
         try {
             com.codex.blacklight.client.renderer.BlacklightBoneRendering.skeletonFrame(stack);
+            backspines.render(player,stack,buffer,light,poses,partial);
             renderSkeleton(player,stack,buffer,light,poses,age,yaw,pitch,partial);
         }finally{stack.popPose();}
     }
@@ -53,6 +55,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         renderFirstPerson(player,stack,buffer,light,poses,partial,-1);
     }
     public void renderFirstPerson(AbstractClientPlayer player,PoseStack stack,MultiBufferSource buffer,int light,org.joml.Matrix4f[] poses,float partial,int side) {
+        com.codex.blacklight.client.renderer.MobileConsumeWrap.renderArm(player,stack,buffer,light,poses,partial,side);
         renderParts(player,stack,buffer,light,poses,partial,side,false);
     }
 
@@ -67,6 +70,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
                                float partialTicks) {
         var state = player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);
         var form = state.getActivePower();
+        com.codex.blacklight.client.renderer.MobileConsumeWrap.render(player,poseStack,buffer,packedLight,poses,partialTicks,((com.codex.blacklight.client.model.BlacklightPlayerModel)getParentModel()).mercerFrame());
         if(player.getData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL).kind()>=0){
             for(int side=0;side<2;side++){
                 var bone=com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName(side==0?"Tool_R":"Tool_L");
@@ -112,8 +116,6 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
                              org.joml.Matrix4f[] poses,float partial,int side,boolean thirdPerson) {
         var morph=WeaponMorphTracker.sample(player,partial);
         var parts=morph.parts();
-        if(ClawTransformSettings.preview()&&(morph.target()==PowerForm.NONE||morph.target()==PowerForm.CLAWS))
-            parts=java.util.List.of(new WeaponMorphTracker.Part(PowerForm.CLAWS,BiomassSurface.Frame.stable(1)));
         var hammer=com.codex.blacklight.client.renderer.WeaponScaleRenderer.sample(player,partial);
         // All wave frequencies repeat after 50,000 ticks. Reduce before casting
         // to float so old worlds retain sub-tick liquid motion.
@@ -134,6 +136,8 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
             if(side!=0&&WeaponMorphTiming.arm(form,true))renderHand(player,InteractionHand.OFF_HAND,poses,true,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
                     form==morph.target()?hammer[1]:null,fit);
         }
+        if (!player.isInvisible())
+            com.codex.blacklight.client.renderer.WeaponMorphTendrils.arms(morph,poses,stack,buffer,light,side,fit);
     }
 
     private void renderHand(AbstractClientPlayer player,
@@ -188,7 +192,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         float whipLimit=model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)).y+.02F;
         try(var cutting=com.codex.blacklight.client.renderer.ConsumeBladeContact.begin(player,form,model,mirror?"Hand_L":"Hand_R",poseStack,partial)){
             renderMesh(model,mirror ? "Hand_L" : "Hand_R",poseStack,buffer,packedLight,morphProgress,
-                    claw ? (float) ClawTransformSettings.talonLength(side) : 1,wristDelta,extendingWhip?whipLimit:Float.POSITIVE_INFINITY,hammer,surface,time);
+                    claw ? (float) ClawTransformSettings.talonLength(side) : 1,wristDelta,extendingWhip?(com.codex.blacklight.client.renderer.WhipTetherRenderer.deployedGrab(player)?ClawArmModel.DEPLOYED_GRAB:whipLimit):Float.POSITIVE_INFINITY,hammer,surface,time);
         }
         if(!mirror&&!extendingWhip&&form==PowerForm.WHIPFIST)
             renderMesh(model,"Tip_R",poseStack,buffer,packedLight,morphProgress,1,null,Float.POSITIVE_INFINITY,null,surface,time);

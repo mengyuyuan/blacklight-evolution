@@ -35,13 +35,13 @@ public final class GameplayProgressionGameTest {
         p.setPos(h.absoluteVec(new Vec3(4,8,4)));p.setYRot(0);p.setOnGround(false);p.tickCount=100;
         var state=p.getData(ModAttachments.PLAYER_STATE);state.infect();state.setPrototypeMode(true);state.unlock(PowerForm.HAMMERFISTS);state.activate(PowerForm.HAMMERFISTS);
         for(int x=1;x<10;x++)for(int z=1;z<10;z++)h.setBlock(x,1,z,Blocks.STONE);
-        var mob=h.spawn(EntityType.IRON_GOLEM,4,2,6);mob.setNoAi(true);float hp=mob.getHealth();
+        var mob=h.spawn(EntityType.IRON_GOLEM,4,2,6);mob.setNoAi(true);float hp=MovingCombatGameTest.prepareDamageTarget(mob);
         WeaponCombatSystem.request(p,true);
         for(int t=0;t<35;t++){p.tickCount++;WeaponCombatSystem.tick(new PlayerTickEvent.Post(p));}
         h.assertTrue(WeaponCombatSystem.busy(p)&&mob.getHealth()==hp,"long descent stays committed without early damage");
         p.setPos(h.absoluteVec(new Vec3(4,2,4)));p.setOnGround(true);
         for(int t=0;t<WeaponMove.HAMMER_DROP.duration+2;t++){p.tickCount++;WeaponCombatSystem.tick(new PlayerTickEvent.Post(p));}
-        h.assertTrue(mob.getHealth()==hp-WeaponMove.HAMMER_DROP.damage,"landing contacts exactly once");
+        h.assertTrue(mob.getHealth()==hp-WeaponMove.HAMMER_DROP.damage*com.codex.blacklight.power.CombatScale.UNITS,"landing contacts exactly once");
         h.assertTrue(!WeaponCombatSystem.busy(p),"landing recovery ends");mob.discard();h.succeed();
     }
     @GameTest(template="wall_test",timeoutTicks=40)
@@ -52,8 +52,15 @@ public final class GameplayProgressionGameTest {
         var saved=new CompoundTag();hive.addAdditionalSaveData(saved);var restored=ModEntities.BLACKLIGHT_HIVE.get().create(h.getLevel());restored.readAdditionalSaveData(saved);
         h.assertTrue(restored.waves()==3,"saved exhausted hive cannot reset waves");
         state.setPrototypeMode(true);
-        hive.hurt(p.damageSources().playerAttack(p),1000);int ep=state.getEvolutionPoints(),bio=state.getBiomass();hive.die(p.damageSources().playerAttack(p));
-        h.assertTrue(ep==180&&bio==500&&state.getEvolutionPoints()==ep&&state.getBiomass()==bio,"one clear produces exactly one reward");hive.discard();restored.discard();h.succeed();
+        float health=hive.getHealth();
+        h.assertTrue(hive.hurt(p.damageSources().playerAttack(p),1000)&&hive.isAlive()&&hive.getHealth()<health,"conventional damage chips the living hive");
+        h.assertTrue(ConsumeSystem.executeConsumption(p,hive,hive.getMaxHealth()*20)&&!hive.isAlive(),"the completed finisher clears the hive");
+        int amount=CombatRewards.fraction(AssimilationSystem.fullReward(hive),.5);
+        hive.die(p.damageSources().playerAttack(p));
+        h.runAfterDelay(3,()->{
+            h.assertTrue(state.getEvolutionPoints()==amount && state.getBiomass()==Math.min(1000,250+amount),"one clear produces exactly one reward");
+            hive.discard();restored.discard();h.succeed();
+        });
     }
     @GameTest(template="wall_test",timeoutTicks=40)
     public static void survivalRecipeAndGuidanceAreLoaded(GameTestHelper h){

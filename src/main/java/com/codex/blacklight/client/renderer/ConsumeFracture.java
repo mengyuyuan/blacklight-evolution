@@ -27,6 +27,10 @@ public final class ConsumeFracture implements MultiBufferSource {
             this(form,progress,opening,returnFlow,contact,style,false);
         }
     }
+    private final LivingEntity receiver;
+    private final float renderPartial;
+    private ConsumeBodyImpact.Frame recoil;
+    private Vec3 renderCamera;
     private final MultiBufferSource target;
     private final Matrix4f frame,inverse;
     private final Vector3f sink;
@@ -39,6 +43,7 @@ public final class ConsumeFracture implements MultiBufferSource {
     private final boolean sourcedReceiver;
     private final boolean physicalPull;
     private final float materialFront;
+    private final boolean pairedSkinEffect;
     private final Vector3f cutNormal;
     private final Vector3f cutCenter=new Vector3f();
     private final Vector3f up,side,spinAxis,ground;
@@ -58,7 +63,9 @@ public final class ConsumeFracture implements MultiBufferSource {
         var v=mob.getData(ModAttachments.CONSUME_VISUAL);
         var form=PowerForm.values()[Math.clamp(v.form(),0,PowerForm.values().length-1)];
         boolean large=ConsumeSequence.mountedStage(v.stage());
-        Style style=switch(form){case CLAWS->Style.HEAD_CRUSH;case MUSCLE_MASS->Style.RIP;case BLADE->Style.SEVER;case HAMMERFISTS->Style.CRUSH;case WHIPFIST->Style.COIL;default->large?Style.RIP:Style.HEAD_CRUSH;};
+        // A mounted blade scene has no human receiver split event. Keep its
+        // posed skin connected as the tissue returns to the rider.
+        Style style=switch(form){case CLAWS->Style.HEAD_CRUSH;case MUSCLE_MASS->Style.RIP;case BLADE->large?Style.CHEST_ABSORB:Style.SEVER;case HAMMERFISTS->Style.CRUSH;case WHIPFIST->Style.COIL;default->large?Style.RIP:Style.HEAD_CRUSH;};
         if(!v.consuming())return new Phase(form,0,0,0,1,style);
         if(v.stage()==ConsumeVisual.HUNTER_CONSUME) {
             float seconds=HunterConsume.seconds(v,mob.level().getGameTime(),partial);
@@ -69,21 +76,25 @@ public final class ConsumeFracture implements MultiBufferSource {
         }
         var scene=com.codex.blacklight.combat.ConsumeReceiverScene.profile(form,large,v.variant());
         if(scene!=null){
-            float seconds=(mob.level().getGameTime()-v.started()+partial)/20F;
+            float seconds=v.elapsed(mob.level().getGameTime(),partial)/20F;
             // Some source branches begin the consume shader before spawnGib.
             // Never pull the complete body away before its actual separation.
-            float sourceAbsorb=com.codex.blacklight.combat.ConsumeReceiverScene.absorptionSeconds(form,v.variant());
-            float flowStart=Math.clamp(sourceAbsorb,scene.deformSeconds(),scene.finishSeconds()-.05F);
+            float flowStart=com.codex.blacklight.combat.ConsumeReceiverScene.flowStartSeconds(form,v.variant(),scene);
+            float flowEnd=form==PowerForm.NONE && v.variant()==com.codex.blacklight.combat.ConsumeVariant.BEATDOWN
+                    ? com.codex.blacklight.combat.ConsumeReceiverScene.absorptionSeconds(form,v.variant()) : scene.finishSeconds();
             return new Phase(form,Math.clamp(seconds/scene.finishSeconds(),0,1),
                     smooth((seconds-scene.deformSeconds())/scene.settleSeconds()),
-                    smooth((seconds-flowStart)/(scene.finishSeconds()-flowStart)),
+                    smooth((seconds-flowStart)/(flowEnd-flowStart)),
                     (scene.style().equals("SEVER")?scene.deformSeconds():scene.effectSeconds())/scene.finishSeconds(),Style.valueOf(scene.style()),true);
         }
         float t=v.motionProgress(mob.level().getGameTime(),partial),hit=ConsumeSequence.contact(form,large);
         // prototype_consume / blades / receiver: two spawnGib records and
         // visibility switch at 0.833333s. Geometry/trajectory below adapt this to MC.
         if(form==PowerForm.BLADE&&!large)hit=.833333F/Math.max(.05F,(v.duration()-1)/20F);
-        return new Phase(form,t,smooth((t-hit)/.08F),smooth((t-(ConsumeSequence.completion(form,large)-.125F))/.125F),hit,style);
+        float flow=large?ConsumeSequence.mountedReturn((mob.level().getGameTime()-v.started())+partial,
+                v.duration(),ConsumeSequence.completionTick(form,true,v.variant()))
+                :smooth((t-(ConsumeSequence.completion(form,false)-.125F))/.125F);
+        return new Phase(form,t,smooth((t-hit)/.08F),flow,hit,style);
     }
     private static float smooth(float t){t=Math.clamp(t,0,1);return t*t*(3-2*t);}
     public static float cutHeight(PowerForm form){return form==PowerForm.NONE?.8F:.6F;}
@@ -95,19 +106,22 @@ public final class ConsumeFracture implements MultiBufferSource {
         // for a missing visible blade sweep.
         if(p.style()==Style.SEVER)return false;
         var scene=com.codex.blacklight.combat.ConsumeReceiverScene.profile(p.form(),ConsumeSequence.mountedStage(v.stage()),v.variant());
-        return scene!=null?(mob.level().getGameTime()-v.started()+partial)/20F>=Math.min(scene.deformSeconds(),scene.effectSeconds()):p.progress()>=Math.max(0,p.contact()-.08F);
+        return scene!=null?v.elapsed(mob.level().getGameTime(),partial)/20F>=Math.min(scene.deformSeconds(),scene.effectSeconds()):p.progress()>=Math.max(0,p.contact()-.08F);
     }
     public void bindModel(EntityModel<?> model){modelParts.putAll(ConsumeAnatomy.model(model));}
     public ConsumeFracture(LivingEntity mob,float partial,PoseStack stack,MultiBufferSource target,Vec3 destination) {
+        receiver=mob;renderPartial=partial;
         this.target=target;phase=phase(mob,partial);seed=mob.getId();
         headOnly=mob.getData(ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.HUNTER_CONSUME;
         sourcedReceiver=phase.nativeEvents();
+        pairedSkinEffect=ChestConsumeReceiver.effect(mob.getData(ModAttachments.CONSUME_VISUAL))!=null;
         physicalPull=com.codex.blacklight.client.animation.ImpactRagdoll.absorbing(mob);
         var materialScene=com.codex.blacklight.combat.ConsumeReceiverScene.profile(phase.form(),ConsumeSequence.mountedStage(mob.getData(ModAttachments.CONSUME_VISUAL).stage()),mob.getData(ModAttachments.CONSUME_VISUAL).variant());
         float seconds=(mob.level().getGameTime()-mob.getData(ModAttachments.CONSUME_VISUAL).started()+partial)/20F;
         materialFront=materialScene==null?phase.opening():Math.clamp((seconds-materialScene.effectSeconds())*1.4F,0,1);
-        bisect=phase.style()==Style.SEVER&&!ConsumeSequence.mountedStage(mob.getData(ModAttachments.CONSUME_VISUAL).stage());
-        cutNormal=ConsumeSequence.quadruped(mob)?new Vector3f(0,0,1):new Vector3f(0,1,0);
+        boolean vertical=phase.style()==Style.ARM_RIP;
+        bisect=(vertical||phase.style()==Style.SEVER)&&!ConsumeSequence.mountedStage(mob.getData(ModAttachments.CONSUME_VISUAL).stage());
+        cutNormal=vertical?new Vector3f(1,0,0):ConsumeSequence.quadruped(mob)?new Vector3f(0,0,1):new Vector3f(0,1,0);
         light=net.minecraft.client.Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(mob,partial);
         frame=new Matrix4f(stack.last().pose()).mul(ConsumeVictimPose.effectTransform(mob,partial));
         inverse=new Matrix4f(frame).invert();
@@ -118,13 +132,14 @@ public final class ConsumeFracture implements MultiBufferSource {
                     com.codex.blacklight.combat.GrappleMotion.receiverProgress(mob,visual,partial)).orElse(null);
             if(projected!=null){
                 var chest=com.codex.blacklight.combat.ConsumePlacementTrack.quaternion(projected,11);
-                cutNormal.set(com.codex.blacklight.combat.CorpseFragmentMotion.torsoNormal(chest));
+                if(vertical)new org.joml.Quaternionf(-chest.x,-chest.y,chest.z,chest.w).transform(cutNormal);
+                else cutNormal.set(com.codex.blacklight.combat.CorpseFragmentMotion.torsoNormal(chest));
             }
         }
         float split=ConsumeSequence.splitSeconds(phase.form(),ConsumeSequence.mountedStage(visual.stage()),visual.variant());
-        fragmentAge=Float.isFinite(split)?Math.max(0,(mob.level().getGameTime()-visual.started()+partial)/20F-split):0;
+        fragmentAge=Float.isFinite(split)?Math.max(0,visual.elapsed(mob.level().getGameTime(),partial)/20F-split):0;
         up=inverse.transformDirection(stack.last().pose().transformDirection(new Vector3f(0,1,0))).normalize();
-        side=inverse.transformDirection(stack.last().pose().transformDirection(new Vector3f(1,0,0))).normalize();
+        side=vertical?new Vector3f(cutNormal):inverse.transformDirection(stack.last().pose().transformDirection(new Vector3f(1,0,0))).normalize();
         spinAxis=inverse.transformDirection(stack.last().pose().transformDirection(new Vector3f(0,0,1))).normalize();
         float floor=(float)(visual.origin().y-mob.getPosition(partial).y-com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob,partial).y);
         ground=inverse.transformPosition(stack.last().pose().transformPosition(new Vector3f(0,floor,0)));
@@ -138,6 +153,27 @@ public final class ConsumeFracture implements MultiBufferSource {
                 (type.mode()!=VertexFormat.Mode.QUADS&&type.mode()!=VertexFormat.Mode.TRIANGLES))return target.getBuffer(type);
         return streams.computeIfAbsent(type,Collector::new);
     }
+    /** Custom native rigs retain their own pose and colour. Only the contacted polygons change. */
+    private Vector3f surfacePoint(Vector3f local){
+        var p=frame.transformPosition(local);
+        return recoil==null?p:recoil.cameraPoint(p,renderCamera);
+    }
+    public void finishMountedSurface(){
+        for(var layer:streams.values())layer.flush();
+        var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,receiver.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
+        MountedConsumeWound.apply(receiver,receiver.getData(ModAttachments.CONSUME_VISUAL),renderPartial,streams,v->{
+            var p=surfacePoint(new Vector3f(v.p));return camera.add(p.x,p.y,p.z);
+        });
+        for(var entry:streams.entrySet()){
+            var out=target.getBuffer(entry.getKey());
+            for(var v:entry.getValue().vertices){
+                var p=surfacePoint(new Vector3f(v.p));
+                out.addVertex(p.x,p.y,p.z).setColor(v.r,v.g,v.b,v.a).setUv(v.u,v.v).setOverlay(v.overlay).setLight(v.light).setNormal(v.nx,v.ny,v.nz);
+            }
+        }
+        streams.clear();
+    }
     public void finish() {
         // One set of posed part pivots for skin, clothing and copied layers.
         Vector3f[] lo=new Vector3f[centers.length],hi=new Vector3f[centers.length];
@@ -146,6 +182,13 @@ public final class ConsumeFracture implements MultiBufferSource {
             c.flush();for(var v:c.vertices)for(int a=0;a<centers.length;a++)if(v.weights[a]>.15F){lo[a].min(v.p);hi[a].max(v.p);present[a]=true;}
         }
         for(int a=0;a<centers.length;a++)if(present[a]){centers[a].set(lo[a]).add(hi[a]).mul(.5F);radii[a]=Math.clamp(lo[a].distance(hi[a])*.25F,.05F,.55F);}
+        var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        var paired=receiver.getData(ModAttachments.CONSUME_VISUAL);
+        renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,receiver.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
+        MountedConsumeWound.apply(receiver,paired,renderPartial,streams,v->{
+            var p=displaced(v.p,MountedConsumeWound.anatomy(v)*divisions);
+            return camera.add(p.x,p.y,p.z);
+        });
         cutCenter.set(centers[ConsumeAnatomy.BODY]);
         if(bisect)preparePieces();
         for(var entry:streams.entrySet()){
@@ -222,19 +265,19 @@ public final class ConsumeFracture implements MultiBufferSource {
         if(bisect){
             // Two coherent halves: attached head/limbs share their half's transform.
             float sign=d==0?-1:1,open=phase.opening(),flow=phase.returnFlow();
-            if(open<=0)return frame.transformPosition(new Vector3f(p));
+            if(open<=0)return surfacePoint(new Vector3f(p));
             float shrink=com.codex.blacklight.combat.CorpseFragmentMotion.shrink(flow),travel=physicalPull?0:smooth((flow-.30F)/.70F);
             Vector3f pivotPiece=pieceCenter[d];
             Vector3f offset=new Vector3f(side).mul(sign*(spread*.65F+Math.min(fragmentAge,.6F)*.12F)*open)
                     .fma(com.codex.blacklight.combat.CorpseFragmentMotion.drop(fragmentAge,pieceFloor[d])*open,up);
             Vector3f result=new Vector3f(p).sub(pivotPiece).rotate(pieceRotation(d))
                     .mul(1-shrink*.997F).add(pivotPiece).fma(1-travel,offset);
-            return frame.transformPosition(result.add(new Vector3f(sink).sub(pivotPiece).mul(travel)));
+            return surfacePoint(result.add(new Vector3f(sink).sub(pivotPiece).mul(travel)));
         }
         if(headOnly) {
-            if(part!=ConsumeAnatomy.HEAD)return frame.transformPosition(new Vector3f(p));
+            if(part!=ConsumeAnatomy.HEAD)return surfacePoint(new Vector3f(p));
             float flow=phase.returnFlow();
-            return frame.transformPosition(new Vector3f(p).sub(pivot).mul(1-flow*.999F)
+            return surfacePoint(new Vector3f(p).sub(pivot).mul(1-flow*.999F)
                     .add(pivot).add(new Vector3f(sink).sub(pivot).mul(flow)));
         }
         float open=sourcedReceiver?phase.opening():opening(part),flow=phase.returnFlow();
@@ -247,23 +290,10 @@ public final class ConsumeFracture implements MultiBufferSource {
             Vector3f anchor=phase.style()==Style.LASH&&present[ConsumeAnatomy.HEAD]?centers[ConsumeAnatomy.HEAD]:centers[ConsumeAnatomy.BODY];
             Vector3f local=new Vector3f(p).sub(anchor);
             if(phase.style()==Style.CHEST_ABSORB&&part==ConsumeAnatomy.BODY)local.z*=1-.20F*open;
-            return frame.transformPosition(local.mul(1-shrink*.997F)
+            return surfacePoint(local.mul(1-shrink*.997F)
                     .add(anchor).add(new Vector3f(sink).sub(anchor).mul(travel)));
         }
-        if(phase.style()==Style.ARM_RIP){
-            // Source creates a right-arm gib and a remainder gib. The other arm,
-            // legs and head stay attached to that remainder instead of exploding.
-            boolean arm=part==ConsumeAnatomy.RIGHT_ARM;
-            Vector3f anchor=arm?centers[ConsumeAnatomy.RIGHT_ARM]:centers[ConsumeAnatomy.BODY];
-            Vector3f local=new Vector3f(p).sub(anchor),offset=new Vector3f();
-            if(arm){
-                offset.set(centers[ConsumeAnatomy.RIGHT_ARM]).sub(centers[ConsumeAnatomy.BODY]);
-                if(offset.lengthSquared()<.001F)offset.set(-1,0,0);else offset.normalize();
-                offset.mul(spread*1.8F*open);local.rotateZ(open*.45F);
-            }
-            return frame.transformPosition(local.mul(1-shrink*.997F).add(anchor).fma(1-travel,offset)
-                    .add(new Vector3f(sink).sub(anchor).mul(travel)));
-        }
+
         Vector3f radial=new Vector3f(pivot).sub(centers[0]);
         if(radial.lengthSquared()<.001F)radial.set(0,1,0);else radial.normalize();
         Vector3f offset=new Vector3f(),local=new Vector3f(p).sub(pivot);
@@ -278,21 +308,21 @@ public final class ConsumeFracture implements MultiBufferSource {
         }
         Vector3f result=local.mul(1-shrink*.997F).add(pivot).fma(1-travel,offset);
         result.add(new Vector3f(sink).sub(pivot).mul(travel));
-        return frame.transformPosition(result);
+        return surfacePoint(result);
     }
     private void emit(VertexConsumer out,V v,int piece){
         Vector3f p=displaced(v.p,piece);
         int start=(phase.style()==Style.HEAD_CRUSH||phase.style()==Style.HEAD_IMPACT)?ConsumeAnatomy.HEAD:ConsumeAnatomy.BODY;
         float distance=v.p.distance(centers[start]);
         float dark=headOnly&&piece/divisions!=ConsumeAnatomy.HEAD?0:Math.max(phase.returnFlow(),smooth((materialFront-distance/Math.max(.2F,radii[start]+.9F))/.22F)*.8F);
+        if(pairedSkinEffect)dark=0; // The posed receiver owns its advancing tissue layer.
         out.addVertex(p.x,p.y,p.z).setColor((int)(v.r*(1-dark)+66*dark),(int)(v.g*(1-dark)+12*dark),(int)(v.b*(1-dark)+19*dark),v.a).setUv(v.u,v.v).setOverlay(v.overlay).setLight(v.light).setNormal(v.nx,v.ny,v.nz);
     }
     private void tissueBridges(){
         if(headOnly||bisect)return;
-        if(phase.style()!=Style.RIP&&phase.style()!=Style.SEVER&&phase.style()!=Style.ARM_RIP)return;
+        if(phase.style()!=Style.RIP&&phase.style()!=Style.SEVER)return;
         var out=target.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));var stack=new PoseStack();
         for(int a=1;a<centers.length;a++){
-            if(phase.style()==Style.ARM_RIP&&a!=ConsumeAnatomy.RIGHT_ARM)continue;
             if(!present[a])continue;float open=sourcedReceiver?phase.opening():opening(a),fade=1-smooth((phase.progress()-start(a)-.13F)/.12F);
             if(open<=0||fade<=0)continue;
             Vector3f base=displaced(new Vector3f(centers[0]).lerp(centers[a],.6F),0),end=displaced(new Vector3f(centers[a]),a*divisions);
@@ -311,7 +341,6 @@ public final class ConsumeFracture implements MultiBufferSource {
             roots.add(new ConsumeTendrils.Attachment(new Vec3(p.x,p.y,p.z),Math.max(.1F,radii[0])*(1-phase.returnFlow())));
         }
         else for(int a=0;a<centers.length;a++)if(present[a]&&(!headOnly||a==ConsumeAnatomy.HEAD)){
-            if(phase.style()==Style.ARM_RIP&&a!=ConsumeAnatomy.RIGHT_ARM&&a!=ConsumeAnatomy.BODY)continue;
             if(phase.style()==Style.CHEST_ABSORB&&a!=ConsumeAnatomy.BODY)continue;
             var p=displaced(new Vector3f(centers[a]),a*divisions);roots.add(new ConsumeTendrils.Attachment(new Vec3(p.x,p.y,p.z),radii[a]*(1-smooth(phase.returnFlow()/.6F)*.997F)));
         }
@@ -381,11 +410,11 @@ public final class ConsumeFracture implements MultiBufferSource {
         Vector3f p=displaced(source,part);
         out.addVertex(p.x,p.y,p.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0x00c000c0).setNormal(0,1,0);
     }
-    private static final class V {
+    static final class V {
         Vector3f p;float[] weights;int r=255,g=255,b=255,a=255,overlay=OverlayTexture.NO_OVERLAY,light;float u,v,nx,ny=1,nz;
         V mix(V b,float t){V c=new V();c.p=new Vector3f(p).lerp(b.p,t);c.weights=new float[ConsumeAnatomy.COUNT];for(int i=0;i<c.weights.length;i++)c.weights[i]=weights[i]+(b.weights[i]-weights[i])*t;c.r=(int)(r+(b.r-r)*t);c.g=(int)(g+(b.g-g)*t);c.b=(int)(this.b+(b.b-this.b)*t);c.a=(int)(a+(b.a-a)*t);c.u=u+(b.u-u)*t;c.v=v+(b.v-v)*t;c.overlay=overlay;c.light=light;c.nx=nx+(b.nx-nx)*t;c.ny=ny+(b.ny-ny)*t;c.nz=nz+(b.nz-nz)*t;return c;}
     }
-    private final class Collector implements VertexConsumer,ConsumeAnatomy.Consumer {
+    final class Collector implements VertexConsumer,ConsumeAnatomy.Consumer {
         final boolean quads;final List<V> vertices=new ArrayList<>();V current;float[] weights={1,0,0,0,0,0,0};
         Collector(RenderType type){quads=type.mode()==VertexFormat.Mode.QUADS;}
         @Override public void anatomy(int part){weights=new float[ConsumeAnatomy.COUNT];weights[Math.clamp(part,0,weights.length-1)]=1;}

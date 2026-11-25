@@ -32,12 +32,13 @@ public final class OrdinaryConsumeGameTest {
             for(int i=0;i<ConsumeVisual.captureDuration(form)+80;i++)tick(p);
             h.assertTrue(ConsumeSystem.holding(p)&&cow.isAlive()&&p.getHealth()==10,"E must hold indefinitely without reward "+form);
             ConsumeSystem.consume(p);ConsumeSystem.consume(p);
-            for(int i=0;i<ConsumeSequence.completionTick(form,false)-1;i++)tick(p);
+            int completion = ConsumeSequence.completionTick(form,false,cow.getData(ModAttachments.CONSUME_VISUAL).variant());
+            for(int i=0;i<completion-1;i++)tick(p);
             h.assertTrue(!cow.isRemoved()&&p.getHealth()==10,"no early award in "+form);
             tick(p);tick(p);
             h.assertTrue(cow.isRemoved()&&!p.getData(ModAttachments.CONSUMING),"complete releases target and player "+form);
-            h.assertTrue(p.getHealth()==12&&p.getData(ModAttachments.PLAYER_STATE).getBiomass()==270
-                    &&p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints()==2,"cow reward once, not hunter reward "+form);
+            h.assertTrue(p.getHealth()==12&&p.getData(ModAttachments.PLAYER_STATE).getBiomass()==253
+                    &&p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints()==3,"cow reward once, not hunter reward "+form);
         }
         h.succeed();
     }
@@ -67,7 +68,7 @@ public final class OrdinaryConsumeGameTest {
         double heldHeight=pig.getY();
         h.assertTrue(heldHeight>p.getY()+.3,"small target must visibly hang in the restraint");
         ConsumeSystem.consume(p);var origin=p.position();
-        int complete=ConsumeSequence.completionTick(PowerForm.HAMMERFISTS,false);
+        int complete=ConsumeSequence.completionTick(PowerForm.HAMMERFISTS,false,pig.getData(ModAttachments.CONSUME_VISUAL).variant());
         for(int i=1;i<complete;i++) {
             tick(p);
             h.assertTrue(pig.isAlive()&&p.getHealth()==10,"paired hammer receiver must survive until the completion cue");

@@ -115,6 +115,12 @@ final class CityOperationsMap {
             if(futian()){
                 int left=px(0),top=pz(0),width=px(1440)-left,height=pz(1232)-top;
                 if(width>0&&height>0)g.blit(FUTIAN,left,top,width,height,0F,0F,1440,1232,1440,1232);
+                for(int[] seg:com.codex.blacklight.city.FutianDistricts.boundarySegments()){
+                    int x1=px(seg[0]),z1=pz(seg[1]),x2=px(seg[2]),z2=pz(seg[3]);
+                    if(x2<x||x1>=x+w||z2<y||z1>=y+h)continue;
+                    if(z1==z2)g.hLine(Math.max(x,x1),Math.min(x+w-1,x2),z1,0x99bed8cb);
+                    else if(x1==x2)g.vLine(x1,Math.max(y,z1),Math.min(y+h-1,z2),0x99bed8cb);
+                }
             }
             double step=256;
             while(step*scale>w/2. && step>1)step/=2;

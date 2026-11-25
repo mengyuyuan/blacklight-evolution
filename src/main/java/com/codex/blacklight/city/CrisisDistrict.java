@@ -91,7 +91,8 @@ public final class CrisisDistrict extends SavedData {
         // Prefer an established, road-connected community. An undiscovered road marker
         // opens its market through normal near-player simulation when a player visits.
         var known=wards.values().stream().filter(w->w!=home&&w.stage<2&&w.market!=null&&!w.street.vendorLost())
-                .sorted(Comparator.comparingDouble(w->w.market.distSqr(market)))
+                .sorted(Comparator.comparingInt((Ward w)->{var fd=FutianDistricts.at(w.market);return fd!=null&&fd.supplyHub()?0:1;})
+                        .thenComparingDouble(w->w.market.distSqr(market)))
                 .filter(w->!ReliefRoads.between(market,w.market).isEmpty()).findFirst();
         if(known.isPresent())return known.get().market;
         for(var side:Direction.Plane.HORIZONTAL){
@@ -109,7 +110,7 @@ public final class CrisisDistrict extends SavedData {
         int maxZ=Math.floorDiv(net.minecraft.util.Mth.floor(Math.max(from.z,to.z))+32,128);
         for(int x=minX;x<=maxX;x++)for(int z=minZ;z<=maxZ;z++){
             var ward=wards.get(net.minecraft.world.level.ChunkPos.asLong(x,z));
-            if(ward!=null&&ward.stage>=2&&CivicStreet.crosses(ward.cordon,from,to))return ward;
+            if(ward!=null&&ward.stage>=2&&CivicStreet.crosses(ward.cordon,ward.street.cordonAxis(),from,to))return ward;
         }
         return null;
     }
@@ -135,7 +136,8 @@ public final class CrisisDistrict extends SavedData {
         root.then(SandboxWatch.commands());
         root.then(SandboxMuster.commands());
         root.then(Commands.literal("support").then(Commands.literal("patrol").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),true)))
-                .then(Commands.literal("strike").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),false))));
+                .then(Commands.literal("strike").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),false)))
+                .then(Commands.literal("gunship").executes(c->TheaterCommand.requestGunship(c.getSource().getPlayerOrException()))));
         root.then(Commands.literal("return_bill").then(Commands.argument("id",com.mojang.brigadier.arguments.LongArgumentType.longArg(1)).executes(c->{
             var p=c.getSource().getPlayerOrException();if(p.level().dimension()!=SANDBOX)return 0;var d=get(p.serverLevel());
             boolean changed=d.freight.returnBill(com.mojang.brigadier.arguments.LongArgumentType.getLong(c,"id"),sector(p.blockPosition()));
@@ -149,6 +151,8 @@ public final class CrisisDistrict extends SavedData {
             long responsibility=DistrictTerritory.cell(p.blockPosition());
             p.sendSystemMessage(Component.translatable("crisis.blacklight.district_layers",Component.translatable("crisis.blacklight.community."+w.community),
                     net.minecraft.world.level.ChunkPos.getX(responsibility),net.minecraft.world.level.ChunkPos.getZ(responsibility),d.hotCommunities(p.serverLevel().getGameTime())));
+            var geo=FutianDistricts.at(p.blockPosition());
+            if(geo!=null)p.sendSystemMessage(Component.translatable("crisis.blacklight.geo_district",FutianDistricts.name(geo),FutianDistricts.roleName(geo.role())));
             var home=p.level().dimension()==STORY?d.known(STARTS[0]):w;if(home!=null&&(home.reported||home.sighting!=null||home.aidRequested))p.sendSystemMessage(objective(home));
             p.sendSystemMessage(Component.translatable("crisis.blacklight.case_number",w.incidentNumber,w.history.size(),w.heardAt<0?"—":w.heardAt));return 1;}));
         root.then(Commands.literal("history").executes(c->{var p=c.getSource().getPlayerOrException();if(!lab(p.level().dimension()))return 0;
@@ -249,15 +253,31 @@ public final class CrisisDistrict extends SavedData {
         }
         if(incident==null&&w.heardAt>=0&&l.getGameTime()-w.heardAt<=600)incident=w.lastContact;
         if(incident!=null)w.lastContact=incident;
-        int alarm=0;for(var dir:Direction.Plane.HORIZONTAL){var neighbor=known(w.center.relative(dir,128));if(neighbor!=null&&neighbor.stage>=3){alarm=3;break;}}
+        int alarm=0;
+        var myGeo=FutianDistricts.at(w.center);
+        if(myGeo!=null){
+            var hotAdj=new HashSet<Integer>();
+            for(var other:wards.values()){
+                if(other==w||other.stage<3)continue;
+                var og=FutianDistricts.at(other.center);
+                if(og!=null&&(og.id()==myGeo.id()||FutianDistricts.adjacent(myGeo,og))&&hotAdj.add(og.id()))alarm=Math.min(9,alarm+3);
+            }
+        }else{
+            for(var dir:Direction.Plane.HORIZONTAL){var neighbor=known(w.center.relative(dir,128));if(neighbor!=null&&neighbor.stage>=3)alarm=Math.min(9,alarm+3);}
+        }
+        if(w.shelter!=null&&w.houses.size()>=4&&DistrictOperations.stock(DistrictOperations.box(l,w.shelter))==0)alarm+=4;
         int known=l.dimension()==SANDBOX?Math.max(contacts.size(),incident!=null?1:0):infected;
         int measured=pressure(known,injured,w.losses,Math.max(0,known-responding),responding,alarm);
         w.assessedAt=l.getGameTime();w.observedThreats=infected;
         int previous=w.stage;w.score+=Math.clamp(measured-w.score,-2,6);
         if(w.stage<5&&w.score>=THRESHOLD[w.stage+1])w.stage++;
-        if(w.stage>0&&w.score<THRESHOLD[w.stage]-3&&w.elapsed>800&&w.seeds==0)w.stage--;
+        int dropMargin=w.stage==1?3:7;
+        if(w.stage>0&&w.score<Math.max(1,THRESHOLD[w.stage]-dropMargin)&&w.elapsed>800&&w.seeds==0)w.stage--;
         if(previous!=w.stage)for(var p:l.players())if(sector(p.blockPosition())==sector(w.center))p.displayClientMessage(Component.translatable("crisis.blacklight.change",label(w.stage),w.score),false);
-        if(w.stage>=2&&w.cordon==null)w.cordon=facility(l,w.center.east(10),1);
+        if(w.stage>=2&&w.cordon==null){
+            w.cordon=facility(l,w.center.east(10),1);
+            if(w.cordon!=null&&w.cordon.getY()>=58&&w.cordon.getY()<=76&&FutianMap.inside(w.cordon.getX(),w.cordon.getZ()))w.street.setCordonAxis(ReliefRoads.roadAxis(w.cordon));
+        }
         if(w.stage>=3&&w.shelter==null)w.shelter=facility(l,w.center.west(10),2);
         if(w.stage>=4&&w.base==null)w.base=facility(l,w.center.south(13),3);
         if(w.base!=null&&w.quarters==null)w.quarters=quarters(l,w.base);

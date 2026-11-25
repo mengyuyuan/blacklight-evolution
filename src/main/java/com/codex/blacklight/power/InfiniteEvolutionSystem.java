@@ -19,6 +19,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 public final class InfiniteEvolutionSystem {
     private static final ResourceLocation SPEED=ResourceLocation.fromNamespaceAndPath("blacklight","infinite_mobility");
     private static final Map<ServerPlayer,Integer> LAST_HURT=new WeakHashMap<>();
+    @SubscribeEvent public static void serverStarting(net.neoforged.neoforge.event.server.ServerStartingEvent event) {
+        PlayerEvolutionConfig.migratePassiveThresholds();
+    }
     private InfiniteEvolutionSystem(){}
     public static long rank(Player p,EvolutionAttribute a){return p.getData(ModAttachments.INFINITE_EVOLUTION).rank(a);}
     public static long effectiveRank(Player p,EvolutionAttribute a){return EvolutionProgression.infiniteUnlocked(p)?rank(p,a):0;}
@@ -31,6 +34,8 @@ public final class InfiniteEvolutionSystem {
         long count=bulkCount(requested,state.getEvolutionPoints(),cost,progress.rank(a));
         state.addEvolutionPoints((int)-(count*cost));p.setData(ModAttachments.INFINITE_EVOLUTION,progress.buy(a,count));
         p.syncData(ModAttachments.INFINITE_EVOLUTION);p.syncData(ModAttachments.PLAYER_STATE);EvolutionProgression.refresh(p);GrowthSystem.updateHealth(p);updateMobility(p);
+        if(a==EvolutionAttribute.QUILL_DURATION)
+            com.codex.blacklight.entity.QuillOrgan.extendHeld(p,rank(p,a));
         return count;
     }
     public static final int MAX_BULK=1000;
@@ -40,14 +45,17 @@ public final class InfiniteEvolutionSystem {
     }
     public static double mobility(Player p){return PrototypeMetabolism.active(p)?EvolutionAttribute.mobilityMultiplier(effectiveRank(p,EvolutionAttribute.MOBILITY)):1;}
     private static void updateMobility(ServerPlayer p){CombatScale.modifier(p.getAttribute(Attributes.MOVEMENT_SPEED),SPEED,mobility(p)-1,AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);}
+    public static double strengthMultiplier(Player player) {
+        return PrototypeMetabolism.active(player) ? EvolutionAttribute.attackMultiplier(effectiveRank(player,EvolutionAttribute.STRENGTH)) : 1;
+    }
     /** Called after the existing health-unit conversion. Never scales a hit twice. */
     public static float damage(LivingEntity victim,DamageSource source,float amount){
-        if(CrossModCombat.administrative(source))return amount;
+        if(CrossModCombat.administrative(source) || source.is(com.codex.blacklight.combat.QuillHarvest.DRAIN))return amount;
         double value=amount;
         if(source.getEntity() instanceof Player owner&&PrototypeMetabolism.active(owner)&&CrossModCombat.nativeAttack(source)){
-            boolean skill=DevastatorDamage.isTrueDamage(source)||source.typeHolder().unwrapKey().map(k->k.location().getNamespace().equals("blacklight")).orElse(false);
+            boolean skill=DevastatorDamage.isTrueDamage(source)||!source.is(com.codex.blacklight.combat.QuillHarvest.VOLLEY_DAMAGE) && source.typeHolder().unwrapKey().map(k->k.location().getNamespace().equals("blacklight")).orElse(false);
             value*=skill?EvolutionAttribute.skillMultiplier(effectiveRank(owner,EvolutionAttribute.SKILL_POWER)):
-                    EvolutionAttribute.attackMultiplier(effectiveRank(owner,EvolutionAttribute.STRENGTH));
+                    strengthMultiplier(owner);
         }
         if(victim instanceof Player p&&PrototypeMetabolism.active(p))value*=EvolutionAttribute.defenseMultiplier(effectiveRank(p,EvolutionAttribute.RESILIENCE));
         return (float)Math.min(Float.MAX_VALUE,Math.max(0,value));

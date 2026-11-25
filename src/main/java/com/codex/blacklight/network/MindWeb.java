@@ -47,6 +47,6 @@ public record MindWeb(List<Node> nodes,List<Edge> edges,Strength strength,List<W
     public static MindWeb read(FriendlyByteBuf b){
         return new MindWeb(b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,65),o->new Node(o.readUUID(),o.readBlockPos(),o.readUtf(128),
                 o.readEnum(Mind.class),o.readVarLong(),o.readBoolean(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readUnsignedByte(),o.readUtf(32),o.readUtf(180),o.readUtf(24),o.readVarInt())),
-                 b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,96),o->new Edge(o.readUUID(),o.readUUID(),o.readEnum(Tie.class))),new Strength(b.readVarInt(),b.readBoolean(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,12),in->in.readVarInt())),b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,8),WingRoll::read));
+                 b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,96),o->new Edge(o.readUUID(),o.readUUID(),o.readEnum(Tie.class))),new Strength(b.readVarInt(),b.readBoolean(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,24),in->in.readVarInt())),b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,8),WingRoll::read));
     }
 }

@@ -1,0 +1,26 @@
+{
+  "name": "随身行动记录",
+  "category": "blacklight:route",
+  "sortnum": 31,
+  "icon": "minecraft:writable_book",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "手持宝典右键读教程；潜行右键翻开本存档的行动记录。第一页写当前任务和已记录地点，后面是最近收到的战斗、操作和侦察反馈。也可以输入 /blacklightguide 直接查看记录。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "手册丢了？用一本普通书和一块腐肉合成新的，摆放位置不限。没有书时也能输入 /blacklightguide 打开行动记录，查看这个角色目前追踪的目标。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "输入 /wiki，点击聊天中的链接即可打开黑光百科。百科标有对应版本，当前任务进度可在随身行动记录中查看。"
+    },
+    {
+      "type": "patchouli:link",
+      "url": "https://prototype.qibusu.com/wiki",
+      "link_text": "黑光社区百科",
+      "text": "查阅感染阶段、母巢和宿主的参考资料，以及服务器可调整的数值。"
+    }
+  ]
+}

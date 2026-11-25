@@ -21,6 +21,7 @@ public final class BuildingAssimilationGameTest {
     static final class Fixture implements AutoCloseable {
         final GameTestHelper h;final ServerLevel level;final BuildingInfectionData data,old;final BuildingInfectionData.Colony colony;final BlockPos origin;
         final OutbreakData outbreak;final com.codex.blacklight.city.CityEcologyData ecology;
+        final com.codex.blacklight.city.MilitaryCampaignData campaign;
         final com.codex.blacklight.city.CityData city;
         final boolean grief,spawns,enabled;final int work;final Map<BlockPos,BlockState> terrain=new LinkedHashMap<>();final Set<ChunkPos> forced=new HashSet<>();
         final List<net.minecraft.world.entity.Entity> born=new ArrayList<>();
@@ -29,6 +30,8 @@ public final class BuildingAssimilationGameTest {
             this.h=h;level=Objects.requireNonNull(target,"actual test dimension missing");var base=h.absolutePos(new BlockPos(5,100,5));origin=level==h.getLevel()?new BlockPos((base.getX()>>4)*16+8,base.getY(),(base.getZ()>>4)*16+8):new BlockPos(level.dimension().equals(com.codex.blacklight.city.CityTravel.WORLD)?1_000_008:520,80,520);
             old=BuildingInfectionData.get(level);data=new BuildingInfectionData();level.getDataStorage().set("blacklight_building_infection",data);
             if(com.codex.blacklight.city.CityTravel.isCity(level.dimension())){city=com.codex.blacklight.city.CityData.get(level);var isolated=new com.codex.blacklight.city.CityData();isolated.destroyedMask=3;isolated.nextSpread=Long.MAX_VALUE;isolated.populatedMask=-1;isolated.facade=false;level.getDataStorage().set("blacklight_city",isolated);}else city=null;
+            campaign=com.codex.blacklight.city.MilitaryCampaignData.get(level);
+            level.getDataStorage().set("blacklight_military_campaign",new com.codex.blacklight.city.MilitaryCampaignData());
             ecology=com.codex.blacklight.city.CityEcologyData.get(level);level.getDataStorage().set("blacklight_city_ecology",new com.codex.blacklight.city.CityEcologyData());
             outbreak=OutbreakData.get(level.getServer());var active=new OutbreakData();active.start(level.getServer().overworld().getGameTime());level.getServer().overworld().getDataStorage().set("blacklight_outbreak",active);
             grief=level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);spawns=level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);enabled=BuildingInfectionConfig.ASSIMILATE.get();work=BuildingInfectionConfig.WORK.get();
@@ -57,8 +60,22 @@ public final class BuildingAssimilationGameTest {
         void block(BlockPos pos,BlockState state){terrain.putIfAbsent(pos.immutable(),level.getBlockState(pos));level.setBlock(pos,state,3);}
         BlockPos contact(int x,BlockState original){var pos=origin.offset(x,3,1);block(pos,original);var patch=pos.north();block(patch,ModBlocks.TISSUE_ATTACHMENT.get().defaultBlockState().setValue(TissueAttachmentBlock.FACING,Direction.SOUTH).setValue(TissueAttachmentBlock.AGE,1));colony.surfaces.add(patch.asLong());return pos;}
         void run(Runnable check){h.startSequence().thenWaitUntil(()->h.assertTrue(occupied(origin,origin.north(2)),"waiting for actual dimension/root/outlet activation; dimension="+level.dimension().location()+" root="+level.isPositionEntityTicking(origin)+" outlet="+level.isPositionEntityTicking(origin.north(2))+" forcedRoot="+level.getForcedChunks().contains(new ChunkPos(origin).toLong())+" forcedOutlet="+level.getForcedChunks().contains(new ChunkPos(origin.north(2)).toLong())+" loaded="+level.getChunkSource().getLoadedChunksCount())).thenExecute(()->{try{check.run();}finally{close();}h.succeed();});}
-        void after(int ticks,Runnable setup,Runnable check){h.startSequence().thenWaitUntil(()->h.assertTrue(occupied(origin,origin.north(2)),"waiting for occupied structure simulation")).thenIdle(1).thenExecute(setup).thenIdle(ticks).thenExecute(()->{try{check.run();}finally{close();}h.succeed();});}
-        public void close(){if(closed)return;closed=true;if(observer!=null)level.removePlayerImmediately(observer,net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);born.forEach(net.minecraft.world.entity.Entity::discard);colony.dead=true;for(var e:terrain.entrySet())level.setBlock(e.getKey(),e.getValue(),3);for(var cp:forced)level.setChunkForced(cp.x,cp.z,false);level.getDataStorage().set("blacklight_building_infection",old);if(city!=null)level.getDataStorage().set("blacklight_city",city);level.getDataStorage().set("blacklight_city_ecology",ecology);level.getServer().overworld().getDataStorage().set("blacklight_outbreak",outbreak);level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(grief,level.getServer());level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(spawns,level.getServer());BuildingInfectionConfig.ASSIMILATE.set(enabled);BuildingInfectionConfig.WORK.set(work);}
+        void after(int ticks, Runnable setup, Runnable check) {
+            // Moving actors can cross a chunk boundary during the observation window.
+            var arena = ChunkPos.rangeClosed(new ChunkPos(origin), 1)
+                    .map(chunk -> chunk.getMiddleBlockPosition(origin.getY())).toArray(BlockPos[]::new);
+            h.startSequence()
+                    .thenWaitUntil(() -> h.assertTrue(occupied(arena), "waiting for the simulation arena to tick"))
+                    .thenIdle(1).thenExecute(setup).thenIdle(ticks).thenExecute(() -> {
+                        try {
+                            check.run();
+                        } finally {
+                            close();
+                        }
+                        h.succeed();
+                    });
+        }
+        public void close(){if(closed)return;closed=true;if(observer!=null)level.removePlayerImmediately(observer,net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);born.forEach(net.minecraft.world.entity.Entity::discard);colony.dead=true;for(var e:terrain.entrySet())level.setBlock(e.getKey(),e.getValue(),3);for(var cp:forced)level.setChunkForced(cp.x,cp.z,false);level.getDataStorage().set("blacklight_building_infection",old);if(city!=null)level.getDataStorage().set("blacklight_city",city);level.getDataStorage().set("blacklight_military_campaign",campaign);level.getDataStorage().set("blacklight_city_ecology",ecology);level.getServer().overworld().getDataStorage().set("blacklight_outbreak",outbreak);level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(grief,level.getServer());level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(spawns,level.getServer());BuildingInfectionConfig.ASSIMILATE.set(enabled);BuildingInfectionConfig.WORK.set(work);}
     }
     private static void dimension(GameTestHelper h,ServerLevel level){var f=new Fixture(h,level);var material=level.dimension().equals(Level.END)?Blocks.END_STONE.defaultBlockState():level.dimension().equals(Level.NETHER)?Blocks.NETHER_BRICKS.defaultBlockState():Blocks.QUARTZ_PILLAR.defaultBlockState().setValue(RotatedPillarBlock.AXIS,Direction.Axis.Z);var wall=f.contact(2,material);f.run(()->{
         f.colony.supply.receive(12);boolean converted=BuildingAssimilation.step(f.level,f.colony);h.assertTrue(converted&&f.colony.supply.reserve()==9&&f.colony.assimilation.cells.size()==1,"one real contacted wall consumes exactly three existing nutrients in "+f.level.dimension().location()+"; changed="+converted+" reserve="+f.colony.supply.reserve()+" ledger="+f.colony.assimilation.cells.size()+" patch="+f.level.getBlockState(wall.north())+" wall="+f.level.getBlockState(wall)+" ticking="+f.level.isPositionEntityTicking(wall)+" active="+WorldOutbreakSystem.active(f.level)+" stage="+f.colony.stage+" grief="+f.level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING));

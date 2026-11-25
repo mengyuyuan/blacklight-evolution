@@ -224,6 +224,27 @@ final class TheaterCommand {
         }
         signer.sendSystemMessage(Component.translatable("street.blacklight.air_wait"));return 0;
     }
+    static int requestGunship(ServerPlayer signer){
+        var l=signer.serverLevel();var d=MilitaryCampaignData.get(l);var office=CommandAccess.current(signer);
+        if(office==null||office.grade().ordinal()<Grade.BATTALION.ordinal()||signer.level().dimension()!=CrisisDistrict.SANDBOX||!office.sector(d,signer.blockPosition()))return 0;
+        if(!office.watch()){signer.sendSystemMessage(Component.translatable("street.blacklight.gunship_blackwatch_only"));return 0;}
+        var ward=CrisisDistrict.get(l).known(signer.blockPosition());
+        if(ward==null||ward.lastContact==null||ward.heardAt<0||l.getGameTime()-ward.heardAt>1200){signer.sendSystemMessage(Component.translatable("street.blacklight.air_stale"));return 0;}
+        var contact=ward.lastContact;
+        var observed=l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,new AABB(contact).inflate(24),
+                e->e.isAlive()&&com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(e))
+                .stream().min(Comparator.comparingDouble(e->e.distanceToSqr(contact.getCenter()))).orElse(null);
+        if(com.codex.blacklight.military.aircraft.HelicopterSupport.requestAt(l,signer,net.minecraft.world.phys.Vec3.atBottomCenterOf(contact),observed)){
+            var craftId=com.codex.blacklight.military.aircraft.HelicopterSupport.lastCraft(signer);
+            d.posts().filter(office::commands).filter(p->p.watch&&!d.occupied(p.box)&&p.retreat==0).findFirst().ifPresent(post->{
+                post.lastAirSigner=signer.getUUID();post.lastAirframe=craftId;post.airOrderAt=l.getGameTime();post.automaticAir=false;d.setDirty();
+            });
+            String serial=craftId==null?"BW-HELI":craftId.toString().substring(0,8);
+            signer.sendSystemMessage(Component.translatable("street.blacklight.gunship_issued",contact.toShortString(),serial));
+            return 1;
+        }
+        signer.sendSystemMessage(Component.translatable("street.blacklight.gunship_wait"));return 0;
+    }
     static void callWing(ServerLevel l,MilitaryCampaignData d,DistrictCampaign.Post p,MilitarySoldier officer,boolean flying){
         if(p.aircraft.isEmpty()||p.airOrderAt>=0&&l.getGameTime()-p.airOrderAt<400||!officer.tacticsAvailable()||officer.commandRole()==MilitaryRole.TROOPER)return;
         var army=d.theaters.get(p.watch);var tag=officer.getPersistentData().getCompound(POSTING);int grade=tag.getInt("grade");

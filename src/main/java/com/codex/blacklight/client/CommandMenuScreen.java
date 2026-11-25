@@ -133,20 +133,21 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                 g.hLine(x+w-notch,x+w-1,y,accent);g.vLine(x+w-1,y,y+notch,accent);
                 g.hLine(x,x+notch,y+h-1,0xff766459);g.vLine(x,y+h-notch,y+h-1,0xff766459);
                 g.hLine(x+w-notch,x+w-1,y+h-1,0xff766459);g.vLine(x+w-1,y+h-notch,y+h-1,0xff766459);
-                int size=column?Math.min(32,h-10):Math.min(38,h-20);
-                int iconX=column?x+8:x+10,iconY=column?y+(h-size)/2:y+8;
+                boolean tight=!column&&w<176;
+                int size=column?Math.min(32,h-10):tight?20:Math.min(38,h-20);
+                int iconX=column?x+8:tight?x+6:x+10,iconY=column?y+(h-size)/2:y+8;
                 icon.draw(g,iconX,iconY,size,ink);
-                int textX=column?x+size+15:x+size+19;
-                int textY=y+(column?8:17);
-                int room=x+w-textX-7;
+                int textX=column?x+size+15:tight?x+size+10:x+size+19;
+                int textY=y+(column?8:tight?10:17);
+                int room=x+w-textX-(active?5:15);
                 g.fill(textX,textY-3,textX+Math.min(room,18),textY-1,accent);
-                CommandDesk.clipped(g,font,getMessage().getString(),textX,textY+2,room,0xfffff1df);
+                CommandDesk.fitted(g,font,getMessage().getString(),textX,textY+2,room,0xfffff1df);
                 String lock=active?"":com.codex.blacklight.city.CommandAccess.lockReason(minecraft.player);
                 if(!lock.equals(reason)){reason=lock;setTooltip(active?shortcut:Tooltip.create(CommandDesk.txt(lock)));}
                 String desc=CommandDesk.txt(!active?lock:icon==CommandArt.ATLAS&&ClientSwarmCommands.cityDesk(minecraft)==SwarmReservePanel.Desk.MILITARY_CITY?"menu_staff_atlas":help).getString();
                 int yy=textY+20;
-                if(column){
-                    yy=y+size+8;textX=x+7;room=w-14;
+                if(column||tight){
+                    yy=y+size+10;textX=x+8;room=w-16;
                 }
                 for(var line:font.split(Component.literal(desc),room)){
                     if(yy+font.lineHeight>y+h-8)break;

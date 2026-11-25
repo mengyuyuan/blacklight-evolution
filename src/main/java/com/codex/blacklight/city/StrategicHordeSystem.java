@@ -516,6 +516,9 @@ public final class StrategicHordeSystem {
                 case BRUTE->ModEntities.BLACKLIGHT_BRUTE.get().create(level);
                 case LURKER->ModEntities.LURKER.get().create(level);
                 case ARBITER->ModEntities.CHOIR_ARBITER.get().create(level);
+                case RECLAIMER->ModEntities.RECLAIMER.get().create(level);
+                case RELAY->ModEntities.RELAY_HOST.get().create(level);
+                case SEER->ModEntities.TRAIL_SEER.get().create(level);
             };
             if (mob == null) break;
             if(kind==HordeBrood.Kind.ARBITER&&h.captain!=null&&!h.brood.field.containsKey(h.captain)){

@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.client.animation.RagdollDrive;
+import com.codex.blacklight.entity.QuillOrgan;
 import com.codex.blacklight.client.animation.RagdollFatalHandoff;
 import com.codex.blacklight.combat.RagdollImpact;
 import com.codex.blacklight.mixin.client.ModelPartChildrenAccessor;
@@ -35,6 +36,8 @@ import java.util.concurrent.*;
  * Unsupported buffer formats pass through; a capture exceeding the budget is replayed intact. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class AdaptiveRagdoll {
+    // alex_grap_beatdown_rcv finishes its initial fall at source frame 32 (30 fps).
+    private static final double BEATDOWN_LANDING_TICK = 32.0 * 20 / 30;
     private static final int MAX_BODIES=16, MAX_VERTICES=24576, LIFETIME=100;
     // A detailed intact rig must leave room for actual severed fragments.
     static final int MAX_BASE_PARTS=48, MAX_PARTS=64;
@@ -56,9 +59,9 @@ public final class AdaptiveRagdoll {
             new ArrayBlockingQueue<>(32),r->{var t=new Thread(r,"blacklight-cut-geometry");t.setDaemon(true);return t;});
     private record Pending(List<RagdollImpactPayload> hits,long at) {}
     private record History(double time,Map<Object,Node> nodes) {}
-    private record Node(Object key,Object parent,Vec3 pivot,Quaternionf rotation,int region) {}
+    record Node(Object key,Object parent,Vec3 pivot,Quaternionf rotation,int region) {}
     private AdaptiveRagdoll() {}
-    public static void invalidateModels(){PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();}
+    public static void invalidateModels(){PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
     /** Preserve a small terrain accommodation when the native renderer takes over,
      * then settle smoothly to that renderer's own pose. Never move gameplay state. */
     public static Vec3 recoveryOffset(LivingEntity entity,float partial){
@@ -66,6 +69,10 @@ public final class AdaptiveRagdoll {
         return release.offset.scale(RagdollRecovery.releaseWeight(entity.level().getGameTime()+partial-release.at));
     }
 
+    public static boolean replacesDeathPoof(LivingEntity victim){
+        var body=BODIES.get(victim);
+        return QuillOrgan.consumedRemains(victim) || body!=null && (body.quill!=null || body.pressed || body.rupturedRegion!=0);
+    }
     public static boolean supports(LivingEntity e){
         var owner=renderOwner(e);if(owner!=e)return supports(owner);
         // Blunt knockdowns, sharp hits and paired absorption must retain the same
@@ -78,7 +85,137 @@ public final class AdaptiveRagdoll {
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)||com.codex.blacklight.combat.FlyerPhysics.ownsLive(e))return false;
         if(RagdollDrive.captured(e)&&!e.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).consuming())return false;
         return supports(e)&&!e.isInvisible()&&!COOLDOWN.containsKey(e)
-                &&(BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e));
+                &&(BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e)||penetrating(e)!=null);
+    }
+    private static QuillOrgan penetrating(LivingEntity host) {
+        var q=QuillOrgan.extracting(host);
+        return q!=null && q.age()>=QuillOrgan.FIRST_DRAW_TICK ? q : null;
+    }
+
+    public static Vec3 quillAnchor(LivingEntity host, QuillOrgan organ, float partial) {
+        var body=BODIES.get(host);
+        if(body==null)return organ.getPosition(partial);
+        return body.quill==organ ? body.quillSink(partial) : body.physicalWound(organ.getPosition(partial),partial);
+    }
+
+    /** Remaining drawn skin extent for the outer carry strands. A negative value means
+     * the receiver still uses its ordinary renderer and has no physical mesh to sample. */
+    static float carrySkinFraction(LivingEntity mob,float partial){
+        var body=BODIES.get(mob);
+        if(body==null||scene!=mob.level()||!active(mob))return -1;
+        double full=0,visible=0;
+        for(var part:body.parts){
+            double rest=part.half.length();
+            full=Math.max(full,rest);
+            if(part.renderedAt==scene.getGameTime() && Math.abs(part.renderedPartial-partial)<.011F
+                    && part.renderedPosition!=null && part.flow<.995F){
+                visible=Math.max(visible,rest*part.scale);
+            }
+        }
+        return full>0?(float)Math.min(1,visible/full):0;
+    }
+
+    /** The renderer captures the model's actual part pivots before integrating the rigid bodies. */
+    static Vec3[] chestConsumeJoints(LivingEntity entity,float partial){
+        var body=BODIES.get(entity);
+        if(body==null||scene!=entity.level())return null;
+        Part torso=null;
+        for(var part:body.parts){
+            if(part.bind.region==32&&submittedSocketPart(body,part,partial)
+                    &&(torso==null||part.volume()>torso.volume()))torso=part;
+        }
+        if(torso==null)return null;
+        Vec3 center=torso.renderedPosition;
+        Vec3 up=rotate(new Vec3(0,torso.half.y*torso.scale,0),torso.renderedRotation);
+        Vec3 side=rotate(new Vec3(torso.half.x*torso.scale*.52,0,0),torso.renderedRotation);
+        Vec3 neck=consumePivot(body,1,partial,center.add(up));
+        // The longest outer layer can be a floor-length robe. The two leg pivots give the
+        // hips even while the robe is compressed or rotated independently of its wearer.
+        Vec3 lower=center.subtract(up);
+        Vec3 hipR=consumePivot(body,8,partial,lower.subtract(side));
+        Vec3 hipL=consumePivot(body,16,partial,lower.add(side));
+        return ConsumeSocketFit.receiver(hipR,hipL,neck);
+    }
+
+    /** Bounds of the largest visible torso fragment in the exact transform used by render().
+     * A prey split into pieces must not leave an envelope around its former entity box. */
+    static ConsumeExteriorShape.Surface exteriorTorso(LivingEntity entity,float partial){
+        var body=BODIES.get(entity);
+        if(body==null||scene!=entity.level()||!active(entity))return null;
+        Part torso=null;
+        for(var part:body.parts)if(part.bind.region==32&&submittedSocketPart(body,part,partial)
+                &&(torso==null||part.volume()*part.scale*part.scale*part.scale>torso.volume()*torso.scale*torso.scale*torso.scale))torso=part;
+        if(torso==null)return null;
+        var rot=torso.renderedRotation;double scale=torso.scale;
+        return new ConsumeExteriorShape.Surface(torso.renderedPosition,rotate(new Vec3(0,1,0),rot),
+                rotate(new Vec3(1,0,0),rot),rotate(new Vec3(0,0,1),rot),
+                Math.max(.015,torso.half.x*scale),Math.max(.012,torso.half.z*scale),Math.max(.02,torso.half.y*scale));
+    }
+
+    private static boolean submittedSocketPart(Body body,Part part,float partial){
+        return part.renderedAt==scene.getGameTime()&&Math.abs(part.renderedPartial-partial)<.021F
+                &&part.renderedPosition!=null&&part.flow<.985F&&!body.trauma.hides(part);
+    }
+
+    /** Use the proximal model pivot. Children such as a shin, nose or hat must not supply it. */
+    private static Vec3 consumePivot(Body body,int region,float partial,Vec3 estimate){
+        Vec3 result=estimate;
+        double nearest=Double.POSITIVE_INFINITY;
+        for(var part:body.parts){
+            if(part.bind.region!=region||!submittedSocketPart(body,part,partial)||!part.contains(part.bind.pivot))continue;
+            var parent=body.bindNodes.get(part.bind.parent);
+            if(parent!=null&&parent.region==region)continue;
+            Vec3 point=part.renderedPosition.add(rotate(part.bind.pivot.subtract(part.center).scale(part.scale),part.renderedRotation));
+            double distance=point.distanceToSqr(estimate);
+            if(distance<nearest){nearest=distance;result=point;}
+        }
+        return result;
+    }
+
+    /** Retarget a source shoulder or knee to a submitted arm/leg when the receiver has one. */
+    static Vec3 consumeLimbJoint(LivingEntity entity,float partial,int region,Vec3 estimate,boolean knee){
+        var body=BODIES.get(entity);
+        if(body==null||scene!=entity.level())return estimate;
+        if(!knee)return consumePivot(body,region,partial,estimate);
+        Vec3 closest=estimate;double distance=Double.POSITIVE_INFINITY;
+        for(var part:body.parts){
+            if(part.bind.region!=region||part.renderedAt!=scene.getGameTime()||Math.abs(part.renderedPartial-partial)>.02F
+                    ||part.renderedPosition==null||part.flow>=.985F)continue;
+            Vec3 axis=rotate(new Vec3(0,part.half.y*part.scale,0),part.renderedRotation);
+            // A single-block leg bends at its midpoint. A segmented rig can supply the actual limb seam.
+            for(int end=-1;end<=1;end+=knee?1:2){
+                Vec3 at=part.renderedPosition.add(axis.scale(end));
+                double error=at.distanceToSqr(estimate);
+                if(error<distance){distance=error;closest=at;}
+            }
+        }
+        return closest;
+    }
+
+    public static boolean drawingQuillBody(LivingEntity host) {
+        var body=BODIES.get(host);
+        return body!=null && body.quill!=null && body.quill==QuillOrgan.extracting(host);
+    }
+
+    public static void drawQuillTethers(LivingEntity host, PoseStack stack, MultiBufferSource buffers, int light, float partial) {
+        var body=BODIES.get(host);
+        if(body==null || body.quill==null || body.quill!=QuillOrgan.extracting(host))return;
+        var origin=host.getPosition(partial);
+        var roots=new ArrayList<ConsumeTendrils.Attachment>();
+        for(var p:body.quillParts){
+            if(p.renderedAt!=scene.getGameTime() || p.renderedPosition==null || p.flow>.98F)continue;
+            roots.add(new ConsumeTendrils.Attachment(p.renderedPosition.subtract(origin),p.half.length()*.44*p.scale));
+        }
+        var organ=body.quill;
+        float progress=net.minecraft.util.Mth.clamp((organ.age()+partial-QuillOrgan.PIERCE_TICK)/(QuillOrgan.RELEASE_TICK-QuillOrgan.PIERCE_TICK),0,1);
+        var phase=new ConsumeFracture.Phase(com.codex.blacklight.power.PowerForm.BACKSPINES,progress,1,
+                (float)QuillTendrils.ease((progress-.40)/.60),0,ConsumeFracture.Style.RIP,true);
+        ConsumeAbsorptionFx.drawPosed(stack,buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE)),
+                light,roots,body.quillSink(partial).subtract(origin),phase,host.getId());
+    }
+    static Vec3 consumeWound(LivingEntity entity,float partial){
+        var body=BODIES.get(entity);
+        return body==null || !body.trauma.open()?null:body.trauma.struckPoint(body.parts,body.connectedPose(partial).positions(),partial);
     }
     public static Vec3 contact(LivingEntity e,int region,float partial){
         var body=BODIES.get(e);if(body==null||!active(e))return null;
@@ -91,9 +228,95 @@ public final class AdaptiveRagdoll {
         if(selected==null)selected=body.root;
         return body.connectedPose(partial).positions()[body.parts.indexOf(selected)];
     }
+    public record BeatdownSupport(Vec3 surface, Vec3 towardHead, double halfWidth, double bottom) {}
+
+    public static BeatdownSupport beatdownSupport(LivingEntity victim, float partial) {
+        var body=BODIES.get(victim);
+        if(body==null)return null;
+        double time=victim.level().getGameTime()+(double)partial;
+        if(body.supportSample!=time){
+            body.supportSample=time;
+            // During absorption the torso moves into the consumer. Keep the
+            // seated pelvis over the last weight-bearing patch of pavement.
+            var phase=ConsumeFracture.phase(victim,partial);
+            if(body.mountSupport==null || phase==null || phase.returnFlow()<=0)
+                body.mountSupport=sampleBeatdownSupport(body,partial);
+        }
+        return body.mountSupport;
+    }
+
+    private static BeatdownSupport sampleBeatdownSupport(Body body,float partial){
+        var positions=body.connectedPose(partial).positions();
+        int head=-1;
+        for(int i=0;i<body.parts.size();i++){
+            var part=body.parts.get(i);
+            if(part.bind.region==1 && (head<0 || part.volume()>body.parts.get(head).volume()))head=i;
+        }
+        if(head<0)return null;
+        Part torso=null;
+        int trunk=-1;
+        for(int i=0;i<body.parts.size();i++){
+            var part=body.parts.get(i);
+            if(part.bind.region!=32 || part.scale<.85F)continue;
+            // Some armour renderers label a helmet as a body layer. A head-sized
+            // box at the very same socket cannot support a straddling pelvis.
+            if(positions[i].subtract(positions[head]).horizontalDistanceSqr()<.04)continue;
+            if(torso==null || part.volume()>torso.volume()){torso=part;trunk=i;}
+        }
+        if(torso==null)return null;
+        Vec3 at=positions[trunk];
+        Vec3 toHead=positions[head].subtract(at).multiply(1,0,1);
+        Vec3 forward=toHead.normalize(), across=new Vec3(forward.z,0,-forward.x);
+        Vec3 middle=at.subtract(toHead.scale(.10));
+        var turn=new Quaternionf(torso.oldRotation).slerp(torso.rotation,partial);
+        // Intersect the vertical line through the waist with the actual
+        // torso faces. A tilted armour panel or a long coat has a different top
+        // from a standing entity box. Ignore crossed arms and the head.
+        double top=Double.NEGATIVE_INFINITY, bottom=Double.POSITIVE_INFINITY, width=0;
+        for(int i=0;i+3<torso.mesh.size();i+=4){
+            Vec3[] quad=new Vec3[4];
+            for(int j=0;j<4;j++){
+                Vec3 delta=rotate(torso.mesh.get(i+j).p.subtract(torso.center).scale(torso.scale),turn);
+                quad[j]=at.add(delta);
+                width=Math.max(width,Math.abs(delta.dot(across)));
+                bottom=Math.min(bottom,quad[j].y);
+            }
+            top=Math.max(top,verticalHit(middle,quad[0],quad[1],quad[2]));
+            top=Math.max(top,verticalHit(middle,quad[0],quad[2],quad[3]));
+        }
+        return Double.isFinite(top)?new BeatdownSupport(new Vec3(middle.x,top,middle.z),forward,width,bottom):null;
+    }
+
+    private static double verticalHit(Vec3 site,Vec3 a,Vec3 b,Vec3 c){
+        double bx=b.x-a.x,bz=b.z-a.z,cx=c.x-a.x,cz=c.z-a.z;
+        double area=bx*cz-bz*cx;
+        if(Math.abs(area)<1e-9)return Double.NEGATIVE_INFINITY;
+        double dx=site.x-a.x,dz=site.z-a.z;
+        double u=(dx*cz-dz*cx)/area,v=(bx*dz-bz*dx)/area;
+        return u>=-1e-6 && v>=-1e-6 && u+v<=1.000001
+                ?a.y+u*(b.y-a.y)+v*(c.y-a.y):Double.NEGATIVE_INFINITY;
+    }
+
+    /** Villagers have a single long robe. Its centre is well below the sternum. */
+    public static Vec3 villagerGrip(LivingEntity entity, float lateral, float partial) {
+        var body=BODIES.get(entity);
+        if(body==null || !com.codex.blacklight.combat.ConsumePlacementTrack.villagerReceiver(entity))return null;
+        Part torso=null;
+        int half=lateral>0?1:-1;
+        for(var part:body.parts) {
+            if(part.bind.region!=32 || lateral!=0 && part.consumeHalf!=0 && part.consumeHalf!=half)continue;
+            if(torso==null || part.volume()>torso.volume())torso=part;
+        }
+        if(torso==null)return null;
+        double size=entity.getBbHeight()/1.95;
+        Vec3 site=torso.bind.pivot.add(rotate(new Vec3(lateral,.26,lateral==0?-.19:-.055).scale(size),torso.bind.rotation));
+        var turn=new Quaternionf(torso.oldRotation).slerp(torso.rotation,partial);
+        return body.connectedPose(partial).positions()[body.parts.indexOf(torso)]
+                .add(rotate(site.subtract(torso.center).scale(torso.scale),turn));
+    }
     private static void reset(){
         var level=Minecraft.getInstance().level;
-        if(scene!=level){scene=level;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();}
+        if(scene!=level){scene=level;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
     }
     private static void releaseNativeBoss(LivingEntity e){
         BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);COOLDOWN.remove(e);
@@ -117,6 +340,7 @@ public final class AdaptiveRagdoll {
     }
     public static void accept(LivingEntity e,RagdollImpactPayload hit){
         reset();if(scene==null||!supports(e)||e.isInvisible())return;
+        var quill=QuillWounds.accept(e,hit);
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)){
             releaseNativeBoss(e);
             if(hit.fatal())NATIVE_FATAL.computeIfAbsent(e,key->new RagdollFatalHandoff()).add(hit);
@@ -126,7 +350,7 @@ public final class AdaptiveRagdoll {
         RELEASES.remove(e);
         if(com.codex.blacklight.combat.FlyerPhysics.ownsLive(e))return;
         var body=BODIES.get(e);
-        if(body!=null)body.receive(hit);
+        if(body!=null){if(quill!=null)body.strikeQuill(quill);body.receive(hit);}
         else if(RagdollDrive.fullImpact(hit)){
             var pending=PENDING.get(e);
             if(pending!=null){if(pending.hits.size()<8)pending.hits.add(hit);}
@@ -136,7 +360,9 @@ public final class AdaptiveRagdoll {
     /** Called once around the actual dispatcher render, including custom entity renderers. */
     public static Frame begin(Entity entity,PoseStack stack,MultiBufferSource buffers,float partial){
         reset();
-        if(!(entity instanceof LivingEntity e)||!supports(e)||e.isInvisible()||scene==null)return null;
+        if(!(entity instanceof LivingEntity e)||e.isInvisible()||scene==null)return null;
+        // Player wounds can follow the standing skin while vanilla keeps control of the pose.
+        if(!supports(e)&&!(e instanceof net.minecraft.world.entity.player.Player && CombatSurfaceWounds.active(e)))return null;
         resumeNativeFatal(e);
         // Keep collecting native pose history for a later death, while clearing
         // any prior physical body after a cancelled consume/old impact packet.
@@ -149,12 +375,15 @@ public final class AdaptiveRagdoll {
         }
         var player=Minecraft.getInstance().player;
         if(player==null||player.distanceToSqr(e)>64*64)return null;
-        return new Frame(e,stack,buffers,partial,active(e));
+        return new Frame(e,stack,buffers,partial,active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e)));
     }
     static void consumeBlades(LivingEntity actor,com.codex.blacklight.power.PowerForm form,Map<String,List<Vec3>> edges,float partial){
         for(var body:BODIES.values()){
             var visual=body.entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
-            if(visual.consuming()&&visual.consumerId()==actor.getId()&&visual.form()==form.ordinal())body.consumeBlades(edges,partial);
+            // A released receiver still belongs to this owner while a new victim can be grabbed.
+            // Its retained mesh keeps old wounds. Fresh moving blades belong only to the held execution.
+            if(visual.stage()==com.codex.blacklight.combat.ConsumeVisual.CONSUME
+                    &&visual.consumerId()==actor.getId()&&visual.form()==form.ordinal())body.consumeBlades(edges,partial);
         }
     }
     /** A host's detached appearance supplies the skeleton, never a second physical body. */
@@ -164,6 +393,8 @@ public final class AdaptiveRagdoll {
             if(!(frame.entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost host)||host.appearance()!=e)return;
             frame.appearance=e;
         }
+        if(model instanceof HumanoidModel<?> humanoid && QuillOrgan.extracting(e)!=null)
+            frame.rigidOwners.put(humanoid.hat,humanoid.head);
         ConsumeAnatomy.model(model).forEach((part,id)->frame.regions.put(part,region(id)));
         if(model instanceof com.codex.blacklight.client.model.BlackwatchModel military)
             frame.rigidOwners.putAll(military.ragdollOwners());
@@ -280,6 +511,7 @@ public final class AdaptiveRagdoll {
             var rotation=local.getUnnormalizedRotation(new Quaternionf()).normalize();
             if(!Double.isFinite(pivot.lengthSqr())||!rotation.isFinite()){current=null;return;}
             nodes.put(key,new Node(key,parent,pivot,rotation,region));current=key;
+            if(key instanceof ModelPart part)QuillSkinContact.part(entity,part,local,origin,partial);
         }
         public MultiBufferSource buffers(){return capturing?this:output;}
         @Override public VertexConsumer getBuffer(RenderType type){
@@ -307,8 +539,21 @@ public final class AdaptiveRagdoll {
                     vertices.add(v.world(rigidOwners.getOrDefault(v.key,v.key),p,n));
                 }
                 if(!overflow&&!vertices.isEmpty()){
+                    QuillTendrils.fit(QuillOrgan.extracting(entity),entity,origin,vertices,partial);
                     for(var v:untouched)v.emit(output.getBuffer(v.type),v.p,v.n,v.color,v.overlay,v.light);
                     var body=BODIES.get(entity);
+                    if(body==null&&(QuillWounds.has(entity)||CombatSurfaceWounds.active(entity))){
+                        if(QuillWounds.has(entity)) vertices=QuillWounds.decorate(entity,vertices,nodes,partial);
+                        if(!active(entity)&&CombatSurfaceWounds.active(entity))
+                            vertices=CombatSurfaceWounds.live(entity,vertices,nodes,partial);
+                        if(!active(entity)){
+                            var normal=new Matrix3f(inverseNormal).invert();
+                            for(var v:vertices)v.emit(output.getBuffer(v.type),transform(entry,v.p.subtract(origin)),
+                                    vec(normal.transform(v.n.toVector3f())).normalize(),v.color,v.overlay,v.light);
+                            if(history==null||time-history.time>.05)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+                            return;
+                        }
+                    }
                     if(body==null){
                         var pending=PENDING.remove(entity);
                         body=new Body(entity,vertices,nodes,parents,history,partial,pending==null?null:pending.hits.getFirst());
@@ -320,9 +565,17 @@ public final class AdaptiveRagdoll {
                         BODIES.put(entity,body);
                         com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic ragdoll built victim={} id={} parts={} joints={} vertices={} meshCuts={} components={}",entity.getType().getDescriptionId(),entity.getId(),body.parts.size(),body.joints.size(),vertices.size(),body.appliedCuts,body.components);
                     }
+                    body.releaseQuillChip();
                     body.attachmentVertices=attachmentVertices;body.unboundAttachmentVertices=unboundAttachmentVertices;
                     body.nativeSkin=vertices;
-                    body.target(nodes,origin,partial);body.render(entry,output,origin,partial);
+                    if(body.quill==null){
+                        body.target(nodes,origin,partial);
+                        var organ=penetrating(entity);
+                        if(organ!=null)body.burst(organ);
+                    }
+                    if(CombatSurfaceWounds.needsBody(entity,body.parts))
+                        CombatSurfaceWounds.body(entity,body.parts,body.connectedPose(partial).positions(),partial);
+                    body.render(entry,output,origin,partial);
                 }else {
                     com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic ragdoll fallback id={} reason={} vertices={}",entity.getId(),overflow?"invalid-coordinates":"no-compatible-vertices",vertices.size());
                     for(var c:collectors.values())c.replay();BODIES.remove(entity);PENDING.remove(entity);COOLDOWN.put(entity,scene.getGameTime()+120);
@@ -336,7 +589,7 @@ public final class AdaptiveRagdoll {
         }
     }
 
-    private static final class Vertex {
+    static final class Vertex {
         final Object key;final RenderType type;final Vec3 p,n;final float u,v;final int color,overlay,light;
         Vertex(Object key,RenderType type,Vec3 p,Vec3 n,float u,float v,int color,int overlay,int light){
             this.key=key;this.type=type;this.p=p;this.n=n;this.u=u;this.v=v;this.color=color;this.overlay=overlay;this.light=light;
@@ -392,7 +645,7 @@ public final class AdaptiveRagdoll {
             String material = switch(style) {
                 case FIST -> "bruise";
                 case WHIP -> "welt";
-                case HAMMER, HAMMER_BREAK -> "crush";
+                case HAMMER, HAMMER_BREAK, HAMMER_PRESS, HAMMER_PULP -> "crush";
                 default -> "rupture";
             };
             double extent = radius*switch(style) { case FIST -> .8; case WHIP -> 1.36; default -> 1.18; };
@@ -402,14 +655,15 @@ public final class AdaptiveRagdoll {
 
         List<Vertex> project(Part part) {
             var result = new ArrayList<Vertex>();
-            for (int i=0; i+3<part.mesh.size(); i+=4) {
-                var quad = part.mesh.subList(i,i+4);
+            var skin=part.visibleSkin();
+            for (int i=0; i+3<skin.size(); i+=4) {
+                var quad = skin.subList(i,i+4);
                 var first = quad.get(0);
                 if (first.n.dot(normal)<.45 || Math.abs(first.p.subtract(center).dot(first.n))>width*.22
                         || bounds(quad).distanceToSqr(center)>width*width*.55) continue;
                 for (var v : quad) {
                     Vec3 delta = v.p.subtract(center);
-                    Vec3 p = part.skinPoint(v).add(v.n.scale(.003));
+                    Vec3 p = (part.imprint==null?v.p:part.imprint.apply(v.p)).add(v.n.scale(.003));
                     result.add(new Vertex(v.key,type,p,v.n,(float)(.5+delta.dot(across)/width),
                             (float)(.5-delta.dot(up)/width),-1,v.overlay,v.light));
                 }
@@ -417,7 +671,7 @@ public final class AdaptiveRagdoll {
             return result;
         }
     }
-    private static final class Part {
+    static final class Part {
         Imprint imprint;
         StrikeMark mark;
         private int markRevision=-1;
@@ -429,8 +683,40 @@ public final class AdaptiveRagdoll {
             }
             return markedSkin;
         }
+        boolean detachedTissue;
+        void imprintContact(Vec3 contact,Vec3 direction,FatalWeaponImpact style){
+            double radius=Math.max(.18,Math.min(.55,half.length()*.87));
+            imprint=new Imprint(style,contact,direction,radius);
+            mark=StrikeMark.attach(this,contact,direction,style,radius);
+            meshRevision++;
+        }
         double landingSpeed;
-        Vec3 skinPoint(Vertex vertex){return imprint==null?vertex.p:imprint.apply(vertex.p);}
+        int consumeHalf;
+        ContactCompression compression;
+        private List<Vertex> pressedSkin;
+        private int pressedRevision=-1;
+        List<Vertex> visibleSkin(){
+            if(compression==null)return mesh;
+            if(pressedRevision!=meshRevision || pressedSkin==null){
+                pressedSkin=compression.surface(mesh);
+                pressedRevision=meshRevision;
+            }
+            return pressedSkin;
+        }
+        Vec3 skinPoint(Vertex vertex){
+            Vec3 rest=imprint==null?vertex.p:imprint.apply(vertex.p);
+            return compression==null?rest:compression.point(rest);
+        }
+        void grip(ContactCompression field){
+            if(compression!=null&&compression.sameGrip(field.scene,field.actor,field.started))compression.addGrip(field);
+            else compression=field;
+            meshRevision++;
+        }
+        void press(Vec3 contact,Vec3 travel,double radius,double clock,boolean markContact){
+            compression=new ContactCompression(contact,travel,radius,clock);
+            if(markContact)mark=StrikeMark.attach(this,contact,travel,FatalWeaponImpact.FIST,radius);
+            meshRevision++;
+        }
         final RagdollPoseHistory poses=new RagdollPoseHistory();
         final Set<String> finishedCuts=new HashSet<>();
         final Map<String,List<Vertex>> incisions=new LinkedHashMap<>();
@@ -438,7 +724,7 @@ public final class AdaptiveRagdoll {
         final Map<String,ContactSection.Plane> sectionContacts=new HashMap<>();
         final Map<String,Long> consumeCutTicks=new HashMap<>();
         final Map<String,Double> kerfTimes=new HashMap<>();int meshRevision;
-        final Object key;final List<Vertex> mesh=new ArrayList<>();final Node bind;final Vec3 center,half;final double invMass;
+        final Object key;final List<Vertex> mesh=new ArrayList<>();final Node bind;final Vec3 center;Vec3 half;final double invMass;
         final List<Boundary> boundaries=new ArrayList<>();
         Vec3 pos,old,velocity=Vec3.ZERO,target;Quaternionf rotation=new Quaternionf(),oldRotation=new Quaternionf(),targetRotation=new Quaternionf();
         Vec3 stepOrigin,predictedPosition;final Quaternionf stepRotation=new Quaternionf(),predictedRotation=new Quaternionf();
@@ -449,6 +735,64 @@ public final class AdaptiveRagdoll {
             half=new Vec3(Math.max(.02,bounds.getXsize()*.5),Math.max(.02,bounds.getYsize()*.5),Math.max(.02,bounds.getZsize()*.5));
             bind=node==null?new Node(key,null,center,new Quaternionf(),32):node;
             invMass=1/Math.max(.015,half.x*half.y*half.z*8);pos=old=target=center;
+        }
+        Vec3 pressAxis;
+        double thickness=1;
+        Vec3 pressedOffset(Vec3 offset){
+            return pressAxis==null?offset:offset.add(pressAxis.scale(offset.dot(pressAxis)*(thickness-1)));
+        }
+        void pulp(){
+            // Build a low mound from each crushed part's footprint in the actual floor plane.
+            Vec3 basis=Math.abs(pressAxis.x)<.8?new Vec3(1,0,0):new Vec3(0,0,1);
+            Vec3 right=basis.subtract(pressAxis.scale(basis.dot(pressAxis))).normalize();
+            Vec3 forward=right.cross(pressAxis);
+            double width=.02, length=.02, height=.012;
+            for(var v:mesh){
+                var delta=v.p.subtract(center);
+                width=Math.max(width,Math.abs(delta.dot(right)));
+                length=Math.max(length,Math.abs(delta.dot(forward)));
+                height=Math.max(height,Math.abs(delta.dot(pressAxis)));
+            }
+            double phase=center.x*17+center.y*9+center.z*13;
+            var material=RenderType.entityCutoutNoCull(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/block/hive_flesh.png"));
+            int light=mesh.get(0).light;
+            int sides=10;
+            var rim=new Vertex[sides];
+            var ridge=new Vertex[sides];
+            var crest=new Vertex(key,material,center.add(pressAxis.scale(height*1.3)),pressAxis,.5F,.5F,0xffcb8273,OverlayTexture.NO_OVERLAY,light);
+            var bottom=new Vertex(key,material,center.subtract(pressAxis.scale(height)),pressAxis.scale(-1),.5F,.5F,0xff854742,OverlayTexture.NO_OVERLAY,light);
+            for(int i=0;i<sides;i++){
+                double angle=i*2*Math.PI/sides;
+                double lobe=1.24+.24*Math.sin(3*angle+phase)+.15*Math.cos(5*angle-phase);
+                double x=Math.cos(angle),z=Math.sin(angle);
+                var flat=right.scale(x*width*lobe).add(forward.scale(z*length*lobe));
+                float u=(float)(.5+.46*x),v=(float)(.5+.46*z);
+                rim[i]=new Vertex(key,material,bottom.p.add(flat),flat.normalize(),u,v,0xff9c5e58,OverlayTexture.NO_OVERLAY,light);
+                var raised=center.add(flat.scale(.58)).add(pressAxis.scale(height*(.62+.32*Math.cos(3*angle-phase))));
+                ridge[i]=new Vertex(key,material,raised,pressAxis,(u+.5F)*.5F,(v+.5F)*.5F,0xffbf746b,OverlayTexture.NO_OVERLAY,light);
+            }
+            mesh.clear();
+            for(int i=0;i<sides;i++){
+                int next=(i+1)%sides;
+                Collections.addAll(mesh,rim[i],ridge[i],ridge[next],rim[next],ridge[i],crest,crest,ridge[next],rim[i],rim[next],bottom,bottom);
+            }
+            refit();
+        }
+        void press(double depth){
+            pressAxis=rotate(new Vec3(0,1,0),new Quaternionf(rotation).conjugate()).normalize();
+            thickness=depth;
+            mesh.replaceAll(v->v.world(v.key,center.add(pressedOffset(skinPoint(v).subtract(center))),
+                    v.n.add(pressAxis.scale(v.n.dot(pressAxis)*(1/depth-1))).normalize()));
+            imprint=null; // The contact dent is now part of the compressed mesh.
+            refit();
+            still=0;
+        }
+        void refit(){
+            var box=bounds(mesh);
+            half=new Vec3(Math.max(.015,Math.max(box.maxX-center.x,center.x-box.minX)),
+                    Math.max(.015,Math.max(box.maxY-center.y,center.y-box.minY)),
+                    Math.max(.015,Math.max(box.maxZ-center.z,center.z-box.minZ)));
+            meshRevision++;
         }
         double volume(){return half.x*half.y*half.z;}
         void wound(String key,List<Vertex> skin){
@@ -472,7 +816,8 @@ public final class AdaptiveRagdoll {
             return parent.contains(attachment());
         }
         void inherit(Part source){
-            imprint=source.imprint;
+            imprint=source.imprint;compression=source.compression;
+            consumeHalf=source.consumeHalf;
             mark=source.mark;
             finishedCuts.addAll(source.finishedCuts);
             source.consumePaths.forEach((key,path)->consumePaths.put(key,path.copy()));consumeCutTicks.putAll(source.consumeCutTicks);
@@ -605,7 +950,7 @@ public final class AdaptiveRagdoll {
         boolean allows(Vec3 p){return domain==null?distance(p)*sign>=-.001:domain.contains(p);}
         boolean same(Boundary other){return !key.isEmpty()?key.equals(other.key):other.key.isEmpty()&&point.distanceToSqr(other.point)<1e-10&&normal.dot(other.normal)>.99999;}
     }
-    private static AABB bounds(List<Vertex> vertices){
+    static AABB bounds(List<Vertex> vertices){
         Vec3 lo=new Vec3(Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY,Double.POSITIVE_INFINITY),hi=lo.scale(-1);
         for(var v:vertices){lo=new Vec3(Math.min(lo.x,v.p.x),Math.min(lo.y,v.p.y),Math.min(lo.z,v.p.z));hi=new Vec3(Math.max(hi.x,v.p.x),Math.max(hi.y,v.p.y),Math.max(hi.z,v.p.z));}
         return new AABB(lo,hi);
@@ -673,6 +1018,9 @@ public final class AdaptiveRagdoll {
     private static List<Vertex> quads(List<List<Vertex>> polygons){
         var result=new ArrayList<Vertex>();for(var polygon:polygons){if(polygon.size()==4)result.addAll(polygon);else for(int i=1;i+1<polygon.size();i++){result.add(polygon.getFirst());result.add(polygon.get(i));result.add(polygon.get(i+1));result.add(polygon.get(i+1));}}return result;
     }
+    static List<Vertex> traumaClip(Part part,List<Vertex> mesh,Vec3 point,Vec3 axis,int sign){
+        return clip(part,mesh,new Boundary(point,axis,sign),sign);
+    }
     private static List<Vertex> clip(Part part,List<Vertex> mesh,Boundary cut,int sign){
         return clip(part,mesh,cut,sign,RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
     }
@@ -735,7 +1083,7 @@ public final class AdaptiveRagdoll {
     }
     private static final class Joint {
         final Part parent,child;final Vec3 bindA,bindB;final RagdollHinge hinge;Vec3 a,b;boolean severed;
-        Joint(Part parent,Part child,RagdollHinge hinge){this.parent=parent;this.child=child;this.hinge=hinge;Vec3 pivot=child.attachment();a=bindA=pivot.subtract(parent.center);b=bindB=pivot.subtract(child.center);}
+        Joint(Part parent,Part child,RagdollHinge hinge){this.parent=parent;this.child=child;this.hinge=hinge;Vec3 pivot=child.attachment();a=bindA=parent.pressedOffset(pivot.subtract(parent.center));b=bindB=child.pressedOffset(pivot.subtract(child.center));}
         void solve(){
             if(severed)return;
             Vec3 ra=rotate(a.scale(parent.scale),parent.rotation),rb=rotate(b.scale(child.scale),child.rotation);
@@ -762,12 +1110,14 @@ public final class AdaptiveRagdoll {
         }
     }
     private static final class Body {
+        final ConsumeSkinPath materialBind;
         int attachmentVertices,unboundAttachmentVertices;
         double recoveryDuration=RagdollRecovery.DURATION;boolean bruteRecovery,bruteGetup;
         List<Vertex> nativeSkin=List.of();
         final LivingEntity entity;final List<Part> parts=new ArrayList<>();final List<Joint> joints=new ArrayList<>();
         final Vec3 origin;final Matrix4f woundFrame;final long started;long expires,deadAt=-1,freezeUntil;boolean light;double targetAge;Part root;int appliedCuts,components,materialIncisions;
         final List<Boundary> cutSurfaces=new ArrayList<>();
+        final Map<String,Vec3> cutMomentum=new HashMap<>();
         final Set<String> sectionEvents=new HashSet<>();
         final List<RagdollImpactPayload> waitingCuts=new ArrayList<>();double poseTime;
         final Map<Object,Node> bindNodes;final Map<Object,Object> bindParents;
@@ -777,11 +1127,98 @@ public final class AdaptiveRagdoll {
         final Map<CutKey,CutRequest> pendingConsumeCuts=new LinkedHashMap<>();
         final List<CutJob> consumeJobs=new ArrayList<>();
         long consumeSplit=Long.MIN_VALUE;Part consumeCutPart;Vec3 consumeCutPoint;
+        Part heldFragment;
+        long checkedGibSection=Long.MIN_VALUE;
+        double lastVisibleEdge=Double.NEGATIVE_INFINITY;
+        Vec3 gripOnSkin;
+
+        final ConsumeTrauma trauma=new ConsumeTrauma();
+        double supportTime=Double.NaN,supportTarget=Double.NaN,supportShift;
+        double supportedSkin(Vec3[] positions,float partial){
+            double clock=scene.getGameTime()+partial;
+            if(clock==supportTime && supportTarget==targetAge)return supportShift;
+            supportTime=clock;supportTarget=targetAge;
+            var skin=new ArrayList<Vec3>();
+            double settle=trauma.settleAfterCrush(clock);
+            var lostSupport=new ArrayList<Vec3>();
+            double x0=Double.POSITIVE_INFINITY,y0=x0,z0=x0,x1=-x0,y1=-x0,z1=-x0;
+            for(int i=0;i<parts.size();i++){
+                var p=parts.get(i);var at=positions[i];if(p.scale<.1)continue;
+                // A hat brim or nose is cosmetic. The back, shoulders and pelvis
+                // carry a prone villager; a transparent hat quad must never jack up the coat.
+                if(com.codex.blacklight.combat.ConsumePlacementTrack.villagerReceiver(entity) && p.bind.region==1){
+                    var parent=bindNodes.get(p.bind.parent);
+                    if(parent!=null && parent.region==1)continue;
+                }
+                boolean gone=trauma.hides(p);
+                if(gone && settle>=1)continue;
+                var turn=new Quaternionf(p.oldRotation).slerp(p.rotation,partial);
+                for(var vertex:p.mesh){
+                    Vec3 world=at.add(rotate(p.skinPoint(vertex).subtract(p.center).scale(p.scale),turn));
+                    (gone?lostSupport:skin).add(world);
+                    x0=Math.min(x0,world.x);y0=Math.min(y0,world.y);z0=Math.min(z0,world.z);
+                    x1=Math.max(x1,world.x);y1=Math.max(y1,world.y);z1=Math.max(z1,world.z);
+                }
+            }
+            if(skin.isEmpty() || x1-x0>8 || z1-z0>8)return supportShift=0;
+            var bounds=new AABB(x0,y0,z0,x1,y1,z1);
+            var terrain=new ArrayList<AABB>();
+            for(var shape:scene.getBlockCollisions(entity,bounds.expandTowards(0,-3,0).inflate(.001)))terrain.addAll(shape.toAabbs());
+            double visible=RagdollTerrainSupport.rest(skin,terrain,bounds.minY);
+            if(lostSupport.isEmpty())return supportShift=visible;
+            // The neck and shoulders take the weight as the head fragments separate.
+            skin.addAll(lostSupport);
+            double before=RagdollTerrainSupport.rest(skin,terrain,bounds.minY);
+            return supportShift=before+(visible-before)*settle;
+        }
+
+        Vec3 actorWrist(float partial){
+            var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+            var owner=scene.getEntity(visual.consumerId());
+            if(!(owner instanceof LivingEntity carrier))return null;
+            var form=com.codex.blacklight.power.PowerForm.values()[visual.form()];
+            if(form==com.codex.blacklight.power.PowerForm.MUSCLE_MASS){
+                var palm=ConsumeTrauma.musclePalm(carrier,1,partial);
+                if(palm!=null)return palm;
+            }
+            String key=com.codex.blacklight.combat.ConsumeSequence.key(form,visual.variant());
+            var row=com.codex.blacklight.combat.ConsumePlacementTrack.contactFrame(key,visual.motionProgress(scene.getGameTime(),partial)).orElse(null);
+            if(row==null)return null;
+            Vec3 forward=Vec3.directionFromRotation(0,visual.facing());
+            Vec3 right=new Vec3(-forward.z,0,forward.x);
+            return carrier.getPosition(partial).add(right.scale(.9375*row[0])).add(forward.scale(.9375*row[2])).add(0,.9375*row[1],0);
+        }
+
+        void holdFragment(Vec3 wrist,int half){
+            if(wrist==null || heldFragment!=null)return;
+            // Only tissue actually in reach of the grasp can inherit the wrist.
+            // A cut further down the weapon or whip stays at the point of impact.
+            double closest=half==0?.34*.34:Double.POSITIVE_INFINITY;
+            for(var p:parts){
+                if(half!=0 && p.consumeHalf!=half)continue;
+                if(half==0 && p.boundaries.stream().noneMatch(b->b.key.equals("gib:"+consumeSplit)))continue;
+                Vec3 hand=p.center.add(RagdollRecovery.localAnchor(wrist,p.pos,p.rotation,p.scale));
+                for(int i=0;i+3<p.mesh.size();i+=4){
+                    for(int j=1;j<=2;j++){
+                        var at=SweptBladeSurface.closest(hand,p.mesh.get(i).p,p.mesh.get(i+j).p,p.mesh.get(i+j+1).p);
+                        double gap=at.distanceToSqr(hand)*p.scale*p.scale;
+                        if(gap<closest){closest=gap;heldFragment=p;gripOnSkin=at;}
+                    }
+                }
+            }
+        }
+        void inheritGrip(Part original,List<Part> fragments){
+            if(heldFragment!=original)return;
+            heldFragment=fragments.stream().filter(p->p.contains(gripOnSkin))
+                    .min(Comparator.comparingDouble(p->p.center.distanceToSqr(gripOnSkin))).orElse(null);
+        }
+
         Body(LivingEntity e,List<Vertex> vertices,Map<Object,Node> nodes,Map<Object,Object> parents,History history,float partial,RagdollImpactPayload hit){
             entity=e;origin=e.getPosition(partial);woundFrame=RagdollDrive.frame(e,partial);started=scene.getGameTime();expires=started+20;
             bindNodes=new LinkedHashMap<>(nodes);bindParents=new IdentityHashMap<>(parents);
             var grouped=new LinkedHashMap<Object,List<Vertex>>();for(var v:vertices)grouped.computeIfAbsent(v.key,k->new ArrayList<>()).add(v);
             for(var g:grouped.entrySet())parts.add(new Part(g.getKey(),g.getValue(),nodes.get(g.getKey())));
+            materialBind=ConsumeSkinPath.bind(parts);
             parts.sort(Comparator.comparingDouble(Part::volume).reversed());
             root=RagdollRootSelection.pick(parts,p->p.key,k->{var node=nodes.get(k);return node==null?parents.get(k):node.parent;},p->p.bind.region,Part::volume);
             // Merge small decorative bones into an ancestor instead of creating hundreds of joints.
@@ -840,6 +1277,12 @@ public final class AdaptiveRagdoll {
             for(var plane:hit.planes()){
                 if(parts.size()>=MAX_PARTS)break;
                 String key="strike:"+plane.stroke()+":"+plane.edge();
+                boolean hook=plane.edge().startsWith(com.codex.blacklight.combat.WeaponCutContact.WHIP_HOOK+"/");
+                boolean claw=plane.edge().contains("long blade /") || plane.edge().startsWith("Thumb short blade /");
+                if(hook || claw){
+                    cutRake(plane,key,frame,rotation,hook,hit.fatal());
+                    continue;
+                }
                 if(sectionEvents.contains(key))continue;
                 Vec3 point=RagdollDrive.transform(frame,plane.point()),normal=rotate(plane.normal(),rotation).normalize();
                 Part struck=null;double best=Double.POSITIVE_INFINITY;
@@ -850,16 +1293,76 @@ public final class AdaptiveRagdoll {
                     double score=gap+.0001/Math.max(.001,p.volume());
                     if(score<best){best=score;struck=p;}
                 }
-                if(struck!=null)completeSection(point,normal,key,struck,Map.of());
+                if(struck==null || !completeSection(point,normal,key,struck,Map.of()))continue;
+                if(com.codex.blacklight.combat.WeaponCutContact.WHIP_WAIST.equals(plane.edge())){
+                    Vec3 travel=hit.cuts().stream().filter(c->c.region()==32)
+                            .map(c->new Vec3(c.x(),c.y(),c.z())).findFirst().orElse(Vec3.ZERO).multiply(1,0,1);
+                    cutMomentum.put(key,RagdollDrive.limit(travel,.48));
+                    WoundBlood.hookTear(entity,point,travel.normalize());
+                }else if(plane.edge().startsWith("Continuous sculpted blade /") && plane.path().size()>1){
+                    Vec3 edge=edgeVelocity(plane.path(),point);
+                    Vec3 across=edge.subtract(normal.scale(edge.dot(normal)));
+                    cutMomentum.put(key,RagdollDrive.limit(across.scale(.40),.52));
+                    InfectedImpactVisuals.sharpSever(entity,point,across,com.codex.blacklight.combat.FleshStrike.EDGE);
+                }
             }
         }
 
+        void cutRake(RagdollImpactPayload.CutPlane plane,String key,Matrix4f frame,Quaternionf rotation,boolean hook,boolean fatal){
+            String tear=(hook?"hook-tear:":"claw-tear:")+plane.stroke();
+            var path=plane.path();
+            if(sectionEvents.contains(tear) || path.size()<2)return;
+            Vec3 point=RagdollDrive.transform(frame,plane.point());
+            Vec3 normal=rotate(plane.normal(),rotation).normalize();
+            if(!cutAt(new Boundary(point,normal,1,null,key),plane.region(),0,path)
+                    && (hook || !fatal || !finishClawIncision(key,point,normal)))return;
+
+            // Carry only a newly detached component with the hook at its point of contact.
+            Vec3 tangent=edgeVelocity(path,point);
+            cutMomentum.put(key,RagdollDrive.limit(tangent.scale(hook?.36:.40),.52));
+            sectionEvents.add(tear);
+            WoundBlood.hookTear(entity,point,tangent.normalize());
+            if(!hook)InfectedImpactVisuals.sharpSever(entity,point,tangent,com.codex.blacklight.combat.FleshStrike.CLAW);
+        }
+
+        /** Finish a lethal rake through the one piece of skin that actually carries the claw mark. */
+        boolean finishClawIncision(String key,Vec3 contact,Vec3 normal){
+            Part struck=null;Vec3 wound=null;double nearest=Double.POSITIVE_INFINITY;
+            for(var part:parts){
+                var incision=part.incisions.get(key);
+                if(incision==null || part.detachedTissue)continue;
+                for(var vertex:incision){
+                    double distance=vertex.p.distanceToSqr(contact);
+                    if(distance<nearest){nearest=distance;struck=part;wound=vertex.p;}
+                }
+            }
+            if(struck==null)return false;
+            var plane=ContactSection.fit(wound,normal,struck.mesh.stream().map(v->v.p).toList());
+            if(plane==null)return false;
+            var cut=new Boundary(plane.point(),plane.normal(),1,null,key);
+            return cutAt(cut,struck.bind.region,struck.half.length(),List.of(),struck);
+        }
+
+        private static Vec3 edgeVelocity(List<RagdollImpactPayload.BladeSpan> path,Vec3 point){
+            double nearest=Double.POSITIVE_INFINITY;
+            Vec3 tangent=Vec3.ZERO;
+            for(int i=1;i<path.size();i++){
+                var a=path.get(i-1);var b=path.get(i);
+                Vec3 start=a.worldPoint(a.tip()),end=b.worldPoint(b.tip());
+                double gap=point.distanceToSqr(end);
+                if(gap<nearest && end.distanceToSqr(start)>1e-8){
+                    nearest=gap;tangent=end.subtract(start).scale(1/Math.max(.01,b.time()-a.time()));
+                }
+            }
+            return tangent;
+        }
         /** Prepare both sides of every intersected bone/layer before changing
          * any live part. Budget rejection leaves the entire old body untouched. */
         boolean completeSection(Vec3 point,Vec3 normal,String key,Part struck,Map<Part,RagdollPoseHistory.Pose> poses){
             if(sectionEvents.contains(key))return false;
             var skin=struck.mesh.stream().map(v->sectionPosition(struck,v.p,poses)).toList();
             var section=ContactSection.fit(point,normal,skin);if(section==null)return false;
+            boolean pairedGibs=key.startsWith("gib:") && components<=1;
             var replacements=new LinkedHashMap<Part,List<Part>>();
             var surfaces=new ArrayList<Boundary>();
             int vertexCount=parts.stream().mapToInt(p->p.mesh.size()).sum(),partCount=parts.size();
@@ -879,27 +1382,72 @@ public final class AdaptiveRagdoll {
                 var a=new Part(source.key,front,source.bind);var b=new Part(source.key,back,source.bind);
                 for(var p:List.of(a,b)){p.inherit(source);p.boundaries.addAll(source.boundaries);p.finishedCuts.add(key);}
                 a.boundaries.add(boundary.side(1));b.boundaries.add(boundary.side(-1));
+                if(pairedGibs){a.consumeHalf=1;b.consumeHalf=-1;}
                 replacements.put(source,List.of(a,b));surfaces.add(boundary);
             }
             if(replacements.isEmpty())return false;
+            if(pairedGibs)for(var part:parts)if(!replacements.containsKey(part)){
+                Vec3 position=sectionPosition(part,part.center,poses);
+                part.consumeHalf=position.subtract(section.point()).dot(section.normal())>=0?1:-1;
+            }
             for(var entry:replacements.entrySet()){
                 var source=entry.getKey();var halves=entry.getValue();
                 if(source==root)root=halves.stream().max(Comparator.comparingDouble(Part::volume)).orElseThrow();
+                inheritGrip(source,halves);
                 if(source==consumeCutPart)consumeCutPart=halves.stream().min(Comparator.comparingDouble(p->p.center.distanceToSqr(consumeCutPoint))).orElseThrow();
                 parts.remove(source);parts.addAll(halves);
             }
             appliedCuts+=replacements.size();sectionEvents.add(key);cutSurfaces.add(surfaces.getFirst());
+            if(pairedGibs){
+                var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+                if(scene.getEntity(visual.consumerId()) instanceof LivingEntity owner)
+                    trauma.response.separated(entity,owner,visual,section.normal(),parts,scene.getGameTime());
+            }
             WoundBlood.meshSection(entity,struck.bind.region,key);
             return true;
         }
         Vec3 sectionPosition(Part part,Vec3 point,Map<Part,RagdollPoseHistory.Pose> poses){
             var pose=poses.get(part);return pose==null?point:pose.position().add(rotate(point.subtract(part.center).scale(pose.scale()),pose.rotation()));
         }
+        void releaseQuillChip(){
+            var exit=QuillWounds.takeChip(entity);
+            if(exit==null || parts.size()>=MAX_PARTS)return;
+            int vertices=parts.stream().mapToInt(p->p.mesh.size()).sum();
+            if(vertices+exit.skin().size()>MAX_VERTICES)return;
+            var piece=new Part(new Object(),exit.skin(),null);
+            piece.detachedTissue=true;
+            piece.velocity=exit.direction().scale(.47).add(0,.08,0);
+            Vec3 turn=exit.direction().cross(new Vec3(0,1,0));
+            if(turn.lengthSqr()<.01)turn=exit.direction().cross(new Vec3(1,0,0));
+            piece.spin.set(turn.normalize().scale(.43).toVector3f());
+            parts.add(piece);
+            components++;
+        }
+        void strikeQuill(QuillWounds.Mark mark){
+            var connected=connectedPose(1).positions();
+            var pose=new IdentityHashMap<Object,Node>();var skin=new ArrayList<Vertex>();
+            for(int i=0;i<parts.size();i++){
+                var p=parts.get(i);var at=connected[i];
+                pose.put(p,new Node(p,null,at,p.rotation,p.bind.region));
+                for(var v:p.mesh)skin.add(v.world(p,at.add(rotate(v.p.subtract(p.center).scale(p.scale),p.rotation)),rotate(v.n,p.rotation)));
+            }
+            var changed=QuillWounds.fresh(entity,skin,pose,mark);
+            if(!(mark.key instanceof Part struck)||struck.scale<.001)return;
+            // A live body may recover onto its native rig after this physical skin is baked.
+            mark.key=null;
+            var at=pose.get(struck).pivot;var inv=new Quaternionf(struck.rotation).conjugate();
+            struck.mesh.clear();
+            for(var v:changed)if(v.key==struck)struck.mesh.add(v.world(struck.key,
+                    struck.center.add(rotate(v.p.subtract(at),inv).scale(1/struck.scale)),rotate(v.n,inv)));
+            struck.meshRevision++;
+        }
         void receive(RagdollImpactPayload hit){
             int before=appliedCuts;
             if(hit.sharp()&&hit.severMask()!=0)cut(hit);
-            if(appliedCuts!=before){rebuildJoints();separateCuts();}
+            boolean carried=appliedCuts!=before && !cutMomentum.isEmpty();
+            if(appliedCuts!=before){rebuildJoints();if(!carried)separateCuts();}
             if(!hit.refinement())impulse(hit);
+            if(carried)separateCuts();
         }
         boolean cutAt(Vec3 point,Vec3 normal,int region,double radius){
             return cutAt(new Boundary(point,normal,1),region,radius);
@@ -1000,6 +1548,7 @@ public final class AdaptiveRagdoll {
                         for(var p:replacements)for(var v:p.mesh)if(v.color==0xff70231f&&Math.abs(cut.distance(v.p))<.002){sum=sum.add(v.p);count++;}
                         if(count>0){bleedPoint=sum.scale(1.0/count);bleedNormal=cut.surface==null?cut.normal:cut.surface.normal(bleedPoint);bleedRegion=struck.bind.region;bleedVolume=struck.volume();}
                     }
+                    inheritGrip(struck,replacements);
                     if(consumeCutPart==struck)consumeCutPart=replacements.stream().min(Comparator.comparingDouble(p->p.center.distanceToSqr(consumeCutPoint))).orElseThrow();
                     parts.remove(struck);parts.addAll(replacements);
                     appliedCuts++;cutPlane=true;
@@ -1022,35 +1571,144 @@ public final class AdaptiveRagdoll {
         }
         void rebuildJoints(){
             joints.clear();
-            for(var part:parts)if(part.key!=root.key){
+            for(var part:parts)if(part.key!=root.key && !part.detachedTissue){
                 var parent=ancestor(part,parts,bindNodes,bindParents);
-                if(parent!=null)joints.add(new Joint(parent,part,kneeHinge(parent,part)));
+                if(parent!=null && parent.consumeHalf==part.consumeHalf)
+                    joints.add(new Joint(parent,part,kneeHinge(parent,part)));
             }
+            if(root.consumeHalf!=0){
+                joinConsumeHalf(1);
+                joinConsumeHalf(-1);
+            }
+        }
+        // A native SpawnGib contains a complete skin. Clothing and limbs on that
+        // side can have distinct Minecraft rig roots but share a physical body.
+        void joinConsumeHalf(int side){
+            var roots=new ArrayList<Part>();
+            for(var part:parts)if(part.consumeHalf==side)roots.add(part);
+            for(var joint:joints)roots.remove(joint.child);
+            if(roots.size()<2)return;
+            var main=Collections.max(roots,Comparator.comparingDouble(Part::volume));
+            for(var part:roots)if(part!=main){
+                var joint=new Joint(main,part,null);
+                var pivot=part.pos.add(rotate(part.attachment().subtract(part.center).scale(part.scale),part.rotation));
+                joint.a=RagdollRecovery.localAnchor(pivot,main.pos,main.rotation,main.scale);
+                joint.b=RagdollRecovery.localAnchor(pivot,part.pos,part.rotation,part.scale);
+                joints.add(joint);
+            }
+        }
+        /** An intact consume receiver is animated by the other half of the paired clip. */
+        boolean pairedReceiver(){
+            if(!RagdollDrive.captured(entity))return false;
+            var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+            return visual.consuming()&&consumeSplit!=visual.started();
         }
         void consumeFracture(){
             var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
-            if(!visual.consuming()||consumeSplit==visual.started())return;
+            if(!visual.consuming())return;
+            if(consumeSplit==visual.started()){
+                if(checkedGibSection!=consumeSplit &&
+                        com.codex.blacklight.combat.ConsumePlacementTrack.villagerReceiver(entity)){
+                    var form=com.codex.blacklight.power.PowerForm.values()[visual.form()];
+                    float split=com.codex.blacklight.combat.ConsumeSequence.splitSeconds(form,false,visual.variant());
+                    if((scene.getGameTime()-consumeSplit)/20F>=split+.10F){
+                        checkedGibSection=consumeSplit;
+                        if(form!=com.codex.blacklight.power.PowerForm.MUSCLE_MASS && heldFragment==null
+                                && lastVisibleEdge<consumeSplit+split*20-2)
+                            splitVillagerGibs();
+                    }
+                }
+                return;
+            }
             var phase=ConsumeFracture.phase(entity,1);
             float split=com.codex.blacklight.combat.ConsumeSequence.splitSeconds(phase.form(),false,visual.variant());
             if(!Float.isFinite(split)||(scene.getGameTime()-visual.started())/20F<split)return;
             consumeSplit=visual.started();
+            heldFragment=null;
+            for(var p:parts){
+                // The last two puppet poses share the physics tick clock. A gib
+                // inherits this motion once and is then driven by the solver.
+                var last=p.poses.sample(poseTime);
+                var prior=p.poses.sample(poseTime-1);
+                p.velocity=RagdollDrive.limit(last.position().subtract(prior.position()),.45);
+                var delta=new Quaternionf(prior.rotation()).conjugate().mul(last.rotation()).normalize();
+                if(delta.w<0)delta.set(-delta.x,-delta.y,-delta.z,-delta.w);
+                p.spin.set(RagdollDrive.limit(new Vec3(delta.x,delta.y,delta.z).scale(2),.35).toVector3f());
+            }
             if(phase.style()==ConsumeFracture.Style.ARM_RIP){
-                // Keep the forearm, hand and copied clothing attached to the torn upper arm.
-                joints.removeIf(j->j.child.bind.region==2&&j.parent.bind.region!=2);
-                for(var p:parts)if(p.bind.region==2)p.velocity=p.velocity.add(rotate(new Vec3(-.10,.04,0),p.rotation));
+                // The P1 receiver swaps to ConsumeMaleGenericVert01LeftGib and RightGib.
+                // Only its anatomical left half carries the R_Wrist_Grapple slot.
+                Part torso=parts.stream().filter(p->p.bind.region==32).max(Comparator.comparingDouble(Part::volume)).orElse(null);
+                if(torso==null)return;
+                var orientation=new Quaternionf(torso.rotation).mul(torso.bind.rotation());
+                Vec3 left=rotate(new Vec3(1,0,0),orientation).normalize();
+                var poses=new IdentityHashMap<Part,RagdollPoseHistory.Pose>();
+                for(var p:parts)poses.put(p,new RagdollPoseHistory.Pose(poseTime,p.pos,p.rotation,p.scale));
+                Vec3 palmWound=null;
+                if(scene.getEntity(visual.consumerId()) instanceof LivingEntity actor){
+                    Vec3[] contactPose=parts.stream().map(part->part.pos).toArray(Vec3[]::new);
+                    palmWound=ConsumeTrauma.gripTear(entity,actor,visual,parts,contactPose,1);
+                }
+                Vec3 sectionAt=torso.pos;
+                if(palmWound!=null){
+                    // The hands pull the two sides apart; retain the midline but place the seam at the actual grip height.
+                    Vec3 offset=palmWound.subtract(torso.pos);
+                    sectionAt=torso.pos.add(offset.subtract(left.scale(offset.dot(left))));
+                }
+                if(!completeSection(sectionAt,left,"gib:"+consumeSplit,torso,poses))return;
+                rebuildJoints();
                 separateCuts();
-            }else return;
+                holdFragment(actorWrist(1),1);
+                if(scene.getEntity(visual.consumerId()) instanceof LivingEntity actor){
+                    for(int half:new int[]{-1,1}){
+                        int side=half<0?0:1;
+                        var destination=com.codex.blacklight.combat.ConsumePlacementTrack.ripFollowThrough(actor,visual,side);
+                        Vec3 contact=villagerGrip(entity,half*.22F,1);
+                        var release=destination==null || contact==null?ConsumeTrauma.releaseMotion(actor,side)
+                                :RagdollDrive.limit(destination.subtract(contact).scale(.75),.95);
+                        for(var part:parts)if(part.consumeHalf==half)part.velocity=release.add(left.scale(half*.055));
+                    }
+                }
+            }else {
+                holdFragment(actorWrist(1),0);
+                return;
+            }
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic consume split victim={} id={} style={} parts={} joints={} meshCuts={} components={}",entity.getType().getDescriptionId(),entity.getId(),phase.style(),parts.size(),joints.size(),appliedCuts,components);
         }
+        /** SpawnGib is a committed encounter event. If no weapon edge was drawn
+         * (first-person or off-screen), split the posed robe at the waist. */
+        void splitVillagerGibs(){
+            Part torso=null,leg=null;
+            for(var p:parts){
+                if(p.bind.region==32&&(torso==null||p.volume()>torso.volume()))torso=p;
+                if(p.bind.region==8||p.bind.region==16)leg=p;
+            }
+            if(torso==null||leg==null)return;
+            var direction=torso.pos.subtract(leg.pos).normalize();
+            if(direction.lengthSqr()<.5)return;
+            var poses=new IdentityHashMap<Part,RagdollPoseHistory.Pose>();
+            for(var p:parts)poses.put(p,new RagdollPoseHistory.Pose(poseTime,p.pos,p.rotation,p.scale));
+            var waist=torso.pos.lerp(leg.pos,.35);
+            if(completeSection(waist,direction,"gib:"+consumeSplit,torso,poses)){
+                rebuildJoints();separateCuts();holdFragment(actorWrist(1),0);
+            }
+        }
+
         void consumeBlades(Map<String,List<Vec3>> edges,float partial){
             var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
-            if(ConsumeFracture.phase(entity,partial).form()==com.codex.blacklight.power.PowerForm.BLADE)
-                consumeSection("consume:"+visual.started()+":blade",edges,partial);
-            else for(var entry:edges.entrySet())consumeSection("consume:"+visual.started()+":"+entry.getKey(),Map.of(entry.getKey(),entry.getValue()),partial);
+            if(edges.isEmpty())return;
+            if(visual.form()==com.codex.blacklight.power.PowerForm.WHIPFIST.ordinal() && visual.variant()==com.codex.blacklight.combat.ConsumeVariant.CLASSIC){
+                trauma.sampleLash(scene.getGameTime()+partial,edges);
+                return;
+            }
+            lastVisibleEdge=scene.getGameTime()+partial;
+            consumeSection("gib:"+visual.started(),edges,partial);
         }
+        long grazedScene=Long.MIN_VALUE;
+        int grazedOwner=-1;
         void consumeSection(String event,Map<String,List<Vec3>> edges,float partial){
             var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
-            if(sectionEvents.contains(event))return;
+            if(sectionEvents.contains(event)||sectionEvents.contains("gib:"+visual.started()))return;
             long now=scene.getGameTime();var phase=ConsumeFracture.phase(entity,partial);
             float split=com.codex.blacklight.combat.ConsumeSequence.splitSeconds(phase.form(),
                     com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()),visual.variant());
@@ -1063,7 +1721,10 @@ public final class AdaptiveRagdoll {
                 var part=parts.get(i);var turn=new Quaternionf(part.oldRotation).slerp(part.rotation,partial);
                 poses.put(part,new RagdollPoseHistory.Pose((double)now+partial,connected.positions()[i],turn,part.scale));
             }
-            Part contacted=null;ContactSection.Plane contact=null;
+            Part contacted=null,grazed=null;ContactSection.Plane contact=null,graze=null;
+            Vec3 grazeTravel=null;
+            double age=(now+partial-visual.started())/20.;
+            boolean canGraze=(grazedScene!=visual.started()||grazedOwner!=visual.consumerId())&&age>=split-.18&&age<=split+.24;
             // Collect every visible profile before choosing the same stroke
             // so the first wing contact cannot pre-empt the other sharp side.
             for(var edge:edges.entrySet()){
@@ -1083,9 +1744,17 @@ public final class AdaptiveRagdoll {
                 var surface=new SweptBladeSurface(path.subList(path.size()-2,path.size()));var box=bounds(struck.mesh);
                 if(surface.overlaps(new Vec3(box.minX,box.minY,box.minZ),new Vec3(box.maxX,box.maxY,box.maxZ),0)){
                     var fresh=ContactSection.contact(surface.triangles(),struck.mesh.stream().map(v->v.p).toList());
-                    if(fresh!=null)struck.sectionContacts.put(base,fresh);
+                    if(fresh!=null){
+                        if(canGraze&&grazed==null){
+                            grazed=struck;graze=fresh;
+                            var blade=edge.getValue();
+                            grazeTravel=rotate(blade.get(blade.size()-1).subtract(blade.get(0)),new Quaternionf(pose.rotation()).conjugate());
+                        }
+                        struck.sectionContacts.put(base,fresh);
+                        struck.consumeCutTicks.put(base,now);
+                    }
                 }
-                if((now+partial-visual.started())/20<split)continue;
+                if((now+partial-visual.started())/20<split || now-struck.consumeCutTicks.getOrDefault(base,now-3)>2)continue;
                 var found=struck.sectionContacts.get(base);
                 if(found!=null&&!struck.contains(found.point()))found=null;
                 // A broad wing's empty bounding volume must not displace a
@@ -1096,10 +1765,26 @@ public final class AdaptiveRagdoll {
                 if(found!=null&&(contacted==null||central&&!previousCentral||central==previousCentral&&struck.volume()>contacted.volume())){contacted=struck;contact=found;}
             }
             }
+            if(grazed!=null){
+                Vec3 inward=grazed.center.subtract(graze.point()).normalize();
+                if(inward.lengthSqr()<.5)inward=graze.normal();
+                int before=grazed.mesh.size();
+                if(ConsumeTrauma.cutAt(grazed,graze.point(),inward,grazeTravel,.145/grazed.scale)){
+                    grazedScene=visual.started();grazedOwner=visual.consumerId();
+                    ConsumeContactMarks.confirmed(entity,visual,"slash",0,sectionPosition(grazed,graze.point(),poses),
+                            grazed.bind.region(),before,grazed.mesh.size());
+                }
+            }
             if(contacted!=null){
                 var pose=poses.get(contacted);
                 Vec3 at=sectionPosition(contacted,contact.point(),poses),normal=rotate(contact.normal(),pose.rotation());
-                if(completeSection(at,normal,event,contacted,poses)){rebuildJoints();separateCuts();}
+                int before=parts.stream().mapToInt(p->p.mesh.size()).sum();
+                if(completeSection(at,normal,event,contacted,poses)){
+                    ConsumeContactMarks.confirmed(entity,visual,"cleave",0,at,contacted.bind.region(),before,
+                            parts.stream().mapToInt(p->p.mesh.size()).sum());
+                    rebuildJoints();separateCuts();
+                    if(consumeSplit==visual.started())holdFragment(actorWrist(partial),0);
+                }
             }
         }
         void drainConsumeCuts(){
@@ -1157,25 +1842,46 @@ public final class AdaptiveRagdoll {
                     var p=queue.removeFirst();if(!remaining.remove(p))continue;component.add(p);
                     for(var joint:joints){if(joint.parent==p)queue.add(joint.child);else if(joint.child==p)queue.add(joint.parent);}
                 }
-                components++;Vec3 separation=Vec3.ZERO;
+                components++;Vec3 separation=Vec3.ZERO,pull=Vec3.ZERO;
                 for(var surface:cutSurfaces){
                     int signs=0;Vec3 normal=surface.normal;
                     for(var p:component)for(var boundary:p.boundaries)
                         if(surface.same(boundary)){signs|=boundary.sign>0?1:2;normal=rotate(boundary.surface==null?boundary.normal:boundary.surface.normal(p.center),p.rotation);}
                     // Shared momentum for an entire connected fragment; intact limbs stay attached.
-                    if(signs==1||signs==2)separation=separation.add(normal.scale(signs==1?.075:-.075));
+                    if(signs==1||signs==2){
+                        separation=separation.add(normal.scale(signs==1?.075:-.075));
+                        boolean waist=surface.key.endsWith(":"+com.codex.blacklight.combat.WeaponCutContact.WHIP_WAIST);
+                        if(waist?signs==1:!component.contains(root))pull=pull.add(cutMomentum.getOrDefault(surface.key,Vec3.ZERO));
+                    }
                 }
-                separation=RagdollDrive.limit(separation,.14);
-                for(var p:component)p.velocity=p.velocity.add(separation);
+                separation=RagdollDrive.limit(separation,.14).add(RagdollDrive.limit(pull,.52));
+                for(var p:component){
+                    p.velocity=p.velocity.add(separation);
+                    if(pull.lengthSqr()>0)p.velocity=RagdollDrive.limit(p.velocity,.74);
+                }
             }
-            cutSurfaces.clear();
+            cutSurfaces.clear();cutMomentum.clear();
+        }
+        private double supportSample=Double.NaN;
+        private BeatdownSupport mountSupport;
+        private long plantedScene=Long.MIN_VALUE;
+        private Vec3 plantedTorso;
+        private long plantedTorsoScene=Long.MIN_VALUE;
+        private boolean plantedBeatdown(){
+            var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+            return visual.consuming() && visual.variant()==com.codex.blacklight.combat.ConsumeVariant.BEATDOWN
+                    && visual.form()==com.codex.blacklight.power.PowerForm.NONE.ordinal() && plantedScene==visual.started() && !com.codex.blacklight.combat.ConsumeSequence.humanoid(entity);
         }
         void target(Map<Object,Node> nodes,Vec3 now,float partial){
             recoveryClock();
             targetAge=scene.getGameTime()+partial;
             for(var p:parts)p.target(nodes.get(p.key),now.subtract(origin));
-            boolean live=deadAt<0&&!entity.isDeadOrDying()&&!RagdollDrive.captured(entity);
-            double recovery=live?RagdollRecovery.progress(scene.getGameTime()+partial,poseDeadline(),poseDuration()):0;
+            boolean captured=RagdollDrive.captured(entity);
+            boolean paired=pairedReceiver();
+            boolean live=deadAt<0&&!entity.isDeadOrDying()&&!captured;
+            // Fragments inherit the final animated joint anchors at separation.
+            if(captured&&(!paired||plantedBeatdown()))return;
+            double recovery=paired?1:live?RagdollRecovery.progress(scene.getGameTime()+partial,poseDeadline(),poseDuration()):0;
             // Animated rigs can translate their pivots (breathing, crouching,
             // growth). Restore their current joint anchors, not the hit-frame rig.
             for(var joint:joints){
@@ -1185,8 +1891,18 @@ public final class AdaptiveRagdoll {
             }
             // Once recovered, follow this frame's native pose rather than a target
             // from the preceding render. The final frame must match the handoff.
-            if(live&&scene.getGameTime()>=poseDeadline()){
+            if(paired||(live&&scene.getGameTime()>=poseDeadline())){
                 for(var p:parts){p.old=p.pos=p.target;p.oldRotation.set(p.targetRotation);p.rotation.set(p.targetRotation);p.velocity=Vec3.ZERO;p.spin.zero();}
+                if(paired){
+                    var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+                    if(!com.codex.blacklight.combat.ConsumeSequence.humanoid(entity) && visual.variant()==com.codex.blacklight.combat.ConsumeVariant.BEATDOWN
+                            && visual.form()==com.codex.blacklight.power.PowerForm.NONE.ordinal() && visual.elapsed(scene.getGameTime(),partial)>=BEATDOWN_LANDING_TICK){
+                        var resting=connectedPose(partial);
+                        for(int i=0;i<parts.size();i++)parts.get(i).old=parts.get(i).pos=resting.positions()[i];
+                        plantedScene=visual.started();
+                    }
+                    return;
+                }
                 // Native animation can itself dip below support. Keep the
                 // physical handoff pose on the same skin support as render().
                 var connected=connectedPose(1,true);
@@ -1213,14 +1929,42 @@ public final class AdaptiveRagdoll {
             }
         }
         FatalWeaponImpact fatalImpact;
-        boolean landingPlayed;
+        Vec3 quillRollAxis=Vec3.ZERO,quillLocalUp=Vec3.ZERO;
+        long quillRollUntil;
+        // Four planted feet can dissipate the initial impulse in the first solver step.
+        // Transfer the remainder of a lethal quill's angular impulse across the connected rig.
+        void rollAfterQuill(long now){
+            if(now>quillRollUntil||quillRollAxis.lengthSqr()<.5)return;
+            if(rotate(quillLocalUp,root.rotation).y<.28){quillRollAxis=Vec3.ZERO;return;}
+            double speed=Math.min(.50,.13*(quillRollUntil-now+1));
+            for(var p:parts){
+                p.still=0;
+                Vec3 axis=localAngularImpulse(quillRollAxis,p.rotation);
+                double shortfall=Math.max(0,speed-vec(p.spin).dot(axis));
+                p.spin.add(axis.scale(Math.min(.28,shortfall)).toVector3f());
+                Vec3 tangent=quillRollAxis.cross(p.pos.subtract(root.pos));
+                if(tangent.lengthSqr()>.001){
+                    double current=p.velocity.subtract(root.velocity).dot(tangent)/tangent.lengthSqr();
+                    p.velocity=p.velocity.add(RagdollDrive.limit(tangent.scale(Math.max(0,speed-current)),.19));
+                }
+            }
+        }
+        boolean landingPlayed,fragmentLanded;
         void landing(Part part) {
-            if (landingPlayed || fatalImpact==null || part.landingSpeed<.32 || part.half.length()<.14) return;
+            boolean fragment=part==ruptureFragment;
+            if ((fragment?fragmentLanded:landingPlayed) || fatalImpact==null || part.landingSpeed<(fragment?.13:.32)
+                    || !fragment && part.half.length()<.14) return;
             var floor = part.floorBelow(part.pos,part.extent());
             if (floor.getType()!=HitResult.Type.BLOCK || floor.getDirection()!=net.minecraft.core.Direction.UP) return;
             var point = floor.getLocation();
             var block = scene.getBlockState(floor.getBlockPos());
             if (block.isAir() || !scene.getFluidState(floor.getBlockPos().above()).isEmpty()) return;
+            if(fragment){
+                fragmentLanded=true;
+                scene.playLocalSound(point.x,point.y,point.z,block.getSoundType().getHitSound(),
+                        net.minecraft.sounds.SoundSource.NEUTRAL,.18F+.22F*(float)Math.min(1,part.landingSpeed),.91F,false);
+                return;
+            }
             landingPlayed=true;
             float force=(float)Math.min(1,part.landingSpeed);
             scene.playLocalSound(point.x,point.y,point.z,block.getSoundType().getFallSound(),
@@ -1232,6 +1976,154 @@ public final class AdaptiveRagdoll {
                         speed*Math.cos(angle),.05+.12*force,speed*Math.sin(angle));
             }
         }
+        Part pendingPress,crushedTissue;
+        Vec3 pressAcross=Vec3.ZERO;
+        int rupturedRegion;
+        Part ruptureFragment;
+        boolean pressed;
+
+        /** The root and its joints survive a torso hit. A limb retains a short, capped stump. */
+        boolean rupture(Part struck,Vec3 at,Vec3 travel){
+            int region=struck.bind.region;
+            boolean limb=region!=32 && struck!=root;
+            Vec3 axis=limb?struck.center.subtract(struck.bind.pivot).normalize():at.subtract(struck.center).normalize();
+            if(axis.lengthSqr()<.5)axis=travel.scale(-1);
+            double low=Double.POSITIVE_INFINITY,high=-low;
+            for(var v:struck.mesh){
+                double projection=v.p.subtract(struck.center).dot(axis);
+                low=Math.min(low,projection);high=Math.max(high,projection);
+            }
+            if(high-low<.04)return false;
+            var cut=new Boundary(struck.center.add(axis.scale(low+(high-low)*(limb?.22:.63))),axis,1,null,"rupture");
+            if(parts.size()>=MAX_PARTS)return false;
+            var keep=clip(struck,struck.mesh,cut,-1);
+            var detached=clip(struck,struck.mesh,cut,1);
+            if(keep.size()<12 || detached.size()<12)return false;
+
+            // Stage both sides before mutating the rig. A sleeve and its underlying
+            // arm leave together as a single rigid piece with their original UVs.
+            var remnants=new LinkedHashMap<Part,List<Vertex>>();
+            remnants.put(struck,keep);
+            int total=parts.stream().mapToInt(p->p.mesh.size()).sum()-struck.mesh.size()+keep.size()+detached.size();
+            for(var layer:parts){
+                if(!limb || layer==struck || layer==root || layer.bind.region!=region)continue;
+                var remnant=clip(layer,layer.mesh,cut,-1);
+                var outer=clip(layer,layer.mesh,cut,1);
+                total+=remnant.size()+outer.size()-layer.mesh.size();
+                detached.addAll(outer);
+                remnants.put(layer,remnant);
+            }
+            if(total>MAX_VERTICES)return false;
+            var fragment=new Part(new Object(),detached,struck.bind);
+            fragment.inherit(struck);
+            Vec3 away=rotate(axis,struck.rotation);
+            Vec3 travelWorld=rotate(travel,struck.rotation);
+            Vec3 carry=travelWorld.scale(.33).add(away.scale(.22)).add(0,.11,0);
+            fragment.velocity=RagdollDrive.limit(fragment.velocity.scale(.33).add(carry),.82);
+            Vec3 tumble=fragment.pos.subtract(struck.pos).cross(carry);
+            fragment.spin.add(localAngularImpulse(RagdollDrive.limit(tumble.scale(2.4),.48),fragment.rotation).toVector3f());
+            for(var entry:remnants.entrySet()){
+                var layer=entry.getKey();
+                if(layer!=struck && entry.getValue().size()<12)parts.remove(layer);
+                else {layer.mesh.clear();layer.mesh.addAll(entry.getValue());layer.refit();layer.floorContact();}
+            }
+            fragment.detachedTissue=true;
+            fragment.floorContact();
+            fragment.old=fragment.pos;
+            ruptureFragment=fragment;
+            parts.add(fragment);
+            struck.mark=StrikeMark.attach(struck,cut.point,axis.scale(-1),FatalWeaponImpact.MUSCLE_BURST,.30);
+            rupturedRegion=region;
+            appliedCuts++;
+            rebuildJoints();separateCuts();
+            // A contact dent can already cross the floor before the first physics step.
+            var fit=connectedPose(1,true);
+            for(int i=0;i<parts.size();i++){
+                var part=parts.get(i);Vec3 settled=fit.positions()[i];
+                part.old=part.old.add(settled.subtract(part.pos));part.pos=settled;
+            }
+            return true;
+        }
+
+        void pressOnSupport(){
+            if(pendingPress==null || pressed)return;
+            double floorY=Double.NEGATIVE_INFINITY;
+            for(var p:parts){
+                if(!p.supported())continue;
+                var floor=p.floorBelow(p.pos,p.extent());
+                if(floor.getType()==HitResult.Type.BLOCK && floor.getDirection()==net.minecraft.core.Direction.UP)
+                    floorY=Math.max(floorY,floor.getLocation().y);
+            }
+            if(!Double.isFinite(floorY))return;
+            boolean pulp=fatalImpact==FatalWeaponImpact.HAMMER_PULP;
+            boolean small=pulp || entity.getBbHeight()<=1 && entity.getBbWidth()<=1;
+            for(var p:parts){
+                if(small){
+                    // Compress the entire small rig about its real support, including the
+                    // interpolated pose shown during hitstop. Its feet stay on the block.
+                    p.press(pulp?.12:.23);
+                    if(pulp)p.pulp();
+                    p.pos=new Vec3(p.pos.x,floorY+(p.pos.y-floorY)*p.thickness,p.pos.z);
+                    p.old=new Vec3(p.old.x,floorY+(p.old.y-floorY)*p.thickness,p.old.z);
+                }else if(p==pendingPress || pendingPress.bind.region!=32 && p.bind.region==pendingPress.bind.region){
+                    p.press(.34);
+                }
+            }
+            if(small){
+                // Seat the deformed skin, including the struck part's dent, as one body.
+                double lowest=Double.POSITIVE_INFINITY;
+                for(var p:parts)for(var v:p.mesh)
+                    lowest=Math.min(lowest,p.pos.y+rotate(v.p.subtract(p.center).scale(p.scale),p.rotation).y);
+                double lift=floorY+.001-lowest;
+                for(var p:parts){p.pos=p.pos.add(0,lift,0);p.old=p.old.add(0,lift,0);}
+            }
+            if(pulp){
+                var at=new Vec3(pendingPress.pos.x,floorY+.06,pendingPress.pos.z);
+                InfectedImpactVisuals.rupture(entity,at,new Vec3(0,-1,0),Math.min(.7,entity.getBbWidth()*.55));
+            }
+            if(!small && pendingPress.mark!=null)crushedTissue=pendingPress;
+            rebuildJoints();
+            pressed=true;
+            pendingPress=null;
+        }
+
+        void shedCrushedEdges(){
+            var tissue=crushedTissue;
+            if(tissue==null)return;
+            int index=parts.indexOf(tissue);
+            if(index<0){crushedTissue=null;return;}
+            // The skeleton can transmit the floor load through a neighbouring limb.
+            if(!supportedParts()[index])return;
+            crushedTissue=null;
+            if(parts.size()+2>MAX_PARTS)return;
+            var across=rotate(pressAcross,new Quaternionf(tissue.rotation).conjugate());
+            double low=Double.POSITIVE_INFINITY,high=Double.NEGATIVE_INFINITY;
+            for(var v:tissue.mesh){
+                double d=v.p.subtract(tissue.center).dot(across);
+                low=Math.min(low,d);high=Math.max(high,d);
+            }
+            if(high-low<.12)return;
+            var core=tissue.mesh;
+            var chips=new ArrayList<Part>();
+            int otherVertices=parts.stream().mapToInt(p->p.mesh.size()).sum()-core.size(),chipVertices=0;
+            for(int sign:new int[]{-1,1}){
+                double edge=sign<0?low+(high-low)*.19:high-(high-low)*.15;
+                var plane=new Boundary(tissue.center.add(across.scale(edge)),across.scale(sign),1,null,"compressed-rim");
+                var rim=clip(tissue,core,plane,1);var next=clip(tissue,core,plane,-1);
+                if(rim.size()<12 || next.size()<12)return;
+                chipVertices+=rim.size();
+                if(otherVertices+next.size()+chipVertices>MAX_VERTICES)return;
+                var chip=new Part(new Object(),rim,tissue.bind);
+                chip.inherit(tissue);chip.detachedTissue=true;
+                chip.velocity=pressAcross.scale(sign*(sign<0?.33:.25)).add(0,.07,0);
+                chip.spin.set(localAngularImpulse(pressAcross.cross(new Vec3(0,1,0)).scale(sign*.22),chip.rotation).toVector3f());
+                chip.floorContact();chip.old=chip.pos;chips.add(chip);
+                core=next;
+            }
+            tissue.mesh.clear();tissue.mesh.addAll(core);tissue.refit();parts.addAll(chips);
+            separateCuts();
+        }
+
         void fatalContact(FatalWeaponImpact style,Part struck,Vec3 contact,Vec3 direction){
             fatalImpact=style;
             var inverse=new Quaternionf(struck.rotation).conjugate();
@@ -1244,8 +2136,16 @@ public final class AdaptiveRagdoll {
             // Keep the original cutting mesh for any subsequent swept lash samples.
             // All fragments inherit the same local imprint when a real edge crosses it.
             struck.imprint=new Imprint(style,at,axis,radius);
-            struck.mark=StrikeMark.attach(struck,at,axis,style,radius);
-            if(style==FatalWeaponImpact.HAMMER_BREAK||style==FatalWeaponImpact.MUSCLE_BURST){
+            if(com.codex.blacklight.combat.PlayerHitEffects.fleshBody(entity) && !com.codex.blacklight.combat.PlayerHitEffects.metalAt(entity,contact))
+                struck.mark=StrikeMark.attach(struck,at,axis,style,radius);
+            if(style==FatalWeaponImpact.MUSCLE_BURST && struck.mark!=null && rupture(struck,at,axis)){
+                InfectedImpactVisuals.rupture(entity,contact,direction,radius);
+            }else if(style==FatalWeaponImpact.HAMMER_PRESS || style==FatalWeaponImpact.HAMMER_PULP){
+                pressAcross=direction.cross(new Vec3(0,1,0)).normalize();
+                if(pressAcross.lengthSqr()<.5)pressAcross=new Vec3(1,0,0).yRot((float)Math.toRadians(-entity.yBodyRot));
+                pendingPress=struck;
+                pressOnSupport();
+            }else if(style==FatalWeaponImpact.HAMMER_BREAK){
                 // Break off the impacted section of this part only. The existing clipper
                 // closes the exposed surfaces and hands both fragments to terrain physics.
                 var plane=new Boundary(at.lerp(struck.center,.49),axis,1,null,"fatal-impact");
@@ -1263,8 +2163,10 @@ public final class AdaptiveRagdoll {
             if((hit.fatal()||entity.isDeadOrDying()||hit.severMask()!=0)&&deadAt<0)deadAt=now;
             Vec3 velocity=new Vec3(hit.vx(),hit.vy(),hit.vz());var frame=RagdollDrive.frame(entity,1);
             var style=hit.fatal()&&!hit.refinement()&&fatalImpact==null?FatalWeaponImpact.fromMotion(hit.motion()):null;
-            double transfer=style!=null?style.bodyTransfer:soft?.12:.26;
-            Vec3 roll=Vec3.ZERO;
+            boolean throughBody=hit.fatal()&&hit.motion()==com.codex.blacklight.combat.QuillImpact.HEAVY;
+            double transfer=style!=null?style.bodyTransfer:throughBody?.63:soft?.12:.26;
+            double turn=style!=null?style.turn:throughBody?.52:0;
+            var roll=new Vec3(velocity.z,0,-velocity.x).normalize().scale(turn*Math.min(1,velocity.length()));
             if (style!=null) {
                 Vec3 hinge=new Vec3(velocity.z,0,-velocity.x).normalize();
                 if (style==FatalWeaponImpact.WHIP) {
@@ -1275,15 +2177,20 @@ public final class AdaptiveRagdoll {
                     }
                     if (Math.abs(side)<.015) side=(entity.getId()%2==0?1:-1);
                     hinge=hinge.scale(.34).add(0,Math.copySign(.94,side),0);
-                } else if (style==FatalWeaponImpact.HAMMER || style==FatalWeaponImpact.HAMMER_BREAK) {
+                } else if (style==FatalWeaponImpact.HAMMER || style==FatalWeaponImpact.HAMMER_BREAK || style==FatalWeaponImpact.HAMMER_PRESS || style==FatalWeaponImpact.HAMMER_PULP) {
                     hinge=hinge.scale(-1);
                 }
                 roll=hinge.scale(style.turn*Math.min(1,velocity.length()));
             }
+            if(throughBody&&velocity.horizontalDistanceSqr()>.001){
+                quillRollAxis=roll.normalize();
+                quillLocalUp=rotate(new Vec3(0,1,0),new Quaternionf(root.rotation).conjugate());
+                quillRollUntil=scene.getGameTime()+10;
+            }
             for(var p:parts){
                 p.still=0;
                 p.velocity=p.velocity.add(velocity.scale(transfer));
-                if(style!=null){
+                if(turn>0){
                     // Start the connected skeleton rolling as one body, before constraints run.
                     p.velocity=p.velocity.add(RagdollDrive.limit(roll.cross(p.pos.subtract(root.pos)),.6));
                     p.spin.add(localAngularImpulse(roll,p.rotation).toVector3f());
@@ -1294,6 +2201,8 @@ public final class AdaptiveRagdoll {
                 for(var p:parts){
                     Vec3 local=rotate(at.subtract(p.pos),new Quaternionf(p.rotation).conjugate());
                     double d=local.distanceToSqr(closest(local,new AABB(p.half.scale(-1),p.half)));
+                    // Anatomical skin beats a nearby oversized decorative layer.
+                    if(wound.region()!=32 && p.bind.region!=wound.region())d+=.09;
                     if(d<distance){distance=d;struck=p;}
                 }
                 if(struck==null)continue;
@@ -1302,6 +2211,13 @@ public final class AdaptiveRagdoll {
                 kick=RagdollDrive.limit(kick.scale(soft?.3:.65),.9);struck.velocity=struck.velocity.add(kick);
                 Vec3 angular=at.subtract(struck.pos).cross(kick).scale(.7/Math.max(.04,struck.half.lengthSqr()));
                 struck.spin.add(localAngularImpulse(RagdollDrive.limit(angular,.45),struck.rotation).toVector3f());
+                if(hit.motion()==com.codex.blacklight.combat.ImpactProfile.HAMMER_BUCKLE && !hit.fatal()){
+                    // Push the struck limb around its attached joint before the ordinary recovery.
+                    Vec3 lever=struck.pos.subtract(at);
+                    Vec3 bend=lever.cross(kick).add(kick.z*.12,0,-kick.x*.12);
+                    struck.spin.add(localAngularImpulse(RagdollDrive.limit(bend.scale(2.2),.65),struck.rotation).toVector3f());
+                    struck.velocity=struck.velocity.add(0,-.23,0);
+                }
                 if(style!=null&&fatalImpact==null){
                     // Cuts carry part of the world-space launch. Recover the original
                     // contact travel independently of the launch of the complete body.
@@ -1315,7 +2231,95 @@ public final class AdaptiveRagdoll {
                 }
             }
         }
+        QuillOrgan quill;
+        long quillAge=QuillOrgan.FIRST_DRAW_TICK;
+        Vec3 quillStart;
+        List<Part> quillParts=List.of();
+
+        Vec3 quillSink(float partial) { return quillSink(quill.age(),partial); }
+
+        Vec3 quillSink(long age,float partial) {
+            double follow=QuillTendrils.ease((age+partial-QuillOrgan.FIRST_DRAW_TICK)/6);
+            return quillStart.lerp(quill.getPosition(partial),follow);
+        }
+
+        Vec3 physicalWound(Vec3 wound,float partial) {
+            var anchor=parts.stream().min(Comparator.comparingDouble(p->p.target.distanceToSqr(wound))).orElse(root);
+            var local=rotate(wound.subtract(anchor.target),new Quaternionf(anchor.targetRotation).conjugate());
+            var position=anchor.old.lerp(anchor.pos,partial);
+            var turn=new Quaternionf(anchor.oldRotation).slerp(anchor.rotation,partial);
+            return position.add(rotate(local,turn));
+        }
+
+        void burst(QuillOrgan organ) {
+            quill=organ;
+            var posed=connectedPose(1);
+            for(int i=0;i<parts.size();i++)parts.get(i).pos=posed.positions()[i];
+            quillStart=physicalWound(organ.position(),1);
+            var inside=root.pos.lerp(quillStart,.32);
+            double kick=net.minecraft.util.Mth.clamp(Math.sqrt(entity.getBbWidth()*entity.getBbHeight())*.50,.22,.88);
+            // Break major anatomical joints only. Armour, small bones and decorations stay on their parent.
+            for(var joint:joints){
+                if(joint.parent.bind.region!=joint.child.bind.region || joint.parent==root && joint.child.volume()>=root.volume()*.06)
+                    joint.severed=true;
+            }
+            var islands=connectedPose(1).components();
+            var anchors=new LinkedHashMap<Integer,Part>();
+            for(int i=0;i<parts.size();i++){
+                var part=parts.get(i);
+                anchors.merge(islands[i],part,(a,b)->a.volume()>=b.volume()?a:b);
+                var radial=part.pos.subtract(inside);
+                var push=radial.multiply(1.3,.48,1.3).normalize().scale(part==root?kick*.28:kick);
+                push=push.add(0,kick*.48,0);
+                part.velocity=part.velocity.scale(.48).add(push);
+                Vec3 lever=rotate(part.center.subtract(part.bind.pivot),part.rotation);
+                var twist=lever.cross(push).scale(2.8/Math.max(.15,lever.length()));
+                part.spin.add(localAngularImpulse(RagdollDrive.limit(twist,.84),part.rotation).toVector3f());
+                part.still=0;
+            }
+            if(organ.age()<=QuillOrgan.FIRST_DRAW_TICK+1)
+                WoundBlood.quillBurst(entity,quillStart,inside,kick);
+            quillParts=anchors.values().stream().sorted(Comparator.comparingDouble(Part::volume).reversed()).limit(8).toList();
+            // Joining visibility mid-extraction starts at the synchronized age.
+            advanceQuill();
+        }
+
+        void advanceQuill(){
+            long age=Math.min(QuillOrgan.RELEASE_TICK,quill.age());
+            while(quillAge<age){
+                quillAge++;
+                quillStep(scene.getGameTime()-(age-quillAge),quillAge);
+            }
+        }
+
+        void quillStep(long now,long elapsed) {
+            for(var p:parts){p.old=p.pos;p.oldRotation.set(p.rotation);}
+            for(int sub=0;sub<2;sub++){
+                float fraction=(sub+1)*.5F;
+                var sink=quillSink(elapsed-1,fraction);
+                for(var p:parts){
+                    // Proximal tissue draws in first. Give the detached limbs two free physics ticks of travel.
+                    double distance=Math.min(1,p.center.distanceTo(root.center)/Math.max(.15,entity.getBbHeight()));
+                    double age=elapsed-1+fraction;
+                    p.flow=(float)QuillTendrils.ease((age-QuillOrgan.FIRST_DRAW_TICK-distance)/(QuillOrgan.RELEASE_TICK-QuillOrgan.FIRST_DRAW_TICK-1.4-distance));
+                    p.scale=Math.max(.012F,1-.988F*p.flow);
+                    if(p.flow>0){
+                        var delta=sink.subtract(p.pos);
+                        var desired=RagdollDrive.limit(delta.scale(.50+1.30*p.flow),1.65);
+                        p.velocity=p.velocity.lerp(desired,.15+.80*p.flow);
+                        p.spin.mul(1-.30F*p.flow);
+                    }
+                    p.step();
+                }
+                for(int i=0;i<4;i++)for(var joint:joints){joint.solve();joint.constrainHinge();}
+                for(var p:parts)p.floorContact();
+                var fit=connectedPose(1,true);
+                for(int i=0;i<parts.size();i++)parts.get(i).pos=fit.positions()[i];
+            }
+            recordPoses(now);
+        }
         void tick(){
+            if(quill!=null){advanceQuill();return;}
             drainConsumeCuts();
             recoveryClock();
             long now=scene.getGameTime();boolean captured=RagdollDrive.captured(entity),dead=deadAt>=0||entity.isDeadOrDying();
@@ -1323,26 +2327,49 @@ public final class AdaptiveRagdoll {
             if(captured){expires=now+16;deadAt=-1;dead=false;}
             if(captured)consumeFracture();
             for(var p:parts){p.old=p.pos;p.oldRotation.set(p.rotation);}
+            if(captured&&pairedReceiver()&&!plantedBeatdown()){
+                for(var p:parts){
+                    p.flow=RagdollDrive.partFlow(entity,p.bind.region,1);
+                    p.scale=Math.max(.015F,1-.985F*p.flow);
+                }
+                recordPoses(now);
+                return;
+            }
             // A hit captured after this tick first simulates at now + 1. Include
             // the deadline so a one-tick hitstop actually holds one physics step.
+            // Once the crushed tissue rests on a real surface, old limb impulses must not re-open its pose.
+            // If the supporting block disappears the ordinary gravity solver takes over again.
+            if(dead && !captured && pressed && fatalImpact==FatalWeaponImpact.HAMMER_PULP && parts.stream().anyMatch(Part::supported)){
+                for(var p:parts){p.velocity=Vec3.ZERO;p.spin.zero();}
+                recordPoses(now);return;
+            }
             if(now<=freezeUntil){for(var p:parts)p.floorContact();recordPoses(now);return;}
+            if(dead&&!captured){
+                pressOnSupport();
+                rollAfterQuill(now);
+            }
             if(dead&&!captured&&parts.stream().allMatch(p->p.still>=RagdollConstraintMotion.SLEEP_STEPS)){
                 var supported=supportedParts();boolean asleep=true;
                 for(int i=0;i<parts.size();i++)if(!supported[i]){parts.get(i).still=0;asleep=false;}
                 if(asleep){recordPoses(now);return;}
             }
             float flow=RagdollDrive.flow(entity,1),power=captured?RagdollDrive.power(entity):!dead&&light?.32F:0;
+            boolean freeFragments=captured&&consumeSplit==entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).started();
+            Vec3 wrist=freeFragments?actorWrist(1):null;
             boolean recovering=!captured&&!dead;
-            boolean fresh=now-targetAge<3;Vec3 sink=captured?RagdollDrive.sink(entity,1):Vec3.ZERO;
+            boolean fresh=now-targetAge<3 && !plantedBeatdown();Vec3 sink=captured?RagdollDrive.sink(entity,1):Vec3.ZERO;
             for(int sub=0;sub<2;sub++){
                 for(var p:parts){
                     p.flow=captured?RagdollDrive.partFlow(entity,p.bind.region,1):0;p.scale=Math.max(.015F,1-.985F*p.flow);
                     if(captured||!dead)p.still=0;
-                    if(fresh&&power>0){
+                    if(fresh&&power>0&&!freeFragments){
                         p.velocity=p.velocity.add(RagdollDrive.limit(p.target.subtract(p.pos),.5).scale(power*.2));
                         p.rotation.slerp(p.targetRotation,power*.13F);
                     }
-                    if(p.flow>0)p.velocity=RagdollDrive.pull(p.pos,p.velocity,sink,p.flow,.5);
+                    // Leave time to see the loose component turn and hit the floor.
+                    // Its material starts disappearing before its centre chases the chest.
+                    float pull=freeFragments?RagdollDrive.smooth((p.flow-.40F)/.60F):p.flow;
+                    if(pull>0)p.velocity=RagdollDrive.pull(p.pos,p.velocity,sink,pull,.5);
                     p.stepOrigin=p.pos;p.stepRotation.set(p.rotation);p.step();
                     if (dead && !captured) landing(p);
                     p.predictedPosition=p.pos;p.predictedRotation.set(p.rotation);
@@ -1350,7 +2377,11 @@ public final class AdaptiveRagdoll {
                 for(int i=0;i<6;i++){
                     for(var joint:joints)joint.solve();
                     for(var joint:joints)joint.constrainHinge();
-                    if(fresh&&captured&&RagdollDrive.attached(entity)&&flow==0){
+                    if(wrist!=null&&heldFragment!=null&&heldFragment.flow<.55F){
+                        var arm=rotate(gripOnSkin.subtract(heldFragment.center).scale(heldFragment.scale),heldFragment.rotation);
+                        var gap=wrist.subtract(heldFragment.pos.add(arm));
+                        heldFragment.move(RagdollDrive.limit(gap,.12).scale(.5));
+                    }else if(!freeFragments&&fresh&&captured&&RagdollDrive.attached(entity)&&flow==0){
                         Part grip=root;for(var p:parts)if(p.bind.region==RagdollDrive.gripRegion(entity)){grip=p;break;}
                         grip.move(RagdollDrive.limit(grip.target.subtract(grip.pos),.25).scale(.4));
                     }
@@ -1369,7 +2400,7 @@ public final class AdaptiveRagdoll {
                 // off its support; lifting each bone independently tears living skin.
                 var connected=connectedPose(1,true);
                 for(int i=0;i<parts.size();i++)parts.get(i).pos=connected.positions()[i];
-                if(dead&&!captured){
+                if(dead&&!captured||plantedBeatdown()){
                     // Positional constraints must also reject their stored
                     // inward velocity. Otherwise suspended limbs accumulate
                     // gravity every step while the skeleton lifts them back.
@@ -1377,6 +2408,7 @@ public final class AdaptiveRagdoll {
                     for(int i=0;i<parts.size();i++)parts.get(i).finishConstraints(supported[i]);
                 }
             }
+            if(dead && !captured)shedCrushedEdges();
             recordPoses(now);
         }
         boolean[] supportedParts(){
@@ -1386,8 +2418,107 @@ public final class AdaptiveRagdoll {
             for(var joint:joints)if(!joint.severed)links.add(new RagdollConstraintMotion.Link(ids.get(joint.parent),ids.get(joint.child)));
             return RagdollConstraintMotion.supported(contacts,links);
         }
+        private long carriedScene=Long.MIN_VALUE;
+        private double carriedSeen;
+        private Vec3 carriedEntryOffset;
+        private Vec3[] carriedEntryParts;
+        private void carryVisibleSkin(Vec3[] points,Vec3 center,long sceneStart,float partial,float flow){
+            int body=parts.indexOf(root);
+            if(body<0)return;
+            Vec3 raw=points[body];
+            double clock=scene.getGameTime()+partial;
+            if(carriedScene!=sceneStart||carriedEntryParts==null||carriedEntryParts.length!=parts.size()){
+                carriedScene=sceneStart;carriedSeen=clock;
+                Vec3 previous=root.renderedPosition!=null&&clock-root.renderedAt<3?root.renderedPosition:raw;
+                carriedEntryOffset=previous.subtract(center);
+                carriedEntryParts=new Vec3[parts.size()];
+                for(int i=0;i<parts.size();i++){
+                    var part=parts.get(i);
+                    carriedEntryParts[i]=part.renderedPosition!=null&&clock-part.renderedAt<3
+                            ?part.renderedPosition.subtract(previous):points[i].subtract(raw);
+                }
+            }
+            float blend=RagdollDrive.smooth((float)((clock-carriedSeen)/4));
+            Vec3 anchor=center.add(carriedEntryOffset.scale(1-blend));
+            double span=1-.97*com.codex.blacklight.combat.MobileConsumeCarry.contraction(flow);
+            for(int i=0;i<parts.size();i++){
+                Vec3 relative=points[i].subtract(raw).scale(span);
+                points[i]=anchor.add(carriedEntryParts[i].lerp(relative,blend));
+            }
+        }
+
         RagdollJointProjection.Result connectedPose(float partial){
-            return connectedPose(partial,false);
+            boolean paired=pairedReceiver();
+            RagdollJointProjection.Result result;
+            if(paired&&!plantedBeatdown()){
+                var positions=new Vec3[parts.size()];
+                for(int i=0;i<parts.size();i++)positions[i]=parts.get(i).target;
+                var visual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+                var form=com.codex.blacklight.power.PowerForm.values()[visual.form()];
+                float split=com.codex.blacklight.combat.ConsumeSequence.splitSeconds(form,false,visual.variant());
+                ConsumeImpactResponse.windup(visual,split-visual.elapsed(scene.getGameTime(),partial)/20F,parts,positions);
+                if(scene.getEntity(visual.consumerId()) instanceof LivingEntity carrier)
+                    trauma.response.apply(entity,carrier,visual,parts,positions,partial);
+                double weight=com.codex.blacklight.combat.ConsumePlacementTrack.groundWeight(form,visual.variant(),visual.motionProgress(scene.getGameTime(),partial));
+                weight*=1-RagdollDrive.smooth((RagdollDrive.flow(entity,partial)-.15F)/.37F);
+                if(weight>0){
+                    if(visual.variant()==com.codex.blacklight.combat.ConsumeVariant.HEAD_STOMP &&
+                            com.codex.blacklight.combat.ConsumePlacementTrack.villagerReceiver(entity) && weight>.95){
+                        Vec3 torso=root.target;
+                        if(plantedTorsoScene!=visual.started()){
+                            plantedTorsoScene=visual.started();
+                            plantedTorso=torso;
+                        }
+                        Vec3 drift=new Vec3(plantedTorso.x-torso.x,0,plantedTorso.z-torso.z);
+                        for(int i=0;i<positions.length;i++)positions[i]=positions[i].add(drift);
+                    }
+                    double dy=supportedSkin(positions,partial)*weight;
+                    for(int i=0;i<positions.length;i++)positions[i]=positions[i].add(0,dy,0);
+                }
+                result=new RagdollJointProjection.Result(positions,new int[parts.size()]);
+            }else{
+                result=connectedPose(partial,false);
+                if(heldFragment!=null && heldFragment.consumeHalf==1 && heldFragment.flow<.55F){
+                    var hand=actorWrist(partial);
+                    if(hand!=null){
+                        int index=parts.indexOf(heldFragment);
+                        if(index>=0){
+                            var rotation=new Quaternionf(heldFragment.oldRotation).slerp(heldFragment.rotation,partial);
+                            Vec3 site=result.positions()[index].add(rotate(gripOnSkin.subtract(heldFragment.center)
+                                    .scale(heldFragment.scale),rotation));
+                            Vec3 offset=RagdollDrive.limit(hand.subtract(site),1.5);
+                            for(int i=0;i<parts.size();i++)if(parts.get(i).consumeHalf==1)
+                                result.positions()[i]=result.positions()[i].add(offset);
+                        }
+                    }
+                }
+            }
+            float flow=RagdollDrive.flow(entity,partial);
+            var mobileVisual=entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
+            if(mobileVisual.stage()==com.codex.blacklight.combat.ConsumeVisual.MOBILE_CONSUME
+                    &&scene.getEntity(mobileVisual.consumerId()) instanceof LivingEntity owner){
+                Vec3 center=com.codex.blacklight.combat.MobileConsumeCarry.center(entity,owner,mobileVisual,partial);
+                if(center!=null){
+                    if(ChestConsumeTendrils.matches(mobileVisual)){
+                        // FIG 531712 gives the chest punch a one-second return to the moving Spine_3.
+                        float seconds=mobileVisual.elapsed(scene.getGameTime(),partial)/20F-55F/30;
+                        Vec3 spine=ChestConsumeTendrils.actorPoints(owner,partial)[0];
+                        center=center.lerp(spine,RagdollDrive.smooth(seconds));
+                    }
+                    carryVisibleSkin(result.positions(),center,mobileVisual.started(),partial,flow);
+                    return result;
+                }
+            }
+            if(flow>0){
+                // Keep the socket and skin together as the final visible tissue returns.
+                var sink=RagdollDrive.sink(entity,partial);
+                // The puppet stays at the authored contact while its skin contracts.
+                // Only the remaining tissue crosses the gap to the consumer.
+                float travel=RagdollDrive.smooth((flow-.52F)/.48F);
+                for(int i=0;i<result.positions().length;i++)
+                    result.positions()[i]=result.positions()[i].lerp(sink,travel);
+            }
+            return result;
         }
         RagdollJointProjection.Result connectedPose(float partial,boolean collision){
             var ids=new IdentityHashMap<Part,Integer>();var poses=new ArrayList<RagdollJointProjection.Pose>();
@@ -1436,27 +2567,71 @@ public final class AdaptiveRagdoll {
             if(appliedCuts!=before){rebuildJoints();separateCuts();}
         }
         void render(Matrix4f matrix,MultiBufferSource buffers,Vec3 offset,float partial){
+            var receiver=buffers instanceof ChestConsumeReceiver coat?coat:null;
+            if(receiver!=null)receiver.bindSkin(materialBind);
             var normalMatrix=new Matrix3f(matrix).invert().transpose();
             int hurtV=OverlayTexture.v(RagdollDrive.hurtFlash(entity));
+            double clock=scene.getGameTime()+partial;
+            for(var p:parts)if(p.compression!=null)p.compression.strength=p.compression.weightAt(clock-p.compression.started);
             var connected=connectedPose(partial);
+            var phase=RagdollDrive.captured(entity)?ConsumeFracture.phase(entity,partial):null;
+            if(phase!=null)trauma.contact(entity,entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),phase,parts,connected.positions(),partial);
+            var recoil=quill==null?ConsumeBodyImpact.receiver(entity,entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),partial):ConsumeBodyImpact.quill(entity,quill,partial);
+            var roots=new LinkedHashMap<Integer,ConsumeTendrils.Attachment>();
             for(int i=0;i<parts.size();i++){var p=parts.get(i);
                 if(p.flow>.995F)continue;
                 var turn=new Quaternionf(p.oldRotation).slerp(p.rotation,partial);var at=connected.positions()[i];
+                if(recoil!=null){
+                    at=recoil.point(at);
+                    turn.premul(recoil.rotation);
+                }
                 p.renderedPosition=at;p.renderedRotation=new Quaternionf(turn);p.renderedPartial=partial;p.renderedAt=scene.getGameTime();
                 int light=LevelRenderer.getLightColor(scene,BlockPos.containing(at));
                 var mark=p.impactMark();
-                var skins=new ArrayList<List<Vertex>>();skins.add(p.mesh);skins.addAll(p.incisions.values());skins.add(mark);
-                for(var skin:skins)for(var v:skin){
-                    Vec3 point=transform(matrix,at.add(rotate((skin==mark?v.p:p.skinPoint(v)).subtract(p.center).scale(p.scale),turn)).subtract(offset));
-                    Vec3 normal=vec(normalMatrix.transform(rotate(v.n,turn).toVector3f())).normalize();
-                    int color=v.color;
+                var skins=new ArrayList<List<Vertex>>();skins.add(p.visibleSkin());skins.addAll(p.incisions.values());skins.add(mark);
+                boolean audit=ConsumeSurfaceResponse.observer!=null&&p.compression!=null&&p.compression.mode()!=null;
+                int submitted=0,moved=0;double squared=0,peak=0;Vec3 peakOffset=Vec3.ZERO;
+                if(!trauma.hides(p))for(var skin:skins)for(var v:skin){
+                    Vec3 rest=skin==mark || p.imprint==null?v.p:p.imprint.apply(v.p);
+                    Vec3 posed=p.compression==null?rest:p.compression.point(rest);
+                    if(audit&&skin==skins.get(0)){
+                        Vec3 delta=posed.subtract(rest).scale(p.scale);double distance=delta.lengthSqr();
+                        submitted++;squared+=distance;if(distance>1e-8)moved++;
+                        if(distance>peak){peak=distance;peakOffset=rotate(delta,turn);}
+                    }
+                    Vec3 point=transform(matrix,at.add(rotate(posed.subtract(p.center).scale(p.scale),turn)).subtract(offset));
+                    Vec3 surfaceNormal=p.compression==null?v.n:p.compression.normal(rest,v.n);
+                    Vec3 normal=vec(normalMatrix.transform(rotate(surfaceNormal,turn).toVector3f())).normalize();
+                    int color=p.compression==null?v.color:p.compression.shade(posed.distanceTo(rest),v.color);
                     if(p.flow>0){int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;color=(color&0xff000000)|((int)(r*(1-p.flow*.45F))<<16)|((int)(g*(1-p.flow*.85F))<<8)|(int)(b*(1-p.flow*.8F));}
-                    v.emit(buffers.getBuffer(v.type),point,normal,color,OverlayTexture.pack(v.overlay&0xffff,hurtV),light);
+                    var out=receiver==null?buffers.getBuffer(v.type):receiver.skinBuffer(v.type,p.bind.region,v.p);
+                    v.emit(out,point,normal,color,OverlayTexture.pack(v.overlay&0xffff,hurtV),light);
                 }
-                if(p.flow>0&&p.flow<.95F&&RagdollDrive.captured(entity)){
-                    var stack=new PoseStack();stack.last().pose().set(matrix);stack.last().normal().set(normalMatrix);
-                    ConsumedMobVisuals.tube(stack,buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE)),light,at.subtract(offset),RagdollDrive.sink(entity,partial).subtract(offset),.018*(1-p.flow),0xff682c29);
+                if(audit&&submitted>0)ConsumeSurfaceResponse.observer.accept(new ConsumeSurfaceResponse.Sample(entity.getId(),p.compression.actor,
+                        p.compression.scene,p.compression.mode().name(),p.bind.region(),clock-p.compression.started,
+                        submitted,moved,Math.sqrt(peak),Math.sqrt(squared/submitted),peakOffset));
+                if(phase!=null&&phase.opening()>0){
+                    double radius=Math.max(.03,p.half.length()*.35*p.scale);
+                    var previous=roots.get(p.bind.region);
+                    if(previous==null||previous.radius()<radius)
+                        roots.put(p.bind.region,new ConsumeTendrils.Attachment(at.subtract(offset),radius));
                 }
+            }
+            if(phase!=null){
+                var wound=trauma.struckPoint(parts,connected.positions(),partial);
+                if(wound!=null){
+                    if(!trauma.groundAttachments())roots.clear();
+                    roots.put(0,new ConsumeTendrils.Attachment(wound.subtract(offset),.16*(1-phase.returnFlow())));}
+                trauma.fragments(entity,scene.getGameTime()+partial,phase.returnFlow(),RagdollDrive.sink(entity,partial),buffers,matrix,normalMatrix,offset,LevelRenderer.getLightColor(scene,entity.blockPosition()));
+                trauma.gatheringFragments(roots,offset,phase.returnFlow());
+            }
+            if(!roots.isEmpty()){
+                var stack=new PoseStack();
+                stack.last().pose().set(matrix);
+                stack.last().normal().set(normalMatrix);
+                ConsumeAbsorptionFx.drawPosed(stack,buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE)),
+                        LevelRenderer.getLightColor(scene,entity.blockPosition()),List.copyOf(roots.values()),
+                        RagdollDrive.sink(entity,partial).subtract(offset),phase,entity.getId(),trauma.groundAttachments());
             }
         }
     }
@@ -1505,6 +2680,10 @@ public final class AdaptiveRagdoll {
         var iterator=BODIES.values().iterator();
         while(iterator.hasNext()){
             var b=iterator.next();boolean captured=RagdollDrive.captured(b.entity);
+            if(b.quill!=null && (b.quill.isRemoved() || b.quill.phase()!=QuillOrgan.EXTRACT)){
+                iterator.remove();
+                continue;
+            }
             if(b.entity.isAlive()&&!b.entity.isRemoved()&&b.deadAt<0&&!captured&&now>b.expires+2&&now-b.targetAge<3){
                 var at=b.root.renderedPosition;
                 if(at!=null){var offset=at.subtract(b.root.target);if(offset.lengthSqr()>1e-8&&offset.lengthSqr()<=.25*.25)RELEASES.put(b.entity,new Release(offset,now));}
@@ -1519,7 +2698,7 @@ public final class AdaptiveRagdoll {
     @SubscribeEvent public static void corpses(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
-        for(var b:BODIES.values())if(b.entity.isRemoved()&&b.deadAt>=0&&b.entity.level()==mc.level)
+        for(var b:BODIES.values())if(b.quill==null&&b.entity.isRemoved()&&b.deadAt>=0&&b.entity.level()==mc.level)
             b.render(event.getPoseStack().last().pose(),mc.renderBuffers().bufferSource(),event.getCamera().getPosition(),event.getPartialTick().getGameTimeDeltaPartialTick(false));
     }
     @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT,bus=EventBusSubscriber.Bus.MOD)

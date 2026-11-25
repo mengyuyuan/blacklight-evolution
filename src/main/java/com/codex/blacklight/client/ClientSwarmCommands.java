@@ -179,6 +179,44 @@ public final class ClientSwarmCommands {
         return aim(mc, mc.player.getEyePosition(), mc.player.getLookAngle(), 48);
     }
 
+    static final int LAYER_ALL = 0, LAYER_STREET = 1, LAYER_ROOF = 2;
+    static final int STREET_MAX_Y = 74;
+
+    static Aim aimLayer(Minecraft mc, Vec3 from, Vec3 direction, double range, int layer) {
+        if (layer == LAYER_ALL) return aim(mc, from, direction, range);
+        var end = from.add(direction.scale(range));
+        if (layer == LAYER_STREET) {
+            var cursor = from;
+            for (int hop = 0; hop < 8; hop++) {
+                if (cursor.distanceToSqr(from) >= range * range) break;
+                var block = mc.level.clip(new ClipContext(cursor, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+                var to = block.getLocation();
+                var hit = ProjectileUtil.getEntityHitResult(mc.player, cursor, to, new AABB(cursor, to).inflate(1),
+                        entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable()
+                                && !entity.isSpectator() && entity.getY() <= STREET_MAX_Y + 1.5,
+                        cursor.distanceToSqr(to));
+                if (hit != null) return new Aim(hit.getEntity().getId(), null);
+                if (block.getType() != HitResult.Type.BLOCK) break;
+                var surface = block.getBlockPos().relative(block.getDirection());
+                if (surface.getY() <= STREET_MAX_Y) return new Aim(-1, surface);
+                cursor = to.add(direction.scale(0.65));
+            }
+            return aim(mc, from, direction, range);
+        }
+        var block = mc.level.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+        var to = block.getLocation();
+        var hit = ProjectileUtil.getEntityHitResult(mc.player, from, to, new AABB(from, to).inflate(1),
+                entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable()
+                        && !entity.isSpectator() && entity.getY() >= STREET_MAX_Y + 0.5,
+                from.distanceToSqr(to));
+        if (hit != null) return new Aim(hit.getEntity().getId(), null);
+        if (block.getType() == HitResult.Type.BLOCK) {
+            var surface = block.getBlockPos().relative(block.getDirection());
+            if (surface.getY() >= STREET_MAX_Y + 1) return new Aim(-1, surface);
+        }
+        return aim(mc, from, direction, range);
+    }
+
     static Aim aim(Minecraft mc, Vec3 from, Vec3 direction, double range) {
         var end = from.add(direction.scale(range));
         var block = mc.level.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));

@@ -73,6 +73,34 @@ public final class CommandAccess {
         var data=MilitaryCampaignData.get(player.serverLevel());var office=fromIdentity(data,identity);
         if(office==null)return false;
         data.survey.remember(player.getUUID(),office,data);data.setDirty();
+        briefCapturedMemory(player,data,office);
         return true;
+    }
+
+    private static void briefCapturedMemory(ServerPlayer player,MilitaryCampaignData data,Office office){
+        int posts=0,contested=0,lowFood=0;
+        for(var post:data.posts().toList()){
+            if(!office.commands(post))continue;
+            posts++;
+            var front=office.army.fronts.get(post.id);
+            if(data.occupied(post.box)||post.retreat>0||(front!=null&&front.pressure>0))contested++;
+            if(post.need()>0||post.stock<=4)lowFood++;
+        }
+        var rank=net.minecraft.network.chat.Component.translatable(office.grade().key(office.watch()));
+        player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                "street.blacklight.memory_briefing",rank,posts,contested,lowFood));
+        BlockPos contact=null;
+        for(var report:data.reports.reversed()){
+            if(office.receives(data,report)){contact=report.to();break;}
+        }
+        if(contact==null&&CrisisDistrict.lab(player.level().dimension())){
+            var ward=CrisisDistrict.get(player.serverLevel()).known(player.blockPosition());
+            if(ward!=null)contact=ward.lastContact;
+        }
+        if(contact!=null){
+            player.sendSystemMessage(net.minecraft.network.chat.Component.translatable(
+                    "street.blacklight.memory_contact",contact.toShortString(),
+                    net.minecraft.network.chat.Component.keybind("key.blacklight.army_desk")));
+        }
     }
 }

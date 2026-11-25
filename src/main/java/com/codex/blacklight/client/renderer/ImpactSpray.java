@@ -21,22 +21,29 @@ public final class ImpactSpray {
                              Vec3 camera, InfectedAttackStyle style, double ageTicks,
                              float size, long seed, boolean hunter, int light) {
         flesh(pose,out,new SprayEmitterPath(origin,normal,false),camera,style,FleshStrike.GENERIC,
-                false,ageTicks,size,seed,hunter,light);
+                false,false,ageTicks,size,seed,hunter,light);
     }
 
     // Dimensions are tuned in blocks. The lash is a narrow streak along its sweep,
     // the hammer spreads sideways and an ordinary punch stays close to contact.
     private record Shape(int drops,int strands,double spread,double speed,double width,double stretch,double window) {}
-    private static final Shape FIST=new Shape(8,1,.44,.75,.95,.80,.48);
+    private static final Shape FIST=new Shape(10,2,.88,1.12,1.22,1.12,.36);
+    private static final Shape FIST_FINISH=new Shape(14,3,1.25,1.43,1.38,1.50,.52);
+    private static final Shape RUPTURE=new Shape(19,4,1.45,1.55,1.48,1.20,.63);
+    private static final Shape LIGHT_LASH=new Shape(7,1,.21,1.38,.61,2.4,.62);
     private static final Shape LASH=new Shape(15,3,.26,1.45,.86,2.05,.72);
     private static final Shape HAMMER=new Shape(20,4,2.65,.90,1.58,.94,.75);
     private static final Shape MUSCLE=new Shape(16,3,.72,1.68,1.28,1.36,.85);
-    private static final Shape CUT=new Shape(16,3,.52,1,1,1,1);
+    private static final Shape CUT=new Shape(17,3,.39,1.32,1.08,1.62,.85);
+    private static final Shape RAKE=new Shape(11,3,.35,1.13,.87,1.81,.62);
     private static final Shape PUNCTURE=new Shape(10,0,.24,1,.9,1.25,1);
     private static final Shape CRUSH=new Shape(21,5,.52,1,1,1,1);
     private static Shape shape(FleshStrike strike,InfectedAttackStyle style) {
         if(style==InfectedAttackStyle.PIERCE)return PUNCTURE;
         return switch(strike){
+            case EDGE -> CUT;
+            case CLAW -> RAKE;
+            case QUILL -> PUNCTURE;
             case FIST -> FIST;
             case LASH -> LASH;
             case HAMMER -> HAMMER;
@@ -46,12 +53,13 @@ public final class ImpactSpray {
     }
 
     static void flesh(PoseStack pose,VertexConsumer out,SprayEmitterPath path,Vec3 camera,
-                      InfectedAttackStyle style,FleshStrike strike,boolean charged,double ageTicks,
+                      InfectedAttackStyle style,FleshStrike strike,boolean charged,boolean lightLash,double ageTicks,
                       float size,long seed,boolean hunter,int light){
         if (!Double.isFinite(ageTicks) || ageTicks < 0 || ageTicks > 14) return;
         double age = ageTicks / 20, scale = scale(size)*(charged?1.16:1);
-        var shape=shape(strike,style);
-        int drops=shape.drops+(charged?4:0);
+        boolean rupture=strike==FleshStrike.MUSCLE && style==InfectedAttackStyle.BURST;
+        var shape=lightLash ? LIGHT_LASH : rupture ? RUPTURE : strike==FleshStrike.FIST && (size>=.78F || charged) ? FIST_FINISH : shape(strike,style);
+        int drops=strike==FleshStrike.QUILL && size<.4F ? 4 : shape.drops+(charged?4:0);
         for (int i = 0; i < drops; i++) {
             long s = seed + i * 53L;
             double delay = i == 0 ? 0 : unit(s + 1) * BLOOD_EMISSION * shape.window;
@@ -67,6 +75,8 @@ public final class ImpactSpray {
             double spread = shape.spread;
             var velocity = axis.scale((1.5 + unit(s + 4) * 2.7) * scale * shape.speed)
                     .add(radial.scale(spread * (.3 + unit(s + 5)) * scale));
+            if(strike==FleshStrike.HAMMER && style==InfectedAttackStyle.BURST)
+                velocity=radial.scale((1.8+2.6*unit(s+4))*scale).add(axis.scale(.25+.48*unit(s+5)));
             var point = frame.point().add(radial.scale(.012 * scale))
                     .add(velocity.scale(t)).add(0, -.5 * 7.5 * t * t, 0);
             var travel = velocity.add(0, -7.5 * t, 0);
@@ -111,22 +121,23 @@ public final class ImpactSpray {
         }
         // Full-charge slashes against a Hunter add the longer fan to the player's hit.
         boolean fan=hunterCut&&charged || strike==FleshStrike.GENERIC&&(style==InfectedAttackStyle.CRUSH||style==InfectedAttackStyle.BURST);
-        int clouds = fan ? 4 : 1;
+        int clouds = rupture ? 3 : fan ? 4 : 1;
         for (int i = 0; i < clouds; i++) {
             long s = seed + 1301 + i * 61L;
-            double delay = fan ? unit(s) * FAN_EMISSION : .025;
-            double t = age - delay, life = fan ? .25 : .19;
+            double delay = rupture ? i*.012 : fan ? unit(s) * FAN_EMISSION : .025;
+            double t = age - delay, life = rupture ? .19 : fan ? .25 : .19;
             if (t < 0 || t >= life) continue;
             var frame=path.at(delay);
             var axis=frame.axis();var u=frame.tangent();var v=frame.bitangent();
             double a = unit(s + 1) * Math.PI * 2;
             var drift = axis.scale(.5 * scale).add(u.scale(Math.cos(a) * .28 * scale))
                     .add(v.scale(Math.sin(a) * .28 * scale));
+            if(rupture)drift=axis.scale(.9+i*.37).add(u.scale(Math.cos(a)*.65)).add(v.scale(Math.sin(a)*.65));
             var point = frame.point().add(drift.scale(t)).add(0, -.8 * t * t, 0);
-            double radius = (.09 + t * .70) * scale * (fan ? 1.5 : 1);
+            double radius = (.09 + t * .70) * scale * (rupture ? 1.35 : fan ? 1.5 : 1);
             double envelope = Math.sin(Math.PI * t / life);
             soft(pose, out, camera, point, u, radius * 1.4, radius,
-                    0x76141d, (fan ? 45 : 30) * envelope, light, s, true);
+                    0x76141d, (rupture ? 110 : fan ? 45 : 30) * envelope, light, s, true);
         }
     }
 
@@ -183,6 +194,29 @@ public final class ImpactSpray {
             vertex(pose, out, center.add(ra), facing, rgb, 0, light);
             vertex(pose, out, center.add(rb), facing, rgb, 0, light);
             vertex(pose, out, ib, facing, rgb, innerAlpha, light);
+        }
+    }
+
+    /** Low, widening plumes leave the receiver and settle over the original collision point. */
+    static void groundDust(PoseStack pose, VertexConsumer out, Vec3 camera, Vec3 at, double ticks,
+                           int blockColor, float size, long seed, int light) {
+        if (ticks<0 || ticks>=20) return;
+        int r=(blockColor>>16)&255, g=(blockColor>>8)&255, b=blockColor&255;
+        int tint=((r*3+180)/4<<16)|((g*3+161)/4<<8)|(b*3+143)/4;
+        for (int i=0;i<12;i++) {
+            long strand=seed+i*59L;
+            double age=(ticks-(i<5?0:.5+unit(strand)*2.5))/20.0;
+            double life=.43+unit(strand+1)*.40;
+            if(age<0 || age>=life)continue;
+            double t=age/life;
+            double angle=(i+unit(strand+2)*.65)*Math.PI*2/12;
+            Vec3 outwards=new Vec3(Math.cos(angle),0,Math.sin(angle));
+            double travel=(.04+(1-Math.pow(1-t,3))*(.52+unit(strand+3)*.55))*size;
+            double lift=(.065+Math.sin(t*Math.PI*.78)*(.09+.19*unit(strand+4)))*size;
+            var point=at.add(outwards.scale(travel)).add(0,lift,0);
+            double radius=(.08+Math.sqrt(t)*.26)*size;
+            double opacity=126*Math.min(1,(age+.012)/.045)*(1-t)*(1-t);
+            soft(pose,out,camera,point,outwards,radius*1.40,radius*.75,tint,opacity,light,strand,true);
         }
     }
 

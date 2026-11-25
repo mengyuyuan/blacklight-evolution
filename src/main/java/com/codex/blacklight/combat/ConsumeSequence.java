@@ -34,12 +34,38 @@ public final class ConsumeSequence {
         if(scene!=null)return scene.finishSeconds()*20/duration(form,large,variant);
         return Math.max(.88F,contact(form,large)+.12F);
     }
+    /** Finish the visible return on the server settlement clock. The actor's
+     * motion clock has a transition and can still trail it on the removal tick. */
+    public static float mountedReturnStart(int duration,int completionTick){
+        return completionTick-2F-Math.max(3F,duration*.125F);
+    }
+    public static int returnSoundTick(PowerForm form,int variant,int stage,int duration,int completionTick){
+        if(stage==ConsumeVisual.HUNTER_CONSUME)return Math.round(20*HunterConsume.EFFECT_REVERSE_SECONDS);
+        if(stage==ConsumeVisual.MOUNT_CONSUME)return (int)Math.ceil(mountedReturnStart(duration,completionTick));
+        var scene=ConsumeReceiverScene.profile(form,false,variant);
+        if(scene!=null)return ConsumeGiverEffect.tick(ConsumeReceiverScene.flowStartSeconds(form,variant,scene));
+        float start=completion(form,false)-.125F;
+        for(int tick=0;tick<completionTick;tick++){
+            if(motionProgress(form,tick/(float)duration,duration,false,variant)>=start)return tick;
+        }
+        return completionTick;
+    }
+    public static float mountedReturn(float elapsedTicks,int duration,int completionTick){
+        float window=Math.max(3F,duration*.125F);
+        float t=net.minecraft.util.Mth.clamp((elapsedTicks-mountedReturnStart(duration,completionTick))/window,0,1);
+        return t*t*(3-2*t);
+    }
     public static int completionTick(PowerForm form,boolean large) {
         return completionTick(form,large,ConsumeVariant.DEFAULT);
     }
     public static int completionTick(PowerForm form,boolean large,int variant) {
         var scene=ConsumeReceiverScene.profile(form,large,variant);
-        if(scene!=null)return Math.min(duration(form,large,variant)-1,(int)Math.ceil(scene.finishSeconds()*20-.0001F));
+        if(scene!=null){
+            // The client interpolates the preceding server tick. Retain a human
+            // receiver for the tick in which its last return pose is rendered.
+            int finish=(int)Math.ceil(scene.finishSeconds()*20-.0001F);
+            return Math.min(duration(form,large,variant)-1,large?finish:finish+1);
+        }
         return Math.min(duration(form,large,variant)-1,(int)Math.ceil(duration(form,large,variant)*completion(form,large,variant)));
     }
     public static boolean paired(PowerForm form,boolean large) {
@@ -67,7 +93,13 @@ public final class ConsumeSequence {
             default -> "normal";
         };
         if(ConsumeVariant.normalize(form,variant)==ConsumeVariant.CLASSIC)
-            return form==PowerForm.CLAWS?"claws_head":"whip_lash";
+            return switch(form){
+                case CLAWS -> "claws_head";
+                case WHIPFIST -> "whip_lash";
+                case HAMMERFISTS -> "hammer_smush";
+                case MUSCLE_MASS -> "muscle_heart";
+                default -> key(form);
+            };
         return key(form);
     }
     public static String clipKey(PowerForm form,boolean large,int variant){return large?clipKey(form,true):key(form,variant);}
@@ -75,6 +107,7 @@ public final class ConsumeSequence {
     /** Receiver release markers are Minecraft adaptation cues, not recovered original event metadata. */
     public static float release(PowerForm form){return switch(form){case HAMMERFISTS->.32F;case WHIPFIST->.20F;case BLADE->.47F;case MUSCLE_MASS->.49F;case CLAWS->.48F;default->.43F;};}
     public static boolean large(LivingEntity target) {
+        if(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved() && host.getHealth()<=host.getMaxHealth()*.35F && !host.giantBoss())return false;
         // Evolved retain a human receiver rig even after inherited growth makes
         // their collider taller than the generic large-creature threshold.
         if(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.isEvolved())return false;
@@ -86,6 +119,7 @@ public final class ConsumeSequence {
                 ||target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&(host.giantBoss()||host.encounterBoss());
     }
     public static boolean humanoid(LivingEntity target) {
+        if(target instanceof com.codex.blacklight.world.GreeneHost) return true;
         if(target instanceof com.codex.blacklight.entity.MilitarySoldier||target instanceof com.codex.blacklight.entity.BlacklightCommonInfected)return true;
         if(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host)return host.humanoid();
         return target instanceof net.minecraft.world.entity.monster.Zombie

@@ -6,6 +6,7 @@ allprojects {
     layout.buildDirectory.set(project.file('build/goliath-integration-check'))
     afterEvaluate {
     def selected = [
+        'src/encounterTest/java/com/codex/blacklight/gametest/GoliathOrganGameTest.java',
         'src/greeneTest/java/com/codex/blacklight/gametest/ThrownBossContactGameTest.java',
         'src/encounterTest/java/com/codex/blacklight/gametest/GoliathObstructionGameTest.java',
         'src/encounterTest/java/com/codex/blacklight/gametest/GoliathSlamMotionGameTest.java',
@@ -15,6 +16,7 @@ allprojects {
     def structureFolder = plugins.hasPlugin('net.neoforged.moddev') ? 'structure' : 'structures'
     def structures = [
         "src/helicopterTest/resources/data/blacklight/${structureFolder}/helicopter_arena.nbt",
+        "src/blackwatchTest/resources/data/blacklight/${structureFolder}/blackwatch_facility_arena.nbt",
         "src/blackwatchTest/resources/data/blacklight/${structureFolder}/blackwatch_arena.nbt"
     ]
     def generatedJava = layout.buildDirectory.dir('generated/goliathIntegration/java')

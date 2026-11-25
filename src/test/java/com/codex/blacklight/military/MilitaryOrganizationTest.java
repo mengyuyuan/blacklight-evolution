@@ -168,4 +168,16 @@ class MilitaryOrganizationTest {
         assertFalse(org.assign(unit, null, MilitaryRank.PRIVATE));
         assertFalse(org.order(unit, new MilitaryOrder(MilitaryOrder.Mode.MOVE, new MilitaryOrder.Point(0, Double.POSITIVE_INFINITY, 0))));
     }
+    @Test void rankOfTracksAllRanksUpdatesAndUnknownFallback() {
+        var unit = leaf(12);
+        var ranks = MilitaryRank.values();
+        var ids = new java.util.ArrayList<UUID>();
+        for (var r : ranks) ids.add(member(unit, r));
+        for (int i = 0; i < ranks.length; i++) {
+            assertEquals(ranks[i], org.rankOf(ids.get(i)));
+        }
+        org.rank(ids.get(0), MilitaryRank.COLONEL);
+        assertEquals(MilitaryRank.COLONEL, org.rankOf(ids.get(0)));
+        assertEquals(MilitaryRank.PRIVATE, org.rankOf(id()));
+    }
 }
