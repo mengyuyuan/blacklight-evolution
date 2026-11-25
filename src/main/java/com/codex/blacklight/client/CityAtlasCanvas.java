@@ -85,18 +85,33 @@ final class CityAtlasCanvas {
         return geo != null ? geo.id() : 0;
     }
 
+    record FloatingCardLayout(int x, int y, int w, int h, boolean compact) {}
+
+    static FloatingCardLayout floatingCardLayout(int vx, int vy, int vw, int vh, int mapLeftPx, boolean futian) {
+        if (!futian || vw < 130 || vh < 44) return null;
+        int leftMargin = mapLeftPx - vx - 8;
+        if (leftMargin >= 118 && vh >= 70) {
+            int w = Math.min(196, leftMargin);
+            int h = 62;
+            return new FloatingCardLayout(vx + 4, Math.max(vy + 4, vy + vh - h - 4), w, h, false);
+        }
+        int w = Math.min(192, vw - 10);
+        int h = 34;
+        return new FloatingCardLayout(vx + 4, Math.max(vy + 4, vy + vh - h - 4), w, h, true);
+    }
+
     int drawDistrictCard(GuiGraphics g, Font f, int x, int y, int w, CityFrontView board) {
+        return drawDistrictCard(g, f, x, y, w, board, false);
+    }
+
+    int drawDistrictCard(GuiGraphics g, Font f, int x, int y, int w, CityFrontView board, boolean compact) {
         if (!board.theater().atlas().futian() || w < 90) return y;
         int id = activeDistrictId();
         var d = com.codex.blacklight.city.FutianDistricts.byId(id);
         if (d == null) return y;
         var s = summarizeDistrict(board, id);
-        int cellW = (w - 3) / 2, cellH = 22;
-        g.fill(x, y, x + w, y + 13, 0xff20343a);
-        g.fill(x, y, x + 2, y + 13, d.tint());
-        clipped(g, f, com.codex.blacklight.city.FutianDistricts.name(d).getString() + " · "
-                + com.codex.blacklight.city.FutianDistricts.roleName(d.role()).getString(), x + 5, y + 3, w - 8, INK);
-        y += 14;
+        String header = com.codex.blacklight.city.FutianDistricts.name(d).getString() + " · "
+                + com.codex.blacklight.city.FutianDistricts.roleName(d.role()).getString();
         String[] titles = {txt("card_civic").getString(), txt("card_cordon").getString(), txt("card_supply").getString(), txt("card_alert").getString()};
         String zoneText = s.maxZone() < 0 ? "?" : txt("risk_short" + s.maxZone()).getString();
         String[] vals = {
@@ -106,6 +121,27 @@ final class CityAtlasCanvas {
                 s.observed() ? s.infected() + " · " + (s.freshestAgeSec() < 0 ? "?" : s.freshestAgeSec() + "s") : "—"
         };
         int[] accents = {JADE, s.maxZone() >= 2 ? 0xffeb8077 : s.maxZone() == 1 ? AMBER : JADE, s.hungry() > 0 ? AMBER : 0xff8dd2bf, s.infected() > 0 ? 0xfff18b80 : MUTED};
+        if (compact) {
+            g.fill(x, y, x + w, y + 11, 0xff20343a);
+            g.fill(x, y, x + 2, y + 11, d.tint());
+            clipped(g, f, header, x + 5, y + 1, w - 8, INK);
+            y += 12;
+            int gap = 2, cellW = Math.max(20, (w - gap * 3) / 4), cellH = 20;
+            for (int i = 0; i < 4; i++) {
+                int cx = x + i * (cellW + gap);
+                int cw = i == 3 ? Math.max(cellW, x + w - cx) : cellW;
+                g.fill(cx, y, cx + cw, y + cellH, 0xee162428);
+                g.fill(cx, y, cx + 2, y + cellH, accents[i]);
+                fitted(g, f, titles[i], cx + 4, y + 2, cw - 5, MUTED);
+                fitted(g, f, vals[i], cx + 4, y + 11, cw - 5, accents[i]);
+            }
+            return y + cellH + 2;
+        }
+        int cellW = (w - 3) / 2, cellH = 22;
+        g.fill(x, y, x + w, y + 13, 0xff20343a);
+        g.fill(x, y, x + 2, y + 13, d.tint());
+        clipped(g, f, header, x + 5, y + 3, w - 8, INK);
+        y += 14;
         for (int i = 0; i < 4; i++) {
             int cx = x + (i % 2) * (cellW + 3), cy = y + (i / 2) * (cellH + 2);
             g.fill(cx, cy, cx + cellW, cy + cellH, 0xee162428);
@@ -116,13 +152,13 @@ final class CityAtlasCanvas {
         return y + cellH * 2 + 7;
     }
 
-    void drawFloatingCard(GuiGraphics g, Font f, int x, int y, int w, CityFrontView board) {
-        if (!board.theater().atlas().futian() || w < 120) return;
-        int id = activeDistrictId();
-        if (id <= 0) return;
-        g.fill(x - 3, y - 3, x + w + 3, y + 63, 0xe8111b20);
-        g.renderOutline(x - 3, y - 3, w + 6, 66, 0xff5a7f82);
-        drawDistrictCard(g, f, x, y, w, board);
+    void drawFloatingCard(GuiGraphics g, Font f, CityFrontView board) {
+        if (!board.theater().atlas().futian() || activeDistrictId() <= 0) return;
+        var box = floatingCardLayout(vx, vy, vw, vh, px(0), true);
+        if (box == null) return;
+        g.fill(box.x() - 3, box.y() - 3, box.x() + box.w() + 3, box.y() + box.h() + 2, 0xe8111b20);
+        g.renderOutline(box.x() - 3, box.y() - 3, box.w() + 6, box.h() + 5, 0xff5a7f82);
+        drawDistrictCard(g, f, box.x(), box.y(), box.w(), board, box.compact());
     }
     CityFrontView.Marker inspectedPlace(){return inspectedPlace;}
     BlockPos street(){return inspectedPlace!=null?inspectedPlace.pos():street;}
@@ -189,6 +225,9 @@ final class CityAtlasCanvas {
     }
     private boolean contains(int x,int z){return x*256<east&&z*256<south&&(x+1)*256>west&&(z+1)*256>north;}
     void draw(GuiGraphics g,Font f,int x,int y,int w,int h,CityFrontView board,int mouseX,int mouseY,boolean civil){
+        draw(g,f,x,y,w,h,board,mouseX,mouseY,civil,false);
+    }
+    void draw(GuiGraphics g,Font f,int x,int y,int w,int h,CityFrontView board,int mouseX,int mouseY,boolean civil,boolean wideOverview){
         CensusAtlas atlas=board.theater().atlas();
         lastFutian=atlas.futian();
         var pl=Minecraft.getInstance().player;if(pl==null)return;
@@ -248,6 +287,35 @@ final class CityAtlasCanvas {
                         west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
                 hoveredDistrictId=hovered==null?0:hovered.id();
                 var placed=new java.util.ArrayList<int[]>();
+                if(wideOverview&&activeDistrictId()>0){
+                    var fbox=floatingCardLayout(vx,vy,vw,vh,px(0),true);
+                    if(fbox!=null)placed.add(new int[]{fbox.x()-4,fbox.y()-4,fbox.x()+fbox.w()+4,fbox.y()+fbox.h()+3});
+                }
+                // Reserve the hovered district pill first so neighboring labels cleanly shift or yield around it.
+                int hbx=-1,hby=-1,hpw=0,hph=0;
+                float hs=Math.max(lScale,0.70f);
+                String hoveredName=null;
+                if(hovered!=null){
+                    int hlx=px(com.codex.blacklight.city.FutianDistricts.labelX(hovered.id()));
+                    int hlz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(hovered.id()));
+                    if(inPlot(hlx,hlz)){
+                        hoveredName=com.codex.blacklight.city.FutianDistricts.name(hovered).getString();
+                        hpw=Math.round(f.width(hoveredName)*hs)+6;
+                        hph=Math.max(8,Math.round(f.lineHeight*hs)+2);
+                        int candX=Math.clamp(hlx-hpw/2,vx+2,Math.max(vx+2,vx+vw-hpw-2));
+                        int[] hShifts={0,-(hph+2),hph+2,-(hph+2)*2};
+                        for(int sh:hShifts){
+                            int candY=Math.clamp(hlz-hph/2+sh,vy+2,Math.max(vy+2,vy+vh-hph-2));
+                            boolean hit=false;
+                            for(int[] box:placed){
+                                if(candX<box[2]+2&&candX+hpw+2>box[0]&&candY<box[3]+2&&candY+hph+2>box[1]){hit=true;break;}
+                            }
+                            if(!hit){hbx=candX;hby=candY;break;}
+                        }
+                        if(hbx<0){hbx=candX;hby=Math.clamp(hlz-hph/2,vy+2,Math.max(vy+2,vy+vh-hph-2));}
+                        placed.add(new int[]{hbx,hby,hbx+hpw,hby+hph});
+                    }
+                }
                 int ph=Math.max(7,Math.round(f.lineHeight*lScale)+2);
                 for(var d:com.codex.blacklight.city.FutianDistricts.all()){
                     if(hovered!=null&&d.id()==hovered.id())continue;
@@ -263,7 +331,7 @@ final class CityAtlasCanvas {
                         int by=Math.clamp(lz-ph/2+sh,vy+2,Math.max(vy+2,vy+vh-ph-2));
                         boolean hit=false;
                         for(int[] box:placed){
-                            if(bx<box[2]+2&&bx+pw+2>box[0]&&by<box[3]+1&&by+ph+1>box[1]){hit=true;break;}
+                            if(bx<box[2]+3&&bx+pw+3>box[0]&&by<box[3]+2&&by+ph+2>box[1]){hit=true;break;}
                         }
                         if(!hit){chosenY=by;break;}
                     }
@@ -271,17 +339,8 @@ final class CityAtlasCanvas {
                     placed.add(new int[]{bx,chosenY,bx+pw,chosenY+ph});
                     drawDistrictPill(g,f,s,bx,chosenY,pw,ph,lScale,d.tint(),false);
                 }
-                if(hovered!=null){
-                    int lx=px(com.codex.blacklight.city.FutianDistricts.labelX(hovered.id()));
-                    int lz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(hovered.id()));
-                    if(inPlot(lx,lz)){
-                        float hs=Math.max(lScale,0.72f);
-                        String s=com.codex.blacklight.city.FutianDistricts.name(hovered).getString();
-                        int pw=Math.round(f.width(s)*hs)+6,hph=Math.max(8,Math.round(f.lineHeight*hs)+2);
-                        int bx=Math.clamp(lx-pw/2,vx+2,Math.max(vx+2,vx+vw-pw-2));
-                        int by=Math.clamp(lz-hph/2,vy+2,Math.max(vy+2,vy+vh-hph-2));
-                        drawDistrictPill(g,f,s,bx,by,pw,hph,hs,hovered.tint(),true);
-                    }
+                if(hovered!=null&&hoveredName!=null&&hbx>=0){
+                    drawDistrictPill(g,f,hoveredName,hbx,hby,hpw,hph,hs,hovered.tint(),true);
                 }
             }
         }

@@ -2773,5 +2773,15 @@
   "message.blacklight.swarm.delegate_none": "No eligible Evolved host or Choir Arbiter in selection.",
   "message.blacklight.swarm.delegation_breach": "[BREACH ALERT] %1$s at (%2$s, %3$s) under heavy pressure · HP %4$s%% · Guards %5$s",
   "crisis.blacklight.spatial_key": "Futian Spatial Key · District #%1$s (%2$s) · 128-cell (%3$s,%4$s) · 256-cell (%5$s,%6$s)",
-  "crisis.blacklight.spatial_audit": "Spatial Ledger v%1$s · %2$s indexed entries · Origin: %3$s · Conservation: %4$s"
+  "crisis.blacklight.spatial_audit": "Spatial Ledger v%1$s · %2$s indexed entries · Origin: %3$s · Conservation: %4$s",
+  "screen.blacklight.swarm.reserve.hq_strategy": "AI strategy: %s",
+  "screen.blacklight.swarm.reserve.hq_supply_state": "Supply posture: %s",
+  "screen.blacklight.swarm.reserve.strategy_defend_base": "Defend base",
+  "screen.blacklight.swarm.reserve.strategy_escort_convoy": "Escort convoy",
+  "screen.blacklight.swarm.reserve.strategy_reinforce_district": "Reinforce district",
+  "screen.blacklight.swarm.reserve.supply_healthy": "Healthy",
+  "screen.blacklight.swarm.reserve.supply_low_rations": "Low rations (offensives held)",
+  "screen.blacklight.swarm.reserve.supply_low_ammo": "Low ammo (offensives held)",
+  "screen.blacklight.swarm.reserve.supply_critical_both": "Critical rations & ammo",
+  "crisis.blacklight.theater_posture": "Theater posture [%1$s @ %2$s] · Strategy: %3$s · Supply: %4$s · Strained posts: %5$s"
 }

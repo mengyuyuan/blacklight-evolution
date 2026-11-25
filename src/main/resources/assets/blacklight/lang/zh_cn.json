@@ -2773,5 +2773,15 @@
   "message.blacklight.swarm.delegate_none": "当前选择中没有可托管的进化者或巢群仲裁者。",
   "message.blacklight.swarm.delegation_breach": "【驻防告急】%1$s（%2$s, %3$s）防线承压 · 血量 %4$s%% · 剩余护卫 %5$s",
   "crisis.blacklight.spatial_key": "福田统一空间键 · 行政区 #%1$s（%2$s）· 128格 (%3$s,%4$s) · 256格 (%5$s,%6$s)",
-  "crisis.blacklight.spatial_audit": "空间账本 v%1$s · 已索引 %2$s 条 · 来源：%3$s · 守恒校验：%4$s"
+  "crisis.blacklight.spatial_audit": "空间账本 v%1$s · 已索引 %2$s 条 · 来源：%3$s · 守恒校验：%4$s",
+  "screen.blacklight.swarm.reserve.hq_strategy": "战区策略：%s",
+  "screen.blacklight.swarm.reserve.hq_supply_state": "补给态势：%s",
+  "screen.blacklight.swarm.reserve.strategy_defend_base": "固守基地",
+  "screen.blacklight.swarm.reserve.strategy_escort_convoy": "护送补给车队",
+  "screen.blacklight.swarm.reserve.strategy_reinforce_district": "增援重点街区",
+  "screen.blacklight.swarm.reserve.supply_healthy": "充足",
+  "screen.blacklight.swarm.reserve.supply_low_rations": "缺粮（暂缓反攻）",
+  "screen.blacklight.swarm.reserve.supply_low_ammo": "缺弹（暂缓反攻）",
+  "screen.blacklight.swarm.reserve.supply_critical_both": "粮弹双缺（危急）",
+  "crisis.blacklight.theater_posture": "战区态势 [%1$s @ %2$s] · 策略：%3$s · 补给：%4$s · 吃紧驻地：%5$s 处"
 }

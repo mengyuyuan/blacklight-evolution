@@ -1,6 +1,7 @@
 package com.codex.blacklight.client;
 
 import com.codex.blacklight.network.SwarmStatePayload.Member;
+import com.codex.blacklight.swarm.SwarmDelegation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,7 +103,7 @@ final class SwarmFieldOverlay {
                     if (next < distance) { nearest = cluster; distance = next; }
                 }
                 if (nearest == null) { nearest = new Cluster(); clusters.add(nearest); }
-                nearest.add(x, y, body, member.group(), chosen);
+                nearest.add(x, y, body, member.group(), chosen, isDelegatedVisual(member));
             }
             for (var mark : projected) {
                 int x = Math.round(mark.point.x()), y = Math.round(mark.point.y());
@@ -198,18 +199,81 @@ final class SwarmFieldOverlay {
         }
     }
 
+    static boolean isDelegatedVisual(Member member) {
+        return member != null && "delegate".equals(member.stance()) && member.anchor() != null;
+    }
+
+    static int delegationRingColor(boolean chosen, boolean paused) {
+        return paused ? 0x889BA8A2 : chosen ? 0xEEFFD978 : 0xCCF2B249;
+    }
+
     private void drawCommandAura(GuiGraphics g, Member member, boolean chosen, ScreenRectangle viewport) {
         if (lastEye == null) return;
         var level = Minecraft.getInstance().level;
         if (level == null) return;
         var unit = level.getEntity(member.entityId());
+        if (isDelegatedVisual(member)) {
+            drawDelegatedGarrisonOverlay(g, member, unit, chosen, viewport);
+            return;
+        }
         boolean commander = unit instanceof com.codex.blacklight.entity.ChoirMind choir && choir.arbiter()
                 || unit instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved();
         if (!commander) return;
-        var center = unit.getPosition(partialTick);
-        double radius = 16.0;
-        int segments = 16;
-        int ink = chosen ? 0xBBFFD18B : 0x77E85D60;
+        drawWorldRing(g, unit.getPosition(partialTick), 16.0, 16, chosen ? 0xBBFFD18B : 0x77E85D60, viewport);
+    }
+
+    private void drawDelegatedGarrisonOverlay(GuiGraphics g, Member member, net.minecraft.world.entity.Entity unit,
+                                              boolean chosen, ScreenRectangle viewport) {
+        var anchorPos = member.anchor();
+        if (anchorPos == null) return;
+        var anchorCenter = anchorPos.getBottomCenter();
+        int ringColor = delegationRingColor(chosen, member.paused());
+        int postColor = member.paused() ? 0xAA9BA8A2 : 0xEEFFE08A;
+        drawWorldRing(g, anchorCenter, SwarmDelegation.DEFAULT_LEASH, 24, ringColor, viewport);
+
+        // Draw four cardinal street/junction outpost pips around the garrison anchor.
+        for (int slot = 0; slot < 4; slot++) {
+            var guardSpot = SwarmDelegation.junctionGuardSlot(anchorPos, slot, SwarmDelegation.DEFAULT_LEASH).getBottomCenter();
+            var gp = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                    guardSpot.x, guardSpot.y + 0.2, guardSpot.z, screenWidth, screenHeight);
+            if (!gp.onScreen()) continue;
+            int gx = Math.round(gp.x()), gy = Math.round(gp.y());
+            if (!viewport.containsPoint(gx, gy)) continue;
+            g.fill(gx - 2, gy, gx + 3, gy + 1, postColor);
+            g.fill(gx, gy - 2, gx + 1, gy + 3, postColor);
+        }
+
+        // Draw the golden garrison anchor beacon + tether back to the live delegated commander.
+        var ap = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                anchorCenter.x, anchorCenter.y + 0.25, anchorCenter.z, screenWidth, screenHeight);
+        if (ap.onScreen()) {
+            int ax = Math.round(ap.x()), ay = Math.round(ap.y());
+            if (viewport.containsPoint(ax, ay)) {
+                g.renderOutline(ax - 3, ay - 3, 7, 7, postColor);
+                g.fill(ax - 1, ay - 1, ax + 2, ay + 2, ringColor);
+                g.fill(ax, ay - 8, ax + 1, ay - 3, postColor);
+                g.fill(ax + 1, ay - 8, ax + 4, ay - 7, postColor);
+            }
+            if (unit != null) {
+                var livePos = unit.getPosition(partialTick);
+                if (livePos.distanceToSqr(anchorCenter) > 4.0) {
+                    var up = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                            livePos.x, livePos.y + 0.25, livePos.z, screenWidth, screenHeight);
+                    if (up.onScreen()) {
+                        int ux = Math.round(up.x()), uy = Math.round(up.y());
+                        int steps = Math.clamp((int) (Math.hypot(ax - ux, ay - uy) / 6), 2, 20);
+                        for (int s = 1; s < steps; s++) {
+                            int tx = ux + (ax - ux) * s / steps;
+                            int ty = uy + (ay - uy) * s / steps;
+                            if (viewport.containsPoint(tx, ty)) g.fill(tx, ty, tx + 2, ty + 1, ringColor);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void drawWorldRing(GuiGraphics g, Vec3 center, double radius, int segments, int ink, ScreenRectangle viewport) {
         int[] prev = null;
         int[] first = null;
         for (int i = 0; i <= segments; i++) {
@@ -293,10 +357,10 @@ final class SwarmFieldOverlay {
         private final int[] groups = new int[4];
         private int total, sx, sy;
         private int left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = Integer.MIN_VALUE, bottom = Integer.MIN_VALUE;
-        private boolean selected;
+        private boolean selected, delegated;
         int x() { return sx / total; }
         int y() { return sy / total; }
-        void add(int x, int y, ScreenRectangle body, int group, boolean chosen) {
+        void add(int x, int y, ScreenRectangle body, int group, boolean chosen, boolean isDelegated) {
             groups[group - 1]++;
             total++;
             sx += x;
@@ -306,12 +370,14 @@ final class SwarmFieldOverlay {
             right = Math.max(right, body.right());
             bottom = Math.max(bottom, body.bottom());
             selected |= chosen;
+            delegated |= isDelegated;
         }
         String label() {
             var text = new StringBuilder();
+            if (delegated) text.append("★ ");
             for (int i = 0; i < groups.length; i++) {
                 if (groups[i] == 0) continue;
-                if (!text.isEmpty()) text.append(" / ");
+                if (text.length() > (delegated ? 2 : 0)) text.append(" / ");
                 text.append(i + 1);
                 if (groups[i] > 1) text.append('×').append(groups[i]);
             }
@@ -332,8 +398,8 @@ final class SwarmFieldOverlay {
             if (box.left() < viewport.left() || box.top() < viewport.top()
                     || box.right() > viewport.right() || box.bottom() > viewport.bottom()
                     || occupied.stream().anyMatch(box::overlaps)) continue;
-            int ink = 0xFF000000 | (cluster.selected ? SELECTED : FRIENDLY);
-            g.fill(box.left(), box.top(), box.right(), box.bottom(), 0xDA171C1C);
+            int ink = 0xFF000000 | (cluster.delegated ? 0xF2C05A : cluster.selected ? SELECTED : FRIENDLY);
+            g.fill(box.left(), box.top(), box.right(), box.bottom(), cluster.delegated ? 0xE6262014 : 0xDA171C1C);
             g.fill(box.left(), box.top() + 2, box.left() + 1, box.bottom() - 2, ink);
             g.drawString(font, text, box.left() + 4, box.top() + 1, ink, false);
             occupied.add(box);

@@ -3,8 +3,10 @@ package com.codex.blacklight.client;
 import com.codex.blacklight.city.FutianDistricts;
 import com.codex.blacklight.network.CensusAtlas;
 import com.codex.blacklight.network.CityFrontView;
+import com.codex.blacklight.network.SwarmStatePayload;
 import com.codex.blacklight.network.TheaterView;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -69,5 +71,49 @@ final class TacticalHudLayoutTest {
         assertEquals(7, summary.infected());
         assertEquals(2, summary.maxZone());
         assertEquals(10L, summary.freshestAgeSec());
+    }
+
+    @Test
+    void contentFittedHudShrinksCompactStripWithoutViolatingSafetyZones() {
+        var box = TacticalCombatHud.layout(480, 270, false, false, true, 92);
+        assertTrue(box.topAnchor());
+        assertEquals(92, box.w());
+        assertEquals(16, box.h());
+        assertFalse(box.overlaps(480 / 2 - 91, 0, 480 / 2 + 91, 26), "must clear boss bar");
+        assertFalse(box.overlaps(480 - 142, 270 - 83, 480, 270), "must clear firearm HUD");
+
+        var desktop = TacticalCombatHud.layout(640, 360, false, true, false, 108);
+        assertFalse(desktop.topAnchor());
+        assertEquals(108, desktop.w());
+        assertFalse(desktop.overlaps(640 / 2 - 120, 360 - 24, 640 / 2 + 91, 360), "must clear offhand and hotbar");
+    }
+
+    @Test
+    void wideOverviewFloatingCardClearsFutianMapAndSwitchesToCompactWhenZoomed() {
+        var overview = CityAtlasCanvas.floatingCardLayout(17, 70, 446, 149, 174, true);
+        assertNotNull(overview);
+        assertFalse(overview.compact(), "wide 960x540 overview should tuck full 2x2 card into empty left margin");
+        assertTrue(overview.x() + overview.w() < 174, "floating card must stay strictly left of Futian map edge");
+        assertTrue(overview.y() >= 70 && overview.y() + overview.h() <= 70 + 149, "floating card must stay inside map plot");
+
+        var zoomed = CityAtlasCanvas.floatingCardLayout(17, 70, 446, 149, 50, true);
+        assertNotNull(zoomed);
+        assertTrue(zoomed.compact(), "zoomed view should switch to compact 1x4 strip");
+        assertEquals(34, zoomed.h());
+        assertTrue(zoomed.y() >= 70 && zoomed.y() + zoomed.h() <= 70 + 149);
+    }
+
+    @Test
+    void delegatedCommanderOverlayDistinguishesDelegationFromManualAura() {
+        var anchor = new BlockPos(670, 64, 820);
+        var delegated = new SwarmStatePayload.Member(1, 1, "hold", anchor, -1, "delegate", false, anchor, 6);
+        var paused = new SwarmStatePayload.Member(2, 1, "hold", anchor, -1, "delegate", true, anchor, 4);
+        var manual = new SwarmStatePayload.Member(3, 1, "hold", anchor, -1, "off", false, null, 4);
+
+        assertTrue(SwarmFieldOverlay.isDelegatedVisual(delegated));
+        assertTrue(SwarmFieldOverlay.isDelegatedVisual(paused));
+        assertFalse(SwarmFieldOverlay.isDelegatedVisual(manual));
+        assertNotEquals(SwarmFieldOverlay.delegationRingColor(true, false), SwarmFieldOverlay.delegationRingColor(false, false));
+        assertNotEquals(SwarmFieldOverlay.delegationRingColor(false, true), SwarmFieldOverlay.delegationRingColor(false, false));
     }
 }

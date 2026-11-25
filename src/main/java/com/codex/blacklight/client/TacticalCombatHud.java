@@ -22,13 +22,21 @@ public final class TacticalCombatHud {
 
     private TacticalCombatHud() {}
 
+    private record Chip(String text, int color) {}
+
     /** Pure geometry computation so layout tests can verify zero overlap across 960x540, 1280x720 and 2560x1600. */
     public static Bounds layout(int guiWidth, int guiHeight, boolean hasSwarm, boolean officer, boolean hasAlert) {
+        return layout(guiWidth, guiHeight, hasSwarm, officer, hasAlert, 0);
+    }
+
+    /** Content-fitted layout that shrinks cleanly to the rendered chips while honoring all HUD safety clearances. */
+    public static Bounds layout(int guiWidth, int guiHeight, boolean hasSwarm, boolean officer, boolean hasAlert, int contentWidth) {
         // Reserve clearance for both vanilla hotbar (w/2-91) and offhand slot (w/2-120..w/2-98).
         int hotbarLeft = guiWidth / 2 - 122;
         int leftDockRoom = hotbarLeft - 8;
-        int desired = (hasSwarm && officer) ? 236 : hasSwarm ? 194 : 162;
-        if (hasAlert) desired += 14;
+        int maxDesired = (hasSwarm && officer) ? 236 : hasSwarm ? 194 : 162;
+        if (hasAlert) maxDesired += 14;
+        int desired = contentWidth > 0 ? Math.min(maxDesired, Math.max(48, contentWidth)) : maxDesired;
         int height = (hasSwarm && officer && leftDockRoom < 210) ? 28 : 22;
         if (leftDockRoom >= 124 && guiHeight >= 150) {
             int w = Math.min(desired, leftDockRoom);
@@ -36,8 +44,8 @@ public final class TacticalCombatHud {
             return new Bounds(6, y, w, height, false);
         }
         // Compact viewports dock top-left below centered boss bars (y=0..26) and clear of top-right zone HUD.
-        int w = Math.min(desired, Math.max(96, guiWidth - 150));
-        return new Bounds(6, 28, w, 18, true);
+        int w = Math.min(desired, Math.max(48, guiWidth - 150));
+        return new Bounds(6, 28, w, 16, true);
     }
 
     @SubscribeEvent
@@ -55,7 +63,40 @@ public final class TacticalCombatHud {
 
         var g = event.getGuiGraphics();
         var font = mc.font;
-        var box = layout(g.guiWidth(), g.guiHeight(), hasSwarm, officer, hasAlert);
+        int leftDockRoom = g.guiWidth() / 2 - 130;
+        boolean twoRow = hasSwarm && officer && leftDockRoom >= 124 && g.guiHeight() >= 150 && leftDockRoom < 210;
+
+        String badge = null;
+        var row1 = new java.util.ArrayList<Chip>();
+        var row2 = new java.util.ArrayList<Chip>();
+        if (hasSwarm) {
+            int group = Math.clamp(ClientSwarmCommands.group, 1, 4);
+            int squadCount = 0;
+            for (var m : state.members()) if (m.group() == group) squadCount++;
+            badge = "S" + group + "·" + squadCount;
+            row1.add(makeChip(key(ClientSwarmCommands.FOCUS), Component.translatable("hud.blacklight.tac_focus").getString(), 0xFFFF9686));
+            row1.add(makeChip(key(ClientSwarmCommands.RECALL), Component.translatable("hud.blacklight.tac_recall").getString(), 0xFF9BE8CC));
+            if (state.tier() >= 1) {
+                row1.add(makeChip(key(ClientSwarmCommands.NEXT_SQUAD), Component.translatable("hud.blacklight.tac_next").getString(), 0xFFF0C782));
+            }
+            row1.add(makeChip(key(ClientSwarmCommands.PANEL), Component.translatable("hud.blacklight.tac_mind").getString(), 0xFFE9A8AC));
+        }
+        if (officer) {
+            var targetRow = twoRow ? row2 : row1;
+            targetRow.add(makeChip(key(ClientSwarmCommands.ARMY), Component.translatable("hud.blacklight.tac_army").getString(), 0xFFF0C778));
+            targetRow.add(makeChip(key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_atlas").getString(), 0xFF8BE0E6));
+            if (inCrisis && hasAlert) {
+                targetRow.add(makeChip("⇧" + key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_alert").getString(), 0xFFFF8F7A));
+            }
+        } else if (!hasSwarm && inCrisis) {
+            row1.add(makeChip(key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_atlas").getString(), 0xFF8BE0E6));
+            row1.add(makeChip(key(ClientSwarmCommands.PANEL), Component.translatable("hud.blacklight.tac_mind").getString(), 0xFFF0A298));
+        }
+
+        int row1W = (badge != null ? font.width(badge) + 10 : 0) + measureChips(font, row1);
+        int row2W = measureChips(font, row2);
+        int contentWidth = 6 + Math.max(row1W, row2W) + (hasAlert ? 8 : 4);
+        var box = layout(g.guiWidth(), g.guiHeight(), hasSwarm, officer, hasAlert, contentWidth);
         int x = box.x(), y = box.y(), w = box.w(), h = box.h();
         PrototypeHealthHud.reserve(x - 2, y - 2, x + w + 2, y + h + 2);
 
@@ -70,40 +111,34 @@ public final class TacticalCombatHud {
         }
 
         int cx = x + 6;
-        int cy = y + (h > 23 ? 3 : 6);
+        int cy = y + (h > 23 ? 3 : h <= 17 ? 4 : 6);
         int maxRight = x + w - (hasAlert ? 8 : 4);
-
-        if (hasSwarm) {
-            int group = Math.clamp(ClientSwarmCommands.group, 1, 4);
-            int squadCount = 0;
-            for (var m : state.members()) if (m.group() == group) squadCount++;
-            String badge = "S" + group + "·" + squadCount;
+        if (badge != null) {
             int bw = font.width(badge) + 6;
             g.fill(cx, cy - 1, cx + bw, cy + 10, 0xEE2B161E);
             g.fill(cx, cy - 1, cx + bw, cy, accent);
             g.drawString(font, badge, cx + 3, cy + 1, 0xFFFFEFE2, false);
             cx += bw + 4;
-
-            cx = chip(g, font, cx, cy, maxRight, key(ClientSwarmCommands.FOCUS), Component.translatable("hud.blacklight.tac_focus").getString(), 0xFFFF9686);
-            cx = chip(g, font, cx, cy, maxRight, key(ClientSwarmCommands.RECALL), Component.translatable("hud.blacklight.tac_recall").getString(), 0xFF9BE8CC);
-            if (state.tier() >= 1) {
-                cx = chip(g, font, cx, cy, maxRight, key(ClientSwarmCommands.NEXT_SQUAD), Component.translatable("hud.blacklight.tac_next").getString(), 0xFFF0C782);
-            }
-            cx = chip(g, font, cx, cy, maxRight, key(ClientSwarmCommands.PANEL), Component.translatable("hud.blacklight.tac_mind").getString(), 0xFFE9A8AC);
         }
-
-        if (officer) {
-            int oy = hasSwarm && h > 23 ? y + 15 : cy;
-            int ox = hasSwarm && h > 23 ? x + 6 : cx;
-            ox = chip(g, font, ox, oy, maxRight, key(ClientSwarmCommands.ARMY), Component.translatable("hud.blacklight.tac_army").getString(), 0xFFF0C778);
-            ox = chip(g, font, ox, oy, maxRight, key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_atlas").getString(), 0xFF8BE0E6);
-            if (inCrisis && hasAlert) {
-                chip(g, font, ox, oy, maxRight, "⇧" + key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_alert").getString(), 0xFFFF8F7A);
-            }
-        } else if (!hasSwarm && inCrisis) {
-            cx = chip(g, font, cx, cy, maxRight, key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_atlas").getString(), 0xFF8BE0E6);
-            chip(g, font, cx, cy, maxRight, key(ClientSwarmCommands.PANEL), Component.translatable("hud.blacklight.tac_mind").getString(), 0xFFF0A298);
+        for (var c : row1) cx = drawChip(g, font, cx, cy, maxRight, c);
+        if (!row2.isEmpty()) {
+            int ox = x + 6;
+            int oy = y + 15;
+            for (var c : row2) ox = drawChip(g, font, ox, oy, maxRight, c);
         }
+    }
+
+    private static Chip makeChip(String keyCap, String action, int color) {
+        return new Chip("[" + keyCap + "]" + action, color);
+    }
+
+    private static int measureChips(net.minecraft.client.gui.Font font, java.util.List<Chip> chips) {
+        int total = 0;
+        for (int i = 0; i < chips.size(); i++) {
+            total += font.width(chips.get(i).text()) + 3;
+            if (i + 1 < chips.size()) total += 3;
+        }
+        return total;
     }
 
     private static String key(net.minecraft.client.KeyMapping mapping) {
@@ -111,12 +146,11 @@ public final class TacticalCombatHud {
         return s.length() > 3 ? s.substring(0, 3) : s;
     }
 
-    private static int chip(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y, int maxRight, String keyCap, String action, int color) {
-        String text = "[" + keyCap + "]" + action;
-        int tw = font.width(text);
-        if (x + tw + 4 > maxRight) return x;
+    private static int drawChip(GuiGraphics g, net.minecraft.client.gui.Font font, int x, int y, int maxRight, Chip chip) {
+        int tw = font.width(chip.text());
+        if (x + tw + 3 > maxRight) return x;
         g.fill(x, y - 1, x + tw + 3, y + 9, 0xAA1F2A2E);
-        g.drawString(font, text, x + 2, y, color, false);
+        g.drawString(font, chip.text(), x + 2, y, chip.color(), false);
         return x + tw + 6;
     }
 }

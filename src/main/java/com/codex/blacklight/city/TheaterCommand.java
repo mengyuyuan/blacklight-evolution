@@ -398,9 +398,28 @@ final class TheaterCommand {
                     f.committed(),corps?a.fallen:-1,f.readiness,grade.ordinal(),a.policy(f,l.getGameTime()).name(),staffed,
                      f.arms.vehicles(),f.arms.ammunition(),a.establishment,f.built,f.workState==DistrictEngineers.EMPTY&&station.missingMaterial!=0?station.missingMaterial:f.workState,f.worksPlan,f.wardPlan,
                        l.isPositionEntityTicking(station.box)?CivilProtection.capacity(l,d,station):-1,station.campBeds.size()-arrived,arrived,c!=null&&station.id.equals(c.requestedPost),next!=null&&office.commands(next)?next.box:null,f.fortBuilt,
-                       d.crisisPosts.containsKey(station.id)));
+                       d.crisisPosts.containsKey(station.id),f.strategy,f.supplyState));
         }
         return new TheaterView(rows,d.survey.view(l,p,office),d.civil.view(d,office),d.trails.view(p,office),d.outside.view(l,d,office),wings,stations,d.households.view(d,office));
+    }
+    static void reportTheaterPosture(ServerPlayer viewer){
+        var d=MilitaryCampaignData.get(viewer.serverLevel());
+        DistrictCampaign.Post nearest=null;TheaterArmy.Front nearestFront=null;double bestDist=Double.MAX_VALUE;
+        int strained=0;
+        for(var station:d.posts().toList()){
+            var army=d.theaters.get(station.watch);
+            var front=army==null?null:army.fronts.get(station.id);
+            if(front==null)continue;
+            if(!"HEALTHY".equals(front.supplyState))strained++;
+            double dist=station.box.distSqr(viewer.blockPosition());
+            if(dist<bestDist){bestDist=dist;nearest=station;nearestFront=front;}
+        }
+        if(nearest==null||nearestFront==null)return;
+        String stratKey="screen.blacklight.swarm.reserve.strategy_"+(nearestFront.strategy==null?"defend_base":nearestFront.strategy.toLowerCase(Locale.ROOT));
+        String supKey="screen.blacklight.swarm.reserve.supply_"+(nearestFront.supplyState==null?"healthy":nearestFront.supplyState.toLowerCase(Locale.ROOT));
+        viewer.sendSystemMessage(Component.translatable("crisis.blacklight.theater_posture",
+                nearest.watch?"BW":"ARMY",nearest.box.toShortString(),
+                Component.translatable(stratKey),Component.translatable(supKey),strained));
     }
     static void release(MilitaryCampaignData data,DistrictCampaign.Post p){
         data.civil.retire(p.id);

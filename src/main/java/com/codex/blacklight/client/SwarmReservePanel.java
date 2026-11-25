@@ -590,11 +590,11 @@ final class SwarmReservePanel {
             var view=cityMap.board();
             if(sheet==Sheet.HQ)formation.draw(g,font,x,top+51,inner-sidebar-8,height-81,mouseX,mouseY,view.theater(),id->{cityMap.selectPost(id);sheet=Sheet.WINGS;joint.bind(id);scroll=0;refresh.run();});
             else if(sheet==Sheet.WINGS)joint.draw(g,font,x,top+51,inner-sidebar-8,height-81,view.theater(),mouseX,mouseY);
-            else if(atlasPage())atlasCanvas.draw(g,font,x,top+51,wideAtlas&&sheet==Sheet.ATLAS?inner:inner-sidebar-8,mapHeight(),view,mouseX,mouseY,sheet==Sheet.SOCIETY);
+            else if(atlasPage())atlasCanvas.draw(g,font,x,top+51,wideAtlas&&sheet==Sheet.ATLAS?inner:inner-sidebar-8,mapHeight(),view,mouseX,mouseY,sheet==Sheet.SOCIETY,wideAtlas&&sheet==Sheet.ATLAS);
             else cityMap.draw(g,font,h);
             int right=x+inner-sidebar;
             if(wideAtlas&&sheet==Sheet.ATLAS){
-                atlasCanvas.drawFloatingCard(g,font,x+6,top+height-92,Math.min(224,inner-12),view);
+                atlasCanvas.drawFloatingCard(g,font,view);
                 return;
             }
             var m=cityMap.selected();
@@ -681,6 +681,8 @@ final class SwarmReservePanel {
                     row.accept(CommandDesk.txt("ward_plan",CommandDesk.txt("ward_plan"+p.wardPlan())),ink);
                      row.accept(CommandDesk.txt("construction",p.built(),CommandDesk.txt("work"+p.workState()),CommandDesk.txt("plan"+p.workMode())),amber);
                      if(p.workMode()==3)row.accept(CommandDesk.txt("fort_progress",p.fortBuilt()),amber);
+                     row.accept(label("hq_strategy",label("strategy_"+p.strategy().toLowerCase(java.util.Locale.ROOT))),mint);
+                     row.accept(label("hq_supply_state",label("supply_"+p.supplyState().toLowerCase(java.util.Locale.ROOT))),supplyColor(p.supplyState(),mint,amber));
                     row.accept(CommandDesk.txt("mission_hint"),muted);
                 }
             }else if(sheet==Sheet.SOCIETY){
@@ -698,8 +700,9 @@ final class SwarmReservePanel {
             }
             else if(sheet==Sheet.LEGEND){for(int i=0;i<PlaceSign.values().length;i++){var sign=PlaceSign.values()[i];int xx=x+(i%2)*(sidebar/2),yy=y[0]+(i/2)*17;sign.draw(g,xx,yy,14);CommandDesk.clipped(g,font,sign.label(),xx+17,yy+3,sidebar/2-20,ink);}y[0]+=90;atlasCanvas.legend(view,row);}
             else if(sheet==Sheet.ATLAS){
-                y[0]=atlasCanvas.drawDistrictCard(g,font,x+2,y[0],sidebar-6,view);
-                var visual=atlasRecords?null:new SurveyDisplay(g,font,x+1,y[0],sidebar-5);atlasCanvas.details(view,row,(red,count,lo,hi,scale)->{
+                boolean compactAtlas=(end-start)<220;
+                y[0]=atlasCanvas.drawDistrictCard(g,font,x+2,y[0],sidebar-6,view,compactAtlas);
+                var visual=atlasRecords?null:new SurveyDisplay(g,font,x+1,y[0],sidebar-5,compactAtlas);atlasCanvas.details(view,row,(red,count,lo,hi,scale)->{
                 int startX=x+5,room=sidebar-12,accent=red?0xfff1a095:0xff96d6c2;
                 String actual=CommandDesk.txt(red?"infected_count":"resident_count",count).getString(),estimate=lo+"–"+hi;
                 CommandDesk.clipped(g,font,actual,startX,y[0],room-font.width(estimate)-5,ink);
@@ -727,6 +730,10 @@ final class SwarmReservePanel {
                      if(p.workMode()==3)row.accept(CommandDesk.txt("fort_progress",p.fortBuilt()),amber);
                     if(p.grade()>=0)row.accept(label("hq_stores",p.armor(),p.ammunition()),ink);
                     if(p.grade()>=0)row.accept(label("hq_policy",label("hq_"+p.policy().toLowerCase(java.util.Locale.ROOT))),muted);
+                    if(p.grade()>=0){
+                        row.accept(label("hq_strategy",label("strategy_"+p.strategy().toLowerCase(java.util.Locale.ROOT))),mint);
+                        row.accept(label("hq_supply_state",label("supply_"+p.supplyState().toLowerCase(java.util.Locale.ROOT))),supplyColor(p.supplyState(),mint,amber));
+                    }
                 }
             }else if(sheet==Sheet.RADIO){
                 var q=view.chapter();
@@ -854,6 +861,12 @@ final class SwarmReservePanel {
         if(sheet==Sheet.HQ){formation.wheel(delta);return true;}
         if(sheet==Sheet.WINGS){joint.wheel(delta);return true;}
         cityMap.zoom(x,y,delta);return true;
+    }
+
+    private static int supplyColor(String supplyState,int mint,int amber){
+        if("CRITICAL_BOTH".equals(supplyState))return 0xfff18b80;
+        if("LOW_RATIONS".equals(supplyState)||"LOW_AMMO".equals(supplyState))return amber;
+        return mint;
     }
 
     private Component location(BlockPos pos) {

@@ -122,4 +122,35 @@ final class TheaterAndDelegationMilestone5Test {
         assertFalse(SwarmDelegation.isDelegated(tag));
         assertFalse(tag.contains("Stance"));
     }
+
+    @Test
+    void theaterViewPostRoundTripsStrategyAndSupplyStateSymmetrically() {
+        var post = new TheaterView.Post(
+                UUID.randomUUID(), true, 12, 512, 128, 32, 4, 8,
+                3, "AUTO", List.of(0, 1, 2, 3), 2, 240, 2048, 4, 0, 1, 1,
+                16, 2, 6, true, new BlockPos(670, 64, 820), 2, false,
+                "ESCORT_CONVOY", "LOW_RATIONS");
+        var normalized = new TheaterView.Post(
+                UUID.randomUUID(), false, 0, -1, -1, 0, -1, 0,
+                0, "AUTO", List.of(), 0, 0, 512, 0, 0, 0, 0,
+                -1, 0, 0, false, null, 0, false, "", null);
+        assertEquals("DEFEND_BASE", normalized.strategy());
+        assertEquals("HEALTHY", normalized.supplyState());
+
+        var view = new TheaterView(List.of(post, normalized), com.codex.blacklight.network.CensusAtlas.EMPTY,
+                List.of(), List.of(), TheaterView.Relief.NONE);
+        var buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            view.write(buf);
+            var decoded = TheaterView.read(buf);
+            assertEquals(2, decoded.posts().size());
+            assertEquals("ESCORT_CONVOY", decoded.posts().get(0).strategy());
+            assertEquals("LOW_RATIONS", decoded.posts().get(0).supplyState());
+            assertEquals("DEFEND_BASE", decoded.posts().get(1).strategy());
+            assertEquals("HEALTHY", decoded.posts().get(1).supplyState());
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+    }
 }

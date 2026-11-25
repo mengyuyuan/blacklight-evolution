@@ -32,8 +32,19 @@ public record TheaterView(List<Post> posts,CensusAtlas atlas,List<Sector> polici
     public record Trace(Source source,Phase phase,BlockPos at,BlockPos home,BlockPos goal,long time){}
     public record Post(UUID id,boolean watch,int leaf,int living,int available,int forward,int lost,int barriers,
                          int grade,String policy,List<Integer> staffed,int armor,int ammunition,int establishment,int built,int workState,int workMode,int wardPlan,
-                         int campCapacity,int travelling,int arrived,boolean foodRequested,BlockPos nextDelivery,int fortBuilt,boolean crisis) {
-        public Post {staffed=List.copyOf(staffed);}
+                         int campCapacity,int travelling,int arrived,boolean foodRequested,BlockPos nextDelivery,int fortBuilt,boolean crisis,
+                         String strategy,String supplyState) {
+        public Post {
+            staffed=List.copyOf(staffed);
+            strategy=(strategy==null||strategy.isBlank())?"DEFEND_BASE":strategy;
+            supplyState=(supplyState==null||supplyState.isBlank())?"HEALTHY":supplyState;
+        }
+        public Post(UUID id,boolean watch,int leaf,int living,int available,int forward,int lost,int barriers,
+                    int grade,String policy,List<Integer> staffed,int armor,int ammunition,int establishment,int built,int workState,int workMode,int wardPlan,
+                    int campCapacity,int travelling,int arrived,boolean foodRequested,BlockPos nextDelivery,int fortBuilt,boolean crisis) {
+            this(id,watch,leaf,living,available,forward,lost,barriers,grade,policy,staffed,armor,ammunition,establishment,built,workState,workMode,wardPlan,
+                    campCapacity,travelling,arrived,foodRequested,nextDelivery,fortBuilt,crisis,"DEFEND_BASE","HEALTHY");
+        }
     }
     public static final TheaterView EMPTY=new TheaterView(List.of(),CensusAtlas.EMPTY,List.of(),List.of(),Relief.NONE);
     public TheaterView {posts=List.copyOf(posts);policies=List.copyOf(policies);traces=List.copyOf(traces);wings=List.copyOf(wings);stations=List.copyOf(stations);population=List.copyOf(population);}
@@ -43,7 +54,7 @@ public record TheaterView(List<Post> posts,CensusAtlas atlas,List<Sector> polici
             o.writeVarInt(p.available);o.writeVarInt(p.forward);o.writeVarInt(p.lost);o.writeVarInt(p.barriers);o.writeVarInt(p.grade);
             o.writeUtf(p.policy,16);o.writeCollection(p.staffed,(out,n)->out.writeVarInt(n));o.writeVarInt(p.armor);o.writeVarInt(p.ammunition);o.writeVarInt(p.establishment);
             o.writeByte(p.built);o.writeByte(p.workState);o.writeByte(p.workMode);o.writeByte(p.wardPlan);
-             o.writeVarInt(p.campCapacity);o.writeVarInt(p.travelling);o.writeVarInt(p.arrived);o.writeBoolean(p.foodRequested);o.writeNullable(p.nextDelivery,(out,v)->out.writeBlockPos(v));o.writeVarInt(p.fortBuilt);o.writeBoolean(p.crisis);});atlas.write(b);
+             o.writeVarInt(p.campCapacity);o.writeVarInt(p.travelling);o.writeVarInt(p.arrived);o.writeBoolean(p.foodRequested);o.writeNullable(p.nextDelivery,(out,v)->out.writeBlockPos(v));o.writeVarInt(p.fortBuilt);o.writeBoolean(p.crisis);o.writeUtf(p.strategy,24);o.writeUtf(p.supplyState,24);});atlas.write(b);
         b.writeCollection(policies,(o,s)->{o.writeInt(s.x);o.writeInt(s.z);o.writeEnum(s.rule);o.writeUUID(s.post);o.writeNullable(s.receiver,(out,id)->out.writeUUID(id));o.writeNullable(s.fallback,(out,id)->out.writeUUID(id));o.writeVarInt(s.remaining);o.writeCollection(s.network,(buf,id)->buf.writeUUID(id));o.writeNullable(s.npc,(buf,id)->buf.writeUUID(id));var r=s.roll;for(int n:new int[]{r.waiting,r.moving,r.arrived,r.lost,r.road})o.writeVarInt(n);o.writeVarLong(r.time);});
         b.writeCollection(traces,(o,t)->{o.writeEnum(t.source);o.writeEnum(t.phase);o.writeBlockPos(t.at);o.writeNullable(t.home,(out,v)->out.writeBlockPos(v));o.writeNullable(t.goal,(out,v)->out.writeBlockPos(v));o.writeVarLong(t.time);});
         b.writeVarInt(relief.lots);for(var pos:new BlockPos[]{relief.gate,relief.last,relief.to})b.writeNullable(pos,(out,v)->out.writeBlockPos(v));
@@ -56,7 +67,7 @@ public record TheaterView(List<Post> posts,CensusAtlas atlas,List<Sector> polici
         return new TheaterView(b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,96),o->new Post(o.readUUID(),o.readBoolean(),
                 o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readUtf(16),
                 o.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,7),s->s.readVarInt()),o.readVarInt(),o.readVarInt(),o.readVarInt(),
-                 o.readUnsignedByte(),o.readUnsignedByte(),o.readUnsignedByte(),o.readUnsignedByte(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readBoolean(),o.readNullable(in->in.readBlockPos()),o.readVarInt(),o.readBoolean())),CensusAtlas.read(b),
+                 o.readUnsignedByte(),o.readUnsignedByte(),o.readUnsignedByte(),o.readUnsignedByte(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readBoolean(),o.readNullable(in->in.readBlockPos()),o.readVarInt(),o.readBoolean(),o.readUtf(24),o.readUtf(24))),CensusAtlas.read(b),
                   b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,288),o->new Sector(o.readInt(),o.readInt(),o.readEnum(CivilRule.class),o.readUUID(),o.readNullable(in->in.readUUID()),o.readNullable(in->in.readUUID()),o.readVarInt(),o.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,32),in->in.readUUID()),o.readNullable(in->in.readUUID()),new Roll(o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarLong()))),
                 b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,64),o->new Trace(o.readEnum(Source.class),o.readEnum(Phase.class),o.readBlockPos(),o.readNullable(in->in.readBlockPos()),o.readNullable(in->in.readBlockPos()),o.readVarLong())),
                  new Relief(b.readVarInt(),b.readNullable(in->in.readBlockPos()),b.readNullable(in->in.readBlockPos()),b.readNullable(in->in.readBlockPos()),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt()),

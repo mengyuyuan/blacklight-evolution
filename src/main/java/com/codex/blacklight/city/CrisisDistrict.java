@@ -158,6 +158,7 @@ public final class CrisisDistrict extends SavedData {
             var geo=FutianDistricts.at(p.blockPosition());
             if(geo!=null)p.sendSystemMessage(Component.translatable("crisis.blacklight.geo_district",FutianDistricts.name(geo),FutianDistricts.roleName(geo.role())));
             p.sendSystemMessage(Component.translatable("crisis.blacklight.infra_report",w.infra.medicalLoad(),w.infra.utilityStrain(),w.infra.trafficCongestion(),w.infra.socialPanic()));
+            TheaterCommand.reportTheaterPosture(p);
             var home=p.level().dimension()==STORY?d.known(STARTS[0]):w;if(home!=null&&(home.reported||home.sighting!=null||home.aidRequested))p.sendSystemMessage(objective(home));
             p.sendSystemMessage(Component.translatable("crisis.blacklight.case_number",w.incidentNumber,w.history.size(),w.heardAt<0?"—":w.heardAt));return 1;}));
         root.then(Commands.literal("history").executes(c->{var p=c.getSource().getPlayerOrException();if(!lab(p.level().dimension()))return 0;
