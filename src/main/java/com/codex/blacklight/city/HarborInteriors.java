@@ -33,8 +33,9 @@ final class HarborInteriors {
         int x=wx-HarborLayout.WEST,z=wz-HarborLayout.NORTH;
         if(x>=31&&x<=55&&z>=33&&z<=307&&y>=76&&y<=83){
             // Vertical ladder access shafts linking Deck 1 accommodation down to Hangar (Deck 2) and Engineering (Deck 3)
-            // placed strictly outside HarborWalkGameTest corridor (z=120..155).
+            // placed strictly outside HarborWalkGameTest corridor (z=120..155), with solid z+1 backing columns.
             if(x==43&&(z==108||z==180)&&y>=76&&y<=80)return Blocks.LADDER;
+            if(x==43&&(z==109||z==181)&&y>=76&&y<=80)return Blocks.SMOOTH_STONE;
             return accommodation(x-43,y-77,z,120,11);
         }
         if(x>=33&&x<=53&&z>=60&&z<=270&&y>=69&&y<=75)
@@ -60,6 +61,7 @@ final class HarborInteriors {
     /** CVN-78 Deck 2: Forward Magazine (z=60..95), Medical Sickbay (96..126), Wide Hangar & Elevator (127..270). */
     private static Block fordDeck2(int x,int h,int z){
         if(x==0&&(z==108||z==180)&&h>=0&&h<=6)return Blocks.LADDER;
+        if(x==0&&(z==109||z==181)&&h>=0&&h<=6)return Blocks.SMOOTH_STONE;
         if(h==0)return (Math.abs(x)==6&&z%16==0)?Blocks.SEA_LANTERN:Blocks.POLISHED_ANDESITE;
         if(h==6)return (x==0&&z%14==0)?Blocks.SEA_LANTERN:Blocks.LIGHT_GRAY_CONCRETE;
         if(Math.abs(x)==10||z==60||z==270)return Blocks.LIGHT_GRAY_CONCRETE;
@@ -80,6 +82,7 @@ final class HarborInteriors {
     /** CVN-78 Deck 3: Engineering / Turbines & Damage-Control Center (y=63..68). */
     private static Block fordDeck3(int x,int h,int z){
         if(x==0&&(z==108||z==180)&&h>=1&&h<=5)return Blocks.LADDER;
+        if(x==0&&(z==109||z==181)&&h>=1&&h<=5)return Blocks.SMOOTH_STONE;
         if(h==0)return Blocks.DEEPSLATE_TILES;
         if(h==5)return (x==0&&z%12==0)?Blocks.SEA_LANTERN:Blocks.SMOOTH_STONE;
         if(Math.abs(x)==8||z==90||z==230)return Blocks.IRON_BLOCK;

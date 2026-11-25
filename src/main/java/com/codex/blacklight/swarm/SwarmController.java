@@ -347,6 +347,7 @@ public final class SwarmController {
         if (!bound(unit)) return true;
         if (target == null || !target.isAlive() || target.level() != unit.level()) return false;
         if (SwarmHierarchy.subordinate(unit)) return SwarmHierarchy.permits(unit, target);
+        if (SwarmDelegation.isDelegated(unit) && !stancePaused(unit)) return SwarmDelegation.permitsCommander(unit, target);
         if (SwarmCampaignSystem.fieldEnemy(unit, target)) return true;
         var tag = order(unit);
         String key = switch (tag.getString("Order")) {

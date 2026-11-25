@@ -22,6 +22,8 @@ final class TacticalHudLayoutTest {
         for (int[] vp : viewports) {
             int w = vp[0], h = vp[1];
             int hotbarL = w / 2 - 91, hotbarR = w / 2 + 91, hotbarT = h - 22;
+            int offhandL = w / 2 - 120, offhandR = w / 2 - 98, offhandT = h - 24;
+            int bossL = w / 2 - 91, bossR = w / 2 + 91, bossB = 26;
             int firearmL = w - 142, firearmT = h - 83;
             int lockT = h - 112, lockB = h - 96;
             for (boolean swarm : new boolean[]{false, true}) {
@@ -31,6 +33,8 @@ final class TacticalHudLayoutTest {
                     assertTrue(box.x() >= 0 && box.y() >= 0, "on-screen origin for " + w + "x" + h);
                     assertTrue(box.x() + box.w() <= w && box.y() + box.h() <= h, "fits inside " + w + "x" + h);
                     assertFalse(box.overlaps(hotbarL, hotbarT, hotbarR, h), "must not overlap hotbar at " + w + "x" + h);
+                    assertFalse(box.overlaps(offhandL, offhandT, offhandR, h), "must not overlap offhand slot at " + w + "x" + h);
+                    assertFalse(box.overlaps(bossL, 0, bossR, bossB), "must not overlap boss bar at " + w + "x" + h);
                     assertFalse(box.overlaps(firearmL, firearmT, w, h), "must not overlap firearm/zone HUD at " + w + "x" + h);
                     assertFalse(box.overlaps(4, lockT, 194, lockB), "must not overlap target lock plate at " + w + "x" + h);
                 }

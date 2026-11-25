@@ -32,9 +32,12 @@ final class TheaterCommand {
         var army=MilitaryCampaignData.get(viewer.serverLevel()).theaters.get(p.watch);
         return army!=null&&permission(viewer,army,army.fronts.get(p.id),p.watch)!=null;
     }
-    static void post(MilitarySoldier soldier,TheaterArmy army,Front front,Grade grade){
+    private static void tagPosting(MilitarySoldier soldier,TheaterArmy army,Front front,Grade grade){
         var tag=new CompoundTag();tag.putUUID("army",army.id);tag.putInt("grade",grade.ordinal());tag.putInt("leaf",front.leaf);
         tag.putUUID("holder",soldier.getUUID());soldier.getPersistentData().put(POSTING,tag);
+    }
+    static void post(MilitarySoldier soldier,TheaterArmy army,Front front,Grade grade){
+        tagPosting(soldier,army,front,grade);
         long now=soldier.level().getGameTime();
         int seat=army.appointment(front.leaf,grade);
         if(grade.ordinal()<2){army.localOffices.put(seat,soldier.getUUID());army.announced.put(seat,now);}
@@ -168,7 +171,7 @@ final class TheaterCommand {
                 if(!l.noCollision(s)||!l.getEntities(s,s.getBoundingBox()).isEmpty())continue;
                 if(!BattlefieldBudget.take(l.getServer()))return;
                 s.setCommandRole(grade.ordinal()<=3?MilitaryRole.OFFICER:MilitaryRole.COMMANDER);s.setRank(grade.rank);
-                s.setCustomName(Component.translatable(grade.key(p.watch)));s.setPersistenceRequired();post(s,army,f,grade);
+                s.setCustomName(Component.translatable(grade.key(p.watch)));s.setPersistenceRequired();tagPosting(s,army,f,grade);
                 s.initializeNativeLoadout("theater:"+grade.name());s.setAutomaticUnitJoin(false);
                 if(l.addFreshEntity(s)){
                     if(!army.appoint(f.leaf,grade,s.getUUID()))s.discard();

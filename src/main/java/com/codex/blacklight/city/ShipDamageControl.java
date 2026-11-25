@@ -67,21 +67,20 @@ public final class ShipDamageControl {
                 return true;
             }
         }
-        // Repair a damaged (state==2) hull section using real OAK_PLANKS from post barrel.
+        // Repair missing structural blocks in a damaged (state==2) hull section using real OAK_PLANKS from post barrel.
         for (int sec = 0; sec < 4; sec++) {
             if (cond.sectionState(ship, sec) != 2) continue;
             var bin = DistrictOperations.box(level, post.box);
             if (bin == null) return false;
             int plankSlot = findItem(bin, Items.OAK_PLANKS);
             if (plankSlot < 0) return false;
-            BlockPos site = sectionCenter(ship, sec);
             if (!post.box.closerToCenterThan(crew.position(), 12)) {
                 crew.marchForDistrict(post.box.south(), 2);
                 return true;
             }
+            if (!cond.repairSection(level, ship, sec)) continue;
             bin.removeItem(plankSlot, 1);
             bin.setChanged();
-            cond.repairSection(level, ship, sec);
             return true;
         }
         return false;

@@ -66,13 +66,37 @@ public final class HarborCondition extends SavedData {
         return failed>=2?3:state==2?2:known?1:0;
     }
     int sectionState(int ship,int part){return section(Math.clamp(ship,0,1),Math.clamp(part,0,3));}
-    void repairSection(ServerLevel l,int ship,int part){
-        if(ship<0||ship>1||part<0||part>3||wreck[ship])return;
-        boolean changed=false;
-        for(int i=part*4;i<part*4+4;i++){
-            if(survey[ship][i]==2){survey[ship][i]=1;changed=true;}
+    /** Restore missing structural blocks in damaged strips of this section; returns true only when real hull blocks are repaired. */
+    boolean repairSection(ServerLevel l,int ship,int part){
+        if(ship<0||ship>1||part<0||part>3||wreck[ship]||(ship==0&&underway))return false;
+        boolean ford=ship==0;
+        int length=ford?HarborLayout.LENGTH:155;
+        int deck=ford?HarborLayout.DECK:68;
+        int repaired=0;
+        boolean reobserved=false;
+        for(int i=part*4;i<part*4+4&&repaired<16;i++){
+            if(survey[ship][i]<2)continue;
+            int z0=(ford?HarborLayout.NORTH:HarborLayout.NORTH+105)+i*length/STRIPS;
+            int z1=(ford?HarborLayout.NORTH:HarborLayout.NORTH+105)+(i+1)*length/STRIPS;
+            for(int z=z0;z<z1&&repaired<16;z++){
+                int x0=ford?HarborLayout.WEST+HarborLayout.rail(z-HarborLayout.NORTH,1):530;
+                int x1=ford?HarborLayout.WEST+HarborLayout.rail(z-HarborLayout.NORTH,2):549;
+                for(int x=x0;x<=x1&&repaired<16;x++)for(int y=deck;y>=deck-3&&repaired<16;y-=3){
+                    var at=new BlockPos(x,y,z);
+                    if(!l.isPositionEntityTicking(at))continue;
+                    var original=HarborLayout.block(x,y,z);
+                    if(original==null||original==Blocks.AIR||original==Blocks.WATER)continue;
+                    if(l.getBlockState(at).getCollisionShape(l,at).isEmpty()){
+                        var state=HarborLayout.state(x,y,z);
+                        if(l.setBlockAndUpdate(at,state!=null?state:original.defaultBlockState()))repaired++;
+                    }
+                }
+            }
+            observe(l,ship,i);
+            reobserved=true;
         }
-        if(changed){lastSeen[ship]=l.getGameTime();setDirty();}
+        if(repaired>0||reobserved)setDirty();
+        return repaired>0;
     }
     int report(int ship){
         int packed=(wreck[ship]?256:0)|(underway&&ship==0?512:0);

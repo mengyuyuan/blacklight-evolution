@@ -170,7 +170,7 @@ final class CivicFreight {
         if(level.dimension()==CrisisDistrict.SANDBOX&&previous==0&&office.demand>0&&stock==0&&staffed)ward.reopen("shortage");
         if(level.dimension()==CrisisDistrict.SANDBOX&&staffed&&office.demand>0)ward.aidRequested=true;
     }
-    private int incoming(long key){return loads.stream().filter(t->!t.returning&&t.destination==key).mapToInt(t->t.cargo-t.signed).sum();}
+    private int incoming(long key){return loads.stream().filter(t->!t.returning&&t.destination==key&&t.commodity==CivicCommodity.BREAD).mapToInt(t->t.cargo-t.signed).sum();}
     boolean blocked(CrisisDistrict district,long point,long now){
         var w=district.known(BlockPos.of(point));
         if(w==null||w.stage<2)return false;
@@ -211,12 +211,18 @@ final class CivicFreight {
                     offices.get(trip.destination).waiting+=trip.cargo;
                     var aid=district.known(trip.destination).relief;
                     if(trip.id==aid.waybill){aid.arrived=true;aid.waiting=trip.cargo;}
+                    it.remove();
                 }else if(level!=null){
                     var dstWard=district.known(trip.destination);
                     var stop=dstWard==null?null:CrisisRelief.reception(dstWard);
-                    if(stop!=null)DistrictOperations.transferItem(DistrictOperations.box(level,stop),trip.commodity.item(),trip.cargo,true);
+                    if(stop==null||!level.isPositionEntityTicking(stop))continue;
+                    var dstBox=DistrictOperations.box(level,stop);
+                    if(dstBox==null)continue;
+                    int remaining=Math.max(0,trip.cargo-trip.signed);
+                    int put=remaining>0?DistrictOperations.transferItem(dstBox,trip.commodity.item(),remaining,true):0;
+                    trip.signed+=put;
+                    if(trip.signed>=trip.cargo)it.remove();
                 }
-                it.remove();
             }
         }
         // At most one new waybill each interval. Rotate receivers to avoid starving smaller districts.

@@ -22,8 +22,14 @@ final class ServiceCompany {
     void assign(UUID id,Duty duty){names.put(id,duty);}
     boolean knows(UUID id){return names.containsKey(id);}
     void maintain(ServerLevel l,DistrictCampaign.Post post){if(!commissioned&&benches.isEmpty()||post.retreat>0||l.getGameTime()%100!=0||!l.isPositionEntityTicking(post.box)||MilitaryCampaignData.get(l).occupied(post.box))return;
-        if(post.box.equals(HarborLayout.post(true))&&HarborCondition.unavailable(l,false)
-                ||post.box.equals(WingStation.ESCORT)&&HarborCondition.unavailable(l,true))return;
+        if(post.box.equals(HarborLayout.post(true))&&HarborCondition.unavailable(l,false)){
+            for(var entry:names.entrySet())if(entry.getValue()==Duty.STATION&&!lost.contains(entry.getKey())
+                    &&l.getEntity(entry.getKey()) instanceof MilitarySoldier tech&&tech.tacticsAvailable()&&tech.getTarget()==null){
+                ShipDamageControl.attendMooredShip(l,post,tech);
+            }
+            return;
+        }
+        if(post.box.equals(WingStation.ESCORT)&&HarborCondition.unavailable(l,true))return;
         if(!benches.isEmpty())relieve(l,MilitaryCampaignData.get(l),post);
         var claimedFrames=new HashSet<UUID>();
         for(var entry:names.entrySet())if(!lost.contains(entry.getKey())&&l.getEntity(entry.getKey()) instanceof MilitarySoldier tech&&tech.tacticsAvailable()&&tech.getTarget()==null){

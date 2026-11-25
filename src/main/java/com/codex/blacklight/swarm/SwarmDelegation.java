@@ -305,6 +305,17 @@ public final class SwarmDelegation {
         return true;
     }
 
+    static boolean permitsCommander(Mob host, LivingEntity target) {
+        var hostTag = SwarmController.order(host);
+        if (!isDelegated(hostTag) || hostTag.getBoolean("StancePaused")) return false;
+        var anchorPos = anchor(hostTag);
+        int leashRadius = leash(hostTag);
+        if (anchorPos == null || exceedsLeash(anchorPos, host.blockPosition(), target.blockPosition(), leashRadius)) return false;
+        if (!(host.level() instanceof ServerLevel level)) return false;
+        var owner = hostTag.hasUUID("Owner") && level.getPlayerByUUID(hostTag.getUUID("Owner")) instanceof ServerPlayer sp ? sp : null;
+        return target instanceof Mob mob && validGarrisonThreat(host, owner, mob, anchorPos, leashRadius);
+    }
+
     static boolean permitsSubordinate(Mob host, Mob member, LivingEntity target) {
         var hostTag = SwarmController.order(host);
         if (!isDelegated(hostTag) || hostTag.getBoolean("StancePaused")) return false;
@@ -326,8 +337,10 @@ public final class SwarmDelegation {
         if (candidate instanceof MilitarySoldier) return true;
         var victim = candidate.getTarget();
         if (victim == host || (owner != null && victim == owner)) return true;
-        if (victim instanceof Mob ally && SwarmController.bound(ally)
-                && host.getUUID().equals(SwarmController.order(ally).getUUID("Commander"))) return true;
+        if (victim instanceof Mob ally && SwarmController.bound(ally)) {
+            var allyTag = SwarmController.order(ally);
+            if (allyTag.hasUUID("Commander") && host.getUUID().equals(allyTag.getUUID("Commander"))) return true;
+        }
         return candidate instanceof Enemy && !(candidate instanceof NeutralMob);
     }
 

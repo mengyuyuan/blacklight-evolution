@@ -24,8 +24,9 @@ public final class TacticalCombatHud {
 
     /** Pure geometry computation so layout tests can verify zero overlap across 960x540, 1280x720 and 2560x1600. */
     public static Bounds layout(int guiWidth, int guiHeight, boolean hasSwarm, boolean officer, boolean hasAlert) {
-        int hotbarLeft = guiWidth / 2 - 91;
-        int leftDockRoom = hotbarLeft - 12;
+        // Reserve clearance for both vanilla hotbar (w/2-91) and offhand slot (w/2-120..w/2-98).
+        int hotbarLeft = guiWidth / 2 - 122;
+        int leftDockRoom = hotbarLeft - 8;
         int desired = (hasSwarm && officer) ? 236 : hasSwarm ? 194 : 162;
         if (hasAlert) desired += 14;
         int height = (hasSwarm && officer && leftDockRoom < 210) ? 28 : 22;
@@ -34,9 +35,9 @@ public final class TacticalCombatHud {
             int y = guiHeight - height - 8;
             return new Bounds(6, y, w, height, false);
         }
+        // Compact viewports dock top-left below centered boss bars (y=0..26) and clear of top-right zone HUD.
         int w = Math.min(desired, Math.max(96, guiWidth - 150));
-        int x = Math.max(4, (guiWidth - w) / 2);
-        return new Bounds(x, 6, w, 18, true);
+        return new Bounds(6, 28, w, 18, true);
     }
 
     @SubscribeEvent

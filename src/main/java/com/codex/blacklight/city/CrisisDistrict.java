@@ -292,9 +292,9 @@ public final class CrisisDistrict extends SavedData {
         }else{
             for(var dir:Direction.Plane.HORIZONTAL){var neighbor=known(w.center.relative(dir,128));if(neighbor!=null&&neighbor.stage>=3)alarm=Math.min(9,alarm+3);}
         }
-        int shelterStock=w.shelter!=null?Math.max(0,DistrictOperations.stock(DistrictOperations.box(l,w.shelter))):0;
-        if(w.shelter!=null&&w.houses.size()>=4&&shelterStock==0)alarm+=4;
-        w.infra.assess(w.stage,injured,w.losses,residentsNear,alarmedNear,w.houses.size(),shelterStock,w.shelter!=null,
+        int rawShelterStock=w.shelter!=null?DistrictOperations.stock(DistrictOperations.box(l,w.shelter)):-1;
+        if(w.shelter!=null&&w.houses.size()>=4&&rawShelterStock==0)alarm+=4;
+        w.infra.assess(w.stage,injured,w.losses,residentsNear,alarmedNear,w.houses.size(),rawShelterStock>=0?rawShelterStock:12,w.shelter!=null&&rawShelterStock>=0,
                 w.stage>=2&&w.cordon!=null,w.street.turnedBack(),freight.blockedLoadCount(sector(w.center)));
         int known=l.dimension()==SANDBOX?Math.max(contacts.size(),incident!=null?1:0):infected;
         int measured=pressure(known,injured,w.losses,Math.max(0,known-responding),responding,alarm+w.infra.crisisBonus(w.stage,known,w.losses));
