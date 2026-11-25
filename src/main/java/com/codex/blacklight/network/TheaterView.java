@@ -9,9 +9,13 @@ import net.minecraft.core.BlockPos;
 public record TheaterView(List<Post> posts,CensusAtlas atlas,List<Sector> policies,List<Trace> traces,Relief relief,List<Wing> wings,List<Station> stations,List<Population> population) {
     public record Population(int x,int z,int homes,int local,int road,int camp,int removed,long food,long eaten,long missed){public int initial(){return homes+local+road+camp+removed;}}
     public record Wing(UUID id,UUID post,boolean fighter,boolean fleet,BlockPos berth,String status,UUID pilot,int hp,int max,boolean loaded){}
-    public record Person(UUID id,String rank,String role,int grade,boolean present,int health,int max,int rounds,int reserve,String decision,BlockPos base,int leaf,UUID previous){
-        void write(FriendlyByteBuf a){a.writeUUID(id);a.writeUtf(rank,20);a.writeUtf(role,24);a.writeByte(grade);a.writeBoolean(present);a.writeVarInt(health);a.writeVarInt(max);a.writeVarInt(rounds);a.writeVarInt(reserve);a.writeUtf(decision,24);a.writeNullable(base,(o,p)->o.writeBlockPos(p));a.writeVarInt(leaf);a.writeNullable(previous,(o,id)->o.writeUUID(id));}
-        static Person read(FriendlyByteBuf a){return new Person(a.readUUID(),a.readUtf(20),a.readUtf(24),a.readByte(),a.readBoolean(),a.readVarInt(),a.readVarInt(),a.readVarInt(),a.readVarInt(),a.readUtf(24),a.readNullable(o->o.readBlockPos()),a.readVarInt(),a.readNullable(o->o.readUUID()));}
+    public record Person(UUID id,String rank,String role,int grade,boolean present,int health,int max,int rounds,int reserve,String decision,BlockPos base,int leaf,UUID previous,List<String> career){
+        public Person{career=career==null?List.of():List.copyOf(career);}
+        public Person(UUID id,String rank,String role,int grade,boolean present,int health,int max,int rounds,int reserve,String decision,BlockPos base,int leaf,UUID previous){
+            this(id,rank,role,grade,present,health,max,rounds,reserve,decision,base,leaf,previous,List.of());
+        }
+        void write(FriendlyByteBuf a){a.writeUUID(id);a.writeUtf(rank,20);a.writeUtf(role,24);a.writeByte(grade);a.writeBoolean(present);a.writeVarInt(health);a.writeVarInt(max);a.writeVarInt(rounds);a.writeVarInt(reserve);a.writeUtf(decision,24);a.writeNullable(base,(o,p)->o.writeBlockPos(p));a.writeVarInt(leaf);a.writeNullable(previous,(o,id)->o.writeUUID(id));a.writeCollection(career,(o,s)->o.writeUtf(s,64));}
+        static Person read(FriendlyByteBuf a){return new Person(a.readUUID(),a.readUtf(20),a.readUtf(24),a.readByte(),a.readBoolean(),a.readVarInt(),a.readVarInt(),a.readVarInt(),a.readVarInt(),a.readUtf(24),a.readNullable(o->o.readBlockPos()),a.readVarInt(),a.readNullable(o->o.readUUID()),a.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,4),o->o.readUtf(64)));}
     }
     public record Billet(String duty,int authorized,int present,int unknown,int lost){}
     public record Station(UUID post,String service,List<Person> people,boolean escort,UUID escortPost,List<Billet> billets,UUID signed,UUID airframe,boolean automatic,long time,int hullReport,long hullTime){public Station{people=List.copyOf(people);billets=List.copyOf(billets);}}

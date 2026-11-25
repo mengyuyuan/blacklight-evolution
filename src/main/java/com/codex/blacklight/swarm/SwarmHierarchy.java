@@ -152,6 +152,7 @@ public final class SwarmHierarchy {
         if (!(member.level() instanceof ServerLevel level)) return false;
         var host = leader(member, level);
         if (host instanceof RelayHost relay) return RelaySignal.permits(relay, member, target);
+        if (host != null && SwarmDelegation.isDelegated(host)) return SwarmDelegation.permitsSubordinate(host, member, target);
         return host != null && host.getTarget() == target && SwarmController.permits(host, target)
                 && SwarmUnits.validTarget(member, target);
     }
@@ -170,6 +171,9 @@ public final class SwarmHierarchy {
         var host = leader(member, level);
         if (host instanceof RelayHost relay) {
             RelaySignal.maintain(relay, member);
+            return;
+        }
+        if (host != null && SwarmDelegation.syncSubordinate(host, member, level, roster)) {
             return;
         }
         String action = "hold";
@@ -202,7 +206,7 @@ public final class SwarmHierarchy {
             SwarmController.setOrder(member, action, destination, target);
     }
 
-    private static BlockPos findFooting(ServerLevel level, BlockPos pos) {
+    static BlockPos findFooting(ServerLevel level, BlockPos pos) {
         if (!level.isInWorldBounds(pos) || !level.getWorldBorder().isWithinBounds(pos) || !level.hasChunkAt(pos)) return null;
         if (canStand(level, pos)) return pos;
         if (canStand(level, pos.above())) return pos.above();

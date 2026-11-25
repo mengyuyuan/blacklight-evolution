@@ -220,6 +220,10 @@ final class FormationCanvas {
                 row.accept(directUnits,MUTED);
             }
             if(dossier.previous()!=null)row.accept(txt("former_chief",dossier.previous().toString().substring(0,8)),AMBER);
+            if(!dossier.career().isEmpty()){
+                row.accept(txt("career_history"),JADE);
+                for(String entry:dossier.career())row.accept(Component.literal("· "+entry),MUTED);
+            }
         }
         if(peoplePage){if(dossier==null){row.accept(txt("wing_unknown"),MUTED);return;}var p=dossier;row.accept(duty(p).copy().append(" #"+p.id().toString().substring(0,8)),JADE);if(!p.rank().isEmpty())row.accept(Component.translatable("rank.blacklight."+p.rank()),INK);if(p.present()){row.accept(txt("vital",p.health(),p.max()),INK);if(p.rounds()>=0){row.accept(txt("roll_rounds",p.rounds(),p.reserve()),AMBER);row.accept(Component.translatable("file.blacklight."+p.decision()),MUTED);}}else row.accept(txt("wing_unknown"),MUTED);return;}
         if(level==3&&book!=null&&!book.hulls().isEmpty()){var type=book.hulls().get(Math.min(vehicle,book.hulls().size()-1)).kind();if(type==FormationBook.Type.TANK||type==FormationBook.Type.APC)row.accept(txt(type==FormationBook.Type.TANK?"m1_size":"m2_size"),INK);}

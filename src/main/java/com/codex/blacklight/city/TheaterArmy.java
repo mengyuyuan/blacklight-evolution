@@ -37,6 +37,7 @@ final class TheaterArmy {
         UUID engineer;
         long nextWork;
         int built,workState,fortBuilt;
+        String strategy="DEFEND_BASE",supplyState="HEALTHY";
         long observed=Long.MIN_VALUE, nextMuster,nextVehicle;
         Front(int leaf){this(leaf,CORPS_BATTALIONS);}
         Front(int leaf,int pools){this.leaf=leaf;reinforcements=new int[pools];}
@@ -53,6 +54,7 @@ final class TheaterArmy {
     final Map<UUID,Integer> field=new HashMap<>();
     final java.util.Set<Long> works=new LinkedHashSet<>();
     final Map<Integer,Instruction> orders=new HashMap<>();
+    final OfficerCareerLedger career=new OfficerCareerLedger();
     int fallen, seated;
     final int establishment;
     final CorpsStores depot;
@@ -187,6 +189,8 @@ final class TheaterArmy {
             r.putInt("built",f.built);
             r.putInt("fortBuilt",f.fortBuilt);
             r.putInt("wardPlan",f.wardPlan);
+            if(!"DEFEND_BASE".equals(f.strategy))r.putString("strategy",f.strategy);
+            if(!"HEALTHY".equals(f.supplyState))r.putString("supplyState",f.supplyState);
             if(f.engineer!=null)r.putUUID("engineer",f.engineer);
             if(f.vehicle!=null){r.putUUID("vehicle",f.vehicle);r.putUUID("fleet",f.fleet);r.putString("gun",f.gun.name());}
             if(f.parked!=null)r.put("parked",f.parked.copy());r.putBoolean("released",f.released);
@@ -199,6 +203,7 @@ final class TheaterArmy {
         var live=new CompoundTag();field.forEach((k,v)->live.putInt(k.toString(),v));t.put("field",live);
         var list=new ListTag();for(var o:orders.values()){var r=new CompoundTag();r.putUUID("by",o.author);r.putInt("leaf",o.leaf);
             r.putString("grade",o.grade.name());r.putString("policy",o.policy.name());r.putLong("until",o.expires);list.add(r);}t.put("orders",list);
+        if(career.officerCount()>0)t.put("careerLedger",career.save());
         return t;
     }
     static TheaterArmy load(CompoundTag t){
@@ -216,6 +221,8 @@ final class TheaterArmy {
             f.built=r.getInt("built");
             f.fortBuilt=r.getInt("fortBuilt");
             f.wardPlan=Math.clamp(r.getInt("wardPlan"),0,2);
+            if(r.contains("strategy"))f.strategy=r.getString("strategy");
+            if(r.contains("supplyState"))f.supplyState=r.getString("supplyState");
             if(r.hasUUID("vehicle")&&r.hasUUID("fleet")){f.vehicle=r.getUUID("vehicle");f.fleet=r.getUUID("fleet");f.gun=CorpsStores.Asset.valueOf(r.getString("gun"));}
             if(r.contains("parked",Tag.TAG_COMPOUND))f.parked=r.getCompound("parked").copy();f.released=r.getBoolean("released");
             f.observed=r.getLong("seen");f.nextMuster=r.getLong("next");army.fronts.put(r.getUUID("post"),f);}
@@ -238,6 +245,7 @@ final class TheaterArmy {
         }
         for(var value:t.getList("orders",Tag.TAG_COMPOUND)){var r=(CompoundTag)value;army.order(new Instruction(r.getUUID("by"),r.getInt("leaf"),
                 Grade.valueOf(r.getString("grade")),Policy.valueOf(r.getString("policy")),r.getLong("until")));}
+        if(t.contains("careerLedger",Tag.TAG_COMPOUND))army.career.load(t.getCompound("careerLedger"));
         if(army.living()+army.fallen!=army.establishment)throw new IllegalArgumentException("Unbalanced theater personnel");
         return army;
     }

@@ -161,6 +161,10 @@ public final class CrisisDistrict extends SavedData {
             var w=get(p.serverLevel()).ward(p.blockPosition());for(int i=Math.max(0,w.history.size()-12);i<w.history.size();i++){
                 var r=w.history.getCompound(i);p.sendSystemMessage(Component.translatable("crisis.blacklight.case_archive",r.getLong("number"),r.getLong("waybill"),r.getInt("ending")));}
             return w.history.size();}));
+        root.then(Commands.literal("officer")
+                .executes(c->TheaterCommand.queryOfficerHistory(c.getSource().getPlayerOrException(),""))
+                .then(Commands.argument("id",com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .executes(c->TheaterCommand.queryOfficerHistory(c.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(c,"id")))));
         root.then(Commands.literal("leave").executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
         return root;
     }

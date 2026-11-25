@@ -15,19 +15,20 @@ import net.minecraft.world.phys.Vec3;
 
 /** Standing orders share the normal movement and combat goals of the recruited mob. */
 final class SwarmStance {
-    static final Set<String> ACTIONS = Set.of("stance_guard", "stance_defend", "stance_advance", "stance_resume", "stance_off");
+    static final Set<String> ACTIONS = Set.of("stance_guard", "stance_defend", "stance_advance", "stance_delegate", "stance_resume", "stance_off");
     private static final int RADIUS = 12;
 
     private SwarmStance() {}
 
     static String mode(CompoundTag tag) {
         return switch (tag.getString("Stance")) {
-            case "guard", "defend", "advance" -> tag.getString("Stance");
+            case "guard", "defend", "advance", "delegate" -> tag.getString("Stance");
             default -> "off";
         };
     }
 
     static BlockPos anchor(CompoundTag tag) {
+        if ("delegate".equals(mode(tag)) && SwarmDelegation.anchor(tag) != null) return SwarmDelegation.anchor(tag);
         return tag.contains("StanceAnchor", 4) ? BlockPos.of(tag.getLong("StanceAnchor")) : null;
     }
 
@@ -40,9 +41,13 @@ final class SwarmStance {
 
     static boolean configure(Mob unit, ServerPlayer owner, String action, BlockPos ground) {
         var tag = SwarmController.order(unit);
+        if ("stance_delegate".equals(action)) {
+            return SwarmDelegation.configure(unit, owner, ground, true);
+        }
         if ("stance_off".equals(action)) {
-            if ("off".equals(mode(tag))) return false;
+            if ("off".equals(mode(tag)) && !SwarmDelegation.isDelegated(tag)) return false;
             boolean acting = !tag.getBoolean("StancePaused") && !"campaign".equals(tag.getString("Order"));
+            SwarmDelegation.clear(tag);
             tag.remove("Stance");
             tag.remove("StanceAnchor");
             tag.remove("StanceHome");
@@ -55,7 +60,14 @@ final class SwarmStance {
         }
         if ("stance_resume".equals(action)) {
             if ("off".equals(mode(tag)) || (SwarmController.tier(owner) == 0 && !"guard".equals(mode(tag)))) return false;
+            if ("delegate".equals(mode(tag))) {
+                tag.remove("StancePaused");
+                var pos = SwarmDelegation.anchor(tag);
+                if (pos != null && !"campaign".equals(tag.getString("Order"))) SwarmController.setOrder(unit, "hold", pos, null);
+                return true;
+            }
         } else {
+            SwarmDelegation.clear(tag);
             tag.putString("Stance", action.substring("stance_".length()));
             tag.putString("StanceDimension", unit.level().dimension().location().toString());
             tag.putLong("StanceHome", unit.blockPosition().asLong());
@@ -157,6 +169,10 @@ final class SwarmStance {
 
     static boolean allows(Mob unit, ServerPlayer owner, LivingEntity target, CompoundTag tag) {
         if (!tag.contains("Stance") || tag.getBoolean("StancePaused")) return true;
+        if ("delegate".equals(mode(tag))) {
+            var post = SwarmDelegation.anchor(tag);
+            return post != null && !SwarmDelegation.exceedsLeash(post, unit.blockPosition(), target.blockPosition(), SwarmDelegation.leash(tag));
+        }
         if (tag.getBoolean("StanceRetreat") || unit.getHealth() <= .30F * unit.getMaxHealth()) return false;
         var mode = mode(tag);
         var origin = origin(unit, owner, tag, mode);

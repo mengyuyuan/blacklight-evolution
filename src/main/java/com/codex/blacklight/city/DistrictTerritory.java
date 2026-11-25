@@ -54,6 +54,9 @@ final class DistrictTerritory {
                             &&s.distanceToSqr(donor.box.getCenter())<=32*32)
                     .limit(Math.clamp(atHome-(civic?1:2),0,4)).toList();
             if(eligible.size()<(civic?1:2))continue;
+            int armedEligible=(int)eligible.stream().filter(MilitarySoldier::hasBattleAmmunition).count();
+            int donorStock=DistrictOperations.stock(store);
+            if(!TheaterStrategyPlanner.canLaunchCounterattack(donor.watch,eligible.size(),armedEligible,donorStock,donor.hunger,route==null?0:route.depotStock))continue;
             DistrictOperations.transfer(store,4,false);donor.stock=DistrictOperations.stock(store);
             t.source=donor.id;t.started=now;t.progress=0;eligible.forEach(s->t.party.add(s.getUUID()));
             d.report(Event.COUNTERATTACK,donor.box,p.box,t.party.size(),now);return;
@@ -94,9 +97,18 @@ final class DistrictTerritory {
                 guard.loseMarching(guard.marching);guard.withdraw();
             }
             if(actual!=null)for(UUID id:t.party){donor.guards.remove(id);p.guards.add(id);
-                if(civic&&level.getEntity(id) instanceof MilitarySoldier s){
-                    var wards=CrisisDistrict.get(level);var from=wards.known(donor.box);var to=wards.known(p.box);
-                    if(from!=null&&to!=null)from.street.transferGuard(to,s,p.watch);
+                if(level.getEntity(id) instanceof MilitarySoldier s){
+                    var army=d.theaters.get(p.watch);
+                    var pfront=army==null?null:army.fronts.get(p.id);
+                    if(army!=null&&pfront!=null&&s.getPersistentData().contains(TheaterCommand.POSTING)){
+                        var ptag=s.getPersistentData().getCompound(TheaterCommand.POSTING);
+                        int grade=ptag.contains("grade")?ptag.getInt("grade"):-1;
+                        army.career.record(s.getUUID(),now,OfficerCareerLedger.Kind.TRANSFERRED,grade,pfront.leaf,p.box,null,"reclaimed");
+                    }
+                    if(civic){
+                        var wards=CrisisDistrict.get(level);var from=wards.known(donor.box);var to=wards.known(p.box);
+                        if(from!=null&&to!=null)from.street.transferGuard(to,s,p.watch);
+                    }
                 }}
             t.occupied=false;t.changes++;t.source=null;t.party.clear();t.progress=0;t.resistance=0;
             for(var same:DistrictOperations.sector(d,p.box))same.retreat=0;

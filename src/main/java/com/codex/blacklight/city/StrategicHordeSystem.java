@@ -81,6 +81,30 @@ public final class StrategicHordeSystem {
     static boolean committed(MilitaryCampaignData data, UUID mission) {
         return mission!=null&&data.hordes.values().stream().anyMatch(h -> h.ordered(mission)!=null);
     }
+    /** Honestly withdraw 1 ready common infected from the player's own strategic reserve for a delegated garrison. */
+    public static boolean drawDelegatedGuard(ServerLevel level, UUID owner) {
+        if (level == null || owner == null) return false;
+        var data = MilitaryCampaignData.get(level);
+        var horde = data.hordes.get(owner);
+        if (horde == null) return false;
+        horde.collect();
+        int specialists = 0;
+        for (int c : horde.brood.ready) specialists += c;
+        if (horde.ready <= specialists || horde.ready <= 0) return false;
+        horde.ready--;
+        data.setDirty();
+        return true;
+    }
+    public static void refundDelegatedGuard(ServerLevel level, UUID owner) {
+        if (level == null || owner == null) return;
+        var data = MilitaryCampaignData.get(level);
+        var horde = data.hordes.get(owner);
+        if (horde == null) return;
+        if (horde.living() < StrategicHorde.CAPACITY) {
+            horde.ready++;
+            data.setDirty();
+        }
+    }
     static DistrictTerritory territory(MilitaryCampaignData data,UUID post){
         var p=DistrictOperations.post(data,post);
         if(p!=null)return data.territories.get(DistrictTerritory.cell(p.box));

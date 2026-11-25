@@ -17,14 +17,24 @@ final class SwarmCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
         var group = Commands.argument("group", IntegerArgumentType.integer(1, 4));
-        for (String mode : List.of("guard", "defend", "advance", "resume", "off")) {
+        for (String mode : List.of("guard", "defend", "advance", "delegate", "resume", "off")) {
             var option = Commands.literal(mode).executes(context -> configure(context, mode, false));
-            if ("defend".equals(mode) || "advance".equals(mode)) {
+            if ("defend".equals(mode) || "advance".equals(mode) || "delegate".equals(mode)) {
                 option.then(Commands.argument("position", BlockPosArgument.blockPos()).executes(context -> configure(context, mode, true)));
             }
             group.then(option);
         }
-        return Commands.literal("swarm").then(Commands.literal("stance").then(group)).then(Commands.literal("status").executes(context -> {
+        var delegateGroup = Commands.argument("group", IntegerArgumentType.integer(1, 4))
+                .executes(context -> configure(context, "delegate", false))
+                .then(Commands.argument("position", BlockPosArgument.blockPos())
+                        .executes(context -> configure(context, "delegate", true)));
+        var undelegateGroup = Commands.argument("group", IntegerArgumentType.integer(1, 4))
+                .executes(context -> configure(context, "off", false));
+        return Commands.literal("swarm")
+                .then(Commands.literal("stance").then(group))
+                .then(Commands.literal("delegate").then(delegateGroup))
+                .then(Commands.literal("undelegate").then(undelegateGroup))
+                .then(Commands.literal("status").executes(context -> {
             var player = context.getSource().getPlayerOrException();
             var state = SwarmController.snapshot(player);
             int[] groups = new int[4];

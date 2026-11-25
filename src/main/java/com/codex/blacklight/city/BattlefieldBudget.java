@@ -21,15 +21,15 @@ public final class BattlefieldBudget {
     }
     void sample(double ms,int now){average=average==0?ms:.875*average+.125*ms;if(ms>50){delayUntil=now+10L;softUntil=now+100L;}}
     int slots(int now){return now<delayUntil||average>=50?0:average>=36?2:8;}
-    static boolean take(MinecraftServer server){
+    public static boolean take(MinecraftServer server){
         return take(server,1);
     }
-    static boolean take(MinecraftServer server,int amount){
+    public static boolean take(MinecraftServer server,int amount){
         var b=state(server);
         if(b.spent+amount>b.slots(b.tick)||b.started!=0&&System.nanoTime()-b.started>42_000_000L)return false;
         b.spent+=amount;return true;
     }
-    static int remaining(MinecraftServer server){var b=state(server);return Math.max(0,b.slots(b.tick)-b.spent);}
+    public static int remaining(MinecraftServer server){var b=state(server);return Math.max(0,b.slots(b.tick)-b.spent);}
     static int localCap(MinecraftServer server,int configured){var b=state(server);return b.tick<b.softUntil?Math.min(configured,Math.max(24,configured/2)):configured;}
     static boolean takeReturn(MinecraftServer server){var b=state(server);if(b.returned>=8)return false;b.returned++;return true;}
 }

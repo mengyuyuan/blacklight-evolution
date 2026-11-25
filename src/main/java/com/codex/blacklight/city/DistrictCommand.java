@@ -85,19 +85,35 @@ final class DistrictCommand {
         else if(p.stock>=0 && (p.stock<3||p.waiting>0) && !d.occupied(p.box)){intent=Intent.AID;
             if(line.requestedPost==null && p.waiting>0)line.requestedPost=p.id;}
         var theater=d.theaters.get(p.watch);
-        boolean manual=theater!=null&&theater.fronts.containsKey(p.id)&&theater.policy(theater.fronts.get(p.id),now)!=TheaterArmy.Policy.AUTO;
+        var front=theater==null?null:theater.fronts.get(p.id);
+        int armed=(int)local.stream().filter(MilitarySoldier::hasBattleAmmunition).count();
+        var geo=FutianDistricts.at(p.box);
+        var strategy=TheaterStrategyPlanner.assess(new TheaterStrategyPlanner.Input(
+                p.watch,local.size(),armed,front!=null&&front.committed()>0?front.arms.ammunition():-1,
+                line.depotStock,p.stock,p.hunger,p.waiting,threats.size(),convoy,
+                !threats.isEmpty()&&threats.size()>=local.size(),geo==null?null:geo.role()));
+        boolean manual=theater!=null&&front!=null&&theater.policy(front,now)!=TheaterArmy.Policy.AUTO;
         if(!manual&&!p.watch&&theater!=null&&p.ward==2&&!residents.isEmpty()&&!threats.isEmpty()&&d.civil.at(p.box)==null&&now>=p.civicQuietUntil){
             var tag=chief.getPersistentData().getCompound(TheaterCommand.POSTING);int grade=tag.getInt("grade");
             if(grade>=1&&grade<TheaterArmy.Grade.values().length&&tag.hasUUID("army")&&theater.id.equals(tag.getUUID("army"))){var office=new CommandAccess.Office(theater,TheaterArmy.Grade.values()[grade],tag.getInt("leaf"),p.watch);
                 if(d.lines.stream().flatMap(line2->line2.posts.stream()).anyMatch(other->other!=p&&office.commands(other)&&other.box.distSqr(p.box)<=384*384&&CivilProtection.openings(l,d,other)>0))d.civil.network(d,office,p,p.box,chief.getUUID(),now);}}
         if(!manual&&p.ward==1&&threats.isEmpty()){var old=d.civil.at(p.box);if(old!=null&&old.npc()!=null&&p.id.equals(old.post())&&now-old.signed()>=600)d.civil.finishAutomatic(d,p);}
+        if(!manual&&intent==Intent.HOLD&&convoy&&strategy.priority()==TheaterStrategyPlanner.Priority.ESCORT_CONVOY){
+            intent=Intent.ESCORT;goal=line.position;
+        }
         if(manual || intent==Intent.HOLD || intent==Intent.SCREEN){
             if(policy==TheaterArmy.Policy.RELIEF){intent=Intent.AID;goal=p.box;line.requestedPost=p.id;}
             if(policy==TheaterArmy.Policy.HOLD){intent=Intent.HOLD;goal=p.box;}
             if(policy==TheaterArmy.Policy.CLEAR && !threats.isEmpty()){
-                intent=Intent.CLEAR;var contact=threats.stream().min(Comparator.comparingDouble(captain::distanceToSqr)).orElseThrow();
-                goal=contact.blockPosition();
-                for(var s:local)if(s.hasLineOfSight(contact)&&s.validTarget(contact))s.setTarget(contact);
+                if(!manual&&!strategy.allowOffensive()){
+                    if(convoy){intent=Intent.ESCORT;goal=line.position;}
+                    else if(p.stock>=0&&p.stock<=1&&!d.occupied(p.box)){intent=Intent.AID;goal=p.box;if(line.requestedPost==null)line.requestedPost=p.id;}
+                    else{intent=Intent.HOLD;goal=p.box;}
+                }else{
+                    intent=Intent.CLEAR;var contact=threats.stream().min(Comparator.comparingDouble(captain::distanceToSqr)).orElseThrow();
+                    goal=contact.blockPosition();
+                    for(var s:local)if(s.hasLineOfSight(contact)&&s.validTarget(contact))s.setTarget(contact);
+                }
             }
         }
         var previous=p.human;

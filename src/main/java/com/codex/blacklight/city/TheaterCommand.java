@@ -35,7 +35,25 @@ final class TheaterCommand {
     static void post(MilitarySoldier soldier,TheaterArmy army,Front front,Grade grade){
         var tag=new CompoundTag();tag.putUUID("army",army.id);tag.putInt("grade",grade.ordinal());tag.putInt("leaf",front.leaf);
         tag.putUUID("holder",soldier.getUUID());soldier.getPersistentData().put(POSTING,tag);
-        if(grade.ordinal()<2){int seat=army.appointment(front.leaf,grade);army.localOffices.put(seat,soldier.getUUID());army.announced.put(seat,soldier.level().getGameTime());}
+        long now=soldier.level().getGameTime();
+        int seat=army.appointment(front.leaf,grade);
+        if(grade.ordinal()<2){army.localOffices.put(seat,soldier.getUUID());army.announced.put(seat,now);}
+        recordPosting(army,soldier.getUUID(),now,grade,front.leaf,soldier.blockPosition(),seat);
+    }
+    private static void recordPosting(TheaterArmy army,UUID officerId,long now,Grade grade,int leaf,BlockPos pos,int seat){
+        var prior=army.career.history(officerId);
+        UUID predecessor=army.former.get(seat);
+        if(officerId.equals(predecessor))predecessor=null;
+        OfficerCareerLedger.Kind kind=OfficerCareerLedger.Kind.APPOINTED;
+        if(!prior.isEmpty()){
+            var last=prior.getLast();
+            if(grade.ordinal()>last.grade())kind=OfficerCareerLedger.Kind.PROMOTED;
+            else if(last.leaf()!=leaf)kind=OfficerCareerLedger.Kind.TRANSFERRED;
+        }
+        army.career.record(officerId,now,kind,grade.ordinal(),leaf,pos,predecessor,"");
+        if(predecessor!=null&&kind==OfficerCareerLedger.Kind.APPOINTED){
+            army.career.record(predecessor,now,OfficerCareerLedger.Kind.REPLACED,grade.ordinal(),leaf,pos,officerId,"");
+        }
     }
     static CompoundTag basePosting(ServerLevel l,MilitarySoldier soldier){
         if(soldier.commandRole()==MilitaryRole.TROOPER)return null;
@@ -153,7 +171,12 @@ final class TheaterCommand {
                 s.setCustomName(Component.translatable(grade.key(p.watch)));s.setPersistenceRequired();post(s,army,f,grade);
                 s.initializeNativeLoadout("theater:"+grade.name());s.setAutomaticUnitJoin(false);
                 if(l.addFreshEntity(s)){
-                    if(!army.appoint(f.leaf,grade,s.getUUID()))s.discard();else army.announced.put(army.appointment(f.leaf,grade),l.getGameTime());
+                    if(!army.appoint(f.leaf,grade,s.getUUID()))s.discard();
+                    else {
+                        int seat=army.appointment(f.leaf,grade);
+                        army.announced.put(seat,l.getGameTime());
+                        recordPosting(army,s.getUUID(),l.getGameTime(),grade,f.leaf,p.box,seat);
+                    }
                     d.setDirty();
                 }
                 return;
@@ -165,31 +188,66 @@ final class TheaterCommand {
         if(!(entity instanceof MilitarySoldier s))return;
         var army=d.theaters.get(s.faction()==MilitaryFaction.BLACKWATCH);
         var tag=s.getPersistentData().getCompound(POSTING);int i=tag.getInt("grade");
+        long now=s.level().getGameTime();
         if(army!=null&&tag.hasUUID("army")&&army.id.equals(tag.getUUID("army"))&&i>=0&&i<2){
             army.former.put(army.appointment(tag.getInt("leaf"),Grade.values()[i]),s.getUUID());
             army.localOffices.remove(army.appointment(tag.getInt("leaf"),Grade.values()[i]),s.getUUID());
+            army.career.record(s.getUUID(),now,OfficerCareerLedger.Kind.KIA,i,tag.getInt("leaf"),s.blockPosition(),null,"");
             for(var p:d.posts().filter(p->p.guards.contains(s.getUUID())).toList())p.staffConfirmed=false;
             d.setDirty();
         }
-        if(army!=null&&(army.officers.containsValue(s.getUUID())||army.field.containsKey(s.getUUID()))){army.lostOfficer(s.getUUID());d.setDirty();}
+        if(army!=null&&(army.officers.containsValue(s.getUUID())||army.field.containsKey(s.getUUID()))){
+            int leaf=tag.contains("leaf")?tag.getInt("leaf"):-1;
+            int grade=tag.contains("grade")?tag.getInt("grade"):-1;
+            army.career.record(s.getUUID(),now,OfficerCareerLedger.Kind.KIA,grade,leaf,s.blockPosition(),null,"");
+            army.lostOfficer(s.getUUID());d.setDirty();
+        }
     }
     static Policy direction(ServerLevel l,MilitaryCampaignData d,DistrictCampaign.Post p,int seen,int wounded){
         var army=d.theaters.get(p.watch);var f=army==null?null:army.fronts.get(p.id);if(f==null||d.occupied(p.box))return Policy.AUTO;
         if(!l.isPositionEntityTicking(p.box))return Policy.AUTO;
         long now=l.getGameTime();f.observed=now;f.pressure=seen;
+        var route=d.lineFor(p.id);
+        int localCount=0,armedCount=0;
+        for(var id:p.guards)if(!p.lost.contains(id)&&l.getEntity(id) instanceof MilitarySoldier s&&s.isAlive()&&s.distanceToSqr(p.box.getCenter())<=48*48){
+            localCount++;if(s.hasBattleAmmunition())armedCount++;
+        }
+        boolean convoyActive=route!=null&&route.cargo>0&&!route.destroyed&&!route.paused;
+        int depotStock=route==null?0:route.depotStock;
+        var geo=FutianDistricts.at(p.box);
+        var assessment=TheaterStrategyPlanner.assess(new TheaterStrategyPlanner.Input(
+                p.watch,localCount,armedCount,f.committed()>0?f.arms.ammunition():-1,depotStock,p.stock,p.hunger,p.waiting,
+                seen,convoyActive,seen>0&&seen>=Math.max(2,localCount),geo==null?null:geo.role()));
+        f.strategy=assessment.priority().name();
+        f.supplyState=assessment.supply().name();
+        if(seen>0){
+            var chief=senior(l,d,p);
+            if(chief!=null){
+                var ctag=chief.getPersistentData().getCompound(POSTING);
+                army.career.record(chief.getUUID(),now,OfficerCareerLedger.Kind.BATTLE,
+                        ctag.contains("grade")?ctag.getInt("grade"):-1,f.leaf,p.box,null,"contact:"+seen);
+            }
+        }
         var policy=standingOrder(l,army,f,p.watch);
         if(policy==Policy.AUTO){
             if(wounded>0||p.waiting>0)policy=Policy.RELIEF;
-            else if(seen>0)policy=p.watch?Policy.CLEAR:Policy.HOLD;
+            else if(seen>0){
+                if(!assessment.allowOffensive()){
+                    policy=assessment.priority()==TheaterStrategyPlanner.Priority.ESCORT_CONVOY?Policy.RELIEF:Policy.HOLD;
+                }else{
+                    policy=p.watch?Policy.CLEAR:Policy.HOLD;
+                }
+            }
         }
         if(now>=f.nextMuster){
             f.nextMuster=now+200;
-            f.needs=f.pressure*4+p.waiting+wounded;
+            int valueBonus=geo==null?0:TheaterStrategyPlanner.districtValue(geo.role())/6;
+            f.needs=f.pressure*4+p.waiting+wounded+(f.pressure>0?valueBonus:0);
             var allocated=army.allocation(f,now);
             int desired=policy==Policy.HOLD?128:policy==Policy.CLEAR?64:policy==Policy.RELIEF?32:8;
+            if(!assessment.allowOffensive()&&policy==Policy.CLEAR)desired=Math.min(desired,32);
             if(!StrategicHordeSystem.committed(d,p.id))army.rotateHome(f,Math.min(desired,army.size(allocated,f.leaf)));
             int sent=army.mobilize(f,allocated,desired);
-            var route=d.lineFor(p.id);
             if(route!=null&&!route.paused&&!route.destroyed&&route.depotStock>0)army.depot.supply(f.arms,f.committed());
             if(sent>0)d.report(Event.MOBILIZED,p.box,p.box,sent,now);
         }
@@ -269,8 +327,37 @@ final class TheaterCommand {
             int leaf=a.seats.getOrDefault(key,p.grade()<2?f.leaf:-1);
             if(leaf<0&&l.getEntity(p.id()) instanceof MilitarySoldier officer)leaf=officer.getPersistentData().getCompound(POSTING).getInt("leaf");
             int home=leaf;var base=data.posts().filter(st->st.watch==post.watch&&a.fronts.get(st.id)!=null&&a.fronts.get(st.id).leaf==home).map(st->st.box).findFirst().orElse(null);
-            return new TheaterView.Person(p.id(),p.rank(),p.role(),p.grade(),p.present(),p.health(),p.max(),p.rounds(),p.reserve(),p.decision(),base,leaf,a.former.get(key));
+            return new TheaterView.Person(p.id(),p.rank(),p.role(),p.grade(),p.present(),p.health(),p.max(),p.rounds(),p.reserve(),p.decision(),base,leaf,a.former.get(key),a.career.summaryLines(p.id(),4));
         }).toList();
+    }
+    static int queryOfficerHistory(ServerPlayer viewer,String query){
+        var level=viewer.serverLevel();var data=MilitaryCampaignData.get(level);
+        int matched=0;
+        for(boolean watch:new boolean[]{false,true}){
+            var army=data.theaters.get(watch);if(army==null)continue;
+            var ids=army.career.search(query);
+            for(var id:ids){
+                var entries=army.career.history(id);if(entries.isEmpty())continue;
+                matched++;
+                String branch=watch?"BW":"ARMY";
+                boolean active=army.officers.containsValue(id)||army.localOffices.containsValue(id);
+                var latest=entries.getLast();
+                viewer.sendSystemMessage(Component.translatable("crisis.blacklight.officer_header",
+                        branch,"#"+id.toString().substring(0,8),active?"ACTIVE":"FORMER",entries.size(),
+                        latest.post()==null?"—":latest.post().toShortString()));
+                if(query!=null&&!query.isBlank()){
+                    for(var e:entries){
+                        String rel=e.relatedOfficer()==null?"":" #"+e.relatedOfficer().toString().substring(0,8);
+                        viewer.sendSystemMessage(Component.literal("  [t="+e.time()+"] "+e.kind().name()
+                                +(e.grade()>=0?" G"+e.grade():"")
+                                +(e.post()!=null?" @"+e.post().toShortString():"")
+                                +rel+(e.note().isEmpty()?"":" ("+e.note()+")")));
+                    }
+                }
+            }
+        }
+        if(matched==0)viewer.sendSystemMessage(Component.translatable("crisis.blacklight.officer_none"));
+        return matched;
     }
     private static TheaterView.Person person(UUID id,Entity e,String role,int grade){var s=e instanceof MilitarySoldier soldier?soldier:null;var body=e instanceof net.minecraft.world.entity.LivingEntity l&&l.isAlive()?l:null;
         if(s!=null&&s.underCanopy())role="parachutist";

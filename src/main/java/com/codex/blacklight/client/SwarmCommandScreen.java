@@ -31,7 +31,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private static final List<String> ESCORT_ACTIONS = List.of("recruit", "follow", "release");
     private static final List<String> SQUAD_ACTIONS = List.of("recruit", "follow", "hold", "move", "attack", "select");
     private static final List<String> SQUAD_MANAGEMENT = List.of("group", "release", "aggregate", "separate");
-    private static final List<String> STANCES = List.of("stance_guard", "stance_defend", "stance_advance", "stance_resume", "stance_off");
+    private static final List<String> STANCES = List.of("stance_guard", "stance_defend", "stance_advance", "stance_delegate", "stance_resume", "stance_off");
     private static final List<String> ESCORT_STANCES = List.of("stance_guard", "stance_resume", "stance_off");
     private final Map<String, Button> actions = new LinkedHashMap<>();
     private final Button[] groups = new Button[4];
@@ -243,7 +243,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     private static boolean pointOrder(String name) {
-        return "move".equals(name) || "stance_advance".equals(name) || "stance_defend".equals(name);
+        return "move".equals(name) || "stance_advance".equals(name) || "stance_defend".equals(name) || "stance_delegate".equals(name);
     }
 
     private void issue(String name) {
@@ -258,7 +258,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             } else {
                 overlay.clearTrail();
                 if (pointOrder(name) && aim.ground() != null) {
-                    overlay.mark("stance_defend".equals(name) ? "hold" : "move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
+                    overlay.mark("stance_defend".equals(name) || "stance_delegate".equals(name) ? "hold" : "move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
                     if ("move".equals(name)) overlay.setTrail(aim.ground().getBottomCenter());
                 }
                 if ("attack".equals(name) && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity enemy)
@@ -366,6 +366,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 case "host" -> field;
                 case "group" -> active && !assignable().isEmpty();
                 case "move", "stance_defend", "stance_advance" -> hasUnits && (field || aim.ground() != null);
+                case "stance_delegate" -> active && state.tier() >= 2 && hasUnits;
                 case "stance_resume" -> state.members().stream().anyMatch(m -> isSelected(m) && m.paused() && !"off".equals(m.stance()));
                 case "stance_off" -> state.members().stream().anyMatch(m -> isSelected(m) && !"off".equals(m.stance()));
                 case "attack" -> hasUnits && (field || aim.entity() >= 0 && !member(aim.entity()));
@@ -528,7 +529,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                     aim = fieldAim(x, y);
                     String order = armed;
                     boolean valid = switch (order) {
-                        case "move", "stance_advance", "stance_defend" -> aim.ground() != null;
+                        case "move", "stance_advance", "stance_defend", "stance_delegate" -> aim.ground() != null;
                         case "attack", "recruit" -> aim.entity() >= 0 && !member(aim.entity());
                         default -> false;
                     };

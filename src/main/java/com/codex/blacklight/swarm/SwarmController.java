@@ -171,6 +171,14 @@ public final class SwarmController {
             setStance(player, action, group, ground, selected);
             return;
         }
+        if ("delegate".equals(action)) {
+            setStance(player, "stance_delegate", group, ground, selected);
+            return;
+        }
+        if ("undelegate".equals(action)) {
+            setStance(player, "stance_off", group, ground, selected);
+            return;
+        }
         if (!active(player)) { message(player, "inactive"); return; }
         if (group < 1 || group > 4) return;
         int tier = tier(player);
@@ -279,7 +287,9 @@ public final class SwarmController {
         if (!SwarmStance.ACTIONS.contains(action) || group < 1 || group > 4) return 0;
         int tier = tier(player);
         boolean anchored = action.equals("stance_defend") || action.equals("stance_advance");
-        if (tier == 0 && (group != 1 || anchored)) { message(player, "squad_locked"); return 0; }
+        boolean delegated = action.equals("stance_delegate");
+        if (tier == 0 && (group != 1 || anchored || delegated)) { message(player, "squad_locked"); return 0; }
+        if (delegated && tier < 2) { message(player, "commander_locked"); return 0; }
         var level = player.serverLevel();
         if (anchored && (ground == null || !ground.closerToCenterThan(player.position(), range(tier))
                 || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground))) {
@@ -291,7 +301,8 @@ public final class SwarmController {
         for (var unit : units) {
             if (SwarmStance.configure(unit, player, action, rallies.getOrDefault(unit, ground))) count++;
         }
-        if (count == 0) message(player, "empty");
+        if (count == 0) message(player, delegated ? "delegate_none" : "empty");
+        else if (delegated) message(player, "delegated", count);
         else message(player, "accepted", count);
         return count;
     }
@@ -358,6 +369,7 @@ public final class SwarmController {
         if (unit instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved()
                 && Math.floorMod(unit.tickCount + unit.getId(), 40) == 0) SwarmHierarchy.update(host);
         if (SwarmCampaignSystem.updateFieldOrder(unit)) { SwarmStance.pause(unit); return; }
+        if (SwarmDelegation.tickCommander(unit, level)) return;
         var tag = order(unit);
         if (SwarmStance.update(unit, level, tag)) return;
         String action = tag.getString("Order");

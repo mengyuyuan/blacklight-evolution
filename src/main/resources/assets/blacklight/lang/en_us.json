@@ -2762,5 +2762,14 @@
   "crisis.blacklight.infra_report": "Urban infrastructure · Medical %1$s%% · Utilities %2$s%% · Traffic %3$s%% · Panic %4$s%%",
   "desk.blacklight.stake_first": "Defense stake start set at (%1$s, %2$s) — Shift+RMB second stake within 16 blocks.",
   "desk.blacklight.stake_set": "Custom engineer defense line staked (%1$s barricade slots).",
-  "desk.blacklight.stake_cleared": "Custom defense line stake cleared; reverting to street-axis layout."
+  "desk.blacklight.stake_cleared": "Custom defense line stake cleared; reverting to street-axis layout.",
+  "desk.blacklight.career_history": "Service History",
+  "crisis.blacklight.officer_header": "[%1$s] Officer %2$s (%3$s) · %4$s record(s) · Last post: %5$s",
+  "crisis.blacklight.officer_none": "No matching officer service records found in this theater.",
+  "screen.blacklight.swarm.stance_delegate": "Garrison",
+  "screen.blacklight.swarm.stance_delegate_tip": "Delegate selected Evolved host / Arbiter to hold this sector with junction defense, leash recall, honest core auto-reinforcement, and breach alerts.",
+  "screen.blacklight.swarm.aim_stance_delegate": "Left-click ground to anchor intelligent host garrison",
+  "message.blacklight.swarm.delegated": "Delegated %s intelligent commander(s) to persistent sector garrison.",
+  "message.blacklight.swarm.delegate_none": "No eligible Evolved host or Choir Arbiter in selection.",
+  "message.blacklight.swarm.delegation_breach": "[BREACH ALERT] %1$s at (%2$s, %3$s) under heavy pressure · HP %4$s%% · Guards %5$s"
 }
