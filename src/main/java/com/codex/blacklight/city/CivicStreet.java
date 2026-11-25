@@ -30,6 +30,24 @@ final class CivicStreet {
     Direction.Axis cordonAxis(){return cordonAxis;}
     void setCordonAxis(Direction.Axis axis){if(axis==Direction.Axis.X||axis==Direction.Axis.Z)cordonAxis=axis;}
     private long passed,turnedBack,delivered;
+    long turnedBack(){return turnedBack;}
+    /** Pure workflow classification for the 3 civic emergency services (Police, Armed Police, Militia). */
+    public static String responderWorkflow(int type,int slotIndex,int stage,boolean hasShelter,boolean hasThreat){
+        if(type==1){
+            if(stage<=0)return "patrol";
+            if(stage>=2&&hasShelter)return "evac_guide";
+            return hasThreat?"cordon_alert":"respond";
+        }
+        if(type==2){
+            if(slotIndex==0)return "checkpoint_inspect";
+            return hasThreat?"breakout_suppress":hasShelter?"shelter_guard":"checkpoint_inspect";
+        }
+        if(type==3){
+            if(stage<3)return "demobilized";
+            return slotIndex>=1&&hasShelter?"ration_shuttle":"civilian_escort";
+        }
+        return "garrison";
+    }
     private static final String DUTY="CrisisDuty";
     private static final String SERVICE="CivicService";
     private static final String CARGO="CivicConsignment";
@@ -130,10 +148,11 @@ final class CivicStreet {
         for(var id:volunteers)activate(w,id);
         var regular=commandPost(l,w,4);
         var watchPost=commandPost(l,w,5);
-        int policeIndex=0;long shift=l.getDayTime()/12000L;
+        int policeIndex=0,constabIndex=0;long shift=l.getDayTime()/12000L;
         for(var e:officers.entrySet()){
             int type=e.getValue();if(dead.contains(e.getKey()))continue;
             boolean watch=type==1&&policeIndex++%2==Math.floorMod(shift,2);
+            int cSlot=type==2?constabIndex++:0;
             if(!(l.getEntity(e.getKey()) instanceof MilitarySoldier m)||!healthy(m)||m.isPassenger()
                     ||DistrictTerritory.assigned(MilitaryCampaignData.get(l),m.getUUID()))continue;
             boolean call=w.stage>=type;
@@ -143,9 +162,21 @@ final class CivicStreet {
             String task="standby";
             if(call&&type==1){
                 post=lastCall==null?w.center:lastCall;task="respond";
+                for(var civ:near)if(civ instanceof CityResident r&&healthy(r)&&r.distanceToSqr(m)<=16*16&&m.hasLineOfSight(r)&&(r.alarmed(l.getGameTime())||w.stage>=2)){
+                    r.getPersistentData().putLong("CivicEscortUntil",l.getGameTime()+200);
+                }
+                if(lastCall!=null)for(var ally:near)if(ally instanceof MilitarySoldier s&&s!=m&&healthy(s)&&s.equipped()&&s.getTarget()==null&&s.distanceToSqr(m)<=24*24&&m.hasLineOfSight(s)){
+                    s.holdDistrictSlot(lastCall,false);
+                }
                 if(w.stage>=2&&w.shelter!=null){post=w.shelter;task="guide";}
-            }else if(call&&type==2&&w.cordon!=null){post=w.cordon.south();task="inspect";}
-            else if(call&&type>=4){
+            }else if(call&&type==2&&w.cordon!=null){
+                if(cSlot==0){post=w.cordon.south();task="inspect";}
+                else{
+                    BlockPos keyPoint=w.shelter!=null?w.shelter:w.market!=null?w.market:w.cordon;
+                    post=lastCall!=null&&lastCall.distSqr(keyPoint)<=24*24?lastCall:keyPoint.south();
+                    task=lastCall!=null&&lastCall.distSqr(keyPoint)<=24*24?"suppress":"guard_point";
+                }
+            }else if(call&&type>=4){
                 post=w.base==null?w.center:w.base;task="garrison";
                 var policy=type==5?watchPost:regular;
                 if(policy==TheaterArmy.Policy.CLEAR&&lastCall!=null){post=lastCall;task="respond";}
@@ -307,8 +338,33 @@ final class CivicStreet {
         int slot=residents.indexOf(r.getUUID());if(slot<0||w.market==null)return false;
         if(volunteers.contains(r.getUUID())){
             title(r,"volunteer");var refuge=w.shelter==null?w.market:w.shelter;
+            int vIdx=0;for(var vid:volunteers){if(vid.equals(r.getUUID()))break;vIdx++;}
             var group=l.getEntitiesOfClass(CityResident.class,r.getBoundingBox().inflate(8),p->healthy(p)&&!volunteers.contains(p.getUUID())&&residents.contains(p.getUUID()));
-            for(var p:group)if(r.hasLineOfSight(p))p.getPersistentData().putLong("CivicEscortUntil",l.getGameTime()+200);
+            for(var p:group)if(r.hasLineOfSight(p)){
+                p.getPersistentData().putLong("CivicEscortUntil",l.getGameTime()+200);
+                if(w.shelter!=null&&p.getHealth()<p.getMaxHealth()&&w.shelter.closerToCenterThan(p.position(),6))p.heal(1.0F);
+            }
+            if(vIdx>=1&&w.stage>=3&&w.shelter!=null&&w.market!=null){
+                var mBox=DistrictOperations.box(l,w.market);var sBox=DistrictOperations.box(l,w.shelter);
+                var tag=r.getPersistentData();var parcel=r.getOffhandItem();
+                int carrying=tag.contains("MilitiaRation")&&parcel.is(Items.BREAD)?parcel.getCount():0;
+                if(carrying>0){
+                    r.walk(CityResident.Activity.WORK,w.shelter.south(),1.05);
+                    if(w.shelter.closerToCenterThan(r.position(),3.5)&&sBox!=null){
+                        int moved=DistrictOperations.transfer(sBox,carrying,true);
+                        parcel.shrink(moved);tag.putInt("MilitiaRation",carrying-moved);
+                        if(carrying-moved<=0)tag.remove("MilitiaRation");
+                    }
+                    return true;
+                }else if(parcel.isEmpty()&&mBox!=null&&sBox!=null&&DistrictOperations.stock(sBox)<6&&DistrictOperations.stock(mBox)>10){
+                    r.walk(CityResident.Activity.WORK,w.market.south(),1.05);
+                    if(w.market.closerToCenterThan(r.position(),3.5)){
+                        int taken=DistrictOperations.transfer(mBox,2,false);
+                        if(taken>0){r.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.BREAD,taken));r.setDropChance(EquipmentSlot.OFFHAND,1);tag.putInt("MilitiaRation",taken);}
+                    }
+                    return true;
+                }
+            }
             r.walk(CityResident.Activity.EVACUATE,(group.isEmpty()&&w.elapsed/240%2==0?w.market:refuge).south(2),1);return true;
         }
         boolean open=openHours(l,w);

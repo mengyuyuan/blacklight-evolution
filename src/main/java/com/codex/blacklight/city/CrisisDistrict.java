@@ -37,6 +37,7 @@ public final class CrisisDistrict extends SavedData {
         boolean episode;BlockPos market,shelter,cordon,base,quarters;
         boolean spokeAtMarket,reported,aidRequested;BlockPos sighting,lastContact;
         final CivicStreet street=new CivicStreet();
+        final CivicInfrastructure infra=new CivicInfrastructure();
         final Map<UUID,Long> houses=new HashMap<>();
         CrisisRelief relief=new CrisisRelief();
         long incidentNumber=1,heardAt=-1;
@@ -153,6 +154,7 @@ public final class CrisisDistrict extends SavedData {
                     net.minecraft.world.level.ChunkPos.getX(responsibility),net.minecraft.world.level.ChunkPos.getZ(responsibility),d.hotCommunities(p.serverLevel().getGameTime())));
             var geo=FutianDistricts.at(p.blockPosition());
             if(geo!=null)p.sendSystemMessage(Component.translatable("crisis.blacklight.geo_district",FutianDistricts.name(geo),FutianDistricts.roleName(geo.role())));
+            p.sendSystemMessage(Component.translatable("crisis.blacklight.infra_report",w.infra.medicalLoad(),w.infra.utilityStrain(),w.infra.trafficCongestion(),w.infra.socialPanic()));
             var home=p.level().dimension()==STORY?d.known(STARTS[0]):w;if(home!=null&&(home.reported||home.sighting!=null||home.aidRequested))p.sendSystemMessage(objective(home));
             p.sendSystemMessage(Component.translatable("crisis.blacklight.case_number",w.incidentNumber,w.history.size(),w.heardAt<0?"—":w.heardAt));return 1;}));
         root.then(Commands.literal("history").executes(c->{var p=c.getSource().getPlayerOrException();if(!lab(p.level().dimension()))return 0;
@@ -240,9 +242,11 @@ public final class CrisisDistrict extends SavedData {
             var body=spawn(l,w,ModEntities.COMMON_INFECTED.get(),16+w.seeds);if(body!=null)w.seeds--;
         }
         var near=l.getEntitiesOfClass(Mob.class,new AABB(w.center).inflate(155,60,155),m->m.isAlive()&&sector(m.blockPosition())==sector(w.center));
-        int infected=0,injured=0,responding=0;BlockPos incident=null;
+        int infected=0,injured=0,responding=0,residentsNear=0,alarmedNear=0;BlockPos incident=null;
+        long nowTick=l.getGameTime();
         for(var m:near){if(com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(m)){infected++;}
-             else if(m instanceof CityResident||m instanceof MilitarySoldier){if(m.getHealth()<m.getMaxHealth())injured++;if(w.street.onCall(m))responding++;}}
+             else if(m instanceof CityResident r){residentsNear++;if(r.getHealth()<r.getMaxHealth())injured++;if(r.alarmed(nowTick))alarmedNear++;if(w.street.onCall(m))responding++;}
+             else if(m instanceof MilitarySoldier){if(m.getHealth()<m.getMaxHealth())injured++;if(w.street.onCall(m))responding++;}}
         if(l.dimension()==SANDBOX&&w.observedThreats==0&&infected>0)w.reopen("sighting");
         var contacts=new HashSet<UUID>();
         if(infected>0)for(var eye:near)if(eye instanceof MilitarySoldier&&w.street.localOfficer(eye)){
@@ -265,9 +269,12 @@ public final class CrisisDistrict extends SavedData {
         }else{
             for(var dir:Direction.Plane.HORIZONTAL){var neighbor=known(w.center.relative(dir,128));if(neighbor!=null&&neighbor.stage>=3)alarm=Math.min(9,alarm+3);}
         }
-        if(w.shelter!=null&&w.houses.size()>=4&&DistrictOperations.stock(DistrictOperations.box(l,w.shelter))==0)alarm+=4;
+        int shelterStock=w.shelter!=null?Math.max(0,DistrictOperations.stock(DistrictOperations.box(l,w.shelter))):0;
+        if(w.shelter!=null&&w.houses.size()>=4&&shelterStock==0)alarm+=4;
+        w.infra.assess(w.stage,injured,w.losses,residentsNear,alarmedNear,w.houses.size(),shelterStock,w.shelter!=null,
+                w.stage>=2&&w.cordon!=null,w.street.turnedBack(),freight.blockedLoadCount(sector(w.center)));
         int known=l.dimension()==SANDBOX?Math.max(contacts.size(),incident!=null?1:0):infected;
-        int measured=pressure(known,injured,w.losses,Math.max(0,known-responding),responding,alarm);
+        int measured=pressure(known,injured,w.losses,Math.max(0,known-responding),responding,alarm+w.infra.crisisBonus(w.stage,known,w.losses));
         w.assessedAt=l.getGameTime();w.observedThreats=infected;
         int previous=w.stage;w.score+=Math.clamp(measured-w.score,-2,6);
         if(w.stage<5&&w.score>=THRESHOLD[w.stage+1])w.stage++;
@@ -423,6 +430,7 @@ public final class CrisisDistrict extends SavedData {
     @Override public CompoundTag save(CompoundTag n,HolderLookup.Provider regs){
         var rows=new ListTag();for(var w:wards.values()){var r=new CompoundTag();r.putLong("center",w.center.asLong());r.putIntArray("counts",new int[]{w.stage,w.score,w.losses,w.elapsed,w.issued,w.civilians,w.seeds,w.preset});r.putInt("seededStage",w.seededStage);r.putBoolean("episode",w.episode);
              r.put("street",w.street.save());
+             if(w.infra.anyActive())r.put("infra",w.infra.save());
              var housing=new CompoundTag();w.houses.forEach((id,at)->housing.putLong(id.toString(),at));r.put("housing",housing);
              r.putLong("incidentNumber",w.incidentNumber);r.putString("caseCause",w.cause);r.putLong("heard",w.heardAt);
              if(w.lastContact!=null)r.putLong("contact",w.lastContact.asLong());
@@ -445,6 +453,6 @@ public final class CrisisDistrict extends SavedData {
          w.heardAt=r.contains("heard")?r.getLong("heard"):-1;w.witness=r.hasUUID("witness")?r.getUUID("witness"):null;w.history.addAll(r.getList("caseHistory",Tag.TAG_COMPOUND));
          w.lastContact=pos(r,"contact");
         w.assessedAt=r.contains("assessedAt")?r.getLong("assessedAt"):-1;w.observedThreats=r.getInt("observedThreats");
-         w.stage=c[0];w.score=c[1];w.losses=c[2];w.elapsed=c[3];w.issued=c[4];w.civilians=c[5];w.seeds=c[6];w.preset=c[7];w.seededStage=r.contains("seededStage")?r.getInt("seededStage"):Math.max(0,w.preset);w.episode=r.getBoolean("episode");w.market=pos(r,"market");w.shelter=pos(r,"shelter");w.cordon=pos(r,"cordon");w.base=pos(r,"base");w.quarters=pos(r,"quarters");w.street.load(r.getCompound("street"),r.contains("street")?0:w.issued); }d.freight.load(n.getCompound("freight"));return d;}
+         w.stage=c[0];w.score=c[1];w.losses=c[2];w.elapsed=c[3];w.issued=c[4];w.civilians=c[5];w.seeds=c[6];w.preset=c[7];w.seededStage=r.contains("seededStage")?r.getInt("seededStage"):Math.max(0,w.preset);w.episode=r.getBoolean("episode");w.market=pos(r,"market");w.shelter=pos(r,"shelter");w.cordon=pos(r,"cordon");w.base=pos(r,"base");w.quarters=pos(r,"quarters");w.street.load(r.getCompound("street"),r.contains("street")?0:w.issued);if(r.contains("infra",Tag.TAG_COMPOUND))w.infra.load(r.getCompound("infra")); }d.freight.load(n.getCompound("freight"));return d;}
     private static BlockPos pos(CompoundTag r,String key){return r.contains(key,4)?BlockPos.of(r.getLong(key)):null;}
 }

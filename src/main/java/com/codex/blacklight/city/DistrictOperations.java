@@ -54,21 +54,33 @@ final class DistrictOperations {
     }
 
     static int stock(Container box) {
-        if (box == null) return -1;
+        return stockOf(box, Items.BREAD);
+    }
+
+    static int stockOf(Container box, net.minecraft.world.item.Item item) {
+        if (box == null || item == null) return -1;
         int n = 0;
-        for (int i = 0; i < box.getContainerSize(); i++) if (ration(box.getItem(i))) n += box.getItem(i).getCount();
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            var stack = box.getItem(i);
+            if (stack.is(item) && stack.getComponentsPatch().isEmpty()) n += stack.getCount();
+        }
         return n;
     }
 
     static int transfer(Container box, int offered, boolean deposit) {
-        if (box == null || offered == 0) return 0;
+        return transferItem(box, Items.BREAD, offered, deposit);
+    }
+
+    static int transferItem(Container box, net.minecraft.world.item.Item item, int offered, boolean deposit) {
+        if (box == null || item == null || offered == 0) return 0;
         int left = offered;
         for (int i = 0; i < box.getContainerSize() && left > 0; i++) {
             var stack = box.getItem(i);
+            boolean matches = stack.is(item) && stack.getComponentsPatch().isEmpty();
             if (!deposit) {
-                if (ration(stack)) left -= box.removeItem(i, left).getCount();
-            } else if (stack.isEmpty() || ration(stack)) {
-                var unit = Items.BREAD.getDefaultInstance();
+                if (matches) left -= box.removeItem(i, left).getCount();
+            } else if (stack.isEmpty() || matches) {
+                var unit = item.getDefaultInstance();
                 int n = Math.min(left, box.getMaxStackSize(unit) - stack.getCount());
                 if (n <= 0 || !box.canPlaceItem(i, unit)) continue;
                 box.setItem(i, unit.copyWithCount(stack.getCount() + n));

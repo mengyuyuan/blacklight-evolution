@@ -2756,5 +2756,8 @@
   "desk.blacklight.hull_status_dmg": "Damaged",
   "desk.blacklight.hull_status_crit": "Critical",
   "desk.blacklight.hull_status_lost": "Destroyed",
-  "desk.blacklight.hull_status_unknown": "Unverified"
+  "desk.blacklight.hull_status_unknown": "Unverified",
+  "street.blacklight.suppress": "Breakout suppression",
+  "street.blacklight.guard_point": "Keypoint guard",
+  "crisis.blacklight.infra_report": "Urban infrastructure · Medical %1$s%% · Utilities %2$s%% · Traffic %3$s%% · Panic %4$s%%"
 }

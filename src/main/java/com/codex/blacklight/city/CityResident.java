@@ -51,6 +51,7 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
     }
     public Job job() { return Job.values()[Math.floorMod(getUUID().hashCode(), Job.values().length)]; }
     public boolean hungry() { return level().getGameTime() >= nextMeal && bread == 0; }
+    public boolean alarmed(long now) { return now < alarmUntil; }
     public boolean sheltering() { return activity == Activity.SHELTER || activity==Activity.EVACUATE || activity==Activity.DISPLACED; }
     public int provisions() { return bread; }
     Activity activity(){return activity;}

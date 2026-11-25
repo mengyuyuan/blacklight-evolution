@@ -25,6 +25,7 @@ final class CivicFreight {
         int signed,returned;
         boolean returning;
         String reason="road";
+        CivicCommodity commodity=CivicCommodity.BREAD;
         int step;
         boolean motor;
         long due;
@@ -46,6 +47,11 @@ final class CivicFreight {
         for(var c:trucks.values())if(c.truck.equals(id)){c.destroyed=true;c.lostCargo+=c.cargo;c.cargo=0;}
     }
     int demand(CrisisDistrict.Ward w){var e=offices.get(CrisisDistrict.sector(w.center));return e==null?0:e.demand;}
+    int blockedLoadCount(long sectorKey){
+        int n=0;
+        for(var t:loads)if((t.source==sectorKey||t.destination==sectorKey)&&("checkpoint".equals(t.reason)||"no_route".equals(t.reason)))n++;
+        return n;
+    }
     private void file(Load t,String result){
         var r=new CompoundTag();r.putLong("bill",t.id);r.putLong("source",t.source);r.putLong("destination",t.destination);
         r.putString("result",result);r.putInt("loaded",t.cargo);r.putInt("signed",t.signed);r.putInt("returned",t.returned);
@@ -194,22 +200,31 @@ final class CivicFreight {
                     if(level==null||trip.stop==null||!trip.stop.equals(stop)||!level.isPositionEntityTicking(stop)){trip.reason="no_station";continue;}
                     boolean staffed=stop.equals(w.market)?w.street.isOpen(level,w):level.getEntitiesOfClass(CityResident.class,new net.minecraft.world.phys.AABB(stop).inflate(6),r->r.isAlive()&&w.street.onCall(r)).size()>0;
                     if(!staffed){trip.reason="no_receiver";continue;}
-                    int qty=DistrictOperations.transfer(DistrictOperations.box(level,stop),truck.cargo,true);
+                    int qty=DistrictOperations.transferItem(DistrictOperations.box(level,stop),trip.commodity.item(),truck.cargo,true);
                     truck.cargo-=qty;if(trip.returning)trip.returned+=qty;else trip.signed+=qty;trip.reason="full";
                     if(!trip.returning&&trip.id==w.relief.waybill){w.relief.arrived=true;w.relief.waiting=truck.cargo;w.relief.received=truck.cargo==0;}
                     if(truck.cargo>0)continue;
                     if(trip.returning){var aid=district.known(trip.destination).relief;if(aid.waybill==trip.id){aid.waybill=0;aid.waiting=0;aid.arrived=false;aid.supplier=null;}}
                     truck.returning=true;truck.movingTo=null;file(trip,trip.returning?"returned":"signed");it.remove();continue;
                 }
-                offices.get(trip.destination).waiting+=trip.cargo;
-                var aid=district.known(trip.destination).relief;
-                if(trip.id==aid.waybill){aid.arrived=true;aid.waiting=trip.cargo;}
+                if(trip.commodity==CivicCommodity.BREAD){
+                    offices.get(trip.destination).waiting+=trip.cargo;
+                    var aid=district.known(trip.destination).relief;
+                    if(trip.id==aid.waybill){aid.arrived=true;aid.waiting=trip.cargo;}
+                }else if(level!=null){
+                    var dstWard=district.known(trip.destination);
+                    var stop=dstWard==null?null:CrisisRelief.reception(dstWard);
+                    if(stop!=null)DistrictOperations.transferItem(DistrictOperations.box(level,stop),trip.commodity.item(),trip.cargo,true);
+                }
                 it.remove();
             }
         }
         // At most one new waybill each interval. Rotate receivers to avoid starving smaller districts.
         var requests=offices.entrySet().stream().filter(e->e.getValue().demand>0).toList();
-        if(requests.isEmpty())return true;
+        if(requests.isEmpty()){
+            dispatchSupplemental(level,district,now);
+            return true;
+        }
         long turn=now/200;
         if(district.hotCommunities(now)>=2){
             boolean shelterTurn=turn%2==0;
@@ -243,6 +258,36 @@ final class CivicFreight {
         }
         return true;
     }
+    private void dispatchSupplemental(ServerLevel level,CrisisDistrict district,long now){
+        if(level==null)return;
+        for(var entry:offices.entrySet()){
+            var target=district.known(entry.getKey());
+            if(target==null||loads.stream().anyMatch(t->t.destination==entry.getKey()&&t.commodity!=CivicCommodity.BREAD))continue;
+            CivicCommodity wanted=target.infra.medicalLoad()>=40?CivicCommodity.MEDICAL:target.infra.utilityStrain()>=40?CivicCommodity.PARTS:null;
+            if(wanted==null)continue;
+            var stop=CrisisRelief.reception(target);
+            if(stop==null)continue;
+            for(var donorKey:offices.keySet()){
+                if(donorKey.equals(entry.getKey())||loads.stream().anyMatch(t->t.source==donorKey))continue;
+                var donor=district.known(donorKey);
+                if(donor==null||donor.stage>=2||donor.market==null)continue;
+                var geo=FutianDistricts.at(donor.market);
+                if(geo!=null&&!geo.supplyHub()&&geo.role()!=FutianDistricts.Role.COMMERCIAL)continue;
+                var box=DistrictOperations.box(level,donor.market);
+                int avail=DistrictOperations.stockOf(box,wanted.item());
+                if(avail<3)continue;
+                var path=ReliefRoads.between(donor.market,stop);
+                if(path.isEmpty())continue;
+                int qty=DistrictOperations.transferItem(box,wanted.item(),2,false);
+                if(qty<=0)continue;
+                var rig=level.dimension()==CrisisDistrict.SANDBOX?truck(level,donor):null;
+                long id=book(donorKey,entry.getKey(),stop,path,qty,now,rig);
+                for(var l:loads)if(l.id==id){l.commodity=wanted;break;}
+                return;
+            }
+        }
+    }
+
     private long book(long from,long to,BlockPos endpoint,List<BlockPos> path,int portions,long now,DistrictCampaign rig){
         var road=route(path,endpoint);
         var trip=new Load(++serial,from,to,portions,road,now+200);
@@ -291,7 +336,7 @@ final class CivicFreight {
             if(t.originalDriver!=null)row.putUUID("originalDriver",t.originalDriver);
             if(t.loading!=null)row.putLong("loading",t.loading.asLong());if(t.stop!=null)row.putLong("stop",t.stop.asLong());if(t.originalStop!=null)row.putLong("originalStop",t.originalStop.asLong());
             if(t.vehicle!=null)row.putUUID("vehicle",t.vehicle);if(t.driver!=null)row.putUUID("driver",t.driver);row.putInt("signed",t.signed);row.putInt("returned",t.returned);row.putBoolean("back",t.returning);row.putString("reason",t.reason);
-            row.putInt("cargo",t.cargo);row.putBoolean("motor",t.motor);row.putLongArray("road",t.road);row.putInt("step",t.step);row.putLong("due",t.due);trips.add(row);}
+            row.putInt("cargo",t.cargo);row.putBoolean("motor",t.motor);row.putLongArray("road",t.road);row.putInt("step",t.step);row.putLong("due",t.due);if(t.commodity!=CivicCommodity.BREAD)row.putString("commodity",t.commodity.id);trips.add(row);}
         n.put("loads",trips);return n;
     }
     void load(CompoundTag n){
@@ -312,6 +357,6 @@ final class CivicFreight {
             t.step=r.getInt("step");t.motor=r.getBoolean("motor");t.signed=r.getInt("signed");t.returned=r.getInt("returned");t.returning=r.getBoolean("back");
             t.loading=r.contains("loading")?BlockPos.of(r.getLong("loading")):null;
             t.stop=r.contains("stop")?BlockPos.of(r.getLong("stop")):t.road.length==0?null:BlockPos.of(t.road[t.road.length-1]);t.originalStop=r.contains("originalStop")?BlockPos.of(r.getLong("originalStop")):t.stop;
-            if(r.hasUUID("vehicle"))t.vehicle=r.getUUID("vehicle");if(r.hasUUID("driver"))t.driver=r.getUUID("driver");t.originalDriver=r.hasUUID("originalDriver")?r.getUUID("originalDriver"):t.driver;if(r.contains("reason"))t.reason=r.getString("reason");loads.add(t);}
+            if(r.hasUUID("vehicle"))t.vehicle=r.getUUID("vehicle");if(r.hasUUID("driver"))t.driver=r.getUUID("driver");t.originalDriver=r.hasUUID("originalDriver")?r.getUUID("originalDriver"):t.driver;if(r.contains("reason"))t.reason=r.getString("reason");if(r.contains("commodity"))t.commodity=CivicCommodity.byId(r.getString("commodity"));loads.add(t);}
     }
 }
