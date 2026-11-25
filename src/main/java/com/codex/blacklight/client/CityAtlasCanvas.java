@@ -39,6 +39,91 @@ final class CityAtlasCanvas {
     private final List<Pin> pins=new ArrayList<>();
     private CityFrontView.Marker inspectedPlace;
     private BlockPos street;
+    private int hoveredDistrictId;
+    private int selectedDistrictId;
+
+    public record DistrictSummary(int districtId, int residents, int hungry, int shelters, int rations,
+                                  int maxZone, int wards, int infected, int guards, long freshestAgeSec, boolean observed) {}
+
+    public static DistrictSummary summarizeDistrict(CityFrontView board, int districtId) {
+        var atlas = board.theater().atlas();
+        int residents = 0, hungry = 0, shelters = 0, rations = 0, guards = 0, infected = 0, maxZone = -1, wards = 0;
+        long latest = -1;
+        boolean observed = false;
+        for (var c : atlas.cells()) {
+            if (!cellTouchesDistrict(c.x(), c.z(), districtId)) continue;
+            observed = true;
+            residents += c.residents();
+            hungry += c.hungry();
+            shelters += c.shelters();
+            if (c.rations() >= 0) rations += c.rations();
+            guards += c.guards() + c.soldiers();
+            if (c.zone() > maxZone) maxZone = c.zone();
+            if (c.zone() >= 0) infected += c.infected();
+            wards |= c.wards();
+            latest = Math.max(latest, c.time());
+        }
+        long ageSec = latest < 0 ? -1 : Math.max(0, (atlas.clock() - latest) / 20);
+        return new DistrictSummary(districtId, residents, hungry, shelters, rations, maxZone, wards, infected, guards, ageSec, observed);
+    }
+
+    private static boolean cellTouchesDistrict(int cx, int cz, int districtId) {
+        int baseX = cx * 256, baseZ = cz * 256;
+        int[][] samples = {{128, 128}, {64, 64}, {192, 64}, {64, 192}, {192, 192}};
+        for (int[] s : samples) {
+            var g = com.codex.blacklight.city.FutianDistricts.at(baseX + s[0], baseZ + s[1]);
+            if (g != null && g.id() == districtId) return true;
+        }
+        return false;
+    }
+
+    int activeDistrictId() {
+        if (hoveredDistrictId > 0) return hoveredDistrictId;
+        if (selectedDistrictId > 0) return selectedDistrictId;
+        var at = street != null ? street : sectorCenter();
+        var geo = com.codex.blacklight.city.FutianDistricts.at(at);
+        return geo != null ? geo.id() : 0;
+    }
+
+    int drawDistrictCard(GuiGraphics g, Font f, int x, int y, int w, CityFrontView board) {
+        if (!board.theater().atlas().futian() || w < 90) return y;
+        int id = activeDistrictId();
+        var d = com.codex.blacklight.city.FutianDistricts.byId(id);
+        if (d == null) return y;
+        var s = summarizeDistrict(board, id);
+        int cellW = (w - 3) / 2, cellH = 22;
+        g.fill(x, y, x + w, y + 13, 0xff20343a);
+        g.fill(x, y, x + 2, y + 13, d.tint());
+        clipped(g, f, com.codex.blacklight.city.FutianDistricts.name(d).getString() + " · "
+                + com.codex.blacklight.city.FutianDistricts.roleName(d.role()).getString(), x + 5, y + 3, w - 8, INK);
+        y += 14;
+        String[] titles = {txt("card_civic").getString(), txt("card_cordon").getString(), txt("card_supply").getString(), txt("card_alert").getString()};
+        String zoneText = s.maxZone() < 0 ? "?" : txt("risk_short" + s.maxZone()).getString();
+        String[] vals = {
+                s.observed() ? s.residents() + (s.hungry() > 0 ? " / !" + s.hungry() : "") : "—",
+                s.observed() ? zoneText + ((s.wards() & 2) != 0 ? " · #" : "") : "—",
+                s.observed() ? String.valueOf(s.rations()) : "—",
+                s.observed() ? s.infected() + " · " + (s.freshestAgeSec() < 0 ? "?" : s.freshestAgeSec() + "s") : "—"
+        };
+        int[] accents = {JADE, s.maxZone() >= 2 ? 0xffeb8077 : s.maxZone() == 1 ? AMBER : JADE, s.hungry() > 0 ? AMBER : 0xff8dd2bf, s.infected() > 0 ? 0xfff18b80 : MUTED};
+        for (int i = 0; i < 4; i++) {
+            int cx = x + (i % 2) * (cellW + 3), cy = y + (i / 2) * (cellH + 2);
+            g.fill(cx, cy, cx + cellW, cy + cellH, 0xee162428);
+            g.fill(cx, cy, cx + 2, cy + cellH, accents[i]);
+            clipped(g, f, titles[i], cx + 5, cy + 2, cellW - 7, MUTED);
+            clipped(g, f, vals[i], cx + 5, cy + 12, cellW - 7, accents[i]);
+        }
+        return y + cellH * 2 + 7;
+    }
+
+    void drawFloatingCard(GuiGraphics g, Font f, int x, int y, int w, CityFrontView board) {
+        if (!board.theater().atlas().futian() || w < 120) return;
+        int id = activeDistrictId();
+        if (id <= 0) return;
+        g.fill(x - 3, y - 3, x + w + 3, y + 63, 0xe8111b20);
+        g.renderOutline(x - 3, y - 3, w + 6, 66, 0xff5a7f82);
+        drawDistrictCard(g, f, x, y, w, board);
+    }
     CityFrontView.Marker inspectedPlace(){return inspectedPlace;}
     BlockPos street(){return inspectedPlace!=null?inspectedPlace.pos():street;}
     boolean inspectPlace(double x,double y){if(depth!=2||choosing()||!inPlot(x,y))return false;for(var pin:pins)if(Math.abs(x-pin.x)<=pin.size/2+1&&Math.abs(y-pin.y)<=pin.size/2+1){inspectedPlace=pin.mark;return true;}return false;}
@@ -73,6 +158,8 @@ final class CityAtlasCanvas {
     boolean click(double x,double y){
         if(choosing()||scale<=0||!inPlot(x,y)||x<px(minX)||y<pz(minZ)||x>=px(mapW)||y>=pz(mapH))return false;
         inspectedPlace=null;street=new BlockPos(west+(int)Math.floor((x-left)/scale),64,north+(int)Math.floor((y-top)/scale));
+        var clickedGeo=com.codex.blacklight.city.FutianDistricts.at(street);
+        if(clickedGeo!=null)selectedDistrictId=clickedGeo.id();
         sectorX=Math.floorDiv(street.getX(),256);
         sectorZ=Math.floorDiv(street.getZ(),256);depth=Math.min(2,depth+1);fit();return true;
     }
@@ -159,6 +246,7 @@ final class CityAtlasCanvas {
                 float lScale=depth==0?(mapPxW<220?0.54f:0.70f):0.85f;
                 var hovered=inPlot(mouseX,mouseY)?com.codex.blacklight.city.FutianDistricts.at(
                         west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
+                hoveredDistrictId=hovered==null?0:hovered.id();
                 var placed=new java.util.ArrayList<int[]>();
                 int ph=Math.max(7,Math.round(f.lineHeight*lScale)+2);
                 for(var d:com.codex.blacklight.city.FutianDistricts.all()){

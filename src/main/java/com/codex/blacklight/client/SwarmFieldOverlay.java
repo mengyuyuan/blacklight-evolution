@@ -91,6 +91,8 @@ final class SwarmFieldOverlay {
                 boolean chosen = selected.test(member);
                 var body = bodyBounds(member.entityId(), x, y);
                 unitMark(g, x, Math.min(viewport.bottom() - 6, body.bottom() - 3), chosen);
+                drawCommandAura(g, member, chosen, viewport);
+                drawUnitRoute(g, member, x, y, chosen, viewport);
                 occupied.add(body);
                 Cluster nearest = null;
                 int distance = 12 * 12;
@@ -106,6 +108,14 @@ final class SwarmFieldOverlay {
                 int x = Math.round(mark.point.x()), y = Math.round(mark.point.y());
                 if (!viewport.containsPoint(x, y)) continue;
                 commandMark(g, mark, x, y);
+                if ("attack".equals(mark.order)) {
+                    String age = String.format(java.util.Locale.ROOT, "%.1fs", Math.max(0F, mark.age / 20F));
+                    int aw = font.width(age) + 4;
+                    if (viewport.containsPoint(x + 9, y - 10)) {
+                        g.fill(x + 8, y - 11, x + 8 + aw, y - 1, 0xCC281116);
+                        g.drawString(font, age, x + 10, y - 10, 0xFFFFB2A8, false);
+                    }
+                }
                 occupied.add(new ScreenRectangle(x - 10, y - 8, 21, 17));
             }
             if (waypointTrail.size() >= 2 && lastEye != null) {
@@ -165,6 +175,58 @@ final class SwarmFieldOverlay {
             }
         }
         return new ScreenRectangle(left - 1, top - 1, right - left + 3, bottom - top + 3);
+    }
+
+    private void drawUnitRoute(GuiGraphics g, Member member, int sx, int sy, boolean chosen, ScreenRectangle viewport) {
+        if (lastEye == null || member.destination() == null) return;
+        var dest = member.destination().getBottomCenter();
+        var end = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                dest.x, dest.y, dest.z, screenWidth, screenHeight);
+        if (!end.onScreen()) return;
+        int ex = Math.round(end.x()), ey = Math.round(end.y());
+        double dist = Math.hypot(ex - sx, ey - sy);
+        if (dist < 10) return;
+        int color = chosen ? (0xAA000000 | SELECTED) : (0x66000000 | SwarmHudVisuals.groupColor(member.group()) & 0x00FFFFFF);
+        int steps = Math.clamp((int) (dist / 7), 2, 24);
+        for (int s = 1; s < steps; s++) {
+            int px = sx + (ex - sx) * s / steps;
+            int py = sy + (ey - sy) * s / steps;
+            if (viewport.containsPoint(px, py)) g.fill(px, py, px + 2, py + 2, color);
+        }
+        if (viewport.containsPoint(ex, ey)) {
+            g.fill(ex - 2, ey - 1, ex + 2, ey + 2, color);
+        }
+    }
+
+    private void drawCommandAura(GuiGraphics g, Member member, boolean chosen, ScreenRectangle viewport) {
+        if (lastEye == null) return;
+        var level = Minecraft.getInstance().level;
+        if (level == null) return;
+        var unit = level.getEntity(member.entityId());
+        boolean commander = unit instanceof com.codex.blacklight.entity.ChoirMind choir && choir.arbiter()
+                || unit instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved();
+        if (!commander) return;
+        var center = unit.getPosition(partialTick);
+        double radius = 16.0;
+        int segments = 16;
+        int ink = chosen ? 0xBBFFD18B : 0x77E85D60;
+        int[] prev = null;
+        int[] first = null;
+        for (int i = 0; i <= segments; i++) {
+            double ang = (Math.PI * 2.0 * i) / segments;
+            var p = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
+                    center.x + Math.cos(ang) * radius, center.y + 0.15, center.z + Math.sin(ang) * radius,
+                    screenWidth, screenHeight);
+            int[] cur = p.onScreen() ? new int[]{Math.round(p.x()), Math.round(p.y())} : null;
+            if (i == 0) first = cur;
+            int[] target = i == segments ? first : cur;
+            if (prev != null && target != null) {
+                int mx = (prev[0] + target[0]) / 2, my = (prev[1] + target[1]) / 2;
+                if (viewport.containsPoint(prev[0], prev[1])) g.fill(prev[0], prev[1], prev[0] + 2, prev[1] + 2, ink);
+                if (viewport.containsPoint(mx, my)) g.fill(mx, my, mx + 1, my + 1, ink);
+            }
+            prev = target;
+        }
     }
 
     private static void unitMark(GuiGraphics g, int x, int y, boolean chosen) {

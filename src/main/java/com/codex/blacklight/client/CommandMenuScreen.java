@@ -154,6 +154,16 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                     g.drawString(font,line,textX,yy,active?0xffd4c6b9:0xff99908b,false);yy+=font.lineHeight+1;
                 }
                 if(active){
+                    if(!key.isUnbound()){
+                        String cap="["+key.getTranslatedKeyMessage().getString()+"]";
+                        int cw=font.width(cap)+4;
+                        if(cw<w-28){
+                            int kx=x+w-cw-5,ky=y+6;
+                            g.fill(kx,ky,kx+cw,ky+11,0xcc14191d);
+                            g.renderOutline(kx,ky,cw,11,accent);
+                            g.drawString(font,cap,kx+2,ky+1,accent,false);
+                        }
+                    }
                     int sx=x+w-11,sy=y+h-11;
                     g.fill(sx,sy,sx+5,sy+1,accent);g.fill(sx+4,sy-3,sx+5,sy+2,accent);
                 }else{g.renderOutline(x+w-14,y+9,8,6,ink);g.renderOutline(x+w-12,y+5,4,5,ink);}

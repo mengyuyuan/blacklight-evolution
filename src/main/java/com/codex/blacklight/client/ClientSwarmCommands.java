@@ -45,6 +45,7 @@ public final class ClientSwarmCommands {
     private static int requestedFocus=-1, markedTarget=-1, markUntil;
     private static List<Integer> responders=List.of();
     private static boolean chooseSquad;
+    private static SwarmStatePayload lastState;
 
     private ClientSwarmCommands() {}
     public static void sandbox(com.codex.blacklight.network.SandboxBoard b){
@@ -81,6 +82,7 @@ public final class ClientSwarmCommands {
         if (lastLevel != mc.level) {
             group = 1;chooseSquad=false;
             requestedFocus=markedTarget=-1;responders=List.of();
+            lastState=null;
             lastLevel = mc.level;
         }
         while (PANEL.consumeClick()) {
@@ -121,6 +123,7 @@ public final class ClientSwarmCommands {
     }
 
     public static void accept(SwarmStatePayload payload) {
+        lastState = payload;
         if(chooseSquad){
             chooseSquad=false;
             var player=Minecraft.getInstance().player;
@@ -150,6 +153,7 @@ public final class ClientSwarmCommands {
 
     static List<Integer> responders(int tick){return tick<markUntil?responders:List.of();}
     static int markedTarget(){return markedTarget;}
+    static SwarmStatePayload lastState(){return lastState;}
 
     public static void acceptReserve(SwarmCampaignStatePayload payload) {
         if (Minecraft.getInstance().screen instanceof SwarmCommandScreen screen) screen.updateReserve(payload);

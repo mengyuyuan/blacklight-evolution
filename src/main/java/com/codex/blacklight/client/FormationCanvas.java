@@ -187,8 +187,10 @@ final class FormationCanvas {
             int sw=Math.min(79,width/2);
             CommandArt.vehicle(g,h.kind(),x+2,y+1,sw,color);
             int xx=x+sw+5;
-            clipped(g,font,"#"+String.format(Locale.ROOT,"%03d",h.serial()+1),xx,y+6,width-sw-8,INK);
-            clipped(g,font,model(h.kind()),xx,y+21,width-sw-8,color);
+            clipped(g,font,"#"+String.format(Locale.ROOT,"%03d",h.serial()+1),xx,y+4,width-sw-8,INK);
+            clipped(g,font,model(h.kind()),xx,y+15,width-sw-8,color);
+            String dmgKey=h.state()==FormationBook.Station.LOST?"hull_status_lost":h.hp()<0?"hull_status_unknown":h.hp()*4<=h.max()?"hull_status_crit":h.hp()<h.max()?"hull_status_dmg":"hull_status_ready";
+            clipped(g,font,txt(dmgKey).getString(),xx,y+26,width-sw-8,color);
             if(h.max()>0)meter(g,x+3,y+38,width-6,h.hp(),h.max(),color);
             return y+49;
         }

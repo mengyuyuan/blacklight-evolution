@@ -717,12 +717,16 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 int py = y0 + (y1 - y0) * s / steps;
                 g.fill(px, py, px + 1, py + 1, 0xBB8CE5C4);
             }
+            double dxLine = x1 - x0, dyLine = y1 - y0, lenLine = Math.max(1.0, Math.hypot(dxLine, dyLine));
+            double nx = -dyLine / lenLine, ny = dxLine / lenLine;
             for (int i = 0; i < dots; i++) {
                 double t = dots == 1 ? 0.5 : i / (double) (dots - 1);
-                int px = (int) Math.round(x0 + (x1 - x0) * t);
-                int py = (int) Math.round(y0 + (y1 - y0) * t);
+                int px = (int) Math.round(x0 + dxLine * t);
+                int py = (int) Math.round(y0 + dyLine * t);
                 g.fill(px - 2, py - 2, px + 3, py + 3, 0xEE182B27);
                 g.fill(px - 1, py - 1, px + 2, py + 2, 0xFFFFD18B);
+                int fx = (int) Math.round(px + nx * 6), fy = (int) Math.round(py + ny * 6);
+                g.fill(fx, fy, fx + 2, fy + 2, 0xDDFF8C7A);
             }
         }
         if (hurtAlertTicks > 0) {

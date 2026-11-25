@@ -2740,5 +2740,21 @@
   "message.blacklight.swarm.waypoint_queued": "已为 %s 名成员追加路径点。",
   "message.blacklight.swarm.waypoint_full": "路径点队列已满（最多 %s 个）。",
   "street.blacklight.memory_briefing": "截获军官战区记忆 [%1$s] · 辖区 %2$s 处驻地，%3$s 处受袭/失守，%4$s 处缺粮。",
-  "street.blacklight.memory_contact": "最近无线电接敌点：%1$s · 按 [%2$s] 打开军队指挥台"
+  "street.blacklight.memory_contact": "最近无线电接敌点：%1$s · 按 [%2$s] 打开军队指挥台",
+  "hud.blacklight.tac_focus": "集火",
+  "hud.blacklight.tac_recall": "召回",
+  "hud.blacklight.tac_next": "切队",
+  "hud.blacklight.tac_mind": "巢群",
+  "hud.blacklight.tac_army": "司令部",
+  "hud.blacklight.tac_atlas": "态势",
+  "hud.blacklight.tac_alert": "跳警报",
+  "desk.blacklight.card_civic": "民生",
+  "desk.blacklight.card_cordon": "封控",
+  "desk.blacklight.card_supply": "粮运",
+  "desk.blacklight.card_alert": "警情",
+  "desk.blacklight.hull_status_ready": "战备完好",
+  "desk.blacklight.hull_status_dmg": "轻中度战损",
+  "desk.blacklight.hull_status_crit": "重创危急",
+  "desk.blacklight.hull_status_lost": "已损毁",
+  "desk.blacklight.hull_status_unknown": "待核实"
 }

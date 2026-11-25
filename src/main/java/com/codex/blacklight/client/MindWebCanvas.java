@@ -88,20 +88,20 @@ final class MindWebCanvas {
         var focus=selected(web);g.enableScissor(x,y,x+w,y+h);
         try{
             int pulse=(int)(net.minecraft.client.Minecraft.getInstance().level==null?0:
-                    net.minecraft.client.Minecraft.getInstance().level.getGameTime()%32);
-            g.fillGradient(x,y,x+w,stripY,0xff11191b,0xff21191b);
-            g.fill(x,y+1,x+w,stripY,0x26141419);
+                    net.minecraft.client.Minecraft.getInstance().level.getGameTime()%48);
+            g.fillGradient(x,y,x+w,stripY,0xff170a10,0xff28111b);
+            g.fill(x,y+1,x+w,stripY,0x281e0a12);
             int grid=24;
-            for(int gx=x+((pulse/8)%grid);gx<x+w;gx+=grid)g.vLine(gx,y+27,stripY,0x243b7771);
-            for(int gy=y+30+((pulse/8)%grid);gy<stripY;gy+=grid)g.hLine(x+2,x+w-3,gy,0x243b7771);
+            for(int gx=x+((pulse/6)%grid);gx<x+w;gx+=grid)g.vLine(gx,y+27,stripY,0x2498364a);
+            for(int gy=y+30+((pulse/6)%grid);gy<stripY;gy+=grid)g.hLine(x+2,x+w-3,gy,0x2498364a);
             for(int corner=0;corner<4;corner++){
                 int cx=corner%2==0?x+4:x+w-5,cy=corner<2?y+28:stripY-3;
-                g.fill(cx,cy,cx+(corner%2==0?7:-7),cy+1,0xff68918a);
-                g.fill(cx,cy,cx+1,cy+(corner<2?6:-6),0xff68918a);
+                g.fill(cx,cy,cx+(corner%2==0?8:-8),cy+1,0xffcf5562);
+                g.fill(cx,cy,cx+1,cy+(corner<2?7:-7),0xffcf5562);
             }
             for(int i=0;i<7;i++){
                 int cx=x+w/2+(int)(Math.sin((i+pulse*.08)*1.4)*w*.31),cy=y+35+i*Math.max(4,(stripY-y-55)/7);
-                g.fill(cx,cy,cx+2,cy+2,i==pulse/5%7?0xffa25452:0x555e4142);
+                g.fill(cx,cy,cx+2,cy+2,i==pulse/7%7?0xffe86066:0x66783440);
             }
             g.fill(x,y,x+w,y+25,0x8e160f15);
             var count=web.strength();int columns=count.owned()<0?1:3;
@@ -124,6 +124,11 @@ final class MindWebCanvas {
             for(var s:strands){
                 int ink=s.edge.equals(under)?0xffffefe0:color(s.edge.tie());
                 for(int i=1;i<s.path.length;i++)if(s.edge.tie()!=MindWeb.Tie.SIGNAL||i%3!=0)line(g,s.path[i-1],s.path[i],ink);
+                if(s.path.length>2){
+                    int sparkIdx=Math.floorMod((pulse/2)+Math.abs(s.edge.to().hashCode())%s.path.length,s.path.length);
+                    var sp=s.path[sparkIdx];
+                    g.fill(sp.x-1,sp.y-1,sp.x+2,sp.y+2,s.edge.equals(under)?0xffffffff:0xffffd9a8);
+                }
                 var a=s.path[6];var b=s.path[7];double angle=Math.atan2(b.y-a.y,b.x-a.x);
                 for(double off:new double[]{.62,-.62})line(g,b,new Point(b.x-(int)(6*Math.cos(angle+off)),b.y-(int)(6*Math.sin(angle+off))),ink);
                 if(strands.size()==1&&Math.abs(s.path[12].x-s.path[0].x)>75){

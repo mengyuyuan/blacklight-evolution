@@ -2740,5 +2740,21 @@
   "message.blacklight.swarm.waypoint_queued": "Queued waypoint for %s unit(s).",
   "message.blacklight.swarm.waypoint_full": "Waypoint queue full (max %s stops).",
   "street.blacklight.memory_briefing": "Captured officer memory [%1$s] · %2$s post(s), %3$s contested, %4$s low on rations.",
-  "street.blacklight.memory_contact": "Last radio contact: %1$s · Press [%2$s] to open Army Desk"
+  "street.blacklight.memory_contact": "Last radio contact: %1$s · Press [%2$s] to open Army Desk",
+  "hud.blacklight.tac_focus": "Focus",
+  "hud.blacklight.tac_recall": "Recall",
+  "hud.blacklight.tac_next": "Squad",
+  "hud.blacklight.tac_mind": "Hive",
+  "hud.blacklight.tac_army": "HQ",
+  "hud.blacklight.tac_atlas": "Atlas",
+  "hud.blacklight.tac_alert": "Alert",
+  "desk.blacklight.card_civic": "Civic",
+  "desk.blacklight.card_cordon": "Cordon",
+  "desk.blacklight.card_supply": "Supply",
+  "desk.blacklight.card_alert": "Alert",
+  "desk.blacklight.hull_status_ready": "Combat ready",
+  "desk.blacklight.hull_status_dmg": "Damaged",
+  "desk.blacklight.hull_status_crit": "Critical",
+  "desk.blacklight.hull_status_lost": "Destroyed",
+  "desk.blacklight.hull_status_unknown": "Unverified"
 }

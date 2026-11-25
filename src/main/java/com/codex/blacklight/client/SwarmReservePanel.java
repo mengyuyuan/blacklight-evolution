@@ -341,6 +341,15 @@ final class SwarmReservePanel {
         refresh.run();
     }
 
+    static int armySidebarWidth(int inner) { return Math.clamp(inner * 28 / 100, 115, 198); }
+
+    static double armyViewportShare(int screenWidth) {
+        int panelW = Math.min(780, screenWidth - 8);
+        int inner = Math.max(1, panelW - 20);
+        int sb = armySidebarWidth(inner);
+        return (inner - sb - 8) / (double) inner;
+    }
+
     void layout(int screenWidth, int screenHeight, SwarmStatePayload roster) {
         for (var button : controls.values()){button.active = button.visible = false;SwarmHudVisuals.organic(button,desk==Desk.HIVE);}
         if (!isOpen()) return;
@@ -348,7 +357,7 @@ final class SwarmReservePanel {
             width=Math.min(780,screenWidth-8);height=Math.min(460,screenHeight-8);
             left=(screenWidth-width)/2;top=(screenHeight-height)/2;
             int inner=width-20;
-            sidebar=Math.clamp(inner*2/5,115,206);
+            sidebar=desk==Desk.ARMY?armySidebarWidth(inner):Math.clamp(inner*2/5,115,206);
             int split=inner-sidebar-8;
             boolean full=wideAtlas&&sheet==Sheet.ATLAS;cityMap.bounds(left+10,top+51,full?inner:split,mapHeight());
             place("back",inner-50,5,50,true);
@@ -584,7 +593,10 @@ final class SwarmReservePanel {
             else if(atlasPage())atlasCanvas.draw(g,font,x,top+51,wideAtlas&&sheet==Sheet.ATLAS?inner:inner-sidebar-8,mapHeight(),view,mouseX,mouseY,sheet==Sheet.SOCIETY);
             else cityMap.draw(g,font,h);
             int right=x+inner-sidebar;
-            if(wideAtlas&&sheet==Sheet.ATLAS)return;
+            if(wideAtlas&&sheet==Sheet.ATLAS){
+                atlasCanvas.drawFloatingCard(g,font,x+6,top+height-92,Math.min(224,inner-12),view);
+                return;
+            }
             var m=cityMap.selected();
             var title=m==null?label("city_no_sites"):m.occupied()?label("city_occupied",CityOperationsMap.name(m.kind())):CityOperationsMap.name(m.kind());
             CommandDesk.title(g,font,right,top+51,sidebar,sheet==Sheet.WINGS?joint.title(view.theater()):atlasPage()?atlasCanvas.title():title,branch!=null?branch.accent:m==null?CommandDesk.INK:CityOperationsMap.color(m.kind()));
@@ -685,7 +697,9 @@ final class SwarmReservePanel {
                     atlasCanvas.daily(view.theater().atlas(),row,graph);}
             }
             else if(sheet==Sheet.LEGEND){for(int i=0;i<PlaceSign.values().length;i++){var sign=PlaceSign.values()[i];int xx=x+(i%2)*(sidebar/2),yy=y[0]+(i/2)*17;sign.draw(g,xx,yy,14);CommandDesk.clipped(g,font,sign.label(),xx+17,yy+3,sidebar/2-20,ink);}y[0]+=90;atlasCanvas.legend(view,row);}
-            else if(sheet==Sheet.ATLAS){var visual=atlasRecords?null:new SurveyDisplay(g,font,x+1,y[0],sidebar-5);atlasCanvas.details(view,row,(red,count,lo,hi,scale)->{
+            else if(sheet==Sheet.ATLAS){
+                y[0]=atlasCanvas.drawDistrictCard(g,font,x+2,y[0],sidebar-6,view);
+                var visual=atlasRecords?null:new SurveyDisplay(g,font,x+1,y[0],sidebar-5);atlasCanvas.details(view,row,(red,count,lo,hi,scale)->{
                 int startX=x+5,room=sidebar-12,accent=red?0xfff1a095:0xff96d6c2;
                 String actual=CommandDesk.txt(red?"infected_count":"resident_count",count).getString(),estimate=lo+"–"+hi;
                 CommandDesk.clipped(g,font,actual,startX,y[0],room-font.width(estimate)-5,ink);
