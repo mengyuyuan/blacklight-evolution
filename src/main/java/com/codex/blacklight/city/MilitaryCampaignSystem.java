@@ -460,7 +460,7 @@ public final class MilitaryCampaignSystem {
             soldier.getLookControl().setLookAt(destination.x,destination.y,destination.z,30,30);
             if(op.phase==Phase.ADVANCE&&op.kind==Kind.HIVE&&level.getEntity(op.entity) instanceof BlacklightHive hive&&soldier.validTarget(hive)){soldier.setTarget(hive);return;}
             if(op.phase==Phase.ADVANCE&&soldier.distanceToSqr(destination)<28*28&&soldier.fireAtCampaignCore(op.target)){soldier.getNavigation().stop();return;}
-            if(++ticks%20==0){if(route.isEmpty()||ticks%100==0)route=CityMilitaryService.route(soldier,destination);CityMilitaryService.follow(soldier,route,.95);}
+            if(ticks++%20==0){if(route.isEmpty()||ticks%100==0)route=CityMilitaryService.route(soldier,destination);CityMilitaryService.follow(soldier,route,.95);}
         }
     }
 }
