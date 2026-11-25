@@ -46,9 +46,9 @@ final class TheaterAndDelegationMilestone5Test {
         var first = UUID.randomUUID();
         var second = UUID.randomUUID();
         assertTrue(army.appoint(front.leaf, TheaterArmy.Grade.BATTALION, first));
-        army.career.record(first, 100L, OfficerCareerLedger.Kind.APPOINTED, 3, front.leaf, new BlockPos(670, 64, 820), null, "");
-        army.career.record(first, 400L, OfficerCareerLedger.Kind.BATTLE, 3, front.leaf, new BlockPos(670, 64, 820), null, "contact:5");
-        army.career.record(first, 500L, OfficerCareerLedger.Kind.BATTLE, 3, front.leaf, new BlockPos(670, 64, 820), null, "throttled");
+        assertTrue(army.career.record(first, 100L, OfficerCareerLedger.Kind.APPOINTED, 3, front.leaf, new BlockPos(670, 64, 820), null, ""));
+        assertTrue(army.career.record(first, 400L, OfficerCareerLedger.Kind.BATTLE, 3, front.leaf, new BlockPos(670, 64, 820), null, "contact:5"));
+        assertFalse(army.career.record(first, 500L, OfficerCareerLedger.Kind.BATTLE, 3, front.leaf, new BlockPos(670, 64, 820), null, "throttled"));
         assertEquals(2, army.career.history(first).size(), "Consecutive battle entries within 2400t must throttle");
         army.career.record(first, 3000L, OfficerCareerLedger.Kind.KIA, 3, front.leaf, new BlockPos(680, 64, 830), null, "");
         army.lostOfficer(first);
@@ -133,9 +133,11 @@ final class TheaterAndDelegationMilestone5Test {
         var normalized = new TheaterView.Post(
                 UUID.randomUUID(), false, 0, -1, -1, 0, -1, 0,
                 0, "AUTO", List.of(), 0, 0, 512, 0, 0, 0, 0,
-                -1, 0, 0, false, null, 0, false, "", null);
+                -1, 0, 0, false, null, 0, false, "CORRUPTED_OVER_24_CHARACTER_STRATEGY_VALUE", "UNKNOWN_SUPPLY_TAG_OVER_24_CHARS");
         assertEquals("DEFEND_BASE", normalized.strategy());
         assertEquals("HEALTHY", normalized.supplyState());
+        assertEquals("DEFEND_BASE", TheaterStrategyPlanner.normalizePriority(""));
+        assertEquals("HEALTHY", TheaterStrategyPlanner.normalizeSupply(null));
 
         var view = new TheaterView(List.of(post, normalized), com.codex.blacklight.network.CensusAtlas.EMPTY,
                 List.of(), List.of(), TheaterView.Relief.NONE);

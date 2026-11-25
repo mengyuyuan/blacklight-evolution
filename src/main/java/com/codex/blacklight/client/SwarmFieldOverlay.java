@@ -254,7 +254,7 @@ final class SwarmFieldOverlay {
                 g.fill(ax, ay - 8, ax + 1, ay - 3, postColor);
                 g.fill(ax + 1, ay - 8, ax + 4, ay - 7, postColor);
             }
-            if (unit != null) {
+            if (unit != null && unit.isAlive()) {
                 var livePos = unit.getPosition(partialTick);
                 if (livePos.distanceToSqr(anchorCenter) > 4.0) {
                     var up = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,

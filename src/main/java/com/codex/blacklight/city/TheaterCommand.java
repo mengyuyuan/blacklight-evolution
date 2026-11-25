@@ -226,16 +226,19 @@ final class TheaterCommand {
         var assessment=TheaterStrategyPlanner.assess(new TheaterStrategyPlanner.Input(
                 p.watch,evalTroops,evalArmed,f.committed()>0?f.arms.ammunition():-1,depotStock,p.stock,p.hunger,p.waiting,
                 seen,convoyActive,seen>0&&seen>=Math.max(2,localCount),geo==null?null:geo.role()));
+        String prevStrategy=f.strategy,prevSupply=f.supplyState;
         f.strategy=assessment.priority().name();
         f.supplyState=assessment.supply().name();
+        boolean dirtied=!Objects.equals(prevStrategy,f.strategy)||!Objects.equals(prevSupply,f.supplyState);
         if(seen>0){
             var chief=senior(l,d,p);
             if(chief!=null){
                 var ctag=chief.getPersistentData().getCompound(POSTING);
-                army.career.record(chief.getUUID(),now,OfficerCareerLedger.Kind.BATTLE,
-                        ctag.contains("grade")?ctag.getInt("grade"):-1,f.leaf,p.box,null,"contact:"+seen);
+                if(army.career.record(chief.getUUID(),now,OfficerCareerLedger.Kind.BATTLE,
+                        ctag.contains("grade")?ctag.getInt("grade"):-1,f.leaf,p.box,null,"contact:"+seen))dirtied=true;
             }
         }
+        if(dirtied)d.setDirty();
         var policy=standingOrder(l,army,f,p.watch);
         if(policy==Policy.AUTO){
             if(wounded>0||p.waiting>0)policy=Policy.RELIEF;
@@ -410,13 +413,13 @@ final class TheaterCommand {
             var army=d.theaters.get(station.watch);
             var front=army==null?null:army.fronts.get(station.id);
             if(front==null)continue;
-            if(!"HEALTHY".equals(front.supplyState))strained++;
+            if(!"HEALTHY".equals(TheaterStrategyPlanner.normalizeSupply(front.supplyState)))strained++;
             double dist=station.box.distSqr(viewer.blockPosition());
             if(dist<bestDist){bestDist=dist;nearest=station;nearestFront=front;}
         }
         if(nearest==null||nearestFront==null)return;
-        String stratKey="screen.blacklight.swarm.reserve.strategy_"+(nearestFront.strategy==null?"defend_base":nearestFront.strategy.toLowerCase(Locale.ROOT));
-        String supKey="screen.blacklight.swarm.reserve.supply_"+(nearestFront.supplyState==null?"healthy":nearestFront.supplyState.toLowerCase(Locale.ROOT));
+        String stratKey="screen.blacklight.swarm.reserve.strategy_"+TheaterStrategyPlanner.normalizePriority(nearestFront.strategy).toLowerCase(Locale.ROOT);
+        String supKey="screen.blacklight.swarm.reserve.supply_"+TheaterStrategyPlanner.normalizeSupply(nearestFront.supplyState).toLowerCase(Locale.ROOT);
         viewer.sendSystemMessage(Component.translatable("crisis.blacklight.theater_posture",
                 nearest.watch?"BW":"ARMY",nearest.box.toShortString(),
                 Component.translatable(stratKey),Component.translatable(supKey),strained));

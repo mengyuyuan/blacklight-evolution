@@ -28,7 +28,7 @@ public final class OfficerCareerLedger {
 
     private final Map<UUID, List<Entry>> records = new LinkedHashMap<>();
 
-    public void record(
+    public boolean record(
             UUID officer,
             long time,
             Kind kind,
@@ -37,7 +37,7 @@ public final class OfficerCareerLedger {
             BlockPos post,
             UUID relatedOfficer,
             String note) {
-        if (officer == null || kind == null) return;
+        if (officer == null || kind == null) return false;
         var list = records.get(officer);
         if (list == null) {
             if (records.size() >= MAX_OFFICERS) {
@@ -55,14 +55,15 @@ public final class OfficerCareerLedger {
                     && Objects.equals(last.post, immutablePost)
                     && Objects.equals(last.relatedOfficer, relatedOfficer)
                     && (kind != Kind.BATTLE || Math.abs(time - last.time) < 2400)) {
-                return;
+                return false;
             }
             if (kind == Kind.BATTLE && last.kind == Kind.BATTLE && Math.abs(time - last.time) < 2400) {
-                return;
+                return false;
             }
         }
         if (list.size() >= MAX_ENTRIES) list.removeFirst();
         list.add(new Entry(time, kind, grade, leaf, immutablePost, relatedOfficer, safeNote));
+        return true;
     }
 
     public List<Entry> history(UUID officer) {

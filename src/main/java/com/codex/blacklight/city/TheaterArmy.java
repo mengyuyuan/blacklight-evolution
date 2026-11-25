@@ -221,8 +221,8 @@ final class TheaterArmy {
             f.built=r.getInt("built");
             f.fortBuilt=r.getInt("fortBuilt");
             f.wardPlan=Math.clamp(r.getInt("wardPlan"),0,2);
-            if(r.contains("strategy"))f.strategy=r.getString("strategy");
-            if(r.contains("supplyState"))f.supplyState=r.getString("supplyState");
+            if(r.contains("strategy"))f.strategy=TheaterStrategyPlanner.normalizePriority(r.getString("strategy"));
+            if(r.contains("supplyState"))f.supplyState=TheaterStrategyPlanner.normalizeSupply(r.getString("supplyState"));
             if(r.hasUUID("vehicle")&&r.hasUUID("fleet")){f.vehicle=r.getUUID("vehicle");f.fleet=r.getUUID("fleet");f.gun=CorpsStores.Asset.valueOf(r.getString("gun"));}
             if(r.contains("parked",Tag.TAG_COMPOUND))f.parked=r.getCompound("parked").copy();f.released=r.getBoolean("released");
             f.observed=r.getLong("seen");f.nextMuster=r.getLong("next");army.fronts.put(r.getUUID("post"),f);}

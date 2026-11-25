@@ -36,8 +36,8 @@ public record TheaterView(List<Post> posts,CensusAtlas atlas,List<Sector> polici
                          String strategy,String supplyState) {
         public Post {
             staffed=List.copyOf(staffed);
-            strategy=(strategy==null||strategy.isBlank())?"DEFEND_BASE":strategy;
-            supplyState=(supplyState==null||supplyState.isBlank())?"HEALTHY":supplyState;
+            strategy=com.codex.blacklight.city.TheaterStrategyPlanner.normalizePriority(strategy);
+            supplyState=com.codex.blacklight.city.TheaterStrategyPlanner.normalizeSupply(supplyState);
         }
         public Post(UUID id,boolean watch,int leaf,int living,int available,int forward,int lost,int barriers,
                     int grade,String policy,List<Integer> staffed,int armor,int ammunition,int establishment,int built,int workState,int workMode,int wardPlan,

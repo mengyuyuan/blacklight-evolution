@@ -173,8 +173,8 @@ final class CityAtlasCanvas {
     BlockPos scoutPoint(){return selectedTrace==null?null:selectedTrace.goal()!=null?selectedTrace.goal():selectedTrace.at();}
     private void clearSelection(){receiver=null;choosingFor=null;selectedTrace=null;inspectedPlace=null;street=null;}
     void back(){if(choosing()){locate(choosingFor);return;}clearSelection();depth=Math.max(0,depth-1);fit();}
-    void reset(){depth=0;clearSelection();fit();}
-    void locate(net.minecraft.core.BlockPos at){clearSelection();street=at;sectorX=Math.floorDiv(at.getX(),256);sectorZ=Math.floorDiv(at.getZ(),256);depth=2;fit();}
+    void reset(){depth=0;hoveredDistrictId=0;selectedDistrictId=0;clearSelection();fit();}
+    void locate(net.minecraft.core.BlockPos at){clearSelection();hoveredDistrictId=0;street=at;var geo=com.codex.blacklight.city.FutianDistricts.at(at);selectedDistrictId=geo==null?0:geo.id();sectorX=Math.floorDiv(at.getX(),256);sectorZ=Math.floorDiv(at.getZ(),256);depth=2;fit();}
     net.minecraft.core.BlockPos sectorCenter(){return depth==2?new net.minecraft.core.BlockPos(sectorX*256+128,64,sectorZ*256+128):null;}
     boolean selectedSector(net.minecraft.core.BlockPos at){return depth==2&&sectorX==Math.floorDiv(at.getX(),256)&&sectorZ==Math.floorDiv(at.getZ(),256);}
     List<CityFrontView.Marker> posts(CityFrontView board){
@@ -251,6 +251,7 @@ final class CityAtlasCanvas {
         left=(int)Math.round(vx+vw*.5-(cx-west)*scale);top=(int)Math.round(vy+vh*.5-(cz-north)*scale);
         g.fill(x,y,x+w,y+h,0xff1a292c);
         g.enableScissor(vx,vy,vx+vw,vy+vh);
+        if(!atlas.futian()||depth>1)hoveredDistrictId=0;
         if(atlas.futian()){g.blit(MAP,px(0),pz(0),px(FutianMap.WIDTH)-px(0),pz(FutianMap.DEPTH)-pz(0),0,0,FutianMap.WIDTH,FutianMap.DEPTH,FutianMap.WIDTH,FutianMap.DEPTH);
             g.fill(px(0),pz(FutianMap.DEPTH),px(maxX),pz(maxZ),0xff424e46);g.fill(px(332),pz(1300),px(568),pz(1785),0xff375a67);g.fill(px(0),pz(0),px(maxX),pz(maxZ),0x30080c10);}
         for(int iz=Math.floorDiv(minZ,256);iz<=Math.floorDiv(mapH-1,256);iz++)for(int ix=Math.floorDiv(minX,256);ix<=Math.floorDiv(mapW-1,256);ix++){
@@ -402,7 +403,7 @@ final class CityAtlasCanvas {
         g.disableScissor();
         var hovered=postAt(board,mouseX,mouseY);
         if(hovered==null&&inPlot(mouseX,mouseY))for(var pin:pins)if(Math.abs(mouseX-pin.x)<=pin.size/2+1&&Math.abs(mouseY-pin.y)<=pin.size/2+1){String s=pin.sign.label();int xx=Math.clamp(mouseX+8,x+3,x+w-3-f.width(s));g.fill(xx-2,mouseY-13,xx+f.width(s)+2,mouseY-2,GRAPHITE);g.drawString(f,s,xx,mouseY-12,INK,false);break;}
-        if(inspectedPlace!=null){var old=inspectedPlace;var live=board.markers().stream().filter(m->m.kind()==old.kind()&&(old.id()!=null?old.id().equals(m.id()):old.pos().equals(m.pos()))).findFirst().orElse(null);if(live==null)inspectedPlace=null;else{var sign=PlaceSign.of(board,live);String caption=sign.label()+"   "+live.pos().getX()+" : "+live.pos().getZ();int xx=vx+4,yy=vy+vh-18;g.fill(xx,yy,xx+Math.min(vw-7,22+f.width(caption)),yy+16,0xf01a2a2a);sign.draw(g,xx+2,yy+1,14);clipped(g,f,caption,xx+19,yy+4,vw-30,INK);}}
+        if(inspectedPlace!=null){var old=inspectedPlace;var live=board.markers().stream().filter(m->m.kind()==old.kind()&&(old.id()!=null?old.id().equals(m.id()):old.pos().equals(m.pos()))).findFirst().orElse(null);if(live==null)inspectedPlace=null;else{var sign=PlaceSign.of(board,live);String caption=sign.label()+"   "+live.pos().getX()+" : "+live.pos().getZ();var fbox=wideOverview&&atlas.futian()&&activeDistrictId()>0?floatingCardLayout(vx,vy,vw,vh,px(0),true):null;int xx=vx+4,yy=fbox!=null?Math.max(vy+2,fbox.y()-21):vy+vh-18;g.fill(xx,yy,xx+Math.min(vw-7,22+f.width(caption)),yy+16,0xf01a2a2a);sign.draw(g,xx+2,yy+1,14);clipped(g,f,caption,xx+19,yy+4,vw-30,INK);}}
         if(hovered!=null){
             var p=board.theater().posts().stream().filter(v->v.id().equals(hovered.id())).findFirst().orElse(null);
             String info=choosing()&&p!=null?txt("camp_preview",p.campCapacity()<0?"?":Math.max(0,p.campCapacity()-p.arrived()-p.travelling()),hovered.stock()<0?"?":hovered.stock()).getString():PlaceSign.of(board,hovered).label()+"  ›";

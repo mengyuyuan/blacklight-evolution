@@ -243,11 +243,12 @@ final class CivicFreight {
         var request=requests.get(Math.floorMod(turn,requests.size()));
         var target=district.known(request.getKey());
         var station=CrisisRelief.reception(target);
-        if(station==null)return true;
+        if(station==null){dispatchSupplemental(level,district,now);return true;}
         var donors=offices.entrySet().stream().filter(e->e.getValue().dispatch>0&&!e.getKey().equals(request.getKey())
                 &&loads.stream().noneMatch(t->t.source==e.getKey())).sorted(Comparator
                         .<Map.Entry<Long,Exchange>,Boolean>comparing(e->district.known(e.getKey()).community!=target.community)
                         .thenComparingDouble(e->district.known(e.getKey()).center.distSqr(target.center))).toList();
+        boolean booked=false;
         for(var donor:donors){
             var market=district.known(donor.getKey()).market;
             if(market==null)continue;
@@ -260,8 +261,11 @@ final class CivicFreight {
             long bill=book(donor.getKey(),request.getKey(),station,path,count,now,rig);
             if(level!=null&&level.dimension()==CrisisDistrict.SANDBOX&&(target.reported||target.aidRequested)&&target.relief.waybill==0&&target.relief.ending==0){
                 target.relief.waybill=bill;target.relief.supplier=market;
-            }break;
+            }
+            booked=true;
+            break;
         }
+        if(!booked)dispatchSupplemental(level,district,now);
         return true;
     }
     private void dispatchSupplemental(ServerLevel level,CrisisDistrict district,long now){

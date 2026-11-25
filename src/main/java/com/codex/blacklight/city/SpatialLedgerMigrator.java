@@ -211,7 +211,12 @@ public final class SpatialLedgerMigrator {
                 if (!hh.contains(k, Tag.TAG_INT_ARRAY)) continue;
                 int[] v = hh.getIntArray(k);
                 if (v.length == 5 && Arrays.stream(v).allMatch(n -> n >= 0)) {
-                    long cell = Long.parseLong(k);
+                    long cell;
+                    try {
+                        cell = Long.parseLong(k);
+                    } catch (NumberFormatException ignored) {
+                        continue;
+                    }
                     long sum = (long) v[0] + v[1] + v[2] + v[3] + v[4];
                     prePop += sum;
                     preRecords.add("household:" + cell + ":" + sum);

@@ -35,6 +35,18 @@ public final class TheaterStrategyPlanner {
 
     private TheaterStrategyPlanner() {}
 
+    public static String normalizePriority(String raw) {
+        if (raw == null || raw.isBlank()) return Priority.DEFEND_BASE.name();
+        for (var p : Priority.values()) if (p.name().equals(raw)) return p.name();
+        return Priority.DEFEND_BASE.name();
+    }
+
+    public static String normalizeSupply(String raw) {
+        if (raw == null || raw.isBlank()) return SupplyState.HEALTHY.name();
+        for (var s : SupplyState.values()) if (s.name().equals(raw)) return s.name();
+        return SupplyState.HEALTHY.name();
+    }
+
     public static int districtValue(FutianDistricts.Role role) {
         if (role == null) return 4;
         return switch (role) {

@@ -16,7 +16,10 @@ public final class DistrictZoneHud {
     private static DistrictZonePayload state;
     private DistrictZoneHud(){}
     public static void accept(DistrictZonePayload value){state=value;}
-    static int currentZone(){return state==null||!state.active()?-1:state.zone();}
+    static int currentZone(){
+        var mc=Minecraft.getInstance();
+        return state==null||!state.active()||mc.level==null||!state.dimension().equals(mc.level.dimension().location())?-1:state.zone();
+    }
     @SubscribeEvent public static void disconnected(ClientPlayerNetworkEvent.LoggingOut event){state=null;}
     @SubscribeEvent public static void render(RenderGuiEvent.Post event){
         var mc=Minecraft.getInstance();

@@ -61,9 +61,10 @@ final class SwarmStance {
         if ("stance_resume".equals(action)) {
             if ("off".equals(mode(tag)) || (SwarmController.tier(owner) == 0 && !"guard".equals(mode(tag)))) return false;
             if ("delegate".equals(mode(tag))) {
-                tag.remove("StancePaused");
                 var pos = SwarmDelegation.anchor(tag);
-                if (pos != null && !"campaign".equals(tag.getString("Order"))) SwarmController.setOrder(unit, "hold", pos, null);
+                if (pos == null || !SwarmDelegation.sameDimension(unit, tag) || !unit.level().hasChunkAt(pos)) return false;
+                tag.remove("StancePaused");
+                if (!"campaign".equals(tag.getString("Order"))) SwarmController.setOrder(unit, "hold", pos, null);
                 return true;
             }
         } else {
@@ -92,7 +93,7 @@ final class SwarmStance {
         }
     }
 
-    private static boolean sameDimension(Mob unit, CompoundTag tag) {
+    static boolean sameDimension(Mob unit, CompoundTag tag) {
         return unit.level().dimension().location().toString().equals(tag.getString("StanceDimension"));
     }
 
@@ -171,7 +172,8 @@ final class SwarmStance {
         if (!tag.contains("Stance") || tag.getBoolean("StancePaused")) return true;
         if ("delegate".equals(mode(tag))) {
             var post = SwarmDelegation.anchor(tag);
-            return post != null && !SwarmDelegation.exceedsLeash(post, unit.blockPosition(), target.blockPosition(), SwarmDelegation.leash(tag));
+            return post != null && SwarmDelegation.sameDimension(unit, tag)
+                    && !SwarmDelegation.exceedsLeash(post, unit.blockPosition(), target.blockPosition(), SwarmDelegation.leash(tag));
         }
         if (tag.getBoolean("StanceRetreat") || unit.getHealth() <= .30F * unit.getMaxHealth()) return false;
         var mode = mode(tag);

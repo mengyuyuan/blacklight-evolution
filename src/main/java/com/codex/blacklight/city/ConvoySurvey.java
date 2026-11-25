@@ -83,14 +83,17 @@ public final class ConvoySurvey {
                 .min(Comparator.comparingDouble(p->p.box.distSqr(point))).orElse(null);
         if(post==null)return false;
         var tag=officer.getPersistentData();
-        String key="BlacklightStakeStart";
-        if(!tag.contains(key,4)){
+        String key="BlacklightStakeStart",dimKey="BlacklightStakeDim";
+        String dim=level.dimension().location().toString();
+        if(!tag.contains(key,4)||!dim.equals(tag.getString(dimKey))){
             tag.putLong(key,point.asLong());
+            tag.putString(dimKey,dim);
             officer.displayClientMessage(Component.translatable("desk.blacklight.stake_first",point.getX(),point.getZ()),true);
             return true;
         }
         BlockPos start=BlockPos.of(tag.getLong(key));
         tag.remove(key);
+        tag.remove(dimKey);
         if(start.equals(point)||start.distSqr(point)>16*16){
             post.defenseStakeStart=null;post.defenseStakeEnd=null;data.setDirty();
             officer.displayClientMessage(Component.translatable("desk.blacklight.stake_cleared"),true);

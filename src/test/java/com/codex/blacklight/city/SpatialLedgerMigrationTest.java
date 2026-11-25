@@ -101,6 +101,8 @@ final class SpatialLedgerMigrationTest {
         var legacyTag = data.save(new CompoundTag(), null);
         legacyTag.remove(SpatialLedgerMigrator.VERSION_TAG);
         legacyTag.remove(SpatialLedgerMigrator.LEDGER_TAG);
+        // Corrupt/foreign non-numeric int[5] key inside cityHouseholds must never crash migration or load.
+        legacyTag.getCompound("cityHouseholds").putIntArray("not_a_chunk_key", new int[]{1, 2, 3, 4, 5});
 
         var migrated = MilitaryCampaignData.load(legacyTag, null);
         assertTrue(migrated.isDirty());

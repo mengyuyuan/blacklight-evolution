@@ -67,9 +67,9 @@ public final class ShipDamageControl {
                 return true;
             }
         }
-        // Repair missing structural blocks in a damaged (state==2) hull section using real OAK_PLANKS from post barrel.
+        // Repair missing structural blocks in damaged or closed-deck (state>=2) hull sections using real OAK_PLANKS from post barrel.
         for (int sec = 0; sec < 4; sec++) {
-            if (cond.sectionState(ship, sec) != 2) continue;
+            if (cond.sectionState(ship, sec) < 2) continue;
             var bin = DistrictOperations.box(level, post.box);
             if (bin == null) return false;
             int plankSlot = findItem(bin, Items.OAK_PLANKS);

@@ -413,7 +413,7 @@ final class CivicStreet {
         if(w.market!=null)sign(l,w.market,isOpen(l,w)?"open":"closed");
         if(w.cordon==null)return;
         var at=cordonAxis==Direction.Axis.X?w.cordon.east(2).south(3):w.cordon.east(3).south(2);
-        if(w.stage>=2&&!ownsBar&&l.isEmptyBlock(at)&&l.getBlockState(at.below()).isFaceSturdy(l,at.below(),Direction.UP)){
+        if(w.stage>=2&&!ownsBar&&l.isPositionEntityTicking(at)&&l.isEmptyBlock(at)&&l.getBlockState(at.below()).isFaceSturdy(l,at.below(),Direction.UP)){
             var gate=Blocks.ACACIA_FENCE_GATE.defaultBlockState();
             if(cordonAxis==Direction.Axis.X)gate=gate.setValue(net.minecraft.world.level.block.FenceGateBlock.FACING,Direction.EAST);
             ownsBar=l.setBlockAndUpdate(at,gate);
@@ -423,6 +423,7 @@ final class CivicStreet {
         sign(l,w.cordon,w.stage<2?"road_open":w.stage>=3?"supplies_only":"inspection");
     }
     private static void sign(ServerLevel l,BlockPos post,String key){
+        if(!l.hasChunkAt(post.north()))return;
         if(l.getBlockEntity(post.north()) instanceof SignBlockEntity sign){
             Component message=name(key);var text=sign.getFrontText();
             if(!text.getMessage(2,false).equals(message)){var changed=text.setMessage(2,message);sign.setText(changed,true);sign.setText(changed,false);}

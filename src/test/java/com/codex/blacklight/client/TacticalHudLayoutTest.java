@@ -86,6 +86,21 @@ final class TacticalHudLayoutTest {
         assertFalse(desktop.topAnchor());
         assertEquals(108, desktop.w());
         assertFalse(desktop.overlaps(640 / 2 - 120, 360 - 24, 640 / 2 + 91, 360), "must clear offhand and hotbar");
+
+        // Wide desktop (2560x1600@3x = 853x533, leftDockRoom=296): content-fitted width must not be prematurely capped to 194px.
+        var wideSwarm = TacticalCombatHud.layout(853, 533, true, false, false, 224, false);
+        assertFalse(wideSwarm.topAnchor());
+        assertEquals(224, wideSwarm.w());
+        assertFalse(wideSwarm.overlaps(853 / 2 - 120, 533 - 24, 853 / 2 + 91, 533));
+
+        // Combined swarm + officer overflow into two rows must stay strictly inside leftDockRoom / topRoom and clear all HUDs.
+        var twoRowDesktop = TacticalCombatHud.layout(853, 533, true, true, true, 260, true);
+        assertEquals(28, twoRowDesktop.h());
+        assertTrue(twoRowDesktop.w() <= 853 / 2 - 130);
+        var twoRowCompact = TacticalCombatHud.layout(480, 270, true, true, true, 260, true);
+        assertTrue(twoRowCompact.topAnchor());
+        assertEquals(26, twoRowCompact.h());
+        assertFalse(twoRowCompact.overlaps(480 / 2 - 91, 0, 480 / 2 + 91, 26), "compact two-row must clear boss bar");
     }
 
     @Test

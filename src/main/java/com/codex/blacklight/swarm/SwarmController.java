@@ -81,7 +81,13 @@ public final class SwarmController {
 
     public static String stanceOf(Mob unit) { return SwarmStance.mode(order(unit)); }
     public static boolean stancePaused(Mob unit) { return order(unit).getBoolean("StancePaused"); }
-    public static BlockPos stanceAnchor(Mob unit) { return SwarmStance.anchor(order(unit)); }
+    public static BlockPos stanceAnchor(Mob unit) {
+        var tag = order(unit);
+        if ("delegate".equals(SwarmStance.mode(tag))) {
+            return SwarmDelegation.sameDimension(unit, tag) ? SwarmDelegation.anchor(tag) : null;
+        }
+        return SwarmStance.sameDimension(unit, tag) ? SwarmStance.anchor(tag) : null;
+    }
 
     public static boolean active(ServerPlayer player) {
         return player.isAlive() && !player.isSpectator() && !player.isPassenger() && PrototypeModeSystem.isActive(player);

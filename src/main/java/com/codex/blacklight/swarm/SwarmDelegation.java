@@ -179,7 +179,7 @@ public final class SwarmDelegation {
         else tag.remove("DelegationCore");
     }
 
-    private static boolean sameDimension(Mob unit, CompoundTag tag) {
+    static boolean sameDimension(Mob unit, CompoundTag tag) {
         return unit.level().dimension().location().toString().equals(tag.getString("DelegationDim"));
     }
 
@@ -217,7 +217,9 @@ public final class SwarmDelegation {
                 SwarmController.setOrder(host, "attack", anchorPos, threat);
             }
         } else if (host.blockPosition().distSqr(anchorPos) > 6 * 6) {
-            SwarmController.setOrder(host, "move", anchorPos, null);
+            if (!"move".equals(tag.getString("Order")) || tag.getLong("Pos") != anchorPos.asLong() || host.getTarget() != null) {
+                SwarmController.setOrder(host, "move", anchorPos, null);
+            }
         } else if (!"hold".equals(tag.getString("Order")) || tag.getLong("Pos") != anchorPos.asLong()) {
             SwarmController.setOrder(host, "hold", anchorPos, null);
         }
@@ -307,7 +309,7 @@ public final class SwarmDelegation {
 
     static boolean permitsCommander(Mob host, LivingEntity target) {
         var hostTag = SwarmController.order(host);
-        if (!isDelegated(hostTag) || hostTag.getBoolean("StancePaused")) return false;
+        if (!isDelegated(hostTag) || hostTag.getBoolean("StancePaused") || !sameDimension(host, hostTag)) return false;
         var anchorPos = anchor(hostTag);
         int leashRadius = leash(hostTag);
         if (anchorPos == null || exceedsLeash(anchorPos, host.blockPosition(), target.blockPosition(), leashRadius)) return false;
@@ -318,7 +320,7 @@ public final class SwarmDelegation {
 
     static boolean permitsSubordinate(Mob host, Mob member, LivingEntity target) {
         var hostTag = SwarmController.order(host);
-        if (!isDelegated(hostTag) || hostTag.getBoolean("StancePaused")) return false;
+        if (!isDelegated(hostTag) || hostTag.getBoolean("StancePaused") || !sameDimension(host, hostTag) || !sameDimension(member, hostTag)) return false;
         var anchorPos = anchor(hostTag);
         int leashRadius = leash(hostTag);
         if (anchorPos == null || exceedsLeash(anchorPos, member.blockPosition(), target.blockPosition(), leashRadius)) return false;
