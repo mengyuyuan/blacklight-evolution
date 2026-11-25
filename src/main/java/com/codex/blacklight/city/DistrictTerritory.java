@@ -54,9 +54,10 @@ final class DistrictTerritory {
                             &&s.distanceToSqr(donor.box.getCenter())<=32*32)
                     .limit(Math.clamp(atHome-(civic?1:2),0,4)).toList();
             if(eligible.size()<(civic?1:2))continue;
-            int armedEligible=(int)eligible.stream().filter(MilitarySoldier::hasBattleAmmunition).count();
+            int firearmHolders=(int)eligible.stream().filter(s->s.getMainHandItem().getItem() instanceof com.codex.blacklight.firearms.FirearmItem).count();
+            int armedEligible=firearmHolders==0?eligible.size():(int)eligible.stream().filter(MilitarySoldier::hasBattleAmmunition).count();
             int donorStock=DistrictOperations.stock(store);
-            if(!TheaterStrategyPlanner.canLaunchCounterattack(donor.watch,eligible.size(),armedEligible,donorStock,donor.hunger,route==null?0:route.depotStock))continue;
+            if(!TheaterStrategyPlanner.canLaunchCounterattack(donor.watch,firearmHolders==0?eligible.size():firearmHolders,armedEligible,donorStock,donor.hunger,route==null?0:route.depotStock))continue;
             DistrictOperations.transfer(store,4,false);donor.stock=DistrictOperations.stock(store);
             t.source=donor.id;t.started=now;t.progress=0;eligible.forEach(s->t.party.add(s.getUUID()));
             d.report(Event.COUNTERATTACK,donor.box,p.box,t.party.size(),now);return;

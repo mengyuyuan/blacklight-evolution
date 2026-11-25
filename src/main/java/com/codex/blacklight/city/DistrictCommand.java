@@ -86,10 +86,11 @@ final class DistrictCommand {
             if(line.requestedPost==null && p.waiting>0)line.requestedPost=p.id;}
         var theater=d.theaters.get(p.watch);
         var front=theater==null?null:theater.fronts.get(p.id);
-        int armed=(int)local.stream().filter(MilitarySoldier::hasBattleAmmunition).count();
+        int firearmHolders=(int)local.stream().filter(s->s.getMainHandItem().getItem() instanceof com.codex.blacklight.firearms.FirearmItem).count();
+        int armed=firearmHolders==0?local.size():(int)local.stream().filter(MilitarySoldier::hasBattleAmmunition).count();
         var geo=FutianDistricts.at(p.box);
         var strategy=TheaterStrategyPlanner.assess(new TheaterStrategyPlanner.Input(
-                p.watch,local.size(),armed,front!=null&&front.committed()>0?front.arms.ammunition():-1,
+                p.watch,firearmHolders==0?local.size():firearmHolders,armed,front!=null&&front.committed()>0?front.arms.ammunition():-1,
                 line.depotStock,p.stock,p.hunger,p.waiting,threats.size(),convoy,
                 !threats.isEmpty()&&threats.size()>=local.size(),geo==null?null:geo.role()));
         boolean manual=theater!=null&&front!=null&&theater.policy(front,now)!=TheaterArmy.Policy.AUTO;

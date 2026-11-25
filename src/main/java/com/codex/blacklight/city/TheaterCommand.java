@@ -211,15 +211,20 @@ final class TheaterCommand {
         if(!l.isPositionEntityTicking(p.box))return Policy.AUTO;
         long now=l.getGameTime();f.observed=now;f.pressure=seen;
         var route=d.lineFor(p.id);
-        int localCount=0,armedCount=0;
+        int localCount=0,firearmCount=0,armedCount=0;
         for(var id:p.guards)if(!p.lost.contains(id)&&l.getEntity(id) instanceof MilitarySoldier s&&s.isAlive()&&s.distanceToSqr(p.box.getCenter())<=48*48){
-            localCount++;if(s.hasBattleAmmunition())armedCount++;
+            localCount++;
+            if(s.getMainHandItem().getItem() instanceof com.codex.blacklight.firearms.FirearmItem){
+                firearmCount++;if(s.hasBattleAmmunition())armedCount++;
+            }
         }
         boolean convoyActive=route!=null&&route.cargo>0&&!route.destroyed&&!route.paused;
         int depotStock=route==null?0:route.depotStock;
         var geo=FutianDistricts.at(p.box);
+        int evalTroops=firearmCount>0?firearmCount:localCount;
+        int evalArmed=firearmCount>0?armedCount:localCount;
         var assessment=TheaterStrategyPlanner.assess(new TheaterStrategyPlanner.Input(
-                p.watch,localCount,armedCount,f.committed()>0?f.arms.ammunition():-1,depotStock,p.stock,p.hunger,p.waiting,
+                p.watch,evalTroops,evalArmed,f.committed()>0?f.arms.ammunition():-1,depotStock,p.stock,p.hunger,p.waiting,
                 seen,convoyActive,seen>0&&seen>=Math.max(2,localCount),geo==null?null:geo.role()));
         f.strategy=assessment.priority().name();
         f.supplyState=assessment.supply().name();
