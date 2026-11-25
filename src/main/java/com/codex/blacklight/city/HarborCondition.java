@@ -65,6 +65,15 @@ public final class HarborCondition extends SavedData {
         for(int i=part*4;i<part*4+4;i++){int n=survey[ship][i];known&=n!=0;if(n>=2)state=2;if(n==3)failed++;}
         return failed>=2?3:state==2?2:known?1:0;
     }
+    int sectionState(int ship,int part){return section(Math.clamp(ship,0,1),Math.clamp(part,0,3));}
+    void repairSection(ServerLevel l,int ship,int part){
+        if(ship<0||ship>1||part<0||part>3||wreck[ship])return;
+        boolean changed=false;
+        for(int i=part*4;i<part*4+4;i++){
+            if(survey[ship][i]==2){survey[ship][i]=1;changed=true;}
+        }
+        if(changed){lastSeen[ship]=l.getGameTime();setDirty();}
+    }
     int report(int ship){
         int packed=(wreck[ship]?256:0)|(underway&&ship==0?512:0);
         for(int i=0;i<4;i++)packed|=section(ship,i)<<(2*i);

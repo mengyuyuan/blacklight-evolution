@@ -25,19 +25,27 @@ final class ServiceCompany {
         if(post.box.equals(HarborLayout.post(true))&&HarborCondition.unavailable(l,false)
                 ||post.box.equals(WingStation.ESCORT)&&HarborCondition.unavailable(l,true))return;
         if(!benches.isEmpty())relieve(l,MilitaryCampaignData.get(l),post);
+        var claimedFrames=new HashSet<UUID>();
         for(var entry:names.entrySet())if(!lost.contains(entry.getKey())&&l.getEntity(entry.getKey()) instanceof MilitarySoldier tech&&tech.tacticsAvailable()&&tech.getTarget()==null){
             var bench=benches.get(entry.getKey());if(bench!=null){if(!l.isPositionEntityTicking(bench)||!l.getBlockState(bench).is(entry.getValue()==Duty.LINE?Blocks.SMITHING_TABLE:Blocks.CARTOGRAPHY_TABLE))continue;
                 if(tech.distanceToSqr(bench.getCenter())>64){if(tech.distanceToSqr(bench.getCenter())<=48*48)tech.getNavigation().moveTo(bench.getX()+.5,bench.getY(),bench.getZ()+.5,.9);continue;}
                 if(entry.getValue()==Duty.STATION&&l.getBlockEntity(bench.east()) instanceof Container bin){for(var gun:l.getEntitiesOfClass(MilitaryVehicle.class,new AABB(bench).inflate(10),v->v.fieldEquipment().armed()&&v.playerOwner()==null&&!v.controlLocked()&&v.driveLoad()==0&&v.faction()==tech.faction()&&tech.hasLineOfSight(v))){String ammo=gun.fieldEquipment()==com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE?"autocannon_round":"tank_he_shell";int slot=find(bin,VehicleRegistry.item(ammo));if(slot>=0&&gun.inventory().addAmmunition(ammo,1)==1){bin.removeItem(slot,1);bin.setChanged();gun.syncVehicleState();break;}}}}
+            if(entry.getValue()==Duty.STATION&&("navy".equals(post.service)||"escort".equals(post.service))){
+                ShipDamageControl.attendMooredShip(l,post,tech);
+            }
             if(entry.getValue()==Duty.LINE){
-                var frames=new LinkedHashSet<>(post.aircraft.keySet());if(post.reliefPlane!=null)frames.add(post.reliefPlane);
+                var frames=new LinkedHashSet<>(post.aircraft.keySet());
+                if(post.reliefPlane!=null)frames.add(post.reliefPlane);
+                frames.addAll(post.extraReliefPlanes.values());
                 var planes=frames.stream().map(l::getEntity)
                     .filter(com.codex.blacklight.military.aircraft.WingAircraft.class::isInstance)
                     .map(com.codex.blacklight.military.aircraft.WingAircraft.class::cast)
                     .filter(p->p.isAlive()&&p.status().equals("berth"))
-                    .sorted(Comparator.comparingDouble(p->p.getHealth()/p.getMaxHealth())).toList();
-                if(planes.stream().noneMatch(p->p.serviceAtBerth(l,tech)))
-                    for(var plane:planes)if(plane.prepareStore(l,tech))break;
+                    .sorted(Comparator.comparing((com.codex.blacklight.military.aircraft.WingAircraft p)->claimedFrames.contains(p.getUUID()))
+                            .thenComparingDouble(p->p.getHealth()/p.getMaxHealth())).toList();
+                boolean serviced=false;
+                for(var plane:planes)if(plane.serviceAtBerth(l,tech)){claimedFrames.add(plane.getUUID());serviced=true;break;}
+                if(!serviced)for(var plane:planes)if(plane.prepareStore(l,tech)){claimedFrames.add(plane.getUUID());break;}
             }
         }}
     private void relieve(ServerLevel l,MilitaryCampaignData data,DistrictCampaign.Post post){
@@ -75,7 +83,9 @@ final class ServiceCompany {
         if(office==null||!office.commands(post)||post.watch||data.occupied(post.box)||post.retreat>0||!l.isPositionEntityTicking(bench)||!l.isPositionEntityTicking(post.box)||post.box.distSqr(bench)>112*112||duty==Duty.FLIGHT)return false;
         boolean line=duty==Duty.LINE;if(!post.service.equals("navy")&&!(line?post.service.equals("air"):post.service.equals("escort")))return false;
         if(!l.getBlockState(bench).is(line?Blocks.SMITHING_TABLE:Blocks.CARTOGRAPHY_TABLE)||!(l.getBlockEntity(bench.east()) instanceof net.minecraft.world.level.block.entity.BarrelBlockEntity bin))return false;
-        if(line&&post.aircraft.values().stream().noneMatch(p->p.distSqr(bench)<=12*12))return false;
+        if(line&&post.aircraft.values().stream().noneMatch(p->p.distSqr(bench)<=12*12)
+                &&(post.reliefPad==null||post.reliefPad.distSqr(bench)>12*12)
+                &&post.extraReliefPads.stream().noneMatch(p->p.distSqr(bench)<=12*12))return false;
         int slot=find(bin,VehicleRegistry.item("vehicle_repair_parts"));if(slot<0)return false;
         for(var route:data.lines)for(var site:route.posts)if(site.company.benches.entrySet().stream().anyMatch(e->e.getValue().equals(bench)&&!site.company.lost.contains(e.getKey())))return false;
         var roll=post.company;var tally=roll.report(l,post.service).stream().filter(b->b.duty().equals(duty.name())).findFirst().orElse(null);if(tally==null||tally.authorized()>=0&&tally.present()+tally.unknown()>=tally.authorized())return false;

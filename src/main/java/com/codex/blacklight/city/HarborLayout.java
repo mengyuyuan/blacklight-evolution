@@ -64,8 +64,8 @@ public final class HarborLayout {
     static Block exterior(int worldX,int y,int worldZ){
         int x=worldX-WEST,z=worldZ-NORTH;if(!bounds(worldX,worldZ))return null;
         if(worldX>=608){int ax=worldX-AIRPORT.getX(),az=worldZ-AIRPORT.getZ();if(ax<0||ax>=62||az<0||az>=196)return null;
-            if(y==63){if(az==25||az==71||az==117){if(ax==12)return Blocks.LODESTONE;if(ax==13)return Blocks.AIR;}return ax==2||ax==27||ax==15&&az%16<8?Blocks.WHITE_CONCRETE:Blocks.GRAY_CONCRETE;}
-            if(y==62&&ax==12&&(az==25||az==71||az==117))return Blocks.GREEN_CONCRETE;
+            if(y==63){if(az==25||az==71||az==117||az==163){if(ax==12)return Blocks.LODESTONE;if(ax==13)return Blocks.AIR;}return ax==2||ax==27||ax==15&&az%16<8?Blocks.WHITE_CONCRETE:Blocks.GRAY_CONCRETE;}
+            if(y==62&&ax==12&&(az==25||az==71||az==117||az==163))return Blocks.GREEN_CONCRETE;
             if(ax>=42&&ax<=59&&az>=83&&az<=127&&y>=64&&y<=76&&(y==76||ax==42||ax==59||az==127||az==83&&(ax<46||ax>54||y>71)))return Blocks.LIGHT_GRAY_CONCRETE;
             if(ax>=45&&ax<=53&&az>=44&&az<=52&&y>63&&y<=85)return y==83?Blocks.GRAY_STAINED_GLASS:Blocks.SMOOTH_STONE;
             return null;}

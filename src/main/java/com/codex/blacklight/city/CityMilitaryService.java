@@ -289,14 +289,21 @@ public final class CityMilitaryService {
     }
     static void refreshCores(ServerLevel level){for(var base:CityMilitaryData.get(level).bases.values())observeCore(level,base);}
     private static void observeCore(ServerLevel level,CityMilitaryData.Base base){
-        boolean loaded=true,present=false;
-        for(var local:LargeBaseBlueprint.get(base.site.blackwatch()).commandCores()){
+        var blueprint=LargeBaseBlueprint.get(base.site.blackwatch());
+        boolean loaded=true,present=false;int termsAlive=0,ammoAlive=0;
+        for(var local:blueprint.commandCores()){
             int[] point=base.site.world(local[0],local[2]);var at=new BlockPos(point[0],base.site.floor()+local[1],point[1]);
             if(!level.hasChunkAt(at)){loaded=false;continue;}
-            if(level.getBlockState(at).is(com.codex.blacklight.registry.MilitaryFacilityBlocks.COMMAND_TERMINAL.get()))present=true;
+            if(level.getBlockState(at).is(com.codex.blacklight.registry.MilitaryFacilityBlocks.COMMAND_TERMINAL.get())){present=true;termsAlive++;}
         }
+        for(var local:blueprint.ammunition()){
+            int[] point=base.site.world(local[0],local[2]);var at=new BlockPos(point[0],base.site.floor()+local[1],point[1]);
+            if(level.hasChunkAt(at)&&level.getBlockEntity(at) instanceof Container)ammoAlive++;
+        }
+        int livingSlots=0;for(int i=0;i<base.slots.length;i++)if((base.losses&(1<<i))==0)livingSlots++;
         boolean inactive=base.health.inactive();
         if(base.health.observe(level.getGameTime(),loaded,present))CityMilitaryData.get(level).setDirty();
+        if(loaded)base.health.observeInfrastructure(termsAlive,blueprint.commandCores().size(),ammoAlive,blueprint.ammunition().size(),livingSlots,base.slots.length);
         if(inactive!=base.health.inactive()||base.health.inactive()&&!MilitaryCampaignData.get(level).bases.containsKey(base.id))
             MilitaryCampaignSystem.baseCoreStateChanged(level,base.id,base.health.inactive());
     }

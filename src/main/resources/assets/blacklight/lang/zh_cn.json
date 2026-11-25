@@ -2759,5 +2759,8 @@
   "desk.blacklight.hull_status_unknown": "待核实",
   "street.blacklight.suppress": "要点压制",
   "street.blacklight.guard_point": "粮仓避难所警戒",
-  "crisis.blacklight.infra_report": "城市基础设施负荷 · 医疗 %1$s%% · 水电 %2$s%% · 交通拥堵 %3$s%% · 社会恐慌 %4$s%%"
+  "crisis.blacklight.infra_report": "城市基础设施负荷 · 医疗 %1$s%% · 水电 %2$s%% · 交通拥堵 %3$s%% · 社会恐慌 %4$s%%",
+  "desk.blacklight.stake_first": "防线起点标桩已设于 (%1$s, %2$s)——16 格内潜行右键设置终点标桩。",
+  "desk.blacklight.stake_set": "工兵自定义防线标桩已下达（共 %1$s 处掩体槽位）。",
+  "desk.blacklight.stake_cleared": "自定义防线标桩已清除，恢复按街口道路轴向筑垒。"
 }

@@ -40,11 +40,20 @@ final class WingStation {
     }
     private static void reserveStand(ServerLevel l,MilitaryCampaignData data,BlockPos depot){
         var route=data.lineAt(depot);if(route==null||route.posts.isEmpty())return;
-        var station=route.posts.getFirst();var at=HarborLayout.pad(false,2);
-        if(station.reliefPad!=null||!station.service.equals("air")||!l.isPositionEntityTicking(at)
-                ||!l.getBlockState(at).is(Blocks.LODESTONE)||!l.getBlockState(at.below()).is(Blocks.GREEN_CONCRETE))return;
-        if(l.isEmptyBlock(at.east()))l.setBlockAndUpdate(at.east(),Blocks.BARREL.defaultBlockState());
-        if(ReliefAirfield.marked(l,at)){station.reliefPad=at;data.setDirty();}
+        var station=route.posts.getFirst();
+        if(!station.service.equals("air"))return;
+        var at=HarborLayout.pad(false,2);
+        if(station.reliefPad==null&&l.isPositionEntityTicking(at)
+                &&l.getBlockState(at).is(Blocks.LODESTONE)&&l.getBlockState(at.below()).is(Blocks.GREEN_CONCRETE)){
+            if(l.isEmptyBlock(at.east()))l.setBlockAndUpdate(at.east(),Blocks.BARREL.defaultBlockState());
+            if(ReliefAirfield.marked(l,at)){station.reliefPad=at;data.setDirty();}
+        }
+        var extra=HarborLayout.pad(false,3);
+        if(!station.extraReliefPads.contains(extra)&&l.isPositionEntityTicking(extra)
+                &&l.getBlockState(extra).is(Blocks.LODESTONE)&&l.getBlockState(extra.below()).is(Blocks.GREEN_CONCRETE)){
+            if(l.isEmptyBlock(extra.east()))l.setBlockAndUpdate(extra.east(),Blocks.BARREL.defaultBlockState());
+            if(ReliefAirfield.marked(l,extra)){station.extraReliefPads.add(extra);data.setDirty();}
+        }
     }
     static final BlockPos ESCORT=new BlockPos(537,69,HarborLayout.NORTH+219);
     private static void registerEscort(ServerLevel l,MilitaryCampaignData d,BlockPos depot){

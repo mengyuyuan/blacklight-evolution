@@ -37,6 +37,13 @@ public final class ConvoySurvey {
                 e.setCanceled(true);e.setCancellationResult(InteractionResult.SUCCESS);return;
             }
         }
+        if(e.getHand()==InteractionHand.MAIN_HAND&&e.getEntity() instanceof ServerPlayer officer&&officer.isShiftKeyDown()
+                &&e.getItemStack().is(Items.OAK_FENCE)&&officer.mayBuild()&&officer.serverLevel().mayInteract(officer,e.getPos())){
+            var office=CommandAccess.current(officer);
+            if(office!=null&&stakeDefenseLine(officer,office,e.getPos().above())){
+                e.setCanceled(true);e.setCancellationResult(InteractionResult.SUCCESS);return;
+            }
+        }
         if(e.getHand()==InteractionHand.MAIN_HAND&&e.getEntity() instanceof ServerPlayer player&&player.isShiftKeyDown()
                 &&player.mayBuild()&&player.serverLevel().mayInteract(player,e.getPos()) && ConvoyChapter.donate(player,e.getPos())){
             e.setCanceled(true);e.setCancellationResult(InteractionResult.SUCCESS);return;
@@ -69,6 +76,33 @@ public final class ConvoySurvey {
                 && v.playerOwner()==null&&!v.controlLocked()&&v.occupant(VehicleDefinition.Job.DRIVER) instanceof MilitarySoldier s
                 && s.commandRole().defaultRank().ordinal()>=com.codex.blacklight.military.MilitaryRank.LIEUTENANT.ordinal())
                 .stream().min(Comparator.comparingDouble(v->v.distanceToSqr(pos.getCenter()))).orElse(null);
+    }
+    private static boolean stakeDefenseLine(ServerPlayer officer,CommandAccess.Office office,BlockPos point){
+        var level=officer.serverLevel();var data=MilitaryCampaignData.get(level);
+        var post=data.posts().filter(p->office.commands(p)&&!data.occupied(p.box)&&p.box.distSqr(point)<=32*32)
+                .min(Comparator.comparingDouble(p->p.box.distSqr(point))).orElse(null);
+        if(post==null)return false;
+        var tag=officer.getPersistentData();
+        String key="BlacklightStakeStart";
+        if(!tag.contains(key,4)){
+            tag.putLong(key,point.asLong());
+            officer.displayClientMessage(Component.translatable("desk.blacklight.stake_first",point.getX(),point.getZ()),true);
+            return true;
+        }
+        BlockPos start=BlockPos.of(tag.getLong(key));
+        tag.remove(key);
+        if(start.equals(point)||start.distSqr(point)>16*16){
+            post.defenseStakeStart=null;post.defenseStakeEnd=null;data.setDirty();
+            officer.displayClientMessage(Component.translatable("desk.blacklight.stake_cleared"),true);
+            return true;
+        }
+        post.defenseStakeStart=start.immutable();post.defenseStakeEnd=point.immutable();
+        var army=data.theaters.get(post.watch);
+        if(army!=null&&army.fronts.containsKey(post.id)){army.fronts.get(post.id).nextWork=0;}
+        data.setDirty();
+        int slots=DynamicBarricadePlanner.planStakeLine(start,point).size();
+        officer.displayClientMessage(Component.translatable("desk.blacklight.stake_set",slots),true);
+        return true;
     }
     private static void say(ServerPlayer p,String key){p.displayClientMessage(Component.translatable("screen.blacklight.swarm.reserve."+key),false);}
 }

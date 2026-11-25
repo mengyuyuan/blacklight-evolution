@@ -28,6 +28,9 @@ final class DistrictCampaign {
         final Map<UUID,BlockPos> aircraft=new LinkedHashMap<>();
         BlockPos reliefPad;
         UUID reliefPlane;
+        final List<BlockPos> extraReliefPads = new ArrayList<>();
+        final Map<BlockPos, UUID> extraReliefPlanes = new LinkedHashMap<>();
+        BlockPos defenseStakeStart, defenseStakeEnd;
         final Map<UUID,UUID> pilots=new HashMap<>();final ServiceCompany company=new ServiceCompany();
         UUID support;
         String equipment="";
@@ -52,6 +55,9 @@ final class DistrictCampaign {
             t.putString("service",service);t.putBoolean("escortRegistered",escortRegistered);if(specialist!=null)t.putUUID("specialist",specialist);
             var frames=new CompoundTag();aircraft.forEach((id,p)->frames.putLong(id.toString(),p.asLong()));t.put("airframes",frames);
             if(reliefPad!=null)t.putLong("reliefPad",reliefPad.asLong());if(reliefPlane!=null)t.putUUID("reliefPlane",reliefPlane);
+            if(!extraReliefPads.isEmpty())t.putLongArray("extraReliefPads",extraReliefPads.stream().mapToLong(BlockPos::asLong).toArray());
+            if(!extraReliefPlanes.isEmpty()){var ep=new CompoundTag();extraReliefPlanes.forEach((pad,plane)->ep.putUUID(Long.toString(pad.asLong()),plane));t.put("extraReliefPlanes",ep);}
+            if(defenseStakeStart!=null&&defenseStakeEnd!=null){t.putLong("stakeA",defenseStakeStart.asLong());t.putLong("stakeB",defenseStakeEnd.asLong());}
             var crew=new CompoundTag();pilots.forEach((id,who)->crew.putUUID(id.toString(),who));t.put("pilots",crew);t.put("company",company.save());
             if(lastAirSigner!=null){t.putUUID("airSigner",lastAirSigner);t.putUUID("airframe",lastAirframe);t.putLong("airTime",airOrderAt);t.putBoolean("autoAir",automaticAir);}
             return t;
@@ -70,6 +76,9 @@ final class DistrictCampaign {
             p.service=t.getString("service");p.escortRegistered=t.getBoolean("escortRegistered");if(t.hasUUID("specialist"))p.specialist=t.getUUID("specialist");
             var frames=t.getCompound("airframes");for(String id:frames.getAllKeys())p.aircraft.put(UUID.fromString(id),BlockPos.of(frames.getLong(id)));
             if(t.contains("reliefPad",4))p.reliefPad=BlockPos.of(t.getLong("reliefPad"));if(t.hasUUID("reliefPlane"))p.reliefPlane=t.getUUID("reliefPlane");
+            for(long lp:t.getLongArray("extraReliefPads"))p.extraReliefPads.add(BlockPos.of(lp));
+            var ep=t.getCompound("extraReliefPlanes");for(String k:ep.getAllKeys())if(ep.hasUUID(k))p.extraReliefPlanes.put(BlockPos.of(Long.parseLong(k)),ep.getUUID(k));
+            if(t.contains("stakeA",4)&&t.contains("stakeB",4)){p.defenseStakeStart=BlockPos.of(t.getLong("stakeA"));p.defenseStakeEnd=BlockPos.of(t.getLong("stakeB"));}
             var crew=t.getCompound("pilots");for(String id:crew.getAllKeys())if(crew.hasUUID(id))p.pilots.put(UUID.fromString(id),crew.getUUID(id));p.company.load(t.getCompound("company"));
             if(t.hasUUID("airSigner")&&t.hasUUID("airframe")){p.lastAirSigner=t.getUUID("airSigner");p.lastAirframe=t.getUUID("airframe");p.airOrderAt=t.getLong("airTime");p.automaticAir=t.getBoolean("autoAir");}
             return p;

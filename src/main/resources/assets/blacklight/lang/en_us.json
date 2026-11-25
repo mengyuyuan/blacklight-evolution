@@ -2759,5 +2759,8 @@
   "desk.blacklight.hull_status_unknown": "Unverified",
   "street.blacklight.suppress": "Breakout suppression",
   "street.blacklight.guard_point": "Keypoint guard",
-  "crisis.blacklight.infra_report": "Urban infrastructure · Medical %1$s%% · Utilities %2$s%% · Traffic %3$s%% · Panic %4$s%%"
+  "crisis.blacklight.infra_report": "Urban infrastructure · Medical %1$s%% · Utilities %2$s%% · Traffic %3$s%% · Panic %4$s%%",
+  "desk.blacklight.stake_first": "Defense stake start set at (%1$s, %2$s) — Shift+RMB second stake within 16 blocks.",
+  "desk.blacklight.stake_set": "Custom engineer defense line staked (%1$s barricade slots).",
+  "desk.blacklight.stake_cleared": "Custom defense line stake cleared; reverting to street-axis layout."
 }
