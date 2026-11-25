@@ -2771,5 +2771,7 @@
   "screen.blacklight.swarm.aim_stance_delegate": "Left-click ground to anchor intelligent host garrison",
   "message.blacklight.swarm.delegated": "Delegated %s intelligent commander(s) to persistent sector garrison.",
   "message.blacklight.swarm.delegate_none": "No eligible Evolved host or Choir Arbiter in selection.",
-  "message.blacklight.swarm.delegation_breach": "[BREACH ALERT] %1$s at (%2$s, %3$s) under heavy pressure · HP %4$s%% · Guards %5$s"
+  "message.blacklight.swarm.delegation_breach": "[BREACH ALERT] %1$s at (%2$s, %3$s) under heavy pressure · HP %4$s%% · Guards %5$s",
+  "crisis.blacklight.spatial_key": "Futian Spatial Key · District #%1$s (%2$s) · 128-cell (%3$s,%4$s) · 256-cell (%5$s,%6$s)",
+  "crisis.blacklight.spatial_audit": "Spatial Ledger v%1$s · %2$s indexed entries · Origin: %3$s · Conservation: %4$s"
 }

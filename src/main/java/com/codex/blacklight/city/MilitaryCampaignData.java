@@ -61,6 +61,8 @@ public final class MilitaryCampaignData extends SavedData {
     final StreetTrails trails=new StreetTrails();
     final OutsideRelief outside=new OutsideRelief();
     final Map<Long,DistrictTerritory> territories=new LinkedHashMap<>();
+    final SpatialLedgerMigrator.Ledger spatial=new SpatialLedgerMigrator.Ledger();
+    public SpatialLedgerMigrator.Ledger spatialLedger(){return spatial;}
     long lastTerritoryStep=Long.MIN_VALUE;
     final Deque<com.codex.blacklight.network.CityFrontView.Report> reports=new ArrayDeque<>();
     private final Map<com.codex.blacklight.network.CityFrontView.Report,Set<UUID>> readers=new HashMap<>();
@@ -215,6 +217,7 @@ public final class MilitaryCampaignData extends SavedData {
             if(sortie!=null)d.sorties.putIfAbsent(sortie.operation,sortie);
         }
         for(var entry:tag.getList("hives",Tag.TAG_COMPOUND)){if(d.hives.size()>=MAX_BASES)break;var row=(CompoundTag)entry;if(row.hasUUID("id")&&row.contains("pos",Tag.TAG_LONG))d.hives.put(row.getUUID("id"),BlockPos.of(row.getLong("pos")));}
+        if(SpatialLedgerMigrator.reconcileCampaign(tag,d))d.setDirty();
         return d;
     }
     @Override public CompoundTag save(CompoundTag tag,HolderLookup.Provider registry){
@@ -269,6 +272,10 @@ public final class MilitaryCampaignData extends SavedData {
             var known=new ListTag();for(var id:readers.getOrDefault(r,Set.of()))known.add(NbtUtils.createUUID(id));row.put("readers",known);
             journal.add(row);}tag.put("cityReports",journal);
         var sortiesTag=new ListTag();for(var sortie:sorties.values())sortiesTag.add(sortie.save());tag.put("sorties",sortiesTag);
-        tag.putLongArray("cleared",cleared.stream().mapToLong(Long::longValue).toArray());tag.putInt("schema",4);return tag;
+        tag.putLongArray("cleared",cleared.stream().mapToLong(Long::longValue).toArray());tag.putInt("schema",4);
+        SpatialLedgerMigrator.refreshCampaign(this);
+        tag.putInt(SpatialLedgerMigrator.VERSION_TAG,SpatialLedgerMigrator.SCHEMA_VERSION);
+        if(spatial.hasContent())tag.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
+        return tag;
     }
 }

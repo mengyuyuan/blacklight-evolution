@@ -2771,5 +2771,7 @@
   "screen.blacklight.swarm.aim_stance_delegate": "左键点击地面，指定智慧体长期驻防锚点",
   "message.blacklight.swarm.delegated": "已将 %s 名智慧体指挥官设为长期驻防托管。",
   "message.blacklight.swarm.delegate_none": "当前选择中没有可托管的进化者或巢群仲裁者。",
-  "message.blacklight.swarm.delegation_breach": "【驻防告急】%1$s（%2$s, %3$s）防线承压 · 血量 %4$s%% · 剩余护卫 %5$s"
+  "message.blacklight.swarm.delegation_breach": "【驻防告急】%1$s（%2$s, %3$s）防线承压 · 血量 %4$s%% · 剩余护卫 %5$s",
+  "crisis.blacklight.spatial_key": "福田统一空间键 · 行政区 #%1$s（%2$s）· 128格 (%3$s,%4$s) · 256格 (%5$s,%6$s)",
+  "crisis.blacklight.spatial_audit": "空间账本 v%1$s · 已索引 %2$s 条 · 来源：%3$s · 守恒校验：%4$s"
 }

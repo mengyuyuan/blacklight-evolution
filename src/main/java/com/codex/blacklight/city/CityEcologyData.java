@@ -30,6 +30,9 @@ public final class CityEcologyData extends SavedData {
         }
     }
     private final Map<Key,District> districts=new HashMap<>();
+    final SpatialLedgerMigrator.Ledger spatial=new SpatialLedgerMigrator.Ledger();
+    Map<Key,District> allDistricts(){return districts;}
+    public SpatialLedgerMigrator.Ledger spatialLedger(){return spatial;}
     public static CityEcologyData get(ServerLevel level){
         return level.getDataStorage().computeIfAbsent(new Factory<>(CityEcologyData::new,CityEcologyData::load),"blacklight_city_ecology");
     }
@@ -98,6 +101,7 @@ public final class CityEcologyData extends SavedData {
             }
             data.districts.put(new Key(city,row.getInt("x"),row.getInt("z")),d);
         }
+        if(SpatialLedgerMigrator.reconcileEcology(tag,data))data.setDirty();
         return data;
     }
     @Override public CompoundTag save(CompoundTag tag,HolderLookup.Provider lookup){
@@ -108,6 +112,10 @@ public final class CityEcologyData extends SavedData {
             row.putLong("exposure",d.exposure);row.putLong("suppression",d.suppression);row.putInt("cleared",d.cleared);rows.add(row);
             if(d.observed()){row.putLong("threatWork",d.threatWork);row.putInt("zone",d.zone.ordinal());}
         }
-        tag.putInt("schema",2);tag.put("districts",rows);return tag;
+        tag.putInt("schema",2);tag.put("districts",rows);
+        SpatialLedgerMigrator.refreshEcology(this);
+        tag.putInt(SpatialLedgerMigrator.VERSION_TAG,SpatialLedgerMigrator.SCHEMA_VERSION);
+        if(spatial.hasContent())tag.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
+        return tag;
     }
 }

@@ -56,6 +56,9 @@ public final class CrisisDistrict extends SavedData {
     }
     private final Map<Long,Ward> wards=new LinkedHashMap<>();
     final CivicFreight freight=new CivicFreight();
+    final SpatialLedgerMigrator.Ledger spatial=new SpatialLedgerMigrator.Ledger();
+    Collection<Ward> allWards(){return wards.values();}
+    public SpatialLedgerMigrator.Ledger spatialLedger(){return spatial;}
     private static ResourceKey<Level> dimension(String name){return ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,ResourceLocation.fromNamespaceAndPath("blacklight",name));}
     public static boolean lab(ResourceKey<Level> key){return key==STORY||key==SANDBOX;}
     public static boolean sandboxEcology(ServerLevel level){return level.dimension()==SANDBOX&&CityConfig.SPREAD.get()&&com.codex.blacklight.infection.OutbreakConfig.ENABLED.get();}
@@ -165,6 +168,22 @@ public final class CrisisDistrict extends SavedData {
                 .executes(c->TheaterCommand.queryOfficerHistory(c.getSource().getPlayerOrException(),""))
                 .then(Commands.argument("id",com.mojang.brigadier.arguments.StringArgumentType.word())
                         .executes(c->TheaterCommand.queryOfficerHistory(c.getSource().getPlayerOrException(),com.mojang.brigadier.arguments.StringArgumentType.getString(c,"id")))));
+        root.then(Commands.literal("spatial").executes(c->{var p=c.getSource().getPlayerOrException();
+            var key128=FutianSpatialKey.fromBlock(p.blockPosition(),128);
+            var key256=FutianSpatialKey.fromBlock(p.blockPosition(),256);
+            var geo=key128.district();
+            p.sendSystemMessage(Component.translatable("crisis.blacklight.spatial_key",
+                    key128.districtId(),geo==null?Component.literal("OUTSIDE"):FutianDistricts.name(geo),
+                    key128.cellX(),key128.cellZ(),key256.cellX(),key256.cellZ()));
+            if(lab(p.level().dimension())){
+                var d=get(p.serverLevel());SpatialLedgerMigrator.refreshCrisis(d);
+                var audit=d.spatial.audit();
+                p.sendSystemMessage(Component.translatable("crisis.blacklight.spatial_audit",
+                        d.spatial.schemaVersion(),d.spatial.entries().size(),
+                        audit!=null&&audit.migrated()?"migrated":"native",
+                        audit==null||audit.conservationOk()?"OK":"MISMATCH"));
+            }
+            return 1;}));
         root.then(Commands.literal("leave").executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
         return root;
     }
@@ -447,7 +466,11 @@ public final class CrisisDistrict extends SavedData {
                if(w.reported||w.aidRequested){var relief=new CompoundTag();w.relief.save(relief);r.put("relief",relief);}
               if(w.assessedAt>=0){r.putLong("assessedAt",w.assessedAt);r.putInt("observedThreats",w.observedThreats);}
              for(var e:Map.of("market",Optional.ofNullable(w.market),"shelter",Optional.ofNullable(w.shelter),"cordon",Optional.ofNullable(w.cordon),"base",Optional.ofNullable(w.base)).entrySet())e.getValue().ifPresent(p->r.putLong(e.getKey(),p.asLong()));rows.add(r);}
-         n.put("wards",rows);n.put("freight",freight.save());return n;
+         n.put("wards",rows);n.put("freight",freight.save());
+         SpatialLedgerMigrator.refreshCrisis(this);
+         n.putInt(SpatialLedgerMigrator.VERSION_TAG,SpatialLedgerMigrator.SCHEMA_VERSION);
+         if(spatial.hasContent())n.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
+         return n;
     }
     static CrisisDistrict load(CompoundTag n,HolderLookup.Provider regs){var d=new CrisisDistrict();for(var raw:n.getList("wards",Tag.TAG_COMPOUND)){var r=(CompoundTag)raw;var w=d.ward(BlockPos.of(r.getLong("center")));var c=r.getIntArray("counts");if(c.length!=8)continue;
          w.spokeAtMarket=r.getBoolean("spokeAtMarket");w.sighting=pos(r,"sighting");w.reported=r.getBoolean("reported");
@@ -457,6 +480,6 @@ public final class CrisisDistrict extends SavedData {
          w.heardAt=r.contains("heard")?r.getLong("heard"):-1;w.witness=r.hasUUID("witness")?r.getUUID("witness"):null;w.history.addAll(r.getList("caseHistory",Tag.TAG_COMPOUND));
          w.lastContact=pos(r,"contact");
         w.assessedAt=r.contains("assessedAt")?r.getLong("assessedAt"):-1;w.observedThreats=r.getInt("observedThreats");
-         w.stage=c[0];w.score=c[1];w.losses=c[2];w.elapsed=c[3];w.issued=c[4];w.civilians=c[5];w.seeds=c[6];w.preset=c[7];w.seededStage=r.contains("seededStage")?r.getInt("seededStage"):Math.max(0,w.preset);w.episode=r.getBoolean("episode");w.market=pos(r,"market");w.shelter=pos(r,"shelter");w.cordon=pos(r,"cordon");w.base=pos(r,"base");w.quarters=pos(r,"quarters");w.street.load(r.getCompound("street"),r.contains("street")?0:w.issued);if(r.contains("infra",Tag.TAG_COMPOUND))w.infra.load(r.getCompound("infra")); }d.freight.load(n.getCompound("freight"));return d;}
+         w.stage=c[0];w.score=c[1];w.losses=c[2];w.elapsed=c[3];w.issued=c[4];w.civilians=c[5];w.seeds=c[6];w.preset=c[7];w.seededStage=r.contains("seededStage")?r.getInt("seededStage"):Math.max(0,w.preset);w.episode=r.getBoolean("episode");w.market=pos(r,"market");w.shelter=pos(r,"shelter");w.cordon=pos(r,"cordon");w.base=pos(r,"base");w.quarters=pos(r,"quarters");w.street.load(r.getCompound("street"),r.contains("street")?0:w.issued);if(r.contains("infra",Tag.TAG_COMPOUND))w.infra.load(r.getCompound("infra")); }d.freight.load(n.getCompound("freight"));if(SpatialLedgerMigrator.reconcileCrisis(n,d))d.setDirty();return d;}
     private static BlockPos pos(CompoundTag r,String key){return r.contains(key,4)?BlockPos.of(r.getLong(key)):null;}
 }
