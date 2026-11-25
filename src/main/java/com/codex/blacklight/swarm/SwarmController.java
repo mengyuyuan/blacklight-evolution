@@ -297,7 +297,8 @@ public final class SwarmController {
         if (tier == 0 && (group != 1 || anchored || delegated)) { message(player, "squad_locked"); return 0; }
         if (delegated && tier < 2) { message(player, "commander_locked"); return 0; }
         var level = player.serverLevel();
-        if (anchored && (ground == null || !ground.closerToCenterThan(player.position(), range(tier))
+        boolean explicitDelegatedAnchor = delegated && ground != null && !ground.equals(BlockPos.ZERO);
+        if ((anchored || explicitDelegatedAnchor) && (ground == null || !ground.closerToCenterThan(player.position(), range(tier))
                 || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground))) {
             message(player, "outside"); return 0;
         }

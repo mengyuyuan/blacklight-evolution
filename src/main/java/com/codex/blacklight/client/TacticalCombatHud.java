@@ -20,9 +20,50 @@ public final class TacticalCombatHud {
         }
     }
 
+    public record RowSplit(int row1Count, int row1Width, int row2Width, boolean twoRow) {}
+
     private TacticalCombatHud() {}
 
     private record Chip(String text, int color) {}
+
+    /** Pure chip row-packing helper so narrow viewports wrap overflow chips onto row 2 instead of silently dropping them. */
+    public static RowSplit packChips(int[] chipWidths, int badgeW, int innerMax, int preferredSplitIndex) {
+        if (chipWidths.length == 0) return new RowSplit(0, badgeW, 0, false);
+        int singleChipsW = measureWidths(chipWidths, 0, chipWidths.length);
+        if (badgeW + singleChipsW <= innerMax) {
+            return new RowSplit(chipWidths.length, badgeW + singleChipsW, 0, false);
+        }
+        if (preferredSplitIndex > 0 && preferredSplitIndex < chipWidths.length) {
+            int prefRow1 = badgeW + measureWidths(chipWidths, 0, preferredSplitIndex);
+            int prefRow2 = measureWidths(chipWidths, preferredSplitIndex, chipWidths.length);
+            if (prefRow1 <= innerMax && prefRow2 <= innerMax) {
+                return new RowSplit(preferredSplitIndex, prefRow1, prefRow2, true);
+            }
+        }
+        int used = badgeW;
+        int split = 0;
+        for (int i = 0; i < chipWidths.length; i++) {
+            int step = chipWidths[i] + (split > 0 ? 3 : 0);
+            if (split == 0 || used + step <= innerMax) {
+                used += step;
+                split++;
+            } else {
+                break;
+            }
+        }
+        int r1w = badgeW + measureWidths(chipWidths, 0, split);
+        int r2w = measureWidths(chipWidths, split, chipWidths.length);
+        return new RowSplit(split, r1w, r2w, split < chipWidths.length);
+    }
+
+    private static int measureWidths(int[] widths, int from, int to) {
+        int total = 0;
+        for (int i = from; i < to; i++) {
+            total += widths[i];
+            if (i + 1 < to) total += 3;
+        }
+        return total;
+    }
 
     /** Pure geometry computation so layout tests can verify zero overlap across 960x540, 1280x720 and 2560x1600. */
     public static Bounds layout(int guiWidth, int guiHeight, boolean hasSwarm, boolean officer, boolean hasAlert) {
@@ -102,14 +143,15 @@ public final class TacticalCombatHud {
         var combined = new java.util.ArrayList<Chip>(swarmChips.size() + officerChips.size());
         combined.addAll(swarmChips);
         combined.addAll(officerChips);
-        int singleRowW = pad + badgeW + measureChips(font, combined);
-        boolean twoRow = hasSwarm && officer && singleRowW > availWidth;
+        int[] widths = new int[combined.size()];
+        for (int i = 0; i < combined.size(); i++) widths[i] = font.width(combined.get(i).text()) + 3;
+        int innerMax = Math.max(24, availWidth - pad);
+        var split = packChips(widths, badgeW, innerMax, hasSwarm && officer ? swarmChips.size() : 0);
+        boolean twoRow = split.twoRow();
 
-        var row1 = twoRow ? swarmChips : combined;
-        var row2 = twoRow ? officerChips : java.util.List.<Chip>of();
-        int row1W = badgeW + measureChips(font, row1);
-        int row2W = measureChips(font, row2);
-        int contentWidth = pad + Math.max(row1W, row2W);
+        var row1 = combined.subList(0, split.row1Count());
+        var row2 = combined.subList(split.row1Count(), combined.size());
+        int contentWidth = pad + Math.max(split.row1Width(), split.row2Width());
         var box = layout(g.guiWidth(), g.guiHeight(), hasSwarm, officer, hasAlert, contentWidth, twoRow);
         int x = box.x(), y = box.y(), w = box.w(), h = box.h();
         PrototypeHealthHud.reserve(x - 2, y - 2, x + w + 2, y + h + 2);
@@ -144,15 +186,6 @@ public final class TacticalCombatHud {
 
     private static Chip makeChip(String keyCap, String action, int color) {
         return new Chip("[" + keyCap + "]" + action, color);
-    }
-
-    private static int measureChips(net.minecraft.client.gui.Font font, java.util.List<Chip> chips) {
-        int total = 0;
-        for (int i = 0; i < chips.size(); i++) {
-            total += font.width(chips.get(i).text()) + 3;
-            if (i + 1 < chips.size()) total += 3;
-        }
-        return total;
     }
 
     private static String key(net.minecraft.client.KeyMapping mapping) {

@@ -104,6 +104,29 @@ final class TacticalHudLayoutTest {
     }
 
     @Test
+    void chipPackingWrapsSwarmOnlyOverflowOnStandardDesktopSoNoChipDrops() {
+        // 1280x720@2x and 2560x1600@4x give availWidth=190 (innerMax=180 without alert, 176 with alert).
+        // English swarm-only chips: [G]Focus (48), [R]Recall (51), [Tab]Squad (56), [;]Hive (42), badge "S1·4" (36).
+        int[] swarmOnlyEn = {48, 51, 56, 42};
+        var desktop1280 = TacticalCombatHud.packChips(swarmOnlyEn, 36, 180, 0);
+        assertTrue(desktop1280.twoRow(), "1280x720@2x EN swarm-only strip must wrap onto two rows instead of dropping [;]Hive");
+        assertEquals(2, desktop1280.row1Count());
+        assertTrue(desktop1280.row1Width() <= 180, "row 1 must fit inside 180px interior");
+        assertTrue(desktop1280.row2Width() <= 180, "row 2 must fit inside 180px interior");
+
+        // Wide 2560x1600@3x (innerMax=286): swarm-only stays single row, while swarm+officer prefers semantic split.
+        var wideSwarmOnly = TacticalCombatHud.packChips(swarmOnlyEn, 36, 286, 0);
+        assertFalse(wideSwarmOnly.twoRow());
+        assertEquals(4, wideSwarmOnly.row1Count());
+
+        int[] swarmPlusOfficer = {48, 51, 56, 42, 48, 48};
+        var wideCombined = TacticalCombatHud.packChips(swarmPlusOfficer, 36, 286, 4);
+        assertTrue(wideCombined.twoRow());
+        assertEquals(4, wideCombined.row1Count(), "wide combined HUD should keep semantic swarm/officer split");
+        assertTrue(wideCombined.row1Width() <= 286 && wideCombined.row2Width() <= 286);
+    }
+
+    @Test
     void wideOverviewFloatingCardClearsFutianMapAndSwitchesToCompactWhenZoomed() {
         var overview = CityAtlasCanvas.floatingCardLayout(17, 70, 446, 149, 174, true);
         assertNotNull(overview);

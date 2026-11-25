@@ -132,7 +132,11 @@ final class TheaterCommand {
         prepare(l,d,p);
     }
     static void prepare(ServerLevel l,MilitaryCampaignData d,DistrictCampaign.Post p){
-        var army=d.theaters.computeIfAbsent(p.watch,TheaterArmy::new);var f=army.register(p.id,p.box);
+        boolean created=!d.theaters.containsKey(p.watch);
+        var army=d.theaters.computeIfAbsent(p.watch,TheaterArmy::new);
+        boolean newFront=!army.fronts.containsKey(p.id);
+        var f=army.register(p.id,p.box);
+        if(created||newFront)d.setDirty();
         if(!l.isPositionEntityTicking(p.box)||d.occupied(p.box)||l.getGameTime()%40!=0)return;
         // Muster a real unassigned Blackwatch specialist already present at the garrison.
         if(p.watch&&p.specialist==null){var supers=l.getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,new AABB(p.box).inflate(18),m->m.isAlive()&&m.kind()==com.codex.blacklight.entity.EncounterKind.SUPER_SOLDIER&&!m.getPersistentData().hasUUID("SpecialPost"));
@@ -149,10 +153,13 @@ final class TheaterCommand {
                 p.staffConfirmed=true;d.setDirty();
             }
         }
+        boolean posted=false;
         for(var id:p.guards)if(l.getEntity(id) instanceof MilitarySoldier s && !s.getPersistentData().contains(POSTING)
                 && (s.faction()==MilitaryFaction.BLACKWATCH)==p.watch && s.commandRole()!=MilitaryRole.TROOPER){
             post(s,army,f,s.commandRole()==MilitaryRole.TEAM_LEADER?Grade.SECTION:Grade.PLATOON);
+            posted=true;
         }
+        if(posted)d.setDirty();
         if(l.getGameTime()%80!=0||!l.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
                 || !CityConfig.SPAWNS.get() || CityTravel.isCity(l.dimension())&&(!CityData.get(l).population
                 ||com.codex.blacklight.infection.WorldOutbreakSystem.cityPopulationSlots(l,false)<=0)

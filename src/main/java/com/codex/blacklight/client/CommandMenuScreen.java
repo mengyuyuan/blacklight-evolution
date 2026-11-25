@@ -139,7 +139,11 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                 icon.draw(g,iconX,iconY,size,ink);
                 int textX=column?x+size+15:tight?x+size+10:x+size+19;
                 int textY=y+(column?8:tight?10:17);
-                int room=x+w-textX-(active?5:15);
+                String cap=active&&!key.isUnbound()?"["+key.getTranslatedKeyMessage().getString()+"]":null;
+                int cw=cap==null?0:font.width(cap)+4;
+                boolean showCap=cap!=null&&cw<w-28;
+                int badgeReserve=showCap&&textY+2<y+18?cw+4:0;
+                int room=Math.max(12,x+w-textX-(active?5:15)-badgeReserve);
                 g.fill(textX,textY-3,textX+Math.min(room,18),textY-1,accent);
                 CommandDesk.fitted(g,font,getMessage().getString(),textX,textY+2,room,0xfffff1df);
                 String lock=active?"":com.codex.blacklight.city.CommandAccess.lockReason(minecraft.player);
@@ -154,15 +158,11 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                     g.drawString(font,line,textX,yy,active?0xffd4c6b9:0xff99908b,false);yy+=font.lineHeight+1;
                 }
                 if(active){
-                    if(!key.isUnbound()){
-                        String cap="["+key.getTranslatedKeyMessage().getString()+"]";
-                        int cw=font.width(cap)+4;
-                        if(cw<w-28){
-                            int kx=x+w-cw-5,ky=y+6;
-                            g.fill(kx,ky,kx+cw,ky+11,0xcc14191d);
-                            g.renderOutline(kx,ky,cw,11,accent);
-                            g.drawString(font,cap,kx+2,ky+1,accent,false);
-                        }
+                    if(showCap){
+                        int kx=x+w-cw-5,ky=y+6;
+                        g.fill(kx,ky,kx+cw,ky+11,0xcc14191d);
+                        g.renderOutline(kx,ky,cw,11,accent);
+                        g.drawString(font,cap,kx+2,ky+1,accent,false);
                     }
                     int sx=x+w-11,sy=y+h-11;
                     g.fill(sx,sy,sx+5,sy+1,accent);g.fill(sx+4,sy-3,sx+5,sy+2,accent);
