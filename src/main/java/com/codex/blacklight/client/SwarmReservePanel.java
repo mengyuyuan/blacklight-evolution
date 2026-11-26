@@ -47,6 +47,11 @@ final class SwarmReservePanel {
     private boolean atlasRecords;
     private boolean wideAtlas=true;
     private boolean pair;
+    private String activeDoctrine="overwhelm";
+    private Runnable zoomBackToOverhead;
+    private double lastBannerX,lastBannerY;
+
+    void setZoomBackToOverhead(Runnable callback){this.zoomBackToOverhead=callback;}
 
     SwarmReservePanel(Desk desk){
         this.desk=desk;
@@ -97,6 +102,9 @@ final class SwarmReservePanel {
         button(add,"muster_custom",()->{var mc=net.minecraft.client.Minecraft.getInstance();mc.setScreen(new MusterScreen(mc.screen,cityMap.selected().id(),state==null?null:state.horde()));});
         button(add,"city_half",()->submit(Action.HORDE_HALF,cityMap.selected().id()));
         button(add,"city_guard",()->submit(Action.HORDE_GUARD,null));
+        button(add,"doctrine_overwhelm",()->{activeDoctrine="overwhelm";submit(Action.HORDE_DOCTRINE_OVERWHELM,recallId());});
+        button(add,"doctrine_starve",()->{activeDoctrine="starve";submit(Action.HORDE_DOCTRINE_STARVE,recallId());});
+        button(add,"doctrine_consolidate",()->{activeDoctrine="consolidate";submit(Action.HORDE_DOCTRINE_CONSOLIDATE,recallId());});
         button(add,"minds",()->{if(net.minecraft.client.Minecraft.getInstance().screen instanceof SwarmCommandScreen screen)screen.onClose();});
         button(add,"station_one",()->submit(Action.STATION_ONE,stationId()));
         button(add,"station_eight",()->submit(Action.STATION_SQUAD,stationId()));
@@ -482,13 +490,19 @@ final class SwarmReservePanel {
             var garrison=garrison();
             boolean station=state.battleEnabled() && pending==null && (garrison!=null && garrison.canStation()
                     ||isPost(mark)&&cityMap.board().forces().stream().anyMatch(f->f.order().equals(mark.id())));
+            boolean docReady=pending==null && state.battleEnabled() && (state.horde().ready()>0 || !cityMap.board().forces().isEmpty());
+            int docCell=sidebar/3;
+            place("doctrine_overwhelm",side,height-105,docCell-1,docReady);
+            place("doctrine_starve",side+docCell,height-105,docCell-1,docReady);
+            place("doctrine_consolidate",side+2*docCell,height-105,sidebar-2*docCell,docReady);
+            select("doctrine_"+activeDoctrine);
             if(station){
                 place("elites",side,height-85,sidebar,isPost(mark)&&pending==null);
                 int cell=sidebar/3;
                 place("station_one",side,height-65,cell-1,true);
                 place("station_eight",side+cell,height-65,cell-1,true);
                 place("station_many",side+2*cell,height-65,sidebar-2*cell,true);
-                detailBottom=height-89;
+                detailBottom=height-109;
             }else {
             place("city_half",side,height-85,half-1,send);
             place("city_guard",side+half,height-85,sidebar-half,free && state.horde().hatch()!=null
@@ -497,7 +511,7 @@ final class SwarmReservePanel {
              place("city_march",side+half,height-65,sidebar-half,send);
               int fitWidth=Math.min(96,Math.max(80,split/2));
               place("muster_custom",fitWidth+3,height-25,Math.min(split-fitWidth-3,108),send);
-            detailBottom=height-89;
+            detailBottom=height-109;
             }
             place("horde_recall",side,height-45,sidebar,pending==null && recallId()!=null);
             return;
@@ -813,6 +827,11 @@ final class SwarmReservePanel {
             if(sheet==Sheet.WINGS){if(button==0)joint.click(x,y);else if(button==1)joint.back();scroll=0;refresh.run();return true;}
         }
         if(tab!=Tab.CITY || button!=0 || !cityMap.click(x,y))return false;
+        lastBannerX=x;lastBannerY=y;
+        if(desk==Desk.HIVE && cityMap.consumeDoubleClick() && zoomBackToOverhead!=null){
+            zoomBackToOverhead.run();
+            return true;
+        }
         scroll=0;refresh.run(); return true;
     }
     boolean mapKey(int key) {
@@ -843,9 +862,23 @@ final class SwarmReservePanel {
         if(button==null || !button.active)return false;
         button.onPress(); return true;
     }
-    boolean mapRelease(int button){if(tab!=Tab.CITY||!atlasPage()||button!=1||!atlasCanvas.release())return false;scroll=0;refresh.run();return true;}
+    boolean mapRelease(int button){
+        if(tab==Tab.CITY && desk==Desk.HIVE && button==0 && cityMap.draggingArrow()){
+            UUID target=cityMap.finishBannerArrow(lastBannerX,lastBannerY);
+            if(target!=null && state!=null && state.unlocked() && state.battleEnabled() && pending==null && state.horde().ready()>0){
+                submit(Action.HORDE_MARCH,target);
+            }
+            refresh.run();
+            return true;
+        }
+        if(tab!=Tab.CITY||!atlasPage()||button!=1||!atlasCanvas.release())return false;scroll=0;refresh.run();return true;
+    }
     boolean mapDrag(double x,double y,int button,double dx,double dy){
         if(sheet==Sheet.BRIEFING)return false;
+        if(tab==Tab.CITY && desk==Desk.HIVE && button==0 && cityMap.draggingArrow()){
+            lastBannerX=x;lastBannerY=y;
+            return cityMap.dragBannerArrow(x,y);
+        }
         if(tab==Tab.CITY&&atlasPage()&&button==1)return atlasCanvas.drag(x,y,dx,dy);
         if(sheet==Sheet.HQ||sheet==Sheet.WINGS||atlasPage())return false;
         if(tab!=Tab.CITY || button!=1 || !cityMap.inside(x,y))return false;
@@ -860,6 +893,10 @@ final class SwarmReservePanel {
         if(atlasPage()){if(!atlasCanvas.inPlot(x,y))return false;atlasCanvas.wheel(x,y,delta);return true;}
         if(sheet==Sheet.HQ){formation.wheel(delta);return true;}
         if(sheet==Sheet.WINGS){joint.wheel(delta);return true;}
+        if(desk==Desk.HIVE && delta>0 && cityMap.scale()>=7.5 && zoomBackToOverhead!=null){
+            zoomBackToOverhead.run();
+            return true;
+        }
         cityMap.zoom(x,y,delta);return true;
     }
 

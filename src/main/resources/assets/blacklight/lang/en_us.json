@@ -2858,5 +2858,15 @@
   "screen.blacklight.visuals.post_grade": "Atmosphere Post-Grade",
   "screen.blacklight.visuals.post_grade_tip": "Lightweight mood PostChain routed via ShaderPackCompat; auto-yields to Thermal/Infected Vision. Off frees VRAM.",
   "screen.blacklight.visuals.post_strength": "Post-Grade Strength",
-  "campaign.blacklight.officer_intel_revealed": "Consumed %s officer's tactical memory: revealed %s sector site(s) on the Operations Map."
+  "campaign.blacklight.officer_intel_revealed": "Consumed %s officer's tactical memory: revealed %s sector site(s) on the Operations Map.",
+  "crisis.blacklight.oob_escalation": "Theater OOB — Regular T%s (%s/%s) | Blackwatch T%s (%s/%s) | Open Gates %s/%s (%s%% inflow)",
+  "crisis.blacklight.escalation_arrived": "[Theater Escalation] %s mobilized Tier %s reinforcements (Authorized: %s | Open Gates %s/%s).",
+  "crisis.blacklight.escalation_encircled": "[Perimeter Encircled] %s Tier %s reinforcements severely cut (-75%% airlift/beachhead only; Authorized: %s | Open Gates %s/%s).",
+  "desk.blacklight.preset.speed_flood": "Speed Flood",
+  "desk.blacklight.preset.siege_breaker": "Siege Breaker",
+  "desk.blacklight.preset.spore_suppress": "Spore Suppress",
+  "desk.blacklight.preset.balanced_main": "Balanced Main",
+  "screen.blacklight.swarm.reserve.doctrine_overwhelm": "Overwhelm",
+  "screen.blacklight.swarm.reserve.doctrine_starve": "Starve",
+  "screen.blacklight.swarm.reserve.doctrine_consolidate": "Consolidate"
 }

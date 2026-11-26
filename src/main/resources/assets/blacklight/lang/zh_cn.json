@@ -2858,5 +2858,15 @@
   "screen.blacklight.visuals.post_grade": "轻量氛围调色后处理",
   "screen.blacklight.visuals.post_grade_tip": "走 ShaderPackCompat 兼容 Iris，开启热成像/感染视野时自动退让；关闭立即释放显存。",
   "screen.blacklight.visuals.post_strength": "氛围调色强度",
-  "campaign.blacklight.officer_intel_revealed": "吞噬 %s 军官的战术记忆：在作战地图上暴露了 %s 处片区据点/行动坐标。"
+  "campaign.blacklight.officer_intel_revealed": "吞噬 %s 军官的战术记忆：在作战地图上暴露了 %s 处片区据点/行动坐标。",
+  "crisis.blacklight.oob_escalation": "战区兵力编制 — 正规军 T%s (%s/%s) | 黑色守望 T%s (%s/%s) | 畅通咽喉 %s/%s (增援流速 %s%%)",
+  "crisis.blacklight.escalation_arrived": "[战区增援升级] %s 已动员 T%s 级增援部队（当前核定编制：%s | 畅通咽喉 %s/%s）。",
+  "crisis.blacklight.escalation_encircled": "[外围咽喉被断] %s T%s 级增援流速削减 75%%（仅剩空投/抢滩渗透；核定编制：%s | 畅通咽喉 %s/%s）。",
+  "desk.blacklight.preset.speed_flood": "极速淹没",
+  "desk.blacklight.preset.siege_breaker": "攻坚破甲",
+  "desk.blacklight.preset.spore_suppress": "孢子压制",
+  "desk.blacklight.preset.balanced_main": "均衡主力",
+  "screen.blacklight.swarm.reserve.doctrine_overwhelm": "全面平推",
+  "screen.blacklight.swarm.reserve.doctrine_starve": "断粮围城",
+  "screen.blacklight.swarm.reserve.doctrine_consolidate": "占领固守"
 }

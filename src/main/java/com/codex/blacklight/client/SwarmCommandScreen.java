@@ -120,6 +120,12 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         layerToggle = addRenderableWidget(SwarmHudVisuals.button(label("layer_0"), b -> cycleLayer(1), ""));
         layerToggle.setTooltip(Tooltip.create(label("layer_tip")));
         reservePanel.init(this::addRenderableWidget, this::refresh, this::closeReserve);
+        reservePanel.setZoomBackToOverhead(() -> {
+            closeReserve();
+            overhead = true;
+            distance = 62.0F;
+            refresh();
+        });
         for(var child:children())if(child instanceof Button b)SwarmHudVisuals.organic(b,true);
         refresh();
         requestState();
@@ -615,6 +621,9 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     @Override public boolean mouseReleased(double x, double y, int button) {
+        if (reservePanel.isOpen() && reservePanel.mapRelease(button)) {
+            return true;
+        }
         if (middlePanning && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
             middlePanning = false;
             return true;
@@ -662,10 +671,27 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         }
     }
 
+    private int zoomOutEdgeNotches;
+
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if(reservePanel.mapScroll(x,y,vertical))return true;
         if (!battlefield(x,y)) return super.mouseScrolled(x, y, horizontal, vertical);
         float step = distance > 36.0F ? 4.0F : 2.5F;
+        if (vertical < 0 && distance >= MAX_OVERHEAD_DISTANCE - 0.5F) {
+            if (++zoomOutEdgeNotches >= 2) {
+                zoomOutEdgeNotches = 0;
+                reservePanel.setZoomBackToOverhead(() -> {
+                    closeReserve();
+                    overhead = true;
+                    distance = 62.0F;
+                    refresh();
+                });
+                openReserve(SwarmReservePanel.Tab.CITY);
+                return true;
+            }
+        } else {
+            zoomOutEdgeNotches = 0;
+        }
         distance = Math.clamp(distance - (float) vertical * step, 8.0F, MAX_OVERHEAD_DISTANCE);
         return true;
     }

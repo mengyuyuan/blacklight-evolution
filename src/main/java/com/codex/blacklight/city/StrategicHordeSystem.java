@@ -148,9 +148,24 @@ public final class StrategicHordeSystem {
     private static void won(ServerLevel level,MilitaryCampaignData data,DistrictCampaign.Post p,StrategicHorde wing,UUID owner,int defenders){
         DistrictTerritory.capture(level,data,p,wing.marching+wing.field.size(),defenders);
         var t=territory(data,p.id);t.victor=owner;
+        if("consolidate".equals(wing.mandate)){
+            int autoKeep=Math.clamp((wing.marching+wing.field.size())*15/100,8,32);
+            wing.keep=Math.max(wing.keep,autoKeep);
+        }
         if(wing.keep>0){wing.keepAtPost(Math.min(wing.keep,wing.marching+wing.field.size()));
             data.report(CityFrontView.Event.GARRISON_SET,p.box,p.box,wing.held(),level.getGameTime());}
-        else wing.withdraw();
+        else if("overwhelm".equals(wing.mandate)&&wing.marching+wing.field.size()>=16){
+            // Overwhelm strategic A-move: chain immediately to the nearest uncaptured enemy post.
+            var next=data.posts().filter(cand->!cand.id.equals(p.id)&&!data.occupied(cand.box)
+                            &&cand.living(cand.guards)>0&&cand.retreat==0&&!committed(data,cand.id))
+                    .min(Comparator.comparingDouble(cand->cand.box.distSqr(p.box))).orElse(null);
+            if(next!=null){
+                wing.operation=next.id;wing.departure=p.box;wing.orderedAt=next.box;
+                wing.travel=Math.clamp((int)Math.sqrt(p.box.distSqr(next.box)),160,800);
+                wing.travelAtDeparture=wing.travel;wing.contact=0;wing.siegeCommitted=false;
+                data.report(CityFrontView.Event.SWARM_MUSTER,p.box,next.box,wing.marching+wing.field.size(),level.getGameTime());
+            }else wing.withdraw();
+        }else wing.withdraw();
     }
 
     private static boolean productionEnabled(ServerLevel level) {
@@ -165,6 +180,19 @@ public final class StrategicHordeSystem {
         var h = data.hordes.get(owner);
         if(h!=null)h.collect();
         if(action==Action.HORDE_ELITES)return h==null?0:SiegeBattle.embark(player,h.ordered(target));
+        if(action==Action.HORDE_DOCTRINE_OVERWHELM||action==Action.HORDE_DOCTRINE_STARVE||action==Action.HORDE_DOCTRINE_CONSOLIDATE){
+            if(h==null)return 0;
+            String doc=action==Action.HORDE_DOCTRINE_OVERWHELM?"overwhelm":action==Action.HORDE_DOCTRINE_STARVE?"starve":"consolidate";
+            h.mandate=doc;
+            int updated=1;
+            var specific=h.ordered(target);
+            if(specific!=null&&!specific.stationed){specific.mandate=doc;}
+            else{
+                for(var w:h.wings())if(w.operation!=null&&!w.stationed&&w.rally==null){w.mandate=doc;updated++;}
+            }
+            data.setDirty();
+            return updated;
+        }
         if(action==Action.STATION_ONE||action==Action.STATION_SQUAD||action==Action.STATION_COMPANY)
             return station(player,target,action==Action.STATION_ONE?1:action==Action.STATION_SQUAD?8:32);
         if (action == Action.HORDE_UNLINK || action == Action.HORDE_RECALL) {
@@ -211,7 +239,8 @@ public final class StrategicHordeSystem {
             wing=h.send(target,limit,ticks);
         }
         if(wing==null)return 0;
-        wing.orderedAt=destination(data,wing);wing.mandate=action==Action.HORDE_GUARD?"guard":action==Action.HORDE_RALLY?"rally":"march";
+        String preferredDoc=("overwhelm".equals(h.mandate)||"starve".equals(h.mandate)||"consolidate".equals(h.mandate))?h.mandate:"march";
+        wing.orderedAt=destination(data,wing);wing.mandate=action==Action.HORDE_GUARD?"guard":action==Action.HORDE_RALLY?"rally":preferredDoc;
         wing.departure=player.blockPosition();
         data.setDirty();
         return wing.marching;
@@ -294,7 +323,13 @@ public final class StrategicHordeSystem {
             if (h.travel > 0) {
                 h.travel = Math.max(0, h.travel - 20);
                 data.setDirty();
-            } else if (!h.stationed && h.rally == null && !observed && h.marching > 0 && (post==null ? SwarmCampaignSystem.offscreen(level, op)
+            } else {
+                if ("starve".equals(h.mandate) && post != null && !h.stationed) {
+                    if (post.stock > 0) { post.stock = Math.max(0, post.stock - 1); data.setDirty(); }
+                    var route = data.lineFor(post.id);
+                    if (route != null && route.depotStock > 0) { route.depotStock = Math.max(0, route.depotStock - 2); data.setDirty(); }
+                }
+                if (!h.stationed && h.rally == null && !observed && h.marching > 0 && (post==null ? SwarmCampaignSystem.offscreen(level, op)
                      : (SwarmCampaignSystem.districtUnloaded(level,post.box)||level.dimension()==CrisisDistrict.SANDBOX&&h.field.isEmpty()&&!level.isPositionEntityTicking(post.box)) && DistrictOperations.sector(data,post.box).stream()
                             .flatMap(p->p.guards.stream()).noneMatch(id->level.getEntity(id)!=null))) {
                 int defenders = post!=null ? DistrictOperations.sector(data,post.box).stream().mapToInt(p->p.living(p.guards)).sum()
@@ -310,6 +345,7 @@ public final class StrategicHordeSystem {
                     }
                 }
                 data.setDirty();
+                }
             }
             if (h.operation != null && h.marching == 0 && h.field.isEmpty()) { h.withdraw(); data.setDirty(); }
           }

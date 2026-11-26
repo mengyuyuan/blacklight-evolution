@@ -83,7 +83,8 @@ public final class SwarmCampaignSystem {
             }
             case DISPATCH_SQUAD -> operation == null ? 0 : dispatch(player, group, operation);
             case DISPATCH_HOST -> operation == null ? 0 : dispatchHost(player, operation);
-            case HORDE_LINK, HORDE_UNLINK, HORDE_RALLY, HORDE_VANGUARD, HORDE_MARCH, HORDE_RECALL, HORDE_HALF,HORDE_GUARD,STATION_ONE,STATION_SQUAD,STATION_COMPANY,HORDE_ELITES ->
+            case HORDE_LINK, HORDE_UNLINK, HORDE_RALLY, HORDE_VANGUARD, HORDE_MARCH, HORDE_RECALL, HORDE_HALF,HORDE_GUARD,STATION_ONE,STATION_SQUAD,STATION_COMPANY,HORDE_ELITES,
+                 HORDE_DOCTRINE_OVERWHELM, HORDE_DOCTRINE_STARVE, HORDE_DOCTRINE_CONSOLIDATE ->
                     StrategicHordeSystem.order(player, action, operation);
             case RECALL_SQUAD, RECALL_HOST -> {
                 boolean host = action == SwarmCampaignRequestPayload.Action.RECALL_HOST;

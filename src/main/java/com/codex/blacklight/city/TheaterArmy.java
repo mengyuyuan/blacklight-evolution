@@ -57,6 +57,8 @@ final class TheaterArmy {
     final OfficerCareerLedger career=new OfficerCareerLedger();
     int fallen, seated;
     final int establishment;
+    int escalationTier;
+    int reinforcedTotal;
     final CorpsStores depot;
     final int[] packages;
     final BitSet destroyedVehicles=new BitSet();
@@ -78,6 +80,24 @@ final class TheaterArmy {
     int ready(){return Arrays.stream(reserve).sum();}
     int committed(){return fronts.values().stream().mapToInt(Front::committed).sum();}
     int living(){return ready()+committed()+seated;}
+    int totalAuthorized(){return establishment+reinforcedTotal;}
+    /** Inject escalated reinforcement divisions across existing reserve pools while preserving strict personnel conservation. */
+    int applyEscalation(int newTier,int addedTroops){
+        int clampedTier=Math.clamp(newTier,0,3);
+        if(clampedTier<escalationTier||addedTroops<=0)return 0;
+        int activePools=Math.max(1,packages.length);
+        int baseShare=addedTroops/activePools;
+        int remainder=addedTroops%activePools;
+        for(int i=0;i<activePools;i++){
+            reserve[i]+=baseShare+(i<remainder?1:0);
+        }
+        escalationTier=Math.max(escalationTier,clampedTier);
+        reinforcedTotal+=addedTroops;
+        // Replenish matching depot small-arms ammo proportional to arriving reinforcements.
+        depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]=Math.min(Integer.MAX_VALUE/2,
+                depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]+addedTroops*CorpsStores.Asset.RIFLE.load());
+        return addedTroops;
+    }
     /** The corps billet is the highest appointment in this independent service branch. */
     UUID supremeCommander(){return officers.get(appointment(0,Grade.CORPS));}
     static int office(int leaf,Grade grade){int group=grade.group(leaf);return group<LEAVES?grade.ordinal()*LEAVES+group:-(1+group+grade.ordinal()*16384);}
@@ -178,7 +198,10 @@ final class TheaterArmy {
         return top;
     }
     CompoundTag save(){
-        var t=new CompoundTag();t.putUUID("id",id);t.putInt("establishment",establishment);t.putIntArray("reserve",reserve);t.putInt("fallen",fallen);
+        var t=new CompoundTag();t.putUUID("id",id);t.putInt("establishment",establishment);
+        if(escalationTier>0)t.putInt("escalationTier",escalationTier);
+        if(reinforcedTotal>0)t.putInt("reinforcedTotal",reinforcedTotal);
+        t.putIntArray("reserve",reserve);t.putInt("fallen",fallen);
         t.putIntArray("packages",packages);t.putLongArray("lostHulls",destroyedVehicles.toLongArray());
         t.put("depot",depot.save());
         t.putLongArray("works",works.stream().mapToLong(Long::longValue).toArray());
@@ -209,6 +232,8 @@ final class TheaterArmy {
     static TheaterArmy load(CompoundTag t){
         var army=new TheaterArmy(t.getUUID("id"),t.contains("establishment")?t.getInt("establishment"):CAPACITY);int[] pools=t.getIntArray("reserve");
         if(pools.length!=army.reserve.length)throw new IllegalArgumentException("Invalid theater reserve");
+        army.escalationTier=Math.clamp(t.getInt("escalationTier"),0,3);
+        army.reinforcedTotal=Math.max(0,t.getInt("reinforcedTotal"));
         System.arraycopy(pools,0,army.reserve,0,pools.length);army.fallen=t.getInt("fallen");
         if(t.contains("depot"))army.depot.read(t.getCompound("depot"));
         for(long pos:t.getLongArray("works"))army.works.add(pos);
@@ -246,7 +271,7 @@ final class TheaterArmy {
         for(var value:t.getList("orders",Tag.TAG_COMPOUND)){var r=(CompoundTag)value;army.order(new Instruction(r.getUUID("by"),r.getInt("leaf"),
                 Grade.valueOf(r.getString("grade")),Policy.valueOf(r.getString("policy")),r.getLong("until")));}
         if(t.contains("careerLedger",Tag.TAG_COMPOUND))army.career.load(t.getCompound("careerLedger"));
-        if(army.living()+army.fallen!=army.establishment)throw new IllegalArgumentException("Unbalanced theater personnel");
+        if(army.living()+army.fallen!=army.totalAuthorized())throw new IllegalArgumentException("Unbalanced theater personnel");
         return army;
     }
     private static void labelOld(CorpsStores available,CorpsStores store,int pack){
@@ -255,7 +280,7 @@ final class TheaterArmy {
             int id=available.drawSerial(k,pack);if(id<0)throw new IllegalArgumentException("Unbalanced legacy fleet");store.serials.set(id);}
     }
     boolean idleKit(int b){
-        if(reserve[b]!=(reference()?layout.size(3,b):Grade.BATTALION.capacity()))return false;int pack=packages[b];
+        if(reserve[b]<(reference()?layout.size(3,b):Grade.BATTALION.capacity()))return false;int pack=packages[b];
         for(int j=0;j<com.codex.blacklight.network.FormationBook.Kit.ofPackage(pack).slots.size();j++)
             if(!depot.serials.get(pack*8+j))return false;
         return true;

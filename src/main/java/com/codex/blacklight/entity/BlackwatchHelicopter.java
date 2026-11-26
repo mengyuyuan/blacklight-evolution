@@ -287,6 +287,7 @@ public final class BlackwatchHelicopter extends Entity {
         }
         if(blockedTicks>80&&phase()!=Phase.RETURN){if(phase()==Phase.PURSUIT||phase()==Phase.STRAFE)endCombat();else phase(Phase.DEPART);}
         if(!deployment.enabled()&&missionAge>2400&&phase()!=Phase.RETURN&&phase()!=Phase.DEPART)phase(Phase.DEPART);
+        applyLowHoverSwarmRisk();
         positionPassengers();
         }finally{
             // Measure actual physics results even when pilot/combat paths return early.
@@ -298,6 +299,49 @@ public final class BlackwatchHelicopter extends Entity {
             }
         }
     }
+    private void applyLowHoverSwarmRisk() {
+        if (!(level() instanceof ServerLevel server) || tickCount % 15 != 0 || health() <= 0 || pilot.owned()) return;
+        Phase cur = phase();
+        boolean vulnerable = cur == Phase.DESCEND || cur == Phase.UNLOAD || cur == Phase.STRAFE;
+        if (!vulnerable) return;
+        double altitude = measureGroundClearance(server);
+        if (altitude >= 10.0) return;
+        var box = new AABB(getX() - 8, getY() - 10, getZ() - 8, getX() + 8, getY() + 2, getZ() + 8);
+        var infected = server.getEntitiesOfClass(LivingEntity.class, box,
+                e -> e.isAlive() && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(e));
+        boolean hunterLeaping = false;
+        for (var e : infected) {
+            if ((e instanceof com.codex.blacklight.entity.BlacklightMutant || e instanceof com.codex.blacklight.entity.HiveVariant)
+                    && (e.getDeltaMovement().y > 0.25 || !e.onGround())) {
+                hunterLeaping = true;
+                break;
+            }
+        }
+        var risk = com.codex.blacklight.city.BodyPileClimbSystem.evaluateLowHoverRisk(
+                vulnerable, altitude, infected.size(), hunterLeaping, health() / MAX_HEALTH);
+        if (risk.damage() <= 0F) return;
+        float nextHp = Math.max(1.0F, health() - risk.damage());
+        entityData.set(HEALTH, nextHp);
+        server.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, getX(), getY() + 0.4, getZ(), 6, 1.4, 0.3, 1.4, 0.15);
+        playSound(net.minecraft.sounds.SoundEvents.IRON_GOLEM_HURT, 1.1F, 0.75F);
+        if (risk.shouldAbort()) {
+            if (cur == Phase.STRAFE) endCombat();
+            else phase(Phase.DEPART);
+        }
+    }
+
+    private double measureGroundClearance(ServerLevel server) {
+        BlockPos base = blockPosition();
+        for (int dy = 1; dy <= 12; dy++) {
+            BlockPos p = base.below(dy);
+            if (p.getY() <= server.getMinBuildHeight()) return 12.0;
+            if (!server.getBlockState(p).getCollisionShape(server, p).isEmpty()) {
+                return getY() - (p.getY() + 1.0);
+            }
+        }
+        return 12.0;
+    }
+
     private void positionPassengers(){for(var p:getPassengers())positionRider(p);}
     private void unloadOne(){
         for(var passenger:List.copyOf(getPassengers()))if(passenger instanceof MilitarySoldier troop&&troop.getPersistentData().getBoolean("HelicopterTroop")){

@@ -8,7 +8,30 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /** One editable row per actual inventory type; the server rechecks the complete draft atomically. */
-final class MusterScreen extends LiveCommandScreen {
+public final class MusterScreen extends LiveCommandScreen {
+    public enum Preset {
+        SPEED_FLOOD("speed_flood", new int[]{75, 18, 0, 0, 0, 5, 0, 0, 0, 2}),
+        SIEGE_BREAKER("siege_breaker", new int[]{45, 0, 5, 20, 25, 0, 5, 0, 0, 0}),
+        SPORE_SUPPRESS("spore_suppress", new int[]{45, 0, 25, 0, 0, 0, 5, 15, 10, 0}),
+        BALANCED_MAIN("balanced_main", new int[]{60, 10, 8, 7, 7, 3, 2, 1, 1, 1});
+        public final String key;
+        final int[] weights;
+        Preset(String key, int[] weights) { this.key = key; this.weights = weights; }
+    }
+
+    /** Pure brood composition allocator guaranteeing exact total conservation across all 10 unit types. */
+    public static int[] computePresetCounts(Preset preset, int totalBudget) {
+        int[] out = new int[IDS.length];
+        if (preset == null || totalBudget <= 0) return out;
+        int sum = 0;
+        for (int i = 1; i < IDS.length; i++) {
+            out[i] = (int) ((long) totalBudget * preset.weights[i] / 100L);
+            sum += out[i];
+        }
+        out[0] = Math.max(0, totalBudget - sum);
+        return out;
+    }
+
     private static final String[] IDS={"common_infected","blacklight_stalker","blacklight_spitter","spine_beast","blacklight_brute","lurker","choir_arbiter","reclaimer","relay_host","trail_seer"};
     private static final int[] ROW_ACCENTS={0xffb8c2bb,0xfff0a48b,0xff9cd49b,0xffd7b982,0xffe88578,0xff9cbce8,0xffd49ce8,0xff7fd4b8,0xff8cb3f2,0xffe8cf7a};
     private final Screen parent;
@@ -23,17 +46,38 @@ final class MusterScreen extends LiveCommandScreen {
         this.parent=parent;this.post=post;this.horde=horde;
     }
 
+    private void applyPreset(Preset preset) {
+        int budget = horde != null && horde.ready() > 0 ? Math.min(horde.ready(), 2000) : 200;
+        int[] draft = computePresetCounts(preset, budget);
+        for (int i = 0; i < IDS.length && i < counts.length; i++) {
+            if (counts[i] != null) counts[i].setValue(Integer.toString(draft[i]));
+        }
+    }
+
     @Override protected void init(){
-        panelW=Math.min(436,width-16);
-        panelH=186;
+        panelW=Math.min(448,width-16);
+        panelH=208;
         x=(width-panelW)/2;
         y=Math.max(4,(height-panelH)/2);
         colW=(panelW-28)/2;
         boxW=Math.min(58,Math.max(44,colW/3));
+        var presets = Preset.values();
+        int presetGap = 4;
+        int presetW = (panelW - 20 - presetGap * (presets.length - 1)) / presets.length;
+        for (int p = 0; p < presets.length; p++) {
+            Preset preset = presets[p];
+            var btn = SwarmHudVisuals.button(Component.translatable("desk.blacklight.preset." + preset.key),
+                    b -> applyPreset(preset), "");
+            btn.setX(x + 10 + p * (presetW + presetGap));
+            btn.setY(y + 44);
+            btn.setWidth(presetW);
+            btn.setHeight(16);
+            addRenderableWidget(btn);
+        }
         for(int i=0;i<IDS.length;i++){
             int col=i/5,row=i%5;
             int cellX=x+10+col*(colW+8);
-            int ry=y+46+21*row;
+            int ry=y+66+21*row;
             String v=counts[i]==null?"0":counts[i].getValue();
             var label=Component.translatable("entity.blacklight."+IDS[i]);
             var box=counts[i]=new EditBox(font,cellX+colW-boxW-2,ry,boxW,17,label);
@@ -93,7 +137,7 @@ final class MusterScreen extends LiveCommandScreen {
         for(int i=0;i<IDS.length;i++){
             int col=i/5,row=i%5;
             int cellX=x+10+col*(colW+8);
-            int ry=y+46+row*21;
+            int ry=y+66+row*21;
             g.fill(cellX,ry,cellX+colW,ry+17,(row%2==0)?0x9e21151d:0x78191017);
             g.fill(cellX,ry,cellX+2,ry+17,ROW_ACCENTS[i]);
             CommandDesk.clipped(g,font,Component.translatable("entity.blacklight."+IDS[i]).getString(),cellX+6,ry+5,labelW,0xfff2dfd6);

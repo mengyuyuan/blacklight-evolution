@@ -24,11 +24,19 @@ final class CityOperationsMap {
     private int x,y,w,h;
     private double cx,cz,scale;
     private int lastClickX=Integer.MIN_VALUE,lastClickY=Integer.MIN_VALUE;
+    private long lastClickMs;
+    private boolean lastWasDoubleClick;
+    private int dragBannerIdx=-1;
+    private double dragStartX,dragStartY,dragCurX,dragCurY;
+    private boolean draggingArrow;
 
     static Component text(String key,Object... args){return Component.translatable("screen.blacklight.swarm.reserve."+key,args);}
     static Component name(Enum<?> kind) { return text("city_"+kind.name().toLowerCase(Locale.ROOT)); }
     void bounds(int x,int y,int width,int height){this.x=x;this.y=y;w=width;h=height;}
     boolean inside(double mx,double my){return mx>=x&&mx<x+w&&my>=y&&my<y+h;}
+    double scale(){return scale;}
+    boolean consumeDoubleClick(){boolean d=lastWasDoubleClick;lastWasDoubleClick=false;return d;}
+    boolean draggingArrow(){return draggingArrow;}
     Marker selected(){return selected;}
     CityFrontView board(){return board;}
     void selectPost(java.util.UUID id){
@@ -73,19 +81,53 @@ final class CityOperationsMap {
     private int px(double world){return x+w/2+(int)Math.clamp(Math.round((world-cx)*scale),-100000,100000);}
     private int pz(double world){return y+h/2+(int)Math.clamp(Math.round((world-cz)*scale),-100000,100000);}
     boolean click(double mx,double my) {
+        lastWasDoubleClick=false;
         if(!inside(mx,my))return false;
+        // Check 4 HoI4-style Crimson Horde Banners along the top-left of the map for drag-arrow launch.
+        int bannerCount=Math.min(4,board.forces().size()+1);
+        for(int i=0;i<bannerCount;i++){
+            int bx=x+4,by=y+16+i*18,bw=64,bh=15;
+            if(mx>=bx&&mx<=bx+bw&&my>=by&&my<=by+bh){
+                dragBannerIdx=i;dragStartX=bx+bw;dragStartY=by+bh/2.0;dragCurX=mx;dragCurY=my;draggingArrow=true;
+                if(i<board.forces().size()){
+                    var f=board.forces().get(i);
+                    cx=f.to().getX();cz=f.to().getZ();
+                }
+                return true;
+            }
+        }
         var hits=new java.util.ArrayList<Marker>();
         for(var m:board.markers()) {
             double a=px(m.pos().getX())-mx,b=pz(m.pos().getZ())-my,dist=a*a+b*b;
             if(dist<=64)hits.add(m);
         }
         hits.sort(java.util.Comparator.comparingDouble(m->{double a=px(m.pos().getX())-mx,b=pz(m.pos().getZ())-my;return a*a+b*b;}));
+        long nowMs=System.currentTimeMillis();
+        boolean nearPrev=Math.abs((long)lastClickX-(int)mx)<=4&&Math.abs((long)lastClickY-(int)my)<=4;
         if(!hits.isEmpty()){
-            boolean repeat=Math.abs((long)lastClickX-(int)mx)<=3&&Math.abs((long)lastClickY-(int)my)<=3;
-            selected=hits.get(repeat?(hits.indexOf(selected)+1)%hits.size():0);
+            if(nearPrev&&nowMs-lastClickMs<360){lastWasDoubleClick=true;}
+            selected=hits.get(nearPrev&&!lastWasDoubleClick?(hits.indexOf(selected)+1)%hits.size():0);
         }
-        lastClickX=(int)mx;lastClickY=(int)my;
+        lastClickX=(int)mx;lastClickY=(int)my;lastClickMs=nowMs;
         return true;
+    }
+    boolean dragBannerArrow(double mx,double my){
+        if(!draggingArrow)return false;
+        dragCurX=mx;dragCurY=my;
+        return true;
+    }
+    /** Finishes an active horde banner arrow drag; returns targetable post UUID if dropped on a valid enemy post. */
+    java.util.UUID finishBannerArrow(double mx,double my){
+        if(!draggingArrow)return null;
+        draggingArrow=false;dragBannerIdx=-1;
+        Marker best=null;double bestDist=28*28;
+        for(var m:board.markers()){
+            if(!m.targetable()||m.id()==null)continue;
+            double dx=px(m.pos().getX())-mx,dy=pz(m.pos().getZ())-my,d2=dx*dx+dy*dy;
+            if(d2<bestDist){bestDist=d2;best=m;}
+        }
+        if(best!=null){selected=best;return best.id();}
+        return null;
     }
     void cycle(int offset){
         List<Marker> marks=board.markers();
@@ -173,6 +215,22 @@ final class CityOperationsMap {
             }
             g.fill(x,y+h-15,x+w,y+h,0xf11d2a2c);
             g.drawString(font,(int)step+" m",x+4,y+h-11,INK,false);
+            // HoI4-style Crimson Horde Banners (up to 4 army groups) with drag-arrow affordance
+            var forces=board.forces();
+            int showBanners=Math.min(4,forces.size()+(army.ready()>0?1:0));
+            for(int i=0;i<showBanners;i++){
+                int bx=x+4,by=y+16+i*18,bw=64,bh=15;
+                boolean active=i<forces.size();
+                boolean dragging=draggingArrow&&dragBannerIdx==i;
+                g.fill(bx,by,bx+bw,by+bh,dragging?0xf08c2620:active?0xd846171a:0xc82a181c);
+                g.fill(bx,by,bx+3,by+bh,active?0xffff6e5e:0xffb86b66);
+                g.renderOutline(bx,by,bw,bh,dragging?0xffffc478:0xff9c3e3a);
+                String tag=active?("#"+(i+1)+" "+compactStrength(forces.get(i).strength())):("+ "+compactStrength(army.ready()));
+                g.drawString(font,tag,bx+6,by+4,active?0xffffe5dc:0xffd8b2a8,false);
+            }
+            if(draggingArrow){
+                drawArrowLine(g,(int)dragStartX,(int)dragStartY,(int)dragCurX,(int)dragCurY,0xffff705e);
+            }
             if(futian()){
                 g.drawString(font,"© OpenStreetMap",x+w-font.width("© OpenStreetMap")-3,y+h-11,INK,false);
                 if(w>188&&h>120){
@@ -205,5 +263,19 @@ final class CityOperationsMap {
         for(double t=lo;t<=hi;t+=4/Math.max(1,Math.max(Math.abs(dx),Math.abs(dy)))){
             int mx=(int)(ax+dx*t),my=(int)(ay+dy*t);g.fill(mx,my,mx+2,my+2,color);
         }
+    }
+    private static String compactStrength(int n){
+        if(n>=100000)return (n/1000)+"k";
+        if(n>=1000)return String.format(Locale.ROOT,"%.1fk",n/1000.0);
+        return Integer.toString(n);
+    }
+    private static void drawArrowLine(GuiGraphics g,int x0,int y0,int x1,int y1,int color){
+        int steps=Math.max(1,(int)Math.hypot(x1-x0,y1-y0)/3);
+        for(int i=0;i<=steps;i++){
+            double t=i/(double)steps;
+            int px=(int)(x0+(x1-x0)*t),py=(int)(y0+(y1-y0)*t);
+            g.fill(px-1,py-1,px+2,py+2,color);
+        }
+        g.renderOutline(x1-5,y1-5,11,11,0xffffd28a);
     }
 }

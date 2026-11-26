@@ -443,6 +443,14 @@ public final class TheaterCommand {
         }
         viewer.sendSystemMessage(Component.translatable("crisis.blacklight.engineering_harbor",
                 builtTotal,activeWorks,cvn,ddg));
+        var reg=d.theaters.get(false);var bw=d.theaters.get(true);
+        if(reg!=null||bw!=null){
+            var gates=TheaterEscalationSystem.assessChokepoints(d);
+            int regLiv=reg==null?0:reg.living(),regMax=reg==null?0:reg.totalAuthorized(),regTier=reg==null?0:reg.escalationTier;
+            int bwLiv=bw==null?0:bw.living(),bwMax=bw==null?0:bw.totalAuthorized(),bwTier=bw==null?0:bw.escalationTier;
+            viewer.sendSystemMessage(Component.translatable("crisis.blacklight.oob_escalation",
+                    regTier,regLiv,regMax,bwTier,bwLiv,bwMax,gates.totalOpen(),gates.totalGates(),(int)Math.round(gates.inflowRate()*100)));
+        }
     }
     private static String formatShipHull(ServerLevel harborLevel,HarborCondition cond,int ship){
         if(cond.surveyedAt(ship)<0)return "?";
