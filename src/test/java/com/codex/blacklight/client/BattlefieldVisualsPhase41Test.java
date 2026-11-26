@@ -262,4 +262,59 @@ class BattlefieldVisualsPhase41Test {
         assertEquals("consolidate", SwarmReservePanel.resolveDisplayedDoctrine(state, view, wingB));
         assertEquals("overwhelm", SwarmReservePanel.resolveDisplayedDoctrine(state, view, null));
     }
+
+    @Test
+    void perf_01_04_identicalSkylineSnapshotsTriggerZeroRebuildsAndSubscriptionPayloadRoundTrips() {
+        CityMassingData.clearRuntime();
+        var dim = ResourceLocation.fromNamespaceAndPath("blacklight", "city");
+        int[] statesA = new int[12];
+        statesA[0] = TheaterSkylinePayload.DISTRICT_CONTESTED;
+        var spotA = List.of(new TheaterSkylinePayload.Hotspot(670, 80, 560, TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE, 85, 450, 1520));
+        var snap1 = new TheaterSkylinePayload(dim, 3, statesA, spotA);
+        CityMassingData.applySkylineSnapshot(snap1, 100L);
+        int colorRevAfter1 = CityMassingData.districtColorRevision();
+        int frontRevAfter1 = CityMassingData.frontHotspotsRevision();
+
+        // 10 consecutive identical snapshots MUST produce 0 color revision bumps and 0 front revision bumps!
+        for (int i = 1; i <= 10; i++) {
+            var copy = new TheaterSkylinePayload(dim, 3, statesA.clone(), List.copyOf(spotA));
+            CityMassingData.applySkylineSnapshot(copy, 100L + i * 40L);
+        }
+        assertEquals(colorRevAfter1, CityMassingData.districtColorRevision(),
+                "10 identical snapshots must trigger 0 district-color VBO rebuilds");
+        assertEquals(frontRevAfter1, CityMassingData.frontHotspotsRevision(),
+                "10 identical snapshots must trigger 0 crowd-population rebuilds");
+
+        // Changing ONLY hotspots bumps frontHotspotsRevision without touching districtColorRevision!
+        var spotB = List.of(new TheaterSkylinePayload.Hotspot(900, 80, 700, TheaterSkylinePayload.HOTSPOT_HELI_PATROL, 90, 450, 1520));
+        CityMassingData.applySkylineSnapshot(new TheaterSkylinePayload(dim, 3, statesA.clone(), spotB), 600L);
+        assertEquals(colorRevAfter1, CityMassingData.districtColorRevision(),
+                "Hotspot-only change must NOT invalidate City Massing VBO");
+        assertEquals(frontRevAfter1 + 1, CityMassingData.frontHotspotsRevision(),
+                "Hotspot change must invalidate crowd fronts");
+
+        // Changing ONLY district colors bumps districtColorRevision without touching frontHotspotsRevision!
+        int[] statesB = statesA.clone();
+        statesB[3] = TheaterSkylinePayload.DISTRICT_RED;
+        CityMassingData.applySkylineSnapshot(new TheaterSkylinePayload(dim, 3, statesB, spotB), 640L);
+        assertEquals(colorRevAfter1 + 1, CityMassingData.districtColorRevision());
+        assertEquals(frontRevAfter1 + 1, CityMassingData.frontHotspotsRevision(),
+                "District-color-only change must NOT rebuild crowd proxies");
+
+        // Perf 04: BattlefieldVisualSubPayload round-trip + subscription state
+        var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            com.codex.blacklight.network.BattlefieldVisualSubPayload.STREAM_CODEC.encode(buf,
+                    new com.codex.blacklight.network.BattlefieldVisualSubPayload(false));
+            var dec = com.codex.blacklight.network.BattlefieldVisualSubPayload.STREAM_CODEC.decode(buf);
+            assertFalse(dec.subscribed());
+        } finally {
+            buf.release();
+        }
+        var pid = java.util.UUID.randomUUID();
+        assertTrue(com.codex.blacklight.city.TheaterSkylineSync.isSubscribed(pid));
+        com.codex.blacklight.city.TheaterSkylineSync.setSubscribed(pid, false);
+        assertFalse(com.codex.blacklight.city.TheaterSkylineSync.isSubscribed(pid));
+        com.codex.blacklight.city.TheaterSkylineSync.setSubscribed(pid, true);
+    }
 }

@@ -141,4 +141,29 @@ class SwarmPhase1ControlTest {
         assertTrue(altA.altPan());
         assertEquals("attack_move", altA.armed());
     }
+
+    @Test
+    void perf_06_singleBoundedFormationPayloadRoundTripsAndRejectsOversizedSelection() {
+        var selected = java.util.stream.IntStream.rangeClosed(1, 24).boxed().toList();
+        var start = new BlockPos(100, 64, 200);
+        var end = new BlockPos(120, 64, 200);
+        var payload = new com.codex.blacklight.network.SwarmFormationPayload("move", 2, start, end, selected);
+        var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            com.codex.blacklight.network.SwarmFormationPayload.STREAM_CODEC.encode(buf, payload);
+            var decoded = com.codex.blacklight.network.SwarmFormationPayload.STREAM_CODEC.decode(buf);
+            assertEquals("move", decoded.action());
+            assertEquals(2, decoded.group());
+            assertEquals(start, decoded.start());
+            assertEquals(end, decoded.end());
+            assertEquals(selected, decoded.selected());
+            assertFalse(buf.isReadable());
+        } finally {
+            buf.release();
+        }
+        var tooMany = java.util.stream.IntStream.rangeClosed(1, com.codex.blacklight.network.SwarmFormationPayload.MAX_SELECTION + 1)
+                .boxed().toList();
+        assertThrows(IllegalArgumentException.class,
+                () -> new com.codex.blacklight.network.SwarmFormationPayload("move", 1, start, end, tooMany));
+    }
 }

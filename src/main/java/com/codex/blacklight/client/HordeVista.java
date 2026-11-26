@@ -22,7 +22,9 @@ import net.neoforged.neoforge.client.event.*;
 /** Marching reserves on connected, loaded street surfaces. Geometry has no entity, collision or combat ownership. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class HordeVista {
-    private static final RenderType SKIN=RenderType.entityCutoutNoCull(ResourceLocation.fromNamespaceAndPath("blacklight","textures/entity/horde_march.png"));
+    private static final ResourceLocation SKIN_TEX = ResourceLocation.fromNamespaceAndPath("blacklight","textures/entity/horde_march.png");
+    private static RenderType skinCache;
+    private static RenderType skin(){if(skinCache==null)skinCache=RenderType.entityCutoutNoCull(SKIN_TEX);return skinCache;}
     private static final int CAP=1536, EXTENT=90;
     private static final List<Body> bodies=new ArrayList<>(CAP);
     private static final BitSet obstructed=new BitSet(CAP);
@@ -47,6 +49,14 @@ public final class HordeVista {
     }
     private HordeVista(){}
     public static int drawn(){return drawn;}
+    /** Explicit handoff boundary: HordeVista covers [17, 56)m when Tier 1 CrowdProxy owns [56, 140]m, eliminating 56-125m double-draw. */
+    public static double maxDrawDistance(boolean crowdProxyActive) {
+        return crowdProxyActive ? CrowdProxySimulation.TIER1_MIN_DIST : 125.0;
+    }
+    public static boolean shouldDrawBodyAtDistSq(double distSq, boolean crowdProxyActive) {
+        double maxDist = maxDrawDistance(crowdProxyActive);
+        return distSq >= 17.0 * 17.0 && distSq < maxDist * maxDist;
+    }
     static HordeVistaPayload activeFront(){return front;}
     public static void accept(HordeVistaPayload p){
         var l=Minecraft.getInstance().level;
@@ -115,11 +125,12 @@ public final class HordeVista {
         int cfgCap=com.codex.blacklight.config.BattlefieldVisualConfig.isLoaded()
                 ?Math.min(CAP,Math.max(0,com.codex.blacklight.config.BattlefieldVisualConfig.CROWD_PROXY_CAP.get())):CAP;
         int limit=Math.min(cfgCap,Math.min(bodies.size(),front.approaching()/2));
-        var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(SKIN);
+        var buffers=mc.renderBuffers().bufferSource();var skinType=skin();var out=buffers.getBuffer(skinType);
         pose.pushPose();pose.translate(-cam.x,-cam.y,-cam.z);var matrix=pose.last();frame++;
+        boolean proxyActive = CrowdProxySimulation.isEnabledNow();
         for(int i=0;i<limit;i++){
             var b=bodies.get(i);double dist=b.bounds.distanceToSqr(cam);
-            if(dist<17*17||dist>125*125||!e.getFrustum().isVisible(b.bounds)||!world.hasChunkAt(b.floor))continue;
+            if(!shouldDrawBodyAtDistSq(dist,proxyActive)||!e.getFrustum().isVisible(b.bounds)||!world.hasChunkAt(b.floor))continue;
             if((i&63)==(frame&63))obstructed.set(i,!ground(world,b.floor)||!ground(world,b.next));
             if(obstructed.get(i))continue;
             int seed=b.style,step=((int)(phase*.22F)+(seed>>>12))&3;
@@ -133,7 +144,7 @@ public final class HordeVista {
             vertex(out,matrix,x-sx,y,z-sz,u,v+.25F,b.light);vertex(out,matrix,x+sx,y,z+sz,u+.25F,v+.25F,b.light);
             vertex(out,matrix,x+sx,y+height,z+sz,u+.25F,v,b.light);vertex(out,matrix,x-sx,y+height,z-sz,u,v,b.light);drawn++;
         }
-        pose.popPose();buffers.endBatch(SKIN);
+        pose.popPose();buffers.endBatch(skinType);
     }
     private static void vertex(VertexConsumer out,com.mojang.blaze3d.vertex.PoseStack.Pose matrix,float x,float y,float z,float u,float v,int light){
         out.addVertex(matrix,x,y,z).setColor(-1).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(matrix,0,1,0);

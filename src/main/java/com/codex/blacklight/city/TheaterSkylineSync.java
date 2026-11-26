@@ -3,34 +3,100 @@ package com.codex.blacklight.city;
 import com.codex.blacklight.network.TheaterSkylinePayload;
 import com.codex.blacklight.network.TheaterSkylinePayload.Hotspot;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Low-frequency (every 40 ticks / 2s) read-only theater summary broadcaster
  * powering Living City Massing lights, Tier 3 skyline battle FX, and crisis atmosphere.
+ * Reuses one cached snapshot per dimension per 40-tick window and skips construction/sends
+ * completely when zero players in that dimension subscribe to battlefield visuals.
  */
 @EventBusSubscriber(modid = "blacklight")
 public final class TheaterSkylineSync {
+    public static final long SYNC_INTERVAL_TICKS = 40L;
+    private record CachedSnapshot(long bucket, TheaterSkylinePayload payload) {}
+
+    private static final Map<UUID, Boolean> SUBSCRIBED = new ConcurrentHashMap<>();
+    private static final Map<ServerLevel, CachedSnapshot> CACHE = new WeakHashMap<>();
+    private static int snapshotBuildCount;
+    private static int packetsSentCount;
+
     private TheaterSkylineSync() {}
 
+    public static void setSubscribed(UUID playerId, boolean subscribed) {
+        if (playerId != null) SUBSCRIBED.put(playerId, subscribed);
+    }
+
+    public static boolean isSubscribed(UUID playerId) {
+        return playerId != null && SUBSCRIBED.getOrDefault(playerId, Boolean.TRUE);
+    }
+
+    public static int snapshotBuildCount() { return snapshotBuildCount; }
+    public static int packetsSentCount() { return packetsSentCount; }
+    public static void resetMetricsForTest() {
+        snapshotBuildCount = 0;
+        packetsSentCount = 0;
+        CACHE.clear();
+    }
+
     @SubscribeEvent
-    public static void tick(PlayerTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        if (player instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
-        if ((player.tickCount + player.getId()) % 40 != 0 || !player.isAlive()) return;
-        ServerLevel level = player.serverLevel();
+    public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            SUBSCRIBED.remove(player.getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLevelTick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (level.getGameTime() % SYNC_INTERVAL_TICKS != 0L) return;
+        syncLevel(level);
+    }
+
+    /** Broadcasts one dimension-cached snapshot to all subscribed players; returns packets sent (0 when nobody subscribes). */
+    public static int syncLevel(ServerLevel level) {
+        if (level == null || level.players().isEmpty()) return 0;
         if (!MilitaryCampaignSystem.supported(level) && !CityTravel.isCity(level.dimension())
-                && !CrisisDistrict.lab(level.dimension())) return;
-        PacketDistributor.sendToPlayer(player, buildSnapshot(level));
+                && !CrisisDistrict.lab(level.dimension())) return 0;
+        var targets = new ArrayList<ServerPlayer>();
+        for (var player : level.players()) {
+            if (player instanceof net.neoforged.neoforge.common.util.FakePlayer) continue;
+            if (!player.isAlive() || !isSubscribed(player.getUUID())) continue;
+            targets.add(player);
+        }
+        if (targets.isEmpty()) return 0;
+        var payload = getOrBuildSnapshot(level);
+        for (var player : targets) {
+            PacketDistributor.sendToPlayer(player, payload);
+            packetsSentCount++;
+        }
+        return targets.size();
+    }
+
+    public static TheaterSkylinePayload getOrBuildSnapshot(ServerLevel level) {
+        long bucket = level.getGameTime() / SYNC_INTERVAL_TICKS;
+        var cached = CACHE.get(level);
+        if (cached != null && cached.bucket() == bucket) {
+            return cached.payload();
+        }
+        var built = buildSnapshot(level);
+        CACHE.put(level, new CachedSnapshot(bucket, built));
+        return built;
     }
 
     public static TheaterSkylinePayload buildSnapshot(ServerLevel level) {
+        snapshotBuildCount++;
         var data = MilitaryCampaignData.get(level);
         int[] states = new int[12];
         var hotspots = new ArrayList<Hotspot>();

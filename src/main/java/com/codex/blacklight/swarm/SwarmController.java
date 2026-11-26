@@ -312,6 +312,45 @@ public final class SwarmController {
         else message(player, "enemy");
     }
 
+    /** Server-authoritative single-packet formation command handler verifying ownership, range, bounds, and terrain-snapped slots. */
+    public static int handleFormation(ServerPlayer player, String action, int group, BlockPos start, BlockPos end, List<Integer> selected) {
+        if (!active(player)) { message(player, "inactive"); return 0; }
+        if (group < 1 || group > 4) return 0;
+        int tier = tier(player);
+        if (tier < 1) { message(player, "squad_locked"); return 0; }
+        if (!"move".equals(action) && !"attack_move".equals(action)) return 0;
+        var level = player.serverLevel();
+        int radius = range(tier);
+        if (start == null || end == null
+                || !start.closerToCenterThan(player.position(), radius)
+                || !end.closerToCenterThan(player.position(), radius)
+                || !level.isInWorldBounds(start) || !level.isInWorldBounds(end)
+                || !level.getWorldBorder().isWithinBounds(start) || !level.getWorldBorder().isWithinBounds(end)
+                || !level.hasChunkAt(start) || !level.hasChunkAt(end)) {
+            message(player, "outside");
+            return 0;
+        }
+        var units = AggregateFormation.includeLinked(recipients(player, tier, group, selected), player, radius);
+        var mobile = units.stream().filter(u -> !SwarmUnits.anchored(u)).toList();
+        if (mobile.isEmpty()) { message(player, "empty"); return 0; }
+        var snapped = SwarmFormationPlanner.assignSnapped(level, start, end, mobile);
+        int accepted = 0;
+        for (var unit : mobile) {
+            var slot = snapped.get(unit.getId());
+            if (slot == null || !slot.closerToCenterThan(player.position(), radius)
+                    || !level.isInWorldBounds(slot) || !level.getWorldBorder().isWithinBounds(slot)
+                    || !level.hasChunkAt(slot)) {
+                continue;
+            }
+            SwarmStance.pause(unit);
+            setOrder(unit, action, slot, null);
+            accepted++;
+        }
+        if (accepted > 0) message(player, "attack_move".equals(action) ? "attack_move" : "accepted", accepted);
+        else message(player, "outside");
+        return accepted;
+    }
+
     private static List<Mob> recipients(ServerPlayer player, int tier, int group, List<Integer> selected) {
         var ids = new HashSet<>(selected);
         return nearby(player, tier).stream().filter(mob ->

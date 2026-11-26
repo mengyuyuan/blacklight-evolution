@@ -16,6 +16,57 @@ import net.minecraft.world.phys.*;
 /** Short-lived & tactical Defilade cover intent. Scans blocks and vehicle wrecks without unbudgeted pathing. */
 public final class MilitaryCover {
     public enum CoverType { NONE, FULL_WALL, CORNER_PEEK, CHEST_DEFILADE }
+    public static final double COVER_RAY_MAX_DIST = 3.0;
+    public static final double COVER_RAY_MAX_DIST_SQ = COVER_RAY_MAX_DIST * COVER_RAY_MAX_DIST;
+    public static final int CANDIDATE_BUDGET_PER_SCAN = 24;
+
+    private static final int[][] CANDIDATE_OFFSETS = buildCandidateOffsets();
+    private static long totalCandidatesEvaluated;
+    private static long totalRayClips;
+    private static long totalVehicleQueries;
+    private static long totalScanTicks;
+
+    public record Metrics(long candidatesEvaluated, long rayClips, long vehicleQueries, long scanTicks) {}
+
+    public static Metrics metricsSnapshot() {
+        return new Metrics(totalCandidatesEvaluated, totalRayClips, totalVehicleQueries, totalScanTicks);
+    }
+
+    public static void resetMetricsForTest() {
+        totalCandidatesEvaluated = 0;
+        totalRayClips = 0;
+        totalVehicleQueries = 0;
+        totalScanTicks = 0;
+    }
+
+    public static int totalCandidateRingSize() { return CANDIDATE_OFFSETS.length; }
+
+    /** Clamp cover raycasts and vehicle cover queries strictly to the effective 3-block Defilade check reach. */
+    public static Vec3 clampRayToCoverReach(Vec3 from, Vec3 to) {
+        Vec3 delta = to.subtract(from);
+        double lenSq = delta.lengthSqr();
+        if (lenSq <= COVER_RAY_MAX_DIST_SQ || lenSq < 1.0e-9) return to;
+        return from.add(delta.scale(COVER_RAY_MAX_DIST / Math.sqrt(lenSq)));
+    }
+
+    private static int[][] buildCandidateOffsets() {
+        var list = new ArrayList<int[]>();
+        for (int x = -6; x <= 6; x += (Math.abs(x) <= 3 ? 1 : 3)) {
+            for (int z = -6; z <= 6; z += (Math.abs(z) <= 3 ? 1 : 3)) {
+                if (x == 0 && z == 0) continue;
+                if (Math.abs(x) <= 3 && Math.abs(z) <= 3 && ((x + z) & 1) != 0) continue;
+                for (int y : new int[]{0, 1, -1}) {
+                    list.add(new int[]{x, y, z});
+                }
+            }
+        }
+        list.sort(Comparator.comparingInt((int[] o) -> o[0] * o[0] + o[2] * o[2])
+                .thenComparingInt(o -> Math.abs(o[1]))
+                .thenComparingInt(o -> o[0])
+                .thenComparingInt(o -> o[2]));
+        return list.toArray(int[][]::new);
+    }
+
     private record Claim(Vec3 feet,long until){}
     private static final Map<ServerLevel,Map<UUID,Claim>> CLAIMS=new WeakHashMap<>();
     private final MilitarySoldier soldier;
@@ -24,15 +75,21 @@ public final class MilitaryCover {
     private CoverType coverType=CoverType.NONE;
     private long observedAt,selectedAt,nextScan,progressAt;private double bestDistance;private boolean planned,arrived;
     private int selections,replans;
+    private int scanCursor;
+    private BlockPos pendingBest;
+    private double pendingBestScore = Double.POSITIVE_INFINITY;
+    private CoverType pendingBestKind = CoverType.NONE;
     public MilitaryCover(MilitarySoldier soldier){this.soldier=soldier;}
     public BlockPos destination(){return destination;}
     public Vec3 lastThreat(){return threat;}
     public boolean arrived(){return arrived;}
     public CoverType coverType(){return coverType;}
     public int selections(){return selections;}public int replans(){return replans;}
+    private void resetPendingScan(){scanCursor=0;pendingBest=null;pendingBestScore=Double.POSITIVE_INFINITY;pendingBestKind=CoverType.NONE;}
     public void clear(){
         release();if(destination!=null)soldier.getNavigation().stop();
         destination=null;threat=null;target=null;coverType=CoverType.NONE;rejected.clear();observedAt=selectedAt=nextScan=progressAt=0;planned=arrived=false;
+        resetPendingScan();
     }
     private void release(){if(soldier.level() instanceof ServerLevel level){var claims=CLAIMS.get(level);if(claims!=null)claims.remove(soldier.getUUID());}}
     private void reject(long now){
@@ -64,14 +121,17 @@ public final class MilitaryCover {
     }
 
     private boolean rayBlocked(ServerLevel level, Vec3 from, Vec3 to) {
-        if (!VehicleDamageBridge.loaded(level, from, to)) return false;
-        var hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, soldier));
-        if (hit.getType() == HitResult.Type.BLOCK && from.distanceToSqr(hit.getLocation()) <= 9.0) return true;
-        // Destroyed or stationary military vehicles act as real Defilade wreckage cover.
-        var segBox = new AABB(from, to).inflate(0.5);
+        Vec3 end = clampRayToCoverReach(from, to);
+        if (!VehicleDamageBridge.loaded(level, from, end)) return false;
+        totalRayClips++;
+        var hit = level.clip(new ClipContext(from, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, soldier));
+        if (hit.getType() == HitResult.Type.BLOCK && from.distanceToSqr(hit.getLocation()) <= COVER_RAY_MAX_DIST_SQ) return true;
+        // Destroyed or stationary military vehicles within the clamped 3-block cover segment act as real Defilade cover.
+        totalVehicleQueries++;
+        var segBox = new AABB(from, end).inflate(0.5);
         for (var veh : level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryVehicle.class, segBox,
                 v -> v.health() <= 0 || v.getDeltaMovement().horizontalDistanceSqr() < 0.01)) {
-            if (veh.getBoundingBox().clip(from, to).filter(p -> from.distanceToSqr(p) <= 9.0).isPresent()) return true;
+            if (veh.getBoundingBox().clip(from, end).filter(p -> from.distanceToSqr(p) <= COVER_RAY_MAX_DIST_SQ).isPresent()) return true;
         }
         return false;
     }
@@ -105,7 +165,7 @@ public final class MilitaryCover {
         if(soldier.hasLineOfSight(enemy)){seen=enemy.getEyePosition();at=now;}
         else {var contact=BlackwatchSquadSystem.contact(soldier).filter(c->c.target().equals(enemy.getUUID()));if(contact.isPresent()){seen=BlackwatchSquadSystem.vector(contact.get().position()).add(0,1.5,0);at=contact.get().observedAt();}}
         if(seen!=null&&at>=observedAt){
-            if(threat!=null&&threat.distanceToSqr(seen)>9){rejected.clear();nextScan=0;}
+            if(threat!=null&&threat.distanceToSqr(seen)>9){rejected.clear();nextScan=0;resetPendingScan();}
             threat=seen;observedAt=at;
         }
         return threat!=null&&now-observedAt<com.codex.blacklight.entity.BlackwatchSquad.CONTACT_TICKS;
@@ -117,24 +177,43 @@ public final class MilitaryCover {
         var claims=claims(level);
         if(destination!=null){var feet=Vec3.atBottomCenterOf(destination);if(!standing(level,feet)||!free(claims,feet)||!shielded(level,feet))reject(now);}
         if(destination==null){
-            if(now<nextScan)return false;nextScan=now+14;double score=Double.POSITIVE_INFINITY;CoverType bestKind=CoverType.NONE;
-            // Fine inner Defilade scan (+/-3 stride 1) plus outer tactical ring (+/-6 stride 3), capped at <= 60 checks.
-            for(int x=-6;x<=6;x+=(Math.abs(x)<=3?1:3))for(int z=-6;z<=6;z+=(Math.abs(z)<=3?1:3)){
-                if(x==0&&z==0)continue;
-                if(Math.abs(x)<=3&&Math.abs(z)<=3&&((x+z)&1)!=0)continue;
-                for(int y:new int[]{0,1,-1}){
-                    var point=soldier.blockPosition().offset(x,y,z);if(rejected.contains(point))continue;var feet=Vec3.atBottomCenterOf(point);
-                    if(!free(claims,feet)||!standing(level,feet))continue;
-                    CoverType kind=classifyCover(level,feet);
-                    if(kind==CoverType.NONE)continue;
-                    double cost=feet.distanceToSqr(soldier.position())+Math.abs(y)*2.0-coverQualityBonus(kind);
-                    if(cost>=score)continue;
-                    destination=point;score=cost;bestKind=kind;
+            if(now<nextScan)return false;
+            totalScanTicks++;
+            int evaluated = 0;
+            int total = CANDIDATE_OFFSETS.length;
+            BlockPos origin = soldier.blockPosition();
+            while (scanCursor < total && evaluated < CANDIDATE_BUDGET_PER_SCAN) {
+                int[] off = CANDIDATE_OFFSETS[scanCursor++];
+                evaluated++;
+                totalCandidatesEvaluated++;
+                var point = origin.offset(off[0], off[1], off[2]);
+                if (rejected.contains(point)) continue;
+                var feet = Vec3.atBottomCenterOf(point);
+                if (!free(claims, feet) || !standing(level, feet)) continue;
+                CoverType kind = classifyCover(level, feet);
+                if (kind == CoverType.NONE) continue;
+                double cost = feet.distanceToSqr(soldier.position()) + Math.abs(off[1]) * 2.0 - coverQualityBonus(kind);
+                if (cost < pendingBestScore) {
+                    pendingBest = point;
+                    pendingBestScore = cost;
+                    pendingBestKind = kind;
                 }
             }
-            if(destination==null)return false;
-            coverType=bestKind;
-            selections++;selectedAt=progressAt=now;bestDistance=Double.POSITIVE_INFINITY;planned=arrived=false;
+            if (pendingBest != null && (pendingBestKind == CoverType.CHEST_DEFILADE || scanCursor >= total)) {
+                destination = pendingBest;
+                coverType = pendingBestKind;
+                resetPendingScan();
+                nextScan = now + 14;
+                selections++;selectedAt=progressAt=now;bestDistance=Double.POSITIVE_INFINITY;planned=arrived=false;
+            } else if (scanCursor >= total) {
+                resetPendingScan();
+                nextScan = now + 14;
+                return false;
+            } else {
+                // Continue next 24-candidate slice shortly without stalling the whole server tick.
+                nextScan = now + 2;
+                return false;
+            }
         }
         Vec3 feet=Vec3.atBottomCenterOf(destination);claims.put(soldier.getUUID(),new Claim(feet,now+20));
         soldier.getLookControl().setLookAt(threat.x,threat.y,threat.z,30,30);

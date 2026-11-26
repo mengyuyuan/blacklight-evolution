@@ -35,6 +35,18 @@ public final class CrowdProxySimulation {
     public record FrontSpec(double x, double y, double z, double dirX, double dirZ,
                             int intensity, boolean blackwatchFront, int seed) {}
 
+    public static final class FrontCluster {
+        public final FrontSpec spec;
+        public final net.minecraft.world.phys.AABB bounds;
+        public final List<ProxyAgent> agents;
+
+        public FrontCluster(FrontSpec spec, net.minecraft.world.phys.AABB bounds, List<ProxyAgent> agents) {
+            this.spec = spec;
+            this.bounds = bounds;
+            this.agents = agents;
+        }
+    }
+
     public static final class ProxyAgent {
         public final Faction faction;
         public final boolean armored;
@@ -69,9 +81,13 @@ public final class CrowdProxySimulation {
     }
 
     private static final List<ProxyAgent> AGENTS = new ArrayList<>();
-    private static int builtSkylineRev = -1;
+    private static final List<FrontCluster> CLUSTERS = new ArrayList<>();
+    private static int builtFrontsRev = -1;
     private static long builtVistaSeed = Long.MIN_VALUE;
     private static int builtCap = -1;
+    private static int rebuildCount;
+    private static int lastSkippedFrontCount;
+    private static int lastUpdatedAgentCount;
     private static ClientLevel lastWorld;
 
     static {
@@ -91,7 +107,16 @@ public final class CrowdProxySimulation {
     }
 
     public static List<ProxyAgent> agents() { return AGENTS; }
+    public static List<FrontCluster> clusters() { return CLUSTERS; }
     public static int activeCount() { return AGENTS.size(); }
+    public static int rebuildCount() { return rebuildCount; }
+    public static int lastSkippedFrontCount() { return lastSkippedFrontCount; }
+    public static int lastUpdatedAgentCount() { return lastUpdatedAgentCount; }
+    public static void resetMetricsForTest() {
+        rebuildCount = 0;
+        lastSkippedFrontCount = 0;
+        lastUpdatedAgentCount = 0;
+    }
 
     public static void onConfigChanged() {
         if (!isEnabledNow()) {
@@ -103,10 +128,28 @@ public final class CrowdProxySimulation {
 
     public static void clear() {
         AGENTS.clear();
-        builtSkylineRev = -1;
+        CLUSTERS.clear();
+        builtFrontsRev = -1;
         builtVistaSeed = Long.MIN_VALUE;
         builtCap = -1;
+        lastSkippedFrontCount = 0;
+        lastUpdatedAgentCount = 0;
         lastWorld = null;
+    }
+
+    /** Pure rebuild predicate keyed strictly on frontHotspotsRevision (ignores unrelated district color ticks). */
+    public static boolean needsPopulationRebuild(int frontsRev, int prevFrontsRev, long vistaSeed, long prevVistaSeed, int cap, int prevCap) {
+        return frontsRev != prevFrontsRev || vistaSeed != prevVistaSeed || cap != prevCap;
+    }
+
+    /** Pure front AABB active-range check for skipping off-range fronts before per-agent animation updates. */
+    public static boolean isClusterWithinUpdateRange(net.minecraft.world.phys.AABB bounds, double px, double py, double pz) {
+        if (bounds == null) return false;
+        double dx = Math.max(Math.max(bounds.minX - px, 0.0), px - bounds.maxX);
+        double dy = Math.max(Math.max(bounds.minY - py, 0.0), py - bounds.maxY);
+        double dz = Math.max(Math.max(bounds.minZ - pz, 0.0), pz - bounds.maxZ);
+        double maxUpdateDist = TIER1_MAX_DIST + 24.0;
+        return dx * dx + dy * dy + dz * dz <= maxUpdateDist * maxUpdateDist;
     }
 
     @SubscribeEvent
@@ -127,46 +170,81 @@ public final class CrowdProxySimulation {
             lastWorld = level;
         }
         int cap = Math.clamp(BattlefieldVisualConfig.CROWD_PROXY_CAP.get(), 0, 2500);
-        int skylineRev = CityMassingData.skylineRevision();
+        int frontsRev = CityMassingData.frontHotspotsRevision();
         HordeVistaPayload vista = HordeVista.activeFront();
         long vistaSeed = vista == null ? Long.MIN_VALUE : vista.seed() ^ ((long) vista.approaching() << 16);
 
-        if (skylineRev != builtSkylineRev || vistaSeed != builtVistaSeed || cap != builtCap) {
+        if (needsPopulationRebuild(frontsRev, builtFrontsRev, vistaSeed, builtVistaSeed, cap, builtCap)) {
             rebuildAgents(level, CityMassingData.skyline(), vista, cap);
-            builtSkylineRev = skylineRev;
+            builtFrontsRev = frontsRev;
             builtVistaSeed = vistaSeed;
             builtCap = cap;
         }
 
-        if (AGENTS.isEmpty()) return;
-        float t = (level.getGameTime() % 12000L);
-        for (int i = 0; i < AGENTS.size(); i++) {
-            ProxyAgent a = AGENTS.get(i);
-            float cycle = ((t * a.speed) + a.stridePhase) % 28.0F;
-            float offset = cycle - 14.0F;
-            float sway = a.armored ? 0.0F : Mth.sin(t * 0.14F + normalizedPhase(a.seed)) * 0.28F;
-            a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * sway;
-            a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * sway;
-            a.y = a.baseY;
+        if (CLUSTERS.isEmpty()) {
+            lastSkippedFrontCount = 0;
+            lastUpdatedAgentCount = 0;
+            return;
         }
+        double px = mc.player.getX(), py = mc.player.getY(), pz = mc.player.getZ();
+        float t = (level.getGameTime() % 12000L);
+        int skipped = 0;
+        int updated = 0;
+        for (int c = 0; c < CLUSTERS.size(); c++) {
+            var cluster = CLUSTERS.get(c);
+            if (!isClusterWithinUpdateRange(cluster.bounds, px, py, pz)) {
+                skipped++;
+                continue;
+            }
+            var list = cluster.agents;
+            for (int i = 0; i < list.size(); i++) {
+                ProxyAgent a = list.get(i);
+                float cycle = ((t * a.speed) + a.stridePhase) % 28.0F;
+                float offset = cycle - 14.0F;
+                float sway = a.armored ? 0.0F : Mth.sin(t * 0.14F + normalizedPhase(a.seed)) * 0.28F;
+                a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * sway;
+                a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * sway;
+                a.y = a.baseY;
+                updated++;
+            }
+        }
+        lastSkippedFrontCount = skipped;
+        lastUpdatedAgentCount = updated;
     }
 
     private static void rebuildAgents(ClientLevel level, TheaterSkylinePayload skyline, HordeVistaPayload vista, int cap) {
+        rebuildCount++;
         var fronts = collectFronts(skyline, vista);
         AGENTS.clear();
+        CLUSTERS.clear();
         if (fronts.isEmpty() || cap <= 0) return;
-        var built = buildProxiesForFronts(fronts, cap);
-        // Snap Y onto loaded terrain surface if available, otherwise keep front base Y
-        for (ProxyAgent a : built) {
-            int bx = Mth.floor(a.baseX), bz = Mth.floor(a.baseZ);
-            if (level != null && level.hasChunk(bx >> 4, bz >> 4)) {
-                int h = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                if (h > level.getMinBuildHeight() + 2 && Math.abs(h - a.baseY) <= 18) {
-                    a.baseY = h;
-                    a.y = h;
+        var builtClusters = buildClustersForFronts(fronts, cap);
+        for (var cluster : builtClusters) {
+            double minX = Double.POSITIVE_INFINITY, minY = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+            double maxX = Double.NEGATIVE_INFINITY, maxY = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+            for (ProxyAgent a : cluster.agents) {
+                int bx = Mth.floor(a.baseX), bz = Mth.floor(a.baseZ);
+                if (level != null && level.hasChunk(bx >> 4, bz >> 4)) {
+                    int h = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                    if (h > level.getMinBuildHeight() + 2 && Math.abs(h - a.baseY) <= 18) {
+                        a.baseY = h;
+                        a.y = h;
+                    }
                 }
+                if (a.baseX < minX) minX = a.baseX;
+                if (a.baseX > maxX) maxX = a.baseX;
+                if (a.baseY < minY) minY = a.baseY;
+                if (a.baseY > maxY) maxY = a.baseY;
+                if (a.baseZ < minZ) minZ = a.baseZ;
+                if (a.baseZ > maxZ) maxZ = a.baseZ;
+                AGENTS.add(a);
             }
-            AGENTS.add(a);
+            if (!cluster.agents.isEmpty()) {
+                var tight = new net.minecraft.world.phys.AABB(
+                        minX - 18.0, minY - 2.0, minZ - 18.0,
+                        maxX + 18.0, maxY + 4.0, maxZ + 18.0);
+                CLUSTERS.add(new FrontCluster(cluster.spec, tight, cluster.agents));
+            }
         }
     }
 
@@ -200,18 +278,19 @@ public final class CrowdProxySimulation {
         return fronts;
     }
 
-    /** Pure deterministic dual-faction proxy generator (100% offline unit-testable, exact cap compliance). */
-    public static List<ProxyAgent> buildProxiesForFronts(List<FrontSpec> fronts, int cap) {
-        var out = new ArrayList<ProxyAgent>();
-        if (fronts == null || fronts.isEmpty() || cap <= 0) return out;
+    /** Pure deterministic dual-faction front-clustered proxy generator (100% offline unit-testable, exact cap compliance). */
+    public static List<FrontCluster> buildClustersForFronts(List<FrontSpec> fronts, int cap) {
+        var clusters = new ArrayList<FrontCluster>();
+        if (fronts == null || fronts.isEmpty() || cap <= 0) return clusters;
         int activeFronts = Math.min(MAX_ACTIVE_FRONTS, fronts.size());
         int perFrontBudget = Math.max(1, cap / activeFronts);
+        int totalPlaced = 0;
 
-        for (int f = 0; f < activeFronts && out.size() < cap; f++) {
+        for (int f = 0; f < activeFronts && totalPlaced < cap; f++) {
             FrontSpec front = fronts.get(f);
-            int remaining = cap - out.size();
+            int remaining = cap - totalPlaced;
             int count = Math.min(remaining, Math.max(6, perFrontBudget * front.intensity() / 100));
-            // 65% surging Infected wave, 35% disciplined Military / Blackwatch defense column + armored vehicles
+            var list = new ArrayList<ProxyAgent>(count);
             int infectedCount = Math.max(1, (count * 65) / 100);
             int humanCount = Math.max(0, count - infectedCount);
             float dirX = (float) front.dirX();
@@ -219,7 +298,10 @@ public final class CrowdProxySimulation {
             float perpX = -dirZ;
             float perpZ = dirX;
 
-            for (int i = 0; i < infectedCount && out.size() < cap; i++) {
+            double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+            double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+
+            for (int i = 0; i < infectedCount && totalPlaced < cap; i++) {
                 int h = mix(front.seed() ^ (i * 0x9E3779B9));
                 double lateral = (((h & 255) / 255.0) - 0.5) * 44.0;
                 double depth = 12.0 + (((h >>> 8) & 255) / 255.0) * 52.0;
@@ -227,13 +309,18 @@ public final class CrowdProxySimulation {
                 double pz = front.z() - (double) dirZ * depth + (double) perpZ * lateral;
                 float phase = ((h >>> 16) & 255) / 255.0F * 28.0F;
                 float scale = 0.88F + (((h >>> 24) & 15) / 15.0F) * 0.24F;
-                out.add(new ProxyAgent(Faction.INFECTED, false, px, front.y(), pz,
+                list.add(new ProxyAgent(Faction.INFECTED, false, px, front.y(), pz,
                         dirX, dirZ, phase, 0.19F, scale, h));
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (pz < minZ) minZ = pz;
+                if (pz > maxZ) maxZ = pz;
+                totalPlaced++;
             }
 
             Faction defenderFaction = front.blackwatchFront() ? Faction.BLACKWATCH : Faction.MILITARY;
             int armoredSlots = humanCount >= 10 ? Math.min(3, humanCount / 14) : 0;
-            for (int i = 0; i < humanCount && out.size() < cap; i++) {
+            for (int i = 0; i < humanCount && totalPlaced < cap; i++) {
                 int h = mix(front.seed() ^ ((i + 512) * 0x85EBCA6B));
                 boolean armored = i < armoredSlots;
                 double rank = (i % 3) * 4.5 + (armored ? 8.0 : 0.0);
@@ -242,9 +329,29 @@ public final class CrowdProxySimulation {
                 double pz = front.z() + (double) dirZ * (8.0 + rank) + (double) perpZ * lateral;
                 float phase = ((h >>> 16) & 255) / 255.0F * 28.0F;
                 float speed = armored ? 0.04F : (defenderFaction == Faction.BLACKWATCH ? 0.10F : 0.08F);
-                out.add(new ProxyAgent(defenderFaction, armored, px, front.y(), pz,
+                list.add(new ProxyAgent(defenderFaction, armored, px, front.y(), pz,
                         -dirX, -dirZ, phase, speed, 1.0F, h));
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (pz < minZ) minZ = pz;
+                if (pz > maxZ) maxZ = pz;
+                totalPlaced++;
             }
+            if (!list.isEmpty()) {
+                var bounds = new net.minecraft.world.phys.AABB(
+                        minX - 18.0, front.y() - 2.0, minZ - 18.0,
+                        maxX + 18.0, front.y() + 4.0, maxZ + 18.0);
+                clusters.add(new FrontCluster(front, bounds, list));
+            }
+        }
+        return clusters;
+    }
+
+    /** Pure deterministic dual-faction proxy generator (100% offline unit-testable, exact cap compliance). */
+    public static List<ProxyAgent> buildProxiesForFronts(List<FrontSpec> fronts, int cap) {
+        var out = new ArrayList<ProxyAgent>();
+        for (var cluster : buildClustersForFronts(fronts, cap)) {
+            out.addAll(cluster.agents);
         }
         return out;
     }

@@ -185,7 +185,7 @@ public final class CityMassingRenderer {
         float skyDarken = level.getSkyDarken(event.getPartialTick().getGameTimeDeltaPartialTick(false));
         boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
-        int skylineRev = CityMassingData.skylineRevision();
+        int skylineRev = CityMassingData.districtColorRevision();
         int curChunkRev = chunkMaskRevision;
         String dimKey = level.dimension().location().toString();
 

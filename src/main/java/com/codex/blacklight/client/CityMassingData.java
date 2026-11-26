@@ -52,6 +52,13 @@ public final class CityMassingData {
     private static TheaterSkylinePayload latestSkyline;
     private static long skylineReceivedTick;
     private static int skylineRevision;
+    private static int districtColorRevision;
+    private static int frontHotspotsRevision;
+    private static Boolean lastSentVisualSub;
+
+    static {
+        com.codex.blacklight.config.BattlefieldVisualConfig.addChangeListener(CityMassingData::syncVisualSubscription);
+    }
 
     private CityMassingData() {}
 
@@ -77,9 +84,32 @@ public final class CityMassingData {
             latestSkyline = null;
             return;
         }
+        applySkylineSnapshot(payload, level.getGameTime());
+    }
+
+    /** Pure revision-splitting ingestion: identical snapshots refresh timestamp without triggering VBO or crowd rebuilds. */
+    public static void applySkylineSnapshot(TheaterSkylinePayload payload, long gameTime) {
+        if (payload == null) {
+            if (latestSkyline != null) {
+                latestSkyline = null;
+                districtColorRevision++;
+                frontHotspotsRevision++;
+                skylineRevision++;
+            }
+            return;
+        }
+        var prev = latestSkyline;
+        boolean dimChanged = prev == null || !prev.dimension().equals(payload.dimension());
+        boolean colorChanged = dimChanged
+                || prev.crisisStage() != payload.crisisStage()
+                || !java.util.Arrays.equals(prev.districtStates(), payload.districtStates());
+        boolean frontsChanged = dimChanged
+                || !prev.hotspots().equals(payload.hotspots());
         latestSkyline = payload;
-        skylineReceivedTick = level.getGameTime();
-        skylineRevision++;
+        skylineReceivedTick = gameTime;
+        if (colorChanged) districtColorRevision++;
+        if (frontsChanged) frontHotspotsRevision++;
+        if (colorChanged || frontsChanged) skylineRevision++;
     }
 
     public static TheaterSkylinePayload skyline() {
@@ -91,11 +121,32 @@ public final class CityMassingData {
     }
 
     public static int skylineRevision() { return skylineRevision; }
+    public static int districtColorRevision() { return districtColorRevision; }
+    public static int frontHotspotsRevision() { return frontHotspotsRevision; }
 
     public static void clearRuntime() {
         latestSkyline = null;
         skylineReceivedTick = 0;
+        lastSentVisualSub = null;
+        districtColorRevision++;
+        frontHotspotsRevision++;
         skylineRevision++;
+    }
+
+    public static void syncVisualSubscription() {
+        var mc = Minecraft.getInstance();
+        if (mc == null || mc.getConnection() == null) return;
+        boolean want = com.codex.blacklight.config.BattlefieldVisualConfig.anyBattlefieldVisualEnabled();
+        if (lastSentVisualSub != null && lastSentVisualSub == want) return;
+        lastSentVisualSub = want;
+        com.codex.blacklight.network.BattlefieldVisualSubPayload.send(want);
+    }
+
+    @SubscribeEvent
+    public static void onLogin(ClientPlayerNetworkEvent.LoggingIn event) {
+        lastSentVisualSub = null;
+        var mc = Minecraft.getInstance();
+        if (mc != null) mc.execute(CityMassingData::syncVisualSubscription);
     }
 
     public static void releaseCachedGrids() {

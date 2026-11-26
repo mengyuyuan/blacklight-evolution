@@ -655,24 +655,21 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
 
     private void issueFormationLine(BlockPos start, BlockPos end) {
         if (state == null || !state.active() || explicitSelection && selection.isEmpty()) return;
-        var units = new java.util.ArrayList<Mob>();
-        var fallbackIds = new java.util.ArrayList<Integer>();
+        var selectedIds = new java.util.ArrayList<Integer>();
         for (var m : state.members()) {
             if (!isSelected(m)) continue;
-            fallbackIds.add(m.entityId());
-            if (minecraft.level.getEntity(m.entityId()) instanceof Mob mob) units.add(mob);
+            selectedIds.add(m.entityId());
+            if (selectedIds.size() >= com.codex.blacklight.network.SwarmFormationPayload.MAX_SELECTION) break;
         }
-        if (fallbackIds.isEmpty()) return;
-        var assigned = units.size() == fallbackIds.size()
-                ? com.codex.blacklight.swarm.SwarmFormationPlanner.assignSnapped(minecraft.level, start, end, units)
-                : com.codex.blacklight.swarm.SwarmFormationPlanner.assignRanks(start, end,
-                        fallbackIds.stream().map(id -> new com.codex.blacklight.swarm.SwarmFormationPlanner.UnitSpec(id, 0)).toList());
+        if (selectedIds.isEmpty()) return;
+        // Single bounded formation packet replacing N per-unit SwarmCommandPayload packets.
+        com.codex.blacklight.network.SwarmFormationPayload.send("move", ClientSwarmCommands.group, start, end, selectedIds);
         overlay.clearTrail();
         long now = minecraft.level.getGameTime();
-        for (var entry : assigned.entrySet()) {
-            var slot = entry.getValue();
-            SwarmCommandPayload.send("move", ClientSwarmCommands.group, -1, slot, List.of(entry.getKey()));
-            overlay.mark("move", slot.getBottomCenter(), now);
+        var preview = com.codex.blacklight.swarm.SwarmFormationPlanner.previewSnappedSlots(
+                minecraft.level, start, end, selectedIds.size());
+        for (var slot : preview) {
+            overlay.mark("move", slot.pos().getBottomCenter(), now);
         }
     }
 

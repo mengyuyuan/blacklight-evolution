@@ -107,4 +107,25 @@ class CrowdLodPhase42Test {
             assertTrue(changes >= 10, "Stride must animate smoothly across consecutive frames for seed=" + seed + " (changes=" + changes + ")");
         }
     }
+
+    @Test
+    void perf_03_frontAabbCullingSkipsOutOfRangeFrontsAndHordeVistaStopsCleanlyAt56m() {
+        var nearFront = new CrowdProxySimulation.FrontSpec(200.0, 64.0, 200.0, 1.0, 0.0, 90, false, 11);
+        var farFront = new CrowdProxySimulation.FrontSpec(1100.0, 64.0, 1100.0, 0.0, 1.0, 90, true, 22);
+        var clusters = CrowdProxySimulation.buildClustersForFronts(List.of(nearFront, farFront), 120);
+        assertEquals(2, clusters.size());
+        // Player at (100, 64, 200): nearFront is ~100m away (in range), farFront is >1200m away (culled!)
+        assertTrue(CrowdProxySimulation.isClusterWithinUpdateRange(clusters.get(0).bounds, 100.0, 64.0, 200.0));
+        assertFalse(CrowdProxySimulation.isClusterWithinUpdateRange(clusters.get(1).bounds, 100.0, 64.0, 200.0),
+                "Out-of-range front AABB must be skipped before updating individual agents");
+
+        // Crisp ownership boundary between HordeVista ([17, 56)m) and CrowdProxy ([56, 140]m) — ZERO 56..125m overlap!
+        assertEquals(56.0, HordeVista.maxDrawDistance(true), 1e-6);
+        assertEquals(125.0, HordeVista.maxDrawDistance(false), 1e-6);
+        assertTrue(HordeVista.shouldDrawBodyAtDistSq(35.0 * 35.0, true));
+        assertFalse(HordeVista.shouldDrawBodyAtDistSq(56.0 * 56.0, true), "HordeVista must not overlap Tier 1 at 56m");
+        assertFalse(HordeVista.shouldDrawBodyAtDistSq(90.0 * 90.0, true), "HordeVista must not double-draw at 90m");
+        assertTrue(CrowdProxySimulation.isInTier1Band(56.0 * 56.0));
+        assertTrue(CrowdProxySimulation.isInTier1Band(90.0 * 90.0));
+    }
 }

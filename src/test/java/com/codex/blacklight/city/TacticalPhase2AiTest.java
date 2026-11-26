@@ -180,4 +180,21 @@ class TacticalPhase2AiTest {
         assertEquals(TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS, sticky.posture(),
                 "Passing previous posture must engage hysteresis");
     }
+
+    @Test
+    void perf_02_militaryCoverClampsRaysToThreeBlocksAndSplitsIntoTwentyFourCandidateSlices() {
+        var from = new net.minecraft.world.phys.Vec3(10.0, 65.0, 10.0);
+        var farThreat = new net.minecraft.world.phys.Vec3(60.0, 65.0, 10.0); // 50 blocks away
+        var clamped = MilitaryCover.clampRayToCoverReach(from, farThreat);
+        assertEquals(3.0, from.distanceTo(clamped), 1e-6,
+                "Cover raycast & vehicle AABB must be clamped strictly to 3.0 blocks");
+        assertEquals(13.0, clamped.x, 1e-6);
+
+        var nearThreat = new net.minecraft.world.phys.Vec3(12.0, 65.0, 10.0); // 2 blocks away
+        assertEquals(nearThreat, MilitaryCover.clampRayToCoverReach(from, nearThreat));
+
+        assertEquals(24, MilitaryCover.CANDIDATE_BUDGET_PER_SCAN);
+        assertTrue(MilitaryCover.totalCandidateRingSize() > 24,
+                "Full candidate ring (" + MilitaryCover.totalCandidateRingSize() + ") must split into <=24-candidate slices");
+    }
 }

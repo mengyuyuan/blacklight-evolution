@@ -25,10 +25,14 @@ import org.lwjgl.opengl.GL11;
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class CrowdProxyRenderer {
     private static int lastRenderedCount;
+    private static int lastCulledFrontCount;
+    private static int lastCheckedAgentCount;
 
     private CrowdProxyRenderer() {}
 
     public static int lastRenderedCount() { return lastRenderedCount; }
+    public static int lastCulledFrontCount() { return lastCulledFrontCount; }
+    public static int lastCheckedAgentCount() { return lastCheckedAgentCount; }
 
     /** Pure float-precision verification helper: camera subtraction happens in double before float vertex emission. */
     public static float torsoWidthAtWorldX(double agentX, double camX) {
@@ -47,9 +51,11 @@ public final class CrowdProxyRenderer {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
         if (ShaderPackCompat.isShadowPass()) return;
         lastRenderedCount = 0;
+        lastCulledFrontCount = 0;
+        lastCheckedAgentCount = 0;
         if (!CrowdProxySimulation.isEnabledNow()) return;
-        var agents = CrowdProxySimulation.agents();
-        if (agents.isEmpty()) return;
+        var clusters = CrowdProxySimulation.clusters();
+        if (clusters.isEmpty()) return;
 
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
@@ -74,22 +80,35 @@ public final class CrowdProxyRenderer {
 
             var buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             int drawn = 0;
+            int culledFronts = 0;
+            int checkedAgents = 0;
 
-            for (int i = 0; i < agents.size(); i++) {
-                var a = agents.get(i);
-                double dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z;
-                double distSq = dx * dx + dy * dy + dz * dz;
-                if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
-                float halfExt = a.armored ? 2.4F : 0.8F;
-                if (!frustum.isVisible(new AABB(a.x - halfExt, a.y, a.z - halfExt, a.x + halfExt, a.y + 2.6, a.z + halfExt))) continue;
-
-                float rx = (float) dx, ry = (float) dy, rz = (float) dz;
-                if (a.armored) {
-                    emitArmoredBox(buf, mv, a, rx, ry, rz, time);
-                } else {
-                    emitHumanoidSixBox(buf, mv, a, rx, ry, rz, time);
+            for (int c = 0; c < clusters.size(); c++) {
+                var cluster = clusters.get(c);
+                // Front-level AABB distance & frustum culling before touching individual agents.
+                if (cluster.bounds.distanceToSqr(cam) > CrowdProxySimulation.TIER1_MAX_DIST_SQ
+                        || !frustum.isVisible(cluster.bounds)) {
+                    culledFronts++;
+                    continue;
                 }
-                drawn++;
+                var list = cluster.agents;
+                for (int i = 0; i < list.size(); i++) {
+                    checkedAgents++;
+                    var a = list.get(i);
+                    double dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z;
+                    double distSq = dx * dx + dy * dy + dz * dz;
+                    if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
+                    float halfExt = a.armored ? 2.4F : 0.8F;
+                    if (!frustum.isVisible(new AABB(a.x - halfExt, a.y, a.z - halfExt, a.x + halfExt, a.y + 2.6, a.z + halfExt))) continue;
+
+                    float rx = (float) dx, ry = (float) dy, rz = (float) dz;
+                    if (a.armored) {
+                        emitArmoredBox(buf, mv, a, rx, ry, rz, time);
+                    } else {
+                        emitHumanoidSixBox(buf, mv, a, rx, ry, rz, time);
+                    }
+                    drawn++;
+                }
             }
 
             var mesh = buf.build();
@@ -97,6 +116,8 @@ public final class CrowdProxyRenderer {
                 BufferUploader.drawWithShader(mesh);
             }
             lastRenderedCount = drawn;
+            lastCulledFrontCount = culledFronts;
+            lastCheckedAgentCount = checkedAgents;
         } finally {
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
