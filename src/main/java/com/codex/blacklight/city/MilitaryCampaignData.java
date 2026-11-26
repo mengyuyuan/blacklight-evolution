@@ -278,4 +278,18 @@ public final class MilitaryCampaignData extends SavedData {
         if(spatial.hasContent())tag.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
         return tag;
     }
+    /** True if the given truck UUID belongs to an active campaign convoy currently carrying cargo. */
+    public static boolean hasConvoyCargo(ServerLevel level,UUID truckId){
+        if(level==null||truckId==null)return false;
+        var data=get(level);
+        for(var line:data.lines)if(line.cargo>0&&truckId.equals(line.truck))return true;
+        return false;
+    }
+    /** Honestly spend 1 cargo lot from an active campaign supply truck. */
+    public static boolean spendConvoyCargo(ServerLevel level,UUID truckId){
+        if(level==null||truckId==null)return false;
+        var data=get(level);
+        for(var line:data.lines)if(line.cargo>0&&truckId.equals(line.truck)){line.cargo--;data.setDirty();return true;}
+        return false;
+    }
 }

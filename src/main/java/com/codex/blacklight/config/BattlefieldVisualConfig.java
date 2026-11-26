@@ -109,8 +109,12 @@ public final class BattlefieldVisualConfig {
         };
     }
 
+    public static boolean isLoaded() {
+        return PRESET != null && PassiveHudConfig.SPEC != null && PassiveHudConfig.SPEC.isLoaded();
+    }
+
     public static void applyPreset(QualityPreset preset) {
-        if (preset == null || preset == QualityPreset.CUSTOM || PRESET == null) return;
+        if (preset == null || preset == QualityPreset.CUSTOM || !isLoaded()) return;
         var v = valuesFor(preset);
         PRESET.set(preset);
         MASSING_MODE.set(v.massingMode());
@@ -131,14 +135,23 @@ public final class BattlefieldVisualConfig {
         notifyChanged();
     }
 
-    public static void markCustomAndSave() {
-        if (PRESET != null) PRESET.set(QualityPreset.CUSTOM);
-        PassiveHudConfig.SPEC.save();
+    public static void markCustom(boolean saveToDisk) {
+        if (!isLoaded()) return;
+        PRESET.set(QualityPreset.CUSTOM);
+        if (saveToDisk) PassiveHudConfig.SPEC.save();
         notifyChanged();
     }
 
+    public static void markCustomAndSave() {
+        markCustom(true);
+    }
+
+    public static void saveIfLoaded() {
+        if (isLoaded()) PassiveHudConfig.SPEC.save();
+    }
+
     public static boolean anyBattlefieldVisualEnabled() {
-        if (PRESET == null) return false;
+        if (!isLoaded()) return false;
         if (PRESET.get() == QualityPreset.OFF) return false;
         return MASSING_MODE.get() != MassingMode.OFF
                 || SKYLINE_WAR_ENABLED.get()
@@ -149,15 +162,18 @@ public final class BattlefieldVisualConfig {
     }
 
     public static boolean smokeSporeActive() {
-        return SKYLINE_WAR_ENABLED != null && SKYLINE_WAR_ENABLED.get() && SKYLINE_SMOKE_SPORE.get();
+        return isLoaded() && PRESET.get() != QualityPreset.OFF
+                && SKYLINE_WAR_ENABLED.get() && SKYLINE_SMOKE_SPORE.get();
     }
 
     public static boolean tracersAndLightsActive() {
-        return SKYLINE_WAR_ENABLED != null && SKYLINE_WAR_ENABLED.get() && SKYLINE_TRACERS_LIGHTS.get();
+        return isLoaded() && PRESET.get() != QualityPreset.OFF
+                && SKYLINE_WAR_ENABLED.get() && SKYLINE_TRACERS_LIGHTS.get();
     }
 
     public static boolean distantAudioActive() {
-        return SKYLINE_WAR_ENABLED != null && SKYLINE_WAR_ENABLED.get()
+        return isLoaded() && PRESET.get() != QualityPreset.OFF
+                && SKYLINE_WAR_ENABLED.get()
                 && DISTANT_AUDIO_ENABLED.get() && DISTANT_AUDIO_VOLUME.get() > 0.01D;
     }
 }

@@ -45,8 +45,8 @@ public final class CrowdProxyRenderer {
         float time = (mc.level.getGameTime() % 12000L) + event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var frustum = event.getFrustum();
 
-        Matrix4f mv = new Matrix4f(event.getModelViewMatrix());
-        mv.translate((float) -cam.x, (float) -cam.y, (float) -cam.z);
+        // RenderSystem.getModelViewMatrix() already carries frustumMatrix during AFTER_ENTITIES; only translate by -cam.
+        Matrix4f mv = new Matrix4f().translation((float) -cam.x, (float) -cam.y, (float) -cam.z);
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);

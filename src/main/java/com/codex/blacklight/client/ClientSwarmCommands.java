@@ -123,6 +123,8 @@ public final class ClientSwarmCommands {
 
     private static void handleCommandWheelKey(Minecraft mc) {
         boolean down = COMMAND_WHEEL.isDown();
+        boolean clicked = false;
+        while (COMMAND_WHEEL.consumeClick()) clicked = true;
         if (mc.screen != null) {
             if (!down) { wheelWasDown = false; wheelHoldTicks = 0; wheelOpened = false; }
             return;
@@ -143,8 +145,8 @@ public final class ClientSwarmCommands {
                 SwarmCommandPayload.send("status", group, -1, null, List.of());
                 mc.setScreen(new SwarmWheelScreen(COMMAND_WHEEL, captured, officer, officer && !swarmActive));
             }
-        } else if (wheelWasDown) {
-            boolean tap = !wheelOpened && wheelHoldTicks > 0 && wheelHoldTicks < WHEEL_HOLD_THRESHOLD;
+        } else if (wheelWasDown || clicked) {
+            boolean tap = (!wheelWasDown && clicked) || (!wheelOpened && wheelHoldTicks > 0 && wheelHoldTicks < WHEEL_HOLD_THRESHOLD);
             wheelWasDown = false;
             wheelHoldTicks = 0;
             wheelOpened = false;

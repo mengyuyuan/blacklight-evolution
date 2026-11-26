@@ -45,6 +45,7 @@ public final class CrisisAtmosphereSystem {
     private static int width = -1, height = -1;
     private static boolean failed;
     private static float smoothedRed, smoothedYellow;
+    private static net.minecraft.client.multiplayer.ClientLevel lastLevel;
 
     static {
         BattlefieldVisualConfig.addChangeListener(CrisisAtmosphereSystem::onConfigChanged);
@@ -99,13 +100,13 @@ public final class CrisisAtmosphereSystem {
     }
 
     private static boolean skyFogEnabled() {
-        return BattlefieldVisualConfig.PRESET != null
+        return BattlefieldVisualConfig.isLoaded()
                 && BattlefieldVisualConfig.PRESET.get() != BattlefieldVisualConfig.QualityPreset.OFF
                 && BattlefieldVisualConfig.ATMOSPHERE_SKY_FOG.get();
     }
 
     private static boolean postGradeEnabled() {
-        return BattlefieldVisualConfig.PRESET != null
+        return BattlefieldVisualConfig.isLoaded()
                 && BattlefieldVisualConfig.PRESET.get() != BattlefieldVisualConfig.QualityPreset.OFF
                 && BattlefieldVisualConfig.ATMOSPHERE_POST_GRADE.get()
                 && BattlefieldVisualConfig.ATMOSPHERE_POST_STRENGTH.get() > 0.01D;
@@ -140,10 +141,23 @@ public final class CrisisAtmosphereSystem {
         if (mc.level == null || mc.player == null) {
             if (hasAllocatedChain()) releaseGpuResources();
             smoothedRed = smoothedYellow = 0.0F;
+            lastLevel = null;
             return;
         }
-        if (!postGradeEnabled() && hasAllocatedChain()) {
+        if (mc.level != lastLevel) {
+            if (hasAllocatedChain()) releaseGpuResources();
+            smoothedRed = smoothedYellow = 0.0F;
+            failed = false;
+            lastLevel = mc.level;
+        }
+        boolean skyOn = skyFogEnabled();
+        boolean postOn = postGradeEnabled();
+        if (!postOn && hasAllocatedChain()) {
             releaseGpuResources();
+        }
+        if (!skyOn && !postOn) {
+            smoothedRed = smoothedYellow = 0.0F;
+            return;
         }
         var mood = currentMood(mc);
         float targetRed = mood.tintR() > 1.06F ? mood.postWeight() : 0.0F;

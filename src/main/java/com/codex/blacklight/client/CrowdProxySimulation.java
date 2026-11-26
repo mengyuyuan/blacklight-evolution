@@ -80,7 +80,7 @@ public final class CrowdProxySimulation {
     }
 
     public static boolean isEnabledNow() {
-        if (BattlefieldVisualConfig.PRESET == null) return false;
+        if (!BattlefieldVisualConfig.isLoaded()) return false;
         if (BattlefieldVisualConfig.PRESET.get() == BattlefieldVisualConfig.QualityPreset.OFF) return false;
         return BattlefieldVisualConfig.CROWD_PROXY_ENABLED.get() && BattlefieldVisualConfig.CROWD_PROXY_CAP.get() > 0;
     }
@@ -111,13 +111,9 @@ public final class CrowdProxySimulation {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        if (!isEnabledNow()) {
-            if (!AGENTS.isEmpty()) clear();
-            return;
-        }
         var mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
-        if (level == null || mc.player == null) {
+        if (level == null || mc.player == null || !isEnabledNow()) {
             if (!AGENTS.isEmpty()) clear();
             return;
         }

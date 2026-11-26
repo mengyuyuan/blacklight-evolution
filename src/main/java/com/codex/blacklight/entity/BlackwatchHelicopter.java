@@ -311,7 +311,9 @@ public final class BlackwatchHelicopter extends Entity {
                 e -> e.isAlive() && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(e));
         boolean hunterLeaping = false;
         for (var e : infected) {
-            if ((e instanceof com.codex.blacklight.entity.BlacklightMutant || e instanceof com.codex.blacklight.entity.HiveVariant)
+            if ((e instanceof com.codex.blacklight.entity.BlacklightMutant
+                    || e instanceof com.codex.blacklight.entity.BlacklightHunter
+                    || e instanceof com.codex.blacklight.entity.HiveVariant)
                     && (e.getDeltaMovement().y > 0.25 || !e.onGround())) {
                 hunterLeaping = true;
                 break;

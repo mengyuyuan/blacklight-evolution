@@ -52,13 +52,17 @@ public final class BattlefieldSkylineRenderer {
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
 
         try {
-            float aspect = Math.max(0.1F, mc.getWindow().getWidth() / (float) Math.max(1, mc.getWindow().getHeight()));
-            float fovRad = (float) Math.toRadians(mc.options.fov().get());
-            Matrix4f wideProj = new Matrix4f().setPerspective(fovRad, aspect, 1.0F, 2048.0F);
+            // Preserve live FOV/aspect and vanilla zNear (0.05F) so scene depth comparisons match solid buildings exactly.
+            Matrix4f liveProj = event.getProjectionMatrix();
+            float m11 = Math.max(0.01F, liveProj.m11());
+            float m00 = Math.max(0.01F, liveProj.m00());
+            float fovRad = (float) (2.0 * Math.atan(1.0 / m11));
+            float aspect = m11 / m00;
+            Matrix4f wideProj = new Matrix4f().setPerspective(fovRad, aspect, GameRenderer.PROJECTION_Z_NEAR, 2048.0F);
             RenderSystem.setProjectionMatrix(wideProj, savedSorting);
 
-            Matrix4f mv = new Matrix4f(event.getModelViewMatrix());
-            mv.translate((float) -cam.x, (float) -cam.y, (float) -cam.z);
+            // RenderSystem.getModelViewMatrix() already holds frustumMatrix; only apply camera translation.
+            Matrix4f mv = new Matrix4f().translation((float) -cam.x, (float) -cam.y, (float) -cam.z);
 
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();

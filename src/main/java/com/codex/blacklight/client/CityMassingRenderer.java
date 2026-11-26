@@ -81,7 +81,7 @@ public final class CityMassingRenderer {
     }
 
     public static boolean isActiveNow() {
-        if (BattlefieldVisualConfig.PRESET == null) return false;
+        if (!BattlefieldVisualConfig.isLoaded()) return false;
         if (BattlefieldVisualConfig.PRESET.get() == BattlefieldVisualConfig.QualityPreset.OFF) return false;
         return DistantHorizonsCompat.shouldRenderCityMassing(
                 BattlefieldVisualConfig.MASSING_MODE.get(),
@@ -154,14 +154,18 @@ public final class CityMassingRenderer {
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
 
         try {
-            // Widen far clip plane so 450-1600 block Futian skyscrapers never get clipped by vanilla far plane.
-            float aspect = Math.max(0.1F, mc.getWindow().getWidth() / (float) Math.max(1, mc.getWindow().getHeight()));
-            float fovRad = (float) Math.toRadians(mc.options.fov().get());
+            // Widen far clip plane using live FOV/aspect from event.getProjectionMatrix() so sprint/Prototype FOV punches stay locked.
+            Matrix4f liveProj = event.getProjectionMatrix();
+            float m11 = Math.max(0.01F, liveProj.m11());
+            float m00 = Math.max(0.01F, liveProj.m00());
+            float fovRad = (float) (2.0 * Math.atan(1.0 / m11));
+            float aspect = m11 / m00;
             Matrix4f wideProj = new Matrix4f().setPerspective(fovRad, aspect, 4.0F, Math.max(maxDist + 320.0F, 2048.0F));
             RenderSystem.setProjectionMatrix(wideProj, savedSorting);
 
+            // Vertices are stored in grid-local coordinates (0..width/depth); subtract camera in double precision to avoid float32 jitter in Los Angeles (~1.3e7).
             Matrix4f modelView = new Matrix4f(event.getModelViewMatrix());
-            modelView.translate((float) -cam.x, (float) -cam.y, (float) -cam.z);
+            modelView.translate((float) (grid.originX() - cam.x), (float) -cam.y, (float) (grid.originZ() - cam.z));
 
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
@@ -191,10 +195,10 @@ public final class CityMassingRenderer {
         }
         lastQuadCount = 0;
 
-        float playerX = (pcx << 4) + 8.0F;
-        float playerZ = (pcz << 4) + 8.0F;
+        double playerX = (pcx << 4) + 8.0;
+        double playerZ = (pcz << 4) + 8.0;
         float minBlockDist = Math.max(48.0F, (renderDist - 1) * 16.0F);
-        float maxBlockDistSq = (float) maxDist * maxDist;
+        double maxBlockDistSq = (double) maxDist * maxDist;
         float fogR = night ? 0.08F : 0.56F;
         float fogG = night ? 0.10F : 0.62F;
         float fogB = night ? 0.14F : 0.70F;
@@ -210,15 +214,15 @@ public final class CityMassingRenderer {
 
         for (int gz = 0; gz < grid.gridD(); gz++) {
             int wz = grid.worldZ(gz);
-            float dz = (wz + cell * 0.5F) - playerZ;
+            double dz = (wz + cell * 0.5) - playerZ;
             for (int gx = 0; gx < grid.gridW(); gx++) {
                 int idx = gz * grid.gridW() + gx;
                 int hOff = grid.heightOffset(idx);
                 if (hOff <= 2) continue;
 
                 int wx = grid.worldX(gx);
-                float dx = (wx + cell * 0.5F) - playerX;
-                float d2 = dx * dx + dz * dz;
+                double dx = (wx + cell * 0.5) - playerX;
+                double d2 = dx * dx + dz * dz;
                 if (d2 > maxBlockDistSq) continue;
 
                 // Strictly mask out real loaded chunks so massing never overlaps or Z-fights real blocks.
@@ -255,8 +259,9 @@ public final class CityMassingRenderer {
 
                 float y0 = grid.baseY() + yShift - 1.0F;
                 float y1 = grid.baseY() + yShift + hOff;
-                float x0 = wx, x1 = wx + cell;
-                float z0 = wz, z1 = wz + cell;
+                // Store vertices in grid-local coordinates (0..width/depth) to keep full float32 precision at high world coordinates.
+                float x0 = gx * cell, x1 = x0 + cell;
+                float z0 = gz * cell, z1 = z0 + cell;
 
                 int topCol = argb(alpha, Math.min(1.0F, r * 1.12F), Math.min(1.0F, g * 1.12F), Math.min(1.0F, b * 1.12F));
                 int sideX = argb(alpha, r * 0.92F, g * 0.92F, b * 0.95F);

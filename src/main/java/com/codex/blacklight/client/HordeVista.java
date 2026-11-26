@@ -36,7 +36,7 @@ public final class HordeVista {
     private static final java.text.NumberFormat NUM=java.text.NumberFormat.getIntegerInstance(Locale.ROOT);
     static {
         com.codex.blacklight.config.BattlefieldVisualConfig.addChangeListener(() -> {
-            if (!CrowdProxySimulation.isEnabledNow() && !DistantHordeBillboardRenderer.isEnabledNow()) clear();
+            if (!CrowdProxySimulation.isEnabledNow()) clear();
         });
     }
     private HordeVista(){}
@@ -45,8 +45,10 @@ public final class HordeVista {
     public static void accept(HordeVistaPayload p){
         var l=Minecraft.getInstance().level;
         if(l==null||!p.dimension().equals(l.dimension().location())||p.engaged()+p.approaching()==0){clear();return;}
+        boolean enableMesh=CrowdProxySimulation.isEnabledNow();
         if(world!=l||front==null||front.seed()!=p.seed()||!front.center().equals(p.center())){
-            clear();world=l;edge.add(p.center());parent.put(column(p.center()),p.center());
+            clear();world=l;
+            if(enableMesh){edge.add(p.center());parent.put(column(p.center()),p.center());}
         }
         front=p;received=l.getGameTime();
     }
@@ -59,15 +61,16 @@ public final class HordeVista {
                 &&l.getBlockState(p.above()).getCollisionShape(l,p.above()).isEmpty()&&l.getFluidState(p.above()).isEmpty();
     }
     @SubscribeEvent public static void update(ClientTickEvent.Post e){
-        if(!CrowdProxySimulation.isEnabledNow() && !DistantHordeBillboardRenderer.isEnabledNow()){
+        var mc=Minecraft.getInstance();var l=mc.level;
+        if(front==null)return;
+        if(l==null||l!=world||l.getGameTime()-received>50){clear();return;}
+        if(!CrowdProxySimulation.isEnabledNow()){
             if(!bodies.isEmpty()||!edge.isEmpty()||!parent.isEmpty()){bodies.clear();obstructed.clear();edge.clear();parent.clear();drawn=0;}
             return;
         }
-        var mc=Minecraft.getInstance();var l=mc.level;
-        if(front==null)return;
-        if(l!=world||l.getGameTime()-received>50){clear();return;}
-        int cfgCap=com.codex.blacklight.config.BattlefieldVisualConfig.CROWD_PROXY_CAP==null?CAP
-                :Math.min(CAP,Math.max(0,com.codex.blacklight.config.BattlefieldVisualConfig.CROWD_PROXY_CAP.get()));
+        if(edge.isEmpty()&&parent.isEmpty()){edge.add(front.center());parent.put(column(front.center()),front.center());}
+        int cfgCap=com.codex.blacklight.config.BattlefieldVisualConfig.isLoaded()
+                ?Math.min(CAP,Math.max(0,com.codex.blacklight.config.BattlefieldVisualConfig.CROWD_PROXY_CAP.get())):CAP;
         int want=Math.min(cfgCap,front.approaching()/2);
         if(want<32)return;
         // A bounded flood fill around the front follows connected roads instead of placing bodies on roofs.
@@ -98,7 +101,7 @@ public final class HordeVista {
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         drawn=0;if(front==null||world==null)return;
-        if(!CrowdProxySimulation.isEnabledNow() && !DistantHordeBillboardRenderer.isEnabledNow())return;
+        if(!CrowdProxySimulation.isEnabledNow())return;
         var mc=Minecraft.getInstance();var cam=e.getCamera().getPosition();var pose=e.getPoseStack();
         if(mc.level!=world||front.approaching()<64)return;
         float yaw=e.getCamera().getYRot()*Mth.DEG_TO_RAD,rx=Mth.cos(yaw),rz=Mth.sin(yaw);

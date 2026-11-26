@@ -31,9 +31,19 @@ class BattlefieldVisualsPhase41Test {
 
         var la = CityMassingData.load("/assets/blacklight/city_lod/los_angeles_massing.bin.gz");
         assertNotNull(la, "los_angeles_massing.bin.gz must be bundled and decodable");
+        assertEquals(13129400, la.originX());
+        assertEquals(-1281009, la.originZ());
+        assertEquals(164, la.baseY());
         int laBuildings = 0;
         for (int i = 0; i < la.count(); i++) if (la.heightOffset(i) > 2) laBuildings++;
         assertTrue(laBuildings > 1000, "Los Angeles massing should capture downtown skyline: " + laBuildings);
+
+        // Unloaded ModConfigSpec must never throw IllegalStateException when queried early on client startup.
+        assertFalse(BattlefieldVisualConfig.anyBattlefieldVisualEnabled());
+        assertFalse(BattlefieldVisualConfig.smokeSporeActive());
+        assertFalse(BattlefieldVisualConfig.tracersAndLightsActive());
+        assertFalse(BattlefieldVisualConfig.distantAudioActive());
+        assertFalse(CityMassingRenderer.isActiveNow());
     }
 
     @Test

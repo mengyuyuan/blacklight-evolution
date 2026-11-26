@@ -57,7 +57,9 @@ final class CorpsStores {
     }
     static void allocate(CorpsStores depot,TheaterArmy.Front front,int[] packs,boolean returning,FutianForce.Layout layout){
         for(int b=0;b<packs.length;b++){
-            int pack=packs[b],size=FormationBook.Kit.ofPackage(pack).slots.size(),issued=front.reinforcements[b]*size/(layout!=null?layout.size(3,b):512);
+            int pack=packs[b],size=FormationBook.Kit.ofPackage(pack).slots.size();
+            int denom=Math.max(1,layout!=null?layout.size(3,b):512);
+            int issued=(int)Math.min(size,(long)front.reinforcements[b]*size/denom);
             var from=returning?front.arms:depot;var to=returning?depot:front.arms;
             for(int j=returning?issued:0;j<(returning?size:issued);j++){
                 int id=pack*8+j;if(!from.serials.get(id))continue;int type=asset(id).ordinal();

@@ -605,7 +605,7 @@ final class SwarmReservePanel {
             if(sheet==Sheet.HQ)formation.draw(g,font,x,top+51,inner-sidebar-8,height-81,mouseX,mouseY,view.theater(),id->{cityMap.selectPost(id);sheet=Sheet.WINGS;joint.bind(id);scroll=0;refresh.run();});
             else if(sheet==Sheet.WINGS)joint.draw(g,font,x,top+51,inner-sidebar-8,height-81,view.theater(),mouseX,mouseY);
             else if(atlasPage())atlasCanvas.draw(g,font,x,top+51,wideAtlas&&sheet==Sheet.ATLAS?inner:inner-sidebar-8,mapHeight(),view,mouseX,mouseY,sheet==Sheet.SOCIETY,wideAtlas&&sheet==Sheet.ATLAS);
-            else cityMap.draw(g,font,h);
+            else cityMap.draw(g,font,h,desk==Desk.HIVE);
             int right=x+inner-sidebar;
             if(wideAtlas&&sheet==Sheet.ATLAS){
                 atlasCanvas.drawFloatingCard(g,font,view);
@@ -826,7 +826,8 @@ final class SwarmReservePanel {
             if(sheet==Sheet.HQ){if(button==0)formation.click(x,y);scroll=0;refresh.run();return true;}
             if(sheet==Sheet.WINGS){if(button==0)joint.click(x,y);else if(button==1)joint.back();scroll=0;refresh.run();return true;}
         }
-        if(tab!=Tab.CITY || button!=0 || !cityMap.click(x,y))return false;
+        boolean hasReady=state!=null && state.horde().ready()>0;
+        if(tab!=Tab.CITY || button!=0 || !cityMap.click(x,y,desk==Desk.HIVE,hasReady))return false;
         lastBannerX=x;lastBannerY=y;
         if(desk==Desk.HIVE && cityMap.consumeDoubleClick() && zoomBackToOverhead!=null){
             zoomBackToOverhead.run();

@@ -25,7 +25,8 @@ public final class TheaterSkylineSync {
         if (player instanceof net.neoforged.neoforge.common.util.FakePlayer) return;
         if ((player.tickCount + player.getId()) % 40 != 0 || !player.isAlive()) return;
         ServerLevel level = player.serverLevel();
-        if (!MilitaryCampaignSystem.supported(level) && !CityTravel.isCity(level.dimension())) return;
+        if (!MilitaryCampaignSystem.supported(level) && !CityTravel.isCity(level.dimension())
+                && !CrisisDistrict.lab(level.dimension())) return;
         PacketDistributor.sendToPlayer(player, buildSnapshot(level));
     }
 
@@ -35,10 +36,15 @@ public final class TheaterSkylineSync {
         var hotspots = new ArrayList<Hotspot>();
 
         int crisisStage = 0;
+        if (CrisisDistrict.lab(level.dimension())) {
+            for (var ward : CrisisDistrict.get(level).allWards()) {
+                crisisStage = Math.max(crisisStage, ward.stage + 1);
+            }
+        }
         var outbreak = com.codex.blacklight.infection.OutbreakData.get(level.getServer());
         if (outbreak.active()) {
             long ageMinutes = outbreak.elapsed(level.getServer().overworld().getGameTime()) / 1200L;
-            crisisStage = Math.clamp(1 + (int) (ageMinutes / 10L), 1, 5);
+            crisisStage = Math.max(crisisStage, Math.clamp(1 + (int) (ageMinutes / 10L), 1, 5));
         }
 
         // Evaluate 12 Futian districts from live territories, posts, and active operations.

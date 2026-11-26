@@ -154,7 +154,10 @@ public final class TheaterEscalationSystem {
         }
         for (int id : SEA_GATE_DISTRICTS) {
             var d = FutianDistricts.byId(id);
-            if (d != null) return new BlockPos(d.hubX(), 64, d.hubZ());
+            if (d != null) {
+                var pos = new BlockPos(d.hubX(), 64, d.hubZ());
+                if (!data.occupied(pos)) return pos;
+            }
         }
         return new BlockPos(980, 64, 1520);
     }

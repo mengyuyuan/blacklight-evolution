@@ -42,7 +42,7 @@ public final class FrontlineLogisticsSystem {
     /** Wargame recon-to-armor fire link: assign active ReconFireNet priority target to idle tank/APC/gunner crews within 56 blocks. */
     private static void assistArmoredReconFire(ServerLevel level, MilitaryVehicle vehicle) {
         if (!(vehicle.occupant(VehicleDefinition.Job.GUNNER) instanceof MilitarySoldier gunner)) return;
-        if (!gunner.isAlive() || !gunner.tacticsAvailable() || gunner.validTarget(gunner.getTarget())) return;
+        if (!MilitaryVehicle.crewOperational(gunner) || gunner.validTarget(gunner.getTarget())) return;
         boolean watch = vehicle.faction() == MilitaryFaction.BLACKWATCH;
         LivingEntity marked = ReconFireNet.resolveHighestPriority(level, vehicle.position(), 56.0, watch);
         if (marked != null && gunner.validTarget(marked)) {
@@ -50,40 +50,53 @@ public final class FrontlineLogisticsSystem {
         }
     }
 
-    /** Supply trucks within 16 blocks honestly rearm low-ammo infantry and field-repair damaged vehicles, consuming finite serviceStock. */
+    /**
+     * Supply trucks within 16 blocks honestly provide role-matched frontline support:
+     * - WORKSHOP trucks spend 1 repair-part stock to field-repair damaged vehicles,
+     * - MEDICAL trucks spend 1 honey-kit stock to triage injured soldiers,
+     * - Active military convoy trucks with real cargo spend 1 cargo lot to rearm low-ammo soldiers (never bread/honey alchemy).
+     */
     private static void tickSupplyTruck(ServerLevel level, MilitaryVehicle truck) {
-        if (truck.fieldEquipment().armed() || truck.serviceStock() <= 0) return;
-
-        boolean acted = false;
-        // 1) Rearm nearby same-faction soldiers running low on reserve ammo
-        for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
-                s -> s.isAlive() && s.faction() == truck.faction() && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
-            int deficit = Math.min(30, soldier.ammoDeficit());
-            if (deficit > 0 && truck.consumeServiceStock(1)) {
-                int given = soldier.receiveAmmo(deficit);
-                if (given > 0) {
-                    acted = true;
-                    level.sendParticles(ParticleTypes.HAPPY_VILLAGER, soldier.getX(), soldier.getY() + 1.4, soldier.getZ(), 2, 0.2, 0.2, 0.2, 0.02);
-                    break;
+        var equip = truck.fieldEquipment();
+        // 1) WORKSHOP repair-parts field armor repair (consumes 1 repair kit only if repair actually heals hull)
+        if (equip == com.codex.blacklight.military.vehicle.FieldEquipment.WORKSHOP && truck.serviceStock() > 0) {
+            for (var allyVeh : level.getEntitiesOfClass(MilitaryVehicle.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
+                    v -> v != truck && v.health() > 0 && v.health() < v.maxHealth() * 0.85F && v.faction() == truck.faction())) {
+                float repaired = allyVeh.repair(18.0F);
+                if (repaired > 0.1F) {
+                    truck.consumeServiceStock(1);
+                    level.sendParticles(ParticleTypes.WAX_ON, allyVeh.getX(), allyVeh.getY() + 1.5, allyVeh.getZ(), 4, 0.6, 0.4, 0.6, 0.02);
+                    return;
                 }
             }
         }
-        // 2) Field-repair nearby same-faction damaged armored vehicles
-        if (!acted) {
-            for (var allyVeh : level.getEntitiesOfClass(MilitaryVehicle.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
-                    v -> v != truck && v.health() > 0 && v.health() < v.maxHealth() * 0.85F && v.faction() == truck.faction())) {
-                if (truck.consumeServiceStock(1)) {
-                    float repaired = allyVeh.repair(18.0F);
-                    if (repaired > 0.1F) {
-                        level.sendParticles(ParticleTypes.WAX_ON, allyVeh.getX(), allyVeh.getY() + 1.5, allyVeh.getZ(), 4, 0.6, 0.4, 0.6, 0.02);
-                        break;
-                    }
+        // 2) MEDICAL truck 16m field triage for wounded soldiers (consumes 1 medical kit only if patient heals)
+        if (equip == com.codex.blacklight.military.vehicle.FieldEquipment.MEDICAL && truck.serviceStock() > 0) {
+            for (var patient : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
+                    s -> s.isAlive() && s.faction() == truck.faction() && s.getHealth() < s.getMaxHealth() * 0.85F)) {
+                float before = patient.getHealth();
+                patient.heal(6.0F);
+                if (patient.getHealth() > before + 0.1F) {
+                    truck.consumeServiceStock(1);
+                    level.sendParticles(ParticleTypes.HEART, patient.getX(), patient.getY() + 1.4, patient.getZ(), 2, 0.25, 0.2, 0.25, 0.02);
+                    return;
+                }
+            }
+        }
+        // 3) Honest convoy cargo rearm: active campaign supply trucks carrying real cargo issue 30 rounds per 1 cargo lot.
+        if (com.codex.blacklight.city.MilitaryCampaignData.hasConvoyCargo(level, truck.getUUID())) {
+            for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
+                    s -> s.isAlive() && s.faction() == truck.faction() && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
+                int given = soldier.receiveAmmo(Math.min(30, soldier.ammoDeficit()));
+                if (given > 0 && com.codex.blacklight.city.MilitaryCampaignData.spendConvoyCargo(level, truck.getUUID())) {
+                    level.sendParticles(ParticleTypes.HAPPY_VILLAGER, soldier.getX(), soldier.getY() + 1.4, soldier.getZ(), 2, 0.2, 0.2, 0.2, 0.02);
+                    return;
                 }
             }
         }
     }
 
-    /** Broken Arrow IFV/APC doctrine: dismount riding riflemen at contact edge (14-36m), then back off slightly for direct-fire overwatch. */
+    /** Broken Arrow IFV/APC doctrine: dismount riding riflemen at contact edge (14-36m) and publish ReconFireNet target for gunner overwatch. */
     private static void tickApcDismountOverwatch(ServerLevel level, MilitaryVehicle apc) {
         var passengers = apc.getPassengers();
         if (passengers.size() <= 2) return; // keep driver + gunner aboard
@@ -99,7 +112,7 @@ public final class FrontlineLogisticsSystem {
         int dismounted = 0;
         for (var entity : java.util.List.copyOf(passengers)) {
             if (!(entity instanceof MilitarySoldier trooper) || trooper == driver || trooper == gunner) continue;
-            if (trooper.faction() != apc.faction() || !trooper.tacticsAvailable()) continue;
+            if (trooper.faction() != apc.faction() || !MilitaryVehicle.crewOperational(trooper)) continue;
             trooper.stopRiding();
             trooper.adoptFieldPost();
             trooper.setTarget(threat);
@@ -108,12 +121,10 @@ public final class FrontlineLogisticsSystem {
             dismounted++;
         }
         if (dismounted > 0) {
-            // Publish threat on shared ReconFireNet so dismounted squad + APC coordinate fire
+            // Publish threat on shared ReconFireNet so dismounted squad + APC gunner coordinate fire
             ReconFireNet.publish(level, threat, apc.faction() == MilitaryFaction.BLACKWATCH, apc.getUUID(), 75);
-            Vec3 away = apc.position().subtract(threat.position()).multiply(1, 0, 1);
-            if (away.lengthSqr() > 0.01) {
-                Vec3 step = away.normalize().scale(0.35);
-                apc.setDeltaMovement(apc.getDeltaMovement().add(step.x, 0, step.z));
+            if (gunner instanceof MilitarySoldier gun && MilitaryVehicle.crewOperational(gun) && gun.validTarget(threat)) {
+                gun.setTarget(threat);
             }
         }
     }

@@ -251,6 +251,7 @@ final class StrategicHorde {
         if(!squads.isEmpty()){var s=new CompoundTag();squads.forEach((k,v)->s.putUUID(k.toString(),v));tag.put("squads",s);}
         if(operation!=null){if(captain!=null)tag.putUUID("captain",captain);if(previous!=null)tag.putUUID("prior",previous);
             if(orderedAt!=null)tag.putLong("goal",orderedAt.asLong());tag.putString("mandate",mandate);tag.putInt("missionLoss",missionLoss);tag.putIntArray("missionFallen",missionFallen);}
+        else if(!"march".equals(mandate)){tag.putString("mandate",mandate);}
         if(!archive.isEmpty()){var log=new ListTag();archive.forEach(r->log.add(r.save()));tag.put("history",log);}
         if(!elites.isEmpty()){var list=new ListTag();elites.values().forEach(v->list.add(v.copy()));tag.put("elites",list);tag.putLong("eliteHome",eliteHome.asLong());}
         if(!detachments.isEmpty()){var list=new ListTag();for(var wing:detachments)list.add(wing.save());tag.put("detachments",list);}
@@ -307,7 +308,10 @@ final class StrategicHorde {
                 h.travelAtDeparture=Math.clamp(tag.getInt("travelAtDeparture"),h.travel,1200);
             }
             h.contact = Math.max(0,tag.getInt("contact"));
-        } else h.withdraw();
+        } else {
+            h.withdraw();
+            if(tag.contains("mandate"))h.mandate=tag.getString("mandate");
+        }
         return h;
     }
 }

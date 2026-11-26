@@ -44,7 +44,7 @@ final class CityOperationsMap {
         board.markers().stream().filter(m->id.equals(m.id())&&(m.kind()==CityFrontView.Kind.ARMY_POST||m.kind()==CityFrontView.Kind.WATCH_POST))
                 .findFirst().ifPresent(m->selected=m);
     }
-    void reset(){scale=0;selected=null;board=CityFrontView.EMPTY;}
+    void reset(){scale=0;selected=null;board=CityFrontView.EMPTY;draggingArrow=false;dragBannerIdx=-1;lastWasDoubleClick=false;}
     void accept(CityFrontView fresh) {
         if(board==CityFrontView.EMPTY)scale=0;
         board=fresh;
@@ -80,20 +80,22 @@ final class CityOperationsMap {
     }
     private int px(double world){return x+w/2+(int)Math.clamp(Math.round((world-cx)*scale),-100000,100000);}
     private int pz(double world){return y+h/2+(int)Math.clamp(Math.round((world-cz)*scale),-100000,100000);}
-    boolean click(double mx,double my) {
+    boolean click(double mx,double my,boolean allowBanners,boolean hasReadyReserve) {
         lastWasDoubleClick=false;
         if(!inside(mx,my))return false;
-        // Check 4 HoI4-style Crimson Horde Banners along the top-left of the map for drag-arrow launch.
-        int bannerCount=Math.min(4,board.forces().size()+1);
-        for(int i=0;i<bannerCount;i++){
-            int bx=x+4,by=y+16+i*18,bw=64,bh=15;
-            if(mx>=bx&&mx<=bx+bw&&my>=by&&my<=by+bh){
-                dragBannerIdx=i;dragStartX=bx+bw;dragStartY=by+bh/2.0;dragCurX=mx;dragCurY=my;draggingArrow=true;
-                if(i<board.forces().size()){
-                    var f=board.forces().get(i);
-                    cx=f.to().getX();cz=f.to().getZ();
+        // Check 4 HoI4-style Crimson Horde Banners along the top-left of the map (HIVE desk only).
+        if(allowBanners){
+            int bannerCount=Math.min(4,board.forces().size()+(hasReadyReserve?1:0));
+            for(int i=0;i<bannerCount;i++){
+                int bx=x+4,by=y+16+i*18,bw=64,bh=15;
+                if(mx>=bx&&mx<=bx+bw&&my>=by&&my<=by+bh){
+                    dragBannerIdx=i;dragStartX=bx+bw;dragStartY=by+bh/2.0;dragCurX=mx;dragCurY=my;draggingArrow=true;
+                    if(i<board.forces().size()){
+                        var f=board.forces().get(i);
+                        cx=f.to().getX();cz=f.to().getZ();
+                    }
+                    return true;
                 }
-                return true;
             }
         }
         var hits=new java.util.ArrayList<Marker>();
@@ -148,7 +150,7 @@ final class CityOperationsMap {
         case ARMY_BASE,ARMY_ORDER,ARMY_POST->ARMY; case WATCH_BASE,WATCH_ORDER,WATCH_POST->WATCH;
         case UNKNOWN_ORDER->MUTED; case HIVE,DETACHMENT,OCCUPATION,SWARM_UNIT->INFECTED;case DEPOT,TRUCK->SUPPLY;
     };}
-    void draw(GuiGraphics g,Font font,Horde army) {
+    void draw(GuiGraphics g,Font font,Horde army,boolean allowBanners) {
         if(w<=0||h<=0)return;
         if(scale<=0)overview(army);
         g.fill(x,y,x+w,y+h,PAPER);
@@ -215,21 +217,23 @@ final class CityOperationsMap {
             }
             g.fill(x,y+h-15,x+w,y+h,0xf11d2a2c);
             g.drawString(font,(int)step+" m",x+4,y+h-11,INK,false);
-            // HoI4-style Crimson Horde Banners (up to 4 army groups) with drag-arrow affordance
-            var forces=board.forces();
-            int showBanners=Math.min(4,forces.size()+(army.ready()>0?1:0));
-            for(int i=0;i<showBanners;i++){
-                int bx=x+4,by=y+16+i*18,bw=64,bh=15;
-                boolean active=i<forces.size();
-                boolean dragging=draggingArrow&&dragBannerIdx==i;
-                g.fill(bx,by,bx+bw,by+bh,dragging?0xf08c2620:active?0xd846171a:0xc82a181c);
-                g.fill(bx,by,bx+3,by+bh,active?0xffff6e5e:0xffb86b66);
-                g.renderOutline(bx,by,bw,bh,dragging?0xffffc478:0xff9c3e3a);
-                String tag=active?("#"+(i+1)+" "+compactStrength(forces.get(i).strength())):("+ "+compactStrength(army.ready()));
-                g.drawString(font,tag,bx+6,by+4,active?0xffffe5dc:0xffd8b2a8,false);
-            }
-            if(draggingArrow){
-                drawArrowLine(g,(int)dragStartX,(int)dragStartY,(int)dragCurX,(int)dragCurY,0xffff705e);
+            // HoI4-style Crimson Horde Banners (up to 4 army groups, HIVE desk only) with drag-arrow affordance
+            if(allowBanners){
+                var forces=board.forces();
+                int showBanners=Math.min(4,forces.size()+(army.ready()>0?1:0));
+                for(int i=0;i<showBanners;i++){
+                    int bx=x+4,by=y+16+i*18,bw=64,bh=15;
+                    boolean active=i<forces.size();
+                    boolean dragging=draggingArrow&&dragBannerIdx==i;
+                    g.fill(bx,by,bx+bw,by+bh,dragging?0xf08c2620:active?0xd846171a:0xc82a181c);
+                    g.fill(bx,by,bx+3,by+bh,active?0xffff6e5e:0xffb86b66);
+                    g.renderOutline(bx,by,bw,bh,dragging?0xffffc478:0xff9c3e3a);
+                    String tag=active?("#"+(i+1)+" "+compactStrength(forces.get(i).strength())):("+ "+compactStrength(army.ready()));
+                    g.drawString(font,tag,bx+6,by+4,active?0xffffe5dc:0xffd8b2a8,false);
+                }
+                if(draggingArrow){
+                    drawArrowLine(g,(int)dragStartX,(int)dragStartY,(int)dragCurX,(int)dragCurY,0xffff705e);
+                }
             }
             if(futian()){
                 g.drawString(font,"© OpenStreetMap",x+w-font.width("© OpenStreetMap")-3,y+h-11,INK,false);

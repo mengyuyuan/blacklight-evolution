@@ -22,12 +22,12 @@ public final class DistantBattleAudio {
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
+        var mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null || mc.isPaused()) return;
         if (!BattlefieldVisualConfig.distantAudioActive()) {
             cooldownTicks = 0;
             return;
         }
-        var mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || mc.isPaused()) return;
         var skyline = CityMassingData.skyline();
         if (skyline == null || skyline.hotspots().isEmpty()) return;
 

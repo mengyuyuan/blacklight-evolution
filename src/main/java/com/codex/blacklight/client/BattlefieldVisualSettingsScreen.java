@@ -32,10 +32,13 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 public final class BattlefieldVisualSettingsScreen extends Screen {
     private final Screen parent;
     private final List<Row> rows = new ArrayList<>();
+    private final List<PresetBtn> presetButtons = new ArrayList<>();
+    private boolean dirtySlider;
     private int scroll;
     private int maxScroll;
 
     private record Row(AbstractWidget widget, int baseY) {}
+    private record PresetBtn(QualityPreset preset, Button button) {}
 
     public BattlefieldVisualSettingsScreen(Screen parent) {
         super(Component.translatable("screen.blacklight.visuals.title"));
@@ -47,13 +50,23 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         CommandDispatcher<CommandSourceStack> d = event.getDispatcher();
         d.register(Commands.literal("blacklightvisuals").executes(ctx -> {
             var mc = Minecraft.getInstance();
-            mc.execute(() -> mc.setScreen(new BattlefieldVisualSettingsScreen(mc.screen)));
+            // Queue asynchronously on next tick with parent=null so Done/ESC closes cleanly instead of reopening ChatScreen.
+            mc.tell(() -> mc.setScreen(new BattlefieldVisualSettingsScreen(null)));
             return 1;
         }));
     }
 
+    private void refreshPresetLabels() {
+        var cur = BattlefieldVisualConfig.isLoaded() ? BattlefieldVisualConfig.PRESET.get() : QualityPreset.BALANCED;
+        for (var pb : presetButtons) {
+            var base = Component.translatable("screen.blacklight.visuals.preset." + pb.preset().name().toLowerCase(java.util.Locale.ROOT));
+            pb.button().setMessage(pb.preset() == cur ? Component.literal("▶ ").append(base) : base);
+        }
+    }
+
     @Override protected void init() {
         rows.clear();
+        presetButtons.clear();
         int panelW = Math.min(440, width - 24);
         int left = (width - panelW) / 2;
 
@@ -62,15 +75,15 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         int pw = (panelW - (presets.length - 1) * 4) / presets.length;
         for (int i = 0; i < presets.length; i++) {
             QualityPreset p = presets[i];
-            boolean active = BattlefieldVisualConfig.PRESET.get() == p;
             var btn = Button.builder(Component.translatable("screen.blacklight.visuals.preset." + p.name().toLowerCase(java.util.Locale.ROOT)),
-                    b -> { BattlefieldVisualConfig.applyPreset(p); rebuildWidgets(); })
+                    b -> { dirtySlider = false; BattlefieldVisualConfig.applyPreset(p); rebuildWidgets(); })
                     .bounds(left + i * (pw + 4), 28, pw, 18)
                     .tooltip(Tooltip.create(Component.translatable("screen.blacklight.visuals.preset_tip")))
                     .build();
-            if (active) btn.setMessage(Component.literal("▶ ").append(btn.getMessage()));
+            presetButtons.add(new PresetBtn(p, btn));
             addRenderableWidget(btn);
         }
+        refreshPresetLabels();
 
         int listTop = 56;
         int colW = (panelW - 8) / 2;
@@ -83,14 +96,17 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
             var next = vals[(BattlefieldVisualConfig.MASSING_MODE.get().ordinal() + 1) % vals.length];
             BattlefieldVisualConfig.MASSING_MODE.set(next);
             BattlefieldVisualConfig.markCustomAndSave();
+            refreshPresetLabels();
             b.setMessage(massingLabel());
         }).bounds(left, y, colW, 20)
                 .tooltip(Tooltip.create(Component.translatable("screen.blacklight.visuals.massing_tip"))).build(), y);
         addRow(new IntSlider(left + colW + 8, y, colW, "screen.blacklight.visuals.massing_dist",
                 256, 1600, BattlefieldVisualConfig.MASSING_DISTANCE.get(), v -> {
             BattlefieldVisualConfig.MASSING_DISTANCE.set(v);
-            BattlefieldVisualConfig.markCustomAndSave();
-        }), y);
+            dirtySlider = true;
+            BattlefieldVisualConfig.markCustom(false);
+            refreshPresetLabels();
+        }, this::flushSliderSave), y);
         y += rowStep;
 
         // Row 2: Living Skyline Lights + DH Policy
@@ -101,6 +117,7 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
             var next = vals[(BattlefieldVisualConfig.DH_POLICY.get().ordinal() + 1) % vals.length];
             BattlefieldVisualConfig.DH_POLICY.set(next);
             BattlefieldVisualConfig.markCustomAndSave();
+            refreshPresetLabels();
             b.setMessage(dhLabel());
         }).bounds(left + colW + 8, y, colW, 20)
                 .tooltip(Tooltip.create(Component.translatable("screen.blacklight.visuals.dh_tip"))).build(), y);
@@ -124,8 +141,10 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         addRow(new PercentSlider(left, y, colW, "screen.blacklight.visuals.audio_vol",
                 BattlefieldVisualConfig.DISTANT_AUDIO_VOLUME.get(), v -> {
             BattlefieldVisualConfig.DISTANT_AUDIO_VOLUME.set(v);
-            BattlefieldVisualConfig.markCustomAndSave();
-        }), y);
+            dirtySlider = true;
+            BattlefieldVisualConfig.markCustom(false);
+            refreshPresetLabels();
+        }, this::flushSliderSave), y);
         addRow(boolButton(left + colW + 8, y, colW, "screen.blacklight.visuals.crowd_proxy",
                 "screen.blacklight.visuals.crowd_proxy_tip", BattlefieldVisualConfig.CROWD_PROXY_ENABLED), y);
         y += rowStep;
@@ -134,8 +153,10 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         addRow(new IntSlider(left, y, colW, "screen.blacklight.visuals.crowd_cap",
                 0, 2500, BattlefieldVisualConfig.CROWD_PROXY_CAP.get(), v -> {
             BattlefieldVisualConfig.CROWD_PROXY_CAP.set(v);
-            BattlefieldVisualConfig.markCustomAndSave();
-        }), y);
+            dirtySlider = true;
+            BattlefieldVisualConfig.markCustom(false);
+            refreshPresetLabels();
+        }, this::flushSliderSave), y);
         addRow(boolButton(left + colW + 8, y, colW, "screen.blacklight.visuals.far_billboard",
                 "screen.blacklight.visuals.far_billboard_tip", BattlefieldVisualConfig.FAR_BILLBOARD_ENABLED), y);
         y += rowStep;
@@ -151,8 +172,10 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         addRow(new PercentSlider(left, y, panelW, "screen.blacklight.visuals.post_strength",
                 BattlefieldVisualConfig.ATMOSPHERE_POST_STRENGTH.get(), v -> {
             BattlefieldVisualConfig.ATMOSPHERE_POST_STRENGTH.set(v);
-            BattlefieldVisualConfig.markCustomAndSave();
-        }), y);
+            dirtySlider = true;
+            BattlefieldVisualConfig.markCustom(false);
+            refreshPresetLabels();
+        }, this::flushSliderSave), y);
         y += rowStep;
 
         int viewHeight = Math.max(40, height - 34 - listTop);
@@ -190,8 +213,16 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
             boolean next = !value.get();
             value.set(next);
             BattlefieldVisualConfig.markCustomAndSave();
+            refreshPresetLabels();
             b.setMessage(boolText(labelKey, next));
         }).bounds(x, y, w, 20).tooltip(Tooltip.create(Component.translatable(tipKey))).build();
+    }
+
+    private void flushSliderSave() {
+        if (dirtySlider) {
+            dirtySlider = false;
+            BattlefieldVisualConfig.saveIfLoaded();
+        }
     }
 
     private static Component boolText(String key, boolean on) {
@@ -223,6 +254,7 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override public void onClose() {
+        flushSliderSave();
         if (minecraft != null) minecraft.setScreen(parent);
     }
 
@@ -232,7 +264,7 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         g.fillGradient(0, 0, width, height, 0xB80E1216, 0xD2090B0E);
         String dhTag = DistantHorizonsCompat.installed() ? "DH: ON" : "DH: OFF";
         String irisTag = ShaderPackCompat.active() ? "Iris: ON" : "Iris: OFF";
-        String presetName = BattlefieldVisualConfig.PRESET.get().name();
+        String presetName = BattlefieldVisualConfig.isLoaded() ? BattlefieldVisualConfig.PRESET.get().name() : "BALANCED";
         g.drawCenteredString(font, title, width / 2, 7, 0xFFFFE5D0);
         g.drawCenteredString(font, Component.literal(presetName + "  |  " + irisTag + "  |  " + dhTag),
                 width / 2, 17, 0xFF9BE8CC);
@@ -242,34 +274,63 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
     private static final class PercentSlider extends AbstractSliderButton {
         private final String key;
         private final DoubleConsumer onChange;
-        PercentSlider(int x, int y, int w, String key, double initial, DoubleConsumer onChange) {
+        private final Runnable onCommit;
+        private long lastPct;
+        PercentSlider(int x, int y, int w, String key, double initial, DoubleConsumer onChange, Runnable onCommit) {
             super(x, y, w, 20, Component.empty(), Math.clamp(initial, 0.0, 1.0));
             this.key = key;
             this.onChange = onChange;
+            this.onCommit = onCommit;
+            this.lastPct = Math.round(value * 100.0);
             updateMessage();
         }
         @Override protected void updateMessage() {
             setMessage(Component.translatable(key).append(": " + Math.round(value * 100.0) + "%"));
         }
-        @Override protected void applyValue() { onChange.accept(value); }
+        @Override protected void applyValue() {
+            long pct = Math.round(value * 100.0);
+            if (pct != lastPct) {
+                lastPct = pct;
+                onChange.accept(pct / 100.0);
+            }
+        }
+        @Override public void onRelease(double mx, double my) {
+            super.onRelease(mx, my);
+            onCommit.run();
+        }
     }
 
     private static final class IntSlider extends AbstractSliderButton {
         private final String key;
         private final int min, max;
         private final java.util.function.IntConsumer onChange;
-        IntSlider(int x, int y, int w, String key, int min, int max, int initial, java.util.function.IntConsumer onChange) {
+        private final Runnable onCommit;
+        private int lastVal;
+        IntSlider(int x, int y, int w, String key, int min, int max, int initial,
+                  java.util.function.IntConsumer onChange, Runnable onCommit) {
             super(x, y, w, 20, Component.empty(), (Math.clamp(initial, min, max) - min) / (double) Math.max(1, max - min));
             this.key = key;
             this.min = min;
             this.max = max;
             this.onChange = onChange;
+            this.onCommit = onCommit;
+            this.lastVal = current();
             updateMessage();
         }
         private int current() { return min + (int) Math.round(value * (max - min)); }
         @Override protected void updateMessage() {
             setMessage(Component.translatable(key).append(": " + current()));
         }
-        @Override protected void applyValue() { onChange.accept(current()); }
+        @Override protected void applyValue() {
+            int cur = current();
+            if (cur != lastVal) {
+                lastVal = cur;
+                onChange.accept(cur);
+            }
+        }
+        @Override public void onRelease(double mx, double my) {
+            super.onRelease(mx, my);
+            onCommit.run();
+        }
     }
 }

@@ -239,7 +239,12 @@ public final class SwarmController {
             return;
         }
         if (chargeAll) {
-            LivingEntity chargeEnemy = target instanceof LivingEntity living && !player.isAlliedTo(living) && !living.isAlliedTo(player) ? living : null;
+            int chargeRadius = range(tier);
+            LivingEntity chargeEnemy = target instanceof LivingEntity living && living != player
+                    && !SwarmUnits.ownEscort(player, living)
+                    && living.distanceToSqr(player) <= (double) chargeRadius * chargeRadius
+                    && !player.isAlliedTo(living) && !living.isAlliedTo(player)
+                    && units.stream().anyMatch(u -> SwarmUnits.validTarget(u, living)) ? living : null;
             action = chargeEnemy != null ? "attack" : "attack_move";
             if ("attack_move".equals(action) && (ground == null || ground.equals(BlockPos.ZERO))) {
                 ground = player.blockPosition();

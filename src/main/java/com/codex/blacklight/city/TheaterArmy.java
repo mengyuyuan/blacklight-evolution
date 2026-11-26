@@ -84,7 +84,7 @@ final class TheaterArmy {
     /** Inject escalated reinforcement divisions across existing reserve pools while preserving strict personnel conservation. */
     int applyEscalation(int newTier,int addedTroops){
         int clampedTier=Math.clamp(newTier,0,3);
-        if(clampedTier<escalationTier||addedTroops<=0)return 0;
+        if(addedTroops<=0)return 0;
         int activePools=Math.max(1,packages.length);
         int baseShare=addedTroops/activePools;
         int remainder=addedTroops%activePools;
@@ -93,9 +93,9 @@ final class TheaterArmy {
         }
         escalationTier=Math.max(escalationTier,clampedTier);
         reinforcedTotal+=addedTroops;
-        // Replenish matching depot small-arms ammo proportional to arriving reinforcements.
-        depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]=Math.min(Integer.MAX_VALUE/2,
-                depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]+addedTroops*CorpsStores.Asset.RIFLE.load());
+        // Replenish matching depot small-arms ammo proportional to arriving reinforcements (64-bit safe).
+        long nextRounds=(long)depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]+(long)addedTroops*CorpsStores.Asset.RIFLE.load();
+        depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]=(int)Math.min(Integer.MAX_VALUE/2,nextRounds);
         return addedTroops;
     }
     /** The corps billet is the highest appointment in this independent service branch. */
@@ -280,7 +280,9 @@ final class TheaterArmy {
             int id=available.drawSerial(k,pack);if(id<0)throw new IllegalArgumentException("Unbalanced legacy fleet");store.serials.set(id);}
     }
     boolean idleKit(int b){
-        if(reserve[b]<(reference()?layout.size(3,b):Grade.BATTALION.capacity()))return false;int pack=packages[b];
+        if(reserve[b]<(reference()?layout.size(3,b):Grade.BATTALION.capacity()))return false;
+        if(field.containsValue(b)||fronts.values().stream().anyMatch(f->f.reinforcements[b]>0))return false;
+        int pack=packages[b];
         for(int j=0;j<com.codex.blacklight.network.FormationBook.Kit.ofPackage(pack).slots.size();j++)
             if(!depot.serials.get(pack*8+j))return false;
         return true;

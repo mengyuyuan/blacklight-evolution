@@ -74,8 +74,9 @@ public final class BodyPileClimbSystem {
                     m -> m.isAlive() && !m.isNoAi() && !m.isPassenger() && m.getTarget() != null)) {
                 if (!seenIds.add(mob.getId())) continue;
                 int bx = Math.floorDiv(mob.getBlockX(), 2);
+                int by = Math.floorDiv(mob.getBlockY(), 4);
                 int bz = Math.floorDiv(mob.getBlockZ(), 2);
-                long key = (((long) bx) << 32) ^ (bz & 0xFFFFFFFFL);
+                long key = (((long) (bx & 0x3FFFFF)) << 42) | (((long) (by & 0xFFFFF)) << 22) | (bz & 0x3FFFFFL);
                 buckets.computeIfAbsent(key, ignored -> new ArrayList<>(8)).add(mob);
             }
         }

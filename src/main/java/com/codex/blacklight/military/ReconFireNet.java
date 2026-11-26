@@ -20,13 +20,22 @@ public final class ReconFireNet {
     public static final int DEFAULT_DURATION_TICKS = 300; // 15 seconds
     public static final double SHARE_RADIUS = 96.0;
 
+    public static final int FACTION_REGULAR = 1;
+    public static final int FACTION_BLACKWATCH = 2;
+
     public record ContactMark(
             UUID targetId,
             BlockPos lastPos,
             int priority,
             long expiresAt,
-            boolean blackwatch,
-            UUID reporterId) {}
+            int factionMask,
+            UUID reporterId) {
+        public boolean blackwatch() { return (factionMask & FACTION_BLACKWATCH) != 0; }
+        public boolean visibleTo(boolean watch) {
+            int bit = watch ? FACTION_BLACKWATCH : FACTION_REGULAR;
+            return (factionMask & bit) != 0 || priority >= 80;
+        }
+    }
 
     private static final Map<ServerLevel, Map<UUID, ContactMark>> LEVELS = new WeakHashMap<>();
 
@@ -44,9 +53,17 @@ public final class ReconFireNet {
         var map = LEVELS.computeIfAbsent(level, ignored -> new HashMap<>());
         long now = level.getGameTime();
         prune(map, now);
+        int bit = blackwatch ? FACTION_BLACKWATCH : FACTION_REGULAR;
         var existing = map.get(targetId);
-        if (existing == null || priority >= existing.priority() || expiresAt > existing.expiresAt()) {
-            map.put(targetId, new ContactMark(targetId, pos.immutable(), priority, expiresAt, blackwatch, reporterId));
+        if (existing == null) {
+            map.put(targetId, new ContactMark(targetId, pos.immutable(), priority, expiresAt, bit, reporterId));
+        } else {
+            // Never allow a lower-priority or cross-faction update to downgrade priority or hide a higher-priority mark.
+            int mergedPriority = Math.max(existing.priority(), priority);
+            long mergedExpiry = Math.max(existing.expiresAt(), expiresAt);
+            int mergedMask = existing.factionMask() | bit;
+            UUID mergedReporter = priority >= existing.priority() ? reporterId : existing.reporterId();
+            map.put(targetId, new ContactMark(targetId, pos.immutable(), mergedPriority, mergedExpiry, mergedMask, mergedReporter));
         }
     }
 
@@ -56,7 +73,7 @@ public final class ReconFireNet {
         if (map == null) return false;
         var mark = map.get(targetId);
         if (mark == null || mark.expiresAt() < level.getGameTime()) return false;
-        return mark.blackwatch() == blackwatch || mark.priority() >= 80;
+        return mark.visibleTo(blackwatch);
     }
 
     public static Optional<ContactMark> highestPriorityNear(ServerLevel level, Vec3 origin, double radius, boolean blackwatch) {
@@ -67,7 +84,7 @@ public final class ReconFireNet {
         prune(map, now);
         double r2 = radius * radius;
         return map.values().stream()
-                .filter(m -> (m.blackwatch() == blackwatch || m.priority() >= 80)
+                .filter(m -> m.visibleTo(blackwatch)
                         && m.lastPos().distToCenterSqr(origin) <= r2)
                 .max(Comparator.comparingInt(ContactMark::priority)
                         .thenComparingLong(ContactMark::expiresAt));

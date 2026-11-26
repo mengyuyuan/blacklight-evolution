@@ -280,11 +280,22 @@ public final class SwarmWheelScreen extends Screen {
             onClose();
             return true;
         }
+        if (super.mouseClicked(mx, my, button)) {
+            return true;
+        }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && selected >= 0) {
             confirm();
             return true;
         }
-        return super.mouseClicked(mx, my, button);
+        return false;
+    }
+
+    @Override public boolean mouseReleased(double mx, double my, int button) {
+        if (binding.matchesMouse(button)) {
+            confirm();
+            return true;
+        }
+        return super.mouseReleased(mx, my, button);
     }
 
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {

@@ -185,7 +185,7 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     stamp_box(680, 1520, 704, 1568, 14, 12, 165, False)
     stamp_box(680, 1480, 696, 1496, 24, 12, 180, True)
 
-    buf = bytearray(struct.pack(">IIIIIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
+    buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
     for i in range(gw * gd):
         buf.append(heights[i])
         buf.append(flags[i])
@@ -247,7 +247,13 @@ def bake_los_angeles(repo: pathlib.Path, out_path: pathlib.Path) -> int:
                         flags[idx] = fl
                         shades[idx] = max(55, min(230, shade_sum // len(vals)))
 
-    buf = bytearray(struct.pack(">IIIIIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
+    # Pack Los Angeles with exact WorldAtlas world origin (13129400, -1281009), base Y = 164 (LosAngelesMap.GROUND),
+    # and cell_size = 9 to align with LA's 1029x835 world footprint. Signed >IIiiIIII handles negative originZ.
+    la_origin_x = 13129400
+    la_origin_z = -1281009
+    la_world_base_y = 164
+    la_cell = 9
+    buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, la_origin_x, la_origin_z, la_cell, gw, gd, la_world_base_y))
     for i in range(gw * gd):
         buf.append(heights[i])
         buf.append(flags[i])

@@ -50,8 +50,12 @@ public final class SwarmFormationPlanner {
     /** Compute 1-to-4 deep formation slots along a dragged front from start to end. */
     public static List<Slot> previewSlots(BlockPos start, BlockPos end, int count) {
         if (count <= 0 || start == null) return List.of();
-        if (count == 1 || end == null || start.equals(end)) {
+        if (count == 1) {
             return List.of(new Slot(start.immutable(), 0, 0, 1));
+        }
+        if (end == null || start.equals(end)) {
+            int span = Math.max(2, (int) Math.ceil(Math.min(count, 6) * COLUMN_SPACING));
+            end = start.offset(span, 0, 0);
         }
         double dx = end.getX() - start.getX();
         double dy = end.getY() - start.getY();

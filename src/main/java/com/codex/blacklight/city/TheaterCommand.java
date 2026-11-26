@@ -479,11 +479,13 @@ public final class TheaterCommand {
         BlockPos targetPos = (ground != null && !ground.equals(BlockPos.ZERO) && level.hasChunkAt(ground)
                 && ground.closerToCenterThan(signer.position(), 96)) ? ground.immutable() : signer.blockPosition();
         var targetEntity = targetId >= 0 && level.getEntity(targetId) instanceof net.minecraft.world.entity.LivingEntity living
-                && living.isAlive() ? living : null;
+                && living.isAlive() && living.distanceToSqr(signer) <= 96.0 * 96.0
+                && level.hasChunkAt(living.blockPosition()) ? living : null;
         if (targetEntity != null) targetPos = targetEntity.blockPosition();
         return switch (action) {
             case "officer_gunship" -> requestFieldGunship(signer, office, targetPos, targetEntity);
-            case "officer_strike", "officer_mark" -> requestFieldStrikeOrMark(signer, office, targetPos, targetEntity);
+            case "officer_strike" -> requestFieldStrikeOrMark(signer, office, targetPos, targetEntity, true);
+            case "officer_mark" -> requestFieldStrikeOrMark(signer, office, targetPos, targetEntity, false);
             case "officer_divert" -> requestFieldDivert(signer, office, targetPos);
             default -> 0;
         };
@@ -525,10 +527,10 @@ public final class TheaterCommand {
     }
 
     private static int requestFieldStrikeOrMark(ServerPlayer signer, CommandAccess.Office office,
-                                                BlockPos targetPos, net.minecraft.world.entity.LivingEntity targetEntity) {
+                                                BlockPos targetPos, net.minecraft.world.entity.LivingEntity targetEntity, boolean allowBomber) {
         var l = signer.serverLevel();
         var d = MilitaryCampaignData.get(l);
-        if (office.grade().ordinal() >= Grade.BATTALION.ordinal()) {
+        if (allowBomber && office.grade().ordinal() >= Grade.BATTALION.ordinal()) {
             for (var base : d.posts().filter(office::commands)
                     .filter(p -> (p.service.equals("navy") || p.service.equals("air")) && !d.occupied(p.box) && p.retreat == 0).toList()) {
                 for (var craft : localWing(l, d, base)) {

@@ -37,6 +37,21 @@ class TheaterPhase3EbbtideTest {
         assertEquals(3, reloadedEscalated.escalationTier);
         assertEquals(102_400, reloadedEscalated.totalAuthorized());
         assertEquals(102_400, reloadedEscalated.living() + reloadedEscalated.fallen);
+
+        // Regression: escalated mobilization must clamp CorpsStores serials to battalion kit size and never break idleKit()
+        var postId = java.util.UUID.randomUUID();
+        var front = reloadedEscalated.register(postId);
+        int sent = reloadedEscalated.mobilize(front, TheaterArmy.Grade.CORPS, 6000);
+        assertTrue(sent > 0);
+        assertFalse(reloadedEscalated.idleKit(front.leaf / 64));
+        reloadedEscalated.rotateHome(front, 0);
+        assertEquals(102_400, reloadedEscalated.living() + reloadedEscalated.fallen);
+
+        // Regression: partial escalation at tier 3 followed by lower tier-2 pulse must NOT deadlock
+        var watch = new TheaterArmy(true);
+        assertEquals(1024, watch.applyEscalation(3, 1024));
+        assertEquals(1024, watch.applyEscalation(2, 1024));
+        assertEquals(FutianForce.WATCH.total + 2048, watch.living() + watch.fallen);
     }
 
     @Test

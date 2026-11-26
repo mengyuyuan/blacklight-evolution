@@ -41,9 +41,10 @@ public record TheaterSkylinePayload(
             (buf, p) -> {
                 buf.writeResourceLocation(p.dimension);
                 buf.writeByte(p.crisisStage);
-                buf.writeVarInt(p.districtStates.length);
-                for (int s : p.districtStates) buf.writeByte(s);
-                int count = Math.min(MAX_HOTSPOTS, p.hotspots.size());
+                int dCount = Math.clamp(p.districtStates.length, 0, 16);
+                buf.writeVarInt(dCount);
+                for (int i = 0; i < dCount; i++) buf.writeByte(p.districtStates[i]);
+                int count = Math.clamp(p.hotspots.size(), 0, MAX_HOTSPOTS);
                 buf.writeVarInt(count);
                 for (int i = 0; i < count; i++) {
                     var h = p.hotspots.get(i);
@@ -59,10 +60,10 @@ public record TheaterSkylinePayload(
             buf -> {
                 var dim = buf.readResourceLocation();
                 int stage = buf.readUnsignedByte();
-                int dLen = Math.min(16, buf.readVarInt());
+                int dLen = Math.clamp(buf.readVarInt(), 0, 16);
                 int[] states = new int[dLen];
                 for (int i = 0; i < dLen; i++) states[i] = buf.readUnsignedByte();
-                int hLen = Math.min(MAX_HOTSPOTS, buf.readVarInt());
+                int hLen = Math.clamp(buf.readVarInt(), 0, MAX_HOTSPOTS);
                 var spots = new ArrayList<Hotspot>(hLen);
                 for (int i = 0; i < hLen; i++) {
                     spots.add(new Hotspot(

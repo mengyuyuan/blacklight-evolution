@@ -160,6 +160,10 @@ public final class StrategicHordeSystem {
                             &&cand.living(cand.guards)>0&&cand.retreat==0&&!committed(data,cand.id))
                     .min(Comparator.comparingDouble(cand->cand.box.distSqr(p.box))).orElse(null);
             if(next!=null){
+                wing.activeFieldOrder=null;
+                wing.pendingFieldReturns=!wing.field.isEmpty();
+                wing.sortieId=UUID.randomUUID();
+                wing.missionLoss=0;java.util.Arrays.fill(wing.missionFallen,0);
                 wing.operation=next.id;wing.departure=p.box;wing.orderedAt=next.box;
                 wing.travel=Math.clamp((int)Math.sqrt(p.box.distSqr(next.box)),160,800);
                 wing.travelAtDeparture=wing.travel;wing.contact=0;wing.siegeCommitted=false;
@@ -183,15 +187,15 @@ public final class StrategicHordeSystem {
         if(action==Action.HORDE_DOCTRINE_OVERWHELM||action==Action.HORDE_DOCTRINE_STARVE||action==Action.HORDE_DOCTRINE_CONSOLIDATE){
             if(h==null)return 0;
             String doc=action==Action.HORDE_DOCTRINE_OVERWHELM?"overwhelm":action==Action.HORDE_DOCTRINE_STARVE?"starve":"consolidate";
-            h.mandate=doc;
-            int updated=1;
+            int updated=0;
+            if(h.rally==null&&!h.stationed){h.mandate=doc;updated++;}
             var specific=h.ordered(target);
-            if(specific!=null&&!specific.stationed){specific.mandate=doc;}
+            if(specific!=null&&!specific.stationed&&specific.rally==null){specific.mandate=doc;if(specific!=h)updated++;}
             else{
-                for(var w:h.wings())if(w.operation!=null&&!w.stationed&&w.rally==null){w.mandate=doc;updated++;}
+                for(var w:h.wings())if(w!=h&&w.operation!=null&&!w.stationed&&w.rally==null){w.mandate=doc;updated++;}
             }
             data.setDirty();
-            return updated;
+            return Math.max(1,updated);
         }
         if(action==Action.STATION_ONE||action==Action.STATION_SQUAD||action==Action.STATION_COMPANY)
             return station(player,target,action==Action.STATION_ONE?1:action==Action.STATION_SQUAD?8:32);
@@ -303,8 +307,11 @@ public final class StrategicHordeSystem {
             boolean reserveHere=front!=null&&front.committed()>0;
             if(h.operation!=null&&post!=null&&!reserveHere&&!data.occupied(post.box)&&post.living(post.guards)==0 && h.travel==0
                     &&DistrictOperations.sector(data,post.box).stream().allMatch(p->p.living(p.guards)==0)
-                    && (h.marching>0||!h.field.isEmpty()) && SwarmCampaignSystem.battleEnabled(level))
+                    && (h.marching>0||!h.field.isEmpty()) && SwarmCampaignSystem.battleEnabled(level)){
                 won(level,data,post,h,entry.getKey(),0);
+                data.setDirty();
+                continue;
+            }
             var territory=h.stationed?territory(data,h.operation):null;
             if (h.operation != null && (!SwarmCampaignSystem.battleEnabled(level) || (h.stationed?
                     territory==null||!territory.occupied||!entry.getKey().equals(territory.victor) : h.rally == null
@@ -393,7 +400,7 @@ public final class StrategicHordeSystem {
                 continue;
             }
             if(!BattlefieldBudget.takeReturn(level.getServer())){pending=true;break;}
-            if (onMission(unit, h) && !surplus && unit.getHealth() >= unit.getMaxHealth()) h.cancelDeployment(id);
+            if ((onMission(unit, h) || (h.operation != null && !h.stationed)) && !surplus && unit.getHealth() >= unit.getMaxHealth()) h.cancelDeployment(id);
             else h.returnField(id, unit.getHealth() < unit.getMaxHealth());
             unit.remove(Entity.RemovalReason.DISCARDED);
             returned++;
