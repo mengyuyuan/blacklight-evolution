@@ -1,0 +1,7 @@
+{
+  "targets": ["blacklight_atmosphere_swap"],
+  "passes": [
+    {"name": "blacklight:crisis_atmosphere", "intarget": "minecraft:main", "outtarget": "blacklight_atmosphere_swap"},
+    {"name": "blit", "intarget": "blacklight_atmosphere_swap", "outtarget": "minecraft:main"}
+  ]
+}

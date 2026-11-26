@@ -30,6 +30,7 @@ public final class ModNetwork {
                 .playToClient(FormationBook.TYPE,FormationBook.CODEC,(payload,ctx)->ctx.enqueueWork(()->com.codex.blacklight.client.ClientSwarmCommands.acceptBook(payload)))
                 .playToClient(SoldierFilePayload.TYPE,SoldierFilePayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.SoldierFileScreen.open(payload)))
                 .playToClient(HordeVistaPayload.TYPE,HordeVistaPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.HordeVista.accept(payload)))
+                .playToClient(TheaterSkylinePayload.TYPE,TheaterSkylinePayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.CityMassingData.acceptSkyline(payload)))
                 .playToServer(SwarmCampaignRequestPayload.TYPE, SwarmCampaignRequestPayload.STREAM_CODEC, (payload, context) ->
                         context.enqueueWork(() -> {
                             if (context.player() instanceof ServerPlayer player) payload.handle(player);

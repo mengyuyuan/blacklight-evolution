@@ -17,6 +17,7 @@ public final class PassiveHudConfig {
         CINEMATIC_STRENGTH=b.comment("Strength of the local hit accents. Also scaled by vanilla Screen Effect and FOV Effect sliders.").defineInRange("cinematicStrength",1D,.25D,1.5D);
         FULLSCREEN_MENU_CURSOR=b.comment("Draw a software cursor in fullscreen menus, for drivers that hide the native pointer. Windowed mode and camera controls keep their native cursor behavior.").define("fullscreenMenuCursor",true);
         DISTANT_CROWD_MODELS=b.comment("Use low-detail bodies for distant ordinary infected and soldiers in battles of 128 or more.").define("distantCrowdModels",true);
+        BattlefieldVisualConfig.define(b);
         SPEC = b.build();
     }
     private PassiveHudConfig() {}

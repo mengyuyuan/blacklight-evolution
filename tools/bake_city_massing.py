@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Offline baker for Blacklight City Massing LOD (.bin.gz).
+
+Reads the bundled deterministic Futian and Los Angeles chunk archives and emits
+ultra-compact 8x8 block building massing tables (<= 50 KB total) for instant
+zero-wait skyline rendering outside loaded chunks.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import math
+import pathlib
+import struct
+
+MAGIC = 0x424C4D31  # "BLM1"
+VERSION = 1
+CELL = 8
+
+# Futian district hubs (matching FutianDistricts.java) for offline Voronoi assignment
+FUTIAN_HUBS = [
+    (1, 670, 560),
+    (2, 670, 820),
+    (3, 1024, 860),
+    (4, 303, 149),
+    (5, 640, 220),
+    (6, 1160, 260),
+    (7, 256, 520),
+    (8, 256, 858),
+    (9, 820, 1100),
+    (10, 1280, 960),
+]
+
+
+def classify_palette(palette: list[dict]) -> tuple[list[bool], list[bool], list[int]]:
+    is_air = []
+    is_glass = []
+    shade = []
+    for entry in palette:
+        name = entry.get("Name", "minecraft:air")
+        air = name in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air", "minecraft:water")
+        is_air.append(air)
+        glass = "glass" in name or "cyan_terracotta" in name or "light_blue" in name
+        is_glass.append(glass)
+        if "white" in name or "quartz" in name or "snow" in name:
+            s = 215
+        elif "light_gray" in name or "iron" in name or "smooth_stone" in name:
+            s = 175
+        elif "glass" in name or "cyan" in name:
+            s = 148
+        elif "gray" in name or "andesite" in name or "stone" in name:
+            s = 132
+        elif "black" in name or "deepslate" in name or "obsidian" in name or "coal" in name:
+            s = 78
+        elif "brick" in name or "terracotta" in name or "red" in name or "brown" in name:
+            s = 118
+        elif "grass" in name or "leaves" in name or "green" in name:
+            s = 96
+        else:
+            s = 145
+        shade.append(s)
+    return is_air, is_glass, shade
+
+
+def nearest_futian_district(wx: int, wz: int) -> int:
+    if wz >= 1232:
+        return 11 if wx < 608 else 12
+    best_id = 1
+    best_d2 = 10**18
+    for did, hx, hz in FUTIAN_HUBS:
+        d2 = (wx - hx) * (wx - hx) + (wz - hz) * (wz - hz)
+        if d2 < best_d2:
+            best_d2 = d2
+            best_id = did
+    return best_id
+
+
+def read_chunk_tops(path: pathlib.Path, is_air: list[bool], is_glass: list[bool], shade: list[int], max_h: int):
+    raw = gzip.decompress(path.read_bytes())
+    magic = struct.unpack_from(">I", raw, 0)[0]
+    if magic != 0x42464331:
+        raise ValueError(f"Bad chunk magic in {path}: {magic:#x}")
+    pos = 4
+    tops = [63] * 256
+    top_glass = [False] * 256
+    top_shade = [140] * 256
+    for col in range(256):
+        (runs,) = struct.unpack_from(">H", raw, pos)
+        pos += 2
+        best_y = 63
+        best_id = 0
+        for _ in range(runs):
+            start, length, bid = struct.unpack_from(">HHH", raw, pos)
+            pos += 6
+            end_y = start + length - 1
+            if bid < len(is_air) and not is_air[bid] and end_y > best_y:
+                best_y = end_y
+                best_id = bid
+        tops[col] = min(max_h - 1, best_y)
+        if best_id < len(is_glass):
+            top_glass[col] = is_glass[best_id]
+            top_shade[col] = shade[best_id]
+    return tops, top_glass, top_shade
+
+
+def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
+    root = repo / "src/main/resources/data/blacklight/city/futian"
+    meta = json.loads((root / "map.json").read_text("utf-8"))
+    is_air, is_glass, shade = classify_palette(meta["palette"])
+    # Include harbor south extension up to Z=1792 (CVN-78, DDG-79, South Airfield)
+    width, depth = 1440, 1792
+    gw, gd = width // CELL, depth // CELL
+    base_y = 63
+    heights = bytearray(gw * gd)
+    flags = bytearray(gw * gd)
+    shades = bytearray([140] * (gw * gd))
+
+    chunks_x = 1440 // 16
+    chunks_z = 1232 // 16
+    for cx in range(chunks_x):
+        for cz in range(chunks_z):
+            f = root / f"{cx}_{cz}.bin.gz"
+            if not f.exists():
+                continue
+            tops, tglass, tshade = read_chunk_tops(f, is_air, is_glass, shade, 320)
+            for subx in range(2):
+                for subz in range(2):
+                    gx = cx * 2 + subx
+                    gz = cz * 2 + subz
+                    vals = []
+                    glass_votes = 0
+                    shade_sum = 0
+                    for lx in range(subx * 8, subx * 8 + 8):
+                        for lz in range(subz * 8, subz * 8 + 8):
+                            col = lz * 16 + lx
+                            y = tops[col]
+                            if y > base_y + 2:
+                                vals.append(y)
+                                if tglass[col]:
+                                    glass_votes += 1
+                                shade_sum += tshade[col]
+                    idx = gz * gw + gx
+                    wx = gx * CELL + 4
+                    wz = gz * CELL + 4
+                    did = nearest_futian_district(wx, wz)
+                    if len(vals) >= 12:
+                        vals.sort()
+                        # Use 80th percentile height for crisp rooftop silhouette without tree noise
+                        top_y = vals[int(len(vals) * 0.80)]
+                        off = max(0, min(255, top_y - base_y))
+                        heights[idx] = off
+                        fl = did & 0x0F
+                        if off >= 62:
+                            fl |= 0x10  # rooftop aviation beacon
+                        if glass_votes >= len(vals) // 4 or off >= 38:
+                            fl |= 0x20  # commercial/highrise window lights
+                        flags[idx] = fl
+                        shades[idx] = max(55, min(230, shade_sum // len(vals)))
+                    else:
+                        flags[idx] = did & 0x0F
+
+    # Stamp static Harbor landmarks (CVN-78 Ford, DDG-79 Escort, South Airfield hangars/tower)
+    def stamp_box(x0: int, z0: int, x1: int, z1: int, h_off: int, did: int, sh: int, beacon: bool = False):
+        for wx in range(x0, x1, CELL):
+            for wz in range(z0, z1, CELL):
+                gx, gz = wx // CELL, wz // CELL
+                if 0 <= gx < gw and 0 <= gz < gd:
+                    idx = gz * gw + gx
+                    if h_off > heights[idx]:
+                        heights[idx] = min(255, h_off)
+                        fl = (did & 0x0F) | 0x40
+                        if beacon:
+                            fl |= 0x10
+                        flags[idx] = fl
+                        shades[idx] = sh
+
+    # CVN-78 hull + flight deck (WEST=384, NORTH=1376, LENGTH=337, BEAM=78, DECK=83 => off=20)
+    stamp_box(392, 1384, 460, 1704, 20, 11, 136, False)
+    # CVN-78 island superstructure (off=48 + mast beacon)
+    stamp_box(436, 1568, 462, 1620, 50, 11, 168, True)
+    # DDG-79 destroyer hull + superstructure (x=530..550, z=1481..1636)
+    stamp_box(530, 1488, 552, 1632, 10, 11, 152, False)
+    stamp_box(532, 1524, 548, 1588, 24, 11, 172, True)
+    # South Airfield hangars & ATC tower (AIRPORT=640, 1440)
+    stamp_box(680, 1520, 704, 1568, 14, 12, 165, False)
+    stamp_box(680, 1480, 696, 1496, 24, 12, 180, True)
+
+    buf = bytearray(struct.pack(">IIIIIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
+    for i in range(gw * gd):
+        buf.append(heights[i])
+        buf.append(flags[i])
+        buf.append(shades[i])
+    compressed = gzip.compress(bytes(buf), compresslevel=9)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(compressed)
+    return len(compressed)
+
+
+def bake_los_angeles(repo: pathlib.Path, out_path: pathlib.Path) -> int:
+    root = repo / "src/main/resources/data/blacklight/city/los_angeles"
+    meta = json.loads((root / "map.json").read_text("utf-8"))
+    is_air, is_glass, shade = classify_palette(meta["palette"])
+    width, depth = int(meta["width"]), int(meta["depth"])
+    gw, gd = (width + CELL - 1) // CELL, (depth + CELL - 1) // CELL
+    base_y = 63
+    heights = bytearray(gw * gd)
+    flags = bytearray([1] * (gw * gd))
+    shades = bytearray([142] * (gw * gd))
+
+    chunks_x = (width + 15) // 16
+    chunks_z = (depth + 15) // 16
+    for cx in range(chunks_x):
+        for cz in range(chunks_z):
+            f = root / f"{cx}_{cz}.bin.gz"
+            if not f.exists():
+                continue
+            tops, tglass, tshade = read_chunk_tops(f, is_air, is_glass, shade, int(meta["height"]))
+            for subx in range(2):
+                for subz in range(2):
+                    gx = cx * 2 + subx
+                    gz = cz * 2 + subz
+                    if gx >= gw or gz >= gd:
+                        continue
+                    vals = []
+                    glass_votes = 0
+                    shade_sum = 0
+                    for lx in range(subx * 8, subx * 8 + 8):
+                        for lz in range(subz * 8, subz * 8 + 8):
+                            col = lz * 16 + lx
+                            y = tops[col]
+                            if y > base_y + 2:
+                                vals.append(y)
+                                if tglass[col]:
+                                    glass_votes += 1
+                                shade_sum += tshade[col]
+                    idx = gz * gw + gx
+                    if len(vals) >= 12:
+                        vals.sort()
+                        top_y = vals[int(len(vals) * 0.80)]
+                        off = max(0, min(255, top_y - base_y))
+                        heights[idx] = off
+                        fl = 1
+                        if off >= 62:
+                            fl |= 0x10
+                        if glass_votes >= len(vals) // 4 or off >= 38:
+                            fl |= 0x20
+                        flags[idx] = fl
+                        shades[idx] = max(55, min(230, shade_sum // len(vals)))
+
+    buf = bytearray(struct.pack(">IIIIIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
+    for i in range(gw * gd):
+        buf.append(heights[i])
+        buf.append(flags[i])
+        buf.append(shades[i])
+    compressed = gzip.compress(bytes(buf), compresslevel=9)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(compressed)
+    return len(compressed)
+
+
+def main():
+    repo = pathlib.Path(__file__).resolve().parent.parent
+    out_dir = repo / "src/main/resources/assets/blacklight/city_lod"
+    f_bytes = bake_futian(repo, out_dir / "futian_massing.bin.gz")
+    la_bytes = bake_los_angeles(repo, out_dir / "los_angeles_massing.bin.gz")
+    print(f"Baked City Massing LOD: futian={f_bytes:,} B, los_angeles={la_bytes:,} B, total={f_bytes + la_bytes:,} B")
+
+
+if __name__ == "__main__":
+    main()

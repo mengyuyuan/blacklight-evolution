@@ -27,6 +27,9 @@ public final class BlacklightNeoMod {
 
     public BlacklightNeoMod(IEventBus modBus, ModContainer container) {
         container.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT, com.codex.blacklight.config.PassiveHudConfig.SPEC, "blacklight-client.toml");
+        if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient()) {
+            com.codex.blacklight.client.BattlefieldVisualClientInit.registerConfigScreen(container);
+        }
         container.registerConfig(net.neoforged.fml.config.ModConfig.Type.CLIENT,com.codex.blacklight.config.GunplayClientConfig.SPEC,"blacklight-gunplay-client.toml");
         container.registerConfig(net.neoforged.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.city.CityConfig.SPEC, "blacklight-city-server.toml");
         container.registerConfig(net.neoforged.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.city.MilitaryCampaignConfig.SPEC, "blacklight-military-campaign-server.toml");
