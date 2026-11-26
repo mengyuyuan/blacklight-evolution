@@ -248,6 +248,8 @@ public final class CityMassingRenderer {
 
             // Pass 1: Render proxy skyline into the isolated TextureTarget using its private depth attachment
             // so nearby skyscrapers occlude farther ones without touching the main scene's depth buffer.
+            // Force depthMask(true) BEFORE clear() because OpenGL masks glClear(GL_DEPTH_BUFFER_BIT) by GL_DEPTH_WRITEMASK.
+            RenderSystem.depthMask(true);
             massingTarget.setClearColor(0.0F, 0.0F, 0.0F, 0.0F);
             massingTarget.clear(Minecraft.ON_OSX);
             massingTarget.bindWrite(true);

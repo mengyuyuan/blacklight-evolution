@@ -28,7 +28,7 @@ public final class DistantBattleAudio {
     public static final double SOUND_BLOCKS_PER_TICK = 24.0;
 
     public record SpatialCue(double x, double y, double z, double emitterDist, float volume, int delayTicks) {}
-    private record PendingCue(long playAtTick, double x, double y, double z, boolean artillery, float volume, float pitch) {}
+    private record PendingCue(long playAtTick, double spotX, double spotZ, boolean artillery, float volScale, float pitch) {}
 
     private static int cooldownTicks;
     private static final Deque<PendingCue> PENDING = new ArrayDeque<>();
@@ -78,9 +78,13 @@ public final class DistantBattleAudio {
         long now = mc.level.getGameTime();
         while (!PENDING.isEmpty() && PENDING.peekFirst().playAtTick() <= now) {
             var cue = PENDING.removeFirst();
-            mc.level.playLocalSound(cue.x(), cue.y(), cue.z(),
+            // Project relative to LIVE player position on dequeue so fast-moving/gliding players never outrun the 16m attenuation sphere.
+            SpatialCue live = computeSpatialCue(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
+                    cue.spotX(), cue.spotZ(), cue.volScale());
+            float vol = cue.artillery() ? live.volume() : live.volume() * 0.72F;
+            mc.level.playLocalSound(live.x(), live.y(), live.z(),
                     cue.artillery() ? SoundEvents.LIGHTNING_BOLT_THUNDER : SoundEvents.WARDEN_HEARTBEAT,
-                    SoundSource.AMBIENT, cue.volume(), cue.pitch(), false);
+                    SoundSource.AMBIENT, vol, cue.pitch(), false);
         }
 
         var skyline = CityMassingData.skyline();
@@ -110,12 +114,11 @@ public final class DistantBattleAudio {
                 chosen.x(), chosen.z(), volScale);
         boolean artillery = chosen.kind() == TheaterSkylinePayload.HOTSPOT_ARTILLERY
                 || chosen.kind() == TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE;
-        float vol = artillery ? cue.volume() : cue.volume() * 0.72F;
         float pitch = artillery
                 ? (0.42F + mc.level.random.nextFloat() * 0.18F)
                 : (0.55F + mc.level.random.nextFloat() * 0.15F);
         if (PENDING.size() < 8) {
-            PENDING.addLast(new PendingCue(now + cue.delayTicks(), cue.x(), cue.y(), cue.z(), artillery, vol, pitch));
+            PENDING.addLast(new PendingCue(now + cue.delayTicks(), chosen.x(), chosen.z(), artillery, volScale, pitch));
         }
         cooldownTicks = artillery ? (90 + mc.level.random.nextInt(110)) : (130 + mc.level.random.nextInt(120));
     }

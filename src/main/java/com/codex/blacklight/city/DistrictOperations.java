@@ -227,14 +227,18 @@ final class DistrictOperations {
                 post.pendingSiegeDrain = 0;
                 post.stock = stock(bin);
                 applied += taken;
-            } else {
-                int available = post.stock >= 0 ? post.stock : 1728;
-                int add = Math.min(postAmount, Math.max(0, available));
+            } else if (!level.hasChunkAt(post.box)) {
+                int room = Math.max(0, 1728 - post.pendingSiegeDrain);
+                int available = post.stock >= 0 ? post.stock : room;
+                int add = Math.min(postAmount, Math.min(room, Math.max(0, available)));
                 if (add > 0) {
-                    post.pendingSiegeDrain = Math.min(1728, post.pendingSiegeDrain + add);
+                    post.pendingSiegeDrain += add;
                     if (post.stock > 0) post.stock = Math.max(0, post.stock - add);
                     applied += add;
                 }
+            } else {
+                post.pendingSiegeDrain = 0;
+                post.stock = -1;
             }
         }
         var route = post == null ? null : data.lineFor(post.id);
@@ -246,14 +250,18 @@ final class DistrictOperations {
                 route.pendingDepotDrain = 0;
                 route.depotStock = stock(depot);
                 applied += taken;
-            } else {
-                int available = route.depotStock >= 0 ? route.depotStock : 1728;
-                int add = Math.min(depotAmount, Math.max(0, available));
+            } else if (!level.hasChunkAt(route.depot)) {
+                int room = Math.max(0, 1728 - route.pendingDepotDrain);
+                int available = route.depotStock >= 0 ? route.depotStock : room;
+                int add = Math.min(depotAmount, Math.min(room, Math.max(0, available)));
                 if (add > 0) {
-                    route.pendingDepotDrain = Math.min(1728, route.pendingDepotDrain + add);
+                    route.pendingDepotDrain += add;
                     if (route.depotStock > 0) route.depotStock = Math.max(0, route.depotStock - add);
                     applied += add;
                 }
+            } else {
+                route.pendingDepotDrain = 0;
+                route.depotStock = -1;
             }
         }
         return applied;
@@ -577,7 +585,7 @@ final class DistrictOperations {
         for(var c:data.lines){
         if(c.truck.equals(id) && !c.destroyed) {
             ConvoyChapter.outcome((ServerLevel)entity.level(),data,c,c.goal()==null?c.depot:c.goal(),true);
-            c.destroyed=true; c.lostCargo+=entity.getPersistentData().getInt(CARGO); c.cargo=0;
+            c.destroyed=true; c.lostCargo+=entity.getPersistentData().getInt(CARGO); c.cargo=0; c.ammoCargo=0;
             c.position=entity.blockPosition(); c.target=null; c.returning=false; c.transit=Transit.LOST; data.setDirty();
             c.replaceAfter=entity.level().getGameTime()+1200;data.report(Event.TRUCK_LOST,c.depot,c.position,entity.getPersistentData().getInt(CARGO),entity.level().getGameTime());
         }

@@ -193,13 +193,27 @@ final class FormationCanvas {
         for(int start=0;start<count;start+=cols){boolean marine=jointRoot&&start>=10;int n=Math.min(cols,count-start),grade=marine?4:level-1;
             clipped(g,f,(jointRoot?txt(marine?"marine_band":"army_band"):txt("subunits",count)).getString(),x+6,y+2,w-12,DARK);
             int yy=y+21;g.hLine(x+6+cell/2,x+6+(n-1)*cell+cell/2,yy-5,LINE);g.vLine(x+w/2,y+13,yy-5,LINE);
-            for(int j=0;j<n;j++){int id=marine?40+start+j-10:index*4+start+j,xx=x+6+j*cell;boolean home=id==post.leaf()>>(2*grade);
+            for(int j=0;j<n;j++){int offset=start+j;int id=branchChildId(marine,offset);int xx=x+6+j*cell;boolean home=id==node(post,grade,post.leaf());
                 g.vLine(xx+cell/2,yy-5,yy,home?DARK:LINE);g.fill(xx,yy,xx+cell-2,yy+25,over(xx,yy,cell-2,25)?0xfffff4cf:home?0xffaec6af:0xffcfd2bf);
                 g.fill(xx,yy,xx+cell-2,yy+2,marine?0xffa34234:post.watch()?0xff7799a8:0xff73835d);
                 String label=jointRoot?String.format(Locale.ROOT,"%02d",marine?id-39:id+1):name(grade,id).getString();
                 clipped(g,f,label,xx+3,yy+5,cell-6,DARK);for(int k=0;grade>0&&k<4;k++)g.fill(xx+3+k*4,yy+18,xx+6+k*4,yy+21,home&&k==(post.leaf()>>(2*(grade-1))&3)?DARK:LINE);
                 hits.add(new Hit(xx,yy,cell-2,25,()->focus(grade,id)));}y=yy+29;
         }return y;
+    }
+    private int branchChildId(boolean marine,int offset){
+        if(marine)return 40+offset-10;
+        if(reference()){
+            var l=layout();
+            if(level==5){
+                int baseDivs=l.hasDivision()?1:0;
+                if(index>=baseDivs)return l.groupCount()+(index-baseDivs)*4+offset;
+            }
+            if(level==4&&index>=l.groupCount()){
+                return l.pools+(index-l.groupCount())*4+offset;
+            }
+        }
+        return index*4+offset;
     }
     static int hullColor(FormationBook.Hull h){
         return h.state()==FormationBook.Station.LOST||h.hp()*4<=h.max()?0xffee6053:h.hp()*2<=h.max()?0xffe19a46:0xff71b798;

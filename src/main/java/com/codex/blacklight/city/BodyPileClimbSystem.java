@@ -27,6 +27,7 @@ public final class BodyPileClimbSystem {
     public static final int MIN_WALL_HEIGHT = 1;
     public static final int MAX_WALL_HEIGHT = 3;
     public static final double MAX_CLIMB_HEIGHT_ABOVE_BASE = 3.5;
+    public static final int HORIZONTAL_BUCKET_STRIDE = 3;
     public static final double CLUSTER_HORIZONTAL_RADIUS = 2.25;
     public static final double CLUSTER_HORIZONTAL_RADIUS_SQ = CLUSTER_HORIZONTAL_RADIUS * CLUSTER_HORIZONTAL_RADIUS;
     public static final double CLIMB_VY_BOOST = 0.28;
@@ -77,15 +78,15 @@ public final class BodyPileClimbSystem {
         var seenAll = new java.util.HashSet<Integer>();
         for (var p : points) {
             if (!seenAll.add(p.id())) continue;
-            long key = bucketKey(Math.floorDiv((int) Math.floor(p.x()), 2),
+            long key = bucketKey(Math.floorDiv((int) Math.floor(p.x()), HORIZONTAL_BUCKET_STRIDE),
                     Math.floorDiv((int) Math.floor(p.y()), 4),
-                    Math.floorDiv((int) Math.floor(p.z()), 2));
+                    Math.floorDiv((int) Math.floor(p.z()), HORIZONTAL_BUCKET_STRIDE));
             buckets.computeIfAbsent(key, ignored -> new ArrayList<>(8)).add(p);
         }
         var self = points.get(selfIndex);
-        int bx = Math.floorDiv((int) Math.floor(self.x()), 2);
+        int bx = Math.floorDiv((int) Math.floor(self.x()), HORIZONTAL_BUCKET_STRIDE);
         int by = Math.floorDiv((int) Math.floor(self.y()), 4);
-        int bz = Math.floorDiv((int) Math.floor(self.z()), 2);
+        int bz = Math.floorDiv((int) Math.floor(self.z()), HORIZONTAL_BUCKET_STRIDE);
         var counted = new java.util.HashSet<Integer>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
@@ -153,9 +154,9 @@ public final class BodyPileClimbSystem {
                     m -> m.isAlive() && !m.isNoAi() && !m.isPassenger() && m.getTarget() != null)) {
                 if (!seenIds.add(mob.getId())) continue;
                 allMobs.add(mob);
-                int bx = Math.floorDiv(mob.getBlockX(), 2);
+                int bx = Math.floorDiv(mob.getBlockX(), HORIZONTAL_BUCKET_STRIDE);
                 int by = Math.floorDiv(mob.getBlockY(), 4);
-                int bz = Math.floorDiv(mob.getBlockZ(), 2);
+                int bz = Math.floorDiv(mob.getBlockZ(), HORIZONTAL_BUCKET_STRIDE);
                 buckets.computeIfAbsent(bucketKey(bx, by, bz), ignored -> new ArrayList<>(8)).add(mob);
             }
         }
@@ -166,9 +167,9 @@ public final class BodyPileClimbSystem {
         for (var mob : allMobs) {
             var target = mob.getTarget();
             if (target == null || !target.isAlive()) continue;
-            int bx = Math.floorDiv(mob.getBlockX(), 2);
+            int bx = Math.floorDiv(mob.getBlockX(), HORIZONTAL_BUCKET_STRIDE);
             int by = Math.floorDiv(mob.getBlockY(), 4);
-            int bz = Math.floorDiv(mob.getBlockZ(), 2);
+            int bz = Math.floorDiv(mob.getBlockZ(), HORIZONTAL_BUCKET_STRIDE);
             long selfKey = bucketKey(bx, by, bz);
             if (boostedPerBucket.getOrDefault(selfKey, 0) >= 4) continue;
 

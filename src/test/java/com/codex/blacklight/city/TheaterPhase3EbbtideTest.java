@@ -329,8 +329,16 @@ class TheaterPhase3EbbtideTest {
                 new BodyPileClimbSystem.MobPoint(6, 9.00, 64.0, 10.0)  // outside 2.25m radius
         );
         int count = BodyPileClimbSystem.countNeighborsAcrossBuckets(points, 0);
-        assertEquals(5, count, "3+2 split across a 2-block bucket seam must be counted together as 5");
+        assertEquals(5, count, "3+2 split across a bucket seam must be counted together as 5");
         assertTrue(BodyPileClimbSystem.computeClimbBoost(count, true, 2, 0.5) > 0.0);
+
+        // Edge sliver check (x=1.9 vs x=4.1 -> dist=2.20 <= 2.25): stride 3 guarantees 3x3 bucket probe never misses it
+        var sliverPoints = java.util.List.of(
+                new BodyPileClimbSystem.MobPoint(10, 1.90, 64.0, 10.0),
+                new BodyPileClimbSystem.MobPoint(11, 4.10, 64.0, 10.0)
+        );
+        assertEquals(2, BodyPileClimbSystem.countNeighborsAcrossBuckets(sliverPoints, 0),
+                "Pair at x=1.9 and x=4.1 (dist=2.20 <= 2.25) must be found by 3x3 bucket probe");
 
         // Co-located players merge into 1 AABB while a far player remains separate
         var merged = BodyPileClimbSystem.mergePlayerBoxes(java.util.List.of(

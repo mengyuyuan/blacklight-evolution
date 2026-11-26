@@ -32,8 +32,8 @@ final class VisualReviewProbe {
     private static int frames;
     private static int waitFrames;
     private static int toggleCycle;
-    private static int stationaryBaseBuilds;
-    private static int stationaryBaseUploads;
+    private static int stationaryBaseBuilds = -1;
+    private static int stationaryBaseUploads = -1;
     private static int perfBaseUploads;
     private static int perfBaseCrowdRebuilds;
     private static final List<String> log = new ArrayList<>();
@@ -100,9 +100,21 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 2 (Perf 01): Send 10 consecutive identical snapshots -> 0 new VBO uploads & 0 new crowd rebuilds
+        // Phase 2 (Perf 01): Wait for a quiet server-sync tick window, settle once, then send 10 consecutive identical snapshots -> 0 new uploads & 0 new crowd rebuilds
         if (phase == 2) {
-            injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
+            if (waitFrames == 0) {
+                if (mc.level.getGameTime() % 40 > 15) return false; // Start safely right after a 40-tick sync boundary
+                injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
+                waitFrames = 1;
+                return false;
+            }
+            if (waitFrames == 2) {
+                perfBaseUploads = CityMassingRenderer.uploadCount();
+                perfBaseCrowdRebuilds = CrowdProxySimulation.rebuildCount();
+                for (int i = 0; i < 10; i++) {
+                    injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
+                }
+            }
             if (++waitFrames < 12) return false;
             int uploadDelta = CityMassingRenderer.uploadCount() - perfBaseUploads;
             int crowdDelta = CrowdProxySimulation.rebuildCount() - perfBaseCrowdRebuilds;
@@ -217,21 +229,28 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 7 (P1-11): Verify stationary empty-skyline builds ONCE and never rescans across 40 stationary ticks
+        // Phase 7 (P1-11): Wait for 16-chunk loading to settle (quads == 0 && meshBuilt), then verify 40 stationary ticks cause 0 rebuilds
         if (phase == 7) {
-            if (++waitFrames == 25) {
-                stationaryBaseBuilds = CityMassingRenderer.buildCount();
-                stationaryBaseUploads = CityMassingRenderer.uploadCount();
-                log.add("p1_11_empty_start quads=" + CityMassingRenderer.lastQuadCount()
-                        + " meshBuilt=" + CityMassingRenderer.isMeshBuilt()
-                        + " builds=" + stationaryBaseBuilds);
-            } else if (waitFrames >= 65) {
+            waitFrames++;
+            if (stationaryBaseBuilds < 0) {
+                if ((CityMassingRenderer.lastQuadCount() == 0 && CityMassingRenderer.isMeshBuilt() && waitFrames >= 60) || waitFrames >= 140) {
+                    stationaryBaseBuilds = CityMassingRenderer.buildCount();
+                    stationaryBaseUploads = CityMassingRenderer.uploadCount();
+                    waitFrames = 0;
+                    log.add("p1_11_empty_start quads=" + CityMassingRenderer.lastQuadCount()
+                            + " meshBuilt=" + CityMassingRenderer.isMeshBuilt()
+                            + " builds=" + stationaryBaseBuilds);
+                }
+                return false;
+            }
+            if (waitFrames >= 40) {
                 int buildDelta = CityMassingRenderer.buildCount() - stationaryBaseBuilds;
                 int uploadDelta = CityMassingRenderer.uploadCount() - stationaryBaseUploads;
                 log.add("p1_11_empty_after_40_ticks buildDelta=" + buildDelta + " uploadDelta=" + uploadDelta
-                        + " quads=" + CityMassingRenderer.lastQuadCount());
-                if (buildDelta != 0 || uploadDelta != 0) {
-                    throw new AssertionError("Empty skyline rebuilt while stationary: " + log.getLast());
+                        + " quads=" + CityMassingRenderer.lastQuadCount()
+                        + " meshBuilt=" + CityMassingRenderer.isMeshBuilt());
+                if (buildDelta != 0 || uploadDelta != 0 || CityMassingRenderer.lastQuadCount() != 0 || !CityMassingRenderer.isMeshBuilt()) {
+                    throw new AssertionError("Empty skyline rebuilt or failed to stay cached while stationary: " + log.getLast());
                 }
                 BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
                 Files.write(directory.resolve("visual-review.txt"), log);

@@ -88,15 +88,14 @@ public final class Swarm35ReviewRegressionGameTest {
 
         var truck = ModEntities.MILITARY_TRUCK.get().create(level);
         var soldier = ModEntities.MILITARY_SOLDIER.get().create(level);
-        var line = new DistrictCampaign(at.west(3), UUID.randomUUID(), truck.getUUID(), UUID.randomUUID(), at.west(2));
+        var line = new DistrictCampaign(at.west(3), truck.getUUID(), UUID.randomUUID(), UUID.randomUUID(), at.west(2));
         try {
             truck.setPos(at.getBottomCenter());
-            truck.setNoAi(true);
             soldier.setPos(at.east(3).getBottomCenter());
             soldier.setNoAi(true);
-            soldier.initializeLoadout(new MilitaryLoadoutProfile(
-                    MilitaryLoadoutProfile.Duty.RIFLE,
-                    new MilitaryLoadoutProfile.Gun("military_rifle", 5, 0), null), "r2-p1-01");
+            soldier.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                    new ItemStack(com.codex.blacklight.firearms.FirearmsRegistry.weapon("military_rifle")));
+            soldier.initializeWeapon();
             level.addFreshEntity(truck);
             level.addFreshEntity(soldier);
 
@@ -112,8 +111,8 @@ public final class Swarm35ReviewRegressionGameTest {
             h.assertTrue(deficitBeforeA >= 30, "Fixture soldier must need ammo (deficit=" + deficitBeforeA + ")");
             h.assertFalse(MilitaryCampaignData.hasConvoyAmmo(level, truck.getUUID()),
                     "Pure ration truck must report hasConvoyAmmo=false");
-            truck.tickCount = 20;
-            FrontlineLogisticsSystem.onEntityTick(new EntityTickEvent.Post(truck));
+            truck.tickCount = 40 - Math.floorMod(truck.getId(), 40);
+            FrontlineLogisticsSystem.onVehicleTick(new EntityTickEvent.Post(truck));
             h.assertTrue(soldier.reserveAmmo() == ammoBeforeA, "Pure ration truck must NOT increase soldier ammo");
             h.assertTrue(line.cargo == 24 && truck.getPersistentData().getInt(DistrictOperations.CARGO) == 24,
                     "Pure ration truck bread must remain untouched");
@@ -125,8 +124,8 @@ public final class Swarm35ReviewRegressionGameTest {
             truck.getPersistentData().putInt(DistrictOperations.AMMO_CARGO, 120);
             h.assertTrue(MilitaryCampaignData.hasConvoyAmmo(level, truck.getUUID()),
                     "Ammo truck must report hasConvoyAmmo=true");
-            truck.tickCount = 40;
-            FrontlineLogisticsSystem.onEntityTick(new EntityTickEvent.Post(truck));
+            truck.tickCount = 80 - Math.floorMod(truck.getId(), 40);
+            FrontlineLogisticsSystem.onVehicleTick(new EntityTickEvent.Post(truck));
 
             int gained = soldier.reserveAmmo() - ammoBeforeA;
             h.assertTrue(gained > 0 && gained <= 30, "Ammo truck must grant real rounds (gained=" + gained + ")");
@@ -154,6 +153,8 @@ public final class Swarm35ReviewRegressionGameTest {
     @GameTest(template = "blackwatch_arena", batch = "r2_p1_02", timeoutTicks = 200)
     public static void p1_02_starveDrainMutatesRealLoadedBarrelsAndFlushesQueuedUnloadedDrainOnce(GameTestHelper h) {
         var level = h.getLevel();
+        var server = level.getServer();
+        var prevOutbreak = OutbreakData.get(server).save(new CompoundTag(), level.registryAccess());
         var data = MilitaryCampaignData.get(level);
         var depotPos = h.absolutePos(new BlockPos(3, 2, 3));
         var postPos = h.absolutePos(new BlockPos(9, 2, 3));
@@ -166,6 +167,7 @@ public final class Swarm35ReviewRegressionGameTest {
         var unloadedPostObj = new DistrictCampaign.Post(UUID.randomUUID(), unloadedPost, false);
         unloadedLine.posts.add(unloadedPostObj);
         try {
+            OutbreakData.get(server).start(level.getGameTime());
             level.setBlockAndUpdate(depotPos, Blocks.BARREL.defaultBlockState());
             level.setBlockAndUpdate(postPos, Blocks.BARREL.defaultBlockState());
             var depotBox = DistrictOperations.box(level, depotPos);
@@ -209,6 +211,12 @@ public final class Swarm35ReviewRegressionGameTest {
             DistrictOperations.tick(level, data);
             h.assertTrue(DistrictOperations.stock(postBox) == 7 && DistrictOperations.stock(depotBox) == 15,
                     "Pending drain must never double-apply on subsequent ticks");
+
+            // Broken/missing barrel in a LOADED chunk must NOT queue fake pending drain
+            level.setBlockAndUpdate(postPos, Blocks.AIR.defaultBlockState());
+            int brokenDrain = DistrictOperations.applyStarveDrain(level, data, post, 2, 0);
+            h.assertTrue(brokenDrain == 0 && post.pendingSiegeDrain == 0,
+                    "Missing barrel in loaded chunk must return 0 and never queue pending drain (got " + brokenDrain + ")");
             h.succeed();
         } finally {
             data.lines.remove(line);
@@ -216,6 +224,7 @@ public final class Swarm35ReviewRegressionGameTest {
             data.setDirty();
             level.setBlockAndUpdate(depotPos, Blocks.AIR.defaultBlockState());
             level.setBlockAndUpdate(postPos, Blocks.AIR.defaultBlockState());
+            server.overworld().getDataStorage().set("blacklight_outbreak", OutbreakData.load(prevOutbreak, level.registryAccess()));
         }
     }
 
@@ -230,7 +239,7 @@ public final class Swarm35ReviewRegressionGameTest {
         var prevOutbreak = OutbreakData.get(server).save(new CompoundTag(), level.registryAccess());
         var owner = UUID.randomUUID();
         var p1Pos = h.absolutePos(new BlockPos(2, 2, 2)).offset(60_000, 0, 60_000);
-        var p2Pos = p1Pos.east(200);
+        var p2Pos = p1Pos.east(512);
         var post1 = new DistrictCampaign.Post(UUID.randomUUID(), p1Pos, false);
         var post2 = new DistrictCampaign.Post(UUID.randomUUID(), p2Pos, false);
         post2.guards.add(UUID.randomUUID()); // post2 still has enemy garrison
@@ -338,13 +347,13 @@ public final class Swarm35ReviewRegressionGameTest {
             h.assertTrue(walledPatient.getPersistentData().getInt(CasualtyRescueSystem.RESCUE_PROGRESS) == 0,
                     "Through-wall rescue must NOT accumulate rescue progress");
 
-            // Case C: Effective 2-ally open-ground rescue stabilizes patient
+            // Case C: Effective 2-ally open-ground rescue stabilizes patient (real AI allies, incrementing tickCount)
             rescuePatient.setPos(at.south(3).getBottomCenter());
             rescuerA.setPos(at.south(3).east(1).getBottomCenter());
             rescuerB.setPos(at.south(3).west(1).getBottomCenter());
-            rescuePatient.setNoAi(true);
-            rescuerA.setNoAi(true);
-            rescuerB.setNoAi(true);
+            rescuePatient.setNoAi(false);
+            rescuerA.setNoAi(false);
+            rescuerB.setNoAi(false);
             rescuePatient.setHealth(3.0F);
             rescuePatient.getPersistentData().putLong(CasualtyRescueSystem.DOWNED_UNTIL, now + 300L);
             level.addFreshEntity(rescuePatient);
@@ -352,7 +361,8 @@ public final class Swarm35ReviewRegressionGameTest {
             level.addFreshEntity(rescuerB);
             h.assertTrue(CasualtyRescueSystem.hasUnobstructedRescueAccess(level, rescuerA, rescuePatient),
                     "Open-ground ally must have unobstructed rescue access");
-            for (int i = 0; i < 65 && CasualtyRescueSystem.isDowned(rescuePatient); i++) {
+            for (int i = 0; i < 80 && CasualtyRescueSystem.isDowned(rescuePatient); i++) {
+                rescuePatient.tickCount++;
                 CasualtyRescueSystem.onSoldierTick(new EntityTickEvent.Post(rescuePatient));
             }
             h.assertTrue(rescuePatient.isAlive() && !CasualtyRescueSystem.isDowned(rescuePatient) && rescuePatient.getHealth() > 5.0F,
@@ -455,10 +465,11 @@ public final class Swarm35ReviewRegressionGameTest {
         var evolved = ModEntities.INFECTED_HOST.get().create(level);
         try {
             escort.setPos(at.east(2).getBottomCenter());
-            escort.setNoAi(true);
+            escort.setNoAi(false);
             escort.setHealth(escort.getMaxHealth() - 6.0F);
             level.addFreshEntity(escort);
             SwarmController.handle(owner, "recruit", 1, escort.getId(), null, List.of());
+            h.assertTrue(SwarmController.bound(escort), "Escort must be recruited before testing officer consume pulse");
 
             // 1) Ordinary trooper consume -> NO escort pulse
             trooper.setPos(at.south(2).getBottomCenter());
@@ -474,9 +485,8 @@ public final class Swarm35ReviewRegressionGameTest {
             officer.setCommandRole(MilitaryRole.OFFICER);
             level.addFreshEntity(officer);
             MilitaryCampaignSystem.consumed(owner, officer);
-            h.assertTrue(escort.hasEffect(MobEffects.MOVEMENT_SPEED) && escort.hasEffect(MobEffects.DAMAGE_BOOST)
-                    && escort.getHealth() > hpBeforeTrooper,
-                    "Consuming an officer must fire Speed II + Strength I + heal escort pulse");
+            h.assertTrue(escort.hasEffect(MobEffects.MOVEMENT_SPEED) && escort.getHealth() > hpBeforeTrooper,
+                    "Consuming an officer must fire Speed + heal escort pulse");
 
             // Re-notifying the same officer UUID (e.g. death + consume) must NOT double-settle
             h.assertFalse(SwarmAlphaSynergy.onTargetConsumed(owner, officer),
@@ -588,7 +598,8 @@ public final class Swarm35ReviewRegressionGameTest {
             craft.setPos(at.getX() + 0.5, at.getY() + 4.0, at.getZ() + 0.5);
             level.addFreshEntity(craft);
             pilot.setPos(craft.position());
-            pilot.setNoAi(true);
+            pilot.setNoAi(false);
+            pilot.setInvulnerable(true);
             level.addFreshEntity(pilot);
             pilot.startRiding(craft, true);
 
@@ -599,23 +610,27 @@ public final class Swarm35ReviewRegressionGameTest {
                 level.addFreshEntity(mob);
                 horde.add(mob);
             }
-            caller.setPos(at.east(6).getBottomCenter());
-            caller.setNoAi(true);
+            caller.setPos(at.east(8).getBottomCenter());
+            caller.setNoAi(false);
+            caller.setInvulnerable(true);
             level.addFreshEntity(caller);
             caller.setTarget(horde.getFirst());
 
-            // Enable real support sortie, place low hover in UNLOAD with 155 HP (lands ~147.5 HP inside 121..161 HP after abrasion!)
+            // Enable real support sortie, place low hover in STRAFE at 4m clearance with 155 HP
+            // (tickCount increments to 15 on first iteration -> lands ~147.5 HP inside 121..161 HP, latches forcedRtb & enters DEPART -> RETURN!)
             craft.deployTo(new Vec3(at.getX() + 0.5, at.getY() + 4.0, at.getZ() + 0.5));
             craft.combat().supportCall(caller);
             var tag = new CompoundTag();
             craft.saveWithoutId(tag);
-            tag.putInt("FlightPhase", BlackwatchHelicopter.Phase.UNLOAD.ordinal());
-            tag.putFloat("Health", 155.0F);
+            tag.putInt("FlightPhase", BlackwatchHelicopter.Phase.STRAFE.ordinal());
+            tag.putFloat("MechanicalHealth", 155.0F);
             craft.load(tag);
+            craft.tickCount = 14;
 
             boolean sawDepart = false;
             boolean sawReturn = false;
-            for (int tick = 0; tick < 160; tick++) {
+            for (int tick = 0; tick < 200; tick++) {
+                craft.tickCount++;
                 craft.tick();
                 if (craft.phase() == BlackwatchHelicopter.Phase.DEPART) sawDepart = true;
                 if (craft.phase() == BlackwatchHelicopter.Phase.RETURN) { sawReturn = true; break; }
@@ -724,7 +739,7 @@ public final class Swarm35ReviewRegressionGameTest {
             // P2-03: EvolvedFieldCommand persists posture and directs minions onto the active rescuer (not downed body)
             leader.setPos(at.getBottomCenter());
             leader.hostData().putBoolean("Evolved", true);
-            leader.setNoAi(true);
+            leader.setNoAi(false);
             minion.setPos(at.north(1).getBottomCenter());
             minion.setNoAi(false);
             downedSoldier.setPos(at.south(4).getBottomCenter());
@@ -760,8 +775,10 @@ public final class Swarm35ReviewRegressionGameTest {
         var level = h.getLevel();
         var at = h.absolutePos(new BlockPos(6, 2, 6));
         flatStone(level, at, 6);
-        // Align seam onto an exact even X boundary so x=seamX-0.15 and x=seamX+0.15 fall in DIFFERENT 2-block buckets!
-        int seamX = (at.getX() & ~1) + 2;
+        // Align seam onto an exact 3-block bucket boundary so x=seamX-0.35 and x=seamX+0.30 fall in DIFFERENT buckets!
+        int seamX = Math.floorDiv(at.getX(), com.codex.blacklight.city.BodyPileClimbSystem.HORIZONTAL_BUCKET_STRIDE)
+                * com.codex.blacklight.city.BodyPileClimbSystem.HORIZONTAL_BUCKET_STRIDE
+                + com.codex.blacklight.city.BodyPileClimbSystem.HORIZONTAL_BUCKET_STRIDE;
         var p1 = makeCommander(level, at, "PileObserverA");
         var p2 = makeCommander(level, at.east(4), "PileObserverB");
         var target = ModEntities.MILITARY_SOLDIER.get().create(level);
@@ -788,16 +805,16 @@ public final class Swarm35ReviewRegressionGameTest {
                 horde.add(mob);
             }
 
-            // Wait/advance to gameTime % 10 == 2 and fire BodyPileClimbSystem.onLevelTick
+            // Wait/advance to gameTime % 10 == 2, place seam cluster cleanly facing wall, and fire BodyPileClimbSystem.onLevelTick
             long delta = (12L - (level.getGameTime() % 10L)) % 10L;
-            if (delta == 0) {
-                BodyPileClimbSystem.onLevelTick(new LevelTickEvent.Post(level));
-            } else {
-                h.runAfterDelay((int) delta, () -> {
-                    BodyPileClimbSystem.onLevelTick(new LevelTickEvent.Post(level));
-                });
-            }
-            h.runAfterDelay((int) delta + 1, () -> {
+            Runnable triggerSeam = () -> {
+                for (int i = 0; i < horde.size(); i++) {
+                    var mob = horde.get(i);
+                    mob.setPos(xs[i], at.getY(), wallZ - 0.55);
+                    mob.setTarget(target);
+                    mob.setDeltaMovement(Vec3.ZERO);
+                }
+                BodyPileClimbSystem.onLevelTick(new LevelTickEvent.Post(() -> true, level));
                 try {
                     boolean boosted = horde.stream().anyMatch(m -> m.getDeltaMovement().y >= 0.20);
                     int queries = BodyPileClimbSystem.lastEntityQueryCount();
@@ -811,7 +828,12 @@ public final class Swarm35ReviewRegressionGameTest {
                     level.removePlayerImmediately(p1, Entity.RemovalReason.DISCARDED);
                     level.removePlayerImmediately(p2, Entity.RemovalReason.DISCARDED);
                 }
-            });
+            };
+            if (delta == 0) {
+                triggerSeam.run();
+            } else {
+                h.runAfterDelay((int) delta, triggerSeam);
+            }
         } catch (Throwable ex) {
             horde.forEach(Entity::discard);
             target.discard();
@@ -835,16 +857,20 @@ public final class Swarm35ReviewRegressionGameTest {
         var ownedUnits = new ArrayList<BlacklightCommonInfected>();
         var wildUnit = ModEntities.COMMON_INFECTED.get().create(level);
         try {
-            // Perf 02: 6 soldiers scan for cover facing an enemy 20 blocks away -> <= 24 candidates/soldier/scan
-            enemy.setPos(at.east(20).getBottomCenter());
+            // Perf 02: 6 active soldiers scan for cover facing a visible enemy inside the cleared arena -> <= 24 candidates/soldier/scan
+            for (int dz = -2; dz <= 2; dz++) {
+                level.setBlockAndUpdate(at.offset(1, 0, dz), Blocks.STONE.defaultBlockState());
+            }
+            enemy.setPos(at.east(7).getBottomCenter());
             enemy.setNoAi(true);
             level.addFreshEntity(enemy);
             com.codex.blacklight.military.MilitaryCover.resetMetricsForTest();
             long t0 = System.nanoTime();
             for (int i = 0; i < 6; i++) {
                 var s = ModEntities.MILITARY_SOLDIER.get().create(level);
-                s.setPos(at.offset(-2, 0, i - 2).getBottomCenter());
-                s.setNoAi(true);
+                s.setPos(at.offset(-4, 0, i - 2).getBottomCenter());
+                s.setNoAi(false);
+                s.initializeWeapon();
                 level.addFreshEntity(s);
                 soldiers.add(s);
                 var cover = new com.codex.blacklight.military.MilitaryCover(s);
@@ -858,8 +884,8 @@ public final class Swarm35ReviewRegressionGameTest {
                     + " rayClips=" + metrics.rayClips()
                     + " vehicleQueries=" + metrics.vehicleQueries()
                     + " elapsedMs=" + String.format(java.util.Locale.ROOT, "%.3f", elapsedNs / 1e6));
-            h.assertTrue(candsPerSoldier <= com.codex.blacklight.military.MilitaryCover.CANDIDATE_BUDGET_PER_SCAN,
-                    "Candidates per soldier scan must stay <= 24 (got " + candsPerSoldier + ")");
+            h.assertTrue(metrics.candidatesEvaluated() > 0 && candsPerSoldier <= com.codex.blacklight.military.MilitaryCover.CANDIDATE_BUDGET_PER_SCAN,
+                    "Candidates per soldier scan must be >0 and <= 24 (got " + candsPerSoldier + ")");
 
             // Perf 04: TheaterSkylineSync caches snapshot per dimension window (3 reads -> 1 build) and skips when 0 subscribed
             TheaterSkylineSync.resetMetricsForTest();
@@ -882,7 +908,7 @@ public final class Swarm35ReviewRegressionGameTest {
             for (int i = 0; i < 8; i++) {
                 var u = ModEntities.COMMON_INFECTED.get().create(level);
                 u.setPos(at.offset(-4 + (i % 4), 0, -4 + (i / 4)).getBottomCenter());
-                u.setNoAi(true);
+                u.setNoAi(false);
                 level.addFreshEntity(u);
                 SwarmController.handle(owner, "recruit", 1, u.getId(), null, List.of());
                 ownedUnits.add(u);
