@@ -130,6 +130,7 @@ public final class TacticalCombatHud {
             int squadCount = 0;
             for (var m : state.members()) if (m.group() == group) squadCount++;
             badge = "S" + group + "·" + squadCount;
+            swarmChips.add(makeChip(key(ClientSwarmCommands.COMMAND_WHEEL), Component.translatable("hud.blacklight.tac_wheel").getString(), 0xFFFFB27A));
             swarmChips.add(makeChip(key(ClientSwarmCommands.FOCUS), Component.translatable("hud.blacklight.tac_focus").getString(), 0xFFFF9686));
             swarmChips.add(makeChip(key(ClientSwarmCommands.RECALL), Component.translatable("hud.blacklight.tac_recall").getString(), 0xFF9BE8CC));
             if (state.tier() >= 1) {

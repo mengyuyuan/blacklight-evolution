@@ -27,9 +27,10 @@ import org.lwjgl.glfw.GLFW;
 /** Commands operate on the living world behind the panel, including in single player. */
 public final class SwarmCommandScreen extends LiveCommandScreen {
     private static final int MARGIN = 5, TOP = 29;
-    private static final int PAN_RADIUS = 32;
+    private static final int PAN_RADIUS_MAX = 96;
+    private static final float MAX_OVERHEAD_DISTANCE = 72.0F;
     private static final List<String> ESCORT_ACTIONS = List.of("recruit", "follow", "release");
-    private static final List<String> SQUAD_ACTIONS = List.of("recruit", "follow", "hold", "move", "attack", "select");
+    private static final List<String> SQUAD_ACTIONS = List.of("recruit", "follow", "hold", "move", "attack_move", "attack", "select");
     private static final List<String> SQUAD_MANAGEMENT = List.of("group", "release", "aggregate", "separate");
     private static final List<String> STANCES = List.of("stance_guard", "stance_defend", "stance_advance", "stance_delegate", "stance_resume", "stance_off");
     private static final List<String> ESCORT_STANCES = List.of("stance_guard", "stance_resume", "stance_off");
@@ -42,18 +43,19 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private final SwarmTacticalMap localMap = new SwarmTacticalMap();
     private final SwarmReservePanel reservePanel = new SwarmReservePanel(SwarmReservePanel.Desk.HIVE);
     private final MindCommandScreen parent;
-    private boolean openHorde;
+    private boolean openHorde, wantOverheadOnOpen;
     private Boolean mapPreference;
     private ClientSwarmCommands.Aim aim;
     private final ClientSwarmCommands.Aim bodyAim;
     private SwarmStatePayload state;
-    private boolean overhead, explicitSelection, choosingGroup, dragging, rightDragging, more, auto, extendSelection, lockOverhead;
+    private boolean overhead, explicitSelection, choosingGroup, dragging, rightDragging, middlePanning, more, auto, extendSelection, lockOverhead;
     private String armed = "";
     private double dragX, dragY, rDragX, rDragY;
     private BlockPos rDragStart;
-    private int ticks, pickLayer, hurtAlertTicks;
+    private int ticks, pickLayer, hurtAlertTicks, lastSelectUnitId = -1;
+    private long lastSelectMillis;
     private float lastPlayerHealth = -1F;
-    private float distance = 18;
+    private float distance = 22;
     private Vec3 pan = Vec3.ZERO, previousPan = Vec3.ZERO;
     private Matrix4f inverse;
     private Vec3 eye;
@@ -64,6 +66,14 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         this.bodyAim = aim;
         this.aim = aim;
         this.parent=parent;openHorde=horde;
+    }
+
+    void openDirectlyOverhead() {
+        this.wantOverheadOnOpen = true;
+    }
+
+    private int panRadius() {
+        return state != null && state.tier() >= 2 ? PAN_RADIUS_MAX : 48;
     }
 
     private static Component label(String key, Object... args) {
@@ -158,6 +168,11 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             explicitSelection = false;
             selection.clear();
         }
+        if (wantOverheadOnOpen && fresh.active() && fresh.tactical()) {
+            wantOverheadOnOpen = false;
+            overhead = true;
+            resetField();
+        }
         refresh();
         if(openHorde){openHorde=false;if(fresh.tactical())openReserve(SwarmReservePanel.Tab.CITY);}
     }
@@ -243,7 +258,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     private static boolean pointOrder(String name) {
-        return "move".equals(name) || "stance_advance".equals(name) || "stance_defend".equals(name) || "stance_delegate".equals(name);
+        return "move".equals(name) || "attack_move".equals(name) || "stance_advance".equals(name) || "stance_defend".equals(name) || "stance_delegate".equals(name);
     }
 
     private void issue(String name) {
@@ -258,8 +273,10 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             } else {
                 overlay.clearTrail();
                 if (pointOrder(name) && aim.ground() != null) {
-                    overlay.mark("stance_defend".equals(name) || "stance_delegate".equals(name) ? "hold" : "move", aim.ground().getBottomCenter(), minecraft.level.getGameTime());
-                    if ("move".equals(name)) overlay.setTrail(aim.ground().getBottomCenter());
+                    String markKind = "attack_move".equals(name) ? "attack_move"
+                            : ("stance_defend".equals(name) || "stance_delegate".equals(name)) ? "hold" : "move";
+                    overlay.mark(markKind, aim.ground().getBottomCenter(), minecraft.level.getGameTime());
+                    if ("move".equals(name) || "attack_move".equals(name)) overlay.setTrail(aim.ground().getBottomCenter());
                 }
                 if ("attack".equals(name) && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity enemy)
                     overlay.mark(name, enemy.getBoundingBox().getCenter(), minecraft.level.getGameTime());
@@ -342,7 +359,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         boolean hasUnits = active && (explicitSelection ? !selection.isEmpty()
                 : squads ? counts[ClientSwarmCommands.group - 1] > 0 : !state.members().isEmpty());
         List<String> shown = auto ? (squads ? STANCES : ESCORT_STANCES)
-                : field ? (more ? List.of("recruit","group","release","host","aggregate","separate") : List.of("follow","hold","move","attack"))
+                : field ? (more ? List.of("recruit","group","release","host","aggregate","separate") : List.of("follow","hold","move","attack_move","attack"))
                 : bodyActions(squads);
         int index = 0, compactCell = (compactWidth() - 8) / 2;
         int fieldCell = (deckWidth() - 8) / shown.size();
@@ -365,7 +382,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 case "recruit" -> field || aim.entity() >= 0 && !member(aim.entity());
                 case "host" -> field;
                 case "group" -> active && !assignable().isEmpty();
-                case "move", "stance_defend", "stance_advance" -> hasUnits && (field || aim.ground() != null);
+                case "move", "attack_move", "stance_defend", "stance_advance" -> hasUnits && (field || aim.ground() != null);
                 case "stance_delegate" -> active && state.tier() >= 2 && hasUnits;
                 case "stance_resume" -> state.members().stream().anyMatch(m -> isSelected(m) && m.paused() && !"off".equals(m.stance()));
                 case "stance_off" -> state.members().stream().anyMatch(m -> isSelected(m) && !"off".equals(m.stance()));
@@ -424,14 +441,18 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         previousPan = pan;
         if (!canFocus(pan)) pan = previousPan = Vec3.ZERO;
         if (!minecraft.isWindowActive()) { panKeys.clear(); return; }
-        int right = (panKeys.contains(GLFW.GLFW_KEY_RIGHT) ? 1 : 0) - (panKeys.contains(GLFW.GLFW_KEY_LEFT) ? 1 : 0);
-        int forward = (panKeys.contains(GLFW.GLFW_KEY_UP) ? 1 : 0) - (panKeys.contains(GLFW.GLFW_KEY_DOWN) ? 1 : 0);
+        int right = ((panKeys.contains(GLFW.GLFW_KEY_RIGHT) || panKeys.contains(GLFW.GLFW_KEY_D)) ? 1 : 0)
+                - ((panKeys.contains(GLFW.GLFW_KEY_LEFT) || panKeys.contains(GLFW.GLFW_KEY_A)) ? 1 : 0);
+        int forward = ((panKeys.contains(GLFW.GLFW_KEY_UP) || panKeys.contains(GLFW.GLFW_KEY_W)) ? 1 : 0)
+                - ((panKeys.contains(GLFW.GLFW_KEY_DOWN) || panKeys.contains(GLFW.GLFW_KEY_S)) ? 1 : 0);
         if (right == 0 && forward == 0) return;
         double yaw = Math.toRadians(minecraft.player.getYRot());
+        double speed = Math.max(1.0, distance / 20.0);
         var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
-                -Math.sin(yaw) * right + Math.cos(yaw) * forward).normalize();
+                -Math.sin(yaw) * right + Math.cos(yaw) * forward).normalize().scale(speed);
         var next = pan.add(delta);
-        if (next.lengthSqr() > PAN_RADIUS * PAN_RADIUS) next = next.normalize().scale(PAN_RADIUS);
+        int limit = panRadius();
+        if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
         if (canFocus(next)) pan = next;
     }
 
@@ -443,6 +464,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private void resetField() {
         dragging = false;
         rightDragging = false;
+        middlePanning = false;
         rDragStart = null;
         pan = previousPan = Vec3.ZERO;
         panKeys.clear();
@@ -497,9 +519,26 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 }
             }
             if (bestId >= 0) {
-                if (!extendSelection || !selection.remove(bestId)) selection.add(bestId);
-                var unit = minecraft.level.getEntity(bestId);
-                if (unit != null) overlay.mark("select", unit.position(), minecraft.level.getGameTime());
+                long nowMs = System.currentTimeMillis();
+                boolean doubleClick = bestId == lastSelectUnitId && nowMs - lastSelectMillis <= 340L;
+                lastSelectUnitId = bestId;
+                lastSelectMillis = nowMs;
+                var clickedUnit = minecraft.level.getEntity(bestId);
+                if (doubleClick && clickedUnit != null) {
+                    var targetType = clickedUnit.getType();
+                    for (var entry : points.entrySet()) {
+                        var candidate = minecraft.level.getEntity(entry.getKey());
+                        if (candidate != null && candidate.getType() == targetType) {
+                            selection.add(entry.getKey());
+                        }
+                    }
+                    overlay.mark("select", clickedUnit.position(), minecraft.level.getGameTime());
+                } else {
+                    if (!extendSelection || !selection.remove(bestId)) selection.add(bestId);
+                    if (clickedUnit != null) overlay.mark("select", clickedUnit.position(), minecraft.level.getGameTime());
+                }
+            } else {
+                lastSelectUnitId = -1;
             }
         } else {
             for (var entry : points.entrySet()) {
@@ -518,24 +557,36 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         if (mapShown() && mapBounds().containsPoint((int)x,(int)y)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 var next = localMap.offset(x, y, mapBounds());
-                if (next.lengthSqr() > PAN_RADIUS * PAN_RADIUS) next = next.normalize().scale(PAN_RADIUS);
+                int limit = panRadius();
+                if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
                 if (canFocus(next)) pan = previousPan = next;
             }
             return true;
         }
         if (battlefield(x, y) && inverse != null) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+                middlePanning = true;
+                return true;
+            }
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 if (!armed.isEmpty()) {
                     aim = fieldAim(x, y);
                     String order = armed;
+                    if ("attack_move".equals(order) && aim.entity() >= 0 && !member(aim.entity())) {
+                        issue("attack");
+                        armed = ""; more = false; refresh();
+                        return true;
+                    }
                     boolean valid = switch (order) {
-                        case "move", "stance_advance", "stance_defend", "stance_delegate" -> aim.ground() != null;
+                        case "move", "attack_move", "stance_advance", "stance_defend", "stance_delegate" -> aim.ground() != null;
                         case "attack", "recruit" -> aim.entity() >= 0 && !member(aim.entity());
                         default -> false;
                     };
                     if (valid) {
                         if ("recruit".equals(order))
                             SwarmCommandPayload.send(order, ClientSwarmCommands.group, aim.entity(), null, List.of());
+                        else if ("attack_move".equals(order) && hasShiftDown())
+                            issue("waypoint");
                         else issue(order);
                         armed = ""; more = false; refresh();
                     }
@@ -564,6 +615,10 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     @Override public boolean mouseReleased(double x, double y, int button) {
+        if (middlePanning && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+            middlePanning = false;
+            return true;
+        }
         if (dragging && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && inverse != null) {
             finishSelection(x, y);
             return true;
@@ -586,14 +641,23 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
 
     private void issueFormationLine(BlockPos start, BlockPos end) {
         if (state == null || !state.active() || explicitSelection && selection.isEmpty()) return;
-        var unitIds = state.members().stream().filter(this::isSelected).map(SwarmStatePayload.Member::entityId).toList();
-        if (unitIds.isEmpty()) return;
-        var slots = com.codex.blacklight.swarm.SwarmController.formationLine(start, end, unitIds.size());
+        var units = new java.util.ArrayList<Mob>();
+        var fallbackIds = new java.util.ArrayList<Integer>();
+        for (var m : state.members()) {
+            if (!isSelected(m)) continue;
+            fallbackIds.add(m.entityId());
+            if (minecraft.level.getEntity(m.entityId()) instanceof Mob mob) units.add(mob);
+        }
+        if (fallbackIds.isEmpty()) return;
+        var assigned = units.size() == fallbackIds.size()
+                ? com.codex.blacklight.swarm.SwarmFormationPlanner.assignSnapped(minecraft.level, start, end, units)
+                : com.codex.blacklight.swarm.SwarmFormationPlanner.assignRanks(start, end,
+                        fallbackIds.stream().map(id -> new com.codex.blacklight.swarm.SwarmFormationPlanner.UnitSpec(id, 0)).toList());
         overlay.clearTrail();
         long now = minecraft.level.getGameTime();
-        for (int i = 0; i < Math.min(unitIds.size(), slots.size()); i++) {
-            var slot = slots.get(i);
-            SwarmCommandPayload.send("move", ClientSwarmCommands.group, -1, slot, List.of(unitIds.get(i)));
+        for (var entry : assigned.entrySet()) {
+            var slot = entry.getValue();
+            SwarmCommandPayload.send("move", ClientSwarmCommands.group, -1, slot, List.of(entry.getKey()));
             overlay.mark("move", slot.getBottomCenter(), now);
         }
     }
@@ -601,10 +665,24 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if(reservePanel.mapScroll(x,y,vertical))return true;
         if (!battlefield(x,y)) return super.mouseScrolled(x, y, horizontal, vertical);
-        distance = Math.clamp(distance - (float)vertical * 2, 8, 36);
+        float step = distance > 36.0F ? 4.0F : 2.5F;
+        distance = Math.clamp(distance - (float) vertical * step, 8.0F, MAX_OVERHEAD_DISTANCE);
         return true;
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
+        if (middlePanning && tactical() && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+            double yaw = Math.toRadians(minecraft.player.getYRot());
+            double scale = Math.max(0.14, distance * 0.0085);
+            double right = -dx * scale;
+            double forward = dy * scale;
+            var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
+                    -Math.sin(yaw) * right + Math.cos(yaw) * forward);
+            var next = pan.add(delta);
+            int limit = panRadius();
+            if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
+            if (canFocus(next)) pan = next;
+            return true;
+        }
         return reservePanel.mapDrag(x,y,button,dx,dy)||super.mouseDragged(x,y,button,dx,dy);
     }
 
@@ -622,6 +700,32 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         }
         if (tactical() && key == GLFW.GLFW_KEY_SPACE) {
             pan = previousPan = Vec3.ZERO; panKeys.clear(); return true;
+        }
+        if (tactical() && key == GLFW.GLFW_KEY_A && hasControlDown()) {
+            selection.clear();
+            for (var m : state.members()) selection.add(m.entityId());
+            explicitSelection = true;
+            choosingGroup = false;
+            armed = "";
+            refresh();
+            return true;
+        }
+        if (tactical() && hasAltDown() && (key == GLFW.GLFW_KEY_W || key == GLFW.GLFW_KEY_A
+                || key == GLFW.GLFW_KEY_S || key == GLFW.GLFW_KEY_D)) {
+            panKeys.add(key);
+            return true;
+        }
+        if (tactical() && key == GLFW.GLFW_KEY_A && !hasShiftDown() && !hasAltDown()) {
+            armed = "attack_move".equals(armed) ? "" : "attack_move";
+            choosingGroup = false;
+            refresh();
+            return true;
+        }
+        if (tactical() && (key == GLFW.GLFW_KEY_H || (key == GLFW.GLFW_KEY_S && !hasAltDown()))) {
+            armed = "";
+            issue("hold");
+            refresh();
+            return true;
         }
         if (tactical() && key == GLFW.GLFW_KEY_M) { toggleMap(); return true; }
         if (tactical() && key == GLFW.GLFW_KEY_L) { toggleLock(); return true; }
@@ -710,24 +814,36 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         if (rightDragging && Math.hypot(mouseX - rDragX, mouseY - rDragY) >= 8) {
             int x0 = Math.clamp((int) rDragX, 0, width - 1), y0 = Math.clamp((int) rDragY, TOP, top - 1);
             int x1 = Math.clamp(mouseX, 0, width - 1), y1 = Math.clamp(mouseY, TOP, top - 1);
-            int count = (int) state.members().stream().filter(this::isSelected).count();
-            int dots = Math.max(2, Math.min(16, count));
-            int steps = Math.max(4, (int) (Math.hypot(x1 - x0, y1 - y0) / 5));
+            int count = Math.max(1, (int) state.members().stream().filter(this::isSelected).count());
+            double dxLine = x1 - x0, dyLine = y1 - y0, lenLine = Math.max(1.0, Math.hypot(dxLine, dyLine));
+            double fx = -dyLine / lenLine, fy = dxLine / lenLine;
+            int maxCols = Math.max(2, Math.min(16, (int) Math.floor(lenLine / 12.0) + 1));
+            int rows = Math.clamp((int) Math.ceil(count / (double) maxCols), 1, 4);
+            int cols = Math.max(1, Math.min(16, (int) Math.ceil(count / (double) rows)));
+            int steps = Math.max(4, (int) (lenLine / 5));
             for (int s = 0; s <= steps; s++) {
                 int px = x0 + (x1 - x0) * s / steps;
                 int py = y0 + (y1 - y0) * s / steps;
                 g.fill(px, py, px + 1, py + 1, 0xBB8CE5C4);
             }
-            double dxLine = x1 - x0, dyLine = y1 - y0, lenLine = Math.max(1.0, Math.hypot(dxLine, dyLine));
-            double nx = -dyLine / lenLine, ny = dxLine / lenLine;
-            for (int i = 0; i < dots; i++) {
-                double t = dots == 1 ? 0.5 : i / (double) (dots - 1);
-                int px = (int) Math.round(x0 + dxLine * t);
-                int py = (int) Math.round(y0 + dyLine * t);
-                g.fill(px - 2, py - 2, px + 3, py + 3, 0xEE182B27);
-                g.fill(px - 1, py - 1, px + 2, py + 2, 0xFFFFD18B);
-                int fx = (int) Math.round(px + nx * 6), fy = (int) Math.round(py + ny * 6);
-                g.fill(fx, fy, fx + 2, fy + 2, 0xDDFF8C7A);
+            // Center facing arrow pointing forward from front rank.
+            int midX = (x0 + x1) / 2, midY = (y0 + y1) / 2;
+            for (int a = 2; a <= 14; a += 2) {
+                int ax = (int) Math.round(midX + fx * a), ay = (int) Math.round(midY + fy * a);
+                g.fill(ax - 1, ay - 1, ax + 1, ay + 1, 0xEEFF8C7A);
+            }
+            int placed = 0;
+            for (int row = 0; row < rows && placed < count; row++) {
+                int rowCount = Math.min(cols, count - placed);
+                int dotColor = row == 0 ? 0xFFFFD18B : row == rows - 1 ? 0xFFFF8C7A : 0xFF9BE8CC;
+                for (int col = 0; col < rowCount && placed < count; col++, placed++) {
+                    double t = rowCount <= 1 ? 0.5 : col / (double) (rowCount - 1);
+                    int px = (int) Math.round(x0 + dxLine * t - fx * (row * 10.0));
+                    int py = (int) Math.round(y0 + dyLine * t - fy * (row * 10.0));
+                    if (py < TOP || py >= top) continue;
+                    g.fill(px - 2, py - 2, px + 3, py + 3, 0xEE182B27);
+                    g.fill(px - 1, py - 1, px + 2, py + 2, dotColor);
+                }
             }
         }
         if (hurtAlertTicks > 0) {
@@ -744,7 +860,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);
         if (mapShown()) localMap.render(g, minecraft, state, pan, mapBounds(), this::isSelected);
         if (!armed.isEmpty() && battlefield(mouseX, mouseY)) {
-            int color = "attack".equals(armed) ? 0xFFE9807C : 0xFFB0E6CD;
+            int color = ("attack".equals(armed) || "attack_move".equals(armed)) ? 0xFFE9807C : 0xFFB0E6CD;
             g.renderOutline(mouseX - 4, mouseY - 4, 9, 9, color);
             g.fill(mouseX, mouseY, mouseX + 1, mouseY + 1, color);
         }

@@ -1,0 +1,323 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.city.CommandAccess;
+import com.codex.blacklight.network.SwarmCommandPayload;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import java.util.List;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.network.chat.Component;
+import org.joml.Matrix4f;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * Non-pausing RTS radial command wheel mirroring PowerWheelScreen's tactile feel.
+ * Hold COMMAND_WHEEL to open, flick mouse or scroll to pick, release key to dispatch.
+ * Press Tab to flip between Swarm Combat and Officer Tactics when wearing an officer disguise.
+ */
+public final class SwarmWheelScreen extends Screen {
+    public record Slot(String id, String langKey, int accent) {}
+
+    public static final List<Slot> SWARM_SLOTS = List.of(
+            new Slot("smart_order", "wheel.blacklight.rts.smart_order", 0xFFFF8E7A),
+            new Slot("charge_all", "wheel.blacklight.rts.charge_all", 0xFFFF665E),
+            new Slot("hold", "wheel.blacklight.rts.hold", 0xFFFFD087),
+            new Slot("follow", "wheel.blacklight.rts.follow", 0xFF8CE8C6),
+            new Slot("stance_delegate", "wheel.blacklight.rts.delegate", 0xFFF2B249),
+            new Slot("next_group", "wheel.blacklight.rts.next_group", 0xFFC5B0E8),
+            new Slot("open_tactical", "wheel.blacklight.rts.overhead", 0xFF8BE0E6)
+    );
+
+    public static final List<Slot> OFFICER_SLOTS = List.of(
+            new Slot("officer_gunship", "wheel.blacklight.rts.gunship", 0xFF9BE8CC),
+            new Slot("officer_strike", "wheel.blacklight.rts.strike", 0xFFFFB27A),
+            new Slot("officer_divert", "wheel.blacklight.rts.divert", 0xFFF0D484),
+            new Slot("open_atlas", "wheel.blacklight.rts.atlas", 0xFF8BE0E6),
+            new Slot("open_army", "wheel.blacklight.rts.army", 0xFFB8DCA8),
+            new Slot("open_tactical", "wheel.blacklight.rts.overhead", 0xFFE8B498)
+    );
+
+    private final KeyMapping binding;
+    private final ClientSwarmCommands.Aim capturedAim;
+    private final boolean officerAvailable;
+    private boolean officerPage;
+    private boolean scrollSelection;
+    private boolean submitted;
+    private int selected = -1;
+
+    SwarmWheelScreen(KeyMapping binding, ClientSwarmCommands.Aim aim, boolean officerAvailable, boolean startOfficerPage) {
+        super(Component.translatable("wheel.blacklight.rts.title"));
+        this.binding = binding;
+        this.capturedAim = aim;
+        this.officerAvailable = officerAvailable;
+        this.officerPage = officerAvailable && startOfficerPage;
+    }
+
+    /** Pure angle-to-sector mapping (12 o'clock = slot 0, clockwise), shared with offline unit tests. */
+    public static int sector(double dx, double dy, float inner, float outer, int count) {
+        if (count <= 0) return -1;
+        double r = Math.hypot(dx, dy);
+        if (r < inner || r > outer) return -1;
+        double angle = Math.atan2(dy, dx) + Math.PI / 2.0;
+        if (angle < 0) angle += Math.PI * 2.0;
+        double step = Math.PI * 2.0 / count;
+        int idx = (int) Math.floor((angle + step * 0.5) / step) % count;
+        return Math.floorMod(idx, count);
+    }
+
+    private List<Slot> activeSlots() {
+        return officerPage ? OFFICER_SLOTS : SWARM_SLOTS;
+    }
+
+    @Override protected void init() {
+        if (officerAvailable) {
+            int bw = Math.min(132, (width - 28) / 2);
+            addRenderableWidget(Button.builder(Component.translatable("wheel.blacklight.rts.tab_swarm"), b -> {
+                officerPage = false;
+                selected = -1;
+            }).bounds(width / 2 - bw - 4, 8, bw, 18).build());
+            addRenderableWidget(Button.builder(Component.translatable("wheel.blacklight.rts.tab_officer"), b -> {
+                officerPage = true;
+                selected = -1;
+            }).bounds(width / 2 + 4, 8, bw, 18).build());
+        }
+    }
+
+    @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) {}
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override public void tick() {
+        if (minecraft == null || !ClientSwarmCommands.canCommand(minecraft)) {
+            onClose();
+            return;
+        }
+        if (officerPage && !CommandAccess.wearingOfficer(minecraft.player)) {
+            officerPage = false;
+            selected = -1;
+        }
+    }
+
+    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        if (minecraft == null || minecraft.player == null) return;
+        var slots = activeSlots();
+        int count = slots.size();
+        int cx = width / 2, cy = height / 2;
+        float outer = Math.min(126, Math.min(width * 0.34F, height * 0.32F));
+        float inner = outer * 0.40F;
+        if (!scrollSelection) {
+            selected = sector(mouseX - cx, mouseY - cy, inner, outer + 18, count);
+        }
+        g.fill(0, 0, width, height, 0x58060A0E);
+        g.flush();
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        var mesh = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+        var matrix = g.pose().last().pose();
+
+        int activeFill = officerPage ? 0xEF2D5C54 : 0xEF733239;
+        int idleFill = officerPage ? 0xE218282B : 0xE2241F26;
+        int idleEdge = officerPage ? 0xEB4E7A76 : 0xEB725055;
+        for (int slot = 0; slot < count; slot++) {
+            boolean hot = slot == selected;
+            int fill = hot ? activeFill : idleFill;
+            int edge = hot ? slots.get(slot).accent() : idleEdge;
+            double middle = -Math.PI / 2.0 + slot * Math.PI * 2.0 / count;
+            double span = Math.PI / count - 0.032;
+            for (int j = 0; j < 18; j++) {
+                double a = middle - span + 2.0 * span * j / 18.0;
+                double b = middle - span + 2.0 * span * (j + 1) / 18.0;
+                float ax = (float) Math.cos(a), ay = (float) Math.sin(a);
+                float bx = (float) Math.cos(b), by = (float) Math.sin(b);
+                vertex(mesh, matrix, cx + ax * inner, cy + ay * inner, fill);
+                vertex(mesh, matrix, cx + ax * outer, cy + ay * outer, fill);
+                vertex(mesh, matrix, cx + bx * outer, cy + by * outer, fill);
+                vertex(mesh, matrix, cx + ax * inner, cy + ay * inner, fill);
+                vertex(mesh, matrix, cx + bx * outer, cy + by * outer, fill);
+                vertex(mesh, matrix, cx + bx * inner, cy + by * inner, fill);
+                float rim = outer - 2.4F;
+                vertex(mesh, matrix, cx + ax * rim, cy + ay * rim, edge);
+                vertex(mesh, matrix, cx + ax * outer, cy + ay * outer, edge);
+                vertex(mesh, matrix, cx + bx * outer, cy + by * outer, edge);
+                vertex(mesh, matrix, cx + ax * rim, cy + ay * rim, edge);
+                vertex(mesh, matrix, cx + bx * outer, cy + by * outer, edge);
+                vertex(mesh, matrix, cx + bx * rim, cy + by * rim, edge);
+            }
+        }
+        for (int n = 0; n < 48; n++) {
+            double a = n * Math.PI / 24.0, b = (n + 1) * Math.PI / 24.0;
+            float radius = inner - 2.0F;
+            vertex(mesh, matrix, cx, cy, officerPage ? 0xED131F22 : 0xED1A151B);
+            vertex(mesh, matrix, cx + radius * (float) Math.cos(a), cy + radius * (float) Math.sin(a), officerPage ? 0xE925393B : 0xE932262C);
+            vertex(mesh, matrix, cx + radius * (float) Math.cos(b), cy + radius * (float) Math.sin(b), officerPage ? 0xE925393B : 0xE932262C);
+        }
+        BufferUploader.drawWithShader(mesh.buildOrThrow());
+        RenderSystem.enableCull();
+        RenderSystem.disableBlend();
+
+        for (int slot = 0; slot < count; slot++) {
+            var entry = slots.get(slot);
+            double angle = -Math.PI / 2.0 + slot * Math.PI * 2.0 / count;
+            int sx = cx + (int) (Math.cos(angle) * outer * 0.70);
+            int sy = cy + (int) (Math.sin(angle) * outer * 0.70);
+            String text = Component.translatable(entry.langKey()).getString();
+            int limit = Math.max(36, (int) (outer * 0.66));
+            String fitted = font.width(text) <= limit ? text : font.plainSubstrByWidth(text, Math.max(8, limit - font.width("…"))) + "…";
+            int color = slot == selected ? 0xFFFFF8EE : 0xFFD9D0CC;
+            g.drawCenteredString(font, fitted, sx, sy - 4, color);
+            if (slot == selected) {
+                g.fill(sx - 8, sy + 7, sx + 8, sy + 9, entry.accent());
+            }
+        }
+
+        if (officerAvailable) {
+            int bw = Math.min(132, (width - 28) / 2);
+            int left = officerPage ? cx + 4 : cx - bw - 4;
+            g.fill(left, 26, left + bw, 28, officerPage ? 0xFF8BE0E6 : 0xFFE85A55);
+        }
+
+        if (selected < 0) {
+            var state = ClientSwarmCommands.lastState();
+            int squad = Math.clamp(ClientSwarmCommands.group, 1, 4);
+            int live = 0;
+            if (state != null) {
+                for (var m : state.members()) if (m.group() == squad) live++;
+            }
+            String head = officerPage
+                    ? Component.translatable("wheel.blacklight.rts.tab_officer").getString()
+                    : Component.translatable("wheel.blacklight.rts.squad_badge", squad, live).getString();
+            g.drawCenteredString(font, head, cx, cy - 9, officerPage ? 0xFF9BE8CC : 0xFFFFC6A5);
+            g.drawCenteredString(font, Component.translatable("wheel.blacklight.rts.cancel"), cx, cy + 3, 0xFFAFA7A4);
+        } else {
+            var entry = slots.get(selected);
+            var name = Component.translatable(entry.langKey());
+            var lines = font.split(name, Math.max(36, (int) (inner * 1.65)));
+            int y = cy - lines.size() * 5;
+            for (var line : lines) {
+                g.drawCenteredString(font, line, cx, y, 0xFFFFF5EA);
+                y += 10;
+            }
+        }
+
+        var hint = officerAvailable
+                ? Component.translatable("wheel.blacklight.rts.hint_dual", binding.getTranslatedKeyMessage())
+                : Component.translatable("wheel.blacklight.rts.hint", binding.getTranslatedKeyMessage());
+        g.drawCenteredString(font, hint, cx, cy + (int) outer + 10, 0xFFD0C7C2);
+        super.render(g, mouseX, mouseY, partial);
+    }
+
+    private static void vertex(BufferBuilder b, Matrix4f m, float x, float y, int color) {
+        b.addVertex(m, x, y, 0).setColor(color);
+    }
+
+    private void confirm() {
+        if (!submitted && selected >= 0 && minecraft != null && minecraft.player != null) {
+            submitted = true;
+            var slot = activeSlots().get(selected);
+            dispatchSlot(slot.id());
+            return;
+        }
+        onClose();
+    }
+
+    private void dispatchSlot(String id) {
+        if (minecraft == null || minecraft.player == null) { onClose(); return; }
+        int grp = Math.clamp(ClientSwarmCommands.group, 1, 4);
+        switch (id) {
+            case "smart_order" -> {
+                onClose();
+                ClientSwarmCommands.dispatchSmartPing(minecraft, capturedAim, false);
+            }
+            case "charge_all" -> {
+                SwarmCommandPayload.send("charge_all", grp, capturedAim.entity(), capturedAim.ground(), List.of());
+                onClose();
+            }
+            case "hold" -> {
+                SwarmCommandPayload.send("hold", grp, -1, capturedAim.ground(), List.of());
+                onClose();
+            }
+            case "follow" -> {
+                SwarmCommandPayload.send("follow", grp, -1, null, List.of());
+                onClose();
+            }
+            case "stance_delegate" -> {
+                var pos = capturedAim.ground() != null ? capturedAim.ground() : minecraft.player.blockPosition();
+                SwarmCommandPayload.send("stance_delegate", grp, -1, pos, List.of());
+                onClose();
+            }
+            case "next_group" -> {
+                ClientSwarmCommands.requestNextSquad();
+                onClose();
+            }
+            case "open_tactical" -> {
+                var screen = new SwarmCommandScreen(capturedAim, null, false);
+                screen.openDirectlyOverhead();
+                minecraft.setScreen(screen);
+            }
+            case "officer_gunship", "officer_strike", "officer_divert" -> {
+                var pos = capturedAim.ground() != null ? capturedAim.ground() : minecraft.player.blockPosition();
+                SwarmCommandPayload.send(id, grp, capturedAim.entity(), pos, List.of());
+                onClose();
+            }
+            case "open_atlas" -> minecraft.setScreen(new FieldDeskScreen(ClientSwarmCommands.cityDesk(minecraft), null, null, null));
+            case "open_army" -> minecraft.setScreen(new FieldDeskScreen(SwarmReservePanel.Desk.ARMY, null, null, null));
+            default -> onClose();
+        }
+    }
+
+    @Override public boolean mouseClicked(double mx, double my, int button) {
+        if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            onClose();
+            return true;
+        }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && selected >= 0) {
+            confirm();
+            return true;
+        }
+        return super.mouseClicked(mx, my, button);
+    }
+
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (vertical == 0) return false;
+        scrollSelection = true;
+        int n = activeSlots().size();
+        selected = Math.floorMod(selected + (vertical > 0 ? -1 : 1), n);
+        return true;
+    }
+
+    @Override public void mouseMoved(double x, double y) {
+        scrollSelection = false;
+        super.mouseMoved(x, y);
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (key == GLFW.GLFW_KEY_TAB && officerAvailable) {
+            officerPage = !officerPage;
+            selected = -1;
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
+            onClose();
+            return true;
+        }
+        return super.keyPressed(key, scan, mods);
+    }
+
+    @Override public boolean keyReleased(int key, int scan, int mods) {
+        if (binding.matches(key, scan)) {
+            confirm();
+            return true;
+        }
+        return super.keyReleased(key, scan, mods);
+    }
+}

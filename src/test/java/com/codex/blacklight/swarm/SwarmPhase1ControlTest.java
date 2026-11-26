@@ -1,0 +1,88 @@
+package com.codex.blacklight.swarm;
+
+import com.codex.blacklight.client.FieldContextHintHud;
+import com.codex.blacklight.client.SwarmWheelScreen;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SwarmPhase1ControlTest {
+    @Test
+    void radialWheelSectorMapsTwelveOClockAndClockwiseAngles() {
+        // 12 o'clock (dx=0, dy=-80) => slot 0
+        assertEquals(0, SwarmWheelScreen.sector(0, -80, 40F, 130F, 7));
+        // Inside deadzone => -1
+        assertEquals(-1, SwarmWheelScreen.sector(10, 10, 40F, 130F, 7));
+        // Outside outer rim => -1
+        assertEquals(-1, SwarmWheelScreen.sector(0, -160, 40F, 130F, 7));
+        // 6 o'clock on 6-slot officer wheel => slot 3
+        assertEquals(3, SwarmWheelScreen.sector(0, 80, 40F, 130F, 6));
+        // 3 o'clock on 4-slot wheel => slot 1; 9 o'clock => slot 3
+        assertEquals(1, SwarmWheelScreen.sector(80, 0, 40F, 130F, 4));
+        assertEquals(3, SwarmWheelScreen.sector(-80, 0, 40F, 130F, 4));
+    }
+
+    @Test
+    void multiRankFormationPlacesFrontVanguardAheadOfRearCommanders() {
+        var start = new BlockPos(0, 64, 0);
+        var end = new BlockPos(6, 64, 0); // width = 6 => maxCols = 4, 10 units => 3 rows
+        var specs = List.of(
+                new SwarmFormationPlanner.UnitSpec(101, SwarmFormationPlanner.RANK_REAR),
+                new SwarmFormationPlanner.UnitSpec(102, SwarmFormationPlanner.RANK_REAR),
+                new SwarmFormationPlanner.UnitSpec(201, SwarmFormationPlanner.RANK_MID),
+                new SwarmFormationPlanner.UnitSpec(202, SwarmFormationPlanner.RANK_MID),
+                new SwarmFormationPlanner.UnitSpec(1, SwarmFormationPlanner.RANK_FRONT),
+                new SwarmFormationPlanner.UnitSpec(2, SwarmFormationPlanner.RANK_FRONT),
+                new SwarmFormationPlanner.UnitSpec(3, SwarmFormationPlanner.RANK_FRONT),
+                new SwarmFormationPlanner.UnitSpec(4, SwarmFormationPlanner.RANK_FRONT),
+                new SwarmFormationPlanner.UnitSpec(5, SwarmFormationPlanner.RANK_FRONT),
+                new SwarmFormationPlanner.UnitSpec(6, SwarmFormationPlanner.RANK_FRONT)
+        );
+        var slots = SwarmFormationPlanner.previewSlots(start, end, specs.size());
+        assertEquals(10, slots.size());
+        assertTrue(slots.getLast().totalRows() >= 2 && slots.getLast().totalRows() <= 4);
+
+        var assigned = SwarmFormationPlanner.assignRanks(start, end, specs);
+        assertEquals(10, assigned.size());
+        // With start=(0,0) -> end=(6,0), backZ = -1, so row 0 has z=0 and rear rows have z < 0.
+        assertEquals(0, assigned.get(1).getZ());
+        assertEquals(0, assigned.get(2).getZ());
+        assertTrue(assigned.get(101).getZ() < assigned.get(1).getZ(),
+                "Rear commander should be positioned behind front vanguard row");
+        assertTrue(assigned.get(102).getZ() < assigned.get(2).getZ(),
+                "Rear commander should be positioned behind front vanguard row");
+    }
+
+    @Test
+    void alphaSynergyScoresAntiInterruptAndAlphaMarkAbovePlainTarget() {
+        double plain = SwarmAlphaSynergy.computeThreatScore(false, false, false, false, 8.0);
+        double alpha = SwarmAlphaSynergy.computeThreatScore(true, false, false, false, 8.0);
+        double rpg = SwarmAlphaSynergy.computeThreatScore(false, false, true, false, 10.0);
+        double both = SwarmAlphaSynergy.computeThreatScore(true, true, true, true, 5.0);
+        assertTrue(alpha > plain + 40.0);
+        assertTrue(rpg > alpha);
+        assertTrue(both > rpg + 70.0);
+
+        UUID owner = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+        SwarmAlphaSynergy.recordAlphaMark(owner, target, 1000L);
+        assertEquals(target, SwarmAlphaSynergy.activeAlphaMark(owner, 1079L));
+        assertNull(SwarmAlphaSynergy.activeAlphaMark(owner, 1081L));
+    }
+
+    @Test
+    void contextHintResolverOnlyShowsMatchingOfficerOrSupplyHints() {
+        assertEquals("hud.blacklight.hint_staff_bench",
+                FieldContextHintHud.resolveHintKey(true, false, true, false, true, false, false));
+        assertEquals("hud.blacklight.hint_release_bench",
+                FieldContextHintHud.resolveHintKey(true, true, false, false, false, true, false));
+        assertEquals("hud.blacklight.hint_stake_defense",
+                FieldContextHintHud.resolveHintKey(true, false, false, true, false, false, false));
+        assertEquals("hud.blacklight.hint_survey_supply",
+                FieldContextHintHud.resolveHintKey(false, false, true, false, false, false, true));
+        assertNull(FieldContextHintHud.resolveHintKey(false, false, false, true, false, false, false));
+    }
+}

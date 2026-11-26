@@ -252,6 +252,8 @@ final class SwarmHudVisuals {
 
         static Glyph forName(String name) {
             if (name == null) return NONE;
+            if ("attack_move".equals(name)) return ATTACK;
+            if ("stance_delegate".equals(name)) return STANCE_DEFEND;
             try { return valueOf(name.toUpperCase(Locale.ROOT)); }
             catch (IllegalArgumentException unused) { return NONE; }
         }

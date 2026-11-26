@@ -20,7 +20,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.AABB;
 
-final class TheaterCommand {
+public final class TheaterCommand {
     static final String POSTING="BlacklightPosting";
     private TheaterCommand(){}
     static Grade permission(ServerPlayer player,TheaterArmy army,Front front,boolean watch){
@@ -460,6 +460,131 @@ final class TheaterCommand {
         var army=data.theaters.get(p.watch);if(army==null)return;
         var f=army.fronts.get(p.id);if(f!=null){army.standDown(f);if(f.vehicle!=null)f.released=true;else army.fronts.remove(p.id);}
     }
+    public static int handleFieldOfficerAction(ServerPlayer signer, String action, int targetId, BlockPos ground) {
+        if (signer == null || action == null) return 0;
+        var level = signer.serverLevel();
+        var office = CommandAccess.current(signer);
+        if (office == null) {
+            signer.displayClientMessage(Component.translatable("desk.blacklight.officer_required"), true);
+            return 0;
+        }
+        BlockPos targetPos = (ground != null && !ground.equals(BlockPos.ZERO) && level.hasChunkAt(ground)
+                && ground.closerToCenterThan(signer.position(), 96)) ? ground.immutable() : signer.blockPosition();
+        var targetEntity = targetId >= 0 && level.getEntity(targetId) instanceof net.minecraft.world.entity.LivingEntity living
+                && living.isAlive() ? living : null;
+        if (targetEntity != null) targetPos = targetEntity.blockPosition();
+        return switch (action) {
+            case "officer_gunship" -> requestFieldGunship(signer, office, targetPos, targetEntity);
+            case "officer_strike", "officer_mark" -> requestFieldStrikeOrMark(signer, office, targetPos, targetEntity);
+            case "officer_divert" -> requestFieldDivert(signer, office, targetPos);
+            default -> 0;
+        };
+    }
+
+    private static int requestFieldGunship(ServerPlayer signer, CommandAccess.Office office,
+                                           BlockPos targetPos, net.minecraft.world.entity.LivingEntity targetEntity) {
+        var l = signer.serverLevel();
+        if (office.grade().ordinal() < Grade.BATTALION.ordinal()) {
+            signer.displayClientMessage(Component.translatable("message.blacklight.officer.rank_needed"), true);
+            return 0;
+        }
+        if (!office.watch()) {
+            signer.displayClientMessage(Component.translatable("street.blacklight.gunship_blackwatch_only"), true);
+            return 0;
+        }
+        var observed = targetEntity != null && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(targetEntity)
+                ? targetEntity
+                : l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new AABB(targetPos).inflate(24),
+                        e -> e.isAlive() && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(e))
+                .stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(targetPos.getCenter()))).orElse(null);
+        if (com.codex.blacklight.military.aircraft.HelicopterSupport.requestAt(l, signer,
+                net.minecraft.world.phys.Vec3.atBottomCenterOf(targetPos), observed)) {
+            var d = MilitaryCampaignData.get(l);
+            var craftId = com.codex.blacklight.military.aircraft.HelicopterSupport.lastCraft(signer);
+            d.posts().filter(office::commands).filter(p -> p.watch && !d.occupied(p.box) && p.retreat == 0).findFirst().ifPresent(post -> {
+                post.lastAirSigner = signer.getUUID();
+                post.lastAirframe = craftId;
+                post.airOrderAt = l.getGameTime();
+                post.automaticAir = false;
+                d.setDirty();
+            });
+            String serial = craftId == null ? "BW-HELI" : craftId.toString().substring(0, 8);
+            signer.displayClientMessage(Component.translatable("street.blacklight.gunship_issued", targetPos.toShortString(), serial), true);
+            return 1;
+        }
+        signer.displayClientMessage(Component.translatable("street.blacklight.gunship_wait"), true);
+        return 0;
+    }
+
+    private static int requestFieldStrikeOrMark(ServerPlayer signer, CommandAccess.Office office,
+                                                BlockPos targetPos, net.minecraft.world.entity.LivingEntity targetEntity) {
+        var l = signer.serverLevel();
+        var d = MilitaryCampaignData.get(l);
+        if (office.grade().ordinal() >= Grade.BATTALION.ordinal()) {
+            for (var base : d.posts().filter(office::commands)
+                    .filter(p -> (p.service.equals("navy") || p.service.equals("air")) && !d.occupied(p.box) && p.retreat == 0).toList()) {
+                for (var craft : localWing(l, d, base)) {
+                    if (!craft.fighter() && craft.issue(l, targetPos)) {
+                        base.lastAirSigner = signer.getUUID();
+                        base.lastAirframe = craft.getUUID();
+                        base.airOrderAt = l.getGameTime();
+                        base.automaticAir = false;
+                        d.setDirty();
+                        signer.displayClientMessage(Component.translatable("street.blacklight.air_issued",
+                                base.box.toShortString(), craft.getUUID().toString().substring(0, 8)), true);
+                        return 1;
+                    }
+                }
+            }
+        }
+        // Fallback: direct local fire-mark for nearby friendly units within 48 blocks.
+        int alerted = 0;
+        var markTarget = targetEntity != null && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(targetEntity)
+                ? targetEntity
+                : l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new AABB(targetPos).inflate(18),
+                        e -> e.isAlive() && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(e))
+                .stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(targetPos.getCenter()))).orElse(null);
+        for (var soldier : l.getEntitiesOfClass(MilitarySoldier.class, new AABB(signer.blockPosition()).inflate(48),
+                s -> s.isAlive() && s.tacticsAvailable() && (s.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH) == office.watch())) {
+            if (markTarget != null && soldier.validTarget(markTarget)) {
+                soldier.setTarget(markTarget);
+                alerted++;
+            }
+        }
+        signer.displayClientMessage(Component.translatable(alerted > 0 ? "message.blacklight.officer.fire_marked" : "street.blacklight.air_wait",
+                targetPos.toShortString(), alerted), true);
+        return alerted > 0 ? 1 : 0;
+    }
+
+    /** Stealth officer ruse ("调虎离山"): redeploy nearby controlled checkpoint guards away from the sector. */
+    private static int requestFieldDivert(ServerPlayer signer, CommandAccess.Office office, BlockPos aimPos) {
+        var l = signer.serverLevel();
+        var d = MilitaryCampaignData.get(l);
+        var post = d.posts().filter(p -> office.commands(p) && !d.occupied(p.box) && p.box.distSqr(signer.blockPosition()) <= 48 * 48)
+                .min(Comparator.comparingDouble(p -> p.box.distSqr(signer.blockPosition()))).orElse(null);
+        if (post == null) {
+            signer.displayClientMessage(Component.translatable("message.blacklight.officer.divert_none"), true);
+            return 0;
+        }
+        BlockPos dest = aimPos.distSqr(post.box) >= 16 * 16 ? aimPos
+                : post.box.offset((int) Math.round(signer.getLookAngle().x * 36), 0, (int) Math.round(signer.getLookAngle().z * 36));
+        if (!l.hasChunkAt(dest) || !l.getWorldBorder().isWithinBounds(dest)) {
+            signer.displayClientMessage(Component.translatable("message.blacklight.officer.divert_none"), true);
+            return 0;
+        }
+        int moved = 0;
+        for (var id : post.guards) {
+            if (post.lost.contains(id)) continue;
+            if (l.getEntity(id) instanceof MilitarySoldier s && s.tacticsAvailable() && s.getTarget() == null) {
+                s.marchForDistrict(dest, 2);
+                moved++;
+            }
+        }
+        signer.displayClientMessage(Component.translatable(moved > 0 ? "message.blacklight.officer.diverted" : "message.blacklight.officer.divert_none",
+                moved, dest.toShortString()), true);
+        return moved;
+    }
+
     static MilitarySoldier senior(ServerLevel l,MilitaryCampaignData d,DistrictCampaign.Post p){
         var a=d.theaters.get(p.watch);var f=a==null?null:a.fronts.get(p.id);if(f==null)return null;
         for(int i=Grade.CORPS.ordinal();i>=Grade.COMPANY.ordinal();i--){

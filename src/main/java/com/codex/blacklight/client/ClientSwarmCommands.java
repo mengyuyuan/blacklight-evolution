@@ -33,6 +33,7 @@ import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class ClientSwarmCommands {
+    static final KeyMapping COMMAND_WHEEL = binding("command_wheel", GLFW.GLFW_KEY_GRAVE_ACCENT);
     static final KeyMapping PANEL = binding("swarm_command", GLFW.GLFW_KEY_SEMICOLON);
     static final KeyMapping RECALL = binding("swarm_recall", GLFW.GLFW_KEY_APOSTROPHE);
     static final KeyMapping FOCUS = binding("swarm_focus", GLFW.GLFW_KEY_COMMA);
@@ -46,6 +47,9 @@ public final class ClientSwarmCommands {
     private static List<Integer> responders=List.of();
     private static boolean chooseSquad;
     private static SwarmStatePayload lastState;
+    private static int wheelHoldTicks;
+    private static boolean wheelWasDown, wheelOpened;
+    private static final int WHEEL_HOLD_THRESHOLD = 7;
 
     private ClientSwarmCommands() {}
     public static void sandbox(com.codex.blacklight.network.SandboxBoard b){
@@ -59,6 +63,7 @@ public final class ClientSwarmCommands {
     }
 
     @SubscribeEvent public static void register(RegisterKeyMappingsEvent event) {
+        event.register(COMMAND_WHEEL);
         event.register(PANEL);
         event.register(RECALL);
         event.register(FOCUS);
@@ -71,7 +76,7 @@ public final class ClientSwarmCommands {
         if(!RETURN_TO_BODY.matches(event.getKeyCode(),event.getScanCode()))return;
         var screen=event.getScreen();
         if(screen instanceof CommandBoardScreen||screen instanceof MindCommandScreen||screen instanceof MusterScreen
-                ||screen instanceof FieldDeskScreen||screen instanceof SwarmCommandScreen){
+                ||screen instanceof FieldDeskScreen||screen instanceof SwarmCommandScreen||screen instanceof SwarmWheelScreen){
             event.setCanceled(true);
             Minecraft.getInstance().setScreen(null);
         }
@@ -83,8 +88,10 @@ public final class ClientSwarmCommands {
             group = 1;chooseSquad=false;
             requestedFocus=markedTarget=-1;responders=List.of();
             lastState=null;
+            wheelHoldTicks=0;wheelWasDown=false;wheelOpened=false;
             lastLevel = mc.level;
         }
+        handleCommandWheelKey(mc);
         while (PANEL.consumeClick()) {
             if (mc.screen == null && canCommand(mc)) mc.setScreen(new MindCommandScreen(null));
         }
@@ -112,6 +119,83 @@ public final class ClientSwarmCommands {
             requestedFocus=target;markedTarget=-1;responders=List.of();markUntil=mc.player.tickCount+40;
             SwarmCommandPayload.send("focus", group, target, null, List.of());
         }
+    }
+
+    private static void handleCommandWheelKey(Minecraft mc) {
+        boolean down = COMMAND_WHEEL.isDown();
+        if (mc.screen != null) {
+            if (!down) { wheelWasDown = false; wheelHoldTicks = 0; wheelOpened = false; }
+            return;
+        }
+        if (down && canCommand(mc)) {
+            if (!wheelWasDown) {
+                wheelWasDown = true;
+                wheelHoldTicks = 0;
+                wheelOpened = false;
+            }
+            wheelHoldTicks++;
+            if (!wheelOpened && wheelHoldTicks >= WHEEL_HOLD_THRESHOLD) {
+                wheelOpened = true;
+                boolean officer = com.codex.blacklight.city.CommandAccess.wearingOfficer(mc.player);
+                boolean swarmActive = lastState != null && lastState.active();
+                var camera = mc.gameRenderer.getMainCamera();
+                var captured = aim(mc, camera.getPosition(), Vec3.directionFromRotation(camera.getXRot(), camera.getYRot()), 64);
+                SwarmCommandPayload.send("status", group, -1, null, List.of());
+                mc.setScreen(new SwarmWheelScreen(COMMAND_WHEEL, captured, officer, officer && !swarmActive));
+            }
+        } else if (wheelWasDown) {
+            boolean tap = !wheelOpened && wheelHoldTicks > 0 && wheelHoldTicks < WHEEL_HOLD_THRESHOLD;
+            wheelWasDown = false;
+            wheelHoldTicks = 0;
+            wheelOpened = false;
+            if (tap && canCommand(mc)) {
+                var camera = mc.gameRenderer.getMainCamera();
+                var captured = aim(mc, camera.getPosition(), Vec3.directionFromRotation(camera.getXRot(), camera.getYRot()), 64);
+                dispatchSmartPing(mc, captured, net.minecraft.client.gui.screens.Screen.hasShiftDown());
+            }
+        }
+    }
+
+    static void dispatchSmartPing(Minecraft mc, Aim captured, boolean shifted) {
+        if (mc.player == null) return;
+        boolean officer = com.codex.blacklight.city.CommandAccess.wearingOfficer(mc.player);
+        boolean swarmActive = lastState != null && lastState.active();
+        if (shifted) {
+            if (officer && !swarmActive) {
+                var pos = captured.ground() != null ? captured.ground() : mc.player.blockPosition();
+                SwarmCommandPayload.send("officer_mark", group, captured.entity(), pos, List.of());
+            } else {
+                requestedFocus = markedTarget = -1;
+                responders = List.of();
+                SwarmCommandPayload.send("follow", group, -1, null, List.of());
+            }
+            return;
+        }
+        var locked = ClientTargetLock.target();
+        int entityId = locked != null ? locked.getId() : captured.entity();
+        if (officer && !swarmActive) {
+            var pos = captured.ground() != null ? captured.ground() : mc.player.blockPosition();
+            SwarmCommandPayload.send("officer_mark", group, entityId, pos, List.of());
+            return;
+        }
+        if (entityId >= 0) {
+            requestedFocus = entityId;
+            markedTarget = -1;
+            responders = List.of();
+            markUntil = mc.player.tickCount + 40;
+            SwarmCommandPayload.send("focus", group, entityId, null, List.of());
+        } else if (captured.ground() != null) {
+            requestedFocus = markedTarget = -1;
+            responders = List.of();
+            SwarmCommandPayload.send("attack_move", group, -1, captured.ground(), List.of());
+        } else {
+            SwarmCommandPayload.send("follow", group, -1, null, List.of());
+        }
+    }
+
+    static void requestNextSquad() {
+        chooseSquad = true;
+        SwarmCommandPayload.send("status", group, -1, null, List.of());
     }
 
     static SwarmReservePanel.Desk cityDesk(Minecraft mc){
@@ -241,7 +325,8 @@ public final class ClientSwarmCommands {
         var mc = Minecraft.getInstance();
         var screen = (SwarmCommandScreen) mc.screen;
         float yaw = mc.player.getViewYRot(partial);
-        float pitch = 62;
+        float zoomRatio = Math.clamp((screen.distance() - 8.0F) / 64.0F, 0.0F, 1.0F);
+        float pitch = 58.0F + zoomRatio * 18.0F;
         var pivot = mc.player.getPosition(partial).add(0, mc.player.getEyeHeight(), 0).add(screen.pan(partial));
         var access = (PrototypeCameraAccess) camera;
         access.blacklight$setPosition(pivot);

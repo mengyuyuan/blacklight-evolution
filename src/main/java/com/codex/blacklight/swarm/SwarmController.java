@@ -24,9 +24,12 @@ import net.minecraft.world.entity.Mob;
 public final class SwarmController {
     static final String KEY = "BlacklightSwarm";
     public static final int MAX_WAYPOINTS = 4;
-    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "waypoint", "attack", "group", "release", "aggregate", "separate");
+    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "attack_move", "charge_all", "waypoint", "attack", "group", "release", "aggregate", "separate");
+    private static final Set<String> OFFICER_ACTIONS = Set.of("officer_gunship", "officer_strike", "officer_mark", "officer_divert");
     private static final Set<String> ESCORT_ORDERS = Set.of("recruit", "follow", "release");
-    private static final int GUARD_RADIUS = 12;
+    private static final int GUARD_RADIUS = 14;
+    private static final int ATTACK_MOVE_SCAN_RADIUS = 16;
+    private static final int ATTACK_MOVE_LEASH_RADIUS = 24;
 
     private SwarmController() {}
 
@@ -99,7 +102,7 @@ public final class SwarmController {
     }
 
     private static int range(int tier) {
-        return tier == 2 ? 48 : tier == 1 ? 32 : 24;
+        return tier == 2 ? 96 : tier == 1 ? 48 : 24;
     }
     public static int sendScout(ServerPlayer p,BlockPos at){
         int tier=tier(p);var level=p.serverLevel();
@@ -139,10 +142,11 @@ public final class SwarmController {
         var members = nearby(player, tier).stream().map(mob -> {
             var tag = order(mob);
             String action = tag.getString("Order");
-            BlockPos destination = ("move".equals(action) || "hold".equals(action)) && tag.contains("Pos", 4)
+            BlockPos destination = ("move".equals(action) || "attack_move".equals(action) || "hold".equals(action)) && tag.contains("Pos", 4)
                     ? BlockPos.of(tag.getLong("Pos")) : null;
             Entity target = switch (action) {
                 case "attack" -> tag.hasUUID("Target") ? level.getEntity(tag.getUUID("Target")) : null;
+                case "attack_move" -> tag.hasUUID("AttackMoveTarget") ? level.getEntity(tag.getUUID("AttackMoveTarget")) : null;
                 case "campaign" -> mob.getTarget();
                 default -> null;
             };
@@ -173,6 +177,10 @@ public final class SwarmController {
         if(cost+roster.usedPoints(player.getUUID())>capacity(tier))return "points_needed";return "ready";
     }
     public static void handle(ServerPlayer player, String action, int group, int targetId, BlockPos ground, List<Integer> selected) {
+        if (OFFICER_ACTIONS.contains(action)) {
+            com.codex.blacklight.city.TheaterCommand.handleFieldOfficerAction(player, action, targetId, ground);
+            return;
+        }
         if (SwarmStance.ACTIONS.contains(action)) {
             setStance(player, action, group, ground, selected);
             return;
@@ -219,7 +227,8 @@ public final class SwarmController {
             return;
         }
         if (!ORDERS.contains(action) || ("group".equals(action) && selected.isEmpty())) return;
-        var units = recipients(player, tier, group, selected);
+        boolean chargeAll = "charge_all".equals(action);
+        var units = chargeAll ? nearby(player, tier) : recipients(player, tier, group, selected);
         if (units.isEmpty()) { message(player, "empty"); return; }
         if ("aggregate".equals(action)) {
             message(player, AggregateFormation.form(units, player.getYRot()) ? "aggregate_formed" : "aggregate_short");
@@ -229,21 +238,29 @@ public final class SwarmController {
             message(player, AggregateFormation.disband(units) > 0 ? "aggregate_open" : "aggregate_none");
             return;
         }
-        if (Set.of("move", "waypoint", "hold", "attack", "follow").contains(action))
+        if (chargeAll) {
+            LivingEntity chargeEnemy = target instanceof LivingEntity living && !player.isAlliedTo(living) && !living.isAlliedTo(player) ? living : null;
+            action = chargeEnemy != null ? "attack" : "attack_move";
+            if ("attack_move".equals(action) && (ground == null || ground.equals(BlockPos.ZERO))) {
+                ground = player.blockPosition();
+            }
+        }
+        if (Set.of("move", "attack_move", "waypoint", "hold", "attack", "follow").contains(action))
             units = AggregateFormation.includeLinked(units, player, range(tier));
         int radius = range(tier);
-        if (("move".equals(action) || "waypoint".equals(action)) && (ground == null || !ground.closerToCenterThan(player.position(), radius)
+        boolean groundOrder = "move".equals(action) || "attack_move".equals(action) || "waypoint".equals(action);
+        if (groundOrder && (ground == null || !ground.closerToCenterThan(player.position(), radius)
                 || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground))) {
             message(player, "outside");
             return;
         }
         LivingEntity enemy = target instanceof LivingEntity living ? living : null;
         if ("attack".equals(action) && (enemy == null || enemy.distanceToSqr(player) > radius * radius
-                || player.isAlliedTo(enemy) || enemy.isAlliedTo(player) || !player.hasLineOfSight(enemy))) {
+                || player.isAlliedTo(enemy) || enemy.isAlliedTo(player) || (!chargeAll && !player.hasLineOfSight(enemy)))) {
             message(player, "enemy");
             return;
         }
-        Map<Mob, BlockPos> rallies = ("move".equals(action) || "waypoint".equals(action)) ? SwarmHierarchy.rallyPoints(player, units, ground, radius) : Map.of();
+        Map<Mob, BlockPos> rallies = groundOrder ? SwarmHierarchy.rallyPoints(player, units, ground, radius) : Map.of();
         int accepted = 0;
         for (var unit : units) {
             if(SwarmUnits.anchored(unit)&&!(action.equals("hold")||action.equals("release")||action.equals("group")||action.equals("attack")))continue;
@@ -253,7 +270,8 @@ public final class SwarmController {
                 case "waypoint" -> {
                     var spot = rallies.getOrDefault(unit, ground);
                     var utag = order(unit);
-                    if ("move".equals(utag.getString("Order"))) {
+                    String curOrder = utag.getString("Order");
+                    if ("move".equals(curOrder) || "attack_move".equals(curOrder)) {
                         if (!enqueueWaypoint(utag, spot)) continue;
                     } else {
                         SwarmStance.pause(unit);
@@ -267,6 +285,10 @@ public final class SwarmController {
                     setOrder(unit, action, unit.blockPosition(), enemy);
                     if (focus) order(unit).putBoolean("FieldFocus", true);
                 }
+                case "attack_move" -> {
+                    SwarmStance.pause(unit);
+                    setOrder(unit, "attack_move", rallies.getOrDefault(unit, ground), null);
+                }
                 default -> {
                     SwarmStance.pause(unit);
                     setOrder(unit, action, "move".equals(action) ? rallies.getOrDefault(unit, ground) : unit.blockPosition(), null);
@@ -274,7 +296,9 @@ public final class SwarmController {
             }
             accepted++;
         }
-        if (focus && accepted > 0) message(player, "focus", group, accepted, enemy.getDisplayName());
+        if (chargeAll && accepted > 0) message(player, "charge_all", accepted);
+        else if (focus && accepted > 0) message(player, "focus", group, accepted, enemy.getDisplayName());
+        else if (accepted > 0 && "attack_move".equals(action)) message(player, "attack_move", accepted);
         else if (accepted > 0 && action.equals("follow") && selected.isEmpty()) message(player,"recalling",group,accepted);
         else if (accepted > 0 && "waypoint".equals(action)) message(player, "waypoint_queued", accepted);
         else if (accepted > 0) message(player, "accepted", accepted);
@@ -324,6 +348,7 @@ public final class SwarmController {
         tag.putLong("Pos", pos.asLong());
         tag.remove("Target");
         tag.remove("GuardTarget");
+        tag.remove("AttackMoveTarget");
         SwarmCampaignSystem.leaveField(unit);
         if (enemy != null) tag.putUUID("Target", enemy.getUUID());
         SwarmUnits.cancelAttack(unit);
@@ -359,6 +384,7 @@ public final class SwarmController {
         var tag = order(unit);
         String key = switch (tag.getString("Order")) {
             case "attack" -> "Target";
+            case "attack_move" -> "AttackMoveTarget";
             case "follow" -> "GuardTarget";
             default -> "";
         };
@@ -400,9 +426,46 @@ public final class SwarmController {
                 setOrder(unit, focus && !SwarmUnits.anchored(unit) ? "follow" : "hold", unit.blockPosition(), null);
             } else if (unit.getTarget() != target) SwarmUnits.setTarget(unit, target);
             boostAlleyPursuit(unit);
+        } else if ("attack_move".equals(action)) {
+            updateAttackMove(unit, level, tag);
+            boostAlleyPursuit(unit);
         } else if ("follow".equals(action)) {
             updateGuard(unit, level, tag);
             boostAlleyPursuit(unit);
+        }
+    }
+
+    private static void updateAttackMove(Mob unit, ServerLevel level, CompoundTag tag) {
+        if (!(level.getPlayerByUUID(tag.getUUID("Owner")) instanceof ServerPlayer owner) || !active(owner)) return;
+        if (tag.hasUUID("AttackMoveTarget")) {
+            if (level.getEntity(tag.getUUID("AttackMoveTarget")) instanceof Mob target
+                    && target.isAlive() && !target.isRemoved()
+                    && target.distanceToSqr(unit) <= ATTACK_MOVE_LEASH_RADIUS * ATTACK_MOVE_LEASH_RADIUS
+                    && !owner.isAlliedTo(target) && !target.isAlliedTo(owner)
+                    && SwarmUnits.validTarget(unit, target)) {
+                if (unit.getTarget() != target) SwarmUnits.setTarget(unit, target);
+                return;
+            }
+            tag.remove("AttackMoveTarget");
+            SwarmUnits.cancelAttack(unit);
+            SwarmUnits.setTarget(unit, null);
+        }
+        if (Math.floorMod(unit.tickCount + unit.getId(), 10) != 0) return;
+        var candidate = level.getEntitiesOfClass(Mob.class, unit.getBoundingBox().inflate(ATTACK_MOVE_SCAN_RADIUS),
+                mob -> !owner.isAlliedTo(mob) && !mob.isAlliedTo(owner)
+                        && SwarmUnits.validTarget(unit, mob)
+                        && unit.hasLineOfSight(mob)
+                        && (mob instanceof com.codex.blacklight.entity.MilitarySoldier
+                            || mob instanceof net.minecraft.world.entity.monster.Enemy
+                            || mob.getTarget() == owner || mob.getTarget() == unit
+                            || (SwarmAlphaSynergy.activeAlphaMark(owner.getUUID(), level.getGameTime()) != null
+                                && mob.getUUID().equals(SwarmAlphaSynergy.activeAlphaMark(owner.getUUID(), level.getGameTime())))))
+                .stream()
+                .max(Comparator.comparingDouble(mob -> SwarmAlphaSynergy.scoreCandidate(unit, owner, mob)))
+                .orElse(null);
+        if (candidate != null) {
+            tag.putUUID("AttackMoveTarget", candidate.getUUID());
+            SwarmUnits.setTarget(unit, candidate);
         }
     }
 
@@ -434,10 +497,12 @@ public final class SwarmController {
             SwarmUnits.setTarget(unit, null);
         }
         if (!nearby || Math.floorMod(unit.tickCount + unit.getId(), 10) != 0) return;
-        Mob target;
-        if (owner.getLastHurtByMob() instanceof Mob attacker && threat(unit, owner, attacker)) target = attacker;
-        else target = level.getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(GUARD_RADIUS),
-                mob -> threat(unit, owner, mob)).stream().min(Comparator.comparingDouble(owner::distanceToSqr)).orElse(null);
+        ServerPlayer serverOwner = (ServerPlayer) owner;
+        Mob target = level.getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(GUARD_RADIUS),
+                mob -> threat(unit, owner, mob))
+                .stream()
+                .max(Comparator.comparingDouble(mob -> SwarmAlphaSynergy.scoreCandidate(unit, serverOwner, mob)))
+                .orElse(null);
         if (target != null) {
             tag.putUUID("GuardTarget", target.getUUID());
             SwarmUnits.setTarget(unit, target);
@@ -445,8 +510,13 @@ public final class SwarmController {
     }
 
     private static boolean threat(Mob unit, LivingEntity owner, Mob candidate) {
+        boolean alphaMarked = owner instanceof ServerPlayer sp
+                && candidate.getUUID().equals(SwarmAlphaSynergy.activeAlphaMark(sp.getUUID(), sp.serverLevel().getGameTime()));
         boolean attackedOwner = owner.getLastHurtByMob() == candidate && owner.tickCount - owner.getLastHurtByMobTimestamp() < 100;
-        return (candidate.getTarget() == owner || attackedOwner) && candidate.distanceToSqr(owner) <= GUARD_RADIUS * GUARD_RADIUS
+        boolean antiInterrupt = SwarmAlphaSynergy.isAntiInterruptThreat(candidate)
+                && candidate.distanceToSqr(owner) <= GUARD_RADIUS * GUARD_RADIUS;
+        return (alphaMarked || candidate.getTarget() == owner || attackedOwner || antiInterrupt)
+                && candidate.distanceToSqr(owner) <= GUARD_RADIUS * GUARD_RADIUS
                 && !owner.isAlliedTo(candidate) && !candidate.isAlliedTo(owner) && SwarmUnits.validTarget(unit, candidate)
                 && unit.hasLineOfSight(candidate);
     }

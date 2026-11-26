@@ -46,7 +46,7 @@ final class SwarmFieldOverlay {
 
     /** Mark the position of input just sent, or the position of a selection click. */
     void mark(String order, Vec3 at, long tick) {
-        if (at == null || order == null || !(order.equals("move") || order.equals("hold")
+        if (at == null || order == null || !(order.equals("move") || order.equals("attack_move") || order.equals("hold")
                 || order.equals("attack") || order.equals("select"))) return;
         marks.removeIf(old -> old.order.equals(order) && old.position.distanceToSqr(at) < .25);
         if (marks.size() == MAX_MARKS) marks.removeFirst();
@@ -335,8 +335,8 @@ final class SwarmFieldOverlay {
         int alpha = Math.clamp(Math.round(Math.min(1, (LIFETIME - age) / 12F) * 245), 0, 245);
         int pulse = Math.max(0, 4 - (int) (age / 2));
         switch (mark.order) {
-            case "move" -> {
-                int ink = alpha << 24 | MOVE;
+            case "move", "attack_move" -> {
+                int ink = alpha << 24 | ("attack_move".equals(mark.order) ? ENEMY : MOVE);
                 int rx = 7 + pulse, ry = 3 + pulse / 2;
                 for (int dx = -rx; dx <= rx; dx++) {
                     int dy = Math.round(ry * (1 - Math.abs(dx) / (float) rx));
