@@ -97,10 +97,25 @@ public final class FrontlineLogisticsSystem {
         }
     }
 
+    /** Pure Broken Arrow APC dismount guard: never eject core crew seats, officers/commanders, fleet-managed APCs, or fast-moving hulls. */
+    public static boolean isDismountablePassenger(
+            MilitaryRole role,
+            boolean isCoreCrewSeat,
+            boolean inFleet,
+            double horizSpeedSq) {
+        if (isCoreCrewSeat || inFleet || horizSpeedSq > 0.0025) return false;
+        return role != MilitaryRole.OFFICER && role != MilitaryRole.COMMANDER;
+    }
+
     /** Broken Arrow IFV/APC doctrine: dismount riding riflemen at contact edge (14-36m) and publish ReconFireNet target for gunner overwatch. */
     private static void tickApcDismountOverwatch(ServerLevel level, MilitaryVehicle apc) {
         var passengers = apc.getPassengers();
         if (passengers.size() <= 2) return; // keep driver + gunner aboard
+        double horizSpeedSq = apc.getDeltaMovement().horizontalDistanceSqr();
+        if (horizSpeedSq > 0.0025) return; // wait until the APC has safely halted
+        boolean inFleet = com.codex.blacklight.military.vehicle.VehicleFleetSystem.fleets(level)
+                .stream().anyMatch(f -> f.vehicles().contains(apc.getUUID()));
+        if (inFleet) return; // let VehicleFleetSystem manage its own safe-park combat dismount & recall
 
         LivingEntity threat = level.getEntitiesOfClass(LivingEntity.class, apc.getBoundingBox().inflate(36.0),
                 e -> e.isAlive() && BlacklightInfectionSystem.isInfected(e)
@@ -110,10 +125,14 @@ public final class FrontlineLogisticsSystem {
 
         var driver = apc.occupant(VehicleDefinition.Job.DRIVER);
         var gunner = apc.occupant(VehicleDefinition.Job.GUNNER);
+        var officer = apc.occupant(VehicleDefinition.Job.OFFICER);
+        var commander = apc.occupant(VehicleDefinition.Job.COMMANDER);
         int dismounted = 0;
         for (var entity : java.util.List.copyOf(passengers)) {
-            if (!(entity instanceof MilitarySoldier trooper) || trooper == driver || trooper == gunner) continue;
-            if (trooper.faction() != apc.faction() || !MilitaryVehicle.crewOperational(trooper)) continue;
+            if (!(entity instanceof MilitarySoldier trooper)) continue;
+            boolean coreCrew = trooper == driver || trooper == gunner || trooper == officer || trooper == commander;
+            if (!isDismountablePassenger(trooper.commandRole(), coreCrew, inFleet, horizSpeedSq)) continue;
+            if (trooper.faction() != apc.faction() || !MilitaryVehicle.crewOperational(trooper) || !trooper.validTarget(threat)) continue;
             trooper.stopRiding();
             trooper.adoptFieldPost();
             trooper.setTarget(threat);

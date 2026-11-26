@@ -1,7 +1,9 @@
 package com.codex.blacklight.city;
 
 import com.codex.blacklight.military.CasualtyRescueSystem;
+import com.codex.blacklight.military.FrontlineLogisticsSystem;
 import com.codex.blacklight.military.MilitaryCover;
+import com.codex.blacklight.military.MilitaryRole;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -75,5 +77,15 @@ class TacticalPhase2AiTest {
         assertTrue(CasualtyRescueSystem.shouldReactiveDodge(64.0, -0.80, false, 500L, 400L));
         assertFalse(CasualtyRescueSystem.shouldReactiveDodge(64.0, -0.20, false, 500L, 400L));
         assertFalse(CasualtyRescueSystem.shouldReactiveDodge(16.0, -0.90, true, 300L, 400L));
+    }
+
+    @Test
+    void apcDismountPreservesOfficersCoreCrewFleetAndMovingVehicles() {
+        assertTrue(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.TROOPER, false, false, 0.0));
+        assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.OFFICER, false, false, 0.0));
+        assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.COMMANDER, false, false, 0.0));
+        assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.TROOPER, true, false, 0.0));
+        assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.TROOPER, false, true, 0.0));
+        assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.TROOPER, false, false, 0.04));
     }
 }
