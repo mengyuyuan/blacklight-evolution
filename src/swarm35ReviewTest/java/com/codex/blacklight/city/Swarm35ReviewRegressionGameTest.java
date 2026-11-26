@@ -589,7 +589,15 @@ public final class Swarm35ReviewRegressionGameTest {
     public static void p1_08_lowHpPilotedSupportHelicopterLatchesForcedRtbAndCannotReenterPursuit(GameTestHelper h) {
         var level = h.getLevel();
         var at = h.absolutePos(new BlockPos(8, 2, 8));
-        flatStone(level, at, 8);
+        flatStone(level, at, 10);
+        // Clear full vertical takeoff shaft up to cruise + rotor clearance (dy=0..28) so arena walls/ceilings never block DEPART climb
+        for (int dx = -10; dx <= 10; dx++) {
+            for (int dz = -10; dz <= 10; dz++) {
+                for (int dy = 6; dy <= 28; dy++) {
+                    level.setBlockAndUpdate(at.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
+                }
+            }
+        }
         var craft = ModEntities.BLACKWATCH_HELICOPTER.get().create(level);
         var pilot = ModEntities.BLACKWATCH_SOLDIER.get().create(level);
         var caller = ModEntities.BLACKWATCH_OFFICER.get().create(level);
@@ -603,6 +611,9 @@ public final class Swarm35ReviewRegressionGameTest {
             level.addFreshEntity(pilot);
             pilot.startRiding(craft, true);
 
+            // Deploy onto clear ground pad BEFORE spawning horde underneath so home/landing initialize cleanly
+            h.assertTrue(craft.deployTo(at.getBottomCenter()), "deployTo must succeed on clear flat pad");
+
             for (int i = 0; i < 10; i++) {
                 var mob = ModEntities.COMMON_INFECTED.get().create(level);
                 mob.setPos(at.getX() + 0.5 + (i % 4) - 1.5, at.getY(), at.getZ() + 0.5 + (i / 4) - 1.0);
@@ -610,34 +621,40 @@ public final class Swarm35ReviewRegressionGameTest {
                 level.addFreshEntity(mob);
                 horde.add(mob);
             }
-            caller.setPos(at.east(8).getBottomCenter());
+            caller.setPos(at.east(9).getBottomCenter());
             caller.setNoAi(false);
             caller.setInvulnerable(true);
             level.addFreshEntity(caller);
             caller.setTarget(horde.getFirst());
 
-            // Enable real support sortie, place low hover in STRAFE at 4m clearance with 155 HP
-            // (tickCount increments to 15 on first iteration -> lands ~147.5 HP inside 121..161 HP, latches forcedRtb & enters DEPART -> RETURN!)
-            craft.deployTo(new Vec3(at.getX() + 0.5, at.getY() + 4.0, at.getZ() + 0.5));
+            // Enable real support sortie, place low hover in DESCEND at 4m clearance with 155 HP
+            // (tickCount increments to 15 -> lands ~147.5 HP inside 121..161 HP, latches forcedRtb & enters DEPART -> RETURN!)
             craft.combat().supportCall(caller);
             var tag = new CompoundTag();
             craft.saveWithoutId(tag);
-            tag.putInt("FlightPhase", BlackwatchHelicopter.Phase.STRAFE.ordinal());
+            tag.putInt("FlightPhase", BlackwatchHelicopter.Phase.DESCEND.ordinal());
+            tag.putInt("PhaseAge", 5);
             tag.putFloat("MechanicalHealth", 155.0F);
             craft.load(tag);
             craft.tickCount = 14;
 
             boolean sawDepart = false;
             boolean sawReturn = false;
-            for (int tick = 0; tick < 200; tick++) {
+            for (int tick = 0; tick < 450; tick++) {
                 craft.tickCount++;
                 craft.tick();
-                if (craft.phase() == BlackwatchHelicopter.Phase.DEPART) sawDepart = true;
+                if (craft.phase() == BlackwatchHelicopter.Phase.DEPART) {
+                    sawDepart = true;
+                    // Even a fresh radio supportCall during DEPART must be blocked by forcedRtb
+                    craft.combat().supportCall(caller);
+                }
                 if (craft.phase() == BlackwatchHelicopter.Phase.RETURN) { sawReturn = true; break; }
                 h.assertFalse(sawDepart && craft.phase() == BlackwatchHelicopter.Phase.PURSUIT,
                         "Forced-RTB helicopter MUST NEVER re-enter PURSUIT after DEPART (hp=" + craft.health() + ")");
             }
-            h.assertTrue(craft.forcedRtb(), "Low-hover abort must latch forcedRtb=true");
+            System.out.println("R2_P108 phase=" + craft.phase() + " hp=" + craft.health() + " y=" + craft.getY()
+                    + " forcedRtb=" + craft.forcedRtb() + " sawDepart=" + sawDepart + " sawReturn=" + sawReturn);
+            h.assertTrue(craft.forcedRtb(), "Low-hover abort must latch forcedRtb=true (phase=" + craft.phase() + " hp=" + craft.health() + ")");
             h.assertTrue(craft.health() >= 121.0F && craft.health() <= 161.0F,
                     "Test exercises the 121..161 HP vulnerable range (actual hp=" + craft.health() + ")");
             h.assertTrue(sawDepart && sawReturn,
@@ -672,14 +689,15 @@ public final class Swarm35ReviewRegressionGameTest {
         var at = h.absolutePos(new BlockPos(5, 2, 5));
         var player = makeCommander(level, at, "IntelConsumer");
         var officer = ModEntities.MILITARY_SOLDIER.get().create(level);
-        var inSectorPost = new DistrictCampaign.Post(UUID.randomUUID(), at.east(40), false);
-        var farSectorPost = new DistrictCampaign.Post(UUID.randomUUID(), at.east(400), false);
+        // Keep inSectorPost at the exact officer block so random GameTest world offsets can NEVER split them across a 256-block DistrictTerritory cell boundary
+        var inSectorPost = new DistrictCampaign.Post(UUID.randomUUID(), at, false);
+        var farSectorPost = new DistrictCampaign.Post(UUID.randomUUID(), at.east(512), false);
         try {
             OutbreakData.get(server).start(level.getGameTime());
             data.crisisPosts.put(inSectorPost.id, inSectorPost);
             data.crisisPosts.put(farSectorPost.id, farSectorPost);
 
-            officer.setPos(at.east(2).getBottomCenter());
+            officer.setPos(at.getBottomCenter());
             officer.setCommandRole(MilitaryRole.OFFICER);
             level.addFreshEntity(officer);
 

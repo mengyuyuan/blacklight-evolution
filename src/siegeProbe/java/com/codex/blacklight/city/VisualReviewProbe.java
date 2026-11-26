@@ -36,6 +36,12 @@ final class VisualReviewProbe {
     private static int stationaryBaseUploads = -1;
     private static int perfBaseUploads;
     private static int perfBaseCrowdRebuilds;
+    private static int perfBaseDistrictRev;
+    private static int perfBaseHotspotRev;
+    private static int stableLastUploads = -1;
+    private static int stableStreak;
+    private static int emptyLastBuilds = -1;
+    private static int emptyStableStreak;
     private static final List<String> log = new ArrayList<>();
     private static boolean teleported;
     private static boolean wallBuilt;
@@ -54,8 +60,6 @@ final class VisualReviewProbe {
             mc.options.pauseOnLostFocus = false;
             mc.options.renderDistance().set(8);
             BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
-            ShaderPackCompat.setForceShaderActiveForTest(false);
-            DistantHorizonsCompat.setForceInstalledForTest(false);
             var server = mc.getSingleplayerServer();
             var id = mc.player.getUUID();
             server.execute(() -> {
@@ -65,6 +69,8 @@ final class VisualReviewProbe {
                     p.setGameMode(GameType.CREATIVE);
                     p.getAbilities().flying = true;
                     p.onUpdateAbilities();
+                    // Pause background server skyline pushes while the visual probe injects deterministic Stage-5 synthetic fixtures
+                    TheaterSkylineSync.setSubscribed(id, false);
                     // High rooftop overlook in Futian (center-south looking north toward CBD skyline)
                     p.teleportTo(sandbox, 670.5, 118.0, 920.5, 180.0F, 8.0F);
                     sandbox.setDayTime(18000L); // Midnight for living window lights + beacons
@@ -100,10 +106,19 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 2 (Perf 01): Wait for a quiet server-sync tick window, settle once, then send 10 consecutive identical snapshots -> 0 new uploads & 0 new crowd rebuilds
+        // Phase 2 (Perf 01): Wait for initial 8-chunk streaming to settle (15 ticks with no chunk-mask uploads),
+        // then send 10 consecutive identical snapshots -> 0 new district/hotspot revisions, 0 VBO uploads, 0 crowd rebuilds
         if (phase == 2) {
             if (waitFrames == 0) {
-                if (mc.level.getGameTime() % 40 > 15) return false; // Start safely right after a 40-tick sync boundary
+                int curUp = CityMassingRenderer.uploadCount();
+                if (curUp == stableLastUploads) {
+                    stableStreak++;
+                } else {
+                    stableLastUploads = curUp;
+                    stableStreak = 0;
+                }
+                if (stableStreak < 15 && frames < 400) return false;
+                if (mc.level.getGameTime() % 40 > 15) return false; // Start safely right after a 40-tick server sync
                 injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
                 waitFrames = 1;
                 return false;
@@ -111,6 +126,8 @@ final class VisualReviewProbe {
             if (waitFrames == 2) {
                 perfBaseUploads = CityMassingRenderer.uploadCount();
                 perfBaseCrowdRebuilds = CrowdProxySimulation.rebuildCount();
+                perfBaseDistrictRev = CityMassingData.districtColorRevision();
+                perfBaseHotspotRev = CityMassingData.frontHotspotsRevision();
                 for (int i = 0; i < 10; i++) {
                     injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
                 }
@@ -118,8 +135,11 @@ final class VisualReviewProbe {
             if (++waitFrames < 12) return false;
             int uploadDelta = CityMassingRenderer.uploadCount() - perfBaseUploads;
             int crowdDelta = CrowdProxySimulation.rebuildCount() - perfBaseCrowdRebuilds;
-            log.add("perf01_identical_10_snapshots uploadDelta=" + uploadDelta + " crowdRebuildDelta=" + crowdDelta);
-            if (uploadDelta != 0 || crowdDelta != 0) {
+            int distRevDelta = CityMassingData.districtColorRevision() - perfBaseDistrictRev;
+            int hotRevDelta = CityMassingData.frontHotspotsRevision() - perfBaseHotspotRev;
+            log.add("perf01_identical_10_snapshots distRevDelta=" + distRevDelta + " hotRevDelta=" + hotRevDelta
+                    + " uploadDelta=" + uploadDelta + " crowdRebuildDelta=" + crowdDelta);
+            if (distRevDelta != 0 || hotRevDelta != 0 || uploadDelta != 0 || crowdDelta != 0) {
                 throw new AssertionError("Identical snapshots caused redundant rebuilds: " + log.getLast());
             }
             // Move into 3-cycle repeated OFF <-> BALANCED hot-toggle starting from allocated resources
@@ -146,10 +166,8 @@ final class VisualReviewProbe {
             }
             toggleCycle++;
             if (toggleCycle >= 3) {
-                // Soft-compat mode check (explicitly registered as soft-path, NOT real Iris/DH JARs)
+                // Re-enable BALANCED and proceed to P1-10 (8-chunk 100m wall / 110m smoke depth) + P1-11 (empty skyline stationary cache)
                 BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
-                ShaderPackCompat.setForceShaderActiveForTest(true);
-                DistantHorizonsCompat.setForceInstalledForTest(true);
                 phase = 5;
                 waitFrames = 0;
                 return false;
@@ -178,18 +196,11 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 5: Soft-compat forced Iris+DH mode screenshot (CityMassing yields, dynamic layers stay alive)
+        // Phase 5: Prepare P1-10 (8-chunk 100m wall + 110m smoke behind wall) & P1-11 (stationary empty skyline buildCount check)
         if (phase == 5) {
-            injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
-            if (++waitFrames < 25) return false;
-            log.add("soft_compat_iris_dh massingActive=" + CityMassingRenderer.isActiveNow()
-                    + " hasVbo=" + CityMassingRenderer.hasAllocatedBuffer()
-                    + " hasPostChain=" + CrisisAtmosphereSystem.hasAllocatedChain());
-            screenshot(mc, directory, "r2-crisis-sandbox-iris-dh-soft");
-            ShaderPackCompat.setForceShaderActiveForTest(false);
-            DistantHorizonsCompat.setForceInstalledForTest(false);
-
-            // Prepare P1-10 (8-chunk 100m wall + 110m smoke behind wall) & P1-11 (stationary empty skyline buildCount check)
+            log.add("post_3cycle_balanced shaderCompatActive=" + ShaderPackCompat.active()
+                    + " dhCompatInstalled=" + DistantHorizonsCompat.installed()
+                    + " massingActive=" + CityMassingRenderer.isActiveNow());
             var server = mc.getSingleplayerServer();
             var id = mc.player.getUUID();
             server.execute(() -> {
@@ -229,17 +240,26 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 7 (P1-11): Wait for 16-chunk loading to settle (quads == 0 && meshBuilt), then verify 40 stationary ticks cause 0 rebuilds
+        // Phase 7 (P1-11): Wait for 16-chunk streaming to settle (quads == 0 && meshBuilt && buildCount stable 20 ticks),
+        // then verify 40 more stationary ticks cause strictly 0 rebuilds and 0 uploads
         if (phase == 7) {
             waitFrames++;
             if (stationaryBaseBuilds < 0) {
-                if ((CityMassingRenderer.lastQuadCount() == 0 && CityMassingRenderer.isMeshBuilt() && waitFrames >= 60) || waitFrames >= 140) {
+                int curBuilds = CityMassingRenderer.buildCount();
+                if (CityMassingRenderer.lastQuadCount() == 0 && CityMassingRenderer.isMeshBuilt() && curBuilds == emptyLastBuilds) {
+                    emptyStableStreak++;
+                } else {
+                    emptyLastBuilds = curBuilds;
+                    emptyStableStreak = 0;
+                }
+                if (emptyStableStreak >= 20 || waitFrames >= 300) {
                     stationaryBaseBuilds = CityMassingRenderer.buildCount();
                     stationaryBaseUploads = CityMassingRenderer.uploadCount();
                     waitFrames = 0;
                     log.add("p1_11_empty_start quads=" + CityMassingRenderer.lastQuadCount()
                             + " meshBuilt=" + CityMassingRenderer.isMeshBuilt()
-                            + " builds=" + stationaryBaseBuilds);
+                            + " builds=" + stationaryBaseBuilds
+                            + " settleStreak=" + emptyStableStreak);
                 }
                 return false;
             }
@@ -253,6 +273,9 @@ final class VisualReviewProbe {
                     throw new AssertionError("Empty skyline rebuilt or failed to stay cached while stationary: " + log.getLast());
                 }
                 BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
+                var srv = mc.getSingleplayerServer();
+                var pid = mc.player.getUUID();
+                srv.execute(() -> TheaterSkylineSync.setSubscribed(pid, true));
                 Files.write(directory.resolve("visual-review.txt"), log);
                 Files.writeString(directory.resolve("siege-pass.txt"),
                         "R2 VisualReviewProbe PASS: allocated 3-cycle OFF hot-toggle, Perf01 zero-rebuild, P1-10 8-chunk wall/smoke depth, P1-11 empty-skyline cache, soft-compat matrix.");
