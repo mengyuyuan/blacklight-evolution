@@ -36,7 +36,13 @@ public final class HordeVista {
     private static final java.text.NumberFormat NUM=java.text.NumberFormat.getIntegerInstance(Locale.ROOT);
     static {
         com.codex.blacklight.config.BattlefieldVisualConfig.addChangeListener(() -> {
-            if (!CrowdProxySimulation.isEnabledNow()) clear();
+            if (!CrowdProxySimulation.isEnabledNow()) {
+                bodies.clear();
+                obstructed.clear();
+                edge.clear();
+                parent.clear();
+                drawn = 0;
+            }
         });
     }
     private HordeVista(){}
@@ -106,7 +112,9 @@ public final class HordeVista {
         if(mc.level!=world||front.approaching()<64)return;
         float yaw=e.getCamera().getYRot()*Mth.DEG_TO_RAD,rx=Mth.cos(yaw),rz=Mth.sin(yaw);
         float phase=(world.getGameTime()%8192)+e.getPartialTick().getGameTimeDeltaPartialTick(false);
-        int limit=Math.min(bodies.size(),front.approaching()/2);
+        int cfgCap=com.codex.blacklight.config.BattlefieldVisualConfig.isLoaded()
+                ?Math.min(CAP,Math.max(0,com.codex.blacklight.config.BattlefieldVisualConfig.CROWD_PROXY_CAP.get())):CAP;
+        int limit=Math.min(cfgCap,Math.min(bodies.size(),front.approaching()/2));
         var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(SKIN);
         pose.pushPose();pose.translate(-cam.x,-cam.y,-cam.z);var matrix=pose.last();frame++;
         for(int i=0;i<limit;i++){

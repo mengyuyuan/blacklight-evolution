@@ -201,11 +201,12 @@ def bake_los_angeles(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     meta = json.loads((root / "map.json").read_text("utf-8"))
     is_air, is_glass, shade = classify_palette(meta["palette"])
     width, depth = int(meta["width"]), int(meta["depth"])
-    gw, gd = (width + CELL - 1) // CELL, (depth + CELL - 1) // CELL
     base_y = 63
-    heights = bytearray(gw * gd)
-    flags = bytearray([1] * (gw * gd))
-    shades = bytearray([142] * (gw * gd))
+
+    # First decode local block tops/glass/shade across the 922x834 LosAngelesMap grid.
+    local_top = [base_y] * (width * depth)
+    local_glass = bytearray(width * depth)
+    local_shade = bytearray([142] * (width * depth))
 
     chunks_x = (width + 15) // 16
     chunks_z = (depth + 15) // 16
@@ -215,45 +216,69 @@ def bake_los_angeles(repo: pathlib.Path, out_path: pathlib.Path) -> int:
             if not f.exists():
                 continue
             tops, tglass, tshade = read_chunk_tops(f, is_air, is_glass, shade, int(meta["height"]))
-            for subx in range(2):
-                for subz in range(2):
-                    gx = cx * 2 + subx
-                    gz = cz * 2 + subz
-                    if gx >= gw or gz >= gd:
+            for lx in range(16):
+                wx = cx * 16 + lx
+                if wx >= width:
+                    continue
+                for lz in range(16):
+                    wz = cz * 16 + lz
+                    if wz >= depth:
                         continue
-                    vals = []
-                    glass_votes = 0
-                    shade_sum = 0
-                    for lx in range(subx * 8, subx * 8 + 8):
-                        for lz in range(subz * 8, subz * 8 + 8):
-                            col = lz * 16 + lx
-                            y = tops[col]
-                            if y > base_y + 2:
-                                vals.append(y)
-                                if tglass[col]:
-                                    glass_votes += 1
-                                shade_sum += tshade[col]
-                    idx = gz * gw + gx
-                    if len(vals) >= 12:
-                        vals.sort()
-                        top_y = vals[int(len(vals) * 0.80)]
-                        off = max(0, min(255, top_y - base_y))
-                        heights[idx] = off
-                        fl = 1
-                        if off >= 62:
-                            fl |= 0x10
-                        if glass_votes >= len(vals) // 4 or off >= 38:
-                            fl |= 0x20
-                        flags[idx] = fl
-                        shades[idx] = max(55, min(230, shade_sum // len(vals)))
+                    col = lz * 16 + lx
+                    idx = wz * width + wx
+                    local_top[idx] = tops[col]
+                    local_glass[idx] = tglass[col]
+                    local_shade[idx] = tshade[col]
 
-    # Pack Los Angeles with exact WorldAtlas world origin (13129400, -1281009), base Y = 164 (LosAngelesMap.GROUND),
-    # and cell_size = 9 to align with LA's 1029x835 world footprint. Signed >IIiiIIII handles negative originZ.
+    # Resample directly into uniform 8x8 world-space cells matching LosAngelesMap.java (1029 x 835 world blocks).
     la_origin_x = 13129400
     la_origin_z = -1281009
+    la_world_w = 1029
+    la_world_d = 835
     la_world_base_y = 164
-    la_cell = 9
-    buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, la_origin_x, la_origin_z, la_cell, gw, gd, la_world_base_y))
+    gw = (la_world_w + CELL - 1) // CELL
+    gd = (la_world_d + CELL - 1) // CELL
+    heights = bytearray(gw * gd)
+    flags = bytearray([1] * (gw * gd))
+    shades = bytearray([142] * (gw * gd))
+
+    for gz in range(gd):
+        for gx in range(gw):
+            vals = []
+            glass_votes = 0
+            shade_sum = 0
+            for dx in range(CELL):
+                ox = gx * CELL + dx
+                if ox >= la_world_w:
+                    continue
+                lx = (ox * width) // la_world_w
+                for dz in range(CELL):
+                    oz = gz * CELL + dz
+                    if oz >= la_world_d:
+                        continue
+                    lz = (oz * depth) // la_world_d
+                    lidx = lz * width + lx
+                    y = local_top[lidx]
+                    if y > base_y + 2:
+                        vals.append(y)
+                        if local_glass[lidx]:
+                            glass_votes += 1
+                        shade_sum += local_shade[lidx]
+            idx = gz * gw + gx
+            if len(vals) >= 12:
+                vals.sort()
+                top_y = vals[int(len(vals) * 0.80)]
+                off = max(0, min(255, top_y - base_y))
+                heights[idx] = off
+                fl = 1
+                if off >= 62:
+                    fl |= 0x10
+                if glass_votes >= len(vals) // 4 or off >= 38:
+                    fl |= 0x20
+                flags[idx] = fl
+                shades[idx] = max(55, min(230, shade_sum // len(vals)))
+
+    buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, la_origin_x, la_origin_z, CELL, gw, gd, la_world_base_y))
     for i in range(gw * gd):
         buf.append(heights[i])
         buf.append(flags[i])

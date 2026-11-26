@@ -33,6 +33,9 @@ class BattlefieldVisualsPhase41Test {
         assertNotNull(la, "los_angeles_massing.bin.gz must be bundled and decodable");
         assertEquals(13129400, la.originX());
         assertEquals(-1281009, la.originZ());
+        assertEquals(8, la.cellSize());
+        assertEquals(129, la.gridW());
+        assertEquals(105, la.gridD());
         assertEquals(164, la.baseY());
         int laBuildings = 0;
         for (int i = 0; i < la.count(); i++) if (la.heightOffset(i) > 2) laBuildings++;

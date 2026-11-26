@@ -188,14 +188,16 @@ public final class StrategicHordeSystem {
             if(h==null)return 0;
             String doc=action==Action.HORDE_DOCTRINE_OVERWHELM?"overwhelm":action==Action.HORDE_DOCTRINE_STARVE?"starve":"consolidate";
             int updated=0;
-            if(h.rally==null&&!h.stationed){h.mandate=doc;updated++;}
             var specific=h.ordered(target);
-            if(specific!=null&&!specific.stationed&&specific.rally==null){specific.mandate=doc;if(specific!=h)updated++;}
-            else{
+            if(specific!=null){
+                if(!specific.stationed&&specific.rally==null){specific.mandate=doc;updated++;}
+                if(specific!=h&&h.operation==null&&!h.stationed&&h.rally==null){h.mandate=doc;}
+            }else{
+                if(!h.stationed&&h.rally==null){h.mandate=doc;updated++;}
                 for(var w:h.wings())if(w!=h&&w.operation!=null&&!w.stationed&&w.rally==null){w.mandate=doc;updated++;}
             }
-            data.setDirty();
-            return Math.max(1,updated);
+            if(updated>0)data.setDirty();
+            return updated;
         }
         if(action==Action.STATION_ONE||action==Action.STATION_SQUAD||action==Action.STATION_COMPANY)
             return station(player,target,action==Action.STATION_ONE?1:action==Action.STATION_SQUAD?8:32);
@@ -223,6 +225,8 @@ public final class StrategicHordeSystem {
             return 1;
         }
         if (h == null || h.ready == 0) return 0;
+        // Capture preferred idle doctrine BEFORE h.send(...) because in-place root dispatch resets h.mandate to "march".
+        String preferredDoc=("overwhelm".equals(h.mandate)||"starve".equals(h.mandate)||"consolidate".equals(h.mandate))?h.mandate:"march";
         StrategicHorde wing;
         if (action == Action.HORDE_RALLY || action==Action.HORDE_GUARD) {
             var at = action==Action.HORDE_GUARD?h.hatch:player.blockPosition();
@@ -243,7 +247,6 @@ public final class StrategicHordeSystem {
             wing=h.send(target,limit,ticks);
         }
         if(wing==null)return 0;
-        String preferredDoc=("overwhelm".equals(h.mandate)||"starve".equals(h.mandate)||"consolidate".equals(h.mandate))?h.mandate:"march";
         wing.orderedAt=destination(data,wing);wing.mandate=action==Action.HORDE_GUARD?"guard":action==Action.HORDE_RALLY?"rally":preferredDoc;
         wing.departure=player.blockPosition();
         data.setDirty();

@@ -34,6 +34,7 @@ public final class CasualtyRescueSystem {
     public static final String RESCUE_PROGRESS = "BlacklightRescueTicks";
     public static final String DODGE_CD = "BlacklightDodgeCd";
     public static final String DODGE_POSE_UNTIL = "BlacklightDodgePoseUntil";
+    public static final String PENDING_STAND = "BlacklightPendingStand";
 
     public static final int DOWNED_DURATION_TICKS = 160;
     public static final int RESCUE_STABILIZE_TICKS = 50;
@@ -86,7 +87,7 @@ public final class CasualtyRescueSystem {
         }
         var tag = soldier.getPersistentData();
         // Clean up expired downed state or expired reactive-dodge crouch pose safely once headroom is clear.
-        boolean needsStand = false;
+        boolean needsStand = tag.getBoolean(PENDING_STAND) && tag.getLong(DODGE_POSE_UNTIL) <= now;
         if (tag.contains(DOWNED_UNTIL) && tag.getLong(DOWNED_UNTIL) <= now) {
             tag.remove(DOWNED_UNTIL);
             tag.remove(RESCUE_PROGRESS);
@@ -98,19 +99,25 @@ public final class CasualtyRescueSystem {
             tag.remove(DODGE_POSE_UNTIL);
             needsStand = true;
         }
-        if (needsStand && soldier.getPose() == Pose.CROUCHING) {
-            restoreStandingIfClear(level, soldier);
+        if (needsStand) {
+            if (soldier.getPose() != Pose.CROUCHING || restoreStandingIfClear(level, soldier)) {
+                tag.remove(PENDING_STAND);
+            } else {
+                tag.putBoolean(PENDING_STAND, true);
+            }
         }
         if ((soldier.tickCount + soldier.getId()) % 4 == 0 && soldier.tacticsAvailable()) {
             tryReactiveDodge(level, soldier, now);
         }
     }
 
-    private static void restoreStandingIfClear(ServerLevel level, MilitarySoldier soldier) {
+    private static boolean restoreStandingIfClear(ServerLevel level, MilitarySoldier soldier) {
         AABB standBox = soldier.getDimensions(Pose.STANDING).makeBoundingBox(soldier.position());
         if (level.noCollision(soldier, standBox)) {
             soldier.setPose(Pose.STANDING);
+            return true;
         }
+        return false;
     }
 
     private static void tickDownedSoldier(ServerLevel level, MilitarySoldier patient, long now) {
@@ -166,7 +173,11 @@ public final class CasualtyRescueSystem {
             tag.remove(RESCUE_PROGRESS);
             tag.remove(RESCUER_UUID);
             patient.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
-            restoreStandingIfClear(level, patient);
+            if (!restoreStandingIfClear(level, patient)) {
+                tag.putBoolean(PENDING_STAND, true);
+            } else {
+                tag.remove(PENDING_STAND);
+            }
             patient.setHealth(Math.min(patient.getMaxHealth(), Math.max(patient.getHealth(), patient.getMaxHealth() * 0.45F)));
         }
     }

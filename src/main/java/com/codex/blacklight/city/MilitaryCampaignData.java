@@ -278,18 +278,33 @@ public final class MilitaryCampaignData extends SavedData {
         if(spatial.hasContent())tag.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
         return tag;
     }
-    /** True if the given truck UUID belongs to an active campaign convoy currently carrying cargo. */
+    /** True if the given truck UUID belongs to a live military (non-civilian) campaign convoy carrying cargo. */
     public static boolean hasConvoyCargo(ServerLevel level,UUID truckId){
         if(level==null||truckId==null)return false;
+        if(!(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck))return false;
+        int liveNbt=truck.getPersistentData().getInt(DistrictOperations.CARGO);
+        if(liveNbt<=0)return false;
         var data=get(level);
-        for(var line:data.lines)if(line.cargo>0&&truckId.equals(line.truck))return true;
+        for(var line:data.lines){
+            if(!line.destroyed&&!line.civilianSupply&&line.travellingBody==null&&line.cargo>0&&truckId.equals(line.truck))return true;
+        }
         return false;
     }
-    /** Honestly spend 1 cargo lot from an active campaign supply truck. */
+    /** Honestly spend 1 cargo lot from a live military campaign supply truck, updating both line ledger and truck NBT. */
     public static boolean spendConvoyCargo(ServerLevel level,UUID truckId){
         if(level==null||truckId==null)return false;
+        if(!(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck))return false;
         var data=get(level);
-        for(var line:data.lines)if(line.cargo>0&&truckId.equals(line.truck)){line.cargo--;data.setDirty();return true;}
+        for(var line:data.lines){
+            if(line.destroyed||line.civilianSupply||line.travellingBody!=null||!truckId.equals(line.truck))continue;
+            int live=Math.min(line.cargo,truck.getPersistentData().getInt(DistrictOperations.CARGO));
+            if(live<=0)return false;
+            int next=live-1;
+            line.cargo=next;
+            truck.getPersistentData().putInt(DistrictOperations.CARGO,next);
+            data.setDirty();
+            return true;
+        }
         return false;
     }
 }

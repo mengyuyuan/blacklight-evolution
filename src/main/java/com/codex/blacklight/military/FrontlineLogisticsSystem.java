@@ -83,12 +83,13 @@ public final class FrontlineLogisticsSystem {
                 }
             }
         }
-        // 3) Honest convoy cargo rearm: active campaign supply trucks carrying real cargo issue 30 rounds per 1 cargo lot.
+        // 3) Honest convoy cargo rearm: active military supply trucks carrying real cargo spend 1 cargo lot BEFORE issuing 30 rounds.
         if (com.codex.blacklight.city.MilitaryCampaignData.hasConvoyCargo(level, truck.getUUID())) {
             for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
                     s -> s.isAlive() && s.faction() == truck.faction() && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
-                int given = soldier.receiveAmmo(Math.min(30, soldier.ammoDeficit()));
-                if (given > 0 && com.codex.blacklight.city.MilitaryCampaignData.spendConvoyCargo(level, truck.getUUID())) {
+                int want = Math.min(30, soldier.ammoDeficit());
+                if (want > 0 && com.codex.blacklight.city.MilitaryCampaignData.spendConvoyCargo(level, truck.getUUID())) {
+                    soldier.receiveAmmo(want);
                     level.sendParticles(ParticleTypes.HAPPY_VILLAGER, soldier.getX(), soldier.getY() + 1.4, soldier.getZ(), 2, 0.2, 0.2, 0.2, 0.02);
                     return;
                 }
