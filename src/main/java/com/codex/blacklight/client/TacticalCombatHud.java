@@ -24,7 +24,15 @@ public final class TacticalCombatHud {
 
     private TacticalCombatHud() {}
 
-    private record Chip(String text, int color) {}
+    private record Chip(String keyCap, String action, String text, int color, boolean alertChip) {}
+
+    /** Compact label used only when a 2-row strip still overflows narrow viewports (e.g. 7 EN chips at 640x360). */
+    public static String compactChipText(String keyCap, String action, boolean alertChip) {
+        if (alertChip) return "⇧!";
+        int max = action.chars().anyMatch(ch -> ch > 127) ? 2 : 3;
+        String clipped = action.length() > max ? action.substring(0, max) : action;
+        return keyCap + "·" + clipped;
+    }
 
     /** Pure chip row-packing helper so narrow viewports wrap overflow chips onto row 2 instead of silently dropping them. */
     public static RowSplit packChips(int[] chipWidths, int badgeW, int innerMax, int preferredSplitIndex) {
@@ -131,7 +139,7 @@ public final class TacticalCombatHud {
             officerChips.add(makeChip(key(ClientSwarmCommands.ARMY), Component.translatable("hud.blacklight.tac_army").getString(), 0xFFF0C778));
             officerChips.add(makeChip(key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_atlas").getString(), 0xFF8BE0E6));
             if (inCrisis && hasAlert) {
-                officerChips.add(makeChip("⇧" + key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_alert").getString(), 0xFFFF8F7A));
+                officerChips.add(makeAlertChip("⇧" + key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_alert").getString(), 0xFFFF8F7A));
             }
         } else if (!hasSwarm && inCrisis) {
             swarmChips.add(makeChip(key(ClientSwarmCommands.ATLAS), Component.translatable("hud.blacklight.tac_atlas").getString(), 0xFF8BE0E6));
@@ -147,6 +155,15 @@ public final class TacticalCombatHud {
         for (int i = 0; i < combined.size(); i++) widths[i] = font.width(combined.get(i).text()) + 3;
         int innerMax = Math.max(24, availWidth - pad);
         var split = packChips(widths, badgeW, innerMax, hasSwarm && officer ? swarmChips.size() : 0);
+        if (split.row1Width() > innerMax || split.row2Width() > innerMax) {
+            for (int i = 0; i < combined.size(); i++) {
+                var c = combined.get(i);
+                String compact = compactChipText(c.keyCap(), c.action(), c.alertChip());
+                combined.set(i, new Chip(c.keyCap(), c.action(), compact, c.color(), c.alertChip()));
+                widths[i] = font.width(compact) + 3;
+            }
+            split = packChips(widths, badgeW, innerMax, hasSwarm && officer ? swarmChips.size() : 0);
+        }
         boolean twoRow = split.twoRow();
 
         var row1 = combined.subList(0, split.row1Count());
@@ -185,7 +202,11 @@ public final class TacticalCombatHud {
     }
 
     private static Chip makeChip(String keyCap, String action, int color) {
-        return new Chip("[" + keyCap + "]" + action, color);
+        return new Chip(keyCap, action, "[" + keyCap + "]" + action, color, false);
+    }
+
+    private static Chip makeAlertChip(String keyCap, String action, int color) {
+        return new Chip(keyCap, action, "[" + keyCap + "]" + action, color, true);
     }
 
     private static String key(net.minecraft.client.KeyMapping mapping) {

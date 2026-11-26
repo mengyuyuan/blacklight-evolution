@@ -84,6 +84,8 @@ final class SwarmFieldOverlay {
         try {
             var occupied = new ArrayList<ScreenRectangle>();
             var clusters = new ArrayList<Cluster>();
+            int clusterR = clusterRadiusPx(members.size());
+            int clusterDistSq = clusterR * clusterR;
             for (var member : members) {
                 var point = points.get(member.entityId());
                 if (point == null || !point.onScreen() || member.group() < 1 || member.group() > 4) continue;
@@ -96,7 +98,7 @@ final class SwarmFieldOverlay {
                 drawUnitRoute(g, member, x, y, chosen, viewport);
                 occupied.add(body);
                 Cluster nearest = null;
-                int distance = 12 * 12;
+                int distance = clusterDistSq;
                 for (var cluster : clusters) {
                     int dx = x - cluster.x(), dy = y - cluster.y();
                     int next = dx * dx + dy * dy;
@@ -178,16 +180,34 @@ final class SwarmFieldOverlay {
         return new ScreenRectangle(left - 1, top - 1, right - left + 3, bottom - top + 3);
     }
 
+    static int clusterRadiusPx(int memberCount) {
+        return memberCount > 24 ? 24 : memberCount > 12 ? 18 : 12;
+    }
+
+    static float distanceFade(double blocks, boolean chosen) {
+        if (chosen || blocks <= 36.0) return 1.0F;
+        if (blocks >= 88.0) return 0.0F;
+        return (float) ((88.0 - blocks) / 52.0);
+    }
+
+    static int applyAlpha(int argb, float factor) {
+        int a = Math.clamp(Math.round(((argb >>> 24) & 0xFF) * factor), 0, 255);
+        return (a << 24) | (argb & 0x00FFFFFF);
+    }
+
     private void drawUnitRoute(GuiGraphics g, Member member, int sx, int sy, boolean chosen, ScreenRectangle viewport) {
         if (lastEye == null || member.destination() == null) return;
         var dest = member.destination().getBottomCenter();
+        float fade = distanceFade(lastEye.distanceTo(dest), chosen);
+        if (fade < 0.15F) return;
         var end = WorldHudProjection.project(lastView, lastProjection, lastEye.x, lastEye.y, lastEye.z,
                 dest.x, dest.y, dest.z, screenWidth, screenHeight);
         if (!end.onScreen()) return;
         int ex = Math.round(end.x()), ey = Math.round(end.y());
         double dist = Math.hypot(ex - sx, ey - sy);
         if (dist < 10) return;
-        int color = chosen ? (0xAA000000 | SELECTED) : (0x66000000 | SwarmHudVisuals.groupColor(member.group()) & 0x00FFFFFF);
+        int baseColor = chosen ? (0xAA000000 | SELECTED) : (0x66000000 | SwarmHudVisuals.groupColor(member.group()) & 0x00FFFFFF);
+        int color = applyAlpha(baseColor, fade);
         int steps = Math.clamp((int) (dist / 7), 2, 24);
         for (int s = 1; s < steps; s++) {
             int px = sx + (ex - sx) * s / steps;
@@ -219,7 +239,10 @@ final class SwarmFieldOverlay {
         boolean commander = unit instanceof com.codex.blacklight.entity.ChoirMind choir && choir.arbiter()
                 || unit instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved();
         if (!commander) return;
-        drawWorldRing(g, unit.getPosition(partialTick), 16.0, 16, chosen ? 0xBBFFD18B : 0x77E85D60, viewport);
+        var pos = unit.getPosition(partialTick);
+        float fade = distanceFade(lastEye.distanceTo(pos), chosen);
+        if (fade < 0.15F) return;
+        drawWorldRing(g, pos, 16.0, 16, applyAlpha(chosen ? 0xBBFFD18B : 0x77E85D60, fade), viewport);
     }
 
     private void drawDelegatedGarrisonOverlay(GuiGraphics g, Member member, net.minecraft.world.entity.Entity unit,
@@ -227,8 +250,9 @@ final class SwarmFieldOverlay {
         var anchorPos = member.anchor();
         if (anchorPos == null) return;
         var anchorCenter = anchorPos.getBottomCenter();
-        int ringColor = delegationRingColor(chosen, member.paused());
-        int postColor = member.paused() ? 0xAA9BA8A2 : 0xEEFFE08A;
+        float fade = Math.max(0.35F, distanceFade(lastEye.distanceTo(anchorCenter), chosen));
+        int ringColor = applyAlpha(delegationRingColor(chosen, member.paused()), fade);
+        int postColor = applyAlpha(member.paused() ? 0xAA9BA8A2 : 0xEEFFE08A, fade);
         drawWorldRing(g, anchorCenter, SwarmDelegation.DEFAULT_LEASH, 24, ringColor, viewport);
 
         // Draw four cardinal street/junction outpost pips around the garrison anchor.

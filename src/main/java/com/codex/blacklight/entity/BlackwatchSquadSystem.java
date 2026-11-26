@@ -187,8 +187,9 @@ public final class BlackwatchSquadSystem {
         var level = (ServerLevel) soldier.level();
         var leader = level.getEntity(group.squad.leader());
         if (!(leader instanceof MilitarySoldier captain)) return;
-        if (soldier.distanceToSqr(Vec3.atBottomCenterOf(group.home)) > 16 * 16) {
-            navigate(soldier, Vec3.atBottomCenterOf(group.home), .85); return;
+        var home = com.codex.blacklight.city.MilitaryHomeSystem.territory(soldier, () -> Vec3.atBottomCenterOf(group.home));
+        if (soldier.distanceToSqr(home) > 16 * 16) {
+            navigate(soldier, home, .85); return;
         }
         if (captain == soldier) {
             long now = level.getGameTime();
@@ -199,7 +200,7 @@ public final class BlackwatchSquadSystem {
                 for (int attempt = 0; attempt < 8; attempt++) {
                     int x = soldier.getRandom().nextInt(25) - 12, z = soldier.getRandom().nextInt(25) - 12;
                     if (x * x + z * z > 12 * 12 || x * x + z * z < 4) continue;
-                    var point = standing(soldier, Vec3.atBottomCenterOf(group.home.offset(x, 0, z)));
+                    var point = standing(soldier, home.add(x, 0, z));
                     if (point == null) continue;
                     group.patrol = point; break;
                 }
@@ -228,7 +229,7 @@ public final class BlackwatchSquadSystem {
         }
         var group = group(soldier);
         int slot = group.squad.members().indexOf(soldier.getUUID());
-        var home=Vec3.atBottomCenterOf(group.home);
+        var home=com.codex.blacklight.city.MilitaryHomeSystem.territory(soldier,()->Vec3.atBottomCenterOf(group.home));
         var delta=target.position().subtract(home).multiply(1,0,1);var facing=delta.lengthSqr()<1?new Vec3(0,0,1):delta.normalize();
         var side=new Vec3(facing.z,0,-facing.x);
         var point=home.add(facing.scale(Math.clamp(delta.length()-14,-5,12)-slot/4*3))

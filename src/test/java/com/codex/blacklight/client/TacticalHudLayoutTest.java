@@ -124,6 +124,33 @@ final class TacticalHudLayoutTest {
         assertTrue(wideCombined.twoRow());
         assertEquals(4, wideCombined.row1Count(), "wide combined HUD should keep semantic swarm/officer split");
         assertTrue(wideCombined.row1Width() <= 286 && wideCombined.row2Width() <= 286);
+
+        // Extreme 7-chip EN concurrency at 1280x720@2x (innerMax=176): compactChipText shrinks all 7 chips to fit both rows with zero drops.
+        String[][] sevenEn = {{"G", "Focus", "0"}, {"R", "Recall", "0"}, {"Tab", "Squad", "0"},
+                {";", "Hive", "0"}, {"[", "HQ", "0"}, {"]", "Atlas", "0"}, {"⇧]", "Alert", "1"}};
+        int[] compactWidths = new int[sevenEn.length];
+        for (int i = 0; i < sevenEn.length; i++) {
+            String compact = TacticalCombatHud.compactChipText(sevenEn[i][0], sevenEn[i][1], "1".equals(sevenEn[i][2]));
+            assertFalse(compact.isEmpty());
+            compactWidths[i] = compact.length() * 6 + 3; // conservative upper bound for default MC font (~5-6px/glyph)
+        }
+        var sevenPacked = TacticalCombatHud.packChips(compactWidths, 36, 176, 4);
+        assertTrue(sevenPacked.twoRow());
+        assertTrue(sevenPacked.row1Width() <= 176, "compact row 1 must fit inside 176px interior: " + sevenPacked.row1Width());
+        assertTrue(sevenPacked.row2Width() <= 176, "compact row 2 must fit inside 176px interior: " + sevenPacked.row2Width());
+        assertEquals("⇧!", TacticalCombatHud.compactChipText("⇧]", "Alert", true));
+    }
+
+    @Test
+    void swarmOverlayScalesClusterRadiusAndDistanceFadeCleanly() {
+        assertEquals(12, SwarmFieldOverlay.clusterRadiusPx(8));
+        assertEquals(18, SwarmFieldOverlay.clusterRadiusPx(16));
+        assertEquals(24, SwarmFieldOverlay.clusterRadiusPx(32));
+        assertEquals(1.0F, SwarmFieldOverlay.distanceFade(20.0, false));
+        assertEquals(1.0F, SwarmFieldOverlay.distanceFade(95.0, true));
+        assertTrue(SwarmFieldOverlay.distanceFade(62.0, false) > 0.2F && SwarmFieldOverlay.distanceFade(62.0, false) < 0.8F);
+        assertEquals(0.0F, SwarmFieldOverlay.distanceFade(95.0, false));
+        assertEquals(0x80AABBCC, SwarmFieldOverlay.applyAlpha(0xFFAABBCC, 0.5F));
     }
 
     @Test

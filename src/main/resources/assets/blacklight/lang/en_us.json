@@ -2783,5 +2783,6 @@
   "screen.blacklight.swarm.reserve.supply_low_rations": "Low rations (offensives held)",
   "screen.blacklight.swarm.reserve.supply_low_ammo": "Low ammo (offensives held)",
   "screen.blacklight.swarm.reserve.supply_critical_both": "Critical rations & ammo",
-  "crisis.blacklight.theater_posture": "Theater posture [%1$s @ %2$s] · Strategy: %3$s · Supply: %4$s · Strained posts: %5$s"
+  "crisis.blacklight.theater_posture": "Theater posture [%1$s @ %2$s] · Strategy: %3$s · Supply: %4$s · Strained posts: %5$s",
+  "crisis.blacklight.engineering_harbor": "Engineering & Harbor · Barricades: %1$s (%2$s active) · CVN-78 intact: %3$s/4 · DDG-79 intact: %4$s/4"
 }

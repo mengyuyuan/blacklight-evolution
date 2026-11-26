@@ -2783,5 +2783,6 @@
   "screen.blacklight.swarm.reserve.supply_low_rations": "缺粮（暂缓反攻）",
   "screen.blacklight.swarm.reserve.supply_low_ammo": "缺弹（暂缓反攻）",
   "screen.blacklight.swarm.reserve.supply_critical_both": "粮弹双缺（危急）",
-  "crisis.blacklight.theater_posture": "战区态势 [%1$s @ %2$s] · 策略：%3$s · 补给：%4$s · 吃紧驻地：%5$s 处"
+  "crisis.blacklight.theater_posture": "战区态势 [%1$s @ %2$s] · 策略：%3$s · 补给：%4$s · 吃紧驻地：%5$s 处",
+  "crisis.blacklight.engineering_harbor": "工兵与港口损管 · 已筑掩体：%1$s（施工中 %2$s 处）· 福特级完好舱段：%3$s/4 · 伯克级完好舱段：%4$s/4"
 }

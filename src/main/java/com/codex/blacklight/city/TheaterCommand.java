@@ -413,23 +413,34 @@ final class TheaterCommand {
         return new TheaterView(rows,d.survey.view(l,p,office),d.civil.view(d,office),d.trails.view(p,office),d.outside.view(l,d,office),wings,stations,d.households.view(d,office));
     }
     static void reportTheaterPosture(ServerPlayer viewer){
-        var d=MilitaryCampaignData.get(viewer.serverLevel());
+        var level=viewer.serverLevel();
+        var d=MilitaryCampaignData.get(level);
         DistrictCampaign.Post nearest=null;TheaterArmy.Front nearestFront=null;double bestDist=Double.MAX_VALUE;
-        int strained=0;
+        int strained=0,builtTotal=0,activeWorks=0;
         for(var station:d.posts().toList()){
             var army=d.theaters.get(station.watch);
             var front=army==null?null:army.fronts.get(station.id);
             if(front==null)continue;
             if(!"HEALTHY".equals(TheaterStrategyPlanner.normalizeSupply(front.supplyState)))strained++;
+            builtTotal+=Math.max(0,front.built);
+            if(front.workState==DistrictEngineers.FETCH||front.workState==DistrictEngineers.BUILD)activeWorks++;
             double dist=station.box.distSqr(viewer.blockPosition());
             if(dist<bestDist){bestDist=dist;nearest=station;nearestFront=front;}
         }
-        if(nearest==null||nearestFront==null)return;
-        String stratKey="screen.blacklight.swarm.reserve.strategy_"+TheaterStrategyPlanner.normalizePriority(nearestFront.strategy).toLowerCase(Locale.ROOT);
-        String supKey="screen.blacklight.swarm.reserve.supply_"+TheaterStrategyPlanner.normalizeSupply(nearestFront.supplyState).toLowerCase(Locale.ROOT);
-        viewer.sendSystemMessage(Component.translatable("crisis.blacklight.theater_posture",
-                nearest.watch?"BW":"ARMY",nearest.box.toShortString(),
-                Component.translatable(stratKey),Component.translatable(supKey),strained));
+        if(nearest!=null&&nearestFront!=null){
+            String stratKey="screen.blacklight.swarm.reserve.strategy_"+TheaterStrategyPlanner.normalizePriority(nearestFront.strategy).toLowerCase(Locale.ROOT);
+            String supKey="screen.blacklight.swarm.reserve.supply_"+TheaterStrategyPlanner.normalizeSupply(nearestFront.supplyState).toLowerCase(Locale.ROOT);
+            viewer.sendSystemMessage(Component.translatable("crisis.blacklight.theater_posture",
+                    nearest.watch?"BW":"ARMY",nearest.box.toShortString(),
+                    Component.translatable(stratKey),Component.translatable(supKey),strained));
+        }
+        var cond=HarborCondition.get(level);
+        int cvnOk=0,ddgOk=0;
+        for(int s=0;s<4;s++){if(cond.sectionState(0,s)<2)cvnOk++;if(cond.sectionState(1,s)<2)ddgOk++;}
+        viewer.sendSystemMessage(Component.translatable("crisis.blacklight.engineering_harbor",
+                builtTotal,activeWorks,
+                HarborCondition.unavailable(level,false)?0:cvnOk,
+                HarborCondition.unavailable(level,true)?0:ddgOk));
     }
     static void release(MilitaryCampaignData data,DistrictCampaign.Post p){
         data.civil.retire(p.id);

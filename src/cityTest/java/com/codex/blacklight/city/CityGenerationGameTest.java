@@ -46,9 +46,9 @@ public class CityGenerationGameTest {
         CityPregenerator.resume(level);
         h.onEachTick(()->{
             // GameTestServer.waitUntilNextTick runs without the normal 50 ms wait.
-            // Pace this isolated async-I/O test so 1200 production ticks still
-            // give chunk workers the real game's 60 seconds, not a few moments.
-            java.util.concurrent.locks.LockSupport.parkNanos(50_000_000L);
+            // Pace this isolated async-I/O test below CityPregenerator's 35 ms average-tick
+            // throttle so chunk workers finish without triggering overload deferral.
+            java.util.concurrent.locks.LockSupport.parkNanos(15_000_000L);
             CityPregenerator.tick(level);
             h.assertTrue(data.failure.isEmpty(),"pregen failed: "+data.failure);
             if(data.cursor==49&&!data.running){
