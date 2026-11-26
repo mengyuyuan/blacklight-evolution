@@ -69,7 +69,7 @@ public final class CitySpawnAuditGameTest {
     });}
     @GameTest(template="wall_test",timeoutTicks=400,batch="spawn_join_veto")
     public static void aRealJoinVetoCannotTurnARejectedCityCohortIntoASuccess(GameTestHelper h){var f=new Fixture(h);f.run(()->{
-        int before=f.count();Consumer<EntityJoinLevelEvent> veto=e->{if(e.getLevel()==f.level&&(e.getEntity() instanceof net.minecraft.world.entity.npc.Villager||e.getEntity() instanceof com.codex.blacklight.entity.CityResident))e.setCanceled(true);};NeoForge.EVENT_BUS.addListener(veto);
+        int before=f.count();Consumer<EntityJoinLevelEvent> veto=e->{if(e.getLevel()==f.level&&(e.getEntity() instanceof net.minecraft.world.entity.npc.Villager||e.getEntity() instanceof CityResident))e.setCanceled(true);};NeoForge.EVENT_BUS.addListener(veto);
         try{h.assertTrue(CitySystem.populateDistrict(f.level,f.center,DistrictThreat.Zone.GREEN)==0&&f.count()==before,"actual third-party join cancellation produces no bodies and no successful cohort");}finally{NeoForge.EVENT_BUS.unregister(veto);}
     });}
     @GameTest(template="wall_test",timeoutTicks=400,batch="spawn_unloaded")

@@ -434,13 +434,26 @@ final class TheaterCommand {
                     nearest.watch?"BW":"ARMY",nearest.box.toShortString(),
                     Component.translatable(stratKey),Component.translatable(supKey),strained));
         }
-        var cond=HarborCondition.get(level);
-        int cvnOk=0,ddgOk=0;
-        for(int s=0;s<4;s++){if(cond.sectionState(0,s)<2)cvnOk++;if(cond.sectionState(1,s)<2)ddgOk++;}
+        var harborLevel=level.dimension()==CityTravel.CITY?level:level.getServer().getLevel(CityTravel.CITY);
+        String cvn="?",ddg="?";
+        if(harborLevel!=null&&CitySystem.futian(harborLevel)){
+            var cond=HarborCondition.get(harborLevel);
+            cvn=formatShipHull(harborLevel,cond,0);
+            ddg=formatShipHull(harborLevel,cond,1);
+        }
         viewer.sendSystemMessage(Component.translatable("crisis.blacklight.engineering_harbor",
-                builtTotal,activeWorks,
-                HarborCondition.unavailable(level,false)?0:cvnOk,
-                HarborCondition.unavailable(level,true)?0:ddgOk));
+                builtTotal,activeWorks,cvn,ddg));
+    }
+    private static String formatShipHull(ServerLevel harborLevel,HarborCondition cond,int ship){
+        if(cond.surveyedAt(ship)<0)return "?";
+        if(HarborCondition.unavailable(harborLevel,ship==1))return "0/4";
+        int ok=0,seen=0;
+        for(int s=0;s<4;s++){
+            int st=cond.sectionState(ship,s);
+            if(st>0)seen++;
+            if(st==1)ok++;
+        }
+        return seen==0?"?":ok+"/"+seen;
     }
     static void release(MilitaryCampaignData data,DistrictCampaign.Post p){
         data.civil.retire(p.id);

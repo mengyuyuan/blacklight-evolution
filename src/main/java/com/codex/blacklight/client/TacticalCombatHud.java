@@ -29,9 +29,11 @@ public final class TacticalCombatHud {
     /** Compact label used only when a 2-row strip still overflows narrow viewports (e.g. 7 EN chips at 640x360). */
     public static String compactChipText(String keyCap, String action, boolean alertChip) {
         if (alertChip) return "⇧!";
-        int max = action.chars().anyMatch(ch -> ch > 127) ? 2 : 3;
-        String clipped = action.length() > max ? action.substring(0, max) : action;
-        return keyCap + "·" + clipped;
+        String safeKey = keyCap == null ? "" : keyCap;
+        String safeAction = action == null ? "" : action;
+        int max = safeAction.chars().anyMatch(ch -> ch > 127) ? 2 : 3;
+        String clipped = safeAction.length() > max ? safeAction.substring(0, max) : safeAction;
+        return safeKey + "·" + clipped;
     }
 
     /** Pure chip row-packing helper so narrow viewports wrap overflow chips onto row 2 instead of silently dropping them. */

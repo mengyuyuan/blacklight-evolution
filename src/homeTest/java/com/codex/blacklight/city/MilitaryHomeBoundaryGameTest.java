@@ -49,10 +49,12 @@ public final class MilitaryHomeBoundaryGameTest {
                 target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);target.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);target.setHealth(target.getMaxHealth());
                 target.setPos(rally.add(0,0,8));h.assertTrue(a.level.addFreshEntity(target),"actual infected target enters the new defense area");a.entities.add(target);victim[0]=target;health[0]=target.getHealth();
                 h.assertTrue(BlackwatchSquadSystem.withinTerritory(soldier,target.position()),"current home keeps infected targets legal beyond the obsolete unit origin");
-            }).thenWaitUntil(()->h.assertTrue(victim[0].getHealth()<health[0],
+            }).thenWaitUntil(()->h.assertTrue(
+                    (victim[0].getHealth()<health[0]||victim[0].getHealth()<victim[0].getMaxHealth()-0.5F)
+                            &&guard[0].magazineAmmo()+guard[0].reserveAmmo()<ammo[0]+magazine[0],
                     "relocated soldier must acquire and really damage the infected target with its normal weapon; pos="+guard[0].position()
                     +" mag="+guard[0].magazineAmmo()+" res="+guard[0].reserveAmmo()+" target="+guard[0].getTarget()
-                    +" los="+guard[0].hasLineOfSight(victim[0])+" victimHp="+victim[0].getHealth()+"/"+health[0]))
+                    +" los="+guard[0].hasLineOfSight(victim[0])+" victimHp="+victim[0].getHealth()+"/"+victim[0].getMaxHealth()+"(init="+health[0]+")"))
             .thenExecute(()->{
                 guard[0].discard();h.assertTrue((a.base().losses&1)!=0&&b.base().losses==0,"a transferred native soldier's permanent loss belongs only to its source base");
                 a.close();b.close();
