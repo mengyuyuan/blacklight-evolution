@@ -95,6 +95,7 @@ public final class SiegeProbe {
                if(SurvivalJourney.ON){if(SurvivalJourney.tick(mc,directory)){finished=true;mc.stop();}return;}
                if(SandboxSoak.ON){if(SandboxSoak.client(mc,directory)){finished=true;mc.stop();}return;}
               if(Boolean.getBoolean("blacklight.commandUiReview")){if(CommandUiReview.tick(mc,directory)){finished=true;mc.stop();}return;}
+              if(Boolean.getBoolean("blacklight.visualReview")){if(VisualReviewProbe.tick(mc,directory)){finished=true;mc.stop();}return;}
               if(Boolean.getBoolean("blacklight.crisisReview")){if(CrisisReview.tick(mc,directory)){finished=true;mc.stop();}return;}
               if(Boolean.getBoolean("blacklight.ordnanceReview")){if(OrdnanceReview.tick(mc,directory)){finished=true;mc.stop();}return;}
               if(Boolean.getBoolean("blacklight.gearReview")){if(GearReview.tick(mc,directory)){finished=true;mc.stop();}return;}
