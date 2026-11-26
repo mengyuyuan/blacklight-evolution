@@ -190,8 +190,11 @@ public final class StrategicHordeSystem {
             int updated=0;
             var specific=h.ordered(target);
             if(specific!=null){
-                if(!specific.stationed&&specific.rally==null){specific.mandate=doc;updated++;}
-                if(specific!=h&&h.operation==null&&!h.stationed&&h.rally==null){h.mandate=doc;}
+                if(!specific.stationed&&specific.rally==null){
+                    specific.mandate=doc;
+                    updated++;
+                    if(specific!=h&&h.operation==null&&!h.stationed&&h.rally==null){h.mandate=doc;}
+                }
             }else{
                 if(!h.stationed&&h.rally==null){h.mandate=doc;updated++;}
                 for(var w:h.wings())if(w!=h&&w.operation!=null&&!w.stationed&&w.rally==null){w.mandate=doc;updated++;}
