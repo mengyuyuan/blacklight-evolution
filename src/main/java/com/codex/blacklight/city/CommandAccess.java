@@ -41,16 +41,20 @@ public final class CommandAccess {
             return report.side()==(watch?2:1)&&(sector(data,report.from())||sector(data,report.to()));
         }
     }
-    static Office fromIdentity(MilitaryCampaignData data,DisguiseIdentity identity){
-        if(!postedOfficer(identity))return null;
-        boolean watch=identity.family().equals(MilitaryFaction.BLACKWATCH.id());
-        if(!watch&&!identity.family().equals(MilitaryFaction.MILITARY.id()))return null;
-        var army=data.theaters.get(watch);var tag=identity.appearance().getCompound("Posting");
+    static Office fromPosting(MilitaryCampaignData data,net.minecraft.nbt.CompoundTag tag,boolean watch){
+        if(data==null||tag==null||!tag.hasUUID("army")||!tag.contains("grade",3)||!tag.contains("leaf",3))return null;
+        var army=data.theaters.get(watch);
         int grade=tag.getInt("grade"),leaf=tag.getInt("leaf");
         if(army==null||!army.id.equals(tag.getUUID("army"))||grade<0
                 ||grade>=TheaterArmy.Grade.values().length||leaf<0||leaf>=army.postingLeaves())return null;
         var appointment=new Office(army,TheaterArmy.Grade.values()[grade],leaf,watch);
         return data.posts().anyMatch(appointment::commands)?appointment:null;
+    }
+    static Office fromIdentity(MilitaryCampaignData data,DisguiseIdentity identity){
+        if(!postedOfficer(identity))return null;
+        boolean watch=identity.family().equals(MilitaryFaction.BLACKWATCH.id());
+        if(!watch&&!identity.family().equals(MilitaryFaction.MILITARY.id()))return null;
+        return fromPosting(data,identity.appearance().getCompound("Posting"),watch);
     }
     static Office current(ServerPlayer player){
         if(!wearingOfficer(player)||!DisguiseSystem.acceptedIdentity(player)||!commandEnabled(player.serverLevel()))return null;

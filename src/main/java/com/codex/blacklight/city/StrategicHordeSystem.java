@@ -198,18 +198,7 @@ public final class StrategicHordeSystem {
         if(action==Action.HORDE_DOCTRINE_OVERWHELM||action==Action.HORDE_DOCTRINE_STARVE||action==Action.HORDE_DOCTRINE_CONSOLIDATE){
             if(h==null)return 0;
             String doc=action==Action.HORDE_DOCTRINE_OVERWHELM?"overwhelm":action==Action.HORDE_DOCTRINE_STARVE?"starve":"consolidate";
-            int updated=0;
-            var specific=h.ordered(target);
-            if(specific!=null){
-                if(!specific.stationed&&specific.rally==null){
-                    specific.mandate=doc;
-                    updated++;
-                    if(specific!=h&&h.operation==null&&!h.stationed&&h.rally==null){h.mandate=doc;}
-                }
-            }else{
-                if(!h.stationed&&h.rally==null){h.mandate=doc;updated++;}
-                for(var w:h.wings())if(w!=h&&w.operation!=null&&!w.stationed&&w.rally==null){w.mandate=doc;updated++;}
-            }
+            int updated=applyDoctrine(h,target,doc);
             if(updated>0)data.setDirty();
             return updated;
         }
@@ -306,6 +295,30 @@ public final class StrategicHordeSystem {
         return wing.marching + wing.field.size();
     }
 
+    /** Strictly distinguish single-wing (target!=null found), stale/invalid target (target!=null missing -> 0), and explicit all-army (target==null). */
+    static int applyDoctrine(StrategicHorde root, UUID target, String doc) {
+        if (root == null || doc == null || doc.isBlank()) return 0;
+        if (target != null) {
+            var specific = root.ordered(target);
+            if (specific == null) return 0;
+            if (specific.stationed || specific.rally != null) return 0;
+            specific.mandate = doc;
+            return 1;
+        }
+        int updated = 0;
+        if (!root.stationed && root.rally == null) {
+            root.mandate = doc;
+            updated++;
+        }
+        for (var w : root.wings()) {
+            if (w != root && w.operation != null && !w.stationed && w.rally == null) {
+                w.mandate = doc;
+                updated++;
+            }
+        }
+        return updated;
+    }
+
     static BlockPos destination(MilitaryCampaignData data,StrategicHorde h){
         if(h.rally!=null)return h.rally;
         var post=DistrictOperations.post(data,h.operation);if(post!=null)return post.box;
@@ -320,7 +333,7 @@ public final class StrategicHordeSystem {
             var from=wing.departure==null?dest:wing.departure;
             double progress=wing.travelAtDeparture==0?1:1-wing.travel/(double)wing.travelAtDeparture;
             var at=BlockPos.containing(from.getCenter().lerp(dest.getCenter(),progress));
-            result.add(new CityFrontView.Force(wing.operation,from,at,dest,wing.marching+wing.field.size(),wing.rally!=null||wing.stationed));
+            result.add(new CityFrontView.Force(wing.operation,from,at,dest,wing.marching+wing.field.size(),wing.rally!=null||wing.stationed,wing.mandate));
         }
         return result;
     }
@@ -328,11 +341,11 @@ public final class StrategicHordeSystem {
     static Horde snapshot(MilitaryCampaignData data, UUID owner) {
         var h = data.hordes.get(owner);
         if (h == null) return new Horde(0, 0, 0, 0, 0, null, null, null,
-                MilitaryCampaignConfig.STRATEGIC_BATTLEFIELD_LIMIT.get(), -1, 0);
+                MilitaryCampaignConfig.STRATEGIC_BATTLEFIELD_LIMIT.get(), -1, 0, "march");
         var wings=h.wings();var lead=wings.stream().filter(w->w.operation!=null).findFirst().orElse(h);
         return new Horde(h.ready, wings.stream().mapToInt(w->w.marching).sum(), h.wounded, wings.stream().mapToInt(w->w.field.size()).sum(), h.losses, h.hatch, lead.operation,
                 destination(data,lead), MilitaryCampaignConfig.STRATEGIC_BATTLEFIELD_LIMIT.get(),
-                h.lastRetreat, h.lastBattleLoss);
+                h.lastRetreat, h.lastBattleLoss, lead.mandate);
     }
 
     private static boolean provision(StrategicHorde h, ColonyNutrients.Mouth mouth) {

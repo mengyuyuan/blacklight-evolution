@@ -119,6 +119,7 @@ public final class MilitaryCampaignData extends SavedData {
         var d=new MilitaryCampaignData();
         d.survey.load(tag.getList("urbanSurvey",Tag.TAG_COMPOUND));
         d.survey.loadSites(tag.getCompound("observedPosts"));
+        d.survey.loadTempSites(tag.getCompound("officerIntelSites"));
         d.civil.load(tag.getList("civilPolicies",Tag.TAG_COMPOUND));
         d.evacuees.load(tag.getCompound("evacuationRoll"));
         d.households.load(tag.getCompound("cityHouseholds"));
@@ -228,6 +229,8 @@ public final class MilitaryCampaignData extends SavedData {
         var retired=new ListTag();retiredPosts.values().forEach(p->retired.add(p.copy()));tag.put("retiredPosts",retired);
         tag.put("urbanSurvey",survey.save());
         tag.put("observedPosts",survey.saveSites());
+        var officerIntel=survey.saveTempSites();
+        if(!officerIntel.isEmpty())tag.put("officerIntelSites",officerIntel);
         tag.put("civilPolicies",civil.save());
         tag.put("evacuationRoll",evacuees.save());
         tag.put("cityHouseholds",households.save());

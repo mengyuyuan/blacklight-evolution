@@ -2,32 +2,87 @@ package com.codex.blacklight.client;
 
 import com.codex.blacklight.config.BattlefieldVisualConfig;
 import com.codex.blacklight.network.TheaterSkylinePayload;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import net.minecraft.client.Minecraft;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 /**
  * Low-frequency distance-delayed muffled spatial battlefield soundscape (artillery rumbles,
  * distant city clashes, eerie red-zone ambience). Zero cost when toggled OFF or muted.
+ * Projects directional emitters safely inside Minecraft's 16-block attenuation sphere (~6.7m)
+ * while preserving distance-scaled loudness and realistic propagation delay.
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class DistantBattleAudio {
+    public static final double PROXY_HORIZ_DIST = 6.5;
+    public static final double PROXY_VERT_OFFSET = 1.5;
+    public static final double MIN_BATTLE_DIST = 70.0;
+    public static final double MAX_BATTLE_DIST = 900.0;
+    public static final double SOUND_BLOCKS_PER_TICK = 24.0;
+
+    public record SpatialCue(double x, double y, double z, double emitterDist, float volume, int delayTicks) {}
+    private record PendingCue(long playAtTick, double x, double y, double z, boolean artillery, float volume, float pitch) {}
+
     private static int cooldownTicks;
+    private static final Deque<PendingCue> PENDING = new ArrayDeque<>();
+    private static Object lastWorld;
 
     private DistantBattleAudio() {}
+
+    /** Pure directional audio projector: keeps emitter strictly < 16m for OpenAL audibility while preserving stereo direction, distance attenuation, and acoustic delay. */
+    public static SpatialCue computeSpatialCue(double playerX, double playerY, double playerZ,
+                                               double spotX, double spotZ, float volScale) {
+        double dx = spotX - playerX;
+        double dz = spotZ - playerZ;
+        double dist = Math.hypot(dx, dz);
+        double len = Math.max(1.0, dist);
+        double sx = playerX + (dx / len) * PROXY_HORIZ_DIST;
+        double sy = playerY + PROXY_VERT_OFFSET;
+        double sz = playerZ + (dz / len) * PROXY_HORIZ_DIST;
+        double emitterDist = Math.sqrt((sx - playerX) * (sx - playerX)
+                + (sy - playerY) * (sy - playerY) + (sz - playerZ) * (sz - playerZ));
+        float distAtten = (float) Math.clamp(1.0 - (dist - MIN_BATTLE_DIST) / 850.0, 0.14, 0.78);
+        float vol = Math.clamp(0.45F * distAtten * Math.clamp(volScale, 0.0F, 1.0F), 0.03F, 0.65F);
+        int delayTicks = Math.clamp((int) Math.round(dist / SOUND_BLOCKS_PER_TICK), 3, 38);
+        return new SpatialCue(sx, sy, sz, emitterDist, vol, delayTicks);
+    }
+
+    @SubscribeEvent
+    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        PENDING.clear();
+        cooldownTicks = 0;
+        lastWorld = null;
+    }
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || mc.isPaused()) return;
+        if (mc.level != lastWorld) {
+            PENDING.clear();
+            cooldownTicks = 0;
+            lastWorld = mc.level;
+        }
         if (!BattlefieldVisualConfig.distantAudioActive()) {
             cooldownTicks = 0;
+            PENDING.clear();
             return;
         }
+        long now = mc.level.getGameTime();
+        while (!PENDING.isEmpty() && PENDING.peekFirst().playAtTick() <= now) {
+            var cue = PENDING.removeFirst();
+            mc.level.playLocalSound(cue.x(), cue.y(), cue.z(),
+                    cue.artillery() ? SoundEvents.LIGHTNING_BOLT_THUNDER : SoundEvents.WARDEN_HEARTBEAT,
+                    SoundSource.AMBIENT, cue.volume(), cue.pitch(), false);
+        }
+
         var skyline = CityMassingData.skyline();
         if (skyline == null || skyline.hotspots().isEmpty()) return;
 
@@ -40,7 +95,7 @@ public final class DistantBattleAudio {
         double bestDist = Double.MAX_VALUE;
         for (var spot : skyline.hotspots()) {
             double dist = Math.hypot(spot.x() - mc.player.getX(), spot.z() - mc.player.getZ());
-            if (dist >= 70.0 && dist <= 900.0 && dist < bestDist) {
+            if (dist >= MIN_BATTLE_DIST && dist <= MAX_BATTLE_DIST && dist < bestDist) {
                 bestDist = dist;
                 chosen = spot;
             }
@@ -51,24 +106,17 @@ public final class DistantBattleAudio {
         }
 
         float volScale = BattlefieldVisualConfig.DISTANT_AUDIO_VOLUME.get().floatValue();
-        float distAtten = (float) Math.clamp(1.0 - (bestDist - 70.0) / 850.0, 0.12, 0.72);
-        float vol = Math.clamp(0.32F * distAtten * volScale, 0.02F, 0.45F);
-        // Project sound source 28 blocks along direction toward the distant district for stereo spatial cue
-        double dx = chosen.x() - mc.player.getX();
-        double dz = chosen.z() - mc.player.getZ();
-        double len = Math.max(1.0, Math.hypot(dx, dz));
-        double sx = mc.player.getX() + (dx / len) * 28.0;
-        double sy = mc.player.getY() + 8.0;
-        double sz = mc.player.getZ() + (dz / len) * 28.0;
-
-        if (chosen.kind() == TheaterSkylinePayload.HOTSPOT_ARTILLERY || chosen.kind() == TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE) {
-            mc.level.playLocalSound(sx, sy, sz, SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.AMBIENT,
-                    vol, 0.42F + mc.level.random.nextFloat() * 0.18F, true);
-            cooldownTicks = 90 + mc.level.random.nextInt(110);
-        } else {
-            mc.level.playLocalSound(sx, sy, sz, SoundEvents.WARDEN_HEARTBEAT, SoundSource.AMBIENT,
-                    vol * 0.7F, 0.55F + mc.level.random.nextFloat() * 0.15F, true);
-            cooldownTicks = 130 + mc.level.random.nextInt(120);
+        SpatialCue cue = computeSpatialCue(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
+                chosen.x(), chosen.z(), volScale);
+        boolean artillery = chosen.kind() == TheaterSkylinePayload.HOTSPOT_ARTILLERY
+                || chosen.kind() == TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE;
+        float vol = artillery ? cue.volume() : cue.volume() * 0.72F;
+        float pitch = artillery
+                ? (0.42F + mc.level.random.nextFloat() * 0.18F)
+                : (0.55F + mc.level.random.nextFloat() * 0.15F);
+        if (PENDING.size() < 8) {
+            PENDING.addLast(new PendingCue(now + cue.delayTicks(), cue.x(), cue.y(), cue.z(), artillery, vol, pitch));
         }
+        cooldownTicks = artillery ? (90 + mc.level.random.nextInt(110)) : (130 + mc.level.random.nextInt(120));
     }
 }

@@ -74,4 +74,37 @@ class CrowdLodPhase42Test {
         var balanced = BattlefieldVisualConfig.valuesFor(BattlefieldVisualConfig.QualityPreset.BALANCED);
         assertTrue(balanced.skylineWar() && balanced.crowdProxy() && balanced.farBillboard());
     }
+
+    @Test
+    void p2_06_losAngelesDoublePrecisionPreservesTorsoWidthAtThirteenMillionX() {
+        double laX = 13_129_400.0;
+        double laZ = 200.0;
+        var front = new CrowdProxySimulation.FrontSpec(laX, 64.0, laZ, 1.0, 0.0, 80, false, 42);
+        var agents = CrowdProxySimulation.buildProxiesForFronts(List.of(front), 20);
+        assertFalse(agents.isEmpty());
+        for (var a : agents) {
+            double camX = a.x - 80.0;
+            float torsoWidth = CrowdProxyRenderer.torsoWidthAtWorldX(a.x, camX);
+            assertEquals(0.44F, torsoWidth, 1e-4F,
+                    "Torso vertices at Los Angeles X=" + a.x + " must keep exact 0.44 separation");
+        }
+    }
+
+    @Test
+    void p2_07_largePositiveAndNegative32BitSeedsAnimateAcrossFrames() {
+        int[] extremeSeeds = { Integer.MAX_VALUE, Integer.MIN_VALUE, 0x7FFF1234, -1_234_567_890, 0x61C88647 };
+        for (int seed : extremeSeeds) {
+            float phase = CrowdProxySimulation.normalizedPhase(seed);
+            assertTrue(phase >= 0.0F && phase < net.minecraft.util.Mth.TWO_PI,
+                    "Normalized phase must be in [0, 2*PI) for seed=" + seed);
+            float prev = CrowdProxyRenderer.computeStride(0.0F, CrowdProxySimulation.Faction.INFECTED, seed);
+            int changes = 0;
+            for (int tick = 1; tick <= 12; tick++) {
+                float cur = CrowdProxyRenderer.computeStride(tick, CrowdProxySimulation.Faction.INFECTED, seed);
+                if (Math.abs(cur - prev) > 1e-3F) changes++;
+                prev = cur;
+            }
+            assertTrue(changes >= 10, "Stride must animate smoothly across consecutive frames for seed=" + seed + " (changes=" + changes + ")");
+        }
+    }
 }

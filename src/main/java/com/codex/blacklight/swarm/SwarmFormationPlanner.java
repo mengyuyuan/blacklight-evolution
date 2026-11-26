@@ -84,6 +84,17 @@ public final class SwarmFormationPlanner {
         return slots;
     }
 
+    /** Compute terrain-snapped world formation slots so client ghost preview matches server landing spots 1:1. */
+    public static List<Slot> previewSnappedSlots(Level level, BlockPos start, BlockPos end, int count) {
+        var raw = previewSlots(start, end, count);
+        if (level == null || raw.isEmpty()) return raw;
+        var out = new ArrayList<Slot>(raw.size());
+        for (var slot : raw) {
+            out.add(new Slot(snapToGround(level, slot.pos()), slot.row(), slot.col(), slot.totalRows()));
+        }
+        return out;
+    }
+
     /** Assign sorted units (front -> mid -> rear) to depth-layered formation slots. */
     public static Map<Integer, BlockPos> assignRanks(BlockPos start, BlockPos end, List<UnitSpec> specs) {
         if (specs == null || specs.isEmpty() || start == null) return Map.of();

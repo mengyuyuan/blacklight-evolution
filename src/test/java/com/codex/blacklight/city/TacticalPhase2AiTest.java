@@ -113,4 +113,71 @@ class TacticalPhase2AiTest {
         assertEquals(1, reloaded.posts.size());
         assertEquals(3, reloaded.posts.getFirst().pendingSiegeDrain, "Queued unloaded post starve drain must persist across save/load");
     }
+
+    @Test
+    void p2_02_officerIntelExpiresAt120SecondsAndStaysSeparateFromPermanentSurvey() {
+        var survey = new UrbanSurvey();
+        var player = java.util.UUID.randomUUID();
+        var permPost = java.util.UUID.randomUUID();
+        var tempPost = java.util.UUID.randomUUID();
+
+        survey.noteSite(player, permPost);
+        assertTrue(survey.noteTempSite(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS));
+        // Recording temp intel for an already-permanent site must be a no-op
+        assertFalse(survey.noteTempSite(player, permPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS));
+
+        assertTrue(survey.knowsPermanent(player, permPost));
+        assertFalse(survey.knowsPermanent(player, tempPost), "Officer intel must NEVER pollute permanent knownSites");
+        assertTrue(survey.knows(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS));
+        assertFalse(survey.knows(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS + 1L),
+                "Officer intel must expire strictly after 120 seconds (2400 ticks)");
+        assertTrue(survey.knows(player, permPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS + 10_000L),
+                "Permanent discoveries must remain known after temp expiry");
+
+        // NBT save/load keeps permanent and temporary sites in separate ledgers
+        var survey2 = new UrbanSurvey();
+        survey2.noteSite(player, permPost);
+        survey2.noteTempSite(player, tempPost, 5000L);
+        var loaded = new UrbanSurvey();
+        loaded.loadSites(survey2.saveSites());
+        loaded.loadTempSites(survey2.saveTempSites());
+        assertTrue(loaded.knowsPermanent(player, permPost));
+        assertFalse(loaded.knowsPermanent(player, tempPost));
+        assertTrue(loaded.knows(player, tempPost, 5000L));
+        assertFalse(loaded.knows(player, tempPost, 5001L));
+    }
+
+    @Test
+    void p2_03_infectedCommandTargetsActiveRescuerAndSupplyCrewWithHysteresis() {
+        var downedId = java.util.UUID.randomUUID();
+        var rescuerId = java.util.UUID.randomUUID();
+        var truckCrewId = java.util.UUID.randomUUID();
+        var plainId = java.util.UUID.randomUUID();
+
+        var candidates = java.util.List.of(
+                new EvolvedFieldCommand.TargetCandidate(downedId, true, false, false, false, false, 9.0),
+                new EvolvedFieldCommand.TargetCandidate(plainId, false, false, false, false, true, 16.0),
+                new EvolvedFieldCommand.TargetCandidate(rescuerId, false, true, false, false, false, 25.0),
+                new EvolvedFieldCommand.TargetCandidate(truckCrewId, false, false, true, false, false, 36.0)
+        );
+        // AMBUSH_RESCUE must prioritize the active rescuer, NOT the already-downed soldier
+        var ambushPick = EvolvedFieldCommand.chooseTarget(TacticalUtilityEvaluator.InfectedPosture.AMBUSH_RESCUE, candidates);
+        assertNotNull(ambushPick);
+        assertEquals(rescuerId, ambushPick.id(), "AMBUSH_RESCUE must target the active rescuer, not the downed body");
+
+        // FLANK_LOGISTICS must prioritize real supply truck crew over closer plain troopers
+        var flankPick = EvolvedFieldCommand.chooseTarget(TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS, candidates);
+        assertNotNull(flankPick);
+        assertEquals(truckCrewId, flankPick.id(), "FLANK_LOGISTICS must prioritize supply truck crew/escorts");
+
+        // Borderline case: without hysteresis AMBUSH_RESCUE (62) beats FLANK_LOGISTICS (56); with previous=FLANK_LOGISTICS hysteresis (+12 => 68) holds FLANK_LOGISTICS.
+        var withoutHysteresis = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
+                0.85F, 6, 4, true, true, false, false, false, null));
+        assertEquals(TacticalUtilityEvaluator.InfectedPosture.AMBUSH_RESCUE, withoutHysteresis.posture());
+        var sticky = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
+                0.85F, 6, 4, true, true, false, false, false,
+                TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS));
+        assertEquals(TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS, sticky.posture(),
+                "Passing previous posture must engage hysteresis");
+    }
 }

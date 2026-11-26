@@ -72,7 +72,15 @@ public final class ReconFireNet {
         var map = LEVELS.get(level);
         if (map == null) return false;
         var mark = map.get(targetId);
-        if (mark == null || mark.expiresAt() < level.getGameTime()) return false;
+        if (mark == null || mark.expiresAt() < level.getGameTime()) {
+            if (mark != null) map.remove(targetId);
+            return false;
+        }
+        var entity = level.getEntity(targetId);
+        if (!(entity instanceof LivingEntity living) || !living.isAlive() || living.isRemoved() || living.level() != level) {
+            map.remove(targetId);
+            return false;
+        }
         return mark.visibleTo(blackwatch);
     }
 
@@ -81,20 +89,43 @@ public final class ReconFireNet {
         var map = LEVELS.get(level);
         if (map == null || map.isEmpty()) return Optional.empty();
         long now = level.getGameTime();
-        prune(map, now);
         double r2 = radius * radius;
-        return map.values().stream()
-                .filter(m -> m.visibleTo(blackwatch)
-                        && m.lastPos().distToCenterSqr(origin) <= r2)
-                .max(Comparator.comparingInt(ContactMark::priority)
-                        .thenComparingLong(ContactMark::expiresAt));
+        ContactMark best = null;
+        double bestDistSq = Double.POSITIVE_INFINITY;
+        var it = map.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            var m = entry.getValue();
+            if (m.expiresAt() < now) {
+                it.remove();
+                continue;
+            }
+            var entity = level.getEntity(m.targetId());
+            if (!(entity instanceof LivingEntity living) || !living.isAlive() || living.isRemoved() || living.level() != level) {
+                it.remove();
+                continue;
+            }
+            if (!m.visibleTo(blackwatch)) continue;
+            double d2 = living.position().distanceToSqr(origin);
+            if (d2 > r2) continue;
+            var refreshed = new ContactMark(m.targetId(), living.blockPosition(), m.priority(), m.expiresAt(), m.factionMask(), m.reporterId());
+            if (best == null
+                    || refreshed.priority() > best.priority()
+                    || (refreshed.priority() == best.priority()
+                        && (refreshed.expiresAt() > best.expiresAt()
+                            || (refreshed.expiresAt() == best.expiresAt() && d2 < bestDistSq)))) {
+                best = refreshed;
+                bestDistSq = d2;
+            }
+        }
+        return Optional.ofNullable(best);
     }
 
     public static LivingEntity resolveHighestPriority(ServerLevel level, Vec3 origin, double radius, boolean blackwatch) {
         var mark = highestPriorityNear(level, origin, radius, blackwatch).orElse(null);
         if (mark == null) return null;
         var entity = level.getEntity(mark.targetId());
-        return entity instanceof LivingEntity living && living.isAlive() ? living : null;
+        return entity instanceof LivingEntity living && living.isAlive() && !living.isRemoved() && living.level() == level ? living : null;
     }
 
     public static int activeCount(ServerLevel level) {

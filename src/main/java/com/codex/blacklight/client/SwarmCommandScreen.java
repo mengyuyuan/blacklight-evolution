@@ -48,7 +48,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private ClientSwarmCommands.Aim aim;
     private final ClientSwarmCommands.Aim bodyAim;
     private SwarmStatePayload state;
-    private boolean overhead, explicitSelection, choosingGroup, dragging, rightDragging, middlePanning, more, auto, extendSelection, lockOverhead;
+    private boolean overhead, explicitSelection, choosingGroup, dragging, rightDragging, middlePanning, more, auto, extendSelection, lockOverhead, attackMoveKeyDown;
     private String armed = "";
     private double dragX, dragY, rDragX, rDragY;
     private BlockPos rDragStart;
@@ -57,7 +57,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private float lastPlayerHealth = -1F;
     private float distance = 22;
     private Vec3 pan = Vec3.ZERO, previousPan = Vec3.ZERO;
-    private Matrix4f inverse;
+    private Matrix4f inverse, lastView, lastProj;
     private Vec3 eye;
     private Button tactical, expedition, cityBoard, moreButton, mapToggle, lockToggle, layerToggle, directTab, autoTab;
 
@@ -471,10 +471,13 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         dragging = false;
         rightDragging = false;
         middlePanning = false;
+        attackMoveKeyDown = false;
         rDragStart = null;
         pan = previousPan = Vec3.ZERO;
         panKeys.clear();
         inverse = null;
+        lastView = null;
+        lastProj = null;
         points.clear();
         overlay.clear();
     }
@@ -484,6 +487,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         var view = event.getModelViewMatrix();
         var projection = event.getProjectionMatrix();
         eye = event.getCamera().getPosition();
+        lastView = new Matrix4f(view);
+        lastProj = new Matrix4f(projection);
         inverse = new Matrix4f(projection).mul(view).invert();
         points.clear();
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
@@ -712,6 +717,27 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         return reservePanel.mapDrag(x,y,button,dx,dy)||super.mouseDragged(x,y,button,dx,dy);
     }
 
+    public record KeyState(String armed, boolean attackMoveKeyDown, boolean selectAll, boolean altPan, boolean handled) {}
+
+    /** Pure key-transition solver preventing OS key-repeat thrashing on held A while preserving Ctrl+A and Alt+A. */
+    public static KeyState resolveKeyPressA(String currentArmed, boolean alreadyDown, boolean ctrl, boolean alt, boolean shift) {
+        if (ctrl) {
+            return new KeyState("", alreadyDown, true, false, true);
+        }
+        if (alt) {
+            return new KeyState(currentArmed, alreadyDown, false, true, true);
+        }
+        if (shift) {
+            return new KeyState(currentArmed, alreadyDown, false, false, false);
+        }
+        if (alreadyDown) {
+            // Suppress repeated GLFW_REPEAT presses while A is physically held down.
+            return new KeyState(currentArmed, true, false, false, true);
+        }
+        String next = "attack_move".equals(currentArmed) ? "" : "attack_move";
+        return new KeyState(next, true, false, false, true);
+    }
+
     @Override public boolean keyPressed(int key, int scan, int mods) {
         if (ClientSwarmCommands.PANEL.matches(key, scan)) { onClose(); return true; }
         if(key==GLFW.GLFW_KEY_G||ClientSwarmCommands.ATLAS.matches(key,scan)){
@@ -727,24 +753,34 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         if (tactical() && key == GLFW.GLFW_KEY_SPACE) {
             pan = previousPan = Vec3.ZERO; panKeys.clear(); return true;
         }
-        if (tactical() && key == GLFW.GLFW_KEY_A && hasControlDown()) {
-            selection.clear();
-            for (var m : state.members()) selection.add(m.entityId());
-            explicitSelection = true;
-            choosingGroup = false;
-            armed = "";
-            refresh();
-            return true;
+        if (tactical() && key == GLFW.GLFW_KEY_A) {
+            var res = resolveKeyPressA(armed, attackMoveKeyDown, hasControlDown(), hasAltDown(), hasShiftDown());
+            if (res.selectAll()) {
+                selection.clear();
+                for (var m : state.members()) selection.add(m.entityId());
+                explicitSelection = true;
+                choosingGroup = false;
+                armed = res.armed();
+                refresh();
+                return true;
+            }
+            if (res.altPan()) {
+                panKeys.add(key);
+                return true;
+            }
+            if (res.handled()) {
+                boolean changed = !armed.equals(res.armed());
+                armed = res.armed();
+                attackMoveKeyDown = res.attackMoveKeyDown();
+                if (changed) {
+                    choosingGroup = false;
+                    refresh();
+                }
+                return true;
+            }
         }
-        if (tactical() && hasAltDown() && (key == GLFW.GLFW_KEY_W || key == GLFW.GLFW_KEY_A
-                || key == GLFW.GLFW_KEY_S || key == GLFW.GLFW_KEY_D)) {
+        if (tactical() && hasAltDown() && (key == GLFW.GLFW_KEY_W || key == GLFW.GLFW_KEY_S || key == GLFW.GLFW_KEY_D)) {
             panKeys.add(key);
-            return true;
-        }
-        if (tactical() && key == GLFW.GLFW_KEY_A && !hasShiftDown() && !hasAltDown()) {
-            armed = "attack_move".equals(armed) ? "" : "attack_move";
-            choosingGroup = false;
-            refresh();
             return true;
         }
         if (tactical() && (key == GLFW.GLFW_KEY_H || (key == GLFW.GLFW_KEY_S && !hasAltDown()))) {
@@ -770,11 +806,16 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     @Override public boolean keyReleased(int key, int scan, int mods) {
-        return panKeys.remove(key) || super.keyReleased(key, scan, mods);
+        boolean clearedA = false;
+        if (key == GLFW.GLFW_KEY_A && attackMoveKeyDown) {
+            attackMoveKeyDown = false;
+            clearedA = true;
+        }
+        return panKeys.remove(key) || clearedA || super.keyReleased(key, scan, mods);
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose(){minecraft.setScreen(parent);}
+    @Override public void onClose(){attackMoveKeyDown = false; minecraft.setScreen(parent);}
     @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) {}
 
     private String selectionName = "", selectionOrder = "", selectionStance = "";
@@ -837,36 +878,51 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             g.fill(x0, y0, x0 + w, y0 + h, 0x3189C7AB);
             g.renderOutline(x0, y0, w, h, 0xEABDE3CD);
         }
-        if (rightDragging && Math.hypot(mouseX - rDragX, mouseY - rDragY) >= 8) {
-            int x0 = Math.clamp((int) rDragX, 0, width - 1), y0 = Math.clamp((int) rDragY, TOP, top - 1);
-            int x1 = Math.clamp(mouseX, 0, width - 1), y1 = Math.clamp(mouseY, TOP, top - 1);
-            int count = Math.max(1, (int) state.members().stream().filter(this::isSelected).count());
-            double dxLine = x1 - x0, dyLine = y1 - y0, lenLine = Math.max(1.0, Math.hypot(dxLine, dyLine));
-            double fx = -dyLine / lenLine, fy = dxLine / lenLine;
-            int maxCols = Math.max(2, Math.min(16, (int) Math.floor(lenLine / 12.0) + 1));
-            int rows = Math.clamp((int) Math.ceil(count / (double) maxCols), 1, 4);
-            int cols = Math.max(1, Math.min(16, (int) Math.ceil(count / (double) rows)));
-            int steps = Math.max(4, (int) (lenLine / 5));
-            for (int s = 0; s <= steps; s++) {
-                int px = x0 + (x1 - x0) * s / steps;
-                int py = y0 + (y1 - y0) * s / steps;
-                g.fill(px, py, px + 1, py + 1, 0xBB8CE5C4);
-            }
-            // Center facing arrow pointing forward from front rank.
-            int midX = (x0 + x1) / 2, midY = (y0 + y1) / 2;
-            for (int a = 2; a <= 14; a += 2) {
-                int ax = (int) Math.round(midX + fx * a), ay = (int) Math.round(midY + fy * a);
-                g.fill(ax - 1, ay - 1, ax + 1, ay + 1, 0xEEFF8C7A);
-            }
-            int placed = 0;
-            for (int row = 0; row < rows && placed < count; row++) {
-                int rowCount = Math.min(cols, count - placed);
-                int dotColor = row == 0 ? 0xFFFFD18B : row == rows - 1 ? 0xFFFF8C7A : 0xFF9BE8CC;
-                for (int col = 0; col < rowCount && placed < count; col++, placed++) {
-                    double t = rowCount <= 1 ? 0.5 : col / (double) (rowCount - 1);
-                    int px = (int) Math.round(x0 + dxLine * t - fx * (row * 10.0));
-                    int py = (int) Math.round(y0 + dyLine * t - fy * (row * 10.0));
+        if (rightDragging && rDragStart != null && inverse != null && lastView != null && lastProj != null && eye != null
+                && Math.hypot(mouseX - rDragX, mouseY - rDragY) >= 8) {
+            var endGround = fieldAim(mouseX, mouseY).ground();
+            if (endGround != null && !rDragStart.equals(endGround)) {
+                int count = Math.max(1, (int) state.members().stream().filter(this::isSelected).count());
+                var slots = com.codex.blacklight.swarm.SwarmFormationPlanner.previewSnappedSlots(
+                        minecraft.level, rDragStart, endGround, count);
+                var p0 = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
+                        rDragStart.getX() + 0.5, rDragStart.getY() + 0.25, rDragStart.getZ() + 0.5, width, height);
+                var p1 = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
+                        endGround.getX() + 0.5, endGround.getY() + 0.25, endGround.getZ() + 0.5, width, height);
+                if (p0.onScreen() && p1.onScreen()) {
+                    double lenLine = Math.max(1.0, Math.hypot(p1.x() - p0.x(), p1.y() - p0.y()));
+                    int steps = Math.max(4, (int) (lenLine / 5));
+                    for (int s = 0; s <= steps; s++) {
+                        int px = (int) Math.round(p0.x() + (p1.x() - p0.x()) * s / steps);
+                        int py = (int) Math.round(p0.y() + (p1.y() - p0.y()) * s / steps);
+                        if (py >= TOP && py < top) g.fill(px, py, px + 1, py + 1, 0xBB8CE5C4);
+                    }
+                }
+                // World-space forward facing arrow perpendicular to start -> end.
+                double dxW = endGround.getX() - rDragStart.getX();
+                double dzW = endGround.getZ() - rDragStart.getZ();
+                double wLen = Math.max(1.0, Math.hypot(dxW, dzW));
+                double fwdX = -dzW / wLen, fwdZ = dxW / wLen;
+                double midX = (rDragStart.getX() + endGround.getX()) * 0.5 + 0.5;
+                double midY = (rDragStart.getY() + endGround.getY()) * 0.5 + 0.35;
+                double midZ = (rDragStart.getZ() + endGround.getZ()) * 0.5 + 0.5;
+                for (int a = 1; a <= 4; a++) {
+                    var ap = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
+                            midX + fwdX * (a * 0.8), midY, midZ + fwdZ * (a * 0.8), width, height);
+                    if (ap.onScreen() && ap.y() >= TOP && ap.y() < top) {
+                        int ax = (int) Math.round(ap.x()), ay = (int) Math.round(ap.y());
+                        g.fill(ax - 1, ay - 1, ax + 1, ay + 1, 0xEEFF8C7A);
+                    }
+                }
+                for (var slot : slots) {
+                    var sp = slot.pos();
+                    var proj = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
+                            sp.getX() + 0.5, sp.getY() + 0.25, sp.getZ() + 0.5, width, height);
+                    if (!proj.onScreen()) continue;
+                    int px = (int) Math.round(proj.x()), py = (int) Math.round(proj.y());
                     if (py < TOP || py >= top) continue;
+                    int dotColor = slot.row() == 0 ? 0xFFFFD18B
+                            : slot.row() == slot.totalRows() - 1 ? 0xFFFF8C7A : 0xFF9BE8CC;
                     g.fill(px - 2, py - 2, px + 3, py + 3, 0xEE182B27);
                     g.fill(px - 1, py - 1, px + 2, py + 2, dotColor);
                 }

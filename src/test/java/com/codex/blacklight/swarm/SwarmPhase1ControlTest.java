@@ -100,4 +100,45 @@ class SwarmPhase1ControlTest {
         assertEquals(destination, decoded.operation());
         assertEquals(sourceWing, decoded.receiver());
     }
+
+    @Test
+    void p2_10_formationPreviewMatchesActualWorldSlotsAcrossScale() {
+        var start = new BlockPos(100, 64, 200);
+        var end = new BlockPos(112, 68, 200);
+        var preview = SwarmFormationPlanner.previewSnappedSlots(null, start, end, 9);
+        var specs = new java.util.ArrayList<SwarmFormationPlanner.UnitSpec>();
+        for (int i = 1; i <= 9; i++) specs.add(new SwarmFormationPlanner.UnitSpec(i, SwarmFormationPlanner.RANK_FRONT));
+        var assigned = SwarmFormationPlanner.assignRanks(start, end, specs);
+        assertEquals(preview.size(), assigned.size());
+        for (int i = 0; i < preview.size(); i++) {
+            assertEquals(preview.get(i).pos(), assigned.get(i + 1),
+                    "Ghost preview slot #" + i + " must match exact world landing BlockPos");
+        }
+    }
+
+    @Test
+    void p2_11_heldAKeySuppressesRepeatsWhilePreservingCtrlAAndAltA() {
+        // First press of plain A arms attack_move
+        var press1 = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA("", false, false, false, false);
+        assertEquals("attack_move", press1.armed());
+        assertTrue(press1.attackMoveKeyDown());
+        // Repeated keyPressed while physically held MUST NOT disarm
+        var repeat1 = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA(press1.armed(), press1.attackMoveKeyDown(), false, false, false);
+        assertEquals("attack_move", repeat1.armed());
+        assertTrue(repeat1.attackMoveKeyDown());
+        var repeat2 = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA(repeat1.armed(), repeat1.attackMoveKeyDown(), false, false, false);
+        assertEquals("attack_move", repeat2.armed());
+        // After keyReleased (alreadyDown=false), next press cleanly disarms
+        var press2 = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA(repeat2.armed(), false, false, false, false);
+        assertEquals("", press2.armed());
+        assertTrue(press2.attackMoveKeyDown());
+        // Ctrl+A selects all and clears armed
+        var ctrlA = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA("attack_move", false, true, false, false);
+        assertTrue(ctrlA.selectAll());
+        assertEquals("", ctrlA.armed());
+        // Alt+A triggers camera pan without toggling armed
+        var altA = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA("attack_move", false, false, true, false);
+        assertTrue(altA.altPan());
+        assertEquals("attack_move", altA.armed());
+    }
 }

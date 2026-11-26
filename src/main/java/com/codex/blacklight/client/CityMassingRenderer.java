@@ -165,9 +165,10 @@ public final class CityMassingRenderer {
             return;
         }
 
-        boolean futian = CityMassingData.isFutianDimension(level.dimension().location());
-        boolean worldLa = level.dimension().equals(CityTravel.WORLD)
-                && LosAngelesMap.inside(mc.player.getBlockX(), mc.player.getBlockZ());
+        var dimLoc = level.dimension().location();
+        int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+        boolean futian = CityMassingData.isFutianArea(dimLoc, px, pz);
+        boolean worldLa = !futian && CityMassingData.isLosAngelesArea(dimLoc, px, pz);
         if (!futian && !worldLa) {
             if (staticBuffer != null || massingTarget != null) releaseGpuResources();
             return;

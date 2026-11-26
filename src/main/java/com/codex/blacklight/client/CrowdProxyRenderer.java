@@ -30,9 +30,22 @@ public final class CrowdProxyRenderer {
 
     public static int lastRenderedCount() { return lastRenderedCount; }
 
+    /** Pure float-precision verification helper: camera subtraction happens in double before float vertex emission. */
+    public static float torsoWidthAtWorldX(double agentX, double camX) {
+        float rx = (float) (agentX - camX);
+        return (rx + 0.22F) - (rx - 0.22F);
+    }
+
+    /** Pure stride phase helper using normalized seed phase so large signed seeds never freeze. */
+    public static float computeStride(float time, CrowdProxySimulation.Faction faction, int seed) {
+        float rate = faction == CrowdProxySimulation.Faction.INFECTED ? 0.55F : 0.34F;
+        return Mth.sin(time * rate + CrowdProxySimulation.normalizedPhase(seed));
+    }
+
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+        if (ShaderPackCompat.isShadowPass()) return;
         lastRenderedCount = 0;
         if (!CrowdProxySimulation.isEnabledNow()) return;
         var agents = CrowdProxySimulation.agents();
@@ -45,8 +58,9 @@ public final class CrowdProxyRenderer {
         float time = (mc.level.getGameTime() % 12000L) + event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var frustum = event.getFrustum();
 
-        // RenderSystem.getModelViewMatrix() already carries frustumMatrix during AFTER_ENTITIES; only translate by -cam.
-        Matrix4f mv = new Matrix4f().translation((float) -cam.x, (float) -cam.y, (float) -cam.z);
+        // Subtract camera position in double precision before emitting camera-relative float32 vertices
+        // so high-coordinate maps (e.g., Los Angeles X = 13,129,400) preserve full sub-centimeter silhouette width.
+        Matrix4f mv = new Matrix4f();
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -69,10 +83,11 @@ public final class CrowdProxyRenderer {
                 float halfExt = a.armored ? 2.4F : 0.8F;
                 if (!frustum.isVisible(new AABB(a.x - halfExt, a.y, a.z - halfExt, a.x + halfExt, a.y + 2.6, a.z + halfExt))) continue;
 
+                float rx = (float) dx, ry = (float) dy, rz = (float) dz;
                 if (a.armored) {
-                    emitArmoredBox(buf, mv, a, time);
+                    emitArmoredBox(buf, mv, a, rx, ry, rz, time);
                 } else {
-                    emitHumanoidSixBox(buf, mv, a, time);
+                    emitHumanoidSixBox(buf, mv, a, rx, ry, rz, time);
                 }
                 drawn++;
             }
@@ -90,9 +105,10 @@ public final class CrowdProxyRenderer {
         }
     }
 
-    private static void emitHumanoidSixBox(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a, float time) {
+    private static void emitHumanoidSixBox(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
+                                           float rx, float ry, float rz, float time) {
         float s = a.heightScale;
-        float stride = Mth.sin(time * (a.faction == CrowdProxySimulation.Faction.INFECTED ? 0.55F : 0.34F) + a.seed);
+        float stride = computeStride(time, a.faction, a.seed);
         float bob = Math.abs(stride) * 0.08F;
 
         int torsoCol, headCol, limbCol;
@@ -110,7 +126,7 @@ public final class CrowdProxyRenderer {
             limbCol = 0xFF394433;
         }
 
-        float x = a.x, y = a.y + bob, z = a.z;
+        float x = rx, y = ry + bob, z = rz;
         // 1) Torso
         addBox(buf, mv, x - 0.22F, y + 0.72F * s, z - 0.14F, x + 0.22F, y + 1.40F * s, z + 0.14F, torsoCol);
         // 2) Head (slight hunch forward for infected)
@@ -139,10 +155,11 @@ public final class CrowdProxyRenderer {
         }
     }
 
-    private static void emitArmoredBox(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a, float time) {
+    private static void emitArmoredBox(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
+                                       float rx, float ry, float rz, float time) {
         int hullCol = a.faction == CrowdProxySimulation.Faction.BLACKWATCH ? 0xFF252A30 : 0xFF4F5D46;
         int turretCol = a.faction == CrowdProxySimulation.Faction.BLACKWATCH ? 0xFF1A1E24 : 0xFF3E4B37;
-        float x = a.x, y = a.y, z = a.z;
+        float x = rx, y = ry, z = rz;
         // Hull + Turret low-poly armored silhouette
         addBox(buf, mv, x - 1.55F, y + 0.2F, z - 1.55F, x + 1.55F, y + 1.45F, z + 1.55F, hullCol);
         addBox(buf, mv, x - 0.85F, y + 1.45F, z - 0.85F, x + 0.85F, y + 2.20F, z + 0.85F, turretCol);

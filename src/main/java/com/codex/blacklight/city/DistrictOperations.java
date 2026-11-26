@@ -210,7 +210,7 @@ final class DistrictOperations {
         if(sortie!=null&&p.getUUID().equals(sortie.owner))return true;
         var army=data.hordes.get(p.getUUID());
         if(army!=null&&army.ordered(op.id)!=null)return true;
-        return data.survey.knows(p.getUUID(),op.id)||UrbanSurvey.witnessed(p,op);
+        return data.survey.knows(p.getUUID(),op.id,p.serverLevel().getGameTime())||UrbanSurvey.witnessed(p,op);
     }
     static boolean knowsPost(ServerPlayer p,MilitaryCampaignData data,DistrictCampaign.Post post){
         var line=data.lineFor(post.id);

@@ -27,7 +27,11 @@ public record CityFrontView(List<Marker> markers,List<Route> routes,List<Force> 
     public record Report(Event event,BlockPos from,BlockPos to,int amount,long time,int side) {
         public Report(Event event,BlockPos from,BlockPos to,int amount,long time){this(event,from,to,amount,time,0);}
     }
-    public record Force(UUID order,BlockPos from,BlockPos at,BlockPos to,int strength,boolean guarding){}
+    public record Force(UUID order,BlockPos from,BlockPos at,BlockPos to,int strength,boolean guarding,String mandate){
+        public Force(UUID order,BlockPos from,BlockPos at,BlockPos to,int strength,boolean guarding){
+            this(order,from,at,to,strength,guarding,"march");
+        }
+    }
     public record Route(UUID fleet, List<UUID> posts, BlockPos depot, BlockPos truck, BlockPos destination,
                         int depotStock,int cargo,int delivered,int lostCargo,Transit transit,BlockPos reliefFrom,BlockPos reliefTo,
                         UUID id,boolean paused,boolean retiring,boolean moving,boolean manageable){}
@@ -56,7 +60,7 @@ public record CityFrontView(List<Marker> markers,List<Route> routes,List<Force> 
             b.writeNullable(r.reliefFrom,(out,p)->out.writeBlockPos(p));b.writeNullable(r.reliefTo,(out,p)->out.writeBlockPos(p));
             b.writeUUID(r.id);b.writeBoolean(r.paused);b.writeBoolean(r.retiring);b.writeBoolean(r.moving);b.writeBoolean(r.manageable);});
         buf.writeCollection(forces,(b,f)->{b.writeUUID(f.order);b.writeBlockPos(f.from);b.writeBlockPos(f.at);b.writeBlockPos(f.to);
-            b.writeVarInt(f.strength);b.writeBoolean(f.guarding);});
+            b.writeVarInt(f.strength);b.writeBoolean(f.guarding);b.writeUtf(f.mandate==null?"march":f.mandate,24);});
         buf.writeCollection(reports,(b,r)->{b.writeEnum(r.event);b.writeBlockPos(r.from);b.writeBlockPos(r.to);b.writeVarInt(r.amount);b.writeVarLong(r.time);b.writeByte(r.side);});
         buf.writeCollection(chains,(b,c)->{b.writeUUID(c.post);b.writeBoolean(c.infected);b.writeUUID(c.chief);b.writeUUID(c.captain);
             b.writeVarInt(c.followers);b.writeEnum(c.intent);b.writeBlockPos(c.goal);b.writeUtf(c.chiefName,128);b.writeUtf(c.captainName,128);b.writeBoolean(c.acting);});
@@ -74,7 +78,7 @@ public record CityFrontView(List<Marker> markers,List<Route> routes,List<Force> 
                         b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,4),in->in.readUUID()),b.readBlockPos(),b.readBlockPos(),
                         b.readNullable(in->in.readBlockPos()),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readEnum(Transit.class),
                         b.readNullable(in->in.readBlockPos()),b.readNullable(in->in.readBlockPos()),b.readUUID(),b.readBoolean(),b.readBoolean(),b.readBoolean(),b.readBoolean())),
-                buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,4),b->new Force(b.readUUID(),b.readBlockPos(),b.readBlockPos(),b.readBlockPos(),b.readVarInt(),b.readBoolean())),
+                buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,4),b->new Force(b.readUUID(),b.readBlockPos(),b.readBlockPos(),b.readBlockPos(),b.readVarInt(),b.readBoolean(),b.readUtf(24))),
                 buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,16),b->new Report(b.readEnum(Event.class),b.readBlockPos(),b.readBlockPos(),b.readVarInt(),b.readVarLong(),b.readUnsignedByte())),
                 buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,64),b->new Chain(b.readUUID(),b.readBoolean(),b.readUUID(),b.readUUID(),
                         b.readVarInt(),b.readEnum(Intent.class),b.readBlockPos(),b.readUtf(128),b.readUtf(128),b.readBoolean())),

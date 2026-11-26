@@ -128,7 +128,8 @@ public final class CrisisAtmosphereSystem {
         var skyline = CityMassingData.skyline();
         int stage = skyline == null ? 0 : skyline.crisisStage();
         int dState = TheaterSkylinePayload.DISTRICT_GREEN;
-        if (skyline != null && mc.player != null && CityMassingData.isFutianDimension(mc.level.dimension().location())) {
+        if (skyline != null && mc.player != null
+                && CityMassingData.isFutianArea(mc.level.dimension().location(), mc.player.getBlockX(), mc.player.getBlockZ())) {
             var d = FutianDistricts.at(mc.player.getBlockX(), mc.player.getBlockZ());
             if (d != null) dState = skyline.districtState(d.id());
         }

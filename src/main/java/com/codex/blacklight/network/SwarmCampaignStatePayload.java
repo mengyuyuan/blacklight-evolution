@@ -18,8 +18,13 @@ public record SwarmCampaignStatePayload(int group, boolean unlocked, boolean bat
         implements CustomPacketPayload {
     public record Target(UUID id, BlockPos pos, int frontline, int reserves) {}
     public record Horde(int ready, int marching, int wounded, int field, long losses, @Nullable BlockPos hatch,
-                        @Nullable UUID mission, @Nullable BlockPos target, int fieldLimit, int lastRetreat, int lastBattleLoss) {
-        public static final Horde EMPTY = new Horde(0, 0, 0, 0, 0L, null, null, null, 0, -1, 0);
+                        @Nullable UUID mission, @Nullable BlockPos target, int fieldLimit, int lastRetreat, int lastBattleLoss,
+                        String doctrine) {
+        public Horde(int ready, int marching, int wounded, int field, long losses, @Nullable BlockPos hatch,
+                     @Nullable UUID mission, @Nullable BlockPos target, int fieldLimit, int lastRetreat, int lastBattleLoss) {
+            this(ready, marching, wounded, field, losses, hatch, mission, target, fieldLimit, lastRetreat, lastBattleLoss, "march");
+        }
+        public static final Horde EMPTY = new Horde(0, 0, 0, 0, 0L, null, null, null, 0, -1, 0, "march");
     }
     public SwarmCampaignStatePayload(int group, boolean unlocked, boolean battleEnabled, int home, int away,
                                      int capacity, boolean recruiting, List<Target> targets, UUID squadMission,
@@ -71,6 +76,7 @@ public record SwarmCampaignStatePayload(int group, boolean unlocked, boolean bat
                 buf.writeVarInt(h.fieldLimit);
                 buf.writeVarInt(h.lastRetreat);
                 buf.writeVarInt(h.lastBattleLoss);
+                buf.writeUtf(h.doctrine == null ? "march" : h.doctrine, 24);
                 value.city.write(buf);
             },
             buf -> new SwarmCampaignStatePayload(buf.readUnsignedByte(), buf.readBoolean(), buf.readBoolean(),
@@ -82,7 +88,8 @@ public record SwarmCampaignStatePayload(int group, boolean unlocked, boolean bat
                     buf.readEnum(SwarmCampaignRequestPayload.Action.class), buf.readVarInt(),
                     new Horde(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarLong(),
                             buf.readNullable(in -> in.readBlockPos()), buf.readNullable(in -> in.readUUID()),
-                            buf.readNullable(in -> in.readBlockPos()), buf.readVarInt(), buf.readVarInt(), buf.readVarInt()),
+                            buf.readNullable(in -> in.readBlockPos()), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
+                            buf.readUtf(24)),
                     CityFrontView.read(buf)));
 
     public SwarmCampaignStatePayload {

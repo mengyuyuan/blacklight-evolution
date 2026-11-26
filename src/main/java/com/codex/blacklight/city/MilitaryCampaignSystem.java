@@ -386,18 +386,25 @@ public final class MilitaryCampaignSystem {
         com.codex.blacklight.swarm.SwarmAlphaSynergy.onTargetConsumed(player,victim);
         var level=player.serverLevel();if(!enabled(level)||!(victim instanceof MilitarySoldier soldier)||soldier.commandRole()==MilitaryRole.TROOPER)return;
         var d=get(level);
-        // Phase 2 live officer intel extraction: consuming any field officer reveals nearby same-faction posts & operations in UrbanSurvey.
+        // Phase 2 live officer intel extraction: strictly scoped to the officer's real jurisdiction (or local sector if unposted)
+        // and recorded into a separate 120-second temporary ledger (never polluting permanent UrbanSurvey.knownSites).
         boolean watch=soldier.faction()==MilitaryFaction.BLACKWATCH;
+        var posting=soldier.getPersistentData().contains(TheaterCommand.POSTING,net.minecraft.nbt.Tag.TAG_COMPOUND)
+                ?soldier.getPersistentData().getCompound(TheaterCommand.POSTING):TheaterCommand.basePosting(level,soldier);
+        var office=CommandAccess.fromPosting(d,posting,watch);
+        long expiresAt=level.getGameTime()+UrbanSurvey.OFFICER_INTEL_TICKS;
+        long officerCell=DistrictTerritory.cell(soldier.blockPosition());
         int revealed=0;
-        for(var line:d.lines)for(var post:line.posts){
-            if(post.watch==watch&&post.box.closerThan(soldier.blockPosition(),256)&&!d.survey.knows(player.getUUID(),post.id)){
-                d.survey.noteSite(player.getUUID(),post.id);revealed++;
-            }
+        for(var post:d.posts().toList()){
+            boolean inJurisdiction=office!=null?office.commands(post)
+                    :(post.watch==watch&&DistrictTerritory.cell(post.box)==officerCell&&post.box.closerThan(soldier.blockPosition(),128));
+            if(inJurisdiction&&d.survey.noteTempSite(player.getUUID(),post.id,expiresAt))revealed++;
         }
         for(var op:d.operations.values()){
-            if(op.side==(watch?2:1)&&op.target.closerThan(soldier.blockPosition(),256)&&!d.survey.knows(player.getUUID(),op.id)){
-                d.survey.noteSite(player.getUUID(),op.id);revealed++;
-            }
+            if(op.side!=(watch?2:1))continue;
+            boolean inJurisdiction=office!=null?(office.sector(d,op.origin)||office.sector(d,op.target))
+                    :(DistrictTerritory.cell(op.target)==officerCell&&op.target.closerThan(soldier.blockPosition(),128));
+            if(inJurisdiction&&d.survey.noteTempSite(player.getUUID(),op.id,expiresAt))revealed++;
         }
         if(revealed>0){d.setDirty();message(player,"officer_intel_revealed",factionName(soldier.faction()),revealed);}
         var plan=d.infiltration.get(player.getUUID());if(plan==null||plan.remaining()<=0||!plan.base().equals(soldier.getPersistentData().getString(CityMilitaryService.BASE_TAG)))return;

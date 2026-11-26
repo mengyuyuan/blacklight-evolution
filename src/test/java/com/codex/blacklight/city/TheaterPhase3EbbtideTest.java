@@ -264,4 +264,123 @@ class TheaterPhase3EbbtideTest {
         assertEquals(FutianForce.TOTAL + 1000, loaded6829.living() + loaded6829.fallen);
         assertEquals(FutianForce.TOTAL + 1000, loaded6829.size(TheaterArmy.Grade.CORPS, 0));
     }
+
+    @Test
+    void p2_01_doctrineDistinguishesSingleWingAllArmyAndStaleIdAndRoundTrips() {
+        var root = new StrategicHorde();
+        root.ready = 1200;
+        var opA = java.util.UUID.randomUUID();
+        var opB = java.util.UUID.randomUUID();
+        var staleId = java.util.UUID.randomUUID();
+        var wA = root.send(opA, 400, 200);
+        var wB = root.send(opB, 400, 200);
+        assertEquals("march", wA.mandate);
+        assertEquals("march", wB.mandate);
+
+        // Single-wing order updates ONLY wing A
+        assertEquals(1, StrategicHordeSystem.applyDoctrine(root, opA, "starve"));
+        assertEquals("starve", wA.mandate);
+        assertEquals("march", wB.mandate);
+
+        // Explicit stale/invalid wing ID returns 0 and MUST NOT broadcast to any wing
+        assertEquals(0, StrategicHordeSystem.applyDoctrine(root, staleId, "consolidate"));
+        assertEquals("starve", wA.mandate);
+        assertEquals("march", wB.mandate);
+
+        // Explicit null target broadcasts to all active non-stationed wings
+        assertEquals(2, StrategicHordeSystem.applyDoctrine(root, null, "overwhelm"));
+        assertEquals("overwhelm", wA.mandate);
+        assertEquals("overwhelm", wB.mandate);
+
+        // Protocol round-trip preserves Force.mandate and Horde.doctrine
+        var force = new com.codex.blacklight.network.CityFrontView.Force(
+                opA, net.minecraft.core.BlockPos.ZERO, net.minecraft.core.BlockPos.ZERO, net.minecraft.core.BlockPos.ZERO,
+                400, false, "starve");
+        var view = new com.codex.blacklight.network.CityFrontView(
+                java.util.List.of(), java.util.List.of(), java.util.List.of(force), java.util.List.of(),
+                java.util.List.of(), java.util.List.of(), com.codex.blacklight.network.CityFrontView.Briefing.NONE,
+                java.util.List.of(), com.codex.blacklight.network.TheaterView.EMPTY);
+        var horde = new com.codex.blacklight.network.SwarmCampaignStatePayload.Horde(
+                400, 800, 0, 0, 0L, null, opA, net.minecraft.core.BlockPos.ZERO, 32, -1, 0, "overwhelm");
+        var payload = new com.codex.blacklight.network.SwarmCampaignStatePayload(
+                1, true, true, 0, 0, 8, false, java.util.List.of(), null, null, null, null,
+                com.codex.blacklight.network.SwarmCampaignRequestPayload.Action.CITY_MAP, 1, horde, view);
+        var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        try {
+            com.codex.blacklight.network.SwarmCampaignStatePayload.STREAM_CODEC.encode(buf, payload);
+            var decoded = com.codex.blacklight.network.SwarmCampaignStatePayload.STREAM_CODEC.decode(buf);
+            assertEquals("starve", decoded.city().forces().getFirst().mandate());
+            assertEquals("overwhelm", decoded.horde().doctrine());
+        } finally {
+            buf.release();
+        }
+    }
+
+    @Test
+    void p2_05_bodyPileClimbCountsAcrossTwoBlockBucketSeamWithDedup() {
+        // 5 infected straddling the x=2.0 bucket boundary (3 on x=1.8..1.95, 2 on x=2.05..2.20), plus 1 distant mob at x=9.0
+        var points = java.util.List.of(
+                new BodyPileClimbSystem.MobPoint(1, 1.80, 64.0, 10.0),
+                new BodyPileClimbSystem.MobPoint(2, 1.90, 64.0, 10.4),
+                new BodyPileClimbSystem.MobPoint(3, 1.95, 64.0, 10.8),
+                new BodyPileClimbSystem.MobPoint(4, 2.05, 64.0, 10.2),
+                new BodyPileClimbSystem.MobPoint(5, 2.20, 64.0, 10.6),
+                new BodyPileClimbSystem.MobPoint(5, 2.20, 64.0, 10.6), // duplicate entity ID must not double-count
+                new BodyPileClimbSystem.MobPoint(6, 9.00, 64.0, 10.0)  // outside 2.25m radius
+        );
+        int count = BodyPileClimbSystem.countNeighborsAcrossBuckets(points, 0);
+        assertEquals(5, count, "3+2 split across a 2-block bucket seam must be counted together as 5");
+        assertTrue(BodyPileClimbSystem.computeClimbBoost(count, true, 2, 0.5) > 0.0);
+
+        // Co-located players merge into 1 AABB while a far player remains separate
+        var merged = BodyPileClimbSystem.mergePlayerBoxes(java.util.List.of(
+                new net.minecraft.world.phys.AABB(0, 60, 0, 128, 108, 128),
+                new net.minecraft.world.phys.AABB(20, 60, 20, 148, 108, 148),
+                new net.minecraft.world.phys.AABB(500, 60, 500, 628, 108, 628)
+        ));
+        assertEquals(2, merged.size(), "Two overlapping player boxes must merge into one query");
+    }
+
+    @Test
+    void p2_12_consecutiveSiegesClearContactLossAndPersistMidChain() {
+        var root = new StrategicHorde();
+        root.ready = 1000;
+        var post1 = java.util.UUID.randomUUID();
+        var post2 = java.util.UUID.randomUUID();
+        var wing = root.send(post1, 1000, 0);
+        wing.mandate = "overwhelm";
+        // Simulate battle 1 taking 75 losses across skirmish pulses
+        wing.loseMarching(75);
+        wing.contactLoss += 75;
+        wing.contact = 200;
+        wing.lastBattleLoss = wing.contactLoss;
+        wing.siegeCommitted = true;
+
+        // Settle battle 1 before chaining to post 2
+        wing.settleBattleForNextOrder();
+        wing.operation = post2;
+        wing.departure = new net.minecraft.core.BlockPos(0, 64, 0);
+        wing.orderedAt = new net.minecraft.core.BlockPos(150, 64, 0);
+        wing.travel = 200;
+        wing.travelAtDeparture = 200;
+
+        assertEquals(0, wing.contactLoss, "contactLoss must reset to 0 before starting battle 2");
+        assertEquals(0, wing.contact, "contact clock must reset to 0 before starting battle 2");
+        assertFalse(wing.siegeCommitted, "siegeCommitted must clear so post 2 mobilizes cleanly");
+
+        // Mid-chain save/reload must keep reset counters intact
+        var reloaded = StrategicHorde.load(root.save());
+        var reloadedWing = reloaded.ordered(post2);
+        assertNotNull(reloadedWing);
+        assertEquals(0, reloadedWing.contactLoss);
+        assertEquals(0, reloadedWing.contact);
+        assertFalse(reloadedWing.siegeCommitted);
+
+        // Battle 2 takes 30 losses -> battle 2 report MUST record 30, NOT 105!
+        reloadedWing.loseMarching(30);
+        reloadedWing.contactLoss += 30;
+        reloadedWing.contact = 200;
+        reloadedWing.lastBattleLoss = reloadedWing.contactLoss;
+        assertEquals(30, reloadedWing.lastBattleLoss, "Battle 2 report must not bleed Battle 1 losses");
+    }
 }

@@ -38,16 +38,16 @@ public final class CrowdProxySimulation {
     public static final class ProxyAgent {
         public final Faction faction;
         public final boolean armored;
-        public final float baseX, baseZ;
-        public float baseY;
+        public final double baseX, baseZ;
+        public double baseY;
         public final float dirX, dirZ;
         public final float stridePhase;
         public final float speed;
         public final float heightScale;
         public final int seed;
-        public float x, y, z;
+        public double x, y, z;
 
-        public ProxyAgent(Faction faction, boolean armored, float baseX, float baseY, float baseZ,
+        public ProxyAgent(Faction faction, boolean armored, double baseX, double baseY, double baseZ,
                           float dirX, float dirZ, float stridePhase, float speed, float heightScale, int seed) {
             this.faction = faction;
             this.armored = armored;
@@ -61,6 +61,11 @@ public final class CrowdProxySimulation {
             this.heightScale = heightScale;
             this.seed = seed;
         }
+    }
+
+    /** Normalize arbitrary signed 32-bit seeds into [0, 2*PI) so Mth.sin never loses float32 phase precision. */
+    public static float normalizedPhase(int seed) {
+        return ((seed & 0xFFFF) / 65536.0F) * Mth.TWO_PI;
     }
 
     private static final List<ProxyAgent> AGENTS = new ArrayList<>();
@@ -139,9 +144,9 @@ public final class CrowdProxySimulation {
             ProxyAgent a = AGENTS.get(i);
             float cycle = ((t * a.speed) + a.stridePhase) % 28.0F;
             float offset = cycle - 14.0F;
-            float sway = a.armored ? 0.0F : Mth.sin(t * 0.14F + a.seed) * 0.28F;
-            a.x = a.baseX + a.dirX * offset - a.dirZ * sway;
-            a.z = a.baseZ + a.dirZ * offset + a.dirX * sway;
+            float sway = a.armored ? 0.0F : Mth.sin(t * 0.14F + normalizedPhase(a.seed)) * 0.28F;
+            a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * sway;
+            a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * sway;
             a.y = a.baseY;
         }
     }
@@ -216,13 +221,13 @@ public final class CrowdProxySimulation {
 
             for (int i = 0; i < infectedCount && out.size() < cap; i++) {
                 int h = mix(front.seed() ^ (i * 0x9E3779B9));
-                float lateral = (((h & 255) / 255.0F) - 0.5F) * 44.0F;
-                float depth = 12.0F + (((h >>> 8) & 255) / 255.0F) * 52.0F;
-                float px = (float) front.x() - dirX * depth + perpX * lateral;
-                float pz = (float) front.z() - dirZ * depth + perpZ * lateral;
+                double lateral = (((h & 255) / 255.0) - 0.5) * 44.0;
+                double depth = 12.0 + (((h >>> 8) & 255) / 255.0) * 52.0;
+                double px = front.x() - (double) dirX * depth + (double) perpX * lateral;
+                double pz = front.z() - (double) dirZ * depth + (double) perpZ * lateral;
                 float phase = ((h >>> 16) & 255) / 255.0F * 28.0F;
                 float scale = 0.88F + (((h >>> 24) & 15) / 15.0F) * 0.24F;
-                out.add(new ProxyAgent(Faction.INFECTED, false, px, (float) front.y(), pz,
+                out.add(new ProxyAgent(Faction.INFECTED, false, px, front.y(), pz,
                         dirX, dirZ, phase, 0.19F, scale, h));
             }
 
@@ -231,13 +236,13 @@ public final class CrowdProxySimulation {
             for (int i = 0; i < humanCount && out.size() < cap; i++) {
                 int h = mix(front.seed() ^ ((i + 512) * 0x85EBCA6B));
                 boolean armored = i < armoredSlots;
-                float rank = (i % 3) * 4.5F + (armored ? 8.0F : 0.0F);
-                float lateral = (((h & 255) / 255.0F) - 0.5F) * 34.0F;
-                float px = (float) front.x() + dirX * (8.0F + rank) + perpX * lateral;
-                float pz = (float) front.z() + dirZ * (8.0F + rank) + perpZ * lateral;
+                double rank = (i % 3) * 4.5 + (armored ? 8.0 : 0.0);
+                double lateral = (((h & 255) / 255.0) - 0.5) * 34.0;
+                double px = front.x() + (double) dirX * (8.0 + rank) + (double) perpX * lateral;
+                double pz = front.z() + (double) dirZ * (8.0 + rank) + (double) perpZ * lateral;
                 float phase = ((h >>> 16) & 255) / 255.0F * 28.0F;
                 float speed = armored ? 0.04F : (defenderFaction == Faction.BLACKWATCH ? 0.10F : 0.08F);
-                out.add(new ProxyAgent(defenderFaction, armored, px, (float) front.y(), pz,
+                out.add(new ProxyAgent(defenderFaction, armored, px, front.y(), pz,
                         -dirX, -dirZ, phase, speed, 1.0F, h));
             }
         }

@@ -205,4 +205,61 @@ class BattlefieldVisualsPhase41Test {
         assertEquals(0, urbanMismatches, "Built urban cells must have 0 mismatches against FutianDistricts (checked " + builtUrbanCells + ")");
         assertEquals(0, totalMismatches, "All 40,320 Futian cells must have 0 mismatches against FutianDistricts");
     }
+
+    @Test
+    void p2_08_cityGridAndAtmosphereMatchFullDimensionKeyAndGeographicBounds() {
+        var city = ResourceLocation.fromNamespaceAndPath("blacklight", "city");
+        var sandbox = ResourceLocation.fromNamespaceAndPath("blacklight", "crisis_sandbox");
+        var story = ResourceLocation.fromNamespaceAndPath("blacklight", "crisis_story");
+        var world = ResourceLocation.fromNamespaceAndPath("blacklight", "world");
+        var foreignCity = ResourceLocation.fromNamespaceAndPath("other_mod", "city");
+
+        var laGrid = CityMassingData.load("/assets/blacklight/city_lod/los_angeles_massing.bin.gz");
+        assertNotNull(laGrid);
+        int laX = laGrid.originX() + 200;
+        int laZ = laGrid.originZ() + 200;
+        assertTrue(CityMassingData.isFutianArea(city, 600, 600));
+        assertTrue(CityMassingData.isFutianArea(sandbox, 600, 600));
+        assertTrue(CityMassingData.isFutianArea(story, 600, 600), "crisis_story must match Futian");
+        assertTrue(CityMassingData.isFutianArea(world, 600, 600), "blacklight:world inside Futian bounds must match Futian");
+        assertFalse(CityMassingData.isFutianArea(world, laX, laZ), "blacklight:world at Los Angeles must NOT match Futian");
+        assertTrue(CityMassingData.isLosAngelesArea(world, laX, laZ), "blacklight:world at Los Angeles must match LA");
+        assertFalse(CityMassingData.isFutianDimension(foreignCity), "Foreign other_mod:city must NEVER match Futian");
+        assertFalse(CityMassingData.isFutianArea(foreignCity, 600, 600), "Foreign other_mod:city must NEVER match Futian");
+    }
+
+    @Test
+    void p2_09_distantBattleAudioStaysInsideAttenuationSphereWithDirectionVolumeAndDelay() {
+        var eastCue = DistantBattleAudio.computeSpatialCue(100.0, 64.0, 100.0, 300.0, 100.0, 0.8F);
+        var westCue = DistantBattleAudio.computeSpatialCue(100.0, 64.0, 100.0, -100.0, 100.0, 0.8F);
+        var farEastCue = DistantBattleAudio.computeSpatialCue(100.0, 64.0, 100.0, 820.0, 100.0, 0.8F);
+
+        assertTrue(eastCue.emitterDist() < 16.0, "Directional proxy emitter must stay inside 16m attenuation sphere");
+        assertTrue(westCue.emitterDist() < 16.0);
+        assertTrue(eastCue.x() > 100.0 && westCue.x() < 100.0, "Left/right directional signs must oppose");
+        assertTrue(eastCue.volume() > farEastCue.volume(), "Closer battle must be louder than farther battle");
+        assertTrue(farEastCue.delayTicks() > eastCue.delayTicks(), "Farther battle must have longer acoustic propagation delay");
+    }
+
+    @Test
+    void p2_01_reservePanelDoctrineFollowsServerReceiptNotClientOptimism() {
+        var wingA = java.util.UUID.randomUUID();
+        var wingB = java.util.UUID.randomUUID();
+        var fA = new com.codex.blacklight.network.CityFrontView.Force(wingA, net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.core.BlockPos.ZERO, net.minecraft.core.BlockPos.ZERO, 200, false, "starve");
+        var fB = new com.codex.blacklight.network.CityFrontView.Force(wingB, net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.core.BlockPos.ZERO, net.minecraft.core.BlockPos.ZERO, 200, false, "consolidate");
+        var view = new com.codex.blacklight.network.CityFrontView(
+                List.of(), List.of(), List.of(fA, fB), List.of(), List.of(), List.of(),
+                com.codex.blacklight.network.CityFrontView.Briefing.NONE, List.of(), com.codex.blacklight.network.TheaterView.EMPTY);
+        var horde = new com.codex.blacklight.network.SwarmCampaignStatePayload.Horde(
+                100, 400, 0, 0, 0L, null, wingA, net.minecraft.core.BlockPos.ZERO, 32, -1, 0, "overwhelm");
+        var state = new com.codex.blacklight.network.SwarmCampaignStatePayload(
+                1, true, true, 0, 0, 8, false, List.of(), null, null, null, null,
+                com.codex.blacklight.network.SwarmCampaignRequestPayload.Action.CITY_MAP, 0, horde, view);
+
+        assertEquals("starve", SwarmReservePanel.resolveDisplayedDoctrine(state, view, wingA));
+        assertEquals("consolidate", SwarmReservePanel.resolveDisplayedDoctrine(state, view, wingB));
+        assertEquals("overwhelm", SwarmReservePanel.resolveDisplayedDoctrine(state, view, null));
+    }
 }

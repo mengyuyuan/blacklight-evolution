@@ -27,13 +27,84 @@ public final class BodyPileClimbSystem {
     public static final int MIN_WALL_HEIGHT = 1;
     public static final int MAX_WALL_HEIGHT = 3;
     public static final double MAX_CLIMB_HEIGHT_ABOVE_BASE = 3.5;
+    public static final double CLUSTER_HORIZONTAL_RADIUS = 2.25;
+    public static final double CLUSTER_HORIZONTAL_RADIUS_SQ = CLUSTER_HORIZONTAL_RADIUS * CLUSTER_HORIZONTAL_RADIUS;
     public static final double CLIMB_VY_BOOST = 0.28;
     public static final int ANTI_PILE_PRIORITY_BONUS = 40;
     public static final float HELI_MAX_HEALTH = 360.0F;
 
+    private static int lastEntityQueryCount;
+
     public record LowHoverRisk(float damage, boolean shouldAbort) {}
+    public record MobPoint(int id, double x, double y, double z) {}
 
     private BodyPileClimbSystem() {}
+
+    public static int lastEntityQueryCount() { return lastEntityQueryCount; }
+
+    private static long bucketKey(int bx, int by, int bz) {
+        return (((long) (bx & 0x3FFFFF)) << 42) | (((long) (by & 0xFFFFF)) << 22) | (bz & 0x3FFFFFL);
+    }
+
+    /** Merge overlapping player search boxes so co-located players execute a single shared entity query. */
+    public static List<AABB> mergePlayerBoxes(List<AABB> boxes) {
+        var merged = new ArrayList<AABB>();
+        if (boxes == null || boxes.isEmpty()) return merged;
+        for (var box : boxes) {
+            if (box == null) continue;
+            AABB cur = box;
+            boolean absorbed;
+            do {
+                absorbed = false;
+                for (int i = 0; i < merged.size(); i++) {
+                    if (merged.get(i).intersects(cur)) {
+                        cur = merged.get(i).minmax(cur);
+                        merged.remove(i);
+                        absorbed = true;
+                        break;
+                    }
+                }
+            } while (absorbed);
+            merged.add(cur);
+        }
+        return merged;
+    }
+
+    /** Pure cross-bucket neighbor counter probing 3x3x3 adjacent 2x4x2 buckets within true radius <= 2.25m and ID dedup. */
+    public static int countNeighborsAcrossBuckets(List<MobPoint> points, int selfIndex) {
+        if (points == null || selfIndex < 0 || selfIndex >= points.size()) return 0;
+        Map<Long, List<MobPoint>> buckets = new HashMap<>();
+        var seenAll = new java.util.HashSet<Integer>();
+        for (var p : points) {
+            if (!seenAll.add(p.id())) continue;
+            long key = bucketKey(Math.floorDiv((int) Math.floor(p.x()), 2),
+                    Math.floorDiv((int) Math.floor(p.y()), 4),
+                    Math.floorDiv((int) Math.floor(p.z()), 2));
+            buckets.computeIfAbsent(key, ignored -> new ArrayList<>(8)).add(p);
+        }
+        var self = points.get(selfIndex);
+        int bx = Math.floorDiv((int) Math.floor(self.x()), 2);
+        int by = Math.floorDiv((int) Math.floor(self.y()), 4);
+        int bz = Math.floorDiv((int) Math.floor(self.z()), 2);
+        var counted = new java.util.HashSet<Integer>();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    var list = buckets.get(bucketKey(bx + dx, by + dy, bz + dz));
+                    if (list == null) continue;
+                    for (var other : list) {
+                        double ox = other.x() - self.x();
+                        double oz = other.z() - self.z();
+                        double oy = Math.abs(other.y() - self.y());
+                        if (ox * ox + oz * oz <= CLUSTER_HORIZONTAL_RADIUS_SQ && oy <= MAX_CLIMB_HEIGHT_ABOVE_BASE) {
+                            counted.add(other.id());
+                        }
+                    }
+                }
+            }
+        }
+        return counted.size();
+    }
 
     /** Pure low-hover swarm risk rule (zero Entity bootstrap dependency): < 10m hover over dense swarm or leaping Hunters abrades hull and forces abort < 45% HP. */
     public static LowHoverRisk evaluateLowHoverRisk(boolean vulnerablePhase, double altitudeAboveGround,
@@ -64,65 +135,96 @@ public final class BodyPileClimbSystem {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (level.getGameTime() % 10 != 2 || level.players().isEmpty()) return;
 
-        // Collect unique common infected around loaded players (capped radius 64 blocks)
-        Map<Long, List<BlacklightCommonInfected>> buckets = new HashMap<>();
-        var seenIds = new java.util.HashSet<Integer>();
+        // Merge overlapping player search boxes before querying so co-located players share a single section scan.
+        var rawBoxes = new ArrayList<AABB>(level.players().size());
         for (var player : level.players()) {
             if (!player.isAlive() || player.isSpectator()) continue;
-            var area = player.getBoundingBox().inflate(64.0, 24.0, 64.0);
+            rawBoxes.add(player.getBoundingBox().inflate(64.0, 24.0, 64.0));
+        }
+        var searchBoxes = mergePlayerBoxes(rawBoxes);
+        lastEntityQueryCount = searchBoxes.size();
+        if (searchBoxes.isEmpty()) return;
+
+        Map<Long, List<BlacklightCommonInfected>> buckets = new HashMap<>();
+        var allMobs = new ArrayList<BlacklightCommonInfected>();
+        var seenIds = new java.util.HashSet<Integer>();
+        for (var area : searchBoxes) {
             for (var mob : level.getEntitiesOfClass(BlacklightCommonInfected.class, area,
                     m -> m.isAlive() && !m.isNoAi() && !m.isPassenger() && m.getTarget() != null)) {
                 if (!seenIds.add(mob.getId())) continue;
+                allMobs.add(mob);
                 int bx = Math.floorDiv(mob.getBlockX(), 2);
                 int by = Math.floorDiv(mob.getBlockY(), 4);
                 int bz = Math.floorDiv(mob.getBlockZ(), 2);
-                long key = (((long) (bx & 0x3FFFFF)) << 42) | (((long) (by & 0xFFFFF)) << 22) | (bz & 0x3FFFFFL);
-                buckets.computeIfAbsent(key, ignored -> new ArrayList<>(8)).add(mob);
+                buckets.computeIfAbsent(bucketKey(bx, by, bz), ignored -> new ArrayList<>(8)).add(mob);
             }
         }
-        if (buckets.isEmpty()) return;
+        if (allMobs.isEmpty()) return;
 
-        for (var cluster : buckets.values()) {
-            if (cluster.size() < MIN_CLUSTER_SIZE) continue;
-            double minBaseY = Double.MAX_VALUE;
-            for (var mob : cluster) {
-                if (mob.getY() < minBaseY) minBaseY = mob.getY();
-            }
-            BlacklightCommonInfected climberTarget = null;
-            int boosted = 0;
-            for (var mob : cluster) {
-                var target = mob.getTarget();
-                if (target == null || !target.isAlive()) continue;
-                Vec3 dir = target.position().subtract(mob.position()).multiply(1, 0, 1);
-                if (dir.lengthSqr() < 0.04) continue;
-                Vec3 norm = dir.normalize();
-                BlockPos wallBase = BlockPos.containing(mob.getX() + norm.x * 1.15, Math.floor(mob.getY()), mob.getZ() + norm.z * 1.15);
-                if (!level.hasChunkAt(wallBase)) continue;
-                int wallHeight = measureWallHeight(level, wallBase);
-                boolean blocked = wallHeight >= MIN_WALL_HEIGHT && (mob.horizontalCollision || wallHeight <= MAX_WALL_HEIGHT);
-                double boost = computeClimbBoost(cluster.size(), blocked, wallHeight, mob.getY() - minBaseY);
-                if (boost > 0.0) {
-                    Vec3 vel = mob.getDeltaMovement();
-                    mob.setDeltaMovement(vel.x * 0.5 + norm.x * 0.16, Math.max(vel.y, boost), vel.z * 0.5 + norm.z * 0.16);
-                    mob.hurtMarked = true;
-                    mob.fallDistance = 0.0F;
-                    climberTarget = mob;
-                    if (++boosted >= 4) break;
+        var alertedRegions = new java.util.HashSet<Long>();
+        var boostedPerBucket = new HashMap<Long, Integer>();
+        for (var mob : allMobs) {
+            var target = mob.getTarget();
+            if (target == null || !target.isAlive()) continue;
+            int bx = Math.floorDiv(mob.getBlockX(), 2);
+            int by = Math.floorDiv(mob.getBlockY(), 4);
+            int bz = Math.floorDiv(mob.getBlockZ(), 2);
+            long selfKey = bucketKey(bx, by, bz);
+            if (boostedPerBucket.getOrDefault(selfKey, 0) >= 4) continue;
+
+            // Count unique nearby infected across the 3x3x3 adjacent buckets within true horizontal radius <= 2.25m.
+            var neighborIds = new java.util.HashSet<Integer>();
+            double minBaseY = mob.getY();
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        var list = buckets.get(bucketKey(bx + dx, by + dy, bz + dz));
+                        if (list == null) continue;
+                        for (var other : list) {
+                            double ox = other.getX() - mob.getX();
+                            double oz = other.getZ() - mob.getZ();
+                            double oy = Math.abs(other.getY() - mob.getY());
+                            if (ox * ox + oz * oz <= CLUSTER_HORIZONTAL_RADIUS_SQ && oy <= MAX_CLIMB_HEIGHT_ABOVE_BASE) {
+                                if (neighborIds.add(other.getId()) && other.getY() < minBaseY) {
+                                    minBaseY = other.getY();
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            if (climberTarget != null) {
-                level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
-                        climberTarget.getX(), climberTarget.getY() + 0.6, climberTarget.getZ(),
-                        2, 0.35, 0.25, 0.35, 0.01);
-                // Alert nearby defenders to focus anti-pile fire on the forming stack
-                if (antiPileTargetPriority(cluster.size()) > 0) {
-                    AABB defenseBox = climberTarget.getBoundingBox().inflate(24.0);
-                    int alerted = 0;
-                    for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, defenseBox,
-                            s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger())) {
-                        if (soldier.validTarget(climberTarget) && soldier.hasLineOfSight(climberTarget)) {
-                            soldier.setTarget(climberTarget);
-                            if (++alerted >= 4) break;
+            int clusterSize = neighborIds.size();
+            if (clusterSize < MIN_CLUSTER_SIZE) continue;
+
+            Vec3 dir = target.position().subtract(mob.position()).multiply(1, 0, 1);
+            if (dir.lengthSqr() < 0.04) continue;
+            Vec3 norm = dir.normalize();
+            BlockPos wallBase = BlockPos.containing(mob.getX() + norm.x * 1.15, Math.floor(mob.getY()), mob.getZ() + norm.z * 1.15);
+            if (!level.hasChunkAt(wallBase)) continue;
+            int wallHeight = measureWallHeight(level, wallBase);
+            boolean blocked = wallHeight >= MIN_WALL_HEIGHT && (mob.horizontalCollision || wallHeight <= MAX_WALL_HEIGHT);
+            double boost = computeClimbBoost(clusterSize, blocked, wallHeight, mob.getY() - minBaseY);
+            if (boost > 0.0) {
+                Vec3 vel = mob.getDeltaMovement();
+                mob.setDeltaMovement(vel.x * 0.5 + norm.x * 0.16, Math.max(vel.y, boost), vel.z * 0.5 + norm.z * 0.16);
+                mob.hurtMarked = true;
+                mob.fallDistance = 0.0F;
+                boostedPerBucket.merge(selfKey, 1, Integer::sum);
+
+                long regionKey = bucketKey(bx >> 1, by, bz >> 1);
+                if (alertedRegions.add(regionKey)) {
+                    level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                            mob.getX(), mob.getY() + 0.6, mob.getZ(),
+                            2, 0.35, 0.25, 0.35, 0.01);
+                    if (antiPileTargetPriority(clusterSize) > 0) {
+                        AABB defenseBox = mob.getBoundingBox().inflate(24.0);
+                        int alerted = 0;
+                        for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, defenseBox,
+                                s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger())) {
+                            if (soldier.validTarget(mob) && soldier.hasLineOfSight(mob)) {
+                                soldier.setTarget(mob);
+                                if (++alerted >= 4) break;
+                            }
                         }
                     }
                 }

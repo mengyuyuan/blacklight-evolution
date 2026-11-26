@@ -28,8 +28,11 @@ public final class UrbanSurvey {
     private record Book(Feed feed,UUID owner,boolean watch){}
     private record Filed(Cell cell,BlockPos origin){}
     private final Map<Book,LinkedHashMap<Long,Filed>> books=new LinkedHashMap<>();
-    // Post and operation UUIDs are both immutable campaign references.
+    public static final long OFFICER_INTEL_TICKS = 2400L; // 120 seconds
+    // Permanent player-discovered posts/operations.
     private final Map<UUID,LinkedHashSet<UUID>> knownSites=new HashMap<>();
+    // Temporary officer-interrogation / consume intel (site UUID -> expiresAt gameTime), strictly separate from knownSites.
+    private final Map<UUID,LinkedHashMap<UUID,Long>> tempSites=new HashMap<>();
     private long last=Long.MIN_VALUE;
     private static final class Sample{
         final BitSet chunks=new BitSet(256);
@@ -40,6 +43,7 @@ public final class UrbanSurvey {
     }
     void observe(ServerLevel level,MilitaryCampaignData data){
         long now=level.getGameTime();
+        pruneTemp(now);
         if(level.players().isEmpty()||now>=last&&last!=Long.MIN_VALUE&&now-last<100)return;
         last=now;
         for(var player:level.players())if(player.isAlive()&&!player.isSpectator()){
@@ -155,6 +159,27 @@ public final class UrbanSurvey {
         var sites=knownSites.computeIfAbsent(player,id->new LinkedHashSet<>());
         if(sites.add(site)&&sites.size()>CAP)sites.remove(sites.getFirst());
     }
+    /** Record timed officer-derived intelligence without polluting permanent discoveries. */
+    boolean noteTempSite(UUID player,UUID site,long expiresAt){
+        if(player==null||site==null||knowsPermanent(player,site))return false;
+        var map=tempSites.computeIfAbsent(player,id->new LinkedHashMap<>());
+        Long prev=map.get(site);
+        if(prev!=null&&prev>=expiresAt)return false;
+        map.put(site,expiresAt);
+        while(map.size()>CAP){
+            var it=map.entrySet().iterator();
+            if(it.hasNext()){it.next();it.remove();} else break;
+        }
+        return true;
+    }
+    void pruneTemp(long now){
+        var outer=tempSites.entrySet().iterator();
+        while(outer.hasNext()){
+            var map=outer.next().getValue();
+            map.entrySet().removeIf(e->e.getValue()<now);
+            if(map.isEmpty())outer.remove();
+        }
+    }
     private void landmarks(MilitaryCampaignData data,UUID owner,LivingEntity witness){
         if(witness.level() instanceof ServerLevel l&&l.getPlayerByUUID(owner) instanceof ServerPlayer p&&SwarmController.active(p)){
             int radius=witness instanceof Mob?16:48;
@@ -169,8 +194,18 @@ public final class UrbanSurvey {
         return sees(witness,op.target)&&op.members.stream().map(id->((ServerLevel)witness.level()).getEntity(id))
                 .anyMatch(e->e instanceof MilitarySoldier s&&s.isAlive()&&s.distanceToSqr(witness)<=48*48&&witness.hasLineOfSight(s));
     }
-    boolean knows(UUID viewer,UUID site){var known=knownSites.get(viewer);return known!=null&&known.contains(site);}
-    boolean knownPost(ServerPlayer p,DistrictCampaign.Post station){return sees(p,station.box)||knows(p.getUUID(),station.id);}
+    boolean knowsPermanent(UUID viewer,UUID site){var known=knownSites.get(viewer);return known!=null&&known.contains(site);}
+    boolean knowsTemp(UUID viewer,UUID site,long now){
+        var map=tempSites.get(viewer);
+        if(map==null)return false;
+        Long expiresAt=map.get(site);
+        if(expiresAt==null)return false;
+        if(expiresAt<now){map.remove(site);if(map.isEmpty())tempSites.remove(viewer);return false;}
+        return true;
+    }
+    boolean knows(UUID viewer,UUID site){return knowsPermanent(viewer,site);}
+    boolean knows(UUID viewer,UUID site,long now){return knowsPermanent(viewer,site)||knowsTemp(viewer,site,now);}
+    boolean knownPost(ServerPlayer p,DistrictCampaign.Post station){return sees(p,station.box)||knows(p.getUUID(),station.id,p.serverLevel().getGameTime());}
     boolean reconAt(MilitaryCampaignData data,CommandAccess.Office office,BlockPos point){
         var report=file(new Book(Feed.SCOUT,null,office.watch()),point);
         return report!=null&&(office.sector(data,point)||office.sector(data,report.origin));
@@ -278,4 +313,32 @@ public final class UrbanSurvey {
     CompoundTag saveSites(){var out=new CompoundTag();knownSites.forEach((id,sites)->{
         var values=new ListTag();sites.forEach(site->values.add(NbtUtils.createUUID(site)));out.put(id.toString(),values);});return out;}
     void loadSites(CompoundTag tag){for(String key:tag.getAllKeys())for(var row:tag.getList(key,Tag.TAG_INT_ARRAY))noteSite(UUID.fromString(key),NbtUtils.loadUUID(row));}
+    CompoundTag saveTempSites(){
+        var out=new CompoundTag();
+        tempSites.forEach((viewer,entries)->{
+            if(entries.isEmpty())return;
+            var list=new ListTag();
+            entries.forEach((site,expires)->{
+                var row=new CompoundTag();
+                row.putUUID("site",site);
+                row.putLong("expires",expires);
+                list.add(row);
+            });
+            out.put(viewer.toString(),list);
+        });
+        return out;
+    }
+    void loadTempSites(CompoundTag tag){
+        tempSites.clear();
+        for(String key:tag.getAllKeys()){
+            UUID viewer;
+            try{viewer=UUID.fromString(key);}catch(IllegalArgumentException ex){continue;}
+            for(var entry:tag.getList(key,Tag.TAG_COMPOUND)){
+                var row=(CompoundTag)entry;
+                if(row.hasUUID("site")&&row.contains("expires",Tag.TAG_LONG)){
+                    noteTempSite(viewer,row.getUUID("site"),row.getLong("expires"));
+                }
+            }
+        }
+    }
 }

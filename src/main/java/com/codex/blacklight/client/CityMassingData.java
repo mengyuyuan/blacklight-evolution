@@ -143,6 +143,24 @@ public final class CityMassingData {
     }
 
     public static boolean isFutianDimension(ResourceLocation dim) {
-        return dim != null && (dim.getPath().equals("city") || dim.getPath().equals("crisis_sandbox"));
+        if (dim == null || !"blacklight".equals(dim.getNamespace())) return false;
+        String path = dim.getPath();
+        return "city".equals(path) || "crisis_sandbox".equals(path) || "crisis_story".equals(path);
+    }
+
+    /** Authoritative Futian dimension + geographic bounds check (supports city, crisis_sandbox, crisis_story, and world Futian; rejects foreign namespaces). */
+    public static boolean isFutianArea(ResourceLocation dim, int blockX, int blockZ) {
+        if (isFutianDimension(dim)) return true;
+        if (dim != null && "blacklight".equals(dim.getNamespace()) && "world".equals(dim.getPath())) {
+            return blockX >= -256 && blockX < com.codex.blacklight.city.FutianMap.WIDTH + 256
+                    && blockZ >= -256 && blockZ < com.codex.blacklight.city.FutianDistricts.SOUTH_LIMIT + 256;
+        }
+        return false;
+    }
+
+    /** Authoritative Los Angeles dimension + geographic bounds check inside blacklight:world. */
+    public static boolean isLosAngelesArea(ResourceLocation dim, int blockX, int blockZ) {
+        return dim != null && "blacklight".equals(dim.getNamespace()) && "world".equals(dim.getPath())
+                && com.codex.blacklight.city.LosAngelesMap.inside(blockX, blockZ);
     }
 }

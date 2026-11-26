@@ -47,7 +47,7 @@ final class SwarmReservePanel {
     private boolean atlasRecords;
     private boolean wideAtlas=true;
     private boolean pair;
-    private String activeDoctrine="overwhelm";
+    private String activeDoctrine="";
     private Runnable zoomBackToOverhead;
     private double lastBannerX,lastBannerY;
 
@@ -102,9 +102,9 @@ final class SwarmReservePanel {
         button(add,"muster_custom",()->{var mc=net.minecraft.client.Minecraft.getInstance();mc.setScreen(new MusterScreen(mc.screen,cityMap.selected().id(),state==null?null:state.horde()));});
         button(add,"city_half",()->submit(Action.HORDE_HALF,cityMap.selected().id()));
         button(add,"city_guard",()->submit(Action.HORDE_GUARD,null));
-        button(add,"doctrine_overwhelm",()->{activeDoctrine="overwhelm";submit(Action.HORDE_DOCTRINE_OVERWHELM,recallId());});
-        button(add,"doctrine_starve",()->{activeDoctrine="starve";submit(Action.HORDE_DOCTRINE_STARVE,recallId());});
-        button(add,"doctrine_consolidate",()->{activeDoctrine="consolidate";submit(Action.HORDE_DOCTRINE_CONSOLIDATE,recallId());});
+        button(add,"doctrine_overwhelm",()->submit(Action.HORDE_DOCTRINE_OVERWHELM,recallId()));
+        button(add,"doctrine_starve",()->submit(Action.HORDE_DOCTRINE_STARVE,recallId()));
+        button(add,"doctrine_consolidate",()->submit(Action.HORDE_DOCTRINE_CONSOLIDATE,recallId()));
         button(add,"minds",()->{if(net.minecraft.client.Minecraft.getInstance().screen instanceof SwarmCommandScreen screen)screen.onClose();});
         button(add,"station_one",()->submit(Action.STATION_ONE,stationId()));
         button(add,"station_eight",()->submit(Action.STATION_SQUAD,stationId()));
@@ -188,6 +188,25 @@ final class SwarmReservePanel {
     private com.codex.blacklight.network.TheaterView.Post post(){
         var m=cityMap.selected();return m==null?null:cityMap.board().theater().posts().stream().filter(p->p.id().equals(m.id())).findFirst().orElse(null);
     }
+    static String resolveDisplayedDoctrine(SwarmCampaignStatePayload state, CityFrontView view, UUID selectedWing) {
+        if (view != null && selectedWing != null) {
+            for (var f : view.forces()) {
+                if (selectedWing.equals(f.order()) && isDoctrineKey(f.mandate())) return f.mandate();
+            }
+        }
+        if (view != null && view.forces().size() == 1 && isDoctrineKey(view.forces().getFirst().mandate())) {
+            return view.forces().getFirst().mandate();
+        }
+        if (state != null && state.horde() != null && isDoctrineKey(state.horde().doctrine())) {
+            return state.horde().doctrine();
+        }
+        return "";
+    }
+
+    private static boolean isDoctrineKey(String doc) {
+        return "overwhelm".equals(doc) || "starve".equals(doc) || "consolidate".equals(doc);
+    }
+
     private UUID recallId(){
         if(tab!=Tab.CITY)return state.horde().mission();
         var forces=cityMap.board().forces();var m=cityMap.selected();
@@ -317,6 +336,7 @@ final class SwarmReservePanel {
             feedback = result(fresh.action(), fresh.affected());
             if(tab==Tab.CITY)request(refreshAction(),null);
         }
+        activeDoctrine = resolveDisplayedDoctrine(state, cityMap.board(), recallId());
         refresh.run();
     }
 
@@ -331,6 +351,7 @@ final class SwarmReservePanel {
             case HORDE_UNLINK -> label(affected > 0 ? "horde_unlinked" : "refused");
             case HORDE_RALLY, HORDE_VANGUARD, HORDE_MARCH, HORDE_REROUTE, HORDE_HALF, HORDE_GUARD -> label(affected > 0 ? "dispatched" : "no_dispatch", affected);
             case HORDE_RECALL -> label(affected > 0 ? "horde_withdrawn" : "no_recall");
+            case HORDE_DOCTRINE_OVERWHELM, HORDE_DOCTRINE_STARVE, HORDE_DOCTRINE_CONSOLIDATE -> label(affected > 0 ? "order_accepted" : "refused", affected);
             case ROUTE_PAUSE,ROUTE_RESUME,ROUTE_RETIRE,ROUTE_REMOVE_POST,ROUTE_MOVE_DEPOT -> label(affected>0?"line_updated":"line_refused");
             case STATION_ONE,STATION_SQUAD,STATION_COMPANY -> label(affected>0?"station_result":"refused",affected);
             case HQ_RECON -> affected>0?label("order_accepted",affected):label("no_scout");
@@ -505,7 +526,8 @@ final class SwarmReservePanel {
             place("doctrine_overwhelm",side,height-105,docCell-1,docReady);
             place("doctrine_starve",side+docCell,height-105,docCell-1,docReady);
             place("doctrine_consolidate",side+2*docCell,height-105,sidebar-2*docCell,docReady);
-            select("doctrine_"+activeDoctrine);
+            activeDoctrine = resolveDisplayedDoctrine(state, cityMap.board(), recallId());
+            if (!activeDoctrine.isEmpty()) select("doctrine_"+activeDoctrine);
             if(station){
                 place("elites",side,height-85,sidebar,isPost(mark)&&pending==null);
                 int cell=sidebar/3;
