@@ -145,28 +145,39 @@ public final class StrategicHordeSystem {
         data.report(CityFrontView.Event.GARRISON_SET,t.anchor,t.anchor,wing.held(),level.getGameTime());
         return wing.held();
     }
-    private static void won(ServerLevel level,MilitaryCampaignData data,DistrictCampaign.Post p,StrategicHorde wing,UUID owner,int defenders){
-        DistrictTerritory.capture(level,data,p,wing.marching+wing.field.size(),defenders);
+    private static void won(ServerLevel level,MilitaryCampaignData data,DistrictCampaign.Post p,StrategicHorde root,StrategicHorde wing,UUID owner,int defenders){
+        int totalStrength=wing.marching+wing.field.size();
+        DistrictTerritory.capture(level,data,p,totalStrength,defenders);
         var t=territory(data,p.id);t.victor=owner;
         if("consolidate".equals(wing.mandate)){
-            int autoKeep=Math.clamp((wing.marching+wing.field.size())*15/100,8,32);
-            wing.keep=Math.max(wing.keep,autoKeep);
+            int autoKeep=Math.max(8,totalStrength*15/100);
+            int garrison=Math.min(totalStrength,Math.max(wing.keep,autoKeep));
+            wing.settleBattleForNextOrder();
+            var next=data.posts().filter(cand->!cand.id.equals(p.id)&&!data.occupied(cand.box)
+                            &&cand.living(cand.guards)>0&&cand.retreat==0&&!committed(data,cand.id))
+                    .min(Comparator.comparingDouble(cand->cand.box.distSqr(p.box))).orElse(null);
+            int travelTicks=next==null?0:Math.clamp((int)Math.sqrt(p.box.distSqr(next.box)),160,800);
+            var advance=root.splitConsolidateAdvance(wing,next==null?null:next.id,p.box,next==null?null:next.box,garrison,travelTicks);
+            data.report(CityFrontView.Event.GARRISON_SET,p.box,p.box,wing.held(),level.getGameTime());
+            if(advance!=null){
+                data.report(CityFrontView.Event.SWARM_MUSTER,p.box,next.box,advance.marching,level.getGameTime());
+            }
+            return;
         }
-        if(wing.keep>0){wing.keepAtPost(Math.min(wing.keep,wing.marching+wing.field.size()));
-            data.report(CityFrontView.Event.GARRISON_SET,p.box,p.box,wing.held(),level.getGameTime());}
-        else if("overwhelm".equals(wing.mandate)&&wing.marching+wing.field.size()>=16){
-            // Overwhelm strategic A-move: chain immediately to the nearest uncaptured enemy post.
+        if(wing.keep>0){
+            wing.settleBattleForNextOrder();
+            wing.keepAtPost(Math.min(wing.keep,totalStrength));
+            data.report(CityFrontView.Event.GARRISON_SET,p.box,p.box,wing.held(),level.getGameTime());
+        }else if("overwhelm".equals(wing.mandate)&&totalStrength>=16){
+            // Overwhelm strategic A-move: settle the completed battle first, then chain to the nearest uncaptured enemy post.
             var next=data.posts().filter(cand->!cand.id.equals(p.id)&&!data.occupied(cand.box)
                             &&cand.living(cand.guards)>0&&cand.retreat==0&&!committed(data,cand.id))
                     .min(Comparator.comparingDouble(cand->cand.box.distSqr(p.box))).orElse(null);
             if(next!=null){
-                wing.activeFieldOrder=null;
-                wing.pendingFieldReturns=!wing.field.isEmpty();
-                wing.sortieId=UUID.randomUUID();
-                wing.missionLoss=0;java.util.Arrays.fill(wing.missionFallen,0);
+                wing.settleBattleForNextOrder();
                 wing.operation=next.id;wing.departure=p.box;wing.orderedAt=next.box;
                 wing.travel=Math.clamp((int)Math.sqrt(p.box.distSqr(next.box)),160,800);
-                wing.travelAtDeparture=wing.travel;wing.contact=0;wing.siegeCommitted=false;
+                wing.travelAtDeparture=wing.travel;
                 data.report(CityFrontView.Event.SWARM_MUSTER,p.box,next.box,wing.marching+wing.field.size(),level.getGameTime());
             }else wing.withdraw();
         }else wing.withdraw();
@@ -256,6 +267,45 @@ public final class StrategicHordeSystem {
         return wing.marching;
     }
 
+    /** Reroute an existing owned marching wing to a new valid destination without touching ready reserve or spawning a new wing. */
+    static int reroute(ServerPlayer player, UUID sourceOp, UUID newTarget) {
+        if (player == null || sourceOp == null || newTarget == null || sourceOp.equals(newTarget)) return 0;
+        var level = player.serverLevel();
+        if (!productionEnabled(level)) return 0;
+        var data = MilitaryCampaignData.get(level);
+        var h = data.hordes.get(player.getUUID());
+        if (h == null) return 0;
+        h.collect();
+        var wing = h.ordered(sourceOp);
+        if (wing == null || wing.stationed || wing.rally != null || (wing.marching <= 0 && wing.field.isEmpty())) return 0;
+        var op = data.operations.get(newTarget);
+        var post = DistrictOperations.post(data, newTarget);
+        BlockPos dest;
+        if (post != null && DistrictOperations.knowsPost(player, data, post) && !data.occupied(post.box)
+                && post.living(post.guards) > 0 && post.retreat == 0 && !committed(data, newTarget)) {
+            dest = post.box;
+        } else if (op != null && DistrictOperations.knowsOperation(player, data, op)
+                && SwarmCampaignSystem.available(data, op) && SwarmCampaignSystem.sourceStillExists(level, data, op)) {
+            dest = op.target;
+        } else {
+            return 0;
+        }
+        var oldDest = destination(data, wing);
+        BlockPos from = wing.departure != null ? wing.departure : player.blockPosition();
+        if (oldDest != null) {
+            double progress = wing.travelAtDeparture == 0 ? 1.0 : 1.0 - wing.travel / (double) wing.travelAtDeparture;
+            from = BlockPos.containing(from.getCenter().lerp(oldDest.getCenter(), Math.clamp(progress, 0.0, 1.0)));
+        }
+        wing.settleBattleForNextOrder();
+        wing.operation = newTarget;
+        wing.departure = from;
+        wing.orderedAt = dest;
+        wing.travel = Math.clamp((int) Math.sqrt(from.distSqr(dest)), 120, 1200);
+        wing.travelAtDeparture = wing.travel;
+        data.setDirty();
+        return wing.marching + wing.field.size();
+    }
+
     static BlockPos destination(MilitaryCampaignData data,StrategicHorde h){
         if(h.rally!=null)return h.rally;
         var post=DistrictOperations.post(data,h.operation);if(post!=null)return post.box;
@@ -314,7 +364,7 @@ public final class StrategicHordeSystem {
             if(h.operation!=null&&post!=null&&!reserveHere&&!data.occupied(post.box)&&post.living(post.guards)==0 && h.travel==0
                     &&DistrictOperations.sector(data,post.box).stream().allMatch(p->p.living(p.guards)==0)
                     && (h.marching>0||!h.field.isEmpty()) && SwarmCampaignSystem.battleEnabled(level)){
-                won(level,data,post,h,entry.getKey(),0);
+                won(level,data,post,army,h,entry.getKey(),0);
                 data.setDirty();
                 continue;
             }
@@ -338,9 +388,9 @@ public final class StrategicHordeSystem {
                 data.setDirty();
             } else {
                 if ("starve".equals(h.mandate) && post != null && !h.stationed) {
-                    if (post.stock > 0) { post.stock = Math.max(0, post.stock - 1); data.setDirty(); }
-                    var route = data.lineFor(post.id);
-                    if (route != null && route.depotStock > 0) { route.depotStock = Math.max(0, route.depotStock - 2); data.setDirty(); }
+                    if (DistrictOperations.applyStarveDrain(level, data, post, 1, 2) > 0) {
+                        data.setDirty();
+                    }
                 }
                 if (!h.stationed && h.rally == null && !observed && h.marching > 0 && (post==null ? SwarmCampaignSystem.offscreen(level, op)
                      : (SwarmCampaignSystem.districtUnloaded(level,post.box)||level.dimension()==CrisisDistrict.SANDBOX&&h.field.isEmpty()&&!level.isPositionEntityTicking(post.box)) && DistrictOperations.sector(data,post.box).stream()
@@ -348,7 +398,7 @@ public final class StrategicHordeSystem {
                 int defenders = post!=null ? DistrictOperations.sector(data,post.box).stream().mapToInt(p->p.living(p.guards)).sum()
                         : op.formation.soldiers(op) + op.formation.reserves.size();
                 if (post==null?h.skirmish(defenders):SiegeBattle.far(level,data,post,h,defenders)) {
-                    if(post!=null)won(level,data,post,h,entry.getKey(),defenders);
+                    if(post!=null)won(level,data,post,army,h,entry.getKey(),defenders);
                     else {
                         op.phase = MilitaryCampaignData.Phase.RETURN;
                         op.result = "STRATEGIC_HORDE_REPELLED";

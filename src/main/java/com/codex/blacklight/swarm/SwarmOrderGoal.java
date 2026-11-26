@@ -49,8 +49,7 @@ public final class SwarmOrderGoal extends Goal {
                     return;
                 }
                 if ("attack_move".equals(order)) {
-                    tag.putString("Order", "hold");
-                    tag.remove("AttackMoveTarget");
+                    tag.putBoolean("AttackMoveArrived", true);
                 }
             }
             stop();

@@ -25,7 +25,7 @@ final class TheaterArmy {
     private static final int CORPS_BATTALIONS=CAPACITY/Grade.BATTALION.capacity();
     static final class Front {
         final int leaf;
-        final int[] reinforcements;
+        int[] reinforcements;
         int pressure, readiness;
         final CorpsStores arms=new CorpsStores();
         int needs;
@@ -41,10 +41,11 @@ final class TheaterArmy {
         long observed=Long.MIN_VALUE, nextMuster,nextVehicle;
         Front(int leaf){this(leaf,CORPS_BATTALIONS);}
         Front(int leaf,int pools){this.leaf=leaf;reinforcements=new int[pools];}
+        void ensurePools(int size){if(reinforcements.length<size)reinforcements=Arrays.copyOf(reinforcements,size);}
         int committed(){return Arrays.stream(reinforcements).sum();}
     }
     final UUID id;
-    final int[] reserve;
+    int[] reserve;
     final Map<UUID,Front> fronts=new LinkedHashMap<>();
     final Map<Integer,UUID> officers=new HashMap<>(); // Grade/group identifies one appointment, even across posts.
     final Map<Integer,Integer> seats=new HashMap<>();
@@ -60,15 +61,66 @@ final class TheaterArmy {
     int escalationTier;
     int reinforcedTotal;
     final CorpsStores depot;
-    final int[] packages;
+    int[] packages;
+    int[] escalatedPoolCaps=new int[0];
     final BitSet destroyedVehicles=new BitSet();
     TheaterArmy(int size){this(UUID.randomUUID(),size);}
     final FutianForce.Layout layout;
     TheaterArmy(boolean watch){this(watch?FutianForce.WATCH.total:FutianForce.TOTAL);}
     boolean reference(){return layout!=null;}
-    boolean covers(Grade g,int a,int b){return reference()?layout.covers(g.ordinal(),a,b):g.covers(a,b);}
-    int size(Grade g,int leaf){return reference()?layout.size(g.ordinal(),layout.node(g.ordinal(),leaf)):g==Grade.CORPS?establishment:g.capacity();}
-    int appointment(int leaf,Grade grade){return reference()?grade.ordinal()*16384+layout.node(grade.ordinal(),leaf):office(leaf,grade);}
+    int poolCapacity(int b){
+        if(!reference())return Grade.BATTALION.capacity();
+        if(b>=0&&b<layout.pools)return layout.size(3,b);
+        int extra=b-layout.pools;
+        if(extra>=0&&extra<escalatedPoolCaps.length)return escalatedPoolCaps[extra];
+        return Grade.BATTALION.capacity();
+    }
+    int nodeOf(Grade g,int leaf){
+        if(!reference())return g==Grade.CORPS?0:leaf>>(2*g.ordinal());
+        int b=leaf/64;
+        if(b<layout.pools)return layout.node(g.ordinal(),leaf);
+        int extra=b-layout.pools;
+        return switch(g){
+            case CORPS -> 0;
+            case DIVISION -> (layout.hasDivision()?1:0)+extra/16;
+            case BRIGADE -> layout.groupCount()+extra/4;
+            default -> leaf>>(2*g.ordinal());
+        };
+    }
+    boolean covers(Grade g,int a,int b){
+        if(!reference())return g.covers(a,b);
+        int maxLeaves=postingLeaves();
+        if(a<0||b<0||a>=maxLeaves||b>=maxLeaves)return false;
+        if(g==Grade.CORPS)return true;
+        int pa=a/64,pb=b/64;
+        if(pa<layout.pools&&pb<layout.pools)return layout.covers(g.ordinal(),a,b);
+        if(pa<layout.pools||pb<layout.pools)return false;
+        return nodeOf(g,a)==nodeOf(g,b);
+    }
+    int size(Grade g,int leaf){
+        if(g==Grade.CORPS)return totalAuthorized();
+        if(!reference())return g.capacity();
+        int b=leaf/64;
+        if(b<0||b>=packages.length)return 0;
+        if(b<layout.pools)return layout.size(g.ordinal(),layout.node(g.ordinal(),leaf));
+        int extra=b-layout.pools;
+        if(g==Grade.DIVISION){
+            int start=layout.pools+(extra/16)*16;
+            int end=Math.min(packages.length,start+16);
+            int sum=0;for(int p=start;p<end;p++)sum+=poolCapacity(p);return sum;
+        }
+        if(g==Grade.BRIGADE){
+            int start=layout.pools+(extra/4)*4;
+            int end=Math.min(packages.length,start+4);
+            int sum=0;for(int p=start;p<end;p++)sum+=poolCapacity(p);return sum;
+        }
+        int strength=poolCapacity(b);
+        int slots=1<<(2*g.ordinal());
+        int firstLeaf=(leaf>>(2*g.ordinal()))<<(2*g.ordinal());
+        int start=firstLeaf%64;
+        return (start+slots)*strength/64-start*strength/64;
+    }
+    int appointment(int leaf,Grade grade){return reference()?grade.ordinal()*16384+nodeOf(grade,leaf):office(leaf,grade);}
     private TheaterArmy(UUID id,int size){
         layout=FutianForce.layout(size);if(size!=CAPACITY&&size!=49152&&size!=WATCH_STRENGTH&&size!=REGULAR_STRENGTH&&layout==null)throw new IllegalArgumentException("Invalid theater establishment");
         this.id=id;establishment=size;
@@ -81,15 +133,46 @@ final class TheaterArmy {
     int committed(){return fronts.values().stream().mapToInt(Front::committed).sum();}
     int living(){return ready()+committed()+seated;}
     int totalAuthorized(){return establishment+reinforcedTotal;}
-    /** Inject escalated reinforcement divisions across existing reserve pools while preserving strict personnel conservation. */
+    /** Open real addressable battalion pools (512 troops/pool with organic equipment kits) for escalated theater reinforcements. */
     int applyEscalation(int newTier,int addedTroops){
         int clampedTier=Math.clamp(newTier,0,3);
         if(addedTroops<=0)return 0;
-        int activePools=Math.max(1,packages.length);
-        int baseShare=addedTroops/activePools;
-        int remainder=addedTroops%activePools;
-        for(int i=0;i<activePools;i++){
-            reserve[i]+=baseShare+(i<remainder?1:0);
+        if(reference()){
+            int remaining=addedTroops;
+            if(escalatedPoolCaps.length>0){
+                int tailIdx=escalatedPoolCaps.length-1;
+                int tailPool=layout.pools+tailIdx;
+                int room=Math.max(0,Grade.BATTALION.capacity()-escalatedPoolCaps[tailIdx]);
+                int fill=Math.min(remaining,room);
+                if(fill>0){
+                    escalatedPoolCaps[tailIdx]+=fill;
+                    reserve[tailPool]+=fill;
+                    remaining-=fill;
+                }
+            }
+            while(remaining>0){
+                int chunk=Math.min(Grade.BATTALION.capacity(),remaining);
+                int newPool=packages.length;
+                packages=Arrays.copyOf(packages,newPool+1);
+                packages[newPool]=newPool;
+                escalatedPoolCaps=Arrays.copyOf(escalatedPoolCaps,escalatedPoolCaps.length+1);
+                escalatedPoolCaps[escalatedPoolCaps.length-1]=chunk;
+                if(newPool>=reserve.length){
+                    int newLen=newPool+1;
+                    reserve=Arrays.copyOf(reserve,newLen);
+                    for(var f:fronts.values())f.ensurePools(newLen);
+                }
+                reserve[newPool]=chunk;
+                CorpsStores.issuePool(depot,newPool);
+                remaining-=chunk;
+            }
+        }else{
+            int activePools=Math.max(1,packages.length);
+            int baseShare=addedTroops/activePools;
+            int remainder=addedTroops%activePools;
+            for(int i=0;i<activePools;i++){
+                reserve[i]+=baseShare+(i<remainder?1:0);
+            }
         }
         escalationTier=Math.max(escalationTier,clampedTier);
         reinforcedTotal+=addedTroops;
@@ -111,6 +194,9 @@ final class TheaterArmy {
         for(int bit=0;bit<6;bit++)key|=((x>>bit)&1)<<(2*bit)|((z>>bit)&1)<<(2*bit+1);
         if(establishment==REGULAR_STRENGTH||reference()){int district=Math.floorDiv(at.getX(),256)+7*Math.floorDiv(at.getZ(),256);key=Math.floorMod(district,packages.length)*64+(key&63);}return register(post,key);
     }
+    Front registerLeaf(UUID post,int leaf){
+        return register(post,leaf);
+    }
     private Front register(UUID post,int leaf){
         var f=fronts.get(post);if(f!=null)return f;
         int leaves=postingLeaves();leaf=Math.floorMod(leaf,leaves);
@@ -125,13 +211,26 @@ final class TheaterArmy {
         int home=f.leaf/64,range=grade==Grade.CORPS&&establishment==REGULAR_STRENGTH?establishment/512:Math.clamp(grade.capacity()/512,1,establishment/512),base=home/range*range;
         range=Math.min(range,establishment/512-base);
         int attached=grade==Grade.CORPS&&establishment==49152?reserve.length-CORPS_BATTALIONS:0;
-        if(reference()){if(!covers(grade,f.leaf,f.leaf))return 0;int group=layout.group(home);base=grade==Grade.CORPS||grade==Grade.DIVISION?0:grade==Grade.BRIGADE?layout.first(group):home;
-            range=grade==Grade.CORPS?packages.length:grade==Grade.DIVISION?layout.first(FutianForce.MARINES):grade==Grade.BRIGADE?layout.count(group):1;}
+        if(reference()){
+            if(!covers(grade,f.leaf,f.leaf))return 0;
+            if(grade==Grade.CORPS){
+                base=0;range=packages.length;
+            }else if(home<layout.pools){
+                int group=layout.group(home);
+                base=grade==Grade.DIVISION?0:grade==Grade.BRIGADE?layout.first(group):home;
+                range=grade==Grade.DIVISION?layout.first(FutianForce.MARINES):grade==Grade.BRIGADE?layout.count(group):1;
+            }else{
+                int extra=home-layout.pools;
+                if(grade==Grade.DIVISION){base=layout.pools+(extra/16)*16;range=Math.min(16,packages.length-base);}
+                else if(grade==Grade.BRIGADE){base=layout.pools+(extra/4)*4;range=Math.min(4,packages.length-base);}
+                else{base=home;range=1;}
+            }
+        }
         for(int i=0;i<range+attached&&need>0;i++){
             int b=i<range?base+(home-base+i)%range:CORPS_BATTALIONS+i-range;
             int n=Math.min(need,reserve[b]);reserve[b]-=n;f.reinforcements[b]+=n;need-=n;sent+=n;
         }
-        if(sent>0)CorpsStores.allocate(depot,f,packages,false,layout);
+        if(sent>0)CorpsStores.allocate(depot,f,packages,false,this::poolCapacity);
         return sent;
     }
     void standDown(Front f){
@@ -143,7 +242,7 @@ final class TheaterArmy {
         int excess=Math.max(0,f.committed()-keep);if(excess==0)return;
         for(int i=0;i<reserve.length&&excess>0;i++){int b=(CORPS_BATTALIONS+i)%reserve.length;
             int n=Math.min(excess,f.reinforcements[b]);f.reinforcements[b]-=n;reserve[b]+=n;excess-=n;}
-        CorpsStores.allocate(depot,f,packages,true,layout);
+        CorpsStores.allocate(depot,f,packages,true,this::poolCapacity);
         for(var k:CorpsStores.Asset.values()){
             int i=k.ordinal();
             int ammo=Math.max(0,f.arms.rounds[i]-(k==CorpsStores.Asset.RIFLE?keep:f.arms.hulls[i])*k.load());
@@ -201,6 +300,7 @@ final class TheaterArmy {
         var t=new CompoundTag();t.putUUID("id",id);t.putInt("establishment",establishment);
         if(escalationTier>0)t.putInt("escalationTier",escalationTier);
         if(reinforcedTotal>0)t.putInt("reinforcedTotal",reinforcedTotal);
+        if(escalatedPoolCaps.length>0)t.putIntArray("escalatedPools",escalatedPoolCaps);
         t.putIntArray("reserve",reserve);t.putInt("fallen",fallen);
         t.putIntArray("packages",packages);t.putLongArray("lostHulls",destroyedVehicles.toLongArray());
         t.put("depot",depot.save());
@@ -230,7 +330,16 @@ final class TheaterArmy {
         return t;
     }
     static TheaterArmy load(CompoundTag t){
-        var army=new TheaterArmy(t.getUUID("id"),t.contains("establishment")?t.getInt("establishment"):CAPACITY);int[] pools=t.getIntArray("reserve");
+        var army=new TheaterArmy(t.getUUID("id"),t.contains("establishment")?t.getInt("establishment"):CAPACITY);
+        if(army.reference()&&t.contains("escalatedPools")){
+            int[] esc=t.getIntArray("escalatedPools");
+            for(int cap:esc)if(cap<0||cap>Grade.BATTALION.capacity())throw new IllegalArgumentException("Invalid escalated pool");
+            int totalPools=army.layout.pools+esc.length;
+            army.escalatedPoolCaps=esc.clone();
+            army.packages=java.util.stream.IntStream.range(0,totalPools).toArray();
+            army.reserve=new int[Math.max(CORPS_BATTALIONS,totalPools)];
+        }
+        int[] pools=t.getIntArray("reserve");
         if(pools.length!=army.reserve.length)throw new IllegalArgumentException("Invalid theater reserve");
         army.escalationTier=Math.clamp(t.getInt("escalationTier"),0,3);
         army.reinforcedTotal=Math.max(0,t.getInt("reinforcedTotal"));
@@ -280,7 +389,7 @@ final class TheaterArmy {
             int id=available.drawSerial(k,pack);if(id<0)throw new IllegalArgumentException("Unbalanced legacy fleet");store.serials.set(id);}
     }
     boolean idleKit(int b){
-        if(reserve[b]<(reference()?layout.size(3,b):Grade.BATTALION.capacity()))return false;
+        if(reserve[b]<poolCapacity(b))return false;
         if(field.containsValue(b)||fronts.values().stream().anyMatch(f->f.reinforcements[b]>0))return false;
         int pack=packages[b];
         for(int j=0;j<com.codex.blacklight.network.FormationBook.Kit.ofPackage(pack).slots.size();j++)

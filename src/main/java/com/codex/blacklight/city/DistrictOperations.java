@@ -30,6 +30,8 @@ import net.minecraft.world.phys.Vec3;
 
 final class DistrictOperations {
     static final String CARGO = "BlacklightConvoyRations";
+    static final String AMMO_CARGO = "BlacklightConvoyAmmo";
+    static final int CONVOY_AMMO_LOAD = 360;
     private DistrictOperations() {}
 
     static Container box(ServerLevel level, BlockPos pos) {
@@ -215,6 +217,58 @@ final class DistrictOperations {
         return data.survey.knownPost(p,post)||line!=null&&p.getUUID().equals(line.manager);
     }
 
+    static int applyStarveDrain(ServerLevel level, MilitaryCampaignData data, DistrictCampaign.Post post, int postAmount, int depotAmount) {
+        int applied = 0;
+        if (post != null && postAmount > 0) {
+            var bin = box(level, post.box);
+            if (bin != null) {
+                int want = post.pendingSiegeDrain + postAmount;
+                int taken = transfer(bin, want, false);
+                post.pendingSiegeDrain = 0;
+                post.stock = stock(bin);
+                applied += taken;
+            } else {
+                int available = post.stock >= 0 ? post.stock : 1728;
+                int add = Math.min(postAmount, Math.max(0, available));
+                if (add > 0) {
+                    post.pendingSiegeDrain = Math.min(1728, post.pendingSiegeDrain + add);
+                    if (post.stock > 0) post.stock = Math.max(0, post.stock - add);
+                    applied += add;
+                }
+            }
+        }
+        var route = post == null ? null : data.lineFor(post.id);
+        if (route != null && depotAmount > 0) {
+            var depot = box(level, route.depot);
+            if (depot != null) {
+                int want = route.pendingDepotDrain + depotAmount;
+                int taken = transfer(depot, want, false);
+                route.pendingDepotDrain = 0;
+                route.depotStock = stock(depot);
+                applied += taken;
+            } else {
+                int available = route.depotStock >= 0 ? route.depotStock : 1728;
+                int add = Math.min(depotAmount, Math.max(0, available));
+                if (add > 0) {
+                    route.pendingDepotDrain = Math.min(1728, route.pendingDepotDrain + add);
+                    if (route.depotStock > 0) route.depotStock = Math.max(0, route.depotStock - add);
+                    applied += add;
+                }
+            }
+        }
+        return applied;
+    }
+
+    private static boolean flushPostDrain(ServerLevel level, DistrictCampaign.Post p) {
+        if (p.pendingSiegeDrain <= 0) return false;
+        var bin = box(level, p.box);
+        if (bin == null) return false;
+        transfer(bin, p.pendingSiegeDrain, false);
+        p.pendingSiegeDrain = 0;
+        p.stock = stock(bin);
+        return true;
+    }
+
     static void tick(ServerLevel level, MilitaryCampaignData data) {
         if(CityTravel.isCity(level.dimension()))data.survey.observe(level,data);
         DistrictScenarios.explore(level,data);
@@ -222,6 +276,9 @@ final class DistrictOperations {
         if(!MilitaryCampaignSystem.enabled(level)||level.getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL)return;
         data.outside.step(level,data);
         data.evacuees.tick(level,data);
+        for(var cp:data.crisisPosts.values()){
+            if(flushPostDrain(level,cp))data.setDirty();
+        }
         if(!data.territories.isEmpty()&&data.lastTerritoryStep!=level.getGameTime()){
             data.lastTerritoryStep=level.getGameTime();DistrictTerritory.step(level,data);
         }
@@ -229,11 +286,19 @@ final class DistrictOperations {
         if(c.lastTick==level.getGameTime()||!c.natural&&!c.civilianSupply&&!SwarmCampaignSystem.battleEnabled(level))continue;
         c.lastTick=level.getGameTime();
         var depot=box(level,c.depot);
+        if(depot!=null&&c.pendingDepotDrain>0){
+            transfer(depot,c.pendingDepotDrain,false);
+            c.pendingDepotDrain=0;
+        }
         if(level.hasChunkAt(c.depot))c.depotStock=stock(depot);
         for(var p:c.posts) {
             p.raiders.removeIf(id -> level.getEntity(id) instanceof BlacklightCommonInfected mob && SwarmController.bound(mob));
             p.mobileSquad.retainAll(p.raiders);
             var bin=box(level,p.box);
+            if(bin!=null&&p.pendingSiegeDrain>0){
+                transfer(bin,p.pendingSiegeDrain,false);
+                p.pendingSiegeDrain=0;
+            }
             if(p.retreat>0)p.retreat=Math.max(0,p.retreat-20);
             if(bin!=null && !data.occupied(p.box) && p.living(p.guards)>0 && c.lastTick%1200==0&&stock(bin)>p.promisedMeals())transfer(bin,1,false);
             if(level.hasChunkAt(p.box))p.stock=stock(bin);
@@ -362,6 +427,7 @@ final class DistrictOperations {
         c.position=truck.blockPosition();
         var hold=truck.getPersistentData();
         c.cargo=hold.getInt(CARGO);
+        c.ammoCargo=Math.max(0,hold.getInt(AMMO_CARGO));
         if(!controllable(truck,c)) { c.transit=Transit.NO_DRIVER; return; }
         if(c.movingTo!=null){
             ConvoyManagement.migrate(level,data,c,truck,depot);
@@ -384,6 +450,19 @@ final class DistrictOperations {
             if(warehouse&&load<order)load+=data.households.loadSurplus(sourceDistrict,order-load);
             if(load==0)return;
             c.target=post.id; c.cargo=load; hold.putInt(CARGO,load); c.depotStock=stock(depot); c.transit=Transit.OUTBOUND;
+            // Draw dedicated small-arms ammunition from the theater depot for military convoys (never convert bread rations into bullets).
+            if(!c.civilianSupply){
+                int ammoRoom=Math.max(0,CONVOY_AMMO_LOAD-c.ammoCargo);
+                var army=data.theaters.get(post.watch);
+                if(army!=null&&ammoRoom>0){
+                    int drawn=army.depot.draw(CorpsStores.Asset.RIFLE,ammoRoom);
+                    c.ammoCargo+=drawn;
+                }
+                hold.putInt(AMMO_CARGO,c.ammoCargo);
+            }else if(c.ammoCargo>0){
+                c.ammoCargo=0;
+                hold.putInt(AMMO_CARGO,0);
+            }
             if(post.id.equals(c.requestedPost))c.requestedPost=null;
             c.trip++;
             ConvoyChapter.departed(data,c);
@@ -408,6 +487,15 @@ final class DistrictOperations {
             }
             if(c.cargo>0) { c.transit=Transit.FULL; return; }
             if(c.returning) {
+                if(!c.civilianSupply&&c.ammoCargo>0){
+                    var sample=c.posts.stream().findFirst().orElse(null);
+                    var army=sample==null?null:data.theaters.get(sample.watch);
+                    if(army!=null){
+                        long nextRounds=(long)army.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]+c.ammoCargo;
+                        army.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]=(int)Math.min(Integer.MAX_VALUE/2,nextRounds);
+                    }
+                    c.ammoCargo=0;hold.putInt(AMMO_CARGO,0);
+                }
                 data.report(Event.RETURNED,c.depot,c.depot,delivered,level.getGameTime());
                 c.returning=false; c.transit=Transit.WAITING; VehicleFleetSystem.setMission(level,c.fleet,"GUARD",dock(c.depot));
             } else headHome(level,c);

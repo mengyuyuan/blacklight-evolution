@@ -19,6 +19,8 @@ public final class FutianForce {
     private Layout(boolean division,int[][] rows){this.division=division;this.rows=rows;pools=Arrays.stream(rows).mapToInt(a->a.length).sum();total=Arrays.stream(rows).flatMapToInt(Arrays::stream).sum();}
     public int first(int group){int n=0;for(int i=0;i<group;i++)n+=rows[i].length;return n;}
     public int count(int group){return rows[group].length;}
+    public int groupCount(){return rows.length;}
+    public boolean hasDivision(){return division;}
     public int group(int pool){for(int i=0;i<rows.length;i++){if(pool<rows[i].length)return i;pool-=rows[i].length;}throw new IndexOutOfBoundsException();}
     public int node(int grade,int leaf){return switch(grade){case 6,5->0;case 4->group(leaf/64);default->leaf>>(2*grade);};}
     public int firstLeaf(int grade,int index){return switch(grade){case 6,5->0;case 4->first(index)*64;default->index<<(2*grade);};}

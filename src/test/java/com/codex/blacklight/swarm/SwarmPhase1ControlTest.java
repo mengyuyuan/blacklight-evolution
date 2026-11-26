@@ -85,4 +85,19 @@ class SwarmPhase1ControlTest {
                 FieldContextHintHud.resolveHintKey(false, false, true, false, false, false, true));
         assertNull(FieldContextHintHud.resolveHintKey(false, false, false, true, false, false, false));
     }
+
+    @Test
+    void p1_07_hordeReroutePayloadRoundTripsSourceWingAndDestination() {
+        var sourceWing = UUID.randomUUID();
+        var destination = UUID.randomUUID();
+        var payload = new com.codex.blacklight.network.SwarmCampaignRequestPayload(
+                com.codex.blacklight.network.SwarmCampaignRequestPayload.Action.HORDE_REROUTE,
+                1, destination, null, sourceWing);
+        var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        com.codex.blacklight.network.SwarmCampaignRequestPayload.STREAM_CODEC.encode(buf, payload);
+        var decoded = com.codex.blacklight.network.SwarmCampaignRequestPayload.STREAM_CODEC.decode(buf);
+        assertEquals(com.codex.blacklight.network.SwarmCampaignRequestPayload.Action.HORDE_REROUTE, decoded.action());
+        assertEquals(destination, decoded.operation());
+        assertEquals(sourceWing, decoded.receiver());
+    }
 }

@@ -8,7 +8,6 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.util.Mth;
@@ -18,20 +17,59 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 /**
  * Tier 3 full-city macro battlefield spectacle renderer (zero extra server TPS, Iris/Sodium safe):
  * 1) Drifting battle smoke plumes & dark-red red-zone spore clouds above contested/fallen districts,
  * 2) Cross-city parabolic naval/artillery tracer arcs & impact flash bursts,
  * 3) Distant patrolling silhouette helicopters sweeping searchlight cones & tracer bursts.
+ *
+ * Preserves the exact event projection matrix (unified scene depth space) so foreground walls
+ * strictly occlude behind-wall smoke/tracers at any render distance or FOV; elements beyond
+ * 90% of the active far plane are radially projected onto 0.90 * depthFar with proportional
+ * linear scaling so screen position and angular size stay exact while avoiding far-plane clipping.
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class BattlefieldSkylineRenderer {
+    public record ProjectedPoint(float rx, float ry, float rz, float scale) {}
+
     private BattlefieldSkylineRenderer() {}
+
+    /** Extract the exact far clip distance from a standard right-handed OpenGL perspective projection matrix. */
+    public static float extractProjectionFar(Matrix4f proj, float fallbackFar) {
+        if (proj == null) return fallbackFar;
+        float denom = proj.m22() + 1.0F;
+        if (Math.abs(denom) < 1e-7F) return fallbackFar;
+        float far = proj.m32() / denom;
+        return Float.isFinite(far) && far > 16.0F ? far : fallbackFar;
+    }
+
+    /**
+     * Map a world point into camera-relative coordinates within the live scene's depth space.
+     * Points within 90% of worldDepthFar keep exact world depth (scale=1); ultra-far points beyond
+     * 90% of worldDepthFar are radially projected onto 0.90 * worldDepthFar with exact angular scale
+     * so they stay behind all loaded terrain while remaining unclipped by the far plane.
+     */
+    public static ProjectedPoint projectIntoWorldDepth(double wx, double wy, double wz,
+                                                       double camX, double camY, double camZ,
+                                                       float worldDepthFar) {
+        double dx = wx - camX;
+        double dy = wy - camY;
+        double dz = wz - camZ;
+        double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double safeFar = Math.max(32.0, worldDepthFar * 0.90);
+        if (dist <= safeFar || dist < 1e-5) {
+            return new ProjectedPoint((float) dx, (float) dy, (float) dz, 1.0F);
+        }
+        double s = safeFar / dist;
+        return new ProjectedPoint((float) (dx * s), (float) (dy * s), (float) (dz * s), (float) s);
+    }
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != ShaderPackCompat.effectStage()) return;
+        if (ShaderPackCompat.isShadowPass()) return;
         if (!BattlefieldVisualConfig.smokeSporeActive() && !BattlefieldVisualConfig.tracersAndLightsActive()) return;
         var skyline = CityMassingData.skyline();
         if (skyline == null || skyline.hotspots().isEmpty()) return;
@@ -45,25 +83,20 @@ public final class BattlefieldSkylineRenderer {
         var cam = event.getCamera().getPosition();
         float yaw = event.getCamera().getYRot() * Mth.DEG_TO_RAD;
         float rightX = Mth.cos(yaw), rightZ = Mth.sin(yaw);
+        float fallbackFar = Math.max(64.0F, mc.options.getEffectiveRenderDistance() * 64.0F);
+        float worldDepthFar = extractProjectionFar(event.getProjectionMatrix(), fallbackFar);
 
-        Matrix4f savedProj = new Matrix4f(RenderSystem.getProjectionMatrix());
-        VertexSorting savedSorting = RenderSystem.getVertexSorting();
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+        int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+        int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+        int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
 
         try {
-            // Preserve live FOV/aspect and vanilla zNear (0.05F) so scene depth comparisons match solid buildings exactly.
-            Matrix4f liveProj = event.getProjectionMatrix();
-            float m11 = Math.max(0.01F, liveProj.m11());
-            float m00 = Math.max(0.01F, liveProj.m00());
-            float fovRad = (float) (2.0 * Math.atan(1.0 / m11));
-            float aspect = m11 / m00;
-            Matrix4f wideProj = new Matrix4f().setPerspective(fovRad, aspect, GameRenderer.PROJECTION_Z_NEAR, 2048.0F);
-            RenderSystem.setProjectionMatrix(wideProj, savedSorting);
-
-            // RenderSystem.getModelViewMatrix() already holds frustumMatrix; only apply camera translation.
-            Matrix4f mv = new Matrix4f().translation((float) -cam.x, (float) -cam.y, (float) -cam.z);
-
+            // Preserve the exact event projection matrix (unified depth buffer space) and emit camera-relative coordinates.
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.enableDepthTest();
@@ -85,16 +118,17 @@ public final class BattlefieldSkylineRenderer {
                     boolean red = spot.kind() == TheaterSkylinePayload.HOTSPOT_RED_SPORE;
                     for (int p = 0; p < 5; p++) {
                         float cycle = ((time * 0.008F) + p * 0.2F + i * 0.13F) % 1.0F;
-                        float py = spot.y() + cycle * 96.0F;
-                        float driftX = spot.x() + cycle * 18.0F + Mth.sin(time * 0.02F + p + i) * 4.5F;
-                        float driftZ = spot.z() + cycle * 10.0F;
-                        float halfW = (7.5F + cycle * 18.0F) * intensity;
-                        float halfH = (6.0F + cycle * 14.0F) * intensity;
+                        double py = spot.y() + cycle * 96.0;
+                        double driftX = spot.x() + cycle * 18.0 + Mth.sin(time * 0.02F + p + i) * 4.5;
+                        double driftZ = spot.z() + cycle * 10.0;
+                        var pt = projectIntoWorldDepth(driftX, py, driftZ, cam.x, cam.y, cam.z, worldDepthFar);
+                        float halfW = (7.5F + cycle * 18.0F) * intensity * pt.scale();
+                        float halfH = (6.0F + cycle * 14.0F) * intensity * pt.scale();
                         float a = (1.0F - cycle) * (0.28F + 0.18F * intensity);
                         int col = red
                                 ? argb(a, 0.56F, 0.10F, 0.13F)
                                 : argb(a, 0.13F + cycle * 0.12F, 0.13F + cycle * 0.12F, 0.15F + cycle * 0.12F);
-                        billboard(buf, mv, driftX, py, driftZ, rightX, rightZ, halfW, halfH, col);
+                        billboard(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, halfW, halfH, col);
                         emitted++;
                     }
                 }
@@ -103,44 +137,54 @@ public final class BattlefieldSkylineRenderer {
                     float cycle = ((time * 0.015F) + i * 0.37F) % 1.0F;
                     float t0 = Math.max(0.0F, cycle - 0.08F);
                     float t1 = Math.min(1.0F, cycle);
-                    float sx = spot.originX(), sy = 88.0F, sz = spot.originZ();
-                    float ex = spot.x(), ey = spot.y(), ez = spot.z();
-                    float arcH = 95.0F + (float) Math.sqrt(Math.max(1.0, (ex - sx) * (ex - sx) + (ez - sz) * (ez - sz))) * 0.14F;
+                    double sx = spot.originX(), sy = 88.0, sz = spot.originZ();
+                    double ex = spot.x(), ey = spot.y(), ez = spot.z();
+                    double arcH = 95.0 + Math.sqrt(Math.max(1.0, (ex - sx) * (ex - sx) + (ez - sz) * (ez - sz))) * 0.14;
 
-                    float x0 = Mth.lerp(t0, sx, ex), z0 = Mth.lerp(t0, sz, ez);
-                    float y0 = Mth.lerp(t0, sy, ey) + 4.0F * arcH * t0 * (1.0F - t0);
-                    float x1 = Mth.lerp(t1, sx, ex), z1 = Mth.lerp(t1, sz, ez);
-                    float y1 = Mth.lerp(t1, sy, ey) + 4.0F * arcH * t1 * (1.0F - t1);
+                    double x0 = Mth.lerp(t0, sx, ex), z0 = Mth.lerp(t0, sz, ez);
+                    double y0 = Mth.lerp(t0, sy, ey) + 4.0 * arcH * t0 * (1.0 - t0);
+                    double x1 = Mth.lerp(t1, sx, ex), z1 = Mth.lerp(t1, sz, ez);
+                    double y1 = Mth.lerp(t1, sy, ey) + 4.0 * arcH * t1 * (1.0 - t1);
 
+                    var p0 = projectIntoWorldDepth(x0, y0, z0, cam.x, cam.y, cam.z, worldDepthFar);
+                    var p1 = projectIntoWorldDepth(x1, y1, z1, cam.x, cam.y, cam.z, worldDepthFar);
                     int tracerCol = argb(0.90F, 1.0F, 0.62F, 0.24F);
-                    ribbon(buf, mv, x0, y0, z0, x1, y1, z1, 1.4F, tracerCol);
+                    ribbon(buf, p0.rx(), p0.ry(), p0.rz(), p1.rx(), p1.ry(), p1.rz(),
+                            1.4F * p0.scale(), 1.4F * p1.scale(), tracerCol);
                     emitted++;
 
                     // Impact flash near arrival
                     if (cycle > 0.90F) {
                         float flash = (1.0F - (cycle - 0.90F) / 0.10F);
-                        billboard(buf, mv, ex, ey + 4.0F, ez, rightX, rightZ,
-                                12.0F * flash, 12.0F * flash, argb(0.85F * flash, 1.0F, 0.72F, 0.32F));
+                        var pe = projectIntoWorldDepth(ex, ey + 4.0, ez, cam.x, cam.y, cam.z, worldDepthFar);
+                        billboard(buf, pe.rx(), pe.ry(), pe.rz(), rightX, rightZ,
+                                12.0F * flash * pe.scale(), 12.0F * flash * pe.scale(),
+                                argb(0.85F * flash, 1.0F, 0.72F, 0.32F));
                         emitted++;
                     }
                 }
 
                 if (drawTracers && spot.kind() == TheaterSkylinePayload.HOTSPOT_HELI_PATROL) {
                     float ang = time * 0.014F + i * 1.9F;
-                    float hx = spot.x() + Mth.cos(ang) * 44.0F;
-                    float hz = spot.z() + Mth.sin(ang) * 44.0F;
-                    float hy = spot.y() + 56.0F + Mth.sin(time * 0.05F + i) * 4.0F;
-                    // Distant silhouette body + rotor line
-                    billboard(buf, mv, hx, hy, hz, rightX, rightZ, 4.2F, 1.5F, argb(0.92F, 0.10F, 0.12F, 0.14F));
-                    // Sweeping searchlight cone down toward the contested street
-                    float sweepX = spot.x() + Mth.sin(time * 0.03F + i) * 20.0F;
-                    float sweepZ = spot.z() + Mth.cos(time * 0.025F + i) * 20.0F;
+                    double hx = spot.x() + Mth.cos(ang) * 44.0;
+                    double hz = spot.z() + Mth.sin(ang) * 44.0;
+                    double hy = spot.y() + 56.0 + Mth.sin(time * 0.05F + i) * 4.0;
+                    var ph = projectIntoWorldDepth(hx, hy, hz, cam.x, cam.y, cam.z, worldDepthFar);
+                    billboard(buf, ph.rx(), ph.ry(), ph.rz(), rightX, rightZ,
+                            4.2F * ph.scale(), 1.5F * ph.scale(), argb(0.92F, 0.10F, 0.12F, 0.14F));
+                    double sweepX = spot.x() + Mth.sin(time * 0.03F + i) * 20.0;
+                    double sweepZ = spot.z() + Mth.cos(time * 0.025F + i) * 20.0;
+                    var ptTop = projectIntoWorldDepth(hx, hy - 1.5, hz, cam.x, cam.y, cam.z, worldDepthFar);
+                    var ptBot = projectIntoWorldDepth(sweepX, spot.y() - 6.0, sweepZ, cam.x, cam.y, cam.z, worldDepthFar);
                     int beamCol = argb(0.22F, 0.96F, 0.96F, 0.85F);
-                    cone(buf, mv, hx, hy - 1.5F, hz, sweepX, spot.y() - 6.0F, sweepZ, rightX, rightZ, 1.2F, 11.0F, beamCol);
+                    cone(buf, ptTop.rx(), ptTop.ry(), ptTop.rz(), ptBot.rx(), ptBot.ry(), ptBot.rz(),
+                            rightX, rightZ, 1.2F * ptTop.scale(), 11.0F * ptBot.scale(), beamCol);
                     emitted += 2;
-                    // Periodic red autocannon tracer burst
                     if (((int) (time + i * 17) % 60) < 12) {
-                        ribbon(buf, mv, hx, hy - 2.0F, hz, sweepX, spot.y(), sweepZ, 0.7F, argb(0.88F, 1.0F, 0.28F, 0.22F));
+                        var ptGun = projectIntoWorldDepth(hx, hy - 2.0, hz, cam.x, cam.y, cam.z, worldDepthFar);
+                        var ptHit = projectIntoWorldDepth(sweepX, spot.y(), sweepZ, cam.x, cam.y, cam.z, worldDepthFar);
+                        ribbon(buf, ptGun.rx(), ptGun.ry(), ptGun.rz(), ptHit.rx(), ptHit.ry(), ptHit.rz(),
+                                0.7F * ptGun.scale(), 0.7F * ptHit.scale(), argb(0.88F, 1.0F, 0.28F, 0.22F));
                         emitted++;
                     }
                 }
@@ -149,39 +193,42 @@ public final class BattlefieldSkylineRenderer {
             if (emitted > 0) {
                 var built = buf.build();
                 if (built != null) BufferUploader.drawWithShader(built);
+            } else {
+                var empty = buf.build();
+                if (empty != null) empty.close();
             }
         } finally {
-            RenderSystem.depthMask(true);
-            RenderSystem.enableCull();
-            RenderSystem.setProjectionMatrix(savedProj, savedSorting);
+            RenderSystem.depthMask(wasDepthMask);
+            if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+            RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
         }
     }
 
-    private static void billboard(BufferBuilder b, Matrix4f m, float cx, float cy, float cz,
+    private static void billboard(BufferBuilder b, float cx, float cy, float cz,
                                   float rx, float rz, float hw, float hh, int argb) {
-        b.addVertex(m, cx - rx * hw, cy - hh, cz - rz * hw).setColor(argb);
-        b.addVertex(m, cx + rx * hw, cy - hh, cz + rz * hw).setColor(argb);
-        b.addVertex(m, cx + rx * hw, cy + hh, cz + rz * hw).setColor(argb);
-        b.addVertex(m, cx - rx * hw, cy + hh, cz - rz * hw).setColor(argb);
+        b.addVertex(cx - rx * hw, cy - hh, cz - rz * hw).setColor(argb);
+        b.addVertex(cx + rx * hw, cy - hh, cz + rz * hw).setColor(argb);
+        b.addVertex(cx + rx * hw, cy + hh, cz + rz * hw).setColor(argb);
+        b.addVertex(cx - rx * hw, cy + hh, cz - rz * hw).setColor(argb);
     }
 
-    private static void ribbon(BufferBuilder b, Matrix4f m, float x0, float y0, float z0,
-                               float x1, float y1, float z1, float thickness, int argb) {
-        b.addVertex(m, x0, y0 - thickness, z0).setColor(argb);
-        b.addVertex(m, x1, y1 - thickness, z1).setColor(argb);
-        b.addVertex(m, x1, y1 + thickness, z1).setColor(argb);
-        b.addVertex(m, x0, y0 + thickness, z0).setColor(argb);
+    private static void ribbon(BufferBuilder b, float x0, float y0, float z0,
+                               float x1, float y1, float z1, float thick0, float thick1, int argb) {
+        b.addVertex(x0, y0 - thick0, z0).setColor(argb);
+        b.addVertex(x1, y1 - thick1, z1).setColor(argb);
+        b.addVertex(x1, y1 + thick1, z1).setColor(argb);
+        b.addVertex(x0, y0 + thick0, z0).setColor(argb);
     }
 
-    private static void cone(BufferBuilder b, Matrix4f m, float tx, float ty, float tz,
+    private static void cone(BufferBuilder b, float tx, float ty, float tz,
                              float bx, float by, float bz, float rx, float rz,
                              float topHalf, float bottomHalf, int argb) {
-        b.addVertex(m, bx - rx * bottomHalf, by, bz - rz * bottomHalf).setColor(argb & 0x00FFFFFF);
-        b.addVertex(m, bx + rx * bottomHalf, by, bz + rz * bottomHalf).setColor(argb & 0x00FFFFFF);
-        b.addVertex(m, tx + rx * topHalf, ty, tz + rz * topHalf).setColor(argb);
-        b.addVertex(m, tx - rx * topHalf, ty, tz - rz * topHalf).setColor(argb);
+        b.addVertex(bx - rx * bottomHalf, by, bz - rz * bottomHalf).setColor(argb & 0x00FFFFFF);
+        b.addVertex(bx + rx * bottomHalf, by, bz + rz * bottomHalf).setColor(argb & 0x00FFFFFF);
+        b.addVertex(tx + rx * topHalf, ty, tz + rz * topHalf).setColor(argb);
+        b.addVertex(tx - rx * topHalf, ty, tz - rz * topHalf).setColor(argb);
     }
 
     private static int argb(float a, float r, float g, float b) {

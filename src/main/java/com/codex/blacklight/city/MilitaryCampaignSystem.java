@@ -383,6 +383,7 @@ public final class MilitaryCampaignSystem {
         message(player,"infiltration_started",factionName(base.faction()));event.setCanceled(true);event.setCancellationResult(InteractionResult.SUCCESS);
     }
     public static void consumed(ServerPlayer player,LivingEntity victim){
+        com.codex.blacklight.swarm.SwarmAlphaSynergy.onTargetConsumed(player,victim);
         var level=player.serverLevel();if(!enabled(level)||!(victim instanceof MilitarySoldier soldier)||soldier.commandRole()==MilitaryRole.TROOPER)return;
         var d=get(level);
         // Phase 2 live officer intel extraction: consuming any field officer reveals nearby same-faction posts & operations in UrbanSurvey.

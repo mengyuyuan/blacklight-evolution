@@ -13,12 +13,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /**
@@ -76,6 +79,16 @@ public final class CasualtyRescueSystem {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onSoldierDeath(LivingDeathEvent event) {
+        if (!(event.getEntity() instanceof MilitarySoldier soldier) || soldier.level().isClientSide()) return;
+        var tag = soldier.getPersistentData();
+        tag.remove(DOWNED_UNTIL);
+        tag.remove(RESCUE_PROGRESS);
+        tag.remove(RESCUER_UUID);
+        tag.remove(PENDING_STAND);
+    }
+
     @SubscribeEvent
     public static void onSoldierTick(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof MilitarySoldier soldier) || !(soldier.level() instanceof ServerLevel level)) return;
@@ -86,14 +99,20 @@ public final class CasualtyRescueSystem {
             return;
         }
         var tag = soldier.getPersistentData();
-        // Clean up expired downed state or expired reactive-dodge crouch pose safely once headroom is clear.
+        // Clean up expired downed state: unattended downed soldiers bleed out and die once (never stand up on timeout).
         boolean needsStand = tag.getBoolean(PENDING_STAND) && tag.getLong(DODGE_POSE_UNTIL) <= now;
         if (tag.contains(DOWNED_UNTIL) && tag.getLong(DOWNED_UNTIL) <= now) {
             tag.remove(DOWNED_UNTIL);
             tag.remove(RESCUE_PROGRESS);
             tag.remove(RESCUER_UUID);
+            tag.remove(PENDING_STAND);
             soldier.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
-            needsStand = true;
+            float lethal = Math.max(soldier.getHealth() + 10.0F, soldier.getMaxHealth());
+            soldier.hurt(level.damageSources().genericKill(), lethal);
+            if (soldier.isAlive()) {
+                soldier.kill();
+            }
+            return;
         }
         if (tag.contains(DODGE_POSE_UNTIL) && tag.getLong(DODGE_POSE_UNTIL) <= now) {
             tag.remove(DODGE_POSE_UNTIL);
@@ -120,6 +139,30 @@ public final class CasualtyRescueSystem {
         return false;
     }
 
+    /** True only if the rescuer has an unobstructed physical line of sight to the downed soldier (never through walls). */
+    public static boolean hasUnobstructedRescueAccess(ServerLevel level, MilitarySoldier ally, MilitarySoldier patient) {
+        if (level == null || ally == null || patient == null || !ally.isAlive() || !patient.isAlive()) return false;
+        Vec3 fromEye = ally.getEyePosition();
+        Vec3 toEye = patient.getEyePosition();
+        if (level.clip(new ClipContext(fromEye, toEye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ally)).getType() != HitResult.Type.MISS) {
+            return false;
+        }
+        Vec3 fromMid = ally.position().add(0, 0.75, 0);
+        Vec3 toMid = patient.position().add(0, 0.55, 0);
+        return level.clip(new ClipContext(fromMid, toMid, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ally)).getType() == HitResult.Type.MISS;
+    }
+
+    /** True only if dragging the crouching casualty to targetPos is clear at feet, headroom, and entity collision hull. */
+    public static boolean canDragTo(ServerLevel level, MilitarySoldier patient, Vec3 targetPos) {
+        if (level == null || patient == null) return false;
+        BlockPos feet = BlockPos.containing(targetPos);
+        if (!level.hasChunkAt(feet)) return false;
+        if (!level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()) return false;
+        if (!level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()) return false;
+        AABB crouchBox = patient.getDimensions(Pose.CROUCHING).makeBoundingBox(targetPos);
+        return level.noCollision(patient, crouchBox);
+    }
+
     private static void tickDownedSoldier(ServerLevel level, MilitarySoldier patient, long now) {
         patient.setPose(Pose.CROUCHING);
         patient.getNavigation().stop();
@@ -130,8 +173,12 @@ public final class CasualtyRescueSystem {
         if (threat == null || !threat.isAlive()) threat = patient.getTarget();
         var allies = level.getEntitiesOfClass(MilitarySoldier.class, patient.getBoundingBox().inflate(16.0),
                 ally -> ally != patient && ally.isAlive() && ally.faction() == patient.faction()
-                        && ally.tacticsAvailable() && !isDowned(ally) && !ally.isPassenger());
-        if (allies.isEmpty()) return;
+                        && ally.tacticsAvailable() && !isDowned(ally) && !ally.isPassenger()
+                        && hasUnobstructedRescueAccess(level, ally, patient));
+        if (allies.isEmpty()) {
+            tag.remove(RESCUER_UUID);
+            return;
+        }
         allies.sort(Comparator.comparingDouble(patient::distanceToSqr));
 
         MilitarySoldier rescuer = allies.getFirst();
@@ -150,17 +197,26 @@ public final class CasualtyRescueSystem {
             return;
         }
 
-        // Drag patient away from threat toward cover/home and stabilize
+        // Drag patient away from threat toward cover/home; progress ONLY advances when drag is unobstructed or casualty is already safe in cover.
         Vec3 away = threat != null
                 ? patient.position().subtract(threat.position()).multiply(1, 0, 1)
                 : Vec3.atBottomCenterOf(patient.home()).subtract(patient.position()).multiply(1, 0, 1);
+        boolean dragSucceeded = true;
         if (away.lengthSqr() > 0.04) {
             Vec3 pull = away.normalize().scale(0.55);
-            BlockPos nextPos = BlockPos.containing(patient.position().add(pull));
-            if (level.hasChunkAt(nextPos) && level.getBlockState(nextPos).getCollisionShape(level, nextPos).isEmpty()) {
+            Vec3 dest = patient.position().add(pull);
+            if (canDragTo(level, patient, dest)) {
                 patient.setDeltaMovement(pull.x * 0.45, patient.getDeltaMovement().y, pull.z * 0.45);
-                rescuer.getNavigation().moveTo(patient.getX() + pull.x, patient.getY(), patient.getZ() + pull.z, 0.85);
+                rescuer.getNavigation().moveTo(dest.x, patient.getY(), dest.z, 0.85);
+            } else {
+                boolean screenedFromThreat = threat != null && threat.isAlive()
+                        && level.clip(new ClipContext(threat.getEyePosition(), patient.getEyePosition(),
+                                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, patient)).getType() != HitResult.Type.MISS;
+                dragSucceeded = screenedFromThreat;
             }
+        }
+        if (!dragSucceeded) {
+            return;
         }
 
         int progress = tag.getInt(RESCUE_PROGRESS) + 10;

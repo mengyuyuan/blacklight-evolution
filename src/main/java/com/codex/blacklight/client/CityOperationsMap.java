@@ -26,7 +26,9 @@ final class CityOperationsMap {
     private int lastClickX=Integer.MIN_VALUE,lastClickY=Integer.MIN_VALUE;
     private long lastClickMs;
     private boolean lastWasDoubleClick;
+    record BannerDrop(@javax.annotation.Nullable java.util.UUID sourceWing, java.util.UUID targetPost) {}
     private int dragBannerIdx=-1;
+    private java.util.UUID dragSourceWing;
     private double dragStartX,dragStartY,dragCurX,dragCurY;
     private boolean draggingArrow;
 
@@ -44,7 +46,7 @@ final class CityOperationsMap {
         board.markers().stream().filter(m->id.equals(m.id())&&(m.kind()==CityFrontView.Kind.ARMY_POST||m.kind()==CityFrontView.Kind.WATCH_POST))
                 .findFirst().ifPresent(m->selected=m);
     }
-    void reset(){scale=0;selected=null;board=CityFrontView.EMPTY;draggingArrow=false;dragBannerIdx=-1;lastWasDoubleClick=false;}
+    void reset(){scale=0;selected=null;board=CityFrontView.EMPTY;draggingArrow=false;dragBannerIdx=-1;dragSourceWing=null;lastWasDoubleClick=false;}
     void accept(CityFrontView fresh) {
         if(board==CityFrontView.EMPTY)scale=0;
         board=fresh;
@@ -92,7 +94,10 @@ final class CityOperationsMap {
                     dragBannerIdx=i;dragStartX=bx+bw;dragStartY=by+bh/2.0;dragCurX=mx;dragCurY=my;draggingArrow=true;
                     if(i<board.forces().size()){
                         var f=board.forces().get(i);
+                        dragSourceWing=f.order();
                         cx=f.to().getX();cz=f.to().getZ();
+                    }else{
+                        dragSourceWing=null;
                     }
                     return true;
                 }
@@ -118,17 +123,18 @@ final class CityOperationsMap {
         dragCurX=mx;dragCurY=my;
         return true;
     }
-    /** Finishes an active horde banner arrow drag; returns targetable post UUID if dropped on a valid enemy post. */
-    java.util.UUID finishBannerArrow(double mx,double my){
+    /** Finishes an active horde banner arrow drag; returns source wing UUID (null for reserve banner) and targetable post UUID. */
+    BannerDrop finishBannerArrow(double mx,double my){
         if(!draggingArrow)return null;
-        draggingArrow=false;dragBannerIdx=-1;
+        java.util.UUID source=dragSourceWing;
+        draggingArrow=false;dragBannerIdx=-1;dragSourceWing=null;
         Marker best=null;double bestDist=28*28;
         for(var m:board.markers()){
             if(!m.targetable()||m.id()==null)continue;
             double dx=px(m.pos().getX())-mx,dy=pz(m.pos().getZ())-my,d2=dx*dx+dy*dy;
             if(d2<bestDist){bestDist=d2;best=m;}
         }
-        if(best!=null){selected=best;return best.id();}
+        if(best!=null){selected=best;return new BannerDrop(source,best.id());}
         return null;
     }
     void cycle(int offset){

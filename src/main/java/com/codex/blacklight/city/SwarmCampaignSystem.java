@@ -86,6 +86,7 @@ public final class SwarmCampaignSystem {
             case HORDE_LINK, HORDE_UNLINK, HORDE_RALLY, HORDE_VANGUARD, HORDE_MARCH, HORDE_RECALL, HORDE_HALF,HORDE_GUARD,STATION_ONE,STATION_SQUAD,STATION_COMPANY,HORDE_ELITES,
                  HORDE_DOCTRINE_OVERWHELM, HORDE_DOCTRINE_STARVE, HORDE_DOCTRINE_CONSOLIDATE ->
                     StrategicHordeSystem.order(player, action, operation);
+            case HORDE_REROUTE -> StrategicHordeSystem.reroute(player, request.receiver(), operation);
             case RECALL_SQUAD, RECALL_HOST -> {
                 boolean host = action == SwarmCampaignRequestPayload.Action.RECALL_HOST;
                 var sortie = data.sorties.get(operation);

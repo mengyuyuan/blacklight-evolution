@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
 
 public final class SwarmController {
     static final String KEY = "BlacklightSwarm";
@@ -354,6 +355,7 @@ public final class SwarmController {
         tag.remove("Target");
         tag.remove("GuardTarget");
         tag.remove("AttackMoveTarget");
+        tag.remove("AttackMoveArrived");
         SwarmCampaignSystem.leaveField(unit);
         if (enemy != null) tag.putUUID("Target", enemy.getUUID());
         SwarmUnits.cancelAttack(unit);
@@ -442,10 +444,15 @@ public final class SwarmController {
 
     private static void updateAttackMove(Mob unit, ServerLevel level, CompoundTag tag) {
         if (!(level.getPlayerByUUID(tag.getUUID("Owner")) instanceof ServerPlayer owner) || !active(owner)) return;
+        BlockPos anchor = BlockPos.of(tag.getLong("Pos"));
+        Vec3 anchorCenter = Vec3.atBottomCenterOf(anchor);
+        boolean arrived = tag.getBoolean("AttackMoveArrived");
+        double leashSq = ATTACK_MOVE_LEASH_RADIUS * ATTACK_MOVE_LEASH_RADIUS;
         if (tag.hasUUID("AttackMoveTarget")) {
             if (level.getEntity(tag.getUUID("AttackMoveTarget")) instanceof Mob target
                     && target.isAlive() && !target.isRemoved()
-                    && target.distanceToSqr(unit) <= ATTACK_MOVE_LEASH_RADIUS * ATTACK_MOVE_LEASH_RADIUS
+                    && target.distanceToSqr(unit) <= leashSq
+                    && (!arrived || target.position().distanceToSqr(anchorCenter) <= leashSq)
                     && !owner.isAlliedTo(target) && !target.isAlliedTo(owner)
                     && SwarmUnits.validTarget(unit, target)) {
                 if (unit.getTarget() != target) SwarmUnits.setTarget(unit, target);
@@ -456,9 +463,11 @@ public final class SwarmController {
             SwarmUnits.setTarget(unit, null);
         }
         if (Math.floorMod(unit.tickCount + unit.getId(), 10) != 0) return;
-        var candidate = level.getEntitiesOfClass(Mob.class, unit.getBoundingBox().inflate(ATTACK_MOVE_SCAN_RADIUS),
+        var scanBox = arrived ? new net.minecraft.world.phys.AABB(anchor).inflate(ATTACK_MOVE_SCAN_RADIUS) : unit.getBoundingBox().inflate(ATTACK_MOVE_SCAN_RADIUS);
+        var candidate = level.getEntitiesOfClass(Mob.class, scanBox,
                 mob -> !owner.isAlliedTo(mob) && !mob.isAlliedTo(owner)
                         && SwarmUnits.validTarget(unit, mob)
+                        && (!arrived || mob.position().distanceToSqr(anchorCenter) <= leashSq)
                         && unit.hasLineOfSight(mob)
                         && (mob instanceof com.codex.blacklight.entity.MilitarySoldier
                             || mob instanceof net.minecraft.world.entity.monster.Enemy

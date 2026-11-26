@@ -4,8 +4,11 @@ import com.codex.blacklight.city.CityTravel;
 import com.codex.blacklight.city.LosAngelesMap;
 import com.codex.blacklight.config.BattlefieldVisualConfig;
 import com.codex.blacklight.network.TheaterSkylinePayload;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
@@ -20,27 +23,38 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL30;
 
 /**
  * Original offline-baked City Massing LOD skyline renderer for Futian and Los Angeles.
- * Renders crisp architectural silhouettes ONLY outside loaded real chunks with smooth fog/skirt
- * handoff, widened far clip plane (up to 1600 blocks), Distant Horizons soft-compatibility,
- * living district power/blackout night lights, and immediate VRAM release when toggled OFF.
+ * Renders crisp architectural silhouettes ONLY outside loaded real chunks into an isolated
+ * offscreen depth-enabled TextureTarget, then composites color onto the active framebuffer
+ * without clearing or touching the main scene depth attachment.
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class CityMassingRenderer {
     private static VertexBuffer staticBuffer;
+    private static TextureTarget massingTarget;
+    private static int targetWidth = -1;
+    private static int targetHeight = -1;
+    private static boolean meshBuilt;
     private static int builtChunkX = Integer.MIN_VALUE;
     private static int builtChunkZ = Integer.MIN_VALUE;
     private static int builtRenderDist = -1;
     private static int builtMaxDist = -1;
     private static int builtSkylineRev = -1;
+    private static int builtChunkMaskRev = -1;
+    private static int chunkMaskRevision;
     private static boolean builtNight;
     private static boolean builtLivingLights;
     private static String builtDim = "";
     private static int lastQuadCount;
+    private static int buildCount;
+    private static int uploadCount;
 
     static {
         BattlefieldVisualConfig.addChangeListener(CityMassingRenderer::onConfigChanged);
@@ -50,8 +64,46 @@ public final class CityMassingRenderer {
 
     public static int lastQuadCount() { return lastQuadCount; }
     public static boolean hasAllocatedBuffer() { return staticBuffer != null; }
+    public static boolean hasAllocatedRenderTarget() { return massingTarget != null; }
+    public static boolean isMeshBuilt() { return meshBuilt; }
+    public static int buildCount() { return buildCount; }
+    public static int uploadCount() { return uploadCount; }
+    public static int chunkMaskRevision() { return chunkMaskRevision; }
+    public static void resetMetricsForTest() { buildCount = 0; uploadCount = 0; }
     /** Pure day/night classifier for ClientLevel.getSkyDarken (1.0 = noon daylight, ~0.2 = midnight). */
     public static boolean isNightSkyDarken(float skyDarken) { return skyDarken < 0.55F; }
+
+    /** Pure rebuild predicate: caches built-but-empty skylines until chunk mask or effective visual inputs change. */
+    public static boolean needsMeshRebuild(boolean built,
+                                           String dimKey, String prevDim,
+                                           int pcx, int prevPcx, int pcz, int prevPcz,
+                                           int renderDist, int prevRenderDist,
+                                           int maxDist, int prevMaxDist,
+                                           int visualRev, int prevVisualRev,
+                                           int chunkRev, int prevChunkRev,
+                                           boolean night, boolean prevNight,
+                                           boolean livingLights, boolean prevLivingLights) {
+        return !built
+                || !dimKey.equals(prevDim)
+                || Math.abs(pcx - prevPcx) >= 2
+                || Math.abs(pcz - prevPcz) >= 2
+                || renderDist != prevRenderDist
+                || maxDist != prevMaxDist
+                || visualRev != prevVisualRev
+                || chunkRev != prevChunkRev
+                || night != prevNight
+                || livingLights != prevLivingLights;
+    }
+
+    @SubscribeEvent
+    public static void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel().isClientSide()) chunkMaskRevision++;
+    }
+
+    @SubscribeEvent
+    public static void onChunkUnload(ChunkEvent.Unload event) {
+        if (event.getLevel().isClientSide()) chunkMaskRevision++;
+    }
 
     public static void onConfigChanged() {
         var mc = Minecraft.getInstance();
@@ -67,17 +119,25 @@ public final class CityMassingRenderer {
     }
 
     public static void invalidateMesh() {
+        meshBuilt = false;
         builtChunkX = Integer.MIN_VALUE;
         builtChunkZ = Integer.MIN_VALUE;
         builtSkylineRev = -1;
+        builtChunkMaskRev = -1;
     }
 
-    /** Immediately frees GPU VertexBuffer memory so disabled users pay zero VRAM cost. */
+    /** Immediately frees GPU VertexBuffer and isolated TextureTarget memory so disabled users pay zero VRAM cost. */
     public static void releaseGpuResources() {
         if (staticBuffer != null) {
             try { staticBuffer.close(); } catch (Throwable ignored) {}
             staticBuffer = null;
         }
+        if (massingTarget != null) {
+            try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
+            massingTarget = null;
+        }
+        targetWidth = -1;
+        targetHeight = -1;
         invalidateMesh();
         lastQuadCount = 0;
     }
@@ -93,14 +153,15 @@ public final class CityMassingRenderer {
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) return;
+        if (ShaderPackCompat.isShadowPass()) return;
         if (!isActiveNow()) {
-            if (staticBuffer != null) releaseGpuResources();
+            if (staticBuffer != null || massingTarget != null) releaseGpuResources();
             return;
         }
         var mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null || mc.player == null) {
-            if (staticBuffer != null) releaseGpuResources();
+            if (staticBuffer != null || massingTarget != null) releaseGpuResources();
             return;
         }
 
@@ -108,7 +169,7 @@ public final class CityMassingRenderer {
         boolean worldLa = level.dimension().equals(CityTravel.WORLD)
                 && LosAngelesMap.inside(mc.player.getBlockX(), mc.player.getBlockZ());
         if (!futian && !worldLa) {
-            if (staticBuffer != null) releaseGpuResources();
+            if (staticBuffer != null || massingTarget != null) releaseGpuResources();
             return;
         }
 
@@ -124,40 +185,72 @@ public final class CityMassingRenderer {
         boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
         int skylineRev = CityMassingData.skylineRevision();
+        int curChunkRev = chunkMaskRevision;
         String dimKey = level.dimension().location().toString();
 
-        boolean needsRebuild = staticBuffer == null
-                || !dimKey.equals(builtDim)
-                || Math.abs(pcx - builtChunkX) >= 2
-                || Math.abs(pcz - builtChunkZ) >= 2
-                || renderDist != builtRenderDist
-                || maxDist != builtMaxDist
-                || skylineRev != builtSkylineRev
-                || night != builtNight
-                || livingLights != builtLivingLights;
+        boolean needsRebuild = needsMeshRebuild(
+                meshBuilt, dimKey, builtDim,
+                pcx, builtChunkX, pcz, builtChunkZ,
+                renderDist, builtRenderDist,
+                maxDist, builtMaxDist,
+                skylineRev, builtSkylineRev,
+                curChunkRev, builtChunkMaskRev,
+                night, builtNight,
+                livingLights, builtLivingLights);
 
         if (needsRebuild) {
             rebuildMesh(level, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
-                    CityMassingData.skyline(), futian ? 0 : 0);
+                    CityMassingData.skyline(), 0);
+            meshBuilt = true;
             builtDim = dimKey;
             builtChunkX = pcx;
             builtChunkZ = pcz;
             builtRenderDist = renderDist;
             builtMaxDist = maxDist;
             builtSkylineRev = skylineRev;
+            builtChunkMaskRev = curChunkRev;
             builtNight = night;
             builtLivingLights = livingLights;
         }
         if (staticBuffer == null || lastQuadCount == 0) return;
+
+        int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int[] prevViewport = new int[4];
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, prevViewport);
+        int fboW = prevViewport[2] > 0 ? prevViewport[2] : mc.getMainRenderTarget().width;
+        int fboH = prevViewport[3] > 0 ? prevViewport[3] : mc.getMainRenderTarget().height;
+        if (fboW <= 0 || fboH <= 0) return;
 
         var cam = event.getCamera().getPosition();
         Matrix4f savedProj = new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting savedSorting = RenderSystem.getVertexSorting();
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
+        int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+        int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+        int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+        int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
 
         try {
-            // Widen far clip plane using live FOV/aspect from event.getProjectionMatrix() so sprint/Prototype FOV punches stay locked.
+            if (massingTarget == null || targetWidth != fboW || targetHeight != fboH) {
+                if (massingTarget != null) {
+                    try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
+                }
+                massingTarget = new TextureTarget(fboW, fboH, true, Minecraft.ON_OSX);
+                targetWidth = fboW;
+                targetHeight = fboH;
+            }
+
+            // Pass 1: Render proxy skyline into the isolated TextureTarget using its private depth attachment
+            // so nearby skyscrapers occlude farther ones without touching the main scene's depth buffer.
+            massingTarget.setClearColor(0.0F, 0.0F, 0.0F, 0.0F);
+            massingTarget.clear(Minecraft.ON_OSX);
+            massingTarget.bindWrite(true);
+
             Matrix4f liveProj = event.getProjectionMatrix();
             float m11 = Math.max(0.01F, liveProj.m11());
             float m00 = Math.max(0.01F, liveProj.m00());
@@ -166,27 +259,64 @@ public final class CityMassingRenderer {
             Matrix4f wideProj = new Matrix4f().setPerspective(fovRad, aspect, 4.0F, Math.max(maxDist + 320.0F, 2048.0F));
             RenderSystem.setProjectionMatrix(wideProj, savedSorting);
 
-            // Vertices are stored in grid-local coordinates (0..width/depth); subtract camera in double precision to avoid float32 jitter in Los Angeles (~1.3e7).
             Matrix4f modelView = new Matrix4f(event.getModelViewMatrix());
             modelView.translate((float) (grid.originX() - cam.x), (float) -cam.y, (float) (grid.originZ() - cam.z));
 
             RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
+            RenderSystem.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.disableCull();
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
             staticBuffer.bind();
             staticBuffer.drawWithShader(modelView, wideProj, GameRenderer.getPositionColorShader());
             VertexBuffer.unbind();
+
+            // Pass 2: Composite the isolated premultiplied skyline color texture onto the caller's FBO
+            // with depth test/writes OFF so the caller's depth attachment stays completely untouched.
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+            GlStateManager._viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
+
+            var mvStack = RenderSystem.getModelViewStack();
+            mvStack.pushMatrix();
+            try {
+                mvStack.identity();
+                RenderSystem.applyModelViewMatrix();
+                RenderSystem.setProjectionMatrix(new Matrix4f().identity(), VertexSorting.ORTHOGRAPHIC_Z);
+                RenderSystem.disableDepthTest();
+                RenderSystem.depthMask(false);
+                RenderSystem.disableCull();
+                RenderSystem.enableBlend();
+                RenderSystem.blendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                RenderSystem.setShader(GameRenderer::getPositionTexShader);
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+                RenderSystem.setShaderTexture(0, massingTarget.getColorTextureId());
+
+                BufferBuilder blit = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+                blit.addVertex(-1.0F, -1.0F, 0.0F).setUv(0.0F, 0.0F);
+                blit.addVertex(1.0F, -1.0F, 0.0F).setUv(1.0F, 0.0F);
+                blit.addVertex(1.0F, 1.0F, 0.0F).setUv(1.0F, 1.0F);
+                blit.addVertex(-1.0F, 1.0F, 0.0F).setUv(0.0F, 1.0F);
+                MeshData quadMesh = blit.build();
+                if (quadMesh != null) {
+                    BufferUploader.drawWithShader(quadMesh);
+                }
+            } finally {
+                mvStack.popMatrix();
+                RenderSystem.applyModelViewMatrix();
+            }
         } finally {
-            // Clear depth after AFTER_SKY massing so closer skyscrapers occlude farther ones,
-            // while all real loaded chunks/trees/entities render cleanly in front with zero Z-fighting.
-            RenderSystem.depthMask(true);
-            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-            RenderSystem.enableCull();
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+            GlStateManager._viewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
             RenderSystem.setProjectionMatrix(savedProj, savedSorting);
+            RenderSystem.depthMask(wasDepthMask);
+            RenderSystem.depthFunc(prevDepthFunc);
+            if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+            RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
         }
@@ -195,6 +325,7 @@ public final class CityMassingRenderer {
     private static void rebuildMesh(ClientLevel level, CityMassingData.Grid grid, int pcx, int pcz,
                                     int renderDist, int maxDist, boolean night, boolean livingLights,
                                     TheaterSkylinePayload skyline, int yShift) {
+        buildCount++;
         if (staticBuffer != null) {
             try { staticBuffer.close(); } catch (Throwable ignored) {}
             staticBuffer = null;
@@ -315,13 +446,18 @@ public final class CityMassingRenderer {
             }
         }
 
-        if (quads == 0) return;
+        if (quads == 0) {
+            var empty = builder.build();
+            if (empty != null) empty.close();
+            return;
+        }
         MeshData mesh = builder.build();
         if (mesh == null) return;
         staticBuffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
         staticBuffer.bind();
         staticBuffer.upload(mesh);
         VertexBuffer.unbind();
+        uploadCount++;
         lastQuadCount = quads;
     }
 

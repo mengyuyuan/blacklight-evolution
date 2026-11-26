@@ -61,21 +61,21 @@ public final class HelicopterCombat {
                 .map(p->(MilitarySoldier)p).findFirst().orElse(null);
     }
     public void supportCall(MilitarySoldier caller){
-        if(craft.level().isClientSide||caller==null||caller.level()!=craft.level()||!caller.tacticsAvailable())return;
+        if(craft.level().isClientSide||craft.forcedRtb()||caller==null||caller.level()!=craft.level()||!caller.tacticsAvailable())return;
         beginSupport();var target=caller.getTarget();designated=caller.validTarget(target)?target.getUUID():null;
     }
     /** UAV report carries a confirmed target, not a fake human officer or a through-wall live tracker. */
     public boolean supportScan(MilitaryUav scanner,LivingEntity target){
-        if(scanner==null||scanner.level()!=craft.level()||!scanner.confirmedForSupport(target)||operator()==null||!operator().validTarget(target))return false;
+        if(craft.forcedRtb()||scanner==null||scanner.level()!=craft.level()||!scanner.confirmedForSupport(target)||operator()==null||!operator().validTarget(target))return false;
         beginSupport();designated=target.getUUID();return true;
     }
     /** Authorized theater gunship tasking from crisis command or air-support desk. */
     public boolean supportCommand(LivingEntity target){
-        if(craft.level().isClientSide||operator()==null)return false;
+        if(craft.level().isClientSide||craft.forcedRtb()||operator()==null)return false;
         beginSupport();designated=target!=null&&operator().validTarget(target)?target.getUUID():null;return true;
     }
     private void beginSupport(){if(!enabled){age=unseen=0;targetId=null;lastSeen=hoverPoint=lastBase=null;tactics.reset();circle.reset();hellfireAttack.reset();gunCycle.reset();}enabled=true;}
-    public boolean start(){return enabled&&operator()!=null&&craft.health()>120;}
+    public boolean start(){return enabled&&!craft.forcedRtb()&&operator()!=null&&craft.health()>120;}
     public void finish(){enabled=false;targetId=null;interrupted();circle.reset();hellfireAttack.reset();}
     /** Phase exit, hijack, death and unload release world-owned coordination. */
     public void interrupted(){tactics.reset();hoverPoint=null;hellfireAttack.abort();gunCycle.reset();}

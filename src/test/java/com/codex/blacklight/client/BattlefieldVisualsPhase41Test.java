@@ -105,4 +105,104 @@ class BattlefieldVisualsPhase41Test {
         assertEquals(TheaterSkylinePayload.DISTRICT_GREEN, p.districtState(0));
         assertEquals(TheaterSkylinePayload.DISTRICT_GREEN, p.districtState(99));
     }
+
+    @Test
+    void p1_09_shadowPassProbeIsSafeAndRenderTargetStartsReleased() {
+        assertFalse(ShaderPackCompat.isShadowPass());
+        CityMassingRenderer.releaseGpuResources();
+        assertFalse(CityMassingRenderer.hasAllocatedBuffer());
+        assertFalse(CityMassingRenderer.hasAllocatedRenderTarget());
+        assertFalse(CityMassingRenderer.isMeshBuilt());
+    }
+
+    @Test
+    void p1_10_unifiedDepthSpacePreservesWallOcclusionAtEightChunksAndVaryingFov() {
+        float near = 0.05F;
+        float far8Chunks = 512.0F; // Vanilla 8-chunk render distance -> getDepthFar() = 8 * 16 * 4 = 512
+        for (float fovDeg : new float[]{40.0F, 70.0F, 110.0F}) {
+            var proj = new org.joml.Matrix4f().setPerspective((float) Math.toRadians(fovDeg), 16.0F / 9.0F, near, far8Chunks);
+            float extractedFar = BattlefieldSkylineRenderer.extractProjectionFar(proj, 256.0F);
+            assertEquals(far8Chunks, extractedFar, 0.5F, "Exact far plane extraction at FOV " + fovDeg);
+
+            // 100m foreground wall vs 110m behind-wall smoke (both inside safeFar = 460.8m -> exact scale=1 world depth)
+            var wall = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -100, 0, 0, 0, extractedFar);
+            var smoke110 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -110, 0, 0, 0, extractedFar);
+            assertEquals(1.0F, smoke110.scale(), 1e-6F);
+            float zWall = ndcZ(proj, wall.rx(), wall.ry(), wall.rz());
+            float zSmoke110 = ndcZ(proj, smoke110.rx(), smoke110.ry(), smoke110.rz());
+            assertTrue(zSmoke110 > zWall, "110m smoke must have strictly greater NDC depth than 100m wall at FOV " + fovDeg);
+            assertTrue(zSmoke110 < 1.0F, "110m smoke must remain inside clip volume");
+
+            // 150m foreground wall vs 160m far-horde ribbon
+            var wall150 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -150, 0, 0, 0, extractedFar);
+            var horde160 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -160, 0, 0, 0, extractedFar);
+            assertTrue(ndcZ(proj, horde160.rx(), horde160.ry(), horde160.rz())
+                    > ndcZ(proj, wall150.rx(), wall150.ry(), wall150.rz()),
+                    "160m distant horde ribbon must stay occluded behind 150m wall");
+
+            // 900m ultra-far smoke beyond 512m far plane -> radially projected onto safeFar, unclipped, behind 100m wall, exact screen XY
+            var smoke900 = BattlefieldSkylineRenderer.projectIntoWorldDepth(120, 45, -900, 0, 0, 0, extractedFar);
+            assertTrue(smoke900.scale() < 1.0F && smoke900.scale() > 0.4F);
+            var clipRaw = new org.joml.Vector4f(120, 45, -900, 1).mul(proj);
+            var clipProj = new org.joml.Vector4f(smoke900.rx(), smoke900.ry(), smoke900.rz(), 1).mul(proj);
+            assertEquals(clipRaw.x / clipRaw.w, clipProj.x / clipProj.w, 1e-4F, "Screen X invariant after radial depth projection");
+            assertEquals(clipRaw.y / clipRaw.w, clipProj.y / clipProj.w, 1e-4F, "Screen Y invariant after radial depth projection");
+            float zSmoke900 = clipProj.z / clipProj.w;
+            assertTrue(zSmoke900 > zWall && zSmoke900 < 1.0F, "900m smoke must stay unclipped yet strictly behind 100m wall");
+        }
+    }
+
+    private static float ndcZ(org.joml.Matrix4f proj, float x, float y, float z) {
+        var v = new org.joml.Vector4f(x, y, z, 1.0F).mul(proj);
+        return v.z / v.w;
+    }
+
+    @Test
+    void p1_11_emptySkylineCachesBuiltStateAndInvalidatesOnMaskOrVisualChange() {
+        // First build required when built == false
+        assertTrue(CityMassingRenderer.needsMeshRebuild(false, "blacklight:city", "blacklight:city",
+                10, 10, 10, 10, 8, 8, 960, 960, 1, 1, 5, 5, false, false, true, true));
+        // Stationary with meshBuilt == true (even when 0 quads!) -> must NOT rebuild!
+        assertFalse(CityMassingRenderer.needsMeshRebuild(true, "blacklight:city", "blacklight:city",
+                10, 10, 10, 10, 8, 8, 960, 960, 1, 1, 5, 5, false, false, true, true));
+        // Chunk load/unload mask change -> MUST invalidate!
+        assertTrue(CityMassingRenderer.needsMeshRebuild(true, "blacklight:city", "blacklight:city",
+                10, 10, 10, 10, 8, 8, 960, 960, 1, 1, 6, 5, false, false, true, true));
+        // Effective visual state revision change -> MUST invalidate!
+        assertTrue(CityMassingRenderer.needsMeshRebuild(true, "blacklight:city", "blacklight:city",
+                10, 10, 10, 10, 8, 8, 960, 960, 2, 1, 5, 5, false, false, true, true));
+    }
+
+    @Test
+    void p1_12_futianBakedMassingMatchesAuthoritativeFutianDistrictsWithZeroMismatches() {
+        var futian = CityMassingData.load("/assets/blacklight/city_lod/futian_massing.bin.gz");
+        assertNotNull(futian);
+        int builtUrbanCells = 0;
+        int urbanMismatches = 0;
+        int totalMismatches = 0;
+        for (int gz = 0; gz < futian.gridD(); gz++) {
+            int wz = futian.worldZ(gz) + 4;
+            for (int gx = 0; gx < futian.gridW(); gx++) {
+                int wx = futian.worldX(gx) + 4;
+                int idx = gz * futian.gridW() + gx;
+                int bakedDid = futian.districtId(idx);
+                var auth = com.codex.blacklight.city.FutianDistricts.at(wx, wz);
+                assertNotNull(auth, "Expected authoritative district at (" + wx + "," + wz + ")");
+                boolean urbanBuilt = wz < com.codex.blacklight.city.FutianMap.DEPTH && futian.heightOffset(idx) > 2;
+                if (urbanBuilt) builtUrbanCells++;
+                if (bakedDid != auth.id()) {
+                    totalMismatches++;
+                    if (urbanBuilt) urbanMismatches++;
+                }
+            }
+        }
+        // Explicitly verify the review counterexample (284, 340) => authoritative district 4
+        int gxEx = 284 / futian.cellSize();
+        int gzEx = 340 / futian.cellSize();
+        assertEquals(4, com.codex.blacklight.city.FutianDistricts.at(284, 340).id());
+        assertEquals(4, futian.districtId(gzEx * futian.gridW() + gxEx));
+        assertTrue(builtUrbanCells > 10_000, "Expected ~11,907 built urban cells, got " + builtUrbanCells);
+        assertEquals(0, urbanMismatches, "Built urban cells must have 0 mismatches against FutianDistricts (checked " + builtUrbanCells + ")");
+        assertEquals(0, totalMismatches, "All 40,320 Futian cells must have 0 mismatches against FutianDistricts");
+    }
 }

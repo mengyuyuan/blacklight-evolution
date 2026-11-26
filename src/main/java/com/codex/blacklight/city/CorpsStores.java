@@ -46,6 +46,25 @@ final class CorpsStores {
         for(var k:Extra.values())s.extras[k.ordinal()]=k.load*s.hulls[k.asset.ordinal()];
         return s;
     }
+    /** Issue organic vehicles and non-rifle ordnance for one newly opened escalated battalion pool into this depot. */
+    static void issuePool(CorpsStores s,int pool){
+        for(int j=0;j<FormationBook.Kit.ofPackage(pool).slots.size();j++){
+            int id=pool*8+j;
+            if(s.serials.get(id))continue;
+            s.serials.set(id);
+            var k=asset(id);
+            int idx=k.ordinal();
+            s.hulls[idx]++;
+            long nextRounds=(long)s.rounds[idx]+k.load();
+            s.rounds[idx]=(int)Math.min(Integer.MAX_VALUE/2,nextRounds);
+            for(var ex:Extra.values()){
+                if(ex.asset==k){
+                    long nextEx=(long)s.extras[ex.ordinal()]+ex.load;
+                    s.extras[ex.ordinal()]=(int)Math.min(Integer.MAX_VALUE/2,nextEx);
+                }
+            }
+        }
+    }
     static Asset asset(int serial){return Asset.values()[1+FormationBook.Kit.ofPackage(serial/8).slots.get(serial%8).ordinal()];}
     static float maximum(Asset k){return (float)CATALOG.require(k.chassis).maxHealth();}
     int drawSerial(Asset k,int pack){
@@ -56,9 +75,12 @@ final class CorpsStores {
         if(best>=0)serials.clear(best);return best;
     }
     static void allocate(CorpsStores depot,TheaterArmy.Front front,int[] packs,boolean returning,FutianForce.Layout layout){
+        allocate(depot,front,packs,returning,b->layout!=null&&b<layout.pools?layout.size(3,b):512);
+    }
+    static void allocate(CorpsStores depot,TheaterArmy.Front front,int[] packs,boolean returning,java.util.function.IntUnaryOperator poolStrength){
         for(int b=0;b<packs.length;b++){
             int pack=packs[b],size=FormationBook.Kit.ofPackage(pack).slots.size();
-            int denom=Math.max(1,layout!=null?layout.size(3,b):512);
+            int denom=Math.max(1,poolStrength.applyAsInt(b));
             int issued=(int)Math.min(size,(long)front.reinforcements[b]*size/denom);
             var from=returning?front.arms:depot;var to=returning?depot:front.arms;
             for(int j=returning?issued:0;j<(returning?size:issued);j++){

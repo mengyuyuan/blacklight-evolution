@@ -15,7 +15,7 @@ final class DistrictCampaign {
         final Set<UUID> guards = new LinkedHashSet<>(), raiders = new LinkedHashSet<>(), lost = new LinkedHashSet<>();
         final Set<UUID> mobileSquad = new LinkedHashSet<>();
         final Map<UUID,Boolean> campBeds=new LinkedHashMap<>(); // false while walking, true after physical arrival
-        int stock = -1, delivered, retreat, hunger;
+        int stock = -1, delivered, retreat, hunger, pendingSiegeDrain;
         FieldDirective human, swarm;
         int residents, waiting, sheltered, serviceStock;
         int ward;
@@ -47,6 +47,7 @@ final class DistrictCampaign {
             t.put("mobileSquad",ids(mobileSquad));
             var camp=new CompoundTag();campBeds.forEach((id,arrived)->camp.putBoolean(id.toString(),arrived));t.put("civilCamp",camp);t.putLong("civicQuietUntil",civicQuietUntil);
             t.putInt("stock",stock); t.putInt("delivered",delivered); t.putInt("retreat",retreat); t.putInt("hunger",hunger);
+            if(pendingSiegeDrain>0)t.putInt("pendingSiegeDrain",pendingSiegeDrain);
             if(human!=null)t.put("humanCommand",human.save());
             if(swarm!=null)t.put("swarmCommand",swarm.save());
             t.putBoolean("residentsIssued",residentsIssued);
@@ -68,6 +69,7 @@ final class DistrictCampaign {
             readIds(t,"mobileSquad",p.mobileSquad);
             var camp=t.getCompound("civilCamp");for(String id:camp.getAllKeys())p.campBeds.put(UUID.fromString(id),camp.getBoolean(id));p.civicQuietUntil=t.getLong("civicQuietUntil");
             p.stock=t.getInt("stock"); p.delivered=t.getInt("delivered"); p.retreat=t.getInt("retreat"); p.hunger=t.getInt("hunger");
+            p.pendingSiegeDrain=Math.max(0,t.getInt("pendingSiegeDrain"));
             p.human=FieldDirective.load(t.getCompound("humanCommand"));
             p.swarm=FieldDirective.load(t.getCompound("swarmCommand"));
             p.residentsIssued=t.getBoolean("residentsIssued");
@@ -99,7 +101,7 @@ final class DistrictCampaign {
     boolean returning, destroyed;
     boolean natural,civilianSupply,headquarters;
     long replaceAfter;
-    int cargo, depotStock, lostCargo;
+    int cargo, ammoCargo, depotStock, lostCargo, pendingDepotDrain;
     long lastTick=Long.MIN_VALUE;
     Transit transit=Transit.WAITING;
     // While offscreen this tag, including passengers and carried supplies, owns the vehicle.
@@ -137,6 +139,8 @@ final class DistrictCampaign {
         if(relief!=null){t.putUUID("relief",relief);t.putUUID("donor",donor);t.putUUID("recipient",recipient);}
         if(travellingBody!=null)t.put("body",travellingBody.copy());
         t.putBoolean("returning",returning); t.putBoolean("destroyed",destroyed); t.putInt("cargo",cargo);
+        if(ammoCargo>0)t.putInt("ammoCargo",ammoCargo);
+        if(pendingDepotDrain>0)t.putInt("pendingDepotDrain",pendingDepotDrain);
         t.putBoolean("natural",natural);t.putBoolean("civilianSupply",civilianSupply);t.putLong("replaceAfter",replaceAfter);
         t.putBoolean("headquarters",headquarters);
         t.putInt("stock",depotStock); t.putInt("lostCargo",lostCargo); t.putString("status",transit.name());
@@ -161,6 +165,8 @@ final class DistrictCampaign {
         }
         if(t.contains("body",Tag.TAG_COMPOUND))c.travellingBody=t.getCompound("body").copy();
         c.returning=t.getBoolean("returning"); c.destroyed=t.getBoolean("destroyed"); c.cargo=t.getInt("cargo");
+        c.ammoCargo=Math.max(0,t.getInt("ammoCargo"));
+        c.pendingDepotDrain=Math.max(0,t.getInt("pendingDepotDrain"));
         c.natural=t.getBoolean("natural");c.civilianSupply=t.getBoolean("civilianSupply");c.replaceAfter=t.getLong("replaceAfter");
         c.headquarters=t.getBoolean("headquarters");
         c.depotStock=t.getInt("stock"); c.lostCargo=t.getInt("lostCargo"); c.lastTick=t.getLong("tick");

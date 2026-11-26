@@ -267,19 +267,29 @@ final class SwarmReservePanel {
     }
 
     private void request(Action action, UUID target) {
+        request(action, target, null);
+    }
+
+    private void request(Action action, UUID target, UUID explicitReceiver) {
         var sector=action==Action.TRACE_SCOUT?atlasCanvas.scoutPoint():desk==Desk.MILITARY_CITY?atlasCanvas.sectorCenter():null;
         var policy=atlasCanvas.policy(cityMap.board());var receive=atlasCanvas.receiver();
         if(receive==null&&policy!=null&&(action==Action.CIVIL_CAMP_PAIR||action==Action.CIVIL_EVAC_PAIR))receive=policy.receiver();
-        PacketDistributor.sendToServer(new SwarmCampaignRequestPayload(action,group,target,sector,
-                action==Action.HQ_AIR||action==Action.HQ_COVER?joint.plane():action==Action.CIVIL_CAMP||action==Action.CIVIL_EVACUATE||action==Action.CIVIL_CAMP_PAIR||action==Action.CIVIL_EVAC_PAIR||action==Action.CIVIL_FALLBACK?receive:null));
+        UUID payloadReceiver = explicitReceiver != null ? explicitReceiver
+                : action==Action.HQ_AIR||action==Action.HQ_COVER?joint.plane()
+                : action==Action.CIVIL_CAMP||action==Action.CIVIL_EVACUATE||action==Action.CIVIL_CAMP_PAIR||action==Action.CIVIL_EVAC_PAIR||action==Action.CIVIL_FALLBACK?receive:null;
+        PacketDistributor.sendToServer(new SwarmCampaignRequestPayload(action,group,target,sector,payloadReceiver));
     }
 
     private void submit(Action action, UUID target) {
+        submit(action, target, null);
+    }
+
+    private void submit(Action action, UUID target, UUID explicitReceiver) {
         if (state == null || pending != null) return;
         pending = action;
         requestedAt = ticks;
         feedback = null;
-        request(action, target);
+        request(action, target, explicitReceiver);
         refresh.run();
     }
 
@@ -319,7 +329,7 @@ final class SwarmReservePanel {
             case RECALL_SQUAD, RECALL_HOST -> label(affected > 0 ? "recalled" : "no_recall", affected);
             case HORDE_LINK -> label(affected > 0 ? "horde_linked" : "horde_link_failed");
             case HORDE_UNLINK -> label(affected > 0 ? "horde_unlinked" : "refused");
-            case HORDE_RALLY, HORDE_VANGUARD, HORDE_MARCH,HORDE_HALF,HORDE_GUARD -> label(affected > 0 ? "dispatched" : "no_dispatch", affected);
+            case HORDE_RALLY, HORDE_VANGUARD, HORDE_MARCH, HORDE_REROUTE, HORDE_HALF, HORDE_GUARD -> label(affected > 0 ? "dispatched" : "no_dispatch", affected);
             case HORDE_RECALL -> label(affected > 0 ? "horde_withdrawn" : "no_recall");
             case ROUTE_PAUSE,ROUTE_RESUME,ROUTE_RETIRE,ROUTE_REMOVE_POST,ROUTE_MOVE_DEPOT -> label(affected>0?"line_updated":"line_refused");
             case STATION_ONE,STATION_SQUAD,STATION_COMPANY -> label(affected>0?"station_result":"refused",affected);
@@ -865,9 +875,13 @@ final class SwarmReservePanel {
     }
     boolean mapRelease(int button){
         if(tab==Tab.CITY && desk==Desk.HIVE && button==0 && cityMap.draggingArrow()){
-            UUID target=cityMap.finishBannerArrow(lastBannerX,lastBannerY);
-            if(target!=null && state!=null && state.unlocked() && state.battleEnabled() && pending==null && state.horde().ready()>0){
-                submit(Action.HORDE_MARCH,target);
+            var drop=cityMap.finishBannerArrow(lastBannerX,lastBannerY);
+            if(drop!=null && state!=null && state.unlocked() && state.battleEnabled() && pending==null){
+                if(drop.sourceWing()!=null){
+                    submit(Action.HORDE_REROUTE,drop.targetPost(),drop.sourceWing());
+                }else if(state.horde().ready()>0){
+                    submit(Action.HORDE_MARCH,drop.targetPost());
+                }
             }
             refresh.run();
             return true;

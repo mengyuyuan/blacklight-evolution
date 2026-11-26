@@ -48,8 +48,8 @@ final class FormationCanvas {
         if(g<=3){int b=i>>(2*(3-g));if(b!=battalion)book=null;battalion=b;query(-1);}
     }
     private Component name(int g,int i){
-        if(reference()&&post.watch()){if(g==6)return txt("bw_command");if(g==4)return txt("bw_group_"+i);if(g==3)return txt(i==layout().pools-1?"bw_hq_detail":"bw_detail",i+1);}
-        else if(reference()){if(g==6)return txt("field_command");if(g==5)return txt("field_division");if(g==4&&i==FutianForce.MARINES)return txt("field_regiment");if(g==4&&i==FutianForce.SUPPORT)return txt("field_support");if(g==3&&i==FutianForce.POOLS-1)return txt("field_reg_hq");if(g==3&&layout().group(i)==FutianForce.SUPPORT)return txt("field_detail",i-layout().first(FutianForce.SUPPORT)+1);}
+        if(reference()&&post.watch()){if(g==6)return txt("bw_command");if(g==4&&i<layout().groupCount())return txt("bw_group_"+i);if(g==3&&i<layout().pools)return txt(i==layout().pools-1?"bw_hq_detail":"bw_detail",i+1);}
+        else if(reference()){if(g==6)return txt("field_command");if(g==5&&i==0)return txt("field_division");if(g==4&&i==FutianForce.MARINES)return txt("field_regiment");if(g==4&&i==FutianForce.SUPPORT)return txt("field_support");if(g==3&&i==FutianForce.POOLS-1)return txt("field_reg_hq");if(g==3&&i<layout().pools&&layout().group(i)==FutianForce.SUPPORT)return txt("field_detail",i-layout().first(FutianForce.SUPPORT)+1);}
         var n=txt("unit_"+GRADES[g]);
         if(joint()&&g==4&&i>=40)return txt("marine_bde",i-39);
         if(g==5&&i>=4&&!joint())return txt("reserve_div",i-3);
@@ -58,14 +58,41 @@ final class FormationCanvas {
     private boolean joint(){return post!=null&&!post.watch()&&post.establishment()==102400;}
     private FutianForce.Layout layout(){return post==null?null:FutianForce.layout(post.establishment());}
     private boolean reference(){return layout()!=null;}
-    private static int node(TheaterView.Post p,int grade,int leaf){var l=FutianForce.layout(p.establishment());return l!=null?l.node(grade,leaf):grade==6?0:leaf>>(2*grade);}
-    private int ancestor(int grade){return reference()?layout().node(grade,layout().firstLeaf(level,index)):grade==6?0:index>>(2*(grade-level));}
-    private boolean skipsDivision(){return level<=4&&(reference()?post.watch()||ancestor(4)==FutianForce.MARINES:joint()&&(index>>(2*(4-level)))>=40);}
+    private static int node(TheaterView.Post p,int grade,int leaf){
+        var l=FutianForce.layout(p.establishment());
+        if(l==null)return grade==6?0:leaf>>(2*grade);
+        int b=leaf/64;
+        if(b>=0&&b<l.pools)return l.node(grade,leaf);
+        int extra=Math.max(0,b-l.pools);
+        return switch(grade){case 6->0;case 5->(l.hasDivision()?1:0)+extra/16;case 4->l.groupCount()+extra/4;default->leaf>>(2*grade);};
+    }
+    private int ancestor(int grade){
+        if(!reference())return grade==6?0:index>>(2*(grade-level));
+        var l=layout();
+        if(level==6)return 0;
+        if(level==5)return grade==6?0:index;
+        if(level==4){
+            if(index<l.groupCount())return l.node(grade,l.firstLeaf(level,index));
+            int extraBde=index-l.groupCount();
+            return grade==6?0:grade==5?(l.hasDivision()?1:0)+extraBde/4:index;
+        }
+        int leaf=index<<(2*level);
+        return node(post,grade,leaf);
+    }
+    private boolean skipsDivision(){return level<=4&&(reference()?(post.watch()&&ancestor(4)<layout().groupCount())||ancestor(4)==FutianForce.MARINES:joint()&&(index>>(2*(4-level)))>=40);}
     ServiceStyle style(){if(post==null)return ServiceStyle.ARMY;if(post.watch())return ServiceStyle.WATCH;return skipsDivision()?ServiceStyle.MARINES:ServiceStyle.ARMY;}
     private static int size(int g){return 8<<(g*2);}
     static String key(Enum<?> e){return e.name().toLowerCase(Locale.ROOT);}
     private static String model(FormationBook.Type type){return switch(type){case TANK->"M1A2 Abrams";case APC->"M2A3 Bradley";case AA->"M2A3 · "+txt("hull_aa").getString();case SPG->"M1A2 · "+txt("hull_spg").getString();case AIR->txt("hull_air").getString();};}
-    private int establishment(){return reference()?layout().size(level,index):level==6?post.establishment():size(level);}
+    private int establishment(){
+        if(!reference())return level==6?post.establishment():size(level);
+        var l=layout();
+        if(level==6)return l.total;
+        if(level==5)return index==0&&l.hasDivision()?l.size(5,0):size(5);
+        if(level==4)return index<l.groupCount()?l.size(4,index):size(4);
+        int b=index>>(2*(3-level));
+        return b>=0&&b<l.pools?l.size(level,index):size(level);
+    }
     Component commandScope(){return name(post.grade(),node(post,post.grade(),post.leaf()));}
     private boolean over(int x,int y,int w,int h){return mouseX>=x&&mouseX<x+w&&mouseY>=y&&mouseY<y+h;}
     private static void badge(GuiGraphics g,int x,int y,int grade,int ink){
@@ -152,7 +179,7 @@ final class FormationCanvas {
     }
     private int branches(GuiGraphics g,Font f,int x,int y,int w){
         if(level==0)return y;
-        if(reference()&&level>=4){int count=level==6?(post.watch()?4:2):level==5?4:layout().count(index);
+        if(reference()&&level>=4&&(level==6||level==5&&index==0&&layout().hasDivision()||level==4&&index<layout().groupCount())){int count=level==6?(post.watch()?4:2):level==5?4:layout().count(index);
             var style=style();clipped(g,f,txt("col_unit").getString(),x+10,y+3,w-97,style.ink);
             String label=txt("col_size").getString();g.drawString(f,label,x+w-12-f.width(label),y+3,style.ink,false);y+=16;
             for(int j=0;j<count;j++){int grade=level==6&&(post.watch()||j==1)?4:level-1,id=level==6?(post.watch()?j:j==1?FutianForce.MARINES:0):level==5?j:layout().first(index)+j;

@@ -278,33 +278,42 @@ public final class MilitaryCampaignData extends SavedData {
         if(spatial.hasContent())tag.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
         return tag;
     }
-    /** True if the given truck UUID belongs to a live military (non-civilian) campaign convoy carrying cargo. */
-    public static boolean hasConvoyCargo(ServerLevel level,UUID truckId){
+    /** True if the given truck UUID belongs to a live military (non-civilian) campaign convoy carrying dedicated ammunition. */
+    public static boolean hasConvoyAmmo(ServerLevel level,UUID truckId){
         if(level==null||truckId==null)return false;
         if(!(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck))return false;
-        int liveNbt=truck.getPersistentData().getInt(DistrictOperations.CARGO);
+        int liveNbt=truck.getPersistentData().getInt(DistrictOperations.AMMO_CARGO);
         if(liveNbt<=0)return false;
         var data=get(level);
         for(var line:data.lines){
-            if(!line.destroyed&&!line.civilianSupply&&line.travellingBody==null&&line.cargo>0&&truckId.equals(line.truck))return true;
+            if(!line.destroyed&&!line.civilianSupply&&line.travellingBody==null&&line.ammoCargo>0&&truckId.equals(line.truck))return true;
         }
         return false;
     }
-    /** Honestly spend 1 cargo lot from a live military campaign supply truck, updating both line ledger and truck NBT. */
-    public static boolean spendConvoyCargo(ServerLevel level,UUID truckId){
-        if(level==null||truckId==null)return false;
-        if(!(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck))return false;
+    /** Honestly spend up to requestedRounds from a live military convoy's dedicated ammunition cargo (never rations/bread). */
+    public static int spendConvoyAmmo(ServerLevel level,UUID truckId,int requestedRounds){
+        if(level==null||truckId==null||requestedRounds<=0)return 0;
+        if(!(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck))return 0;
         var data=get(level);
         for(var line:data.lines){
             if(line.destroyed||line.civilianSupply||line.travellingBody!=null||!truckId.equals(line.truck))continue;
-            int live=Math.min(line.cargo,truck.getPersistentData().getInt(DistrictOperations.CARGO));
-            if(live<=0)return false;
-            int next=live-1;
-            line.cargo=next;
-            truck.getPersistentData().putInt(DistrictOperations.CARGO,next);
+            int live=Math.min(line.ammoCargo,truck.getPersistentData().getInt(DistrictOperations.AMMO_CARGO));
+            if(live<=0)return 0;
+            int granted=Math.min(requestedRounds,live);
+            int next=live-granted;
+            line.ammoCargo=next;
+            truck.getPersistentData().putInt(DistrictOperations.AMMO_CARGO,next);
             data.setDirty();
-            return true;
+            return granted;
         }
-        return false;
+        return 0;
+    }
+    /** Legacy bridge: queries dedicated military ammunition stock only (never bread rations). */
+    public static boolean hasConvoyCargo(ServerLevel level,UUID truckId){
+        return hasConvoyAmmo(level,truckId);
+    }
+    /** Legacy bridge: spends 30 rounds from dedicated military ammunition stock only (never bread rations). */
+    public static boolean spendConvoyCargo(ServerLevel level,UUID truckId){
+        return spendConvoyAmmo(level,truckId,30)>0;
     }
 }

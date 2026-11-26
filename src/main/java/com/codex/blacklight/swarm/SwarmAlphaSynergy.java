@@ -5,7 +5,9 @@ import com.codex.blacklight.entity.BlacklightHunter;
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.military.MilitaryRank;
+import com.codex.blacklight.military.MilitaryRole;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -42,8 +44,16 @@ public final class SwarmAlphaSynergy {
 
     private static final Map<UUID, AlphaMark> MARKS = new WeakHashMap<>();
     private static final Map<UUID, Long> LAST_PULSE = new WeakHashMap<>();
+    private static final Map<UUID, Long> SETTLED_TARGETS = new LinkedHashMap<>();
 
     private SwarmAlphaSynergy() {}
+
+    /** Reset per-target and per-player pulse dedup caches (for isolated tests / server restarts). */
+    public static void clearRuntimeStateForTest() {
+        MARKS.clear();
+        LAST_PULSE.clear();
+        SETTLED_TARGETS.clear();
+    }
 
     /** Pure deterministic threat scorer for escort and attack-move target selection. */
     public static double computeThreatScore(
@@ -109,16 +119,31 @@ public final class SwarmAlphaSynergy {
         recordAlphaMark(player.getUUID(), victim.getUUID(), player.serverLevel().getGameTime());
     }
 
+    /** Invoked by MilitaryCampaignSystem.consumed after a formal assimilation settles (including discarded non-boss targets). */
+    public static boolean onTargetConsumed(ServerPlayer player, LivingEntity victim) {
+        return triggerEscortPulse(player, victim);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onHighValueKill(LivingDeathEvent event) {
         if (!(event.getSource().getEntity() instanceof ServerPlayer player)) return;
-        if (!SwarmController.active(player)) return;
-        LivingEntity victim = event.getEntity();
-        if (!isHighValueTarget(victim)) return;
+        triggerEscortPulse(player, event.getEntity());
+    }
+
+    static boolean triggerEscortPulse(ServerPlayer player, LivingEntity victim) {
+        if (player == null || victim == null || !SwarmController.active(player)) return false;
+        if (!isHighValueTarget(victim)) return false;
         ServerLevel level = player.serverLevel();
         long now = level.getGameTime();
+        SETTLED_TARGETS.entrySet().removeIf(e -> now - e.getValue() > 200L || e.getValue() > now);
+        if (SETTLED_TARGETS.containsKey(victim.getUUID())) return false;
         Long last = LAST_PULSE.get(player.getUUID());
-        if (last != null && now - last < 40) return;
+        if (last != null && now >= last && now - last < 40L) return false;
+        if (SETTLED_TARGETS.size() >= 256) {
+            var it = SETTLED_TARGETS.entrySet().iterator();
+            if (it.hasNext()) { it.next(); it.remove(); }
+        }
+        SETTLED_TARGETS.put(victim.getUUID(), now);
         LAST_PULSE.put(player.getUUID(), now);
 
         var roster = SwarmRoster.get(level);
@@ -157,12 +182,16 @@ public final class SwarmAlphaSynergy {
                 }
             });
         }
+        return true;
     }
 
     public static boolean isHighValueTarget(LivingEntity victim) {
         if (victim == null || victim instanceof Player) return false;
         if (victim instanceof MilitarySoldier soldier) {
-            return soldier.rank().ordinal() >= MilitaryRank.LIEUTENANT.ordinal() || isAntiInterruptThreat(soldier);
+            return soldier.rank().ordinal() >= MilitaryRank.LIEUTENANT.ordinal()
+                    || soldier.commandRole() == MilitaryRole.OFFICER
+                    || soldier.commandRole() == MilitaryRole.COMMANDER
+                    || isAntiInterruptThreat(soldier);
         }
         if (victim instanceof BlacklightInfectedHost host && host.isEvolved()) return true;
         if (victim instanceof BlacklightHunter) return true;

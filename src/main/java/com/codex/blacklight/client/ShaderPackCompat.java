@@ -29,6 +29,8 @@ public final class ShaderPackCompat {
     private static java.lang.reflect.Method inUse;
     private static Object api;
     private static boolean missing,reported;
+    private static java.lang.reflect.Method shadowPassMethod;
+    private static boolean shadowStateMissing;
     private static long checkedAt;
     private static boolean checked;
     private static boolean cached;
@@ -61,6 +63,23 @@ public final class ShaderPackCompat {
             if(!reported){reported=true;com.mojang.logging.LogUtils.getLogger().info("Shader pack probe not ready yet: {}",early.toString());}
         }
         return cached;
+    }
+
+    /** True while an Iris/Oculus shadow pass is currently rendering. Never throws. */
+    public static boolean isShadowPass(){
+        if(!active()||shadowStateMissing)return false;
+        try{
+            if(shadowPassMethod==null){
+                var type=Class.forName("net.irisshaders.iris.shadows.ShadowRenderingState");
+                shadowPassMethod=type.getMethod("areShadowsCurrentlyBeingRendered");
+            }
+            return Boolean.TRUE.equals(shadowPassMethod.invoke(null));
+        }catch(ClassNotFoundException|NoSuchMethodException|LinkageError absent){
+            shadowStateMissing=true;
+            return false;
+        }catch(Throwable ignored){
+            return false;
+        }
     }
 
     /** World effect stage. A shader pack drops geometry drawn after translucent terrain,

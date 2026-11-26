@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.util.Mth;
@@ -14,8 +13,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 /**
  * Tier 2 (140-450 blocks) far-range animated cluster ribbon renderer along major urban avenues.
@@ -47,6 +46,7 @@ public final class DistantHordeBillboardRenderer {
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != ShaderPackCompat.effectStage()) return;
+        if (ShaderPackCompat.isShadowPass()) return;
         if (!isEnabledNow()) return;
         var fronts = CrowdProxySimulation.collectFronts(CityMassingData.skyline(), HordeVista.activeFront());
         if (fronts.isEmpty()) return;
@@ -58,25 +58,20 @@ public final class DistantHordeBillboardRenderer {
         float time = (mc.level.getGameTime() % 12000L) + event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float yaw = event.getCamera().getYRot() * Mth.DEG_TO_RAD;
         float rightX = Mth.cos(yaw), rightZ = Mth.sin(yaw);
+        float fallbackFar = Math.max(64.0F, mc.options.getEffectiveRenderDistance() * 64.0F);
+        float worldDepthFar = BattlefieldSkylineRenderer.extractProjectionFar(event.getProjectionMatrix(), fallbackFar);
 
-        Matrix4f savedProj = new Matrix4f(RenderSystem.getProjectionMatrix());
-        VertexSorting savedSorting = RenderSystem.getVertexSorting();
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+        int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+        int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+        int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
 
         try {
-            // Preserve live FOV/aspect and vanilla zNear (0.05F) so far cluster ribbons occlude properly behind real buildings.
-            Matrix4f liveProj = event.getProjectionMatrix();
-            float m11 = Math.max(0.01F, liveProj.m11());
-            float m00 = Math.max(0.01F, liveProj.m00());
-            float fovRad = (float) (2.0 * Math.atan(1.0 / m11));
-            float aspect = m11 / m00;
-            Matrix4f wideProj = new Matrix4f().setPerspective(fovRad, aspect, GameRenderer.PROJECTION_Z_NEAR, 640.0F);
-            RenderSystem.setProjectionMatrix(wideProj, savedSorting);
-
-            // RenderSystem.getModelViewMatrix() already holds frustumMatrix; only apply camera translation.
-            Matrix4f mv = new Matrix4f().translation((float) -cam.x, (float) -cam.y, (float) -cam.z);
-
+            // Preserve the exact event projection matrix (unified scene depth space) and project camera-relative coordinates.
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.enableDepthTest();
@@ -92,39 +87,43 @@ public final class DistantHordeBillboardRenderer {
                 float alpha = bandAlpha(dist);
                 if (alpha <= 0.01F) continue;
 
-                float dirX = (float) front.dirX(), dirZ = (float) front.dirZ();
-                float perpX = -dirZ, perpZ = dirX;
+                double dirX = front.dirX(), dirZ = front.dirZ();
+                double perpX = -dirZ, perpZ = dirX;
                 int ribbons = Math.clamp(6 + front.intensity() / 12, 6, 14);
+                float seedPhase = ((front.seed() & 0xFFFF) / 65536.0F) * Mth.TWO_PI;
 
                 // Animated infected wave cluster ribbons surging along the avenue
                 for (int r = 0; r < ribbons; r++) {
-                    float slide = ((time * 0.14F) + r * 7.5F) % 68.0F;
-                    float lateral = Mth.sin(r * 1.9F + front.seed()) * 16.0F;
-                    float cx = (float) front.x() - dirX * (10.0F + slide) + perpX * lateral;
-                    float cz = (float) front.z() - dirZ * (10.0F + slide) + perpZ * lateral;
-                    float cy = (float) front.y() + 0.15F;
-                    float halfW = 5.5F + (r % 3) * 2.2F;
-                    float h = 2.0F + 0.35F * Mth.sin(time * 0.25F + r);
+                    double slide = ((time * 0.14) + r * 7.5) % 68.0;
+                    double lateral = Mth.sin(r * 1.9F + seedPhase) * 16.0;
+                    double wx = front.x() - dirX * (10.0 + slide) + perpX * lateral;
+                    double wz = front.z() - dirZ * (10.0 + slide) + perpZ * lateral;
+                    double wy = front.y() + 0.15;
+                    var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
+                    float halfW = (5.5F + (r % 3) * 2.2F) * pt.scale();
+                    float h = (2.0F + 0.35F * Mth.sin(time * 0.25F + r)) * pt.scale();
                     int a = (int) (alpha * 195.0F);
-                    emitQuad(buf, mv, cx, cy, cz, rightX, rightZ, halfW, h, 56, 22, 24, a);
+                    emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, halfW, h, 56, 22, 24, a);
                     emitted++;
                 }
 
                 // Opposing military/Blackwatch defense line ribbon + muzzle flicker
                 for (int r = 0; r < 4; r++) {
-                    float lateral = (r - 1.5F) * 11.0F;
-                    float cx = (float) front.x() + dirX * 14.0F + perpX * lateral;
-                    float cz = (float) front.z() + dirZ * 14.0F + perpZ * lateral;
-                    float cy = (float) front.y() + 0.15F;
+                    double lateral = (r - 1.5) * 11.0;
+                    double wx = front.x() + dirX * 14.0 + perpX * lateral;
+                    double wz = front.z() + dirZ * 14.0 + perpZ * lateral;
+                    double wy = front.y() + 0.15;
+                    var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
                     int a = (int) (alpha * 190.0F);
                     if (front.blackwatchFront()) {
-                        emitQuad(buf, mv, cx, cy, cz, rightX, rightZ, 4.5F, 2.0F, 32, 36, 44, a);
+                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 4.5F * pt.scale(), 2.0F * pt.scale(), 32, 36, 44, a);
                     } else {
-                        emitQuad(buf, mv, cx, cy, cz, rightX, rightZ, 4.5F, 2.0F, 72, 86, 66, a);
+                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 4.5F * pt.scale(), 2.0F * pt.scale(), 72, 86, 66, a);
                     }
                     if ((((int) (time * 0.5F) + r * 5) & 7) == 0) {
-                        emitQuad(buf, mv, cx - dirX * 1.2F, cy + 1.1F, cz - dirZ * 1.2F, rightX, rightZ,
-                                1.1F, 1.1F, 255, 206, 98, (int) (alpha * 220.0F));
+                        var pf = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx - dirX * 1.2, wy + 1.1, wz - dirZ * 1.2, cam.x, cam.y, cam.z, worldDepthFar);
+                        emitQuad(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ,
+                                1.1F * pf.scale(), 1.1F * pf.scale(), 255, 206, 98, (int) (alpha * 220.0F));
                     }
                     emitted++;
                 }
@@ -138,20 +137,20 @@ public final class DistantHordeBillboardRenderer {
                 if (empty != null) empty.close();
             }
         } finally {
-            RenderSystem.setProjectionMatrix(savedProj, savedSorting);
-            RenderSystem.depthMask(true);
-            RenderSystem.enableCull();
+            RenderSystem.depthMask(wasDepthMask);
+            if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+            RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
         }
     }
 
-    private static void emitQuad(com.mojang.blaze3d.vertex.BufferBuilder buf, Matrix4f mv,
+    private static void emitQuad(com.mojang.blaze3d.vertex.BufferBuilder buf,
                                  float cx, float cy, float cz, float rx, float rz, float halfW, float h,
                                  int r, int g, int b, int a) {
-        buf.addVertex(mv, cx - rx * halfW, cy, cz - rz * halfW).setColor(r, g, b, a);
-        buf.addVertex(mv, cx + rx * halfW, cy, cz + rz * halfW).setColor(r, g, b, a);
-        buf.addVertex(mv, cx + rx * halfW, cy + h, cz + rz * halfW).setColor(r, g, b, a);
-        buf.addVertex(mv, cx - rx * halfW, cy + h, cz - rz * halfW).setColor(r, g, b, a);
+        buf.addVertex(cx - rx * halfW, cy, cz - rz * halfW).setColor(r, g, b, a);
+        buf.addVertex(cx + rx * halfW, cy, cz + rz * halfW).setColor(r, g, b, a);
+        buf.addVertex(cx + rx * halfW, cy + h, cz + rz * halfW).setColor(r, g, b, a);
+        buf.addVertex(cx - rx * halfW, cy + h, cz - rz * halfW).setColor(r, g, b, a);
     }
 }

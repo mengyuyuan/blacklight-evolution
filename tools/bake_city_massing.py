@@ -7,6 +7,7 @@ zero-wait skyline rendering outside loaded chunks.
 """
 from __future__ import annotations
 
+from collections import deque
 import gzip
 import json
 import math
@@ -16,8 +17,10 @@ import struct
 MAGIC = 0x424C4D31  # "BLM1"
 VERSION = 1
 CELL = 8
+ROAD_W = 1440 // 4  # 360
+ROAD_H = 1232 // 4  # 308
 
-# Futian district hubs (matching FutianDistricts.java) for offline Voronoi assignment
+# Futian district hubs (exact match to FutianDistricts.java)
 FUTIAN_HUBS = [
     (1, 670, 560),
     (2, 670, 820),
@@ -30,6 +33,111 @@ FUTIAN_HUBS = [
     (9, 820, 1100),
     (10, 1280, 960),
 ]
+
+
+def build_authoritative_futian_grid(repo: pathlib.Path) -> bytes:
+    """Exact port of ReliefRoads.build() + FutianDistricts.Baked road-constrained BFS."""
+    roads = (repo / "src/main/resources/data/blacklight/city/relief_roads.bin").read_bytes()
+    total = ROAD_W * ROAD_H
+    if len(roads) != total:
+        raise ValueError(f"Unexpected relief_roads.bin length: {len(roads)} != {total}")
+
+    # Step 1: ReliefRoads.build() — multi-source BFS from connected city-edge roads
+    parent = [-1] * total
+    q: deque[int] = deque()
+    for i in range(total):
+        if roads[i] != 0 and (i % ROAD_W == 0 or i % ROAD_W == ROAD_W - 1 or i // ROAD_W == 0 or i // ROAD_W == ROAD_H - 1):
+            parent[i] = i
+            q.append(i)
+    while q:
+        p = q.popleft()
+        px = p % ROAD_W
+        for n in (p - 1, p + 1, p - ROAD_W, p + ROAD_W):
+            if 0 <= n < total and abs((n % ROAD_W) - px) <= 1 and roads[n] != 0 and parent[n] < 0:
+                parent[n] = p
+                q.append(n)
+
+    def nearest_road(wx: int, wz: int) -> int:
+        cx = max(0, min(ROAD_W - 1, wx // 4))
+        cz = max(0, min(ROAD_H - 1, wz // 4))
+        best_conn = -1
+        best_conn_d2 = 1 << 60
+        best_any = -1
+        best_any_d2 = 1 << 60
+        for rz in range(max(0, cz - 48), min(ROAD_H - 1, cz + 48) + 1):
+            row = rz * ROAD_W
+            dz = rz * 4 + 2 - wz
+            dz2 = dz * dz
+            for rx in range(max(0, cx - 48), min(ROAD_W - 1, cx + 48) + 1):
+                idx = row + rx
+                if roads[idx] == 0:
+                    continue
+                dx = rx * 4 + 2 - wx
+                d2 = dx * dx + dz2
+                if parent[idx] >= 0 and d2 < best_conn_d2:
+                    best_conn_d2 = d2
+                    best_conn = idx
+                if d2 < best_any_d2:
+                    best_any_d2 = d2
+                    best_any = idx
+        if best_conn >= 0:
+            return best_conn
+        return best_any if best_any >= 0 else cz * ROAD_W + cx
+
+    # Step 2: Phase 1 — seed 10 urban districts onto nearest connected roads and flood along roads
+    grid = bytearray(total)
+    q.clear()
+    for did, hx, hz in FUTIAN_HUBS:
+        seed = nearest_road(hx, hz)
+        if seed >= 0 and grid[seed] == 0:
+            grid[seed] = did
+            q.append(seed)
+    while q:
+        k = q.popleft()
+        owner = grid[k]
+        kx = k % ROAD_W
+        for n in (k - 1, k + 1, k - ROAD_W, k + ROAD_W):
+            if 0 <= n < total and abs((n % ROAD_W) - kx) <= 1 and roads[n] != 0 and grid[n] == 0:
+                grid[n] = owner
+                q.append(n)
+
+    # Step 3: Phase 2 — flood from labeled road tiles into non-road building/park interiors
+    for i in range(total):
+        if grid[i] != 0:
+            q.append(i)
+    while q:
+        k = q.popleft()
+        owner = grid[k]
+        kx = k % ROAD_W
+        for n in (k - 1, k + 1, k - ROAD_W, k + ROAD_W):
+            if 0 <= n < total and abs((n % ROAD_W) - kx) <= 1 and grid[n] == 0:
+                grid[n] = owner
+                q.append(n)
+
+    # Step 4: Fallback for any isolated corner without road adjacency
+    for i in range(total):
+        if grid[i] != 0:
+            continue
+        wx = (i % ROAD_W) * 4 + 2
+        wz = (i // ROAD_W) * 4 + 2
+        best_id = 1
+        best_d2 = 1 << 60
+        for did, hx, hz in FUTIAN_HUBS:
+            d2 = (wx - hx) * (wx - hx) + (wz - hz) * (wz - hz)
+            if d2 < best_d2:
+                best_d2 = d2
+                best_id = did
+        grid[i] = best_id
+
+    return bytes(grid)
+
+
+def authoritative_futian_district(grid: bytes, wx: int, wz: int) -> int:
+    if wz >= 1232:
+        return 11 if 220 <= wx <= 760 else 12
+    rx = max(0, min(ROAD_W - 1, wx // 4))
+    rz = max(0, min(ROAD_H - 1, wz // 4))
+    return grid[rz * ROAD_W + rx]
 
 
 def classify_palette(palette: list[dict]) -> tuple[list[bool], list[bool], list[int]]:
@@ -60,19 +168,6 @@ def classify_palette(palette: list[dict]) -> tuple[list[bool], list[bool], list[
             s = 145
         shade.append(s)
     return is_air, is_glass, shade
-
-
-def nearest_futian_district(wx: int, wz: int) -> int:
-    if wz >= 1232:
-        return 11 if wx < 608 else 12
-    best_id = 1
-    best_d2 = 10**18
-    for did, hx, hz in FUTIAN_HUBS:
-        d2 = (wx - hx) * (wx - hx) + (wz - hz) * (wz - hz)
-        if d2 < best_d2:
-            best_d2 = d2
-            best_id = did
-    return best_id
 
 
 def read_chunk_tops(path: pathlib.Path, is_air: list[bool], is_glass: list[bool], shade: list[int], max_h: int):
@@ -107,6 +202,7 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     root = repo / "src/main/resources/data/blacklight/city/futian"
     meta = json.loads((root / "map.json").read_text("utf-8"))
     is_air, is_glass, shade = classify_palette(meta["palette"])
+    auth_grid = build_authoritative_futian_grid(repo)
     # Include harbor south extension up to Z=1792 (CVN-78, DDG-79, South Airfield)
     width, depth = 1440, 1792
     gw, gd = width // CELL, depth // CELL
@@ -114,6 +210,14 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     heights = bytearray(gw * gd)
     flags = bytearray(gw * gd)
     shades = bytearray([140] * (gw * gd))
+
+    # Pre-populate authoritative district IDs for every cell (urban + waterfront/harbor)
+    for gz in range(gd):
+        wz = gz * CELL + 4
+        row = gz * gw
+        for gx in range(gw):
+            wx = gx * CELL + 4
+            flags[row + gx] = authoritative_futian_district(auth_grid, wx, wz) & 0x0F
 
     chunks_x = 1440 // 16
     chunks_z = 1232 // 16
@@ -142,7 +246,7 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
                     idx = gz * gw + gx
                     wx = gx * CELL + 4
                     wz = gz * CELL + 4
-                    did = nearest_futian_district(wx, wz)
+                    did = authoritative_futian_district(auth_grid, wx, wz)
                     if len(vals) >= 12:
                         vals.sort()
                         # Use 80th percentile height for crisp rooftop silhouette without tree noise
@@ -160,7 +264,7 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
                         flags[idx] = did & 0x0F
 
     # Stamp static Harbor landmarks (CVN-78 Ford, DDG-79 Escort, South Airfield hangars/tower)
-    def stamp_box(x0: int, z0: int, x1: int, z1: int, h_off: int, did: int, sh: int, beacon: bool = False):
+    def stamp_box(x0: int, z0: int, x1: int, z1: int, h_off: int, sh: int, beacon: bool = False):
         for wx in range(x0, x1, CELL):
             for wz in range(z0, z1, CELL):
                 gx, gz = wx // CELL, wz // CELL
@@ -168,6 +272,7 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
                     idx = gz * gw + gx
                     if h_off > heights[idx]:
                         heights[idx] = min(255, h_off)
+                        did = authoritative_futian_district(auth_grid, gx * CELL + 4, gz * CELL + 4)
                         fl = (did & 0x0F) | 0x40
                         if beacon:
                             fl |= 0x10
@@ -175,15 +280,15 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
                         shades[idx] = sh
 
     # CVN-78 hull + flight deck (WEST=384, NORTH=1376, LENGTH=337, BEAM=78, DECK=83 => off=20)
-    stamp_box(392, 1384, 460, 1704, 20, 11, 136, False)
+    stamp_box(392, 1384, 460, 1704, 20, 136, False)
     # CVN-78 island superstructure (off=48 + mast beacon)
-    stamp_box(436, 1568, 462, 1620, 50, 11, 168, True)
+    stamp_box(436, 1568, 462, 1620, 50, 168, True)
     # DDG-79 destroyer hull + superstructure (x=530..550, z=1481..1636)
-    stamp_box(530, 1488, 552, 1632, 10, 11, 152, False)
-    stamp_box(532, 1524, 548, 1588, 24, 11, 172, True)
+    stamp_box(530, 1488, 552, 1632, 10, 152, False)
+    stamp_box(532, 1524, 548, 1588, 24, 172, True)
     # South Airfield hangars & ATC tower (AIRPORT=640, 1440)
-    stamp_box(680, 1520, 704, 1568, 14, 12, 165, False)
-    stamp_box(680, 1480, 696, 1496, 24, 12, 180, True)
+    stamp_box(680, 1520, 704, 1568, 14, 165, False)
+    stamp_box(680, 1480, 696, 1496, 24, 180, True)
 
     buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
     for i in range(gw * gd):

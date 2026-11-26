@@ -54,8 +54,53 @@ final class StrategicHorde {
         var kinds=java.util.Arrays.stream(HordeBrood.Kind.values()).map(k->brood.march[k.ordinal()]+(int)brood.field.values().stream().filter(v->v==k).count()).toList();
         return new com.codex.blacklight.network.WingRoll(sortieId==null?operation:sortieId,orderedAt,captain,previous,stationed?"guard":mandate,cut,ended,marching+field.size(),missionLoss,kinds,java.util.Arrays.stream(missionFallen).boxed().toList());
     }
-    private void remember(com.codex.blacklight.network.WingRoll roll){
+    void remember(com.codex.blacklight.network.WingRoll roll){
         archive.removeIf(r->r.assignment().equals(roll.assignment()));if(archive.size()>=4)archive.removeFirst();archive.add(roll);
+    }
+    /** Archive the completed siege report and clear contact/mission loss counters before chaining or rerouting. */
+    void settleBattleForNextOrder(){
+        if(operation!=null){
+            remember(roll(captain==null&&previous!=null,true));
+        }
+        activeFieldOrder=null;
+        pendingFieldReturns=!field.isEmpty();
+        sortieId=UUID.randomUUID();
+        contact=0;
+        contactLoss=0;
+        missionLoss=0;
+        java.util.Arrays.fill(missionFallen,0);
+        siegeCommitted=false;
+    }
+    /**
+     * Consolidate doctrine split: leave garrisonAmount stationed at the captured post and march the remaining
+     * force directly onto nextOp as a child detachment without dumping surplus back into reserve.
+     * Falls back to returning excess to reserve only when nextOp is absent, surplus < 16, or all MAX_FRONTS are full.
+     */
+    StrategicHorde splitConsolidateAdvance(StrategicHorde wing,UUID nextOp,BlockPos from,BlockPos to,int garrisonAmount,int travelTicks){
+        int total=wing.marching+wing.field.size();
+        int garrison=Math.clamp(garrisonAmount,1,Math.max(1,total));
+        int keepMarching=Math.max(0,garrison-wing.field.size());
+        int surplusMarching=Math.max(0,wing.marching-keepMarching);
+        StrategicHorde advance=null;
+        if(nextOp!=null&&surplusMarching>=16&&detachments.size()<MAX_FRONTS-1&&ordered(nextOp)==null){
+            var child=new StrategicHorde();
+            child.ready=surplusMarching;
+            HordeBrood.move(wing.brood.march,child.brood.ready,wing.marching,surplusMarching);
+            wing.marching-=surplusMarching;
+            int sent=child.dispatch(nextOp,surplusMarching,travelTicks);
+            if(sent>0){
+                child.mandate="consolidate";
+                child.departure=from;
+                child.orderedAt=to;
+                detachments.add(child);
+                advance=child;
+            }else{
+                HordeBrood.move(child.brood.ready,wing.brood.march,child.ready,child.ready);
+                wing.marching+=child.ready;
+            }
+        }
+        wing.keepAtPost(garrison);
+        return advance;
     }
     final java.util.Map<UUID,CompoundTag> elites=new java.util.LinkedHashMap<>();
     BlockPos eliteHome;
@@ -299,7 +344,7 @@ final class StrategicHorde {
             h.orderedAt=tag.contains("goal")?BlockPos.of(tag.getLong("goal")):null;
             if(tag.contains("mandate"))h.mandate=tag.getString("mandate");h.missionLoss=tag.getInt("missionLoss");
             int[] fallen=tag.getIntArray("missionFallen");System.arraycopy(fallen,0,h.missionFallen,0,Math.min(fallen.length,HordeBrood.COUNT));h.elect();
-            h.keep=Math.clamp(tag.getInt("keep"),0,32);h.stationed=h.keep>0&&tag.getBoolean("stationed");
+            h.keep=Math.clamp(tag.getInt("keep"),0,CAPACITY);h.stationed=h.keep>0&&tag.getBoolean("stationed");
             h.siegeCommitted=tag.getBoolean("siege");
             if (tag.contains("rally", Tag.TAG_LONG)) h.rally = BlockPos.of(tag.getLong("rally"));
             h.travel = Math.clamp(tag.getInt("travel"), 0, 1200);

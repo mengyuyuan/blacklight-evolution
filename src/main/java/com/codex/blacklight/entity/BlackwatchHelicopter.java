@@ -50,6 +50,7 @@ public final class BlackwatchHelicopter extends Entity {
     }
     private Vec3 home,landing;
     private int phaseAge,blockedTicks,missionAge;
+    private boolean forcedRtb;
     private int lerpSteps;private double lerpX,lerpY,lerpZ;private float lerpYaw;
     private float rotorAngle,previousRotorAngle;
     public BlackwatchHelicopter(EntityType<? extends BlackwatchHelicopter> type,Level level){super(type,level);setNoGravity(true);}
@@ -60,6 +61,7 @@ public final class BlackwatchHelicopter extends Entity {
     public float audioVelocity(){return entityData.get(AUDIO_VELOCITY);}public float audioThrottle(){return entityData.get(AUDIO_THROTTLE);}
     public boolean doorsOpen(){return phase()==Phase.DESCEND||phase()==Phase.UNLOAD;}
     public int missionAge(){return missionAge;}
+    public boolean forcedRtb(){return forcedRtb;}
     public float rotorAngle(float partial){return Mth.lerp(partial,previousRotorAngle,rotorAngle);}
     public Vec3 landing(){return landing;}
     public HelicopterCombat combat(){return combat;}
@@ -69,7 +71,7 @@ public final class BlackwatchHelicopter extends Entity {
     /** Source support transport uses an air destination; deployTo retains explicit legacy ground missions. */
     public boolean deployRappellingTo(Vec3 ground){
         if(!(level() instanceof ServerLevel)||health()<=0||pilot.owned()||!deployment.safeSite(ground))return false;
-        home=position();landing=ground;missionAge=0;deployment.enable();
+        home=position();landing=ground;missionAge=0;forcedRtb=false;deployment.enable();
         boolean grounded=safeLanding(home);entityData.set(ROTOR,grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
     }
     public boolean redirectRappel(Vec3 ground){
@@ -155,12 +157,13 @@ public final class BlackwatchHelicopter extends Entity {
     public void endCombat(){if(!level().isClientSide){combat.finish();phase(Phase.RETURN);}}
     private void phase(Phase next){if(phase()!=next){
         if((phase()==Phase.PURSUIT||phase()==Phase.STRAFE)&&next!=Phase.PURSUIT&&next!=Phase.STRAFE)combat.interrupted();
+        if(next==Phase.IDLE)forcedRtb=false;
         entityData.set(PHASE,next.ordinal());phaseAge=0;blockedTicks=0;navigation.reset();
     }}
     @Override public void remove(RemovalReason reason){if(!level().isClientSide)combat.interrupted();super.remove(reason);}
     public boolean deployTo(Vec3 destination){
         if(!(level() instanceof ServerLevel)||health()<=0||!HelicopterFlight.finite(destination)||!safeLanding(destination))return false;
-        deployment.disable();home=position();landing=destination;missionAge=0;
+        deployment.disable();home=position();landing=destination;missionAge=0;forcedRtb=false;
         boolean grounded=safeLanding(home);entityData.set(ROTOR,grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
     }
     /** Check the entire fuselage/rotor envelope plus a supported, dry landing footprint. */
@@ -275,7 +278,7 @@ public final class BlackwatchHelicopter extends Entity {
                 if(phaseAge>=30&&phaseAge%15==0)unloadOne();
                 if(getPassengers().stream().noneMatch(p->p.getPersistentData().getBoolean("HelicopterTroop"))||phaseAge>160)phase(Phase.DEPART);
             }
-            case DEPART -> {if(fly(new Vec3(getX(),cruise,getZ()),.4,true))phase(combat.start()?Phase.PURSUIT:Phase.RETURN);}
+            case DEPART -> {if(fly(new Vec3(getX(),cruise,getZ()),.4,true))phase(!forcedRtb&&combat.start()?Phase.PURSUIT:Phase.RETURN);}
             case PURSUIT,STRAFE -> {if(!deployment.repeat())combat.tick();}
             case RETURN -> {
                 if(fly(new Vec3(home.x,cruise,home.z),HelicopterFlight.MAX_SPEED,true)&&phaseAge>80){
@@ -327,6 +330,8 @@ public final class BlackwatchHelicopter extends Entity {
         server.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, getX(), getY() + 0.4, getZ(), 6, 1.4, 0.3, 1.4, 0.15);
         playSound(net.minecraft.sounds.SoundEvents.IRON_GOLEM_HURT, 1.1F, 0.75F);
         if (risk.shouldAbort()) {
+            forcedRtb = true;
+            combat.finish();
             if (cur == Phase.STRAFE) endCombat();
             else phase(Phase.DEPART);
         }
@@ -477,6 +482,7 @@ public final class BlackwatchHelicopter extends Entity {
     @Override protected void addAdditionalSaveData(CompoundTag tag){
         combat.save(tag);pilot.save(tag);deployment.save(tag);
         tag.putBoolean("CrashExplosionCommitted",crashExploded);
+        if(forcedRtb)tag.putBoolean("ForcedRtb",true);
         tag.put("AirframeDents",VehicleDeformation.write(dents()));tag.putFloat("MechanicalHealth",health());tag.putInt("FlightPhase",phase().ordinal());tag.putInt("PhaseAge",phaseAge);tag.putInt("MissionAge",missionAge);
         if(home!=null){tag.putDouble("HomeX",home.x);tag.putDouble("HomeY",home.y);tag.putDouble("HomeZ",home.z);}
         if(landing!=null){tag.putDouble("LandingX",landing.x);tag.putDouble("LandingY",landing.y);tag.putDouble("LandingZ",landing.z);}
@@ -487,6 +493,7 @@ public final class BlackwatchHelicopter extends Entity {
         setDents(VehicleDeformation.read(tag.getList("AirframeDents",10),HelicopterSkinContact::damageBone));
         float health=tag.contains("MechanicalHealth")?tag.getFloat("MechanicalHealth"):MAX_HEALTH;entityData.set(HEALTH,Float.isFinite(health)?Mth.clamp(health,0,MAX_HEALTH):MAX_HEALTH);
         crashExploded=tag.getBoolean("CrashExplosionCommitted");if(crashExploded)entityData.set(HEALTH,0F);
+        forcedRtb=tag.getBoolean("ForcedRtb");
         home=readPoint(tag,"Home");landing=readPoint(tag,"Landing");
         int phase=tag.getInt("FlightPhase");entityData.set(PHASE,phase>=0&&phase<Phase.values().length?phase:0);
         phaseAge=Mth.clamp(tag.getInt("PhaseAge"),0,2400);missionAge=Mth.clamp(tag.getInt("MissionAge"),0,2400);

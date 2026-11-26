@@ -125,4 +125,143 @@ class TheaterPhase3EbbtideTest {
         assertTrue(siege[4] > speed[4]); // Brute (index 4) heavier in Siege Breaker
         assertTrue(speed[1] > siege[1]); // Stalker (index 1) heavier in Speed Flood
     }
+
+    @Test
+    void p1_03_consolidateKeeps15PercentAndAdvances85PercentAndHandlesFourFrontCap() {
+        // Case 1: 1,000 marching troops with next post available -> 150 stay stationed, 850 advance directly, 0 dumped to ready.
+        var root = new StrategicHorde();
+        root.ready = 1000;
+        root.brood.born(1000);
+        var postA = java.util.UUID.randomUUID();
+        var postB = java.util.UUID.randomUUID();
+        var wing = root.send(postA, 1000, 200);
+        assertSame(root, wing);
+        wing.mandate = "consolidate";
+        assertEquals(0, root.ready);
+        assertEquals(1000, wing.marching);
+
+        int autoKeep = Math.max(8, wing.marching * 15 / 100);
+        assertEquals(150, autoKeep);
+        var advance = root.splitConsolidateAdvance(wing, postB,
+                new net.minecraft.core.BlockPos(100, 64, 100),
+                new net.minecraft.core.BlockPos(300, 64, 100),
+                autoKeep, 200);
+        root.collect();
+
+        assertNotNull(advance, "Remaining 850 troops must advance directly onto next post");
+        assertTrue(wing.stationed);
+        assertEquals(150, wing.keep);
+        assertEquals(150, wing.held());
+        assertEquals(postB, advance.operation);
+        assertEquals("consolidate", advance.mandate);
+        assertEquals(850, advance.marching);
+        assertEquals(0, root.ready, "Consolidate must NOT dump surplus back into ready reserve when next target is available");
+        assertEquals(1000, root.living(), "Total personnel must remain strictly conserved");
+
+        // Save/load must NOT clamp keep back down to 32.
+        var reloaded = StrategicHorde.load(root.save());
+        assertEquals(150, reloaded.keep);
+        assertEquals(150, reloaded.held());
+        assertEquals(850, reloaded.ordered(postB).marching);
+        assertEquals(0, reloaded.ready);
+        assertEquals(1000, reloaded.living());
+
+        // Case 2: All 4 fronts already full -> keep 150 stationed, cleanly return 850 surplus to reserve without exceeding MAX_FRONTS.
+        var full = new StrategicHorde();
+        full.ready = 1300;
+        full.brood.born(1300);
+        var op1 = java.util.UUID.randomUUID();
+        var op2 = java.util.UUID.randomUUID();
+        var op3 = java.util.UUID.randomUUID();
+        var op4 = java.util.UUID.randomUUID();
+        var op5 = java.util.UUID.randomUUID();
+        var w1 = full.send(op1, 1000, 200);
+        full.send(op2, 100, 200);
+        full.send(op3, 100, 200);
+        full.send(op4, 100, 200);
+        assertEquals(StrategicHorde.MAX_FRONTS, full.wings().size());
+        w1.mandate = "consolidate";
+
+        var overflowAdvance = full.splitConsolidateAdvance(w1, op5,
+                new net.minecraft.core.BlockPos(0, 64, 0),
+                new net.minecraft.core.BlockPos(200, 64, 0),
+                150, 200);
+        full.collect();
+        assertNull(overflowAdvance, "Must not exceed MAX_FRONTS when 4 fronts are already active");
+        assertEquals(StrategicHorde.MAX_FRONTS, full.wings().size());
+        assertEquals(150, w1.held());
+        assertEquals(850, full.ready);
+        assertEquals(1300, full.living());
+        var reloadedFull = StrategicHorde.load(full.save());
+        assertEquals(1300, reloadedFull.living());
+        assertEquals(150, reloadedFull.held());
+    }
+
+    @Test
+    void p1_13_tier3EscalationOpensAddressableFormationsMobilizesAboveInitialCapAndPreservesLegacySaves() {
+        var army = new TheaterArmy(false);
+        assertEquals(FutianForce.TOTAL, army.establishment);
+        assertEquals(FutianForce.POOLS, army.packages.length);
+        assertEquals(FutianForce.TOTAL, army.size(TheaterArmy.Grade.CORPS, 0));
+
+        // Simulate incremental TheaterEscalationSystem pulses all the way to Tier 3 (102,400)
+        int target = TheaterEscalationSystem.targetAuthorized(false, 3);
+        assertEquals(102_400, target);
+        while (army.totalAuthorized() < target) {
+            int pulse = Math.min(4096, target - army.totalAuthorized());
+            army.applyEscalation(3, pulse);
+        }
+        assertEquals(102_400, army.totalAuthorized());
+        assertEquals(102_400, army.living() + army.fallen);
+        assertTrue(army.packages.length > FutianForce.POOLS, "Escalation must open real new battalion pools");
+        assertEquals(army.packages.length * 64, army.postingLeaves());
+        assertEquals(102_400, army.size(TheaterArmy.Grade.CORPS, 0), "CORPS limit must scale to escalated authorization");
+
+        // Single CORPS-grade front must mobilize well above initial 15,870 cap!
+        var frontA = army.registerLeaf(java.util.UUID.randomUUID(), 0);
+        int sentCorps = army.mobilize(frontA, TheaterArmy.Grade.CORPS, 60_000);
+        assertEquals(60_000, sentCorps);
+        assertEquals(60_000, frontA.committed());
+        assertTrue(frontA.arms.vehicles() > 0, "Mobilized escalated pools must allocate organic vehicles");
+
+        // Newly opened escalated battalion pool (pool index 28 + 128 = 156 -> Reinforcement Division 9, still untouched in reserve)
+        int escalatedPool = FutianForce.POOLS + 128;
+        int escalatedLeaf = escalatedPool * 64;
+        assertTrue(escalatedLeaf < army.postingLeaves());
+        assertTrue(army.covers(TheaterArmy.Grade.CORPS, 0, escalatedLeaf));
+        assertTrue(army.covers(TheaterArmy.Grade.DIVISION, escalatedLeaf, (escalatedPool + 15) * 64));
+        assertFalse(army.covers(TheaterArmy.Grade.DIVISION, 0, escalatedLeaf), "Escalated division must not alias initial division");
+        assertTrue(army.covers(TheaterArmy.Grade.BRIGADE, escalatedLeaf, (escalatedPool + 3) * 64));
+        assertEquals(512, army.size(TheaterArmy.Grade.BATTALION, escalatedLeaf));
+        assertEquals(2048, army.size(TheaterArmy.Grade.BRIGADE, escalatedLeaf));
+        assertEquals(8192, army.size(TheaterArmy.Grade.DIVISION, escalatedLeaf));
+        assertNotEquals(army.appointment(0, TheaterArmy.Grade.DIVISION), army.appointment(escalatedLeaf, TheaterArmy.Grade.DIVISION));
+
+        var frontB = army.registerLeaf(java.util.UUID.randomUUID(), escalatedLeaf);
+        int sentDiv = army.mobilize(frontB, TheaterArmy.Grade.DIVISION, 8192);
+        assertEquals(8192, sentDiv, "Untouched escalated reinforcement division must mobilize full 8,192 strength");
+        assertEquals(102_400, army.living() + army.fallen, "Multi-front mobilization must conserve personnel");
+
+        // Save/load round-trip at Tier 3 preserves fronts, escalated pools, and vehicle serials
+        int hullsBefore = army.depot.vehicles() + frontA.arms.vehicles() + frontB.arms.vehicles();
+        var reloaded = TheaterArmy.load(army.save());
+        assertEquals(102_400, reloaded.totalAuthorized());
+        assertEquals(102_400, reloaded.living() + reloaded.fallen);
+        assertEquals(army.packages.length, reloaded.packages.length);
+        assertEquals(60_000, reloaded.fronts.get(frontA == null ? null : army.fronts.keySet().iterator().next()).committed());
+        int hullsAfter = reloaded.depot.vehicles() + reloaded.fronts.values().stream().mapToInt(f -> f.arms.vehicles()).sum();
+        assertEquals(hullsBefore, hullsAfter, "Equipment serial/hull ledger must round-trip without loss");
+
+        // Legacy 6829da30 escalated save (reinforcedTotal > 0, no escalatedPools tag) must still load cleanly
+        var legacy6829 = new TheaterArmy(false).save();
+        int[] legacyRes = legacy6829.getIntArray("reserve");
+        legacyRes[0] += 1000;
+        legacy6829.putIntArray("reserve", legacyRes);
+        legacy6829.putInt("escalationTier", 1);
+        legacy6829.putInt("reinforcedTotal", 1000);
+        var loaded6829 = TheaterArmy.load(legacy6829);
+        assertEquals(FutianForce.TOTAL + 1000, loaded6829.totalAuthorized());
+        assertEquals(FutianForce.TOTAL + 1000, loaded6829.living() + loaded6829.fallen);
+        assertEquals(FutianForce.TOTAL + 1000, loaded6829.size(TheaterArmy.Grade.CORPS, 0));
+    }
 }

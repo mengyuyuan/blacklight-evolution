@@ -88,4 +88,29 @@ class TacticalPhase2AiTest {
         assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.TROOPER, false, true, 0.0));
         assertFalse(FrontlineLogisticsSystem.isDismountablePassenger(MilitaryRole.TROOPER, false, false, 0.04));
     }
+
+    @Test
+    void p1_01_02_convoyRationsAmmoAndPendingSiegeDrainAreSeparateAndPersistAcrossNbt() {
+        var line = new DistrictCampaign(
+                new net.minecraft.core.BlockPos(10, 64, 10),
+                java.util.UUID.randomUUID(),
+                java.util.UUID.randomUUID(),
+                java.util.UUID.randomUUID(),
+                new net.minecraft.core.BlockPos(12, 64, 10));
+        line.cargo = 24;
+        line.ammoCargo = 180;
+        line.pendingDepotDrain = 4;
+
+        var post = new DistrictCampaign.Post(java.util.UUID.randomUUID(), new net.minecraft.core.BlockPos(50, 64, 50), false);
+        post.stock = 12;
+        post.pendingSiegeDrain = 3;
+        line.posts.add(post);
+
+        var reloaded = DistrictCampaign.load(line.save());
+        assertEquals(24, reloaded.cargo, "Rations (bread) must stay separate from ammo");
+        assertEquals(180, reloaded.ammoCargo, "Dedicated convoy ammo cargo must round-trip in NBT");
+        assertEquals(4, reloaded.pendingDepotDrain, "Queued unloaded depot starve drain must persist across save/load");
+        assertEquals(1, reloaded.posts.size());
+        assertEquals(3, reloaded.posts.getFirst().pendingSiegeDrain, "Queued unloaded post starve drain must persist across save/load");
+    }
 }
