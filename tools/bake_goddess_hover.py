@@ -18,7 +18,7 @@ with gzip.open(models / "greene_outbreak_fullbody.mesh.gz", "rb") as mesh:
         tracks.append(np.frombuffer(mesh.read(frames * 28), ">f4").reshape(-1, 7))
         vertices.append(np.unique(np.frombuffer(mesh.read(count * 36), ">f4").reshape(-1, 9)[:, :3], axis=0))
 owners = gzip.decompress((models / "greene_goddess_receivers.bin.gz").read_bytes())[-63:]
-actors = json.loads((models / "greene_colonies.json").read_bytes())
+actors = json.loads((models.parent / "greene" / "greene_colonies.json").read_bytes())
 points = {bone: [vertices[bone]] for bone in bones}
 for frame in range(0, frames, 6):
     locations = [track[frame, :3] for track in tracks]
