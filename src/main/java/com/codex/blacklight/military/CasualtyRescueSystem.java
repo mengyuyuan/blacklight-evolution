@@ -1,0 +1,217 @@
+package com.codex.blacklight.military;
+
+import com.codex.blacklight.entity.MilitarySoldier;
+import com.codex.blacklight.entity.MilitaryVehicle;
+import java.util.Comparator;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
+
+/**
+ * Defilade-inspired reactive soldier survivability & squad buddy-rescue system:
+ * 1) Incapacitated downed state (< 25% HP, non-lethal hit) with buddy drag + covering fire + field triage,
+ * 2) Reactive dive/vault away from grenades/rockets, burning doomed vehicles, and diving Alex Mercer / apex threats.
+ */
+@EventBusSubscriber(modid = "blacklight")
+public final class CasualtyRescueSystem {
+    public static final String DOWNED_UNTIL = "BlacklightDownedUntil";
+    public static final String DOWNED_CD = "BlacklightDownedCd";
+    public static final String RESCUER_UUID = "BlacklightRescuer";
+    public static final String RESCUE_PROGRESS = "BlacklightRescueTicks";
+    public static final String DODGE_CD = "BlacklightDodgeCd";
+
+    public static final int DOWNED_DURATION_TICKS = 160;
+    public static final int RESCUE_STABILIZE_TICKS = 50;
+    public static final int DODGE_COOLDOWN_TICKS = 100;
+
+    private CasualtyRescueSystem() {}
+
+    public static boolean isDowned(MilitarySoldier soldier) {
+        if (soldier == null || !soldier.isAlive()) return false;
+        return soldier.getPersistentData().getLong(DOWNED_UNTIL) > soldier.level().getGameTime();
+    }
+
+    /** Pure danger detector for diving threats and explosive blast zones. */
+    public static boolean shouldReactiveDodge(double threatDistSq, double threatVy, boolean explosiveNearby,
+                                              long now, long dodgeCooldownUntil) {
+        if (now < dodgeCooldownUntil) return false;
+        if (explosiveNearby && threatDistSq <= 6.5 * 6.5) return true;
+        return threatVy < -0.55 && threatDistSq <= 10.5 * 10.5;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onSoldierDamaged(LivingDamageEvent.Post event) {
+        if (!(event.getEntity() instanceof MilitarySoldier soldier) || soldier.level().isClientSide()) return;
+        if (!soldier.isAlive() || soldier.isPassenger()) return;
+        long now = soldier.level().getGameTime();
+        var tag = soldier.getPersistentData();
+        if (tag.getLong(DOWNED_UNTIL) > now || tag.getLong(DOWNED_CD) > now) return;
+        // Never intercept lethal hits or consume executions; only enter downed state on non-fatal severe wounds.
+        float hp = soldier.getHealth();
+        if (hp > 1.5F && hp <= soldier.getMaxHealth() * 0.25F) {
+            tag.putLong(DOWNED_UNTIL, now + DOWNED_DURATION_TICKS);
+            tag.putLong(DOWNED_CD, now + 600);
+            tag.putInt(RESCUE_PROGRESS, 0);
+            tag.remove(RESCUER_UUID);
+            soldier.cancelRadio();
+            soldier.setPose(Pose.CROUCHING);
+            soldier.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, DOWNED_DURATION_TICKS, 3, false, false));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onSoldierTick(EntityTickEvent.Post event) {
+        if (!(event.getEntity() instanceof MilitarySoldier soldier) || !(soldier.level() instanceof ServerLevel level)) return;
+        if (!soldier.isAlive() || soldier.isPassenger()) return;
+        long now = level.getGameTime();
+        if (isDowned(soldier)) {
+            tickDownedSoldier(level, soldier, now);
+            return;
+        }
+        if ((soldier.tickCount + soldier.getId()) % 4 == 0 && soldier.tacticsAvailable()) {
+            tryReactiveDodge(level, soldier, now);
+        }
+    }
+
+    private static void tickDownedSoldier(ServerLevel level, MilitarySoldier patient, long now) {
+        patient.setPose(Pose.CROUCHING);
+        patient.getNavigation().stop();
+        var tag = patient.getPersistentData();
+        if ((patient.tickCount + patient.getId()) % 10 != 0) return;
+
+        var threat = patient.getLastHurtByMob();
+        if (threat == null || !threat.isAlive()) threat = patient.getTarget();
+        var allies = level.getEntitiesOfClass(MilitarySoldier.class, patient.getBoundingBox().inflate(16.0),
+                ally -> ally != patient && ally.isAlive() && ally.faction() == patient.faction()
+                        && ally.tacticsAvailable() && !isDowned(ally) && !ally.isPassenger());
+        if (allies.isEmpty()) return;
+        allies.sort(Comparator.comparingDouble(patient::distanceToSqr));
+
+        MilitarySoldier rescuer = allies.getFirst();
+        // Second squadmate provides covering fire toward the threat while the rescuer drags & stabilizes.
+        if (allies.size() >= 2 && threat != null && threat.isAlive()) {
+            MilitarySoldier coverMan = allies.get(1);
+            if (coverMan.validTarget(threat)) {
+                coverMan.setTarget(threat);
+                coverMan.getLookControl().setLookAt(threat, 35, 35);
+            }
+        }
+
+        double distSq = rescuer.distanceToSqr(patient);
+        if (distSq > 2.4 * 2.4) {
+            MilitaryFormationSystem.navigate(rescuer, patient.position(), 1.18);
+            return;
+        }
+
+        // Drag patient away from threat toward cover/home and stabilize
+        Vec3 away = threat != null
+                ? patient.position().subtract(threat.position()).multiply(1, 0, 1)
+                : Vec3.atBottomCenterOf(patient.home()).subtract(patient.position()).multiply(1, 0, 1);
+        if (away.lengthSqr() > 0.04) {
+            Vec3 pull = away.normalize().scale(0.55);
+            BlockPos nextPos = BlockPos.containing(patient.position().add(pull));
+            if (level.hasChunkAt(nextPos) && level.getBlockState(nextPos).getCollisionShape(level, nextPos).isEmpty()) {
+                patient.setDeltaMovement(pull.x * 0.45, patient.getDeltaMovement().y, pull.z * 0.45);
+                rescuer.getNavigation().moveTo(patient.getX() + pull.x, patient.getY(), patient.getZ() + pull.z, 0.85);
+            }
+        }
+
+        int progress = tag.getInt(RESCUE_PROGRESS) + 10;
+        tag.putInt(RESCUE_PROGRESS, progress);
+        tag.putUUID(RESCUER_UUID, rescuer.getUUID());
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, patient.getX(), patient.getY() + 0.9, patient.getZ(), 1, 0.2, 0.2, 0.2, 0.01);
+
+        if (progress >= RESCUE_STABILIZE_TICKS) {
+            tag.remove(DOWNED_UNTIL);
+            tag.remove(RESCUE_PROGRESS);
+            tag.remove(RESCUER_UUID);
+            patient.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            patient.setPose(Pose.STANDING);
+            patient.setHealth(Math.min(patient.getMaxHealth(), Math.max(patient.getHealth(), patient.getMaxHealth() * 0.45F)));
+        }
+    }
+
+    /** Reactive dive & 1-block low-wall vault when sensing explosions, doomed burning vehicles, or diving threats. */
+    public static boolean tryReactiveDodge(ServerLevel level, MilitarySoldier soldier, long now) {
+        var tag = soldier.getPersistentData();
+        long cd = tag.getLong(DODGE_CD);
+        if (now < cd) return false;
+
+        Vec3 hazardPos = null;
+        boolean explosive = false;
+        double threatVy = 0.0;
+
+        // 1) Check critically damaged burning vehicle nearby
+        for (var v : level.getEntitiesOfClass(MilitaryVehicle.class, soldier.getBoundingBox().inflate(6.5),
+                veh -> veh.health() > 0 && veh.health() < veh.maxHealth() * 0.20F)) {
+            hazardPos = v.position();
+            explosive = true;
+            break;
+        }
+        // 2) Check incoming hostile projectile / explosive nearby
+        if (hazardPos == null) {
+            for (var proj : level.getEntitiesOfClass(Projectile.class, soldier.getBoundingBox().inflate(6.0),
+                    p -> p.isAlive() && p.getDeltaMovement().lengthSqr() > 0.08 && p.getOwner() != soldier
+                            && !(p.getOwner() instanceof MilitarySoldier ally && ally.faction() == soldier.faction()))) {
+                hazardPos = proj.position();
+                explosive = true;
+                break;
+            }
+        }
+        // 3) Check high-speed diving Alex Mercer or apex infected overhead
+        if (hazardPos == null) {
+            for (var player : level.getEntitiesOfClass(Player.class, soldier.getBoundingBox().inflate(10.0),
+                    p -> p.isAlive() && !p.isSpectator() && !p.isCreative() && p.getDeltaMovement().y < -0.55
+                            && p.getY() > soldier.getY() + 1.5)) {
+                hazardPos = player.position();
+                threatVy = player.getDeltaMovement().y;
+                break;
+            }
+        }
+        if (hazardPos == null) return false;
+
+        double distSq = soldier.position().distanceToSqr(hazardPos);
+        if (!shouldReactiveDodge(distSq, threatVy, explosive, now, cd)) return false;
+
+        Vec3 fromHazard = soldier.position().subtract(hazardPos).multiply(1, 0, 1);
+        if (fromHazard.lengthSqr() < 0.01) fromHazard = new Vec3(1, 0, 0);
+        Vec3 dir = fromHazard.normalize();
+        // Lateral roll perpendicular + slightly away from hazard
+        double side = ((soldier.getId() & 1) == 0 ? 1.0 : -1.0);
+        Vec3 dive = new Vec3(-dir.z * side * 0.65 + dir.x * 0.45, 0.28, dir.x * side * 0.65 + dir.z * 0.45);
+
+        // Auto-vault over 1-block low obstacle if blocking the escape step
+        BlockPos stepAhead = BlockPos.containing(soldier.position().add(dive.x * 1.4, 0.2, dive.z * 1.4));
+        if (level.hasChunkAt(stepAhead)
+                && !level.getBlockState(stepAhead).getCollisionShape(level, stepAhead).isEmpty()
+                && level.getBlockState(stepAhead.above()).getCollisionShape(level, stepAhead.above()).isEmpty()) {
+            dive = new Vec3(dive.x, 0.46, dive.z);
+        }
+
+        soldier.setDeltaMovement(dive);
+        soldier.setPose(Pose.CROUCHING);
+        tag.putLong(DODGE_CD, now + DODGE_COOLDOWN_TICKS);
+        tag.putLong("SuppressedUntil", Math.max(tag.getLong("SuppressedUntil"), now + 30));
+        return true;
+    }
+
+    /** Helper queried by smart infected AI to detect if nearby humans are dragging a downed casualty. */
+    public static boolean hasDownedHumanNear(ServerLevel level, BlockPos center, double radius) {
+        return !level.getEntitiesOfClass(MilitarySoldier.class, new AABB(center).inflate(radius),
+                CasualtyRescueSystem::isDowned).isEmpty();
+    }
+}

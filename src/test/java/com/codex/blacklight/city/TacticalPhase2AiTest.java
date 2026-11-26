@@ -1,0 +1,79 @@
+package com.codex.blacklight.city;
+
+import com.codex.blacklight.military.CasualtyRescueSystem;
+import com.codex.blacklight.military.MilitaryCover;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TacticalPhase2AiTest {
+    @Test
+    void humanUtilityEvaluatorSelectsRescueReconFlankAndFallbackAppropriately() {
+        var rescue = TacticalUtilityEvaluator.evaluateHuman(new TacticalUtilityEvaluator.HumanInput(
+                0.5, 0.8, 0.25, false, false, true, false, false, false, false,
+                true, 3, false, false, null), false);
+        assertEquals(TacticalUtilityEvaluator.HumanPosture.RESCUE_CONSOLIDATE, rescue.posture());
+        assertEquals(TacticalCommandKernel.Primitive.LOGISTICS_TETHER, rescue.intent().primitive());
+
+        var recon = TacticalUtilityEvaluator.evaluateHuman(new TacticalUtilityEvaluator.HumanInput(
+                0.4, 0.7, 0.1, false, false, false, false, true, true, false,
+                false, 3, false, false, null), true);
+        assertEquals(TacticalUtilityEvaluator.HumanPosture.CALL_RECON_FIRE, recon.posture());
+        assertEquals(TacticalCommandKernel.Primitive.RECON_FIRE_NET, recon.intent().primitive());
+
+        var fallback = TacticalUtilityEvaluator.evaluateHuman(new TacticalUtilityEvaluator.HumanInput(
+                0.1, 0.05, 0.75, true, true, false, false, false, false, true,
+                false, 1, true, false, null), false);
+        assertEquals(TacticalUtilityEvaluator.HumanPosture.TACTICAL_FALLBACK, fallback.posture());
+
+        var flank = TacticalUtilityEvaluator.evaluateHuman(new TacticalUtilityEvaluator.HumanInput(
+                0.2, 0.95, 0.0, false, false, true, true, false, false, false,
+                false, 4, false, false, null), true);
+        assertEquals(TacticalUtilityEvaluator.HumanPosture.SUPPRESS_FLANK, flank.posture());
+        assertEquals(TacticalCommandKernel.Primitive.SUPPRESS_AND_FLANK, flank.intent().primitive());
+    }
+
+    @Test
+    void utilityHysteresisPreventsPostureThrashingOnBorderlineInputs() {
+        // Without hysteresis: uHold = 30 + 22.5 = 52.5, uSuppress = 25 + 13.75 + 20 = 58.75 (delta 6.25 < 12.0).
+        var fresh = new TacticalUtilityEvaluator.HumanInput(
+                0.9, 0.55, 0.0, false, false, true, false, false, false, false,
+                false, 3, false, false, null);
+        assertEquals(TacticalUtilityEvaluator.HumanPosture.SUPPRESS_FLANK,
+                TacticalUtilityEvaluator.evaluateHuman(fresh, false).posture());
+
+        var sticky = new TacticalUtilityEvaluator.HumanInput(
+                0.9, 0.55, 0.0, false, false, true, false, false, false, false,
+                false, 3, false, false, TacticalUtilityEvaluator.HumanPosture.HOLD_COVER);
+        var held = TacticalUtilityEvaluator.evaluateHuman(sticky, false);
+        assertEquals(TacticalUtilityEvaluator.HumanPosture.HOLD_COVER, held.posture());
+    }
+
+    @Test
+    void infectedUtilityEvaluatorAmbushesRescuersCutsLogisticsAndRegroupsWhenLow() {
+        var ambush = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
+                0.85, 6, 4, true, false, false, false, true, null));
+        assertEquals(TacticalUtilityEvaluator.InfectedPosture.AMBUSH_RESCUE, ambush.posture());
+
+        var flank = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
+                0.85, 6, 4, false, true, true, false, true, null));
+        assertEquals(TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS, flank.posture());
+
+        var regroup = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
+                0.25, 2, 6, false, false, false, false, false, null));
+        assertEquals(TacticalUtilityEvaluator.InfectedPosture.REGROUP_CONSOLIDATE, regroup.posture());
+    }
+
+    @Test
+    void defiladeCoverPriorityAndReactiveDodgeThresholds() {
+        assertTrue(MilitaryCover.coverQualityBonus(MilitaryCover.CoverType.CHEST_DEFILADE)
+                > MilitaryCover.coverQualityBonus(MilitaryCover.CoverType.CORNER_PEEK));
+        assertTrue(MilitaryCover.coverQualityBonus(MilitaryCover.CoverType.CORNER_PEEK)
+                > MilitaryCover.coverQualityBonus(MilitaryCover.CoverType.FULL_WALL));
+
+        assertTrue(CasualtyRescueSystem.shouldReactiveDodge(25.0, 0.0, true, 500L, 400L));
+        assertTrue(CasualtyRescueSystem.shouldReactiveDodge(64.0, -0.80, false, 500L, 400L));
+        assertFalse(CasualtyRescueSystem.shouldReactiveDodge(64.0, -0.20, false, 500L, 400L));
+        assertFalse(CasualtyRescueSystem.shouldReactiveDodge(16.0, -0.90, true, 300L, 400L));
+    }
+}

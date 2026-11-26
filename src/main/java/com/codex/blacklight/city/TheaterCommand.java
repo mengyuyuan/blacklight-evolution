@@ -537,13 +537,16 @@ public final class TheaterCommand {
                 }
             }
         }
-        // Fallback: direct local fire-mark for nearby friendly units within 48 blocks.
-        int alerted = 0;
+        // Publish target into the shared 15-second ReconFireNet so nearby armor, gunships, and infantry converge fire.
         var markTarget = targetEntity != null && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(targetEntity)
                 ? targetEntity
                 : l.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new AABB(targetPos).inflate(18),
                         e -> e.isAlive() && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(e))
                 .stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(targetPos.getCenter()))).orElse(null);
+        if (markTarget != null) {
+            com.codex.blacklight.military.ReconFireNet.publish(l, markTarget, office.watch(), signer.getUUID(), 95);
+        }
+        int alerted = 0;
         for (var soldier : l.getEntitiesOfClass(MilitarySoldier.class, new AABB(signer.blockPosition()).inflate(48),
                 s -> s.isAlive() && s.tacticsAvailable() && (s.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH) == office.watch())) {
             if (markTarget != null && soldier.validTarget(markTarget)) {

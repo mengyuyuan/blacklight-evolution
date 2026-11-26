@@ -61,6 +61,11 @@ public final class MilitaryVehicle extends Entity {
         int accepted=Math.clamp(count,0,FieldEquipment.CAPACITY-serviceStock);
         serviceStock+=accepted;if(accepted>0)syncVehicleState();return accepted;
     }
+    /** Honestly consume finite logistics stock (ammo/repair kits) carried by a service truck. */
+    public boolean consumeServiceStock(int count){
+        if(level().isClientSide||count<=0||fieldEquipment==FieldEquipment.NONE||fieldEquipment.armed()||serviceStock<count)return false;
+        serviceStock-=count;syncVehicleState();return true;
+    }
     private float turretYaw;
     private float gunPitch;
     private String nativeOrigin = "";

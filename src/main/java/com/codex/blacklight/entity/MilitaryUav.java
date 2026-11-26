@@ -78,8 +78,12 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         if(target!=null&&enclosed(target))recon.trackRecognized(target.getUUID(),seen,true);
         else event=recon.tick(target==null?null:target.getUUID(),seen,true);
         syncRecon();
-        if(event==com.codex.blacklight.military.UavRecon.Event.DETECTED)report(target);
+        if(event==com.codex.blacklight.military.UavRecon.Event.DETECTED){
+            report(target);
+            if(target!=null)com.codex.blacklight.military.ReconFireNet.publish(level,target,true,getUUID(),90);
+        }
         if(event==com.codex.blacklight.military.UavRecon.Event.REQUEST_SUPPORT){
+            if(target!=null)com.codex.blacklight.military.ReconFireNet.publish(level,target,true,getUUID(),95);
             boolean dispatched=com.codex.blacklight.military.aircraft.HelicopterSupport.request(this,target);
             recon.dispatched(dispatched);syncRecon();
         }

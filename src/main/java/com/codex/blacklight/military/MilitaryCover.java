@@ -13,23 +13,26 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
-/** Short-lived shelter intent. Geometry selection never performs an unbudgeted path search. */
+/** Short-lived & tactical Defilade cover intent. Scans blocks and vehicle wrecks without unbudgeted pathing. */
 public final class MilitaryCover {
+    public enum CoverType { NONE, FULL_WALL, CORNER_PEEK, CHEST_DEFILADE }
     private record Claim(Vec3 feet,long until){}
     private static final Map<ServerLevel,Map<UUID,Claim>> CLAIMS=new WeakHashMap<>();
     private final MilitarySoldier soldier;
     private final Set<BlockPos> rejected=new HashSet<>();
     private BlockPos destination;private Vec3 threat;private UUID target;
+    private CoverType coverType=CoverType.NONE;
     private long observedAt,selectedAt,nextScan,progressAt;private double bestDistance;private boolean planned,arrived;
     private int selections,replans;
     public MilitaryCover(MilitarySoldier soldier){this.soldier=soldier;}
     public BlockPos destination(){return destination;}
     public Vec3 lastThreat(){return threat;}
     public boolean arrived(){return arrived;}
+    public CoverType coverType(){return coverType;}
     public int selections(){return selections;}public int replans(){return replans;}
     public void clear(){
         release();if(destination!=null)soldier.getNavigation().stop();
-        destination=null;threat=null;target=null;rejected.clear();observedAt=selectedAt=nextScan=progressAt=0;planned=arrived=false;
+        destination=null;threat=null;target=null;coverType=CoverType.NONE;rejected.clear();observedAt=selectedAt=nextScan=progressAt=0;planned=arrived=false;
     }
     private void release(){if(soldier.level() instanceof ServerLevel level){var claims=CLAIMS.get(level);if(claims!=null)claims.remove(soldier.getUUID());}}
     private void reject(long now){
@@ -50,11 +53,51 @@ public final class MilitaryCover {
                 &&!level.containsAnyLiquid(box)&&level.noCollision(soldier,box)
                 &&level.getEntitiesOfClass(LivingEntity.class,box.inflate(.15),e->e!=soldier&&e.isAlive()).isEmpty();
     }
-    private boolean shielded(ServerLevel level,Vec3 feet){
-        Vec3 eye=feet.add(0,Math.max(1.6,soldier.getEyeHeight()),0);
-        if(threat==null||!VehicleDamageBridge.loaded(level,eye,threat))return false;
-        var hit=level.clip(new ClipContext(eye,threat,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,soldier));
-        return hit.getType()==HitResult.Type.BLOCK&&eye.distanceToSqr(hit.getLocation())<=9;
+    /** Pure cover quality bonus used by Defilade 3-state selection and unit tests. */
+    public static double coverQualityBonus(CoverType type) {
+        return switch (type) {
+            case CHEST_DEFILADE -> 30.0;
+            case CORNER_PEEK -> 20.0;
+            case FULL_WALL -> 10.0;
+            case NONE -> 0.0;
+        };
+    }
+
+    private boolean rayBlocked(ServerLevel level, Vec3 from, Vec3 to) {
+        if (!VehicleDamageBridge.loaded(level, from, to)) return false;
+        var hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, soldier));
+        if (hit.getType() == HitResult.Type.BLOCK && from.distanceToSqr(hit.getLocation()) <= 9.0) return true;
+        // Destroyed or stationary military vehicles act as real Defilade wreckage cover.
+        var segBox = new AABB(from, to).inflate(0.5);
+        for (var veh : level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryVehicle.class, segBox,
+                v -> v.health() <= 0 || v.getDeltaMovement().horizontalDistanceSqr() < 0.01)) {
+            if (veh.getBoundingBox().clip(from, to).filter(p -> from.distanceToSqr(p) <= 9.0).isPresent()) return true;
+        }
+        return false;
+    }
+
+    private CoverType classifyCover(ServerLevel level, Vec3 feet) {
+        if (threat == null) return CoverType.NONE;
+        Vec3 chest = feet.add(0, 0.85, 0);
+        Vec3 eye = feet.add(0, Math.max(1.6, soldier.getEyeHeight()), 0);
+        boolean chestBlocked = rayBlocked(level, chest, threat);
+        boolean eyeBlocked = rayBlocked(level, eye, threat);
+        if (chestBlocked && !eyeBlocked) return CoverType.CHEST_DEFILADE;
+        if (eyeBlocked) {
+            Vec3 toThreat = threat.subtract(eye).multiply(1, 0, 1);
+            if (toThreat.lengthSqr() > 0.04) {
+                Vec3 side = new Vec3(-toThreat.z, 0, toThreat.x).normalize();
+                if (!rayBlocked(level, eye.add(side), threat) || !rayBlocked(level, eye.subtract(side), threat)) {
+                    return CoverType.CORNER_PEEK;
+                }
+            }
+            return CoverType.FULL_WALL;
+        }
+        return CoverType.NONE;
+    }
+
+    private boolean shielded(ServerLevel level, Vec3 feet) {
+        return classifyCover(level, feet) != CoverType.NONE;
     }
     private boolean observe(LivingEntity enemy,long now){
         if(!enemy.getUUID().equals(target)){clear();target=enemy.getUUID();}
@@ -74,15 +117,23 @@ public final class MilitaryCover {
         var claims=claims(level);
         if(destination!=null){var feet=Vec3.atBottomCenterOf(destination);if(!standing(level,feet)||!free(claims,feet)||!shielded(level,feet))reject(now);}
         if(destination==null){
-            if(now<nextScan)return false;nextScan=now+12;double score=Double.POSITIVE_INFINITY;
-            // At most 75 nearby geometry candidates. Path feasibility is deferred to the shared queue.
-            for(int x=-6;x<=6;x+=3)for(int z=-6;z<=6;z+=3)for(int y:new int[]{0,1,-1}){
-                var point=soldier.blockPosition().offset(x,y,z);if(rejected.contains(point))continue;var feet=Vec3.atBottomCenterOf(point);
-                double cost=feet.distanceToSqr(soldier.position())+Math.abs(y)*2;
-                if(cost>=score||!free(claims,feet)||!standing(level,feet)||!shielded(level,feet))continue;
-                destination=point;score=cost;
+            if(now<nextScan)return false;nextScan=now+14;double score=Double.POSITIVE_INFINITY;CoverType bestKind=CoverType.NONE;
+            // Fine inner Defilade scan (+/-3 stride 1) plus outer tactical ring (+/-6 stride 3), capped at <= 60 checks.
+            for(int x=-6;x<=6;x+=(Math.abs(x)<=3?1:3))for(int z=-6;z<=6;z+=(Math.abs(z)<=3?1:3)){
+                if(x==0&&z==0)continue;
+                if(Math.abs(x)<=3&&Math.abs(z)<=3&&((x+z)&1)!=0)continue;
+                for(int y:new int[]{0,1,-1}){
+                    var point=soldier.blockPosition().offset(x,y,z);if(rejected.contains(point))continue;var feet=Vec3.atBottomCenterOf(point);
+                    if(!free(claims,feet)||!standing(level,feet))continue;
+                    CoverType kind=classifyCover(level,feet);
+                    if(kind==CoverType.NONE)continue;
+                    double cost=feet.distanceToSqr(soldier.position())+Math.abs(y)*2.0-coverQualityBonus(kind);
+                    if(cost>=score)continue;
+                    destination=point;score=cost;bestKind=kind;
+                }
             }
             if(destination==null)return false;
+            coverType=bestKind;
             selections++;selectedAt=progressAt=now;bestDistance=Double.POSITIVE_INFINITY;planned=arrived=false;
         }
         Vec3 feet=Vec3.atBottomCenterOf(destination);claims.put(soldier.getUUID(),new Claim(feet,now+20));

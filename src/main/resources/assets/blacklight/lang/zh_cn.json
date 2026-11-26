@@ -2857,5 +2857,6 @@
   "screen.blacklight.visuals.sky_fog_tip": "随红/黄/绿区危机阶段动态调节天空与远雾色调，无需外挂光影包。",
   "screen.blacklight.visuals.post_grade": "轻量氛围调色后处理",
   "screen.blacklight.visuals.post_grade_tip": "走 ShaderPackCompat 兼容 Iris，开启热成像/感染视野时自动退让；关闭立即释放显存。",
-  "screen.blacklight.visuals.post_strength": "氛围调色强度"
+  "screen.blacklight.visuals.post_strength": "氛围调色强度",
+  "campaign.blacklight.officer_intel_revealed": "吞噬 %s 军官的战术记忆：在作战地图上暴露了 %s 处片区据点/行动坐标。"
 }

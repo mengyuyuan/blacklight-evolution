@@ -10,20 +10,42 @@ public final class MilitaryTactics {
     public static final int RADIO_TICKS=77;
     public static void hurt(MilitarySoldier soldier){if(soldier.level().isClientSide)return;soldier.temper().hurt();var tag=soldier.getPersistentData();tag.putLong("SuppressedUntil",soldier.level().getGameTime()+40);soldier.cancelRadio();}
     public static boolean tick(MilitarySoldier soldier,LivingEntity target){
+        if(CasualtyRescueSystem.isDowned(soldier)){soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);return true;}
         long now=soldier.level().getGameTime();var tag=soldier.getPersistentData();
         if(soldier.retreatingForDistrict()){
             soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);soldier.setTarget(null);
             return true;
         }
         if(MilitaryFieldCommand.withdraw(soldier,target))return true;
-        if(tag.getLong("SuppressedUntil")>now&&soldier.distanceToSqr(target)>16){
-            soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);if(!soldier.cover().move(target))BlackwatchSquadSystem.reposition(soldier,target);return true;
+        boolean suppressed=tag.getLong("SuppressedUntil")>now;
+        boolean lowHp=soldier.getHealth()<soldier.getMaxHealth()*0.55F;
+        if((suppressed||lowHp)&&soldier.distanceToSqr(target)>16){
+            soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);
+            if(soldier.cover().move(target)){
+                // Defilade peek-and-shoot: once settled in chest/corner cover and no longer actively suppressed, allow firing from cover!
+                if(!suppressed && soldier.cover().arrived()
+                        && (soldier.cover().coverType()==MilitaryCover.CoverType.CHEST_DEFILADE
+                            || soldier.cover().coverType()==MilitaryCover.CoverType.CORNER_PEEK)){
+                    return false;
+                }
+                return true;
+            }
+            if(suppressed){BlackwatchSquadSystem.reposition(soldier,target);return true;}
         }
-        soldier.cover().clear();
+        if(!suppressed&&!lowHp)soldier.cover().clear();
         if(soldier.radioStarted()>=0){
             if(!soldier.hasLineOfSight(target)||soldier.distanceToSqr(target)<25){soldier.cancelRadio();tag.putLong("RadioReady",now+120);return false;}
             soldier.getNavigation().stop();BlackwatchSquadSystem.release(soldier);
-            if(now-soldier.radioStarted()>=RADIO_TICKS){deploy(soldier);soldier.cancelRadio();tag.putLong("RadioReady",now+1200);}
+            int requiredTicks=RADIO_TICKS;
+            if(soldier.level() instanceof ServerLevel sl&&ReconFireNet.isMarked(sl,target.getUUID(),soldier.faction()==MilitaryFaction.BLACKWATCH)){
+                requiredTicks=(RADIO_TICKS*3)/5; // 40% faster call-in on ReconFireNet-marked targets
+            }
+            if(now-soldier.radioStarted()>=requiredTicks){
+                if(soldier.level() instanceof ServerLevel sl){
+                    ReconFireNet.publish(sl,target,soldier.faction()==MilitaryFaction.BLACKWATCH,soldier.getUUID(),85);
+                }
+                deploy(soldier);soldier.cancelRadio();tag.putLong("RadioReady",now+1200);
+            }
             return true;
         }
         boolean blackwatch=soldier.faction()==MilitaryFaction.BLACKWATCH;

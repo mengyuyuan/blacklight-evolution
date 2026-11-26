@@ -2857,5 +2857,6 @@
   "screen.blacklight.visuals.sky_fog_tip": "Dynamic Red/Yellow/Green urban crisis sky and fog coloration without external shader packs.",
   "screen.blacklight.visuals.post_grade": "Atmosphere Post-Grade",
   "screen.blacklight.visuals.post_grade_tip": "Lightweight mood PostChain routed via ShaderPackCompat; auto-yields to Thermal/Infected Vision. Off frees VRAM.",
-  "screen.blacklight.visuals.post_strength": "Post-Grade Strength"
+  "screen.blacklight.visuals.post_strength": "Post-Grade Strength",
+  "campaign.blacklight.officer_intel_revealed": "Consumed %s officer's tactical memory: revealed %s sector site(s) on the Operations Map."
 }

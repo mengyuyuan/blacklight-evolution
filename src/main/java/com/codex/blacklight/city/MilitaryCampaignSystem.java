@@ -384,7 +384,22 @@ public final class MilitaryCampaignSystem {
     }
     public static void consumed(ServerPlayer player,LivingEntity victim){
         var level=player.serverLevel();if(!enabled(level)||!(victim instanceof MilitarySoldier soldier)||soldier.commandRole()==MilitaryRole.TROOPER)return;
-        var d=get(level);var plan=d.infiltration.get(player.getUUID());if(plan==null||plan.remaining()<=0||!plan.base().equals(soldier.getPersistentData().getString(CityMilitaryService.BASE_TAG)))return;
+        var d=get(level);
+        // Phase 2 live officer intel extraction: consuming any field officer reveals nearby same-faction posts & operations in UrbanSurvey.
+        boolean watch=soldier.faction()==MilitaryFaction.BLACKWATCH;
+        int revealed=0;
+        for(var line:d.lines)for(var post:line.posts){
+            if(post.watch==watch&&post.box.closerThan(soldier.blockPosition(),256)&&!d.survey.knows(player.getUUID(),post.id)){
+                d.survey.noteSite(player.getUUID(),post.id);revealed++;
+            }
+        }
+        for(var op:d.operations.values()){
+            if(op.side==(watch?2:1)&&op.target.closerThan(soldier.blockPosition(),256)&&!d.survey.knows(player.getUUID(),op.id)){
+                d.survey.noteSite(player.getUUID(),op.id);revealed++;
+            }
+        }
+        if(revealed>0){d.setDirty();message(player,"officer_intel_revealed",factionName(soldier.faction()),revealed);}
+        var plan=d.infiltration.get(player.getUUID());if(plan==null||plan.remaining()<=0||!plan.base().equals(soldier.getPersistentData().getString(CityMilitaryService.BASE_TAG)))return;
         var base=MilitaryBaseAccess.find(level,plan.base()).orElse(null);if(base==null||soldier.level()!=level||base.faction()!=soldier.faction())return;
         var state=d.base(plan.base());if(state==null)return;state.sabotage=Math.max(state.sabotage,MilitaryCampaignConfig.SABOTAGE.get());
         if(!state.infiltrationRewarded){reward(player,MilitaryCampaignConfig.INFILTRATE_REWARD.get());state.infiltrationRewarded=true;}

@@ -58,7 +58,29 @@ public final class EvolvedFieldCommand {
         var allies = new HashSet<UUID>();
         allies.add(leader.getUUID());
         for (var unit : units) allies.add(unit.getUUID());
-        enemy.sort(Comparator.comparing((MilitarySoldier s) -> s.getTarget() == null || !allies.contains(s.getTarget().getUUID()))
+        boolean downedNearby = com.codex.blacklight.military.CasualtyRescueSystem.hasDownedHumanNear(level, leader.blockPosition(), 36.0);
+        boolean radioOrHeavy = enemy.stream().anyMatch(com.codex.blacklight.swarm.SwarmAlphaSynergy::isAntiInterruptThreat);
+        boolean supplyTruckNear = !level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryVehicle.class,
+                leader.getBoundingBox().inflate(36.0), v -> "truck".equals(v.chassisId()) && v.health() > 0).isEmpty();
+        var decision = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
+                leader.getHealth() / Math.max(1.0F, leader.getMaxHealth()),
+                units.size(),
+                enemy.size(),
+                downedNearby,
+                radioOrHeavy,
+                supplyTruckNear,
+                false,
+                !level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightHunter.class,
+                        leader.getBoundingBox().inflate(24.0), h -> h.isAlive()).isEmpty(),
+                null));
+
+        // Priority targeting guided by Utility AI posture: ambush downed rescuers or cut radio/heavy troopers first!
+        enemy.sort(Comparator
+                .comparing((MilitarySoldier s) -> !(decision.posture() == TacticalUtilityEvaluator.InfectedPosture.AMBUSH_RESCUE
+                        && com.codex.blacklight.military.CasualtyRescueSystem.isDowned(s)))
+                .thenComparing((MilitarySoldier s) -> !(decision.posture() == TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS
+                        && com.codex.blacklight.swarm.SwarmAlphaSynergy.isAntiInterruptThreat(s)))
+                .thenComparing((MilitarySoldier s) -> s.getTarget() == null || !allies.contains(s.getTarget().getUUID()))
                 .thenComparingDouble(leader::distanceToSqr).thenComparing(MilitarySoldier::getUUID));
         var target = enemy.getFirst();
         var campaign = MilitaryCampaignData.get(level);
@@ -72,7 +94,8 @@ public final class EvolvedFieldCommand {
             alreadyCommitted |= leader.getUUID().equals(other.formation.leader);
             otherDefenders.addAll(other.formation.defenders);
         }
-        boolean regroup = leader.getHealth() < leader.getMaxHealth() * .35F || op != null && op.formation.disengaged;
+        boolean regroup = decision.posture() == TacticalUtilityEvaluator.InfectedPosture.REGROUP_CONSOLIDATE
+                || leader.getHealth() < leader.getMaxHealth() * .35F || op != null && op.formation.disengaged;
         Vec3 away = leader.position().subtract(target.position()).multiply(1, 0, 1).normalize();
         var rally = leader.position().add(away.scale(5));
         units.sort(Comparator.comparingDouble((BlacklightCommonInfected u) -> u.distanceToSqr(target))
