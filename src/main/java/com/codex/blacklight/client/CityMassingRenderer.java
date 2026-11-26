@@ -50,6 +50,8 @@ public final class CityMassingRenderer {
 
     public static int lastQuadCount() { return lastQuadCount; }
     public static boolean hasAllocatedBuffer() { return staticBuffer != null; }
+    /** Pure day/night classifier for ClientLevel.getSkyDarken (1.0 = noon daylight, ~0.2 = midnight). */
+    public static boolean isNightSkyDarken(float skyDarken) { return skyDarken < 0.55F; }
 
     public static void onConfigChanged() {
         var mc = Minecraft.getInstance();
@@ -117,8 +119,9 @@ public final class CityMassingRenderer {
         int renderDist = mc.options.getEffectiveRenderDistance();
         int pcx = mc.player.chunkPosition().x;
         int pcz = mc.player.chunkPosition().z;
+        // ClientLevel.getSkyDarken returns 1.0F at bright noon and ~0.2F at midnight.
         float skyDarken = level.getSkyDarken(event.getPartialTick().getGameTimeDeltaPartialTick(false));
-        boolean night = skyDarken > 0.35F;
+        boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
         int skylineRev = CityMassingData.skylineRevision();
         String dimKey = level.dimension().location().toString();
@@ -170,7 +173,7 @@ public final class CityMassingRenderer {
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(false);
+            RenderSystem.depthMask(true);
             RenderSystem.disableCull();
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
@@ -178,7 +181,10 @@ public final class CityMassingRenderer {
             staticBuffer.drawWithShader(modelView, wideProj, GameRenderer.getPositionColorShader());
             VertexBuffer.unbind();
         } finally {
+            // Clear depth after AFTER_SKY massing so closer skyscrapers occlude farther ones,
+            // while all real loaded chunks/trees/entities render cleanly in front with zero Z-fighting.
             RenderSystem.depthMask(true);
+            RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
             RenderSystem.enableCull();
             RenderSystem.setProjectionMatrix(savedProj, savedSorting);
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
@@ -197,11 +203,11 @@ public final class CityMassingRenderer {
 
         double playerX = (pcx << 4) + 8.0;
         double playerZ = (pcz << 4) + 8.0;
-        float minBlockDist = Math.max(48.0F, (renderDist - 1) * 16.0F);
+        float minBlockDist = Math.max(72.0F, renderDist * 16.0F - 8.0F);
         double maxBlockDistSq = (double) maxDist * maxDist;
-        float fogR = night ? 0.08F : 0.56F;
-        float fogG = night ? 0.10F : 0.62F;
-        float fogB = night ? 0.14F : 0.70F;
+        float fogR = night ? 0.06F : 0.66F;
+        float fogG = night ? 0.09F : 0.77F;
+        float fogB = night ? 0.14F : 0.92F;
         if (skyline != null && skyline.crisisStage() >= 4) {
             fogR = Mth.lerp(0.45F, fogR, 0.34F);
             fogG = Mth.lerp(0.45F, fogG, 0.11F);
@@ -229,9 +235,9 @@ public final class CityMassingRenderer {
                 if (level.getChunkSource().hasChunk(wx >> 4, wz >> 4)) continue;
 
                 float dist = (float) Math.sqrt(d2);
-                float nearFade = Mth.clamp((dist - (minBlockDist - 12.0F)) / 28.0F, 0.0F, 1.0F);
+                float nearFade = Mth.clamp((dist - (minBlockDist - 12.0F)) / 42.0F, 0.0F, 1.0F);
                 float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
-                float alpha = nearFade * farFade * 0.92F;
+                float alpha = nearFade * farFade * 0.94F;
                 if (alpha <= 0.04F) continue;
 
                 int districtId = grid.districtId(idx);
@@ -241,10 +247,10 @@ public final class CityMassingRenderer {
                         || dState == TheaterSkylinePayload.DISTRICT_CONTESTED;
 
                 float baseShade = grid.shade(idx) / 255.0F;
-                float lightScale = night ? (darkZone ? 0.22F : 0.36F) : (darkZone ? 0.68F : 0.90F);
+                float lightScale = night ? (darkZone ? 0.18F : 0.34F) : (darkZone ? 0.64F : 0.94F);
                 float r = baseShade * lightScale;
-                float g = baseShade * lightScale * (grid.isNaval(idx) ? 1.02F : 0.99F);
-                float b = baseShade * lightScale * (grid.isNaval(idx) ? 1.08F : 1.04F);
+                float g = baseShade * lightScale * (grid.isNaval(idx) ? 1.02F : 1.00F);
+                float b = baseShade * lightScale * (grid.isNaval(idx) ? 1.08F : 1.05F);
 
                 if (dState == TheaterSkylinePayload.DISTRICT_RED) {
                     r = Math.min(1.0F, r + 0.09F);
@@ -252,7 +258,7 @@ public final class CityMassingRenderer {
                     b *= 0.78F;
                 }
 
-                float fogMix = Mth.clamp((dist - minBlockDist) / Math.max(120.0F, maxDist * 0.85F), 0.0F, 0.76F);
+                float fogMix = Mth.clamp((dist - minBlockDist * 0.85F) / Math.max(140.0F, maxDist * 0.78F), 0.18F, 0.82F);
                 r = Mth.lerp(fogMix, r, fogR);
                 g = Mth.lerp(fogMix, g, fogG);
                 b = Mth.lerp(fogMix, b, fogB);
@@ -298,11 +304,11 @@ public final class CityMassingRenderer {
                                 x1 + 0.08F, fy + 3.2F, z0 - 0.08F, x0 - 0.08F, fy + 3.2F, z0 - 0.08F, fireCol);
                         quads++;
                     }
-                    if (grid.hasBeacon(idx) && (!darkZone || grid.isNaval(idx))) {
+                    if (night && grid.hasBeacon(idx) && (gx & 3) == 0 && (gz & 3) == 0 && (!darkZone || grid.isNaval(idx))) {
                         int beaconCol = argb(alpha, 1.0F, 0.18F, 0.16F);
                         float cx = (x0 + x1) * 0.5F, cz = (z0 + z1) * 0.5F;
-                        quad(builder, cx - 1.2F, y1 + 1.0F, cz, cx + 1.2F, y1 + 1.0F, cz,
-                                cx + 1.2F, y1 + 3.6F, cz, cx - 1.2F, y1 + 3.6F, cz, beaconCol);
+                        quad(builder, cx - 0.9F, y1 + 0.6F, cz, cx + 0.9F, y1 + 0.6F, cz,
+                                cx + 0.9F, y1 + 2.4F, cz, cx - 0.9F, y1 + 2.4F, cz, beaconCol);
                         quads++;
                     }
                 }

@@ -47,6 +47,8 @@ class BattlefieldVisualsPhase41Test {
         assertFalse(BattlefieldVisualConfig.tracersAndLightsActive());
         assertFalse(BattlefieldVisualConfig.distantAudioActive());
         assertFalse(CityMassingRenderer.isActiveNow());
+        assertFalse(CityMassingRenderer.isNightSkyDarken(1.0F));
+        assertTrue(CityMassingRenderer.isNightSkyDarken(0.2F));
     }
 
     @Test
