@@ -178,7 +178,7 @@ public final class Swarm35ReviewRegressionGameTest {
                 level.addFreshEntity(mixTruck);
                 level.addFreshEntity(mixDriver);
                 mixDriver.startRiding(mixTruck, true);
-                mixFleet = com.codex.blacklight.military.vehicle.VehicleFleetSystem.create(level, List.of(mixTruck), mixDriver.getUUID()).orElseThrow();
+                mixFleet = com.codex.blacklight.military.vehicle.VehicleFleetSystem.civicTransport(level, mixTruck, mixDriver).orElseThrow();
 
                 mixLine = new DistrictCampaign(depotPos, mixTruck.getUUID(), mixDriver.getUUID(), mixFleet, mixTruck.blockPosition());
                 mixLine.natural = true;
@@ -502,7 +502,8 @@ public final class Swarm35ReviewRegressionGameTest {
                     "First regroup batch must absorb 8 healthy entities directly into advance.marching (got m="
                             + advancing.marching + " f=" + advancing.field.size() + " r=" + army.ready + ")");
 
-            // Step 3: Mid-chain save/reload! Replace horde with NBT-reloaded copy and re-run EntityJoinLevelEvent for still-loaded entities
+            // Step 3: Mid-chain save/reload! Replace horde with NBT-reloaded copy, re-run EntityJoinLevelEvent,
+            // then advance 2 real server ticks so BattlefieldBudget.takeReturn resets for the second regroup batch!
             var reloaded = StrategicHorde.load(army.save());
             data.hordes.put(owner, reloaded);
             for (var mob : spawned) {
@@ -510,20 +511,33 @@ public final class Swarm35ReviewRegressionGameTest {
                     StrategicHordeSystem.join(new net.neoforged.neoforge.event.entity.EntityJoinLevelEvent(mob, level));
                 }
             }
-            for (var w : reloaded.wings()) w.lastStep = Long.MIN_VALUE;
-            StrategicHordeSystem.step(level, data);
+            h.runAfterDelay(2, () -> {
+                try {
+                    for (var w : reloaded.wings()) w.lastStep = Long.MIN_VALUE;
+                    StrategicHordeSystem.step(level, data);
 
-            var relStationed = reloaded.ordered(post1.id);
-            var relAdvancing = reloaded.ordered(post2.id);
-            h.assertTrue(relStationed != null && relStationed.stationed && relStationed.held() == 9 && relStationed.field.size() == 9,
-                    "After mid-chain reload, stationed wing must still hold 9 live guards at observed post1");
-            h.assertTrue(relAdvancing != null && relAdvancing.marching == 51 && relAdvancing.field.isEmpty(),
-                    "After mid-chain reload + second regroup batch, advancing wing must have 51 marching and 0 pending field (got m="
-                            + (relAdvancing == null ? -1 : relAdvancing.marching) + " f=" + (relAdvancing == null ? -1 : relAdvancing.field.size()) + ")");
-            h.assertTrue(reloaded.ready == 0 && reloaded.living() == 60,
-                    "Final total conservation must hold: 9 stationed + 51 advancing, 0 ready, 60 living");
-            h.succeed();
-        } finally {
+                    var relStationed = reloaded.ordered(post1.id);
+                    var relAdvancing = reloaded.ordered(post2.id);
+                    h.assertTrue(relStationed != null && relStationed.stationed && relStationed.held() == 9 && relStationed.field.size() == 9,
+                            "After mid-chain reload, stationed wing must still hold 9 live guards at observed post1");
+                    h.assertTrue(relAdvancing != null && relAdvancing.marching == 51 && relAdvancing.field.isEmpty(),
+                            "After mid-chain reload + second regroup batch, advancing wing must have 51 marching and 0 pending field (got m="
+                                    + (relAdvancing == null ? -1 : relAdvancing.marching) + " f=" + (relAdvancing == null ? -1 : relAdvancing.field.size()) + ")");
+                    h.assertTrue(reloaded.ready == 0 && reloaded.living() == 60,
+                            "Final total conservation must hold: 9 stationed + 51 advancing, 0 ready, 60 living");
+                    h.succeed();
+                } finally {
+                    data.hordes.remove(owner);
+                    data.crisisPosts.remove(post1.id);
+                    data.crisisPosts.remove(post2.id);
+                    data.territories.remove(DistrictTerritory.cell(at));
+                    data.setDirty();
+                    for (var m : spawned) if (!m.isRemoved()) m.discard();
+                    level.removePlayerImmediately(observer, Entity.RemovalReason.DISCARDED);
+                    server.overworld().getDataStorage().set("blacklight_outbreak", OutbreakData.load(prevOutbreak, level.registryAccess()));
+                }
+            });
+        } catch (Throwable ex) {
             data.hordes.remove(owner);
             data.crisisPosts.remove(post1.id);
             data.crisisPosts.remove(post2.id);
@@ -532,6 +546,7 @@ public final class Swarm35ReviewRegressionGameTest {
             for (var m : spawned) if (!m.isRemoved()) m.discard();
             level.removePlayerImmediately(observer, Entity.RemovalReason.DISCARDED);
             server.overworld().getDataStorage().set("blacklight_outbreak", OutbreakData.load(prevOutbreak, level.registryAccess()));
+            throw ex;
         }
     }
 
@@ -1109,18 +1124,22 @@ public final class Swarm35ReviewRegressionGameTest {
             var bystander = ModEntities.MILITARY_SOLDIER.get().create(level);
             var convoyTruck = ModEntities.MILITARY_TRUCK.get().create(level);
             var convoyDriver = ModEntities.MILITARY_SOLDIER.get().create(level);
+            var flanker = ModEntities.BLACKLIGHT_HUNTER.get().create(level);
             DistrictCampaign convoyLine = null;
             try {
-                idleTruck.setPos(at.east(4).getBottomCenter());
-                bystander.setPos(at.east(5).getBottomCenter()); // closer to leader (5m), standing right next to idle non-convoy truck!
+                idleTruck.setPos(at.east(3).getBottomCenter());
+                bystander.setPos(at.east(4).getBottomCenter()); // closer to leader (4m), right beside idle non-convoy truck!
                 bystander.setNoAi(true);
-                convoyTruck.setPos(at.south(11).getBottomCenter());
-                convoyDriver.setPos(at.south(12).getBottomCenter()); // further from leader (12m), real convoy driver!
+                convoyTruck.setPos(at.south(5).getBottomCenter()); // inside clear arena so LOS is 100% unobstructed
+                convoyDriver.setPos(at.south(6).getBottomCenter()); // further from leader (6m), real convoy driver!
                 convoyDriver.setNoAi(true);
+                flanker.setPos(at.west(3).getBottomCenter());
+                flanker.setNoAi(true);
                 level.addFreshEntity(idleTruck);
                 level.addFreshEntity(bystander);
                 level.addFreshEntity(convoyTruck);
                 level.addFreshEntity(convoyDriver);
+                level.addFreshEntity(flanker);
                 convoyLine = new DistrictCampaign(at.south(20), convoyTruck.getUUID(), convoyDriver.getUUID(), UUID.randomUUID(), convoyTruck.blockPosition());
                 convoyLine.cargo = 8;
                 data.lines.add(convoyLine);
@@ -1132,7 +1151,7 @@ public final class Swarm35ReviewRegressionGameTest {
                         "FLANK_LOGISTICS must target real convoy driver/crew, NOT closer bystander near idle truck (got " + minion.getTarget() + ")");
             } finally {
                 if (convoyLine != null) data.lines.remove(convoyLine);
-                for (Entity e : List.of(idleTruck, bystander, convoyTruck, convoyDriver)) if (!e.isRemoved()) e.discard();
+                for (Entity e : List.of(idleTruck, bystander, convoyTruck, convoyDriver, flanker)) if (!e.isRemoved()) e.discard();
             }
             h.succeed();
         } finally {
@@ -1369,7 +1388,7 @@ public final class Swarm35ReviewRegressionGameTest {
             com.codex.blacklight.disguise.DisguiseSystem.captured(commander, identity);
             var st = commander.getData(ModAttachments.PLAYER_STATE);
             st.setDisguised(true);
-            st.setAlert(0);
+            st.raiseAlert(-100);
             commander.setData(ModAttachments.PLAYER_STATE, st);
 
             var office = CommandAccess.current(commander);
@@ -1394,19 +1413,21 @@ public final class Swarm35ReviewRegressionGameTest {
                     "Wire-decoded TheaterView.Post must preserve authorized=102400 and pools=198");
 
             // Drill from CORPS(6) -> 11th Reinforcement Div(5) -> 3rd Escalated Bde(4) -> last partial Escalated Bn #197(3)
-            var canvas = new com.codex.blacklight.client.FormationCanvas();
-            canvas.bind(decodedPost);
-            var lastDiv = canvas.visibleBranches().getLast();
-            canvas.drillInto(lastDiv.grade(), lastDiv.id());
-            var lastBde = canvas.visibleBranches().getLast();
-            canvas.drillInto(lastBde.grade(), lastBde.id());
-            var lastBn = canvas.visibleBranches().getLast();
-            canvas.drillInto(lastBn.grade(), lastBn.id());
-            h.assertTrue(canvas.focusedLevel() == 3 && canvas.focusedBattalion() == 197 && canvas.currentEstablishment() == 2,
-                    "UI drill-down must reach partial escalated battalion #197 with strength 2");
+            // using the exact dist-independent FormationTree shared by client FormationCanvas!
+            var corpsBranches = com.codex.blacklight.network.FormationTree.visibleBranches(decodedPost, 6, 0);
+            h.assertTrue(corpsBranches.size() == 2 + 11,
+                    "CORPS root must expose base Army Div + Marine Regt + 11 Reinforcement Divisions (got " + corpsBranches.size() + ")");
+            var lastDiv = corpsBranches.getLast();
+            var divBranches = com.codex.blacklight.network.FormationTree.visibleBranches(decodedPost, lastDiv.grade(), lastDiv.id());
+            var lastBde = divBranches.getLast();
+            var bdeBranches = com.codex.blacklight.network.FormationTree.visibleBranches(decodedPost, lastBde.grade(), lastBde.id());
+            var lastBn = bdeBranches.getLast();
+            h.assertTrue(lastBn.grade() == 3 && lastBn.id() == 197 && lastBn.size() == 2
+                    && com.codex.blacklight.network.FormationTree.unitSize(decodedPost, 3, lastBn.id()) == 2,
+                    "Drill-down must reach partial escalated battalion #197 with strength 2 (got " + lastBn + ")");
 
             // Server FormationDesk.inspect on that drilled battalion must return its real FormationBook & organic hulls!
-            var book = FormationDesk.inspect(commander, new com.codex.blacklight.network.FormationBook.Query(post.id, canvas.focusedBattalion(), -1));
+            var book = FormationDesk.inspect(commander, new com.codex.blacklight.network.FormationBook.Query(post.id, lastBn.id(), -1));
             h.assertTrue(book != null && book.battalion() == 197 && book.ready() == 2 && !book.hulls().isEmpty(),
                     "FormationDesk.inspect must return valid FormationBook for migrated partial battalion #197 (book=" + book + ")");
             h.succeed();
@@ -1442,6 +1463,7 @@ public final class Swarm35ReviewRegressionGameTest {
             }
             hive.setPos(at.east(4).getBottomCenter());
             hive.setNoAi(false);
+            hive.setHealth(10.0F); // High-HP apex/anchored hive requires weakening before recruit (SwarmUnits.needsWeakening)
             level.addFreshEntity(hive);
             SwarmController.handle(owner, "recruit", 1, hive.getId(), null, List.of());
             h.assertTrue(SwarmController.bound(hive), "Anchored Hive must be recruited");
@@ -1454,7 +1476,7 @@ public final class Swarm35ReviewRegressionGameTest {
             // Select ONLY 1 coalesced member + 1 anchored Hive!
             var partialSelection = List.of(commons.getFirst().getId(), hive.getId());
             var snapshot = SwarmController.snapshot(owner);
-            var previewParticipants = com.codex.blacklight.client.SwarmCommandScreen.resolveFormationParticipants(
+            var previewParticipants = SwarmFormationPlanner.resolveFormationParticipants(
                     snapshot.members(), m -> partialSelection.contains(m.entityId()));
             h.assertTrue(previewParticipants.size() == 6,
                     "Client preview participants must expand single selected coalesced member to 6 and exclude anchored Hive (got "

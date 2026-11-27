@@ -31,6 +31,37 @@ public final class SwarmFormationPlanner {
 
     public record Slot(BlockPos pos, int row, int col, int totalRows) {}
 
+    /**
+     * Dist-independent participant resolver matching server {@code SwarmController.handleFormation}:
+     * expands single-selected coalesced AggregateFormation teammates and excludes anchored units.
+     */
+    public static List<com.codex.blacklight.network.SwarmStatePayload.Member> resolveFormationParticipants(
+            List<com.codex.blacklight.network.SwarmStatePayload.Member> allMembers,
+            java.util.function.Predicate<com.codex.blacklight.network.SwarmStatePayload.Member> selected) {
+        if (allMembers == null || allMembers.isEmpty()) return List.of();
+        var initial = new ArrayList<com.codex.blacklight.network.SwarmStatePayload.Member>();
+        var linkedAggIds = new java.util.HashSet<Integer>();
+        for (var m : allMembers) {
+            if (selected.test(m)) {
+                initial.add(m);
+                if (m.aggregateId() >= 0) linkedAggIds.add(m.aggregateId());
+            }
+        }
+        if (initial.isEmpty()) return List.of();
+        var result = new java.util.LinkedHashMap<Integer, com.codex.blacklight.network.SwarmStatePayload.Member>();
+        for (var m : initial) {
+            if (!m.anchored()) result.put(m.entityId(), m);
+        }
+        if (!linkedAggIds.isEmpty()) {
+            for (var m : allMembers) {
+                if (m.aggregateId() >= 0 && linkedAggIds.contains(m.aggregateId()) && !m.anchored()) {
+                    result.put(m.entityId(), m);
+                }
+            }
+        }
+        return List.copyOf(result.values());
+    }
+
     public record UnitSpec(int id, int rankTier) {}
 
     private SwarmFormationPlanner() {}

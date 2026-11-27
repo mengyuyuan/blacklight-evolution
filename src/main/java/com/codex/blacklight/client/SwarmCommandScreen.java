@@ -653,32 +653,11 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         return super.mouseReleased(x, y, button);
     }
 
-    /** Resolve exact formation participants matching server SwarmController.handleFormation (expands coalesced groups & excludes anchored units). */
+    /** Resolve exact formation participants matching server SwarmController.handleFormation (delegates to dist-safe SwarmFormationPlanner). */
     public static java.util.List<SwarmStatePayload.Member> resolveFormationParticipants(
             java.util.List<SwarmStatePayload.Member> allMembers,
             java.util.function.Predicate<SwarmStatePayload.Member> selected) {
-        if (allMembers == null || allMembers.isEmpty()) return java.util.List.of();
-        var initial = new java.util.ArrayList<SwarmStatePayload.Member>();
-        var linkedAggIds = new java.util.HashSet<Integer>();
-        for (var m : allMembers) {
-            if (selected.test(m)) {
-                initial.add(m);
-                if (m.aggregateId() >= 0) linkedAggIds.add(m.aggregateId());
-            }
-        }
-        if (initial.isEmpty()) return java.util.List.of();
-        var result = new java.util.LinkedHashMap<Integer, SwarmStatePayload.Member>();
-        for (var m : initial) {
-            if (!m.anchored()) result.put(m.entityId(), m);
-        }
-        if (!linkedAggIds.isEmpty()) {
-            for (var m : allMembers) {
-                if (m.aggregateId() >= 0 && linkedAggIds.contains(m.aggregateId()) && !m.anchored()) {
-                    result.put(m.entityId(), m);
-                }
-            }
-        }
-        return java.util.List.copyOf(result.values());
+        return com.codex.blacklight.swarm.SwarmFormationPlanner.resolveFormationParticipants(allMembers, selected);
     }
 
     private void issueFormationLine(BlockPos start, BlockPos end) {

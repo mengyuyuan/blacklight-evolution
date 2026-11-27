@@ -1,6 +1,7 @@
 package com.codex.blacklight.client;
 
 import com.codex.blacklight.network.FormationBook;
+import com.codex.blacklight.network.FormationTree;
 import com.codex.blacklight.city.FutianForce;
 import com.codex.blacklight.network.TheaterView;
 import java.util.*;
@@ -66,127 +67,24 @@ public final class FormationCanvas {
         if(g==5&&i>=4&&!joint())return txt("reserve_div",i-3);
         return Component.literal(String.format(Locale.ROOT,"%02d ",i+1)).append(n);
     }
-    private boolean joint(){return post!=null&&!post.watch()&&post.establishment()==102400;}
-    private FutianForce.Layout layout(){return post==null?null:FutianForce.layout(post.establishment());}
-    private boolean reference(){return layout()!=null;}
-    private int totalAuthorized(){return post==null?0:Math.max(post.establishment(),post.authorized());}
-    private int totalPools(){
-        if(post==null)return 0;
-        if(post.pools()>0)return post.pools();
-        return reference()?layout().pools:Math.max(1,totalAuthorized()/512);
-    }
-    private int extraPools(){return reference()?Math.max(0,totalPools()-layout().pools):0;}
-    private int baseDivisions(){return reference()&&layout().hasDivision()?1:0;}
-    private int poolStrength(int b){
-        if(!reference())return 512;
-        var l=layout();
-        if(b>=0&&b<l.pools)return l.size(3,b);
-        int extraIdx=b-l.pools;
-        if(extraIdx<0||extraIdx>=extraPools())return 0;
-        int extraTotal=Math.max(0,totalAuthorized()-l.total);
-        if(extraTotal==0)return 512;
-        return Math.clamp(extraTotal-extraIdx*512,0,512);
-    }
-    private int unitSize(int g,int i){
-        if(!reference())return g==6?totalAuthorized():size(g);
-        var l=layout();
-        if(g==6)return totalAuthorized();
-        if(g==5){
-            if(i==0&&l.hasDivision())return l.size(5,0);
-            int dIdx=i-baseDivisions();
-            if(dIdx<0)return 0;
-            int start=l.pools+dIdx*16,end=Math.min(totalPools(),start+16),sum=0;
-            for(int p=start;p<end;p++)sum+=poolStrength(p);
-            return sum;
-        }
-        if(g==4){
-            if(i<l.groupCount())return l.size(4,i);
-            int bdeIdx=i-l.groupCount();
-            int start=l.pools+bdeIdx*4,end=Math.min(totalPools(),start+4),sum=0;
-            for(int p=start;p<end;p++)sum+=poolStrength(p);
-            return sum;
-        }
-        int b=i>>(2*(3-g));
-        if(b>=0&&b<l.pools)return l.size(g,i);
-        int strength=poolStrength(b);
-        if(g==3)return strength;
-        int slots=1<<(2*g),firstLeaf=i<<(2*g),start=firstLeaf%64;
-        return (start+slots)*strength/64-start*strength/64;
-    }
+    private boolean joint(){return FormationTree.joint(post);}
+    private FutianForce.Layout layout(){return FormationTree.layout(post);}
+    private boolean reference(){return FormationTree.reference(post);}
+    private int totalPools(){return FormationTree.totalPools(post);}
+    private int baseDivisions(){return FormationTree.baseDivisions(post);}
+    private int unitSize(int g,int i){return FormationTree.unitSize(post,g,i);}
     /** Ordered clickable child echelons for reference-mode CORPS/DIVISION/BRIGADE drill-down (including escalated reinforcement pools). */
     public List<BranchEntry> visibleBranches(){
-        if(post==null||!reference()||level<4)return List.of();
-        var l=layout();
-        var out=new ArrayList<BranchEntry>();
-        if(level==6){
-            int baseCount=post.watch()?4:2;
-            for(int j=0;j<baseCount;j++){
-                int grade=(post.watch()||j==1)?4:5;
-                int id=post.watch()?j:(j==1?FutianForce.MARINES:0);
-                out.add(new BranchEntry(grade,id,l.size(grade,id)));
-            }
-            int extraDivs=Math.ceilDiv(extraPools(),16);
-            for(int d=0;d<extraDivs;d++){
-                int id=baseDivisions()+d;
-                out.add(new BranchEntry(5,id,unitSize(5,id)));
-            }
-            return List.copyOf(out);
-        }
-        if(level==5){
-            if(index==0&&l.hasDivision()){
-                for(int j=0;j<4;j++)out.add(new BranchEntry(4,j,l.size(4,j)));
-                return List.copyOf(out);
-            }
-            int dIdx=index-baseDivisions();
-            if(dIdx<0)return List.of();
-            int firstPool=l.pools+dIdx*16;
-            int poolCount=Math.max(0,Math.min(16,totalPools()-firstPool));
-            int bdeCount=Math.ceilDiv(poolCount,4);
-            for(int j=0;j<bdeCount;j++){
-                int id=l.groupCount()+dIdx*4+j;
-                out.add(new BranchEntry(4,id,unitSize(4,id)));
-            }
-            return List.copyOf(out);
-        }
-        if(index<l.groupCount()){
-            int cnt=l.count(index);
-            for(int j=0;j<cnt;j++){
-                int id=l.first(index)+j;
-                out.add(new BranchEntry(3,id,l.size(3,id)));
-            }
-            return List.copyOf(out);
-        }
-        int bdeIdx=index-l.groupCount();
-        int firstPool=l.pools+bdeIdx*4;
-        int bnCount=Math.max(0,Math.min(4,totalPools()-firstPool));
-        for(int j=0;j<bnCount;j++){
-            int id=firstPool+j;
-            out.add(new BranchEntry(3,id,unitSize(3,id)));
-        }
-        return List.copyOf(out);
+        return FormationTree.visibleBranches(post,level,index).stream()
+                .map(e->new BranchEntry(e.grade(),e.id(),e.size())).toList();
     }
     private static int node(TheaterView.Post p,int grade,int leaf){
-        var l=FutianForce.layout(p.establishment());
-        if(l==null)return grade==6?0:leaf>>(2*grade);
-        int b=leaf/64;
-        if(b>=0&&b<l.pools)return l.node(grade,leaf);
-        int extra=Math.max(0,b-l.pools);
-        return switch(grade){case 6->0;case 5->(l.hasDivision()?1:0)+extra/16;case 4->l.groupCount()+extra/4;default->leaf>>(2*grade);};
+        return FormationTree.node(p,grade,leaf);
     }
     private int ancestor(int grade){
-        if(!reference())return grade==6?0:index>>(2*(grade-level));
-        var l=layout();
-        if(level==6)return 0;
-        if(level==5)return grade==6?0:index;
-        if(level==4){
-            if(index<l.groupCount())return l.node(grade,l.firstLeaf(level,index));
-            int extraBde=index-l.groupCount();
-            return grade==6?0:grade==5?(l.hasDivision()?1:0)+extraBde/4:index;
-        }
-        int leaf=index<<(2*level);
-        return node(post,grade,leaf);
+        return FormationTree.ancestor(post,level,index,grade);
     }
-    private boolean skipsDivision(){return level<=4&&(reference()?(post.watch()?ancestor(4)<layout().groupCount():ancestor(4)==FutianForce.MARINES):joint()&&(index>>(2*(4-level)))>=40);}
+    private boolean skipsDivision(){return FormationTree.skipsDivision(post,level,index);}
     public boolean skipsDivisionInBreadcrumbs(){return skipsDivision();}
     ServiceStyle style(){if(post==null)return ServiceStyle.ARMY;if(post.watch())return ServiceStyle.WATCH;return skipsDivision()?ServiceStyle.MARINES:ServiceStyle.ARMY;}
     private static int size(int g){return 8<<(g*2);}
