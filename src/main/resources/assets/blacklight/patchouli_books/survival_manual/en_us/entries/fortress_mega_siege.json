@@ -1,0 +1,20 @@
+{
+  "name": "Fortress Bastion & Mega-Siege",
+  "category": "blacklight:command",
+  "sortnum": 39,
+  "icon": "blacklight:strike_uav_spawn_egg",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "West of South Harbor rises the multi-tier South Fortress Bastion: outer minefield and wire entanglements, a 96-block-wide 8m-high reinforced concrete curtain wall, 4 projecting heavy MG bastions, 4 towering searchlight towers, 3 tank firing ramps, and a 2-story Command HQ topped with an H helipad."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "During fortress mega-sieges, the client GPU-batched horde engine renders 3,500 (Balanced) to 20,000+ (Cinematic) surging infected silhouettes across a 300m 3-sided assault front plus dynamic climbing body-pyramid ramps against the walls, while strictly clearing the inner 48m melee zone at zero server TPS cost."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Fortress defenses unleash sweeping searchlight cones, criss-crossing heavy MG tracer fans, drifting parachute flares, artillery blast craters, and low-pass jet napalm fire walls. Adjust presets anytime via /blacklightvisuals; switching to Off immediately frees all GPU buffers."
+    }
+  ]
+}

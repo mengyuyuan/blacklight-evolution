@@ -26,6 +26,8 @@ public final class BattlefieldVisualConfig {
     public static ModConfigSpec.BooleanValue CROWD_PROXY_ENABLED;
     public static ModConfigSpec.IntValue CROWD_PROXY_CAP;
     public static ModConfigSpec.BooleanValue FAR_BILLBOARD_ENABLED;
+    public static ModConfigSpec.BooleanValue MEGA_SIEGE_ENABLED;
+    public static ModConfigSpec.IntValue MEGA_SIEGE_CAP;
     public static ModConfigSpec.BooleanValue ATMOSPHERE_SKY_FOG;
     public static ModConfigSpec.BooleanValue ATMOSPHERE_POST_GRADE;
     public static ModConfigSpec.DoubleValue ATMOSPHERE_POST_STRENGTH;
@@ -61,6 +63,10 @@ public final class BattlefieldVisualConfig {
                 .defineInRange("crowdProxyCap", 600, 0, 2500);
         FAR_BILLBOARD_ENABLED = b.comment("Enable Tier 2 far-range animated flipbook cluster ribbons (140-450 blocks).")
                 .define("farBillboardEnabled", true);
+        MEGA_SIEGE_ENABLED = b.comment("Enable GPU-batched Fortress Mega-Siege horde waves & climbing body pyramids (zero server TPS cost).")
+                .define("megaSiegeEnabled", true);
+        MEGA_SIEGE_CAP = b.comment("Maximum GPU-batched Fortress Mega-Siege horde silhouettes (0-20000: BALANCED=3500, HIGH=10000, CINEMATIC=20000).")
+                .defineInRange("megaSiegeCap", 3500, 0, 20000);
         ATMOSPHERE_SKY_FOG = b.comment("Enable Red/Yellow/Green crisis-stage dynamic sky and distance fog tinting.")
                 .define("atmosphereSkyFog", true);
         ATMOSPHERE_POST_GRADE = b.comment("Enable lightweight crisis atmospheric PostChain grading (routes through ShaderPackCompat, yields to vision modes).")
@@ -128,6 +134,8 @@ public final class BattlefieldVisualConfig {
         CROWD_PROXY_ENABLED.set(v.crowdProxy());
         CROWD_PROXY_CAP.set(v.crowdCap());
         FAR_BILLBOARD_ENABLED.set(v.farBillboard());
+        MEGA_SIEGE_ENABLED.set(megaSiegeCapFor(preset) > 0);
+        MEGA_SIEGE_CAP.set(megaSiegeCapFor(preset));
         ATMOSPHERE_SKY_FOG.set(v.skyFog());
         ATMOSPHERE_POST_GRADE.set(v.postGrade());
         ATMOSPHERE_POST_STRENGTH.set(v.postStrength());
@@ -150,6 +158,21 @@ public final class BattlefieldVisualConfig {
         if (isLoaded()) PassiveHudConfig.SPEC.save();
     }
 
+    public static int megaSiegeCapFor(QualityPreset preset) {
+        if (preset == null) return 3500;
+        return switch (preset) {
+            case OFF, MINIMAL -> 0;
+            case BALANCED, CUSTOM -> 3500;
+            case HIGH -> 10000;
+            case CINEMATIC -> 20000;
+        };
+    }
+
+    public static boolean megaSiegeActive() {
+        return isLoaded() && PRESET.get() != QualityPreset.OFF
+                && MEGA_SIEGE_ENABLED.get() && MEGA_SIEGE_CAP.get() > 0;
+    }
+
     public static boolean anyBattlefieldVisualEnabled() {
         if (!isLoaded()) return false;
         if (PRESET.get() == QualityPreset.OFF) return false;
@@ -157,6 +180,7 @@ public final class BattlefieldVisualConfig {
                 || SKYLINE_WAR_ENABLED.get()
                 || CROWD_PROXY_ENABLED.get()
                 || FAR_BILLBOARD_ENABLED.get()
+                || (MEGA_SIEGE_ENABLED.get() && MEGA_SIEGE_CAP.get() > 0)
                 || ATMOSPHERE_SKY_FOG.get()
                 || ATMOSPHERE_POST_GRADE.get();
     }

@@ -178,6 +178,18 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
         }, this::flushSliderSave), y);
         y += rowStep;
 
+        // Row 9: Resident Evil 5-Scale Fortress Mega-Siege GPU Horde Engine Toggle + Silhouette Cap Slider (0..20,000)
+        addRow(boolButton(left, y, colW, "screen.blacklight.visuals.mega_siege",
+                "screen.blacklight.visuals.mega_siege_tip", BattlefieldVisualConfig.MEGA_SIEGE_ENABLED), y);
+        addRow(new IntSlider(left + colW + 8, y, colW, "screen.blacklight.visuals.mega_siege_cap",
+                0, 20000, BattlefieldVisualConfig.MEGA_SIEGE_CAP.get(), v -> {
+            BattlefieldVisualConfig.MEGA_SIEGE_CAP.set(v);
+            dirtySlider = true;
+            BattlefieldVisualConfig.markCustom(false);
+            refreshPresetLabels();
+        }, this::flushSliderSave), y);
+        y += rowStep;
+
         int viewHeight = Math.max(40, height - 34 - listTop);
         maxScroll = Math.max(0, (y - listTop) - viewHeight);
         scroll = Math.clamp(scroll, 0, maxScroll);

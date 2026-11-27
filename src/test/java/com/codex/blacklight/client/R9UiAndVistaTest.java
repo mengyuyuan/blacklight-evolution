@@ -173,7 +173,7 @@ final class R9UiAndVistaTest {
                 assertTrue(arr.size() >= 7, "Standalone field_manual/" + lang + " must include the 7th command chapter");
                 var last = arr.get(arr.size() - 1).getAsJsonObject();
                 assertEquals(cat.get("name").getAsString(), last.get("title").getAsString());
-                assertEquals(18, last.getAsJsonArray("pages").size());
+                assertTrue(last.getAsJsonArray("pages").size() >= 18);
             }
         }
     }

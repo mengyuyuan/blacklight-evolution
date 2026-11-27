@@ -1,0 +1,20 @@
+{
+  "name": "City Zoning, Airport & Evac Stadium",
+  "category": "blacklight:command",
+  "sortnum": 38,
+  "icon": "blacklight:military_humvee_chassis",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "All 12 Futian districts carry real functional modifiers: Market & Logistics hubs (Huaqiang, Huanggang) boost ration and supply throughput; High-Density urban villages (Shatou) accelerate outbreak surge and restrict armor speed; Transit & Border gateways scale reinforcement inflow and cordon defense."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "The Futian City Atlas (]) provides four toggleable tactical layers along the bottom bar: Zoning (functional roles), Risk Map (Green/Yellow/Red & blackout), Recon Radar (live UAV scan rings, patrol vectors, ReconFireNet contacts), and Strategic Hubs (real-time control over Airport, Stadium, Fortress, and CVN-78 Harbor)."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "East of South Harbor stands the Futian Dual-Use International Airport (09L/27R runway, glass terminal, 45m ATC tower, 3 military airlift hangars); losing it severs airlift supply and forces CVN-78 naval fallback. Inside eastern Futian sits the Civic Stadium evacuation bastion — breaching its quarantine gates triggers a chain outbreak surging strategic horde reserves!"
+    }
+  ]
+}

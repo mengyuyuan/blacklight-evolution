@@ -2951,5 +2951,8 @@
   "message.blacklight.hub_airport_reclaimed": "【战区通报】军方重夺福田军民国际机场，空运补给与民航疏散通道恢复运转。",
   "message.blacklight.hub_stadium_breach": "【危机失控】福田体育馆隔离防线被攻破！高密度避难人群引发链式爆发，尸潮战略后备激增 +%s！",
   "message.blacklight.hub_stadium_secured": "【战区通报】福田体育馆避难所外围检疫防线已稳固，疏散安置正常运作。",
-  "message.blacklight.hub_fortress_siege": "【要塞告警】大规模尸潮正在冲击南岸钢铁要塞防线！重机枪火力网与防空探照灯已全功率启动。"
+  "message.blacklight.hub_fortress_siege": "【要塞告警】大规模尸潮正在冲击南岸钢铁要塞防线！重机枪火力网与防空探照灯已全功率启动。",
+  "screen.blacklight.visuals.mega_siege": "万尸级要塞攻城渲染",
+  "screen.blacklight.visuals.mega_siege_tip": "开启南岸要塞万尸级 GPU 批量潮涌、动态叠尸爬墙金字塔与炮火/凝固汽油弹特效（零服务端 TPS 开销，48 格内让出真实近战区）",
+  "screen.blacklight.visuals.mega_siege_cap": "万尸攻城渲染上限"
 }

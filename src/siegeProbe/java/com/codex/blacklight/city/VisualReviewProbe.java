@@ -192,9 +192,12 @@ final class VisualReviewProbe {
             boolean offVbo = CityMassingRenderer.hasAllocatedBuffer();
             boolean offRt = CityMassingRenderer.hasAllocatedRenderTarget();
             boolean offPost = CrisisAtmosphereSystem.hasAllocatedChain();
+            boolean offMega = com.codex.blacklight.client.MegaSiegeHordeRenderer.hasAllocatedBuffer();
+            int offMegaCount = com.codex.blacklight.client.MegaSiegeSimulation.activeCount();
             log.add("hot_toggle_cycle_" + toggleCycle + "_OFF hasVbo=" + offVbo + " hasTarget=" + offRt + " hasPostChain=" + offPost
+                    + " hasMegaVbo=" + offMega + " megaCount=" + offMegaCount
                     + " crowdActive=" + CrowdProxySimulation.activeCount());
-            if (offVbo || offRt || offPost || CrowdProxySimulation.activeCount() != 0) {
+            if (offVbo || offRt || offPost || offMega || offMegaCount != 0 || CrowdProxySimulation.activeCount() != 0) {
                 throw new AssertionError("GPU/crowd resources leaked after OFF toggle: " + log.getLast());
             }
             if (toggleCycle == 0) {

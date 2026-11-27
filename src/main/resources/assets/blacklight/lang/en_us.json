@@ -2951,5 +2951,8 @@
   "message.blacklight.hub_airport_reclaimed": "[THEATER REPORT] Military forces reclaimed Futian Dual-Use Airport; airlift supply and evacuation flights restored.",
   "message.blacklight.hub_stadium_breach": "[QUARANTINE BREACH] Futian Civic Stadium shelter overwhelmed! Chain outbreak surges strategic horde reserves by +%s!",
   "message.blacklight.hub_stadium_secured": "[THEATER REPORT] Futian Civic Stadium quarantine perimeter secured; civilian evacuation shelter operational.",
-  "message.blacklight.hub_fortress_siege": "[FORTRESS ALERT] Massive horde tsunami assaulting the South Fortress Bastion! Heavy MG nets & searchlights active."
+  "message.blacklight.hub_fortress_siege": "[FORTRESS ALERT] Massive horde tsunami assaulting the South Fortress Bastion! Heavy MG nets & searchlights active.",
+  "screen.blacklight.visuals.mega_siege": "Mega-Siege Horde Engine",
+  "screen.blacklight.visuals.mega_siege_tip": "GPU-batched 3,500-20,000 surging silhouettes, dynamic wall-climbing body pyramids, and fortress firepower (0 server TPS; clears inner 48m melee zone)",
+  "screen.blacklight.visuals.mega_siege_cap": "Mega-Siege Silhouette Cap"
 }

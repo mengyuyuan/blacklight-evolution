@@ -1,5 +1,5 @@
 {
-  "name": "Officer Disguise & Joint HQ",
+  "name": "Officer Disguise, Recon-Fire & HQ",
   "category": "blacklight:command",
   "sortnum": 34,
   "icon": "blacklight:military_tank_chassis",
@@ -10,11 +10,11 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Military HQ presents a collapsible Corps-to-Section hierarchy tree with Collapse All and Home Battalion buttons. Selecting a battalion reveals a dark CAD blueprint vehicle drawer whose silhouettes follow a continuous RTS green-yellow-orange-red health gradient, while destroyed hulls darken to charred crimson with an X marker."
+      "text": "Military HQ expands any battalion into a 3-Zone Pentagon CAD Warboard: Zone A displays 10-type vehicle/aircraft blueprints (Tank, APC, AA, SPG, Truck, HMMWV, Towed Gun, Gunship, Recon & Strike UAVs) with 5-tier pure damage tags (INTACT/LIGHT/MODERATE/CRITICAL/DESTROYED); Zone B shows the 5-role infantry matrix & readiness dots; Zone C reports live airspace & ReconFireNet status."
     },
     {
       "type": "patchouli:text",
-      "text": "Frontline soldiers take chest-defilade peek-and-shoot cover behind barricades, deploy white smoke to drag downed squadmates to safety, and launch signal flares while calling air support (40% faster on ReconFireNet-marked targets)."
+      "text": "Military Recon-Fire units include Recon HMMWVs, Recon UAVs, Army MQ-9 Strike UCAVs, and Blackwatch Loitering Munitions: spotting threats broadcasts coordinates to the 96m ReconFireNet radio web, guiding artillery, precision micro-missiles, and terminal-dive loitering drones until the Prototype eliminates the spotters."
     }
   ]
 }

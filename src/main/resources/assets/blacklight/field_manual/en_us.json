@@ -481,15 +481,15 @@
     "title": "Theater Command & Crisis",
     "pages": [
       [
-        "Swarm RTS & Command Wheel",
-        "Tap ~ (`) to order the active squad to attack your crosshair target or move to the ground point. Hold ~ (`) to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
+        "Swarm RTS & 3-Tier Command",
+        "Tap ~ (`) to order the active squad to attack your crosshair target or move to the ground point. Hold ~ (`) to open the dual-page radial command wheel with plain-language descriptions beneath the rim, then release to dispatch. Keys: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, End returns to first-person."
       ],
       [
-        "Swarm RTS & Command Wheel",
-        "Open Tactical View via ; or the wheel to box-select units and drag multi-rank formations (common infected and brutes in front, spitters mid-rank, command nodes in rear). Press A then click ground to issue an attack-move order."
+        "Swarm RTS & 3-Tier Command",
+        "Prototype Swarm Will unlocks across three progression tiers: Tier 0 (Early Prototype, 3 cap) leads a small bodyguard escort; Tier 1 (Assimilation II, 10 cap) unlocks Squads 1-4 and the radial command wheel; Tier 2 (Infinite Evolution, 72 cap) unlocks Tactical Overhead, Evolved autonomous commanders, and 10-unit Custom Muster."
       ],
       [
-        "Swarm RTS & Command Wheel",
+        "Swarm RTS & 3-Tier Command",
         "At close range infected coordinate naturally: crowding a 2-block barricade triggers body-pile climbing, vanguard lanes split into 5 crescent channels, stalkers flank at +-38 degrees, brutes breach weak barricades in spore mist, and rear command nodes pulse with crimson neural rings."
       ],
       [
@@ -505,16 +505,16 @@
         "Once dispatched, switch active horde doctrines (Overwhelm, Starve, Consolidate) or reroute marching wings directly from the operations map."
       ],
       [
-        "Officer Disguise & Joint HQ",
+        "Officer Disguise, Recon-Fire & HQ",
         "After consuming an officer and switching to an officer disguise (default X), hold ~ (`) and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
       ],
       [
-        "Officer Disguise & Joint HQ",
-        "Military HQ presents a collapsible Corps-to-Section hierarchy tree with Collapse All and Home Battalion buttons. Selecting a battalion reveals a dark CAD blueprint vehicle drawer whose silhouettes follow a continuous RTS green-yellow-orange-red health gradient, while destroyed hulls darken to charred crimson with an X marker."
+        "Officer Disguise, Recon-Fire & HQ",
+        "Military HQ expands any battalion into a 3-Zone Pentagon CAD Warboard: Zone A displays 10-type vehicle/aircraft blueprints (Tank, APC, AA, SPG, Truck, HMMWV, Towed Gun, Gunship, Recon & Strike UAVs) with 5-tier pure damage tags (INTACT/LIGHT/MODERATE/CRITICAL/DESTROYED); Zone B shows the 5-role infantry matrix & readiness dots; Zone C reports live airspace & ReconFireNet status."
       ],
       [
-        "Officer Disguise & Joint HQ",
-        "Frontline soldiers take chest-defilade peek-and-shoot cover behind barricades, deploy white smoke to drag downed squadmates to safety, and launch signal flares while calling air support (40% faster on ReconFireNet-marked targets)."
+        "Officer Disguise, Recon-Fire & HQ",
+        "Military Recon-Fire units include Recon HMMWVs, Recon UAVs, Army MQ-9 Strike UCAVs, and Blackwatch Loitering Munitions: spotting threats broadcasts coordinates to the 96m ReconFireNet radio web, guiding artillery, precision micro-missiles, and terminal-dive loitering drones until the Prototype eliminates the spotters."
       ],
       [
         "South Harbor Navy & Air Force",
@@ -551,6 +551,30 @@
       [
         "Theater Vista & Visual Settings",
         "Selecting Off immediately frees all distant skyline GPU vertex buffers and render targets so lower-end hardware pays zero VRAM or rendering overhead."
+      ],
+      [
+        "City Zoning, Airport & Evac Stadium",
+        "All 12 Futian districts carry real functional modifiers: Market & Logistics hubs (Huaqiang, Huanggang) boost ration and supply throughput; High-Density urban villages (Shatou) accelerate outbreak surge and restrict armor speed; Transit & Border gateways scale reinforcement inflow and cordon defense."
+      ],
+      [
+        "City Zoning, Airport & Evac Stadium",
+        "The Futian City Atlas (]) provides four toggleable tactical layers along the bottom bar: Zoning (functional roles), Risk Map (Green/Yellow/Red & blackout), Recon Radar (live UAV scan rings, patrol vectors, ReconFireNet contacts), and Strategic Hubs (real-time control over Airport, Stadium, Fortress, and CVN-78 Harbor)."
+      ],
+      [
+        "City Zoning, Airport & Evac Stadium",
+        "East of South Harbor stands the Futian Dual-Use International Airport (09L/27R runway, glass terminal, 45m ATC tower, 3 military airlift hangars); losing it severs airlift supply and forces CVN-78 naval fallback. Inside eastern Futian sits the Civic Stadium evacuation bastion — breaching its quarantine gates triggers a chain outbreak surging strategic horde reserves!"
+      ],
+      [
+        "Fortress Bastion & Mega-Siege",
+        "West of South Harbor rises the multi-tier South Fortress Bastion: outer minefield and wire entanglements, a 96-block-wide 8m-high reinforced concrete curtain wall, 4 projecting heavy MG bastions, 4 towering searchlight towers, 3 tank firing ramps, and a 2-story Command HQ topped with an H helipad."
+      ],
+      [
+        "Fortress Bastion & Mega-Siege",
+        "During fortress mega-sieges, the client GPU-batched horde engine renders 3,500 (Balanced) to 20,000+ (Cinematic) surging infected silhouettes across a 300m 3-sided assault front plus dynamic climbing body-pyramid ramps against the walls, while strictly clearing the inner 48m melee zone at zero server TPS cost."
+      ],
+      [
+        "Fortress Bastion & Mega-Siege",
+        "Fortress defenses unleash sweeping searchlight cones, criss-crossing heavy MG tracer fans, drifting parachute flares, artillery blast craters, and low-pass jet napalm fire walls. Adjust presets anytime via /blacklightvisuals; switching to Off immediately frees all GPU buffers."
       ]
     ]
   }

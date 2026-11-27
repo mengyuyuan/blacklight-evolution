@@ -1,16 +1,16 @@
 {
-  "name": "Swarm RTS & Command Wheel",
+  "name": "Swarm RTS & 3-Tier Command",
   "category": "blacklight:command",
   "sortnum": 32,
   "icon": "blacklight:living_hive_tissue",
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Tap ~ (`) to order the active squad to attack your crosshair target or move to the ground point. Hold ~ (`) to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
+      "text": "Tap ~ (`) to order the active squad to attack your crosshair target or move to the ground point. Hold ~ (`) to open the dual-page radial command wheel with plain-language descriptions beneath the rim, then release to dispatch. Keys: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, End returns to first-person."
     },
     {
       "type": "patchouli:text",
-      "text": "Open Tactical View via ; or the wheel to box-select units and drag multi-rank formations (common infected and brutes in front, spitters mid-rank, command nodes in rear). Press A then click ground to issue an attack-move order."
+      "text": "Prototype Swarm Will unlocks across three progression tiers: Tier 0 (Early Prototype, 3 cap) leads a small bodyguard escort; Tier 1 (Assimilation II, 10 cap) unlocks Squads 1-4 and the radial command wheel; Tier 2 (Infinite Evolution, 72 cap) unlocks Tactical Overhead, Evolved autonomous commanders, and 10-unit Custom Muster."
     },
     {
       "type": "patchouli:text",

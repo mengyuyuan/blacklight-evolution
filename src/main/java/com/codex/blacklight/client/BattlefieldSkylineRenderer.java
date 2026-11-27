@@ -379,6 +379,11 @@ public final class BattlefieldSkylineRenderer {
                         }
                     }
                 }
+
+                if (drawTracers && spot.kind() == TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE) {
+                    emitted += emitFortressMegaSiegeFirepower(buf, spot, cam.x, cam.y, cam.z,
+                            look.x, look.y, look.z, rightX, rightZ, worldDepthFar, time, intensity);
+                }
             }
 
             if (emitted > 0) {
@@ -399,6 +404,147 @@ public final class BattlefieldSkylineRenderer {
             if (prevShader != null) RenderSystem.setShader(() -> prevShader);
             RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         }
+    }
+
+    /**
+     * Resident Evil 5-scale Fortress Mega-Siege firepower spectacle:
+     * 1) 4 sweeping searchlight cones from the Fortress towers across the surging horde,
+     * 2) Crisscrossing heavy MG fan tracer nets from all 4 wall bastions into the climbing body pyramids,
+     * 3) 3 slow-drifting high-altitude parachute illumination flares lighting the kill-zone,
+     * 4) 4 synchronized artillery impact fireballs matching MegaSiegeSimulation's blast craters,
+     * 5) Low-pass strike jet carving a 180m blazing napalm fire wall across the zombie sea.
+     */
+    private static int emitFortressMegaSiegeFirepower(BufferBuilder buf, TheaterSkylinePayload.Hotspot spot,
+                                                      double camX, double camY, double camZ,
+                                                      float lookX, float lookY, float lookZ,
+                                                      float rightX, float rightZ, float worldDepthFar,
+                                                      float time, float intensity) {
+        int emitted = 0;
+        int wallX = spot.x();
+        int wallZ = spot.z();
+
+        // 1) Four towering Fortress Searchlight Cones sweeping across the zombie tsunami
+        int[] towerOffsets = {-44, -12, 12, 44};
+        for (int t = 0; t < towerOffsets.length; t++) {
+            double tx = wallX + towerOffsets[t];
+            double ty = 83.5;
+            double tz = wallZ + 7.0;
+            double sweepX = tx + Mth.sin(time * 0.022F + t * 1.57F) * 58.0;
+            double sweepZ = (wallZ - 95.0) + Mth.cos(time * 0.017F + t * 1.1F) * 62.0;
+            var pTop = projectIntoWorldDepth(tx, ty, tz, camX, camY, camZ, worldDepthFar);
+            var pBot = projectIntoWorldDepth(sweepX, 64.0, sweepZ, camX, camY, camZ, worldDepthFar);
+            if (clearsNearPlane(pTop.rx(), pTop.ry(), pTop.rz(), lookX, lookY, lookZ, 1.0F)
+                    && clearsNearPlane(pBot.rx(), pBot.ry(), pBot.rz(), lookX, lookY, lookZ, 2.0F)) {
+                cone(buf, pTop.rx(), pTop.ry(), pTop.rz(), pBot.rx(), pBot.ry(), pBot.rz(),
+                        rightX, rightZ, 1.2F, 16.5F, argb(0.26F * intensity, 0.94F, 0.96F, 1.0F));
+                emitted++;
+            }
+        }
+
+        // 2) Four Heavy MG Concrete Bastions firing rapid crisscrossing golden-orange tracer fans!
+        int[] mgOffsets = {-40, -14, 14, 40};
+        for (int b = 0; b < mgOffsets.length; b++) {
+            double mx = wallX + mgOffsets[b];
+            double my = 71.5;
+            double mz = wallZ - 8.5;
+            for (int ray = 0; ray < 3; ray++) {
+                float burst = ((time * 0.34F) + b * 0.27F + ray * 0.33F) % 1.0F;
+                double fanAngle = Mth.sin(time * 0.08F + b * 1.3F + ray * 2.1F) * 0.58;
+                double reach = 42.0 + ray * 34.0;
+                double ex = mx + Math.sin(fanAngle) * reach;
+                double ez = mz - Math.cos(fanAngle) * reach;
+                double ey = 64.5 + (ray == 0 ? 3.5 : 0.6);
+                float t0 = Math.max(0.0F, burst - 0.24F);
+                float t1 = Math.min(1.0F, burst);
+                double x0 = Mth.lerp(t0, mx, ex), y0 = Mth.lerp(t0, my, ey), z0 = Mth.lerp(t0, mz, ez);
+                double x1 = Mth.lerp(t1, mx, ex), y1 = Mth.lerp(t1, my, ey), z1 = Mth.lerp(t1, mz, ez);
+                var p0 = projectIntoWorldDepth(x0, y0, z0, camX, camY, camZ, worldDepthFar);
+                var p1 = projectIntoWorldDepth(x1, y1, z1, camX, camY, camZ, worldDepthFar);
+                if (clearsNearPlane(p0.rx(), p0.ry(), p0.rz(), lookX, lookY, lookZ, 0.8F)
+                        && clearsNearPlane(p1.rx(), p1.ry(), p1.rz(), lookX, lookY, lookZ, 0.8F)) {
+                    int tracerCol = ray == 0 ? argb(0.95F, 1.0F, 0.80F, 0.30F) : argb(0.90F, 1.0F, 0.48F, 0.16F);
+                    ribbon(buf, p0.rx(), p0.ry(), p0.rz(), p1.rx(), p1.ry(), p1.rz(), 0.42F, 0.38F, tracerCol);
+                    emitted++;
+                }
+            }
+            // Muzzle flash strobe on active bastion gunport
+            if (((int) (time * 1.4F + b * 3) & 3) == 0) {
+                var pm = projectIntoWorldDepth(mx, my, mz - 0.8, camX, camY, camZ, worldDepthFar);
+                if (clearsNearPlane(pm.rx(), pm.ry(), pm.rz(), lookX, lookY, lookZ, 2.0F)) {
+                    diamond(buf, pm.rx(), pm.ry(), pm.rz(), rightX, rightZ, 2.2F, 1.8F, argb(0.92F, 1.0F, 0.88F, 0.48F));
+                    emitted++;
+                }
+            }
+        }
+
+        // 3) Three Slow-Drifting Parachute Illumination Flares suspended over the kill-zone
+        for (int f = 0; f < 3; f++) {
+            float cycle = ((time * 0.0042F) + f * 0.333F) % 1.0F;
+            double fx = wallX + (f - 1) * 68.0 + Mth.sin(time * 0.015F + f) * 7.0;
+            double fy = 128.0 - cycle * 44.0;
+            double fz = (wallZ - 85.0) - f * 32.0;
+            var pf = projectIntoWorldDepth(fx, fy, fz, camX, camY, camZ, worldDepthFar);
+            if (clearsNearPlane(pf.rx(), pf.ry(), pf.rz(), lookX, lookY, lookZ, 12.0F)) {
+                float fade = Math.min(1.0F, Math.min(cycle * 8.0F, (1.0F - cycle) * 6.0F));
+                diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, 11.0F, 11.0F, argb(0.30F * fade, 1.0F, 0.90F, 0.62F));
+                diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, 2.8F, 2.8F, argb(0.98F * fade, 1.0F, 0.99F, 0.90F));
+                billboard(buf, pf.rx(), pf.ry() + 3.4F, pf.rz(), rightX, rightZ, 2.0F, 0.9F, argb(0.80F * fade, 0.86F, 0.88F, 0.90F));
+                emitted += 3;
+            }
+        }
+
+        // 4) Four Synchronized Artillery Barrage Blast Fireballs carving craters into MegaSiegeSimulation
+        for (int c = 0; c < MegaSiegeSimulation.CRATERS.length; c++) {
+            float shock = MegaSiegeSimulation.craterShockFactor(c, time);
+            if (shock <= 0.05F) continue;
+            double cx = MegaSiegeSimulation.CRATERS[c][0];
+            double cz = MegaSiegeSimulation.CRATERS[c][1];
+            double cy = 66.0 + (1.0F - shock) * 14.0;
+            var pc = projectIntoWorldDepth(cx, cy, cz, camX, camY, camZ, worldDepthFar);
+            float rad = (8.0F + 16.0F * (1.0F - shock)) * intensity;
+            if (clearsNearPlane(pc.rx(), pc.ry(), pc.rz(), lookX, lookY, lookZ, rad)) {
+                diamond(buf, pc.rx(), pc.ry(), pc.rz(), rightX, rightZ, rad, rad * 0.92F,
+                        argb(0.75F * shock, 1.0F, 0.42F, 0.10F));
+                diamond(buf, pc.rx(), pc.ry(), pc.rz(), rightX, rightZ, rad * 0.48F, rad * 0.48F,
+                        argb(0.95F * shock, 1.0F, 0.92F, 0.62F));
+                emitted += 2;
+            }
+        }
+
+        // 5) Low-Pass Supersonic Strike Jet carving a 180m Blazing Napalm Fire Wall across z = wallZ - 106!
+        float jCycle = (time * 0.009F) % 1.0F;
+        double napalmZ = wallZ - 106.0;
+        if (jCycle < 0.78F) {
+            float u = jCycle / 0.78F;
+            double jx = (wallX + 180.0) - u * 360.0;
+            double jy = 94.0 + Math.abs(u - 0.5) * 18.0;
+            var pj = projectIntoWorldDepth(jx, jy, napalmZ, camX, camY, camZ, worldDepthFar);
+            if (clearsNearPlane(pj.rx(), pj.ry(), pj.rz(), lookX, lookY, lookZ, 4.0F)) {
+                float faceSign = (-rightX) >= 0.0F ? 1.0F : -1.0F;
+                emitted += emitStrikeJetSilhouette(buf, pj.rx(), pj.ry(), pj.rz(), rightX * faceSign, rightZ * faceSign, 1.25F, 1.0F);
+            }
+            // Blazing napalm carpet wall trailing behind the jet across the advancing horde!
+            int fireCols = 14;
+            for (int fc = 0; fc < fireCols; fc++) {
+                float fPos = fc / (float) (fireCols - 1);
+                if (u < 0.16F + fPos * 0.52F) continue;
+                float age = Math.clamp((u - (0.16F + fPos * 0.52F)) * 2.2F, 0.0F, 1.0F);
+                float burn = Mth.sin(age * Mth.PI);
+                if (burn <= 0.04F) continue;
+                double fx = (wallX + 96.0) - fPos * 192.0;
+                double fy = 65.0 + burn * 9.5;
+                var pf = projectIntoWorldDepth(fx, fy, napalmZ + Mth.sin(fc * 1.7F) * 5.0, camX, camY, camZ, worldDepthFar);
+                float fh = (6.0F + 8.5F * burn) * intensity;
+                if (clearsNearPlane(pf.rx(), pf.ry(), pf.rz(), lookX, lookY, lookZ, fh)) {
+                    diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, 9.5F, fh,
+                            argb(0.72F * burn, 1.0F, 0.36F, 0.08F));
+                    diamond(buf, pf.rx(), pf.ry() - fh * 0.2F, pf.rz(), rightX, rightZ, 4.8F, fh * 0.52F,
+                            argb(0.92F * burn, 1.0F, 0.82F, 0.34F));
+                    emitted += 2;
+                }
+            }
+        }
+        return emitted;
     }
 
     /** Emit a recognizable 11-quad military attack gunship silhouette (fuselage, canopy, engine spine, tail boom, fin, tail rotor, stub wing, mast, spinning main rotor + blades, nav strobe). */
