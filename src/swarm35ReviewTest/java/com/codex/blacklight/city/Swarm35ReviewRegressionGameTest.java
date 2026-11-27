@@ -593,7 +593,7 @@ public final class Swarm35ReviewRegressionGameTest {
 
         try {
             data.theaters.put(false, army);
-            var front = army.register(frontId, at);
+            var front = army.registerLeaf(frontId, 0);
             h.assertTrue(army.mobilize(front, TheaterArmy.Grade.SECTION, 8) == 8, "Must mobilize section for theater casualty test");
             h.assertTrue(army.embody(front, unattended.getUUID()), "Must embody unattended soldier into TheaterArmy.field");
             int fallenBefore = army.fallen;
