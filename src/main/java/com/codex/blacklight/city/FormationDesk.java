@@ -45,6 +45,52 @@ public final class FormationDesk {
             }
             rows.add(new Hull(id,slots.get(j),state,hp,max,ammo,crew,body));
         }
+        // Attach live nearby support, scout, gunship & UAV assets so the battalion warboard shows all arms cleanly (max 12 hulls total).
+        if (authorized && rows.size() < 12) {
+            var seenBodies = new HashSet<UUID>();
+            for (var h : rows) if (h.body() != null) seenBodies.add(h.body());
+            var area = new net.minecraft.world.phys.AABB(p.box).inflate(128.0);
+            int extraSerial = Math.max(pack * 8 + slots.size(), 900);
+            for (var v : l.getEntitiesOfClass(MilitaryVehicle.class, area, v -> v.isAlive() && !seenBodies.contains(v.getUUID())
+                    && (v.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH) == p.watch)) {
+                Type extraType = null;
+                if (v.fieldEquipment() == com.codex.blacklight.military.vehicle.FieldEquipment.RECON_HUMVEE) extraType = Type.HUMVEE;
+                else if (v.emplacement()) extraType = Type.GUN;
+                else if ("truck".equals(v.chassisId())) extraType = Type.TRUCK;
+                if (extraType == null) continue;
+                seenBodies.add(v.getUUID());
+                rows.add(new Hull(extraSerial++, extraType, Station.FIELD, (int) Math.ceil(v.health()), (int) v.maxHealth(),
+                        Math.max(0, v.serviceStock()), v.getPassengers().size(), v.getUUID()));
+                if (rows.size() >= 12) break;
+            }
+            if (rows.size() < 12) {
+                for (var heli : l.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class, area,
+                        h -> h.isAlive() && !seenBodies.contains(h.getUUID()))) {
+                    seenBodies.add(heli.getUUID());
+                    rows.add(new Hull(extraSerial++, Type.HELI, Station.FIELD, (int) Math.ceil(heli.health()),
+                            (int) com.codex.blacklight.entity.BlackwatchHelicopter.MAX_HEALTH, -1, heli.getPassengers().size(), heli.getUUID()));
+                    if (rows.size() >= 12) break;
+                }
+            }
+            if (rows.size() < 12) {
+                for (var uav : l.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryUav.class, area,
+                        u -> u.isAlive() && !seenBodies.contains(u.getUUID()))) {
+                    seenBodies.add(uav.getUUID());
+                    rows.add(new Hull(extraSerial++, Type.RECON_UAV, Station.FIELD, (int) Math.ceil(uav.getHealth()),
+                            (int) Math.ceil(uav.getMaxHealth()), 0, 0, uav.getUUID()));
+                    if (rows.size() >= 12) break;
+                }
+            }
+            if (rows.size() < 12) {
+                for (var ucav : l.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryAttackUav.class, area,
+                        u -> u.isAlive() && !seenBodies.contains(u.getUUID()) && u.isLoiterMunition() == p.watch)) {
+                    seenBodies.add(ucav.getUUID());
+                    rows.add(new Hull(extraSerial++, Type.STRIKE_UAV, Station.FIELD, (int) Math.ceil(ucav.getHealth()),
+                            (int) Math.ceil(ucav.getMaxHealth()), ucav.ammo(), 0, ucav.getUUID()));
+                    if (rows.size() >= 12) break;
+                }
+            }
+        }
         int deployed=a.fronts.values().stream().mapToInt(front->front.reinforcements[b]).sum();
         int next=-1;
         if(authorized&&a.idleKit(b)){

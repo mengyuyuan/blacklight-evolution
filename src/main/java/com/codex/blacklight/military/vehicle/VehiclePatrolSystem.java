@@ -76,7 +76,7 @@ public final class VehiclePatrolSystem {
                 case PROTECT -> v.fieldEquipment()==FieldEquipment.MEDICAL && v.serviceStock()>0 || v.chassisId().equals("apc");
                 case AIR_WATCH->v.fieldEquipment()==FieldEquipment.AIR_DEFENCE&&v.serviceStock()>0;
                 case FIRE_SUPPORT->v.fieldEquipment()==FieldEquipment.HOWITZER&&v.serviceStock()>0;
-                case CLEAR,ESCORT,SCREEN -> !v.chassisId().equals("truck")&&!v.fieldEquipment().armed();
+                case CLEAR,ESCORT,SCREEN -> !v.chassisId().equals("truck")&&(!v.fieldEquipment().armed()||v.fieldEquipment()==FieldEquipment.RECON_HUMVEE);
                 default -> false;
             };
             if(!useful)continue;

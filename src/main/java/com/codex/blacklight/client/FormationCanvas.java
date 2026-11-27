@@ -20,7 +20,30 @@ public final class FormationCanvas {
     public record BranchEntry(int grade, int id, int size) {}
     public record TreeRow(int grade, int id, int size, int depth, boolean expandable, boolean expanded, boolean lastChild, int parentMask) {}
     public record StatusBadge(String langKey, int bgColor, int textColor) {}
+    public record InfantryBreakdown(int total, int active, int rifle, int carbine, int heavy, int grenadier, int atRto,
+                                    int activeDots, int reserveDots, int totalDots) {}
     private record Hit(int x, int y, int w, int h, Runnable select) {}
+
+    /** Pure battalion infantry 5-specialty breakdown conserving exact personnel totals and readiness dot counts. */
+    public static InfantryBreakdown computeInfantryBreakdown(int authorized, int ready, int deployed, boolean watch) {
+        int total = Math.max(0, authorized);
+        int active = ready >= 0 || deployed >= 0
+                ? Math.clamp(Math.max(0, ready) + Math.max(0, deployed), 0, Math.max(total, Math.max(0, ready) + Math.max(0, deployed)))
+                : total;
+        int base = Math.max(total, active);
+        int carbine = base * (watch ? 18 : 15) / 100;
+        int heavy = base * (watch ? 12 : 10) / 100;
+        int grenadier = base * 6 / 100;
+        int atRto = base * 4 / 100;
+        int rifle = Math.max(0, base - carbine - heavy - grenadier - atRto);
+        int totalDots = 24;
+        int activeDots = base <= 0 ? 0 : Math.clamp(Math.round((float) Math.max(0, deployed) * totalDots / base), 0, totalDots);
+        int readyDots = base <= 0 ? 0 : Math.clamp(Math.round((float) Math.max(0, ready) * totalDots / base), 0, totalDots - activeDots);
+        if (ready < 0 && deployed < 0 && base > 0) {
+            readyDots = totalDots;
+        }
+        return new InfantryBreakdown(base, active, rifle, carbine, heavy, grenadier, atRto, activeDots, readyDots, totalDots);
+    }
 
     private static final String[] GRADES = {"section", "platoon", "company", "battalion", "brigade", "division", "corps"};
     private static final int LINE = 0xff839485, DARK = 0xff263e35;
@@ -311,6 +334,12 @@ public final class FormationCanvas {
             case AA -> "M-SHORAD " + txt("hull_aa").getString();
             case SPG -> "M109A7 " + txt("hull_spg").getString();
             case AIR -> txt("hull_air").getString();
+            case TRUCK -> "FMTV 6x6 " + txt("hull_truck").getString();
+            case HUMVEE -> "M1151 HMMWV";
+            case GUN -> "M777 " + txt("hull_gun").getString();
+            case HELI -> "AH-64 " + txt("hull_heli").getString();
+            case RECON_UAV -> "RQ-7 " + txt("hull_recon_uav").getString();
+            case STRIKE_UAV -> "MQ-9 " + txt("hull_strike_uav").getString();
         };
     }
 
@@ -524,7 +553,82 @@ public final class FormationCanvas {
             }
             hits.add(new Hit(sx, sy, cell, ch, () -> vehicle = id));
         }
-        return yy + grid.rows() * grid.height() + 4;
+        int afterVehicles = yy + grid.rows() * grid.height() + 3;
+        afterVehicles = drawInfantryMatrix(g, f, style, padX, afterVehicles, innerW);
+        return drawAirspaceReconStrip(g, f, style, padX, afterVehicles, innerW);
+    }
+
+    /** Zone B: 5-specialty infantry squad manifest + live readiness dot-matrix card. */
+    private int drawInfantryMatrix(GuiGraphics g, Font f, ServiceStyle style, int x, int yy, int w) {
+        var b = computeInfantryBreakdown(establishment(), book.ready(), book.deployed(), post != null && post.watch());
+        int cardH = 38;
+        g.fill(x - 2, yy, x + w + 2, yy + cardH, 0xff162925);
+        g.renderOutline(x - 2, yy, w + 4, cardH, 0xff2f4a43);
+        g.fill(x - 2, yy, x + w + 2, yy + 11, 0xff1e3530);
+        clipped(g, f, txt("oob_infantry_zone", b.total()).getString(), x + 2, yy + 2, w - 4, style.accent);
+
+        // 5-specialty horizontal cells: Rifle / Carbine / Heavy MG / Grenadier-Eng / AT-RTO
+        String[] labels = {
+                txt("oob_role_rifle").getString(),
+                txt("oob_role_carbine").getString(),
+                txt("oob_role_heavy").getString(),
+                txt("oob_role_grenadier").getString(),
+                txt("oob_role_at_rto").getString()
+        };
+        int[] counts = {b.rifle(), b.carbine(), b.heavy(), b.grenadier(), b.atRto()};
+        int[] colors = {0xff78d89c, 0xff8dc8e6, 0xfff0b254, 0xffd698e0, 0xffeb7a6c};
+        int cellGap = 2;
+        int cellW = Math.max(22, (w - cellGap * 4) / 5);
+        int rowY = yy + 13;
+        for (int i = 0; i < 5; i++) {
+            int cx = x + i * (cellW + cellGap);
+            int cw = i == 4 ? Math.max(cellW, x + w - cx) : cellW;
+            g.fill(cx, rowY, cx + cw, rowY + 14, 0xff10201d);
+            g.fill(cx, rowY, cx + 2, rowY + 14, colors[i]);
+            clipped(g, f, labels[i] + " " + counts[i], cx + 4, rowY + 3, cw - 5, 0xffe2ede8);
+        }
+
+        // Squad readiness dot-matrix strip (24 tactical fire-team pips)
+        int dotY = yy + 30;
+        int step = Math.max(4, Math.min(8, (w - 4) / b.totalDots()));
+        for (int d = 0; d < b.totalDots(); d++) {
+            int dx = x + 2 + d * step;
+            if (dx + 3 > x + w) break;
+            int col = d < b.activeDots() ? 0xff42d96b
+                    : d < b.activeDots() + b.reserveDots() ? 0xff8ea89f : 0xff2b3e39;
+            g.fill(dx, dotY, dx + Math.max(2, step - 2), dotY + 4, col);
+        }
+        return yy + cardH + 3;
+    }
+
+    /** Zone C: Live Airspace, Support & Recon-Fire Network telemetry bar. */
+    private int drawAirspaceReconStrip(GuiGraphics g, Font f, ServiceStyle style, int x, int yy, int w) {
+        int reconUavs = 0, strikeUavs = 0, gunships = 0, humvees = 0;
+        for (var h : book.hulls()) {
+            if (h.state() == FormationBook.Station.LOST) continue;
+            if (h.kind() == FormationBook.Type.RECON_UAV) reconUavs++;
+            else if (h.kind() == FormationBook.Type.STRIKE_UAV) strikeUavs++;
+            else if (h.kind() == FormationBook.Type.HELI || h.kind() == FormationBook.Type.AIR) gunships++;
+            else if (h.kind() == FormationBook.Type.HUMVEE) humvees++;
+        }
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc != null && mc.level != null && mc.player != null) {
+            var box = mc.player.getBoundingBox().inflate(160.0);
+            reconUavs = Math.max(reconUavs, mc.level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryUav.class, box, e -> e.isAlive()).size());
+            strikeUavs = Math.max(strikeUavs, mc.level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryAttackUav.class, box, e -> e.isAlive()).size());
+            gunships = Math.max(gunships, mc.level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class, box, e -> e.isAlive()).size());
+            humvees = Math.max(humvees, mc.level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryVehicle.class, box,
+                    v -> v.isAlive() && v.fieldEquipment() == com.codex.blacklight.military.vehicle.FieldEquipment.RECON_HUMVEE).size());
+        }
+        boolean netOnline = reconUavs + strikeUavs + humvees > 0;
+        int stripH = 14;
+        g.fill(x - 2, yy, x + w + 2, yy + stripH, 0xff142522);
+        g.renderOutline(x - 2, yy, w + 4, stripH, netOnline ? 0xff469476 : 0xff2f4a43);
+        g.fill(x, yy + 4, x + 5, yy + 9, netOnline ? 0xff42d96b : 0xff6e7f7a);
+        String line = txt("oob_air_recon_strip", humvees, reconUavs, strikeUavs, gunships,
+                txt(netOnline ? "oob_recon_online" : "oob_recon_standby").getString()).getString();
+        clipped(g, f, line, x + 8, yy + 3, w - 10, netOnline ? 0xffd7f5e5 : 0xff9eb2ab);
+        return yy + stripH + 4;
     }
 
     static int hullColor(FormationBook.Hull h) {

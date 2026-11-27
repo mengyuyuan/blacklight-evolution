@@ -28,6 +28,8 @@ public final class EncounterEntities {
     // Use the legacy type here so the spawn-egg lookup for blacklight_hunter retains its original egg.
     public static final DeferredHolder<Item,Item> LEGACY_BRAWLER_EGG=legacyEgg("brawler",LEGACY_BRAWLER,0x381e22,0x9c7161);
     public static final DeferredHolder<EntityType<?>,EntityType<MilitaryUav>> UAV=ENTITIES.register("recon_uav",()->EntityType.Builder.<MilitaryUav>of(MilitaryUav::new,MobCategory.MONSTER).sized(1.95F,1.76F).clientTrackingRange(14).updateInterval(1).build("recon_uav"));
+    public static final DeferredHolder<EntityType<?>,EntityType<MilitaryAttackUav>> STRIKE_UAV=ENTITIES.register("strike_uav",()->EntityType.Builder.<MilitaryAttackUav>of((t,l)->new MilitaryAttackUav(t,l,MilitaryAttackUav.Mode.STRIKE_UCAV),MobCategory.MONSTER).sized(2.6F,1.15F).clientTrackingRange(16).updateInterval(1).build("strike_uav"));
+    public static final DeferredHolder<EntityType<?>,EntityType<MilitaryAttackUav>> LOITER_UAV=ENTITIES.register("loiter_uav",()->EntityType.Builder.<MilitaryAttackUav>of((t,l)->new MilitaryAttackUav(t,l,MilitaryAttackUav.Mode.LOITER_MUNITION),MobCategory.MONSTER).sized(1.45F,0.75F).clientTrackingRange(16).updateInterval(1).build("loiter_uav"));
     public static final DeferredHolder<EntityType<?>,EntityType<EncounterProjectile>> PROJECTILE=ENTITIES.register("encounter_projectile",()->EntityType.Builder.<EncounterProjectile>of(EncounterProjectile::new,MobCategory.MISC).sized(.3F,.3F).clientTrackingRange(12).updateInterval(1).build("encounter_projectile"));
     public static final DeferredHolder<EntityType<?>,EntityType<GreeneSpider>> GREENE_SPIDER = ENTITIES.register("greene_spider",
             () -> EntityType.Builder.<GreeneSpider>of(GreeneSpider::new, MobCategory.MISC)
@@ -41,6 +43,8 @@ public final class EncounterEntities {
     public static final DeferredHolder<EntityType<?>,EntityType<GoddessCommandProjectile>> GODDESS_COMMAND_PROJECTILE=ENTITIES.register("goddess_command_projectile",()->EntityType.Builder.<GoddessCommandProjectile>of(GoddessCommandProjectile::new,MobCategory.MISC).sized(1.0F,1.0F).clientTrackingRange(12).updateInterval(1).build("goddess_command_projectile"));
     public static final DeferredHolder<EntityType<?>,EntityType<GreeneSegmentCorpse>> GREENE_SEGMENT_CORPSE=ENTITIES.register("greene_segment_corpse",()->EntityType.Builder.<GreeneSegmentCorpse>of(GreeneSegmentCorpse::new,MobCategory.MISC).sized(.1F,.1F).clientTrackingRange(16).updateInterval(1).build("greene_segment_corpse"));
     public static final DeferredHolder<Item,Item> UAV_EGG=ITEMS.register("recon_uav_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(UAV,0x293638,0xd73333,new Item.Properties()));
+    public static final DeferredHolder<Item,Item> STRIKE_UAV_EGG=ITEMS.register("strike_uav_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(STRIKE_UAV,0x495b5c,0xe5a43b,new Item.Properties()));
+    public static final DeferredHolder<Item,Item> LOITER_UAV_EGG=ITEMS.register("loiter_uav_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(LOITER_UAV,0x21282d,0xd6322c,new Item.Properties()));
     public static final DeferredHolder<Item,Item> COMMON_EGG=legacyEgg("common_infected",ModEntities.COMMON_INFECTED,0x655951,0x792323);
     public static final DeferredHolder<Item,Item> HOST_EGG=legacyEgg("infected_host",ModEntities.INFECTED_HOST,0x4d5243,0x9c3025);
     public static final DeferredHolder<Item,Item> STALKER_EGG=legacyEgg("blacklight_stalker",ModEntities.BLACKLIGHT_STALKER,0x382522,0xad3d2a);
@@ -69,6 +73,8 @@ public final class EncounterEntities {
     private static final DeferredHolder<CreativeModeTab,CreativeModeTab> TAB=TABS.register("encounters",()->CreativeModeTab.builder().title(net.minecraft.network.chat.Component.translatable("itemGroup.blacklight.encounters")).icon(()->new ItemStack(EGGS.get(0).get())).displayItems((p,o)->allSpawnEggs().forEach(o::accept)).build());
     public static void register(IEventBus bus){ENTITIES.register(bus);ITEMS.register(bus);TABS.register(bus);bus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent event)->{
         CREATURES.forEach((kind,type)->event.put(type.get(),EncounterMob.attributes(kind).build()));event.put(UAV.get(),MilitaryUav.attributes().build());
+        event.put(STRIKE_UAV.get(),MilitaryAttackUav.attributes(MilitaryAttackUav.Mode.STRIKE_UCAV).build());
+        event.put(LOITER_UAV.get(),MilitaryAttackUav.attributes(MilitaryAttackUav.Mode.LOITER_MUNITION).build());
         event.put(GREENE_HOST.get(),Mob.createMobAttributes().build());
         event.put(LEGACY_BRAWLER.get(),BlacklightHunter.attributes().build());
     });}

@@ -37,10 +37,15 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
         boolean local=mc.player!=null&&mc.player.getVehicle()==entity&&mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson();
         var model=base;
         if(!local&&entity.fieldEquipment().armed()){
-            boolean radar=entity.fieldEquipment()==com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE;
-            if(entity.chassisId().equals(radar?"apc":"tank")){
-                String shell=radar?(entity.emplacement()?"flak_post":"air_defence"):(entity.emplacement()?"field_gun":"howitzer");
-                model=exteriors.computeIfAbsent(shell,MilitaryVehicleModel::new);
+            var equip=entity.fieldEquipment();
+            if(equip==com.codex.blacklight.military.vehicle.FieldEquipment.RECON_HUMVEE&&entity.chassisId().equals("apc")){
+                model=exteriors.computeIfAbsent("humvee",MilitaryVehicleModel::new);
+            }else{
+                boolean radar=equip==com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE;
+                if(entity.chassisId().equals(radar?"apc":"tank")){
+                    String shell=radar?(entity.emplacement()?"flak_post":"air_defence"):(entity.emplacement()?"field_gun":"howitzer");
+                    model=exteriors.computeIfAbsent(shell,MilitaryVehicleModel::new);
+                }
             }
         }
         if("truck".equals(entity.chassisId())){

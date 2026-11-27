@@ -254,7 +254,7 @@ final class TacticalHudLayoutTest {
 
         assertEquals("hull_tag_standby", standby.langKey());
         assertEquals("hull_tag_live", live.langKey());
-        assertEquals("hull_tag_dmg", dmg.langKey());
+        assertEquals("hull_tag_dmg_medium", dmg.langKey());
         assertEquals("hull_tag_lost", lost.langKey(), "Server-truth destroyed hull (Station.LOST, hp=-1) must show LOST badge, never STBY");
         assertEquals("hull_tag_lost", lostZeroHp.langKey());
         assertEquals("hull_tag_standby", FormationCanvas.vehicleStatusBadge(null).langKey());

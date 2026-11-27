@@ -25,7 +25,7 @@ public final class VehicleRegistry {
     private static final DeferredRegister<CreativeModeTab> TABS=DeferredRegister.create(Registries.CREATIVE_MODE_TAB,"blacklight");
     private static final Map<String,Supplier<? extends Item>> ALL=new LinkedHashMap<>();
     static {
-        for(var faction:MilitaryFaction.values())for(String chassis:new String[]{"truck","apc","tank","air_defence","howitzer","field_gun","flak_post"}) {
+        for(var faction:MilitaryFaction.values())for(String chassis:new String[]{"truck","apc","tank","air_defence","howitzer","field_gun","flak_post","humvee"}) {
             String id=faction.id()+"_"+chassis+"_chassis";
             ALL.put(id,ITEMS.register(id,()->new ChassisItem(new Item.Properties().stacksTo(1),faction,chassis)));
         }
@@ -63,6 +63,7 @@ public final class VehicleRegistry {
             case "howitzer"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_SPG.get():ModEntities.WATCH_SPG.get();
             case "field_gun"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_FIELD_GUN.get():ModEntities.WATCH_FIELD_GUN.get();
             case "flak_post"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_FLAK.get():ModEntities.WATCH_FLAK.get();
+            case "humvee"->faction==MilitaryFaction.MILITARY?ModEntities.MILITARY_HUMVEE.get():ModEntities.WATCH_HUMVEE.get();
             default->throw new IllegalArgumentException("Unknown chassis");
         };
     }

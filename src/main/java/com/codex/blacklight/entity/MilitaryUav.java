@@ -22,7 +22,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     private static final EntityDataAccessor<Integer> SIGNAL=SynchedEntityData.defineId(MilitaryUav.class,EntityDataSerializers.INT);
     private final com.codex.blacklight.military.UavRecon recon=new com.codex.blacklight.military.UavRecon();
     private final AnimatableInstanceCache cache=GeckoLibUtil.createInstanceCache(this);
-    private Vec3 home,reconPoint;private UUID owner,scanTarget,reconAnchor;private boolean atReconPoint;private int battery=6000,nextReconPoint;
+    private Vec3 home,reconPoint;private UUID owner,scanTarget,reconAnchor;private boolean atReconPoint;private int battery=6000,nextReconPoint;private long lastSurveyTick=Long.MIN_VALUE;
     public MilitaryUav(EntityType<? extends MilitaryUav> type,Level level){super(type,level);setNoGravity(true);xpReward=8;}
     public static AttributeSupplier.Builder attributes(){return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,35).add(Attributes.MOVEMENT_SPEED,.3).add(Attributes.FOLLOW_RANGE,24).add(Attributes.KNOCKBACK_RESISTANCE,.2);}
     @Override protected void defineSynchedData(SynchedEntityData.Builder b){super.defineSynchedData(b);b.define(SCAN,0);b.define(TARGET,-1);b.define(SIGNAL,0);}
@@ -80,7 +80,15 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         syncRecon();
         if(event==com.codex.blacklight.military.UavRecon.Event.DETECTED){
             report(target);
-            if(target!=null)com.codex.blacklight.military.ReconFireNet.publish(level,target,true,getUUID(),90);
+            if(target!=null){
+                com.codex.blacklight.military.ReconFireNet.publish(level,target,true,getUUID(),90);
+                long now=level.getGameTime();
+                if(now-lastSurveyTick>=200L&&com.codex.blacklight.city.CityTravel.isCity(level.dimension())){
+                    lastSurveyTick=now;
+                    var origin=home==null?blockPosition():net.minecraft.core.BlockPos.containing(home);
+                    com.codex.blacklight.city.UrbanSurvey.reportRecon(level,origin,target.blockPosition(),1,true);
+                }
+            }
         }
         if(event==com.codex.blacklight.military.UavRecon.Event.REQUEST_SUPPORT){
             if(target!=null)com.codex.blacklight.military.ReconFireNet.publish(level,target,true,getUUID(),95);

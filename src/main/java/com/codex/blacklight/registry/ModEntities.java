@@ -124,6 +124,13 @@ public final class ModEntities {
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_AA=special("military_air_defence",false,true),
             WATCH_AA=special("blackwatch_air_defence",true,true),MILITARY_SPG=special("military_howitzer",false,false),WATCH_SPG=special("blackwatch_howitzer",true,false);
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_FIELD_GUN=special("military_field_gun",false,false),WATCH_FIELD_GUN=special("blackwatch_field_gun",true,false),MILITARY_FLAK=special("military_flak_post",false,true),WATCH_FLAK=special("blackwatch_flak_post",true,true);
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> MILITARY_HUMVEE=humvee("military_humvee",false),WATCH_HUMVEE=humvee("blackwatch_humvee",true);
+    private static DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> humvee(String id,boolean watch){
+        return ENTITIES.register(id,()->EntityType.Builder.<com.codex.blacklight.entity.MilitaryVehicle>of((t,l)->
+                new com.codex.blacklight.entity.MilitaryVehicle(t,l,"apc",watch?com.codex.blacklight.military.MilitaryFaction.BLACKWATCH:
+                        com.codex.blacklight.military.MilitaryFaction.MILITARY,com.codex.blacklight.military.vehicle.FieldEquipment.RECON_HUMVEE),MobCategory.MISC)
+                .sized(2.4F,2.35F).clientTrackingRange(16).updateInterval(1).build(id));
+    }
     private static DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.MilitaryVehicle>> special(String id,boolean watch,boolean air){
         return ENTITIES.register(id,()->EntityType.Builder.<com.codex.blacklight.entity.MilitaryVehicle>of((t,l)->
                 new com.codex.blacklight.entity.MilitaryVehicle(t,l,air?"apc":"tank",watch?com.codex.blacklight.military.MilitaryFaction.BLACKWATCH:

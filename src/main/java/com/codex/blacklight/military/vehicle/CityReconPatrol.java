@@ -20,16 +20,24 @@ final class CityReconPatrol {
             boolean assigned=(fleet.mission()==VehicleFleet.Mission.MOVE||fleet.mission()==VehicleFleet.Mission.CLEAR_AREA)
                     &&fleet.target()!=null&&to.distToCenterSqr(fleet.target().x(),fleet.target().y(),fleet.target().z())<2;
             if(assigned&&now<=tag.getLong(UNTIL)&&fleet.status()!=VehicleFleet.Status.BLOCKED){
+                boolean humvee=lead.fieldEquipment()==FieldEquipment.RECON_HUMVEE;
+                if(humvee&&(now%40L)==0L){
+                    boolean watch=lead.faction()==MilitaryFaction.BLACKWATCH;
+                    level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,lead.getBoundingBox().inflate(40),
+                            t->t.isAlive()&&com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(t))
+                            .stream().min(Comparator.comparingDouble(lead::distanceToSqr))
+                            .ifPresent(contact->com.codex.blacklight.military.ReconFireNet.publish(level,contact,watch,lead.getUUID(),84));
+                }
                 if(to.closerToCenterThan(lead.position(),8)&&from.distSqr(lead.blockPosition())>=12*12
                         && Math.floorDiv(to.getX(),256)==Math.floorDiv(lead.getBlockX(),256)&&Math.floorDiv(to.getZ(),256)==Math.floorDiv(lead.getBlockZ(),256)){
-                    int arrived=1;
+                    int arrived=humvee?2:1;
                     if(tag.hasUUID(WING)&&level.getEntity(tag.getUUID(WING)) instanceof MilitaryVehicle wing&&wing.distanceToSqr(lead)<24*24
                             &&VehiclePatrolSystem.eligible(level,wing)&&VehicleFleetSavedData.get(level).vehicleFleet(wing.getUUID())
                             .filter(f->f.automaticPatrol()&&!f.supplyReturn()&&f.mission()==VehicleFleet.Mission.MOVE).isPresent())arrived++;
                     UrbanSurvey.reportRecon(level,from,lead.blockPosition(),arrived,lead.faction()==MilitaryFaction.BLACKWATCH);
                 }else return true;
             }
-            tag.remove(GOAL);tag.remove(WING);tag.putLong(NEXT,now+400);
+            tag.remove(GOAL);tag.remove(WING);tag.putLong(NEXT,now+(lead.fieldEquipment()==FieldEquipment.RECON_HUMVEE?260:400));
             if(assigned)VehicleFleetSystem.automaticMission(level,fleet.id(),"GUARD",lead.blockPosition());
             return assigned;
         }

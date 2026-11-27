@@ -17,7 +17,7 @@ import net.minecraft.world.item.Items;
 
 /** Removable service equipment. Each successful job spends one item from this chassis. */
 public enum FieldEquipment {
-    NONE, KITCHEN, MEDICAL, WORKSHOP, AIR_DEFENCE, HOWITZER;
+    NONE, KITCHEN, MEDICAL, WORKSHOP, AIR_DEFENCE, HOWITZER, RECON_HUMVEE;
     public static final int CAPACITY = 16;
     public String id() { return name().toLowerCase(Locale.ROOT); }
     public static FieldEquipment from(int n) { return n>=0&&n<values().length?values()[n]:NONE; }
@@ -26,7 +26,7 @@ public enum FieldEquipment {
             case KITCHEN -> Items.BREAD;
             case MEDICAL -> Items.HONEY_BOTTLE;
             case WORKSHOP -> VehicleRegistry.item("vehicle_repair_parts");
-            case AIR_DEFENCE -> VehicleRegistry.item("autocannon_round");
+            case AIR_DEFENCE, RECON_HUMVEE -> VehicleRegistry.item("autocannon_round");
             case HOWITZER -> VehicleRegistry.item("tank_he_shell");
             case NONE -> Items.AIR;
         };
@@ -48,15 +48,15 @@ public enum FieldEquipment {
             case WORKSHOP -> level.getEntitiesOfClass(MilitaryVehicle.class,area,v->v!=vehicle&&v.health()>0
                             &&v.faction()==vehicle.faction()&&v.health()<v.maxHealth()&&v.driveLoad()==0&&!v.controlLocked())
                     .stream().min(Comparator.comparingDouble(vehicle::distanceToSqr)).map(v->v.repair(20)>0).orElse(false);
-            case AIR_DEFENCE,HOWITZER,NONE -> false;
+            case AIR_DEFENCE,HOWITZER,RECON_HUMVEE,NONE -> false;
         };
     }
-    public boolean armed(){return this==AIR_DEFENCE||this==HOWITZER;}
+    public boolean armed(){return this==AIR_DEFENCE||this==HOWITZER||this==RECON_HUMVEE;}
     public boolean supports(String weapon){
-        return switch(this){case AIR_DEFENCE->"autocannon".equals(weapon);case HOWITZER->"tank_he".equals(weapon);default->true;};
+        return switch(this){case AIR_DEFENCE,RECON_HUMVEE->"autocannon".equals(weapon);case HOWITZER->"tank_he".equals(weapon);default->true;};
     }
     public boolean accepts(LivingEntity target){
-        if(!armed())return true;
+        if(!armed()||this==RECON_HUMVEE)return true;
         boolean flying=target instanceof com.codex.blacklight.entity.EncounterMob e&&e.kind().flying
                 ||target instanceof net.minecraft.world.entity.FlyingMob||target instanceof net.minecraft.world.entity.animal.FlyingAnimal
                 ||target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;

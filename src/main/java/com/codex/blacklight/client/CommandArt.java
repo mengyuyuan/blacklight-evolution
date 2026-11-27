@@ -32,11 +32,23 @@ enum CommandArt {
         return of(node.mind());
     }
     static void vehicle(GuiGraphics g,FormationBook.Type kind,int x,int y,int width,int ink){
-        if(kind!=FormationBook.Type.AIR){chassis(g,switch(kind){case TANK->1;case AA->3;case SPG->4;default->0;},x,y,width,ink);return;}
-        sprite(g,x,y,width,width/2,kind.ordinal()%4*64,96+kind.ordinal()/4*32,64,32,ink);
+        switch(kind){
+            case APC -> chassis(g,0,x,y,width,ink);
+            case TANK -> chassis(g,1,x,y,width,ink);
+            case AA -> chassis(g,3,x,y,width,ink);
+            case SPG -> chassis(g,4,x,y,width,ink);
+            case TRUCK -> support(g,0,x,y,width,ink);
+            case HUMVEE -> support(g,1,x,y,width,ink);
+            case GUN -> support(g,2,x,y,width,ink);
+            case AIR, HELI -> support(g,3,x,y,width,ink);
+            case RECON_UAV -> support(g,4,x,y,width,ink);
+            case STRIKE_UAV -> support(g,5,x,y,width,ink);
+        }
     }
     private static final ResourceLocation CHASSIS=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/chassis_profiles.png");
+    private static final ResourceLocation SUPPORT=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/support_profiles.png");
     static void chassis(GuiGraphics g,int index,int x,int y,int width,int ink){g.setColor((ink>>16&255)/255f,(ink>>8&255)/255f,(ink&255)/255f,1);g.blit(CHASSIS,x,y,width,width/2,0f,index*128f,256,128,256,640);g.setColor(1,1,1,1);}
+    static void support(GuiGraphics g,int index,int x,int y,int width,int ink){g.setColor((ink>>16&255)/255f,(ink>>8&255)/255f,(ink&255)/255f,1);g.blit(SUPPORT,x,y,width,width/2,0f,index*128f,256,128,256,768);g.setColor(1,1,1,1);}
     private static void sprite(GuiGraphics g,int x,int y,int w,int h,int u,int v,int sw,int sh,int ink){
         g.setColor(((ink>>16)&255)/255f,((ink>>8)&255)/255f,(ink&255)/255f,1);
         g.blit(ATLAS_TEXTURE,x,y,w,h,(float)u,(float)v,sw,sh,256,160);

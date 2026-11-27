@@ -9,7 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 /** A single selected battalion. A paper slot conveys no intelligence about the actual vehicle. */
 public record FormationBook(UUID post,int battalion,Kit kit,List<Hull> hulls,int ready,int deployed,
                             int nextKit,int exchanged) implements CustomPacketPayload {
-    public enum Type { APC,TANK,AA,SPG,AIR }
+    public enum Type { APC,TANK,AA,SPG,AIR,TRUCK,HUMVEE,GUN,HELI,RECON_UAV,STRIKE_UAV }
     public enum Station { PAPER,DEPOT,ASSIGNED,FIELD,PARKED,UNKNOWN,LOST }
     public enum Kit {
         ARMOR(Type.TANK,Type.TANK,Type.TANK,Type.TANK,Type.APC,Type.APC),
@@ -27,7 +27,7 @@ public record FormationBook(UUID post,int battalion,Kit kit,List<Hull> hulls,int
             o.writeVarInt(h.rounds);o.writeVarInt(h.crew);o.writeNullable(h.body,(buf,id)->buf.writeUUID(id));});
         b.writeVarInt(p.ready);b.writeVarInt(p.deployed);b.writeByte(p.nextKit);b.writeVarInt(p.exchanged);
     },b->new FormationBook(b.readUUID(),b.readVarInt(),b.readEnum(Kit.class),
-            b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,8),o->new Hull(o.readVarInt(),o.readEnum(Type.class),o.readEnum(Station.class),
+            b.readCollection(FriendlyByteBuf.limitValue(ArrayList::new,16),o->new Hull(o.readVarInt(),o.readEnum(Type.class),o.readEnum(Station.class),
                     o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readVarInt(),o.readNullable(buf->buf.readUUID()))),b.readVarInt(),b.readVarInt(),b.readByte(),b.readVarInt()));
     @Override public CustomPacketPayload.Type<? extends CustomPacketPayload> type(){return TYPE;}
 

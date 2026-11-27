@@ -21261,6 +21261,1203 @@
           ]
         }
       }
+    },
+    "humvee": {
+      "dimensions": [
+        2.4,
+        4.75,
+        2.35
+      ],
+      "referenceStatus": {
+        "status": "Original R10 armored scout utility vehicle with 360-degree roof gun shield",
+        "confirmed": "Wide low-slung 4x4 armored scout jeep with raked split windshield, fastback cargo hatch, and roof M2 heavy machine gun."
+      },
+      "bones": [
+        {
+          "name": "root",
+          "parent": null,
+          "pivot": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "pivotBlocks": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "body",
+          "parent": "root",
+          "pivot": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "pivotBlocks": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "left_wheel_1",
+          "parent": "body",
+          "pivot": [
+            -15.5,
+            6.5,
+            22.0
+          ],
+          "pivotBlocks": [
+            -0.96875,
+            0.40625,
+            1.375
+          ]
+        },
+        {
+          "name": "left_wheel_2",
+          "parent": "body",
+          "pivot": [
+            -15.5,
+            6.5,
+            -21.0
+          ],
+          "pivotBlocks": [
+            -0.96875,
+            0.40625,
+            -1.3125
+          ]
+        },
+        {
+          "name": "right_wheel_1",
+          "parent": "body",
+          "pivot": [
+            15.5,
+            6.5,
+            22.0
+          ],
+          "pivotBlocks": [
+            0.96875,
+            0.40625,
+            1.375
+          ]
+        },
+        {
+          "name": "right_wheel_2",
+          "parent": "body",
+          "pivot": [
+            15.5,
+            6.5,
+            -21.0
+          ],
+          "pivotBlocks": [
+            0.96875,
+            0.40625,
+            -1.3125
+          ]
+        },
+        {
+          "name": "turret_yaw",
+          "parent": "body",
+          "pivot": [
+            0.0,
+            30.0,
+            -2.0
+          ],
+          "pivotBlocks": [
+            0.0,
+            1.875,
+            -0.125
+          ]
+        },
+        {
+          "name": "gun_pitch",
+          "parent": "turret_yaw",
+          "pivot": [
+            0.0,
+            6.0,
+            2.0
+          ],
+          "pivotBlocks": [
+            0.0,
+            0.375,
+            0.125
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "name": "underbody_frame",
+          "parent": "body",
+          "box": [
+            -13.0,
+            6.0,
+            -34.0,
+            26.0,
+            5.0,
+            68.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "lower_hull",
+          "parent": "body",
+          "box": [
+            -17.5,
+            10.5,
+            -35.0,
+            35.0,
+            8.5,
+            70.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "rocker_left",
+          "parent": "body",
+          "box": [
+            -18.5,
+            9.5,
+            -13.0,
+            2.0,
+            5.0,
+            27.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "rocker_right",
+          "parent": "body",
+          "box": [
+            16.5,
+            9.5,
+            -13.0,
+            2.0,
+            5.0,
+            27.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "hood_main",
+          "parent": "body",
+          "box": [
+            -16.5,
+            17.5,
+            14.0,
+            33.0,
+            5.5,
+            22.0
+          ],
+          "uv": [
+            1224,
+            135
+          ],
+          "material": "armor",
+          "weaponOverhang": false
+        },
+        {
+          "name": "hood_louver",
+          "parent": "body",
+          "box": [
+            -8.0,
+            22.5,
+            20.0,
+            16.0,
+            1.2,
+            10.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "grille_panel",
+          "parent": "body",
+          "box": [
+            -15.5,
+            13.0,
+            35.5,
+            31.0,
+            9.0,
+            2.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "brush_guard",
+          "parent": "body",
+          "box": [
+            -18.0,
+            11.5,
+            37.0,
+            36.0,
+            8.0,
+            2.2
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "front_bumper",
+          "parent": "body",
+          "box": [
+            -18.5,
+            9.5,
+            36.0,
+            37.0,
+            3.5,
+            4.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "headlight_left",
+          "parent": "body",
+          "box": [
+            -14.0,
+            16.5,
+            36.8,
+            3.5,
+            3.0,
+            1.2
+          ],
+          "uv": [
+            988,
+            621
+          ],
+          "material": "lamp",
+          "weaponOverhang": false
+        },
+        {
+          "name": "headlight_right",
+          "parent": "body",
+          "box": [
+            10.5,
+            16.5,
+            36.8,
+            3.5,
+            3.0,
+            1.2
+          ],
+          "uv": [
+            988,
+            621
+          ],
+          "material": "lamp",
+          "weaponOverhang": false
+        },
+        {
+          "name": "fender_fl",
+          "parent": "body",
+          "box": [
+            -18.8,
+            13.0,
+            13.0,
+            3.0,
+            5.0,
+            18.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "fender_fr",
+          "parent": "body",
+          "box": [
+            15.8,
+            13.0,
+            13.0,
+            3.0,
+            5.0,
+            18.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "fender_rl",
+          "parent": "body",
+          "box": [
+            -18.8,
+            13.0,
+            -30.0,
+            3.0,
+            5.0,
+            18.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "fender_rr",
+          "parent": "body",
+          "box": [
+            15.8,
+            13.0,
+            -30.0,
+            3.0,
+            5.0,
+            18.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "cabin_core",
+          "parent": "body",
+          "box": [
+            -16.5,
+            18.5,
+            -18.0,
+            33.0,
+            11.5,
+            31.0
+          ],
+          "uv": [
+            1224,
+            135
+          ],
+          "material": "armor",
+          "weaponOverhang": false
+        },
+        {
+          "name": "cabin_roof",
+          "parent": "body",
+          "box": [
+            -15.5,
+            29.0,
+            -17.0,
+            31.0,
+            2.0,
+            27.0
+          ],
+          "uv": [
+            1402,
+            545
+          ],
+          "material": "armor_light",
+          "weaponOverhang": false
+        },
+        {
+          "name": "windshield_frame",
+          "parent": "body",
+          "box": [
+            -15.5,
+            21.5,
+            11.5,
+            31.0,
+            8.5,
+            2.5
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false,
+          "rotation": [
+            -18.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "windshield_glass_l",
+          "parent": "body",
+          "box": [
+            -13.5,
+            22.8,
+            12.6,
+            12.0,
+            5.8,
+            1.0
+          ],
+          "uv": [
+            339,
+            641
+          ],
+          "material": "glass",
+          "weaponOverhang": false,
+          "rotation": [
+            -18.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "windshield_glass_r",
+          "parent": "body",
+          "box": [
+            1.5,
+            22.8,
+            12.6,
+            12.0,
+            5.8,
+            1.0
+          ],
+          "uv": [
+            339,
+            641
+          ],
+          "material": "glass",
+          "weaponOverhang": false,
+          "rotation": [
+            -18.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "side_glass_fl",
+          "parent": "body",
+          "box": [
+            -17.0,
+            22.0,
+            0.5,
+            1.2,
+            5.5,
+            9.5
+          ],
+          "uv": [
+            339,
+            641
+          ],
+          "material": "glass",
+          "weaponOverhang": false
+        },
+        {
+          "name": "side_glass_fr",
+          "parent": "body",
+          "box": [
+            15.8,
+            22.0,
+            0.5,
+            1.2,
+            5.5,
+            9.5
+          ],
+          "uv": [
+            339,
+            641
+          ],
+          "material": "glass",
+          "weaponOverhang": false
+        },
+        {
+          "name": "side_glass_rl",
+          "parent": "body",
+          "box": [
+            -17.0,
+            22.0,
+            -13.0,
+            1.2,
+            5.5,
+            10.5
+          ],
+          "uv": [
+            339,
+            641
+          ],
+          "material": "glass",
+          "weaponOverhang": false
+        },
+        {
+          "name": "side_glass_rr",
+          "parent": "body",
+          "box": [
+            15.8,
+            22.0,
+            -13.0,
+            1.2,
+            5.5,
+            10.5
+          ],
+          "uv": [
+            339,
+            641
+          ],
+          "material": "glass",
+          "weaponOverhang": false
+        },
+        {
+          "name": "fastback_hatch",
+          "parent": "body",
+          "box": [
+            -15.0,
+            19.0,
+            -34.5,
+            30.0,
+            9.5,
+            17.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false,
+          "rotation": [
+            24.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "rear_bumper",
+          "parent": "body",
+          "box": [
+            -18.0,
+            10.0,
+            -37.5,
+            36.0,
+            4.0,
+            3.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "taillight_left",
+          "parent": "body",
+          "box": [
+            -15.5,
+            15.0,
+            -36.5,
+            3.2,
+            2.5,
+            1.2
+          ],
+          "uv": [
+            1718,
+            621
+          ],
+          "material": "tail_lamp",
+          "weaponOverhang": false
+        },
+        {
+          "name": "taillight_right",
+          "parent": "body",
+          "box": [
+            12.3,
+            15.0,
+            -36.5,
+            3.2,
+            2.5,
+            1.2
+          ],
+          "uv": [
+            1718,
+            621
+          ],
+          "material": "tail_lamp",
+          "weaponOverhang": false
+        },
+        {
+          "name": "radio_base",
+          "parent": "body",
+          "box": [
+            -14.0,
+            22.0,
+            -32.0,
+            2.5,
+            4.0,
+            2.5
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "radio_whip",
+          "parent": "body",
+          "box": [
+            -13.2,
+            26.0,
+            -31.2,
+            0.9,
+            18.0,
+            0.9
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "tire_fl",
+          "parent": "left_wheel_1",
+          "box": [
+            -3.0,
+            -6.5,
+            -6.5,
+            5.5,
+            13.0,
+            13.0
+          ],
+          "uv": [
+            776,
+            135
+          ],
+          "material": "rubber",
+          "weaponOverhang": false
+        },
+        {
+          "name": "hub_fl",
+          "parent": "left_wheel_1",
+          "box": [
+            -3.3,
+            -3.5,
+            -3.5,
+            1.0,
+            7.0,
+            7.0
+          ],
+          "uv": [
+            871,
+            567
+          ],
+          "material": "hub",
+          "weaponOverhang": false
+        },
+        {
+          "name": "tire_rl",
+          "parent": "left_wheel_2",
+          "box": [
+            -3.0,
+            -6.5,
+            -6.5,
+            5.5,
+            13.0,
+            13.0
+          ],
+          "uv": [
+            776,
+            135
+          ],
+          "material": "rubber",
+          "weaponOverhang": false
+        },
+        {
+          "name": "hub_rl",
+          "parent": "left_wheel_2",
+          "box": [
+            -3.3,
+            -3.5,
+            -3.5,
+            1.0,
+            7.0,
+            7.0
+          ],
+          "uv": [
+            871,
+            567
+          ],
+          "material": "hub",
+          "weaponOverhang": false
+        },
+        {
+          "name": "tire_fr",
+          "parent": "right_wheel_1",
+          "box": [
+            -2.5,
+            -6.5,
+            -6.5,
+            5.5,
+            13.0,
+            13.0
+          ],
+          "uv": [
+            776,
+            135
+          ],
+          "material": "rubber",
+          "weaponOverhang": false
+        },
+        {
+          "name": "hub_fr",
+          "parent": "right_wheel_1",
+          "box": [
+            2.3,
+            -3.5,
+            -3.5,
+            1.0,
+            7.0,
+            7.0
+          ],
+          "uv": [
+            871,
+            567
+          ],
+          "material": "hub",
+          "weaponOverhang": false
+        },
+        {
+          "name": "tire_rr",
+          "parent": "right_wheel_2",
+          "box": [
+            -2.5,
+            -6.5,
+            -6.5,
+            5.5,
+            13.0,
+            13.0
+          ],
+          "uv": [
+            776,
+            135
+          ],
+          "material": "rubber",
+          "weaponOverhang": false
+        },
+        {
+          "name": "hub_rr",
+          "parent": "right_wheel_2",
+          "box": [
+            2.3,
+            -3.5,
+            -3.5,
+            1.0,
+            7.0,
+            7.0
+          ],
+          "uv": [
+            871,
+            567
+          ],
+          "material": "hub",
+          "weaponOverhang": false
+        },
+        {
+          "name": "turret_ring",
+          "parent": "turret_yaw",
+          "box": [
+            -8.5,
+            0.0,
+            -8.5,
+            17.0,
+            3.2,
+            17.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "turret_shield_front",
+          "parent": "turret_yaw",
+          "box": [
+            -7.5,
+            2.8,
+            5.0,
+            15.0,
+            9.0,
+            2.2
+          ],
+          "uv": [
+            1402,
+            545
+          ],
+          "material": "armor_light",
+          "weaponOverhang": false
+        },
+        {
+          "name": "turret_shield_left",
+          "parent": "turret_yaw",
+          "box": [
+            -8.5,
+            2.8,
+            -5.0,
+            2.0,
+            8.0,
+            11.0
+          ],
+          "uv": [
+            1224,
+            135
+          ],
+          "material": "armor",
+          "weaponOverhang": false
+        },
+        {
+          "name": "turret_shield_right",
+          "parent": "turret_yaw",
+          "box": [
+            6.5,
+            2.8,
+            -5.0,
+            2.0,
+            8.0,
+            11.0
+          ],
+          "uv": [
+            1224,
+            135
+          ],
+          "material": "armor",
+          "weaponOverhang": false
+        },
+        {
+          "name": "gun_cradle",
+          "parent": "turret_yaw",
+          "box": [
+            -2.0,
+            2.5,
+            0.0,
+            4.0,
+            4.5,
+            4.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "m2_receiver",
+          "parent": "gun_pitch",
+          "box": [
+            -2.2,
+            -1.8,
+            -5.0,
+            4.4,
+            4.0,
+            12.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "m2_ammo_box",
+          "parent": "gun_pitch",
+          "box": [
+            -6.0,
+            -2.5,
+            -2.0,
+            3.8,
+            4.2,
+            6.0
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        },
+        {
+          "name": "main_barrel_shroud",
+          "parent": "gun_pitch",
+          "box": [
+            -1.3,
+            -0.6,
+            7.0,
+            2.6,
+            2.6,
+            9.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "main_barrel",
+          "parent": "gun_pitch",
+          "box": [
+            -0.85,
+            -0.15,
+            16.0,
+            1.7,
+            1.7,
+            17.0
+          ],
+          "uv": [
+            1774,
+            621
+          ],
+          "material": "metal",
+          "weaponOverhang": false
+        },
+        {
+          "name": "main_muzzle",
+          "parent": "gun_pitch",
+          "box": [
+            -1.15,
+            -0.45,
+            32.5,
+            2.3,
+            2.3,
+            2.8
+          ],
+          "uv": [
+            514,
+            135
+          ],
+          "material": "armor_dark",
+          "weaponOverhang": false
+        }
+      ],
+      "anchors": {
+        "seat_driver": {
+          "frame": "body",
+          "position": [
+            -0.6982258,
+            0.25785715,
+            1.97629311
+          ]
+        },
+        "seat_gunner": {
+          "frame": "body",
+          "position": [
+            0.26854838,
+            0.58017857,
+            0.16939655
+          ]
+        },
+        "seat_passenger_1": {
+          "frame": "body",
+          "position": [
+            -0.75193548,
+            0.25785715,
+            -0.79051724
+          ]
+        },
+        "seat_passenger_2": {
+          "frame": "body",
+          "position": [
+            0.75193548,
+            0.25785715,
+            -0.79051724
+          ]
+        },
+        "seat_passenger_3": {
+          "frame": "body",
+          "position": [
+            -0.75193548,
+            0.25785715,
+            -1.6375
+          ]
+        },
+        "seat_passenger_4": {
+          "frame": "body",
+          "position": [
+            0.75193548,
+            0.25785715,
+            -1.6375
+          ]
+        },
+        "seat_passenger_5": {
+          "frame": "body",
+          "position": [
+            -0.75193548,
+            0.25785715,
+            -2.48448276
+          ]
+        },
+        "camera_driver": {
+          "frame": "body",
+          "position": [
+            -0.6982258,
+            2.3519697,
+            1.78721429
+          ]
+        },
+        "camera_gunner": {
+          "frame": "turret_yaw",
+          "position": [
+            0.0,
+            3.15054545,
+            0.15907143
+          ]
+        },
+        "camera_passenger_1": {
+          "frame": "body",
+          "position": [
+            -1.46318182,
+            2.03003897,
+            -0.79051724
+          ]
+        },
+        "camera_passenger_2": {
+          "frame": "body",
+          "position": [
+            1.46318182,
+            2.03003897,
+            -0.79051724
+          ]
+        },
+        "camera_passenger_3": {
+          "frame": "body",
+          "position": [
+            -1.46318182,
+            2.03003897,
+            -1.6375
+          ]
+        },
+        "camera_passenger_4": {
+          "frame": "body",
+          "position": [
+            1.46318182,
+            2.03003897,
+            -1.6375
+          ]
+        },
+        "camera_passenger_5": {
+          "frame": "body",
+          "position": [
+            -1.46318182,
+            2.03003897,
+            -2.48448276
+          ]
+        },
+        "camera_passenger_6": {
+          "frame": "body",
+          "position": [
+            1.46318182,
+            2.03003897,
+            -2.48448276
+          ]
+        },
+        "seat_passenger_6": {
+          "frame": "body",
+          "position": [
+            0.75193548,
+            0.25785715,
+            -2.48448276
+          ]
+        },
+        "exit_driver": {
+          "frame": "body",
+          "position": [
+            -2.25580645,
+            0.1,
+            1.69396552
+          ]
+        },
+        "exit_gunner": {
+          "frame": "body",
+          "position": [
+            2.25580645,
+            0.1,
+            1.69396552
+          ]
+        },
+        "exit_rear": {
+          "frame": "body",
+          "position": [
+            0.0,
+            0.1,
+            -3.95258621
+          ]
+        },
+        "breech_primary": {
+          "frame": "gun_pitch",
+          "position": [
+            0.0,
+            2.25,
+            0.0
+          ]
+        },
+        "muzzle_primary": {
+          "frame": "gun_pitch",
+          "position": [
+            0.0,
+            2.25,
+            2.15
+          ]
+        },
+        "breech_secondary": {
+          "frame": "gun_pitch",
+          "position": [
+            1.02048387,
+            3.09428572,
+            0.05646552
+          ]
+        },
+        "muzzle_secondary": {
+          "frame": "gun_pitch",
+          "position": [
+            1.02048387,
+            3.09428572,
+            1.52456896
+          ]
+        }
+      }
     }
   }
 }

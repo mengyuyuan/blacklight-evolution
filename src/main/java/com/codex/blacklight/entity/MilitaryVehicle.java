@@ -52,7 +52,7 @@ public final class MilitaryVehicle extends Entity {
     public boolean fixedEquipment(){return factoryEquipment!=FieldEquipment.NONE;}
     public boolean emplacement(){var type=getType();return type==com.codex.blacklight.registry.ModEntities.MILITARY_FIELD_GUN.get()||type==com.codex.blacklight.registry.ModEntities.WATCH_FIELD_GUN.get()||type==com.codex.blacklight.registry.ModEntities.MILITARY_FLAK.get()||type==com.codex.blacklight.registry.ModEntities.WATCH_FLAK.get();}
     public int serviceStock(){
-        if(fieldEquipment().armed())return inventory().ammunition(fieldEquipment()==FieldEquipment.AIR_DEFENCE?"autocannon_round":"tank_he_shell");
+        if(fieldEquipment().armed())return inventory().ammunition(fieldEquipment()==FieldEquipment.AIR_DEFENCE||fieldEquipment()==FieldEquipment.RECON_HUMVEE?"autocannon_round":"tank_he_shell");
         return level().isClientSide?entityData.get(STATE).getInt("ServiceStock"):serviceStock;
     }
     public void fitEquipment(FieldEquipment module){if(!level().isClientSide&&!fixedEquipment()&&serviceStock==0){fieldEquipment=module;syncVehicleState();}}
