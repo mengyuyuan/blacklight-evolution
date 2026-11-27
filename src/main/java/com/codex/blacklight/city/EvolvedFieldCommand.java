@@ -233,11 +233,11 @@ public final class EvolvedFieldCommand {
                 if (flankMode && distSq > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
                     int wingSign = EmbodiedTactics.wingSignFor(unit.getUUID());
                     var wp = EmbodiedTactics.computePincerWaypoint(unit.getX(), unit.getZ(), target.getX(), target.getZ(), wingSign, 9.0);
-                    unit.setTacticalApproach(new Vec3(wp.x(), target.getY(), wp.z()), approachUntil);
+                    unit.setTacticalApproach(target.getUUID(), new Vec3(wp.x(), target.getY(), wp.z()), approachUntil);
                 } else if (distSq > EmbodiedTactics.CRESCENT_SNAP_DIST * EmbodiedTactics.CRESCENT_SNAP_DIST) {
                     int lane = (issued % 5) - 2;
                     var wp = EmbodiedTactics.computeCrescentWaypoint(unit.getX(), unit.getZ(), target.getX(), target.getZ(), lane);
-                    unit.setTacticalApproach(new Vec3(wp.x(), target.getY(), wp.z()), approachUntil);
+                    unit.setTacticalApproach(target.getUUID(), new Vec3(wp.x(), target.getY(), wp.z()), approachUntil);
                 }
             }
             issued++;
@@ -266,7 +266,7 @@ public final class EvolvedFieldCommand {
                 if (hunter.distanceToSqr(target) > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
                     int wingSign = EmbodiedTactics.wingSignFor(hunter.getUUID());
                     var wp = EmbodiedTactics.computePincerWaypoint(hunter.getX(), hunter.getZ(), target.getX(), target.getZ(), wingSign, 10.0);
-                    hunter.setTacticalFlank(new Vec3(wp.x(), target.getY(), wp.z()), flankUntil);
+                    hunter.setTacticalFlank(target.getUUID(), new Vec3(wp.x(), target.getY(), wp.z()), flankUntil);
                 }
                 if (++specialists >= 6) break;
             }

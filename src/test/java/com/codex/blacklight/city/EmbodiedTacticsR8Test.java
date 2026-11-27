@@ -67,6 +67,11 @@ final class EmbodiedTacticsR8Test {
         var preferShelter = EmbodiedTactics.selectCivilianEvacuationVector(
                 0.0, 0.0, 0.0, -10.0, List.of(farShelter), List.of(nearSoldier), List.of(), false);
         assertEquals(farShelter.z(), preferShelter.z(), 1e-6, "Primary shelter must take precedence over secondary roving soldier");
+        // Once inside primary shelter (<3.0m), stay sheltered instead of being ejected back onto the street!
+        var arrivedShelter = new EmbodiedTactics.Point2D(0.0, 2.4);
+        var stayInside = EmbodiedTactics.selectCivilianEvacuationVector(
+                0.0, 0.0, 0.0, -10.0, List.of(arrivedShelter), List.of(), List.of(), false);
+        assertEquals(arrivedShelter.z(), stayInside.z(), 1e-6, "Arrived civilian must remain inside primary shelter");
         assertEquals(1, EmbodiedTactics.wingSignFor(new java.util.UUID(0L, 2L)));
         assertEquals(-1, EmbodiedTactics.wingSignFor(new java.util.UUID(0L, 3L)));
     }

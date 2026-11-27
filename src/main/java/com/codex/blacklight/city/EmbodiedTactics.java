@@ -93,9 +93,9 @@ public final class EmbodiedTactics {
         double ax = awayLen > 1.0e-4 ? awayX / awayLen : (eastWestRoad ? 1.0 : 0.0);
         double az = awayLen > 1.0e-4 ? awayZ / awayLen : (eastWestRoad ? 0.0 : 1.0);
 
-        Point2D picked = pickSafeRefuge(rx, rz, ax, az, primaryRefuges);
+        Point2D picked = pickSafeRefuge(rx, rz, ax, az, primaryRefuges, true);
         if (picked != null) return picked;
-        picked = pickSafeRefuge(rx, rz, ax, az, secondaryRefuges);
+        picked = pickSafeRefuge(rx, rz, ax, az, secondaryRefuges, false);
         if (picked != null) return picked;
 
         // Road-aligned escape corridor away from threat
@@ -138,7 +138,8 @@ public final class EmbodiedTactics {
         return new Point2D(rx + roadX * EVAC_STEP_DIST, rz + roadZ * EVAC_STEP_DIST);
     }
 
-    private static Point2D pickSafeRefuge(double rx, double rz, double ax, double az, List<Point2D> refuges) {
+    private static Point2D pickSafeRefuge(double rx, double rz, double ax, double az,
+                                          List<Point2D> refuges, boolean stayIfInside) {
         if (refuges == null || refuges.isEmpty()) return null;
         Point2D bestRefuge = null;
         double bestDistSq = 64.0 * 64.0;
@@ -147,8 +148,12 @@ public final class EmbodiedTactics {
             double vx = ref.x() - rx;
             double vz = ref.z() - rz;
             double dSq = vx * vx + vz * vz;
-            // Align minimum skip radius (3.0m) above walk()'s 2.5m stop threshold to prevent back-and-forth oscillation.
-            if (dSq < 9.0 || dSq >= bestDistSq) continue;
+            if (dSq < 9.0) {
+                // Once inside a primary shelter/post (<3.0m), stay sheltered instead of being ejected back onto the street!
+                if (stayIfInside) return ref;
+                continue;
+            }
+            if (dSq >= bestDistSq) continue;
             double d = Math.sqrt(dSq);
             double dot = (vx / d) * ax + (vz / d) * az;
             if (dot >= 0.0) {

@@ -410,9 +410,11 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         }
     }
 
+    private UUID tacticalTargetId;
     private Vec3 tacticalFlank;
     private long tacticalFlankUntil;
-    public void setTacticalFlank(Vec3 waypoint, long untilTick) {
+    public void setTacticalFlank(UUID targetId, Vec3 waypoint, long untilTick) {
+        this.tacticalTargetId = targetId;
         this.tacticalFlank = waypoint;
         this.tacticalFlankUntil = untilTick;
     }
@@ -451,6 +453,7 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
             }
             if (now >= nextPath) {
                 if (tacticalFlank != null && now < tacticalFlankUntil
+                        && target.getUUID().equals(tacticalTargetId)
                         && distanceToSqr(target) > com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST * com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST
                         && position().distanceToSqr(tacticalFlank) > 4.0
                         && level().hasChunkAt(net.minecraft.core.BlockPos.containing(tacticalFlank))) {

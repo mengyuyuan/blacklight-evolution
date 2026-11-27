@@ -61,9 +61,10 @@ public final class MilitaryTactics {
             return true;
         }
         if(barricadeHold&&!suppressed&&!lowHp){
-            // Officer-directed barricade hold: occupy waist-high defilade/corner cover and shoot over it; never silence behind FULL_WALL!
+            // Officer-directed barricade hold: occupy waist-high defilade/corner cover and shoot over it; drop hold on FULL_WALL to prevent rescan churn!
             if(soldier.cover().move(target)){
                 if(soldier.cover().coverType()==MilitaryCover.CoverType.FULL_WALL){
+                    tag.remove(BARRICADE_HOLD_UNTIL);
                     soldier.cover().clear();
                     return false;
                 }

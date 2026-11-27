@@ -198,9 +198,11 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
     @Override protected net.minecraft.sounds.SoundEvent getAmbientSound(){return null;}
     @Override protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource damage){return net.minecraft.sounds.SoundEvents.PLAYER_HURT;}
     @Override protected net.minecraft.sounds.SoundEvent getDeathSound(){return com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.COMMON_DEATH);}
+    private java.util.UUID tacticalTargetId;
     private net.minecraft.world.phys.Vec3 tacticalApproach;
     private long tacticalApproachUntil;
-    public void setTacticalApproach(net.minecraft.world.phys.Vec3 waypoint, long untilTick) {
+    public void setTacticalApproach(java.util.UUID targetId, net.minecraft.world.phys.Vec3 waypoint, long untilTick) {
+        this.tacticalTargetId = targetId;
         this.tacticalApproach = waypoint;
         this.tacticalApproachUntil = untilTick;
     }
@@ -255,6 +257,7 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
         }
         private void navigateAttackApproach(LivingEntity target){
             if(tacticalApproach!=null&&level().getGameTime()<tacticalApproachUntil
+                    &&target.getUUID().equals(tacticalTargetId)
                     &&distanceToSqr(target)>com.codex.blacklight.city.EmbodiedTactics.CRESCENT_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.CRESCENT_SNAP_DIST
                     &&position().distanceToSqr(tacticalApproach)>4.0
                     &&level().hasChunkAt(net.minecraft.core.BlockPos.containing(tacticalApproach))){

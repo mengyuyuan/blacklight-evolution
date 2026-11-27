@@ -558,13 +558,13 @@ public final class StrategicHordeSystem {
                     if(unit.distanceToSqr(enemy)>EmbodiedTactics.PINCER_SNAP_DIST*EmbodiedTactics.PINCER_SNAP_DIST){
                         int wingSign=EmbodiedTactics.wingSignFor(unit.getUUID());
                         var wp=EmbodiedTactics.computePincerWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),wingSign,9.5);
-                        hunter.setTacticalFlank(new net.minecraft.world.phys.Vec3(wp.x(),enemy.getY(),wp.z()),steeringUntil);
+                        hunter.setTacticalFlank(enemy.getUUID(),new net.minecraft.world.phys.Vec3(wp.x(),enemy.getY(),wp.z()),steeringUntil);
                     }
                 }else if(unit instanceof BlacklightCommonInfected common
                         && unit.distanceToSqr(enemy)>EmbodiedTactics.CRESCENT_SNAP_DIST*EmbodiedTactics.CRESCENT_SNAP_DIST){
                     int lane=(served%5)-2;
                     var wp=EmbodiedTactics.computeCrescentWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),lane);
-                    common.setTacticalApproach(new net.minecraft.world.phys.Vec3(wp.x(),enemy.getY(),wp.z()),steeringUntil);
+                    common.setTacticalApproach(enemy.getUUID(),new net.minecraft.world.phys.Vec3(wp.x(),enemy.getY(),wp.z()),steeringUntil);
                 }
                 if(++served>=24)break;
             }
