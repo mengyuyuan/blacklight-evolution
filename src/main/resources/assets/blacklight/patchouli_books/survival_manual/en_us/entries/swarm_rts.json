@@ -6,7 +6,7 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Tap  to order the active squad to attack your crosshair target or move to the ground point. Hold  to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
+      "text": "Tap ~ (`) to order the active squad to attack your crosshair target or move to the ground point. Hold ~ (`) to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
     },
     {
       "type": "patchouli:text",

@@ -6,7 +6,7 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "After consuming an officer and switching to an officer disguise (default X), hold  and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
+      "text": "After consuming an officer and switching to an officer disguise (default X), hold ~ (`) and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
     },
     {
       "type": "patchouli:text",

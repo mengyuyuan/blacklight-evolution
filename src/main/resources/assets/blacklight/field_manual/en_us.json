@@ -482,7 +482,7 @@
     "pages": [
       [
         "Swarm RTS & Command Wheel",
-        "Tap  to order the active squad to attack your crosshair target or move to the ground point. Hold  to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
+        "Tap ~ (`) to order the active squad to attack your crosshair target or move to the ground point. Hold ~ (`) to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
       ],
       [
         "Swarm RTS & Command Wheel",
@@ -494,7 +494,7 @@
       ],
       [
         "Horde Muster Sliders & Doctrines",
-        "Press ; to open the Horde Operations Map, pick a target sector, and open the 10-unit Custom Muster screen. Each infected type uses a color-coded horizontal slider supporting click, drag, and mouse-wheel nudges (hold Shift for larger steps) strictly capped to your ready reserve."
+        "Press ; to open the Horde Operations Map, pick a target sector, and open the 10-unit Custom Muster screen. Each infected type uses a color-coded horizontal slider supporting click, drag, and mouse-wheel nudges (Shift for larger steps, Ctrl for 1-unit precision) strictly capped to your ready reserve."
       ],
       [
         "Horde Muster Sliders & Doctrines",
@@ -506,7 +506,7 @@
       ],
       [
         "Officer Disguise & Joint HQ",
-        "After consuming an officer and switching to an officer disguise (default X), hold  and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
+        "After consuming an officer and switching to an officer disguise (default X), hold ~ (`) and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
       ],
       [
         "Officer Disguise & Joint HQ",
@@ -546,7 +546,7 @@
       ],
       [
         "Theater Vista & Visual Settings",
-        "Open Battlefield Visual Settings from the NeoForge Mods config button or by typing /blacklightvisuals in chat. Choose between Off, Performance, Balanced, High, and Cinematic presets at any time."
+        "Open Battlefield Visual Settings from the NeoForge Mods config button or by typing /blacklightvisuals in chat. Choose between Off, Minimal, Balanced, High, and Cinematic presets at any time."
       ],
       [
         "Theater Vista & Visual Settings",

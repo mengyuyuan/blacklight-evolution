@@ -496,7 +496,7 @@ public final class CityMassingRenderer {
         if (aboveGround && isFutianGrid) {
             int gW = gridW * cell;
             int gD = gridD * cell;
-            int apron = Math.min(maxDist, 512);
+            int apron = Math.min(maxDist, 512) & ~15;
             int minWx = Math.max(-apron, (int) Math.floor((playerX - maxDist) / 16.0) * 16);
             int maxWx = Math.min(gW + apron, (int) Math.ceil((playerX + maxDist) / 16.0) * 16);
             int minWz = Math.max(-apron, (int) Math.floor((playerZ - maxDist) / 16.0) * 16);

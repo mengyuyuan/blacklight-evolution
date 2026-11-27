@@ -6,7 +6,7 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Press ; to open the Horde Operations Map, pick a target sector, and open the 10-unit Custom Muster screen. Each infected type uses a color-coded horizontal slider supporting click, drag, and mouse-wheel nudges (hold Shift for larger steps) strictly capped to your ready reserve."
+      "text": "Press ; to open the Horde Operations Map, pick a target sector, and open the 10-unit Custom Muster screen. Each infected type uses a color-coded horizontal slider supporting click, drag, and mouse-wheel nudges (Shift for larger steps, Ctrl for 1-unit precision) strictly capped to your ready reserve."
     },
     {
       "type": "patchouli:text",

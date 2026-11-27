@@ -152,7 +152,16 @@ final class R9UiAndVistaTest {
             for (String slug : slugs) {
                 var entry = loadLang("/assets/blacklight/patchouli_books/survival_manual/" + lang + "/entries/" + slug + ".json");
                 assertEquals("blacklight:command", entry.get("category").getAsString());
-                assertTrue(entry.getAsJsonArray("pages").size() >= 3, "Entry " + lang + "/" + slug + " needs full multi-page guide");
+                var pages = entry.getAsJsonArray("pages");
+                assertTrue(pages.size() >= 3, "Entry " + lang + "/" + slug + " needs full multi-page guide");
+                for (var pg : pages) {
+                    String body = pg.getAsJsonObject().get("text").getAsString();
+                    assertFalse(body.contains("  "), "Manual page must not have stripped keybind double-spaces: " + lang + "/" + slug);
+                }
+                if ("swarm_rts".equals(slug) || "joint_hq".equals(slug)) {
+                    String p0 = pages.get(0).getAsJsonObject().get("text").getAsString();
+                    assertTrue(p0.contains("~ (`)"), "Command wheel keybind ~ (`) must be preserved in " + lang + "/" + slug);
+                }
             }
             try (var in = R9UiAndVistaTest.class.getResourceAsStream("/assets/blacklight/field_manual/" + lang + ".json")) {
                 assertNotNull(in, "Missing field_manual/" + lang + ".json");
