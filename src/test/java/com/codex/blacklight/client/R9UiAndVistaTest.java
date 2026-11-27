@@ -35,6 +35,10 @@ final class R9UiAndVistaTest {
         assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(false, 12, 12, 10, 10, 8));
         // Square cache diagonal corner (dx=7, dz=7 -> dist=9.9 > renderDist=8.4) -> NOT covered (eliminates corner void!)
         assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(true, 17, 17, 10, 10, 8));
+        // Distant band guard: maxDist <= renderDist*16 has no beyond-render-distance skyline band (0 quads, clean cache)
+        assertFalse(CityMassingRenderer.hasBeyondRenderDistanceBand(16, 256));
+        assertTrue(CityMassingRenderer.hasBeyondRenderDistanceBand(8, 256));
+        assertTrue(CityMassingRenderer.hasBeyondRenderDistanceBand(16, 960));
     }
 
     @Test

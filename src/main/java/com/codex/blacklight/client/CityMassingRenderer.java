@@ -75,6 +75,11 @@ public final class CityMassingRenderer {
     /** Pure day/night classifier for ClientLevel.getSkyDarken (1.0 = noon daylight, ~0.2 = midnight). */
     public static boolean isNightSkyDarken(float skyDarken) { return skyDarken < 0.55F; }
 
+    /** True when configured massing distance extends beyond Minecraft's real-chunk render radius. */
+    public static boolean hasBeyondRenderDistanceBand(int renderDist, int maxDist) {
+        return maxDist > renderDist * 16;
+    }
+
     /**
      * Pure real-terrain coverage classifier: a city massing cell is suppressed ONLY when its chunk is loaded
      * AND it sits inside Minecraft's circular render distance (with +0.4 chunk tolerance for 8m cell-center offsets
@@ -218,7 +223,7 @@ public final class CityMassingRenderer {
         boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
         int skylineRev = CityMassingData.districtColorRevision();
-        int curChunkRev = chunkMaskRevision;
+        int curChunkRev = hasBeyondRenderDistanceBand(renderDist, maxDist) ? chunkMaskRevision : 0;
         String dimKey = level.dimension().location().toString();
         boolean aboveGround = event.getCamera().getPosition().y >= (grid.baseY() - 0.15);
 
@@ -430,6 +435,7 @@ public final class CityMassingRenderer {
             staticBuffer = null;
         }
         lastQuadCount = 0;
+        if (!hasBeyondRenderDistanceBand(renderDist, maxDist)) return;
 
         double playerX = (pcx << 4) + 8.0;
         double playerZ = (pcz << 4) + 8.0;
