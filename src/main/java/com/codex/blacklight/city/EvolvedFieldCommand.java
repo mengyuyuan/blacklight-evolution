@@ -79,6 +79,14 @@ public final class EvolvedFieldCommand {
                 && !leader.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).active();
     }
 
+    private static boolean availableSpecialist(net.minecraft.world.entity.Mob mob) {
+        var data = mob.getPersistentData();
+        return mob.isAlive() && !mob.isNoAi() && !mob.isPassenger() && !mob.isVehicle() && !mob.isLeashed()
+                && !StrategicHordeSystem.member(mob) && !SwarmController.bound(mob) && !SwarmUnits.isPlayerOwned(mob)
+                && !com.codex.blacklight.combat.ImpactControl.stunned(mob)
+                && !data.hasUUID("BlacklightHiveGuard") && !data.hasUUID("BlacklightGreeneOwner") && !data.hasUUID("EncounterOwner");
+    }
+
     static boolean available(BlacklightCommonInfected unit) {
         var data = unit.getPersistentData();
         return unit.aggregate == null && unit.wildRelay == null && !unit.chorusActive() && !StrategicHordeSystem.member(unit)
@@ -219,34 +227,31 @@ public final class EvolvedFieldCommand {
                 if (unit.getTarget() instanceof MilitarySoldier) { unit.cancelAttack(); unit.setTarget(null); }
             } else {
                 unit.setTarget(target);
-                // Spread attacking vanguard into a 5-lane crescent or bilateral flank arc when outside snap range.
+                // Persist tactical 5-lane crescent or bilateral flank approach waypoint so CivilianAttackGoal honors it across ticks.
                 double distSq = unit.distanceToSqr(target);
+                long approachUntil = level.getGameTime() + 45;
                 if (flankMode && distSq > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
-                    int wingSign = (issued & 1) == 0 ? 1 : -1;
+                    int wingSign = EmbodiedTactics.wingSignFor(unit.getUUID());
                     var wp = EmbodiedTactics.computePincerWaypoint(unit.getX(), unit.getZ(), target.getX(), target.getZ(), wingSign, 9.0);
-                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
-                        unit.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.18);
-                    }
+                    unit.setTacticalApproach(new Vec3(wp.x(), target.getY(), wp.z()), approachUntil);
                 } else if (distSq > EmbodiedTactics.CRESCENT_SNAP_DIST * EmbodiedTactics.CRESCENT_SNAP_DIST) {
                     int lane = (issued % 5) - 2;
                     var wp = EmbodiedTactics.computeCrescentWaypoint(unit.getX(), unit.getZ(), target.getX(), target.getZ(), lane);
-                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
-                        unit.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.12);
-                    }
+                    unit.setTacticalApproach(new Vec3(wp.x(), target.getY(), wp.z()), approachUntil);
                 }
             }
             issued++;
         }
-        // Also coordinate nearby wild Stalkers/Brutes/Hunters into bilateral wing pincers & center spearhead!
+        // Also coordinate unowned wild Stalkers/Brutes/Hunters into bilateral wing pincers & center spearhead!
         if (!regroup) {
             int specialists = 0;
+            long flankUntil = level.getGameTime() + 45;
             for (var mutant : level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightMutant.class,
-                    leader.getBoundingBox().inflate(32), m -> m.isAlive() && !m.isNoAi() && !m.isPassenger()
-                            && !SwarmController.bound(m) && !SwarmUnits.isPlayerOwned(m) && m.validTarget(target))) {
+                    leader.getBoundingBox().inflate(32), m -> availableSpecialist(m) && m.validTarget(target))) {
                 mutant.setTarget(target);
                 if (mutant.kind() == com.codex.blacklight.entity.BlacklightMutant.Kind.STALKER
                         && mutant.distanceToSqr(target) > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
-                    int wingSign = (specialists & 1) == 0 ? 1 : -1;
+                    int wingSign = EmbodiedTactics.wingSignFor(mutant.getUUID());
                     var wp = EmbodiedTactics.computePincerWaypoint(mutant.getX(), mutant.getZ(), target.getX(), target.getZ(), wingSign, 9.5);
                     if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
                         mutant.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.18);
@@ -255,15 +260,13 @@ public final class EvolvedFieldCommand {
                 if (++specialists >= 4) break;
             }
             for (var hunter : level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightHunter.class,
-                    leader.getBoundingBox().inflate(32), h -> h.isAlive() && !h.isNoAi() && !h.isPassenger()
-                            && !SwarmController.bound(h) && !SwarmUnits.isPlayerOwned(h))) {
+                    leader.getBoundingBox().inflate(32), h -> availableSpecialist(h) && !h.parasiteLocked()
+                            && !h.isBeingConsumed() && h.isValidCombatTarget(target))) {
                 hunter.setTarget(target);
                 if (hunter.distanceToSqr(target) > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
-                    int wingSign = (specialists & 1) == 0 ? 1 : -1;
+                    int wingSign = EmbodiedTactics.wingSignFor(hunter.getUUID());
                     var wp = EmbodiedTactics.computePincerWaypoint(hunter.getX(), hunter.getZ(), target.getX(), target.getZ(), wingSign, 10.0);
-                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
-                        hunter.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.18);
-                    }
+                    hunter.setTacticalFlank(new Vec3(wp.x(), target.getY(), wp.z()), flankUntil);
                 }
                 if (++specialists >= 6) break;
             }

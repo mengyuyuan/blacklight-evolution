@@ -256,7 +256,7 @@ public final class BattlefieldSkylineRenderer {
                         var p1 = projectIntoWorldDepth(x1, y1, z1, cam.x, cam.y, cam.z, worldDepthFar);
                         if (clearsNearPlane(p0.rx(), p0.ry(), p0.rz(), look.x, look.y, look.z, 1.8F * p0.scale())
                                 && clearsNearPlane(p1.rx(), p1.ry(), p1.rz(), look.x, look.y, look.z, 1.8F * p1.scale())) {
-                            int tracerCol = sIdx == 0 ? argb(0.94F, 1.0F, 0.66F, 0.24F) : argb(0.88F, 1.0F, 0.44F, 0.18F);
+                            int tracerCol = sIdx == 0 ? argb(0.94F * approach, 1.0F, 0.66F, 0.24F) : argb(0.88F * approach, 1.0F, 0.44F, 0.18F);
                             ribbon(buf, p0.rx(), p0.ry(), p0.rz(), p1.rx(), p1.ry(), p1.rz(),
                                     1.6F * p0.scale(), 1.6F * p1.scale(), tracerCol);
                             emitted++;
@@ -264,7 +264,7 @@ public final class BattlefieldSkylineRenderer {
 
                         // Dual-layer fireball impact flash near arrival (outer orange bloom + bright white-gold core)
                         if (cycle > 0.88F) {
-                            float flash = (1.0F - (cycle - 0.88F) / 0.12F);
+                            float flash = (1.0F - (cycle - 0.88F) / 0.12F) * approach;
                             var pe = projectIntoWorldDepth(ex + xOff, ey + 4.5, ez + zOff, cam.x, cam.y, cam.z, worldDepthFar);
                             float outerH = (15.0F + 6.0F * intensity) * flash * pe.scale();
                             float coreH = outerH * 0.46F;
@@ -295,7 +295,7 @@ public final class BattlefieldSkylineRenderer {
                     var ph = projectIntoWorldDepth(hx, hy, hz, cam.x, cam.y, cam.z, worldDepthFar);
                     float gunshipScale = (0.90F + 0.30F * intensity) * ph.scale();
                     if (clearsNearPlane(ph.rx(), ph.ry(), ph.rz(), look.x, look.y, look.z, 4.0F * gunshipScale)) {
-                        emitted += emitGunshipSilhouette(buf, ph.rx(), ph.ry(), ph.rz(), fx, fz, gunshipScale, time + i * 13.0F);
+                        emitted += emitGunshipSilhouette(buf, ph.rx(), ph.ry(), ph.rz(), fx, fz, gunshipScale, time + i * 13.0F, approach);
                     }
                     double sweepX = spot.x() + Mth.sin(time * 0.03F + i) * 24.0;
                     double sweepZ = spot.z() + Mth.cos(time * 0.025F + i) * 24.0;
@@ -305,7 +305,7 @@ public final class BattlefieldSkylineRenderer {
                     var ptBot = projectIntoWorldDepth(sweepX, spot.y() - 6.0, sweepZ, cam.x, cam.y, cam.z, worldDepthFar);
                     if (clearsNearPlane(ptTop.rx(), ptTop.ry(), ptTop.rz(), look.x, look.y, look.z, 0.6F)
                             && clearsNearPlane(ptBot.rx(), ptBot.ry(), ptBot.rz(), look.x, look.y, look.z, 0.6F)) {
-                        int beamCol = argb(0.24F, 0.96F, 0.96F, 0.85F);
+                        int beamCol = argb(0.24F * approach, 0.96F, 0.96F, 0.85F);
                         cone(buf, ptTop.rx(), ptTop.ry(), ptTop.rz(), ptBot.rx(), ptBot.ry(), ptBot.rz(),
                                 rightX, rightZ, 1.1F * ptTop.scale(), 11.5F * ptBot.scale(), beamCol);
                         emitted++;
@@ -317,7 +317,7 @@ public final class BattlefieldSkylineRenderer {
                         if (clearsNearPlane(ptGun.rx(), ptGun.ry(), ptGun.rz(), look.x, look.y, look.z, 0.8F * ptGun.scale())
                                 && clearsNearPlane(ptHit.rx(), ptHit.ry(), ptHit.rz(), look.x, look.y, look.z, 0.8F * ptHit.scale())) {
                             ribbon(buf, ptGun.rx(), ptGun.ry(), ptGun.rz(), ptHit.rx(), ptHit.ry(), ptHit.rz(),
-                                    0.8F * ptGun.scale(), 0.8F * ptHit.scale(), argb(0.92F, 1.0F, 0.34F, 0.20F));
+                                    0.8F * ptGun.scale(), 0.8F * ptHit.scale(), argb(0.92F * approach, 1.0F, 0.34F, 0.20F));
                             emitted++;
                         }
                     }
@@ -339,7 +339,7 @@ public final class BattlefieldSkylineRenderer {
                             var pj = projectIntoWorldDepth(jx, jy, jz, cam.x, cam.y, cam.z, worldDepthFar);
                             float jScale = 1.05F * pj.scale();
                             if (clearsNearPlane(pj.rx(), pj.ry(), pj.rz(), look.x, look.y, look.z, 3.2F * jScale)) {
-                                emitted += emitStrikeJetSilhouette(buf, pj.rx(), pj.ry(), pj.rz(), jfx, jfz, jScale);
+                                emitted += emitStrikeJetSilhouette(buf, pj.rx(), pj.ry(), pj.rz(), jfx, jfz, jScale, approach);
                                 // Twin crisp white condensation contrails trailing 44m aft along the fixed world track
                                 float wingPerpX = -trackZ, wingPerpZ = trackX;
                                 for (float wingSign : new float[]{-1.0F, 1.0F}) {
@@ -353,7 +353,7 @@ public final class BattlefieldSkylineRenderer {
                                             && clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.8F * pTail.scale())) {
                                         ribbon(buf, pTip.rx(), pTip.ry(), pTip.rz(),
                                                 pTail.rx(), pTail.ry(), pTail.rz(),
-                                                0.36F * pTip.scale(), 1.15F * pTail.scale(), argb(0.30F, 0.94F, 0.96F, 1.0F));
+                                                0.36F * pTip.scale(), 1.15F * pTail.scale(), argb(0.30F * approach, 0.94F, 0.96F, 1.0F));
                                         emitted++;
                                     }
                                 }
@@ -371,7 +371,7 @@ public final class BattlefieldSkylineRenderer {
                                     if (clearsNearPlane(pm0.rx(), pm0.ry(), pm0.rz(), look.x, look.y, look.z, 1.0F * pm0.scale())
                                             && clearsNearPlane(pm1.rx(), pm1.ry(), pm1.rz(), look.x, look.y, look.z, 1.0F * pm1.scale())) {
                                         ribbon(buf, pm0.rx(), pm0.ry(), pm0.rz(), pm1.rx(), pm1.ry(), pm1.rz(),
-                                                0.9F * pm0.scale(), 0.9F * pm1.scale(), argb(0.95F, 1.0F, 0.82F, 0.38F));
+                                                0.9F * pm0.scale(), 0.9F * pm1.scale(), argb(0.95F * approach, 1.0F, 0.82F, 0.38F));
                                         emitted++;
                                     }
                                 }
@@ -403,13 +403,13 @@ public final class BattlefieldSkylineRenderer {
 
     /** Emit a recognizable 11-quad military attack gunship silhouette (fuselage, canopy, engine spine, tail boom, fin, tail rotor, stub wing, mast, spinning main rotor + blades, nav strobe). */
     private static int emitGunshipSilhouette(BufferBuilder b, float cx, float cy, float cz,
-                                             float fx, float fz, float s, float time) {
-        int hullDark = argb(0.96F, 0.09F, 0.11F, 0.13F);
-        int hullMid = argb(0.95F, 0.16F, 0.19F, 0.22F);
-        int glass = argb(0.92F, 0.42F, 0.62F, 0.72F);
-        int rotorBlur = argb(0.42F, 0.22F, 0.25F, 0.28F);
-        int bladeCol = argb(0.88F, 0.12F, 0.14F, 0.16F);
-        int strobe = ((int) (time * 0.45F) % 6) < 2 ? argb(0.98F, 1.0F, 0.22F, 0.18F) : argb(0.55F, 0.45F, 0.10F, 0.10F);
+                                             float fx, float fz, float s, float time, float alphaScale) {
+        int hullDark = argb(0.96F * alphaScale, 0.09F, 0.11F, 0.13F);
+        int hullMid = argb(0.95F * alphaScale, 0.16F, 0.19F, 0.22F);
+        int glass = argb(0.92F * alphaScale, 0.42F, 0.62F, 0.72F);
+        int rotorBlur = argb(0.42F * alphaScale, 0.22F, 0.25F, 0.28F);
+        int bladeCol = argb(0.88F * alphaScale, 0.12F, 0.14F, 0.16F);
+        int strobe = ((int) (time * 0.45F) % 6) < 2 ? argb(0.98F * alphaScale, 1.0F, 0.22F, 0.18F) : argb(0.55F * alphaScale, 0.45F, 0.10F, 0.10F);
 
         // 1) Main armored fuselage belly + tapered chin sensor nose (+4.0 forward to -2.6 aft)
         profileQuad(b, cx, cy, cz, fx, fz, -2.6F * s, -0.9F * s, 3.4F * s, -0.8F * s, 4.4F * s, 0.15F * s, -2.2F * s, 0.95F * s, hullDark);
@@ -440,12 +440,12 @@ public final class BattlefieldSkylineRenderer {
 
     /** Emit a sleek 7-quad high-altitude swept-wing supersonic strike jet silhouette with blazing afterburner. */
     private static int emitStrikeJetSilhouette(BufferBuilder b, float cx, float cy, float cz,
-                                               float fx, float fz, float s) {
-        int airframeDark = argb(0.96F, 0.14F, 0.16F, 0.20F);
-        int airframeLight = argb(0.95F, 0.24F, 0.28F, 0.34F);
-        int canopy = argb(0.94F, 0.56F, 0.78F, 0.92F);
-        int burnerOuter = argb(0.86F, 1.0F, 0.48F, 0.16F);
-        int burnerCore = argb(0.98F, 1.0F, 0.92F, 0.70F);
+                                               float fx, float fz, float s, float alphaScale) {
+        int airframeDark = argb(0.96F * alphaScale, 0.14F, 0.16F, 0.20F);
+        int airframeLight = argb(0.95F * alphaScale, 0.24F, 0.28F, 0.34F);
+        int canopy = argb(0.94F * alphaScale, 0.56F, 0.78F, 0.92F);
+        int burnerOuter = argb(0.86F * alphaScale, 1.0F, 0.48F, 0.16F);
+        int burnerCore = argb(0.98F * alphaScale, 1.0F, 0.92F, 0.70F);
 
         // 1) Pointed needle nose & forward fuselage
         profileQuad(b, cx, cy, cz, fx, fz, 1.5F * s, -0.45F * s, 6.8F * s, -0.08F * s, 6.8F * s, 0.16F * s, 1.5F * s, 0.55F * s, airframeDark);

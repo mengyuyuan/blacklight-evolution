@@ -108,8 +108,7 @@ public final class MilitaryFieldCommand {
                 && decision.posture() == com.codex.blacklight.city.TacticalUtilityEvaluator.HumanPosture.RESCUE_CONSOLIDATE
                 && downedPatient != null;
         boolean barricadeHoldOrder = !withdraw && !rescueConsolidate && keyBaseDefense
-                && (decision.posture() == com.codex.blacklight.city.TacticalUtilityEvaluator.HumanPosture.HOLD_COVER
-                    || decision.posture() == com.codex.blacklight.city.TacticalUtilityEvaluator.HumanPosture.CALL_RECON_FIRE);
+                && decision.posture() == com.codex.blacklight.city.TacticalUtilityEvaluator.HumanPosture.HOLD_COVER;
         if (decision.posture() == com.codex.blacklight.city.TacticalUtilityEvaluator.HumanPosture.CALL_RECON_FIRE || highValue) {
             ReconFireNet.publish(level, threat, blackwatch, officer.getUUID(), highValue ? 85 : 65);
             level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD,
@@ -140,7 +139,8 @@ public final class MilitaryFieldCommand {
             if (CasualtyRescueSystem.isDowned(member)) continue;
             if (!member.validTarget(threat) || !BlackwatchSquadSystem.withinTerritory(member, threat.position())) continue;
             member.setTarget(threat);
-            if (barricadeHoldOrder) {
+            if (barricadeHoldOrder && member.radioStarted() < 0
+                    && !(member == officer && member.getPersistentData().getLong("RadioReady") <= level.getGameTime())) {
                 member.getPersistentData().putLong(MilitaryTactics.BARRICADE_HOLD_UNTIL, level.getGameTime() + 26);
             }
             if (withdraw) {

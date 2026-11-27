@@ -67,41 +67,36 @@ public final class EmbodiedTactics {
                 tz - dirZ * setback + perpZ * lateral);
     }
 
+    /** Deterministic bilateral flank wing sign (+1 or -1) shared by commanders and Stalker/Hunter goals. */
+    public static int wingSignFor(java.util.UUID id) {
+        return id != null && (id.getLeastSignificantBits() & 1L) == 0L ? 1 : -1;
+    }
+
     /**
      * Directional avenue evacuation selector fixing <36m radial civilian scatter:
-     * 1) Prefer nearest active police/shelter refuge strictly in the safe hemisphere (dot >= -0.15),
+     * 1) Prefer nearest primary shelter/post strictly in the safe hemisphere (dot >= 0.0, dist >= 3.0m),
      * 2) Otherwise project escape onto the local street axis (X or Z) away from threat and blend
      *    gently with nearby fleeing civilians to form coherent panicked evacuation streams.
      */
     public static Point2D selectCivilianEvacuationVector(double rx, double rz, double threatX, double threatZ,
                                                          List<Point2D> safeRefuges, List<Point2D> fleeingHeadings,
                                                          boolean eastWestRoad) {
+        return selectCivilianEvacuationVector(rx, rz, threatX, threatZ, safeRefuges, List.of(), fleeingHeadings, eastWestRoad);
+    }
+
+    public static Point2D selectCivilianEvacuationVector(double rx, double rz, double threatX, double threatZ,
+                                                         List<Point2D> primaryRefuges, List<Point2D> secondaryRefuges,
+                                                         List<Point2D> fleeingHeadings, boolean eastWestRoad) {
         double awayX = rx - threatX;
         double awayZ = rz - threatZ;
         double awayLen = Math.hypot(awayX, awayZ);
         double ax = awayLen > 1.0e-4 ? awayX / awayLen : (eastWestRoad ? 1.0 : 0.0);
         double az = awayLen > 1.0e-4 ? awayZ / awayLen : (eastWestRoad ? 0.0 : 1.0);
 
-        if (safeRefuges != null && !safeRefuges.isEmpty()) {
-            Point2D bestRefuge = null;
-            double bestDistSq = 64.0 * 64.0;
-            for (var ref : safeRefuges) {
-                if (ref == null) continue;
-                double vx = ref.x() - rx;
-                double vz = ref.z() - rz;
-                double dSq = vx * vx + vz * vz;
-                if (dSq < 4.0 || dSq >= bestDistSq) continue;
-                double d = Math.sqrt(dSq);
-                double dot = (vx / d) * ax + (vz / d) * az;
-                if (dot >= -0.15) {
-                    bestDistSq = dSq;
-                    bestRefuge = ref;
-                }
-            }
-            if (bestRefuge != null) {
-                return bestRefuge;
-            }
-        }
+        Point2D picked = pickSafeRefuge(rx, rz, ax, az, primaryRefuges);
+        if (picked != null) return picked;
+        picked = pickSafeRefuge(rx, rz, ax, az, secondaryRefuges);
+        if (picked != null) return picked;
 
         // Road-aligned escape corridor away from threat
         double roadX, roadZ;
@@ -143,6 +138,27 @@ public final class EmbodiedTactics {
         return new Point2D(rx + roadX * EVAC_STEP_DIST, rz + roadZ * EVAC_STEP_DIST);
     }
 
+    private static Point2D pickSafeRefuge(double rx, double rz, double ax, double az, List<Point2D> refuges) {
+        if (refuges == null || refuges.isEmpty()) return null;
+        Point2D bestRefuge = null;
+        double bestDistSq = 64.0 * 64.0;
+        for (var ref : refuges) {
+            if (ref == null) continue;
+            double vx = ref.x() - rx;
+            double vz = ref.z() - rz;
+            double dSq = vx * vx + vz * vz;
+            // Align minimum skip radius (3.0m) above walk()'s 2.5m stop threshold to prevent back-and-forth oscillation.
+            if (dSq < 9.0 || dSq >= bestDistSq) continue;
+            double d = Math.sqrt(dSq);
+            double dot = (vx / d) * ax + (vz / d) * az;
+            if (dot >= 0.0) {
+                bestDistSq = dSq;
+                bestRefuge = ref;
+            }
+        }
+        return bestRefuge;
+    }
+
     /** Deterministic priority score for tanks/APCs selecting high-value infected threats over stray commons. */
     public static double armorTargetScore(boolean reconMarked, boolean juggernaut, boolean brute,
                                           boolean spitterOrSpine, boolean commandNode,
@@ -167,16 +183,19 @@ public final class EmbodiedTactics {
                 || state.is(Blocks.IRON_BARS);
     }
 
-    /** Bounded scan checking whether fragile street barricades exist near an anchor position. */
+    /** Stride-1 zero-allocation scan checking whether fragile street barricades exist near an anchor (zero parity blindness). */
     public static boolean hasNearbyBarricade(ServerLevel level, BlockPos center, int radius) {
         if (level == null || center == null) return false;
-        int r = Math.clamp(radius, 1, 10);
-        for (int dx = -r; dx <= r; dx += 2) {
-            for (int dz = -r; dz <= r; dz += 2) {
+        int r = Math.clamp(radius, 1, 8);
+        var cursor = new BlockPos.MutableBlockPos();
+        int cx = center.getX(), cy = center.getY(), cz = center.getZ();
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                int wx = cx + dx, wz = cz + dz;
+                if (!level.hasChunk(wx >> 4, wz >> 4)) continue;
                 for (int dy = -1; dy <= 1; dy++) {
-                    BlockPos p = center.offset(dx, dy, dz);
-                    if (!level.hasChunkAt(p)) continue;
-                    if (isFragileBarricade(level.getBlockState(p))) return true;
+                    cursor.set(wx, cy + dy, wz);
+                    if (isFragileBarricade(level.getBlockState(cursor))) return true;
                 }
             }
         }

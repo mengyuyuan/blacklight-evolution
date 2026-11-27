@@ -410,6 +410,14 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         }
     }
 
+    private Vec3 tacticalFlank;
+    private long tacticalFlankUntil;
+    public void setTacticalFlank(Vec3 waypoint, long untilTick) {
+        this.tacticalFlank = waypoint;
+        this.tacticalFlankUntil = untilTick;
+    }
+    public boolean isValidCombatTarget(LivingEntity target) { return validCombatTarget(target); }
+
     private final class SwipeGoal extends Goal {
         private LivingEntity quarry;
         private Vec3 lastSeen;
@@ -442,7 +450,14 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
                 return;
             }
             if (now >= nextPath) {
-                getNavigation().moveTo(lastSeen.x, lastSeen.y, lastSeen.z, 1.15);
+                if (tacticalFlank != null && now < tacticalFlankUntil
+                        && distanceToSqr(target) > com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST * com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST
+                        && position().distanceToSqr(tacticalFlank) > 4.0
+                        && level().hasChunkAt(net.minecraft.core.BlockPos.containing(tacticalFlank))) {
+                    getNavigation().moveTo(tacticalFlank.x, tacticalFlank.y, tacticalFlank.z, 1.18);
+                } else {
+                    getNavigation().moveTo(lastSeen.x, lastSeen.y, lastSeen.z, 1.15);
+                }
                 nextPath = now + 6;
             }
             double distance=distanceTo(target);

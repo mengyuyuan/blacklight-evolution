@@ -33,7 +33,7 @@ final class DistrictEngineers {
         if(CitySystem.futian(level)&&FutianMap.inside(post.box.getX(),post.box.getZ())
                 &&ReliefRoads.roadAxis(post.box)==Direction.Axis.X){
             return DynamicBarricadePlanner.planForRoad(post.box,Direction.Axis.X).stream()
-                    .map(DynamicBarricadePlanner.Slot::pos).toList();
+                    .limit(8).map(DynamicBarricadePlanner.Slot::pos).toList();
         }
         var out=new java.util.ArrayList<BlockPos>(8);
         for(int i=0;i<8;i++)out.add(site(post.box,i));

@@ -78,10 +78,14 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
     }
     @Override protected void customServerAiStep() {
         super.customServerAiStep();
-        if(!isPassenger()&&!isLeashed()&&Math.floorMod(tickCount+getId(),8)==0&&!BlacklightInfectionSystem.isInfected(this)){
-            panicReaction((ServerLevel)level());
-            boolean panicState=alarmed(level().getGameTime())||activity==Activity.EVACUATE;
-            if(entityData.get(PANICKED)!=panicState)entityData.set(PANICKED,panicState);
+        if(Math.floorMod(tickCount+getId(),8)==0){
+            if(isPassenger()||isLeashed()||BlacklightInfectionSystem.isInfected(this)){
+                if(entityData.get(PANICKED))entityData.set(PANICKED,false);
+            }else{
+                panicReaction((ServerLevel)level());
+                boolean panicState=alarmed(level().getGameTime())||activity==Activity.EVACUATE;
+                if(entityData.get(PANICKED)!=panicState)entityData.set(PANICKED,panicState);
+            }
         }
         if (Math.floorMod(tickCount + getId(),40) == 0 && !isPassenger() && !isLeashed()){
             var server=(ServerLevel)level();
@@ -107,27 +111,32 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
             }
         }
         var ward=CrisisDistrict.neighborhood(level,this);
-        var safeRefuges=new java.util.ArrayList<EmbodiedTactics.Point2D>();
-        if(ward!=null&&ward.shelter!=null)safeRefuges.add(new EmbodiedTactics.Point2D(ward.shelter.getX()+0.5,ward.shelter.getZ()+0.5));
+        var primaryRefuges=new java.util.ArrayList<EmbodiedTactics.Point2D>();
+        var secondaryRefuges=new java.util.ArrayList<EmbodiedTactics.Point2D>();
+        if(ward!=null&&ward.shelter!=null)primaryRefuges.add(new EmbodiedTactics.Point2D(ward.shelter.getX()+0.5,ward.shelter.getZ()+0.5));
+        double selfThreatDistSq=distanceToSqr(threat);
         for(var officer:level.getEntitiesOfClass(com.codex.blacklight.entity.MilitarySoldier.class,getBoundingBox().inflate(28),
                 s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.tacticsAvailable())){
-            if(distanceToSqr(officer)<=256.0&&hasLineOfSight(officer)){
+            boolean visibleOfficer=hasLineOfSight(officer);
+            if(distanceToSqr(officer)<=256.0&&visibleOfficer){
                 if(officer.getTarget()==null)officer.holdDistrictSlot(threat.blockPosition(),false);
                 if(ward!=null)ward.street.hearReport(officer,threat.blockPosition());
             }
-            safeRefuges.add(new EmbodiedTactics.Point2D(officer.getX(),officer.getZ()));
+            if(visibleOfficer&&officer.distanceToSqr(threat)>selfThreatDistSq){
+                secondaryRefuges.add(new EmbodiedTactics.Point2D(officer.getX(),officer.getZ()));
+            }
         }
         var data=MilitaryCampaignData.get(level);
         var station=DistrictOperations.post(data,post);
         if(station!=null&&!data.occupied(station.box)&&station.living(station.guards)>0){
-            safeRefuges.add(new EmbodiedTactics.Point2D(station.box.getX()+0.5,station.box.getZ()+0.5));
+            primaryRefuges.add(new EmbodiedTactics.Point2D(station.box.getX()+0.5,station.box.getZ()+0.5));
         }
-        if(distanceToSqr(threat)<=18*18){
+        if(selfThreatDistSq<=18*18){
             boolean eastWest=ReliefRoads.roadAxis(blockPosition())==net.minecraft.core.Direction.Axis.X;
             var evac=EmbodiedTactics.selectCivilianEvacuationVector(
-                    getX(),getZ(),threat.getX(),threat.getZ(),safeRefuges,fleeingHeadings,eastWest);
+                    getX(),getZ(),threat.getX(),threat.getZ(),primaryRefuges,secondaryRefuges,fleeingHeadings,eastWest);
             var targetPos=BlockPos.containing(evac.x(),getY(),evac.z());
-            double sprint=distanceToSqr(threat)<=12*12?1.28:1.18;
+            double sprint=selfThreatDistSq<=12*12?1.28:1.18;
             walk(Activity.EVACUATE,targetPos,sprint);
         }
     }

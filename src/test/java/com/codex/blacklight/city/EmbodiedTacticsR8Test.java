@@ -60,6 +60,15 @@ final class EmbodiedTacticsR8Test {
                 List.of(new EmbodiedTactics.Point2D(1.0, 0.1)), true);
         assertTrue(roadStream.x() > 12.0, "East-west avenue stream must move decisively eastward away from threat: " + roadStream);
         assertTrue(Math.abs(roadStream.z()) < 6.0, "Avenue escape must stay tightly road-aligned rather than radial scatter");
+
+        // Primary shelter beats closer roving soldier; close <3.0m refuge skipped to prevent walk() 2.5m oscillation
+        var farShelter = new EmbodiedTactics.Point2D(0.0, 24.0);
+        var nearSoldier = new EmbodiedTactics.Point2D(0.0, 8.0);
+        var preferShelter = EmbodiedTactics.selectCivilianEvacuationVector(
+                0.0, 0.0, 0.0, -10.0, List.of(farShelter), List.of(nearSoldier), List.of(), false);
+        assertEquals(farShelter.z(), preferShelter.z(), 1e-6, "Primary shelter must take precedence over secondary roving soldier");
+        assertEquals(1, EmbodiedTactics.wingSignFor(new java.util.UUID(0L, 2L)));
+        assertEquals(-1, EmbodiedTactics.wingSignFor(new java.util.UUID(0L, 3L)));
     }
 
     @Test
@@ -100,6 +109,9 @@ final class EmbodiedTacticsR8Test {
         assertEquals(0.0F, DistantBattleAudio.closeBridgeVolume(30.0, 0.8F), 1e-6F);
         assertTrue(DistantBattleAudio.closeBridgeVolume(55.0, 0.8F) > 0.08F);
         assertEquals(0.0F, DistantBattleAudio.closeBridgeVolume(70.0, 0.8F), 1e-6F);
+        assertTrue(DistantBattleAudio.isCloseCombatHotspot(com.codex.blacklight.network.TheaterSkylinePayload.HOTSPOT_ARTILLERY));
+        assertTrue(DistantBattleAudio.isCloseCombatHotspot(com.codex.blacklight.network.TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE));
+        assertFalse(DistantBattleAudio.isCloseCombatHotspot(com.codex.blacklight.network.TheaterSkylinePayload.HOTSPOT_RED_SPORE));
 
         // Embodied overlay synaptic pulse stays strictly normalized in [0, 1] and inactive before config load
         assertFalse(EmbodiedBattlefieldOverlayRenderer.isActiveNow());

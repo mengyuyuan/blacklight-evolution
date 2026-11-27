@@ -28,6 +28,11 @@ public final class DistantBattleAudio {
     public static final double MAX_BATTLE_DIST = 900.0;
     public static final double SOUND_BLOCKS_PER_TICK = 24.0;
 
+    /** True only for combat/artillery/battle-smoke hotspots eligible for close-range [36..70)m bridge acoustics. */
+    public static boolean isCloseCombatHotspot(int kind) {
+        return kind == TheaterSkylinePayload.HOTSPOT_ARTILLERY || kind == TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE;
+    }
+
     /** Smooth mid-range audio crossfade volume across [36..70)m eliminating the close/far soundscape dead-zone. */
     public static float closeBridgeVolume(double dist, float volScale) {
         if (dist < CLOSE_BRIDGE_MIN_DIST || dist >= MIN_BATTLE_DIST) return 0.0F;
@@ -102,32 +107,37 @@ public final class DistantBattleAudio {
             cooldownTicks--;
             return;
         }
-        // Pick nearest active combat hotspot across [36..900]m (smoothly bridging 36..70m into >=70m distant artillery).
-        TheaterSkylinePayload.Hotspot chosen = null;
-        double bestDist = Double.MAX_VALUE;
+        float volScale = BattlefieldVisualConfig.DISTANT_AUDIO_VOLUME.get().floatValue();
+        // Track audible close-combat bridge ([36..70)m) and distant ([70..900]m) hotspots independently so quiet/non-combat close spots never starve distant audio.
+        TheaterSkylinePayload.Hotspot chosenClose = null;
+        double bestCloseDist = Double.MAX_VALUE;
+        TheaterSkylinePayload.Hotspot chosenDistant = null;
+        double bestDistantDist = Double.MAX_VALUE;
         for (var spot : skyline.hotspots()) {
             double dist = Math.hypot(spot.x() - mc.player.getX(), spot.z() - mc.player.getZ());
-            if (dist >= CLOSE_BRIDGE_MIN_DIST && dist <= MAX_BATTLE_DIST && dist < bestDist) {
-                bestDist = dist;
-                chosen = spot;
+            if (dist >= CLOSE_BRIDGE_MIN_DIST && dist < MIN_BATTLE_DIST
+                    && isCloseCombatHotspot(spot.kind()) && closeBridgeVolume(dist, volScale) > 0.01F
+                    && dist < bestCloseDist) {
+                bestCloseDist = dist;
+                chosenClose = spot;
+            } else if (dist >= MIN_BATTLE_DIST && dist <= MAX_BATTLE_DIST && dist < bestDistantDist) {
+                bestDistantDist = dist;
+                chosenDistant = spot;
             }
         }
-        if (chosen == null) {
-            cooldownTicks = 80;
+        if (chosenClose != null) {
+            float bridgeVol = closeBridgeVolume(bestCloseDist, volScale);
+            SpatialCue live = computeSpatialCue(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
+                    chosenClose.x(), chosenClose.z(), volScale);
+            mc.level.playLocalSound(live.x(), live.y(), live.z(),
+                    SoundEvents.GENERIC_EXPLODE.value(),
+                    SoundSource.AMBIENT, bridgeVol, 0.65F + mc.level.random.nextFloat() * 0.25F, false);
+            cooldownTicks = 65 + mc.level.random.nextInt(70);
             return;
         }
-
-        float volScale = BattlefieldVisualConfig.DISTANT_AUDIO_VOLUME.get().floatValue();
-        if (bestDist < MIN_BATTLE_DIST) {
-            float bridgeVol = closeBridgeVolume(bestDist, volScale);
-            if (bridgeVol > 0.01F) {
-                SpatialCue live = computeSpatialCue(mc.player.getX(), mc.player.getY(), mc.player.getZ(),
-                        chosen.x(), chosen.z(), volScale);
-                mc.level.playLocalSound(live.x(), live.y(), live.z(),
-                        SoundEvents.GENERIC_EXPLODE.value(),
-                        SoundSource.AMBIENT, bridgeVol, 0.65F + mc.level.random.nextFloat() * 0.25F, false);
-            }
-            cooldownTicks = 65 + mc.level.random.nextInt(70);
+        TheaterSkylinePayload.Hotspot chosen = chosenDistant;
+        if (chosen == null) {
+            cooldownTicks = 80;
             return;
         }
         SpatialCue cue = computeSpatialCue(mc.player.getX(), mc.player.getY(), mc.player.getZ(),

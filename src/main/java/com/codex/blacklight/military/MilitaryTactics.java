@@ -36,26 +36,12 @@ public final class MilitaryTactics {
                 return true;
             }
             if(suppressed){BlackwatchSquadSystem.reposition(soldier,target);return true;}
-        }else if(barricadeHold){
-            // Officer-directed barricade hold: healthy fireteam members proactively occupy waist-high defilade and shoot over cover.
-            if(soldier.cover().move(target)){
-                if(soldier.cover().arrived()
-                        && (soldier.cover().coverType()==MilitaryCover.CoverType.CHEST_DEFILADE
-                            || soldier.cover().coverType()==MilitaryCover.CoverType.CORNER_PEEK)){
-                    return false;
-                }
-                return true;
-            }
         }
-        if(!suppressed&&!lowHp&&!barricadeHold)soldier.cover().clear();
         if(soldier.radioStarted()>=0){
             if(!soldier.hasLineOfSight(target)||soldier.distanceToSqr(target)<25){soldier.cancelRadio();tag.putLong("RadioReady",now+120);return false;}
             soldier.getNavigation().stop();BlackwatchSquadSystem.release(soldier);
             if(soldier.level() instanceof ServerLevel sl){
                 long elapsed=now-soldier.radioStarted();
-                if(elapsed==0){
-                    sl.playSound(null,soldier.blockPosition(),SoundEvents.NOTE_BLOCK_BIT.value(),SoundSource.NEUTRAL,0.45F,1.65F);
-                }
                 if(elapsed%6==0){
                     // Rising tactical smoke/flare cue so <56m players clearly spot an RTO calling in air or recon support.
                     sl.sendParticles(ParticleTypes.FLAME,soldier.getX(),soldier.getY()+2.15,soldier.getZ(),2,0.08,0.18,0.08,0.02);
@@ -74,6 +60,22 @@ public final class MilitaryTactics {
             }
             return true;
         }
+        if(barricadeHold&&!suppressed&&!lowHp){
+            // Officer-directed barricade hold: occupy waist-high defilade/corner cover and shoot over it; never silence behind FULL_WALL!
+            if(soldier.cover().move(target)){
+                if(soldier.cover().coverType()==MilitaryCover.CoverType.FULL_WALL){
+                    soldier.cover().clear();
+                    return false;
+                }
+                if(soldier.cover().arrived()
+                        && (soldier.cover().coverType()==MilitaryCover.CoverType.CHEST_DEFILADE
+                            || soldier.cover().coverType()==MilitaryCover.CoverType.CORNER_PEEK)){
+                    return false;
+                }
+                return true;
+            }
+        }
+        if(!suppressed&&!lowHp&&!barricadeHold)soldier.cover().clear();
         boolean blackwatch=soldier.faction()==MilitaryFaction.BLACKWATCH;
         boolean airReady=blackwatch && tag.getLong("AirSupportReady")<=now;
         if(tag.getLong("RadioReady")>now || (!airReady && tag.getLong("UavLeaseUntil")>now)
@@ -81,7 +83,11 @@ public final class MilitaryTactics {
         boolean leader=soldier.commandRole()!=MilitaryRole.TROOPER;
         // An isolated patrol can report a sighting even when its officer is absent.
         if(!leader && (!blackwatch || soldier.tickCount%20!=0 || !patrolCaller(soldier,target)))return false;
-        soldier.beginRadio();BlackwatchSquadSystem.release(soldier);return true;
+        soldier.beginRadio();BlackwatchSquadSystem.release(soldier);
+        if(soldier.level() instanceof ServerLevel sl){
+            sl.playSound(null,soldier.blockPosition(),SoundEvents.NOTE_BLOCK_BIT.value(),SoundSource.NEUTRAL,0.45F,1.65F);
+        }
+        return true;
     }
     private static boolean patrolCaller(MilitarySoldier soldier,LivingEntity target){
         return soldier.level().getEntitiesOfClass(MilitarySoldier.class,soldier.getBoundingBox().inflate(28),

@@ -539,29 +539,32 @@ public final class StrategicHordeSystem {
         var order=orderOf(chief);
         if(order==null||!(chief.level() instanceof ServerLevel level)||!chief.arbiter()||chief.isNoAi()
                 ||chief.tickCount%20!=0||!order.permits(chief,chief.getTarget())||!chief.hasLineOfSight(chief.getTarget()))return;
-        var enemy=chief.getTarget();int served=0;int pincerIdx=0;
+        var enemy=chief.getTarget();int served=0;long steeringUntil=level.getGameTime()+30;
         for(var id:order.army.field){
             if(!(level.getEntity(id) instanceof Mob unit)||unit==chief||orderOf(unit)!=order||!unit.isAlive()
                     ||unit.distanceToSqr(chief)>48*48||!unit.hasLineOfSight(enemy)||!chief.getUUID().equals(fieldLeader(unit)))continue;
             if(order.permits(unit,enemy)){
                 unit.setTarget(enemy);
-                // Role-split embodied steering: Stalkers/Hunters arc onto bilateral wings; commons fan in crescent; Brutes spearhead center.
-                if((unit instanceof BlacklightMutant bm && bm.kind()==BlacklightMutant.Kind.STALKER)
-                        || unit instanceof com.codex.blacklight.entity.BlacklightHunter){
+                // Role-split embodied steering persisted onto entity goals (unified UUID wing sign, never overwritten next tick).
+                if(unit instanceof BlacklightMutant bm && bm.kind()==BlacklightMutant.Kind.STALKER){
                     if(unit.distanceToSqr(enemy)>EmbodiedTactics.PINCER_SNAP_DIST*EmbodiedTactics.PINCER_SNAP_DIST){
-                        int wingSign=(pincerIdx++&1)==0?1:-1;
+                        int wingSign=EmbodiedTactics.wingSignFor(unit.getUUID());
                         var wp=EmbodiedTactics.computePincerWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),wingSign,9.5);
                         if(level.hasChunkAt(BlockPos.containing(wp.x(),enemy.getY(),wp.z()))){
                             unit.getNavigation().moveTo(wp.x(),enemy.getY(),wp.z(),1.18);
                         }
                     }
-                }else if(unit instanceof BlacklightCommonInfected
+                }else if(unit instanceof com.codex.blacklight.entity.BlacklightHunter hunter){
+                    if(unit.distanceToSqr(enemy)>EmbodiedTactics.PINCER_SNAP_DIST*EmbodiedTactics.PINCER_SNAP_DIST){
+                        int wingSign=EmbodiedTactics.wingSignFor(unit.getUUID());
+                        var wp=EmbodiedTactics.computePincerWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),wingSign,9.5);
+                        hunter.setTacticalFlank(new net.minecraft.world.phys.Vec3(wp.x(),enemy.getY(),wp.z()),steeringUntil);
+                    }
+                }else if(unit instanceof BlacklightCommonInfected common
                         && unit.distanceToSqr(enemy)>EmbodiedTactics.CRESCENT_SNAP_DIST*EmbodiedTactics.CRESCENT_SNAP_DIST){
                     int lane=(served%5)-2;
                     var wp=EmbodiedTactics.computeCrescentWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),lane);
-                    if(level.hasChunkAt(BlockPos.containing(wp.x(),enemy.getY(),wp.z()))){
-                        unit.getNavigation().moveTo(wp.x(),enemy.getY(),wp.z(),1.12);
-                    }
+                    common.setTacticalApproach(new net.minecraft.world.phys.Vec3(wp.x(),enemy.getY(),wp.z()),steeringUntil);
                 }
                 if(++served>=24)break;
             }

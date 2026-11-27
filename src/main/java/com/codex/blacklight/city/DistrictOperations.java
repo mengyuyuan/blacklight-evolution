@@ -416,10 +416,18 @@ final class DistrictOperations {
             if(!data.occupied(p.box)&&p.retreat<=0)anchor=DistrictCommand.station(level,p,guard,anchor,index);
             int slot=index++;
             if(escort&&slot>=2&&p.retreat<=0&&!data.occupied(p.box)){
-                // Tight bilateral infantry flank cohesion around the moving supply truck instead of drifting single-file.
-                int side=((slot&1)==0?1:-1)*3;
-                int back=-2-((slot-2)/2)*3;
-                var escortSpot=c.position.offset(side,0,back);
+                // Heading-aligned bilateral infantry flank cohesion around the moving supply truck.
+                double hx=p.box.getX()-c.position.getX(),hz=p.box.getZ()-c.position.getZ();
+                if(level.getEntity(c.truck) instanceof MilitaryVehicle tv){
+                    var vm=tv.getDeltaMovement();
+                    if(vm.horizontalDistanceSqr()>1.0e-4){hx=vm.x;hz=vm.z;}
+                }
+                double hLen=Math.hypot(hx,hz);
+                double ux=hLen>1.0e-3?hx/hLen:0.0,uz=hLen>1.0e-3?hz/hLen:1.0;
+                double px=-uz,pz=ux;
+                double side=((slot&1)==0?1.0:-1.0)*3.2;
+                double back=-2.0-((slot-2)/2)*3.0;
+                var escortSpot=BlockPos.containing(c.position.getX()+0.5+ux*back+px*side,c.position.getY(),c.position.getZ()+0.5+uz*back+pz*side);
                 if(level.hasChunkAt(escortSpot)){
                     var ground=com.codex.blacklight.military.MilitaryFormationSystem.standing(guard,escortSpot.getBottomCenter());
                     if(ground!=null){guard.holdDistrictSlot(ground,false);continue;}
@@ -431,7 +439,7 @@ final class DistrictOperations {
             if(formed){
                 boolean fallingBack=p.retreat>0||data.occupied(p.box)||p.human!=null&&p.human.intent()==CityFrontView.Intent.FALLBACK;
                 var center=fallingBack?c.depot:p.human!=null&&p.human.intent()==CityFrontView.Intent.CLEAR?p.box:anchor;
-                BlockPos activeThreat=!fallingBack&&p.human!=null&&(p.human.intent()==CityFrontView.Intent.CLEAR||p.human.intent()==CityFrontView.Intent.SCREEN)
+                BlockPos activeThreat=!fallingBack&&p.human!=null&&p.human.intent()==CityFrontView.Intent.CLEAR&&!p.human.goal().equals(p.box)
                         ?p.human.goal():null;
                 var cell=activeThreat!=null
                         ?DistrictCommand.slotFacingThreat(center,p.box,c.depot,activeThreat,slot)

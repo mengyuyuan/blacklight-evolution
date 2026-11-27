@@ -105,20 +105,24 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         var barrierBlock = MilitaryFacilityBlocks.FIELD_BARRIER.get();
         var searchlightBlock = MilitaryFacilityBlocks.MILITARY_SEARCHLIGHT.get();
         var cursor = new BlockPos.MutableBlockPos();
-        int r = 36;
-        for (int dx = -r; dx <= r && CACHED_BEACONS.size() < MAX_BEACONS; dx += 2) {
-            for (int dz = -r; dz <= r && CACHED_BEACONS.size() < MAX_BEACONS; dz += 2) {
-                int wx = px + dx, wz = pz + dz;
-                if (!mc.level.hasChunk(wx >> 4, wz >> 4)) continue;
-                for (int dy = -6; dy <= 8; dy++) {
-                    cursor.set(wx, py + dy, wz);
-                    var st = mc.level.getBlockState(cursor);
-                    if (st.is(searchlightBlock)) {
-                        CACHED_BEACONS.add(new BeaconPos(wx + 0.5, py + dy + 0.95, wz + 0.5, true));
-                        break;
-                    } else if (st.is(barrierBlock)) {
-                        CACHED_BEACONS.add(new BeaconPos(wx + 0.5, py + dy + 1.08, wz + 0.5, false));
-                        break;
+        // Expanding stride-1 concentric ring scan (radius 24) guarantees nearest searchlights & barriers with zero parity blink or quadrant bias.
+        int maxR = 24;
+        for (int ring = 0; ring <= maxR && CACHED_BEACONS.size() < MAX_BEACONS; ring++) {
+            for (int dx = -ring; dx <= ring && CACHED_BEACONS.size() < MAX_BEACONS; dx++) {
+                for (int dz = -ring; dz <= ring && CACHED_BEACONS.size() < MAX_BEACONS; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    int wx = px + dx, wz = pz + dz;
+                    if (!mc.level.hasChunk(wx >> 4, wz >> 4)) continue;
+                    for (int dy = -6; dy <= 8; dy++) {
+                        cursor.set(wx, py + dy, wz);
+                        var st = mc.level.getBlockState(cursor);
+                        if (st.is(searchlightBlock)) {
+                            CACHED_BEACONS.add(new BeaconPos(wx + 0.5, py + dy + 0.95, wz + 0.5, true));
+                            break;
+                        } else if (st.is(barrierBlock)) {
+                            CACHED_BEACONS.add(new BeaconPos(wx + 0.5, py + dy + 1.08, wz + 0.5, false));
+                            break;
+                        }
                     }
                 }
             }
@@ -197,7 +201,8 @@ public final class EmbodiedBattlefieldOverlayRenderer {
 
             // 2) Military Vehicles — emergency lightbars (Medical/Convoy), tactical beacons & dusk/night headlights
             for (var v : vehicles) {
-                if (!frustum.isVisible(v.getBoundingBox().inflate(3.5))) continue;
+                boolean emitHeadlight = lowLight && !v.emplacement();
+                if (!frustum.isVisible(v.getBoundingBox().inflate(emitHeadlight ? 12.0 : 3.5))) continue;
                 float rx = (float) (Mth.lerp(partial, v.xo, v.getX()) - cam.x);
                 float ry = (float) (Mth.lerp(partial, v.yo, v.getY()) - cam.y);
                 float rz = (float) (Mth.lerp(partial, v.zo, v.getZ()) - cam.z);
@@ -224,15 +229,20 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                     diamond(buf, rx, topY + 0.15F, rz, rightX, rightZ, 0.28F, 0.28F, col);
                     emitted++;
                 }
-                if (lowLight) {
-                    float yaw = Mth.lerp(partial, v.yRotO, v.getYRot()) * Mth.DEG_TO_RAD;
-                    float fx = -Mth.sin(yaw), fz = Mth.cos(yaw);
+                if (emitHeadlight) {
+                    // MilitaryVehicle chassis convention: yaw 0 = +Z, yaw +90 = +X => forward = (+sin(yaw), +cos(yaw)), rotLerp avoids 180-deg wrap snap.
+                    float yaw = Mth.rotLerp(partial, v.yRotO, v.getYRot()) * Mth.DEG_TO_RAD;
+                    float fx = Mth.sin(yaw), fz = Mth.cos(yaw);
+                    float perpX = -fz, perpZ = fx;
                     float sx = rx + fx * (v.getBbWidth() * 0.55F);
                     float sz = rz + fz * (v.getBbWidth() * 0.55F);
                     float ex = sx + fx * 11.0F;
                     float ez = sz + fz * 11.0F;
-                    cone(buf, sx, ry + 1.05F, sz, ex, ry + 0.25F, ez, rightX, rightZ, 0.45F, 2.8F, argb(0.20F, 1.0F, 0.94F, 0.74F));
-                    emitted++;
+                    int beamCol = argb(0.20F, 1.0F, 0.94F, 0.74F);
+                    // Horizontal spread along vehicle perpendicular + vertical cross plane so beam stays volumetric from every viewing angle!
+                    cone(buf, sx, ry + 1.05F, sz, ex, ry + 0.28F, ez, perpX, perpZ, 0.52F, 2.8F, beamCol);
+                    verticalCone(buf, sx, ry + 1.05F, sz, ex, ry + 0.55F, ez, 0.32F, 1.45F, argb(0.14F, 1.0F, 0.94F, 0.74F));
+                    emitted += 2;
                 }
             }
 
@@ -258,24 +268,26 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                 }
             }
 
-            // 4) Cached street barricade hazard strobes & military searchlight cones
-            for (int i = 0; i < CACHED_BEACONS.size(); i++) {
-                var bp = CACHED_BEACONS.get(i);
-                float rx = (float) (bp.x() - cam.x);
-                float ry = (float) (bp.y() - cam.y);
-                float rz = (float) (bp.z() - cam.z);
-                if (rx * rx + ry * ry + rz * rz > 44.0F * 44.0F) continue;
-                if (bp.searchlight()) {
-                    float sweep = time * 0.035F + i * 1.3F;
-                    float bx = rx + Mth.cos(sweep) * 14.0F;
-                    float bz = rz + Mth.sin(sweep) * 14.0F;
-                    cone(buf, rx, ry, rz, bx, ry + 11.0F, bz, rightX, rightZ, 0.35F, 3.8F,
-                            argb(lowLight ? 0.24F : 0.11F, 0.94F, 0.96F, 0.86F));
-                    emitted++;
-                } else if (((int) (time * 0.28F + i) % 4) < 2) {
-                    diamond(buf, rx, ry, rz, rightX, rightZ, 0.18F, 0.18F, argb(0.88F, 1.0F, 0.74F, 0.22F));
-                    diamond(buf, rx, ry, rz, rightX, rightZ, 0.42F, 0.36F, argb(0.22F, 1.0F, 0.62F, 0.16F));
-                    emitted += 2;
+            // 4) Cached street barricade hazard strobes & military searchlight cones (guarded against stale dimension cache)
+            if (mc.level == lastLevel) {
+                for (int i = 0; i < CACHED_BEACONS.size(); i++) {
+                    var bp = CACHED_BEACONS.get(i);
+                    float rx = (float) (bp.x() - cam.x);
+                    float ry = (float) (bp.y() - cam.y);
+                    float rz = (float) (bp.z() - cam.z);
+                    if (rx * rx + ry * ry + rz * rz > 44.0F * 44.0F) continue;
+                    if (bp.searchlight()) {
+                        float sweep = time * 0.035F + i * 1.3F;
+                        float bx = rx + Mth.cos(sweep) * 14.0F;
+                        float bz = rz + Mth.sin(sweep) * 14.0F;
+                        cone(buf, rx, ry, rz, bx, ry + 11.0F, bz, rightX, rightZ, 0.35F, 3.8F,
+                                argb(lowLight ? 0.24F : 0.11F, 0.94F, 0.96F, 0.86F));
+                        emitted++;
+                    } else if (((int) (time * 0.28F + i) % 4) < 2) {
+                        diamond(buf, rx, ry, rz, rightX, rightZ, 0.18F, 0.18F, argb(0.88F, 1.0F, 0.74F, 0.22F));
+                        diamond(buf, rx, ry, rz, rightX, rightZ, 0.42F, 0.36F, argb(0.22F, 1.0F, 0.62F, 0.16F));
+                        emitted += 2;
+                    }
                 }
             }
 
@@ -349,6 +361,15 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         b.addVertex(bx + rx * bottomHalf, by, bz + rz * bottomHalf).setColor(argb & 0x00FFFFFF);
         b.addVertex(tx + rx * topHalf, ty, tz + rz * topHalf).setColor(argb);
         b.addVertex(tx - rx * topHalf, ty, tz - rz * topHalf).setColor(argb);
+    }
+
+    private static void verticalCone(BufferBuilder b, float tx, float ty, float tz,
+                                     float bx, float by, float bz,
+                                     float topHalfY, float bottomHalfY, int argb) {
+        b.addVertex(bx, by - bottomHalfY, bz).setColor(argb & 0x00FFFFFF);
+        b.addVertex(bx, by + bottomHalfY, bz).setColor(argb & 0x00FFFFFF);
+        b.addVertex(tx, ty + topHalfY, tz).setColor(argb);
+        b.addVertex(tx, ty - topHalfY, tz).setColor(argb);
     }
 
     private static int argb(float a, float r, float g, float b) {

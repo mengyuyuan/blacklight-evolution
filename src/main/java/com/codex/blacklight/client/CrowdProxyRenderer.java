@@ -333,7 +333,8 @@ public final class CrowdProxyRenderer {
     /** Towering 2.2x+ Brute / Spine-Beast Juggernaut siege-breaker punching down the central axis. */
     private static void emitJuggernautHulk(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
                                            float rx, float ry, float rz, float time, float edgeScale) {
-        float s = a.heightScale * edgeScale;
+        float h = a.heightScale;
+        float s = h * edgeScale;
         float stride = Mth.sin(time * 0.26F + CrowdProxySimulation.normalizedPhase(a.seed));
         float bob = Math.abs(stride) * 0.12F;
         int armorDark = 0xFF2B1014;
@@ -343,9 +344,9 @@ public final class CrowdProxyRenderer {
         float fx = a.dirX, fz = a.dirZ;
         float px = -fz, pz = fx;
 
-        // Massive broad armored torso + protruding glowing crimson biomass chest core (front face strictly proud of torso!)
-        addOrientedBox(buf, mv, x, y, z, fx, fz, 0.30F * s, 0.36F * s, 0.72F * s, 1.56F * s, armorDark);
-        addOrientedBox(buf, mv, x + fx * 0.29F * s, y, z + fz * 0.29F * s, fx, fz, 0.06F * s, 0.16F * s, 0.96F * s, 1.40F * s, bioGlow);
+        // Keep horizontal torso/core width on unscaled h so arms never detach at Tier-1 edges; scale only Y by edgeScale.
+        addOrientedBox(buf, mv, x, y, z, fx, fz, 0.30F * h, 0.36F * h, 0.72F * s, 1.56F * s, armorDark);
+        addOrientedBox(buf, mv, x + fx * 0.29F * h, y, z + fz * 0.29F * h, fx, fz, 0.06F * h, 0.16F * h, 0.96F * s, 1.40F * s, bioGlow);
         // Hunched horned head
         addBox(buf, mv, x - 0.26F + fx * 0.32F, y + 1.48F * s, z - 0.26F + fz * 0.32F,
                 x + 0.26F + fx * 0.32F, y + 1.92F * s, z + 0.26F + fz * 0.32F, fleshMid);

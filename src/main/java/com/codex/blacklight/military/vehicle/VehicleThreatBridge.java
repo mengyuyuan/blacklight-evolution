@@ -43,7 +43,7 @@ public final class VehicleThreatBridge {
                     ||target instanceof com.codex.blacklight.entity.RelayHost;
             int cluster=1;
             for(var other:candidates){
-                if(other!=target&&other.distanceToSqr(target)<=9.0)cluster++;
+                if(other!=target&&other.distanceToSqr(target)<=9.0&&++cluster>=8)break;
             }
             scores.put(target.getUUID(),com.codex.blacklight.city.EmbodiedTactics.armorTargetScore(
                     recon,juggernaut,brute,spitterOrSpine,commandNode,cluster,vehicle.distanceToSqr(target)));

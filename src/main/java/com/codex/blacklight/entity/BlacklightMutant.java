@@ -256,10 +256,9 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
         var origin=position();var end=origin.add(step);var bounds=getBoundingBox().inflate(2.5,2,2.5).expandTowards(step);
         var walls=HydraContact.terrain(this,bounds);
         var obstacle=HydraContact.obstacle(t->BruteContact.boxes(move,(float)t,origin.lerp(end,t-age),attackYaw,false),age,age+1,walls);
-        if(obstacle!=null){
-            if(move==MutantMove.BRUTE_CHARGE&&tryBreachBarricade(obstacle)){
-                obstacle=null;
-            }
+        for(int breached=0;obstacle!=null&&move==MutantMove.BRUTE_CHARGE&&breached<4&&tryBreachBarricade(obstacle);breached++){
+            walls=HydraContact.terrain(this,bounds);
+            obstacle=HydraContact.obstacle(t->BruteContact.boxes(move,(float)t,origin.lerp(end,t-age),attackYaw,false),age,age+1,walls);
         }
         if(obstacle!=null){
             if(step.lengthSqr()>0)move(MoverType.SELF,step.scale(Math.max(0,Math.min(1,obstacle.safeAge()-age))));
@@ -342,7 +341,7 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
             double distSq=distanceToSqr(target);
             if(kind==Kind.STALKER&&distSq>com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST&&hasLineOfSight(target)){
                 // Stalkers naturally curve onto deterministic bilateral +/-38-degree flanking wings before snapping inward.
-                int wingSign=(getUUID().getLeastSignificantBits()&1L)==0L?1:-1;
+                int wingSign=com.codex.blacklight.city.EmbodiedTactics.wingSignFor(getUUID());
                 var wp=com.codex.blacklight.city.EmbodiedTactics.computePincerWaypoint(getX(),getZ(),target.getX(),target.getZ(),wingSign,8.5);
                 var wpPos=net.minecraft.core.BlockPos.containing(wp.x(),target.getY(),wp.z());
                 if(isWithinRestriction(wpPos)&&level().hasChunkAt(wpPos)){

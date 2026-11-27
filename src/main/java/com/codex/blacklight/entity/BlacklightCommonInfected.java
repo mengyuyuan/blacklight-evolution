@@ -198,6 +198,12 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
     @Override protected net.minecraft.sounds.SoundEvent getAmbientSound(){return null;}
     @Override protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource damage){return net.minecraft.sounds.SoundEvents.PLAYER_HURT;}
     @Override protected net.minecraft.sounds.SoundEvent getDeathSound(){return com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.COMMON_DEATH);}
+    private net.minecraft.world.phys.Vec3 tacticalApproach;
+    private long tacticalApproachUntil;
+    public void setTacticalApproach(net.minecraft.world.phys.Vec3 waypoint, long untilTick) {
+        this.tacticalApproach = waypoint;
+        this.tacticalApproachUntil = untilTick;
+    }
     private final class CivilianAttackGoal extends Goal{
         private int cooldown,sequence,leapCooldown;private LivingEntity committed;private float committedYaw;
         private boolean launched,leapHit,leapTracking;private float previousLeapYaw;private net.minecraft.world.phys.Vec3 previousLeap;
@@ -244,8 +250,18 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
                     getNavigation().stop();leapExit.clear();committed=target;committedYaw=yaw;launched=leapHit=leapTracking=false;previousLeap=null;
                     entityData.set(LEAP_PUNCH,-1L);entityData.set(LEAP_LANDED,-1L);
                     attackGeneration++;entityData.set(ATTACK_HAND,com.codex.blacklight.infection.CommonInfectedLeap.HAND);entityData.set(ATTACK_STARTED,level().getGameTime());
-                }else getNavigation().moveTo(target,1.25);
-            }else getNavigation().moveTo(target,1.25);
+                }else navigateAttackApproach(target);
+            }else navigateAttackApproach(target);
+        }
+        private void navigateAttackApproach(LivingEntity target){
+            if(tacticalApproach!=null&&level().getGameTime()<tacticalApproachUntil
+                    &&distanceToSqr(target)>com.codex.blacklight.city.EmbodiedTactics.CRESCENT_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.CRESCENT_SNAP_DIST
+                    &&position().distanceToSqr(tacticalApproach)>4.0
+                    &&level().hasChunkAt(net.minecraft.core.BlockPos.containing(tacticalApproach))){
+                getNavigation().moveTo(tacticalApproach.x,tacticalApproach.y,tacticalApproach.z,1.25);
+                return;
+            }
+            getNavigation().moveTo(target,1.25);
         }
         private net.minecraft.world.phys.Vec3 targetVelocity(LivingEntity target){
             var velocity=target.getDeltaMovement();
