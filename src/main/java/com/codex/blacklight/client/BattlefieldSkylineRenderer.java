@@ -76,6 +76,13 @@ public final class BattlefieldSkylineRenderer {
     /** Number of geometric quads composing each high-altitude supersonic strike jet silhouette (fuselage, canopy, swept wings, twin stabilizers, afterburner). */
     public static int strikeJetQuadCount() { return 7; }
 
+    /** Smooth near-approach alpha fade over [32..52]m preventing abrupt 40m skyline plume pop-out during high-to-low dives. */
+    public static float approachFade(double dist) {
+        if (dist <= 32.0) return 0.0F;
+        if (dist >= 52.0) return 1.0F;
+        return (float) ((dist - 32.0) / 20.0);
+    }
+
     /**
      * Near-plane safety guard under GL_DEPTH_CLAMP: rejects any billboard/ribbon vertex whose vertical half-extent
      * could cross behind the near clip plane at steep camera pitch (which would otherwise near-clamp to NDC z = -1.0).
@@ -162,7 +169,8 @@ public final class BattlefieldSkylineRenderer {
                 int i = idx;
                 var spot = spots.get(i);
                 double distSq = dists[i];
-                if (distSq < 40.0 * 40.0 || distSq > 1650.0 * 1650.0) continue;
+                if (distSq < 32.0 * 32.0 || distSq > 1650.0 * 1650.0) continue;
+                float approach = approachFade(Math.sqrt(distSq));
                 float intensity = Math.clamp(spot.intensity() / 100.0F, 0.2F, 1.0F);
 
                 if (drawSmoke && (spot.kind() == TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE
@@ -173,8 +181,8 @@ public final class BattlefieldSkylineRenderer {
                     float glowW = (10.5F + 2.5F * Mth.sin(time * 0.17F + i)) * intensity * pBase.scale();
                     float glowH = 6.5F * intensity * pBase.scale();
                     if (clearsNearPlane(pBase.rx(), pBase.ry(), pBase.rz(), look.x, look.y, look.z, glowH)) {
-                        int baseCol = red ? argb(0.42F * intensity, 0.85F, 0.14F, 0.22F)
-                                : argb(0.40F * intensity, 1.0F, 0.42F, 0.12F);
+                        int baseCol = red ? argb(0.42F * intensity * approach, 0.85F, 0.14F, 0.22F)
+                                : argb(0.40F * intensity * approach, 1.0F, 0.42F, 0.12F);
                         diamond(buf, pBase.rx(), pBase.ry(), pBase.rz(), rightX, rightZ, glowW, glowH, baseCol);
                         emitted++;
                     }
@@ -188,7 +196,7 @@ public final class BattlefieldSkylineRenderer {
                         float puffW = (6.5F + cycle * 16.5F) * intensity * pt.scale();
                         float puffH = (4.8F + cycle * 11.0F) * intensity * pt.scale();
                         if (!clearsNearPlane(pt.rx(), pt.ry(), pt.rz(), look.x, look.y, look.z, puffH * 1.3F)) continue;
-                        float fade = Mth.sin(cycle * Mth.PI) * (1.0F - cycle * 0.35F);
+                        float fade = Mth.sin(cycle * Mth.PI) * (1.0F - cycle * 0.35F) * approach;
                         float coreAlpha = fade * (0.26F + 0.16F * intensity);
                         float haloAlpha = coreAlpha * 0.52F;
                         float soot = 0.10F + cycle * 0.14F;
@@ -215,7 +223,7 @@ public final class BattlefieldSkylineRenderer {
                         var pf = projectIntoWorldDepth(fx, fy, fz, cam.x, cam.y, cam.z, worldDepthFar);
                         float haloR = (6.8F + 1.4F * Mth.sin(time * 0.35F + i)) * pf.scale();
                         if (clearsNearPlane(pf.rx(), pf.ry(), pf.rz(), look.x, look.y, look.z, haloR + 3.0F * pf.scale())) {
-                            float fFade = Math.min(1.0F, Math.min(fCycle * 8.0F, (1.0F - fCycle) * 6.0F));
+                            float fFade = Math.min(1.0F, Math.min(fCycle * 8.0F, (1.0F - fCycle) * 6.0F)) * approach;
                             // Soft warm illumination halo + bright incandescent white-amber flare core + tiny canopy above
                             diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, haloR, haloR, argb(0.28F * fFade, 1.0F, 0.88F, 0.56F));
                             diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, haloR * 0.28F, haloR * 0.28F, argb(0.96F * fFade, 1.0F, 0.98F, 0.88F));

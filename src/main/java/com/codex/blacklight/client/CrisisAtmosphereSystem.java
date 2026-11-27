@@ -165,6 +165,22 @@ public final class CrisisAtmosphereSystem {
         float targetYellow = (mood.tintR() > 1.01F && mood.tintR() <= 1.06F) ? mood.postWeight() : 0.0F;
         smoothedRed += (targetRed - smoothedRed) * 0.06F;
         smoothedYellow += (targetYellow - smoothedYellow) * 0.06F;
+        // Close-range (<32m) ambient ash/crimson-spore fallout bridging macro crisis mood seamlessly to street level.
+        if (skyOn && !mc.isPaused() && BattlefieldVisualConfig.smokeSporeActive()
+                && (mc.level.getGameTime() % 3 == 0) && Math.max(smoothedRed, smoothedYellow) > 0.25F) {
+            var rng = mc.level.random;
+            boolean redZone = smoothedRed >= smoothedYellow;
+            int count = redZone ? 3 : 2;
+            for (int k = 0; k < count; k++) {
+                double px = mc.player.getX() + (rng.nextDouble() - 0.5) * 32.0;
+                double py = mc.player.getY() + 1.5 + rng.nextDouble() * 11.0;
+                double pz = mc.player.getZ() + (rng.nextDouble() - 0.5) * 32.0;
+                var particle = redZone && k == 0
+                        ? net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE
+                        : net.minecraft.core.particles.ParticleTypes.ASH;
+                mc.level.addParticle(particle, px, py, pz, 0.02, -0.015, 0.015);
+            }
+        }
     }
 
     @SubscribeEvent

@@ -268,7 +268,13 @@ public final class BodyPileClimbSystem {
                 if (alertedRegions.add(regionKey)) {
                     level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
                             mob.getX(), mob.getY() + 0.6, mob.getZ(),
-                            2, 0.35, 0.25, 0.35, 0.01);
+                            3, 0.4, 0.3, 0.4, 0.015);
+                    level.sendParticles(ParticleTypes.CRIMSON_SPORE,
+                            mob.getX(), mob.getY() + 0.85, mob.getZ(),
+                            4, 0.45, 0.35, 0.45, 0.02);
+                    level.sendParticles(ParticleTypes.CLOUD,
+                            mob.getX(), mob.getY() + 0.45, mob.getZ(),
+                            2, 0.3, 0.2, 0.3, 0.01);
                     if (antiPileTargetPriority(clusterSize) > 0) {
                         AABB defenseBox = mob.getBoundingBox().inflate(24.0);
                         int alerted = 0;

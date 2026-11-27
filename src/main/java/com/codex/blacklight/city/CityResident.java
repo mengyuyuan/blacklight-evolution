@@ -24,6 +24,8 @@ import net.minecraft.world.level.Level;
 public final class CityResident extends PathfinderMob implements net.minecraft.world.entity.npc.Npc {
     public enum Job { NEIGHBOUR, COURIER, CARETAKER }
     public enum Activity { HOME, WORK, MEET, QUEUE, SHARE, SHELTER, EVACUATE, DISPLACED }
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Boolean> PANICKED =
+            net.minecraft.network.syncher.SynchedEntityData.defineId(CityResident.class, net.minecraft.network.syncher.EntityDataSerializers.BOOLEAN);
     private BlockPos home, common;
     private UUID post;
     private UUID reception;
@@ -46,6 +48,11 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
     UUID camp(){return camp;}
 
     public CityResident(EntityType<? extends PathfinderMob> type, Level level) { super(type, level); }
+    @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(PANICKED, false);
+    }
+    public boolean isPanicked() { return entityData.get(PANICKED); }
     public static AttributeSupplier.Builder attributes() {
         return Mob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,.29);
     }
@@ -73,6 +80,8 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         super.customServerAiStep();
         if(!isPassenger()&&!isLeashed()&&Math.floorMod(tickCount+getId(),8)==0&&!BlacklightInfectionSystem.isInfected(this)){
             panicReaction((ServerLevel)level());
+            boolean panicState=alarmed(level().getGameTime())||activity==Activity.EVACUATE;
+            if(entityData.get(PANICKED)!=panicState)entityData.set(PANICKED,panicState);
         }
         if (Math.floorMod(tickCount + getId(),40) == 0 && !isPassenger() && !isLeashed()){
             var server=(ServerLevel)level();
@@ -81,35 +90,45 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         }
     }
     private void panicReaction(ServerLevel level){
-        var threat=level.getEntitiesOfClass(Mob.class,getBoundingBox().inflate(10),
+        var threat=level.getEntitiesOfClass(Mob.class,getBoundingBox().inflate(18),
                 m->m.isAlive()&&BlacklightInfectionSystem.isInfected(m)&&hasLineOfSight(m))
                 .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
         if(threat==null)return;
         long now=level.getGameTime();
         alarmUntil=Math.max(alarmUntil,now+180);
-        for(var other:level.getEntitiesOfClass(CityResident.class,getBoundingBox().inflate(10),
-                r->r!=this&&r.isAlive()&&!BlacklightInfectionSystem.isInfected(r)&&hasLineOfSight(r))){
-            other.alarmUntil=Math.max(other.alarmUntil,alarmUntil);
+        var nearbyResidents=level.getEntitiesOfClass(CityResident.class,getBoundingBox().inflate(12),
+                r->r!=this&&r.isAlive()&&!BlacklightInfectionSystem.isInfected(r)&&hasLineOfSight(r));
+        var fleeingHeadings=new java.util.ArrayList<EmbodiedTactics.Point2D>();
+        for(var other:nearbyResidents){
+            if(other.distanceToSqr(this)<=100.0)other.alarmUntil=Math.max(other.alarmUntil,alarmUntil);
+            var dm=other.getDeltaMovement();
+            if((other.alarmed(now)||other.activity==Activity.EVACUATE)&&dm.horizontalDistanceSqr()>0.001){
+                fleeingHeadings.add(new EmbodiedTactics.Point2D(dm.x,dm.z));
+            }
         }
         var ward=CrisisDistrict.neighborhood(level,this);
-        for(var officer:level.getEntitiesOfClass(com.codex.blacklight.entity.MilitarySoldier.class,getBoundingBox().inflate(16),
-                s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.tacticsAvailable()&&hasLineOfSight(s))){
-            if(officer.getTarget()==null)officer.holdDistrictSlot(threat.blockPosition(),false);
-            if(ward!=null)ward.street.hearReport(officer,threat.blockPosition());
-        }
-        if(distanceToSqr(threat)<=64){
-            var away=position().subtract(threat.position()).multiply(1,0,1);
-            if(away.lengthSqr()>0.01){
-                var dir=away.normalize();
-                boolean homeBlocked=home==null||home.getBottomCenter().subtract(position()).multiply(1,0,1).dot(dir)<0.1;
-                if(homeBlocked){
-                    var target=BlockPos.containing(position().add(dir.scale(8)));
-                    var road=ReliefRoads.nextStep(blockPosition(),target,8);
-                    walk(Activity.SHELTER,road!=null?road:target,1.22);
-                    return;
-                }
+        var safeRefuges=new java.util.ArrayList<EmbodiedTactics.Point2D>();
+        if(ward!=null&&ward.shelter!=null)safeRefuges.add(new EmbodiedTactics.Point2D(ward.shelter.getX()+0.5,ward.shelter.getZ()+0.5));
+        for(var officer:level.getEntitiesOfClass(com.codex.blacklight.entity.MilitarySoldier.class,getBoundingBox().inflate(28),
+                s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.tacticsAvailable())){
+            if(distanceToSqr(officer)<=256.0&&hasLineOfSight(officer)){
+                if(officer.getTarget()==null)officer.holdDistrictSlot(threat.blockPosition(),false);
+                if(ward!=null)ward.street.hearReport(officer,threat.blockPosition());
             }
-            if(home!=null)walk(Activity.SHELTER,home,1.2);
+            safeRefuges.add(new EmbodiedTactics.Point2D(officer.getX(),officer.getZ()));
+        }
+        var data=MilitaryCampaignData.get(level);
+        var station=DistrictOperations.post(data,post);
+        if(station!=null&&!data.occupied(station.box)&&station.living(station.guards)>0){
+            safeRefuges.add(new EmbodiedTactics.Point2D(station.box.getX()+0.5,station.box.getZ()+0.5));
+        }
+        if(distanceToSqr(threat)<=18*18){
+            boolean eastWest=ReliefRoads.roadAxis(blockPosition())==net.minecraft.core.Direction.Axis.X;
+            var evac=EmbodiedTactics.selectCivilianEvacuationVector(
+                    getX(),getZ(),threat.getX(),threat.getZ(),safeRefuges,fleeingHeadings,eastWest);
+            var targetPos=BlockPos.containing(evac.x(),getY(),evac.z());
+            double sprint=distanceToSqr(threat)<=12*12?1.28:1.18;
+            walk(Activity.EVACUATE,targetPos,sprint);
         }
     }
     private void day(ServerLevel level) {

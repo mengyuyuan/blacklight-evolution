@@ -162,6 +162,16 @@ final class DistrictCommand {
         if(Math.abs(dx)>Math.abs(dz))return at.offset(-Integer.signum(dx)*depth,0,side);
         return at.offset(side,0,-(dz<0?-1:1)*depth);
     }
+    /** Threat-aware firing-line slot orienting the 2-row garrison perpendicular to an active incoming threat. */
+    static BlockPos slotFacingThreat(BlockPos at,BlockPos post,BlockPos depot,BlockPos threat,int index){
+        if(threat==null||threat.equals(post))return slot(at,post,depot,index);
+        int dx=threat.getX()-post.getX(),dz=threat.getZ()-post.getZ();
+        if(dx*dx+dz*dz<9)return slot(at,post,depot,index);
+        int wing=index/8,lane=index%4,row=index/4%2;
+        int side=(wing%2==0?-1:1)*(2+lane*3),depth=2+row*4+(wing/2)*8+(lane%2);
+        if(Math.abs(dx)>Math.abs(dz))return at.offset(-Integer.signum(dx)*depth,0,side);
+        return at.offset(side,0,-Integer.signum(dz)*depth);
+    }
     static BlockPos station(ServerLevel l,DistrictCampaign.Post p,MilitarySoldier unit,BlockPos fallback,int index){
         var order=p.human;
         if(order==null||l.getGameTime()>order.until() || !(l.getEntity(order.chief()) instanceof MilitarySoldier chief)

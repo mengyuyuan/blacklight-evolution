@@ -57,6 +57,13 @@ public final class HordeVista {
         double maxDist = maxDrawDistance(crowdProxyActive);
         return distSq >= 17.0 * 17.0 && distSq < maxDist * maxDist;
     }
+    /** Smooth edge transition height factor across [17..21]m and [maxDist-5..maxDist] preventing hard fringe pop-in. */
+    public static float edgeHeightScale(double dist, double maxDist) {
+        if (dist < 17.0 || dist >= maxDist) return 0.0F;
+        if (dist < 21.0) return 0.35F + 0.65F * (float) ((dist - 17.0) / 4.0);
+        if (dist > maxDist - 5.0) return 0.35F + 0.65F * (float) ((maxDist - dist) / 5.0);
+        return 1.0F;
+    }
     static HordeVistaPayload activeFront(){return front;}
     public static void accept(HordeVistaPayload p){
         var l=Minecraft.getInstance().level;
@@ -128,6 +135,7 @@ public final class HordeVista {
         var buffers=mc.renderBuffers().bufferSource();var skinType=skin();var out=buffers.getBuffer(skinType);
         pose.pushPose();pose.translate(-cam.x,-cam.y,-cam.z);var matrix=pose.last();frame++;
         boolean proxyActive = CrowdProxySimulation.isEnabledNow();
+        double maxDist = maxDrawDistance(proxyActive);
         for(int i=0;i<limit;i++){
             var b=bodies.get(i);double dist=b.bounds.distanceToSqr(cam);
             if(!shouldDrawBodyAtDistSq(dist,proxyActive)||!e.getFrustum().isVisible(b.bounds)||!world.hasChunkAt(b.floor))continue;
@@ -135,7 +143,8 @@ public final class HordeVista {
             if(obstructed.get(i))continue;
             int seed=b.style,step=((int)(phase*.22F)+(seed>>>12))&3;
             float v=((seed>>>20)&3)*.25F,u=step*.25F;
-            float width=.61F,height=1.91F+((seed>>>16)&7)*.039F;
+            float edgeScale=edgeHeightScale(Math.sqrt(dist),maxDist);
+            float width=.61F,height=(1.91F+((seed>>>16)&7)*.039F)*edgeScale;
             float wave=Mth.sin(phase*.048F+(seed&255));
             float progress=(phase*.037F+((seed>>>8)&31)/32F)%1F;
             float x=b.x+progress*(b.next.getX()-b.floor.getX())+.06F*wave,z=b.z+progress*(b.next.getZ()-b.floor.getZ());

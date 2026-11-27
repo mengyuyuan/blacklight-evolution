@@ -76,6 +76,14 @@ public final class CasualtyRescueSystem {
             soldier.cancelRadio();
             soldier.setPose(Pose.CROUCHING);
             soldier.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, DOWNED_DURATION_TICKS, 3, false, false));
+            if (soldier.level() instanceof ServerLevel sl) {
+                // Pop an immediate concealment smoke puff and distress flare on severe wound knockdown.
+                sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, soldier.getX(), soldier.getY() + 0.5, soldier.getZ(), 5, 0.55, 0.25, 0.55, 0.015);
+                sl.sendParticles(ParticleTypes.CLOUD, soldier.getX(), soldier.getY() + 0.4, soldier.getZ(), 4, 0.45, 0.2, 0.45, 0.015);
+                sl.sendParticles(ParticleTypes.FLAME, soldier.getX(), soldier.getY() + 1.1, soldier.getZ(), 3, 0.12, 0.2, 0.12, 0.02);
+                sl.playSound(null, soldier.blockPosition(), net.minecraft.sounds.SoundEvents.FIREWORK_ROCKET_LAUNCH,
+                        net.minecraft.sounds.SoundSource.NEUTRAL, 0.35F, 1.55F);
+            }
         }
     }
 
@@ -178,6 +186,10 @@ public final class CasualtyRescueSystem {
         var tag = patient.getPersistentData();
         if ((patient.tickCount + patient.getId()) % 10 != 0) return;
 
+        // Ongoing medevac distress smoke & flare shimmer so downed soldiers remain readable in chaotic street combat.
+        level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, patient.getX(), patient.getY() + 0.65, patient.getZ(), 2, 0.35, 0.2, 0.35, 0.012);
+        level.sendParticles(ParticleTypes.FLAME, patient.getX(), patient.getY() + 1.15, patient.getZ(), 1, 0.08, 0.15, 0.08, 0.015);
+
         var threat = patient.getLastHurtByMob();
         if (threat == null || !threat.isAlive()) threat = patient.getTarget();
         var allies = level.getEntitiesOfClass(MilitarySoldier.class, patient.getBoundingBox().inflate(16.0),
@@ -230,7 +242,9 @@ public final class CasualtyRescueSystem {
         int progress = tag.getInt(RESCUE_PROGRESS) + 10;
         tag.putInt(RESCUE_PROGRESS, progress);
         tag.putUUID(RESCUER_UUID, rescuer.getUUID());
-        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, patient.getX(), patient.getY() + 0.9, patient.getZ(), 1, 0.2, 0.2, 0.2, 0.01);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, patient.getX(), patient.getY() + 0.9, patient.getZ(), 2, 0.25, 0.2, 0.25, 0.01);
+        level.sendParticles(ParticleTypes.CLOUD, patient.getX(), patient.getY() + 0.5, patient.getZ(), 4, 0.65, 0.22, 0.65, 0.012);
+        level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, patient.getX(), patient.getY() + 0.7, patient.getZ(), 3, 0.75, 0.28, 0.75, 0.014);
 
         if (progress >= RESCUE_STABILIZE_TICKS) {
             tag.remove(DOWNED_UNTIL);

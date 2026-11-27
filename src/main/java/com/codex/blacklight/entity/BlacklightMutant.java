@@ -257,6 +257,11 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
         var walls=HydraContact.terrain(this,bounds);
         var obstacle=HydraContact.obstacle(t->BruteContact.boxes(move,(float)t,origin.lerp(end,t-age),attackYaw,false),age,age+1,walls);
         if(obstacle!=null){
+            if(move==MutantMove.BRUTE_CHARGE&&tryBreachBarricade(obstacle)){
+                obstacle=null;
+            }
+        }
+        if(obstacle!=null){
             if(step.lengthSqr()>0)move(MoverType.SELF,step.scale(Math.max(0,Math.min(1,obstacle.safeAge()-age))));
             if(move==MutantMove.BRUTE_SLAM&&age>=19&&obstacle.point().y>=obstacle.shape().maxY-.04){
                 var point=obstacle.point();var top=groundAt(new Vec3(point.x,obstacle.shape().maxY,point.z),.05,.08);
@@ -284,6 +289,20 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
             if(contact==null||level().clip(new net.minecraft.world.level.ClipContext(getBoundingBox().getCenter(),contact.point(),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this)).getType()!=net.minecraft.world.phys.HitResult.Type.MISS)continue;
             bruteHurt(move,victim,contact,direction);
         }
+    }
+    /** Brute charge smashes fragile street barricades (sandbags/barriers/walls/bars) without touching solid stone or buildings. */
+    private boolean tryBreachBarricade(HydraContact.Obstacle obstacle){
+        if(!(level() instanceof ServerLevel sl)||!sl.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)
+                ||!net.neoforged.neoforge.event.EventHooks.canEntityGrief(sl,this))return false;
+        var hitPos=net.minecraft.core.BlockPos.containing(obstacle.shape().getCenter());
+        if(!sl.hasChunkAt(hitPos)||!com.codex.blacklight.city.EmbodiedTactics.isFragileBarricade(sl.getBlockState(hitPos)))return false;
+        if(!sl.destroyBlock(hitPos,false,this))return false;
+        sl.sendParticles(net.minecraft.core.particles.ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                hitPos.getX()+0.5,hitPos.getY()+0.6,hitPos.getZ()+0.5,6,0.4,0.3,0.4,0.03);
+        sl.sendParticles(net.minecraft.core.particles.ParticleTypes.EXPLOSION,
+                hitPos.getX()+0.5,hitPos.getY()+0.7,hitPos.getZ()+0.5,1,0.1,0.1,0.1,0.0);
+        sl.playSound(null,hitPos,SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR,net.minecraft.sounds.SoundSource.HOSTILE,0.9F,0.75F);
+        return true;
     }
     private void bruteHurt(MutantMove move,LivingEntity victim,BruteContact.Hit contact,Vec3 force){
         struck.add(victim.getUUID());bruteContact=contact;
@@ -320,7 +339,18 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
             var move=MutantMove.choose(kind.name(),distanceTo(target),sequence);
             if(cooldown==0&&beginAttack(move,target)){sequence++;return;}
             double preferred=kind==Kind.SPITTER?10:kind==Kind.STALKER?1.1:1.55;
-            if(distanceToSqr(target)>preferred*preferred||!hasLineOfSight(target))getNavigation().moveTo(target,1.1);
+            double distSq=distanceToSqr(target);
+            if(kind==Kind.STALKER&&distSq>com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST&&hasLineOfSight(target)){
+                // Stalkers naturally curve onto deterministic bilateral +/-38-degree flanking wings before snapping inward.
+                int wingSign=(getUUID().getLeastSignificantBits()&1L)==0L?1:-1;
+                var wp=com.codex.blacklight.city.EmbodiedTactics.computePincerWaypoint(getX(),getZ(),target.getX(),target.getZ(),wingSign,8.5);
+                var wpPos=net.minecraft.core.BlockPos.containing(wp.x(),target.getY(),wp.z());
+                if(isWithinRestriction(wpPos)&&level().hasChunkAt(wpPos)){
+                    getNavigation().moveTo(wp.x(),target.getY(),wp.z(),1.15);
+                    return;
+                }
+            }
+            if(distSq>preferred*preferred||!hasLineOfSight(target))getNavigation().moveTo(target,1.1);
             else getNavigation().stop();
         }
         @Override public void stop(){cancelAttack();}

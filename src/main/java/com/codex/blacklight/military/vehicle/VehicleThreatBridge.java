@@ -26,8 +26,32 @@ public final class VehicleThreatBridge {
     }
     public static Optional<LivingEntity> find(MilitaryVehicle vehicle){
         if(!(vehicle.level() instanceof ServerLevel level)||actor(vehicle)==null)return Optional.empty();
-        return level.getEntitiesOfClass(LivingEntity.class,vehicle.getBoundingBox().inflate(32),target->legalTarget(vehicle,target)).stream()
-                .sorted(Comparator.comparingDouble((LivingEntity target)->vehicle.distanceToSqr(target)).thenComparing(LivingEntity::getUUID))
+        var candidates=level.getEntitiesOfClass(LivingEntity.class,vehicle.getBoundingBox().inflate(32),target->legalTarget(vehicle,target));
+        if(candidates.isEmpty())return Optional.empty();
+        boolean watch=vehicle.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH;
+        var scores=new HashMap<UUID,Double>(candidates.size());
+        for(var target:candidates){
+            boolean recon=com.codex.blacklight.military.ReconFireNet.isMarked(level,target.getUUID(),watch);
+            boolean juggernaut=target instanceof com.codex.blacklight.entity.EncounterMob em
+                    &&em.kind()==com.codex.blacklight.entity.EncounterKind.JUGGERNAUT;
+            boolean brute=target instanceof com.codex.blacklight.entity.BlacklightMutant bm
+                    &&bm.kind()==com.codex.blacklight.entity.BlacklightMutant.Kind.BRUTE;
+            boolean spitterOrSpine=(target instanceof com.codex.blacklight.entity.BlacklightMutant bm2
+                    &&bm2.kind()==com.codex.blacklight.entity.BlacklightMutant.Kind.SPITTER)
+                    ||target instanceof com.codex.blacklight.entity.SpineBeast;
+            boolean commandNode=target instanceof com.codex.blacklight.entity.ChoirMind
+                    ||target instanceof com.codex.blacklight.entity.RelayHost;
+            int cluster=1;
+            for(var other:candidates){
+                if(other!=target&&other.distanceToSqr(target)<=9.0)cluster++;
+            }
+            scores.put(target.getUUID(),com.codex.blacklight.city.EmbodiedTactics.armorTargetScore(
+                    recon,juggernaut,brute,spitterOrSpine,commandNode,cluster,vehicle.distanceToSqr(target)));
+        }
+        return candidates.stream()
+                .sorted(Comparator.comparingDouble((LivingEntity target)->scores.getOrDefault(target.getUUID(),0.0)).reversed()
+                        .thenComparingDouble(vehicle::distanceToSqr)
+                        .thenComparing(LivingEntity::getUUID))
                 .filter(t->selectable(vehicle,t)).findFirst();
     }
     static boolean selectable(MilitaryVehicle vehicle,LivingEntity target){

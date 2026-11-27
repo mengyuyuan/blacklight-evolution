@@ -33,7 +33,7 @@ final class DistrictEngineers {
         if(CitySystem.futian(level)&&FutianMap.inside(post.box.getX(),post.box.getZ())
                 &&ReliefRoads.roadAxis(post.box)==Direction.Axis.X){
             return DynamicBarricadePlanner.planForRoad(post.box,Direction.Axis.X).stream()
-                    .limit(8).map(DynamicBarricadePlanner.Slot::pos).toList();
+                    .map(DynamicBarricadePlanner.Slot::pos).toList();
         }
         var out=new java.util.ArrayList<BlockPos>(8);
         for(int i=0;i<8;i++)out.add(site(post.box,i));
@@ -144,6 +144,8 @@ final class DistrictEngineers {
             }
             if(!level.getBlockState(at).is(placing)){front.workState=BLOCKED;return;}
             carried.shrink(1);tag.remove(DETAIL);eng.swing(InteractionHand.OFF_HAND,true);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.CLOUD,at.getX()+0.5,at.getY()+0.6,at.getZ()+0.5,4,0.25,0.2,0.25,0.02);
+            level.playSound(null,at,net.minecraft.sounds.SoundEvents.STONE_PLACE,net.minecraft.sounds.SoundSource.BLOCKS,0.7F,0.9F);
             army.works.add(at.asLong());front.built++;front.readiness=Math.min(targets.size(),Math.max(front.readiness,front.built));
             front.nextWork=now+(alarm?20:80);front.workState=IDLE;data.setDirty();return;
         }

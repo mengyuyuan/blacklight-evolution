@@ -47,6 +47,20 @@ public final class CrowdProxyRenderer {
         return Mth.sin(time * rate + CrowdProxySimulation.normalizedPhase(seed));
     }
 
+    /** Smooth vertical transition scale at Tier 1 band edges [56..62]m and [134..140]m preventing abrupt 1-frame pop-in. */
+    public static float tier1EdgeScale(double dist) {
+        if (dist < CrowdProxySimulation.TIER1_MIN_DIST || dist > CrowdProxySimulation.TIER1_MAX_DIST) return 0.0F;
+        if (dist < CrowdProxySimulation.TIER1_MIN_DIST + 6.0) {
+            float t = (float) ((dist - CrowdProxySimulation.TIER1_MIN_DIST) / 6.0);
+            return 0.35F + 0.65F * t;
+        }
+        if (dist > CrowdProxySimulation.TIER1_MAX_DIST - 6.0) {
+            float t = (float) ((CrowdProxySimulation.TIER1_MAX_DIST - dist) / 6.0);
+            return 0.35F + 0.65F * t;
+        }
+        return 1.0F;
+    }
+
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
@@ -119,12 +133,13 @@ public final class CrowdProxyRenderer {
                     if (!frustum.isVisible(new AABB(a.x - halfExt, a.y, a.z - halfExt, a.x + halfExt, a.y + topExt, a.z + halfExt))) continue;
 
                     float rx = (float) dx, ry = (float) dy, rz = (float) dz;
+                    float edge = tier1EdgeScale(Math.sqrt(distSq));
                     switch (a.role) {
-                        case ARMOR_SPEARHEAD -> emitDetailedTank(buf, mv, a, rx, ry, rz, time);
-                        case COMMAND_POST -> emitCommandPost(buf, mv, a, rx, ry, rz, time);
-                        case JUGGERNAUT -> emitJuggernautHulk(buf, mv, a, rx, ry, rz, time);
-                        case SWARM_NODE -> emitSwarmCommandNode(buf, mv, a, rx, ry, rz, time);
-                        default -> emitHumanoidSixBox(buf, mv, a, rx, ry, rz, time);
+                        case ARMOR_SPEARHEAD -> emitDetailedTank(buf, mv, a, rx, ry, rz, time, edge);
+                        case COMMAND_POST -> emitCommandPost(buf, mv, a, rx, ry, rz, time, edge);
+                        case JUGGERNAUT -> emitJuggernautHulk(buf, mv, a, rx, ry, rz, time, edge);
+                        case SWARM_NODE -> emitSwarmCommandNode(buf, mv, a, rx, ry, rz, time, edge);
+                        default -> emitHumanoidSixBox(buf, mv, a, rx, ry, rz, time, edge);
                     }
                     drawn++;
                 }
@@ -178,19 +193,20 @@ public final class CrowdProxyRenderer {
             if (!frustum.isVisible(new AABB(wx - 3.5, wy, wz - 3.5, wx + 3.5, wy + 2.2, wz + 3.5))) continue;
 
             float rx = (float) dx, ry = (float) dy, rz = (float) dz;
-            addOrientedBox(buf, mv, rx, ry, rz, dirX, dirZ, 0.55F, 2.75F, 0.0F, 0.55F, baseCol);
-            addOrientedBox(buf, mv, rx, ry, rz, dirX, dirZ, 0.36F, 2.65F, 0.55F, 1.30F, concrete);
-            addOrientedBox(buf, mv, rx, ry, rz, dirX, dirZ, 0.40F, 2.45F, 0.96F, 1.14F, stripeCol);
+            float e = tier1EdgeScale(Math.sqrt(distSq));
+            addOrientedBox(buf, mv, rx, ry, rz, dirX, dirZ, 0.55F, 2.75F, 0.0F, 0.55F * e, baseCol);
+            addOrientedBox(buf, mv, rx, ry, rz, dirX, dirZ, 0.36F, 2.65F, 0.55F * e, 1.30F * e, concrete);
+            addOrientedBox(buf, mv, rx, ry, rz, dirX, dirZ, 0.40F, 2.45F, 0.96F * e, 1.14F * e, stripeCol);
             if (strobeOn && (b == 0 || b == 3)) {
-                addBox(buf, mv, rx - 0.16F, ry + 1.32F, rz - 0.16F, rx + 0.16F, ry + 1.62F, rz + 0.16F,
+                addBox(buf, mv, rx - 0.16F, ry + 1.32F * e, rz - 0.16F, rx + 0.16F, ry + 1.62F * e, rz + 0.16F,
                         front.blackwatchFront() ? 0xFFFF3830 : 0xFFFFC848);
             }
         }
     }
 
     private static void emitHumanoidSixBox(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
-                                           float rx, float ry, float rz, float time) {
-        float s = a.heightScale;
+                                           float rx, float ry, float rz, float time, float edgeScale) {
+        float s = a.heightScale * edgeScale;
         boolean stationary = a.role == CrowdProxySimulation.Role.FIRING_LINE;
         float stride = stationary ? 0.0F : computeStride(time, a.faction, a.seed);
         float bob = Math.abs(stride) * 0.08F;
@@ -265,7 +281,7 @@ public final class CrowdProxyRenderer {
 
     /** Multi-part 3D Main Battle Tank / IFV silhouette with oriented sloped hull, tracks, turret, and 120mm gun barrel. */
     private static void emitDetailedTank(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
-                                         float rx, float ry, float rz, float time) {
+                                         float rx, float ry, float rz, float time, float e) {
         boolean bw = a.faction == CrowdProxySimulation.Faction.BLACKWATCH;
         int trackCol = 0xFF1A1E1E;
         int hullCol = bw ? 0xFF282F38 : 0xFF536349;
@@ -275,20 +291,20 @@ public final class CrowdProxyRenderer {
         float px = -fz, pz = fx;
 
         // Twin armored track sponsons
-        addOrientedBox(buf, mv, rx + px * 1.38F, ry, rz + pz * 1.38F, fx, fz, 2.35F, 0.42F, 0.0F, 0.85F, trackCol);
-        addOrientedBox(buf, mv, rx - px * 1.38F, ry, rz - pz * 1.38F, fx, fz, 2.35F, 0.42F, 0.0F, 0.85F, trackCol);
+        addOrientedBox(buf, mv, rx + px * 1.38F, ry, rz + pz * 1.38F, fx, fz, 2.35F, 0.42F, 0.0F, 0.85F * e, trackCol);
+        addOrientedBox(buf, mv, rx - px * 1.38F, ry, rz - pz * 1.38F, fx, fz, 2.35F, 0.42F, 0.0F, 0.85F * e, trackCol);
         // Main armored lower & upper hull
-        addOrientedBox(buf, mv, rx, ry, rz, fx, fz, 2.45F, 1.35F, 0.35F, 1.45F, hullCol);
+        addOrientedBox(buf, mv, rx, ry, rz, fx, fz, 2.45F, 1.35F, 0.35F * e, 1.45F * e, hullCol);
         // Armored turret + commander cupola
-        addOrientedBox(buf, mv, rx - fx * 0.20F, ry, rz - fz * 0.20F, fx, fz, 1.35F, 1.05F, 1.45F, 2.22F, turretCol);
-        addOrientedBox(buf, mv, rx - fx * 0.65F + px * 0.35F, ry, rz - fz * 0.65F + pz * 0.35F, fx, fz, 0.35F, 0.35F, 2.22F, 2.55F, hullCol);
+        addOrientedBox(buf, mv, rx - fx * 0.20F, ry, rz - fz * 0.20F, fx, fz, 1.35F, 1.05F, 1.45F * e, 2.22F * e, turretCol);
+        addOrientedBox(buf, mv, rx - fx * 0.65F + px * 0.35F, ry, rz - fz * 0.65F + pz * 0.35F, fx, fz, 0.35F, 0.35F, 2.22F * e, 2.55F * e, hullCol);
         // Extended 120mm main gun barrel aimed straight downrange!
-        addOrientedBox(buf, mv, rx + fx * 2.25F, ry, rz + fz * 2.25F, fx, fz, 1.65F, 0.16F, 1.72F, 1.98F, barrelCol);
+        addOrientedBox(buf, mv, rx + fx * 2.25F, ry, rz + fz * 2.25F, fx, fz, 1.65F, 0.16F, 1.72F * e, 1.98F * e, barrelCol);
 
         // Periodic high-velocity 120mm cannon fire flash + blazing shell tracer bolt!
         int fireTick = ((int) (time * 0.32F) + (a.seed & 31)) % 28;
-        if (fireTick < 3) {
-            float mx = rx + fx * 4.05F, my = ry + 1.85F, mz = rz + fz * 4.05F;
+        if (fireTick < 3 && e >= 0.7F) {
+            float mx = rx + fx * 4.05F, my = ry + 1.85F * e, mz = rz + fz * 4.05F;
             float blastR = fireTick == 0 ? 0.62F : 0.38F;
             addBox(buf, mv, mx - blastR, my - blastR, mz - blastR, mx + blastR, my + blastR, mz + blastR, 0xFFFFC448);
             float d0 = 4.2F + fireTick * 10.5F;
@@ -299,25 +315,25 @@ public final class CrowdProxyRenderer {
 
     /** Stationary rear field command shelter & pulsing tactical radar mast. */
     private static void emitCommandPost(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
-                                        float rx, float ry, float rz, float time) {
+                                        float rx, float ry, float rz, float time, float e) {
         boolean bw = a.faction == CrowdProxySimulation.Faction.BLACKWATCH;
         int bodyCol = bw ? 0xFF232830 : 0xFF495641;
         int roofCol = bw ? 0xFF333B46 : 0xFF637059;
-        addOrientedBox(buf, mv, rx, ry, rz, a.dirX, a.dirZ, 1.8F, 2.2F, 0.0F, 2.4F, bodyCol);
-        addOrientedBox(buf, mv, rx, ry, rz, a.dirX, a.dirZ, 1.9F, 2.3F, 2.4F, 2.7F, roofCol);
+        addOrientedBox(buf, mv, rx, ry, rz, a.dirX, a.dirZ, 1.8F, 2.2F, 0.0F, 2.4F * e, bodyCol);
+        addOrientedBox(buf, mv, rx, ry, rz, a.dirX, a.dirZ, 1.9F, 2.3F, 2.4F * e, 2.7F * e, roofCol);
         // Tactical comms antenna mast + pulsing command beacon
-        addBox(buf, mv, rx - 0.14F, ry + 2.7F, rz - 0.14F, rx + 0.14F, ry + 5.8F, rz + 0.14F, 0xFF7B858C);
+        addBox(buf, mv, rx - 0.14F, ry + 2.7F * e, rz - 0.14F, rx + 0.14F, ry + 5.8F * e, rz + 0.14F, 0xFF7B858C);
         float spin = time * 0.18F;
         float dx = Mth.cos(spin) * 0.85F, dz = Mth.sin(spin) * 0.85F;
-        addOrientedBox(buf, mv, rx, ry, rz, dx, dz, 0.12F, 0.95F, 5.1F, 5.55F, 0xFFB0BEC5);
+        addOrientedBox(buf, mv, rx, ry, rz, dx, dz, 0.12F, 0.95F, 5.1F * e, 5.55F * e, 0xFFB0BEC5);
         int beacon = ((int) (time * 0.3F) % 6) < 3 ? (bw ? 0xFFFF4238 : 0xFF48E5B8) : 0xFF2B6B5C;
-        addBox(buf, mv, rx - 0.24F, ry + 5.8F, rz - 0.24F, rx + 0.24F, ry + 6.28F, rz + 0.24F, beacon);
+        addBox(buf, mv, rx - 0.24F, ry + 5.8F * e, rz - 0.24F, rx + 0.24F, ry + 6.28F * e, rz + 0.24F, beacon);
     }
 
     /** Towering 2.2x+ Brute / Spine-Beast Juggernaut siege-breaker punching down the central axis. */
     private static void emitJuggernautHulk(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
-                                           float rx, float ry, float rz, float time) {
-        float s = a.heightScale;
+                                           float rx, float ry, float rz, float time, float edgeScale) {
+        float s = a.heightScale * edgeScale;
         float stride = Mth.sin(time * 0.26F + CrowdProxySimulation.normalizedPhase(a.seed));
         float bob = Math.abs(stride) * 0.12F;
         int armorDark = 0xFF2B1014;
@@ -348,21 +364,21 @@ public final class CrowdProxyRenderer {
 
     /** Eerie levitating Swarm Command Arbiter / Relay Host with pulsing crimson-violet synaptic spire. */
     private static void emitSwarmCommandNode(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.ProxyAgent a,
-                                             float rx, float ry, float rz, float time) {
+                                             float rx, float ry, float rz, float time, float e) {
         float pulse = 0.5F + 0.5F * Mth.sin(time * 0.22F + CrowdProxySimulation.normalizedPhase(a.seed));
         int shellCol = 0xFF281022;
         int coreCol = pulse > 0.45F ? 0xFFF03268 : 0xFFB01E4C;
         // Tall slender floating dark chitin spire
-        addBox(buf, mv, rx - 0.36F, ry + 0.4F, rz - 0.36F, rx + 0.36F, ry + 3.4F, rz + 0.36F, shellCol);
+        addBox(buf, mv, rx - 0.36F, ry + 0.4F * e, rz - 0.36F, rx + 0.36F, ry + 3.4F * e, rz + 0.36F, shellCol);
         // Glowing pulsing synaptic core orb
-        float rOrb = 0.42F + pulse * 0.16F;
-        addBox(buf, mv, rx - rOrb, ry + 3.55F, rz - rOrb, rx + rOrb, ry + 3.55F + rOrb * 2.0F, rz + rOrb, coreCol);
+        float rOrb = (0.42F + pulse * 0.16F) * e;
+        addBox(buf, mv, rx - rOrb, ry + 3.55F * e, rz - rOrb, rx + rOrb, ry + 3.55F * e + rOrb * 2.0F, rz + rOrb, coreCol);
         // Orbiting neural tendrils
         float ang = time * 0.14F + CrowdProxySimulation.normalizedPhase(a.seed);
         for (int k = 0; k < 2; k++) {
             float ox = Mth.cos(ang + k * Mth.PI) * 1.15F;
             float oz = Mth.sin(ang + k * Mth.PI) * 1.15F;
-            addBox(buf, mv, rx + ox - 0.16F, ry + 2.2F, rz + oz - 0.16F, rx + ox + 0.16F, ry + 3.6F, rz + oz + 0.16F, 0xFF8C1D42);
+            addBox(buf, mv, rx + ox - 0.16F, ry + 2.2F * e, rz + oz - 0.16F, rx + ox + 0.16F, ry + 3.6F * e, rz + oz + 0.16F, 0xFF8C1D42);
         }
     }
 

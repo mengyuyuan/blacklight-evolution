@@ -1,13 +1,17 @@
 package com.codex.blacklight.military;
 
 import com.codex.blacklight.entity.*;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /** Interruptible radio calls and suppression, layered over finite ammunition and safe fire control. */
 public final class MilitaryTactics {
     public static final int RADIO_TICKS=77;
+    public static final String BARRICADE_HOLD_UNTIL="BarricadeHoldUntil";
     public static void hurt(MilitarySoldier soldier){if(soldier.level().isClientSide)return;soldier.temper().hurt();var tag=soldier.getPersistentData();tag.putLong("SuppressedUntil",soldier.level().getGameTime()+40);soldier.cancelRadio();}
     public static boolean tick(MilitarySoldier soldier,LivingEntity target){
         if(CasualtyRescueSystem.isDowned(soldier)){soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);return true;}
@@ -19,6 +23,7 @@ public final class MilitaryTactics {
         if(MilitaryFieldCommand.withdraw(soldier,target))return true;
         boolean suppressed=tag.getLong("SuppressedUntil")>now;
         boolean lowHp=soldier.getHealth()<soldier.getMaxHealth()*0.55F;
+        boolean barricadeHold=tag.getLong(BARRICADE_HOLD_UNTIL)>now&&soldier.distanceToSqr(target)>=36.0;
         if((suppressed||lowHp)&&soldier.distanceToSqr(target)>16){
             soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);
             if(soldier.cover().move(target)){
@@ -31,11 +36,32 @@ public final class MilitaryTactics {
                 return true;
             }
             if(suppressed){BlackwatchSquadSystem.reposition(soldier,target);return true;}
+        }else if(barricadeHold){
+            // Officer-directed barricade hold: healthy fireteam members proactively occupy waist-high defilade and shoot over cover.
+            if(soldier.cover().move(target)){
+                if(soldier.cover().arrived()
+                        && (soldier.cover().coverType()==MilitaryCover.CoverType.CHEST_DEFILADE
+                            || soldier.cover().coverType()==MilitaryCover.CoverType.CORNER_PEEK)){
+                    return false;
+                }
+                return true;
+            }
         }
-        if(!suppressed&&!lowHp)soldier.cover().clear();
+        if(!suppressed&&!lowHp&&!barricadeHold)soldier.cover().clear();
         if(soldier.radioStarted()>=0){
             if(!soldier.hasLineOfSight(target)||soldier.distanceToSqr(target)<25){soldier.cancelRadio();tag.putLong("RadioReady",now+120);return false;}
             soldier.getNavigation().stop();BlackwatchSquadSystem.release(soldier);
+            if(soldier.level() instanceof ServerLevel sl){
+                long elapsed=now-soldier.radioStarted();
+                if(elapsed==0){
+                    sl.playSound(null,soldier.blockPosition(),SoundEvents.NOTE_BLOCK_BIT.value(),SoundSource.NEUTRAL,0.45F,1.65F);
+                }
+                if(elapsed%6==0){
+                    // Rising tactical smoke/flare cue so <56m players clearly spot an RTO calling in air or recon support.
+                    sl.sendParticles(ParticleTypes.FLAME,soldier.getX(),soldier.getY()+2.15,soldier.getZ(),2,0.08,0.18,0.08,0.02);
+                    sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,soldier.getX(),soldier.getY()+2.35,soldier.getZ(),2,0.12,0.22,0.12,0.03);
+                }
+            }
             int requiredTicks=RADIO_TICKS;
             if(soldier.level() instanceof ServerLevel sl&&ReconFireNet.isMarked(sl,target.getUUID(),soldier.faction()==MilitaryFaction.BLACKWATCH)){
                 requiredTicks=(RADIO_TICKS*3)/5; // 40% faster call-in on ReconFireNet-marked targets

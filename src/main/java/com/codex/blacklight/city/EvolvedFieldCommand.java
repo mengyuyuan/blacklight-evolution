@@ -121,6 +121,7 @@ public final class EvolvedFieldCommand {
                 leader.getBoundingBox().inflate(36.0), v -> isActiveSupplyTruck(supplyLines, v));
         boolean supplyTruckNear = !supplyTrucks.isEmpty();
         var previousPosture = readPreviousPosture(leader);
+        boolean nearBarricade = EmbodiedTactics.hasNearbyBarricade(level, enemy.getFirst().blockPosition(), 6);
         var decision = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
                 leader.getHealth() / Math.max(1.0F, leader.getMaxHealth()),
                 units.size(),
@@ -128,7 +129,7 @@ public final class EvolvedFieldCommand {
                 downedNearby,
                 radioOrHeavy,
                 supplyTruckNear,
-                false,
+                nearBarricade,
                 !level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightHunter.class,
                         leader.getBoundingBox().inflate(24.0), h -> h.isAlive()).isEmpty(),
                 previousPosture));
@@ -197,6 +198,8 @@ public final class EvolvedFieldCommand {
         var rally = leader.position().add(away.scale(5));
         units.sort(Comparator.comparingDouble((BlacklightCommonInfected u) -> u.distanceToSqr(target))
                 .thenComparing(BlacklightCommonInfected::getUUID));
+        boolean flankMode = !regroup && (decision.posture() == TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS
+                || decision.posture() == TacticalUtilityEvaluator.InfectedPosture.AMBUSH_RESCUE);
         int issued = 0;
         for (var unit : units) {
             if (!unit.validTarget(target) || otherDefenders.contains(unit.getUUID())) continue;
@@ -214,8 +217,62 @@ public final class EvolvedFieldCommand {
             order.rally = regroup ? rally : null;
             if (regroup) {
                 if (unit.getTarget() instanceof MilitarySoldier) { unit.cancelAttack(); unit.setTarget(null); }
-            } else unit.setTarget(target);
+            } else {
+                unit.setTarget(target);
+                // Spread attacking vanguard into a 5-lane crescent or bilateral flank arc when outside snap range.
+                double distSq = unit.distanceToSqr(target);
+                if (flankMode && distSq > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
+                    int wingSign = (issued & 1) == 0 ? 1 : -1;
+                    var wp = EmbodiedTactics.computePincerWaypoint(unit.getX(), unit.getZ(), target.getX(), target.getZ(), wingSign, 9.0);
+                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
+                        unit.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.18);
+                    }
+                } else if (distSq > EmbodiedTactics.CRESCENT_SNAP_DIST * EmbodiedTactics.CRESCENT_SNAP_DIST) {
+                    int lane = (issued % 5) - 2;
+                    var wp = EmbodiedTactics.computeCrescentWaypoint(unit.getX(), unit.getZ(), target.getX(), target.getZ(), lane);
+                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
+                        unit.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.12);
+                    }
+                }
+            }
             issued++;
+        }
+        // Also coordinate nearby wild Stalkers/Brutes/Hunters into bilateral wing pincers & center spearhead!
+        if (!regroup) {
+            int specialists = 0;
+            for (var mutant : level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightMutant.class,
+                    leader.getBoundingBox().inflate(32), m -> m.isAlive() && !m.isNoAi() && !m.isPassenger()
+                            && !SwarmController.bound(m) && !SwarmUnits.isPlayerOwned(m) && m.validTarget(target))) {
+                mutant.setTarget(target);
+                if (mutant.kind() == com.codex.blacklight.entity.BlacklightMutant.Kind.STALKER
+                        && mutant.distanceToSqr(target) > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
+                    int wingSign = (specialists & 1) == 0 ? 1 : -1;
+                    var wp = EmbodiedTactics.computePincerWaypoint(mutant.getX(), mutant.getZ(), target.getX(), target.getZ(), wingSign, 9.5);
+                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
+                        mutant.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.18);
+                    }
+                }
+                if (++specialists >= 4) break;
+            }
+            for (var hunter : level.getEntitiesOfClass(com.codex.blacklight.entity.BlacklightHunter.class,
+                    leader.getBoundingBox().inflate(32), h -> h.isAlive() && !h.isNoAi() && !h.isPassenger()
+                            && !SwarmController.bound(h) && !SwarmUnits.isPlayerOwned(h))) {
+                hunter.setTarget(target);
+                if (hunter.distanceToSqr(target) > EmbodiedTactics.PINCER_SNAP_DIST * EmbodiedTactics.PINCER_SNAP_DIST) {
+                    int wingSign = (specialists & 1) == 0 ? 1 : -1;
+                    var wp = EmbodiedTactics.computePincerWaypoint(hunter.getX(), hunter.getZ(), target.getX(), target.getZ(), wingSign, 10.0);
+                    if (level.hasChunkAt(net.minecraft.core.BlockPos.containing(wp.x(), target.getY(), wp.z()))) {
+                        hunter.getNavigation().moveTo(wp.x(), target.getY(), wp.z(), 1.18);
+                    }
+                }
+                if (++specialists >= 6) break;
+            }
+        }
+        if (issued > 0) {
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE,
+                    leader.getX(), leader.getY() + 1.4, leader.getZ(), 8, 0.55, 0.45, 0.55, 0.02);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL,
+                    leader.getX(), leader.getY() + 1.5, leader.getZ(), 6, 0.45, 0.35, 0.45, 0.05);
         }
         if (op != null && leader.getUUID().equals(op.formation.leader) && regroup != op.formation.regrouping) {
             op.formation.regrouping = regroup;

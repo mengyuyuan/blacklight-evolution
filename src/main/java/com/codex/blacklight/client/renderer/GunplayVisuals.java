@@ -101,8 +101,13 @@ public final class GunplayVisuals {
                 if(p.impact()>0&&impactAge>=0&&impactAge<10)impact(pose,out,end,p,impactAge);
             }else{
                 if(GunplayEffects.bullet(p.weapon())){
-                    if(age<3&&com.codex.blacklight.config.GunplayClientConfig.TRACERS.get()){double length=start.distanceTo(end),head=Math.min(length,age*36+2),tail=Math.max(.5,head-7);
-                        if(head>tail)GunplayGeometry.rod(pose,out,start.add(axis.scale(tail)),start.add(axis.scale(head)),.009,.006,GunplayGeometry.alpha(0xffdf9e,1-age/3),LightTexture.FULL_BRIGHT);}
+                    if(age<4.2&&com.codex.blacklight.config.GunplayClientConfig.TRACERS.get()){
+                        double length=start.distanceTo(end),head=Math.min(length,age*34+2.2),tail=Math.max(.4,head-9.5);
+                        boolean heavyTracer=GunplayEffects.cannon(p.weapon())||p.size()>1.1F;
+                        double rHead=heavyTracer?.022:.013,rTail=heavyTracer?.012:.008;
+                        int rgb=heavyTracer?0xffb84c:0xffe4a6;
+                        if(head>tail)GunplayGeometry.rod(pose,out,start.add(axis.scale(tail)),start.add(axis.scale(head)),rHead,rTail,GunplayGeometry.alpha(rgb,1-age/4.2),LightTexture.FULL_BRIGHT);
+                    }
                     if(com.codex.blacklight.config.GunplayClientConfig.CASINGS.get())casing(pose,out,start,axis,p.seed(),age);
                 }
                 if(p.impact()>0&&age<10)impact(pose,out,end,p,age);

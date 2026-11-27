@@ -415,13 +415,27 @@ final class DistrictOperations {
             var anchor=p.retreat>0||data.occupied(p.box) ? c.depot : escort && index>=2 ? c.position : p.box;
             if(!data.occupied(p.box)&&p.retreat<=0)anchor=DistrictCommand.station(level,p,guard,anchor,index);
             int slot=index++;
+            if(escort&&slot>=2&&p.retreat<=0&&!data.occupied(p.box)){
+                // Tight bilateral infantry flank cohesion around the moving supply truck instead of drifting single-file.
+                int side=((slot&1)==0?1:-1)*3;
+                int back=-2-((slot-2)/2)*3;
+                var escortSpot=c.position.offset(side,0,back);
+                if(level.hasChunkAt(escortSpot)){
+                    var ground=com.codex.blacklight.military.MilitaryFormationSystem.standing(guard,escortSpot.getBottomCenter());
+                    if(ground!=null){guard.holdDistrictSlot(ground,false);continue;}
+                }
+            }
             if(front!=null&&front.worksPlan==3&&front.fortBuilt==FortWorks.PLAN.size()&&slot<2&&!escort&&p.retreat==0&&!data.occupied(p.box)&&guard.getTarget()==null&&(p.human==null||p.human.intent()==CityFrontView.Intent.HOLD||p.human.intent()==CityFrontView.Intent.SCREEN)){
                 var booth=p.box.offset(slot==0?-7:7,0,-3);if(level.isEmptyBlock(booth)&&level.isEmptyBlock(booth.above())){guard.marchForDistrict(booth,1);continue;}}
             boolean formed=(c.natural||c.headquarters)&&guards.size()>=4;
             if(formed){
                 boolean fallingBack=p.retreat>0||data.occupied(p.box)||p.human!=null&&p.human.intent()==CityFrontView.Intent.FALLBACK;
                 var center=fallingBack?c.depot:p.human!=null&&p.human.intent()==CityFrontView.Intent.CLEAR?p.box:anchor;
-                var cell=DistrictCommand.slot(center,p.box,c.depot,slot);
+                BlockPos activeThreat=!fallingBack&&p.human!=null&&(p.human.intent()==CityFrontView.Intent.CLEAR||p.human.intent()==CityFrontView.Intent.SCREEN)
+                        ?p.human.goal():null;
+                var cell=activeThreat!=null
+                        ?DistrictCommand.slotFacingThreat(center,p.box,c.depot,activeThreat,slot)
+                        :DistrictCommand.slot(center,p.box,c.depot,slot);
                 var ground=com.codex.blacklight.military.MilitaryFormationSystem.standing(guard,cell.getBottomCenter());
                 if(ground!=null){guard.holdDistrictSlot(ground,fallingBack);continue;}
             }

@@ -539,11 +539,38 @@ public final class StrategicHordeSystem {
         var order=orderOf(chief);
         if(order==null||!(chief.level() instanceof ServerLevel level)||!chief.arbiter()||chief.isNoAi()
                 ||chief.tickCount%20!=0||!order.permits(chief,chief.getTarget())||!chief.hasLineOfSight(chief.getTarget()))return;
-        var enemy=chief.getTarget();int served=0;
+        var enemy=chief.getTarget();int served=0;int pincerIdx=0;
         for(var id:order.army.field){
             if(!(level.getEntity(id) instanceof Mob unit)||unit==chief||orderOf(unit)!=order||!unit.isAlive()
                     ||unit.distanceToSqr(chief)>48*48||!unit.hasLineOfSight(enemy)||!chief.getUUID().equals(fieldLeader(unit)))continue;
-            if(order.permits(unit,enemy)){unit.setTarget(enemy);if(++served>=24)break;}
+            if(order.permits(unit,enemy)){
+                unit.setTarget(enemy);
+                // Role-split embodied steering: Stalkers/Hunters arc onto bilateral wings; commons fan in crescent; Brutes spearhead center.
+                if((unit instanceof BlacklightMutant bm && bm.kind()==BlacklightMutant.Kind.STALKER)
+                        || unit instanceof com.codex.blacklight.entity.BlacklightHunter){
+                    if(unit.distanceToSqr(enemy)>EmbodiedTactics.PINCER_SNAP_DIST*EmbodiedTactics.PINCER_SNAP_DIST){
+                        int wingSign=(pincerIdx++&1)==0?1:-1;
+                        var wp=EmbodiedTactics.computePincerWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),wingSign,9.5);
+                        if(level.hasChunkAt(BlockPos.containing(wp.x(),enemy.getY(),wp.z()))){
+                            unit.getNavigation().moveTo(wp.x(),enemy.getY(),wp.z(),1.18);
+                        }
+                    }
+                }else if(unit instanceof BlacklightCommonInfected
+                        && unit.distanceToSqr(enemy)>EmbodiedTactics.CRESCENT_SNAP_DIST*EmbodiedTactics.CRESCENT_SNAP_DIST){
+                    int lane=(served%5)-2;
+                    var wp=EmbodiedTactics.computeCrescentWaypoint(unit.getX(),unit.getZ(),enemy.getX(),enemy.getZ(),lane);
+                    if(level.hasChunkAt(BlockPos.containing(wp.x(),enemy.getY(),wp.z()))){
+                        unit.getNavigation().moveTo(wp.x(),enemy.getY(),wp.z(),1.12);
+                    }
+                }
+                if(++served>=24)break;
+            }
+        }
+        if(served>0){
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE,
+                    chief.getX(),chief.getY()+1.6,chief.getZ(),10,0.65,0.45,0.65,0.02);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL,
+                    chief.getX(),chief.getY()+1.7,chief.getZ(),8,0.55,0.4,0.55,0.06);
         }
     }
 
