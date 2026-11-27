@@ -68,6 +68,9 @@ public final class CrowdProxyRenderer {
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+        boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        var prevShader = RenderSystem.getShader();
         float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
         try {
@@ -91,8 +94,8 @@ public final class CrowdProxyRenderer {
                     continue;
                 }
 
-                // Emit crisp Jersey concrete barricade line separating Order (defense) from Chaos (kill zone).
-                emitFrontBarricadeLine(buf, mv, cluster.spec, cam.x, cam.y, cam.z, time, frustum);
+                // Emit crisp Jersey concrete barricade line snapped to real street heightmap separating Order from Chaos.
+                emitFrontBarricadeLine(buf, mv, mc.level, cluster.spec, cam.x, cam.y, cam.z, time, frustum);
 
                 var list = cluster.agents;
                 for (int i = 0; i < list.size(); i++) {
@@ -101,8 +104,18 @@ public final class CrowdProxyRenderer {
                     double dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z;
                     double distSq = dx * dx + dy * dy + dz * dz;
                     if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
-                    float halfExt = a.armored ? 3.2F : (a.role == CrowdProxySimulation.Role.JUGGERNAUT ? 1.8F : 0.9F);
-                    float topExt = a.role == CrowdProxySimulation.Role.SWARM_NODE ? 6.5F : (a.role == CrowdProxySimulation.Role.JUGGERNAUT ? 5.2F : 3.2F);
+                    float halfExt = switch (a.role) {
+                        case ARMOR_SPEARHEAD -> 4.2F;
+                        case COMMAND_POST -> 3.0F;
+                        case JUGGERNAUT -> 1.8F;
+                        case SWARM_NODE -> 1.5F;
+                        default -> 0.9F;
+                    };
+                    float topExt = switch (a.role) {
+                        case COMMAND_POST, SWARM_NODE -> 6.5F;
+                        case JUGGERNAUT -> 5.2F;
+                        default -> 3.2F;
+                    };
                     if (!frustum.isVisible(new AABB(a.x - halfExt, a.y, a.z - halfExt, a.x + halfExt, a.y + topExt, a.z + halfExt))) continue;
 
                     float rx = (float) dx, ry = (float) dy, rz = (float) dz;
@@ -125,16 +138,19 @@ public final class CrowdProxyRenderer {
             lastCulledFrontCount = culledFronts;
             lastCheckedAgentCount = checkedAgents;
         } finally {
-            RenderSystem.depthMask(true);
-            RenderSystem.enableCull();
+            RenderSystem.depthMask(wasDepthMask);
+            if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+            if (prevShader != null) RenderSystem.setShader(() -> prevShader);
             RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         }
     }
 
-    /** Segmented concrete defensive roadblocks & hazard beacons marking the disciplined military perimeter. */
-    private static void emitFrontBarricadeLine(BufferBuilder buf, Matrix4f mv, CrowdProxySimulation.FrontSpec front,
+    /** Segmented concrete defensive roadblocks & hazard beacons snapped cleanly to real street heightmap. */
+    private static void emitFrontBarricadeLine(BufferBuilder buf, Matrix4f mv,
+                                               net.minecraft.client.multiplayer.ClientLevel level,
+                                               CrowdProxySimulation.FrontSpec front,
                                                double camX, double camY, double camZ, float time,
                                                net.minecraft.client.renderer.culling.Frustum frustum) {
         float dirX = (float) front.dirX(), dirZ = (float) front.dirZ();
@@ -149,6 +165,13 @@ public final class CrowdProxyRenderer {
             double wx = front.x() + dirX * 5.6 + perpX * lat;
             double wz = front.z() + dirZ * 5.6 + perpZ * lat;
             double wy = front.y();
+            int bx = Mth.floor(wx), bz = Mth.floor(wz);
+            if (level != null && level.hasChunk(bx >> 4, bz >> 4)) {
+                int h = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                if (h > level.getMinBuildHeight() + 2 && Math.abs(h - wy) <= 18) {
+                    wy = h;
+                }
+            }
             double dx = wx - camX, dy = wy - camY, dz = wz - camZ;
             double distSq = dx * dx + dy * dy + dz * dz;
             if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
@@ -304,9 +327,9 @@ public final class CrowdProxyRenderer {
         float fx = a.dirX, fz = a.dirZ;
         float px = -fz, pz = fx;
 
-        // Massive broad armored torso + glowing crimson biomass chest core
-        addOrientedBox(buf, mv, x, y, z, fx, fz, 0.55F * s * 0.55F, 0.65F * s * 0.55F, 0.72F * s, 1.56F * s, armorDark);
-        addOrientedBox(buf, mv, x + fx * 0.34F * s * 0.5F, y, z + fz * 0.34F * s * 0.5F, fx, fz, 0.18F * s * 0.5F, 0.28F * s * 0.5F, 0.96F * s, 1.38F * s, bioGlow);
+        // Massive broad armored torso + protruding glowing crimson biomass chest core (front face strictly proud of torso!)
+        addOrientedBox(buf, mv, x, y, z, fx, fz, 0.30F * s, 0.36F * s, 0.72F * s, 1.56F * s, armorDark);
+        addOrientedBox(buf, mv, x + fx * 0.29F * s, y, z + fz * 0.29F * s, fx, fz, 0.06F * s, 0.16F * s, 0.96F * s, 1.40F * s, bioGlow);
         // Hunched horned head
         addBox(buf, mv, x - 0.26F + fx * 0.32F, y + 1.48F * s, z - 0.26F + fz * 0.32F,
                 x + 0.26F + fx * 0.32F, y + 1.92F * s, z + 0.26F + fz * 0.32F, fleshMid);
@@ -353,7 +376,7 @@ public final class CrowdProxyRenderer {
         float px = (-dz / len) * halfThick;
         float pz = (dx / len) * halfThick;
         int a = (argb >>> 24) & 255, r = (argb >>> 16) & 255, g = (argb >>> 8) & 255, b = argb & 255;
-        // Top & bottom ribbon faces (visible from elevated aerial cameras!)
+        // Top ribbon face (visible from elevated aerial cameras) + two vertical side faces (visible from horizon)
         quad(buf, mv, x0 - px, y0 + halfThick, z0 - pz, x0 + px, y0 + halfThick, z0 + pz,
                 x1 + px, y1 + halfThick, z1 + pz, x1 - px, y1 + halfThick, z1 - pz, r, g, b, a);
         // Two side faces (visible from low horizon cameras!)

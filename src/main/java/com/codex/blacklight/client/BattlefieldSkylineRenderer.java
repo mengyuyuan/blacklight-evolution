@@ -314,29 +314,40 @@ public final class BattlefieldSkylineRenderer {
                         }
                     }
 
-                    // High-altitude supersonic fighter jet strike pass (+120m airspace echelon above low-altitude gunships!)
+                    // High-altitude supersonic fighter jet strike pass (+120m fixed world-space flight corridor above low-altitude gunships!)
                     if (intensity >= 0.78F) {
                         float jCycle = ((time * 0.011F) + i * 0.53F) % 1.0F;
                         if (jCycle < 0.72F) {
                             float u = jCycle / 0.72F;
-                            float jetSign = (i & 1) == 0 ? 1.0F : -1.0F;
-                            float jfx = rightX * jetSign, jfz = rightZ * jetSign;
+                            // Fixed world-space track heading derived from hotspot index (camera panning never swings the jet's flight track!)
+                            float trackAngle = (i * 1.15F) + 0.35F;
+                            float trackX = Mth.cos(trackAngle), trackZ = Mth.sin(trackAngle);
+                            float jetFaceSign = (trackX * rightX + trackZ * rightZ) >= 0.0F ? 1.0F : -1.0F;
+                            float jfx = rightX * jetFaceSign, jfz = rightZ * jetFaceSign;
                             double span = (u - 0.5) * 320.0;
-                            double jx = spot.x() + jfx * span;
-                            double jz = spot.z() + jfz * span;
+                            double jx = spot.x() + trackX * span;
+                            double jz = spot.z() + trackZ * span;
                             double jy = spot.y() + 118.0 + Math.abs(u - 0.5) * 16.0;
                             var pj = projectIntoWorldDepth(jx, jy, jz, cam.x, cam.y, cam.z, worldDepthFar);
                             float jScale = 1.05F * pj.scale();
                             if (clearsNearPlane(pj.rx(), pj.ry(), pj.rz(), look.x, look.y, look.z, 3.2F * jScale)) {
                                 emitted += emitStrikeJetSilhouette(buf, pj.rx(), pj.ry(), pj.rz(), jfx, jfz, jScale);
-                                // Twin crisp white condensation contrails trailing 42m aft of wingtips
-                                var pTail = projectIntoWorldDepth(jx - jfx * 44.0, jy + 1.2, jz - jfz * 44.0,
-                                        cam.x, cam.y, cam.z, worldDepthFar);
-                                if (clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.0F)) {
-                                    ribbon(buf, pj.rx() - jfx * 5.2F * jScale, pj.ry() + 0.3F * jScale, pj.rz() - jfz * 5.2F * jScale,
-                                            pTail.rx(), pTail.ry() + 0.4F * pTail.scale(), pTail.rz(),
-                                            0.42F * jScale, 1.35F * pTail.scale(), argb(0.32F, 0.94F, 0.96F, 1.0F));
-                                    emitted++;
+                                // Twin crisp white condensation contrails trailing 44m aft along the fixed world track
+                                float wingPerpX = -trackZ, wingPerpZ = trackX;
+                                for (float wingSign : new float[]{-1.0F, 1.0F}) {
+                                    double tipX = jx - trackX * 4.5 + wingPerpX * wingSign * 2.2;
+                                    double tipZ = jz - trackZ * 4.5 + wingPerpZ * wingSign * 2.2;
+                                    double tailX = jx - trackX * 46.0 + wingPerpX * wingSign * 2.8;
+                                    double tailZ = jz - trackZ * 46.0 + wingPerpZ * wingSign * 2.8;
+                                    var pTip = projectIntoWorldDepth(tipX, jy - 0.2, tipZ, cam.x, cam.y, cam.z, worldDepthFar);
+                                    var pTail = projectIntoWorldDepth(tailX, jy + 1.1, tailZ, cam.x, cam.y, cam.z, worldDepthFar);
+                                    if (clearsNearPlane(pTip.rx(), pTip.ry(), pTip.rz(), look.x, look.y, look.z, 1.0F * pTip.scale())
+                                            && clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.8F * pTail.scale())) {
+                                        ribbon(buf, pTip.rx(), pTip.ry(), pTip.rz(),
+                                                pTail.rx(), pTail.ry(), pTail.rz(),
+                                                0.36F * pTip.scale(), 1.15F * pTail.scale(), argb(0.30F, 0.94F, 0.96F, 1.0F));
+                                        emitted++;
+                                    }
                                 }
                                 // Mid-pass precision air-to-ground missile dive streak!
                                 if (u > 0.38F && u < 0.54F) {
@@ -349,8 +360,8 @@ public final class BattlefieldSkylineRenderer {
                                     double mz1 = Mth.lerp(mFrac, jz, spot.z());
                                     var pm0 = projectIntoWorldDepth(mx0, my0, mz0, cam.x, cam.y, cam.z, worldDepthFar);
                                     var pm1 = projectIntoWorldDepth(mx1, my1, mz1, cam.x, cam.y, cam.z, worldDepthFar);
-                                    if (clearsNearPlane(pm0.rx(), pm0.ry(), pm0.rz(), look.x, look.y, look.z, 1.0F)
-                                            && clearsNearPlane(pm1.rx(), pm1.ry(), pm1.rz(), look.x, look.y, look.z, 1.0F)) {
+                                    if (clearsNearPlane(pm0.rx(), pm0.ry(), pm0.rz(), look.x, look.y, look.z, 1.0F * pm0.scale())
+                                            && clearsNearPlane(pm1.rx(), pm1.ry(), pm1.rz(), look.x, look.y, look.z, 1.0F * pm1.scale())) {
                                         ribbon(buf, pm0.rx(), pm0.ry(), pm0.rz(), pm1.rx(), pm1.ry(), pm1.rz(),
                                                 0.9F * pm0.scale(), 0.9F * pm1.scale(), argb(0.95F, 1.0F, 0.82F, 0.38F));
                                         emitted++;

@@ -402,7 +402,6 @@ public final class CrowdProxySimulation {
             int nodeCount = infectedCount >= 12 ? Math.min(4, Math.max(1, infectedCount / 28)) : 0;
             int juggCount = infectedCount >= 8 ? Math.min(8, Math.max(1, infectedCount / 16)) : 0;
             int pincerCount = infectedCount >= 6 ? Math.max(2, (infectedCount - nodeCount - juggCount) * 28 / 100) : 0;
-            int vanguardCount = Math.max(0, infectedCount - nodeCount - juggCount - pincerCount);
 
             for (int i = 0; i < infectedCount && totalPlaced < cap; i++) {
                 int h = mix(front.seed() ^ (i * 0x9E3779B9));
@@ -478,7 +477,6 @@ public final class CrowdProxySimulation {
             int cmdSlots = humanCount >= 10 ? 1 : 0;
             int infantryBudget = Math.max(0, humanCount - armoredSlots - cmdSlots);
             int firingLineSlots = (infantryBudget * 62 + 99) / 100;
-            int reserveSlots = Math.max(0, infantryBudget - firingLineSlots);
 
             for (int i = 0; i < humanCount && totalPlaced < cap; i++) {
                 int h = mix(front.seed() ^ ((i + 512) * 0x85EBCA6B));

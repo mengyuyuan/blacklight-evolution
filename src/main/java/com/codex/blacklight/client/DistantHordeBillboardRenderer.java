@@ -115,8 +115,8 @@ public final class DistantHordeBillboardRenderer {
                     float halfW;
                     float h;
                     if (rank == 1) {
-                        // Flanking pincer tendrils sweeping wide around left & right wings
-                        double wing = (r & 2) == 0 ? 1.0 : -1.0;
+                        // Flanking pincer tendrils sweeping wide around BOTH left & right wings (r = 1,5,9,13,17,21 -> (r/4)&1 alternates!)
+                        double wing = ((r / 4) & 1) == 0 ? 1.0 : -1.0;
                         lateral = wing * (26.0 + (r % 5) * 3.8);
                         depth = 4.0 + slide * 0.65;
                         halfW = 4.2F;
