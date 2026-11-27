@@ -1,6 +1,5 @@
 package com.codex.blacklight.city;
 
-import com.codex.blacklight.client.BattlefieldSkylineRenderer;
 import com.codex.blacklight.client.CityMassingData;
 import com.codex.blacklight.client.CityMassingRenderer;
 import com.codex.blacklight.client.CrisisAtmosphereSystem;
@@ -8,24 +7,40 @@ import com.codex.blacklight.client.CrowdProxySimulation;
 import com.codex.blacklight.client.DistantHorizonsCompat;
 import com.codex.blacklight.client.ShaderPackCompat;
 import com.codex.blacklight.config.BattlefieldVisualConfig;
+import com.codex.blacklight.entity.BlacklightCommonInfected;
+import com.codex.blacklight.network.BattlefieldVisualSubPayload;
+import com.codex.blacklight.network.SwarmFormationPayload;
 import com.codex.blacklight.network.TheaterSkylinePayload;
+import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.registry.ModEntities;
+import com.codex.blacklight.state.EvolutionMilestones;
+import com.codex.blacklight.swarm.SwarmController;
+import com.codex.blacklight.swarm.SwarmFormationPlanner;
+import com.mojang.blaze3d.platform.NativeImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Isolated real-graphics client verification probe for swarm.35 review fixes:
+ * Isolated real-graphics client verification probe for swarm.35 R3 review fixes:
  * - P1-09: Isolated skyline depth + 3-cycle repeated OFF hot-toggle starting from genuinely allocated VBO + TextureTarget + PostChain
- * - P1-10: 8-chunk render distance, 100m foreground wall + 110m background smoke depth check
+ * - P1-10: 8-chunk render distance, 4-frame controlled GPU pixel-diff occlusion test (100m foreground wall vs 110m background smoke)
  * - P1-11: Stationary empty-skyline buildCount invariance
  * - Perf 01: 10 consecutive identical TheaterSkylinePayload snapshots => 0 extra VBO uploads & 0 extra crowd rebuilds
- * - 3-mode soft-compat matrix screenshots (Vanilla BALANCED, Soft-Compat Iris+DH, OFF)
+ * - Perf 04: Real non-FakePlayer singleplayer ServerPlayer C2S subscription ON vs OFF packet & build counts
+ * - Perf 06: Real C2S SwarmFormationPayload wire transmission (sent==1, received==1, accepted==8, 8/8 snapped slots, 1 wild rejected)
  */
 final class VisualReviewProbe {
     private static int phase;
@@ -43,22 +58,43 @@ final class VisualReviewProbe {
     private static int emptyLastBuilds = -1;
     private static int emptyStableStreak;
     private static final List<String> log = new ArrayList<>();
-    private static boolean teleported;
-    private static boolean wallBuilt;
+    private static volatile boolean teleported;
+    private static volatile boolean corridorCleared;
+    private static volatile boolean wallBuilt;
+
+    // Controlled 4-frame center-patch pixel snapshots for P1-10 GPU occlusion proof
+    private static int[] patchNoWallNoSmoke;
+    private static int[] patchNoWallWithSmoke;
+    private static int[] patchWallNoSmoke;
+
+    // Live singleplayer network verification state (Perf 04 & Perf 06)
+    private static volatile boolean netStepDone;
+    private static volatile String netStepError;
+    private static volatile List<Integer> formationAllIds;
+    private static volatile List<BlacklightCommonInfected> formationOwnedEntities;
+    private static volatile BlacklightCommonInfected formationWildEntity;
+    private static volatile BlockPos formationStart;
+    private static volatile BlockPos formationEnd;
+
+    private record PixelDiff(int totalPixels, int changedPixels, double meanAbsRgbDiff, double maxChannelDiff) {}
 
     private VisualReviewProbe() {}
 
     static boolean tick(Minecraft mc, Path directory) throws Exception {
-        if (++frames > 2200) {
+        if (++frames > 2800) {
             throw new AssertionError("VisualReviewProbe timeout at phase=" + phase + " log=" + log);
         }
         if (mc.player == null || mc.getSingleplayerServer() == null) return false;
+        if (netStepError != null) {
+            throw new AssertionError("Server probe failure at phase=" + phase + ": " + netStepError + " log=" + log);
+        }
 
         if (phase == 0) {
             CommandUiReview.verifyDesktop(mc);
             mc.getSoundManager().updateSourceVolume(net.minecraft.sounds.SoundSource.MASTER, 0.0F);
             mc.options.pauseOnLostFocus = false;
             mc.options.renderDistance().set(8);
+            mc.options.cloudStatus().set(CloudStatus.OFF);
             BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
             var server = mc.getSingleplayerServer();
             var id = mc.player.getUUID();
@@ -69,11 +105,12 @@ final class VisualReviewProbe {
                     p.setGameMode(GameType.CREATIVE);
                     p.getAbilities().flying = true;
                     p.onUpdateAbilities();
-                    // Pause background server skyline pushes while the visual probe injects deterministic Stage-5 synthetic fixtures
+                    sandbox.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
+                    sandbox.setWeatherParameters(12000, 0, false, false);
+                    // Pause background server skyline pushes while visual probe injects deterministic fixtures
                     TheaterSkylineSync.setSubscribed(id, false);
-                    // High rooftop overlook in Futian (center-south looking north toward CBD skyline)
                     p.teleportTo(sandbox, 670.5, 118.0, 920.5, 180.0F, 8.0F);
-                    sandbox.setDayTime(18000L); // Midnight for living window lights + beacons
+                    sandbox.setDayTime(18000L);
                     teleported = true;
                 }
             });
@@ -98,7 +135,7 @@ final class VisualReviewProbe {
             if (!hasVbo || !hasRt || !hasPost) {
                 throw new AssertionError("Expected all GPU resources allocated before OFF hot-toggle: " + log.getLast());
             }
-            screenshot(mc, directory, "r2-crisis-sandbox-vanilla");
+            screenshot(mc, directory, "r3-crisis-sandbox-vanilla");
             perfBaseUploads = CityMassingRenderer.uploadCount();
             perfBaseCrowdRebuilds = CrowdProxySimulation.rebuildCount();
             phase = 2;
@@ -106,8 +143,7 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 2 (Perf 01): Wait for initial 8-chunk streaming to settle (15 ticks with no chunk-mask uploads),
-        // then send 10 consecutive identical snapshots -> 0 new district/hotspot revisions, 0 VBO uploads, 0 crowd rebuilds
+        // Phase 2 (Perf 01): Settle 8-chunk streaming, then send 10 consecutive identical snapshots -> 0 rebuilds/uploads
         if (phase == 2) {
             if (waitFrames == 0) {
                 int curUp = CityMassingRenderer.uploadCount();
@@ -118,7 +154,7 @@ final class VisualReviewProbe {
                     stableStreak = 0;
                 }
                 if (stableStreak < 15 && frames < 400) return false;
-                if (mc.level.getGameTime() % 40 > 15) return false; // Start safely right after a 40-tick server sync
+                if (mc.level.getGameTime() % 40 > 15) return false;
                 injectCrisisSkyline(mc, 5, TheaterSkylinePayload.DISTRICT_RED, 670, 920 - 110);
                 waitFrames = 1;
                 return false;
@@ -142,7 +178,6 @@ final class VisualReviewProbe {
             if (distRevDelta != 0 || hotRevDelta != 0 || uploadDelta != 0 || crowdDelta != 0) {
                 throw new AssertionError("Identical snapshots caused redundant rebuilds: " + log.getLast());
             }
-            // Move into 3-cycle repeated OFF <-> BALANCED hot-toggle starting from allocated resources
             toggleCycle = 0;
             BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.OFF);
             phase = 3;
@@ -162,11 +197,10 @@ final class VisualReviewProbe {
                 throw new AssertionError("GPU/crowd resources leaked after OFF toggle: " + log.getLast());
             }
             if (toggleCycle == 0) {
-                screenshot(mc, directory, "r2-crisis-sandbox-off");
+                screenshot(mc, directory, "r3-crisis-sandbox-off");
             }
             toggleCycle++;
             if (toggleCycle >= 3) {
-                // Re-enable BALANCED and proceed to P1-10 (8-chunk 100m wall / 110m smoke depth) + P1-11 (empty skyline stationary cache)
                 BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
                 phase = 5;
                 waitFrames = 0;
@@ -196,7 +230,7 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 5: Prepare P1-10 (8-chunk 100m wall + 110m smoke behind wall) & P1-11 (stationary empty skyline buildCount check)
+        // Phase 5: Prepare P1-10 controlled 4-frame pixel-diff occlusion test (clear corridor, no wall first)
         if (phase == 5) {
             log.add("post_3cycle_balanced shaderCompatActive=" + ShaderPackCompat.active()
                     + " dhCompatInstalled=" + DistantHorizonsCompat.installed()
@@ -207,31 +241,97 @@ final class VisualReviewProbe {
                 var p = server.getPlayerList().getPlayer(id);
                 var sandbox = server.getLevel(CrisisDistrict.SANDBOX);
                 if (p != null && sandbox != null) {
-                    p.teleportTo(sandbox, 670.5, 118.0, 920.5, 180.0F, 0.0F);
-                    // Build solid obsidian wall 100 blocks north (z = 820) spanning x=655..685, y=108..140
-                    for (int x = 655; x <= 685; x++) {
-                        for (int y = 108; y <= 140; y++) {
+                    // Re-pause background server skyline sync (Phase 3's BALANCED toggle re-subscribed C2S) so Phases 60-63 & 7 stay deterministic.
+                    TheaterSkylineSync.setSubscribed(id, false);
+                    // Elevate to y=148 above all surrounding rooftops so the 100m sightline corridor to z=810 is 100% open sky!
+                    p.teleportTo(sandbox, 670.5, 148.0, 920.5, 180.0F, 0.0F);
+                    sandbox.setDayTime(18000L);
+                    for (int x = 640; x <= 700; x++) {
+                        for (int y = 122; y <= 178; y++) {
+                            sandbox.setBlockAndUpdate(new BlockPos(x, y, 820), Blocks.AIR.defaultBlockState());
+                        }
+                    }
+                    corridorCleared = true;
+                }
+            });
+            phase = 60;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 60 (Frame A): No wall + Smoke OFF baseline
+        if (phase == 60) {
+            if (!corridorCleared) return false;
+            injectDepthSkyline(mc, false);
+            if (++waitFrames < 20) return false;
+            patchNoWallNoSmoke = captureCenterPatch(mc, null, null);
+            phase = 61;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 61 (Frame B): No wall + 110m Red-Spore Smoke ON -> MUST show strong visible smoke pixel diff!
+        if (phase == 61) {
+            injectDepthSkyline(mc, true);
+            if (++waitFrames < 18) return false;
+            patchNoWallWithSmoke = captureCenterPatch(mc, directory, "r3-depth-smoke110-no-wall");
+            PixelDiff noWallDiff = comparePatches(patchNoWallWithSmoke, patchNoWallNoSmoke);
+            log.add(String.format(Locale.ROOT,
+                    "p1_10_no_wall_smoke_control renderDist=%d smokeZ=810 playerZ=%d totalPx=%d changedPx=%d meanAbsRgb=%.3f maxDiff=%.1f",
+                    mc.options.getEffectiveRenderDistance(), Math.round(mc.player.getZ()),
+                    noWallDiff.totalPixels(), noWallDiff.changedPixels(), noWallDiff.meanAbsRgbDiff(), noWallDiff.maxChannelDiff()));
+            if (noWallDiff.changedPixels() < 150 || noWallDiff.meanAbsRgbDiff() < 1.5) {
+                throw new AssertionError("Control frame failed to render visible 110m smoke plume before wall: " + log.getLast());
+            }
+            // Now build the solid 100m foreground obsidian wall at z=820
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> {
+                var sandbox = server.getLevel(CrisisDistrict.SANDBOX);
+                if (sandbox != null) {
+                    for (int x = 640; x <= 700; x++) {
+                        for (int y = 122; y <= 178; y++) {
                             sandbox.setBlockAndUpdate(new BlockPos(x, y, 820), Blocks.OBSIDIAN.defaultBlockState());
                         }
                     }
                     wallBuilt = true;
                 }
             });
-            phase = 6;
+            phase = 62;
             waitFrames = 0;
             return false;
         }
 
-        // Phase 6 (P1-10): 8-chunk view, 100m foreground wall, 110m smoke behind wall
-        if (phase == 6) {
+        // Phase 62 (Frame C): 100m Obsidian Wall + Smoke OFF baseline
+        if (phase == 62) {
             if (!wallBuilt) return false;
-            injectCrisisSkyline(mc, 4, TheaterSkylinePayload.DISTRICT_CONTESTED, 670, 810);
-            if (++waitFrames < 30) return false;
-            screenshot(mc, directory, "r2-depth-wall100-smoke110-8chunks");
-            log.add("p1_10_depth renderDist=" + mc.options.getEffectiveRenderDistance()
-                    + " wallZ=820 smokeZ=810 playerZ=" + Math.round(mc.player.getZ()));
+            injectDepthSkyline(mc, false);
+            if (++waitFrames < 35) return false;
+            patchWallNoSmoke = captureCenterPatch(mc, null, null);
+            phase = 63;
+            waitFrames = 0;
+            return false;
+        }
 
-            // Now move to P1-11: set MASSING_DISTANCE=256 while renderDist=16 so 0 unloaded massing quads exist (empty skyline)
+        // Phase 63 (Frame D): 100m Obsidian Wall + 110m Smoke ON -> MUST show 0 bleed-through pixels behind the wall!
+        if (phase == 63) {
+            injectDepthSkyline(mc, true);
+            if (++waitFrames < 18) return false;
+            int[] patchWallWithSmoke = captureCenterPatch(mc, directory, "r3-depth-wall100-smoke110-8chunks");
+            PixelDiff wallSmokeDiff = comparePatches(patchWallWithSmoke, patchWallNoSmoke);
+            PixelDiff wallVsNoWall = comparePatches(patchWallWithSmoke, patchNoWallWithSmoke);
+            log.add(String.format(Locale.ROOT,
+                    "p1_10_wall100_smoke110_occlusion renderDist=%d wallZ=820 smokeZ=810 totalPx=%d bleedPx=%d bleedMeanRgb=%.4f bleedMax=%.1f wallVsNoWallChangedPx=%d",
+                    mc.options.getEffectiveRenderDistance(),
+                    wallSmokeDiff.totalPixels(), wallSmokeDiff.changedPixels(), wallSmokeDiff.meanAbsRgbDiff(),
+                    wallSmokeDiff.maxChannelDiff(), wallVsNoWall.changedPixels()));
+            if (wallSmokeDiff.changedPixels() > 0 || wallSmokeDiff.meanAbsRgbDiff() > 0.5) {
+                throw new AssertionError("110m smoke bled through 100m obsidian foreground wall: " + log.getLast());
+            }
+            if (wallVsNoWall.changedPixels() < 150) {
+                throw new AssertionError("100m obsidian wall did not visibly replace smoke control frame: " + log.getLast());
+            }
+
+            // Proceed to P1-11: set MASSING_DISTANCE=256 while renderDist=16 so 0 unloaded massing quads exist
             mc.options.renderDistance().set(16);
             BattlefieldVisualConfig.MASSING_DISTANCE.set(256);
             BattlefieldVisualConfig.notifyChanged();
@@ -240,8 +340,7 @@ final class VisualReviewProbe {
             return false;
         }
 
-        // Phase 7 (P1-11): Wait for 16-chunk streaming to settle (quads == 0 && meshBuilt && buildCount stable 20 ticks),
-        // then verify 40 more stationary ticks cause strictly 0 rebuilds and 0 uploads
+        // Phase 7 (P1-11): Stationary empty-skyline cache check
         if (phase == 7) {
             waitFrames++;
             if (stationaryBaseBuilds < 0) {
@@ -272,16 +371,205 @@ final class VisualReviewProbe {
                 if (buildDelta != 0 || uploadDelta != 0 || CityMassingRenderer.lastQuadCount() != 0 || !CityMassingRenderer.isMeshBuilt()) {
                     throw new AssertionError("Empty skyline rebuilt or failed to stay cached while stationary: " + log.getLast());
                 }
+                // Move to Phase 80: Perf 04 REAL non-FakePlayer singleplayer C2S subscribe ON -> OFF verification
                 BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.BALANCED);
-                var srv = mc.getSingleplayerServer();
-                var pid = mc.player.getUUID();
-                srv.execute(() -> TheaterSkylineSync.setSubscribed(pid, true));
-                Files.write(directory.resolve("visual-review.txt"), log);
-                Files.writeString(directory.resolve("siege-pass.txt"),
-                        "R2 VisualReviewProbe PASS: allocated 3-cycle OFF hot-toggle, Perf01 zero-rebuild, P1-10 8-chunk wall/smoke depth, P1-11 empty-skyline cache, soft-compat matrix.");
-                return true;
+                PacketDistributor.sendToServer(new BattlefieldVisualSubPayload(true));
+                phase = 80;
+                waitFrames = 0;
+                return false;
             }
             return false;
+        }
+
+        // Phase 80 (Perf 04 ON): Verify real non-FakePlayer receives 1 packet & 1 snapshot build when subscribed via C2S packet
+        if (phase == 80) {
+            if (++waitFrames < 10) return false;
+            if (waitFrames == 10) {
+                netStepDone = false;
+                var srv = mc.getSingleplayerServer();
+                var pid = mc.player.getUUID();
+                srv.execute(() -> {
+                    try {
+                        var sp = srv.getPlayerList().getPlayer(pid);
+                        var sandbox = srv.getLevel(CrisisDistrict.SANDBOX);
+                        if (sp == null || sandbox == null) throw new AssertionError("Missing server player/sandbox");
+                        if (sp instanceof FakePlayer) throw new AssertionError("Singleplayer ServerPlayer must NOT be a FakePlayer");
+                        if (!TheaterSkylineSync.isSubscribed(pid)) throw new AssertionError("Expected C2S subscribe(true) to take effect");
+                        TheaterSkylineSync.resetMetricsForTest();
+                        int sentOn = TheaterSkylineSync.syncLevel(sandbox);
+                        int buildsOn = TheaterSkylineSync.snapshotBuildCount();
+                        int pktsOn = TheaterSkylineSync.packetsSentCount();
+                        log.add("perf04_real_player_subscribed isFake=false sent=" + sentOn + " builds=" + buildsOn + " packets=" + pktsOn);
+                        if (sentOn != 1 || buildsOn != 1 || pktsOn != 1) {
+                            throw new AssertionError("Subscribed real player expected 1/1/1, got " + sentOn + "/" + buildsOn + "/" + pktsOn);
+                        }
+                        netStepDone = true;
+                    } catch (Throwable t) {
+                        netStepError = String.valueOf(t);
+                    }
+                });
+                return false;
+            }
+            if (!netStepDone) return false;
+            // Now send real C2S unsubscribe(false) packet!
+            PacketDistributor.sendToServer(new BattlefieldVisualSubPayload(false));
+            phase = 81;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 81 (Perf 04 OFF): Verify real non-FakePlayer gets 0 builds & 0 packets when unsubscribed via C2S packet
+        if (phase == 81) {
+            if (++waitFrames < 10) return false;
+            if (waitFrames == 10) {
+                netStepDone = false;
+                var srv = mc.getSingleplayerServer();
+                var pid = mc.player.getUUID();
+                srv.execute(() -> {
+                    try {
+                        var sp = srv.getPlayerList().getPlayer(pid);
+                        var sandbox = srv.getLevel(CrisisDistrict.SANDBOX);
+                        if (sp == null || sandbox == null) throw new AssertionError("Missing server player/sandbox");
+                        if (sp instanceof FakePlayer) throw new AssertionError("Singleplayer ServerPlayer must NOT be a FakePlayer");
+                        if (TheaterSkylineSync.isSubscribed(pid)) throw new AssertionError("Expected C2S subscribe(false) to take effect");
+                        TheaterSkylineSync.resetMetricsForTest();
+                        int sentOff = TheaterSkylineSync.syncLevel(sandbox);
+                        int buildsOff = TheaterSkylineSync.snapshotBuildCount();
+                        int pktsOff = TheaterSkylineSync.packetsSentCount();
+                        log.add("perf04_real_player_unsubscribed isFake=false sent=" + sentOff + " builds=" + buildsOff + " packets=" + pktsOff);
+                        if (sentOff != 0 || buildsOff != 0 || pktsOff != 0) {
+                            throw new AssertionError("Unsubscribed real player expected 0/0/0, got " + sentOff + "/" + buildsOff + "/" + pktsOff);
+                        }
+                        netStepDone = true;
+                    } catch (Throwable t) {
+                        netStepError = String.valueOf(t);
+                    }
+                });
+                return false;
+            }
+            if (!netStepDone) return false;
+            // Proceed to Phase 82: Perf 06 real C2S SwarmFormationPayload network round-trip!
+            phase = 82;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 82 (Perf 06 setup): Prepare 8 owned units + 1 unowned wild unit around the real singleplayer player
+        if (phase == 82) {
+            if (waitFrames == 0) {
+                netStepDone = false;
+                var srv = mc.getSingleplayerServer();
+                var pid = mc.player.getUUID();
+                srv.execute(() -> {
+                    try {
+                        var sp = srv.getPlayerList().getPlayer(pid);
+                        var sandbox = srv.getLevel(CrisisDistrict.SANDBOX);
+                        if (sp == null || sandbox == null) throw new AssertionError("Missing server player/sandbox");
+                        BlockPos base = new BlockPos(670, 148, 920);
+                        for (int dx = -12; dx <= 12; dx++) {
+                            for (int dz = -12; dz <= 12; dz++) {
+                                sandbox.setBlockAndUpdate(base.offset(dx, -1, dz), Blocks.STONE.defaultBlockState());
+                                for (int dy = 0; dy <= 4; dy++) {
+                                    sandbox.setBlockAndUpdate(base.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
+                                }
+                            }
+                        }
+                        sp.teleportTo(sandbox, base.getX() + 0.5, base.getY(), base.getZ() + 0.5, 180.0F, 0.0F);
+                        var state = sp.getData(ModAttachments.PLAYER_STATE);
+                        state.infect();
+                        state.setPrototypeMode(true);
+                        sp.setData(ModAttachments.PLAYER_STATE, state);
+                        sp.setData(ModAttachments.EVOLUTION_MILESTONES, new EvolutionMilestones(EvolutionMilestones.INFINITE));
+
+                        var owned = new ArrayList<BlacklightCommonInfected>();
+                        var ids = new ArrayList<Integer>();
+                        for (int i = 0; i < 8; i++) {
+                            var u = ModEntities.COMMON_INFECTED.get().create(sandbox);
+                            u.setPos(base.offset(-3 + (i % 4) * 2, 0, -4 + (i / 4) * 2).getBottomCenter());
+                            u.setNoAi(false);
+                            sandbox.addFreshEntity(u);
+                            SwarmController.handle(sp, "recruit", 1, u.getId(), null, List.of());
+                            if (!SwarmController.bound(u)) throw new AssertionError("Failed to recruit formation unit #" + i);
+                            owned.add(u);
+                            ids.add(u.getId());
+                        }
+                        var wild = ModEntities.COMMON_INFECTED.get().create(sandbox);
+                        wild.setPos(base.offset(6, 0, -4).getBottomCenter());
+                        wild.setNoAi(true);
+                        sandbox.addFreshEntity(wild);
+                        ids.add(wild.getId());
+
+                        formationOwnedEntities = owned;
+                        formationWildEntity = wild;
+                        formationAllIds = List.copyOf(ids);
+                        formationStart = base.offset(-4, 0, 4);
+                        formationEnd = base.offset(4, 0, 4);
+                        netStepDone = true;
+                    } catch (Throwable t) {
+                        netStepError = String.valueOf(t);
+                    }
+                });
+                waitFrames = 1;
+                return false;
+            }
+            if (!netStepDone) return false;
+            // Send 1 real C2S SwarmFormationPayload from client thread!
+            SwarmFormationPayload.resetMetricsForTest();
+            SwarmFormationPayload.send("move", 1, formationStart, formationEnd, formationAllIds);
+            phase = 83;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 83 (Perf 06 verify): Wait for real server receipt over NeoForge networking, verify exact counters & slots, then finish!
+        if (phase == 83) {
+            if (++waitFrames < 10) return false;
+            if (SwarmFormationPayload.receivedPacketCount() == 0 && waitFrames < 40) return false;
+            netStepDone = false;
+            var srv = mc.getSingleplayerServer();
+            var pid = mc.player.getUUID();
+            srv.execute(() -> {
+                try {
+                    var sandbox = srv.getLevel(CrisisDistrict.SANDBOX);
+                    int sent = SwarmFormationPayload.sentPacketCount();
+                    int recv = SwarmFormationPayload.receivedPacketCount();
+                    int accepted = SwarmFormationPayload.lastAcceptedUnits();
+                    var expected = SwarmFormationPlanner.assignSnapped(sandbox, formationStart, formationEnd,
+                            new ArrayList<>(formationOwnedEntities));
+                    int matched = 0;
+                    for (var u : formationOwnedEntities) {
+                        BlockPos actual = BlockPos.of(SwarmController.order(u).getLong("Pos"));
+                        if (actual.equals(expected.get(u.getId()))) matched++;
+                    }
+                    boolean wildUntouched = !SwarmController.bound(formationWildEntity);
+                    log.add("perf06_real_c2s_formation sentPackets=" + sent + " receivedPackets=" + recv
+                            + " acceptedUnits=" + accepted + " slotsMatched=" + matched + "/" + formationOwnedEntities.size()
+                            + " wildRejected=" + wildUntouched);
+                    if (sent != 1 || recv != 1 || accepted != 8 || matched != 8 || !wildUntouched) {
+                        throw new AssertionError("Real C2S SwarmFormationPayload check failed: " + log.getLast());
+                    }
+                    // Clean up temporary entities and restore daylight/subscription
+                    for (var u : formationOwnedEntities) u.discard();
+                    if (formationWildEntity != null) formationWildEntity.discard();
+                    sandbox.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true, srv);
+                    TheaterSkylineSync.setSubscribed(pid, true);
+                    netStepDone = true;
+                } catch (Throwable t) {
+                    netStepError = String.valueOf(t);
+                }
+            });
+            phase = 84;
+            waitFrames = 0;
+            return false;
+        }
+
+        if (phase == 84) {
+            if (!netStepDone) return false;
+            PacketDistributor.sendToServer(new BattlefieldVisualSubPayload(true));
+            Files.write(directory.resolve("visual-review.txt"), log);
+            Files.writeString(directory.resolve("siege-pass.txt"),
+                    "R3 VisualReviewProbe PASS: allocated 3-cycle OFF hot-toggle, Perf01 zero-rebuild, P1-10 4-frame pixel-diff occlusion proof, P1-11 empty-skyline cache, Perf04 real non-FakePlayer C2S subscribe/unsubscribe, Perf06 real C2S SwarmFormationPayload sent=1/recv=1/accepted=8.");
+            return true;
         }
 
         return false;
@@ -296,6 +584,59 @@ final class VisualReviewProbe {
                 new TheaterSkylinePayload.Hotspot(spotX - 35, 115, spotZ - 15, TheaterSkylinePayload.HOTSPOT_HELI_PATROL, 85, 450, 1520)
         );
         CityMassingData.acceptSkyline(new TheaterSkylinePayload(mc.level.dimension().location(), stage, states, spots));
+    }
+
+    private static void injectDepthSkyline(Minecraft mc, boolean smokeEnabled) {
+        int[] states = new int[12];
+        java.util.Arrays.fill(states, TheaterSkylinePayload.DISTRICT_GREEN);
+        var spots = smokeEnabled ? List.of(
+                new TheaterSkylinePayload.Hotspot(662, 124, 810, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
+                new TheaterSkylinePayload.Hotspot(668, 132, 810, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
+                new TheaterSkylinePayload.Hotspot(672, 140, 810, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0)
+        ) : List.<TheaterSkylinePayload.Hotspot>of();
+        CityMassingData.acceptSkyline(new TheaterSkylinePayload(mc.level.dimension().location(), 0, states, spots));
+    }
+
+    private static int[] captureCenterPatch(Minecraft mc, Path directory, String saveName) throws Exception {
+        try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+            if (directory != null && saveName != null) {
+                image.writeToFile(directory.resolve(saveName + ".png"));
+            }
+            int w = image.getWidth();
+            int h = image.getHeight();
+            int cx = w / 2;
+            int cy = h / 2;
+            int rx = Math.max(8, Math.min(50, w / 8));
+            int ry = Math.max(8, Math.min(36, h / 8));
+            int pw = rx * 2 + 1;
+            int ph = ry * 2 + 1;
+            int[] pixels = new int[pw * ph];
+            int idx = 0;
+            for (int y = cy - ry; y <= cy + ry; y++) {
+                for (int x = cx - rx; x <= cx + rx; x++) {
+                    pixels[idx++] = image.getPixelRGBA(x, y);
+                }
+            }
+            return pixels;
+        }
+    }
+
+    private static PixelDiff comparePatches(int[] a, int[] b) {
+        int n = Math.min(a.length, b.length);
+        int changed = 0;
+        long sumDiff = 0L;
+        int maxDiff = 0;
+        for (int i = 0; i < n; i++) {
+            int pa = a[i], pb = b[i];
+            int dr = Math.abs((pa & 0xFF) - (pb & 0xFF));
+            int dg = Math.abs(((pa >>> 8) & 0xFF) - ((pb >>> 8) & 0xFF));
+            int db = Math.abs(((pa >>> 16) & 0xFF) - ((pb >>> 16) & 0xFF));
+            int pxMax = Math.max(dr, Math.max(dg, db));
+            if (pxMax > maxDiff) maxDiff = pxMax;
+            sumDiff += (dr + dg + db);
+            if (dr + dg + db >= 12) changed++;
+        }
+        return new PixelDiff(n, changed, n == 0 ? 0.0 : sumDiff / (double) (n * 3), maxDiff);
     }
 
     private static void screenshot(Minecraft mc, Path directory, String name) throws Exception {

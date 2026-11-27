@@ -114,6 +114,25 @@ class SwarmPhase1ControlTest {
             assertEquals(preview.get(i).pos(), assigned.get(i + 1),
                     "Ghost preview slot #" + i + " must match exact world landing BlockPos");
         }
+
+        // Coalesced AggregateFormation expansion + anchored exclusion must match server handleFormation!
+        var members = List.of(
+                new com.codex.blacklight.network.SwarmStatePayload.Member(10, 1, "follow", null, -1, "off", false, null, -1, 10, false),
+                new com.codex.blacklight.network.SwarmStatePayload.Member(11, 1, "follow", null, -1, "off", false, null, -1, 10, false),
+                new com.codex.blacklight.network.SwarmStatePayload.Member(12, 1, "follow", null, -1, "off", false, null, -1, 10, false),
+                new com.codex.blacklight.network.SwarmStatePayload.Member(13, 1, "follow", null, -1, "off", false, null, -1, 10, false),
+                new com.codex.blacklight.network.SwarmStatePayload.Member(14, 1, "follow", null, -1, "off", false, null, -1, 10, false),
+                new com.codex.blacklight.network.SwarmStatePayload.Member(15, 1, "follow", null, -1, "off", false, null, -1, 10, false),
+                new com.codex.blacklight.network.SwarmStatePayload.Member(99, 1, "hold", null, -1, "off", false, null, -1, -1, true)
+        );
+        // Selecting ONLY 1 coalesced member (#10) + 1 anchored hive (#99) -> 6 mobile participants (all 6 coalesced, 0 anchored)
+        var participants = com.codex.blacklight.client.SwarmCommandScreen.resolveFormationParticipants(
+                members, m -> m.entityId() == 10 || m.entityId() == 99);
+        assertEquals(6, participants.size(), "Preview must expand single selected coalesced unit to all 6 linked members and drop anchored units");
+        assertTrue(participants.stream().noneMatch(m -> m.entityId() == 99));
+        // Selecting ONLY an anchored unit -> 0 participants
+        assertEquals(0, com.codex.blacklight.client.SwarmCommandScreen.resolveFormationParticipants(
+                members, m -> m.entityId() == 99).size());
     }
 
     @Test
@@ -132,14 +151,26 @@ class SwarmPhase1ControlTest {
         var press2 = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA(repeat2.armed(), false, false, false, false);
         assertEquals("", press2.armed());
         assertTrue(press2.attackMoveKeyDown());
-        // Ctrl+A selects all and clears armed
+        // Ctrl+A selects all, clears armed, and marks A held so releasing Ctrl before A does NOT arm attack_move on OS repeat!
         var ctrlA = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA("attack_move", false, true, false, false);
         assertTrue(ctrlA.selectAll());
         assertEquals("", ctrlA.armed());
-        // Alt+A triggers camera pan without toggling armed
+        assertTrue(ctrlA.attackMoveKeyDown(), "Ctrl+A must record A physically held");
+        var afterCtrlReleasedRepeat = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA(
+                ctrlA.armed(), ctrlA.attackMoveKeyDown(), false, false, false);
+        assertEquals("", afterCtrlReleasedRepeat.armed(), "Releasing Ctrl while still holding A must NOT arm attack_move");
+        assertTrue(afterCtrlReleasedRepeat.attackMoveKeyDown());
+        // Alt+A triggers camera pan and marks A held so releasing Alt before A does NOT toggle armed on OS repeat!
         var altA = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA("attack_move", false, false, true, false);
         assertTrue(altA.altPan());
         assertEquals("attack_move", altA.armed());
+        assertTrue(altA.attackMoveKeyDown(), "Alt+A must record A physically held");
+        var afterAltReleasedRepeat = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA(
+                altA.armed(), altA.attackMoveKeyDown(), false, false, false);
+        assertEquals("attack_move", afterAltReleasedRepeat.armed(), "Releasing Alt while still holding A must NOT toggle armed");
+        // After keyReleased(A) resets alreadyDown=false, a fresh bare A press toggles cleanly again
+        var freshPress = com.codex.blacklight.client.SwarmCommandScreen.resolveKeyPressA("", false, false, false, false);
+        assertEquals("attack_move", freshPress.armed());
     }
 
     @Test

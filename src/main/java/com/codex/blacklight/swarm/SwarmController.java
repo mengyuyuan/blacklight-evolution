@@ -152,10 +152,13 @@ public final class SwarmController {
                 default -> null;
             };
             int targetId = target instanceof LivingEntity living && permits(mob, living) ? target.getId() : -1;
+            int aggId = (mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected common && common.aggregate != null)
+                    ? common.aggregate.leaderId() : -1;
             return new SwarmStatePayload.Member(mob.getId(), groupOf(mob), action, destination, targetId,
                     stanceOf(mob), stancePaused(mob), stanceAnchor(mob),
                     tier == 2 && SwarmHierarchy.commander(mob)
-                            ? SwarmHierarchy.subordinates(level, mob.getUUID()) : -1);
+                            ? SwarmHierarchy.subordinates(level, mob.getUUID()) : -1,
+                    aggId, SwarmUnits.anchored(mob));
         }).toList();
         return new SwarmStatePayload(true, tier, capacity(tier), ownedCount, usedPoints, members);
     }

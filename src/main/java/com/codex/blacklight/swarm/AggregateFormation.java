@@ -77,6 +77,10 @@ public final class AggregateFormation {
         return (float)Math.toDegrees(Math.atan2(start.x - end.x, end.z - start.z));
     }
 
+    public int leaderId() {
+        return members.isEmpty() ? -1 : members.getFirst().getId();
+    }
+
     static List<Mob> includeLinked(List<Mob> units, ServerPlayer player, int radius) {
         var result = new java.util.LinkedHashSet<>(units);
         for (var unit : units) {

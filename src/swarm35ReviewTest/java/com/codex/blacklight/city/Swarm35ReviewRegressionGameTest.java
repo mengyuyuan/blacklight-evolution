@@ -138,6 +138,131 @@ public final class Swarm35ReviewRegressionGameTest {
             var reloaded = DistrictCampaign.load(line.save());
             h.assertTrue(reloaded.ammoCargo == 120 - gained && reloaded.cargo == 16,
                     "Reloaded convoy must preserve exact post-resupply ammo and bread");
+
+            // Case C (Codex R2 counterexample): Real mixed-faction route [Regular(watch=false), Blackwatch(watch=true)]
+            // Departs to Blackwatch post -> draws 360 from Blackwatch -> partial rearm -> save/load -> delivers -> RTB returns leftover STRICTLY to Blackwatch!
+            var server = level.getServer();
+            var prevOutbreak = OutbreakData.get(server).save(new CompoundTag(), level.registryAccess());
+            var prevRegArmy = data.theaters.get(false);
+            var prevBwArmy = data.theaters.get(true);
+            var depotPos = at.west(5);
+            var regPostPos = at.north(4);
+            var bwPostPos = at.east(5);
+            var mixTruck = ModEntities.MILITARY_TRUCK.get().create(level);
+            var mixDriver = ModEntities.MILITARY_SOLDIER.get().create(level);
+            var mixBwSoldier = ModEntities.BLACKWATCH_SOLDIER.get().create(level);
+            var mixRegBystander = ModEntities.MILITARY_SOLDIER.get().create(level);
+            UUID mixFleet = null;
+            DistrictCampaign mixLine = null;
+            try {
+                OutbreakData.get(server).start(level.getGameTime());
+                flatStone(level, at, 9);
+                var regArmy = new TheaterArmy(false);
+                var bwArmy = new TheaterArmy(true);
+                data.theaters.put(false, regArmy);
+                data.theaters.put(true, bwArmy);
+                int regRoundsBefore = regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+                int bwRoundsBefore = bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+
+                level.setBlockAndUpdate(depotPos, Blocks.BARREL.defaultBlockState());
+                level.setBlockAndUpdate(regPostPos, Blocks.BARREL.defaultBlockState());
+                level.setBlockAndUpdate(bwPostPos, Blocks.BARREL.defaultBlockState());
+                DistrictOperations.box(level, depotPos).setItem(0, new ItemStack(Items.BREAD, 32));
+                DistrictOperations.box(level, regPostPos).setItem(0, new ItemStack(Items.BREAD, 16)); // full -> need == 0
+                DistrictOperations.box(level, bwPostPos).setItem(0, ItemStack.EMPTY); // empty -> need > 0
+
+                mixTruck.setPos(DistrictOperations.dock(depotPos).getBottomCenter());
+                mixDriver.setPos(mixTruck.position());
+                mixDriver.setNoAi(false);
+                mixDriver.initializeWeapon();
+                level.addFreshEntity(mixTruck);
+                level.addFreshEntity(mixDriver);
+                mixDriver.startRiding(mixTruck, true);
+                mixFleet = com.codex.blacklight.military.vehicle.VehicleFleetSystem.create(level, List.of(mixTruck), mixDriver.getUUID()).orElseThrow();
+
+                mixLine = new DistrictCampaign(depotPos, mixTruck.getUUID(), mixDriver.getUUID(), mixFleet, mixTruck.blockPosition());
+                mixLine.natural = true;
+                var regPost = new DistrictCampaign.Post(UUID.randomUUID(), regPostPos, false);
+                regPost.guards.add(UUID.randomUUID());
+                regPost.stock = 16;
+                var bwPost = new DistrictCampaign.Post(UUID.randomUUID(), bwPostPos, true);
+                bwPost.guards.add(UUID.randomUUID());
+                bwPost.stock = 0;
+                mixLine.posts.add(regPost); // index 0 = Regular Army!
+                mixLine.posts.add(bwPost);  // index 1 = Blackwatch!
+                data.lines.add(mixLine);
+
+                // 1) Depart toward Blackwatch post
+                mixLine.lastTick = Long.MIN_VALUE;
+                DistrictOperations.tick(level, data);
+                h.assertTrue(bwPost.id.equals(mixLine.target), "Mixed route must dispatch to needy Blackwatch post");
+                h.assertTrue(mixLine.ammoCargo == DistrictOperations.CONVOY_AMMO_LOAD && mixLine.ammoSourceTheater == 1,
+                        "Departure to Blackwatch post must draw 360 and record ammoSourceTheater=1 (got ammo=" + mixLine.ammoCargo + " src=" + mixLine.ammoSourceTheater + ")");
+                h.assertTrue(regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == regRoundsBefore,
+                        "Regular depot must NOT be touched when dispatching to Blackwatch post");
+                h.assertTrue(bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == bwRoundsBefore - DistrictOperations.CONVOY_AMMO_LOAD,
+                        "Blackwatch depot must deduct exact 360 rounds on departure");
+
+                // 2) En-route partial rearm: Blackwatch-sourced ammo must rearm the Blackwatch soldier and NEVER leak into a nearby Regular Army bystander!
+                mixRegBystander.setPos(mixTruck.position().add(1.5, 0.0, 0.0));
+                mixRegBystander.setNoAi(true);
+                mixRegBystander.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                        new ItemStack(com.codex.blacklight.firearms.FirearmsRegistry.weapon("military_rifle")));
+                mixRegBystander.initializeWeapon();
+                mixBwSoldier.setPos(mixTruck.position().add(2.5, 0.0, 0.0));
+                mixBwSoldier.setNoAi(true);
+                mixBwSoldier.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                        new ItemStack(com.codex.blacklight.firearms.FirearmsRegistry.weapon("military_rifle")));
+                mixBwSoldier.initializeWeapon();
+                level.addFreshEntity(mixRegBystander);
+                level.addFreshEntity(mixBwSoldier);
+                int regBystanderBefore = mixRegBystander.reserveAmmo();
+                int bwSoldierBefore = mixBwSoldier.reserveAmmo();
+                mixTruck.tickCount = 40 - Math.floorMod(mixTruck.getId(), 40);
+                FrontlineLogisticsSystem.onVehicleTick(new EntityTickEvent.Post(mixTruck));
+                int mixGained = mixBwSoldier.reserveAmmo() - bwSoldierBefore;
+                h.assertTrue(mixRegBystander.reserveAmmo() == regBystanderBefore,
+                        "Blackwatch depot ammo carried on mixed route must NEVER rearm a Regular Army soldier");
+                h.assertTrue(mixGained > 0, "En-route partial rearm must grant rounds to matching Blackwatch soldier (got " + mixGained + ")");
+                int expectedLeftover = DistrictOperations.CONVOY_AMMO_LOAD - mixGained;
+                h.assertTrue(mixLine.ammoCargo == expectedLeftover && mixLine.ammoSourceTheater == 1,
+                        "Post-rearm ledger must keep leftover=" + expectedLeftover + " and source=1");
+
+                // 3) Save/reload mid-trip preserving ammoCargo + ammoSourceTheater
+                var savedLine = DistrictCampaign.load(mixLine.save());
+                h.assertTrue(savedLine.ammoCargo == expectedLeftover && savedLine.ammoSourceTheater == 1,
+                        "Reloaded mixed-route convoy must preserve ammoCargo and ammoSourceTheater=1");
+                data.lines.remove(mixLine);
+                mixLine = savedLine;
+                data.lines.add(mixLine);
+
+                // 4) Dock at Blackwatch post -> delivers bread & starts RTB
+                mixTruck.setPos(DistrictOperations.dock(bwPostPos).getBottomCenter());
+                mixLine.lastTick = Long.MIN_VALUE;
+                DistrictOperations.tick(level, data);
+                h.assertTrue(mixLine.returning && mixLine.cargo == 0 && mixLine.ammoCargo == expectedLeftover && mixLine.ammoSourceTheater == 1,
+                        "After delivery at Blackwatch post, convoy must head home retaining leftover ammo & source=1");
+
+                // 5) Dock back at depot -> RTB must return leftover STRICTLY to Blackwatch (NOT Regular first post!)
+                mixTruck.setPos(DistrictOperations.dock(depotPos).getBottomCenter());
+                mixLine.lastTick = Long.MIN_VALUE;
+                DistrictOperations.tick(level, data);
+                h.assertTrue(!mixLine.returning && mixLine.ammoCargo == 0 && mixLine.ammoSourceTheater == -1,
+                        "RTB must clear onboard ammoCargo and ammoSourceTheater");
+                h.assertTrue(regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == regRoundsBefore,
+                        "Regular depot must stay IDENTICAL after Blackwatch trip RTB (no cross-faction ammo leak!)");
+                h.assertTrue(bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == bwRoundsBefore - mixGained,
+                        "Blackwatch depot must receive exact leftover back: expected " + (bwRoundsBefore - mixGained)
+                                + " got " + bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]);
+            } finally {
+                if (mixLine != null) data.lines.remove(mixLine);
+                if (mixFleet != null) com.codex.blacklight.military.vehicle.VehicleFleetSystem.remove(level, mixFleet);
+                if (prevRegArmy == null) data.theaters.remove(false); else data.theaters.put(false, prevRegArmy);
+                if (prevBwArmy == null) data.theaters.remove(true); else data.theaters.put(true, prevBwArmy);
+                for (Entity e : List.of(mixTruck, mixDriver, mixBwSoldier, mixRegBystander)) if (!e.isRemoved()) e.discard();
+                for (BlockPos bp : List.of(depotPos, regPostPos, bwPostPos)) level.setBlockAndUpdate(bp, Blocks.AIR.defaultBlockState());
+                server.overworld().getDataStorage().set("blacklight_outbreak", OutbreakData.load(prevOutbreak, level.registryAccess()));
+            }
             h.succeed();
         } finally {
             data.lines.remove(line);
@@ -217,6 +342,29 @@ public final class Swarm35ReviewRegressionGameTest {
             int brokenDrain = DistrictOperations.applyStarveDrain(level, data, post, 2, 0);
             h.assertTrue(brokenDrain == 0 && post.pendingSiegeDrain == 0,
                     "Missing barrel in loaded chunk must return 0 and never queue pending drain (got " + brokenDrain + ")");
+
+            // Codex R2 P1-02 edge case: pre-existing pending debt must be FORGIVEN when chunk loads with broken barrel,
+            // so a newly placed barrel later is NEVER taxed by old debt!
+            post.pendingSiegeDrain = 3;
+            line.pendingDepotDrain = 4;
+            level.setBlockAndUpdate(postPos, Blocks.AIR.defaultBlockState());
+            level.setBlockAndUpdate(depotPos, Blocks.AIR.defaultBlockState());
+            line.lastTick = Long.MIN_VALUE;
+            DistrictOperations.tick(level, data);
+            h.assertTrue(post.pendingSiegeDrain == 0 && line.pendingDepotDrain == 0,
+                    "Loaded missing barrels must clear stale pending siege/depot debt during normal tick");
+
+            // Now place fresh barrels with 20 bread and tick again -> MUST stay 20 bread untouched!
+            level.setBlockAndUpdate(postPos, Blocks.BARREL.defaultBlockState());
+            level.setBlockAndUpdate(depotPos, Blocks.BARREL.defaultBlockState());
+            var freshPostBox = DistrictOperations.box(level, postPos);
+            var freshDepotBox = DistrictOperations.box(level, depotPos);
+            freshPostBox.setItem(0, new ItemStack(Items.BREAD, 20));
+            freshDepotBox.setItem(0, new ItemStack(Items.BREAD, 20));
+            line.lastTick = Long.MIN_VALUE;
+            DistrictOperations.tick(level, data);
+            h.assertTrue(DistrictOperations.stock(freshPostBox) == 20 && DistrictOperations.stock(freshDepotBox) == 20,
+                    "Fresh replacement barrels must NEVER be drained by cleared stale debt");
             h.succeed();
         } finally {
             data.lines.remove(line);
@@ -288,20 +436,129 @@ public final class Swarm35ReviewRegressionGameTest {
     }
 
     // -------------------------------------------------------------------------
-    // P1-04: Unattended bleedout death, through-wall rescue rejection, effective 2-ally rescue, single death count
+    // P1-03 (R3 counterexample): Mixed 60 troops (20 live field entities + 40 abstract marching) -> 9 stationed, 51 advancing across mid-chain reload
     // -------------------------------------------------------------------------
-    @GameTest(template = "blackwatch_arena", batch = "r2_p1_04", timeoutTicks = 260)
+    @GameTest(template = "blackwatch_arena", batch = "r3_p1_03_mixed", timeoutTicks = 220)
+    public static void p1_03_mixedPhysicalAndAbstractConsolidateKeeps9Advances51AcrossReload(GameTestHelper h) {
+        var level = h.getLevel();
+        var data = MilitaryCampaignData.get(level);
+        var server = level.getServer();
+        var prevOutbreak = OutbreakData.get(server).save(new CompoundTag(), level.registryAccess());
+        var at = h.absolutePos(new BlockPos(6, 2, 6));
+        flatStone(level, at, 8);
+        var observer = makeCommander(level, at, "MixedConsolidateObs");
+        var owner = observer.getUUID();
+        var post1 = new DistrictCampaign.Post(UUID.randomUUID(), at, false);
+        var post2 = new DistrictCampaign.Post(UUID.randomUUID(), at.east(512), false);
+        post2.guards.add(UUID.randomUUID()); // post2 still enemy-held
+        var army = new StrategicHorde();
+        var spawned = new ArrayList<BlacklightCommonInfected>();
+        try {
+            OutbreakData.get(server).start(level.getGameTime());
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true, server);
+            data.crisisPosts.put(post1.id, post1);
+            data.crisisPosts.put(post2.id, post2);
+
+            army.ready = 60;
+            army.brood.born(60);
+            var wing = army.send(post1.id, 60, 0);
+            wing.mandate = "consolidate";
+            data.hordes.put(owner, army);
+
+            // Spawn 20 real healthy live field entities into wing.field (leaving 40 abstract in wing.marching)
+            for (int i = 0; i < 20; i++) {
+                var mob = ModEntities.COMMON_INFECTED.get().create(level);
+                mob.setPos(at.offset(-4 + (i % 5) * 2, 0, -4 + (i / 5) * 2).getBottomCenter());
+                mob.setNoAi(false);
+                mob.setHealth(mob.getMaxHealth());
+                h.assertTrue(wing.deploy(mob.getUUID(), null), "Must deploy field entity #" + i);
+                mob.getPersistentData().putUUID("BlacklightStrategicOwner", owner);
+                mob.getPersistentData().putUUID("BlacklightStrategicMission", post1.id);
+                mob.setPersistenceRequired();
+                h.assertTrue(level.addFreshEntity(mob), "Must add live field entity #" + i);
+                spawned.add(mob);
+            }
+            h.assertTrue(wing.field.size() == 20 && wing.marching == 40 && army.ready == 0,
+                    "Fixture must start with 20 live field + 40 marching = 60 total");
+
+            // Step 1: post1 has 0 guards & travel == 0 while player observes -> won() splits 9 stationed / 51 advancing!
+            wing.lastStep = Long.MIN_VALUE;
+            StrategicHordeSystem.step(level, data);
+
+            var stationed = army.ordered(post1.id);
+            var advancing = army.ordered(post2.id);
+            h.assertTrue(stationed != null && stationed.stationed && stationed.held() == 9 && stationed.field.size() == 9,
+                    "Stationed wing must keep exactly 9 at post1 (got held=" + (stationed == null ? "null" : stationed.held())
+                            + " field=" + (stationed == null ? -1 : stationed.field.size()) + ")");
+            h.assertTrue(advancing != null && !advancing.stationed && advancing.marching == 40 && advancing.field.size() == 11,
+                    "Advancing wing must immediately own 40 marching + 11 transferred live entities = 51");
+            h.assertTrue(army.ready == 0 && army.living() == 60,
+                    "0 troops may dump into ready reserve (ready=" + army.ready + " living=" + army.living() + ")");
+
+            // Step 2: First regroup tick recalls BATCH=8 of the 11 transferred healthy entities into advance.marching (40 -> 48, 3 still in field)
+            for (var w : army.wings()) w.lastStep = Long.MIN_VALUE;
+            StrategicHordeSystem.step(level, data);
+            h.assertTrue(advancing.marching == 48 && advancing.field.size() == 3 && army.ready == 0,
+                    "First regroup batch must absorb 8 healthy entities directly into advance.marching (got m="
+                            + advancing.marching + " f=" + advancing.field.size() + " r=" + army.ready + ")");
+
+            // Step 3: Mid-chain save/reload! Replace horde with NBT-reloaded copy and re-run EntityJoinLevelEvent for still-loaded entities
+            var reloaded = StrategicHorde.load(army.save());
+            data.hordes.put(owner, reloaded);
+            for (var mob : spawned) {
+                if (mob.isAlive() && !mob.isRemoved()) {
+                    StrategicHordeSystem.join(new net.neoforged.neoforge.event.entity.EntityJoinLevelEvent(mob, level));
+                }
+            }
+            for (var w : reloaded.wings()) w.lastStep = Long.MIN_VALUE;
+            StrategicHordeSystem.step(level, data);
+
+            var relStationed = reloaded.ordered(post1.id);
+            var relAdvancing = reloaded.ordered(post2.id);
+            h.assertTrue(relStationed != null && relStationed.stationed && relStationed.held() == 9 && relStationed.field.size() == 9,
+                    "After mid-chain reload, stationed wing must still hold 9 live guards at observed post1");
+            h.assertTrue(relAdvancing != null && relAdvancing.marching == 51 && relAdvancing.field.isEmpty(),
+                    "After mid-chain reload + second regroup batch, advancing wing must have 51 marching and 0 pending field (got m="
+                            + (relAdvancing == null ? -1 : relAdvancing.marching) + " f=" + (relAdvancing == null ? -1 : relAdvancing.field.size()) + ")");
+            h.assertTrue(reloaded.ready == 0 && reloaded.living() == 60,
+                    "Final total conservation must hold: 9 stationed + 51 advancing, 0 ready, 60 living");
+            h.succeed();
+        } finally {
+            data.hordes.remove(owner);
+            data.crisisPosts.remove(post1.id);
+            data.crisisPosts.remove(post2.id);
+            data.territories.remove(DistrictTerritory.cell(at));
+            data.setDirty();
+            for (var m : spawned) if (!m.isRemoved()) m.discard();
+            level.removePlayerImmediately(observer, Entity.RemovalReason.DISCARDED);
+            server.overworld().getDataStorage().set("blacklight_outbreak", OutbreakData.load(prevOutbreak, level.registryAccess()));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // P1-04: Unattended theater-registered bleedout (fallen +1 once), through-wall rejection,
+    // 1 same-squad vs 2 diff-squad vs 2 qualified same-squad buddy rescue, mid-rescue kill
+    // -------------------------------------------------------------------------
+    @GameTest(template = "blackwatch_arena", batch = "r2_p1_04", timeoutTicks = 280)
     public static void p1_04_casualtyRescueBleedsOutUnattendedRejectsWallAndCountsDeathOnce(GameTestHelper h) {
         var level = h.getLevel();
+        var data = MilitaryCampaignData.get(level);
         var at = h.absolutePos(new BlockPos(5, 2, 5));
-        flatStone(level, at, 6);
+        flatStone(level, at, 8);
+
+        var prevRegArmy = data.theaters.get(false);
+        var army = new TheaterArmy(false);
+        var frontId = UUID.randomUUID();
 
         var unattended = ModEntities.MILITARY_SOLDIER.get().create(level);
         var walledPatient = ModEntities.MILITARY_SOLDIER.get().create(level);
-        var walledAlly = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var walledAllyA = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var walledAllyB = ModEntities.MILITARY_SOLDIER.get().create(level);
         var rescuePatient = ModEntities.MILITARY_SOLDIER.get().create(level);
-        var rescuerA = ModEntities.MILITARY_SOLDIER.get().create(level);
-        var rescuerB = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var sameSquadA = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var sameSquadB = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var otherSquadA = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var otherSquadB = ModEntities.MILITARY_SOLDIER.get().create(level);
         var midKillPatient = ModEntities.MILITARY_SOLDIER.get().create(level);
 
         AtomicInteger unattendedDeaths = new AtomicInteger();
@@ -313,63 +570,121 @@ public final class Swarm35ReviewRegressionGameTest {
         NeoForge.EVENT_BUS.addListener(deathListener);
 
         try {
+            data.theaters.put(false, army);
+            var front = army.register(frontId, at);
+            h.assertTrue(army.mobilize(front, TheaterArmy.Grade.SECTION, 8) == 8, "Must mobilize section for theater casualty test");
+            h.assertTrue(army.embody(front, unattended.getUUID()), "Must embody unattended soldier into TheaterArmy.field");
+            int fallenBefore = army.fallen;
+
             long now = level.getGameTime();
-            // Case A: Unattended expires immediately
-            unattended.setPos(at.west(4).getBottomCenter());
+            // Case A: Theater-registered unattended soldier expires -> bleeds out, dies once, and increments TheaterArmy.fallen strictly once (+1)
+            unattended.setPos(at.west(5).getBottomCenter());
             unattended.setNoAi(true);
             unattended.setHealth(3.0F);
             unattended.getPersistentData().putLong(CasualtyRescueSystem.DOWNED_UNTIL, now);
             level.addFreshEntity(unattended);
             CasualtyRescueSystem.onSoldierTick(new EntityTickEvent.Post(unattended));
-            h.assertTrue(!unattended.isAlive(), "Unattended expired downed soldier must bleed out and die");
-            h.assertTrue(unattendedDeaths.get() == 1, "Unattended bleedout death must be recorded exactly once (got " + unattendedDeaths.get() + ")");
+            // Tick through vanilla LivingEntity.tickDeath() (20 ticks) so EntityLeaveLevelEvent -> MilitaryCampaignSystem.left -> TheaterCommand.removed fires!
+            for (int t = 0; t < 25 && !unattended.isRemoved(); t++) {
+                unattended.tick();
+            }
+            h.assertTrue(!unattended.isAlive() && unattended.isRemoved(), "Unattended expired downed soldier must bleed out and be removed as KILLED");
+            h.assertTrue(unattendedDeaths.get() == 1, "Unattended bleedout LivingDeathEvent must fire strictly once (got " + unattendedDeaths.get() + ")");
+            h.assertTrue(army.fallen == fallenBefore + 1,
+                    "TheaterArmy.fallen must increment strictly once (+1) on bleedout (before=" + fallenBefore + " after=" + army.fallen + ")");
+            h.assertTrue(army.living() + army.fallen == army.totalAuthorized(), "Theater personnel must remain conserved after bleedout");
+            // Re-notifying TheaterCommand.removed must never double-count fallen
+            TheaterCommand.removed(data, unattended);
+            h.assertTrue(army.fallen == fallenBefore + 1, "Duplicate removal notification must not double-increment TheaterArmy.fallen");
 
-            // Case B: Through-wall rescue must be rejected
-            var wallBase = at.north(2);
+            // Case B: Through-wall rescue must be rejected even with 2 same-squad allies on the far side of the wall
+            var wallSquad = UUID.randomUUID();
+            var wallBase = at.north(3);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dy = 0; dy <= 3; dy++) {
                     level.setBlockAndUpdate(wallBase.offset(0, dy, dz), Blocks.STONE.defaultBlockState());
                 }
             }
             walledPatient.setPos(wallBase.west(1).getBottomCenter());
-            walledAlly.setPos(wallBase.east(1).getBottomCenter());
-            walledPatient.setNoAi(true);
-            walledAlly.setNoAi(true);
+            walledAllyA.setPos(wallBase.east(1).getBottomCenter());
+            walledAllyB.setPos(wallBase.east(2).getBottomCenter());
+            for (var s : List.of(walledPatient, walledAllyA, walledAllyB)) {
+                s.setAutomaticUnitJoin(false);
+                s.setUnitId(wallSquad);
+                s.setNoAi(true);
+                level.addFreshEntity(s);
+            }
             walledPatient.setHealth(3.0F);
             walledPatient.getPersistentData().putLong(CasualtyRescueSystem.DOWNED_UNTIL, now + 200L);
-            level.addFreshEntity(walledPatient);
-            level.addFreshEntity(walledAlly);
-            h.assertFalse(CasualtyRescueSystem.hasUnobstructedRescueAccess(level, walledAlly, walledPatient),
+            h.assertFalse(CasualtyRescueSystem.hasUnobstructedRescueAccess(level, walledAllyA, walledPatient),
                     "Solid wall must block rescue access");
-            for (int i = 0; i < 12; i++) {
+            for (int i = 0; i < 30; i++) {
+                walledPatient.tickCount++;
                 CasualtyRescueSystem.onSoldierTick(new EntityTickEvent.Post(walledPatient));
             }
             h.assertTrue(walledPatient.getPersistentData().getInt(CasualtyRescueSystem.RESCUE_PROGRESS) == 0,
                     "Through-wall rescue must NOT accumulate rescue progress");
 
-            // Case C: Effective 2-ally open-ground rescue stabilizes patient (real AI allies, incrementing tickCount)
-            rescuePatient.setPos(at.south(3).getBottomCenter());
-            rescuerA.setPos(at.south(3).east(1).getBottomCenter());
-            rescuerB.setPos(at.south(3).west(1).getBottomCenter());
+            // Case C (3-way comparison): 1 same-squad vs 2 different-squad vs 2 qualified same-squad!
+            var squadA = UUID.randomUUID();
+            var squadB = UUID.randomUUID();
+            rescuePatient.setPos(at.south(4).getBottomCenter());
+            rescuePatient.setAutomaticUnitJoin(false);
+            rescuePatient.setUnitId(squadA);
             rescuePatient.setNoAi(false);
-            rescuerA.setNoAi(false);
-            rescuerB.setNoAi(false);
             rescuePatient.setHealth(3.0F);
-            rescuePatient.getPersistentData().putLong(CasualtyRescueSystem.DOWNED_UNTIL, now + 300L);
+            rescuePatient.getPersistentData().putLong(CasualtyRescueSystem.DOWNED_UNTIL, now + 400L);
             level.addFreshEntity(rescuePatient);
-            level.addFreshEntity(rescuerA);
-            level.addFreshEntity(rescuerB);
-            h.assertTrue(CasualtyRescueSystem.hasUnobstructedRescueAccess(level, rescuerA, rescuePatient),
-                    "Open-ground ally must have unobstructed rescue access");
-            for (int i = 0; i < 80 && CasualtyRescueSystem.isDowned(rescuePatient); i++) {
+
+            // C1: 2 DIFFERENT-squad allies right beside patient -> MUST NOT advance rescue progress!
+            otherSquadA.setPos(at.south(4).east(1).getBottomCenter());
+            otherSquadB.setPos(at.south(4).west(1).getBottomCenter());
+            for (var s : List.of(otherSquadA, otherSquadB)) {
+                s.setAutomaticUnitJoin(false);
+                s.setUnitId(squadB);
+                s.setNoAi(false);
+                level.addFreshEntity(s);
+            }
+            h.assertFalse(CasualtyRescueSystem.sameSquad(otherSquadA, rescuePatient), "Different unitIds must not pass sameSquad");
+            for (int i = 0; i < 40; i++) {
+                rescuePatient.tickCount++;
+                CasualtyRescueSystem.onSoldierTick(new EntityTickEvent.Post(rescuePatient));
+            }
+            h.assertTrue(rescuePatient.getPersistentData().getInt(CasualtyRescueSystem.RESCUE_PROGRESS) == 0 && CasualtyRescueSystem.isDowned(rescuePatient),
+                    "2 different-squad allies must NOT advance buddy rescue progress (got "
+                            + rescuePatient.getPersistentData().getInt(CasualtyRescueSystem.RESCUE_PROGRESS) + ")");
+
+            // C2: 1 SAME-squad ally alone (alongside the 2 different-squad bystanders) -> MUST STILL NOT advance rescue progress!
+            sameSquadA.setPos(at.south(3).getBottomCenter());
+            sameSquadA.setAutomaticUnitJoin(false);
+            sameSquadA.setUnitId(squadA);
+            sameSquadA.setNoAi(false);
+            level.addFreshEntity(sameSquadA);
+            for (int i = 0; i < 40; i++) {
+                rescuePatient.tickCount++;
+                CasualtyRescueSystem.onSoldierTick(new EntityTickEvent.Post(rescuePatient));
+            }
+            h.assertTrue(rescuePatient.getPersistentData().getInt(CasualtyRescueSystem.RESCUE_PROGRESS) == 0 && CasualtyRescueSystem.isDowned(rescuePatient),
+                    "1 same-squad ally alone must NOT solo-complete 2-man squad buddy rescue (got "
+                            + rescuePatient.getPersistentData().getInt(CasualtyRescueSystem.RESCUE_PROGRESS) + ")");
+
+            // C3: Add 2nd qualified SAME-squad ally -> 2-man same-squad buddy rescue stabilizes and revives patient!
+            sameSquadB.setPos(at.south(5).getBottomCenter());
+            sameSquadB.setAutomaticUnitJoin(false);
+            sameSquadB.setUnitId(squadA);
+            sameSquadB.setNoAi(false);
+            level.addFreshEntity(sameSquadB);
+            h.assertTrue(CasualtyRescueSystem.sameSquad(sameSquadA, rescuePatient) && CasualtyRescueSystem.sameSquad(sameSquadB, rescuePatient),
+                    "Both same-squad allies must pass sameSquad check");
+            for (int i = 0; i < 90 && CasualtyRescueSystem.isDowned(rescuePatient); i++) {
                 rescuePatient.tickCount++;
                 CasualtyRescueSystem.onSoldierTick(new EntityTickEvent.Post(rescuePatient));
             }
             h.assertTrue(rescuePatient.isAlive() && !CasualtyRescueSystem.isDowned(rescuePatient) && rescuePatient.getHealth() > 5.0F,
-                    "Effective 2-ally rescue must stabilize and revive downed soldier (hp=" + rescuePatient.getHealth() + ")");
+                    "2 qualified same-squad allies must stabilize and revive downed soldier (hp=" + rescuePatient.getHealth() + ")");
 
             // Case D: Mid-rescue kill clears downed tags and counts death strictly once
-            midKillPatient.setPos(at.east(4).getBottomCenter());
+            midKillPatient.setPos(at.east(5).getBottomCenter());
             midKillPatient.setNoAi(true);
             midKillPatient.setHealth(3.0F);
             midKillPatient.getPersistentData().putLong(CasualtyRescueSystem.DOWNED_UNTIL, now + 200L);
@@ -382,7 +697,10 @@ public final class Swarm35ReviewRegressionGameTest {
             h.succeed();
         } finally {
             NeoForge.EVENT_BUS.unregister(deathListener);
-            for (Entity e : List.of(unattended, walledPatient, walledAlly, rescuePatient, rescuerA, rescuerB, midKillPatient)) {
+            if (prevRegArmy == null) data.theaters.remove(false); else data.theaters.put(false, prevRegArmy);
+            data.setDirty();
+            for (Entity e : List.of(unattended, walledPatient, walledAllyA, walledAllyB, rescuePatient,
+                    sameSquadA, sameSquadB, otherSquadA, otherSquadB, midKillPatient)) {
                 if (!e.isRemoved()) e.discard();
             }
         }
@@ -710,8 +1028,10 @@ public final class Swarm35ReviewRegressionGameTest {
                     "Officer intel must NEVER enter permanent knownSites");
             h.assertFalse(data.survey.knows(player.getUUID(), farSectorPost.id, now),
                     "Unposted officer must NOT reveal posts outside their sector");
-            h.assertFalse(data.survey.knows(player.getUUID(), inSectorPost.id, now + UrbanSurvey.OFFICER_INTEL_TICKS + 1L),
-                    "Officer intel must expire strictly after 120 seconds (2400 ticks)");
+            h.assertTrue(data.survey.knows(player.getUUID(), inSectorPost.id, now + UrbanSurvey.OFFICER_INTEL_TICKS - 1L),
+                    "Officer intel must stay valid through tick 2399");
+            h.assertFalse(data.survey.knows(player.getUUID(), inSectorPost.id, now + UrbanSurvey.OFFICER_INTEL_TICKS),
+                    "Officer intel must expire strictly AT 120 seconds (tick +2400)");
             h.succeed();
         } finally {
             data.crisisPosts.remove(inSectorPost.id);
@@ -776,6 +1096,44 @@ public final class Swarm35ReviewRegressionGameTest {
                     "EvolvedFieldCommand must persist last posture for utility hysteresis");
             h.assertTrue(minion.getTarget() == rescuerSoldier,
                     "Under AMBUSH_RESCUE, minions must target the active rescuer, not the downed body (got " + minion.getTarget() + ")");
+
+            // P2-03 runtime FLANK_LOGISTICS check: closer bystander near a non-convoy truck must NOT be flagged logistics;
+            // minions MUST pick the actual convoy truck driver/crew instead!
+            downedSoldier.discard();
+            rescuerSoldier.discard();
+            leader.getPersistentData().remove(EvolvedFieldCommand.LAST_POSTURE_TAG);
+            minion.setTarget(null);
+
+            var data = MilitaryCampaignData.get(level);
+            var idleTruck = ModEntities.MILITARY_TRUCK.get().create(level);
+            var bystander = ModEntities.MILITARY_SOLDIER.get().create(level);
+            var convoyTruck = ModEntities.MILITARY_TRUCK.get().create(level);
+            var convoyDriver = ModEntities.MILITARY_SOLDIER.get().create(level);
+            DistrictCampaign convoyLine = null;
+            try {
+                idleTruck.setPos(at.east(4).getBottomCenter());
+                bystander.setPos(at.east(5).getBottomCenter()); // closer to leader (5m), standing right next to idle non-convoy truck!
+                bystander.setNoAi(true);
+                convoyTruck.setPos(at.south(11).getBottomCenter());
+                convoyDriver.setPos(at.south(12).getBottomCenter()); // further from leader (12m), real convoy driver!
+                convoyDriver.setNoAi(true);
+                level.addFreshEntity(idleTruck);
+                level.addFreshEntity(bystander);
+                level.addFreshEntity(convoyTruck);
+                level.addFreshEntity(convoyDriver);
+                convoyLine = new DistrictCampaign(at.south(20), convoyTruck.getUUID(), convoyDriver.getUUID(), UUID.randomUUID(), convoyTruck.blockPosition());
+                convoyLine.cargo = 8;
+                data.lines.add(convoyLine);
+
+                EvolvedFieldCommand.command(leader);
+                h.assertTrue(EvolvedFieldCommand.readPreviousPosture(leader) == TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS,
+                        "Active supply convoy must trigger FLANK_LOGISTICS posture (got " + EvolvedFieldCommand.readPreviousPosture(leader) + ")");
+                h.assertTrue(minion.getTarget() == convoyDriver,
+                        "FLANK_LOGISTICS must target real convoy driver/crew, NOT closer bystander near idle truck (got " + minion.getTarget() + ")");
+            } finally {
+                if (convoyLine != null) data.lines.remove(convoyLine);
+                for (Entity e : List.of(idleTruck, bystander, convoyTruck, convoyDriver)) if (!e.isRemoved()) e.discard();
+            }
             h.succeed();
         } finally {
             for (Entity e : List.of(deadHigh, liveLow, leader, minion, downedSoldier, rescuerSoldier)) {
@@ -939,8 +1297,12 @@ public final class Swarm35ReviewRegressionGameTest {
 
             var start = at.offset(-3, 0, 3);
             var end = at.offset(5, 0, 3);
-            int accepted = SwarmController.handleFormation(owner, "move", 1, start, end, ids);
-            h.assertTrue(accepted == 8, "Single formation packet must accept only the 8 owned units (got " + accepted + ")");
+            com.codex.blacklight.network.SwarmFormationPayload.resetMetricsForTest();
+            new com.codex.blacklight.network.SwarmFormationPayload("move", 1, start, end, ids).handle(owner);
+            int accepted = com.codex.blacklight.network.SwarmFormationPayload.lastAcceptedUnits();
+            int received = com.codex.blacklight.network.SwarmFormationPayload.receivedPacketCount();
+            h.assertTrue(received == 1 && accepted == 8,
+                    "Single formation payload handle must record received=1 and accept only the 8 owned units (recv=" + received + " acc=" + accepted + ")");
             h.assertFalse(SwarmController.bound(wildUnit), "Unowned unit must remain unaffected");
             var expectedSlots = SwarmFormationPlanner.assignSnapped(level, start, end, new ArrayList<>(ownedUnits));
             for (var u : ownedUnits) {
@@ -948,7 +1310,7 @@ public final class Swarm35ReviewRegressionGameTest {
                 h.assertTrue(actualPos.equals(expectedSlots.get(u.getId())),
                         "Unit " + u.getId() + " assigned pos " + actualPos + " must match preview/planner slot " + expectedSlots.get(u.getId()));
             }
-            System.out.println("R2_PERF06 units=8 packets=1 unownedRejected=1 slotsMatched=8/8");
+            System.out.println("R3_PERF06 units=8 directServerHandleInvocations=" + received + " accepted=" + accepted + " unownedRejected=1 slotsMatched=8/8");
             h.succeed();
         } finally {
             enemy.discard();
@@ -956,6 +1318,226 @@ public final class Swarm35ReviewRegressionGameTest {
             ownedUnits.forEach(Entity::discard);
             wildUnit.discard();
             level.removePlayerImmediately(owner, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // P1-13 (R3): Legacy Tier 3 save migration -> CORPS -> Reinforcement Div -> Escalated Bde -> partial Bn -> FormationDesk.inspect
+    // -------------------------------------------------------------------------
+    @GameTest(template = "blackwatch_arena", batch = "r3_p1_13_drilldown", timeoutTicks = 200)
+    public static void p1_13_legacyTier3MigrationAndCorpsToPartialBattalionDrillDown(GameTestHelper h) {
+        var level = h.getLevel();
+        var data = MilitaryCampaignData.get(level);
+        var at = h.absolutePos(new BlockPos(6, 2, 6));
+        flatStone(level, at, 6);
+        var prevRegArmy = data.theaters.get(false);
+        var commander = makeCommander(level, at, "Tier3CorpsCmd");
+        var officer = ModEntities.MILITARY_COMMANDER.get().create(level);
+        var post = new DistrictCampaign.Post(UUID.randomUUID(), at, false);
+        try {
+            // Construct a genuine legacy 6829da30 Tier 3 save (reinforcedTotal = 86,530 stuffed into base pools, fallen = 120, NO escalatedPools)
+            var base = new TheaterArmy(false);
+            var baseFront = base.registerLeaf(post.id, 0);
+            h.assertTrue(base.mobilize(baseFront, TheaterArmy.Grade.CORPS, 2000) == 2000, "Must mobilize base front");
+            h.assertTrue(base.casualty(baseFront, 120) == 120, "Must record 120 legacy casualties");
+            var legacyTag = base.save();
+            int extra = TheaterEscalationSystem.targetAuthorized(false, 3) - FutianForce.TOTAL; // 86,530
+            int[] res = legacyTag.getIntArray("reserve");
+            int per = extra / FutianForce.POOLS, rem = extra % FutianForce.POOLS;
+            for (int i = 0; i < FutianForce.POOLS; i++) res[i] += per + (i < rem ? 1 : 0);
+            legacyTag.putIntArray("reserve", res);
+            legacyTag.putInt("escalationTier", 3);
+            legacyTag.putInt("reinforcedTotal", extra);
+            h.assertFalse(legacyTag.contains("escalatedPools"), "Legacy 6829da30 tag must not have escalatedPools");
+
+            var migrated = TheaterArmy.load(legacyTag);
+            h.assertTrue(migrated.totalAuthorized() == 102_400 && migrated.fallen == 120
+                    && migrated.living() + migrated.fallen == 102_400
+                    && migrated.packages.length == FutianForce.POOLS + 170,
+                    "Legacy Tier 3 save must migrate into 198 pools conserving all 102,400 personnel and 120 fallen");
+
+            data.theaters.put(false, migrated);
+            data.crisisPosts.put(post.id, post);
+            var front = migrated.fronts.get(post.id);
+
+            // Equip real CORPS commander office on player via DisguiseIdentity + TheaterCommand.post
+            officer.setPos(at.east(3).getBottomCenter());
+            officer.setNoAi(true);
+            TheaterCommand.post(officer, migrated, front, TheaterArmy.Grade.CORPS);
+            level.addFreshEntity(officer);
+            var identity = com.codex.blacklight.disguise.DisguiseIdentity.capture(officer);
+            com.codex.blacklight.disguise.DisguiseSystem.captured(commander, identity);
+            var st = commander.getData(ModAttachments.PLAYER_STATE);
+            st.setDisguised(true);
+            st.setAlert(0);
+            commander.setData(ModAttachments.PLAYER_STATE, st);
+
+            var office = CommandAccess.current(commander);
+            h.assertTrue(office != null && office.grade() == TheaterArmy.Grade.CORPS,
+                    "Commander must hold live CORPS CommandAccess.Office");
+            var view = TheaterCommand.view(level, data, commander, office);
+            var postView = view.posts().stream().filter(p -> p.id().equals(post.id)).findFirst().orElse(null);
+            h.assertTrue(postView != null && postView.authorized() == 102_400 && postView.pools() == 198,
+                    "TheaterView.Post must transmit authorized=102400 and pools=198 to player UI");
+
+            // Round-trip TheaterView over FriendlyByteBuf to verify wire serialization too!
+            var buf = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            com.codex.blacklight.network.TheaterView.Post decodedPost;
+            try {
+                view.write(buf);
+                decodedPost = com.codex.blacklight.network.TheaterView.read(buf).posts().stream()
+                        .filter(p -> p.id().equals(post.id)).findFirst().orElseThrow();
+            } finally {
+                buf.release();
+            }
+            h.assertTrue(decodedPost.authorized() == 102_400 && decodedPost.pools() == 198,
+                    "Wire-decoded TheaterView.Post must preserve authorized=102400 and pools=198");
+
+            // Drill from CORPS(6) -> 11th Reinforcement Div(5) -> 3rd Escalated Bde(4) -> last partial Escalated Bn #197(3)
+            var canvas = new com.codex.blacklight.client.FormationCanvas();
+            canvas.bind(decodedPost);
+            var lastDiv = canvas.visibleBranches().getLast();
+            canvas.drillInto(lastDiv.grade(), lastDiv.id());
+            var lastBde = canvas.visibleBranches().getLast();
+            canvas.drillInto(lastBde.grade(), lastBde.id());
+            var lastBn = canvas.visibleBranches().getLast();
+            canvas.drillInto(lastBn.grade(), lastBn.id());
+            h.assertTrue(canvas.focusedLevel() == 3 && canvas.focusedBattalion() == 197 && canvas.currentEstablishment() == 2,
+                    "UI drill-down must reach partial escalated battalion #197 with strength 2");
+
+            // Server FormationDesk.inspect on that drilled battalion must return its real FormationBook & organic hulls!
+            var book = FormationDesk.inspect(commander, new com.codex.blacklight.network.FormationBook.Query(post.id, canvas.focusedBattalion(), -1));
+            h.assertTrue(book != null && book.battalion() == 197 && book.ready() == 2 && !book.hulls().isEmpty(),
+                    "FormationDesk.inspect must return valid FormationBook for migrated partial battalion #197 (book=" + book + ")");
+            h.succeed();
+        } finally {
+            data.crisisPosts.remove(post.id);
+            if (prevRegArmy == null) data.theaters.remove(false); else data.theaters.put(false, prevRegArmy);
+            data.setDirty();
+            if (!officer.isRemoved()) officer.discard();
+            level.removePlayerImmediately(commander, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // P2-10 (R3): Preview participants match server handleFormation for coalesced AggregateFormation + anchored units
+    // -------------------------------------------------------------------------
+    @GameTest(template = "blackwatch_arena", batch = "r3_p2_10_coalesced", timeoutTicks = 200)
+    public static void p2_10_formationPreviewMatchesServerForCoalescedAndAnchoredUnits(GameTestHelper h) {
+        var level = h.getLevel();
+        var at = h.absolutePos(new BlockPos(6, 2, 6));
+        flatStone(level, at, 8);
+        var owner = makeCommander(level, at, "CoalescedFormOwner");
+        var commons = new ArrayList<BlacklightCommonInfected>();
+        var hive = ModEntities.BLACKLIGHT_HIVE.get().create(level);
+        try {
+            for (int i = 0; i < 6; i++) {
+                var u = ModEntities.COMMON_INFECTED.get().create(level);
+                u.setPos(at.offset(-2 + (i % 3), 0, -2 + (i / 3)).getBottomCenter());
+                u.setNoAi(false);
+                level.addFreshEntity(u);
+                SwarmController.handle(owner, "recruit", 1, u.getId(), null, List.of());
+                h.assertTrue(SwarmController.bound(u), "Common unit #" + i + " must be recruited");
+                commons.add(u);
+            }
+            hive.setPos(at.east(4).getBottomCenter());
+            hive.setNoAi(false);
+            level.addFreshEntity(hive);
+            SwarmController.handle(owner, "recruit", 1, hive.getId(), null, List.of());
+            h.assertTrue(SwarmController.bound(hive), "Anchored Hive must be recruited");
+
+            // Form a real 6-unit AggregateFormation among the 6 common infected
+            var commonIds = commons.stream().map(Entity::getId).toList();
+            SwarmController.handle(owner, "aggregate", 1, -1, null, commonIds);
+            h.assertTrue(commons.getFirst().aggregate != null, "6 common infected must link into an AggregateFormation");
+
+            // Select ONLY 1 coalesced member + 1 anchored Hive!
+            var partialSelection = List.of(commons.getFirst().getId(), hive.getId());
+            var snapshot = SwarmController.snapshot(owner);
+            var previewParticipants = com.codex.blacklight.client.SwarmCommandScreen.resolveFormationParticipants(
+                    snapshot.members(), m -> partialSelection.contains(m.entityId()));
+            h.assertTrue(previewParticipants.size() == 6,
+                    "Client preview participants must expand single selected coalesced member to 6 and exclude anchored Hive (got "
+                            + previewParticipants.size() + ")");
+
+            var start = at.offset(-3, 0, 4);
+            var end = at.offset(3, 0, 4);
+            var previewSlots = SwarmFormationPlanner.previewSnappedSlots(level, start, end, previewParticipants.size());
+            int accepted = SwarmController.handleFormation(owner, "move", 1, start, end, partialSelection);
+            h.assertTrue(accepted == previewSlots.size() && accepted == 6,
+                    "Server accepted units (" + accepted + ") must exactly equal client preview slot count (" + previewSlots.size() + ")");
+            h.succeed();
+        } finally {
+            for (var u : commons) if (!u.isRemoved()) u.discard();
+            if (!hive.isRemoved()) hive.discard();
+            level.removePlayerImmediately(owner, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Perf 05 (R3): Merged intersecting diagonal player boxes (0,0)+(120,120) must reject out-of-range corner mob at (0,120)
+    // -------------------------------------------------------------------------
+    @GameTest(template = "blackwatch_arena", batch = "r3_perf_05_corner", timeoutTicks = 200)
+    public static void perf_05_mergedPlayerBoxesRejectOutOfRangeCornerMobs(GameTestHelper h) {
+        var level = h.getLevel();
+        var at = h.absolutePos(new BlockPos(6, 2, 6));
+        flatStone(level, at, 6);
+        // Place corner mob right inside loaded arena at `at`; place player A 120 blocks north (0,-120) and player B 120 blocks east (+120,0).
+        // Their 64m boxes intersect at (+60,-60), so mergePlayerBoxes merges them into 1 AABB covering `at`, YET `at` is outside BOTH raw boxes!
+        var pA = makeCommander(level, at.north(120), "DiagPlayerA");
+        var pB = makeCommander(level, at.east(120), "DiagPlayerB");
+        var target = ModEntities.MILITARY_SOLDIER.get().create(level);
+        var cornerHorde = new ArrayList<BlacklightCommonInfected>();
+        try {
+            int wallZ = at.getZ() + 1;
+            for (int dx = -2; dx <= 2; dx++) {
+                level.setBlockAndUpdate(new BlockPos(at.getX() + dx, at.getY(), wallZ), Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(new BlockPos(at.getX() + dx, at.getY() + 1, wallZ), Blocks.STONE.defaultBlockState());
+            }
+            target.setPos(at.getX(), at.getY(), wallZ + 4.0);
+            target.setNoAi(true);
+            level.addFreshEntity(target);
+            for (int i = 0; i < 5; i++) {
+                var mob = ModEntities.COMMON_INFECTED.get().create(level);
+                mob.setPos(at.getX() - 0.4 + i * 0.2, at.getY(), wallZ - 0.55);
+                mob.setTarget(target);
+                mob.setDeltaMovement(Vec3.ZERO);
+                level.addFreshEntity(mob);
+                cornerHorde.add(mob);
+            }
+            long delta = (12L - (level.getGameTime() % 10L)) % 10L;
+            Runnable checkCorner = () -> {
+                for (int i = 0; i < cornerHorde.size(); i++) {
+                    var mob = cornerHorde.get(i);
+                    mob.setPos(at.getX() - 0.4 + i * 0.2, at.getY(), wallZ - 0.55);
+                    mob.setTarget(target);
+                    mob.setDeltaMovement(Vec3.ZERO);
+                }
+                BodyPileClimbSystem.onLevelTick(new LevelTickEvent.Post(() -> true, level));
+                try {
+                    boolean anyBoosted = cornerHorde.stream().anyMatch(m -> m.getDeltaMovement().y >= 0.20);
+                    int queries = BodyPileClimbSystem.lastEntityQueryCount();
+                    int candidates = BodyPileClimbSystem.lastCandidateMobCount();
+                    System.out.println("R3_PERF05_CORNER mergedQueries=" + queries + " candidateMobs=" + candidates + " anyBoosted=" + anyBoosted);
+                    h.assertTrue(queries == 1, "Two diagonally overlapping players must merge into 1 query (got " + queries + ")");
+                    h.assertTrue(candidates == 0 && !anyBoosted,
+                            "Corner horde outside both raw player boxes must be rejected (candidates=" + candidates + " boosted=" + anyBoosted + ")");
+                    h.succeed();
+                } finally {
+                    cornerHorde.forEach(Entity::discard);
+                    target.discard();
+                    level.removePlayerImmediately(pA, Entity.RemovalReason.DISCARDED);
+                    level.removePlayerImmediately(pB, Entity.RemovalReason.DISCARDED);
+                }
+            };
+            if (delta == 0) checkCorner.run();
+            else h.runAfterDelay((int) delta, checkCorner);
+        } catch (Throwable ex) {
+            cornerHorde.forEach(Entity::discard);
+            target.discard();
+            level.removePlayerImmediately(pA, Entity.RemovalReason.DISCARDED);
+            level.removePlayerImmediately(pB, Entity.RemovalReason.DISCARDED);
+            throw ex;
         }
     }
 }

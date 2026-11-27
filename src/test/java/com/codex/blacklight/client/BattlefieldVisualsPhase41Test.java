@@ -140,15 +140,31 @@ class BattlefieldVisualsPhase41Test {
                     > ndcZ(proj, wall150.rx(), wall150.ry(), wall150.rz()),
                     "160m distant horde ribbon must stay occluded behind 150m wall");
 
-            // 900m ultra-far smoke beyond 512m far plane -> radially projected onto safeFar, unclipped, behind 100m wall, exact screen XY
+            // 480m near-far foreground wall vs 605m & 900m on-axis smoke (Codex R2 counterexample at far=512: 480 < 605 < 900 < far!)
+            var wall480 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -480, 0, 0, 0, extractedFar);
+            var smoke605 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -605, 0, 0, 0, extractedFar);
+            var smoke900Axis = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -900, 0, 0, 0, extractedFar);
+            assertEquals(1.0F, wall480.scale(), 1e-6F, "480m wall must keep exact world depth");
+            float zWall480 = ndcZ(proj, wall480.rx(), wall480.ry(), wall480.rz());
+            float zSmoke605 = ndcZ(proj, smoke605.rx(), smoke605.ry(), smoke605.rz());
+            float zSmoke900Axis = ndcZ(proj, smoke900Axis.rx(), smoke900Axis.ry(), smoke900Axis.rz());
+            assertTrue(zSmoke605 > zWall480 && zSmoke605 < 1.0F,
+                    "605m smoke must stay strictly behind 480m wall and inside clip volume at far=512, FOV=" + fovDeg);
+            assertTrue(zSmoke900Axis > zSmoke605 && zSmoke900Axis < 1.0F,
+                    "900m on-axis smoke must sort monotonically behind 605m smoke while remaining unclipped");
+
+            // 900m off-axis ultra-far smoke beyond 512m far plane -> exact screen XY invariant, unclipped, strictly behind 480m wall on same ray
+            var wall480Off = BattlefieldSkylineRenderer.projectIntoWorldDepth(120 * 480.0 / 900.0, 45 * 480.0 / 900.0, -480, 0, 0, 0, extractedFar);
             var smoke900 = BattlefieldSkylineRenderer.projectIntoWorldDepth(120, 45, -900, 0, 0, 0, extractedFar);
-            assertTrue(smoke900.scale() < 1.0F && smoke900.scale() > 0.4F);
+            assertTrue(smoke900.scale() < 1.0F && smoke900.scale() > 0.5F);
             var clipRaw = new org.joml.Vector4f(120, 45, -900, 1).mul(proj);
             var clipProj = new org.joml.Vector4f(smoke900.rx(), smoke900.ry(), smoke900.rz(), 1).mul(proj);
             assertEquals(clipRaw.x / clipRaw.w, clipProj.x / clipProj.w, 1e-4F, "Screen X invariant after radial depth projection");
             assertEquals(clipRaw.y / clipRaw.w, clipProj.y / clipProj.w, 1e-4F, "Screen Y invariant after radial depth projection");
+            float zWall480Off = ndcZ(proj, wall480Off.rx(), wall480Off.ry(), wall480Off.rz());
             float zSmoke900 = clipProj.z / clipProj.w;
-            assertTrue(zSmoke900 > zWall && zSmoke900 < 1.0F, "900m smoke must stay unclipped yet strictly behind 100m wall");
+            assertTrue(zSmoke900 > zWall480Off && zSmoke900 > zWall && zSmoke900 < 1.0F,
+                    "900m off-axis smoke must stay unclipped yet strictly behind same-ray 480m wall and 100m wall");
         }
     }
 
@@ -313,8 +329,13 @@ class BattlefieldVisualsPhase41Test {
         }
         var pid = java.util.UUID.randomUUID();
         assertTrue(com.codex.blacklight.city.TheaterSkylineSync.isSubscribed(pid));
+        assertTrue(com.codex.blacklight.city.TheaterSkylineSync.isEligibleSubscriber(pid, false, true));
+        assertFalse(com.codex.blacklight.city.TheaterSkylineSync.isEligibleSubscriber(pid, true, true), "FakePlayer rejected independently");
         com.codex.blacklight.city.TheaterSkylineSync.setSubscribed(pid, false);
         assertFalse(com.codex.blacklight.city.TheaterSkylineSync.isSubscribed(pid));
+        assertFalse(com.codex.blacklight.city.TheaterSkylineSync.isEligibleSubscriber(pid, false, true),
+                "Real non-FakePlayer must be rejected when unsubscribed");
         com.codex.blacklight.city.TheaterSkylineSync.setSubscribed(pid, true);
+        assertTrue(com.codex.blacklight.city.TheaterSkylineSync.isEligibleSubscriber(pid, false, true));
     }
 }

@@ -114,10 +114,19 @@ class CrowdLodPhase42Test {
         var farFront = new CrowdProxySimulation.FrontSpec(1100.0, 64.0, 1100.0, 0.0, 1.0, 90, true, 22);
         var clusters = CrowdProxySimulation.buildClustersForFronts(List.of(nearFront, farFront), 120);
         assertEquals(2, clusters.size());
-        // Player at (100, 64, 200): nearFront is ~100m away (in range), farFront is >1200m away (culled!)
+        // Player at (100, 64, 200): nearFront is ~100m away (in range), farFront is ~1345m away (culled!)
         assertTrue(CrowdProxySimulation.isClusterWithinUpdateRange(clusters.get(0).bounds, 100.0, 64.0, 200.0));
         assertFalse(CrowdProxySimulation.isClusterWithinUpdateRange(clusters.get(1).bounds, 100.0, 64.0, 200.0),
-                "Out-of-range front AABB must be skipped before updating individual agents");
+                "Out-of-range front AABB (~1345m) must be skipped before updating individual agents");
+
+        // Explicit 80m vs 400m front-culling check as well
+        var front80 = new CrowdProxySimulation.FrontSpec(180.0, 64.0, 200.0, 1.0, 0.0, 90, false, 33);
+        var front400 = new CrowdProxySimulation.FrontSpec(500.0, 64.0, 200.0, 1.0, 0.0, 90, true, 44);
+        var pair = CrowdProxySimulation.buildClustersForFronts(List.of(front80, front400), 120);
+        assertTrue(CrowdProxySimulation.isClusterWithinUpdateRange(pair.get(0).bounds, 100.0, 64.0, 200.0),
+                "80m front must stay within Tier 1 update range");
+        assertFalse(CrowdProxySimulation.isClusterWithinUpdateRange(pair.get(1).bounds, 100.0, 64.0, 200.0),
+                "400m front must be culled before per-agent Tier 1 updates");
 
         // Crisp ownership boundary between HordeVista ([17, 56)m) and CrowdProxy ([56, 140]m) — ZERO 56..125m overlap!
         assertEquals(56.0, HordeVista.maxDrawDistance(true), 1e-6);

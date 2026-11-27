@@ -42,6 +42,11 @@ public final class TheaterSkylineSync {
         return playerId != null && SUBSCRIBED.getOrDefault(playerId, Boolean.TRUE);
     }
 
+    /** Exact eligibility check used by syncLevel (separates FakePlayer rejection from real player subscription gate). */
+    public static boolean isEligibleSubscriber(UUID playerId, boolean fakePlayer, boolean alive) {
+        return !fakePlayer && alive && isSubscribed(playerId);
+    }
+
     public static int snapshotBuildCount() { return snapshotBuildCount; }
     public static int packetsSentCount() { return packetsSentCount; }
     public static void resetMetricsForTest() {
@@ -71,8 +76,8 @@ public final class TheaterSkylineSync {
                 && !CrisisDistrict.lab(level.dimension())) return 0;
         var targets = new ArrayList<ServerPlayer>();
         for (var player : level.players()) {
-            if (player instanceof net.neoforged.neoforge.common.util.FakePlayer) continue;
-            if (!player.isAlive() || !isSubscribed(player.getUUID())) continue;
+            boolean isFake = player instanceof net.neoforged.neoforge.common.util.FakePlayer;
+            if (!isEligibleSubscriber(player.getUUID(), isFake, player.isAlive())) continue;
             targets.add(player);
         }
         if (targets.isEmpty()) return 0;

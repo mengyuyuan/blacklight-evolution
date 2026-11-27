@@ -235,6 +235,9 @@ public final class CityMassingRenderer {
         int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
         int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+        var prevShader = RenderSystem.getShader();
+        float[] prevShaderColor = RenderSystem.getShaderColor().clone();
+        int prevShaderTex0 = RenderSystem.getShaderTexture(0);
 
         try {
             if (massingTarget == null || targetWidth != fboW || targetHeight != fboH) {
@@ -322,6 +325,9 @@ public final class CityMassingRenderer {
             RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+            if (prevShader != null) RenderSystem.setShader(() -> prevShader);
+            RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
+            RenderSystem.setShaderTexture(0, prevShaderTex0);
         }
     }
 

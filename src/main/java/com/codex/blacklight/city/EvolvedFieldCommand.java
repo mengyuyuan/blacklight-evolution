@@ -47,6 +47,14 @@ public final class EvolvedFieldCommand {
         }
     }
 
+    private static boolean isActiveSupplyTruck(java.util.Map<UUID, DistrictCampaign> supplyLines,
+                                               com.codex.blacklight.entity.MilitaryVehicle v) {
+        if (v == null || v.health() <= 0 || !"truck".equals(v.chassisId())) return false;
+        if (supplyLines.containsKey(v.getUUID())) return true;
+        var tag = v.getPersistentData();
+        return tag.getInt(DistrictOperations.CARGO) > 0 || tag.getInt(DistrictOperations.AMMO_CARGO) > 0;
+    }
+
     private static boolean independent(BlacklightInfectedHost leader) {
         return leader.isEvolved() && !leader.isMetamorphosing() && SwarmUnits.isEligible(leader)
                 && !SwarmController.bound(leader) && !leader.isPassenger()
@@ -86,10 +94,15 @@ public final class EvolvedFieldCommand {
         var allies = new HashSet<UUID>();
         allies.add(leader.getUUID());
         for (var unit : units) allies.add(unit.getUUID());
+        var campaign = MilitaryCampaignData.get(level);
         boolean downedNearby = com.codex.blacklight.military.CasualtyRescueSystem.hasDownedHumanNear(level, leader.blockPosition(), 36.0);
         boolean radioOrHeavy = enemy.stream().anyMatch(com.codex.blacklight.swarm.SwarmAlphaSynergy::isAntiInterruptThreat);
+        var supplyLines = new java.util.HashMap<UUID, DistrictCampaign>();
+        for (var line : campaign.lines) {
+            if (!line.destroyed && line.truck != null) supplyLines.put(line.truck, line);
+        }
         var supplyTrucks = level.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryVehicle.class,
-                leader.getBoundingBox().inflate(36.0), v -> "truck".equals(v.chassisId()) && v.health() > 0);
+                leader.getBoundingBox().inflate(36.0), v -> isActiveSupplyTruck(supplyLines, v));
         boolean supplyTruckNear = !supplyTrucks.isEmpty();
         var previousPosture = readPreviousPosture(leader);
         var decision = TacticalUtilityEvaluator.evaluateInfected(new TacticalUtilityEvaluator.InfectedInput(
@@ -106,7 +119,7 @@ public final class EvolvedFieldCommand {
         leader.getPersistentData().putString(LAST_POSTURE_TAG, decision.posture().name());
 
         // Identify real active rescuers (bound RESCUER_UUID or non-downed soldiers crowding a downed comrade)
-        // and real logistics crew (supply truck drivers/passengers or close truck escorts).
+        // and real logistics crew (actual supply convoy drivers/passengers or guards explicitly assigned to that convoy's target post).
         var activeRescuers = new HashSet<UUID>();
         var downedPositions = new java.util.ArrayList<Vec3>();
         for (var s : enemy) {
@@ -119,9 +132,20 @@ public final class EvolvedFieldCommand {
             }
         }
         var supplyCrew = new HashSet<UUID>();
+        var convoyEscorts = new HashSet<UUID>();
         for (var truck : supplyTrucks) {
             for (var passenger : truck.getPassengers()) {
                 if (passenger instanceof MilitarySoldier ms) supplyCrew.add(ms.getUUID());
+            }
+            var line = supplyLines.get(truck.getUUID());
+            if (line != null) {
+                if (line.driver != null) supplyCrew.add(line.driver);
+                var targetPost = line.post(line.target);
+                if (targetPost != null) {
+                    for (var guardId : targetPost.guards) {
+                        if (!targetPost.lost.contains(guardId)) convoyEscorts.add(guardId);
+                    }
+                }
             }
         }
         var byId = new java.util.HashMap<UUID, MilitarySoldier>(enemy.size());
@@ -132,14 +156,14 @@ public final class EvolvedFieldCommand {
             boolean rescuer = !downed && (activeRescuers.contains(s.getUUID())
                     || downedPositions.stream().anyMatch(dp -> s.position().distanceToSqr(dp) <= 4.5 * 4.5));
             boolean logistics = supplyCrew.contains(s.getUUID())
-                    || supplyTrucks.stream().anyMatch(t -> s.distanceToSqr(t) <= 12.0 * 12.0);
+                    || (convoyEscorts.contains(s.getUUID())
+                        && supplyTrucks.stream().anyMatch(t -> s.distanceToSqr(t) <= 12.0 * 12.0));
             boolean antiInt = com.codex.blacklight.swarm.SwarmAlphaSynergy.isAntiInterruptThreat(s);
             boolean engaging = s.getTarget() != null && allies.contains(s.getTarget().getUUID());
             candidates.add(new TargetCandidate(s.getUUID(), downed, rescuer, logistics, antiInt, engaging, leader.distanceToSqr(s)));
         }
         var chosen = chooseTarget(decision.posture(), candidates);
         var target = chosen == null ? enemy.getFirst() : byId.getOrDefault(chosen.id(), enemy.getFirst());
-        var campaign = MilitaryCampaignData.get(level);
         var op = campaign.operations.values().stream().filter(o -> o.phase == MilitaryCampaignData.Phase.ADVANCE
                 && o.members.contains(target.getUUID()) && !o.lost.contains(target.getUUID())
                 && o.target.distSqr(leader.blockPosition()) <= 96 * 96).findFirst().orElse(null);

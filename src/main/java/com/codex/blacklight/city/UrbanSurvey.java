@@ -176,7 +176,7 @@ public final class UrbanSurvey {
         var outer=tempSites.entrySet().iterator();
         while(outer.hasNext()){
             var map=outer.next().getValue();
-            map.entrySet().removeIf(e->e.getValue()<now);
+            map.entrySet().removeIf(e->e.getValue()<=now);
             if(map.isEmpty())outer.remove();
         }
     }
@@ -200,7 +200,7 @@ public final class UrbanSurvey {
         if(map==null)return false;
         Long expiresAt=map.get(site);
         if(expiresAt==null)return false;
-        if(expiresAt<now){map.remove(site);if(map.isEmpty())tempSites.remove(viewer);return false;}
+        if(expiresAt<=now){map.remove(site);if(map.isEmpty())tempSites.remove(viewer);return false;}
         return true;
     }
     boolean knows(UUID viewer,UUID site){return knowsPermanent(viewer,site);}

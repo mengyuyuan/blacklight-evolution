@@ -28,20 +28,40 @@ public final class BodyPileClimbSystem {
     public static final int MAX_WALL_HEIGHT = 3;
     public static final double MAX_CLIMB_HEIGHT_ABOVE_BASE = 3.5;
     public static final int HORIZONTAL_BUCKET_STRIDE = 3;
-    public static final double CLUSTER_HORIZONTAL_RADIUS = 2.25;
+    public static final double CLUSTER_HORIZONTAL_RADIUS = 2.5;
     public static final double CLUSTER_HORIZONTAL_RADIUS_SQ = CLUSTER_HORIZONTAL_RADIUS * CLUSTER_HORIZONTAL_RADIUS;
     public static final double CLIMB_VY_BOOST = 0.28;
     public static final int ANTI_PILE_PRIORITY_BONUS = 40;
     public static final float HELI_MAX_HEALTH = 360.0F;
 
     private static int lastEntityQueryCount;
+    private static int lastCandidateMobCount;
 
     public record LowHoverRisk(float damage, boolean shouldAbort) {}
     public record MobPoint(int id, double x, double y, double z) {}
+    private record WallClusterStat(int count, double minBaseY, int wallHeight) {}
 
     private BodyPileClimbSystem() {}
 
     public static int lastEntityQueryCount() { return lastEntityQueryCount; }
+    public static int lastCandidateMobCount() { return lastCandidateMobCount; }
+
+    /** Exact per-player box membership guard preventing merged AABB bounding envelopes from admitting out-of-range corner mobs. */
+    public static boolean inAnyBox(List<AABB> rawBoxes, AABB mobBox) {
+        if (rawBoxes == null || mobBox == null) return false;
+        for (var box : rawBoxes) {
+            if (box != null && box.intersects(mobBox)) return true;
+        }
+        return false;
+    }
+
+    public static boolean inAnyBox(List<AABB> rawBoxes, double x, double y, double z) {
+        if (rawBoxes == null) return false;
+        for (var box : rawBoxes) {
+            if (box != null && box.contains(x, y, z)) return true;
+        }
+        return false;
+    }
 
     private static long bucketKey(int bx, int by, int bz) {
         return (((long) (bx & 0x3FFFFF)) << 42) | (((long) (by & 0xFFFFF)) << 22) | (bz & 0x3FFFFFL);
@@ -71,9 +91,9 @@ public final class BodyPileClimbSystem {
         return merged;
     }
 
-    /** Pure cross-bucket neighbor counter probing 3x3x3 adjacent 2x4x2 buckets within true radius <= 2.25m and ID dedup. */
-    public static int countNeighborsAcrossBuckets(List<MobPoint> points, int selfIndex) {
-        if (points == null || selfIndex < 0 || selfIndex >= points.size()) return 0;
+    /** Pure cross-bucket neighbor counter probing 3x3x3 adjacent 3x4x3 buckets within true radius <= 2.5m centered on a point. */
+    public static int countClusterAtObstruction(List<MobPoint> points, double centerX, double centerY, double centerZ) {
+        if (points == null || points.isEmpty()) return 0;
         Map<Long, List<MobPoint>> buckets = new HashMap<>();
         var seenAll = new java.util.HashSet<Integer>();
         for (var p : points) {
@@ -83,10 +103,9 @@ public final class BodyPileClimbSystem {
                     Math.floorDiv((int) Math.floor(p.z()), HORIZONTAL_BUCKET_STRIDE));
             buckets.computeIfAbsent(key, ignored -> new ArrayList<>(8)).add(p);
         }
-        var self = points.get(selfIndex);
-        int bx = Math.floorDiv((int) Math.floor(self.x()), HORIZONTAL_BUCKET_STRIDE);
-        int by = Math.floorDiv((int) Math.floor(self.y()), 4);
-        int bz = Math.floorDiv((int) Math.floor(self.z()), HORIZONTAL_BUCKET_STRIDE);
+        int bx = Math.floorDiv((int) Math.floor(centerX), HORIZONTAL_BUCKET_STRIDE);
+        int by = Math.floorDiv((int) Math.floor(centerY), 4);
+        int bz = Math.floorDiv((int) Math.floor(centerZ), HORIZONTAL_BUCKET_STRIDE);
         var counted = new java.util.HashSet<Integer>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
@@ -94,9 +113,9 @@ public final class BodyPileClimbSystem {
                     var list = buckets.get(bucketKey(bx + dx, by + dy, bz + dz));
                     if (list == null) continue;
                     for (var other : list) {
-                        double ox = other.x() - self.x();
-                        double oz = other.z() - self.z();
-                        double oy = Math.abs(other.y() - self.y());
+                        double ox = other.x() - centerX;
+                        double oz = other.z() - centerZ;
+                        double oy = Math.abs(other.y() - centerY);
                         if (ox * ox + oz * oz <= CLUSTER_HORIZONTAL_RADIUS_SQ && oy <= MAX_CLIMB_HEIGHT_ABOVE_BASE) {
                             counted.add(other.id());
                         }
@@ -105,6 +124,13 @@ public final class BodyPileClimbSystem {
             }
         }
         return counted.size();
+    }
+
+    /** Pure cross-bucket neighbor counter probing 3x3x3 adjacent buckets within true radius <= 2.5m and ID dedup. */
+    public static int countNeighborsAcrossBuckets(List<MobPoint> points, int selfIndex) {
+        if (points == null || selfIndex < 0 || selfIndex >= points.size()) return 0;
+        var self = points.get(selfIndex);
+        return countClusterAtObstruction(points, self.x(), self.y(), self.z());
     }
 
     /** Pure low-hover swarm risk rule (zero Entity bootstrap dependency): < 10m hover over dense swarm or leaping Hunters abrades hull and forces abort < 45% HP. */
@@ -144,7 +170,10 @@ public final class BodyPileClimbSystem {
         }
         var searchBoxes = mergePlayerBoxes(rawBoxes);
         lastEntityQueryCount = searchBoxes.size();
-        if (searchBoxes.isEmpty()) return;
+        if (searchBoxes.isEmpty()) {
+            lastCandidateMobCount = 0;
+            return;
+        }
 
         Map<Long, List<BlacklightCommonInfected>> buckets = new HashMap<>();
         var allMobs = new ArrayList<BlacklightCommonInfected>();
@@ -152,6 +181,7 @@ public final class BodyPileClimbSystem {
         for (var area : searchBoxes) {
             for (var mob : level.getEntitiesOfClass(BlacklightCommonInfected.class, area,
                     m -> m.isAlive() && !m.isNoAi() && !m.isPassenger() && m.getTarget() != null)) {
+                if (!inAnyBox(rawBoxes, mob.getBoundingBox())) continue;
                 if (!seenIds.add(mob.getId())) continue;
                 allMobs.add(mob);
                 int bx = Math.floorDiv(mob.getBlockX(), HORIZONTAL_BUCKET_STRIDE);
@@ -160,10 +190,12 @@ public final class BodyPileClimbSystem {
                 buckets.computeIfAbsent(bucketKey(bx, by, bz), ignored -> new ArrayList<>(8)).add(mob);
             }
         }
+        lastCandidateMobCount = allMobs.size();
         if (allMobs.isEmpty()) return;
 
         var alertedRegions = new java.util.HashSet<Long>();
         var boostedPerBucket = new HashMap<Long, Integer>();
+        var wallCache = new HashMap<Long, WallClusterStat>();
         for (var mob : allMobs) {
             var target = mob.getTarget();
             if (target == null || !target.isAlive()) continue;
@@ -173,38 +205,58 @@ public final class BodyPileClimbSystem {
             long selfKey = bucketKey(bx, by, bz);
             if (boostedPerBucket.getOrDefault(selfKey, 0) >= 4) continue;
 
-            // Count unique nearby infected across the 3x3x3 adjacent buckets within true horizontal radius <= 2.25m.
-            var neighborIds = new java.util.HashSet<Integer>();
-            double minBaseY = mob.getY();
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        var list = buckets.get(bucketKey(bx + dx, by + dy, bz + dz));
-                        if (list == null) continue;
-                        for (var other : list) {
-                            double ox = other.getX() - mob.getX();
-                            double oz = other.getZ() - mob.getZ();
-                            double oy = Math.abs(other.getY() - mob.getY());
-                            if (ox * ox + oz * oz <= CLUSTER_HORIZONTAL_RADIUS_SQ && oy <= MAX_CLIMB_HEIGHT_ABOVE_BASE) {
-                                if (neighborIds.add(other.getId()) && other.getY() < minBaseY) {
-                                    minBaseY = other.getY();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            int clusterSize = neighborIds.size();
-            if (clusterSize < MIN_CLUSTER_SIZE) continue;
-
             Vec3 dir = target.position().subtract(mob.position()).multiply(1, 0, 1);
             if (dir.lengthSqr() < 0.04) continue;
             Vec3 norm = dir.normalize();
             BlockPos wallBase = BlockPos.containing(mob.getX() + norm.x * 1.15, Math.floor(mob.getY()), mob.getZ() + norm.z * 1.15);
             if (!level.hasChunkAt(wallBase)) continue;
-            int wallHeight = measureWallHeight(level, wallBase);
+
+            // Count once per obstruction block within true radius <= 2.5m across 3x3x3 neighbor buckets (O(1) reuse for dense piles).
+            long wallKey = wallBase.asLong();
+            WallClusterStat stat = wallCache.get(wallKey);
+            if (stat == null) {
+                int wallHeight = measureWallHeight(level, wallBase);
+                int count = 0;
+                double minBaseY = wallBase.getY();
+                if (wallHeight >= MIN_WALL_HEIGHT && wallHeight <= MAX_WALL_HEIGHT) {
+                    double cx = wallBase.getX() + 0.5;
+                    double cy = wallBase.getY();
+                    double cz = wallBase.getZ() + 0.5;
+                    int wbx = Math.floorDiv(wallBase.getX(), HORIZONTAL_BUCKET_STRIDE);
+                    int wby = Math.floorDiv(wallBase.getY(), 4);
+                    int wbz = Math.floorDiv(wallBase.getZ(), HORIZONTAL_BUCKET_STRIDE);
+                    var neighborIds = new java.util.HashSet<Integer>();
+                    minBaseY = Double.POSITIVE_INFINITY;
+                    for (int dx = -1; dx <= 1; dx++) {
+                        for (int dy = -1; dy <= 1; dy++) {
+                            for (int dz = -1; dz <= 1; dz++) {
+                                var list = buckets.get(bucketKey(wbx + dx, wby + dy, wbz + dz));
+                                if (list == null) continue;
+                                for (var other : list) {
+                                    double ox = other.getX() - cx;
+                                    double oz = other.getZ() - cz;
+                                    double oy = Math.abs(other.getY() - cy);
+                                    if (ox * ox + oz * oz <= CLUSTER_HORIZONTAL_RADIUS_SQ && oy <= MAX_CLIMB_HEIGHT_ABOVE_BASE) {
+                                        if (neighborIds.add(other.getId()) && other.getY() < minBaseY) {
+                                            minBaseY = other.getY();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    count = neighborIds.size();
+                    if (!Double.isFinite(minBaseY)) minBaseY = cy;
+                }
+                stat = new WallClusterStat(count, minBaseY, wallHeight);
+                wallCache.put(wallKey, stat);
+            }
+            int clusterSize = stat.count();
+            if (clusterSize < MIN_CLUSTER_SIZE) continue;
+
+            int wallHeight = stat.wallHeight();
             boolean blocked = wallHeight >= MIN_WALL_HEIGHT && (mob.horizontalCollision || wallHeight <= MAX_WALL_HEIGHT);
-            double boost = computeClimbBoost(clusterSize, blocked, wallHeight, mob.getY() - minBaseY);
+            double boost = computeClimbBoost(clusterSize, blocked, wallHeight, mob.getY() - stat.minBaseY());
             if (boost > 0.0) {
                 Vec3 vel = mob.getDeltaMovement();
                 mob.setDeltaMovement(vel.x * 0.5 + norm.x * 0.16, Math.max(vel.y, boost), vel.z * 0.5 + norm.z * 0.16);

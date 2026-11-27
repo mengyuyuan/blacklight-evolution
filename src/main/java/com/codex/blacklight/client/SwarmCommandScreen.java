@@ -653,6 +653,34 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         return super.mouseReleased(x, y, button);
     }
 
+    /** Resolve exact formation participants matching server SwarmController.handleFormation (expands coalesced groups & excludes anchored units). */
+    public static java.util.List<SwarmStatePayload.Member> resolveFormationParticipants(
+            java.util.List<SwarmStatePayload.Member> allMembers,
+            java.util.function.Predicate<SwarmStatePayload.Member> selected) {
+        if (allMembers == null || allMembers.isEmpty()) return java.util.List.of();
+        var initial = new java.util.ArrayList<SwarmStatePayload.Member>();
+        var linkedAggIds = new java.util.HashSet<Integer>();
+        for (var m : allMembers) {
+            if (selected.test(m)) {
+                initial.add(m);
+                if (m.aggregateId() >= 0) linkedAggIds.add(m.aggregateId());
+            }
+        }
+        if (initial.isEmpty()) return java.util.List.of();
+        var result = new java.util.LinkedHashMap<Integer, SwarmStatePayload.Member>();
+        for (var m : initial) {
+            if (!m.anchored()) result.put(m.entityId(), m);
+        }
+        if (!linkedAggIds.isEmpty()) {
+            for (var m : allMembers) {
+                if (m.aggregateId() >= 0 && linkedAggIds.contains(m.aggregateId()) && !m.anchored()) {
+                    result.put(m.entityId(), m);
+                }
+            }
+        }
+        return java.util.List.copyOf(result.values());
+    }
+
     private void issueFormationLine(BlockPos start, BlockPos end) {
         if (state == null || !state.active() || explicitSelection && selection.isEmpty()) return;
         var selectedIds = new java.util.ArrayList<Integer>();
@@ -662,12 +690,14 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             if (selectedIds.size() >= com.codex.blacklight.network.SwarmFormationPayload.MAX_SELECTION) break;
         }
         if (selectedIds.isEmpty()) return;
+        var participants = resolveFormationParticipants(state.members(), this::isSelected);
         // Single bounded formation packet replacing N per-unit SwarmCommandPayload packets.
         com.codex.blacklight.network.SwarmFormationPayload.send("move", ClientSwarmCommands.group, start, end, selectedIds);
         overlay.clearTrail();
+        if (participants.isEmpty()) return;
         long now = minecraft.level.getGameTime();
         var preview = com.codex.blacklight.swarm.SwarmFormationPlanner.previewSnappedSlots(
-                minecraft.level, start, end, selectedIds.size());
+                minecraft.level, start, end, participants.size());
         for (var slot : preview) {
             overlay.mark("move", slot.pos().getBottomCenter(), now);
         }
@@ -716,19 +746,19 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
 
     public record KeyState(String armed, boolean attackMoveKeyDown, boolean selectAll, boolean altPan, boolean handled) {}
 
-    /** Pure key-transition solver preventing OS key-repeat thrashing on held A while preserving Ctrl+A and Alt+A. */
+    /** Pure key-transition solver preventing OS key-repeat thrashing on held A (including Ctrl+A / Alt+A when modifier releases before A). */
     public static KeyState resolveKeyPressA(String currentArmed, boolean alreadyDown, boolean ctrl, boolean alt, boolean shift) {
         if (ctrl) {
-            return new KeyState("", alreadyDown, true, false, true);
+            return new KeyState("", true, true, false, true);
         }
         if (alt) {
-            return new KeyState(currentArmed, alreadyDown, false, true, true);
+            return new KeyState(currentArmed, true, false, true, true);
         }
         if (shift) {
-            return new KeyState(currentArmed, alreadyDown, false, false, false);
+            return new KeyState(currentArmed, true, false, false, false);
         }
         if (alreadyDown) {
-            // Suppress repeated GLFW_REPEAT presses while A is physically held down.
+            // Suppress repeated GLFW_REPEAT presses while A is physically held down (including post-Ctrl+A / post-Alt+A release).
             return new KeyState(currentArmed, true, false, false, true);
         }
         String next = "attack_move".equals(currentArmed) ? "" : "attack_move";
@@ -752,6 +782,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         }
         if (tactical() && key == GLFW.GLFW_KEY_A) {
             var res = resolveKeyPressA(armed, attackMoveKeyDown, hasControlDown(), hasAltDown(), hasShiftDown());
+            attackMoveKeyDown = res.attackMoveKeyDown();
             if (res.selectAll()) {
                 selection.clear();
                 for (var m : state.members()) selection.add(m.entityId());
@@ -768,7 +799,6 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             if (res.handled()) {
                 boolean changed = !armed.equals(res.armed());
                 armed = res.armed();
-                attackMoveKeyDown = res.attackMoveKeyDown();
                 if (changed) {
                     choosingGroup = false;
                     refresh();
@@ -879,9 +909,11 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 && Math.hypot(mouseX - rDragX, mouseY - rDragY) >= 8) {
             var endGround = fieldAim(mouseX, mouseY).ground();
             if (endGround != null && !rDragStart.equals(endGround)) {
-                int count = Math.max(1, (int) state.members().stream().filter(this::isSelected).count());
-                var slots = com.codex.blacklight.swarm.SwarmFormationPlanner.previewSnappedSlots(
-                        minecraft.level, rDragStart, endGround, count);
+                var participants = resolveFormationParticipants(state.members(), this::isSelected);
+                var slots = participants.isEmpty()
+                        ? java.util.List.<com.codex.blacklight.swarm.SwarmFormationPlanner.Slot>of()
+                        : com.codex.blacklight.swarm.SwarmFormationPlanner.previewSnappedSlots(
+                                minecraft.level, rDragStart, endGround, participants.size());
                 var p0 = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
                         rDragStart.getX() + 0.5, rDragStart.getY() + 0.25, rDragStart.getZ() + 0.5, width, height);
                 var p1 = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,

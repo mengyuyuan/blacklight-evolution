@@ -99,6 +99,7 @@ class TacticalPhase2AiTest {
                 new net.minecraft.core.BlockPos(12, 64, 10));
         line.cargo = 24;
         line.ammoCargo = 180;
+        line.ammoSourceTheater = 1; // Blackwatch source theater
         line.pendingDepotDrain = 4;
 
         var post = new DistrictCampaign.Post(java.util.UUID.randomUUID(), new net.minecraft.core.BlockPos(50, 64, 50), false);
@@ -109,9 +110,15 @@ class TacticalPhase2AiTest {
         var reloaded = DistrictCampaign.load(line.save());
         assertEquals(24, reloaded.cargo, "Rations (bread) must stay separate from ammo");
         assertEquals(180, reloaded.ammoCargo, "Dedicated convoy ammo cargo must round-trip in NBT");
+        assertEquals(1, reloaded.ammoSourceTheater, "Convoy ammo source theater must round-trip in NBT");
         assertEquals(4, reloaded.pendingDepotDrain, "Queued unloaded depot starve drain must persist across save/load");
         assertEquals(1, reloaded.posts.size());
         assertEquals(3, reloaded.posts.getFirst().pendingSiegeDrain, "Queued unloaded post starve drain must persist across save/load");
+
+        // Zero ammo must clear ammoSourceTheater on reload
+        line.ammoCargo = 0;
+        var cleared = DistrictCampaign.load(line.save());
+        assertEquals(-1, cleared.ammoSourceTheater);
     }
 
     @Test
@@ -128,9 +135,10 @@ class TacticalPhase2AiTest {
 
         assertTrue(survey.knowsPermanent(player, permPost));
         assertFalse(survey.knowsPermanent(player, tempPost), "Officer intel must NEVER pollute permanent knownSites");
-        assertTrue(survey.knows(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS));
-        assertFalse(survey.knows(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS + 1L),
-                "Officer intel must expire strictly after 120 seconds (2400 ticks)");
+        assertTrue(survey.knows(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS - 1L),
+                "Officer intel must remain valid through tick 2399");
+        assertFalse(survey.knows(player, tempPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS),
+                "Officer intel must expire strictly AT 120 seconds (tick +2400)");
         assertTrue(survey.knows(player, permPost, 1000L + UrbanSurvey.OFFICER_INTEL_TICKS + 10_000L),
                 "Permanent discoveries must remain known after temp expiry");
 
@@ -143,8 +151,8 @@ class TacticalPhase2AiTest {
         loaded.loadTempSites(survey2.saveTempSites());
         assertTrue(loaded.knowsPermanent(player, permPost));
         assertFalse(loaded.knowsPermanent(player, tempPost));
-        assertTrue(loaded.knows(player, tempPost, 5000L));
-        assertFalse(loaded.knows(player, tempPost, 5001L));
+        assertTrue(loaded.knows(player, tempPost, 4999L));
+        assertFalse(loaded.knows(player, tempPost, 5000L));
     }
 
     @Test

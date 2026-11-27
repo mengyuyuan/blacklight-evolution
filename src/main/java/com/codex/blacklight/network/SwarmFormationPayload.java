@@ -41,7 +41,9 @@ public record SwarmFormationPayload(String action, int group, BlockPos start, Bl
                             FriendlyByteBuf::readVarInt)));
 
     private static final Map<ServerPlayer, Long> LAST_FORMATION = new WeakHashMap<>();
-    private static int sentPacketCount;
+    private static final java.util.concurrent.atomic.AtomicInteger SENT_PACKET_COUNT = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger RECEIVED_PACKET_COUNT = new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.atomic.AtomicInteger LAST_ACCEPTED_UNITS = new java.util.concurrent.atomic.AtomicInteger();
 
     public SwarmFormationPayload {
         action = action == null ? "move" : action;
@@ -53,23 +55,31 @@ public record SwarmFormationPayload(String action, int group, BlockPos start, Bl
         }
     }
 
-    public static int sentPacketCount() { return sentPacketCount; }
-    public static void resetMetricsForTest() { sentPacketCount = 0; }
+    public static int sentPacketCount() { return SENT_PACKET_COUNT.get(); }
+    public static int receivedPacketCount() { return RECEIVED_PACKET_COUNT.get(); }
+    public static int lastAcceptedUnits() { return LAST_ACCEPTED_UNITS.get(); }
+    public static void resetMetricsForTest() {
+        SENT_PACKET_COUNT.set(0);
+        RECEIVED_PACKET_COUNT.set(0);
+        LAST_ACCEPTED_UNITS.set(0);
+    }
 
     public static void send(String action, int group, BlockPos start, BlockPos end, List<Integer> selected) {
         List<Integer> bounded = selected == null ? List.of()
                 : selected.size() > MAX_SELECTION ? selected.subList(0, MAX_SELECTION) : selected;
-        sentPacketCount++;
+        SENT_PACKET_COUNT.incrementAndGet();
         PacketDistributor.sendToServer(new SwarmFormationPayload(action, group, start, end, bounded));
     }
 
     public void handle(ServerPlayer player) {
         if (player == null) return;
+        RECEIVED_PACKET_COUNT.incrementAndGet();
         long now = player.serverLevel().getGameTime();
         Long last = LAST_FORMATION.get(player);
         if (last != null && now >= last && now - last < 1L) return;
         LAST_FORMATION.put(player, now);
-        SwarmController.handleFormation(player, action, group, start, end, selected);
+        int accepted = SwarmController.handleFormation(player, action, group, start, end, selected);
+        LAST_ACCEPTED_UNITS.set(accepted);
         PacketDistributor.sendToPlayer(player, SwarmController.snapshot(player));
     }
 

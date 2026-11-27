@@ -69,6 +69,7 @@ public final class DistantHordeBillboardRenderer {
         int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
         int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+        var prevShader = RenderSystem.getShader();
 
         try {
             // Preserve the exact event projection matrix (unified scene depth space) and project camera-relative coordinates.
@@ -142,6 +143,7 @@ public final class DistantHordeBillboardRenderer {
             RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+            if (prevShader != null) RenderSystem.setShader(() -> prevShader);
         }
     }
 

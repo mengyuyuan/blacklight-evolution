@@ -195,6 +195,44 @@ class TheaterPhase3EbbtideTest {
         var reloadedFull = StrategicHorde.load(full.save());
         assertEquals(1300, reloadedFull.living());
         assertEquals(150, reloadedFull.held());
+
+        // Case 3 (Codex R2 counterexample): Mixed 60 troops = 20 live field entities + 40 abstract marching -> 9 stay stationed, 51 advance directly, 0 to ready!
+        var mixed = new StrategicHorde();
+        mixed.ready = 60;
+        mixed.brood.born(60);
+        var p1 = java.util.UUID.randomUUID();
+        var p2 = java.util.UUID.randomUUID();
+        var mWing = mixed.send(p1, 60, 0);
+        mWing.mandate = "consolidate";
+        for (int i = 0; i < 20; i++) {
+            assertTrue(mWing.deploy(java.util.UUID.randomUUID()));
+        }
+        assertEquals(20, mWing.field.size());
+        assertEquals(40, mWing.marching);
+        int keep9 = Math.max(8, 60 * 15 / 100);
+        assertEquals(9, keep9);
+        var mAdv = mixed.splitConsolidateAdvance(mWing, p2,
+                new net.minecraft.core.BlockPos(100, 64, 100),
+                new net.minecraft.core.BlockPos(260, 64, 100),
+                keep9, 200);
+        mixed.collect();
+        assertNotNull(mAdv);
+        assertEquals(9, mWing.held());
+        assertEquals(9, mWing.field.size());
+        assertEquals(0, mWing.marching);
+        assertEquals(40, mAdv.marching);
+        assertEquals(11, mAdv.field.size());
+        assertEquals(51, mAdv.marching + mAdv.field.size(), "51 troops (40 marching + 11 transferred live field) must advance");
+        assertEquals(0, mixed.ready, "0 surplus may be dumped into ready reserve");
+        assertEquals(60, mixed.living());
+
+        var mReloaded = StrategicHorde.load(mixed.save());
+        var mAdvReloaded = mReloaded.ordered(p2);
+        assertNotNull(mAdvReloaded);
+        assertEquals(9, mReloaded.ordered(p1).held());
+        assertEquals(51, mAdvReloaded.marching + mAdvReloaded.field.size());
+        assertEquals(0, mReloaded.ready);
+        assertEquals(60, mReloaded.living());
     }
 
     @Test
@@ -252,17 +290,104 @@ class TheaterPhase3EbbtideTest {
         int hullsAfter = reloaded.depot.vehicles() + reloaded.fronts.values().stream().mapToInt(f -> f.arms.vehicles()).sum();
         assertEquals(hullsBefore, hullsAfter, "Equipment serial/hull ledger must round-trip without loss");
 
-        // Legacy 6829da30 escalated save (reinforcedTotal > 0, no escalatedPools tag) must still load cleanly
-        var legacy6829 = new TheaterArmy(false).save();
+        // Legacy 6829da30 FULL Tier 3 save (reinforcedTotal = 86,530 stuffed into base pools, fallen = 250, NO escalatedPools tag)
+        var legacyBase = new TheaterArmy(false);
+        var legacyFrontId = java.util.UUID.randomUUID();
+        var legacyFront = legacyBase.registerLeaf(legacyFrontId, 0);
+        assertEquals(4000, legacyBase.mobilize(legacyFront, TheaterArmy.Grade.CORPS, 4000));
+        assertEquals(250, legacyBase.casualty(legacyFront, 250));
+        int baseHullsBefore = legacyBase.depot.vehicles() + legacyFront.arms.vehicles();
+        var legacy6829 = legacyBase.save();
+        int legacyExtra = TheaterEscalationSystem.targetAuthorized(false, 3) - FutianForce.TOTAL; // 86,530
+        assertEquals(86_530, legacyExtra);
         int[] legacyRes = legacy6829.getIntArray("reserve");
-        legacyRes[0] += 1000;
+        int perPool = legacyExtra / FutianForce.POOLS;
+        int remExtra = legacyExtra % FutianForce.POOLS;
+        for (int i = 0; i < FutianForce.POOLS; i++) legacyRes[i] += perPool + (i < remExtra ? 1 : 0);
         legacy6829.putIntArray("reserve", legacyRes);
-        legacy6829.putInt("escalationTier", 1);
-        legacy6829.putInt("reinforcedTotal", 1000);
+        legacy6829.putInt("escalationTier", 3);
+        legacy6829.putInt("reinforcedTotal", legacyExtra);
+        assertFalse(legacy6829.contains("escalatedPools"));
+
         var loaded6829 = TheaterArmy.load(legacy6829);
-        assertEquals(FutianForce.TOTAL + 1000, loaded6829.totalAuthorized());
-        assertEquals(FutianForce.TOTAL + 1000, loaded6829.living() + loaded6829.fallen);
-        assertEquals(FutianForce.TOTAL + 1000, loaded6829.size(TheaterArmy.Grade.CORPS, 0));
+        assertEquals(102_400, loaded6829.totalAuthorized());
+        assertEquals(250, loaded6829.fallen, "Legacy casualties must be preserved");
+        assertEquals(3750, loaded6829.fronts.get(legacyFrontId).committed(), "Legacy deployed front must be preserved");
+        assertEquals(102_400, loaded6829.living() + loaded6829.fallen, "Migrated Tier 3 save must conserve every soldier");
+        assertEquals(FutianForce.POOLS + 170, loaded6829.packages.length, "Legacy Tier 3 save must migrate into 170 escalated pools (198 total)");
+        assertEquals(2, loaded6829.poolCapacity(loaded6829.packages.length - 1), "Final escalated battalion holds exact remainder of 2 troops");
+        int migratedHulls = loaded6829.depot.vehicles() + loaded6829.fronts.get(legacyFrontId).arms.vehicles();
+        assertTrue(migratedHulls > baseHullsBefore, "Migrated escalated pools must receive organic vehicles");
+        // Second save/load must be strictly idempotent (no duplicate pools or vehicles)
+        var reloaded6829 = TheaterArmy.load(loaded6829.save());
+        assertEquals(loaded6829.packages.length, reloaded6829.packages.length);
+        assertEquals(102_400, reloaded6829.living() + reloaded6829.fallen);
+        assertEquals(migratedHulls, reloaded6829.depot.vehicles() + reloaded6829.fronts.get(legacyFrontId).arms.vehicles());
+
+        // UI drill-down from CORPS (6) -> 11th Reinforcement Division (5) -> 3rd Escalated Brigade (4) -> last partial Battalion #197 (3)
+        var postView = new com.codex.blacklight.network.TheaterView.Post(
+                legacyFrontId, false, 0, reloaded6829.living(), reloaded6829.ready(), 3750, 250, 0,
+                TheaterArmy.Grade.CORPS.ordinal(), "AUTO", java.util.List.of(), 0, 0,
+                reloaded6829.establishment, 0, 0, 0, 0, 0, 0, 0, false, null, 0, false,
+                "DEFEND_BASE", "HEALTHY", reloaded6829.totalAuthorized(), reloaded6829.packages.length);
+        var canvas = new com.codex.blacklight.client.FormationCanvas();
+        canvas.bind(postView);
+        assertEquals(6, canvas.focusedLevel());
+        assertEquals(102_400, canvas.currentEstablishment());
+        var corpsBranches = canvas.visibleBranches();
+        assertEquals(2 + 11, corpsBranches.size(), "CORPS root must list base Army Div + Marine Regt + 11 Reinforcement Divisions");
+        assertEquals(102_400, corpsBranches.stream().mapToInt(com.codex.blacklight.client.FormationCanvas.BranchEntry::size).sum());
+        var lastDiv = corpsBranches.getLast();
+        assertEquals(5, lastDiv.grade());
+        assertEquals(11, lastDiv.id());
+        assertEquals(4610, lastDiv.size());
+        canvas.drillInto(lastDiv.grade(), lastDiv.id());
+        var divBranches = canvas.visibleBranches();
+        assertEquals(3, divBranches.size(), "11th partial Reinforcement Division must list 3 Escalated Brigades (2048+2048+514)");
+        var lastBde = divBranches.getLast();
+        assertEquals(4, lastBde.grade());
+        assertEquals(514, lastBde.size());
+        canvas.drillInto(lastBde.grade(), lastBde.id());
+        var bdeBranches = canvas.visibleBranches();
+        assertEquals(2, bdeBranches.size(), "Last partial Escalated Brigade must list 2 Battalions (512 + 2)");
+        var lastBn = bdeBranches.getLast();
+        assertEquals(3, lastBn.grade());
+        assertEquals(197, lastBn.id());
+        assertEquals(2, lastBn.size());
+        canvas.drillInto(lastBn.grade(), lastBn.id());
+        assertEquals(3, canvas.focusedLevel());
+        assertEquals(197, canvas.focusedBattalion());
+        assertEquals(2, canvas.currentEstablishment());
+        assertFalse(canvas.skipsDivisionInBreadcrumbs(), "Escalated Regular battalion must keep Reinforcement Division in breadcrumbs");
+
+        // Blackwatch Tier 3 drill-down (watch=true, 27,626, 58 pools): first escalated brigade id == 4 == FutianForce.MARINES must NOT skip Reserve Div 1!
+        var bw = new TheaterArmy(true);
+        int bwAdd = TheaterEscalationSystem.targetAuthorized(true, 3) - bw.totalAuthorized();
+        bw.applyEscalation(3, bwAdd);
+        assertEquals(27_626, bw.totalAuthorized());
+        assertEquals(FutianForce.WATCH.pools + 48, bw.packages.length);
+        var bwPostView = new com.codex.blacklight.network.TheaterView.Post(
+                java.util.UUID.randomUUID(), true, 0, bw.living(), bw.ready(), 0, 0, 0,
+                TheaterArmy.Grade.CORPS.ordinal(), "AUTO", java.util.List.of(), 0, 0,
+                bw.establishment, 0, 0, 0, 0, 0, 0, 0, false, null, 0, false,
+                "DEFEND_BASE", "HEALTHY", bw.totalAuthorized(), bw.packages.length);
+        var bwCanvas = new com.codex.blacklight.client.FormationCanvas();
+        bwCanvas.bind(bwPostView);
+        var bwCorpsBranches = bwCanvas.visibleBranches();
+        assertEquals(4 + 3, bwCorpsBranches.size(), "Blackwatch CORPS must list 4 base groups + 3 Reinforcement Divisions");
+        var bwDiv1 = bwCorpsBranches.get(4);
+        assertEquals(5, bwDiv1.grade());
+        assertEquals(0, bwDiv1.id());
+        bwCanvas.drillInto(bwDiv1.grade(), bwDiv1.id());
+        var bwBde0 = bwCanvas.visibleBranches().getFirst();
+        assertEquals(4, bwBde0.grade());
+        assertEquals(4, bwBde0.id()); // collides numerically with FutianForce.MARINES!
+        bwCanvas.drillInto(bwBde0.grade(), bwBde0.id());
+        assertFalse(bwCanvas.skipsDivisionInBreadcrumbs(), "Blackwatch escalated Brigade #4 must NOT collide with Regular MARINES or skip Reserve Div 1");
+        var bwBn0 = bwCanvas.visibleBranches().getFirst();
+        bwCanvas.drillInto(bwBn0.grade(), bwBn0.id());
+        assertEquals(FutianForce.WATCH.pools, bwCanvas.focusedBattalion());
+        assertFalse(bwCanvas.skipsDivisionInBreadcrumbs(), "Blackwatch escalated Battalion #10 must keep Reserve Div 1 in breadcrumbs");
     }
 
     @Test
@@ -332,13 +457,16 @@ class TheaterPhase3EbbtideTest {
         assertEquals(5, count, "3+2 split across a bucket seam must be counted together as 5");
         assertTrue(BodyPileClimbSystem.computeClimbBoost(count, true, 2, 0.5) > 0.0);
 
-        // Edge sliver check (x=1.9 vs x=4.1 -> dist=2.20 <= 2.25): stride 3 guarantees 3x3 bucket probe never misses it
+        // Edge sliver check (x=1.9 vs x=4.35 -> dist=2.45 <= 2.50): stride 3 guarantees 3x3 bucket probe never misses it
         var sliverPoints = java.util.List.of(
                 new BodyPileClimbSystem.MobPoint(10, 1.90, 64.0, 10.0),
-                new BodyPileClimbSystem.MobPoint(11, 4.10, 64.0, 10.0)
+                new BodyPileClimbSystem.MobPoint(11, 4.35, 64.0, 10.0),
+                new BodyPileClimbSystem.MobPoint(12, 4.55, 64.0, 10.0) // dist=2.65 > 2.50 excluded
         );
         assertEquals(2, BodyPileClimbSystem.countNeighborsAcrossBuckets(sliverPoints, 0),
-                "Pair at x=1.9 and x=4.1 (dist=2.20 <= 2.25) must be found by 3x3 bucket probe");
+                "Pair at x=1.9 and x=4.35 (dist=2.45 <= 2.50) must be found by 3x3 bucket probe while 2.65m is excluded");
+        assertEquals(2, BodyPileClimbSystem.countClusterAtObstruction(sliverPoints, 1.90, 64.0, 10.0),
+                "Obstruction-centered radius=2.50m count must match");
 
         // Co-located players merge into 1 AABB while a far player remains separate
         var merged = BodyPileClimbSystem.mergePlayerBoxes(java.util.List.of(
@@ -347,6 +475,19 @@ class TheaterPhase3EbbtideTest {
                 new net.minecraft.world.phys.AABB(500, 60, 500, 628, 108, 628)
         ));
         assertEquals(2, merged.size(), "Two overlapping player boxes must merge into one query");
+
+        // Perf 05 counterexample: players at (0,0) and (120,120) merge into [-64..184], but corner mob at (0,120) MUST be excluded!
+        var rawDiag = java.util.List.of(
+                new net.minecraft.world.phys.AABB(-64, 40, -64, 64, 88, 64),
+                new net.minecraft.world.phys.AABB(56, 40, 56, 184, 88, 184)
+        );
+        var mergedDiag = BodyPileClimbSystem.mergePlayerBoxes(rawDiag);
+        assertEquals(1, mergedDiag.size(), "Intersecting diagonal boxes merge into 1 query");
+        assertTrue(mergedDiag.getFirst().contains(0.0, 64.0, 120.0), "Merged envelope covers empty corner (0,120)");
+        assertFalse(BodyPileClimbSystem.inAnyBox(rawDiag, 0.0, 64.0, 120.0),
+                "Post-filter against raw player boxes MUST reject corner mob at (0,120) outside both players' range");
+        assertTrue(BodyPileClimbSystem.inAnyBox(rawDiag, 30.0, 64.0, 30.0),
+                "Mob genuinely inside player A's box must be accepted");
     }
 
     @Test

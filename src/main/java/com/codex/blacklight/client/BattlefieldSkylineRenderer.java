@@ -27,8 +27,8 @@ import org.lwjgl.opengl.GL14;
  *
  * Preserves the exact event projection matrix (unified scene depth space) so foreground walls
  * strictly occlude behind-wall smoke/tracers at any render distance or FOV; elements beyond
- * 90% of the active far plane are radially projected onto 0.90 * depthFar with proportional
- * linear scaling so screen position and angular size stay exact while avoiding far-plane clipping.
+ * 98.5% of the active far plane are monotonically compressed into [0.985, 0.996] * depthFar with
+ * proportional linear scaling so screen position and angular size stay exact without bypassing walls.
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class BattlefieldSkylineRenderer {
@@ -47,9 +47,9 @@ public final class BattlefieldSkylineRenderer {
 
     /**
      * Map a world point into camera-relative coordinates within the live scene's depth space.
-     * Points within 90% of worldDepthFar keep exact world depth (scale=1); ultra-far points beyond
-     * 90% of worldDepthFar are radially projected onto 0.90 * worldDepthFar with exact angular scale
-     * so they stay behind all loaded terrain while remaining unclipped by the far plane.
+     * Points within 98.5% of worldDepthFar keep exact world depth (scale=1) so no rendered foreground wall
+     * can ever be bypassed; ultra-far points beyond 0.985 * worldDepthFar are monotonically compressed into
+     * [0.985, 0.996] * worldDepthFar with exact angular scaling so screen position stays exact while avoiding clipping.
      */
     public static ProjectedPoint projectIntoWorldDepth(double wx, double wy, double wz,
                                                        double camX, double camY, double camZ,
@@ -58,11 +58,14 @@ public final class BattlefieldSkylineRenderer {
         double dy = wy - camY;
         double dz = wz - camZ;
         double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        double safeFar = Math.max(32.0, worldDepthFar * 0.90);
-        if (dist <= safeFar || dist < 1e-5) {
+        double compressStart = Math.max(32.0, worldDepthFar * 0.985);
+        if (dist <= compressStart || dist < 1e-5) {
             return new ProjectedPoint((float) dx, (float) dy, (float) dz, 1.0F);
         }
-        double s = safeFar / dist;
+        double maxMapped = Math.max(compressStart + 1.0, worldDepthFar * 0.996);
+        double excess = dist - compressStart;
+        double mappedDist = compressStart + (maxMapped - compressStart) * (excess / (excess + Math.max(64.0, worldDepthFar)));
+        double s = mappedDist / dist;
         return new ProjectedPoint((float) (dx * s), (float) (dy * s), (float) (dz * s), (float) s);
     }
 
@@ -94,6 +97,7 @@ public final class BattlefieldSkylineRenderer {
         int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
         int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+        var prevShader = RenderSystem.getShader();
 
         try {
             // Preserve the exact event projection matrix (unified depth buffer space) and emit camera-relative coordinates.
@@ -203,6 +207,7 @@ public final class BattlefieldSkylineRenderer {
             RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+            if (prevShader != null) RenderSystem.setShader(() -> prevShader);
         }
     }
 
