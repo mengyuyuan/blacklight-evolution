@@ -410,10 +410,10 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         }
     }
 
-    private UUID tacticalTargetId;
+    private java.util.UUID tacticalTargetId;
     private Vec3 tacticalFlank;
     private long tacticalFlankUntil;
-    public void setTacticalFlank(UUID targetId, Vec3 waypoint, long untilTick) {
+    public void setTacticalFlank(java.util.UUID targetId, Vec3 waypoint, long untilTick) {
         this.tacticalTargetId = targetId;
         this.tacticalFlank = waypoint;
         this.tacticalFlankUntil = untilTick;
