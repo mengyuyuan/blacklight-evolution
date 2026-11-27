@@ -73,6 +73,19 @@ public final class SwarmWheelScreen extends Screen {
         return Math.floorMod(idx, count);
     }
 
+    public record LabelLayout(float labelRadius, float textScale, int maxFontWidth, float chordPx) {}
+
+    /** Pure radial label layout guaranteeing non-overlapping adjacent sector labels across GUI scales. */
+    public static LabelLayout labelLayout(float outer, int count) {
+        float labelRadius = outer * 0.72F;
+        int sectors = Math.max(3, count);
+        float chordPx = (float) (2.0 * labelRadius * Math.sin(Math.PI / sectors));
+        float textScale = outer < 76.0F ? Math.clamp(outer / 76.0F, 0.72F, 1.0F) : 1.0F;
+        float maxScreenPx = Math.max(20.0F, chordPx - 5.0F);
+        int maxFontWidth = Math.max(24, (int) Math.floor(maxScreenPx / textScale));
+        return new LabelLayout(labelRadius, textScale, maxFontWidth, chordPx);
+    }
+
     private List<Slot> activeSlots() {
         return officerPage ? OFFICER_SLOTS : SWARM_SLOTS;
     }
@@ -165,16 +178,21 @@ public final class SwarmWheelScreen extends Screen {
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
 
+        var layout = labelLayout(outer, count);
         for (int slot = 0; slot < count; slot++) {
             var entry = slots.get(slot);
             double angle = -Math.PI / 2.0 + slot * Math.PI * 2.0 / count;
-            int sx = cx + (int) (Math.cos(angle) * outer * 0.70);
-            int sy = cy + (int) (Math.sin(angle) * outer * 0.70);
+            int sx = cx + Math.round((float) Math.cos(angle) * layout.labelRadius());
+            int sy = cy + Math.round((float) Math.sin(angle) * layout.labelRadius());
             String text = Component.translatable(entry.langKey()).getString();
-            int limit = Math.max(36, (int) (outer * 0.66));
+            int limit = layout.maxFontWidth();
             String fitted = font.width(text) <= limit ? text : font.plainSubstrByWidth(text, Math.max(8, limit - font.width("…"))) + "…";
             int color = slot == selected ? 0xFFFFF8EE : 0xFFD9D0CC;
-            g.drawCenteredString(font, fitted, sx, sy - 4, color);
+            g.pose().pushPose();
+            g.pose().translate(sx, sy, 0);
+            g.pose().scale(layout.textScale(), layout.textScale(), 1.0F);
+            g.drawCenteredString(font, fitted, 0, -4, color);
+            g.pose().popPose();
             if (slot == selected) {
                 g.fill(sx - 8, sy + 7, sx + 8, sy + 9, entry.accent());
             }
@@ -212,7 +230,8 @@ public final class SwarmWheelScreen extends Screen {
         var hint = officerAvailable
                 ? Component.translatable("wheel.blacklight.rts.hint_dual", binding.getTranslatedKeyMessage())
                 : Component.translatable("wheel.blacklight.rts.hint", binding.getTranslatedKeyMessage());
-        g.drawCenteredString(font, hint, cx, cy + (int) outer + 10, 0xFFD0C7C2);
+        int hintY = Math.min(height - 32, cy + (int) outer + 8);
+        g.drawCenteredString(font, hint, cx, hintY, 0xFFD0C7C2);
         super.render(g, mouseX, mouseY, partial);
     }
 

@@ -75,7 +75,11 @@ final class CommandDesk {
         for(int i=1;i<8;i++){int at=x+w*i/8;g.vLine(at,y,y+3,0xff282b29);}
     }
     static void title(GuiGraphics g,Font f,int x,int y,int w,Component title,int tint){
+        title(g,f,x,y,w,title,tint,8);
+    }
+    static void title(GuiGraphics g,Font f,int x,int y,int w,Component title,int tint,int sideInset){
         g.fill(x,y,x+w,y+19,0xff30474a);g.fill(x,y+18,x+w,y+19,LINE);
-        fitted(g,f,title.getString(),x+8,y+5,w-16,tint);
+        int inset=Math.max(4,Math.min(sideInset,Math.max(4,(w-16)/2)));
+        fitted(g,f,title.getString(),x+inset,y+5,Math.max(3,w-inset*2),tint);
     }
 }

@@ -28,6 +28,7 @@ import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL32;
 
 /**
  * Original offline-baked City Massing LOD skyline renderer for Futian and Los Angeles.
@@ -150,9 +151,22 @@ public final class CityMassingRenderer {
                 BattlefieldVisualConfig.DH_POLICY.get());
     }
 
+    /** Pure headless-safe path selector: vanilla/Sodium uses AFTER_SKY isolated FBO; active Iris/Oculus shaderpacks render directly at AFTER_ENTITIES. */
+    public static boolean usesDirectShaderPackPath(boolean shaderPackActive) {
+        return shaderPackActive;
+    }
+
+    /** Runtime stage selector corresponding to {@link #usesDirectShaderPackPath(boolean)}. */
+    public static RenderLevelStageEvent.Stage renderStage(boolean shaderPackActive) {
+        return usesDirectShaderPackPath(shaderPackActive)
+                ? RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                : RenderLevelStageEvent.Stage.AFTER_SKY;
+    }
+
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) return;
+        boolean shaderPack = ShaderPackCompat.active();
+        if (event.getStage() != renderStage(shaderPack)) return;
         if (ShaderPackCompat.isShadowPass()) return;
         if (!isActiveNow()) {
             if (staticBuffer != null || massingTarget != null) releaseGpuResources();
@@ -215,6 +229,59 @@ public final class CityMassingRenderer {
         }
         if (staticBuffer == null || lastQuadCount == 0) return;
 
+        var cam = event.getCamera().getPosition();
+        if (shaderPack) {
+            // Active Iris/Oculus shaderpacks route custom FBO blits at AFTER_SKY out of the deferred G-buffer.
+            // Release any unused offscreen TextureTarget and render the back-to-front sorted skyline directly into
+            // the live G-buffer at AFTER_ENTITIES with GL_DEPTH_CLAMP + GL_LEQUAL + depthMask(false) so real terrain
+            // occludes proxy towers naturally while towers beyond far clamp to 1.0 over open sky with zero depth writes.
+            if (massingTarget != null) {
+                try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
+                massingTarget = null;
+                targetWidth = -1;
+                targetHeight = -1;
+            }
+            boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+            boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+            boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
+            boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+            boolean wasDepthClamp = GL11.glIsEnabled(GL32.GL_DEPTH_CLAMP);
+            int prevDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
+            int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
+            int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
+            int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
+            int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
+            var prevShader = RenderSystem.getShader();
+            float[] prevShaderColor = RenderSystem.getShaderColor().clone();
+            try {
+                Matrix4f modelView = new Matrix4f(event.getModelViewMatrix());
+                modelView.translate((float) (grid.originX() - cam.x), (float) -cam.y, (float) (grid.originZ() - cam.z));
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.enableDepthTest();
+                RenderSystem.depthMask(false);
+                RenderSystem.depthFunc(GL11.GL_LEQUAL);
+                RenderSystem.disableCull();
+                GL11.glEnable(GL32.GL_DEPTH_CLAMP);
+                RenderSystem.setShader(GameRenderer::getPositionColorShader);
+                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+                staticBuffer.bind();
+                staticBuffer.drawWithShader(modelView, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
+                VertexBuffer.unbind();
+            } finally {
+                if (wasDepthClamp) GL11.glEnable(GL32.GL_DEPTH_CLAMP); else GL11.glDisable(GL32.GL_DEPTH_CLAMP);
+                RenderSystem.depthMask(wasDepthMask);
+                RenderSystem.depthFunc(prevDepthFunc);
+                if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
+                RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);
+                if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+                if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
+                if (prevShader != null) RenderSystem.setShader(() -> prevShader);
+                RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
+            }
+            return;
+        }
+
         int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int[] prevViewport = new int[4];
@@ -223,7 +290,6 @@ public final class CityMassingRenderer {
         int fboH = prevViewport[3] > 0 ? prevViewport[3] : mc.getMainRenderTarget().height;
         if (fboW <= 0 || fboH <= 0) return;
 
-        var cam = event.getCamera().getPosition();
         Matrix4f savedProj = new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting savedSorting = RenderSystem.getVertexSorting();
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -275,6 +341,7 @@ public final class CityMassingRenderer {
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.disableCull();
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
             staticBuffer.bind();
             staticBuffer.drawWithShader(modelView, wideProj, GameRenderer.getPositionColorShader());
@@ -297,15 +364,15 @@ public final class CityMassingRenderer {
                 RenderSystem.disableCull();
                 RenderSystem.enableBlend();
                 RenderSystem.blendFuncSeparate(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                RenderSystem.setShader(GameRenderer::getPositionTexShader);
+                RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
                 RenderSystem.setShaderTexture(0, massingTarget.getColorTextureId());
 
-                BufferBuilder blit = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                blit.addVertex(-1.0F, -1.0F, 0.0F).setUv(0.0F, 0.0F);
-                blit.addVertex(1.0F, -1.0F, 0.0F).setUv(1.0F, 0.0F);
-                blit.addVertex(1.0F, 1.0F, 0.0F).setUv(1.0F, 1.0F);
-                blit.addVertex(-1.0F, 1.0F, 0.0F).setUv(0.0F, 1.0F);
+                BufferBuilder blit = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+                blit.addVertex(-1.0F, -1.0F, 0.0F).setUv(0.0F, 0.0F).setColor(255, 255, 255, 255);
+                blit.addVertex(1.0F, -1.0F, 0.0F).setUv(1.0F, 0.0F).setColor(255, 255, 255, 255);
+                blit.addVertex(1.0F, 1.0F, 0.0F).setUv(1.0F, 1.0F).setColor(255, 255, 255, 255);
+                blit.addVertex(-1.0F, 1.0F, 0.0F).setUv(0.0F, 1.0F).setColor(255, 255, 255, 255);
                 MeshData quadMesh = blit.build();
                 if (quadMesh != null) {
                     BufferUploader.drawWithShader(quadMesh);
@@ -357,100 +424,127 @@ public final class CityMassingRenderer {
         BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         int quads = 0;
         int cell = grid.cellSize();
+        int gridW = grid.gridW();
 
+        // Collect surviving cells and sort strictly back-to-front by horizontal distance squared from (playerX, playerZ)
+        // so both translucent vanilla blending and depthMask(false) shaderpack rendering layer far towers behind near towers.
+        long[] visibleKeys = new long[grid.count()];
+        int visibleCount = 0;
         for (int gz = 0; gz < grid.gridD(); gz++) {
             int wz = grid.worldZ(gz);
             double dz = (wz + cell * 0.5) - playerZ;
-            for (int gx = 0; gx < grid.gridW(); gx++) {
-                int idx = gz * grid.gridW() + gx;
-                int hOff = grid.heightOffset(idx);
-                if (hOff <= 2) continue;
-
+            for (int gx = 0; gx < gridW; gx++) {
+                int idx = gz * gridW + gx;
+                if (grid.heightOffset(idx) <= 2) continue;
                 int wx = grid.worldX(gx);
                 double dx = (wx + cell * 0.5) - playerX;
                 double d2 = dx * dx + dz * dz;
                 if (d2 > maxBlockDistSq) continue;
-
                 // Strictly mask out real loaded chunks so massing never overlaps or Z-fights real blocks.
                 if (level.getChunkSource().hasChunk(wx >> 4, wz >> 4)) continue;
+                long distKey = Math.min(0x7FFFFFFFL, Math.round(d2));
+                visibleKeys[visibleCount++] = (distKey << 32) | (idx & 0xFFFFFFFFL);
+            }
+        }
+        java.util.Arrays.sort(visibleKeys, 0, visibleCount);
 
-                float dist = (float) Math.sqrt(d2);
-                float nearFade = Mth.clamp((dist - (minBlockDist - 12.0F)) / 42.0F, 0.0F, 1.0F);
-                float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
-                float alpha = nearFade * farFade * 0.94F;
-                if (alpha <= 0.04F) continue;
+        for (int k = visibleCount - 1; k >= 0; k--) {
+            int idx = (int) visibleKeys[k];
+            int gz = idx / gridW;
+            int gx = idx - gz * gridW;
+            int hOff = grid.heightOffset(idx);
+            int wx = grid.worldX(gx);
+            int wz = grid.worldZ(gz);
+            double dx = (wx + cell * 0.5) - playerX;
+            double dz = (wz + cell * 0.5) - playerZ;
+            double d2 = dx * dx + dz * dz;
 
-                int districtId = grid.districtId(idx);
-                int dState = skyline == null ? TheaterSkylinePayload.DISTRICT_GREEN : skyline.districtState(districtId);
-                boolean darkZone = dState == TheaterSkylinePayload.DISTRICT_BLACKOUT
-                        || dState == TheaterSkylinePayload.DISTRICT_RED
-                        || dState == TheaterSkylinePayload.DISTRICT_CONTESTED;
+            float dist = (float) Math.sqrt(d2);
+            float nearFade = Mth.clamp((dist - (minBlockDist - 12.0F)) / 42.0F, 0.0F, 1.0F);
+            float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
+            float alpha = nearFade * farFade * 0.94F;
+            if (alpha <= 0.04F) continue;
 
-                float baseShade = grid.shade(idx) / 255.0F;
-                float lightScale = night ? (darkZone ? 0.18F : 0.34F) : (darkZone ? 0.64F : 0.94F);
-                float r = baseShade * lightScale;
-                float g = baseShade * lightScale * (grid.isNaval(idx) ? 1.02F : 1.00F);
-                float b = baseShade * lightScale * (grid.isNaval(idx) ? 1.08F : 1.05F);
+            int districtId = grid.districtId(idx);
+            int dState = skyline == null ? TheaterSkylinePayload.DISTRICT_GREEN : skyline.districtState(districtId);
+            boolean darkZone = dState == TheaterSkylinePayload.DISTRICT_BLACKOUT
+                    || dState == TheaterSkylinePayload.DISTRICT_RED
+                    || dState == TheaterSkylinePayload.DISTRICT_CONTESTED;
 
-                if (dState == TheaterSkylinePayload.DISTRICT_RED) {
-                    r = Math.min(1.0F, r + 0.09F);
-                    g *= 0.78F;
-                    b *= 0.78F;
-                }
+            float baseShade = grid.shade(idx) / 255.0F;
+            float lightScale = night ? (darkZone ? 0.18F : 0.34F) : (darkZone ? 0.64F : 0.94F);
+            float r = baseShade * lightScale;
+            float g = baseShade * lightScale * (grid.isNaval(idx) ? 1.02F : 1.00F);
+            float b = baseShade * lightScale * (grid.isNaval(idx) ? 1.08F : 1.05F);
 
-                float fogMix = Mth.clamp((dist - minBlockDist * 0.85F) / Math.max(140.0F, maxDist * 0.78F), 0.18F, 0.82F);
-                r = Mth.lerp(fogMix, r, fogR);
-                g = Mth.lerp(fogMix, g, fogG);
-                b = Mth.lerp(fogMix, b, fogB);
+            if (dState == TheaterSkylinePayload.DISTRICT_RED) {
+                r = Math.min(1.0F, r + 0.09F);
+                g *= 0.78F;
+                b *= 0.78F;
+            }
 
-                float y0 = grid.baseY() + yShift - 1.0F;
-                float y1 = grid.baseY() + yShift + hOff;
-                // Store vertices in grid-local coordinates (0..width/depth) to keep full float32 precision at high world coordinates.
-                float x0 = gx * cell, x1 = x0 + cell;
-                float z0 = gz * cell, z1 = z0 + cell;
+            float fogMix = Mth.clamp((dist - minBlockDist * 0.85F) / Math.max(140.0F, maxDist * 0.78F), 0.18F, 0.82F);
+            r = Mth.lerp(fogMix, r, fogR);
+            g = Mth.lerp(fogMix, g, fogG);
+            b = Mth.lerp(fogMix, b, fogB);
 
-                int topCol = argb(alpha, Math.min(1.0F, r * 1.12F), Math.min(1.0F, g * 1.12F), Math.min(1.0F, b * 1.12F));
-                int sideX = argb(alpha, r * 0.92F, g * 0.92F, b * 0.95F);
-                int sideZ = argb(alpha, r * 0.82F, g * 0.84F, b * 0.88F);
+            float y0 = grid.baseY() + yShift - 1.0F;
+            float y1 = grid.baseY() + yShift + hOff;
+            // Store vertices in grid-local coordinates (0..width/depth) to keep full float32 precision at high world coordinates.
+            float x0 = gx * cell, x1 = x0 + cell;
+            float z0 = gz * cell, z1 = z0 + cell;
 
-                // Top face + 4 crisp facade walls
-                quad(builder, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, topCol);
+            int topCol = argb(alpha, Math.min(1.0F, r * 1.12F), Math.min(1.0F, g * 1.12F), Math.min(1.0F, b * 1.12F));
+            int sideX = argb(alpha, r * 0.92F, g * 0.92F, b * 0.95F);
+            int sideZ = argb(alpha, r * 0.82F, g * 0.84F, b * 0.88F);
+
+            // Emit far facade faces before near facade faces, followed by top roof & lights.
+            if (dz >= 0.0) {
+                quad(builder, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, sideZ);
+                quad(builder, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, sideZ);
+            } else {
                 quad(builder, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, sideZ);
                 quad(builder, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, sideZ);
+            }
+            if (dx >= 0.0) {
+                quad(builder, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, sideX);
+                quad(builder, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, sideX);
+            } else {
                 quad(builder, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, sideX);
                 quad(builder, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, sideX);
-                quads += 5;
+            }
+            quad(builder, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, topCol);
+            quads += 5;
 
-                // Living War Skyline procedural night lights / blackout fires / aviation beacons
-                if (livingLights) {
-                    int hash = (gx * 73856093) ^ (gz * 19349663);
-                    if (night && !darkZone && grid.hasCommercialLights(idx) && hOff >= 24 && (hash & 3) != 0) {
-                        boolean warm = (hash & 4) == 0;
-                        int winCol = argb(alpha * (1.0F - fogMix * 0.55F),
-                                warm ? 0.98F : 0.62F, warm ? 0.82F : 0.88F, warm ? 0.48F : 0.98F);
-                        float bandY = y0 + hOff * (0.45F + ((hash >>> 3) & 3) * 0.11F);
-                        float bandH = Math.min(3.0F, hOff * 0.08F);
-                        quad(builder, x0 - 0.05F, bandY, z0 - 0.05F, x1 + 0.05F, bandY, z0 - 0.05F,
-                                x1 + 0.05F, bandY + bandH, z0 - 0.05F, x0 - 0.05F, bandY + bandH, z0 - 0.05F, winCol);
-                        quad(builder, x1 + 0.05F, bandY, z1 + 0.05F, x0 - 0.05F, bandY, z1 + 0.05F,
-                                x0 - 0.05F, bandY + bandH, z1 + 0.05F, x1 + 0.05F, bandY + bandH, z1 + 0.05F, winCol);
-                        quads += 2;
-                    } else if (darkZone && hOff >= 18 && (hash & 7) == 0) {
-                        // Fire floors or crimson biomass glow inside blackout / red districts
-                        boolean bio = dState == TheaterSkylinePayload.DISTRICT_RED;
-                        int fireCol = argb(alpha * 0.90F, bio ? 0.92F : 1.0F, bio ? 0.18F : 0.46F, bio ? 0.22F : 0.10F);
-                        float fy = y0 + hOff * 0.62F;
-                        quad(builder, x0 - 0.08F, fy, z0 - 0.08F, x1 + 0.08F, fy, z0 - 0.08F,
-                                x1 + 0.08F, fy + 3.2F, z0 - 0.08F, x0 - 0.08F, fy + 3.2F, z0 - 0.08F, fireCol);
-                        quads++;
-                    }
-                    if (night && grid.hasBeacon(idx) && (gx & 3) == 0 && (gz & 3) == 0 && (!darkZone || grid.isNaval(idx))) {
-                        int beaconCol = argb(alpha, 1.0F, 0.18F, 0.16F);
-                        float cx = (x0 + x1) * 0.5F, cz = (z0 + z1) * 0.5F;
-                        quad(builder, cx - 0.9F, y1 + 0.6F, cz, cx + 0.9F, y1 + 0.6F, cz,
-                                cx + 0.9F, y1 + 2.4F, cz, cx - 0.9F, y1 + 2.4F, cz, beaconCol);
-                        quads++;
-                    }
+            // Living War Skyline procedural night lights / blackout fires / aviation beacons
+            if (livingLights) {
+                int hash = (gx * 73856093) ^ (gz * 19349663);
+                if (night && !darkZone && grid.hasCommercialLights(idx) && hOff >= 24 && (hash & 3) != 0) {
+                    boolean warm = (hash & 4) == 0;
+                    int winCol = argb(alpha * (1.0F - fogMix * 0.55F),
+                            warm ? 0.98F : 0.62F, warm ? 0.82F : 0.88F, warm ? 0.48F : 0.98F);
+                    float bandY = y0 + hOff * (0.45F + ((hash >>> 3) & 3) * 0.11F);
+                    float bandH = Math.min(3.0F, hOff * 0.08F);
+                    quad(builder, x0 - 0.05F, bandY, z0 - 0.05F, x1 + 0.05F, bandY, z0 - 0.05F,
+                            x1 + 0.05F, bandY + bandH, z0 - 0.05F, x0 - 0.05F, bandY + bandH, z0 - 0.05F, winCol);
+                    quad(builder, x1 + 0.05F, bandY, z1 + 0.05F, x0 - 0.05F, bandY, z1 + 0.05F,
+                            x0 - 0.05F, bandY + bandH, z1 + 0.05F, x1 + 0.05F, bandY + bandH, z1 + 0.05F, winCol);
+                    quads += 2;
+                } else if (darkZone && hOff >= 18 && (hash & 7) == 0) {
+                    // Fire floors or crimson biomass glow inside blackout / red districts
+                    boolean bio = dState == TheaterSkylinePayload.DISTRICT_RED;
+                    int fireCol = argb(alpha * 0.90F, bio ? 0.92F : 1.0F, bio ? 0.18F : 0.46F, bio ? 0.22F : 0.10F);
+                    float fy = y0 + hOff * 0.62F;
+                    quad(builder, x0 - 0.08F, fy, z0 - 0.08F, x1 + 0.08F, fy, z0 - 0.08F,
+                            x1 + 0.08F, fy + 3.2F, z0 - 0.08F, x0 - 0.08F, fy + 3.2F, z0 - 0.08F, fireCol);
+                    quads++;
+                }
+                if (night && grid.hasBeacon(idx) && (gx & 3) == 0 && (gz & 3) == 0 && (!darkZone || grid.isNaval(idx))) {
+                    int beaconCol = argb(alpha, 1.0F, 0.18F, 0.16F);
+                    float cx = (x0 + x1) * 0.5F, cz = (z0 + z1) * 0.5F;
+                    quad(builder, cx - 0.9F, y1 + 0.6F, cz, cx + 0.9F, y1 + 0.6F, cz,
+                            cx + 0.9F, y1 + 2.4F, cz, cx - 0.9F, y1 + 2.4F, cz, beaconCol);
+                    quads++;
                 }
             }
         }

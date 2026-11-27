@@ -23,6 +23,18 @@ class SwarmPhase1ControlTest {
         // 3 o'clock on 4-slot wheel => slot 1; 9 o'clock => slot 3
         assertEquals(1, SwarmWheelScreen.sector(80, 0, 40F, 130F, 4));
         assertEquals(3, SwarmWheelScreen.sector(-80, 0, 40F, 130F, 4));
+
+        // R5: Radial label layout guarantees adjacent sector labels never touch across compact (320x180) and desktop (640x360) viewports
+        for (float outer : new float[]{57.6F, 72.0F, 115.2F, 126.0F}) {
+            for (int count : new int[]{SwarmWheelScreen.SWARM_SLOTS.size(), SwarmWheelScreen.OFFICER_SLOTS.size()}) {
+                var layout = SwarmWheelScreen.labelLayout(outer, count);
+                float maxRenderedWidth = layout.maxFontWidth() * layout.textScale();
+                assertTrue(maxRenderedWidth <= layout.chordPx() - 4.5F,
+                        "Rendered label width " + maxRenderedWidth + " must leave >=4.5px gap inside chord " + layout.chordPx()
+                                + " (outer=" + outer + ", count=" + count + ")");
+                assertTrue(layout.textScale() >= 0.72F && layout.textScale() <= 1.0F);
+            }
+        }
     }
 
     @Test

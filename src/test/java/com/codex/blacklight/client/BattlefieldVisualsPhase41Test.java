@@ -109,6 +109,10 @@ class BattlefieldVisualsPhase41Test {
     @Test
     void p1_09_shadowPassProbeIsSafeAndRenderTargetStartsReleased() {
         assertFalse(ShaderPackCompat.isShadowPass());
+        assertFalse(CityMassingRenderer.usesDirectShaderPackPath(false),
+                "Vanilla/Sodium without active shaderpack must keep AFTER_SKY isolated TextureTarget path");
+        assertTrue(CityMassingRenderer.usesDirectShaderPackPath(true),
+                "Active Iris/Oculus shaderpack must route to direct AFTER_ENTITIES G-buffer path");
         CityMassingRenderer.releaseGpuResources();
         assertFalse(CityMassingRenderer.hasAllocatedBuffer());
         assertFalse(CityMassingRenderer.hasAllocatedRenderTarget());

@@ -113,6 +113,7 @@ public final class BattlefieldSkylineRenderer {
         int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
         int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         var prevShader = RenderSystem.getShader();
+        float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
         try {
             // Preserve the exact event projection matrix + hardware GL_DEPTH_CLAMP + GL_LEQUAL so far-beyond plumes stay unclipped
@@ -125,6 +126,7 @@ public final class BattlefieldSkylineRenderer {
             RenderSystem.disableCull();
             GL11.glEnable(GL32.GL_DEPTH_CLAMP);
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
             var buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             int emitted = 0;
@@ -266,6 +268,7 @@ public final class BattlefieldSkylineRenderer {
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (prevShader != null) RenderSystem.setShader(() -> prevShader);
+            RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         }
     }
 

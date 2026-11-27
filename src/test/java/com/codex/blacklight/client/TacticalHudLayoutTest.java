@@ -181,4 +181,31 @@ final class TacticalHudLayoutTest {
         assertNotEquals(SwarmFieldOverlay.delegationRingColor(true, false), SwarmFieldOverlay.delegationRingColor(false, false));
         assertNotEquals(SwarmFieldOverlay.delegationRingColor(false, true), SwarmFieldOverlay.delegationRingColor(false, false));
     }
+
+    @Test
+    void r5_operationsMapBottomBarAndNavTitleNeverOverlapAcrossScales() {
+        // 1280x720 @ guiScale=4 -> 320x180 -> width=312, inner=292, sidebar=116, split=168
+        var compactMuster = SwarmReservePanel.cityBottomBarLayout(168, true, true);
+        assertEquals(23, compactMuster.titleInset(), "Nav arrows (< / >) require 23px side inset so title clears 20px buttons");
+        assertTrue(compactMuster.fitW() >= 66 && compactMuster.musterX() >= compactMuster.fitW() + 3);
+        assertTrue(compactMuster.musterX() + compactMuster.musterW() <= 168, "Pick composition stays inside map split");
+        assertTrue(compactMuster.statusX() >= compactMuster.musterX() + compactMuster.musterW() + 6,
+                "Bottom status text must start strictly right of Pick composition");
+        assertTrue(compactMuster.statusRoom() < 28, "Compact 320x180 suppresses overlapping footer text instead of colliding");
+
+        // Compact 320x180 without muster_custom (e.g. Army Desk SERVICES/WINGS): footer text fits cleanly right of Fit all
+        var compactNoMuster = SwarmReservePanel.cityBottomBarLayout(168, false, true);
+        assertTrue(compactNoMuster.statusX() >= compactNoMuster.fitW() + 6);
+        assertTrue(compactNoMuster.statusRoom() >= 90, "Footer text has clean room when Pick composition is absent");
+
+        // Standard 1280x720 @ guiScale=2 -> 640x360 -> width=632, inner=612, sidebar=206, split=398
+        var desktop = SwarmReservePanel.cityBottomBarLayout(398, true, true);
+        assertTrue(desktop.statusX() >= desktop.musterX() + desktop.musterW() + 6,
+                "Desktop footer text starts cleanly right of Pick composition");
+        assertTrue(desktop.statusRoom() >= 150, "Desktop keeps ample footer status room: " + desktop.statusRoom());
+
+        // Atlas page (no nav arrows) keeps compact 8px title inset
+        var atlas = SwarmReservePanel.cityBottomBarLayout(398, false, false);
+        assertEquals(8, atlas.titleInset());
+    }
 }

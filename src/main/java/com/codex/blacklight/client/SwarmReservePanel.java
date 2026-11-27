@@ -382,6 +382,23 @@ final class SwarmReservePanel {
 
     static int armySidebarWidth(int inner) { return Math.clamp(inner * 28 / 100, 115, 198); }
 
+    static int fitButtonWidth(int split) { return Math.min(96, Math.max(66, split / 3)); }
+
+    static int musterButtonWidth(int split, int fitBtnW) { return Math.max(0, Math.min(split - fitBtnW - 3, 108)); }
+
+    record BottomBarLayout(int fitW, int musterX, int musterW, int statusX, int statusRoom, int titleInset) {}
+
+    static BottomBarLayout cityBottomBarLayout(int split, boolean musterVisible, boolean hasNavArrows) {
+        int fitW = fitButtonWidth(split);
+        int musterX = fitW + 3;
+        int musterW = musterVisible ? musterButtonWidth(split, fitW) : 0;
+        int buttonsEnd = musterVisible && musterW > 0 ? musterX + musterW : fitW;
+        int statusX = buttonsEnd + 6;
+        int statusRoom = Math.max(0, split - statusX);
+        int titleInset = hasNavArrows ? 23 : 8;
+        return new BottomBarLayout(fitW, musterX, musterW, statusX, statusRoom, titleInset);
+    }
+
     static double armyViewportShare(int screenWidth) {
         int panelW = Math.min(780, screenWidth - 8);
         int inner = Math.max(1, panelW - 20);
@@ -424,7 +441,7 @@ final class SwarmReservePanel {
             if(desk==Desk.HIVE)place("minds",tabWidth,28,tabWidth-2,true);
             if(sheet==Sheet.HQ)formation.bind(post());
             controls.get("city_fit").setMessage(sheet==Sheet.WINGS?CommandDesk.txt("back_group"):label(sheet==Sheet.HQ?"home_unit":atlasPage()?"atlas_back":"city_fit"));
-            int fitBtnW=Math.min(96,Math.max(80,split/2));
+            int fitBtnW=fitButtonWidth(split);
             place("city_fit",0,height-25,fitBtnW,state!=null);
             if(desk!=Desk.HIVE){
                 boolean atlas=desk!=Desk.ARMY;
@@ -498,7 +515,7 @@ final class SwarmReservePanel {
                            if(post.grade()>0||!key.equals("hq_auto"))place(key,side+i%2*half,height-62+i/2*19,half-1,pending==null);i++;
                      }
                         if(!post.crisis()&&post.grade()>0)place("hq_works",side,height-24,sidebar,pending==null);
-                      if(formation.editable()){int slot=Math.min(96,Math.max(80,split/2))+3;place("refit",slot,height-25,Math.min(96,split-69-slot),pending==null);}
+                      if(formation.editable()){int slot=fitButtonWidth(split)+3;place("refit",slot,height-25,Math.min(96,split-69-slot),pending==null);}
                       controls.get("muster_roll").setMessage(CommandDesk.txt(formation.peoplePage()?"roll_back":"roll_open"));place("muster_roll",split-67,height-25,67,true);
                      detailBottom=height-81;
                 }return;
@@ -541,8 +558,9 @@ final class SwarmReservePanel {
                      && cityMap.board().forces().stream().noneMatch(f->f.guarding()&&f.to().equals(state.horde().hatch())));
             place("city_scout",side,height-65,half-1,send);
              place("city_march",side+half,height-65,sidebar-half,send);
-              int fitWidth=Math.min(96,Math.max(80,split/2));
-              place("muster_custom",fitWidth+3,height-25,Math.min(split-fitWidth-3,108),send);
+              int fitWidth=fitButtonWidth(split);
+              int musterW=musterButtonWidth(split,fitWidth);
+              if(musterW>0)place("muster_custom",fitWidth+3,height-25,musterW,send);
             detailBottom=height-109;
             }
             place("horde_recall",side,height-45,sidebar,pending==null && recallId()!=null);
@@ -645,11 +663,14 @@ final class SwarmReservePanel {
             }
             var m=cityMap.selected();
             var title=m==null?label("city_no_sites"):m.occupied()?label("city_occupied",CityOperationsMap.name(m.kind())):CityOperationsMap.name(m.kind());
-            CommandDesk.title(g,font,right,top+51,sidebar,sheet==Sheet.WINGS?joint.title(view.theater()):atlasPage()?atlasCanvas.title():title,branch!=null?branch.accent:m==null?CommandDesk.INK:CityOperationsMap.color(m.kind()));
+            boolean hasNavArrows=controls.get("city_previous")!=null&&controls.get("city_previous").visible;
+            boolean musterVisible=controls.get("muster_custom")!=null&&controls.get("muster_custom").visible;
+            var bar=cityBottomBarLayout(inner-sidebar-8,musterVisible,hasNavArrows);
+            CommandDesk.title(g,font,right,top+51,sidebar,sheet==Sheet.WINGS?joint.title(view.theater()):atlasPage()?atlasCanvas.title():title,branch!=null?branch.accent:m==null?CommandDesk.INK:CityOperationsMap.color(m.kind()),bar.titleInset());
             drawSheet(g,font,right,m,view,h);
-               if(sheet==Sheet.WINGS)CommandDesk.clipped(g,font,CommandDesk.txt("asset_help").getString(),x+84,top+height-20,inner-sidebar-90,0xffb9c2b8);
-               else if(sheet!=Sheet.SOCIETY&&sheet!=Sheet.HQ&&sheet!=Sheet.ATLAS)line(g,font,atlasPage()?CommandDesk.txt("atlas_help"):
-                    label("city_fronts",view.routes().size(),view.forces().size()),x+84,top+height-20,inner-sidebar-90,0xffb9c2b8);
+               if(sheet==Sheet.WINGS&&bar.statusRoom()>=28)CommandDesk.clipped(g,font,CommandDesk.txt("asset_help").getString(),x+bar.statusX(),top+height-20,bar.statusRoom(),0xffb9c2b8);
+               else if(sheet!=Sheet.SOCIETY&&sheet!=Sheet.HQ&&sheet!=Sheet.ATLAS&&bar.statusRoom()>=28)line(g,font,atlasPage()?CommandDesk.txt("atlas_help"):
+                    label("city_fronts",view.routes().size(),view.forces().size()),x+bar.statusX(),top+height-20,bar.statusRoom(),0xffb9c2b8);
               if(sheet==Sheet.HQ&&post()!=null&&post().grade()>=0){int yy=top+height-78;
                   g.fill(right,yy,right+sidebar,yy+14,0xffe8b45a);
                   CommandDesk.clipped(g,font,CommandDesk.txt("scope",formation.commandScope()).getString(),right+4,yy+3,sidebar-8,0xff25382f);

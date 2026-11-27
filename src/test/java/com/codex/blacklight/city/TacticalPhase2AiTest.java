@@ -161,6 +161,35 @@ class TacticalPhase2AiTest {
                 "Regular Army depot must remain untouched when R2 Blackwatch returning convoy returns ammo");
         assertEquals(bwBefore + 330, bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()],
                 "Blackwatch depot must receive exact 330 rounds back from R2 returning convoy");
+
+        // R5 P1-01 hardening (ConvoyManagement pause/retire/depot-move on outbound R2 mixed route):
+        // Calling sendHome (or latchAmmoTheaterIfNeeded before clearing target) must latch Blackwatch before target=null!
+        var pauseLine = new DistrictCampaign(r2Depot, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                java.util.UUID.randomUUID(), r2Depot);
+        var pauseRegPost = new DistrictCampaign.Post(java.util.UUID.randomUUID(), r2RegPos, false);
+        var pauseBwPost = new DistrictCampaign.Post(java.util.UUID.randomUUID(), r2BwPos, true);
+        pauseLine.posts.add(pauseRegPost);
+        pauseLine.posts.add(pauseBwPost);
+        pauseLine.target = pauseBwPost.id; // Outbound to Blackwatch post on mixed route (0 deliveries so far!)
+        pauseLine.returning = false;
+        pauseLine.ammoCargo = 210;
+        pauseLine.ammoSourceTheater = -1; // Pre-R3 legacy outbound convoy without ammoSourceTheater
+        var cleanData = new MilitaryCampaignData();
+        var cleanReg = new TheaterArmy(false);
+        var cleanBw = new TheaterArmy(true);
+        cleanData.theaters.put(false, cleanReg);
+        cleanData.theaters.put(true, cleanBw);
+        int cleanRegBefore = cleanReg.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+        int cleanBwBefore = cleanBw.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+        ConvoyManagement.sendHome(null, cleanData, pauseLine);
+        assertNull(pauseLine.target, "sendHome clears target");
+        assertTrue(pauseLine.returning, "sendHome switches convoy to returning");
+        assertEquals(1, pauseLine.ammoSourceTheater, "sendHome must latch Blackwatch source theater BEFORE clearing target");
+        DistrictOperations.returnConvoyAmmo(cleanData, pauseLine, null);
+        assertEquals(cleanRegBefore, cleanReg.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()],
+                "Regular Army depot must stay untouched after mid-trip pause/retire");
+        assertEquals(cleanBwBefore + 210, cleanBw.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()],
+                "Blackwatch depot must receive exact 210 rounds back after mid-trip pause/retire");
     }
 
     @Test

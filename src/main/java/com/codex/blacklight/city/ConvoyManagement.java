@@ -39,7 +39,7 @@ final class ConvoyManagement {
         switch(action){
             case ROUTE_PAUSE -> {
                 if(c.paused||c.retiring||c.movingTo!=null)return 0;
-                c.paused=true;sendHome(l,c);
+                c.paused=true;sendHome(l,d,c);
                 d.report(Event.SERVICE_PAUSED,c.position,c.depot,c.cargo,l.getGameTime());
             }
             case ROUTE_RESUME -> {
@@ -48,26 +48,19 @@ final class ConvoyManagement {
             }
             case ROUTE_RETIRE -> {
                 if(c.retiring||c.movingTo!=null)return 0;
-                c.retiring=c.paused=true;sendHome(l,c);
+                c.retiring=c.paused=true;sendHome(l,d,c);
             }
             case ROUTE_REMOVE_POST -> {
                 var post=c.post(id);
                 if(c.retiring||c.movingTo!=null)return 0;
-                if(!c.civilianSupply&&c.ammoCargo>0&&c.ammoSourceTheater<0){
-                    CompoundTag liveHold=l.getEntity(c.truck) instanceof MilitaryVehicle tv?tv.getPersistentData():null;
-                    int latched=DistrictOperations.resolveAmmoSourceTheater(d,c,liveHold);
-                    if(latched>=0){
-                        c.ammoSourceTheater=latched;
-                        if(liveHold!=null)liveHold.putInt(DistrictOperations.AMMO_THEATER,latched);
-                    }
-                }
+                latchAmmoTheaterIfNeeded(l,d,c);
                 post.pendingSiegeDrain=0;
                 TheaterCommand.release(d,post);c.posts.remove(post);
                 if(id.equals(c.donor)||id.equals(c.recipient))c.relief=null;
                 if(id.equals(c.requestedPost))c.requestedPost=null;
                 if(id.equals(c.target)){
                     var next=c.dispatchChoice(d);
-                    if(next==null||c.paused)sendHome(l,c);
+                    if(next==null||c.paused)sendHome(l,d,c);
                     else {c.target=next.id;c.returning=false;VehicleFleetSystem.setMission(l,c.fleet,"MOVE",DistrictOperations.dock(next.box));}
                 }
                 d.report(Event.STOP_REMOVED,post.box,c.goal()==null?c.depot:c.goal(),c.cargo,l.getGameTime());
@@ -82,6 +75,16 @@ final class ConvoyManagement {
         }
         d.setDirty();return 1;
     }
+    static void latchAmmoTheaterIfNeeded(ServerLevel l,MilitaryCampaignData d,DistrictCampaign c){
+        if(c==null||c.civilianSupply||c.ammoCargo<=0||c.ammoSourceTheater>=0)return;
+        CompoundTag liveHold=l!=null&&c.truck!=null&&l.getEntity(c.truck) instanceof MilitaryVehicle tv
+                ?tv.getPersistentData():null;
+        int latched=DistrictOperations.resolveAmmoSourceTheater(d,c,liveHold);
+        if(latched>=0){
+            c.ammoSourceTheater=latched;
+            if(liveHold!=null)liveHold.putInt(DistrictOperations.AMMO_THEATER,latched);
+        }
+    }
     static boolean finishSurvey(ServerPlayer p,BlockPos to){
         var tag=p.getPersistentData().getCompound(MOVE);
         if(!tag.hasUUID("line"))return false;
@@ -94,13 +97,18 @@ final class ConvoyManagement {
                 ||c.posts.stream().anyMatch(s->s.box.distSqr(to)>512*512)){
             p.sendSystemMessage(net.minecraft.network.chat.Component.translatable("screen.blacklight.swarm.reserve.move_refused"));return true;
         }
+        latchAmmoTheaterIfNeeded(l,d,c);
         c.movingTo=to.immutable();c.target=null;c.returning=c.cargo==0;
         VehicleFleetSystem.setMission(l,c.fleet,"MOVE",DistrictOperations.dock(c.goal()));c.transit=Transit.MOVING_DEPOT;
         d.setDirty();p.sendSystemMessage(net.minecraft.network.chat.Component.translatable("screen.blacklight.swarm.reserve.move_started"));return true;
     }
     static void sendHome(ServerLevel l,DistrictCampaign c){
+        sendHome(l,l==null?null:MilitaryCampaignData.get(l),c);
+    }
+    static void sendHome(ServerLevel l,MilitaryCampaignData d,DistrictCampaign c){
+        if(d!=null)latchAmmoTheaterIfNeeded(l,d,c);
         c.target=null;c.returning=true;c.transit=Transit.RETURNING;
-        if(!c.destroyed)VehicleFleetSystem.setMission(l,c.fleet,"MOVE",DistrictOperations.dock(c.depot));
+        if(!c.destroyed&&l!=null)VehicleFleetSystem.setMission(l,c.fleet,"MOVE",DistrictOperations.dock(c.depot));
     }
     static boolean docked(DistrictCampaign c,BlockPos box){return c.position.distSqr(DistrictOperations.dock(box))<=12&&c.position.distSqr(box)<=64;}
     static void migrate(ServerLevel l,MilitaryCampaignData d,DistrictCampaign c,MilitaryVehicle truck,Container old){
