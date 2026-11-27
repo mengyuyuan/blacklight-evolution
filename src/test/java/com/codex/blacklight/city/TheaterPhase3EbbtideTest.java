@@ -290,20 +290,62 @@ class TheaterPhase3EbbtideTest {
         int hullsAfter = reloaded.depot.vehicles() + reloaded.fronts.values().stream().mapToInt(f -> f.arms.vehicles()).sum();
         assertEquals(hullsBefore, hullsAfter, "Equipment serial/hull ledger must round-trip without loss");
 
-        // Legacy 6829da30 FULL Tier 3 save (reinforcedTotal = 86,530 stuffed into base pools, fallen = 250, NO escalatedPools tag)
+        // Legacy 6829da30 INCREMENTAL-PULSE Tier 3 save (21 x 4096 + 514 = 86,530 stuffed into 28 base pools unevenly:
+        // pools 0..7 got +3106, pools 8..9 got +3085, pools 10..27 got +3084, NO escalatedPools tag!)
+        // Case A: 0 casualties incremental pulses -> EVERY base pool stays exact layout.size(3,b) (NO 527 overflow, NO 506 robbery!) and #197 has ready=2!
+        var legacyCleanBase = new TheaterArmy(false);
+        var legacyCleanTag = legacyCleanBase.save();
+        int[] cleanRes = legacyCleanTag.getIntArray("reserve");
+        int legacyExtra = TheaterEscalationSystem.targetAuthorized(false, 3) - FutianForce.TOTAL; // 86,530
+        assertEquals(86_530, legacyExtra);
+        int remToPulse = legacyExtra;
+        while (remToPulse > 0) {
+            int pulse = Math.min(4096, remToPulse);
+            int share = pulse / FutianForce.POOLS;
+            int r = pulse % FutianForce.POOLS;
+            for (int i = 0; i < FutianForce.POOLS; i++) cleanRes[i] += share + (i < r ? 1 : 0);
+            remToPulse -= pulse;
+        }
+        assertEquals(legacyCleanBase.layout.size(3, 0) + 3106, cleanRes[0], "Incremental 6829da30 pulses skew pools 0..7 to +3106");
+        assertEquals(legacyCleanBase.layout.size(3, 10) + 3084, cleanRes[10], "Incremental 6829da30 pulses skew pools 10..27 to +3084");
+        legacyCleanTag.putIntArray("reserve", cleanRes);
+        legacyCleanTag.putInt("escalationTier", 3);
+        legacyCleanTag.putInt("reinforcedTotal", legacyExtra);
+        assertFalse(legacyCleanTag.contains("escalatedPools"));
+
+        var loadedClean6829 = TheaterArmy.load(legacyCleanTag);
+        assertEquals(102_400, loadedClean6829.totalAuthorized());
+        assertEquals(102_400, loadedClean6829.living() + loadedClean6829.fallen);
+        assertEquals(FutianForce.POOLS + 170, loadedClean6829.packages.length);
+        for (int p = 0; p < loadedClean6829.packages.length; p++) {
+            assertEquals(loadedClean6829.poolCapacity(p), loadedClean6829.reserve[p],
+                    "Clean 6829da30 incremental-pulse migration must match exact poolCapacity at pool #" + p);
+        }
+        assertEquals(2, loadedClean6829.reserve[loadedClean6829.packages.length - 1],
+                "Clean 6829da30 incremental-pulse partial battalion #197 must have exact 2 ready troops");
+        assertTrue(loadedClean6829.idleKit(10), "Base pool #10 must keep full organic strength and idleKit=true");
+
+        // Case B: Legacy 6829da30 INCREMENTAL-PULSE Tier 3 save WITH active mobilized front (4000), dead former officer in seats, + 250 casualties!
         var legacyBase = new TheaterArmy(false);
         var legacyFrontId = java.util.UUID.randomUUID();
         var legacyFront = legacyBase.registerLeaf(legacyFrontId, 0);
+        var fallenOfficerId = java.util.UUID.randomUUID();
+        assertTrue(legacyBase.appoint(64 * 12, TheaterArmy.Grade.BATTALION, fallenOfficerId));
+        legacyBase.lostOfficer(fallenOfficerId); // leaves stale key in seats while removing from officers -> must NOT rob pool #12!
         assertEquals(4000, legacyBase.mobilize(legacyFront, TheaterArmy.Grade.CORPS, 4000));
-        assertEquals(250, legacyBase.casualty(legacyFront, 250));
+        assertEquals(249, legacyBase.casualty(legacyFront, 249));
+        assertEquals(250, legacyBase.fallen);
         int baseHullsBefore = legacyBase.depot.vehicles() + legacyFront.arms.vehicles();
         var legacy6829 = legacyBase.save();
-        int legacyExtra = TheaterEscalationSystem.targetAuthorized(false, 3) - FutianForce.TOTAL; // 86,530
-        assertEquals(86_530, legacyExtra);
         int[] legacyRes = legacy6829.getIntArray("reserve");
-        int perPool = legacyExtra / FutianForce.POOLS;
-        int remExtra = legacyExtra % FutianForce.POOLS;
-        for (int i = 0; i < FutianForce.POOLS; i++) legacyRes[i] += perPool + (i < remExtra ? 1 : 0);
+        int remCasualtyPulse = legacyExtra;
+        while (remCasualtyPulse > 0) {
+            int pulse = Math.min(4096, remCasualtyPulse);
+            int share = pulse / FutianForce.POOLS;
+            int r = pulse % FutianForce.POOLS;
+            for (int i = 0; i < FutianForce.POOLS; i++) legacyRes[i] += share + (i < r ? 1 : 0);
+            remCasualtyPulse -= pulse;
+        }
         legacy6829.putIntArray("reserve", legacyRes);
         legacy6829.putInt("escalationTier", 3);
         legacy6829.putInt("reinforcedTotal", legacyExtra);
@@ -312,11 +354,21 @@ class TheaterPhase3EbbtideTest {
         var loaded6829 = TheaterArmy.load(legacy6829);
         assertEquals(102_400, loaded6829.totalAuthorized());
         assertEquals(250, loaded6829.fallen, "Legacy casualties must be preserved");
-        assertEquals(3750, loaded6829.fronts.get(legacyFrontId).committed(), "Legacy deployed front must be preserved");
+        assertEquals(3751, loaded6829.fronts.get(legacyFrontId).committed(), "Legacy deployed front must be preserved");
         assertEquals(102_400, loaded6829.living() + loaded6829.fallen, "Migrated Tier 3 save must conserve every soldier");
         assertEquals(FutianForce.POOLS + 170, loaded6829.packages.length, "Legacy Tier 3 save must migrate into 170 escalated pools (198 total)");
-        assertEquals(2, loaded6829.poolCapacity(loaded6829.packages.length - 1), "Final escalated battalion holds exact remainder of 2 troops");
-        assertEquals(2, loaded6829.reserve[loaded6829.packages.length - 1], "Migrated partial battalion #197 must hold exact 2 ready troops even with base-front mobilization and casualties");
+        assertEquals(2, loaded6829.poolCapacity(loaded6829.packages.length - 1), "Final escalated battalion holds exact remainder cap of 2 troops");
+        for (int p = 0; p < loaded6829.packages.length; p++) {
+            int liveInP = loaded6829.reserve[p] + loaded6829.fronts.get(legacyFrontId).reinforcements[p];
+            assertTrue(liveInP >= 0 && liveInP <= loaded6829.poolCapacity(p),
+                    "Pool #" + p + " live strength (" + liveInP + ") must NEVER exceed poolCapacity (" + loaded6829.poolCapacity(p) + ")");
+        }
+        assertEquals(loaded6829.layout.size(3, 12), loaded6829.reserve[12],
+                "Stale dead officer entry in seats must NOT cause pool #12 to be robbed below organic capacity");
+        assertTrue(loaded6829.idleKit(12), "Base pool #12 must remain idleKit=true after dead-officer legacy migration");
+        assertEquals(512, loaded6829.reserve[loaded6829.packages.length - 3], "Escalated battalion #195 must be full 512");
+        assertEquals(264, loaded6829.reserve[loaded6829.packages.length - 2], "Escalated battalion #196 reflects 250 theater fallen (512+2-250=264)");
+        assertEquals(0, loaded6829.reserve[loaded6829.packages.length - 1], "Tail battalion #197 has 0 ready while 250 fallen are unreplaced");
         int migratedHulls = loaded6829.depot.vehicles() + loaded6829.fronts.get(legacyFrontId).arms.vehicles();
         assertTrue(migratedHulls > baseHullsBefore, "Migrated escalated pools must receive organic vehicles");
         // Second save/load must be strictly idempotent (no duplicate pools or vehicles)
@@ -325,9 +377,32 @@ class TheaterPhase3EbbtideTest {
         assertEquals(102_400, reloaded6829.living() + reloaded6829.fallen);
         assertEquals(migratedHulls, reloaded6829.depot.vehicles() + reloaded6829.fronts.get(legacyFrontId).arms.vehicles());
 
+        // Case C: Legacy 6829da30 Blackwatch incremental bottleneck pulses (0.60 * 1536 = 922 -> uneven across 16 base pools)
+        var bwLegacyBase = new TheaterArmy(true);
+        var bwLegacyTag = bwLegacyBase.save();
+        int bwExtra = TheaterEscalationSystem.targetAuthorized(true, 3) - FutianForce.WATCH.total;
+        int[] bwLegacyRes = bwLegacyTag.getIntArray("reserve");
+        int bwRem = bwExtra;
+        while (bwRem > 0) {
+            int pulse = Math.min(922, bwRem);
+            int share = pulse / FutianForce.WATCH.pools;
+            int r = pulse % FutianForce.WATCH.pools;
+            for (int i = 0; i < FutianForce.WATCH.pools; i++) bwLegacyRes[i] += share + (i < r ? 1 : 0);
+            bwRem -= pulse;
+        }
+        bwLegacyTag.putIntArray("reserve", bwLegacyRes);
+        bwLegacyTag.putInt("escalationTier", 3);
+        bwLegacyTag.putInt("reinforcedTotal", bwExtra);
+        var loadedBw6829 = TheaterArmy.load(bwLegacyTag);
+        assertEquals(27_626, loadedBw6829.living());
+        for (int p = 0; p < loadedBw6829.packages.length; p++) {
+            assertEquals(loadedBw6829.poolCapacity(p), loadedBw6829.reserve[p],
+                    "Blackwatch 6829da30 bottleneck incremental migration must match exact poolCapacity at pool #" + p);
+        }
+
         // UI drill-down from CORPS (6) -> 11th Reinforcement Division (5) -> 3rd Escalated Brigade (4) -> last partial Battalion #197 (3)
         var postView = new com.codex.blacklight.network.TheaterView.Post(
-                legacyFrontId, false, 0, reloaded6829.living(), reloaded6829.ready(), 3750, 250, 0,
+                legacyFrontId, false, 0, reloaded6829.living(), reloaded6829.ready(), 3751, 250, 0,
                 TheaterArmy.Grade.CORPS.ordinal(), "AUTO", java.util.List.of(), 0, 0,
                 reloaded6829.establishment, 0, 0, 0, 0, 0, 0, 0, false, null, 0, false,
                 "DEFEND_BASE", "HEALTHY", reloaded6829.totalAuthorized(), reloaded6829.packages.length);

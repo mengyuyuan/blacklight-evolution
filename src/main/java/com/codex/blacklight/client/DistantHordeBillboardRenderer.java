@@ -15,6 +15,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL32;
 
 /**
  * Tier 2 (140-450 blocks) far-range animated cluster ribbon renderer along major urban avenues.
@@ -55,6 +56,7 @@ public final class DistantHordeBillboardRenderer {
         if (mc.level == null || mc.player == null) return;
 
         var cam = event.getCamera().getPosition();
+        var look = event.getCamera().getLookVector();
         float time = (mc.level.getGameTime() % 12000L) + event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float yaw = event.getCamera().getYRot() * Mth.DEG_TO_RAD;
         float rightX = Mth.cos(yaw), rightZ = Mth.sin(yaw);
@@ -65,6 +67,8 @@ public final class DistantHordeBillboardRenderer {
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean wasDepthClamp = GL11.glIsEnabled(GL32.GL_DEPTH_CLAMP);
+        int prevDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         int prevBlendSrcRgb = GL11.glGetInteger(GL14.GL_BLEND_SRC_RGB);
         int prevBlendDstRgb = GL11.glGetInteger(GL14.GL_BLEND_DST_RGB);
         int prevBlendSrcAlpha = GL11.glGetInteger(GL14.GL_BLEND_SRC_ALPHA);
@@ -72,18 +76,25 @@ public final class DistantHordeBillboardRenderer {
         var prevShader = RenderSystem.getShader();
 
         try {
-            // Preserve the exact event projection matrix (unified scene depth space) and project camera-relative coordinates.
+            // Preserve the exact event projection matrix + hardware GL_DEPTH_CLAMP + GL_LEQUAL with unmodified world depth.
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
+            GL11.glEnable(GL32.GL_DEPTH_CLAMP);
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
             var buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             int emitted = 0;
 
-            for (var front : fronts) {
+            var sortedFronts = new java.util.ArrayList<>(fronts);
+            sortedFronts.sort((a, b) -> Double.compare(
+                    (b.x() - cam.x) * (b.x() - cam.x) + (b.z() - cam.z) * (b.z() - cam.z),
+                    (a.x() - cam.x) * (a.x() - cam.x) + (a.z() - cam.z) * (a.z() - cam.z)));
+
+            for (var front : sortedFronts) {
                 double dist = Math.hypot(front.x() - cam.x, front.z() - cam.z);
                 float alpha = bandAlpha(dist);
                 if (alpha <= 0.01F) continue;
@@ -103,6 +114,7 @@ public final class DistantHordeBillboardRenderer {
                     var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
                     float halfW = (5.5F + (r % 3) * 2.2F) * pt.scale();
                     float h = (2.0F + 0.35F * Mth.sin(time * 0.25F + r)) * pt.scale();
+                    if (!BattlefieldSkylineRenderer.clearsNearPlane(pt.rx(), pt.ry() + h * 0.5F, pt.rz(), look.x, look.y, look.z, h * 0.5F)) continue;
                     int a = (int) (alpha * 195.0F);
                     emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, halfW, h, 56, 22, 24, a);
                     emitted++;
@@ -115,16 +127,21 @@ public final class DistantHordeBillboardRenderer {
                     double wz = front.z() + dirZ * 14.0 + perpZ * lateral;
                     double wy = front.y() + 0.15;
                     var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
+                    float lineH = 2.0F * pt.scale();
+                    if (!BattlefieldSkylineRenderer.clearsNearPlane(pt.rx(), pt.ry() + lineH * 0.5F, pt.rz(), look.x, look.y, look.z, lineH * 0.5F)) continue;
                     int a = (int) (alpha * 190.0F);
                     if (front.blackwatchFront()) {
-                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 4.5F * pt.scale(), 2.0F * pt.scale(), 32, 36, 44, a);
+                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 4.5F * pt.scale(), lineH, 32, 36, 44, a);
                     } else {
-                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 4.5F * pt.scale(), 2.0F * pt.scale(), 72, 86, 66, a);
+                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 4.5F * pt.scale(), lineH, 72, 86, 66, a);
                     }
                     if ((((int) (time * 0.5F) + r * 5) & 7) == 0) {
                         var pf = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx - dirX * 1.2, wy + 1.1, wz - dirZ * 1.2, cam.x, cam.y, cam.z, worldDepthFar);
-                        emitQuad(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ,
-                                1.1F * pf.scale(), 1.1F * pf.scale(), 255, 206, 98, (int) (alpha * 220.0F));
+                        float flashH = 1.1F * pf.scale();
+                        if (BattlefieldSkylineRenderer.clearsNearPlane(pf.rx(), pf.ry() + flashH * 0.5F, pf.rz(), look.x, look.y, look.z, flashH * 0.5F)) {
+                            emitQuad(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ,
+                                    1.1F * pf.scale(), flashH, 255, 206, 98, (int) (alpha * 220.0F));
+                        }
                     }
                     emitted++;
                 }
@@ -138,6 +155,8 @@ public final class DistantHordeBillboardRenderer {
                 if (empty != null) empty.close();
             }
         } finally {
+            if (wasDepthClamp) GL11.glEnable(GL32.GL_DEPTH_CLAMP); else GL11.glDisable(GL32.GL_DEPTH_CLAMP);
+            RenderSystem.depthFunc(prevDepthFunc);
             RenderSystem.depthMask(wasDepthMask);
             if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
             RenderSystem.blendFuncSeparate(prevBlendSrcRgb, prevBlendDstRgb, prevBlendSrcAlpha, prevBlendDstAlpha);

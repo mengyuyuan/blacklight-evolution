@@ -260,6 +260,64 @@ public final class Swarm35ReviewRegressionGameTest {
                 h.assertTrue(bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == bwRoundsBefore - mixGained,
                         "Blackwatch depot must receive exact leftover back: expected " + (bwRoundsBefore - mixGained)
                                 + " got " + bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]);
+
+                // 6) Case D (Codex R3 counterexample): Authentic R2 (594d06f3) multi-trip returning mixed-route NBT
+                // (returning=true, target=null, ammoCargo=330, BOTH posts have delivered=8, NO ammoSourceTheater tag, NO truck AMMO_THEATER tag;
+                // disambiguated by persisted DELIVERED report from step 4!)
+                // En-route rearm must STILL only rearm Blackwatch, and RTB must return exact leftover STRICTLY to Blackwatch!
+                int bwRoundsCaseD = bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+                int regRoundsCaseD = regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+                mixLine.posts.getFirst().delivered = 8; // Regular Army also delivered previously -> forces report-based resolution!
+                var r2Tag = mixLine.save();
+                r2Tag.remove("target");
+                r2Tag.remove("ammoSourceTheater");
+                r2Tag.putBoolean("returning", true);
+                r2Tag.putInt("cargo", 0);
+                r2Tag.putInt("ammoCargo", 330);
+                var r2Loaded = DistrictCampaign.load(r2Tag);
+                h.assertTrue(r2Loaded.returning && r2Loaded.target == null && r2Loaded.ammoCargo == 330 && r2Loaded.ammoSourceTheater == -1,
+                        "Authentic R2 returning NBT must load with returning=true, target=null, ammoSourceTheater=-1");
+                data.lines.remove(mixLine);
+                mixLine = r2Loaded;
+                data.lines.add(mixLine);
+                mixTruck.setPos(at.getBottomCenter());
+                mixTruck.getPersistentData().putInt(DistrictOperations.CARGO, 0);
+                mixTruck.getPersistentData().putInt(DistrictOperations.AMMO_CARGO, 330);
+                mixTruck.getPersistentData().remove(DistrictOperations.AMMO_THEATER);
+                // Put Regular bystander & a single fresh 0-reserve Blackwatch soldier right next to the R2 returning truck
+                // (discard earlier mixBwSoldier so it cannot compete for the single rearm slot per tick)
+                if (!mixBwSoldier.isRemoved()) mixBwSoldier.discard();
+                mixRegBystander.setPos(mixTruck.position().add(1.5, 0.0, 0.0));
+                int regBeforeD = mixRegBystander.reserveAmmo();
+                var r2BwSoldier = ModEntities.BLACKWATCH_SOLDIER.get().create(level);
+                try {
+                    r2BwSoldier.setPos(mixTruck.position().add(2.5, 0.0, 0.0));
+                    r2BwSoldier.setNoAi(true);
+                    r2BwSoldier.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                            new ItemStack(com.codex.blacklight.firearms.FirearmsRegistry.weapon("military_rifle")));
+                    r2BwSoldier.initializeWeapon();
+                    level.addFreshEntity(r2BwSoldier);
+                    int r2BwBefore = r2BwSoldier.reserveAmmo();
+                    mixTruck.tickCount = 80 - Math.floorMod(mixTruck.getId(), 40);
+                    FrontlineLogisticsSystem.onVehicleTick(new EntityTickEvent.Post(mixTruck));
+                    int r2Gained = r2BwSoldier.reserveAmmo() - r2BwBefore;
+                    h.assertTrue(mixRegBystander.reserveAmmo() == regBeforeD,
+                            "R2 returning Blackwatch ammo must NEVER rearm Regular Army bystander");
+                    h.assertTrue(r2Gained > 0, "R2 returning Blackwatch ammo must rearm Blackwatch soldier (got " + r2Gained + ")");
+                    h.assertTrue(mixLine.ammoSourceTheater == 1, "Convoy ammo theater must latch to Blackwatch (1) after R2 resolution");
+
+                    // Dock back at depot -> leftover (330 - r2Gained) must return STRICTLY to Blackwatch depot!
+                    mixTruck.setPos(DistrictOperations.dock(depotPos).getBottomCenter());
+                    mixLine.lastTick = Long.MIN_VALUE;
+                    DistrictOperations.tick(level, data);
+                    h.assertTrue(regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == regRoundsCaseD,
+                            "Regular depot must stay IDENTICAL after R2 returning convoy RTB");
+                    h.assertTrue(bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] == bwRoundsCaseD + (330 - r2Gained),
+                            "Blackwatch depot must receive exact R2 returning leftover: expected " + (bwRoundsCaseD + 330 - r2Gained)
+                                    + " got " + bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]);
+                } finally {
+                    if (!r2BwSoldier.isRemoved()) r2BwSoldier.discard();
+                }
             } finally {
                 if (mixLine != null) data.lines.remove(mixLine);
                 if (mixFleet != null) com.codex.blacklight.military.vehicle.VehicleFleetSystem.remove(level, mixFleet);
@@ -372,8 +430,32 @@ public final class Swarm35ReviewRegressionGameTest {
             DistrictOperations.tick(level, data);
             h.assertTrue(DistrictOperations.stock(freshPostBox) == 20 && DistrictOperations.stock(freshDepotBox) == 20,
                     "Fresh replacement barrels must NEVER be drained by cleared stale debt");
+
+            // R4 P1-02 fallen-sector debt clearing: queued siege/depot debt must be cleared immediately on sector capture,
+            // AND any pre-existing saved debt on an occupied post/depot must be forgiven without touching barrels!
+            post.pendingSiegeDrain = 5;
+            line.pendingDepotDrain = 6;
+            DistrictTerritory.capture(level, data, post, 100, 0);
+            h.assertTrue(data.occupied(postPos), "Post sector must be occupied after capture");
+            h.assertTrue(post.pendingSiegeDrain == 0 && line.pendingDepotDrain == 0,
+                    "Sector capture must immediately clear pending siege & same-sector depot debt");
+            // Even if an occupied post reloads with stale saved debt, tick/applyStarveDrain must forgive it and keep 20 bread intact!
+            post.pendingSiegeDrain = 4;
+            line.pendingDepotDrain = 5;
+            h.assertTrue(DistrictOperations.applyStarveDrain(level, data, post, 2, 3) == 0
+                    && post.pendingSiegeDrain == 0 && line.pendingDepotDrain == 0,
+                    "applyStarveDrain on occupied post/depot must return 0 and clear debt");
+            post.pendingSiegeDrain = 4;
+            line.pendingDepotDrain = 5;
+            line.lastTick = Long.MIN_VALUE;
+            DistrictOperations.tick(level, data);
+            h.assertTrue(post.pendingSiegeDrain == 0 && line.pendingDepotDrain == 0
+                    && DistrictOperations.stock(freshPostBox) == 20 && DistrictOperations.stock(freshDepotBox) == 20,
+                    "Tick on occupied post/depot must clear stale debt without draining barrels");
             h.succeed();
         } finally {
+            data.territories.remove(DistrictTerritory.cell(postPos));
+            data.territories.remove(DistrictTerritory.cell(depotPos));
             data.lines.remove(line);
             data.lines.remove(unloadedLine);
             data.setDirty();
@@ -1156,6 +1238,55 @@ public final class Swarm35ReviewRegressionGameTest {
                         "Active supply convoy must trigger FLANK_LOGISTICS posture (got " + EvolvedFieldCommand.readPreviousPosture(leader) + ")");
                 h.assertTrue(minion.getTarget() == convoyDriver,
                         "FLANK_LOGISTICS must target real convoy driver/crew, NOT closer bystander near idle truck (got " + minion.getTarget() + ")");
+
+                // R4 P2-03 cross-truck escort isolation: two active trucks (truckA -> postA with guardA, truckB -> postB with guardB).
+                // guardA stands 2m beside truckB (and closer to leader than guardB!), while truckA is >16m away -> MUST target guardB, NOT guardA!
+                var truckA = ModEntities.MILITARY_TRUCK.get().create(level);
+                var guardA = ModEntities.MILITARY_SOLDIER.get().create(level);
+                var guardB = ModEntities.MILITARY_SOLDIER.get().create(level);
+                DistrictCampaign lineA = null;
+                try {
+                    convoyDriver.discard();
+                    bystander.discard();
+                    idleTruck.discard();
+                    leader.getPersistentData().remove(EvolvedFieldCommand.LAST_POSTURE_TAG);
+                    minion.setTarget(null);
+
+                    // Place truckA far away (18m west, within 36m scan of leader, >16m from guardA!)
+                    truckA.setPos(at.west(18).getBottomCenter());
+                    // guardA belongs to truckA's target post, but stands right beside convoyTruck (truckB) and closer to leader!
+                    guardA.setPos(at.south(3).getBottomCenter());
+                    guardA.setNoAi(true);
+                    // guardB belongs to convoyTruck (truckB)'s target post and stands 1m south of convoyTruck (further from leader than guardA!)
+                    guardB.setPos(at.south(6).getBottomCenter());
+                    guardB.setNoAi(true);
+                    level.addFreshEntity(truckA);
+                    level.addFreshEntity(guardA);
+                    level.addFreshEntity(guardB);
+
+                    var postA = new DistrictCampaign.Post(UUID.randomUUID(), at.west(24), false);
+                    postA.guards.add(guardA.getUUID());
+                    lineA = new DistrictCampaign(at.west(30), truckA.getUUID(), UUID.randomUUID(), UUID.randomUUID(), truckA.blockPosition());
+                    lineA.cargo = 8;
+                    lineA.posts.add(postA);
+                    lineA.target = postA.id;
+                    data.lines.add(lineA);
+
+                    var postB = new DistrictCampaign.Post(UUID.randomUUID(), at.south(24), false);
+                    postB.guards.add(guardB.getUUID());
+                    convoyLine.posts.add(postB);
+                    convoyLine.target = postB.id;
+                    convoyLine.returning = false;
+
+                    EvolvedFieldCommand.command(leader);
+                    h.assertTrue(EvolvedFieldCommand.readPreviousPosture(leader) == TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS,
+                            "Two-truck scenario must stay in FLANK_LOGISTICS posture");
+                    h.assertTrue(minion.getTarget() == guardB,
+                            "Cross-truck guardA standing beside truckB must NOT beat truckB's own escort guardB (got " + minion.getTarget() + ")");
+                } finally {
+                    if (lineA != null) data.lines.remove(lineA);
+                    for (Entity e : List.of(truckA, guardA, guardB)) if (!e.isRemoved()) e.discard();
+                }
             } finally {
                 if (convoyLine != null) data.lines.remove(convoyLine);
                 for (Entity e : List.of(idleTruck, bystander, convoyTruck, convoyDriver, flanker)) if (!e.isRemoved()) e.discard();
@@ -1369,8 +1500,14 @@ public final class Swarm35ReviewRegressionGameTest {
             var legacyTag = base.save();
             int extra = TheaterEscalationSystem.targetAuthorized(false, 3) - FutianForce.TOTAL; // 86,530
             int[] res = legacyTag.getIntArray("reserve");
-            int per = extra / FutianForce.POOLS, rem = extra % FutianForce.POOLS;
-            for (int i = 0; i < FutianForce.POOLS; i++) res[i] += per + (i < rem ? 1 : 0);
+            // Reproduce authentic 6829da30 incremental-pulse reinforcement loop (21 x 4096 + 514), skewing pools 0..7 vs 10..27!
+            int remPulse = extra;
+            while (remPulse > 0) {
+                int pulse = Math.min(4096, remPulse);
+                int per = pulse / FutianForce.POOLS, rem = pulse % FutianForce.POOLS;
+                for (int i = 0; i < FutianForce.POOLS; i++) res[i] += per + (i < rem ? 1 : 0);
+                remPulse -= pulse;
+            }
             legacyTag.putIntArray("reserve", res);
             legacyTag.putInt("escalationTier", 3);
             legacyTag.putInt("reinforcedTotal", extra);
@@ -1380,7 +1517,13 @@ public final class Swarm35ReviewRegressionGameTest {
             h.assertTrue(migrated.totalAuthorized() == 102_400 && migrated.fallen == 120
                     && migrated.living() + migrated.fallen == 102_400
                     && migrated.packages.length == FutianForce.POOLS + 170,
-                    "Legacy Tier 3 save must migrate into 198 pools conserving all 102,400 personnel and 120 fallen");
+                    "Legacy Tier 3 incremental-pulse save must migrate into 198 pools conserving all 102,400 personnel and 120 fallen");
+            var migratedFront = migrated.fronts.get(post.id);
+            for (int p = 0; p < migrated.packages.length; p++) {
+                int liveP = migrated.reserve[p] + migratedFront.reinforcements[p];
+                h.assertTrue(liveP >= 0 && liveP <= migrated.poolCapacity(p),
+                        "Migrated pool #" + p + " live strength (" + liveP + ") must NEVER exceed poolCapacity (" + migrated.poolCapacity(p) + ")");
+            }
 
             data.theaters.put(false, migrated);
             data.crisisPosts.put(post.id, post);
@@ -1433,10 +1576,13 @@ public final class Swarm35ReviewRegressionGameTest {
                     && com.codex.blacklight.network.FormationTree.unitSize(decodedPost, 3, lastBn.id()) == 2,
                     "Drill-down must reach partial escalated battalion #197 with strength 2 (got " + lastBn + ")");
 
-            // Server FormationDesk.inspect on that drilled battalion must return its real FormationBook & organic hulls!
-            var book = FormationDesk.inspect(commander, new com.codex.blacklight.network.FormationBook.Query(post.id, lastBn.id(), -1));
-            h.assertTrue(book != null && book.battalion() == 197 && book.ready() == 2 && !book.hulls().isEmpty(),
-                    "FormationDesk.inspect must return valid FormationBook for migrated partial battalion #197 (book=" + book + ")");
+            // Server FormationDesk.inspect on escalated battalions #196 (394 ready after 120 fallen) and partial #197 (cap=2, 0 ready with 120 fallen) must return valid FormationBooks & organic APCs!
+            var book196 = FormationDesk.inspect(commander, new com.codex.blacklight.network.FormationBook.Query(post.id, lastBn.id() - 1, -1));
+            var book197 = FormationDesk.inspect(commander, new com.codex.blacklight.network.FormationBook.Query(post.id, lastBn.id(), -1));
+            h.assertTrue(book196 != null && book196.battalion() == 196 && book196.ready() == 394 && !book196.hulls().isEmpty(),
+                    "FormationDesk.inspect must return valid FormationBook for migrated escalated battalion #196 (book=" + book196 + ")");
+            h.assertTrue(book197 != null && book197.battalion() == 197 && book197.ready() == 0 && !book197.hulls().isEmpty(),
+                    "FormationDesk.inspect must return valid FormationBook for migrated partial battalion #197 (book=" + book197 + ")");
             h.succeed();
         } finally {
             data.crisisPosts.remove(post.id);

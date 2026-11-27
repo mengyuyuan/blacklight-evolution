@@ -23,6 +23,22 @@ public final class EvolvedFieldCommand {
     public record TargetCandidate(UUID id, boolean downed, boolean activeRescuer, boolean supplyCrew,
                                   boolean antiInterrupt, boolean engagingAllies, double distSq) {}
 
+    public record TruckEscortScope(UUID truckId, double x, double y, double z, UUID driverId, java.util.Set<UUID> escortIds) {}
+
+    /** Pure per-truck logistics attribution: a driver or post escort only counts within 12m of ITS OWN supply truck. */
+    public static boolean matchesAssignedSupplyTruck(UUID soldierId, double sx, double sy, double sz,
+                                                     java.util.List<TruckEscortScope> trucks) {
+        if (soldierId == null || trucks == null || trucks.isEmpty()) return false;
+        for (var truck : trucks) {
+            double dx = sx - truck.x(), dy = sy - truck.y(), dz = sz - truck.z();
+            if (dx * dx + dy * dy + dz * dz > 12.0 * 12.0) continue;
+            if (soldierId.equals(truck.driverId()) || (truck.escortIds() != null && truck.escortIds().contains(soldierId))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Pure deterministic target priority selector shared by live command ticks and offline regressions. */
     public static TargetCandidate chooseTarget(TacticalUtilityEvaluator.InfectedPosture posture, java.util.List<TargetCandidate> candidates) {
         if (candidates == null || candidates.isEmpty()) return null;
@@ -132,21 +148,23 @@ public final class EvolvedFieldCommand {
             }
         }
         var supplyCrew = new HashSet<UUID>();
-        var convoyEscorts = new HashSet<UUID>();
+        var truckScopes = new java.util.ArrayList<TruckEscortScope>(supplyTrucks.size());
         for (var truck : supplyTrucks) {
             for (var passenger : truck.getPassengers()) {
                 if (passenger instanceof MilitarySoldier ms) supplyCrew.add(ms.getUUID());
             }
             var line = supplyLines.get(truck.getUUID());
-            if (line != null) {
-                if (line.driver != null) supplyCrew.add(line.driver);
+            UUID driverId = line == null ? null : line.driver;
+            var escorts = new HashSet<UUID>();
+            if (line != null && !line.returning && line.target != null) {
                 var targetPost = line.post(line.target);
-                if (targetPost != null) {
+                if (targetPost != null && !campaign.occupied(targetPost.box)) {
                     for (var guardId : targetPost.guards) {
-                        if (!targetPost.lost.contains(guardId)) convoyEscorts.add(guardId);
+                        if (!targetPost.lost.contains(guardId)) escorts.add(guardId);
                     }
                 }
             }
+            truckScopes.add(new TruckEscortScope(truck.getUUID(), truck.getX(), truck.getY(), truck.getZ(), driverId, escorts));
         }
         var byId = new java.util.HashMap<UUID, MilitarySoldier>(enemy.size());
         var candidates = new java.util.ArrayList<TargetCandidate>(enemy.size());
@@ -156,8 +174,7 @@ public final class EvolvedFieldCommand {
             boolean rescuer = !downed && (activeRescuers.contains(s.getUUID())
                     || downedPositions.stream().anyMatch(dp -> s.position().distanceToSqr(dp) <= 4.5 * 4.5));
             boolean logistics = supplyCrew.contains(s.getUUID())
-                    || (convoyEscorts.contains(s.getUUID())
-                        && supplyTrucks.stream().anyMatch(t -> s.distanceToSqr(t) <= 12.0 * 12.0));
+                    || matchesAssignedSupplyTruck(s.getUUID(), s.getX(), s.getY(), s.getZ(), truckScopes);
             boolean antiInt = com.codex.blacklight.swarm.SwarmAlphaSynergy.isAntiInterruptThreat(s);
             boolean engaging = s.getTarget() != null && allies.contains(s.getTarget().getUUID());
             candidates.add(new TargetCandidate(s.getUUID(), downed, rescuer, logistics, antiInt, engaging, leader.distanceToSqr(s)));

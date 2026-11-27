@@ -287,10 +287,16 @@ public final class MilitaryCampaignData extends SavedData {
         var data=get(level);
         for(var line:data.lines){
             if(!line.destroyed&&!line.civilianSupply&&line.travellingBody==null&&line.ammoCargo>0&&truckId.equals(line.truck)){
-                if(line.ammoSourceTheater==0||line.ammoSourceTheater==1)return line.ammoSourceTheater;
-                if(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck
-                        && truck.getPersistentData().contains(DistrictOperations.AMMO_THEATER)){
-                    return Math.clamp(truck.getPersistentData().getInt(DistrictOperations.AMMO_THEATER),-1,1);
+                CompoundTag hold = level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck
+                        ? truck.getPersistentData() : null;
+                int resolved = DistrictOperations.resolveAmmoSourceTheater(data, line, hold);
+                if(resolved == 0 || resolved == 1){
+                    if(line.ammoSourceTheater != resolved){
+                        line.ammoSourceTheater = resolved;
+                        if(hold != null) hold.putInt(DistrictOperations.AMMO_THEATER, resolved);
+                        data.setDirty();
+                    }
+                    return resolved;
                 }
                 return -1;
             }

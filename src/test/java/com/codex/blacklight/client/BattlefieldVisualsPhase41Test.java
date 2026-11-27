@@ -124,48 +124,66 @@ class BattlefieldVisualsPhase41Test {
             float extractedFar = BattlefieldSkylineRenderer.extractProjectionFar(proj, 256.0F);
             assertEquals(far8Chunks, extractedFar, 0.5F, "Exact far plane extraction at FOV " + fovDeg);
 
-            // 100m foreground wall vs 110m behind-wall smoke (both inside safeFar = 460.8m -> exact scale=1 world depth)
+            // 100m foreground wall vs 110m behind-wall smoke (exact unmodified world depth)
             var wall = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -100, 0, 0, 0, extractedFar);
             var smoke110 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -110, 0, 0, 0, extractedFar);
             assertEquals(1.0F, smoke110.scale(), 1e-6F);
-            float zWall = ndcZ(proj, wall.rx(), wall.ry(), wall.rz());
-            float zSmoke110 = ndcZ(proj, smoke110.rx(), smoke110.ry(), smoke110.rz());
-            assertTrue(zSmoke110 > zWall, "110m smoke must have strictly greater NDC depth than 100m wall at FOV " + fovDeg);
-            assertTrue(zSmoke110 < 1.0F, "110m smoke must remain inside clip volume");
+            float zWall = BattlefieldSkylineRenderer.clampedNdcZ(proj, wall.rx(), wall.ry(), wall.rz());
+            float zSmoke110 = BattlefieldSkylineRenderer.clampedNdcZ(proj, smoke110.rx(), smoke110.ry(), smoke110.rz());
+            assertTrue(zSmoke110 > zWall && zSmoke110 < 1.0F, "110m smoke must have strictly greater NDC depth than 100m wall at FOV " + fovDeg);
+            assertFalse(BattlefieldSkylineRenderer.passesDepthTest(zSmoke110, zWall), "110m smoke must fail depth test behind 100m wall");
 
             // 150m foreground wall vs 160m far-horde ribbon
             var wall150 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -150, 0, 0, 0, extractedFar);
             var horde160 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -160, 0, 0, 0, extractedFar);
-            assertTrue(ndcZ(proj, horde160.rx(), horde160.ry(), horde160.rz())
-                    > ndcZ(proj, wall150.rx(), wall150.ry(), wall150.rz()),
+            float zWall150 = BattlefieldSkylineRenderer.clampedNdcZ(proj, wall150.rx(), wall150.ry(), wall150.rz());
+            float zHorde160 = BattlefieldSkylineRenderer.clampedNdcZ(proj, horde160.rx(), horde160.ry(), horde160.rz());
+            assertTrue(zHorde160 > zWall150 && !BattlefieldSkylineRenderer.passesDepthTest(zHorde160, zWall150),
                     "160m distant horde ribbon must stay occluded behind 150m wall");
 
-            // 480m near-far foreground wall vs 605m & 900m on-axis smoke (Codex R2 counterexample at far=512: 480 < 605 < 900 < far!)
-            var wall480 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -480, 0, 0, 0, extractedFar);
+            // Near-far-plane boundary walls (480m, 508m = 0.992*far, 511.9m = 0.9998*far) vs beyond-far smoke (520m, 605m, 900m)
+            float zWall480 = BattlefieldSkylineRenderer.clampedNdcZ(proj, 0, 0, -480);
+            float zWall508 = BattlefieldSkylineRenderer.clampedNdcZ(proj, 0, 0, -508);
+            float zWall511 = BattlefieldSkylineRenderer.clampedNdcZ(proj, 0, 0, -511.5F);
+            var smoke520 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -520, 0, 0, 0, extractedFar);
             var smoke605 = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -605, 0, 0, 0, extractedFar);
-            var smoke900Axis = BattlefieldSkylineRenderer.projectIntoWorldDepth(0, 0, -900, 0, 0, 0, extractedFar);
-            assertEquals(1.0F, wall480.scale(), 1e-6F, "480m wall must keep exact world depth");
-            float zWall480 = ndcZ(proj, wall480.rx(), wall480.ry(), wall480.rz());
-            float zSmoke605 = ndcZ(proj, smoke605.rx(), smoke605.ry(), smoke605.rz());
-            float zSmoke900Axis = ndcZ(proj, smoke900Axis.rx(), smoke900Axis.ry(), smoke900Axis.rz());
-            assertTrue(zSmoke605 > zWall480 && zSmoke605 < 1.0F,
-                    "605m smoke must stay strictly behind 480m wall and inside clip volume at far=512, FOV=" + fovDeg);
-            assertTrue(zSmoke900Axis > zSmoke605 && zSmoke900Axis < 1.0F,
-                    "900m on-axis smoke must sort monotonically behind 605m smoke while remaining unclipped");
-
-            // 900m off-axis ultra-far smoke beyond 512m far plane -> exact screen XY invariant, unclipped, strictly behind 480m wall on same ray
-            var wall480Off = BattlefieldSkylineRenderer.projectIntoWorldDepth(120 * 480.0 / 900.0, 45 * 480.0 / 900.0, -480, 0, 0, 0, extractedFar);
             var smoke900 = BattlefieldSkylineRenderer.projectIntoWorldDepth(120, 45, -900, 0, 0, 0, extractedFar);
-            assertTrue(smoke900.scale() < 1.0F && smoke900.scale() > 0.5F);
+            float zSmoke520 = BattlefieldSkylineRenderer.clampedNdcZ(proj, smoke520.rx(), smoke520.ry(), smoke520.rz());
+            float zSmoke605 = BattlefieldSkylineRenderer.clampedNdcZ(proj, smoke605.rx(), smoke605.ry(), smoke605.rz());
+            float zSmoke900 = BattlefieldSkylineRenderer.clampedNdcZ(proj, smoke900.rx(), smoke900.ry(), smoke900.rz());
+            assertEquals(1.0F, zSmoke520, 1e-6F, "Beyond-far 520m smoke must clamp strictly to NDC z=1.0 under GL_DEPTH_CLAMP");
+            assertEquals(1.0F, zSmoke605, 1e-6F, "Beyond-far 605m smoke must clamp strictly to NDC z=1.0");
+            assertEquals(1.0F, zSmoke900, 1e-6F, "Beyond-far 900m off-axis smoke must clamp strictly to NDC z=1.0");
+            assertTrue(zWall480 < 1.0F && zWall508 < 1.0F && zWall511 < 1.0F,
+                    "Every real foreground wall inside (near, far) must have NDC z < 1.0");
+            assertFalse(BattlefieldSkylineRenderer.passesDepthTest(zSmoke520, zWall508),
+                    "520m smoke must NEVER bypass 508m (0.992*far) wall at FOV=" + fovDeg);
+            assertFalse(BattlefieldSkylineRenderer.passesDepthTest(zSmoke520, zWall511),
+                    "520m smoke must NEVER bypass 511.5m (0.999*far) wall at FOV=" + fovDeg);
+            assertTrue(BattlefieldSkylineRenderer.passesDepthTest(zSmoke605, 1.0F),
+                    "Beyond-far smoke clamped to 1.0 must STILL pass GL_LEQUAL against cleared sky (1.0)");
+
+            // Wide-FOV off-axis screen-corner boundary: viewZ=400m wall (3D dist=640m > far=512!) vs viewZ=480m smoke (3D dist=768m)
+            var cornerWall = BattlefieldSkylineRenderer.projectIntoWorldDepth(400, 300, -400, 0, 0, 0, extractedFar);
+            var cornerSmoke = BattlefieldSkylineRenderer.projectIntoWorldDepth(480, 360, -480, 0, 0, 0, extractedFar);
+            assertEquals(1.0F, cornerSmoke.scale(), 1e-6F, "Off-axis in-frustum smoke must keep exact scale=1 (no radial pull-in)");
+            float zCornerWall = BattlefieldSkylineRenderer.clampedNdcZ(proj, cornerWall.rx(), cornerWall.ry(), cornerWall.rz());
+            float zCornerSmoke = BattlefieldSkylineRenderer.clampedNdcZ(proj, cornerSmoke.rx(), cornerSmoke.ry(), cornerSmoke.rz());
+            assertTrue(zCornerSmoke > zCornerWall && zCornerSmoke < 1.0F,
+                    "Off-axis corner 480m smoke (3D dist 768m) must stay strictly behind 400m wall (3D dist 640m) at FOV=" + fovDeg);
+            assertFalse(BattlefieldSkylineRenderer.passesDepthTest(zCornerSmoke, zCornerWall));
+
+            // Screen XY projection of ultra-far off-axis 900m smoke is 100% exact
             var clipRaw = new org.joml.Vector4f(120, 45, -900, 1).mul(proj);
             var clipProj = new org.joml.Vector4f(smoke900.rx(), smoke900.ry(), smoke900.rz(), 1).mul(proj);
-            assertEquals(clipRaw.x / clipRaw.w, clipProj.x / clipProj.w, 1e-4F, "Screen X invariant after radial depth projection");
-            assertEquals(clipRaw.y / clipRaw.w, clipProj.y / clipProj.w, 1e-4F, "Screen Y invariant after radial depth projection");
-            float zWall480Off = ndcZ(proj, wall480Off.rx(), wall480Off.ry(), wall480Off.rz());
-            float zSmoke900 = clipProj.z / clipProj.w;
-            assertTrue(zSmoke900 > zWall480Off && zSmoke900 > zWall && zSmoke900 < 1.0F,
-                    "900m off-axis smoke must stay unclipped yet strictly behind same-ray 480m wall and 100m wall");
+            assertEquals(clipRaw.x / clipRaw.w, clipProj.x / clipProj.w, 1e-6F, "Screen X must be exact");
+            assertEquals(clipRaw.y / clipRaw.w, clipProj.y / clipProj.w, 1e-6F, "Screen Y must be exact");
         }
+        // Steep-pitch near-plane guard under GL_DEPTH_CLAMP: center 10m straight up with halfH=15m crosses near plane -> MUST be rejected!
+        assertFalse(BattlefieldSkylineRenderer.clearsNearPlane(0, 10, 0, 0, 1, 0, 15.0F),
+                "Billboard whose vertical extent crosses behind near plane at steep pitch must be rejected");
+        assertTrue(BattlefieldSkylineRenderer.clearsNearPlane(0, 30, 0, 0, 1, 0, 15.0F),
+                "Billboard cleanly ahead of near plane even at steep pitch must pass");
     }
 
     private static float ndcZ(org.joml.Matrix4f proj, float x, float y, float z) {

@@ -61,6 +61,7 @@ final class VisualReviewProbe {
     private static volatile boolean teleported;
     private static volatile boolean corridorCleared;
     private static volatile boolean wallBuilt;
+    private static volatile boolean corridorReopened;
 
     // Controlled 4-frame center-patch pixel snapshots for P1-10 GPU occlusion proof
     private static int[] patchNoWallNoSmoke;
@@ -331,6 +332,80 @@ final class VisualReviewProbe {
                 throw new AssertionError("100m obsidian wall did not visibly replace smoke control frame: " + log.getLast());
             }
 
+            // Proceed to Phase 64 (R4 far-clip boundary proof): 605m smoke BEYOND far=512m at renderDist=8 behind the 100m wall!
+            phase = 64;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 64 (Frame E): 100m Obsidian Wall + 605m Beyond-Far Smoke ON (z=315, > far=512m) -> MUST show 0 bleed-through!
+        if (phase == 64) {
+            injectFarDepthSkyline(mc, true);
+            if (++waitFrames < 18) return false;
+            int[] patchWallWithFarSmoke = captureCenterPatch(mc, directory, "r4-depth-wall100-smoke605-beyond-far");
+            PixelDiff farWallDiff = comparePatches(patchWallWithFarSmoke, patchWallNoSmoke);
+            log.add(String.format(Locale.ROOT,
+                    "p1_10_wall100_smoke605_beyond_far_occlusion renderDist=%d wallZ=820 smokeZ=315 totalPx=%d bleedPx=%d bleedMeanRgb=%.4f bleedMax=%.1f",
+                    mc.options.getEffectiveRenderDistance(),
+                    farWallDiff.totalPixels(), farWallDiff.changedPixels(), farWallDiff.meanAbsRgbDiff(), farWallDiff.maxChannelDiff()));
+            if (farWallDiff.changedPixels() > 0 || farWallDiff.meanAbsRgbDiff() > 0.5) {
+                throw new AssertionError("605m beyond-far smoke bled through 100m obsidian foreground wall: " + log.getLast());
+            }
+            // Now remove the obsidian wall so Phase 65 proves the 605m beyond-far smoke IS visibly rendered against sky via GL_DEPTH_CLAMP!
+            corridorReopened = false;
+            var server = mc.getSingleplayerServer();
+            server.execute(() -> {
+                var sandbox = server.getLevel(CrisisDistrict.SANDBOX);
+                if (sandbox != null) {
+                    for (int x = 640; x <= 700; x++) {
+                        for (int y = 122; y <= 178; y++) {
+                            sandbox.setBlockAndUpdate(new BlockPos(x, y, 820), Blocks.AIR.defaultBlockState());
+                        }
+                    }
+                    corridorReopened = true;
+                }
+            });
+            phase = 65;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 65: Wait until client chunks ACTUALLY finish remeshing the removed obsidian wall back to clean sky (smoke OFF == patchNoWallNoSmoke)!
+        if (phase == 65) {
+            if (!corridorReopened) return false;
+            injectFarDepthSkyline(mc, false);
+            if (!mc.level.getBlockState(new BlockPos(670, 148, 820)).isAir()) return false;
+            if (++waitFrames < 15) return false;
+            int[] reopenedClean = captureCenterPatch(mc, null, null);
+            PixelDiff cleanCheck = comparePatches(reopenedClean, patchNoWallNoSmoke);
+            if (cleanCheck.changedPixels() > 0 && waitFrames < 90) return false;
+            log.add(String.format(Locale.ROOT,
+                    "p1_10_wall_removal_confirmed renderDist=%d reopenedVsCleanChangedPx=%d meanAbsRgb=%.4f",
+                    mc.options.getEffectiveRenderDistance(), cleanCheck.changedPixels(), cleanCheck.meanAbsRgbDiff()));
+            if (cleanCheck.changedPixels() > 0) {
+                throw new AssertionError("Client wall removal failed to remesh back to clean sky baseline: " + log.getLast());
+            }
+            phase = 66;
+            waitFrames = 0;
+            return false;
+        }
+
+        // Phase 66 (Frame F): Confirmed No-Wall + 605m Beyond-Far Smoke ON -> MUST visibly render over sky (not far-clipped)!
+        if (phase == 66) {
+            injectFarDepthSkyline(mc, true);
+            if (++waitFrames < 18) return false;
+            int[] patchNoWallWithFarSmoke = captureCenterPatch(mc, directory, "r4-depth-smoke605-no-wall");
+            PixelDiff farSkyDiff = comparePatches(patchNoWallWithFarSmoke, patchNoWallNoSmoke);
+            PixelDiff farVsWallDiff = comparePatches(patchNoWallWithFarSmoke, patchWallNoSmoke);
+            log.add(String.format(Locale.ROOT,
+                    "p1_10_no_wall_smoke605_beyond_far_control renderDist=%d smokeZ=315 playerZ=%d totalPx=%d changedPx=%d meanAbsRgb=%.3f maxDiff=%.1f vsWallChangedPx=%d",
+                    mc.options.getEffectiveRenderDistance(), Math.round(mc.player.getZ()),
+                    farSkyDiff.totalPixels(), farSkyDiff.changedPixels(), farSkyDiff.meanAbsRgbDiff(), farSkyDiff.maxChannelDiff(),
+                    farVsWallDiff.changedPixels()));
+            if (farSkyDiff.changedPixels() < 80 || farSkyDiff.meanAbsRgbDiff() < 0.8 || farVsWallDiff.changedPixels() < 150) {
+                throw new AssertionError("605m beyond-far smoke failed to render visibly against confirmed clean sky under GL_DEPTH_CLAMP: " + log.getLast());
+            }
+
             // Proceed to P1-11: set MASSING_DISTANCE=256 while renderDist=16 so 0 unloaded massing quads exist
             mc.options.renderDistance().set(16);
             BattlefieldVisualConfig.MASSING_DISTANCE.set(256);
@@ -568,7 +643,7 @@ final class VisualReviewProbe {
             PacketDistributor.sendToServer(new BattlefieldVisualSubPayload(true));
             Files.write(directory.resolve("visual-review.txt"), log);
             Files.writeString(directory.resolve("siege-pass.txt"),
-                    "R3 VisualReviewProbe PASS: allocated 3-cycle OFF hot-toggle, Perf01 zero-rebuild, P1-10 4-frame pixel-diff occlusion proof, P1-11 empty-skyline cache, Perf04 real non-FakePlayer C2S subscribe/unsubscribe, Perf06 real C2S SwarmFormationPayload sent=1/recv=1/accepted=8.");
+                    "R4 VisualReviewProbe PASS: allocated 3-cycle OFF hot-toggle, Perf01 zero-rebuild, P1-10 110m & 605m-beyond-far GL_DEPTH_CLAMP pixel-diff occlusion proof, P1-11 empty-skyline cache, Perf04 real non-FakePlayer C2S subscribe/unsubscribe, Perf06 real C2S SwarmFormationPayload sent=1/recv=1/accepted=8.");
             return true;
         }
 
@@ -593,6 +668,18 @@ final class VisualReviewProbe {
                 new TheaterSkylinePayload.Hotspot(662, 124, 810, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
                 new TheaterSkylinePayload.Hotspot(668, 132, 810, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
                 new TheaterSkylinePayload.Hotspot(672, 140, 810, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0)
+        ) : List.<TheaterSkylinePayload.Hotspot>of();
+        CityMassingData.acceptSkyline(new TheaterSkylinePayload(mc.level.dimension().location(), 0, states, spots));
+    }
+
+    private static void injectFarDepthSkyline(Minecraft mc, boolean smokeEnabled) {
+        int[] states = new int[12];
+        java.util.Arrays.fill(states, TheaterSkylinePayload.DISTRICT_GREEN);
+        var spots = smokeEnabled ? List.of(
+                new TheaterSkylinePayload.Hotspot(648, 112, 315, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
+                new TheaterSkylinePayload.Hotspot(660, 122, 315, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
+                new TheaterSkylinePayload.Hotspot(670, 130, 315, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0),
+                new TheaterSkylinePayload.Hotspot(682, 138, 315, TheaterSkylinePayload.HOTSPOT_RED_SPORE, 100, 0, 0)
         ) : List.<TheaterSkylinePayload.Hotspot>of();
         CityMassingData.acceptSkyline(new TheaterSkylinePayload(mc.level.dimension().location(), 0, states, spots));
     }

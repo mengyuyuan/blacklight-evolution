@@ -407,27 +407,13 @@ final class TheaterArmy {
         for(var f:fronts.values())f.ensurePools(newLen);
         int dst=basePools;
         int[] dstUsed=new int[totalPools];
-        int perBase=reinforcedTotal/basePools,remBase=reinforcedTotal%basePools;
-        // Pass 1: extract the per-pool legacy reinforcement shares added to base reserves back into their escalated battalions.
-        for(int b=0;b<basePools&&dst<totalPools;b++){
-            int share=Math.min(reserve[b],perBase+(b<remBase?1:0));
-            while(share>0&&dst<totalPools){
-                int room=Math.max(0,poolCapacity(dst)-dstUsed[dst]);
-                if(room==0){dst++;continue;}
-                int move=Math.min(share,room);
-                reserve[b]-=move;
-                reserve[dst]+=move;
-                dstUsed[dst]+=move;
-                share-=move;
-                if(dstUsed[dst]>=poolCapacity(dst))dst++;
-            }
-        }
-        // Pass 2: if any base pool still exceeds its organic capacity (e.g. post-escalation mobilization), rebalance excess reserve/front men into escalated pools.
+        // Strictly migrate excess above each base pool's organic capacity (handling arbitrary legacy incremental pulses,
+        // mobilized fronts, officers, and casualties without ever overflowing a base pool or robbing organic base troops).
         for(int b=0;b<basePools&&dst<totalPools;b++){
             int liveInB=reserve[b];
             for(var f:fronts.values())liveInB+=f.reinforcements[b];
             for(int pool:field.values())if(pool==b)liveInB++;
-            for(int leaf:seats.values())if(leaf/64==b)liveInB++;
+            for(var e:seats.entrySet())if(officers.containsKey(e.getKey())&&e.getValue()/64==b)liveInB++;
             int excess=Math.max(0,liveInB-layout.size(3,b));
             while(excess>0&&reserve[b]>0&&dst<totalPools){
                 int room=Math.max(0,poolCapacity(dst)-dstUsed[dst]);

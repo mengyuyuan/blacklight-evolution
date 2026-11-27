@@ -53,6 +53,15 @@ final class ConvoyManagement {
             case ROUTE_REMOVE_POST -> {
                 var post=c.post(id);
                 if(c.retiring||c.movingTo!=null)return 0;
+                if(!c.civilianSupply&&c.ammoCargo>0&&c.ammoSourceTheater<0){
+                    CompoundTag liveHold=l.getEntity(c.truck) instanceof MilitaryVehicle tv?tv.getPersistentData():null;
+                    int latched=DistrictOperations.resolveAmmoSourceTheater(d,c,liveHold);
+                    if(latched>=0){
+                        c.ammoSourceTheater=latched;
+                        if(liveHold!=null)liveHold.putInt(DistrictOperations.AMMO_THEATER,latched);
+                    }
+                }
+                post.pendingSiegeDrain=0;
                 TheaterCommand.release(d,post);c.posts.remove(post);
                 if(id.equals(c.donor)||id.equals(c.recipient))c.relief=null;
                 if(id.equals(c.requestedPost))c.requestedPost=null;
@@ -108,7 +117,7 @@ final class ConvoyManagement {
         c.cargo-=DistrictOperations.transfer(next,c.cargo,true);truck.getPersistentData().putInt(DistrictOperations.CARGO,c.cargo);
         if(c.cargo>0){c.transit=Transit.FULL;return;}
         if(c.depotStock!=0){sendHome(l,c);return;}
-        var from=c.depot;c.depot=c.movingTo;c.movingTo=null;c.depotStock=DistrictOperations.stock(next);
+        var from=c.depot;c.depot=c.movingTo;c.movingTo=null;c.pendingDepotDrain=0;c.depotStock=DistrictOperations.stock(next);
         c.transit=c.paused?Transit.PAUSED:Transit.WAITING;VehicleFleetSystem.setMission(l,c.fleet,"GUARD",DistrictOperations.dock(c.depot));
         d.report(Event.DEPOT_MOVED,from,c.depot,c.depotStock,l.getGameTime());
     }

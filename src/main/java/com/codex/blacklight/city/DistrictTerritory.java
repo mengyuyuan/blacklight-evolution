@@ -31,8 +31,11 @@ final class DistrictTerritory {
         t.resistance=Math.clamp(1+attackers/1000,1,3);
         data.territories.put(key,t);
         for(var same:DistrictOperations.sector(data,p.box)){
-            same.retreat=1200;var a=data.theaters.get(same.watch);
+            same.retreat=1200;same.pendingSiegeDrain=0;var a=data.theaters.get(same.watch);
             if(a!=null&&a.fronts.containsKey(same.id))a.standDown(a.fronts.get(same.id));
+        }
+        for(var line:data.lines){
+            if(cell(line.depot)==key)line.pendingDepotDrain=0;
         }
         data.report(Event.CAPTURED,p.box,p.box,defenders,now);
     }
@@ -112,7 +115,9 @@ final class DistrictTerritory {
                     }
                 }}
             t.occupied=false;t.changes++;t.source=null;t.party.clear();t.progress=0;t.resistance=0;
-            for(var same:DistrictOperations.sector(d,p.box))same.retreat=0;
+            long reclaimedKey=cell(p.box);
+            for(var same:DistrictOperations.sector(d,p.box)){same.retreat=0;same.pendingSiegeDrain=0;}
+            for(var line:d.lines){if(cell(line.depot)==reclaimedKey)line.pendingDepotDrain=0;}
             d.report(Event.RECLAIMED,donor.box,p.box,arrived,now);
         }
     }

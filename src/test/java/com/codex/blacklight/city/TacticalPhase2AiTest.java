@@ -119,6 +119,48 @@ class TacticalPhase2AiTest {
         line.ammoCargo = 0;
         var cleared = DistrictCampaign.load(line.save());
         assertEquals(-1, cleared.ammoSourceTheater);
+
+        // R4 P1-01: Real R2 (594d06f3) returning mixed-route NBT (returning=true, target=null, ammoCargo=330, NO ammoSourceTheater!)
+        var r2Depot = new net.minecraft.core.BlockPos(100, 64, 100);
+        var r2RegPos = new net.minecraft.core.BlockPos(140, 64, 100);
+        var r2BwPos = new net.minecraft.core.BlockPos(180, 64, 100);
+        var r2Line = new DistrictCampaign(r2Depot, java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
+                java.util.UUID.randomUUID(), r2BwPos);
+        var r2RegPost = new DistrictCampaign.Post(java.util.UUID.randomUUID(), r2RegPos, false);
+        var r2BwPost = new DistrictCampaign.Post(java.util.UUID.randomUUID(), r2BwPos, true);
+        r2RegPost.delivered = 0;
+        r2BwPost.delivered = 8;
+        r2Line.posts.add(r2RegPost); // index 0 = Regular Army
+        r2Line.posts.add(r2BwPost);  // index 1 = Blackwatch
+        r2Line.returning = true;
+        r2Line.target = null;
+        r2Line.ammoCargo = 330;
+        r2Line.ammoSourceTheater = -1; // Simulate authentic R2 NBT without ammoSourceTheater
+        var r2Tag = r2Line.save();
+        assertFalse(r2Tag.contains("ammoSourceTheater"), "Authentic R2 NBT must not carry ammoSourceTheater");
+        var loadedR2 = DistrictCampaign.load(r2Tag);
+        assertEquals(-1, loadedR2.ammoSourceTheater);
+        var data = new MilitaryCampaignData();
+        var regArmy = new TheaterArmy(false);
+        var bwArmy = new TheaterArmy(true);
+        data.theaters.put(false, regArmy);
+        data.theaters.put(true, bwArmy);
+        int regBefore = regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+        int bwBefore = bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()];
+        // Case A: Unique delivered post (Blackwatch=8, Regular=0) even with empty reports
+        assertEquals(1, DistrictOperations.resolveAmmoSourceTheater(data, loadedR2, null),
+                "Real R2 returning NBT must resolve Blackwatch from unique delivered post");
+        // Case B: Multi-trip R2 returning NBT where BOTH factions previously delivered, disambiguated by persisted DELIVERED report!
+        loadedR2.posts.getFirst().delivered = 8;
+        data.report(com.codex.blacklight.network.CityFrontView.Event.DELIVERED, r2Depot, r2RegPos, 8, 100L);
+        data.report(com.codex.blacklight.network.CityFrontView.Event.DELIVERED, r2Depot, r2BwPos, 8, 200L);
+        assertEquals(1, DistrictOperations.resolveAmmoSourceTheater(data, loadedR2, null),
+                "Multi-trip R2 returning NBT must resolve Blackwatch from latest persisted DELIVERED report");
+        DistrictOperations.returnConvoyAmmo(data, loadedR2, null);
+        assertEquals(regBefore, regArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()],
+                "Regular Army depot must remain untouched when R2 Blackwatch returning convoy returns ammo");
+        assertEquals(bwBefore + 330, bwArmy.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()],
+                "Blackwatch depot must receive exact 330 rounds back from R2 returning convoy");
     }
 
     @Test
@@ -187,6 +229,27 @@ class TacticalPhase2AiTest {
                 TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS));
         assertEquals(TacticalUtilityEvaluator.InfectedPosture.FLANK_LOGISTICS, sticky.posture(),
                 "Passing previous posture must engage hysteresis");
+
+        // R4 P2-03: Strict per-truck escort & driver isolation (no cross-truck escort leakage!)
+        var driverA = java.util.UUID.randomUUID();
+        var guardA = java.util.UUID.randomUUID();
+        var driverB = java.util.UUID.randomUUID();
+        var guardB = java.util.UUID.randomUUID();
+        var scopes = java.util.List.of(
+                new EvolvedFieldCommand.TruckEscortScope(java.util.UUID.randomUUID(), 0.0, 64.0, 0.0, driverA, java.util.Set.of(guardA)),
+                new EvolvedFieldCommand.TruckEscortScope(java.util.UUID.randomUUID(), 20.0, 64.0, 0.0, driverB, java.util.Set.of(guardB))
+        );
+        // guardA stands 2m from Truck B (and 18m from its own Truck A) -> MUST NOT be matched as Truck B's escort!
+        assertFalse(EvolvedFieldCommand.matchesAssignedSupplyTruck(guardA, 18.0, 64.0, 0.0, scopes),
+                "Guard of Truck A standing beside Truck B must NEVER match Truck B's logistics scope");
+        // driverA standing 18m from Truck A beside Truck B -> MUST NOT match!
+        assertFalse(EvolvedFieldCommand.matchesAssignedSupplyTruck(driverA, 18.0, 64.0, 0.0, scopes),
+                "Driver of Truck A far from Truck A must not match Truck B");
+        // guardB & driverB standing 2m from Truck B -> MUST match!
+        assertTrue(EvolvedFieldCommand.matchesAssignedSupplyTruck(guardB, 22.0, 64.0, 0.0, scopes),
+                "Guard of Truck B standing within 12m of Truck B must match");
+        assertTrue(EvolvedFieldCommand.matchesAssignedSupplyTruck(driverB, 21.0, 64.0, 0.0, scopes),
+                "Driver of Truck B standing within 12m of Truck B must match");
     }
 
     @Test

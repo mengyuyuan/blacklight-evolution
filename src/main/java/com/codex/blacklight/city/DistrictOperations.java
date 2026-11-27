@@ -221,55 +221,67 @@ final class DistrictOperations {
     static int applyStarveDrain(ServerLevel level, MilitaryCampaignData data, DistrictCampaign.Post post, int postAmount, int depotAmount) {
         int applied = 0;
         if (post != null && postAmount > 0) {
-            var bin = box(level, post.box);
-            if (bin != null) {
-                int want = post.pendingSiegeDrain + postAmount;
-                int taken = transfer(bin, want, false);
+            if (data.occupied(post.box)) {
                 post.pendingSiegeDrain = 0;
-                post.stock = stock(bin);
-                applied += taken;
-            } else if (!level.hasChunkAt(post.box)) {
-                int room = Math.max(0, 1728 - post.pendingSiegeDrain);
-                int available = post.stock >= 0 ? post.stock : room;
-                int add = Math.min(postAmount, Math.min(room, Math.max(0, available)));
-                if (add > 0) {
-                    post.pendingSiegeDrain += add;
-                    if (post.stock > 0) post.stock = Math.max(0, post.stock - add);
-                    applied += add;
-                }
             } else {
-                post.pendingSiegeDrain = 0;
-                post.stock = -1;
+                var bin = box(level, post.box);
+                if (bin != null) {
+                    int want = post.pendingSiegeDrain + postAmount;
+                    int taken = transfer(bin, want, false);
+                    post.pendingSiegeDrain = 0;
+                    post.stock = stock(bin);
+                    applied += taken;
+                } else if (!level.hasChunkAt(post.box)) {
+                    int room = Math.max(0, 1728 - post.pendingSiegeDrain);
+                    int available = post.stock >= 0 ? post.stock : room;
+                    int add = Math.min(postAmount, Math.min(room, Math.max(0, available)));
+                    if (add > 0) {
+                        post.pendingSiegeDrain += add;
+                        if (post.stock > 0) post.stock = Math.max(0, post.stock - add);
+                        applied += add;
+                    }
+                } else {
+                    post.pendingSiegeDrain = 0;
+                    post.stock = -1;
+                }
             }
         }
         var route = post == null ? null : data.lineFor(post.id);
         if (route != null && depotAmount > 0) {
-            var depot = box(level, route.depot);
-            if (depot != null) {
-                int want = route.pendingDepotDrain + depotAmount;
-                int taken = transfer(depot, want, false);
-                route.pendingDepotDrain = 0;
-                route.depotStock = stock(depot);
-                applied += taken;
-            } else if (!level.hasChunkAt(route.depot)) {
-                int room = Math.max(0, 1728 - route.pendingDepotDrain);
-                int available = route.depotStock >= 0 ? route.depotStock : room;
-                int add = Math.min(depotAmount, Math.min(room, Math.max(0, available)));
-                if (add > 0) {
-                    route.pendingDepotDrain += add;
-                    if (route.depotStock > 0) route.depotStock = Math.max(0, route.depotStock - add);
-                    applied += add;
-                }
+            if (data.occupied(route.depot) || data.occupied(post.box)) {
+                if (data.occupied(route.depot)) route.pendingDepotDrain = 0;
             } else {
-                route.pendingDepotDrain = 0;
-                route.depotStock = -1;
+                var depot = box(level, route.depot);
+                if (depot != null) {
+                    int want = route.pendingDepotDrain + depotAmount;
+                    int taken = transfer(depot, want, false);
+                    route.pendingDepotDrain = 0;
+                    route.depotStock = stock(depot);
+                    applied += taken;
+                } else if (!level.hasChunkAt(route.depot)) {
+                    int room = Math.max(0, 1728 - route.pendingDepotDrain);
+                    int available = route.depotStock >= 0 ? route.depotStock : room;
+                    int add = Math.min(depotAmount, Math.min(room, Math.max(0, available)));
+                    if (add > 0) {
+                        route.pendingDepotDrain += add;
+                        if (route.depotStock > 0) route.depotStock = Math.max(0, route.depotStock - add);
+                        applied += add;
+                    }
+                } else {
+                    route.pendingDepotDrain = 0;
+                    route.depotStock = -1;
+                }
             }
         }
         return applied;
     }
 
-    private static boolean flushPostDrain(ServerLevel level, DistrictCampaign.Post p) {
+    private static boolean flushPostDrain(ServerLevel level, MilitaryCampaignData data, DistrictCampaign.Post p) {
         if (p.pendingSiegeDrain <= 0) return false;
+        if (data.occupied(p.box)) {
+            p.pendingSiegeDrain = 0;
+            return true;
+        }
         if (!level.hasChunkAt(p.box)) return false;
         var bin = box(level, p.box);
         if (bin == null) {
@@ -292,7 +304,11 @@ final class DistrictOperations {
         data.outside.step(level,data);
         data.evacuees.tick(level,data);
         for(var cp:data.crisisPosts.values()){
-            if(flushPostDrain(level,cp))data.setDirty();
+            if(flushPostDrain(level,data,cp))data.setDirty();
+        }
+        for(var line:data.lines){
+            if(line.pendingDepotDrain>0&&data.occupied(line.depot)){line.pendingDepotDrain=0;data.setDirty();}
+            for(var lp:line.posts)if(lp.pendingSiegeDrain>0&&data.occupied(lp.box)){lp.pendingSiegeDrain=0;data.setDirty();}
         }
         if(!data.territories.isEmpty()&&data.lastTerritoryStep!=level.getGameTime()){
             data.lastTerritoryStep=level.getGameTime();DistrictTerritory.step(level,data);
@@ -301,6 +317,9 @@ final class DistrictOperations {
         if(c.lastTick==level.getGameTime()||!c.natural&&!c.civilianSupply&&!SwarmCampaignSystem.battleEnabled(level))continue;
         c.lastTick=level.getGameTime();
         var depot=box(level,c.depot);
+        if(c.pendingDepotDrain>0&&data.occupied(c.depot)){
+            c.pendingDepotDrain=0;
+        }
         if(level.hasChunkAt(c.depot)){
             if(depot!=null&&c.pendingDepotDrain>0){
                 transfer(depot,c.pendingDepotDrain,false);
@@ -314,6 +333,9 @@ final class DistrictOperations {
             p.raiders.removeIf(id -> level.getEntity(id) instanceof BlacklightCommonInfected mob && SwarmController.bound(mob));
             p.mobileSquad.retainAll(p.raiders);
             var bin=box(level,p.box);
+            if(p.pendingSiegeDrain>0&&data.occupied(p.box)){
+                p.pendingSiegeDrain=0;
+            }
             if(level.hasChunkAt(p.box)){
                 if(bin!=null&&p.pendingSiegeDrain>0){
                     transfer(bin,p.pendingSiegeDrain,false);
@@ -438,6 +460,14 @@ final class DistrictOperations {
     }
 
     private static void advanceTruck(ServerLevel level,MilitaryCampaignData data,DistrictCampaign c,Container depot) {
+        if(!c.civilianSupply&&c.ammoCargo>0&&c.ammoSourceTheater<0){
+            CompoundTag liveHold=level.getEntity(c.truck) instanceof MilitaryVehicle tv?tv.getPersistentData():null;
+            int latched=resolveAmmoSourceTheater(data,c,liveHold);
+            if(latched>=0){
+                c.ammoSourceTheater=latched;
+                if(liveHold!=null)liveHold.putInt(AMMO_THEATER,latched);
+            }
+        }
         var old=c.post(c.target);
         if(old!=null && (data.occupied(old.box)||old.retreat>0||old.living(old.guards)==0||old.stock<0&&level.hasChunkAt(old.box))){
             var alternative=c.dispatchChoice(data);
@@ -454,8 +484,12 @@ final class DistrictOperations {
         if(c.ammoCargo<=0){
             c.ammoSourceTheater=-1;
             hold.remove(AMMO_THEATER);
-        }else if(hold.contains(AMMO_THEATER)){
-            c.ammoSourceTheater=Math.clamp(hold.getInt(AMMO_THEATER),-1,1);
+        }else{
+            int resolved=resolveAmmoSourceTheater(data,c,hold);
+            if(resolved>=0){
+                c.ammoSourceTheater=resolved;
+                hold.putInt(AMMO_THEATER,resolved);
+            }
         }
         if(!controllable(truck,c)) { c.transit=Transit.NO_DRIVER; return; }
         if(c.movingTo!=null){
@@ -478,13 +512,18 @@ final class DistrictOperations {
             int load=transfer(depot,order,false);
             if(warehouse&&load<order)load+=data.households.loadSurplus(sourceDistrict,order-load);
             if(load==0)return;
+            int existingSource=c.ammoCargo>0?resolveAmmoSourceTheater(data,c,hold):-1;
+            int destTheater=post.watch?1:0;
+            if(c.civilianSupply&&c.ammoCargo>0){
+                if(existingSource>=0)c.ammoSourceTheater=existingSource;
+                returnConvoyAmmo(data,c,hold);
+            }else if(!c.civilianSupply&&c.ammoCargo>0&&existingSource!=destTheater){
+                if(existingSource>=0)c.ammoSourceTheater=existingSource;
+                returnConvoyAmmo(data,c,hold);
+            }
             c.target=post.id; c.cargo=load; hold.putInt(CARGO,load); c.depotStock=stock(depot); c.transit=Transit.OUTBOUND;
             // Draw dedicated small-arms ammunition from the target post's theater depot and persist its exact source theater.
             if(!c.civilianSupply){
-                int destTheater=post.watch?1:0;
-                if(c.ammoCargo>0&&c.ammoSourceTheater>=0&&c.ammoSourceTheater!=destTheater){
-                    returnConvoyAmmo(data,c,hold);
-                }
                 int ammoRoom=Math.max(0,CONVOY_AMMO_LOAD-c.ammoCargo);
                 var army=data.theaters.get(post.watch);
                 if(army!=null&&ammoRoom>0){
@@ -497,8 +536,6 @@ final class DistrictOperations {
                 hold.putInt(AMMO_CARGO,c.ammoCargo);
                 if(c.ammoCargo>0&&c.ammoSourceTheater>=0)hold.putInt(AMMO_THEATER,c.ammoSourceTheater);
                 else hold.remove(AMMO_THEATER);
-            }else if(c.ammoCargo>0){
-                returnConvoyAmmo(data,c,hold);
             }
             if(post.id.equals(c.requestedPost))c.requestedPost=null;
             c.trip++;
@@ -537,16 +574,79 @@ final class DistrictOperations {
         if(c.transit==Transit.BLOCKED && level.getGameTime()%100==0)VehicleFleetSystem.setMission(level,c.fleet,"MOVE",dock(goal));
         if(!seen(level,c.position) && c.transit!=Transit.BLOCKED)parkOffscreen(c,truck);
     }
+    /**
+     * Resolve the authoritative source theater for convoy ammo (0 = Regular, 1 = Blackwatch, -1 = ambiguous):
+     * explicit ledger/NBT tag -> active target post -> latest persisted DELIVERED/DEPARTED report from this depot ->
+     * unique delivered faction on this route -> homogeneous route faction. Handles legacy R2 returning NBT cleanly.
+     */
+    static int resolveAmmoSourceTheater(MilitaryCampaignData data, DistrictCampaign c, CompoundTag hold) {
+        if (c == null) return -1;
+        if (c.ammoSourceTheater == 0 || c.ammoSourceTheater == 1) return c.ammoSourceTheater;
+        if (hold != null && hold.contains(AMMO_THEATER)) {
+            int v = Math.clamp(hold.getInt(AMMO_THEATER), -1, 1);
+            if (v == 0 || v == 1) return v;
+        }
+        if (c.travellingBody != null) {
+            for (String key : new String[]{"NeoForgeData", "ForgeData"}) {
+                if (c.travellingBody.contains(key, Tag.TAG_COMPOUND)) {
+                    var pd = c.travellingBody.getCompound(key);
+                    if (pd.contains(AMMO_THEATER)) {
+                        int v = Math.clamp(pd.getInt(AMMO_THEATER), -1, 1);
+                        if (v == 0 || v == 1) return v;
+                    }
+                }
+            }
+        }
+        var targetPost = c.post(c.target);
+        if (targetPost != null) return targetPost.watch ? 1 : 0;
+        if (data != null && !data.reports.isEmpty()) {
+            // Prefer latest DEPARTED (when ammo was actually drawn, even if later REROUTED); fall back to DELIVERED if DEPARTED aged out.
+            int deliveredFallback = -1;
+            for (var it = data.reports.descendingIterator(); it.hasNext(); ) {
+                var r = it.next();
+                if (!r.from().equals(c.depot)) continue;
+                if (r.event() == Event.DEPARTED) {
+                    for (var p : c.posts) {
+                        if (p.box.equals(r.to())) return p.watch ? 1 : 0;
+                    }
+                } else if (deliveredFallback < 0 && r.event() == Event.DELIVERED) {
+                    for (var p : c.posts) {
+                        if (p.box.equals(r.to())) {
+                            deliveredFallback = p.watch ? 1 : 0;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (deliveredFallback >= 0) return deliveredFallback;
+        }
+        int deliveredTheater = -1;
+        boolean deliveredMixed = false;
+        for (var p : c.posts) {
+            if (p.delivered > 0) {
+                int th = p.watch ? 1 : 0;
+                if (deliveredTheater < 0) deliveredTheater = th;
+                else if (deliveredTheater != th) { deliveredMixed = true; break; }
+            }
+        }
+        if (deliveredTheater >= 0 && !deliveredMixed) return deliveredTheater;
+        if (!c.posts.isEmpty()) {
+            boolean firstWatch = c.posts.getFirst().watch;
+            if (c.posts.stream().allMatch(p -> p.watch == firstWatch)) return firstWatch ? 1 : 0;
+        }
+        return -1;
+    }
+
     static void returnConvoyAmmo(MilitaryCampaignData data, DistrictCampaign c, CompoundTag hold) {
         if (c.ammoCargo > 0) {
+            int src = resolveAmmoSourceTheater(data, c, hold);
             TheaterArmy army = null;
-            if (c.ammoSourceTheater == 0) {
+            if (src == 0) {
                 army = data.theaters.get(false);
-            } else if (c.ammoSourceTheater == 1) {
+            } else if (src == 1) {
                 army = data.theaters.get(true);
             } else {
-                var targetPost = c.post(c.target);
-                var fallback = targetPost != null ? targetPost : c.posts.stream().findFirst().orElse(null);
+                var fallback = c.posts.stream().findFirst().orElse(null);
                 if (fallback != null) army = data.theaters.get(fallback.watch);
             }
             if (army != null) {
