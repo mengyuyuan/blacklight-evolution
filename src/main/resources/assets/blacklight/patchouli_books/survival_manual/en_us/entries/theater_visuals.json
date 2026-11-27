@@ -1,0 +1,20 @@
+{
+  "name": "Theater Vista & Visual Settings",
+  "category": "blacklight:command",
+  "sortnum": 37,
+  "icon": "minecraft:spyglass",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Built-in 0-1650m seamless city massing fills unloaded roads, parks, harbor bays, and skyscrapers alongside 3-tier aerial warfare (high-altitude jet contrails, artillery arcs, 11-quad gunships with spotlights, and layered battle smoke) across Vanilla, Sodium, and active Iris shaders."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Open Battlefield Visual Settings from the NeoForge Mods config button or by typing /blacklightvisuals in chat. Choose between Off, Performance, Balanced, High, and Cinematic presets at any time."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Selecting Off immediately frees all distant skyline GPU vertex buffers and render targets so lower-end hardware pays zero VRAM or rendering overhead."
+    }
+  ]
+}

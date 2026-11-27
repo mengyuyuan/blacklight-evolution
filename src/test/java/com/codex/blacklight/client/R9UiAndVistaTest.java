@@ -25,8 +25,10 @@ final class R9UiAndVistaTest {
 
     @Test
     void distantMassingCoversUncompiledAndCornerChunksWithoutOverlapInsideCompiledRing() {
-        // Interior loaded & compiled chunk inside renderDist=8 -> covered by real terrain
+        // Interior & exact-perimeter loaded & compiled chunk inside renderDist=8 -> covered by real terrain
         assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, true, 12, 12, 10, 10, 8));
+        assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, true, 18, 10, 10, 10, 8),
+                "Compiled cardinal perimeter chunk at exact distance renderDist must be masked out");
         // Loaded in ClientChunkCache but NOT YET compiled on GPU -> NOT covered (massing fills void seamlessly!)
         assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(true, false, 12, 12, 10, 10, 8));
         // Unloaded chunk -> NOT covered
@@ -42,11 +44,25 @@ final class R9UiAndVistaTest {
         assertEquals(0, MusterScreen.clampSliderValue(300, 2000, 2000));
         assertEquals(0, MusterScreen.clampSliderValue(-50, 100, 2000));
 
-        // Ratio mapping snaps cleanly at endpoints and stays bounded
+        // Reserve budget resolver: 0 ready -> 0, large reserve > 2000 -> uncapped up to 1M
+        var emptyHorde = new com.codex.blacklight.network.SwarmCampaignStatePayload.Horde(
+                0, 0, 0, 0, 0L, null, null, net.minecraft.core.BlockPos.ZERO, 32, -1, 0, "overwhelm");
+        var largeHorde = new com.codex.blacklight.network.SwarmCampaignStatePayload.Horde(
+                12000, 0, 0, 0, 0L, null, null, net.minecraft.core.BlockPos.ZERO, 32, -1, 0, "overwhelm");
+        assertEquals(0, MusterScreen.computeMaxBudget(emptyHorde));
+        assertEquals(12000, MusterScreen.computeMaxBudget(largeHorde));
+        assertEquals(200, MusterScreen.computeMaxBudget(null));
+
+        // Unified [0..budget] ratio mapping: cursor at 50% of track sets 50% of budget (1000) when maxSlot=1200, clamped cleanly at maxSlot
         assertEquals(0, MusterScreen.sliderCountFromRatio(0.0, 1200, 2000));
+        assertEquals(1000, MusterScreen.sliderCountFromRatio(0.5, 1200, 2000));
+        assertEquals(1200, MusterScreen.sliderCountFromRatio(0.8, 1200, 2000));
         assertEquals(1200, MusterScreen.sliderCountFromRatio(1.0, 1200, 2000));
-        int mid = MusterScreen.sliderCountFromRatio(0.5, 1200, 2000);
-        assertTrue(mid >= 550 && mid <= 650, "Midpoint drag should stay near 600: " + mid);
+
+        // Responsive layout keeps Back/Send buttons cleanly on-screen even at 320x180
+        var compact = MusterScreen.computeLayout(320, 180);
+        assertTrue(compact.footerY() + 16 <= 180, "320x180 footer buttons must stay on-screen: footerY=" + compact.footerY());
+        assertTrue(compact.rowsTop() + 5 * compact.rowStep() <= compact.footerY() - 2, "5 slider rows must clear footer bar");
 
         for (var preset : MusterScreen.Preset.values()) {
             int[] counts = MusterScreen.computePresetCounts(preset, 2000);
@@ -86,15 +102,20 @@ final class R9UiAndVistaTest {
             assertTrue(en.has(key), "Missing en key: " + key);
         }
 
-        // Description banner clears wheel rim and stays inside viewport across compact and desktop scales
+        // Description banner stays anchored right below wheel rim (zero hover jump, clears hotbar on desktop!)
         int[][] viewports = {{320, 180}, {480, 270}, {640, 360}, {853, 533}};
         for (int[] vp : viewports) {
             int w = vp[0], h = vp[1];
             int cy = h / 2;
             float outer = Math.min(126, Math.min(w * 0.34F, h * 0.32F));
+            int belowRim = cy + (int) Math.ceil(outer) + 6;
             int descY = SwarmWheelScreen.descriptionBannerY(cy, outer, h);
             assertTrue(descY >= cy + (int) Math.ceil(outer) + 2, "Banner must clear wheel rim at " + w + "x" + h);
+            assertTrue(descY <= belowRim, "Banner must stay anchored directly below wheel rim without jumping down over hotbar at " + w + "x" + h);
             assertTrue(descY + 16 <= h - 2, "Banner must stay inside bottom viewport edge at " + w + "x" + h);
+            if (h >= 360) {
+                assertTrue(descY + 16 <= h - 22, "Desktop description banner must completely clear vanilla hotbar at " + w + "x" + h);
+            }
         }
     }
 
@@ -119,6 +140,29 @@ final class R9UiAndVistaTest {
         int lostCol = FormationCanvas.hullColor(lostHull);
         assertTrue(((lostCol >> 16) & 255) < ((c15 >> 16) & 255) - 60,
                 "Destroyed LOST wreck must be darker charred crimson than a live 15% critical hull");
+    }
+
+    @Test
+    void patchouliAndStandaloneFieldManualContainMatchedR9CommandGuides() throws Exception {
+        String[] slugs = {"swarm_rts", "horde_muster", "joint_hq", "navy_airforce", "crisis_society", "theater_visuals"};
+        for (String lang : new String[]{"zh_cn", "en_us"}) {
+            var cat = loadLang("/assets/blacklight/patchouli_books/survival_manual/" + lang + "/categories/command.json");
+            assertEquals(6, cat.get("sortnum").getAsInt());
+            assertFalse(cat.get("name").getAsString().isBlank());
+            for (String slug : slugs) {
+                var entry = loadLang("/assets/blacklight/patchouli_books/survival_manual/" + lang + "/entries/" + slug + ".json");
+                assertEquals("blacklight:command", entry.get("category").getAsString());
+                assertTrue(entry.getAsJsonArray("pages").size() >= 3, "Entry " + lang + "/" + slug + " needs full multi-page guide");
+            }
+            try (var in = R9UiAndVistaTest.class.getResourceAsStream("/assets/blacklight/field_manual/" + lang + ".json")) {
+                assertNotNull(in, "Missing field_manual/" + lang + ".json");
+                var arr = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonArray();
+                assertTrue(arr.size() >= 7, "Standalone field_manual/" + lang + " must include the 7th command chapter");
+                var last = arr.get(arr.size() - 1).getAsJsonObject();
+                assertEquals(cat.get("name").getAsString(), last.get("title").getAsString());
+                assertEquals(18, last.getAsJsonArray("pages").size());
+            }
+        }
     }
 
     private static com.google.gson.JsonObject loadLang(String resource) throws Exception {

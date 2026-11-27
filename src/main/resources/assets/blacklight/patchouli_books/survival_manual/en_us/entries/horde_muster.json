@@ -1,0 +1,20 @@
+{
+  "name": "Horde Muster Sliders & Doctrines",
+  "category": "blacklight:command",
+  "sortnum": 33,
+  "icon": "blacklight:mother_intel",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Press ; to open the Horde Operations Map, pick a target sector, and open the 10-unit Custom Muster screen. Each infected type uses a color-coded horizontal slider supporting click, drag, and mouse-wheel nudges (hold Shift for larger steps) strictly capped to your ready reserve."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Four one-click presets sit along the top bar (Speed Flood, Siege Breaker, Spore Suppress, Balanced Main) alongside a Clear button. Apply any preset as a starting template and fine-tune individual sliders while watching the live composition bar."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Once dispatched, switch active horde doctrines (Overwhelm, Starve, Consolidate) or reroute marching wings directly from the operations map."
+    }
+  ]
+}

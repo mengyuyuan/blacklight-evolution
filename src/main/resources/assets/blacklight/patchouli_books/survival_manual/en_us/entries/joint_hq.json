@@ -1,0 +1,20 @@
+{
+  "name": "Officer Disguise & Joint HQ",
+  "category": "blacklight:command",
+  "sortnum": 34,
+  "icon": "blacklight:military_tank_chassis",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "After consuming an officer and switching to an officer disguise (default X), hold  and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Military HQ presents a collapsible Corps-to-Section hierarchy tree with Collapse All and Home Battalion buttons. Selecting a battalion reveals a dark CAD blueprint vehicle drawer whose silhouettes follow a continuous RTS green-yellow-orange-red health gradient, while destroyed hulls darken to charred crimson with an X marker."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Frontline soldiers take chest-defilade peek-and-shoot cover behind barricades, deploy white smoke to drag downed squadmates to safety, and launch signal flares while calling air support (40% faster on ReconFireNet-marked targets)."
+    }
+  ]
+}

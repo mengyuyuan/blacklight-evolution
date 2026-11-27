@@ -1,0 +1,20 @@
+{
+  "name": "South Harbor Navy & Air Force",
+  "category": "blacklight:command",
+  "sortnum": 35,
+  "icon": "blacklight:field_scanner",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "South Harbor moors the full-scale 337x78 USS Gerald R. Ford (CVN-78, flat CATOBAR bow, 4 EMALS catapults, 3 elevators, far-aft stealth island) and USS Oscar Austin (DDG-79). Open Joint Support in Military HQ to inspect hull elevations, embarked jets, and 4-zone hull surveys."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Severe damage across three or more DDG-79 hull zones triggers physical column-by-column sinking with fire, stern list, and flooding, immediately flipping the naval survey blueprint to red disabled alarms."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Selecting South Airfield displays the Air Force Joint Board with F-35A and A-10C elevation plates plus a live Runway 09/27 and 4-pad dispersal readiness schematic. Low-hovering gunships abort and withdraw if hull integrity drops below 45%."
+    }
+  ]
+}

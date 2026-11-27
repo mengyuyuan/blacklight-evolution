@@ -22,7 +22,14 @@ public final class WingStationGameTest {
             var a=HarborLayout.block(HarborLayout.WEST+x,HarborLayout.DECK,HarborLayout.NORTH+z);var b=HarborLayout.block(HarborLayout.WEST+x,HarborLayout.SEA,HarborLayout.NORTH+z);
             if(a!=null&&a!=net.minecraft.world.level.block.Blocks.AIR)deck++;if(b==net.minecraft.world.level.block.Blocks.BLACK_CONCRETE)wet++;}if(deck>0)longest++;beam=Math.max(beam,deck);waterline=Math.max(waterline,wet);}
         h.assertTrue(longest==337&&beam==78&&waterline==41,"Ford exterior in generated block columns: "+longest+" x "+beam+", waterline="+waterline);
-        for(int col=0;col<8;col++)for(int row=0;row<7;row++)h.assertTrue(HarborLayout.block(HarborLayout.WEST+61,HarborLayout.DECK+8-row,HarborLayout.NORTH+217+col)==HarborLayout.block(HarborLayout.WEST+71,HarborLayout.DECK+8-row,HarborLayout.NORTH+224-col),"78 reads in the same direction from both shores");
+        int stencilMatched=0;
+        for(int col=0;col<8;col++)for(int row=0;row<7;row++){
+            var portFace=HarborLayout.block(HarborLayout.WEST+61,HarborLayout.DECK+8-row,HarborLayout.NORTH+253+col);
+            var starFace=HarborLayout.block(HarborLayout.WEST+71,HarborLayout.DECK+8-row,HarborLayout.NORTH+260-col);
+            h.assertTrue(portFace!=null&&portFace==starFace,"78 reads in the same direction from both shores");
+            if(portFace==Blocks.WHITE_CONCRETE)stencilMatched++;
+        }
+        h.assertTrue(stencilMatched>=20,"78 stencil must render visible white digits on both island sides: "+stencilMatched);
         var l=h.getLevel().getServer().getLevel(CityTravel.CITY);var d=MilitaryCampaignData.get(l);var at=HarborLayout.post(true);
         // The sortie requires the original relief party. Random new outbreak spawns otherwise
         // sometimes wipe out the carrier before the test can exercise the recapture contract.

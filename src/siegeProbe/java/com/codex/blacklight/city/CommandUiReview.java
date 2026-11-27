@@ -151,9 +151,17 @@ final class CommandUiReview {
             var b=(Button)((java.util.Map<?,?>)field(panel,"controls")).get("muster_custom");
             if(!b.active||!b.visible)return false;click(mc,mc.screen,b.getMessage());phase=17;return false;
         }
-        if(phase==17&&mc.screen!=null&&mc.screen.getClass().getSimpleName().equals("MusterScreen")){
-            var boxes=mc.screen.children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance).map(net.minecraft.client.gui.components.EditBox.class::cast).toList();if(boxes.size()!=10)throw new AssertionError("rank rows="+boxes.size());
-            for(int i:new int[]{0,1,6,7}){var b=boxes.get(i);mc.screen.mouseClicked(b.getX()+5,b.getY()+6,0);mc.screen.keyPressed(GLFW.GLFW_KEY_HOME,0,0);mc.screen.keyPressed(GLFW.GLFW_KEY_DELETE,0,0);mc.screen.charTyped(i==0?'7':'1',0);}
+        if(phase==17&&mc.screen instanceof com.codex.blacklight.client.MusterScreen muster){
+            var sliders=muster.children().stream().filter(com.codex.blacklight.client.MusterScreen.TroopSlider.class::isInstance)
+                    .map(com.codex.blacklight.client.MusterScreen.TroopSlider.class::cast).toList();
+            if(sliders.size()!=10)throw new AssertionError("rank sliders="+sliders.size());
+            for(int i:new int[]{0,1,6,7}){
+                var s=sliders.get(i);
+                muster.setFocused(s);
+                s.keyPressed(GLFW.GLFW_KEY_HOME,0,0);
+                int steps=i==0?7:1;
+                for(int k=0;k<steps;k++)s.keyPressed(GLFW.GLFW_KEY_RIGHT,0,GLFW.GLFW_MOD_CONTROL);
+            }
             phase=18;return false;
         }
         if(phase==18&&frames%8==0){screenshot(mc,directory,"muster-original-mix");click(mc,mc.screen,Component.translatable("desk.blacklight.draft_send"));phase=19;return false;}

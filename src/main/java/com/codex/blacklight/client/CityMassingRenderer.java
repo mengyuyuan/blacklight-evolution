@@ -53,7 +53,10 @@ public final class CityMassingRenderer {
     private static int builtChunkMaskRev = -1;
     private static int chunkMaskRevision;
     private static int compiledMaskHash;
+    private static int lastProbedChunkX = Integer.MIN_VALUE;
+    private static int lastProbedChunkZ = Integer.MIN_VALUE;
     private static long lastCompiledProbeTick = Long.MIN_VALUE;
+    private static boolean builtAboveGround = true;
     private static boolean builtNight;
     private static boolean builtLivingLights;
     private static String builtDim = "";
@@ -89,13 +92,14 @@ public final class CityMassingRenderer {
         if (!hasChunk || !sectionCompiled) return false;
         int dcx = cellChunkX - playerChunkX;
         int dcz = cellChunkZ - playerChunkZ;
-        double limit = Math.max(2.0, renderDist - 0.25);
+        // Include cardinal compiled chunks at exact distance renderDist while still excluding square-cache corners.
+        double limit = Math.max(2.0, renderDist + 0.25);
         return (double) (dcx * dcx + dcz * dcz) <= limit * limit;
     }
 
     private static int probeCompiledMaskHash(ClientLevel level, LevelRenderer renderer,
                                              int pcx, int pcz, int renderDist, int sampleY) {
-        int r = Math.min(Math.max(2, renderDist), 16);
+        int r = Math.min(Math.max(2, renderDist), 32);
         int rSq = r * r;
         int hash = 17;
         var probe = new BlockPos.MutableBlockPos();
@@ -178,7 +182,10 @@ public final class CityMassingRenderer {
         targetWidth = -1;
         targetHeight = -1;
         compiledMaskHash = 0;
+        lastProbedChunkX = Integer.MIN_VALUE;
+        lastProbedChunkZ = Integer.MIN_VALUE;
         lastCompiledProbeTick = Long.MIN_VALUE;
+        builtAboveGround = true;
         invalidateMesh();
         lastQuadCount = 0;
     }
@@ -242,12 +249,15 @@ public final class CityMassingRenderer {
         int skylineRev = CityMassingData.districtColorRevision();
         long gameTime = level.getGameTime();
         if (lastCompiledProbeTick == Long.MIN_VALUE || Math.abs(gameTime - lastCompiledProbeTick) >= 10L
-                || Math.abs(pcx - builtChunkX) >= 1 || Math.abs(pcz - builtChunkZ) >= 1) {
+                || pcx != lastProbedChunkX || pcz != lastProbedChunkZ) {
             compiledMaskHash = probeCompiledMaskHash(level, mc.levelRenderer, pcx, pcz, renderDist, grid.baseY());
             lastCompiledProbeTick = gameTime;
+            lastProbedChunkX = pcx;
+            lastProbedChunkZ = pcz;
         }
         int curChunkRev = chunkMaskRevision * 31 + compiledMaskHash;
         String dimKey = level.dimension().location().toString();
+        boolean aboveGround = event.getCamera().getPosition().y >= (grid.baseY() - 0.15);
 
         boolean needsRebuild = needsMeshRebuild(
                 meshBuilt, dimKey, builtDim,
@@ -257,11 +267,11 @@ public final class CityMassingRenderer {
                 skylineRev, builtSkylineRev,
                 curChunkRev, builtChunkMaskRev,
                 night, builtNight,
-                livingLights, builtLivingLights);
+                livingLights, builtLivingLights) || aboveGround != builtAboveGround;
 
         if (needsRebuild) {
             rebuildMesh(level, mc.levelRenderer, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
-                    CityMassingData.skyline(), 0);
+                    aboveGround, CityMassingData.skyline(), 0);
             meshBuilt = true;
             builtDim = dimKey;
             builtChunkX = pcx;
@@ -272,6 +282,7 @@ public final class CityMassingRenderer {
             builtChunkMaskRev = curChunkRev;
             builtNight = night;
             builtLivingLights = livingLights;
+            builtAboveGround = aboveGround;
         }
         if (shaderPack && massingTarget != null) {
             try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
@@ -449,7 +460,7 @@ public final class CityMassingRenderer {
 
     private static void rebuildMesh(ClientLevel level, LevelRenderer levelRenderer, CityMassingData.Grid grid,
                                     int pcx, int pcz, int renderDist, int maxDist, boolean night, boolean livingLights,
-                                    TheaterSkylinePayload skyline, int yShift) {
+                                    boolean aboveGround, TheaterSkylinePayload skyline, int yShift) {
         buildCount++;
         if (staticBuffer != null) {
             try { staticBuffer.close(); } catch (Throwable ignored) {}
@@ -479,36 +490,54 @@ public final class CityMassingRenderer {
         int sampleY = grid.baseY() + yShift;
         var probePos = new BlockPos.MutableBlockPos();
 
-        // Pass A0: Subtle outer coastal bay & distant horizon apron beyond city bounds so high-altitude cameras
-        // never see a sharp floating-island dropoff into empty sky void.
+        // Pass A0: Coarse 16x16 chunk-masked outer coastal bay & distant horizon apron beyond city bounds.
+        // Strictly skips real compiled chunks, obeys maxDist/farFade, and suppresses entirely when camera is below ground/underwater.
         float groundY = grid.baseY() + yShift - 0.15F;
-        if (isFutianGrid) {
-            float gW = gridW * (float) cell;
-            float gD = gridD * (float) cell;
-            float apron = Math.min(maxDist, 640.0F);
+        if (aboveGround && isFutianGrid) {
+            int gW = gridW * cell;
+            int gD = gridD * cell;
+            int apron = Math.min(maxDist, 512);
+            int minWx = Math.max(-apron, (int) Math.floor((playerX - maxDist) / 16.0) * 16);
+            int maxWx = Math.min(gW + apron, (int) Math.ceil((playerX + maxDist) / 16.0) * 16);
+            int minWz = Math.max(-apron, (int) Math.floor((playerZ - maxDist) / 16.0) * 16);
+            int maxWz = Math.min(gD + apron, (int) Math.ceil((playerZ + maxDist) / 16.0) * 16);
             float landScale = night ? 0.24F : 0.72F;
             float seaScale = night ? 0.22F : 0.78F;
-            int landCol = argb(0.86F,
-                    Mth.lerp(0.58F, 0.26F * landScale, fogR),
-                    Mth.lerp(0.58F, 0.33F * landScale, fogG),
-                    Mth.lerp(0.58F, 0.24F * landScale, fogB));
-            int seaCol = argb(0.90F,
-                    Mth.lerp(0.50F, 0.14F * seaScale, fogR),
-                    Mth.lerp(0.50F, 0.27F * seaScale, fogG),
-                    Mth.lerp(0.50F, 0.42F * seaScale, fogB));
-            // North, West, East misty suburban outskirts apron + South Shenzhen Bay ocean apron
-            quad(builder, -apron, groundY - 0.2F, -apron, -apron, groundY - 0.2F, 0.0F, gW + apron, groundY - 0.2F, 0.0F, gW + apron, groundY - 0.2F, -apron, landCol);
-            quad(builder, -apron, groundY - 0.2F, 0.0F, -apron, groundY - 0.2F, 1296.0F, 0.0F, groundY - 0.2F, 1296.0F, 0.0F, groundY - 0.2F, 0.0F, landCol);
-            quad(builder, gW, groundY - 0.2F, 0.0F, gW, groundY - 0.2F, 1296.0F, gW + apron, groundY - 0.2F, 1296.0F, gW + apron, groundY - 0.2F, 0.0F, landCol);
-            quad(builder, -apron, groundY - 0.2F, gD, -apron, groundY - 0.2F, gD + apron, gW + apron, groundY - 0.2F, gD + apron, gW + apron, groundY - 0.2F, gD, seaCol);
-            quad(builder, -apron, groundY - 0.2F, 1296.0F, -apron, groundY - 0.2F, gD, 0.0F, groundY - 0.2F, gD, 0.0F, groundY - 0.2F, 1296.0F, seaCol);
-            quad(builder, gW, groundY - 0.2F, 1296.0F, gW, groundY - 0.2F, gD, gW + apron, groundY - 0.2F, gD, gW + apron, groundY - 0.2F, 1296.0F, seaCol);
-            quads += 6;
+            for (int wz = minWz; wz < maxWz; wz += 16) {
+                double dz = (wz + 8.0) - playerZ;
+                int cz = wz >> 4;
+                boolean insideZ = wz >= 0 && wz < gD;
+                for (int wx = minWx; wx < maxWx; wx += 16) {
+                    if (insideZ && wx >= 0 && wx < gW) continue;
+                    double dx = (wx + 8.0) - playerX;
+                    double d2 = dx * dx + dz * dz;
+                    if (d2 > maxBlockDistSq) continue;
+                    int cx = wx >> 4;
+                    boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
+                    boolean compiled = hasChunk && (levelRenderer == null
+                            || levelRenderer.isSectionCompiled(probePos.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
+                    if (isCellCoveredByRealChunks(hasChunk, compiled, cx, cz, pcx, pcz, renderDist)) continue;
+                    float dist = (float) Math.sqrt(d2);
+                    float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
+                    float aAlpha = farFade * 0.88F;
+                    if (aAlpha <= 0.04F) continue;
+                    boolean sea = wz >= 1296;
+                    float fogMix = Mth.clamp((dist - minBlockDist * 0.65F) / Math.max(180.0F, maxDist * 0.80F), 0.35F, 0.86F);
+                    float ar = Mth.lerp(fogMix, (sea ? 0.14F * seaScale : 0.26F * landScale), fogR);
+                    float ag = Mth.lerp(fogMix, (sea ? 0.27F * seaScale : 0.33F * landScale), fogG);
+                    float ab = Mth.lerp(fogMix, (sea ? 0.42F * seaScale : 0.24F * landScale), fogB);
+                    int aCol = argb(aAlpha, ar, ag, ab);
+                    float lx0 = wx - grid.originX(), lx1 = lx0 + 16.0F;
+                    float lz0 = wz - grid.originZ(), lz1 = lz0 + 16.0F;
+                    quad(builder, lx0, groundY - 0.12F, lz0, lx0, groundY - 0.12F, lz1, lx1, groundY - 0.12F, lz1, lx1, groundY - 0.12F, lz0, aCol);
+                    quads++;
+                }
+            }
         }
 
         // Pass A: Continuous unloaded/uncompiled urban ground, avenues, parks & coastal harbor deck so ZERO pale-sky
         // "unloaded void" gap appears between compiled real chunks and distant skyline towers.
-        for (int gz = 0; gz < gridD; gz++) {
+        if (aboveGround) for (int gz = 0; gz < gridD; gz++) {
             int wz = grid.worldZ(gz);
             double dz = (wz + cell * 0.5) - playerZ;
             int cz = wz >> 4;

@@ -54,10 +54,10 @@ public final class FormationCanvas {
         if (hull.state() == FormationBook.Station.LOST) {
             return new StatusBadge("hull_tag_lost", 0xff5a1f20, 0xfff0c0bc);
         }
-        if (hull.hp() < 0) {
+        if (hull.hp() < 0 || hull.max() <= 0) {
             return new StatusBadge("hull_tag_standby", 0xff354b49, 0xffddebe6);
         }
-        if (hull.max() > 0 && hull.hp() < hull.max()) {
+        if (hull.hp() < hull.max()) {
             float ratio = Math.clamp((float) hull.hp() / hull.max(), 0.0F, 1.0F);
             int bg = ratio <= 0.25F ? 0xffa82520 : ratio <= 0.55F ? 0xffb35b18 : 0xff8f7416;
             return new StatusBadge("hull_tag_dmg", bg, 0xfffff6e5);
@@ -507,9 +507,10 @@ public final class FormationCanvas {
             String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
             clipped(g, f, serial + " " + model(hull.kind()), sx + 4, sy + ch - 11, cell - 8,
                     sel ? style.accent : lost ? 0xffcfa4a0 : 0xffe9efe8);
-            if (hull.max() > 0 && hull.hp() > 0) {
+            if (!lost && hull.max() > 0 && hull.hp() > 0) {
                 g.fill(sx + 1, sy + ch - 2, sx + cell - 1, sy + ch - 1, 0xff0d1715);
-                g.fill(sx + 1, sy + ch - 2, sx + 1 + Math.max(1, (cell - 2) * hull.hp() / hull.max()), sy + ch - 1, color);
+                int barFill = Math.min(cell - 2, Math.max(1, (int) ((long) (cell - 2) * hull.hp() / hull.max())));
+                g.fill(sx + 1, sy + ch - 2, sx + 1 + barFill, sy + ch - 1, color);
             }
             hits.add(new Hit(sx, sy, cell, ch, () -> vehicle = id));
         }
@@ -536,7 +537,7 @@ public final class FormationCanvas {
             clipped(g, font, "#" + String.format(Locale.ROOT, "%03d", h.serial() + 1), xx, y + 4, width - sw - 8, INK);
             clipped(g, font, model(h.kind()), xx, y + 15, width - sw - 8, color);
             String dmgKey = h.state() == FormationBook.Station.LOST ? "hull_status_lost"
-                    : h.hp() < 0 ? "hull_status_unknown"
+                    : h.hp() < 0 || h.max() <= 0 ? "hull_status_unknown"
                     : h.hp() * 4 <= h.max() ? "hull_status_crit"
                     : h.hp() < h.max() ? "hull_status_dmg" : "hull_status_ready";
             clipped(g, font, txt(dmgKey).getString(), xx, y + 26, width - sw - 8, color);

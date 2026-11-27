@@ -292,11 +292,6 @@ final class CityAtlasCanvas {
                 if(z1==z2)g.hLine(Math.max(vx,x1),Math.min(vx+vw-1,x2),z1,0xead4ece0);
                 else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xead4ece0);
             }
-            // Southern coastal boundary line separating urban Futian from South Harbor & South Airfield
-            int sy=pz(FutianMap.DEPTH);
-            if(sy>=vy&&sy<vy+vh)g.hLine(Math.max(vx,px(0)),Math.min(vx+vw-1,px(maxX)),sy,0xead4ece0);
-            int sxHarbor=px(760);
-            if(sxHarbor>=vx&&sxHarbor<vx+vw)g.vLine(sxHarbor,Math.max(vy,sy),Math.min(vy+vh-1,pz(maxZ)),0xead4ece0);
             if(depth<=1){
                 int mapPxW=Math.max(1,px(FutianMap.WIDTH)-px(0));
                 float lScale=depth==0?(mapPxW<220?0.54f:0.70f):0.85f;

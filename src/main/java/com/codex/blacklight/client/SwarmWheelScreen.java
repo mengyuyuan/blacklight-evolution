@@ -88,10 +88,10 @@ public final class SwarmWheelScreen extends Screen {
         return new LabelLayout(labelRadius, textScale, maxFontWidth, chordPx);
     }
 
-    /** Pure non-overlapping vertical anchor for the plain-language action description banner below the wheel rim. */
+    /** Pure non-overlapping vertical anchor for the plain-language action description banner directly below the wheel rim. */
     public static int descriptionBannerY(int cy, float outer, int height) {
         int belowRim = cy + (int) Math.ceil(outer) + 6;
-        return Math.min(Math.max(belowRim, height - 38), height - 20);
+        return Math.min(belowRim, height - 20);
     }
 
     private List<Slot> activeSlots() {

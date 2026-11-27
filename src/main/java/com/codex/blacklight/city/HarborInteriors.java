@@ -42,8 +42,8 @@ final class HarborInteriors {
             return fordDeck2(x-43,y-69,z);
         if(x>=35&&x<=51&&z>=90&&z<=230&&y>=63&&y<=68)
             return fordDeck3(x-43,y-63,z);
-        if(x>=61&&x<=71&&z>=239&&z<=275&&y>=84&&y<=102)
-            return tower(x-66,y-83,z-241,32,3);
+        if(x>=61&&x<=71&&z>=238&&z<=275&&y>=84&&y<=101)
+            return fordIslandInterior(x,y-83,z);
         int ex=wx-540,ez=z-105;
         if(ex>=-8&&ex<=7&&ez>=26&&ez<=141&&y>=61&&y<=68)
             return escortDeck(ex,y-62,ez);
@@ -131,6 +131,30 @@ final class HarborInteriors {
                 default -> bay%2==0?Blocks.BARREL:Blocks.AIR;
             };
         }
+        return Blocks.AIR;
+    }
+    /** Pure headless-testable envelope check for the tapered far-aft Ford stealth island interior (never erases exterior shell). */
+    static boolean isFordIslandInteriorCell(int x,int h,int z){
+        int mid=66;
+        if(h<1||h>18||z<238||z>275)return false;
+        if(Math.abs(x-mid)<=1&&z>=238&&z<=241&&h<=3)return true;
+        int half=h<=9?5:h<=14?4:3;
+        int fore=h<=9?238:h<=14?241:245;
+        int aft=h<=9?276:h<=14?272:267;
+        if(z<=fore||z>=aft)return false;
+        int bevel=Math.max(0,2-Math.min(z-fore,aft-z));
+        int radius=half-bevel;
+        return radius>=2&&Math.abs(x-mid)<=radius-1;
+    }
+    /** Tapered walkable interior fitted strictly inside CVN-78's far-aft stealth pyramid (preserves all walls, radar faces & glass). */
+    private static Block fordIslandInterior(int x,int h,int z){
+        int mid=66;
+        if(!isFordIslandInteriorCell(x,h,z))return null;
+        if(Math.abs(x-mid)<=1&&z>=238&&z<=241&&h<=3)return Blocks.AIR;
+        if(x==mid&&z==248)return Blocks.LADDER;
+        if(x==mid&&z==249)return Blocks.SMOOTH_STONE;
+        if(h%5==0)return (x==mid-1&&z==250)?Blocks.SEA_LANTERN:Blocks.SMOOTH_STONE;
+        if(h%5==1&&z==252&&Math.abs(x-mid)==1)return x<mid?Blocks.CARTOGRAPHY_TABLE:Blocks.BOOKSHELF;
         return Blocks.AIR;
     }
     private static Block tower(int x,int h,int z,int length,int radius){

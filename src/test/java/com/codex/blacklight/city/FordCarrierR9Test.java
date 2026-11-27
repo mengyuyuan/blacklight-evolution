@@ -33,5 +33,31 @@ final class FordCarrierR9Test {
         assertTrue(HarborLayout.post(true).getZ() - north < 236);
         assertTrue(HarborLayout.pad(true, 0).getZ() - north < 236);
         assertTrue(HarborLayout.pad(true, 1).getZ() - north < 236);
+
+        // P0-1 regression: tapered interior opens doorway at z=238..241 (h=1..3), connects ladder h=1..18,
+        // and NEVER erases any exterior stealth pyramid wall, bevel corner, Pri-Fly glass, or radar face!
+        for (int h = 1; h <= 3; h++) {
+            for (int z = 238; z <= 241; z++) {
+                assertTrue(HarborInteriors.isFordIslandInteriorCell(66, h, z), "Island doorway must be walkable at z=" + z + " h=" + h);
+            }
+        }
+        for (int h = 1; h <= 18; h++) {
+            assertTrue(HarborInteriors.isFordIslandInteriorCell(66, h, 248), "Island ladder shaft must stay open at h=" + h);
+        }
+        for (int h = 4; h <= 24; h++) {
+            int half = h <= 9 ? 5 : h <= 14 ? 4 : h <= 20 ? 3 : 2;
+            int fore = h <= 9 ? 238 : h <= 14 ? 241 : h <= 20 ? 245 : 249;
+            int aft = h <= 9 ? 276 : h <= 14 ? 272 : h <= 20 ? 267 : 263;
+            for (int z = fore; z <= aft; z++) {
+                int bevel = Math.max(0, 2 - Math.min(z - fore, aft - z));
+                int radius = half - bevel;
+                if (radius < 0) continue;
+                assertFalse(HarborInteriors.isFordIslandInteriorCell(66 - radius, h, z), "Interior must NOT erase port wall at h=" + h + " z=" + z);
+                assertFalse(HarborInteriors.isFordIslandInteriorCell(66 + radius, h, z), "Interior must NOT erase star wall at h=" + h + " z=" + z);
+                if (z == fore || z == aft) {
+                    assertFalse(HarborInteriors.isFordIslandInteriorCell(66, h, z), "Interior must NOT erase fore/aft wall at h=" + h + " z=" + z);
+                }
+            }
+        }
     }
 }

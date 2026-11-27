@@ -1,0 +1,20 @@
+{
+  "name": "Swarm RTS & Command Wheel",
+  "category": "blacklight:command",
+  "sortnum": 32,
+  "icon": "blacklight:living_hive_tissue",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Tap  to order the active squad to attack your crosshair target or move to the ground point. Hold  to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Open Tactical View via ; or the wheel to box-select units and drag multi-rank formations (common infected and brutes in front, spitters mid-rank, command nodes in rear). Press A then click ground to issue an attack-move order."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "At close range infected coordinate naturally: crowding a 2-block barricade triggers body-pile climbing, vanguard lanes split into 5 crescent channels, stalkers flank at +-38 degrees, brutes breach weak barricades in spore mist, and rear command nodes pulse with crimson neural rings."
+    }
+  ]
+}

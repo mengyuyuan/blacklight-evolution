@@ -1,0 +1,20 @@
+{
+  "name": "百万会战远景与视觉设置",
+  "category": "blacklight:command",
+  "sortnum": 37,
+  "icon": "minecraft:spyglass",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "模组内置 0–1650 米无缝城市远景与三层立体空域大会战：自动补齐未加载区块的道路、公园、海湾与高楼群，高空可见超音速战机双尾迹、中空抛物线重炮火球、低空 11 面旋翼武直探照灯与多层翻涌战烟，并原生兼容原版、Sodium 与 Iris 光影。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "在模组菜单进入 Blacklight 配置页，或在聊天栏输入 /blacklightvisuals 即可随时打开中文「战场视觉设置」，按配置自由切换关闭 / 流畅 / 均衡 / 高画质 / 电影级五档预设。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "切至「关闭」预设后会立即销毁全部远景显存缓冲与渲染目标，低配电脑可零显存、零渲染负担流畅游玩全部核心机制。"
+    }
+  ]
+}

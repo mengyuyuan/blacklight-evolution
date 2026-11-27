@@ -114,7 +114,7 @@ final class JointBoard {
             int padColor=0xff4d647f;
             if(i<wings.size()){
                 String st=wings.get(i).status();
-                padColor="lost".equals(st)?0xffef8a79:("out".equals(st)||"launch".equals(st)||"home".equals(st))?0xffedbc74:0xff8dd2bf;
+                padColor="lost".equals(st)?0xffef8a79:("out".equals(st)||"launch".equals(st)||"home".equals(st)||"divert".equals(st))?0xffedbc74:0xff8dd2bf;
             }
             g.fill(px,py,px+padW,py+padH,0xff273950);
             g.renderOutline(px,py,padW,padH,padColor);
@@ -126,18 +126,22 @@ final class JointBoard {
         g.fill(tx,ty,tx+18,ty+12,0xff314864);
         g.renderOutline(tx,ty,18,12,0xff8ec8e8);
         g.fill(tx+5,ty+3,tx+13,ty+7,0xff9ee0ff);
-        // 4 live airfield telemetry columns below schematic
+        // 4 live airfield telemetry columns below schematic (strictly clipped inside each column!)
         String[] labels={txt("airfield_runway").getString(),txt("airfield_pads").getString(),txt("airfield_ready").getString(),txt("airfield_sortie").getString()};
-        String[] vals={txt("airfield_open").getString(),wings.size()+" / 4",txt("airfield_count",readyCount).getString(),lostCount>0?sortieCount+" · -"+lostCount:txt("airfield_count",sortieCount).getString()};
+        String[] vals={txt("airfield_open").getString(),wings.size()+" / "+Math.max(4,wings.size()),txt("airfield_count",readyCount).getString(),lostCount>0?sortieCount+" · -"+lostCount:txt("airfield_count",sortieCount).getString()};
         int[] inks={0xff8dd2bf,0xffa8d2f0,0xff8dd2bf,lostCount>0?0xffef8a79:sortieCount>0?0xffedbc74:0xffa6b8c2};
         for(int i=0;i<4;i++){
-            int left=start+i*sw/4,right=start+(i+1)*sw/4,cx=(left+right)/2;
+            int left=start+i*sw/4,right=start+(i+1)*sw/4,cx=(left+right)/2,colRoom=Math.max(12,right-left-4);
             if(i>0)for(int py=y+sh+4;py<y+sh+29;py+=5)g.vLine(left,py,py+1,0xff4e6580);
             g.vLine(cx,y+sh+3,y+sh+7,inks[i]);
-            center(g,f,labels[i],cx,y+sh+9,INK);
-            center(g,f,vals[i],cx,y+sh+21,inks[i]);
+            centerClipped(g,f,labels[i],cx,y+sh+9,colRoom,INK);
+            centerClipped(g,f,vals[i],cx,y+sh+21,colRoom,inks[i]);
         }
         return y+sh+37;
+    }
+    private static void centerClipped(GuiGraphics g,Font f,String text,int cx,int y,int maxW,int color){
+        String fit=f.width(text)<=maxW?text:f.plainSubstrByWidth(text,Math.max(4,maxW-f.width("…")))+"…";
+        g.drawString(f,fit,cx-f.width(fit)/2,y,color,false);
     }
     private static void center(GuiGraphics g,Font f,String text,int cx,int y,int color){g.drawString(f,text,cx-f.width(text)/2,y,color,false);}
     void draw(GuiGraphics g,Font f,int x,int y,int w,int h,TheaterView view,int mx,int my){hits.clear();var s=view.station(station);var style=style(view);int dark=style.ink;

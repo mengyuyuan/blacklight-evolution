@@ -1,0 +1,20 @@
+{
+  "name": "Futian Atlas & 6 Crisis Stages",
+  "category": "blacklight:command",
+  "sortnum": 36,
+  "icon": "minecraft:bell",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Press ] to open the 12-district Futian City Atlas covering civic blocks, commercial hubs, South Harbor, and South Airfield, with tabs for population/ration ledgers and civil administration. Run /blacklightcity crisis or use the command menu to open the 6-stage Crisis Board."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "City life evolves across six crisis stages: Stage 1 Calm (open market, baker, bread couriers, routine police patrols), Stage 2 Police Response (sighting reports and escorts), and Stage 3 Constabulary Cordon (road-aligned checkpoint gates, traffic inspection, shortened market hours, shelter guidance)."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Stage 4 Militia Mobilization closes markets, restricts checkpoints to supplies only, and mobilizes citizen volunteers to escort civilians and shuttle rations. Stage 5 Army Garrison scales theater reinforcements through highway and harbor gates (up to 102,400 troops; full encirclement cuts inflow by 75%). Stage 6 Outbreak deploys Blackwatch clear teams and gunships."
+    }
+  ]
+}

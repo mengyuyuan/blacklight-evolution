@@ -48,7 +48,7 @@ public final class HarborWalkGameTest {
     public static void stairsAndLaddersConnectOutdoorEntriesToRooms(GameTestHelper h){
         var ford=HarborLayout.FORD;
         walk(h,ford.offset(43,1,118),ford.offset(43,-5,146),ford.offset(48,-5,152));
-        walk(h,ford.offset(66,1,194),ford.offset(66,16,202));
+        walk(h,ford.offset(66,1,237),ford.offset(66,16,251));
         var escort=new BlockPos(540,68,HarborLayout.NORTH+105);
         walk(h,escort.offset(0,1,28),escort.offset(4,-5,44));
         walk(h,escort.offset(0,1,42),escort.offset(0,6,49));

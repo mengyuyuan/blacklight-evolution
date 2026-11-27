@@ -476,5 +476,82 @@
         "· A B A ·\nC · · · C\n· D E D ·\n· · · · ·\n· · · · ·\n\nA = Tissue Fiber\nB = Hive Vein\nC = Hive carapace\nD = Living Hive Tissue\nE = Blighted Wither Core"
       ]
     ]
+  },
+  {
+    "title": "Theater Command & Crisis",
+    "pages": [
+      [
+        "Swarm RTS & Command Wheel",
+        "Tap  to order the active squad to attack your crosshair target or move to the ground point. Hold  to open the dual-page radial command wheel with live plain-language descriptions beneath the rim, then release to dispatch. Key shortcuts: ; opens Swarm Command, , focuses fire, ' recalls escort, \\ cycles squads 1-4, and End returns immediately to first-person."
+      ],
+      [
+        "Swarm RTS & Command Wheel",
+        "Open Tactical View via ; or the wheel to box-select units and drag multi-rank formations (common infected and brutes in front, spitters mid-rank, command nodes in rear). Press A then click ground to issue an attack-move order."
+      ],
+      [
+        "Swarm RTS & Command Wheel",
+        "At close range infected coordinate naturally: crowding a 2-block barricade triggers body-pile climbing, vanguard lanes split into 5 crescent channels, stalkers flank at +-38 degrees, brutes breach weak barricades in spore mist, and rear command nodes pulse with crimson neural rings."
+      ],
+      [
+        "Horde Muster Sliders & Doctrines",
+        "Press ; to open the Horde Operations Map, pick a target sector, and open the 10-unit Custom Muster screen. Each infected type uses a color-coded horizontal slider supporting click, drag, and mouse-wheel nudges (hold Shift for larger steps) strictly capped to your ready reserve."
+      ],
+      [
+        "Horde Muster Sliders & Doctrines",
+        "Four one-click presets sit along the top bar (Speed Flood, Siege Breaker, Spore Suppress, Balanced Main) alongside a Clear button. Apply any preset as a starting template and fine-tune individual sliders while watching the live composition bar."
+      ],
+      [
+        "Horde Muster Sliders & Doctrines",
+        "Once dispatched, switch active horde doctrines (Overwhelm, Starve, Consolidate) or reroute marching wings directly from the operations map."
+      ],
+      [
+        "Officer Disguise & Joint HQ",
+        "After consuming an officer and switching to an officer disguise (default X), hold  and press Tab to open the Officer Tactics wheel: call gunship support, mark airstrikes, divert nearby patrols, or jump directly to the City Atlas (]) and Military HQ ([)."
+      ],
+      [
+        "Officer Disguise & Joint HQ",
+        "Military HQ presents a collapsible Corps-to-Section hierarchy tree with Collapse All and Home Battalion buttons. Selecting a battalion reveals a dark CAD blueprint vehicle drawer whose silhouettes follow a continuous RTS green-yellow-orange-red health gradient, while destroyed hulls darken to charred crimson with an X marker."
+      ],
+      [
+        "Officer Disguise & Joint HQ",
+        "Frontline soldiers take chest-defilade peek-and-shoot cover behind barricades, deploy white smoke to drag downed squadmates to safety, and launch signal flares while calling air support (40% faster on ReconFireNet-marked targets)."
+      ],
+      [
+        "South Harbor Navy & Air Force",
+        "South Harbor moors the full-scale 337x78 USS Gerald R. Ford (CVN-78, flat CATOBAR bow, 4 EMALS catapults, 3 elevators, far-aft stealth island) and USS Oscar Austin (DDG-79). Open Joint Support in Military HQ to inspect hull elevations, embarked jets, and 4-zone hull surveys."
+      ],
+      [
+        "South Harbor Navy & Air Force",
+        "Severe damage across three or more DDG-79 hull zones triggers physical column-by-column sinking with fire, stern list, and flooding, immediately flipping the naval survey blueprint to red disabled alarms."
+      ],
+      [
+        "South Harbor Navy & Air Force",
+        "Selecting South Airfield displays the Air Force Joint Board with F-35A and A-10C elevation plates plus a live Runway 09/27 and 4-pad dispersal readiness schematic. Low-hovering gunships abort and withdraw if hull integrity drops below 45%."
+      ],
+      [
+        "Futian Atlas & 6 Crisis Stages",
+        "Press ] to open the 12-district Futian City Atlas covering civic blocks, commercial hubs, South Harbor, and South Airfield, with tabs for population/ration ledgers and civil administration. Run /blacklightcity crisis or use the command menu to open the 6-stage Crisis Board."
+      ],
+      [
+        "Futian Atlas & 6 Crisis Stages",
+        "City life evolves across six crisis stages: Stage 1 Calm (open market, baker, bread couriers, routine police patrols), Stage 2 Police Response (sighting reports and escorts), and Stage 3 Constabulary Cordon (road-aligned checkpoint gates, traffic inspection, shortened market hours, shelter guidance)."
+      ],
+      [
+        "Futian Atlas & 6 Crisis Stages",
+        "Stage 4 Militia Mobilization closes markets, restricts checkpoints to supplies only, and mobilizes citizen volunteers to escort civilians and shuttle rations. Stage 5 Army Garrison scales theater reinforcements through highway and harbor gates (up to 102,400 troops; full encirclement cuts inflow by 75%). Stage 6 Outbreak deploys Blackwatch clear teams and gunships."
+      ],
+      [
+        "Theater Vista & Visual Settings",
+        "Built-in 0-1650m seamless city massing fills unloaded roads, parks, harbor bays, and skyscrapers alongside 3-tier aerial warfare (high-altitude jet contrails, artillery arcs, 11-quad gunships with spotlights, and layered battle smoke) across Vanilla, Sodium, and active Iris shaders."
+      ],
+      [
+        "Theater Vista & Visual Settings",
+        "Open Battlefield Visual Settings from the NeoForge Mods config button or by typing /blacklightvisuals in chat. Choose between Off, Performance, Balanced, High, and Cinematic presets at any time."
+      ],
+      [
+        "Theater Vista & Visual Settings",
+        "Selecting Off immediately frees all distant skyline GPU vertex buffers and render targets so lower-end hardware pays zero VRAM or rendering overhead."
+      ]
+    ]
   }
 ]
