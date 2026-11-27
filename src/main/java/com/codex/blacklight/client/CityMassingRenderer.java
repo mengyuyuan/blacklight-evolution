@@ -18,8 +18,6 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -52,10 +50,6 @@ public final class CityMassingRenderer {
     private static int builtSkylineRev = -1;
     private static int builtChunkMaskRev = -1;
     private static int chunkMaskRevision;
-    private static int compiledMaskHash;
-    private static int lastProbedChunkX = Integer.MIN_VALUE;
-    private static int lastProbedChunkZ = Integer.MIN_VALUE;
-    private static long lastCompiledProbeTick = Long.MIN_VALUE;
     private static boolean builtAboveGround = true;
     private static boolean builtNight;
     private static boolean builtLivingLights;
@@ -82,38 +76,19 @@ public final class CityMassingRenderer {
     public static boolean isNightSkyDarken(float skyDarken) { return skyDarken < 0.55F; }
 
     /**
-     * Pure real-terrain coverage classifier: a city massing cell is suppressed ONLY when its chunk is loaded,
-     * its surface section GPU mesh is compiled, AND it sits inside Minecraft's circular render distance
-     * (preventing unloaded/uncompiled square-cache corner voids from exposing raw sky behind real terrain).
+     * Pure real-terrain coverage classifier: a city massing cell is suppressed ONLY when its chunk is loaded
+     * AND it sits inside Minecraft's circular render distance (with +0.4 chunk tolerance for 8m cell-center offsets
+     * inside 16m chunks so maxDist == renderDist*16 caches cleanly at 0 quads while square-cache diagonal corners
+     * beyond renderDist stay uncovered and filled seamlessly by massing).
      */
-    public static boolean isCellCoveredByRealChunks(boolean hasChunk, boolean sectionCompiled,
+    public static boolean isCellCoveredByRealChunks(boolean hasChunk,
                                                     int cellChunkX, int cellChunkZ,
                                                     int playerChunkX, int playerChunkZ, int renderDist) {
-        if (!hasChunk || !sectionCompiled) return false;
+        if (!hasChunk) return false;
         int dcx = cellChunkX - playerChunkX;
         int dcz = cellChunkZ - playerChunkZ;
-        // Include cardinal compiled chunks at exact distance renderDist while still excluding square-cache corners.
-        double limit = Math.max(2.0, renderDist + 0.25);
+        double limit = Math.max(2.0, renderDist + 0.4);
         return (double) (dcx * dcx + dcz * dcz) <= limit * limit;
-    }
-
-    private static int probeCompiledMaskHash(ClientLevel level, LevelRenderer renderer,
-                                             int pcx, int pcz, int renderDist, int sampleY) {
-        int r = Math.min(Math.max(2, renderDist), 32);
-        int rSq = r * r;
-        int hash = 17;
-        var probe = new BlockPos.MutableBlockPos();
-        for (int dz = -r; dz <= r; dz++) {
-            int cz = pcz + dz;
-            for (int dx = -r; dx <= r; dx++) {
-                if (dx * dx + dz * dz > rSq) continue;
-                int cx = pcx + dx;
-                boolean loaded = level.getChunkSource().hasChunk(cx, cz);
-                boolean compiled = loaded && (renderer == null || renderer.isSectionCompiled(probe.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
-                hash = hash * 31 + (compiled ? 1 : 0);
-            }
-        }
-        return hash;
     }
 
     /** Pure rebuild predicate: caches built-but-empty skylines until chunk mask or effective visual inputs change. */
@@ -181,10 +156,6 @@ public final class CityMassingRenderer {
         }
         targetWidth = -1;
         targetHeight = -1;
-        compiledMaskHash = 0;
-        lastProbedChunkX = Integer.MIN_VALUE;
-        lastProbedChunkZ = Integer.MIN_VALUE;
-        lastCompiledProbeTick = Long.MIN_VALUE;
         builtAboveGround = true;
         invalidateMesh();
         lastQuadCount = 0;
@@ -247,15 +218,7 @@ public final class CityMassingRenderer {
         boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
         int skylineRev = CityMassingData.districtColorRevision();
-        long gameTime = level.getGameTime();
-        if (lastCompiledProbeTick == Long.MIN_VALUE || Math.abs(gameTime - lastCompiledProbeTick) >= 10L
-                || pcx != lastProbedChunkX || pcz != lastProbedChunkZ) {
-            compiledMaskHash = probeCompiledMaskHash(level, mc.levelRenderer, pcx, pcz, renderDist, grid.baseY());
-            lastCompiledProbeTick = gameTime;
-            lastProbedChunkX = pcx;
-            lastProbedChunkZ = pcz;
-        }
-        int curChunkRev = chunkMaskRevision * 31 + compiledMaskHash;
+        int curChunkRev = chunkMaskRevision;
         String dimKey = level.dimension().location().toString();
         boolean aboveGround = event.getCamera().getPosition().y >= (grid.baseY() - 0.15);
 
@@ -270,7 +233,7 @@ public final class CityMassingRenderer {
                 livingLights, builtLivingLights) || aboveGround != builtAboveGround;
 
         if (needsRebuild) {
-            rebuildMesh(level, mc.levelRenderer, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
+            rebuildMesh(level, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
                     aboveGround, CityMassingData.skyline(), 0);
             meshBuilt = true;
             builtDim = dimKey;
@@ -458,7 +421,7 @@ public final class CityMassingRenderer {
         }
     }
 
-    private static void rebuildMesh(ClientLevel level, LevelRenderer levelRenderer, CityMassingData.Grid grid,
+    private static void rebuildMesh(ClientLevel level, CityMassingData.Grid grid,
                                     int pcx, int pcz, int renderDist, int maxDist, boolean night, boolean livingLights,
                                     boolean aboveGround, TheaterSkylinePayload skyline, int yShift) {
         buildCount++;
@@ -487,11 +450,9 @@ public final class CityMassingRenderer {
         int gridW = grid.gridW();
         int gridD = grid.gridD();
         boolean isFutianGrid = grid.originX() == 0 && grid.originZ() == 0;
-        int sampleY = grid.baseY() + yShift;
-        var probePos = new BlockPos.MutableBlockPos();
 
         // Pass A0: Coarse 16x16 chunk-masked outer coastal bay & distant horizon apron beyond city bounds.
-        // Strictly skips real compiled chunks, obeys maxDist/farFade, and suppresses entirely when camera is below ground/underwater.
+        // Strictly skips real loaded chunks inside render distance, obeys maxDist/farFade, and suppresses when camera is below ground/underwater.
         float groundY = grid.baseY() + yShift - 0.15F;
         if (aboveGround && isFutianGrid) {
             int gW = gridW * cell;
@@ -514,9 +475,7 @@ public final class CityMassingRenderer {
                     if (d2 > maxBlockDistSq) continue;
                     int cx = wx >> 4;
                     boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
-                    boolean compiled = hasChunk && (levelRenderer == null
-                            || levelRenderer.isSectionCompiled(probePos.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
-                    if (isCellCoveredByRealChunks(hasChunk, compiled, cx, cz, pcx, pcz, renderDist)) continue;
+                    if (isCellCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist)) continue;
                     float dist = (float) Math.sqrt(d2);
                     float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
                     float aAlpha = farFade * 0.88F;
@@ -548,9 +507,7 @@ public final class CityMassingRenderer {
                 if (d2 > maxBlockDistSq) continue;
                 int cx = wx >> 4;
                 boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
-                boolean compiled = hasChunk && (levelRenderer == null
-                        || levelRenderer.isSectionCompiled(probePos.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
-                if (isCellCoveredByRealChunks(hasChunk, compiled, cx, cz, pcx, pcz, renderDist)) continue;
+                if (isCellCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist)) continue;
 
                 int idx = gz * gridW + gx;
                 float dist = (float) Math.sqrt(d2);
@@ -578,9 +535,9 @@ public final class CityMassingRenderer {
                     gg = 0.37F * lightScale;
                     gb = 0.22F * lightScale;
                 } else {
-                    // Urban asphalt avenues & concrete city blocks with subtle block-grid tonal variation
+                    // Urban asphalt avenues & 32m concrete city-block tonal variation (avoids fine 8m checkerboard)
                     boolean roadStripe = ((gx & 7) == 0 || (gz & 7) == 0);
-                    float v = (roadStripe ? 0.24F : 0.31F) + ((gx + gz) & 1) * 0.022F + (grid.shade(idx) / 255.0F) * 0.09F;
+                    float v = (roadStripe ? 0.25F : 0.30F) + (((gx >> 2) + (gz >> 2)) & 1) * 0.012F + (grid.shade(idx) / 255.0F) * 0.09F;
                     gr = v * lightScale;
                     gg = (v * 1.01F) * lightScale;
                     gb = (v * 1.03F) * lightScale;
@@ -621,9 +578,7 @@ public final class CityMassingRenderer {
                 // Strictly mask out real compiled chunks inside render distance so massing never Z-fights real blocks.
                 int cx = wx >> 4;
                 boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
-                boolean compiled = hasChunk && (levelRenderer == null
-                        || levelRenderer.isSectionCompiled(probePos.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
-                if (isCellCoveredByRealChunks(hasChunk, compiled, cx, cz, pcx, pcz, renderDist)) continue;
+                if (isCellCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist)) continue;
                 long distKey = Math.min(0x7FFFFFFFL, Math.round(d2));
                 visibleKeys[visibleCount++] = (distKey << 32) | (idx & 0xFFFFFFFFL);
             }

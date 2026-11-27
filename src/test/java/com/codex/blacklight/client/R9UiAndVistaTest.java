@@ -24,17 +24,17 @@ final class R9UiAndVistaTest {
     }
 
     @Test
-    void distantMassingCoversUncompiledAndCornerChunksWithoutOverlapInsideCompiledRing() {
-        // Interior & exact-perimeter loaded & compiled chunk inside renderDist=8 -> covered by real terrain
-        assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, true, 12, 12, 10, 10, 8));
-        assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, true, 18, 10, 10, 10, 8),
-                "Compiled cardinal perimeter chunk at exact distance renderDist must be masked out");
-        // Loaded in ClientChunkCache but NOT YET compiled on GPU -> NOT covered (massing fills void seamlessly!)
-        assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(true, false, 12, 12, 10, 10, 8));
-        // Unloaded chunk -> NOT covered
-        assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(false, true, 12, 12, 10, 10, 8));
-        // Square cache corner (dx=7, dz=7 -> dist=9.9 > renderDist=8) -> NOT covered (eliminates corner void!)
-        assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(true, true, 17, 17, 10, 10, 8));
+    void distantMassingCoversUnloadedAndCornerChunksWithoutOverlapInsideRenderRing() {
+        // Interior & exact-perimeter loaded chunk inside renderDist=8 -> covered by real terrain
+        assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, 12, 12, 10, 10, 8));
+        assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, 18, 10, 10, 10, 8),
+                "Loaded cardinal perimeter chunk at exact distance renderDist must be masked out");
+        // Diagonal boundary inside maxDist==renderDist*16 (dcx=12, dcz=11 -> hypot=16.28 <= 16.4) -> covered so empty skyline caches cleanly at 0 quads
+        assertTrue(CityMassingRenderer.isCellCoveredByRealChunks(true, 22, 21, 10, 10, 16));
+        // Unloaded chunk -> NOT covered (massing fills void immediately!)
+        assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(false, 12, 12, 10, 10, 8));
+        // Square cache diagonal corner (dx=7, dz=7 -> dist=9.9 > renderDist=8.4) -> NOT covered (eliminates corner void!)
+        assertFalse(CityMassingRenderer.isCellCoveredByRealChunks(true, 17, 17, 10, 10, 8));
     }
 
     @Test
