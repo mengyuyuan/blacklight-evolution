@@ -152,6 +152,10 @@ public final class Swarm35ReviewRegressionGameTest {
             var mixDriver = ModEntities.MILITARY_SOLDIER.get().create(level);
             var mixBwSoldier = ModEntities.BLACKWATCH_SOLDIER.get().create(level);
             var mixRegBystander = ModEntities.MILITARY_SOLDIER.get().create(level);
+            var mixObserver = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "ConvoyObserver"));
+            mixObserver.setPos(at.getBottomCenter());
+            mixObserver.setGameMode(GameType.CREATIVE);
+            level.addNewPlayer(mixObserver);
             UUID mixFleet = null;
             DistrictCampaign mixLine = null;
             try {
@@ -219,6 +223,8 @@ public final class Swarm35ReviewRegressionGameTest {
                 int regBystanderBefore = mixRegBystander.reserveAmmo();
                 int bwSoldierBefore = mixBwSoldier.reserveAmmo();
                 mixTruck.tickCount = 40 - Math.floorMod(mixTruck.getId(), 40);
+                h.assertTrue(mixLine.travellingBody == null && !mixTruck.isRemoved(),
+                        "Observed convoy truck must remain live on-screen for frontline rearm");
                 FrontlineLogisticsSystem.onVehicleTick(new EntityTickEvent.Post(mixTruck));
                 int mixGained = mixBwSoldier.reserveAmmo() - bwSoldierBefore;
                 h.assertTrue(mixRegBystander.reserveAmmo() == regBystanderBefore,
@@ -260,6 +266,7 @@ public final class Swarm35ReviewRegressionGameTest {
                 if (prevRegArmy == null) data.theaters.remove(false); else data.theaters.put(false, prevRegArmy);
                 if (prevBwArmy == null) data.theaters.remove(true); else data.theaters.put(true, prevBwArmy);
                 for (Entity e : List.of(mixTruck, mixDriver, mixBwSoldier, mixRegBystander)) if (!e.isRemoved()) e.discard();
+                level.removePlayerImmediately(mixObserver, Entity.RemovalReason.DISCARDED);
                 for (BlockPos bp : List.of(depotPos, regPostPos, bwPostPos)) level.setBlockAndUpdate(bp, Blocks.AIR.defaultBlockState());
                 server.overworld().getDataStorage().set("blacklight_outbreak", OutbreakData.load(prevOutbreak, level.registryAccess()));
             }

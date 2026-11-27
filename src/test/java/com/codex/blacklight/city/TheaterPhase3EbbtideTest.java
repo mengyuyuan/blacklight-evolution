@@ -316,6 +316,7 @@ class TheaterPhase3EbbtideTest {
         assertEquals(102_400, loaded6829.living() + loaded6829.fallen, "Migrated Tier 3 save must conserve every soldier");
         assertEquals(FutianForce.POOLS + 170, loaded6829.packages.length, "Legacy Tier 3 save must migrate into 170 escalated pools (198 total)");
         assertEquals(2, loaded6829.poolCapacity(loaded6829.packages.length - 1), "Final escalated battalion holds exact remainder of 2 troops");
+        assertEquals(2, loaded6829.reserve[loaded6829.packages.length - 1], "Migrated partial battalion #197 must hold exact 2 ready troops even with base-front mobilization and casualties");
         int migratedHulls = loaded6829.depot.vehicles() + loaded6829.fronts.get(legacyFrontId).arms.vehicles();
         assertTrue(migratedHulls > baseHullsBefore, "Migrated escalated pools must receive organic vehicles");
         // Second save/load must be strictly idempotent (no duplicate pools or vehicles)

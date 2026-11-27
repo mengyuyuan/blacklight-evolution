@@ -406,16 +406,50 @@ final class TheaterArmy {
         reserve=Arrays.copyOf(reserve,newLen);
         for(var f:fronts.values())f.ensurePools(newLen);
         int dst=basePools;
+        int[] dstUsed=new int[totalPools];
+        int perBase=reinforcedTotal/basePools,remBase=reinforcedTotal%basePools;
+        // Pass 1: extract the per-pool legacy reinforcement shares added to base reserves back into their escalated battalions.
         for(int b=0;b<basePools&&dst<totalPools;b++){
-            int excess=Math.max(0,reserve[b]-layout.size(3,b));
-            while(excess>0&&dst<totalPools){
-                int room=Math.max(0,poolCapacity(dst)-reserve[dst]);
+            int share=Math.min(reserve[b],perBase+(b<remBase?1:0));
+            while(share>0&&dst<totalPools){
+                int room=Math.max(0,poolCapacity(dst)-dstUsed[dst]);
                 if(room==0){dst++;continue;}
-                int move=Math.min(excess,room);
+                int move=Math.min(share,room);
                 reserve[b]-=move;
                 reserve[dst]+=move;
+                dstUsed[dst]+=move;
+                share-=move;
+                if(dstUsed[dst]>=poolCapacity(dst))dst++;
+            }
+        }
+        // Pass 2: if any base pool still exceeds its organic capacity (e.g. post-escalation mobilization), rebalance excess reserve/front men into escalated pools.
+        for(int b=0;b<basePools&&dst<totalPools;b++){
+            int liveInB=reserve[b];
+            for(var f:fronts.values())liveInB+=f.reinforcements[b];
+            for(int pool:field.values())if(pool==b)liveInB++;
+            for(int leaf:seats.values())if(leaf/64==b)liveInB++;
+            int excess=Math.max(0,liveInB-layout.size(3,b));
+            while(excess>0&&reserve[b]>0&&dst<totalPools){
+                int room=Math.max(0,poolCapacity(dst)-dstUsed[dst]);
+                if(room==0){dst++;continue;}
+                int move=Math.min(Math.min(excess,reserve[b]),room);
+                reserve[b]-=move;
+                reserve[dst]+=move;
+                dstUsed[dst]+=move;
                 excess-=move;
-                if(reserve[dst]>=poolCapacity(dst))dst++;
+                if(dstUsed[dst]>=poolCapacity(dst))dst++;
+            }
+            for(var f:fronts.values()){
+                while(excess>0&&f.reinforcements[b]>0&&dst<totalPools){
+                    int room=Math.max(0,poolCapacity(dst)-dstUsed[dst]);
+                    if(room==0){dst++;continue;}
+                    int move=Math.min(Math.min(excess,f.reinforcements[b]),room);
+                    f.reinforcements[b]-=move;
+                    f.reinforcements[dst]+=move;
+                    dstUsed[dst]+=move;
+                    excess-=move;
+                    if(dstUsed[dst]>=poolCapacity(dst))dst++;
+                }
             }
         }
         for(int p=basePools;p<totalPools;p++){
