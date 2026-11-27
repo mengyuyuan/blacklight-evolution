@@ -198,12 +198,11 @@ final class JointBoard {
                         clipped(g,f,txt("wing_"+v.status()).getString(),xx+drawW+2,yy+ch-13,cell-drawW-6,ink);
                     }else{planeShape(g,frame,xx,yy,cell,ch-14,ink);clipped(g,f,frame.label+" · "+serial(v.id()),xx+4,yy+ch-11,cell-8,ink);}
                     if(v.status().equals("lost")||v.hp()<0||v.hp()<v.max()){
-                        String tagKey=v.status().equals("lost")?"hull_tag_lost":v.hp()<0?"hull_tag_standby":"hull_tag_dmg";
-                        int pillBg=v.status().equals("lost")?0xff9e2b25:v.hp()<0?0xff364f59:0xff9c631c;
-                        String tag=txt(tagKey).getString();
+                        var badge=FormationCanvas.damageStatusBadge(v.hp(),v.max(),v.status().equals("lost"));
+                        String tag=txt(badge.langKey()).getString();
                         int pw=f.width(tag)+6;
-                        g.fill(xx+3,yy+2,xx+3+pw,yy+12,pillBg);
-                        g.drawString(f,tag,xx+6,yy+3,INK,false);
+                        g.fill(xx+3,yy+2,xx+3+pw,yy+12,badge.bgColor());
+                        g.drawString(f,tag,xx+6,yy+3,badge.textColor(),false);
                     }
                     hits.add(new Hit(xx,yy,cell,ch,()->{plane=v.id();hull=navy?1:0;}));k++;}top+=grid.rows()*grid.height();
                 if(all.isEmpty()){clipped(g,f,txt("wing_empty").getString(),x+9,top+3,w-18,dark);top+=18;}}

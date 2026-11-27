@@ -946,7 +946,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         }
         int headerWidth = Math.min(182, layerToggle.getX() - MARGIN - 3);
         SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + headerWidth, TOP - 2);
-        line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 9, 0xFFFFC6A5);
+        line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 58, 0xFFFFC6A5);
+        SwarmTierRibbon.drawCompactPips(g, font, MARGIN + headerWidth - 4, MARGIN + 2, state.tier(), state.active());
         line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);
         if (mapShown()) localMap.render(g, minecraft, state, pan, mapBounds(), this::isSelected);
         if (!armed.isEmpty() && battlefield(mouseX, mouseY)) {
@@ -989,7 +990,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         int bottom = Math.min(height - MARGIN, MARGIN + hintY + 5 + lines.size() * (font.lineHeight + 1));
         SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + w, bottom);
         line(g, active ? label("tier_" + state.tier()).getString() : title.getString(),
-                MARGIN + 5, MARGIN + 4, w - 10, 0xFFFFC6A5);
+                MARGIN + 5, MARGIN + 4, w - 58, 0xFFFFC6A5);
+        SwarmTierRibbon.drawCompactPips(g, font, MARGIN + w - 4, MARGIN + 3, active ? state.tier() : 0, active);
         if (active) line(g, capacityText(w - 10), MARGIN + 5, MARGIN + 17, w - 10, 0xFFDBCFC9);
         if (active) {
             var target = minecraft.level.getEntity(aim.entity());

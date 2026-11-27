@@ -51,6 +51,8 @@ public final class CityMassingRenderer {
     private static int builtChunkMaskRev = -1;
     private static int chunkMaskRevision;
     private static boolean builtAboveGround = true;
+    private static boolean builtShaderPack;
+    private static int builtFogKey = -1;
     private static boolean builtNight;
     private static boolean builtLivingLights;
     private static String builtDim = "";
@@ -94,6 +96,33 @@ public final class CityMassingRenderer {
         int dcz = cellChunkZ - playerChunkZ;
         double limit = Math.max(2.0, renderDist + 0.4);
         return (double) (dcx * dcx + dcz * dcz) <= limit * limit;
+    }
+
+    /**
+     * Pass A ground-deck coverage mask:
+     * - Under Vanilla / Sodium (AFTER_SKY, drawn strictly behind real terrain with zero depth writes), pulls the
+     *   ground-deck mask inward by 1.5 chunks so asynchronously compiling perimeter chunks NEVER flash white sky
+     *   during fast flight or teleportation, while compiled real chunks cleanly overwrite the deck.
+     * - Under active Iris shaders (AFTER_ENTITIES), keeps strict renderDist + 0.4 masking to avoid any depth overlap.
+     */
+    public static boolean isGroundCoveredByRealChunks(boolean hasChunk,
+                                                      int cellChunkX, int cellChunkZ,
+                                                      int playerChunkX, int playerChunkZ,
+                                                      int renderDist, boolean shaderPack) {
+        if (!hasChunk) return false;
+        if (shaderPack) return isCellCoveredByRealChunks(true, cellChunkX, cellChunkZ, playerChunkX, playerChunkZ, renderDist);
+        int dcx = cellChunkX - playerChunkX;
+        int dcz = cellChunkZ - playerChunkZ;
+        double limit = Math.max(1.0, renderDist - 1.5);
+        return (double) (dcx * dcx + dcz * dcz) <= limit * limit;
+    }
+
+    /** 4-bit-per-channel fog quantization (~6.7% step) so subtle frame jitter never triggers redundant VBO rebuilds. */
+    public static int quantizeFogColor(float r, float g, float b) {
+        int qr = Math.clamp(Math.round(Mth.clamp(r, 0.0F, 1.0F) * 15.0F), 0, 15);
+        int qg = Math.clamp(Math.round(Mth.clamp(g, 0.0F, 1.0F) * 15.0F), 0, 15);
+        int qb = Math.clamp(Math.round(Mth.clamp(b, 0.0F, 1.0F) * 15.0F), 0, 15);
+        return (qr << 8) | (qg << 4) | qb;
     }
 
     /** Pure rebuild predicate: caches built-but-empty skylines until chunk mask or effective visual inputs change. */
@@ -162,6 +191,8 @@ public final class CityMassingRenderer {
         targetWidth = -1;
         targetHeight = -1;
         builtAboveGround = true;
+        builtShaderPack = false;
+        builtFogKey = -1;
         invalidateMesh();
         lastQuadCount = 0;
     }
@@ -223,9 +254,16 @@ public final class CityMassingRenderer {
         boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
         int skylineRev = CityMassingData.districtColorRevision();
-        int curChunkRev = hasBeyondRenderDistanceBand(renderDist, maxDist) ? chunkMaskRevision : 0;
+        boolean hasDistantBand = hasBeyondRenderDistanceBand(renderDist, maxDist);
+        int curChunkRev = hasDistantBand ? chunkMaskRevision : 0;
         String dimKey = level.dimension().location().toString();
         boolean aboveGround = event.getCamera().getPosition().y >= (grid.baseY() - 0.15);
+        float[] liveFog = RenderSystem.getShaderFogColor();
+        boolean hasLiveFog = liveFog != null && liveFog.length >= 3 && (liveFog[0] + liveFog[1] + liveFog[2] > 0.02F);
+        float liveFogR = hasLiveFog ? Mth.clamp(liveFog[0], 0.0F, 1.0F) : (night ? 0.06F : 0.66F);
+        float liveFogG = hasLiveFog ? Mth.clamp(liveFog[1], 0.0F, 1.0F) : (night ? 0.09F : 0.77F);
+        float liveFogB = hasLiveFog ? Mth.clamp(liveFog[2], 0.0F, 1.0F) : (night ? 0.14F : 0.92F);
+        int curFogKey = hasDistantBand ? quantizeFogColor(liveFogR, liveFogG, liveFogB) : 0;
 
         boolean needsRebuild = needsMeshRebuild(
                 meshBuilt, dimKey, builtDim,
@@ -235,11 +273,14 @@ public final class CityMassingRenderer {
                 skylineRev, builtSkylineRev,
                 curChunkRev, builtChunkMaskRev,
                 night, builtNight,
-                livingLights, builtLivingLights) || aboveGround != builtAboveGround;
+                livingLights, builtLivingLights)
+                || aboveGround != builtAboveGround
+                || shaderPack != builtShaderPack
+                || curFogKey != builtFogKey;
 
         if (needsRebuild) {
             rebuildMesh(level, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
-                    aboveGround, CityMassingData.skyline(), 0);
+                    aboveGround, shaderPack, liveFogR, liveFogG, liveFogB, CityMassingData.skyline(), 0);
             meshBuilt = true;
             builtDim = dimKey;
             builtChunkX = pcx;
@@ -251,6 +292,8 @@ public final class CityMassingRenderer {
             builtNight = night;
             builtLivingLights = livingLights;
             builtAboveGround = aboveGround;
+            builtShaderPack = shaderPack;
+            builtFogKey = curFogKey;
         }
         if (shaderPack && massingTarget != null) {
             try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
@@ -428,7 +471,8 @@ public final class CityMassingRenderer {
 
     private static void rebuildMesh(ClientLevel level, CityMassingData.Grid grid,
                                     int pcx, int pcz, int renderDist, int maxDist, boolean night, boolean livingLights,
-                                    boolean aboveGround, TheaterSkylinePayload skyline, int yShift) {
+                                    boolean aboveGround, boolean shaderPack, float liveFogR, float liveFogG, float liveFogB,
+                                    TheaterSkylinePayload skyline, int yShift) {
         buildCount++;
         if (staticBuffer != null) {
             try { staticBuffer.close(); } catch (Throwable ignored) {}
@@ -441,13 +485,18 @@ public final class CityMassingRenderer {
         double playerZ = (pcz << 4) + 8.0;
         float minBlockDist = Math.max(72.0F, renderDist * 16.0F - 8.0F);
         double maxBlockDistSq = (double) maxDist * maxDist;
-        float fogR = night ? 0.06F : 0.66F;
-        float fogG = night ? 0.09F : 0.77F;
-        float fogB = night ? 0.14F : 0.92F;
+        // Synchronize massing horizon fog directly with Minecraft's live shader fog color (quantized) so the
+        // outer real-grass fog rim blends seamlessly into distant blocks without a bright pale horizon seam.
+        float baseFogR = night ? 0.06F : 0.66F;
+        float baseFogG = night ? 0.09F : 0.77F;
+        float baseFogB = night ? 0.14F : 0.92F;
+        float fogR = Mth.lerp(0.75F, baseFogR, liveFogR);
+        float fogG = Mth.lerp(0.75F, baseFogG, liveFogG);
+        float fogB = Mth.lerp(0.75F, baseFogB, liveFogB);
         if (skyline != null && skyline.crisisStage() >= 4) {
-            fogR = Mth.lerp(0.45F, fogR, 0.34F);
-            fogG = Mth.lerp(0.45F, fogG, 0.11F);
-            fogB = Mth.lerp(0.45F, fogB, 0.12F);
+            fogR = Mth.lerp(0.35F, fogR, 0.34F);
+            fogG = Mth.lerp(0.35F, fogG, 0.11F);
+            fogB = Mth.lerp(0.35F, fogB, 0.12F);
         }
 
         BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
@@ -481,7 +530,7 @@ public final class CityMassingRenderer {
                     if (d2 > maxBlockDistSq) continue;
                     int cx = wx >> 4;
                     boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
-                    if (isCellCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist)) continue;
+                    if (isGroundCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist, shaderPack)) continue;
                     float dist = (float) Math.sqrt(d2);
                     float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
                     float aAlpha = farFade * 0.88F;
@@ -513,7 +562,7 @@ public final class CityMassingRenderer {
                 if (d2 > maxBlockDistSq) continue;
                 int cx = wx >> 4;
                 boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
-                if (isCellCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist)) continue;
+                if (isGroundCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist, shaderPack)) continue;
 
                 int idx = gz * gridW + gx;
                 float dist = (float) Math.sqrt(d2);
@@ -553,7 +602,7 @@ public final class CityMassingRenderer {
                     gg *= 0.80F;
                     gb *= 0.80F;
                 }
-                float fogMix = Mth.clamp((dist - minBlockDist * 0.78F) / Math.max(180.0F, maxDist * 0.84F), 0.08F, 0.82F);
+                float fogMix = Mth.clamp((dist - minBlockDist * 0.72F) / Math.max(180.0F, maxDist * 0.82F), 0.18F, 0.84F);
                 gr = Mth.lerp(fogMix, gr, fogR);
                 gg = Mth.lerp(fogMix, gg, fogG);
                 gb = Mth.lerp(fogMix, gb, fogB);

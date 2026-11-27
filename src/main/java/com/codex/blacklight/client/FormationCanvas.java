@@ -46,23 +46,33 @@ public final class FormationCanvas {
         return ((long) grade << 32) | (id & 0xFFFFFFFFL);
     }
 
+    /** Pure 5-tier military damage-state badge (无损 / 轻损 / 中损 / 重损 / 击毁 + 待命), shared across Army & Air/Navy cards. */
+    public static StatusBadge damageStatusBadge(int hp, int max, boolean lost) {
+        if (lost) {
+            return new StatusBadge("hull_tag_lost", 0xff5a1f20, 0xfff0c0bc);
+        }
+        if (hp < 0 || max <= 0) {
+            return new StatusBadge("hull_tag_standby", 0xff354b49, 0xffddebe6);
+        }
+        if (hp >= max) {
+            return new StatusBadge("hull_tag_live", 0xff226942, 0xffeefcf3);
+        }
+        float ratio = Math.clamp((float) hp / max, 0.0F, 1.0F);
+        if (ratio >= 0.65F) {
+            return new StatusBadge("hull_tag_dmg_light", 0xff748518, 0xfffffbe6);
+        }
+        if (ratio >= 0.30F) {
+            return new StatusBadge("hull_tag_dmg_medium", 0xffb35b18, 0xfffff6e5);
+        }
+        return new StatusBadge("hull_tag_dmg_heavy", 0xffb5231e, 0xffffece8);
+    }
+
     /** Crisp status badge for vehicle manifest cards — synced with continuous RTS damage severity, never shows '?'. */
     public static StatusBadge vehicleStatusBadge(FormationBook.Hull hull) {
         if (hull == null) {
             return new StatusBadge("hull_tag_standby", 0xff354b49, 0xffddebe6);
         }
-        if (hull.state() == FormationBook.Station.LOST) {
-            return new StatusBadge("hull_tag_lost", 0xff5a1f20, 0xfff0c0bc);
-        }
-        if (hull.hp() < 0 || hull.max() <= 0) {
-            return new StatusBadge("hull_tag_standby", 0xff354b49, 0xffddebe6);
-        }
-        if (hull.hp() < hull.max()) {
-            float ratio = Math.clamp((float) hull.hp() / hull.max(), 0.0F, 1.0F);
-            int bg = ratio <= 0.25F ? 0xffa82520 : ratio <= 0.55F ? 0xffb35b18 : 0xff8f7416;
-            return new StatusBadge("hull_tag_dmg", bg, 0xfffff6e5);
-        }
-        return new StatusBadge("hull_tag_live", 0xff226942, 0xffeefcf3);
+        return damageStatusBadge(hull.hp(), hull.max(), hull.state() == FormationBook.Station.LOST);
     }
 
     /**

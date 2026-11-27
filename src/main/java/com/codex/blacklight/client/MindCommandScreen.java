@@ -121,7 +121,7 @@ public final class MindCommandScreen extends LiveCommandScreen {
         place(back,left+w-55,top+7,47,17,true);
         for(int i=0;i<lenses.length;i++){var items=visible(i);int xx=left+8+i*graphW/3;
             if(lens==i)canvas.roster(items,false);
-            var b=lenses[i];place(b,xx,top+54,left+8+(i+1)*graphW/3-xx-2,17,true);
+            var b=lenses[i];place(b,xx,top+73,left+8+(i+1)*graphW/3-xx-2,17,true);
             b.setMessage(txt("lens"+i,!received||i==1&&roster==null?"?":items.size()));SwarmHudVisuals.style(b,i==lens,null,0,-1);}
         int third=graphW/3;if(wingPage>web.wings().size())wingPage=0;
         previous.setMessage(txt(counting?"next_wing":"previous_mind"));place(previous,left+8,top+h-24,third-2,17,counting?!web.wings().isEmpty():canvas.canBack(web));
@@ -154,7 +154,7 @@ public final class MindCommandScreen extends LiveCommandScreen {
         if((key==GLFW.GLFW_KEY_G||ClientSwarmCommands.ATLAS.matches(key,scan))&&locate.active){locate();return true;}
         return super.keyPressed(key,scan,mods);
     }
-    private boolean inside(double x,double y){return !counting&&!catalog&&x>=left+8&&x<left+8+graphW&&y>=top+74&&y<top+h-29;}
+    private boolean inside(double x,double y){return !counting&&!catalog&&x>=left+8&&x<left+8+graphW&&y>=top+93&&y<top+h-29;}
     private static Component activity(MindWeb.Node node){
         var entity=CommandArt.body(node);
         if(entity instanceof com.codex.blacklight.entity.BlacklightCommonInfected unit&&unit.aggregateSlot()>=0)
@@ -169,14 +169,14 @@ public final class MindCommandScreen extends LiveCommandScreen {
         return null;
     }
     @Override public boolean mouseClicked(double x,double y,int button){
-        if(catalog&&button==0&&x>=left+8&&x<left+8+graphW&&y>=top+74&&y<top+h-29){for(var hit:kindHits)if(x>=hit.x&&x<hit.x+hit.w&&y>=hit.y&&y<hit.y+hit.h&&!hit.nodes.isEmpty()){
+        if(catalog&&button==0&&x>=left+8&&x<left+8+graphW&&y>=top+93&&y<top+h-29){for(var hit:kindHits)if(x>=hit.x&&x<hit.x+hit.w&&y>=hit.y&&y<hit.y+hit.h&&!hit.nodes.isEmpty()){
             var list=hit.nodes;var cur=canvas.selected(web);int i=cur==null?-1:list.indexOf(cur);lens=0;canvas.select(web,list.get((i+1)%list.size()).id());layout();break;}return true;}
         if(inspected!=null&&inside(x,y)&&button==0&&canvas.click(web,x,y)){afterNavigation();return true;}
         return super.mouseClicked(x,y,button);
     }
     @Override public boolean mouseScrolled(double x,double y,double h,double v){
-        if(counting&&x>=left+8&&x<left+8+graphW&&y>=top+74&&y<top+this.h-29){rollScroll=Math.clamp(rollScroll-(int)Math.signum(v)*24,0,rollMax);return true;}
-        if(catalog&&x>=left+8&&x<left+8+graphW&&y>=top+74&&y<top+this.h-29){speciesScroll=Math.clamp(speciesScroll-(int)Math.signum(v)*27,0,speciesMax);return true;}
+        if(counting&&x>=left+8&&x<left+8+graphW&&y>=top+93&&y<top+this.h-29){rollScroll=Math.clamp(rollScroll-(int)Math.signum(v)*24,0,rollMax);return true;}
+        if(catalog&&x>=left+8&&x<left+8+graphW&&y>=top+93&&y<top+this.h-29){speciesScroll=Math.clamp(speciesScroll-(int)Math.signum(v)*27,0,speciesMax);return true;}
         if(inside(x,y)&&v!=0){canvas.page(web,v>0?-1:1);return true;}
         return super.mouseScrolled(x,y,h,v);
     }
@@ -189,7 +189,8 @@ public final class MindCommandScreen extends LiveCommandScreen {
         if(w>=410&&roster!=null){int xx=left+49+font.width(title);g.vLine(xx,top+6,top+22,BORDER);
             var mode=roster.active()?txt("direct_capacity",roster.usedPoints(),roster.capacity()):txt("observation_mode");
             clipped(g,font,mode.getString(),xx+8,top+10,left+w-65-xx,PINK);}
-        if(catalog)drawSpecies(g);else if(counting){int x=left+8,y=top+74,limit=top+h-30;var s=web.strength();
+        var tierTip=SwarmTierRibbon.drawRibbon(g,font,left+8,top+53,graphW,roster==null?0:roster.tier(),roster!=null&&roster.active(),mx,my);
+        if(catalog)drawSpecies(g);else if(counting){int x=left+8,y=top+93,limit=top+h-30;var s=web.strength();
             g.fill(x,y,x+graphW,limit,0xff301c23);var rows=new java.util.ArrayList<Component>();rows.add(txt("count_seen",s.seen()+(s.limited()?"+":"")));
             if(s.owned()>=0){rows.add(txt("count_owned",s.owned(),roster==null?"?":roster.members().size()));rows.add(txt("count_reserve",s.reserve(),s.away()));rows.add(txt("count_horde",String.format(Locale.ROOT,"%,d",s.horde())));rows.add(txt("count_ready",s.ready(),s.marching()));rows.add(txt("count_field",s.field(),s.wounded()));}
             int kinds=SPECIAL.length;
@@ -210,8 +211,8 @@ public final class MindCommandScreen extends LiveCommandScreen {
             var lines=rows.stream().flatMap(r->font.split(r,graphW-14).stream()).toList();int dy=font.lineHeight+4;
             rollMax=Math.max(0,lines.size()*dy+7-(limit-y));rollScroll=Math.min(rollScroll,rollMax);
             g.enableScissor(x,y,x+graphW,limit);try{int yy=y+4-rollScroll;for(var line:lines){g.drawString(font,line,x+7,yy,BONE,false);yy+=dy;}}finally{g.disableScissor();}}
-        else if(inspected==null&&lens!=0)clipped(g,font,txt("empty_lens").getString(),left+14,top+88,graphW-12,PINK);
-        else canvas.draw(g,font,left+8,top+74,graphW,h-103,web,mx,my,received,firstLink);
+        else if(inspected==null&&lens!=0)clipped(g,font,txt("empty_lens").getString(),left+14,top+106,graphW-12,PINK);
+        else canvas.draw(g,font,left+8,top+93,graphW,h-122,web,mx,my,received,firstLink);
         g.fill(sx(),top+55,sx()+side,top+h-29,0xff2e1b22);g.hLine(sx(),sx()+side-1,top+55,BORDER);
         var n=inspected==null?null:canvas.selected(web);
         if(n!=null){
@@ -237,10 +238,11 @@ public final class MindCommandScreen extends LiveCommandScreen {
             if(links.isEmpty())clipped(g,font,CityOperationsMap.text("no_links").getString(),x,linksY()+16,room,PINK);
         }
         super.render(g,mx,my,partial);
-        if(inspected!=null&&inside(mx,my)&&canvas.hover()!=null)g.renderTooltip(font,canvas.hover(),mx,my);
+        if(!tierTip.isEmpty())g.renderComponentTooltip(font,tierTip,mx,my);
+        else if(inspected!=null&&inside(mx,my)&&canvas.hover()!=null)g.renderTooltip(font,canvas.hover(),mx,my);
     }
     private void drawSpecies(GuiGraphics g){
-        int x=left+8,y=top+74,bottom=top+h-29,cols=graphW>=310?3:2,ww=graphW/cols;kindHits.clear();
+        int x=left+8,y=top+93,bottom=top+h-29,cols=graphW>=310?3:2,ww=graphW/cols;kindHits.clear();
         var sections=guide;
         int content=sections.values().stream().mapToInt(kinds->15+Math.ceilDiv(kinds.size(),cols)*27).sum();
         speciesMax=Math.max(0,content+16-(bottom-y));speciesScroll=Math.min(speciesMax,speciesScroll);
