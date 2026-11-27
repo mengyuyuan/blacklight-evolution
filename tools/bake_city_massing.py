@@ -289,6 +289,21 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     # South Airfield hangars & ATC tower (AIRPORT=640, 1440)
     stamp_box(680, 1520, 704, 1568, 14, 165, False)
     stamp_box(680, 1480, 696, 1496, 24, 180, True)
+    # R10 Dual-Use International Airport (x=768..1344, z=1344..1760)
+    stamp_box(888, 1368, 1128, 1448, 18, 182, False)  # North glass international passenger terminal
+    stamp_box(1148, 1388, 1172, 1412, 46, 196, True)  # 45m Air Traffic Control tower + aviation beacon
+    for hx0 in (832, 964, 1096):
+        stamp_box(hx0, 1618, hx0 + 92, 1732, 19, 148, False)  # 3 reinforced military airlift hangars
+    # R10 Futian Civic Stadium & Evacuation Bastion (x=1088..1216, z=960..1072)
+    stamp_box(1096, 968, 1208, 1064, 24, 190, False)  # Elliptical concrete stadium bowl & arched roof
+    for px in (1104, 1192):
+        for pz in (976, 1048):
+            stamp_box(px, pz, px + 8, pz + 8, 35, 215, True)  # 4 corner stadium floodlight pylons
+    # R10 South Fortress Bastion (x=112..224, z=1544..1656)
+    stamp_box(120, 1564, 216, 1576, 10, 128, False)  # 96m concrete curtain wall
+    stamp_box(146, 1606, 190, 1638, 16, 146, False)  # 2-story reinforced Command Bunker HQ + helipad
+    for sx in (120, 152, 176, 208):
+        stamp_box(sx, 1572, sx + 8, 1580, 24, 184, True)  # 4 towering 22m searchlight towers
 
     buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))
     for i in range(gw * gd):

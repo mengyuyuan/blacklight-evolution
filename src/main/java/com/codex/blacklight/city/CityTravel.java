@@ -36,6 +36,34 @@ public final class CityTravel {
             .then(Commands.literal("census").requires(s->s.hasPermission(2)).then(Commands.literal("start").then(Commands.argument("population",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,100_000_000)).executes(c->{var l=c.getSource().getLevel();if(l.dimension()!=CITY||!CitySystem.futian(l))return 0;var d=MilitaryCampaignData.get(l);int total=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"population");boolean issued=d.households.start(total);if(issued)d.setDirty();c.getSource().sendSuccess(()->Component.translatable(issued?"desk.blacklight.census_started":"desk.blacklight.census_existing",total),false);return issued?1:0;}))))
             .then(Commands.literal("harbor").requires(s->s.hasPermission(2)).executes(c->visitWing(c.getSource().getPlayerOrException(),true)))
             .then(Commands.literal("airfield").requires(s->s.hasPermission(2)).executes(c->visitWing(c.getSource().getPlayerOrException(),false)))
+            .then(Commands.literal("hub").requires(s->s.hasPermission(2))
+                .then(Commands.literal("airport").executes(c->travel(c.getSource().getPlayerOrException(),CITY,DualUseAirportLayout.EVAC_APRON,"desk.blacklight.hub_airport")))
+                .then(Commands.literal("stadium")
+                    .executes(c->travel(c.getSource().getPlayerOrException(),CITY,CivicStadiumLayout.HUB_CENTER,"desk.blacklight.hub_stadium"))
+                    .then(Commands.literal("breach").executes(c->{
+                        var l=c.getSource().getLevel();
+                        int added=StrategicHubSystem.get(l).triggerStadiumBreach(l,18);
+                        c.getSource().sendSuccess(()->Component.literal("Stadium quarantine breach triggered: +"+added+" strategic horde reserve"),true);
+                        return added;
+                    })))
+                .then(Commands.literal("fortress")
+                    .executes(c->travel(c.getSource().getPlayerOrException(),CITY,FortressBastionLayout.HUB_CENTER,"desk.blacklight.hub_fortress"))
+                    .then(Commands.literal("siege").executes(c->{
+                        var l=c.getSource().getLevel();
+                        StrategicHubSystem.get(l).setForcedFortressSiege(true,96);
+                        TheaterSkylineSync.resetMetricsForTest();
+                        TheaterSkylineSync.syncLevel(l);
+                        c.getSource().sendSuccess(()->Component.literal("Fortress Mega-Siege ENGAGED (intensity=96)"),true);
+                        return 1;
+                    }))
+                    .then(Commands.literal("reset").executes(c->{
+                        var l=c.getSource().getLevel();
+                        StrategicHubSystem.get(l).setForcedFortressSiege(false,0);
+                        TheaterSkylineSync.resetMetricsForTest();
+                        TheaterSkylineSync.syncLevel(l);
+                        c.getSource().sendSuccess(()->Component.literal("Fortress Mega-Siege STAND DOWN"),true);
+                        return 1;
+                    }))))
             .then(Commands.literal("shenzhen").requires(s -> s.hasPermission(2)).executes(c -> travelToCity(c.getSource().getPlayerOrException(),false)))
             .then(Commands.literal("cities").executes(c -> {
                 c.getSource().sendSuccess(()->Component.translatable("city.blacklight.destinations"),false);return 1;

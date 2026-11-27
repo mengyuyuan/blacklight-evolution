@@ -866,6 +866,7 @@ final class SwarmReservePanel {
         if(isCity()&&cityMap.inside(x,y)){
             if(atlasPage()){
                 if(button==0){
+                    if(atlasCanvas.clickLayerTab(x,y)){refresh.run();return true;}
                     var post=atlasCanvas.postAt(cityMap.board(),x,y);
                     if(atlasCanvas.choosing()){if(post!=null){atlasCanvas.finishChoice(post.id());refresh.run();}return true;}
                     if((sheet==Sheet.ADMIN||sheet==Sheet.SOCIETY)&&post!=null){cityMap.selectPost(post.id());refresh.run();return true;}

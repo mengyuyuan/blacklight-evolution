@@ -180,8 +180,21 @@ public final class TheaterSkylineSync {
             }
         }
 
-        // Infrastructure power blackout check on Futian crisis sandbox / city
+        // Infrastructure power blackout check + Strategic Hub states & Fortress Mega-Siege sync on Futian
         if (CitySystem.futian(level)) {
+            var hubs = StrategicHubSystem.get(level);
+            for (var hub : StrategicHubSystem.Hub.values()) {
+                if (hotspots.size() < TheaterSkylinePayload.MAX_HOTSPOTS) {
+                    hotspots.add(new Hotspot(hub.id, hubs.state(hub).ordinal(),
+                            hub == StrategicHubSystem.Hub.FORTRESS ? hubs.fortressSiegeIntensity() : hubs.stadiumBreachTicks(),
+                            TheaterSkylinePayload.HOTSPOT_HUB_STATE, 100, 0, 0));
+                }
+            }
+            if (hubs.isFortressUnderMegaSiege() && hotspots.size() < TheaterSkylinePayload.MAX_HOTSPOTS) {
+                hotspots.add(new Hotspot(FortressBastionLayout.CX, FortressBastionLayout.GROUND + 1,
+                        FortressBastionLayout.WALL_Z, TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE,
+                        Math.max(50, hubs.fortressSiegeIntensity()), navalOrigin.getX(), navalOrigin.getZ()));
+            }
             for (int s : states) if (s >= TheaterSkylinePayload.DISTRICT_RED) fallenDistricts++;
             if (fallenDistricts >= 3) crisisStage = Math.max(crisisStage, 3);
             if (fallenDistricts >= 6) crisisStage = Math.max(crisisStage, 4);

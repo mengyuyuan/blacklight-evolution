@@ -62,20 +62,32 @@ public final class FutianLayout {
         private final int x,z;
         private final FutianMap.Tile tile;
         private final FutianCivicCentre.Geometry geometry;
-        final int top;private final boolean harbor;
+        final int top;private final boolean harbor,airport,stadium,fortress;
         private final GreeneHiveCave.Column den;
         Column(long seed,int x,int z,FutianMap.Tile tile){
             den=GreeneHiveCave.at(seed,x,z);
             this.seed=seed;this.x=x;this.z=z;this.tile=tile;
             geometry=FutianCivicCentre.geometry(x,z);
-            harbor=HarborLayout.bounds(x,z);top=harbor?HarborLayout.DECK+40:Math.max(72,Math.max(tile==null?63:tile.top(x&15,z&15),
+            harbor=HarborLayout.bounds(x,z);
+            airport=!harbor&&DualUseAirportLayout.bounds(x,z);
+            stadium=!harbor&&!airport&&CivicStadiumLayout.bounds(x,z);
+            fortress=!harbor&&!airport&&!stadium&&FortressBastionLayout.bounds(x,z);
+            int baseTop=Math.max(72,Math.max(tile==null?63:tile.top(x&15,z&15),
                 Math.max(geometry.inside()?geometry.cover()+2:63,FutianPublicSpace.top(x,z))));
+            top=harbor?HarborLayout.DECK+40
+                    :airport?Math.max(baseTop,DualUseAirportLayout.top(x,z))
+                    :stadium?Math.max(baseTop,CivicStadiumLayout.top(x,z))
+                    :fortress?Math.max(baseTop,FortressBastionLayout.top(x,z))
+                    :baseTop;
         }
         BlockState state(int y){return state(y,false);}
         BlockState state(int y,boolean civilian){
             if(y<0||y>=FutianMap.HEIGHT)return Blocks.VOID_AIR.defaultBlockState();
             if(y>top)return Blocks.AIR.defaultBlockState();
             if(harbor&&y>=47){var material=HarborLayout.state(x,y,z);if(material!=null)return material;}
+            if(airport&&y>=DualUseAirportLayout.GROUND){var material=DualUseAirportLayout.state(x,y,z);if(material!=null)return material;}
+            if(stadium&&y>=CivicStadiumLayout.GROUND){var material=CivicStadiumLayout.state(x,y,z);if(material!=null)return material;}
+            if(fortress&&y>=FortressBastionLayout.GROUND){var material=FortressBastionLayout.state(x,y,z);if(material!=null)return material;}
             var base=y<63||tile==null?FutianMap.state(x,y,z):tile.state(x&15,y,z&15);
             if(y>=63){
                 var civic=FutianCivicCentre.state(x,y,z,base,geometry);

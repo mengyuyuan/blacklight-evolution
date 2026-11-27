@@ -29,8 +29,10 @@ public record TheaterSkylinePayload(
     public static final int HOTSPOT_ARTILLERY = 2;
     public static final int HOTSPOT_HELI_PATROL = 3;
     public static final int HOTSPOT_NAVAL_ORIGIN = 4;
+    public static final int HOTSPOT_FORTRESS_SIEGE = 5;
+    public static final int HOTSPOT_HUB_STATE = 6;
 
-    public static final int MAX_HOTSPOTS = 20;
+    public static final int MAX_HOTSPOTS = 24;
 
     public record Hotspot(int x, int y, int z, int kind, int intensity, int originX, int originZ) {}
 
@@ -82,6 +84,24 @@ public record TheaterSkylinePayload(
     public int districtState(int districtId) {
         int idx = districtId - 1;
         return idx >= 0 && idx < districtStates.length ? districtStates[idx] : DISTRICT_GREEN;
+    }
+
+    /** Returns replicated StrategicHubSystem.ControlState ordinal (0=MILITARY, 1=CONTESTED, 2=INFECTED) for a hub id. */
+    public int hubControlOrdinal(int hubId) {
+        for (var h : hotspots) {
+            if (h.kind() == HOTSPOT_HUB_STATE && h.x() == hubId) {
+                return Math.clamp(h.y(), 0, 2);
+            }
+        }
+        return 0;
+    }
+
+    /** Returns live Fortress Mega-Siege hotspot if active on this dimension, or null. */
+    public Hotspot fortressSiegeHotspot() {
+        for (var h : hotspots) {
+            if (h.kind() == HOTSPOT_FORTRESS_SIEGE) return h;
+        }
+        return null;
     }
 
     @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
