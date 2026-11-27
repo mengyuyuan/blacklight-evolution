@@ -253,16 +253,27 @@ final class CityAtlasCanvas {
         g.enableScissor(vx,vy,vx+vw,vy+vh);
         if(!atlas.futian()||depth>1)hoveredDistrictId=0;
         if(atlas.futian()){g.blit(MAP,px(0),pz(0),px(FutianMap.WIDTH)-px(0),pz(FutianMap.DEPTH)-pz(0),0,0,FutianMap.WIDTH,FutianMap.DEPTH,FutianMap.WIDTH,FutianMap.DEPTH);
-            g.fill(px(0),pz(FutianMap.DEPTH),px(maxX),pz(maxZ),0xff424e46);g.fill(px(332),pz(1300),px(568),pz(1785),0xff375a67);g.fill(px(0),pz(0),px(maxX),pz(maxZ),0x30080c10);}
+            g.fill(px(0),pz(FutianMap.DEPTH),px(maxX),pz(maxZ),0xff2b3c3b);
+            g.fill(px(332),pz(1292),px(568),pz(1788),0xff244859);
+            // South Harbor CVN-78 & DDG-79 moored footprints + South Airfield runway graphic on the southern coastal strip
+            g.fill(px(396),pz(1382),px(460),pz(1706),0xff4d5d66);
+            g.fill(px(530),pz(1481),px(550),pz(1636),0xff55666e);
+            g.fill(px(640),pz(1440),px(702),pz(1636),0xff3a4745);
+            g.fill(px(652),pz(1448),px(668),pz(1628),0xff5c6a66);
+            g.fill(px(0),pz(0),px(maxX),pz(maxZ),0x26080c10);}
         for(int iz=Math.floorDiv(minZ,256);iz<=Math.floorDiv(mapH-1,256);iz++)for(int ix=Math.floorDiv(minX,256);ix<=Math.floorDiv(mapW-1,256);ix++){
             int sx=px(ix*256),sz=pz(iz*256),ex=px(Math.min(mapW,(ix+1)*256)),ez=pz(Math.min(mapH,(iz+1)*256));if(ex<vx||ez<vy||sx>=vx+vw||sz>=vy+vh)continue;
             var c=atlas.at(ix,iz);
-            int tint=c==null||c.zone()<0?0xff9caaa5:RISKS[c.zone()];
-            g.fill(sx,sz,ex,ez,(tint&0xffffff)|(c==null?0x22000000:0x4a000000));
-            g.renderOutline(sx,sz,ex-sx,ez-sz,atlas.futian()?0x3c97b6b0:0x9b97b6b0);
-            if(!atlas.futian()&&depth<2&&(ex-sx)>24&&(ez-sz)>13){
-                String tag=ix+"·"+iz;g.fill(sx+2,sz+2,sx+5+f.width(tag),sz+12,0xe3203031);
-                g.drawString(f,tag,sx+3,sz+3,c==null?MUTED:INK,false);}
+            if(!atlas.futian()||c!=null){
+                int tint=c==null||c.zone()<0?0xff9caaa5:RISKS[c.zone()];
+                g.fill(sx,sz,ex,ez,(tint&0xffffff)|(c==null?0x22000000:atlas.futian()?0x32000000:0x4a000000));
+            }
+            if(!atlas.futian()){
+                g.renderOutline(sx,sz,ex-sx,ez-sz,0x9b97b6b0);
+                if(depth<2&&(ex-sx)>24&&(ez-sz)>13){
+                    String tag=ix+"·"+iz;g.fill(sx+2,sz+2,sx+5+f.width(tag),sz+12,0xe3203031);
+                    g.drawString(f,tag,sx+3,sz+3,c==null?MUTED:INK,false);}
+            }
             if(c!=null){
                 if((c.wards()&1)!=0){g.hLine(sx+2,sx+8,ez-5,JADE);g.vLine(sx+5,ez-8,ez-2,JADE);}
                 if((c.wards()&2)!=0){g.fill(ex-8,ez-8,ex-6,ez-2,AMBER);g.fill(ex-4,ez-8,ex-2,ez-2,AMBER);}
@@ -278,9 +289,14 @@ final class CityAtlasCanvas {
             for(int[] seg:com.codex.blacklight.city.FutianDistricts.boundarySegments()){
                 int x1=px(seg[0]),z1=pz(seg[1]),x2=px(seg[2]),z2=pz(seg[3]);
                 if(x2<vx||x1>=vx+vw||z2<vy||z1>=vy+vh)continue;
-                if(z1==z2)g.hLine(Math.max(vx,x1),Math.min(vx+vw-1,x2),z1,0xc8c7e0d4);
-                else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xc8c7e0d4);
+                if(z1==z2)g.hLine(Math.max(vx,x1),Math.min(vx+vw-1,x2),z1,0xead4ece0);
+                else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xead4ece0);
             }
+            // Southern coastal boundary line separating urban Futian from South Harbor & South Airfield
+            int sy=pz(FutianMap.DEPTH);
+            if(sy>=vy&&sy<vy+vh)g.hLine(Math.max(vx,px(0)),Math.min(vx+vw-1,px(maxX)),sy,0xead4ece0);
+            int sxHarbor=px(760);
+            if(sxHarbor>=vx&&sxHarbor<vx+vw)g.vLine(sxHarbor,Math.max(vy,sy),Math.min(vy+vh-1,pz(maxZ)),0xead4ece0);
             if(depth<=1){
                 int mapPxW=Math.max(1,px(FutianMap.WIDTH)-px(0));
                 float lScale=depth==0?(mapPxW<220?0.54f:0.70f):0.85f;
@@ -345,9 +361,8 @@ final class CityAtlasCanvas {
                 }
             }
         }
-        if(atlas.futian()||atlas.legacy()){
-            int sx=atlas.futian()?320:0,ex=atlas.futian()?1001:128,ez=atlas.futian()?1001:128;
-            g.renderOutline(px(sx),pz(0),px(ex)-px(sx),pz(ez)-pz(0),0xff6ceacb);
+        if(atlas.legacy()){
+            g.renderOutline(px(0),pz(0),px(128)-px(0),pz(128)-pz(0),0xff6ceacb);
         }
         if(depth==0&&!atlas.futian()){
             for(int i=Math.floorDiv(west,512)*512;i<=east;i+=512)g.vLine(px(i),top,pz(south),INK);

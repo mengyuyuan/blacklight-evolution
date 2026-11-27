@@ -42,8 +42,8 @@ final class HarborInteriors {
             return fordDeck2(x-43,y-69,z);
         if(x>=35&&x<=51&&z>=90&&z<=230&&y>=63&&y<=68)
             return fordDeck3(x-43,y-63,z);
-        if(x>=60&&x<=72&&z>=193&&z<=239&&y>=84&&y<=103)
-            return tower(x-66,y-83,z-196,41,4);
+        if(x>=61&&x<=71&&z>=239&&z<=275&&y>=84&&y<=102)
+            return tower(x-66,y-83,z-241,32,3);
         int ex=wx-540,ez=z-105;
         if(ex>=-8&&ex<=7&&ez>=26&&ez<=141&&y>=61&&y<=68)
             return escortDeck(ex,y-62,ez);

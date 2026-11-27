@@ -19,32 +19,61 @@ public final class HarborLayout {
     private static boolean number(int col,int row){return row>=0&&row<7&&col>=0&&col<8&&NUMBER[row].charAt(col)=='1';}
     private static Block paint(int x,int z,int port,int star){
         if(x==49&&(z==150||z==216))return Blocks.LODESTONE;if(x==50&&(z==150||z==216))return Blocks.AIR;
-        if(x>=36&&z>=12&&number((x-36)/2,(z-12)/2))return Blocks.WHITE_CONCRETE;
+        // Bow hull number 78
+        if(x>=36&&z>=10&&number((x-36)/2,(z-10)/2))return Blocks.WHITE_CONCRETE;
+        // Angled CATOBAR landing runway + 3 AAG arrestor wire tracks
         int lane=13+(z-70)*29/250,u=x-lane;
         if(z>65&&z<326){if(u==0||u==17||u==8&&z%15<9)return Blocks.WHITE_CONCRETE;
             if((u==-2||u==19)&&z%10!=0)return Blocks.YELLOW_TERRACOTTA;
-            if(u>0&&u<17&&z>257&&z<285&&z%8==0)return Blocks.POLISHED_DEEPSLATE;}
-        if(z>=33&&z<114&&(x==34+(z-33)/27||x==54))return Blocks.SMOOTH_STONE;
-        if(z>=55&&z<155&&x>=star-11&&(z%36==12||x==star-11)||z>194&&z<222&&x<=port+10&&(z==195||z==221||x==port+10))return Blocks.LIGHT_GRAY_CONCRETE;
+            if(u>0&&u<17&&(z==260||z==270||z==280))return Blocks.POLISHED_DEEPSLATE;}
+        // 4 EMALS electromagnetic catapult tracks (2 bow + 2 angled waist)
+        if(z>=28&&z<112&&(x==33+(z-28)/28||x==53))return Blocks.SMOOTH_STONE;
+        if(z>=124&&z<206&&(x==11+(z-124)/18||x==22+(z-124)/18))return Blocks.SMOOTH_STONE;
+        // Ford-class 3 deck-edge aircraft elevators (2 starboard forward of aft island, 1 port aft)
+        boolean stbdElev1=z>=92&&z<=118&&x>=star-11&&(z==92||z==118||x==star-11);
+        boolean stbdElev2=z>=162&&z<=188&&x>=star-11&&(z==162||z==188||x==star-11);
+        boolean portElevAft=z>=248&&z<=274&&x<=port+10&&(z==248||z==274||x==port+10);
+        if(stbdElev1||stbdElev2||portElevAft)return Blocks.LIGHT_GRAY_CONCRETE;
         if(x==port||x==star)return Blocks.SMOOTH_STONE;if(x>53&&z>135&&z<293&&z%24==0)return Blocks.YELLOW_TERRACOTTA;
         return Blocks.GRAY_CONCRETE;}
+    /** Pure headless-testable footprint check for the redesigned far-aft Ford stealth pyramidal island (z=236..278). */
+    static boolean isIslandFootprint(int x,int z,int h){
+        int mid=66;
+        if(h<=0||h>38||z<236||z>278||x<59||x>74)return false;
+        int half=h<=9?5:h<=14?4:h<=20?3:h<=24?2:0;
+        int fore=h<=9?238:h<=14?241:h<=20?245:249;
+        int aft=h<=9?276:h<=14?272:h<=20?267:263;
+        int bevel=Math.max(0,2-Math.min(z-fore,aft-z));
+        int radius=half-bevel;
+        if(half>0&&radius>=0&&z>=fore&&z<=aft&&Math.abs(x-mid)<=radius)return true;
+        if(h>=25&&h<=32&&Math.abs(x-mid)<=Math.max(0,2-(h-25)/3)&&Math.abs(z-255)<=Math.max(0,2-(h-25)/3))return true;
+        if(h==29&&Math.abs(x-mid)<=4&&z==255)return true;
+        return z==255&&x==mid&&h>=33&&h<=38;
+    }
     private static Block island(int x,int z,int h){int mid=66;
-        if(h<=0||h>40||z<192||z>243||x<54||x>78)return null;
-        // Separate tapering volumes, dark window ribbons, overhanging bridge eaves and mast platforms.
-        int half=h<=8?5:h<=12?7:h<=16?6:h<=18?8:h<=20?7:h<=23?4:0;
-        int fore=h<=8?196:h<=12?193:h<=16?198:h<=20?195:204,aft=h<=8?240:h<=14?237:h<=20?231:221;
-        int bevel=Math.max(0,3-Math.min(z-fore,aft-z));int radius=half-Math.max(0,bevel);
-        if(half>0&&z>=fore&&z<=aft&&Math.abs(x-mid)<=radius){
-            if((x==mid-radius||x==mid+radius)&&h>=2&&h<=8&&number(x<mid?z-217:224-z,8-h))return Blocks.WHITE_CONCRETE;
-            if(h==12||h==18||h==23)return Blocks.SMOOTH_STONE;
-            if((h==10||h==11||h==16||h==17)&&(Math.abs(x-mid)>=radius-1||z<=fore+1||z>=aft-1)&&z%6!=0)return Blocks.CYAN_TERRACOTTA;
+        // Authentic USS Gerald R. Ford (CVN-78) compact stealth pyramidal island pushed FAR AFT (z=236..278, ~70%-82% sternward)
+        if(h<=0||h>38||z<236||z>278||x<59||x>74)return null;
+        // Smooth inward-tapering faceted stealth superstructure (no bloated outward overhangs!)
+        int half=h<=9?5:h<=14?4:h<=20?3:h<=24?2:0;
+        int fore=h<=9?238:h<=14?241:h<=20?245:249;
+        int aft=h<=9?276:h<=14?272:h<=20?267:263;
+        int bevel=Math.max(0,2-Math.min(z-fore,aft-z));
+        int radius=half-bevel;
+        if(half>0&&radius>=0&&z>=fore&&z<=aft&&Math.abs(x-mid)<=radius){
+            // Crisp white 78 hull number on lower island sides
+            if((x==mid-radius||x==mid+radius)&&h>=2&&h<=8&&number(x<mid?z-253:260-z,8-h))return Blocks.WHITE_CONCRETE;
+            // Flat octagonal AN/SPY-3 & AN/SPY-4 Dual Band Phased-Array Radar panels flush on stealth facets
+            if(h>=11&&h<=14&&z>=244&&z<=250&&(x==mid-radius||x==mid+radius||z==fore))return Blocks.QUARTZ_BLOCK;
+            if(h>=17&&h<=19&&z>=252&&z<=258&&(x==mid-radius||x==mid+radius))return Blocks.WHITE_CONCRETE;
+            // Wrap-around dark tinted Navigation Bridge & Primary Flight Control ("Pri-Fly") windows
+            if((h==9||h==10||h==15)&&(Math.abs(x-mid)>=radius-1||z<=fore+1||z>=aft-1)&&z%5!=0)return Blocks.CYAN_TERRACOTTA;
+            if(h==14||h==20||h==24)return Blocks.SMOOTH_STONE;
             return h<9?Blocks.ANDESITE:Blocks.LIGHT_GRAY_CONCRETE;}
-        if(h>=21&&h<=29&&((x==62&&z==216)||(x==70&&z==222))){return h<=23?Blocks.POLISHED_ANDESITE:Blocks.WHITE_CONCRETE;}
-        if(h>=24&&h<=27&&((Math.abs(x-62)+Math.abs(z-216)<=2)||(Math.abs(x-70)+Math.abs(z-222)<=2)))return Blocks.WHITE_CONCRETE;
-        if(h>=22&&h<=35&&Math.abs(x-mid)<=Math.max(0,2-(h-22)/6)&&Math.abs(z-212)<=Math.max(1,3-(h-22)/5))return Blocks.POLISHED_ANDESITE;
-        if((h==27||h==32)&&Math.abs(x-mid)<= (h==27?7:5)&&Math.abs(z-212)<=1)return Blocks.LIGHT_GRAY_CONCRETE;
-        if(z==212&&((x==mid&&h>32)||(Math.abs(x-mid)==6&&h>=27&&h<=30)))return Blocks.IRON_BARS;
-        if(h>=20&&h<=24&&Math.abs(z-227)<=1&&Math.abs(x-68)<=1)return Blocks.WHITE_CONCRETE;return null;}
+        // Compact integrated enclosed stealth radar mast (Ford signature pyramidal topmast)
+        if(h>=25&&h<=32&&Math.abs(x-mid)<=Math.max(0,2-(h-25)/3)&&Math.abs(z-255)<=Math.max(0,2-(h-25)/3))return Blocks.POLISHED_ANDESITE;
+        if(h==29&&Math.abs(x-mid)<=4&&z==255)return Blocks.LIGHT_GRAY_CONCRETE;
+        if(z==255&&x==mid&&h>=33&&h<=38)return Blocks.IRON_BARS;
+        return null;}
     static Block block(int worldX,int y,int worldZ){
         var shell=exterior(worldX,y,worldZ);
         var interior=HarborInteriors.material(worldX,y,worldZ);

@@ -13,6 +13,7 @@ import static com.codex.blacklight.client.CommandDesk.*;
 /** One real station at a time. Never turn a missing selected airframe into a type-wide order. */
 final class JointBoard {
     private static final ResourceLocation SHAPES=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/fleet_elevations.png");
+    private static final ResourceLocation AIR_SHAPES=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/airfield_elevations.png");
     private static final ResourceLocation PLANES=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/airframe_profiles.png");
     private static final ResourceLocation PLANS=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/hull_survey_plans.png");
     private record Hit(int x,int y,int w,int h,Runnable action){}
@@ -72,7 +73,7 @@ final class JointBoard {
     }
     private static int plan(GuiGraphics g,Font f,int x,int y,int w,boolean escort,int report,int mx,int my){
         int sw=w-16,sh=Math.clamp(sw/4,28,65),start=x+8;
-        int[] colors={0xffa6b8c2,0xff8dd2bf,0xffedbc74,0xffef8a79};
+        int[] colors={0xff9cb0bc,0xff52d684,0xfff0aa3a,0xffe03c35};
         g.fill(x,y,x+w,y+sh+32,0xff173343);
         for(int i=0;i<4;i++){
             int state=report>>(i*2)&3,ink=colors[state],left=start+i*sw/4,right=start+(i+1)*sw/4,cx=(left+right)/2;
@@ -84,6 +85,57 @@ final class JointBoard {
             g.setColor(1,1,1,1);g.vLine(cx,y+sh+3,y+sh+7,ink);
             center(g,f,txt("hull_zone"+i).getString(),cx,y+sh+9,INK);
             center(g,f,txt("hull_state"+state).getString(),cx,y+sh+21,ink);
+        }
+        return y+sh+37;
+    }
+    private static int airfieldPlan(GuiGraphics g,Font f,int x,int y,int w,List<TheaterView.Wing> wings){
+        int sw=w-16,sh=Math.clamp(sw/4,34,62),start=x+8;
+        g.fill(x,y,x+w,y+sh+32,0xff1a2638);
+        for(int gx=x+10;gx<x+w-6;gx+=18)g.vLine(gx,y+2,y+sh+2,0xff223249);
+        for(int gy=y+8;gy<y+sh+2;gy+=12)g.hLine(x+4,x+w-4,gy,0xff223249);
+        // Main concrete runway strip (09 / 27)
+        int rwY=y+sh*2/3-5,rwH=Math.max(10,sh/4);
+        g.fill(start+4,rwY,start+sw-4,rwY+rwH,0xff394c66);
+        g.hLine(start+4,start+sw-4,rwY,0xff7f9ab8);
+        g.hLine(start+4,start+sw-4,rwY+rwH-1,0xff7f9ab8);
+        for(int tx=start+18;tx<start+sw-18;tx+=14)g.hLine(tx,Math.min(start+sw-14,tx+7),rwY+rwH/2,0xffd7e5f2);
+        // Threshold piano-key bars on both runway ends
+        for(int k=0;k<3;k++){int ty=rwY+2+k*Math.max(2,(rwH-4)/3);g.hLine(start+7,start+13,ty,0xffe8f2fb);g.hLine(start+sw-13,start+sw-7,ty,0xffe8f2fb);}
+        // 4 hardened dispersal flight pads along northern apron + taxiway connectors + control tower
+        int padW=Math.max(18,Math.min(34,(sw-36)/5)),padH=Math.max(10,Math.min(18,rwY-y-8));
+        int readyCount=0,sortieCount=0,lostCount=0;
+        for(var v:wings){
+            if("lost".equals(v.status()))lostCount++;
+            else if("out".equals(v.status())||"launch".equals(v.status())||"home".equals(v.status())||"divert".equals(v.status()))sortieCount++;
+            else readyCount++;
+        }
+        for(int i=0;i<4;i++){
+            int px=start+12+i*(sw-48)/4,py=Math.max(y+4,rwY-padH-6);
+            int padColor=0xff4d647f;
+            if(i<wings.size()){
+                String st=wings.get(i).status();
+                padColor="lost".equals(st)?0xffef8a79:("out".equals(st)||"launch".equals(st)||"home".equals(st))?0xffedbc74:0xff8dd2bf;
+            }
+            g.fill(px,py,px+padW,py+padH,0xff273950);
+            g.renderOutline(px,py,padW,padH,padColor);
+            g.vLine(px+padW/2,py+padH,rwY,0xff627c9c);
+            center(g,f,"P"+(i+1),px+padW/2,py+Math.max(1,(padH-8)/2),padColor);
+        }
+        // Control tower & hangar block on eastern edge
+        int tx=start+sw-26,ty=Math.max(y+5,rwY-18);
+        g.fill(tx,ty,tx+18,ty+12,0xff314864);
+        g.renderOutline(tx,ty,18,12,0xff8ec8e8);
+        g.fill(tx+5,ty+3,tx+13,ty+7,0xff9ee0ff);
+        // 4 live airfield telemetry columns below schematic
+        String[] labels={txt("airfield_runway").getString(),txt("airfield_pads").getString(),txt("airfield_ready").getString(),txt("airfield_sortie").getString()};
+        String[] vals={txt("airfield_open").getString(),wings.size()+" / 4",txt("airfield_count",readyCount).getString(),lostCount>0?sortieCount+" · -"+lostCount:txt("airfield_count",sortieCount).getString()};
+        int[] inks={0xff8dd2bf,0xffa8d2f0,0xff8dd2bf,lostCount>0?0xffef8a79:sortieCount>0?0xffedbc74:0xffa6b8c2};
+        for(int i=0;i<4;i++){
+            int left=start+i*sw/4,right=start+(i+1)*sw/4,cx=(left+right)/2;
+            if(i>0)for(int py=y+sh+4;py<y+sh+29;py+=5)g.vLine(left,py,py+1,0xff4e6580);
+            g.vLine(cx,y+sh+3,y+sh+7,inks[i]);
+            center(g,f,labels[i],cx,y+sh+9,INK);
+            center(g,f,vals[i],cx,y+sh+21,inks[i]);
         }
         return y+sh+37;
     }
@@ -111,6 +163,27 @@ final class JointBoard {
                     clipped(g,f,(i==0?"CVN-78":"DDG-79")+"   "+txt(i==0?"carrier":"escort").getString(),xx+5,top+plate-13,cell-9,on?style.accent:INK);
                     hits.add(new Hit(xx,top,cell,plate,()->pickHull(id)));
                 }top+=plate+5;}
+            else if(s.service().equals("air")){
+                int room=w-8,split=room/2,plate=w>=250?73:55;
+                var selWing=selected(view);
+                for(int i=0;i<2;i++){
+                    boolean wantFighter=i==0;
+                    int xx=x+4+(i==0?0:split),cell=(i==0?split:room-split)-2;
+                    boolean on=selWing!=null&&selWing.fighter()==wantFighter;
+                    boolean hover=mx>=xx&&mx<xx+cell&&my>=top&&my<top+plate;
+                    g.fill(xx,top,xx+cell,top+plate,on?dark:hover?0xff364c69:0xff23354c);
+                    for(int t=xx+7;t<xx+cell-4;t+=16)g.vLine(t,top+3,top+plate-18,0xff2b405c);
+                    for(int t=top+7;t<top+plate-17;t+=12)g.hLine(xx+4,xx+cell-4,t,0xff2b405c);
+                    int sw=Math.min(cell-10,(plate-24)*5),sh=Math.max(1,sw/5);
+                    g.blit(AIR_SHAPES,xx+(cell-sw)/2,top+2+(plate-20-sh)/2,sw,sh,0f,i*64f,320,64,320,128);
+                    g.hLine(xx+4,xx+cell-4,top+plate-18,0xff566e8d);
+                    if(on)g.fill(xx,top+plate-2,xx+cell,top+plate,style.accent);
+                    clipped(g,f,(wantFighter?"F-35A":"A-10C")+"   "+txt(wantFighter?"air_fighter":"air_attacker").getString(),xx+5,top+plate-13,cell-9,on?style.accent:INK);
+                    var match=all.stream().filter(v->v.fighter()==wantFighter).findFirst().orElse(null);
+                    if(match!=null){UUID id=match.id();hits.add(new Hit(xx,top,cell,plate,()->plane=id));}
+                }
+                top+=plate+5;
+            }
             if(hull!=2){clipped(g,f,txt(navy?"carrier_air_group":s.service().equals("air")?"land_air_group":"attached_air",all.size()).getString(),x+8,top,w-16,dark);top+=14;
                 var grid=ManifestLayout.fit(w-8,all.size(),Math.max(48,h-(top+offset-y)-91));int k=0;for(var v:all){int xx=x+4+grid.left(k),yy=top+grid.top(k),cell=grid.right(k)-grid.left(k),ch=grid.height()-2;boolean on=v.id().equals(plane);var frame=Airframe.of(v.fighter(),v.fleet());int ink=on?INK:dark;
                     g.fill(xx,yy,xx+cell,yy+ch,on?dark:style.panel);if(on)g.fill(xx,yy,xx+2,yy+ch,style.accent);
@@ -137,6 +210,9 @@ final class JointBoard {
                 String age=roster.hullTime()<0?txt("survey_none").getString():txt("survey_age",Math.max(0,view.atlas().clock()-roster.hullTime())/20).getString();
                 clipped(g,f,txt((report&512)!=0?(report&256)!=0?"fleet_wreck":"fleet_report":(report&256)!=0?"wreck":"shell_report").getString()+" · "+age,x+8,top+3,w-16,dark);top+=17;
                 top=plan(g,f,x+5,top,w-10,hull==2,report,mx,my);
+            }else if(!navy&&s.service().equals("air")){
+                clipped(g,f,txt("airfield_schematic").getString(),x+8,top+3,w-16,dark);top+=17;
+                top=airfieldPlan(g,f,x+5,top,w-10,all);
             }
             if(roster!=null&&!roster.billets().isEmpty()){
                 top=roll(g,f,roster,style,x+5,top+4,w-10);

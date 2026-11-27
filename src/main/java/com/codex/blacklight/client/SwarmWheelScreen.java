@@ -24,7 +24,9 @@ import org.lwjgl.glfw.GLFW;
  * Press Tab to flip between Swarm Combat and Officer Tactics when wearing an officer disguise.
  */
 public final class SwarmWheelScreen extends Screen {
-    public record Slot(String id, String langKey, int accent) {}
+    public record Slot(String id, String langKey, int accent) {
+        public String descKey() { return langKey + ".desc"; }
+    }
 
     public static final List<Slot> SWARM_SLOTS = List.of(
             new Slot("smart_order", "wheel.blacklight.rts.smart_order", 0xFFFF8E7A),
@@ -84,6 +86,12 @@ public final class SwarmWheelScreen extends Screen {
         float maxScreenPx = Math.max(20.0F, chordPx - 5.0F);
         int maxFontWidth = Math.max(24, (int) Math.floor(maxScreenPx / textScale));
         return new LabelLayout(labelRadius, textScale, maxFontWidth, chordPx);
+    }
+
+    /** Pure non-overlapping vertical anchor for the plain-language action description banner below the wheel rim. */
+    public static int descriptionBannerY(int cy, float outer, int height) {
+        int belowRim = cy + (int) Math.ceil(outer) + 6;
+        return Math.min(Math.max(belowRim, height - 38), height - 20);
     }
 
     private List<Slot> activeSlots() {
@@ -225,13 +233,37 @@ public final class SwarmWheelScreen extends Screen {
                 g.drawCenteredString(font, line, cx, y, 0xFFFFF5EA);
                 y += 10;
             }
+            g.fill(cx - 14, y + 1, cx + 14, y + 2, entry.accent());
+        }
+
+        int descY = descriptionBannerY(cy, outer, height);
+        boolean drewDesc = false;
+        if (selected >= 0) {
+            var entry = slots.get(selected);
+            String desc = Component.translatable(entry.descKey()).getString();
+            if (!desc.isEmpty()) {
+                int maxBannerW = Math.max(120, width - 20);
+                int pad = 12;
+                int bw = Math.min(maxBannerW, Math.max(168, font.width(desc) + pad * 2));
+                int bx = cx - bw / 2;
+                g.fill(bx, descY, bx + bw, descY + 16, 0xE612171D);
+                g.fill(bx, descY, bx + 2, descY + 16, entry.accent());
+                g.fill(bx + bw - 2, descY, bx + bw, descY + 16, entry.accent());
+                g.hLine(bx, bx + bw - 1, descY, 0x90485662);
+                g.hLine(bx, bx + bw - 1, descY + 15, 0x90485662);
+                String fittedDesc = font.width(desc) <= bw - 12 ? desc : font.plainSubstrByWidth(desc, Math.max(20, bw - 18)) + "…";
+                g.drawCenteredString(font, fittedDesc, cx, descY + 4, 0xFFF3ECE6);
+                drewDesc = true;
+            }
         }
 
         var hint = officerAvailable
                 ? Component.translatable("wheel.blacklight.rts.hint_dual", binding.getTranslatedKeyMessage())
                 : Component.translatable("wheel.blacklight.rts.hint", binding.getTranslatedKeyMessage());
-        int hintY = Math.min(height - 32, cy + (int) outer + 8);
-        g.drawCenteredString(font, hint, cx, hintY, 0xFFD0C7C2);
+        int hintY = drewDesc ? descY + 19 : Math.min(height - 28, cy + (int) outer + 8);
+        if (hintY + 9 <= height - 2) {
+            g.drawCenteredString(font, hint, cx, hintY, 0xFFD0C7C2);
+        }
         super.render(g, mouseX, mouseY, partial);
     }
 

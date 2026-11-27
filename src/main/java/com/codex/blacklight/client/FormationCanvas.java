@@ -46,21 +46,49 @@ public final class FormationCanvas {
         return ((long) grade << 32) | (id & 0xFFFFFFFFL);
     }
 
-    /** Crisp status badge for vehicle manifest cards — never shows confusing bare '?' markers. */
+    /** Crisp status badge for vehicle manifest cards — synced with continuous RTS damage severity, never shows '?'. */
     public static StatusBadge vehicleStatusBadge(FormationBook.Hull hull) {
         if (hull == null) {
-            return new StatusBadge("hull_tag_standby", 0xff3b524d, 0xffe4efe9);
+            return new StatusBadge("hull_tag_standby", 0xff354b49, 0xffddebe6);
         }
         if (hull.state() == FormationBook.Station.LOST) {
-            return new StatusBadge("hull_tag_lost", 0xffa8322b, 0xfffff0ee);
+            return new StatusBadge("hull_tag_lost", 0xff5a1f20, 0xfff0c0bc);
         }
         if (hull.hp() < 0) {
-            return new StatusBadge("hull_tag_standby", 0xff3b524d, 0xffe4efe9);
+            return new StatusBadge("hull_tag_standby", 0xff354b49, 0xffddebe6);
         }
-        if (hull.hp() < hull.max()) {
-            return new StatusBadge("hull_tag_dmg", 0xffa86a1f, 0xfffff6e5);
+        if (hull.max() > 0 && hull.hp() < hull.max()) {
+            float ratio = Math.clamp((float) hull.hp() / hull.max(), 0.0F, 1.0F);
+            int bg = ratio <= 0.25F ? 0xffa82520 : ratio <= 0.55F ? 0xffb35b18 : 0xff8f7416;
+            return new StatusBadge("hull_tag_dmg", bg, 0xfffff6e5);
         }
-        return new StatusBadge("hull_tag_live", 0xff2e7a56, 0xffeefcf3);
+        return new StatusBadge("hull_tag_live", 0xff226942, 0xffeefcf3);
+    }
+
+    /**
+     * Classic RTS wireframe health ramp (StarCraft II / Warcraft III / Company of Heroes):
+     * 100% emerald green -> 75% yellow-green -> 50% vivid yellow -> 25% warning orange -> 1% critical red.
+     */
+    public static int rtsHealthColor(float ratio) {
+        float t = Math.clamp(ratio, 0.0F, 1.0F);
+        if (t >= 0.75F) {
+            return lerpRgb(0xff9ee042, 0xff42d96b, (t - 0.75F) / 0.25F);
+        }
+        if (t >= 0.50F) {
+            return lerpRgb(0xfff2d238, 0xff9ee042, (t - 0.50F) / 0.25F);
+        }
+        if (t >= 0.25F) {
+            return lerpRgb(0xfff07824, 0xfff2d238, (t - 0.25F) / 0.25F);
+        }
+        return lerpRgb(0xffe62e28, 0xfff07824, t / 0.25F);
+    }
+
+    private static int lerpRgb(int a, int b, float t) {
+        float k = Math.clamp(t, 0.0F, 1.0F);
+        int r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * k);
+        int g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * k);
+        int bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * k);
+        return 0xff000000 | (r << 16) | (g << 8) | bl;
     }
 
     /** Compute immediate child echelons for any OOB node across both reference Futian forces and generic/joint forces. */
@@ -270,8 +298,8 @@ public final class FormationCanvas {
         return switch (type) {
             case TANK -> "M1A2 Abrams";
             case APC -> "M2A3 Bradley";
-            case AA -> "M2A3 · " + txt("hull_aa").getString();
-            case SPG -> "M1A2 · " + txt("hull_spg").getString();
+            case AA -> "M-SHORAD " + txt("hull_aa").getString();
+            case SPG -> "M109A7 " + txt("hull_spg").getString();
             case AIR -> txt("hull_air").getString();
         };
     }
@@ -443,14 +471,31 @@ public final class FormationCanvas {
             int cell = grid.right(i) - grid.left(i), ch = grid.height() - 2;
             boolean sel = vehicle == i;
             boolean hover = over(sx, sy, cell, ch);
-            g.fill(sx, sy, sx + cell, sy + ch, sel ? style.ink : hover ? 0xfff5edcb : 0xffcfd8c9);
-            if (sel) g.renderOutline(sx, sy, cell, ch, style.accent);
+            boolean lost = hull.state() == FormationBook.Station.LOST;
+            // Sleek dark Pentagon tactical blueprint plate matching JointBoard's naval/air CAD cards
+            int plateBg = lost ? (sel ? 0xff291416 : 0xff211214)
+                    : sel ? 0xff0f2420 : hover ? 0xff223d37 : 0xff192f2b;
+            int gridLine = lost ? 0xff30181b : sel ? 0xff19352f : 0xff203b35;
+            g.fill(sx, sy, sx + cell, sy + ch, plateBg);
+            for (int gx = sx + 8; gx < sx + cell - 2; gx += 14) g.vLine(gx, sy + 2, sy + ch - 13, gridLine);
+            for (int gy = sy + 8; gy < sy + ch - 13; gy += 10) g.hLine(sx + 2, sx + cell - 2, gy, gridLine);
+            g.fill(sx, sy + ch - 13, sx + cell, sy + ch, lost ? 0xff1a0e10 : sel ? 0xff152e29 : 0xff12221f);
+            g.hLine(sx + 1, sx + cell - 1, sy + ch - 13, sel ? style.accent : lost ? 0xff6e2c2b : 0xff36564e);
+            g.renderOutline(sx, sy, cell, ch, sel ? style.accent : lost ? 0xff6e2c2b : hover ? 0xff6b8f84 : 0xff2f4a43);
 
-            int color = hull.hp() >= 0 || hull.state() == FormationBook.Station.LOST
-                    ? hullColor(hull) : (sel ? 0xffdbe6d4 : 0xff3b544c);
-            int sw = Math.min(cell - 8, (ch - 14) * 2);
+            int color = hull.hp() >= 0 || lost
+                    ? hullColor(hull) : (sel ? 0xffe4f0eb : 0xffc2d2cc);
+            int sw = Math.min(cell - 8, (ch - 16) * 2);
             int sh = Math.max(1, sw / 2);
-            CommandArt.vehicle(g, hull.kind(), sx + (cell - sw) / 2, sy + Math.max(2, (ch - 12 - sh) / 2), sw, color);
+            CommandArt.vehicle(g, hull.kind(), sx + (cell - sw) / 2, sy + Math.max(3, (ch - 13 - sh) / 2), sw, color);
+            if (lost) {
+                // Subtle knocked-out / charred hull marker in top-right corner so KIA never looks like a live low-HP hull
+                int rx = sx + cell - 10, ry = sy + 3;
+                for (int d = 0; d < 7; d++) {
+                    g.fill(rx + d, ry + d, rx + d + 1, ry + d + 1, 0xffb84844);
+                    g.fill(rx + 6 - d, ry + d, rx + 7 - d, ry + d + 1, 0xffb84844);
+                }
+            }
 
             // Crisp pill status badge in top-left corner (NO confusing '?'!)
             var badge = vehicleStatusBadge(hull);
@@ -460,9 +505,11 @@ public final class FormationCanvas {
             g.drawString(f, badgeTxt, sx + 4, sy + 3, badge.textColor(), false);
 
             String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
-            clipped(g, f, serial + " " + model(hull.kind()), sx + 3, sy + ch - 11, cell - 6, sel ? INK : DARK);
+            clipped(g, f, serial + " " + model(hull.kind()), sx + 4, sy + ch - 11, cell - 8,
+                    sel ? style.accent : lost ? 0xffcfa4a0 : 0xffe9efe8);
             if (hull.max() > 0 && hull.hp() > 0) {
-                g.fill(sx, sy + ch - 2, sx + Math.max(1, cell * hull.hp() / hull.max()), sy + ch, color);
+                g.fill(sx + 1, sy + ch - 2, sx + cell - 1, sy + ch - 1, 0xff0d1715);
+                g.fill(sx + 1, sy + ch - 2, sx + 1 + Math.max(1, (cell - 2) * hull.hp() / hull.max()), sy + ch - 1, color);
             }
             hits.add(new Hit(sx, sy, cell, ch, () -> vehicle = id));
         }
@@ -470,8 +517,10 @@ public final class FormationCanvas {
     }
 
     static int hullColor(FormationBook.Hull h) {
-        return h.state() == FormationBook.Station.LOST || h.hp() * 4 <= h.max()
-                ? 0xffee6053 : h.hp() * 2 <= h.max() ? 0xffe19a46 : 0xff71b798;
+        if (h == null) return 0xffc2d2cc;
+        if (h.state() == FormationBook.Station.LOST) return 0xff783430; // Charred dark rust-crimson wreck (distinct from critical live red)
+        if (h.max() <= 0 || h.hp() < 0) return 0xffc2d2cc;
+        return rtsHealthColor((float) h.hp() / h.max());
     }
 
     int insignia(GuiGraphics g, Font font, int x, int y, int width) {

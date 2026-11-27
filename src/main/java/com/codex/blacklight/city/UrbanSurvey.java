@@ -262,12 +262,12 @@ public final class UrbanSurvey {
     }
     CensusAtlas view(ServerLevel l,ServerPlayer viewer,CommandAccess.Office office){
         var player=viewer.blockPosition();
-        boolean city=CitySystem.futian(l)&&FutianMap.inside(player.getX(),player.getZ());
+        boolean city=CitySystem.futian(l)&&FutianDistricts.at(player.getX(),player.getZ())!=null;
         int x=Math.floorDiv(player.getX(),256),z=Math.floorDiv(player.getZ(),256);
         boolean legacy=CityTravel.isCity(l.dimension())&&!CitySystem.futian(l)&&CityLayout.inside(player.getX(),player.getZ());
         var data=MilitaryCampaignData.get(l);
         var entries=office==null?notebook(viewer.getUUID()):archive(data,office);
-        var cells=entries.values().stream().filter(c->city?FutianMap.inside(c.x()*256,c.z()*256):
+        var cells=entries.values().stream().filter(c->city?FutianDistricts.at(c.x()*256+128,c.z()*256+128)!=null:
                 legacy?CityLayout.inside(c.x()*256,c.z()*256):Math.abs(c.x()-x)<=3&&Math.abs(c.z()-z)<=3).limit(64).toList();
         var squads=new ArrayList<CensusAtlas.Squad>();
         for(var op:data.operations.values())if(op.kind!=MilitaryCampaignData.Kind.PATROL&&cells.stream().anyMatch(c->c.x()==Math.floorDiv(op.target.getX(),256)

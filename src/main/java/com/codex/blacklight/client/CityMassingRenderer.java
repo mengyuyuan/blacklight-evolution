@@ -18,6 +18,8 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -50,6 +52,8 @@ public final class CityMassingRenderer {
     private static int builtSkylineRev = -1;
     private static int builtChunkMaskRev = -1;
     private static int chunkMaskRevision;
+    private static int compiledMaskHash;
+    private static long lastCompiledProbeTick = Long.MIN_VALUE;
     private static boolean builtNight;
     private static boolean builtLivingLights;
     private static String builtDim = "";
@@ -73,6 +77,40 @@ public final class CityMassingRenderer {
     public static void resetMetricsForTest() { buildCount = 0; uploadCount = 0; }
     /** Pure day/night classifier for ClientLevel.getSkyDarken (1.0 = noon daylight, ~0.2 = midnight). */
     public static boolean isNightSkyDarken(float skyDarken) { return skyDarken < 0.55F; }
+
+    /**
+     * Pure real-terrain coverage classifier: a city massing cell is suppressed ONLY when its chunk is loaded,
+     * its surface section GPU mesh is compiled, AND it sits inside Minecraft's circular render distance
+     * (preventing unloaded/uncompiled square-cache corner voids from exposing raw sky behind real terrain).
+     */
+    public static boolean isCellCoveredByRealChunks(boolean hasChunk, boolean sectionCompiled,
+                                                    int cellChunkX, int cellChunkZ,
+                                                    int playerChunkX, int playerChunkZ, int renderDist) {
+        if (!hasChunk || !sectionCompiled) return false;
+        int dcx = cellChunkX - playerChunkX;
+        int dcz = cellChunkZ - playerChunkZ;
+        double limit = Math.max(2.0, renderDist - 0.25);
+        return (double) (dcx * dcx + dcz * dcz) <= limit * limit;
+    }
+
+    private static int probeCompiledMaskHash(ClientLevel level, LevelRenderer renderer,
+                                             int pcx, int pcz, int renderDist, int sampleY) {
+        int r = Math.min(Math.max(2, renderDist), 16);
+        int rSq = r * r;
+        int hash = 17;
+        var probe = new BlockPos.MutableBlockPos();
+        for (int dz = -r; dz <= r; dz++) {
+            int cz = pcz + dz;
+            for (int dx = -r; dx <= r; dx++) {
+                if (dx * dx + dz * dz > rSq) continue;
+                int cx = pcx + dx;
+                boolean loaded = level.getChunkSource().hasChunk(cx, cz);
+                boolean compiled = loaded && (renderer == null || renderer.isSectionCompiled(probe.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
+                hash = hash * 31 + (compiled ? 1 : 0);
+            }
+        }
+        return hash;
+    }
 
     /** Pure rebuild predicate: caches built-but-empty skylines until chunk mask or effective visual inputs change. */
     public static boolean needsMeshRebuild(boolean built,
@@ -139,6 +177,8 @@ public final class CityMassingRenderer {
         }
         targetWidth = -1;
         targetHeight = -1;
+        compiledMaskHash = 0;
+        lastCompiledProbeTick = Long.MIN_VALUE;
         invalidateMesh();
         lastQuadCount = 0;
     }
@@ -200,7 +240,13 @@ public final class CityMassingRenderer {
         boolean night = isNightSkyDarken(skyDarken);
         boolean livingLights = BattlefieldVisualConfig.LIVING_SKYLINE_LIGHTS.get();
         int skylineRev = CityMassingData.districtColorRevision();
-        int curChunkRev = chunkMaskRevision;
+        long gameTime = level.getGameTime();
+        if (lastCompiledProbeTick == Long.MIN_VALUE || Math.abs(gameTime - lastCompiledProbeTick) >= 10L
+                || Math.abs(pcx - builtChunkX) >= 1 || Math.abs(pcz - builtChunkZ) >= 1) {
+            compiledMaskHash = probeCompiledMaskHash(level, mc.levelRenderer, pcx, pcz, renderDist, grid.baseY());
+            lastCompiledProbeTick = gameTime;
+        }
+        int curChunkRev = chunkMaskRevision * 31 + compiledMaskHash;
         String dimKey = level.dimension().location().toString();
 
         boolean needsRebuild = needsMeshRebuild(
@@ -214,7 +260,7 @@ public final class CityMassingRenderer {
                 livingLights, builtLivingLights);
 
         if (needsRebuild) {
-            rebuildMesh(level, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
+            rebuildMesh(level, mc.levelRenderer, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
                     CityMassingData.skyline(), 0);
             meshBuilt = true;
             builtDim = dimKey;
@@ -401,8 +447,8 @@ public final class CityMassingRenderer {
         }
     }
 
-    private static void rebuildMesh(ClientLevel level, CityMassingData.Grid grid, int pcx, int pcz,
-                                    int renderDist, int maxDist, boolean night, boolean livingLights,
+    private static void rebuildMesh(ClientLevel level, LevelRenderer levelRenderer, CityMassingData.Grid grid,
+                                    int pcx, int pcz, int renderDist, int maxDist, boolean night, boolean livingLights,
                                     TheaterSkylinePayload skyline, int yShift) {
         buildCount++;
         if (staticBuffer != null) {
@@ -428,14 +474,114 @@ public final class CityMassingRenderer {
         int quads = 0;
         int cell = grid.cellSize();
         int gridW = grid.gridW();
+        int gridD = grid.gridD();
+        boolean isFutianGrid = grid.originX() == 0 && grid.originZ() == 0;
+        int sampleY = grid.baseY() + yShift;
+        var probePos = new BlockPos.MutableBlockPos();
 
-        // Collect surviving cells and sort strictly back-to-front by horizontal distance squared from (playerX, playerZ)
+        // Pass A0: Subtle outer coastal bay & distant horizon apron beyond city bounds so high-altitude cameras
+        // never see a sharp floating-island dropoff into empty sky void.
+        float groundY = grid.baseY() + yShift - 0.15F;
+        if (isFutianGrid) {
+            float gW = gridW * (float) cell;
+            float gD = gridD * (float) cell;
+            float apron = Math.min(maxDist, 640.0F);
+            float landScale = night ? 0.24F : 0.72F;
+            float seaScale = night ? 0.22F : 0.78F;
+            int landCol = argb(0.86F,
+                    Mth.lerp(0.58F, 0.26F * landScale, fogR),
+                    Mth.lerp(0.58F, 0.33F * landScale, fogG),
+                    Mth.lerp(0.58F, 0.24F * landScale, fogB));
+            int seaCol = argb(0.90F,
+                    Mth.lerp(0.50F, 0.14F * seaScale, fogR),
+                    Mth.lerp(0.50F, 0.27F * seaScale, fogG),
+                    Mth.lerp(0.50F, 0.42F * seaScale, fogB));
+            // North, West, East misty suburban outskirts apron + South Shenzhen Bay ocean apron
+            quad(builder, -apron, groundY - 0.2F, -apron, -apron, groundY - 0.2F, 0.0F, gW + apron, groundY - 0.2F, 0.0F, gW + apron, groundY - 0.2F, -apron, landCol);
+            quad(builder, -apron, groundY - 0.2F, 0.0F, -apron, groundY - 0.2F, 1296.0F, 0.0F, groundY - 0.2F, 1296.0F, 0.0F, groundY - 0.2F, 0.0F, landCol);
+            quad(builder, gW, groundY - 0.2F, 0.0F, gW, groundY - 0.2F, 1296.0F, gW + apron, groundY - 0.2F, 1296.0F, gW + apron, groundY - 0.2F, 0.0F, landCol);
+            quad(builder, -apron, groundY - 0.2F, gD, -apron, groundY - 0.2F, gD + apron, gW + apron, groundY - 0.2F, gD + apron, gW + apron, groundY - 0.2F, gD, seaCol);
+            quad(builder, -apron, groundY - 0.2F, 1296.0F, -apron, groundY - 0.2F, gD, 0.0F, groundY - 0.2F, gD, 0.0F, groundY - 0.2F, 1296.0F, seaCol);
+            quad(builder, gW, groundY - 0.2F, 1296.0F, gW, groundY - 0.2F, gD, gW + apron, groundY - 0.2F, gD, gW + apron, groundY - 0.2F, 1296.0F, seaCol);
+            quads += 6;
+        }
+
+        // Pass A: Continuous unloaded/uncompiled urban ground, avenues, parks & coastal harbor deck so ZERO pale-sky
+        // "unloaded void" gap appears between compiled real chunks and distant skyline towers.
+        for (int gz = 0; gz < gridD; gz++) {
+            int wz = grid.worldZ(gz);
+            double dz = (wz + cell * 0.5) - playerZ;
+            int cz = wz >> 4;
+            for (int gx = 0; gx < gridW; gx++) {
+                int wx = grid.worldX(gx);
+                double dx = (wx + cell * 0.5) - playerX;
+                double d2 = dx * dx + dz * dz;
+                if (d2 > maxBlockDistSq) continue;
+                int cx = wx >> 4;
+                boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
+                boolean compiled = hasChunk && (levelRenderer == null
+                        || levelRenderer.isSectionCompiled(probePos.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
+                if (isCellCoveredByRealChunks(hasChunk, compiled, cx, cz, pcx, pcz, renderDist)) continue;
+
+                int idx = gz * gridW + gx;
+                float dist = (float) Math.sqrt(d2);
+                float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.78F) / (maxDist * 0.22F), 0.0F, 1.0F);
+                float gAlpha = farFade * 0.99F;
+                if (gAlpha <= 0.04F) continue;
+
+                int districtId = grid.districtId(idx);
+                int dState = skyline == null ? TheaterSkylinePayload.DISTRICT_GREEN : skyline.districtState(districtId);
+                boolean darkZone = dState == TheaterSkylinePayload.DISTRICT_BLACKOUT
+                        || dState == TheaterSkylinePayload.DISTRICT_RED
+                        || dState == TheaterSkylinePayload.DISTRICT_CONTESTED;
+                boolean water = isFutianGrid && wz >= 1296 && wx >= 304 && wx <= 600 && grid.heightOffset(idx) <= 2;
+                boolean parkish = !water && isFutianGrid && grid.heightOffset(idx) <= 2
+                        && (districtId == 1 || districtId == 4 || districtId == 7) && (((gx * 13 + gz * 7) & 3) != 0);
+
+                float lightScale = night ? (darkZone ? 0.20F : 0.34F) : (darkZone ? 0.70F : 0.94F);
+                float gr, gg, gb;
+                if (water) {
+                    gr = 0.14F * lightScale;
+                    gg = 0.27F * lightScale;
+                    gb = 0.42F * lightScale;
+                } else if (parkish) {
+                    gr = 0.26F * lightScale;
+                    gg = 0.37F * lightScale;
+                    gb = 0.22F * lightScale;
+                } else {
+                    // Urban asphalt avenues & concrete city blocks with subtle block-grid tonal variation
+                    boolean roadStripe = ((gx & 7) == 0 || (gz & 7) == 0);
+                    float v = (roadStripe ? 0.24F : 0.31F) + ((gx + gz) & 1) * 0.022F + (grid.shade(idx) / 255.0F) * 0.09F;
+                    gr = v * lightScale;
+                    gg = (v * 1.01F) * lightScale;
+                    gb = (v * 1.03F) * lightScale;
+                }
+                if (dState == TheaterSkylinePayload.DISTRICT_RED && !water) {
+                    gr = Math.min(1.0F, gr + 0.07F);
+                    gg *= 0.80F;
+                    gb *= 0.80F;
+                }
+                float fogMix = Mth.clamp((dist - minBlockDist * 0.78F) / Math.max(180.0F, maxDist * 0.84F), 0.08F, 0.82F);
+                gr = Mth.lerp(fogMix, gr, fogR);
+                gg = Mth.lerp(fogMix, gg, fogG);
+                gb = Mth.lerp(fogMix, gb, fogB);
+
+                float x0 = gx * cell, x1 = x0 + cell;
+                float z0 = gz * cell, z1 = z0 + cell;
+                int gCol = argb(gAlpha, gr, gg, gb);
+                quad(builder, x0, groundY, z0, x0, groundY, z1, x1, groundY, z1, x1, groundY, z0, gCol);
+                quads++;
+            }
+        }
+
+        // Collect surviving building cells and sort strictly back-to-front by horizontal distance squared from (playerX, playerZ)
         // so both translucent vanilla blending and depthMask(false) shaderpack rendering layer far towers behind near towers.
         long[] visibleKeys = new long[grid.count()];
         int visibleCount = 0;
-        for (int gz = 0; gz < grid.gridD(); gz++) {
+        for (int gz = 0; gz < gridD; gz++) {
             int wz = grid.worldZ(gz);
             double dz = (wz + cell * 0.5) - playerZ;
+            int cz = wz >> 4;
             for (int gx = 0; gx < gridW; gx++) {
                 int idx = gz * gridW + gx;
                 if (grid.heightOffset(idx) <= 2) continue;
@@ -443,8 +589,12 @@ public final class CityMassingRenderer {
                 double dx = (wx + cell * 0.5) - playerX;
                 double d2 = dx * dx + dz * dz;
                 if (d2 > maxBlockDistSq) continue;
-                // Strictly mask out real loaded chunks so massing never overlaps or Z-fights real blocks.
-                if (level.getChunkSource().hasChunk(wx >> 4, wz >> 4)) continue;
+                // Strictly mask out real compiled chunks inside render distance so massing never Z-fights real blocks.
+                int cx = wx >> 4;
+                boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
+                boolean compiled = hasChunk && (levelRenderer == null
+                        || levelRenderer.isSectionCompiled(probePos.set((cx << 4) + 8, sampleY, (cz << 4) + 8)));
+                if (isCellCoveredByRealChunks(hasChunk, compiled, cx, cz, pcx, pcz, renderDist)) continue;
                 long distKey = Math.min(0x7FFFFFFFL, Math.round(d2));
                 visibleKeys[visibleCount++] = (distKey << 32) | (idx & 0xFFFFFFFFL);
             }
@@ -463,9 +613,10 @@ public final class CityMassingRenderer {
             double d2 = dx * dx + dz * dz;
 
             float dist = (float) Math.sqrt(d2);
-            float nearFade = Mth.clamp((dist - (minBlockDist - 12.0F)) / 42.0F, 0.0F, 1.0F);
-            float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.72F) / (maxDist * 0.28F), 0.0F, 1.0F);
-            float alpha = nearFade * farFade * 0.94F;
+            // Solid immediate presence right outside compiled chunk perimeter (zero hollow ghost ring)
+            float nearFade = Mth.clamp((dist - (minBlockDist - 24.0F)) / 18.0F, 0.86F, 1.0F);
+            float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.74F) / (maxDist * 0.26F), 0.0F, 1.0F);
+            float alpha = nearFade * farFade * 0.98F;
             if (alpha <= 0.04F) continue;
 
             int districtId = grid.districtId(idx);
@@ -486,12 +637,12 @@ public final class CityMassingRenderer {
                 b *= 0.78F;
             }
 
-            float fogMix = Mth.clamp((dist - minBlockDist * 0.85F) / Math.max(140.0F, maxDist * 0.78F), 0.18F, 0.82F);
+            float fogMix = Mth.clamp((dist - minBlockDist * 0.85F) / Math.max(140.0F, maxDist * 0.78F), 0.16F, 0.80F);
             r = Mth.lerp(fogMix, r, fogR);
             g = Mth.lerp(fogMix, g, fogG);
             b = Mth.lerp(fogMix, b, fogB);
 
-            float y0 = grid.baseY() + yShift - 1.0F;
+            float y0 = grid.baseY() + yShift - 1.5F;
             float y1 = grid.baseY() + yShift + hOff;
             // Store vertices in grid-local coordinates (0..width/depth) to keep full float32 precision at high world coordinates.
             float x0 = gx * cell, x1 = x0 + cell;
@@ -499,7 +650,7 @@ public final class CityMassingRenderer {
 
             int topCol = argb(alpha, Math.min(1.0F, r * 1.12F), Math.min(1.0F, g * 1.12F), Math.min(1.0F, b * 1.12F));
             int sideX = argb(alpha, r * 0.92F, g * 0.92F, b * 0.95F);
-            int sideZ = argb(alpha, r * 0.82F, g * 0.84F, b * 0.88F);
+            int sideZ = argb(alpha, r * 0.80F, g * 0.82F, b * 0.86F);
 
             // Emit BOTH far faces (farZ, farX) before BOTH near faces (nearZ, nearX) so oblique towers never suffer
             // back-face alpha overdraw when depthMask(false) under active Iris shaderpacks, followed by top roof & lights.
@@ -525,6 +676,18 @@ public final class CityMassingRenderer {
             }
             quad(builder, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, topCol);
             quads += 5;
+
+            // Subtle darker podium base skirt on taller towers for architectural silhouette grounding
+            if (hOff >= 18) {
+                float podY = y0 + Math.min(8.0F, hOff * 0.22F);
+                int podCol = argb(alpha, r * 0.66F, g * 0.68F, b * 0.72F);
+                if (dz >= 0.0) {
+                    quad(builder, x0 - 0.04F, y0, z0 - 0.04F, x1 + 0.04F, y0, z0 - 0.04F, x1 + 0.04F, podY, z0 - 0.04F, x0 - 0.04F, podY, z0 - 0.04F, podCol);
+                } else {
+                    quad(builder, x1 + 0.04F, y0, z1 + 0.04F, x0 - 0.04F, y0, z1 + 0.04F, x0 - 0.04F, podY, z1 + 0.04F, x1 + 0.04F, podY, z1 + 0.04F, podCol);
+                }
+                quads++;
+            }
 
             // Living War Skyline procedural night lights / blackout fires / aviation beacons
             if (livingLights) {
