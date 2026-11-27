@@ -408,7 +408,7 @@ public final class TheaterCommand {
                     f.committed(),corps?a.fallen:-1,f.readiness,grade.ordinal(),a.policy(f,l.getGameTime()).name(),staffed,
                      f.arms.vehicles(),f.arms.ammunition(),a.establishment,f.built,f.workState==DistrictEngineers.EMPTY&&station.missingMaterial!=0?station.missingMaterial:f.workState,f.worksPlan,f.wardPlan,
                        l.isPositionEntityTicking(station.box)?CivilProtection.capacity(l,d,station):-1,station.campBeds.size()-arrived,arrived,c!=null&&station.id.equals(c.requestedPost),next!=null&&office.commands(next)?next.box:null,f.fortBuilt,
-                       d.crisisPosts.containsKey(station.id),f.strategy,f.supplyState));
+                       d.crisisPosts.containsKey(station.id),f.strategy,f.supplyState,a.totalAuthorized(),a.packages.length));
         }
         return new TheaterView(rows,d.survey.view(l,p,office),d.civil.view(d,office),d.trails.view(p,office),d.outside.view(l,d,office),wings,stations,d.households.view(d,office));
     }

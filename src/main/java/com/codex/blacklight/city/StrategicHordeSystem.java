@@ -160,7 +160,8 @@ public final class StrategicHordeSystem {
             var advance=root.splitConsolidateAdvance(wing,next==null?null:next.id,p.box,next==null?null:next.box,garrison,travelTicks);
             data.report(CityFrontView.Event.GARRISON_SET,p.box,p.box,wing.held(),level.getGameTime());
             if(advance!=null){
-                data.report(CityFrontView.Event.SWARM_MUSTER,p.box,next.box,advance.marching,level.getGameTime());
+                rebindTransferredField(level,data,owner,p.id,advance);
+                data.report(CityFrontView.Event.SWARM_MUSTER,p.box,next.box,advance.marching+advance.field.size(),level.getGameTime());
             }
             return;
         }
@@ -481,6 +482,18 @@ public final class StrategicHordeSystem {
     static boolean onMission(Mob mob, StrategicHorde h) {
         var order=orderOf(mob);
         return order!=null&&order.army==h&&order.mission.equals(h.operation);
+    }
+
+    private static void rebindTransferredField(ServerLevel level, MilitaryCampaignData data, UUID owner, UUID oldMission, StrategicHorde advance) {
+        if (advance == null || advance.field.isEmpty()) return;
+        // Keep mission == oldMission (!= advance.operation) so regroup absorbs healthy entities directly into advance.marching.
+        var order = new FieldOrder(owner, oldMission, advance, data);
+        for (var id : advance.field) {
+            var entity = level.getEntity(id);
+            if (entity instanceof BlacklightCommonInfected common) common.bindStrategicOrder(order);
+            else if (entity instanceof HiveVariant variant) variant.bindStrategicOrder(order);
+            else if (entity instanceof BlacklightMutant mutant) mutant.bindStrategicOrder(order);
+        }
     }
 
     private static FieldOrder orderOf(Entity unit){

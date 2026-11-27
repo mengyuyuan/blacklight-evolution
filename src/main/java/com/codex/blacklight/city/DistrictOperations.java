@@ -31,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 final class DistrictOperations {
     static final String CARGO = "BlacklightConvoyRations";
     static final String AMMO_CARGO = "BlacklightConvoyAmmo";
+    static final String AMMO_THEATER = "BlacklightConvoyAmmoTheater";
     static final int CONVOY_AMMO_LOAD = 360;
     private DistrictOperations() {}
 
@@ -269,8 +270,14 @@ final class DistrictOperations {
 
     private static boolean flushPostDrain(ServerLevel level, DistrictCampaign.Post p) {
         if (p.pendingSiegeDrain <= 0) return false;
+        if (!level.hasChunkAt(p.box)) return false;
         var bin = box(level, p.box);
-        if (bin == null) return false;
+        if (bin == null) {
+            // Barrel missing in a loaded chunk: clear stale siege debt so a later replacement barrel is never taxed.
+            p.pendingSiegeDrain = 0;
+            p.stock = -1;
+            return true;
+        }
         transfer(bin, p.pendingSiegeDrain, false);
         p.pendingSiegeDrain = 0;
         p.stock = stock(bin);
@@ -294,18 +301,26 @@ final class DistrictOperations {
         if(c.lastTick==level.getGameTime()||!c.natural&&!c.civilianSupply&&!SwarmCampaignSystem.battleEnabled(level))continue;
         c.lastTick=level.getGameTime();
         var depot=box(level,c.depot);
-        if(depot!=null&&c.pendingDepotDrain>0){
-            transfer(depot,c.pendingDepotDrain,false);
-            c.pendingDepotDrain=0;
+        if(level.hasChunkAt(c.depot)){
+            if(depot!=null&&c.pendingDepotDrain>0){
+                transfer(depot,c.pendingDepotDrain,false);
+                c.pendingDepotDrain=0;
+            }else if(depot==null&&c.pendingDepotDrain>0){
+                c.pendingDepotDrain=0;
+            }
+            c.depotStock=stock(depot);
         }
-        if(level.hasChunkAt(c.depot))c.depotStock=stock(depot);
         for(var p:c.posts) {
             p.raiders.removeIf(id -> level.getEntity(id) instanceof BlacklightCommonInfected mob && SwarmController.bound(mob));
             p.mobileSquad.retainAll(p.raiders);
             var bin=box(level,p.box);
-            if(bin!=null&&p.pendingSiegeDrain>0){
-                transfer(bin,p.pendingSiegeDrain,false);
-                p.pendingSiegeDrain=0;
+            if(level.hasChunkAt(p.box)){
+                if(bin!=null&&p.pendingSiegeDrain>0){
+                    transfer(bin,p.pendingSiegeDrain,false);
+                    p.pendingSiegeDrain=0;
+                }else if(bin==null&&p.pendingSiegeDrain>0){
+                    p.pendingSiegeDrain=0;
+                }
             }
             if(p.retreat>0)p.retreat=Math.max(0,p.retreat-20);
             if(bin!=null && !data.occupied(p.box) && p.living(p.guards)>0 && c.lastTick%1200==0&&stock(bin)>p.promisedMeals())transfer(bin,1,false);
@@ -436,6 +451,12 @@ final class DistrictOperations {
         var hold=truck.getPersistentData();
         c.cargo=hold.getInt(CARGO);
         c.ammoCargo=Math.max(0,hold.getInt(AMMO_CARGO));
+        if(c.ammoCargo<=0){
+            c.ammoSourceTheater=-1;
+            hold.remove(AMMO_THEATER);
+        }else if(hold.contains(AMMO_THEATER)){
+            c.ammoSourceTheater=Math.clamp(hold.getInt(AMMO_THEATER),-1,1);
+        }
         if(!controllable(truck,c)) { c.transit=Transit.NO_DRIVER; return; }
         if(c.movingTo!=null){
             ConvoyManagement.migrate(level,data,c,truck,depot);
@@ -458,18 +479,26 @@ final class DistrictOperations {
             if(warehouse&&load<order)load+=data.households.loadSurplus(sourceDistrict,order-load);
             if(load==0)return;
             c.target=post.id; c.cargo=load; hold.putInt(CARGO,load); c.depotStock=stock(depot); c.transit=Transit.OUTBOUND;
-            // Draw dedicated small-arms ammunition from the theater depot for military convoys (never convert bread rations into bullets).
+            // Draw dedicated small-arms ammunition from the target post's theater depot and persist its exact source theater.
             if(!c.civilianSupply){
+                int destTheater=post.watch?1:0;
+                if(c.ammoCargo>0&&c.ammoSourceTheater>=0&&c.ammoSourceTheater!=destTheater){
+                    returnConvoyAmmo(data,c,hold);
+                }
                 int ammoRoom=Math.max(0,CONVOY_AMMO_LOAD-c.ammoCargo);
                 var army=data.theaters.get(post.watch);
                 if(army!=null&&ammoRoom>0){
                     int drawn=army.depot.draw(CorpsStores.Asset.RIFLE,ammoRoom);
-                    c.ammoCargo+=drawn;
+                    if(drawn>0){
+                        c.ammoCargo+=drawn;
+                        c.ammoSourceTheater=destTheater;
+                    }
                 }
                 hold.putInt(AMMO_CARGO,c.ammoCargo);
+                if(c.ammoCargo>0&&c.ammoSourceTheater>=0)hold.putInt(AMMO_THEATER,c.ammoSourceTheater);
+                else hold.remove(AMMO_THEATER);
             }else if(c.ammoCargo>0){
-                c.ammoCargo=0;
-                hold.putInt(AMMO_CARGO,0);
+                returnConvoyAmmo(data,c,hold);
             }
             if(post.id.equals(c.requestedPost))c.requestedPost=null;
             c.trip++;
@@ -496,13 +525,7 @@ final class DistrictOperations {
             if(c.cargo>0) { c.transit=Transit.FULL; return; }
             if(c.returning) {
                 if(!c.civilianSupply&&c.ammoCargo>0){
-                    var sample=c.posts.stream().findFirst().orElse(null);
-                    var army=sample==null?null:data.theaters.get(sample.watch);
-                    if(army!=null){
-                        long nextRounds=(long)army.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]+c.ammoCargo;
-                        army.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()]=(int)Math.min(Integer.MAX_VALUE/2,nextRounds);
-                    }
-                    c.ammoCargo=0;hold.putInt(AMMO_CARGO,0);
+                    returnConvoyAmmo(data,c,hold);
                 }
                 data.report(Event.RETURNED,c.depot,c.depot,delivered,level.getGameTime());
                 c.returning=false; c.transit=Transit.WAITING; VehicleFleetSystem.setMission(level,c.fleet,"GUARD",dock(c.depot));
@@ -514,6 +537,31 @@ final class DistrictOperations {
         if(c.transit==Transit.BLOCKED && level.getGameTime()%100==0)VehicleFleetSystem.setMission(level,c.fleet,"MOVE",dock(goal));
         if(!seen(level,c.position) && c.transit!=Transit.BLOCKED)parkOffscreen(c,truck);
     }
+    static void returnConvoyAmmo(MilitaryCampaignData data, DistrictCampaign c, CompoundTag hold) {
+        if (c.ammoCargo > 0) {
+            TheaterArmy army = null;
+            if (c.ammoSourceTheater == 0) {
+                army = data.theaters.get(false);
+            } else if (c.ammoSourceTheater == 1) {
+                army = data.theaters.get(true);
+            } else {
+                var targetPost = c.post(c.target);
+                var fallback = targetPost != null ? targetPost : c.posts.stream().findFirst().orElse(null);
+                if (fallback != null) army = data.theaters.get(fallback.watch);
+            }
+            if (army != null) {
+                long nextRounds = (long) army.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] + c.ammoCargo;
+                army.depot.rounds[CorpsStores.Asset.RIFLE.ordinal()] = (int) Math.min(Integer.MAX_VALUE / 2, nextRounds);
+            }
+        }
+        c.ammoCargo = 0;
+        c.ammoSourceTheater = -1;
+        if (hold != null) {
+            hold.putInt(AMMO_CARGO, 0);
+            hold.remove(AMMO_THEATER);
+        }
+    }
+
     static void shareDelivery(MilitaryCampaignData data,DistrictCampaign.Post post,Container bin,int delivered){
         long cell=DistrictTerritory.cell(post.box);
         int surplus=stock(bin)-post.promisedMeals()-DistrictCampaign.LOAD;
@@ -585,7 +633,7 @@ final class DistrictOperations {
         for(var c:data.lines){
         if(c.truck.equals(id) && !c.destroyed) {
             ConvoyChapter.outcome((ServerLevel)entity.level(),data,c,c.goal()==null?c.depot:c.goal(),true);
-            c.destroyed=true; c.lostCargo+=entity.getPersistentData().getInt(CARGO); c.cargo=0; c.ammoCargo=0;
+            c.destroyed=true; c.lostCargo+=entity.getPersistentData().getInt(CARGO); c.cargo=0; c.ammoCargo=0; c.ammoSourceTheater=-1;
             c.position=entity.blockPosition(); c.target=null; c.returning=false; c.transit=Transit.LOST; data.setDirty();
             c.replaceAfter=entity.level().getGameTime()+1200;data.report(Event.TRUCK_LOST,c.depot,c.position,entity.getPersistentData().getInt(CARGO),entity.level().getGameTime());
         }

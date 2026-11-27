@@ -381,7 +381,47 @@ final class TheaterArmy {
                 Grade.valueOf(r.getString("grade")),Policy.valueOf(r.getString("policy")),r.getLong("until")));}
         if(t.contains("careerLedger",Tag.TAG_COMPOUND))army.career.load(t.getCompound("careerLedger"));
         if(army.living()+army.fallen!=army.totalAuthorized())throw new IllegalArgumentException("Unbalanced theater personnel");
+        if(army.reference()&&!t.contains("escalatedPools")&&army.reinforcedTotal>0){
+            army.migrateLegacyReinforcements();
+        }
         return army;
+    }
+    /** Migrate legacy 6829da30 escalated saves (reinforcedTotal > 0 without escalatedPools) into real addressable pools & organic kits. */
+    private void migrateLegacyReinforcements(){
+        int basePools=layout.pools;
+        int full=reinforcedTotal/Grade.BATTALION.capacity();
+        int rem=reinforcedTotal%Grade.BATTALION.capacity();
+        int extraCount=full+(rem>0?1:0);
+        if(extraCount<=0)return;
+        int[] caps=new int[extraCount];
+        Arrays.fill(caps,0,full,Grade.BATTALION.capacity());
+        if(rem>0)caps[full]=rem;
+        int totalPools=basePools+extraCount;
+        int newLen=Math.max(reserve.length,totalPools);
+        escalatedPoolCaps=caps;
+        int[] nextPackages=new int[totalPools];
+        System.arraycopy(packages,0,nextPackages,0,basePools);
+        for(int p=basePools;p<totalPools;p++)nextPackages[p]=p;
+        packages=nextPackages;
+        reserve=Arrays.copyOf(reserve,newLen);
+        for(var f:fronts.values())f.ensurePools(newLen);
+        int dst=basePools;
+        for(int b=0;b<basePools&&dst<totalPools;b++){
+            int excess=Math.max(0,reserve[b]-layout.size(3,b));
+            while(excess>0&&dst<totalPools){
+                int room=Math.max(0,poolCapacity(dst)-reserve[dst]);
+                if(room==0){dst++;continue;}
+                int move=Math.min(excess,room);
+                reserve[b]-=move;
+                reserve[dst]+=move;
+                excess-=move;
+                if(reserve[dst]>=poolCapacity(dst))dst++;
+            }
+        }
+        for(int p=basePools;p<totalPools;p++){
+            CorpsStores.issuePool(depot,p);
+        }
+        if(living()+fallen!=totalAuthorized())throw new IllegalArgumentException("Unbalanced migrated theater personnel");
     }
     private static void labelOld(CorpsStores available,CorpsStores store,int pack){
         store.serials.clear();

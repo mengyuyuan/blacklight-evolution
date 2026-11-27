@@ -101,7 +101,7 @@ final class DistrictCampaign {
     boolean returning, destroyed;
     boolean natural,civilianSupply,headquarters;
     long replaceAfter;
-    int cargo, ammoCargo, depotStock, lostCargo, pendingDepotDrain;
+    int cargo, ammoCargo, ammoSourceTheater = -1, depotStock, lostCargo, pendingDepotDrain;
     long lastTick=Long.MIN_VALUE;
     Transit transit=Transit.WAITING;
     // While offscreen this tag, including passengers and carried supplies, owns the vehicle.
@@ -139,7 +139,10 @@ final class DistrictCampaign {
         if(relief!=null){t.putUUID("relief",relief);t.putUUID("donor",donor);t.putUUID("recipient",recipient);}
         if(travellingBody!=null)t.put("body",travellingBody.copy());
         t.putBoolean("returning",returning); t.putBoolean("destroyed",destroyed); t.putInt("cargo",cargo);
-        if(ammoCargo>0)t.putInt("ammoCargo",ammoCargo);
+        if(ammoCargo>0){
+            t.putInt("ammoCargo",ammoCargo);
+            if(ammoSourceTheater>=0)t.putInt("ammoSourceTheater",ammoSourceTheater);
+        }
         if(pendingDepotDrain>0)t.putInt("pendingDepotDrain",pendingDepotDrain);
         t.putBoolean("natural",natural);t.putBoolean("civilianSupply",civilianSupply);t.putLong("replaceAfter",replaceAfter);
         t.putBoolean("headquarters",headquarters);
@@ -166,6 +169,7 @@ final class DistrictCampaign {
         if(t.contains("body",Tag.TAG_COMPOUND))c.travellingBody=t.getCompound("body").copy();
         c.returning=t.getBoolean("returning"); c.destroyed=t.getBoolean("destroyed"); c.cargo=t.getInt("cargo");
         c.ammoCargo=Math.max(0,t.getInt("ammoCargo"));
+        c.ammoSourceTheater=(c.ammoCargo>0&&t.contains("ammoSourceTheater"))?Math.clamp(t.getInt("ammoSourceTheater"),-1,1):-1;
         c.pendingDepotDrain=Math.max(0,t.getInt("pendingDepotDrain"));
         c.natural=t.getBoolean("natural");c.civilianSupply=t.getBoolean("civilianSupply");c.replaceAfter=t.getLong("replaceAfter");
         c.headquarters=t.getBoolean("headquarters");

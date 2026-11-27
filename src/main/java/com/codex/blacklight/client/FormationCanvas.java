@@ -11,7 +11,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import static com.codex.blacklight.client.CommandDesk.*;
 
 /** One expanded branch and all its siblings. Indices are absolute within each echelon. */
-final class FormationCanvas {
+public final class FormationCanvas {
+    public record BranchEntry(int grade,int id,int size){}
     private record Hit(int x,int y,int w,int h,Runnable select){}
     private static final String[] GRADES={"section","platoon","company","battalion","brigade","division","corps"};
     private final List<Hit> hits=new ArrayList<>();
@@ -25,7 +26,7 @@ final class FormationCanvas {
     UUID inspectedOfficer(){return peoplePage&&dossier!=null&&dossier.grade()>=0?dossier.id():null;}
     void togglePeople(){peoplePage=!peoplePage;scroll=0;selectedPerson=null;dossier=null;}
     private static final int BOARD=0xffe5e2cf, LINE=0xff839485, DARK=0xff263e35;
-    void bind(TheaterView.Post p){
+    public void bind(TheaterView.Post p){
         boolean changed=!Objects.equals(p==null?null:p.id(),post==null?null:post.id());
         if(changed||p!=null&&post.grade()!=p.grade()){
             level=p==null?6:p.grade();index=p==null?0:node(p,level,p.leaf());battalion=p==null?0:p.leaf()/64;vehicle=scroll=0;book=null;peoplePage=false;selectedPerson=null;dossier=null;
@@ -36,7 +37,16 @@ final class FormationCanvas {
     void accept(FormationBook incoming){
         if(post!=null&&incoming.post().equals(post.id())&&incoming.battalion()==battalion)book=incoming;
     }
-    void query(int kit){if(post!=null)PacketDistributor.sendToServer(new FormationBook.Query(post.id(),battalion,kit));}
+    void query(int kit){
+        if(post==null)return;
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        if(mc!=null&&mc.getConnection()!=null)PacketDistributor.sendToServer(new FormationBook.Query(post.id(),battalion,kit));
+    }
+    public int focusedLevel(){return level;}
+    public int focusedIndex(){return index;}
+    public int focusedBattalion(){return battalion;}
+    public int currentEstablishment(){return establishment();}
+    public void drillInto(int g,int i){focus(g,i);}
     void refreshBook(){if(level==3)query(-1);}
     void home(){if(post!=null){int grade=Math.min(3,post.grade());focus(grade,post.leaf()>>(2*grade));}}
     boolean click(double x,double y){
@@ -48,6 +58,7 @@ final class FormationCanvas {
         if(g<=3){int b=i>>(2*(3-g));if(b!=battalion)book=null;battalion=b;query(-1);}
     }
     private Component name(int g,int i){
+        if(reference()&&g==5&&i>=baseDivisions())return txt("reserve_div",i-baseDivisions()+1);
         if(reference()&&post.watch()){if(g==6)return txt("bw_command");if(g==4&&i<layout().groupCount())return txt("bw_group_"+i);if(g==3&&i<layout().pools)return txt(i==layout().pools-1?"bw_hq_detail":"bw_detail",i+1);}
         else if(reference()){if(g==6)return txt("field_command");if(g==5&&i==0)return txt("field_division");if(g==4&&i==FutianForce.MARINES)return txt("field_regiment");if(g==4&&i==FutianForce.SUPPORT)return txt("field_support");if(g==3&&i==FutianForce.POOLS-1)return txt("field_reg_hq");if(g==3&&i<layout().pools&&layout().group(i)==FutianForce.SUPPORT)return txt("field_detail",i-layout().first(FutianForce.SUPPORT)+1);}
         var n=txt("unit_"+GRADES[g]);
@@ -58,6 +69,102 @@ final class FormationCanvas {
     private boolean joint(){return post!=null&&!post.watch()&&post.establishment()==102400;}
     private FutianForce.Layout layout(){return post==null?null:FutianForce.layout(post.establishment());}
     private boolean reference(){return layout()!=null;}
+    private int totalAuthorized(){return post==null?0:Math.max(post.establishment(),post.authorized());}
+    private int totalPools(){
+        if(post==null)return 0;
+        if(post.pools()>0)return post.pools();
+        return reference()?layout().pools:Math.max(1,totalAuthorized()/512);
+    }
+    private int extraPools(){return reference()?Math.max(0,totalPools()-layout().pools):0;}
+    private int baseDivisions(){return reference()&&layout().hasDivision()?1:0;}
+    private int poolStrength(int b){
+        if(!reference())return 512;
+        var l=layout();
+        if(b>=0&&b<l.pools)return l.size(3,b);
+        int extraIdx=b-l.pools;
+        if(extraIdx<0||extraIdx>=extraPools())return 0;
+        int extraTotal=Math.max(0,totalAuthorized()-l.total);
+        if(extraTotal==0)return 512;
+        return Math.clamp(extraTotal-extraIdx*512,0,512);
+    }
+    private int unitSize(int g,int i){
+        if(!reference())return g==6?totalAuthorized():size(g);
+        var l=layout();
+        if(g==6)return totalAuthorized();
+        if(g==5){
+            if(i==0&&l.hasDivision())return l.size(5,0);
+            int dIdx=i-baseDivisions();
+            if(dIdx<0)return 0;
+            int start=l.pools+dIdx*16,end=Math.min(totalPools(),start+16),sum=0;
+            for(int p=start;p<end;p++)sum+=poolStrength(p);
+            return sum;
+        }
+        if(g==4){
+            if(i<l.groupCount())return l.size(4,i);
+            int bdeIdx=i-l.groupCount();
+            int start=l.pools+bdeIdx*4,end=Math.min(totalPools(),start+4),sum=0;
+            for(int p=start;p<end;p++)sum+=poolStrength(p);
+            return sum;
+        }
+        int b=i>>(2*(3-g));
+        if(b>=0&&b<l.pools)return l.size(g,i);
+        int strength=poolStrength(b);
+        if(g==3)return strength;
+        int slots=1<<(2*g),firstLeaf=i<<(2*g),start=firstLeaf%64;
+        return (start+slots)*strength/64-start*strength/64;
+    }
+    /** Ordered clickable child echelons for reference-mode CORPS/DIVISION/BRIGADE drill-down (including escalated reinforcement pools). */
+    public List<BranchEntry> visibleBranches(){
+        if(post==null||!reference()||level<4)return List.of();
+        var l=layout();
+        var out=new ArrayList<BranchEntry>();
+        if(level==6){
+            int baseCount=post.watch()?4:2;
+            for(int j=0;j<baseCount;j++){
+                int grade=(post.watch()||j==1)?4:5;
+                int id=post.watch()?j:(j==1?FutianForce.MARINES:0);
+                out.add(new BranchEntry(grade,id,l.size(grade,id)));
+            }
+            int extraDivs=Math.ceilDiv(extraPools(),16);
+            for(int d=0;d<extraDivs;d++){
+                int id=baseDivisions()+d;
+                out.add(new BranchEntry(5,id,unitSize(5,id)));
+            }
+            return List.copyOf(out);
+        }
+        if(level==5){
+            if(index==0&&l.hasDivision()){
+                for(int j=0;j<4;j++)out.add(new BranchEntry(4,j,l.size(4,j)));
+                return List.copyOf(out);
+            }
+            int dIdx=index-baseDivisions();
+            if(dIdx<0)return List.of();
+            int firstPool=l.pools+dIdx*16;
+            int poolCount=Math.max(0,Math.min(16,totalPools()-firstPool));
+            int bdeCount=Math.ceilDiv(poolCount,4);
+            for(int j=0;j<bdeCount;j++){
+                int id=l.groupCount()+dIdx*4+j;
+                out.add(new BranchEntry(4,id,unitSize(4,id)));
+            }
+            return List.copyOf(out);
+        }
+        if(index<l.groupCount()){
+            int cnt=l.count(index);
+            for(int j=0;j<cnt;j++){
+                int id=l.first(index)+j;
+                out.add(new BranchEntry(3,id,l.size(3,id)));
+            }
+            return List.copyOf(out);
+        }
+        int bdeIdx=index-l.groupCount();
+        int firstPool=l.pools+bdeIdx*4;
+        int bnCount=Math.max(0,Math.min(4,totalPools()-firstPool));
+        for(int j=0;j<bnCount;j++){
+            int id=firstPool+j;
+            out.add(new BranchEntry(3,id,unitSize(3,id)));
+        }
+        return List.copyOf(out);
+    }
     private static int node(TheaterView.Post p,int grade,int leaf){
         var l=FutianForce.layout(p.establishment());
         if(l==null)return grade==6?0:leaf>>(2*grade);
@@ -79,19 +186,14 @@ final class FormationCanvas {
         int leaf=index<<(2*level);
         return node(post,grade,leaf);
     }
-    private boolean skipsDivision(){return level<=4&&(reference()?(post.watch()&&ancestor(4)<layout().groupCount())||ancestor(4)==FutianForce.MARINES:joint()&&(index>>(2*(4-level)))>=40);}
+    private boolean skipsDivision(){return level<=4&&(reference()?(post.watch()?ancestor(4)<layout().groupCount():ancestor(4)==FutianForce.MARINES):joint()&&(index>>(2*(4-level)))>=40);}
+    public boolean skipsDivisionInBreadcrumbs(){return skipsDivision();}
     ServiceStyle style(){if(post==null)return ServiceStyle.ARMY;if(post.watch())return ServiceStyle.WATCH;return skipsDivision()?ServiceStyle.MARINES:ServiceStyle.ARMY;}
     private static int size(int g){return 8<<(g*2);}
     static String key(Enum<?> e){return e.name().toLowerCase(Locale.ROOT);}
     private static String model(FormationBook.Type type){return switch(type){case TANK->"M1A2 Abrams";case APC->"M2A3 Bradley";case AA->"M2A3 · "+txt("hull_aa").getString();case SPG->"M1A2 · "+txt("hull_spg").getString();case AIR->txt("hull_air").getString();};}
     private int establishment(){
-        if(!reference())return level==6?post.establishment():size(level);
-        var l=layout();
-        if(level==6)return l.total;
-        if(level==5)return index==0&&l.hasDivision()?l.size(5,0):size(5);
-        if(level==4)return index<l.groupCount()?l.size(4,index):size(4);
-        int b=index>>(2*(3-level));
-        return b>=0&&b<l.pools?l.size(level,index):size(level);
+        return unitSize(level,index);
     }
     Component commandScope(){return name(post.grade(),node(post,post.grade(),post.leaf()));}
     private boolean over(int x,int y,int w,int h){return mouseX>=x&&mouseX<x+w&&mouseY>=y&&mouseY<y+h;}
@@ -179,14 +281,16 @@ final class FormationCanvas {
     }
     private int branches(GuiGraphics g,Font f,int x,int y,int w){
         if(level==0)return y;
-        if(reference()&&level>=4&&(level==6||level==5&&index==0&&layout().hasDivision()||level==4&&index<layout().groupCount())){int count=level==6?(post.watch()?4:2):level==5?4:layout().count(index);
+        if(reference()&&level>=4){
+            var entries=visibleBranches();
             var style=style();clipped(g,f,txt("col_unit").getString(),x+10,y+3,w-97,style.ink);
             String label=txt("col_size").getString();g.drawString(f,label,x+w-12-f.width(label),y+3,style.ink,false);y+=16;
-            for(int j=0;j<count;j++){int grade=level==6&&(post.watch()||j==1)?4:level-1,id=level==6?(post.watch()?j:j==1?FutianForce.MARINES:0):level==5?j:layout().first(index)+j;
+            int total=Math.max(1,establishment());
+            for(var entry:entries){
+                int grade=entry.grade(),id=entry.id(),qty=entry.size();
                 g.fill(x+6,y,x+w-6,y+17,over(x+6,y,w-12,17)?0xfffff4cf:style.panel);clipped(g,f,name(grade,id).getString(),x+10,y+4,w-78,style.ink);
-                int total=layout().size(level,index);
-                g.fill(x+6,y+15,x+6+(int)((long)(w-12)*layout().size(grade,id)/total),y+17,style.ink);
-                String quantity=String.format(Locale.ROOT,"%,d",layout().size(grade,id));g.drawString(f,quantity,x+w-12-f.width(quantity),y+4,style.ink,false);
+                g.fill(x+6,y+15,x+6+(int)((long)(w-12)*qty/total),y+17,style.ink);
+                String quantity=String.format(Locale.ROOT,"%,d",qty);g.drawString(f,quantity,x+w-12-f.width(quantity),y+4,style.ink,false);
                 hits.add(new Hit(x+6,y,w-12,17,()->focus(grade,id)));y+=20;}return y;}
         int count=level==6?(joint()?20:post.establishment()/size(5)):4;
         boolean jointRoot=joint()&&level==6;int cols=Math.min(count,jointRoot?10:Math.max(2,w/48)),cell=(w-12)/cols;
@@ -250,9 +354,17 @@ final class FormationCanvas {
                 if(!post.id().equals(listedPost)||listedGrade!=dossier.grade()||listedLeaf!=dossier.leaf()){
                     listedPost=post.id();listedGrade=dossier.grade();listedLeaf=dossier.leaf();
                     var units=new java.util.LinkedHashSet<String>();int child=listedGrade-1;
-                    for(int leaf=0;leaf<(reference()?layout().pools*64:post.establishment()/8);){
-                        int sub=child==5&&(reference()?!layout().covers(5,leaf,leaf):joint()&&leaf>=10240)?4:child;
-                        boolean covers=reference()?layout().covers(listedGrade,listedLeaf,leaf):node(post,listedGrade,listedLeaf)==node(post,listedGrade,leaf);
+                    int maxLeaves=reference()?totalPools()*64:post.establishment()/8;
+                    for(int leaf=0;leaf<maxLeaves;){
+                        int b=leaf/64,lb=listedLeaf/64;
+                        boolean inBase=reference()&&b<layout().pools;
+                        int sub=child==5&&(reference()?(inBase&&!layout().covers(5,leaf,leaf)):joint()&&leaf>=10240)?4:child;
+                        boolean covers;
+                        if(!reference())covers=node(post,listedGrade,listedLeaf)==node(post,listedGrade,leaf);
+                        else if(listedGrade==6)covers=true;
+                        else if(inBase&&lb<layout().pools)covers=layout().covers(listedGrade,listedLeaf,leaf);
+                        else if(!inBase&&lb>=layout().pools)covers=node(post,listedGrade,listedLeaf)==node(post,listedGrade,leaf);
+                        else covers=false;
                         if(covers)units.add(name(sub,node(post,sub,leaf)).getString());
                         leaf+=1<<(2*Math.min(sub,3));
                     }

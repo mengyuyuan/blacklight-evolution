@@ -281,6 +281,22 @@ public final class MilitaryCampaignData extends SavedData {
         if(spatial.hasContent())tag.put(SpatialLedgerMigrator.LEDGER_TAG,spatial.save());
         return tag;
     }
+    /** Return the theater that supplied this convoy's ammo (0 = Regular Army, 1 = Blackwatch, -1 = legacy/unknown). */
+    public static int convoyAmmoTheater(ServerLevel level,UUID truckId){
+        if(level==null||truckId==null)return -1;
+        var data=get(level);
+        for(var line:data.lines){
+            if(!line.destroyed&&!line.civilianSupply&&line.travellingBody==null&&line.ammoCargo>0&&truckId.equals(line.truck)){
+                if(line.ammoSourceTheater==0||line.ammoSourceTheater==1)return line.ammoSourceTheater;
+                if(level.getEntity(truckId) instanceof com.codex.blacklight.entity.MilitaryVehicle truck
+                        && truck.getPersistentData().contains(DistrictOperations.AMMO_THEATER)){
+                    return Math.clamp(truck.getPersistentData().getInt(DistrictOperations.AMMO_THEATER),-1,1);
+                }
+                return -1;
+            }
+        }
+        return -1;
+    }
     /** True if the given truck UUID belongs to a live military (non-civilian) campaign convoy carrying dedicated ammunition. */
     public static boolean hasConvoyAmmo(ServerLevel level,UUID truckId){
         if(level==null||truckId==null)return false;
@@ -306,6 +322,10 @@ public final class MilitaryCampaignData extends SavedData {
             int next=live-granted;
             line.ammoCargo=next;
             truck.getPersistentData().putInt(DistrictOperations.AMMO_CARGO,next);
+            if(next==0){
+                line.ammoSourceTheater=-1;
+                truck.getPersistentData().remove(DistrictOperations.AMMO_THEATER);
+            }
             data.setDirty();
             return granted;
         }

@@ -139,6 +139,15 @@ public final class CasualtyRescueSystem {
         return false;
     }
 
+    /** True only when both soldiers belong to the same faction and same non-null tactical squad (unitId). */
+    public static boolean sameSquad(MilitarySoldier a, MilitarySoldier b) {
+        if (a == null || b == null || a == b) return false;
+        if (a.faction() != b.faction()) return false;
+        var unitA = a.unitId();
+        var unitB = b.unitId();
+        return unitA != null && unitA.equals(unitB);
+    }
+
     /** True only if the rescuer has an unobstructed physical line of sight to the downed soldier (never through walls). */
     public static boolean hasUnobstructedRescueAccess(ServerLevel level, MilitarySoldier ally, MilitarySoldier patient) {
         if (level == null || ally == null || patient == null || !ally.isAlive() || !patient.isAlive()) return false;
@@ -172,23 +181,22 @@ public final class CasualtyRescueSystem {
         var threat = patient.getLastHurtByMob();
         if (threat == null || !threat.isAlive()) threat = patient.getTarget();
         var allies = level.getEntitiesOfClass(MilitarySoldier.class, patient.getBoundingBox().inflate(16.0),
-                ally -> ally != patient && ally.isAlive() && ally.faction() == patient.faction()
+                ally -> ally != patient && ally.isAlive() && sameSquad(ally, patient)
                         && ally.tacticsAvailable() && !isDowned(ally) && !ally.isPassenger()
                         && hasUnobstructedRescueAccess(level, ally, patient));
-        if (allies.isEmpty()) {
+        // Two-man same-squad buddy rescue: requires BOTH an unobstructed rescuer AND a second same-squad covering ally.
+        if (allies.size() < 2) {
             tag.remove(RESCUER_UUID);
             return;
         }
         allies.sort(Comparator.comparingDouble(patient::distanceToSqr));
 
-        MilitarySoldier rescuer = allies.getFirst();
+        MilitarySoldier rescuer = allies.get(0);
         // Second squadmate provides covering fire toward the threat while the rescuer drags & stabilizes.
-        if (allies.size() >= 2 && threat != null && threat.isAlive()) {
-            MilitarySoldier coverMan = allies.get(1);
-            if (coverMan.validTarget(threat)) {
-                coverMan.setTarget(threat);
-                coverMan.getLookControl().setLookAt(threat, 35, 35);
-            }
+        MilitarySoldier coverMan = allies.get(1);
+        if (threat != null && threat.isAlive() && coverMan.validTarget(threat)) {
+            coverMan.setTarget(threat);
+            coverMan.getLookControl().setLookAt(threat, 35, 35);
         }
 
         double distSq = rescuer.distanceToSqr(patient);

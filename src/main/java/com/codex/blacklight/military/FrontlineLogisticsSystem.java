@@ -83,10 +83,14 @@ public final class FrontlineLogisticsSystem {
                 }
             }
         }
-        // 3) Honest convoy ammo rearm: active military supply trucks carrying dedicated ammunition stock (never rations/bread) rearm soldiers.
+        // 3) Honest convoy ammo rearm: active military supply trucks carrying dedicated ammunition stock (never rations/bread)
+        // rearm ONLY soldiers matching the ammo's source theater faction (preventing cross-faction ammo leakage on mixed routes).
         if (com.codex.blacklight.city.MilitaryCampaignData.hasConvoyAmmo(level, truck.getUUID())) {
+            int ammoTheater = com.codex.blacklight.city.MilitaryCampaignData.convoyAmmoTheater(level, truck.getUUID());
+            MilitaryFaction ammoFaction = ammoTheater == 1 ? MilitaryFaction.BLACKWATCH
+                    : ammoTheater == 0 ? MilitaryFaction.MILITARY : truck.faction();
             for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
-                    s -> s.isAlive() && s.faction() == truck.faction() && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
+                    s -> s.isAlive() && s.faction() == ammoFaction && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
                 int want = Math.min(30, soldier.ammoDeficit());
                 int granted = com.codex.blacklight.city.MilitaryCampaignData.spendConvoyAmmo(level, truck.getUUID(), want);
                 if (granted > 0) {

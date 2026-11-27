@@ -72,32 +72,59 @@ final class StrategicHorde {
         siegeCommitted=false;
     }
     /**
-     * Consolidate doctrine split: leave garrisonAmount stationed at the captured post and march the remaining
-     * force directly onto nextOp as a child detachment without dumping surplus back into reserve.
+     * Consolidate doctrine split: leave garrisonAmount stationed at the captured post and march ALL remaining
+     * force (both abstract marching ranks and live surplus field entities) directly onto nextOp as a child detachment
+     * without dumping surplus back into reserve.
      * Falls back to returning excess to reserve only when nextOp is absent, surplus < 16, or all MAX_FRONTS are full.
      */
     StrategicHorde splitConsolidateAdvance(StrategicHorde wing,UUID nextOp,BlockPos from,BlockPos to,int garrisonAmount,int travelTicks){
         int total=wing.marching+wing.field.size();
         int garrison=Math.clamp(garrisonAmount,1,Math.max(1,total));
-        int keepMarching=Math.max(0,garrison-wing.field.size());
+        int keepField=Math.min(wing.field.size(),garrison);
+        int keepMarching=Math.max(0,garrison-keepField);
+        int surplusField=Math.max(0,wing.field.size()-keepField);
         int surplusMarching=Math.max(0,wing.marching-keepMarching);
+        int surplusTotal=surplusField+surplusMarching;
         StrategicHorde advance=null;
-        if(nextOp!=null&&surplusMarching>=16&&detachments.size()<MAX_FRONTS-1&&ordered(nextOp)==null){
+        if(nextOp!=null&&surplusTotal>=16&&detachments.size()<MAX_FRONTS-1&&ordered(nextOp)==null){
             var child=new StrategicHorde();
-            child.ready=surplusMarching;
-            HordeBrood.move(wing.brood.march,child.brood.ready,wing.marching,surplusMarching);
-            wing.marching-=surplusMarching;
-            int sent=child.dispatch(nextOp,surplusMarching,travelTicks);
-            if(sent>0){
-                child.mandate="consolidate";
-                child.departure=from;
-                child.orderedAt=to;
-                detachments.add(child);
-                advance=child;
-            }else{
-                HordeBrood.move(child.brood.ready,wing.brood.march,child.ready,child.ready);
-                wing.marching+=child.ready;
+            child.operation=nextOp;
+            child.sortieId=UUID.randomUUID();
+            child.mandate="consolidate";
+            child.departure=from;
+            child.orderedAt=to;
+            child.travel=Math.clamp(travelTicks,0,1200);
+            child.travelAtDeparture=child.travel;
+            child.contact=child.contactLoss=0;
+            child.missionLoss=0;
+            java.util.Arrays.fill(child.missionFallen,0);
+            if(surplusMarching>0){
+                HordeBrood.move(wing.brood.march,child.brood.march,wing.marching,surplusMarching);
+                wing.marching-=surplusMarching;
+                child.marching=surplusMarching;
             }
+            if(surplusField>0){
+                var moved=new ArrayList<UUID>(surplusField);
+                int idx=0;
+                for(var id:wing.field){
+                    if(idx++>=keepField)moved.add(id);
+                }
+                for(var id:moved){
+                    wing.field.remove(id);
+                    wing.squads.remove(id);
+                    var kind=wing.brood.field.remove(id);
+                    child.field.add(id);
+                    if(kind!=null)child.brood.field.put(id,kind);
+                    if(id.equals(wing.captain)){
+                        wing.captain=null;
+                    }
+                }
+                child.pendingFieldReturns=!child.field.isEmpty();
+            }
+            child.elect();
+            wing.elect();
+            detachments.add(child);
+            advance=child;
         }
         wing.keepAtPost(garrison);
         return advance;

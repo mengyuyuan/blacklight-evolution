@@ -115,6 +115,9 @@ final class ConvoyManagement {
     static void close(ServerLevel l,MilitaryCampaignData d,DistrictCampaign c){
         if(c.retiring && c.travellingBody==null && c.cargo==0 && (c.destroyed || docked(c,c.depot)
                 && l.getEntity(c.truck) instanceof MilitaryVehicle)){
+            if(!c.destroyed && c.ammoCargo>0 && l.getEntity(c.truck) instanceof MilitaryVehicle truck){
+                DistrictOperations.returnConvoyAmmo(d,c,truck.getPersistentData());
+            }
             c.posts.forEach(p->TheaterCommand.release(d,p));ConvoyChapter.retired(l,d,c);VehicleFleetSystem.remove(l,c.fleet);d.lines.remove(c);d.report(Event.ROUTE_RETIRED,c.depot,c.depot,0,l.getGameTime());
         }
     }
