@@ -208,4 +208,51 @@ final class TacticalHudLayoutTest {
         var atlas = SwarmReservePanel.cityBottomBarLayout(398, false, false);
         assertEquals(8, atlas.titleInset());
     }
+
+    @Test
+    void r6_collapsibleMilitaryOobTreeExpandsFoldsAndUsesCrispStatusBadges() {
+        var post = new TheaterView.Post(
+                java.util.UUID.randomUUID(), true, 0, 12, 12, 102400, 0, 4,
+                6, "hold", List.of(), 6, 400, 102400, 1, 0, 0, 0,
+                0, 0, 0, false, null, 0, true, "DEFEND_BASE", "HEALTHY", 102400, 4);
+
+        var collapsedRows = FormationCanvas.buildTreeRows(post, java.util.Set.of());
+        assertEquals(1, collapsedRows.size(), "Collapsed OOB tree should show only the root corps row");
+        assertTrue(collapsedRows.get(0).expandable());
+        assertFalse(collapsedRows.get(0).expanded());
+
+        var expandedRoot = FormationCanvas.buildTreeRows(post, java.util.Set.of(FormationCanvas.nodeKey(6, 0)));
+        assertTrue(expandedRoot.size() > 1, "Expanding root corps must reveal indented child echelons");
+        assertEquals(0, expandedRoot.get(0).depth());
+        assertTrue(expandedRoot.get(0).expanded());
+        assertEquals(1, expandedRoot.get(1).depth());
+
+        var canvas = new FormationCanvas();
+        canvas.bind(post);
+        assertTrue(canvas.isExpanded(6, 0), "Binding a Tier 3 post should auto-expand path to home battalion");
+        canvas.toggleExpand(6, 0);
+        assertFalse(canvas.isExpanded(6, 0), "Toggling an expanded node must fold its subtree");
+        canvas.collapseAll();
+        assertTrue(canvas.isExpanded(6, 0), "collapseAll keeps root open while folding sub-branches");
+        assertFalse(canvas.isExpanded(4, 0));
+
+        var standby = FormationCanvas.vehicleStatusBadge(new com.codex.blacklight.network.FormationBook.Hull(
+                1, com.codex.blacklight.network.FormationBook.Type.TANK,
+                com.codex.blacklight.network.FormationBook.Station.PAPER, -1, -1, -1, -1, null));
+        var live = FormationCanvas.vehicleStatusBadge(new com.codex.blacklight.network.FormationBook.Hull(
+                2, com.codex.blacklight.network.FormationBook.Type.TANK,
+                com.codex.blacklight.network.FormationBook.Station.FIELD, 100, 100, 40, 4, java.util.UUID.randomUUID()));
+        var dmg = FormationCanvas.vehicleStatusBadge(new com.codex.blacklight.network.FormationBook.Hull(
+                3, com.codex.blacklight.network.FormationBook.Type.APC,
+                com.codex.blacklight.network.FormationBook.Station.FIELD, 60, 100, 20, 3, java.util.UUID.randomUUID()));
+        var lost = FormationCanvas.vehicleStatusBadge(new com.codex.blacklight.network.FormationBook.Hull(
+                4, com.codex.blacklight.network.FormationBook.Type.AA,
+                com.codex.blacklight.network.FormationBook.Station.LOST, 0, 100, 0, 0, null));
+
+        assertEquals("hull_tag_standby", standby.langKey());
+        assertEquals("hull_tag_live", live.langKey());
+        assertEquals("hull_tag_dmg", dmg.langKey());
+        assertEquals("hull_tag_lost", lost.langKey());
+        assertEquals("hull_tag_standby", FormationCanvas.vehicleStatusBadge(null).langKey());
+    }
 }

@@ -124,7 +124,7 @@ final class ConvoyManagement {
         if(next==null){c.transit=Transit.BLOCKED;return;}
         c.cargo-=DistrictOperations.transfer(next,c.cargo,true);truck.getPersistentData().putInt(DistrictOperations.CARGO,c.cargo);
         if(c.cargo>0){c.transit=Transit.FULL;return;}
-        if(c.depotStock!=0){sendHome(l,c);return;}
+        if(c.depotStock!=0){sendHome(l,d,c);return;}
         var from=c.depot;c.depot=c.movingTo;c.movingTo=null;c.pendingDepotDrain=0;c.depotStock=DistrictOperations.stock(next);
         c.transit=c.paused?Transit.PAUSED:Transit.WAITING;VehicleFleetSystem.setMission(l,c.fleet,"GUARD",DistrictOperations.dock(c.depot));
         d.report(Event.DEPOT_MOVED,from,c.depot,c.depotStock,l.getGameTime());

@@ -227,20 +227,20 @@ public final class CityMassingRenderer {
             builtNight = night;
             builtLivingLights = livingLights;
         }
+        if (shaderPack && massingTarget != null) {
+            try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
+            massingTarget = null;
+            targetWidth = -1;
+            targetHeight = -1;
+        }
         if (staticBuffer == null || lastQuadCount == 0) return;
 
         var cam = event.getCamera().getPosition();
         if (shaderPack) {
             // Active Iris/Oculus shaderpacks route custom FBO blits at AFTER_SKY out of the deferred G-buffer.
-            // Release any unused offscreen TextureTarget and render the back-to-front sorted skyline directly into
-            // the live G-buffer at AFTER_ENTITIES with GL_DEPTH_CLAMP + GL_LEQUAL + depthMask(false) so real terrain
-            // occludes proxy towers naturally while towers beyond far clamp to 1.0 over open sky with zero depth writes.
-            if (massingTarget != null) {
-                try { massingTarget.destroyBuffers(); } catch (Throwable ignored) {}
-                massingTarget = null;
-                targetWidth = -1;
-                targetHeight = -1;
-            }
+            // Render the back-to-front sorted skyline directly into the live G-buffer at AFTER_ENTITIES
+            // with GL_DEPTH_CLAMP + GL_LEQUAL + depthMask(false) so real terrain occludes proxy towers
+            // naturally while towers beyond far clamp to 1.0 over open sky with zero depth writes.
             boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
             boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
             boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
@@ -267,8 +267,8 @@ public final class CityMassingRenderer {
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
                 staticBuffer.bind();
                 staticBuffer.drawWithShader(modelView, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
-                VertexBuffer.unbind();
             } finally {
+                VertexBuffer.unbind();
                 if (wasDepthClamp) GL11.glEnable(GL32.GL_DEPTH_CLAMP); else GL11.glDisable(GL32.GL_DEPTH_CLAMP);
                 RenderSystem.depthMask(wasDepthMask);
                 RenderSystem.depthFunc(prevDepthFunc);
@@ -344,8 +344,11 @@ public final class CityMassingRenderer {
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
             staticBuffer.bind();
-            staticBuffer.drawWithShader(modelView, wideProj, GameRenderer.getPositionColorShader());
-            VertexBuffer.unbind();
+            try {
+                staticBuffer.drawWithShader(modelView, wideProj, GameRenderer.getPositionColorShader());
+            } finally {
+                VertexBuffer.unbind();
+            }
 
             // Pass 2: Composite the isolated premultiplied skyline color texture onto the caller's FBO
             // with depth test/writes OFF so the caller's depth attachment stays completely untouched.
@@ -498,20 +501,27 @@ public final class CityMassingRenderer {
             int sideX = argb(alpha, r * 0.92F, g * 0.92F, b * 0.95F);
             int sideZ = argb(alpha, r * 0.82F, g * 0.84F, b * 0.88F);
 
-            // Emit far facade faces before near facade faces, followed by top roof & lights.
+            // Emit BOTH far faces (farZ, farX) before BOTH near faces (nearZ, nearX) so oblique towers never suffer
+            // back-face alpha overdraw when depthMask(false) under active Iris shaderpacks, followed by top roof & lights.
             if (dz >= 0.0) {
-                quad(builder, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, sideZ);
-                quad(builder, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, sideZ);
+                quad(builder, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, sideZ); // far Z
             } else {
-                quad(builder, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, sideZ);
-                quad(builder, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, sideZ);
+                quad(builder, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, sideZ); // far Z
             }
             if (dx >= 0.0) {
-                quad(builder, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, sideX);
-                quad(builder, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, sideX);
+                quad(builder, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, sideX); // far X
             } else {
-                quad(builder, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, sideX);
-                quad(builder, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, sideX);
+                quad(builder, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, sideX); // far X
+            }
+            if (dz >= 0.0) {
+                quad(builder, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, sideZ); // near Z
+            } else {
+                quad(builder, x1, y0, z1, x0, y0, z1, x0, y1, z1, x1, y1, z1, sideZ); // near Z
+            }
+            if (dx >= 0.0) {
+                quad(builder, x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, sideX); // near X
+            } else {
+                quad(builder, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, sideX); // near X
             }
             quad(builder, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, topCol);
             quads += 5;

@@ -360,4 +360,26 @@ class BattlefieldVisualsPhase41Test {
         com.codex.blacklight.city.TheaterSkylineSync.setSubscribed(pid, true);
         assertTrue(com.codex.blacklight.city.TheaterSkylineSync.isEligibleSubscriber(pid, false, true));
     }
+
+    @Test
+    void r6_gunshipSilhouetteAndCrispChassisBlueprintSheetAreValid() throws Exception {
+        assertTrue(BattlefieldSkylineRenderer.gunshipQuadCount() >= 11,
+                "Distant patrol gunship must render a detailed multi-quad silhouette, not a single flat rectangle");
+        try (var in = BattlefieldVisualsPhase41Test.class.getResourceAsStream("/assets/blacklight/textures/gui/chassis_profiles.png")) {
+            assertNotNull(in, "chassis_profiles.png must exist in resources");
+            var img = javax.imageio.ImageIO.read(in);
+            assertNotNull(img, "chassis_profiles.png must decode cleanly");
+            assertEquals(256, img.getWidth(), "Crisp R6 chassis blueprint sheet must be 256px wide");
+            assertEquals(640, img.getHeight(), "Crisp R6 chassis blueprint sheet must be 640px tall (5 x 256x128)");
+            for (int row = 0; row < 5; row++) {
+                int opaque = 0;
+                for (int y = row * 128; y < (row + 1) * 128; y++) {
+                    for (int x = 0; x < 256; x++) {
+                        if (((img.getRGB(x, y) >>> 24) & 0xFF) > 200) opaque++;
+                    }
+                }
+                assertTrue(opaque > 2500, "Vehicle blueprint row " + row + " must contain crisp solid silhouette pixels: " + opaque);
+            }
+        }
+    }
 }

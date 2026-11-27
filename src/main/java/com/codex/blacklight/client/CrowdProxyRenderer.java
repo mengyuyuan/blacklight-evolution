@@ -70,6 +70,7 @@ public final class CrowdProxyRenderer {
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
         try {
             RenderSystem.enableDepthTest();
@@ -77,6 +78,7 @@ public final class CrowdProxyRenderer {
             RenderSystem.disableBlend();
             RenderSystem.enableCull();
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
             var buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             int drawn = 0;
@@ -123,6 +125,7 @@ public final class CrowdProxyRenderer {
             RenderSystem.enableCull();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
             if (wasDepth) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
+            RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         }
     }
 

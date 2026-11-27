@@ -36,7 +36,7 @@ enum CommandArt {
         sprite(g,x,y,width,width/2,kind.ordinal()%4*64,96+kind.ordinal()/4*32,64,32,ink);
     }
     private static final ResourceLocation CHASSIS=ResourceLocation.fromNamespaceAndPath("blacklight","textures/gui/chassis_profiles.png");
-    static void chassis(GuiGraphics g,int index,int x,int y,int width,int ink){g.setColor((ink>>16&255)/255f,(ink>>8&255)/255f,(ink&255)/255f,1);g.blit(CHASSIS,x,y,width,width/2,0f,index*64f,128,64,128,320);g.setColor(1,1,1,1);}
+    static void chassis(GuiGraphics g,int index,int x,int y,int width,int ink){g.setColor((ink>>16&255)/255f,(ink>>8&255)/255f,(ink&255)/255f,1);g.blit(CHASSIS,x,y,width,width/2,0f,index*128f,256,128,256,640);g.setColor(1,1,1,1);}
     private static void sprite(GuiGraphics g,int x,int y,int w,int h,int u,int v,int sw,int sh,int ink){
         g.setColor(((ink>>16)&255)/255f,((ink>>8)&255)/255f,(ink&255)/255f,1);
         g.blit(ATLAS_TEXTURE,x,y,w,h,(float)u,(float)v,sw,sh,256,160);

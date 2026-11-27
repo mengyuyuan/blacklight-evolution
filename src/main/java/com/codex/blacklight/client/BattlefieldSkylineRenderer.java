@@ -70,6 +70,9 @@ public final class BattlefieldSkylineRenderer {
         return fragNdcZ <= sceneNdcZ;
     }
 
+    /** Number of geometric quads composing each distant patrol gunship silhouette (fuselage, canopy, engine spine, boom, fin, tail rotor, wings, mast, spinning rotor disc + blades, strobe). */
+    public static int gunshipQuadCount() { return 11; }
+
     /**
      * Near-plane safety guard under GL_DEPTH_CLAMP: rejects any billboard/ribbon vertex whose vertical half-extent
      * could cross behind the near clip plane at steep camera pitch (which would otherwise near-clamp to NDC z = -1.0).
@@ -181,38 +184,48 @@ public final class BattlefieldSkylineRenderer {
                 }
 
                 if (drawTracers && spot.kind() == TheaterSkylinePayload.HOTSPOT_ARTILLERY && spot.originX() != 0) {
-                    float cycle = ((time * 0.015F) + i * 0.37F) % 1.0F;
-                    float t0 = Math.max(0.0F, cycle - 0.08F);
-                    float t1 = Math.min(1.0F, cycle);
+                    int salvos = intensity > 0.55F ? 2 : 1;
                     double sx = spot.originX(), sy = 88.0, sz = spot.originZ();
                     double ex = spot.x(), ey = spot.y(), ez = spot.z();
-                    double arcH = 95.0 + Math.sqrt(Math.max(1.0, (ex - sx) * (ex - sx) + (ez - sz) * (ez - sz))) * 0.14;
+                    double arcBase = 95.0 + Math.sqrt(Math.max(1.0, (ex - sx) * (ex - sx) + (ez - sz) * (ez - sz))) * 0.14;
+                    for (int sIdx = 0; sIdx < salvos; sIdx++) {
+                        float cycle = ((time * 0.016F) + i * 0.37F + sIdx * 0.48F) % 1.0F;
+                        float t0 = Math.max(0.0F, cycle - 0.09F);
+                        float t1 = Math.min(1.0F, cycle);
+                        double arcH = arcBase + sIdx * 18.0;
+                        double xOff = (sIdx == 0 ? 0.0 : 8.0);
+                        double zOff = (sIdx == 0 ? 0.0 : -6.0);
 
-                    double x0 = Mth.lerp(t0, sx, ex), z0 = Mth.lerp(t0, sz, ez);
-                    double y0 = Mth.lerp(t0, sy, ey) + 4.0 * arcH * t0 * (1.0 - t0);
-                    double x1 = Mth.lerp(t1, sx, ex), z1 = Mth.lerp(t1, sz, ez);
-                    double y1 = Mth.lerp(t1, sy, ey) + 4.0 * arcH * t1 * (1.0 - t1);
+                        double x0 = Mth.lerp(t0, sx, ex + xOff), z0 = Mth.lerp(t0, sz, ez + zOff);
+                        double y0 = Mth.lerp(t0, sy, ey) + 4.0 * arcH * t0 * (1.0 - t0);
+                        double x1 = Mth.lerp(t1, sx, ex + xOff), z1 = Mth.lerp(t1, sz, ez + zOff);
+                        double y1 = Mth.lerp(t1, sy, ey) + 4.0 * arcH * t1 * (1.0 - t1);
 
-                    var p0 = projectIntoWorldDepth(x0, y0, z0, cam.x, cam.y, cam.z, worldDepthFar);
-                    var p1 = projectIntoWorldDepth(x1, y1, z1, cam.x, cam.y, cam.z, worldDepthFar);
-                    if (clearsNearPlane(p0.rx(), p0.ry(), p0.rz(), look.x, look.y, look.z, 1.4F * p0.scale())
-                            && clearsNearPlane(p1.rx(), p1.ry(), p1.rz(), look.x, look.y, look.z, 1.4F * p1.scale())) {
-                        int tracerCol = argb(0.90F, 1.0F, 0.62F, 0.24F);
-                        ribbon(buf, p0.rx(), p0.ry(), p0.rz(), p1.rx(), p1.ry(), p1.rz(),
-                                1.4F * p0.scale(), 1.4F * p1.scale(), tracerCol);
-                        emitted++;
-                    }
-
-                    // Impact flash near arrival
-                    if (cycle > 0.90F) {
-                        float flash = (1.0F - (cycle - 0.90F) / 0.10F);
-                        var pe = projectIntoWorldDepth(ex, ey + 4.0, ez, cam.x, cam.y, cam.z, worldDepthFar);
-                        float flashH = 12.0F * flash * pe.scale();
-                        if (clearsNearPlane(pe.rx(), pe.ry(), pe.rz(), look.x, look.y, look.z, flashH)) {
-                            billboard(buf, pe.rx(), pe.ry(), pe.rz(), rightX, rightZ,
-                                    flashH, flashH,
-                                    argb(0.85F * flash, 1.0F, 0.72F, 0.32F));
+                        var p0 = projectIntoWorldDepth(x0, y0, z0, cam.x, cam.y, cam.z, worldDepthFar);
+                        var p1 = projectIntoWorldDepth(x1, y1, z1, cam.x, cam.y, cam.z, worldDepthFar);
+                        if (clearsNearPlane(p0.rx(), p0.ry(), p0.rz(), look.x, look.y, look.z, 1.8F * p0.scale())
+                                && clearsNearPlane(p1.rx(), p1.ry(), p1.rz(), look.x, look.y, look.z, 1.8F * p1.scale())) {
+                            int tracerCol = sIdx == 0 ? argb(0.94F, 1.0F, 0.66F, 0.24F) : argb(0.88F, 1.0F, 0.44F, 0.18F);
+                            ribbon(buf, p0.rx(), p0.ry(), p0.rz(), p1.rx(), p1.ry(), p1.rz(),
+                                    1.6F * p0.scale(), 1.6F * p1.scale(), tracerCol);
                             emitted++;
+                        }
+
+                        // Dual-layer fireball impact flash near arrival (outer orange bloom + bright white-gold core)
+                        if (cycle > 0.88F) {
+                            float flash = (1.0F - (cycle - 0.88F) / 0.12F);
+                            var pe = projectIntoWorldDepth(ex + xOff, ey + 4.5, ez + zOff, cam.x, cam.y, cam.z, worldDepthFar);
+                            float outerH = (15.0F + 6.0F * intensity) * flash * pe.scale();
+                            float coreH = outerH * 0.46F;
+                            if (clearsNearPlane(pe.rx(), pe.ry(), pe.rz(), look.x, look.y, look.z, outerH)) {
+                                billboard(buf, pe.rx(), pe.ry(), pe.rz(), rightX, rightZ,
+                                        outerH, outerH,
+                                        argb(0.76F * flash, 1.0F, 0.45F, 0.12F));
+                                billboard(buf, pe.rx(), pe.ry(), pe.rz(), rightX, rightZ,
+                                        coreH, coreH,
+                                        argb(0.95F * flash, 1.0F, 0.92F, 0.65F));
+                                emitted += 2;
+                            }
                         }
                     }
                 }
@@ -222,30 +235,38 @@ public final class BattlefieldSkylineRenderer {
                     double hx = spot.x() + Mth.cos(ang) * 44.0;
                     double hz = spot.z() + Mth.sin(ang) * 44.0;
                     double hy = spot.y() + 56.0 + Mth.sin(time * 0.05F + i) * 4.0;
+                    // Align silhouette nose with patrol orbit heading projected onto screen-right plane so it is never squashed edge-on.
+                    float tanX = -Mth.sin(ang);
+                    float tanZ = Mth.cos(ang);
+                    float facingSign = (tanX * rightX + tanZ * rightZ) >= 0.0F ? 1.0F : -1.0F;
+                    float fx = rightX * facingSign;
+                    float fz = rightZ * facingSign;
                     var ph = projectIntoWorldDepth(hx, hy, hz, cam.x, cam.y, cam.z, worldDepthFar);
-                    if (clearsNearPlane(ph.rx(), ph.ry(), ph.rz(), look.x, look.y, look.z, 1.5F * ph.scale())) {
-                        billboard(buf, ph.rx(), ph.ry(), ph.rz(), rightX, rightZ,
-                                4.2F * ph.scale(), 1.5F * ph.scale(), argb(0.92F, 0.10F, 0.12F, 0.14F));
-                        emitted++;
+                    float gunshipScale = (0.90F + 0.30F * intensity) * ph.scale();
+                    if (clearsNearPlane(ph.rx(), ph.ry(), ph.rz(), look.x, look.y, look.z, 4.0F * gunshipScale)) {
+                        emitted += emitGunshipSilhouette(buf, ph.rx(), ph.ry(), ph.rz(), fx, fz, gunshipScale, time + i * 13.0F);
                     }
-                    double sweepX = spot.x() + Mth.sin(time * 0.03F + i) * 20.0;
-                    double sweepZ = spot.z() + Mth.cos(time * 0.025F + i) * 20.0;
-                    var ptTop = projectIntoWorldDepth(hx, hy - 1.5, hz, cam.x, cam.y, cam.z, worldDepthFar);
+                    double sweepX = spot.x() + Mth.sin(time * 0.03F + i) * 24.0;
+                    double sweepZ = spot.z() + Mth.cos(time * 0.025F + i) * 24.0;
+                    double worldScale = 0.90 + 0.30 * intensity;
+                    var ptTop = projectIntoWorldDepth(hx + fx * 3.2 * worldScale, hy - 0.9 * worldScale, hz + fz * 3.2 * worldScale,
+                            cam.x, cam.y, cam.z, worldDepthFar);
                     var ptBot = projectIntoWorldDepth(sweepX, spot.y() - 6.0, sweepZ, cam.x, cam.y, cam.z, worldDepthFar);
-                    if (clearsNearPlane(ptTop.rx(), ptTop.ry(), ptTop.rz(), look.x, look.y, look.z, 0.5F)
-                            && clearsNearPlane(ptBot.rx(), ptBot.ry(), ptBot.rz(), look.x, look.y, look.z, 0.5F)) {
-                        int beamCol = argb(0.22F, 0.96F, 0.96F, 0.85F);
+                    if (clearsNearPlane(ptTop.rx(), ptTop.ry(), ptTop.rz(), look.x, look.y, look.z, 0.6F)
+                            && clearsNearPlane(ptBot.rx(), ptBot.ry(), ptBot.rz(), look.x, look.y, look.z, 0.6F)) {
+                        int beamCol = argb(0.24F, 0.96F, 0.96F, 0.85F);
                         cone(buf, ptTop.rx(), ptTop.ry(), ptTop.rz(), ptBot.rx(), ptBot.ry(), ptBot.rz(),
-                                rightX, rightZ, 1.2F * ptTop.scale(), 11.0F * ptBot.scale(), beamCol);
+                                rightX, rightZ, 1.1F * ptTop.scale(), 11.5F * ptBot.scale(), beamCol);
                         emitted++;
                     }
-                    if (((int) (time + i * 17) % 60) < 12) {
-                        var ptGun = projectIntoWorldDepth(hx, hy - 2.0, hz, cam.x, cam.y, cam.z, worldDepthFar);
+                    if (((int) (time + i * 17) % 52) < 14) {
+                        var ptGun = projectIntoWorldDepth(hx + fx * 2.8 * worldScale, hy - 1.1 * worldScale, hz + fz * 2.8 * worldScale,
+                                cam.x, cam.y, cam.z, worldDepthFar);
                         var ptHit = projectIntoWorldDepth(sweepX, spot.y(), sweepZ, cam.x, cam.y, cam.z, worldDepthFar);
-                        if (clearsNearPlane(ptGun.rx(), ptGun.ry(), ptGun.rz(), look.x, look.y, look.z, 0.7F * ptGun.scale())
-                                && clearsNearPlane(ptHit.rx(), ptHit.ry(), ptHit.rz(), look.x, look.y, look.z, 0.7F * ptHit.scale())) {
+                        if (clearsNearPlane(ptGun.rx(), ptGun.ry(), ptGun.rz(), look.x, look.y, look.z, 0.8F * ptGun.scale())
+                                && clearsNearPlane(ptHit.rx(), ptHit.ry(), ptHit.rz(), look.x, look.y, look.z, 0.8F * ptHit.scale())) {
                             ribbon(buf, ptGun.rx(), ptGun.ry(), ptGun.rz(), ptHit.rx(), ptHit.ry(), ptHit.rz(),
-                                    0.7F * ptGun.scale(), 0.7F * ptHit.scale(), argb(0.88F, 1.0F, 0.28F, 0.22F));
+                                    0.8F * ptGun.scale(), 0.8F * ptHit.scale(), argb(0.92F, 1.0F, 0.34F, 0.20F));
                             emitted++;
                         }
                     }
@@ -270,6 +291,51 @@ public final class BattlefieldSkylineRenderer {
             if (prevShader != null) RenderSystem.setShader(() -> prevShader);
             RenderSystem.setShaderColor(prevShaderColor[0], prevShaderColor[1], prevShaderColor[2], prevShaderColor[3]);
         }
+    }
+
+    /** Emit a recognizable 11-quad military attack gunship silhouette (fuselage, canopy, engine spine, tail boom, fin, tail rotor, stub wing, mast, spinning main rotor + blades, nav strobe). */
+    private static int emitGunshipSilhouette(BufferBuilder b, float cx, float cy, float cz,
+                                             float fx, float fz, float s, float time) {
+        int hullDark = argb(0.96F, 0.09F, 0.11F, 0.13F);
+        int hullMid = argb(0.95F, 0.16F, 0.19F, 0.22F);
+        int glass = argb(0.92F, 0.42F, 0.62F, 0.72F);
+        int rotorBlur = argb(0.42F, 0.22F, 0.25F, 0.28F);
+        int bladeCol = argb(0.88F, 0.12F, 0.14F, 0.16F);
+        int strobe = ((int) (time * 0.45F) % 6) < 2 ? argb(0.98F, 1.0F, 0.22F, 0.18F) : argb(0.55F, 0.45F, 0.10F, 0.10F);
+
+        // 1) Main armored fuselage belly + tapered chin sensor nose (+4.0 forward to -2.6 aft)
+        profileQuad(b, cx, cy, cz, fx, fz, -2.6F * s, -0.9F * s, 3.4F * s, -0.8F * s, 4.4F * s, 0.15F * s, -2.2F * s, 0.95F * s, hullDark);
+        // 2) Raised tandem cockpit canopy with glass sheen
+        profileQuad(b, cx, cy, cz, fx, fz, 0.4F * s, 0.85F * s, 3.6F * s, 0.10F * s, 2.5F * s, 1.15F * s, 0.7F * s, 1.45F * s, glass);
+        // 3) Engine nacelle spine & rotor mast housing
+        profileQuad(b, cx, cy, cz, fx, fz, -2.1F * s, 0.85F * s, 0.9F * s, 0.85F * s, 0.6F * s, 1.85F * s, -1.6F * s, 1.80F * s, hullMid);
+        // 4) Narrow tapered tail boom extending aft (-2.2 to -8.0)
+        profileQuad(b, cx, cy, cz, fx, fz, -8.0F * s, 0.35F * s, -2.2F * s, -0.35F * s, -2.2F * s, 0.95F * s, -8.0F * s, 1.05F * s, hullDark);
+        // 5) Swept vertical tail fin
+        profileQuad(b, cx, cy, cz, fx, fz, -8.2F * s, 0.75F * s, -6.5F * s, 0.75F * s, -7.4F * s, 3.25F * s, -9.0F * s, 3.05F * s, hullMid);
+        // 6) Spinning tail rotor blur disc
+        float trSpin = 0.75F + 0.35F * Math.abs(Mth.sin(time * 2.4F));
+        profileQuad(b, cx, cy, cz, fx, fz, (-8.3F - trSpin) * s, (2.2F - trSpin) * s, (-8.3F + trSpin) * s, (2.2F - trSpin) * s,
+                (-8.3F + trSpin) * s, (2.2F + trSpin) * s, (-8.3F - trSpin) * s, (2.2F + trSpin) * s, rotorBlur);
+        // 7) Stub weapon wing & rocket pod mid-fuselage
+        profileQuad(b, cx, cy, cz, fx, fz, -1.1F * s, -1.35F * s, 1.6F * s, -1.35F * s, 1.3F * s, -0.45F * s, -0.8F * s, -0.45F * s, hullMid);
+        // 8) Rotor shaft mast
+        profileQuad(b, cx, cy, cz, fx, fz, -0.45F * s, 1.80F * s, 0.25F * s, 1.80F * s, 0.20F * s, 2.70F * s, -0.40F * s, 2.70F * s, hullDark);
+        // 9) Sweeping main rotor blur disc (wide thin silhouette) + animated dual blade sweep
+        float bladeReach = (4.8F + 3.0F * Math.abs(Mth.cos(time * 1.9F))) * s;
+        profileQuad(b, cx, cy, cz, fx, fz, -7.8F * s, 2.55F * s, 7.6F * s, 2.55F * s, 7.4F * s, 2.95F * s, -7.6F * s, 2.95F * s, rotorBlur);
+        profileQuad(b, cx, cy, cz, fx, fz, -bladeReach, 2.66F * s, bladeReach, 2.66F * s, bladeReach * 0.96F, 2.86F * s, -bladeReach * 0.96F, 2.86F * s, bladeCol);
+        // 10) Blinking red anti-collision strobe atop vertical fin
+        profileQuad(b, cx, cy, cz, fx, fz, -8.55F * s, 3.05F * s, -7.85F * s, 3.05F * s, -7.85F * s, 3.70F * s, -8.55F * s, 3.70F * s, strobe);
+        return 11;
+    }
+
+    private static void profileQuad(BufferBuilder b, float cx, float cy, float cz, float fx, float fz,
+                                    float u0, float v0, float u1, float v1, float u2, float v2, float u3, float v3, int argb) {
+        b.addVertex(cx + fx * u0, cy + v0, cz + fz * u0).setColor(argb);
+        b.addVertex(cx + fx * u1, cy + v1, cz + fz * u1).setColor(argb);
+        b.addVertex(cx + fx * u2, cy + v2, cz + fz * u2).setColor(argb);
+        b.addVertex(cx + fx * u3, cy + v3, cz + fz * u3).setColor(argb);
     }
 
     private static void billboard(BufferBuilder b, float cx, float cy, float cz,
