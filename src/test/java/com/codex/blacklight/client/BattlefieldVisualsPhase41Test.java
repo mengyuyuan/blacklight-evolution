@@ -365,6 +365,8 @@ class BattlefieldVisualsPhase41Test {
     void r6_gunshipSilhouetteAndCrispChassisBlueprintSheetAreValid() throws Exception {
         assertTrue(BattlefieldSkylineRenderer.gunshipQuadCount() >= 11,
                 "Distant patrol gunship must render a detailed multi-quad silhouette, not a single flat rectangle");
+        assertTrue(BattlefieldSkylineRenderer.strikeJetQuadCount() >= 7,
+                "High-altitude strike jet must render a swept-wing multi-quad silhouette");
         try (var in = BattlefieldVisualsPhase41Test.class.getResourceAsStream("/assets/blacklight/textures/gui/chassis_profiles.png")) {
             assertNotNull(in, "chassis_profiles.png must exist in resources");
             var img = javax.imageio.ImageIO.read(in);

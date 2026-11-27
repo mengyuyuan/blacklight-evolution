@@ -137,4 +137,35 @@ class CrowdLodPhase42Test {
         assertTrue(CrowdProxySimulation.isInTier1Band(56.0 * 56.0));
         assertTrue(CrowdProxySimulation.isInTier1Band(90.0 * 90.0));
     }
+
+    @Test
+    void r7_multiEchelonOrderVsChaosGeneratesDistinctTacticalRolesAndEnvelopmentVectors() {
+        var front = new CrowdProxySimulation.FrontSpec(670.0, 64.0, 800.0, 0.0, -1.0, 95, false, 777);
+        var agents = CrowdProxySimulation.buildProxiesForFronts(List.of(front), 240);
+        assertTrue(agents.size() <= 240 && agents.size() >= 180, "Expected rich populated front: " + agents.size());
+
+        long vanguard = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.VANGUARD).count();
+        long pincers = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.PINCER_FLANK).count();
+        long juggernauts = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.JUGGERNAUT).count();
+        long swarmNodes = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.SWARM_NODE).count();
+        long firingLine = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.FIRING_LINE).count();
+        long armor = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.ARMOR_SPEARHEAD).count();
+        long reserves = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.RESERVE_COLUMN).count();
+        long cmdPosts = agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.COMMAND_POST).count();
+
+        assertTrue(vanguard > 20, "Must have surging vanguard wave");
+        assertTrue(pincers >= 10, "Must have intelligent flanking pincers");
+        assertTrue(juggernauts >= 2, "Must have towering heavy Juggernauts");
+        assertTrue(swarmNodes >= 1, "Must have rear intelligent Swarm Nodes");
+        assertTrue(firingLine >= 15, "Must have disciplined front firing-line fireteams");
+        assertTrue(armor >= 2, "Must have hull-down armored spearhead");
+        assertTrue(reserves >= 8, "Must have disciplined rear twin-file reserve columns");
+        assertEquals(1, cmdPosts, "Must anchor a field command post behind the defense");
+
+        // Verify Juggernauts genuinely tower above standard infected and pincers angle inward!
+        assertTrue(agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.JUGGERNAUT)
+                .allMatch(a -> a.heightScale >= 2.0F), "Juggernauts must tower >= 2.0x height");
+        assertTrue(agents.stream().filter(a -> a.role == CrowdProxySimulation.Role.PINCER_FLANK)
+                .allMatch(a -> Math.abs(a.dirX) > 0.4F), "Flanking pincers must curve inward across the wings");
+    }
 }

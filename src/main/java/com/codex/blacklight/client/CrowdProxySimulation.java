@@ -15,9 +15,10 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 /**
- * Tier 1 (56-140 blocks) pure client-side dual-faction marching crowd proxy simulation.
- * Generates up to 4 active battlefield fronts (Infected surge waves vs Regular Army / Blackwatch firing lines
- * + armored box silhouettes) directly from low-frequency TheaterSkylinePayload & HordeVistaPayload summaries.
+ * Tier 1 (56-140 blocks) pure client-side multi-echelon dual-faction battlefield simulation.
+ * Contrasts disciplined modern military order (barricaded firing-line fireteams, hull-down armor spearheads,
+ * twin-file reserve columns, mobile command posts) against emergent swarm chaos & apex intelligence
+ * (surging crescent vanguards, inward-curving flank pincers, towering siege Juggernauts, rear Swarm Nodes).
  * - Zero server TPS cost and zero extra network bandwidth.
  * - Strictly masks < 56 blocks so proxies never overlap real embodied entities.
  * - Stops ticking and clears all state immediately when CROWD_PROXY_ENABLED is false or PRESET == OFF.
@@ -31,6 +32,26 @@ public final class CrowdProxySimulation {
     public static final int MAX_ACTIVE_FRONTS = 4;
 
     public enum Faction { INFECTED, MILITARY, BLACKWATCH }
+
+    /** Tactical battlefield echelon role driving both formation geometry and motion discipline. */
+    public enum Role {
+        /** Chaotic surging infected vanguard crashing against the kill zone. */
+        VANGUARD,
+        /** Agile intelligent flanking packs curving inward around military wings. */
+        PINCER_FLANK,
+        /** Towering heavy Brute / Spine-Beast siege breakers punching down center axis. */
+        JUGGERNAUT,
+        /** Rear intelligent Arbiter / Relay command silhouettes coordinating the tide. */
+        SWARM_NODE,
+        /** Disciplined 1st-echelon military / Blackwatch fireteams holding behind barricades. */
+        FIRING_LINE,
+        /** 2nd-echelon hull-down Main Battle Tanks & IFVs anchoring the avenue. */
+        ARMOR_SPEARHEAD,
+        /** 3rd-echelon disciplined twin-file reinforcement columns marching up from the rear. */
+        RESERVE_COLUMN,
+        /** Stationary tactical field command & radar post behind the lines. */
+        COMMAND_POST
+    }
 
     public record FrontSpec(double x, double y, double z, double dirX, double dirZ,
                             int intensity, boolean blackwatchFront, int seed) {}
@@ -49,6 +70,7 @@ public final class CrowdProxySimulation {
 
     public static final class ProxyAgent {
         public final Faction faction;
+        public final Role role;
         public final boolean armored;
         public final double baseX, baseZ;
         public double baseY;
@@ -61,7 +83,14 @@ public final class CrowdProxySimulation {
 
         public ProxyAgent(Faction faction, boolean armored, double baseX, double baseY, double baseZ,
                           float dirX, float dirZ, float stridePhase, float speed, float heightScale, int seed) {
+            this(faction, defaultRole(faction, armored), armored, baseX, baseY, baseZ,
+                    dirX, dirZ, stridePhase, speed, heightScale, seed);
+        }
+
+        public ProxyAgent(Faction faction, Role role, boolean armored, double baseX, double baseY, double baseZ,
+                          float dirX, float dirZ, float stridePhase, float speed, float heightScale, int seed) {
             this.faction = faction;
+            this.role = role == null ? defaultRole(faction, armored) : role;
             this.armored = armored;
             this.baseX = this.x = baseX;
             this.baseY = this.y = baseY;
@@ -72,6 +101,11 @@ public final class CrowdProxySimulation {
             this.speed = speed;
             this.heightScale = heightScale;
             this.seed = seed;
+        }
+
+        private static Role defaultRole(Faction faction, boolean armored) {
+            if (faction == Faction.INFECTED) return Role.VANGUARD;
+            return armored ? Role.ARMOR_SPEARHEAD : Role.FIRING_LINE;
         }
     }
 
@@ -122,7 +156,7 @@ public final class CrowdProxySimulation {
         if (!isEnabledNow()) {
             clear();
         } else {
-            builtCap = -1; // Force clean rebuild at updated cap
+            builtCap = -1;
         }
     }
 
@@ -199,12 +233,72 @@ public final class CrowdProxySimulation {
             var list = cluster.agents;
             for (int i = 0; i < list.size(); i++) {
                 ProxyAgent a = list.get(i);
-                float cycle = ((t * a.speed) + a.stridePhase) % 28.0F;
-                float offset = cycle - 14.0F;
-                float sway = a.armored ? 0.0F : Mth.sin(t * 0.14F + normalizedPhase(a.seed)) * 0.28F;
-                a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * sway;
-                a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * sway;
-                a.y = a.baseY;
+                float seedAng = normalizedPhase(a.seed);
+                switch (a.role) {
+                    case FIRING_LINE -> {
+                        // Disciplined firing stance behind barricades: crisp subtle recoil brace, zero chaotic drift.
+                        float brace = Mth.sin(t * 0.08F + seedAng) * 0.35F;
+                        a.x = a.baseX + (double) a.dirX * brace;
+                        a.z = a.baseZ + (double) a.dirZ * brace;
+                        a.y = a.baseY;
+                    }
+                    case COMMAND_POST -> {
+                        // Anchored field command post behind the reserve line.
+                        a.x = a.baseX;
+                        a.z = a.baseZ;
+                        a.y = a.baseY;
+                    }
+                    case ARMOR_SPEARHEAD -> {
+                        // Hull-down tactical jockeying along the avenue axis.
+                        float shift = Mth.sin(t * 0.035F + seedAng) * 1.4F;
+                        a.x = a.baseX + (double) a.dirX * shift;
+                        a.z = a.baseZ + (double) a.dirZ * shift;
+                        a.y = a.baseY;
+                    }
+                    case RESERVE_COLUMN -> {
+                        // Rigid twin-file road reinforcements marching steadily forward with zero lateral drift.
+                        float march = ((t * a.speed) + a.stridePhase) % 16.0F;
+                        float offset = march - 8.0F;
+                        a.x = a.baseX + (double) a.dirX * offset;
+                        a.z = a.baseZ + (double) a.dirZ * offset;
+                        a.y = a.baseY;
+                    }
+                    case SWARM_NODE -> {
+                        // Hovering synaptic command Arbiter/Relay pulsing behind the horde.
+                        float hover = 0.55F + Mth.sin(t * 0.09F + seedAng) * 0.32F;
+                        float drift = Mth.cos(t * 0.04F + seedAng) * 0.85F;
+                        a.x = a.baseX - (double) a.dirZ * drift;
+                        a.z = a.baseZ + (double) a.dirX * drift;
+                        a.y = a.baseY + hover;
+                    }
+                    case JUGGERNAUT -> {
+                        // Inexorable heavy siege-breaker advance straight down the breaching wedge.
+                        float advance = ((t * a.speed) + a.stridePhase) % 18.0F;
+                        float offset = advance - 9.0F;
+                        float sway = Mth.sin(t * 0.09F + seedAng) * 0.14F;
+                        a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * sway;
+                        a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * sway;
+                        a.y = a.baseY;
+                    }
+                    case PINCER_FLANK -> {
+                        // Agile intelligent flanking packs sweeping diagonally inward around the wings.
+                        float surge = ((t * a.speed) + a.stridePhase) % 24.0F;
+                        float offset = surge - 12.0F;
+                        float weave = Mth.sin(t * 0.24F + seedAng) * 0.72F;
+                        a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * weave;
+                        a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * weave;
+                        a.y = a.baseY;
+                    }
+                    default -> {
+                        // Chaotic surging vanguard crashing erratically into the kill zone.
+                        float cycle = ((t * a.speed) + a.stridePhase) % 24.0F;
+                        float offset = cycle - 12.0F;
+                        float chaosSway = Mth.sin(t * 0.22F + seedAng) * 0.65F + Mth.cos(t * 0.37F + seedAng * 2.0F) * 0.25F;
+                        a.x = a.baseX + (double) a.dirX * offset - (double) a.dirZ * chaosSway;
+                        a.z = a.baseZ + (double) a.dirZ * offset + (double) a.dirX * chaosSway;
+                        a.y = a.baseY;
+                    }
+                }
                 updated++;
             }
         }
@@ -241,8 +335,8 @@ public final class CrowdProxySimulation {
             }
             if (!cluster.agents.isEmpty()) {
                 var tight = new net.minecraft.world.phys.AABB(
-                        minX - 18.0, minY - 2.0, minZ - 18.0,
-                        maxX + 18.0, maxY + 4.0, maxZ + 18.0);
+                        minX - 24.0, minY - 2.0, minZ - 24.0,
+                        maxX + 24.0, maxY + 8.0, maxZ + 24.0);
                 CLUSTERS.add(new FrontCluster(cluster.spec, tight, cluster.agents));
             }
         }
@@ -278,7 +372,10 @@ public final class CrowdProxySimulation {
         return fronts;
     }
 
-    /** Pure deterministic dual-faction front-clustered proxy generator (100% offline unit-testable, exact cap compliance). */
+    /**
+     * Pure deterministic multi-echelon Order-vs-Chaos proxy generator (100% offline unit-testable, exact cap compliance).
+     * Shapes each battlefield front into distinct tactical echelons rather than a uniform amorphous crowd blob.
+     */
     public static List<FrontCluster> buildClustersForFronts(List<FrontSpec> fronts, int cap) {
         var clusters = new ArrayList<FrontCluster>();
         if (fronts == null || fronts.isEmpty() || cap <= 0) return clusters;
@@ -291,7 +388,7 @@ public final class CrowdProxySimulation {
             int remaining = cap - totalPlaced;
             int count = Math.min(remaining, Math.max(6, perFrontBudget * front.intensity() / 100));
             var list = new ArrayList<ProxyAgent>(count);
-            int infectedCount = Math.max(1, (count * 65) / 100);
+            int infectedCount = Math.max(1, (count * 62) / 100);
             int humanCount = Math.max(0, count - infectedCount);
             float dirX = (float) front.dirX();
             float dirZ = (float) front.dirZ();
@@ -301,16 +398,73 @@ public final class CrowdProxySimulation {
             double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
             double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
 
+            // --- INFECTED HORDE: 4-Echelon Chaotic Surge + Intelligent Envelopment ---
+            int nodeCount = infectedCount >= 12 ? Math.min(4, Math.max(1, infectedCount / 28)) : 0;
+            int juggCount = infectedCount >= 8 ? Math.min(8, Math.max(1, infectedCount / 16)) : 0;
+            int pincerCount = infectedCount >= 6 ? Math.max(2, (infectedCount - nodeCount - juggCount) * 28 / 100) : 0;
+            int vanguardCount = Math.max(0, infectedCount - nodeCount - juggCount - pincerCount);
+
             for (int i = 0; i < infectedCount && totalPlaced < cap; i++) {
                 int h = mix(front.seed() ^ (i * 0x9E3779B9));
-                double lateral = (((h & 255) / 255.0) - 0.5) * 44.0;
-                double depth = 12.0 + (((h >>> 8) & 255) / 255.0) * 52.0;
+                double u0 = (h & 255) / 255.0;
+                double u1 = ((h >>> 8) & 255) / 255.0;
+                float phase = ((h >>> 16) & 255) / 255.0F * 24.0F;
+                Role role;
+                double depth, lateral;
+                float moveDirX = dirX, moveDirZ = dirZ;
+                float speed, scale;
+
+                if (i < juggCount) {
+                    // Heavy siege-breaker Juggernaut wedge striding straight down the central breach!
+                    role = Role.JUGGERNAUT;
+                    double lane = juggCount == 1 ? 0.0 : ((double) i / (juggCount - 1) - 0.5) * 20.0;
+                    lateral = lane + (u0 - 0.5) * 3.5;
+                    depth = 14.0 + u1 * 14.0;
+                    speed = 0.095F;
+                    scale = 2.05F + (((h >>> 24) & 15) / 15.0F) * 0.45F;
+                } else if (i < juggCount + nodeCount) {
+                    // Rear intelligent Hive-Command Arbiters / Spore Relays overseeing the offensive.
+                    role = Role.SWARM_NODE;
+                    int ni = i - juggCount;
+                    double spread = nodeCount == 1 ? 0.0 : ((double) ni / (nodeCount - 1) - 0.5) * 28.0;
+                    lateral = spread + (u0 - 0.5) * 3.0;
+                    depth = 38.0 + u1 * 12.0;
+                    speed = 0.03F;
+                    scale = 1.65F;
+                } else if (i < juggCount + nodeCount + pincerCount) {
+                    // Intelligent left & right flanking pincer packs curving 38 degrees inward around the human wings!
+                    role = Role.PINCER_FLANK;
+                    int pi = i - juggCount - nodeCount;
+                    double wingSign = (pi & 1) == 0 ? 1.0 : -1.0;
+                    lateral = wingSign * (23.0 + u0 * 14.0);
+                    depth = -4.0 + u1 * 24.0; // Flanks push past front line to threaten rear!
+                    // Rotate attack heading inward toward the military flank/rear
+                    float cosA = 0.788F;
+                    float sinA = (float) (-wingSign * 0.616F);
+                    moveDirX = dirX * cosA + perpX * sinA;
+                    moveDirZ = dirZ * cosA + perpZ * sinA;
+                    float mLen = Math.max(0.001F, Mth.sqrt(moveDirX * moveDirX + moveDirZ * moveDirZ));
+                    moveDirX /= mLen;
+                    moveDirZ /= mLen;
+                    speed = 0.26F + (((h >>> 24) & 7) / 7.0F) * 0.06F;
+                    scale = 0.90F + (((h >>> 24) & 15) / 15.0F) * 0.16F;
+                } else {
+                    // Chaotic surging vanguard shaped as a crescent wave with jagged density lobes!
+                    role = Role.VANGUARD;
+                    double normLat = (u0 - 0.5) * 2.0; // [-1, 1]
+                    lateral = normLat * 24.0;
+                    // Crescent curve: outer shoulders surge slightly forward, multi-wave depth bands create pulsing surges
+                    int waveBand = (i - juggCount - nodeCount - pincerCount) % 3;
+                    double crescentPull = (1.0 - normLat * normLat) * 5.0;
+                    depth = 5.5 + waveBand * 9.5 + crescentPull + (u1 - 0.5) * 6.5;
+                    speed = 0.21F + (waveBand == 0 ? 0.05F : 0.0F) + (((h >>> 24) & 7) / 7.0F) * 0.04F;
+                    scale = 0.86F + (((h >>> 24) & 15) / 15.0F) * 0.26F;
+                }
+
                 double px = front.x() - (double) dirX * depth + (double) perpX * lateral;
                 double pz = front.z() - (double) dirZ * depth + (double) perpZ * lateral;
-                float phase = ((h >>> 16) & 255) / 255.0F * 28.0F;
-                float scale = 0.88F + (((h >>> 24) & 15) / 15.0F) * 0.24F;
-                list.add(new ProxyAgent(Faction.INFECTED, false, px, front.y(), pz,
-                        dirX, dirZ, phase, 0.19F, scale, h));
+                list.add(new ProxyAgent(Faction.INFECTED, role, false, px, front.y(), pz,
+                        moveDirX, moveDirZ, phase, speed, scale, h));
                 if (px < minX) minX = px;
                 if (px > maxX) maxX = px;
                 if (pz < minZ) minZ = pz;
@@ -318,18 +472,65 @@ public final class CrowdProxySimulation {
                 totalPlaced++;
             }
 
+            // --- HUMAN DEFENSE: 4-Echelon Disciplined Modern Military Order ---
             Faction defenderFaction = front.blackwatchFront() ? Faction.BLACKWATCH : Faction.MILITARY;
-            int armoredSlots = humanCount >= 10 ? Math.min(3, humanCount / 14) : 0;
+            int armoredSlots = humanCount >= 8 ? Math.min(5, Math.max(2, humanCount / 12)) : (humanCount >= 4 ? 1 : 0);
+            int cmdSlots = humanCount >= 10 ? 1 : 0;
+            int infantryBudget = Math.max(0, humanCount - armoredSlots - cmdSlots);
+            int firingLineSlots = (infantryBudget * 62 + 99) / 100;
+            int reserveSlots = Math.max(0, infantryBudget - firingLineSlots);
+
             for (int i = 0; i < humanCount && totalPlaced < cap; i++) {
                 int h = mix(front.seed() ^ ((i + 512) * 0x85EBCA6B));
-                boolean armored = i < armoredSlots;
-                double rank = (i % 3) * 4.5 + (armored ? 8.0 : 0.0);
-                double lateral = (((h & 255) / 255.0) - 0.5) * 34.0;
-                double px = front.x() + (double) dirX * (8.0 + rank) + (double) perpX * lateral;
-                double pz = front.z() + (double) dirZ * (8.0 + rank) + (double) perpZ * lateral;
-                float phase = ((h >>> 16) & 255) / 255.0F * 28.0F;
-                float speed = armored ? 0.04F : (defenderFaction == Faction.BLACKWATCH ? 0.10F : 0.08F);
-                list.add(new ProxyAgent(defenderFaction, armored, px, front.y(), pz,
+                double u0 = (h & 255) / 255.0;
+                float phase = ((h >>> 16) & 255) / 255.0F * 16.0F;
+                Role role;
+                boolean armored = false;
+                double depth, lateral;
+                float speed;
+
+                if (i < armoredSlots) {
+                    // 2nd Echelon: Hull-down Main Battle Tanks & IFVs evenly spaced across the defensive line.
+                    role = Role.ARMOR_SPEARHEAD;
+                    armored = true;
+                    lateral = armoredSlots == 1 ? 0.0 : ((double) i / (armoredSlots - 1) - 0.5) * 28.0;
+                    depth = 17.5 + (i % 2) * 4.5;
+                    speed = 0.018F;
+                } else if (i < armoredSlots + cmdSlots) {
+                    // Rear Mobile Command & Tactical Radar Post.
+                    role = Role.COMMAND_POST;
+                    lateral = 0.0;
+                    depth = 34.0;
+                    speed = 0.0F;
+                } else if (i < armoredSlots + cmdSlots + firingLineSlots) {
+                    // 1st Echelon: Crisp disciplined fireteams behind concrete barricades (with deliberate kill-zone gaps).
+                    role = Role.FIRING_LINE;
+                    int fi = i - armoredSlots - cmdSlots;
+                    int fireteams = 4;
+                    int team = fi % fireteams;
+                    int slotInTeam = fi / fireteams;
+                    double teamCenter = (team - (fireteams - 1) * 0.5) * 9.5;
+                    int rank = slotInTeam % 2;
+                    int col = slotInTeam / 2;
+                    lateral = teamCenter + ((col % 4) - 1.5) * 1.35 + (u0 - 0.5) * 0.25;
+                    depth = 7.5 + rank * 2.4 + (front.blackwatchFront() ? Math.abs(teamCenter) * 0.14 : 0.0);
+                    speed = 0.012F;
+                } else {
+                    // 3rd Echelon: Disciplined twin-file road reserve columns marching cleanly up from the rear.
+                    role = Role.RESERVE_COLUMN;
+                    int ri = i - armoredSlots - cmdSlots - firingLineSlots;
+                    int file = ri % 4;
+                    int step = ri / 4;
+                    double columnSide = file < 2 ? -7.5 : 7.5;
+                    double subFile = (file % 2 == 0 ? -1.1 : 1.1);
+                    lateral = columnSide + subFile;
+                    depth = 27.0 + (step % 8) * 2.2;
+                    speed = defenderFaction == Faction.BLACKWATCH ? 0.09F : 0.075F;
+                }
+
+                double px = front.x() + (double) dirX * depth + (double) perpX * lateral;
+                double pz = front.z() + (double) dirZ * depth + (double) perpZ * lateral;
+                list.add(new ProxyAgent(defenderFaction, role, armored, px, front.y(), pz,
                         -dirX, -dirZ, phase, speed, 1.0F, h));
                 if (px < minX) minX = px;
                 if (px > maxX) maxX = px;
@@ -337,10 +538,11 @@ public final class CrowdProxySimulation {
                 if (pz > maxZ) maxZ = pz;
                 totalPlaced++;
             }
+
             if (!list.isEmpty()) {
                 var bounds = new net.minecraft.world.phys.AABB(
-                        minX - 18.0, front.y() - 2.0, minZ - 18.0,
-                        maxX + 18.0, front.y() + 4.0, maxZ + 18.0);
+                        minX - 24.0, front.y() - 2.0, minZ - 24.0,
+                        maxX + 24.0, front.y() + 8.0, maxZ + 24.0);
                 clusters.add(new FrontCluster(front, bounds, list));
             }
         }

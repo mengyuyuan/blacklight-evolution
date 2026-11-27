@@ -106,48 +106,71 @@ public final class DistantHordeBillboardRenderer {
                 int ribbons = Math.clamp(8 + front.intensity() / 8, 8, 22);
                 float seedPhase = ((front.seed() & 0xFFFF) / 65536.0F) * Mth.TWO_PI;
 
-                // Multi-rank surging infected tide ribbons (vanguard wall + deep main wave + trailing rear surge)
+                // Multi-echelon surging infected tide (crescent vanguard + intelligent left/right flanking arms + tall Juggernaut/Node peaks)
                 for (int r = 0; r < ribbons; r++) {
-                    int rank = r % 3;
-                    double slide = ((time * (0.16 + rank * 0.02)) + r * 6.2) % 86.0;
-                    double lateral = Mth.sin(r * 1.73F + seedPhase) * (18.0 + rank * 10.0);
-                    double wx = front.x() - dirX * (8.0 + slide + rank * 14.0) + perpX * lateral;
-                    double wz = front.z() - dirZ * (8.0 + slide + rank * 14.0) + perpZ * lateral;
+                    int rank = r % 4;
+                    double slide = ((time * (0.15 + (rank == 1 ? 0.08 : rank * 0.02))) + r * 6.0) % 82.0;
+                    double lateral;
+                    double depth;
+                    float halfW;
+                    float h;
+                    if (rank == 1) {
+                        // Flanking pincer tendrils sweeping wide around left & right wings
+                        double wing = (r & 2) == 0 ? 1.0 : -1.0;
+                        lateral = wing * (26.0 + (r % 5) * 3.8);
+                        depth = 4.0 + slide * 0.65;
+                        halfW = 4.2F;
+                        h = 2.0F + 0.35F * Mth.sin(time * 0.30F + r);
+                    } else if (rank == 3) {
+                        // Towering Juggernaut / Swarm Node silhouette peaks rising cleanly out of the central wave
+                        lateral = Mth.sin(r * 2.1F + seedPhase) * 14.0;
+                        depth = 16.0 + (slide * 0.55);
+                        halfW = 2.6F;
+                        h = 4.2F + 0.55F * Mth.sin(time * 0.18F + r);
+                    } else {
+                        lateral = Mth.sin(r * 1.73F + seedPhase) * (16.0 + rank * 8.0);
+                        depth = 8.0 + slide + rank * 12.0;
+                        halfW = 6.5F + (r % 4) * 2.2F;
+                        h = 2.15F + 0.42F * Mth.sin(time * 0.27F + r);
+                    }
+                    double wx = front.x() - dirX * depth + perpX * lateral;
+                    double wz = front.z() - dirZ * depth + perpZ * lateral;
                     double wy = front.y() + 0.15;
                     var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
-                    float halfW = (6.8F + (r % 4) * 2.4F) * pt.scale();
-                    float h = (2.1F + 0.42F * Mth.sin(time * 0.27F + r)) * pt.scale();
-                    if (!BattlefieldSkylineRenderer.clearsNearPlane(pt.rx(), pt.ry() + h * 0.5F, pt.rz(), look.x, look.y, look.z, h * 0.5F)) continue;
-                    int a = (int) (alpha * (rank == 0 ? 215.0F : rank == 1 ? 190.0F : 165.0F));
-                    int rr = rank == 0 ? 68 : 50;
-                    int gg = rank == 0 ? 20 : 18;
-                    int bb = rank == 0 ? 22 : 20;
-                    emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, halfW, h, rr, gg, bb, a);
+                    float scaledW = halfW * pt.scale();
+                    float scaledH = h * pt.scale();
+                    if (!BattlefieldSkylineRenderer.clearsNearPlane(pt.rx(), pt.ry() + scaledH * 0.5F, pt.rz(), look.x, look.y, look.z, scaledH * 0.5F)) continue;
+                    int a = (int) (alpha * (rank == 3 ? 225.0F : rank == 0 ? 210.0F : rank == 1 ? 185.0F : 165.0F));
+                    int rr = rank == 3 ? 95 : rank == 1 ? 78 : rank == 0 ? 68 : 50;
+                    int gg = rank == 3 ? 18 : rank == 1 ? 16 : 19;
+                    int bb = rank == 3 ? 34 : rank == 1 ? 30 : 21;
+                    emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, scaledW, scaledH, rr, gg, bb, a);
                     emitted++;
                 }
 
-                // Opposing military/Blackwatch defense line ribbon + active heavy muzzle flicker
+                // Rigid disciplined military / Blackwatch defense blocks + armored anchors + synchronized volley flashes
                 int defCount = front.intensity() >= 75 ? 6 : 4;
                 for (int r = 0; r < defCount; r++) {
-                    double lateral = (r - (defCount - 1) * 0.5) * 10.0;
-                    double wx = front.x() + dirX * 14.0 + perpX * lateral;
-                    double wz = front.z() + dirZ * 14.0 + perpZ * lateral;
+                    double lateral = (r - (defCount - 1) * 0.5) * 9.5;
+                    boolean tankAnchor = (r == 1 || r == defCount - 2);
+                    double wx = front.x() + dirX * (tankAnchor ? 19.0 : 12.0) + perpX * lateral;
+                    double wz = front.z() + dirZ * (tankAnchor ? 19.0 : 12.0) + perpZ * lateral;
                     double wy = front.y() + 0.15;
                     var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
-                    float lineH = 2.1F * pt.scale();
+                    float lineH = (tankAnchor ? 2.85F : 2.1F) * pt.scale();
                     if (!BattlefieldSkylineRenderer.clearsNearPlane(pt.rx(), pt.ry() + lineH * 0.5F, pt.rz(), look.x, look.y, look.z, lineH * 0.5F)) continue;
-                    int a = (int) (alpha * 200.0F);
+                    int a = (int) (alpha * 210.0F);
                     if (front.blackwatchFront()) {
-                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 5.0F * pt.scale(), lineH, 30, 34, 42, a);
+                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, (tankAnchor ? 4.2F : 5.0F) * pt.scale(), lineH, 28, 32, 40, a);
                     } else {
-                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, 5.0F * pt.scale(), lineH, 72, 86, 66, a);
+                        emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, (tankAnchor ? 4.2F : 5.0F) * pt.scale(), lineH, 74, 88, 66, a);
                     }
-                    if ((((int) (time * 0.65F) + r * 5) & 5) == 0) {
-                        var pf = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx - dirX * 1.4, wy + 1.15, wz - dirZ * 1.4, cam.x, cam.y, cam.z, worldDepthFar);
-                        float flashH = 1.45F * pf.scale();
+                    if ((((int) (time * 0.70F) + r * 3) & 5) == 0) {
+                        var pf = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx - dirX * 1.8, wy + (tankAnchor ? 1.8 : 1.15), wz - dirZ * 1.8, cam.x, cam.y, cam.z, worldDepthFar);
+                        float flashH = (tankAnchor ? 2.1F : 1.4F) * pf.scale();
                         if (BattlefieldSkylineRenderer.clearsNearPlane(pf.rx(), pf.ry() + flashH * 0.5F, pf.rz(), look.x, look.y, look.z, flashH * 0.5F)) {
                             emitQuad(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ,
-                                    1.45F * pf.scale(), flashH, 255, 212, 108, (int) (alpha * 235.0F));
+                                    (tankAnchor ? 2.2F : 1.4F) * pf.scale(), flashH, 255, tankAnchor ? 182 : 220, tankAnchor ? 72 : 112, (int) (alpha * 240.0F));
                         }
                     }
                     emitted++;

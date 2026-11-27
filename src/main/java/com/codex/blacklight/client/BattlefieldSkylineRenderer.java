@@ -73,6 +73,9 @@ public final class BattlefieldSkylineRenderer {
     /** Number of geometric quads composing each distant patrol gunship silhouette (fuselage, canopy, engine spine, boom, fin, tail rotor, wings, mast, spinning rotor disc + blades, strobe). */
     public static int gunshipQuadCount() { return 11; }
 
+    /** Number of geometric quads composing each high-altitude supersonic strike jet silhouette (fuselage, canopy, swept wings, twin stabilizers, afterburner). */
+    public static int strikeJetQuadCount() { return 7; }
+
     /**
      * Near-plane safety guard under GL_DEPTH_CLAMP: rejects any billboard/ribbon vertex whose vertical half-extent
      * could cross behind the near clip plane at steep camera pitch (which would otherwise near-clamp to NDC z = -1.0).
@@ -165,21 +168,61 @@ public final class BattlefieldSkylineRenderer {
                 if (drawSmoke && (spot.kind() == TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE
                         || spot.kind() == TheaterSkylinePayload.HOTSPOT_RED_SPORE)) {
                     boolean red = spot.kind() == TheaterSkylinePayload.HOTSPOT_RED_SPORE;
-                    for (int p = 0; p < 5; p++) {
-                        float cycle = ((time * 0.008F) + p * 0.2F + i * 0.13F) % 1.0F;
-                        double py = spot.y() + cycle * 96.0;
-                        double driftX = spot.x() + cycle * 18.0 + Mth.sin(time * 0.02F + p + i) * 4.5;
-                        double driftZ = spot.z() + cycle * 10.0;
-                        var pt = projectIntoWorldDepth(driftX, py, driftZ, cam.x, cam.y, cam.z, worldDepthFar);
-                        float halfW = (7.5F + cycle * 18.0F) * intensity * pt.scale();
-                        float halfH = (6.0F + cycle * 14.0F) * intensity * pt.scale();
-                        if (!clearsNearPlane(pt.rx(), pt.ry(), pt.rz(), look.x, look.y, look.z, halfH)) continue;
-                        float a = (1.0F - cycle) * (0.28F + 0.18F * intensity);
-                        int col = red
-                                ? argb(a, 0.56F, 0.10F, 0.13F)
-                                : argb(a, 0.13F + cycle * 0.12F, 0.13F + cycle * 0.12F, 0.15F + cycle * 0.12F);
-                        billboard(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, halfW, halfH, col);
+                    // Base fire-lit / crimson bio-spore crater glow anchoring the plume to the burning street
+                    var pBase = projectIntoWorldDepth(spot.x(), spot.y() + 6.0, spot.z(), cam.x, cam.y, cam.z, worldDepthFar);
+                    float glowW = (10.5F + 2.5F * Mth.sin(time * 0.17F + i)) * intensity * pBase.scale();
+                    float glowH = 6.5F * intensity * pBase.scale();
+                    if (clearsNearPlane(pBase.rx(), pBase.ry(), pBase.rz(), look.x, look.y, look.z, glowH)) {
+                        int baseCol = red ? argb(0.42F * intensity, 0.85F, 0.14F, 0.22F)
+                                : argb(0.40F * intensity, 1.0F, 0.42F, 0.12F);
+                        diamond(buf, pBase.rx(), pBase.ry(), pBase.rz(), rightX, rightZ, glowW, glowH, baseCol);
                         emitted++;
+                    }
+                    // Organic tapered multi-puff billowing column (diamond puffs + soft offset lobes, never blocky rectangles)
+                    for (int p = 0; p < 7; p++) {
+                        float cycle = ((time * 0.0075F) + p * (1.0F / 7.0F) + i * 0.13F) % 1.0F;
+                        double py = spot.y() + 4.0 + cycle * 102.0;
+                        double windX = cycle * cycle * 26.0 + Mth.sin(time * 0.022F + p * 1.4F + i) * (3.5 + cycle * 4.5);
+                        double windZ = cycle * 12.0 + Mth.cos(time * 0.019F + p + i) * 3.0;
+                        var pt = projectIntoWorldDepth(spot.x() + windX, py, spot.z() + windZ, cam.x, cam.y, cam.z, worldDepthFar);
+                        float puffW = (6.5F + cycle * 16.5F) * intensity * pt.scale();
+                        float puffH = (4.8F + cycle * 11.0F) * intensity * pt.scale();
+                        if (!clearsNearPlane(pt.rx(), pt.ry(), pt.rz(), look.x, look.y, look.z, puffH * 1.3F)) continue;
+                        float fade = Mth.sin(cycle * Mth.PI) * (1.0F - cycle * 0.35F);
+                        float coreAlpha = fade * (0.26F + 0.16F * intensity);
+                        float haloAlpha = coreAlpha * 0.52F;
+                        float soot = 0.10F + cycle * 0.14F;
+                        int coreCol = red
+                                ? argb(coreAlpha, 0.62F - cycle * 0.18F, 0.09F, 0.14F)
+                                : argb(coreAlpha, soot + (1.0F - cycle) * 0.08F, soot, soot + 0.02F);
+                        int haloCol = red
+                                ? argb(haloAlpha, 0.45F, 0.08F, 0.12F)
+                                : argb(haloAlpha, soot + 0.08F, soot + 0.08F, soot + 0.10F);
+                        // Outer soft billowing diamond + shifted twin side lobes for natural silhouette breakup
+                        diamond(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, puffW * 1.25F, puffH * 1.15F, haloCol);
+                        diamond(buf, pt.rx() + rightX * puffW * 0.36F, pt.ry() + puffH * 0.22F, pt.rz() + rightZ * puffW * 0.36F,
+                                rightX, rightZ, puffW * 0.78F, puffH * 0.72F, coreCol);
+                        diamond(buf, pt.rx() - rightX * puffW * 0.32F, pt.ry() - puffH * 0.15F, pt.rz() - rightZ * puffW * 0.32F,
+                                rightX, rightZ, puffW * 0.72F, puffH * 0.68F, coreCol);
+                        emitted += 3;
+                    }
+                    // Parachute illumination flare drifting slowly over high-intensity battle zones!
+                    if (drawTracers && !red && intensity >= 0.72F) {
+                        float fCycle = ((time * 0.0045F) + i * 0.41F) % 1.0F;
+                        double fy = spot.y() + 112.0 - fCycle * 52.0;
+                        double fx = spot.x() - 18.0 + Mth.sin(time * 0.015F + i) * 6.0;
+                        double fz = spot.z() + 12.0;
+                        var pf = projectIntoWorldDepth(fx, fy, fz, cam.x, cam.y, cam.z, worldDepthFar);
+                        float haloR = (6.8F + 1.4F * Mth.sin(time * 0.35F + i)) * pf.scale();
+                        if (clearsNearPlane(pf.rx(), pf.ry(), pf.rz(), look.x, look.y, look.z, haloR + 3.0F * pf.scale())) {
+                            float fFade = Math.min(1.0F, Math.min(fCycle * 8.0F, (1.0F - fCycle) * 6.0F));
+                            // Soft warm illumination halo + bright incandescent white-amber flare core + tiny canopy above
+                            diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, haloR, haloR, argb(0.28F * fFade, 1.0F, 0.88F, 0.56F));
+                            diamond(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, haloR * 0.28F, haloR * 0.28F, argb(0.96F * fFade, 1.0F, 0.98F, 0.88F));
+                            billboard(buf, pf.rx(), pf.ry() + 2.8F * pf.scale(), pf.rz(), rightX, rightZ,
+                                    1.6F * pf.scale(), 0.7F * pf.scale(), argb(0.75F * fFade, 0.82F, 0.84F, 0.86F));
+                            emitted += 3;
+                        }
                     }
                 }
 
@@ -270,6 +313,52 @@ public final class BattlefieldSkylineRenderer {
                             emitted++;
                         }
                     }
+
+                    // High-altitude supersonic fighter jet strike pass (+120m airspace echelon above low-altitude gunships!)
+                    if (intensity >= 0.78F) {
+                        float jCycle = ((time * 0.011F) + i * 0.53F) % 1.0F;
+                        if (jCycle < 0.72F) {
+                            float u = jCycle / 0.72F;
+                            float jetSign = (i & 1) == 0 ? 1.0F : -1.0F;
+                            float jfx = rightX * jetSign, jfz = rightZ * jetSign;
+                            double span = (u - 0.5) * 320.0;
+                            double jx = spot.x() + jfx * span;
+                            double jz = spot.z() + jfz * span;
+                            double jy = spot.y() + 118.0 + Math.abs(u - 0.5) * 16.0;
+                            var pj = projectIntoWorldDepth(jx, jy, jz, cam.x, cam.y, cam.z, worldDepthFar);
+                            float jScale = 1.05F * pj.scale();
+                            if (clearsNearPlane(pj.rx(), pj.ry(), pj.rz(), look.x, look.y, look.z, 3.2F * jScale)) {
+                                emitted += emitStrikeJetSilhouette(buf, pj.rx(), pj.ry(), pj.rz(), jfx, jfz, jScale);
+                                // Twin crisp white condensation contrails trailing 42m aft of wingtips
+                                var pTail = projectIntoWorldDepth(jx - jfx * 44.0, jy + 1.2, jz - jfz * 44.0,
+                                        cam.x, cam.y, cam.z, worldDepthFar);
+                                if (clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.0F)) {
+                                    ribbon(buf, pj.rx() - jfx * 5.2F * jScale, pj.ry() + 0.3F * jScale, pj.rz() - jfz * 5.2F * jScale,
+                                            pTail.rx(), pTail.ry() + 0.4F * pTail.scale(), pTail.rz(),
+                                            0.42F * jScale, 1.35F * pTail.scale(), argb(0.32F, 0.94F, 0.96F, 1.0F));
+                                    emitted++;
+                                }
+                                // Mid-pass precision air-to-ground missile dive streak!
+                                if (u > 0.38F && u < 0.54F) {
+                                    float mFrac = (u - 0.38F) / 0.16F;
+                                    double mx0 = Mth.lerp(Math.max(0.0F, mFrac - 0.25F), jx, spot.x());
+                                    double my0 = Mth.lerp(Math.max(0.0F, mFrac - 0.25F), jy - 1.5, spot.y() + 4.0);
+                                    double mz0 = Mth.lerp(Math.max(0.0F, mFrac - 0.25F), jz, spot.z());
+                                    double mx1 = Mth.lerp(mFrac, jx, spot.x());
+                                    double my1 = Mth.lerp(mFrac, jy - 1.5, spot.y() + 4.0);
+                                    double mz1 = Mth.lerp(mFrac, jz, spot.z());
+                                    var pm0 = projectIntoWorldDepth(mx0, my0, mz0, cam.x, cam.y, cam.z, worldDepthFar);
+                                    var pm1 = projectIntoWorldDepth(mx1, my1, mz1, cam.x, cam.y, cam.z, worldDepthFar);
+                                    if (clearsNearPlane(pm0.rx(), pm0.ry(), pm0.rz(), look.x, look.y, look.z, 1.0F)
+                                            && clearsNearPlane(pm1.rx(), pm1.ry(), pm1.rz(), look.x, look.y, look.z, 1.0F)) {
+                                        ribbon(buf, pm0.rx(), pm0.ry(), pm0.rz(), pm1.rx(), pm1.ry(), pm1.rz(),
+                                                0.9F * pm0.scale(), 0.9F * pm1.scale(), argb(0.95F, 1.0F, 0.82F, 0.38F));
+                                        emitted++;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -328,6 +417,40 @@ public final class BattlefieldSkylineRenderer {
         // 10) Blinking red anti-collision strobe atop vertical fin
         profileQuad(b, cx, cy, cz, fx, fz, -8.55F * s, 3.05F * s, -7.85F * s, 3.05F * s, -7.85F * s, 3.70F * s, -8.55F * s, 3.70F * s, strobe);
         return 11;
+    }
+
+    /** Emit a sleek 7-quad high-altitude swept-wing supersonic strike jet silhouette with blazing afterburner. */
+    private static int emitStrikeJetSilhouette(BufferBuilder b, float cx, float cy, float cz,
+                                               float fx, float fz, float s) {
+        int airframeDark = argb(0.96F, 0.14F, 0.16F, 0.20F);
+        int airframeLight = argb(0.95F, 0.24F, 0.28F, 0.34F);
+        int canopy = argb(0.94F, 0.56F, 0.78F, 0.92F);
+        int burnerOuter = argb(0.86F, 1.0F, 0.48F, 0.16F);
+        int burnerCore = argb(0.98F, 1.0F, 0.92F, 0.70F);
+
+        // 1) Pointed needle nose & forward fuselage
+        profileQuad(b, cx, cy, cz, fx, fz, 1.5F * s, -0.45F * s, 6.8F * s, -0.08F * s, 6.8F * s, 0.16F * s, 1.5F * s, 0.55F * s, airframeDark);
+        // 2) Main central fuselage body
+        profileQuad(b, cx, cy, cz, fx, fz, -5.2F * s, -0.58F * s, 1.8F * s, -0.48F * s, 1.8F * s, 0.62F * s, -5.0F * s, 0.66F * s, airframeLight);
+        // 3) Bubble fighter cockpit canopy
+        profileQuad(b, cx, cy, cz, fx, fz, 1.0F * s, 0.50F * s, 3.8F * s, 0.25F * s, 2.8F * s, 1.08F * s, 1.3F * s, 1.10F * s, canopy);
+        // 4) Swept delta wing silhouette (angled slight bank so wings read unmistakably from below)
+        profileQuad(b, cx, cy, cz, fx, fz, -3.6F * s, -1.55F * s, 1.2F * s, -0.42F * s, 0.6F * s, 0.05F * s, -4.0F * s, -0.45F * s, airframeDark);
+        // 5) Canted twin vertical tail fin
+        profileQuad(b, cx, cy, cz, fx, fz, -5.2F * s, 0.55F * s, -3.1F * s, 0.55F * s, -4.3F * s, 2.35F * s, -5.8F * s, 2.15F * s, airframeDark);
+        // 6) Outer orange afterburner exhaust cone
+        profileQuad(b, cx, cy, cz, fx, fz, -8.4F * s, -0.10F * s, -5.1F * s, -0.44F * s, -5.1F * s, 0.44F * s, -8.4F * s, 0.10F * s, burnerOuter);
+        // 7) Bright white-gold afterburner core
+        profileQuad(b, cx, cy, cz, fx, fz, -6.9F * s, -0.05F * s, -5.1F * s, -0.22F * s, -5.1F * s, 0.22F * s, -6.9F * s, 0.05F * s, burnerCore);
+        return 7;
+    }
+
+    private static void diamond(BufferBuilder b, float cx, float cy, float cz,
+                                float rx, float rz, float hw, float hh, int argb) {
+        b.addVertex(cx, cy - hh, cz).setColor(argb);
+        b.addVertex(cx + rx * hw, cy, cz + rz * hw).setColor(argb);
+        b.addVertex(cx, cy + hh, cz).setColor(argb);
+        b.addVertex(cx - rx * hw, cy, cz - rz * hw).setColor(argb);
     }
 
     private static void profileQuad(BufferBuilder b, float cx, float cy, float cz, float fx, float fz,
