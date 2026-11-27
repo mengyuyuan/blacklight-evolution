@@ -247,12 +247,16 @@ final class TacticalHudLayoutTest {
                 com.codex.blacklight.network.FormationBook.Station.FIELD, 60, 100, 20, 3, java.util.UUID.randomUUID()));
         var lost = FormationCanvas.vehicleStatusBadge(new com.codex.blacklight.network.FormationBook.Hull(
                 4, com.codex.blacklight.network.FormationBook.Type.AA,
+                com.codex.blacklight.network.FormationBook.Station.LOST, -1, -1, -1, -1, null));
+        var lostZeroHp = FormationCanvas.vehicleStatusBadge(new com.codex.blacklight.network.FormationBook.Hull(
+                5, com.codex.blacklight.network.FormationBook.Type.SPG,
                 com.codex.blacklight.network.FormationBook.Station.LOST, 0, 100, 0, 0, null));
 
         assertEquals("hull_tag_standby", standby.langKey());
         assertEquals("hull_tag_live", live.langKey());
         assertEquals("hull_tag_dmg", dmg.langKey());
-        assertEquals("hull_tag_lost", lost.langKey());
+        assertEquals("hull_tag_lost", lost.langKey(), "Server-truth destroyed hull (Station.LOST, hp=-1) must show LOST badge, never STBY");
+        assertEquals("hull_tag_lost", lostZeroHp.langKey());
         assertEquals("hull_tag_standby", FormationCanvas.vehicleStatusBadge(null).langKey());
     }
 }

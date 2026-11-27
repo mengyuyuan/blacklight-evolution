@@ -48,11 +48,14 @@ public final class FormationCanvas {
 
     /** Crisp status badge for vehicle manifest cards — never shows confusing bare '?' markers. */
     public static StatusBadge vehicleStatusBadge(FormationBook.Hull hull) {
-        if (hull == null || hull.hp() < 0) {
+        if (hull == null) {
             return new StatusBadge("hull_tag_standby", 0xff3b524d, 0xffe4efe9);
         }
         if (hull.state() == FormationBook.Station.LOST) {
             return new StatusBadge("hull_tag_lost", 0xffa8322b, 0xfffff0ee);
+        }
+        if (hull.hp() < 0) {
+            return new StatusBadge("hull_tag_standby", 0xff3b524d, 0xffe4efe9);
         }
         if (hull.hp() < hull.max()) {
             return new StatusBadge("hull_tag_dmg", 0xffa86a1f, 0xfffff6e5);
@@ -353,10 +356,11 @@ public final class FormationCanvas {
             // 3) Collapsible Vertical Hierarchical OOB Tree
             var rows = buildTreeRows(post, expandedNodes);
             int rootTotal = Math.max(1, FormationTree.totalAuthorized(post));
+            boolean homeSkipsDiv = FormationTree.skipsDivision(post, 0, post.leaf());
             int rowH = 18;
             for (var row : rows) {
                 boolean selected = row.grade() == level && row.id() == index;
-                boolean isHome = row.id() == node(post, row.grade(), post.leaf());
+                boolean isHome = !(row.grade() == 5 && homeSkipsDiv) && row.id() == node(post, row.grade(), post.leaf());
                 boolean hovered = over(x + 4, yy, w - 8, rowH - 1);
                 int rowBg = selected ? style.ink : hovered ? 0xfff5edcb : isHome ? 0xffc6d4c4 : (row.depth() % 2 == 0 ? style.panel : 0xffd1d8c6);
                 g.fill(x + 4, yy, x + w - 4, yy + rowH - 1, rowBg);
