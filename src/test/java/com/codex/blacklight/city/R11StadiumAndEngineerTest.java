@@ -141,32 +141,57 @@ final class R11StadiumAndEngineerTest {
                     "MG_BUNKER_TOWER ladder at y=" + yy + " must be backed by solid wall placed before it");
         }
 
-        // Verify NBT round-trip persistence including assigned engineer UUIDs & South Gate open-plaza placement
+        // Verify NBT round-trip persistence including assigned engineer UUIDs, anti-farming locks & repair budget
         sys.setBlocksPerStep(8);
         var firstSite = sys.allSites().getFirst();
         firstSite.placedCount = 42;
+        firstSite.everCompleted = true;
+        firstSite.remainingRepairs = 12;
+        firstSite.remainingPlacements = 19;
+        assertTrue(EngineerBlueprintCatalog.containsOffset(firstSite.kind, EngineerBlueprintCatalog.steps(firstSite.kind).getFirst().offset()));
+        assertFalse(EngineerBlueprintCatalog.containsOffset(firstSite.kind, new BlockPos(99, 99, 99)));
+        BlockPos minedPos = firstSite.origin.offset(1, 0, 1);
+        assertTrue(firstSite.containsFootprint(minedPos));
+        firstSite.lockedPositions.add(minedPos.asLong());
         var engId = java.util.UUID.randomUUID();
         firstSite.engineers.add(engId);
         CompoundTag saved = sys.save(new CompoundTag(), null);
         var loaded = MilitaryConstructionSystem.load(saved, null);
         assertEquals(8, loaded.blocksPerStep());
         assertEquals(5, loaded.allSites().size());
-        assertEquals(42, loaded.allSites().getFirst().placedCount);
-        assertEquals(List.of(engId), loaded.allSites().getFirst().engineers);
+        var loadedFirst = loaded.allSites().getFirst();
+        assertEquals(42, loadedFirst.placedCount);
+        assertTrue(loadedFirst.everCompleted);
+        assertEquals(12, loadedFirst.remainingRepairs);
+        assertEquals(19, loadedFirst.remainingPlacements);
+        assertTrue(loadedFirst.lockedPositions.contains(minedPos.asLong()));
+        assertEquals(List.of(engId), loadedFirst.engineers);
         for (var site : loaded.allSites()) {
             if (site.kind == BlueprintKind.CHECKPOINT_LINE || site.kind == BlueprintKind.MG_BUNKER_TOWER) {
                 assertTrue(site.origin.getZ() >= CivicStadiumLayout.SOUTH,
                         site.kind + " must sit on clear open South Gate plaza, not colliding with North skyscrapers");
             }
         }
-        assertEquals(MilitaryConstructionSystem.completionPercent(42, loaded.allSites().getFirst().totalBlocks),
-                loaded.allSites().getFirst().percentComplete());
+        assertEquals(MilitaryConstructionSystem.completionPercent(42, loadedFirst.totalBlocks),
+                loadedFirst.percentComplete());
     }
 
     @Test
     void rebakedMassingIncludesEnlarged208x168StadiumAnd44mFloodlights() throws Exception {
         var futian = CityMassingData.load("/assets/blacklight/city_lod/futian_massing.bin.gz");
         assertNotNull(futian);
+        int centerGx = (CivicStadiumLayout.CX - futian.originX()) / futian.cellSize();
+        int centerGz = (CivicStadiumLayout.CZ - futian.originZ()) / futian.cellSize();
+        assertEquals(0, futian.heightOffset(centerGz * futian.gridW() + centerGx),
+                "Enlarged Civic Stadium open FIFA pitch must stay hollow (heightOffset == 0) in massing LOD");
+        int mastGx = (1092 - futian.originX()) / futian.cellSize();
+        int mastGz = (944 - futian.originZ()) / futian.cellSize();
+        assertEquals(44, futian.heightOffset(mastGz * futian.gridW() + mastGx),
+                "NW floodlight mast at (1092, 944) must be stamped at exact 44m");
+        int cornerGx = (1084 - futian.originX()) / futian.cellSize();
+        int cornerGz = (924 - futian.originZ()) / futian.cellSize();
+        assertEquals(0, futian.heightOffset(cornerGz * futian.gridW() + cornerGx),
+                "Outer stadium plaza corner must have 0 leftover ghost building cells");
         int maxH = 0;
         for (int wx = CivicStadiumLayout.WEST + 8; wx < CivicStadiumLayout.EAST - 8; wx += futian.cellSize()) {
             for (int wz = CivicStadiumLayout.NORTH + 8; wz < CivicStadiumLayout.SOUTH - 8; wz += futian.cellSize()) {

@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component;
 final class MindWebCanvas {
     public record SpeciesSlot(String key, Component label, CommandArt art, int count, int avgHpPct,
                               boolean isPrototype, boolean isEvolved, List<UUID> members) {}
-    private record VirtualHub(String label, int count, CommandArt art, int color, UUID targetNodeId, Point pt, String tieLabel) {}
+    public record VirtualHub(String label, int count, CommandArt art, int color, UUID targetNodeId, Point pt, String tieLabel) {}
 
     /**
      * Pure scalable biotype & command-tier dock aggregator:
@@ -34,6 +34,7 @@ final class MindWebCanvas {
                     || n.mind() == MindWeb.Mind.ALPHA || n.mind() == MindWeb.Mind.RELAY
                     || n.mind() == MindWeb.Mind.SENSOR) {
                 evolved.add(n);
+                continue;
             }
             bySpecies.computeIfAbsent(n.name(), k -> new ArrayList<>()).add(n);
         }
@@ -65,12 +66,115 @@ final class MindWebCanvas {
                     CommandArt.of(group.getFirst()), totalCnt, pct, false, false, List.copyOf(ids)));
         }
         if (hordeTotal > 0 && !bySpecies.containsKey("entity.blacklight.common_infected")) {
-            UUID fallback = proto != null ? proto.id() : nodes.getFirst().id();
             out.add(new SpeciesSlot("strategic_horde", CommandDesk.txt("mind_strategic_horde"),
-                    CommandArt.CLUSTER, hordeTotal, 100, false, false, List.of(fallback)));
+                    CommandArt.CLUSTER, hordeTotal, 100, false, false, List.of()));
         }
         return List.copyOf(out);
     }
+
+    private static boolean isEvolvedCommander(MindWeb.Mind mind) {
+        return mind == MindWeb.Mind.EVOLVED || mind == MindWeb.Mind.BROOD_MOTHER
+                || mind == MindWeb.Mind.ALPHA || mind == MindWeb.Mind.RELAY || mind == MindWeb.Mind.SENSOR;
+    }
+
+    /** Synthesizes interactive neural hierarchy hubs for Prototype, Evolved Commanders, and squad units so no tier is an isolated dot. */
+    public static List<VirtualHub> buildVirtualHubs(MindWeb web, MindWeb.Node focus, List<UUID> realPeers, int hubLimit) {
+        if (web == null || focus == null || hubLimit <= 0) return List.of();
+        var rawHubs = new ArrayList<VirtualHub>();
+        var count = web.strength();
+        if (focus.mind() == MindWeb.Mind.PROTOTYPE) {
+            var squads = new LinkedHashMap<Integer, List<MindWeb.Node>>();
+            var evolvedPeers = new ArrayList<MindWeb.Node>();
+            for (var nd : web.nodes()) {
+                if (nd.id().equals(focus.id()) || realPeers.contains(nd.id())) continue;
+                if (isEvolvedCommander(nd.mind())) {
+                    evolvedPeers.add(nd);
+                } else if (nd.group() >= 1 && nd.group() <= 4) {
+                    squads.computeIfAbsent(nd.group(), k -> new ArrayList<>()).add(nd);
+                }
+            }
+            for (var ev : evolvedPeers) {
+                if (rawHubs.size() >= Math.min(2, hubLimit)) break;
+                rawHubs.add(new VirtualHub(Component.translatable(ev.name()).getString(),
+                        Math.max(1, ev.followers()), CommandArt.of(ev), 0xfff59876, ev.id(), new Point(0, 0),
+                        CommandDesk.txt("mind_hub_submind").getString()));
+            }
+            for (var sq : squads.entrySet()) {
+                if (rawHubs.size() >= hubLimit) break;
+                var firstUnit = sq.getValue().getFirst();
+                rawHubs.add(new VirtualHub(CommandDesk.txt("mind_hub_squad", sq.getKey()).getString(),
+                        sq.getValue().size(), CommandArt.PACK, 0xffe8b878, firstUnit.id(), new Point(0, 0),
+                        CommandDesk.txt("mind_hub_direct").getString()));
+            }
+            if (count.horde() > 0 && rawHubs.size() < Math.max(1, hubLimit)) {
+                UUID rep = web.nodes().stream().filter(nd -> !nd.id().equals(focus.id())).map(MindWeb.Node::id).findFirst().orElse(null);
+                rawHubs.add(new VirtualHub(CommandDesk.txt("mind_strategic_horde").getString(),
+                        count.horde(), CommandArt.CLUSTER, 0xfffa594b, rep, new Point(0, 0),
+                        CommandDesk.txt("mind_hub_legion").getString()));
+            }
+            if (rawHubs.isEmpty() && web.nodes().size() > 1) {
+                var near = web.nodes().stream()
+                        .filter(nd -> !nd.id().equals(focus.id()) && !realPeers.contains(nd.id()))
+                        .toList();
+                if (!near.isEmpty()) {
+                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_hub_nearby").getString(),
+                            near.size(), CommandArt.INSTINCT, 0xffce94a6, near.getFirst().id(), new Point(0, 0),
+                            CommandDesk.txt("mind_hub_sense").getString()));
+                }
+            }
+        } else if (isEvolvedCommander(focus.mind())) {
+            // 1) Neural uplink back to Prototype Master Mind
+            for (var nd : web.nodes()) {
+                if (nd.mind() == MindWeb.Mind.PROTOTYPE && !realPeers.contains(nd.id()) && rawHubs.size() < hubLimit) {
+                    rawHubs.add(new VirtualHub(Component.translatable(nd.name()).getString(),
+                            1, CommandArt.PROTOTYPE, 0xffffc996, nd.id(), new Point(0, 0),
+                            CommandDesk.txt("mind_hub_submind").getString()));
+                    break;
+                }
+            }
+            // 2) Lateral relay link to sibling Evolved/Relay commanders
+            for (var nd : web.nodes()) {
+                if (!nd.id().equals(focus.id()) && isEvolvedCommander(nd.mind()) && !realPeers.contains(nd.id()) && rawHubs.size() < hubLimit) {
+                    rawHubs.add(new VirtualHub(Component.translatable(nd.name()).getString(),
+                            Math.max(1, nd.followers()), CommandArt.of(nd), 0xfff59876, nd.id(), new Point(0, 0),
+                            CommandDesk.txt("mind_hub_submind").getString()));
+                    if (rawHubs.size() >= Math.min(3, hubLimit)) break;
+                }
+            }
+            // 3) Subordinate squad / nearby pack cluster coordinated by this Evolved Mind
+            var subordinates = web.nodes().stream()
+                    .filter(nd -> !nd.id().equals(focus.id()) && nd.mind() != MindWeb.Mind.PROTOTYPE && !isEvolvedCommander(nd.mind()) && !realPeers.contains(nd.id()))
+                    .toList();
+            if (!subordinates.isEmpty() && rawHubs.size() < hubLimit) {
+                int subCount = focus.followers() > 0 ? Math.max(focus.followers(), subordinates.size()) : subordinates.size();
+                rawHubs.add(new VirtualHub(
+                        focus.group() >= 1 ? CommandDesk.txt("mind_hub_squad", focus.group()).getString() : CommandDesk.txt("mind_hub_nearby").getString(),
+                        subCount, CommandArt.PACK, 0xffe8b878, subordinates.getFirst().id(), new Point(0, 0),
+                        CommandDesk.txt("mind_hub_direct").getString()));
+            }
+        } else {
+            // Regular infected unit: uplink to Prototype or nearest Evolved Commander
+            MindWeb.Node chief = web.nodes().stream()
+                    .filter(nd -> !nd.id().equals(focus.id()) && isEvolvedCommander(nd.mind()) && !realPeers.contains(nd.id()))
+                    .findFirst().orElse(null);
+            if (chief != null && rawHubs.size() < hubLimit) {
+                rawHubs.add(new VirtualHub(Component.translatable(chief.name()).getString(),
+                        Math.max(1, chief.followers()), CommandArt.of(chief), 0xfff59876, chief.id(), new Point(0, 0),
+                        CommandDesk.txt("mind_hub_submind").getString()));
+            }
+            MindWeb.Node proto = web.nodes().stream()
+                    .filter(nd -> nd.mind() == MindWeb.Mind.PROTOTYPE && !realPeers.contains(nd.id()))
+                    .findFirst().orElse(null);
+            if (proto != null && rawHubs.size() < hubLimit) {
+                rawHubs.add(new VirtualHub(Component.translatable(proto.name()).getString(),
+                        1, CommandArt.PROTOTYPE, 0xffffc996, proto.id(), new Point(0, 0),
+                        CommandDesk.txt("mind_hub_direct").getString()));
+            }
+        }
+        return List.copyOf(rawHubs);
+    }
+
+    List<VirtualHub> activeVirtualHubs() { return Collections.unmodifiableList(virtualHubs); }
 
     public static String formatCompactCount(int count) {
         if (count >= 100_000) return String.format(Locale.ROOT, "%.1fW", count / 10_000.0);
@@ -198,73 +302,31 @@ final class MindWebCanvas {
                 CommandDesk.clipped(g,font,CommandDesk.txt("strength_tag"+k).getString(),xx+3,y+4,ww-6,0xffc09ba0);
                 CommandDesk.clipped(g,font,vals[k],xx+3,y+13,ww-6,0xffffe7d5);}
             if(focus==null){CommandDesk.clipped(g,font,CommandDesk.txt(received?"listen":"listening").getString(),x+7,y+h/2,w-14,0xffd39b95);return;}
-            var all=links(web,focus.id());var peers=new ArrayList<>(all.stream().skip(firstLink).map(e->peer(e,focus.id())).distinct().limit(h>=195?6:4).toList());
+            var all=links(web,focus.id());
+            var allRealPeers=all.stream().map(e->peer(e,focus.id())).distinct().toList();
+            var peers=new ArrayList<>(all.stream().skip(firstLink).map(e->peer(e,focus.id())).distinct().limit(h>=195?6:4).toList());
             var edges=all.stream().filter(e->peers.contains(peer(e,focus.id()))).toList();
 
-            // Multi-tier Living Hive Mind Hierarchy: when inspecting Prototype Master Mind, synthesize interactive
-            // Command Cluster Hubs (Evolved Sub-Minds, Active Squads 1-4, & Strategic Horde Legion) so the neural web is NEVER an empty single dot!
-            if(focus.mind()==MindWeb.Mind.PROTOTYPE){
-                var squads=new LinkedHashMap<Integer,List<MindWeb.Node>>();
-                var evolvedPeers=new ArrayList<MindWeb.Node>();
-                for(var nd:web.nodes()){
-                    if(nd.id().equals(focus.id())||peers.contains(nd.id()))continue;
-                    if(nd.mind()==MindWeb.Mind.EVOLVED||nd.mind()==MindWeb.Mind.BROOD_MOTHER||nd.mind()==MindWeb.Mind.ALPHA
-                            ||nd.mind()==MindWeb.Mind.RELAY||nd.mind()==MindWeb.Mind.SENSOR){
-                        evolvedPeers.add(nd);
-                    }else if(nd.group()>=1&&nd.group()<=4){
-                        squads.computeIfAbsent(nd.group(),k->new ArrayList<>()).add(nd);
-                    }
-                }
-                int hubLimit=Math.max(0,6-peers.size());
-                var rawHubs=new ArrayList<VirtualHub>();
-                for(var ev:evolvedPeers){
-                    if(rawHubs.size()>=Math.min(2,hubLimit))break;
-                    rawHubs.add(new VirtualHub(Component.translatable(ev.name()).getString(),
-                            Math.max(1,ev.followers()),CommandArt.of(ev),0xfff59876,ev.id(),new Point(0,0),
-                            CommandDesk.txt("mind_hub_submind").getString()));
-                }
-                for(var sq:squads.entrySet()){
-                    if(rawHubs.size()>=hubLimit)break;
-                    var firstUnit=sq.getValue().getFirst();
-                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_hub_squad",sq.getKey()).getString(),
-                            sq.getValue().size(),CommandArt.PACK,0xffe8b878,firstUnit.id(),new Point(0,0),
-                            CommandDesk.txt("mind_hub_direct").getString()));
-                }
-                if(count.horde()>0&&rawHubs.size()<Math.max(1,hubLimit)){
-                    UUID rep=web.nodes().stream().filter(nd->!nd.id().equals(focus.id())).map(MindWeb.Node::id).findFirst().orElse(null);
-                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_strategic_horde").getString(),
-                            count.horde(),CommandArt.CLUSTER,0xfffa594b,rep,new Point(0,0),
-                            CommandDesk.txt("mind_hub_legion").getString()));
-                }
-                if(rawHubs.isEmpty()&&web.nodes().size()>1){
-                    var near=web.nodes().stream().filter(nd->!nd.id().equals(focus.id())).toList();
-                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_hub_nearby").getString(),
-                            near.size(),CommandArt.INSTINCT,0xffce94a6,near.getFirst().id(),new Point(0,0),
-                            CommandDesk.txt("mind_hub_sense").getString()));
-                }
-                int totalOut=peers.size()+rawHubs.size();
-                int cy=(y+28+stripY-11)/2,cx=x+(totalOut==0?w/2:w/5);
-                positions.put(focus.id(),new Point(cx,cy));
-                int near=y+40,far=stripY-25;
-                int cols=totalOut>2?2:1,rows=Math.max(1,Math.ceilDiv(totalOut,cols));
-                for(int i=0;i<peers.size();i++){
-                    int row=i/cols,col=i%cols;
-                    positions.put(peers.get(i),new Point(x+w*(cols==1?70:col==0?54:82)/100,rows==1?cy:near+(far-near)*row/Math.max(1,rows-1)));
-                }
-                for(int j=0;j<rawHubs.size();j++){
-                    int idx=peers.size()+j,row=idx/cols,col=idx%cols;
-                    var rh=rawHubs.get(j);
-                    var pt=new Point(x+w*(cols==1?70:col==0?54:82)/100,rows==1?cy:near+(far-near)*row/Math.max(1,rows-1));
-                    virtualHubs.add(new VirtualHub(rh.label,rh.count,rh.art,rh.color,rh.targetNodeId,pt,rh.tieLabel));
-                }
-            }else{
-                int cy=(y+28+stripY-11)/2,cx=x+(peers.isEmpty()?w/2:w/5);
-                positions.put(focus.id(),new Point(cx,cy));
-                for(int i=0;i<peers.size();i++){
-                    int cols=peers.size()>2?2:1,rows=Math.ceilDiv(peers.size(),cols),row=i/cols,col=i%cols;
-                    int near=y+36,far=stripY-23;
-                    positions.put(peers.get(i),new Point(x+w*(cols==1?70:col==0?53:81)/100,rows==1?cy:near+(far-near)*row/Math.max(1,rows-1)));
-                }
+            // Multi-tier Living Hive Mind Hierarchy: synthesize interactive Command Cluster Hubs for Prototype,
+            // Evolved Sub-Minds, and squad nodes so the neural web is NEVER an isolated single dot!
+            int hubLimit = Math.max(0, 6 - allRealPeers.size());
+            var rawHubs = buildVirtualHubs(web, focus, allRealPeers, hubLimit);
+            int totalOut = peers.size() + rawHubs.size();
+            int cy = (y + 28 + stripY - 11) / 2, cx = x + (totalOut == 0 ? w / 2 : w / 5);
+            positions.put(focus.id(), new Point(cx, cy));
+            int near = y + 40, far = stripY - 25;
+            int cols = totalOut > 2 ? 2 : 1, rows = Math.max(1, Math.ceilDiv(totalOut, cols));
+            for (int i = 0; i < peers.size(); i++) {
+                int row = i / cols, col = i % cols;
+                positions.put(peers.get(i), new Point(x + w * (cols == 1 ? 70 : col == 0 ? 54 : 82) / 100,
+                        rows == 1 ? cy : near + (far - near) * row / Math.max(1, rows - 1)));
+            }
+            for (int j = 0; j < rawHubs.size(); j++) {
+                int idx = peers.size() + j, row = idx / cols, col = idx % cols;
+                var rh = rawHubs.get(j);
+                var pt = new Point(x + w * (cols == 1 ? 70 : col == 0 ? 54 : 82) / 100,
+                        rows == 1 ? cy : near + (far - near) * row / Math.max(1, rows - 1));
+                virtualHubs.add(new VirtualHub(rh.label, rh.count, rh.art, rh.color, rh.targetNodeId, pt, rh.tieLabel));
             }
 
             // Draw pulsing neural tendrils to virtual command cluster hubs
@@ -294,8 +356,8 @@ final class MindWebCanvas {
                 int bx=vh.pt.x+r-2,by=vh.pt.y-r-2;
                 g.fill(bx-1,by-1,bx+font.width(cntTag)+2,by+9,0xff521c2a);
                 g.drawString(font,cntTag,bx,by,0xffffdfba,false);
-                String nm=font.plainSubstrByWidth(vh.label,w/3);
-                int nx=Math.clamp(vh.pt.x-font.width(nm)/2,x+3,x+w-3-font.width(nm)),ny=Math.min(stripY-12,vh.pt.y+r+3);
+                String nm=font.plainSubstrByWidth(vh.label,Math.max(12,w/3));
+                int nx=Math.clamp(vh.pt.x-font.width(nm)/2,x+3,Math.max(x+3,x+w-3-font.width(nm))),ny=Math.min(stripY-12,vh.pt.y+r+3);
                 g.fill(nx-3,ny-1,nx+font.width(nm)+3,ny+9,0xd91a1218);
                 g.drawString(font,nm,nx,ny,vhOver?0xffffffff:0xffe8d5d0,false);
                 if(vhOver)hover=Component.literal(vh.label+" · "+cntTag+" ("+vh.tieLabel+")");
@@ -342,8 +404,8 @@ final class MindWebCanvas {
                 if(node.hp()<node.max())g.fill(pt.x-radius,pt.y-1,pt.x-radius+4,pt.y+1,0xffefb76e);
                 if(over)hover=Component.translatable(node.name());
                 if(active||over||peers.size()<=6){
-                    String name=font.plainSubstrByWidth(Component.translatable(node.name()).getString(),w/3);
-                    int xx=Math.clamp(pt.x-font.width(name)/2,x+3,x+w-3-font.width(name)),yy=Math.min(stripY-12,pt.y+radius+3);
+                    String name=font.plainSubstrByWidth(Component.translatable(node.name()).getString(),Math.max(12,w/3));
+                    int xx=Math.clamp(pt.x-font.width(name)/2,x+3,Math.max(x+3,x+w-3-font.width(name))),yy=Math.min(stripY-12,pt.y+radius+3);
                     g.fill(xx-3,yy-1,xx+font.width(name)+3,yy+9,active?0xff57402a:0xd9161c20);
                     g.drawString(font,name,xx,yy,active?0xffffe8c5:0xffd2d7cb,false);
                 }
@@ -367,7 +429,7 @@ final class MindWebCanvas {
                 if(!cntStr.isEmpty()){
                     g.drawString(font,cntStr,px+cell-4-font.width(cntStr),py+3,on?0xffffe096:0xfff0aa8c,false);
                 }
-                int healthWidth=Math.clamp((cell-7)*slot.avgHpPct()/100,0,cell-7);
+                int healthWidth=Math.clamp((cell-7)*slot.avgHpPct()/100,0,Math.max(0,cell-7));
                 g.fill(px+2,py+20,px+cell-5,py+22,0xff50333a);
                 g.fill(px+2,py+20,px+2+healthWidth,py+22,slot.avgHpPct()<=25?0xfff16758:on?0xffffad88:0xffbc8885);
                 contacts.add(new Contact(slot.members(),px,py,cell-2,25));

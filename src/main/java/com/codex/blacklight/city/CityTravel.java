@@ -28,13 +28,8 @@ public final class CityTravel {
     }
     private static ServerLevel engineerLevel(net.minecraft.commands.CommandSourceStack source) {
         var cur = source.getLevel();
-        if (cur.dimension().equals(CITY)) return cur;
-        if (MilitaryCampaignSystem.supported(cur)) {
-            var existing = MilitaryConstructionSystem.getIfPresent(cur);
-            if (existing != null && !existing.allSites().isEmpty()) return cur;
-        }
-        var city = source.getServer().getLevel(CITY);
-        return city != null ? city : (MilitaryCampaignSystem.supported(cur) ? cur : null);
+        if (MilitaryCampaignSystem.supported(cur)) return cur;
+        return source.getServer().getLevel(CITY);
     }
     private static final String RETURN = "BlacklightCityReturn";
     static int visitWing(ServerPlayer player,boolean fleet){return travel(player,CITY,HarborLayout.post(fleet).south(4),fleet?"desk.blacklight.arrive_harbor":"desk.blacklight.arrive_airport");}
@@ -89,20 +84,38 @@ public final class CityTravel {
                         if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker"));return 0;}
                         var pos=player.blockPosition();
                         var origin=new BlockPos(pos.getX()-kind.widthX/2,pos.getY(),pos.getZ()-kind.depthZ/2);
+                        var farCorner=origin.offset(kind.widthX-1,kind.heightY-1,kind.depthZ-1);
+                        if(level.isOutsideBuildHeight(origin)||level.isOutsideBuildHeight(farCorner)
+                                ||!level.getWorldBorder().isWithinBounds(origin)||!level.getWorldBorder().isWithinBounds(farCorner)){
+                            c.getSource().sendFailure(Component.literal("Engineer site footprint exceeds world build height or border."));
+                            return 0;
+                        }
                         var sys=MilitaryConstructionSystem.get(level);
-                        var site=sys.scheduleSite(kind,origin,false,true);
+                        int beforeCount=sys.allSites().size();
+                        var site=sys.scheduleSite(level,kind,origin,false,true);
                         if(site==null){c.getSource().sendFailure(Component.literal("Engineer queue full."));return 0;}
-                        sys.stepSite(level,site,level.getGameTime());
+                        long now=level.getGameTime();
+                        if(sys.allSites().size()>beforeCount||site.lastStepTick==0L||now-site.lastStepTick>=20L){
+                            sys.stepSite(level,site,now);
+                        }
                         c.getSource().sendSuccess(()->Component.literal("Combat Engineers dispatched: "+kind.commandId+" ("+site.totalBlocks+" blocks) at "+origin.toShortString()),true);
                         return 1;
                     })))
+                .then(Commands.literal("clear").executes(c->{
+                    var target=engineerLevel(c.getSource());
+                    if(target==null){c.getSource().sendFailure(Component.literal("No supported engineering dimension available."));return 0;}
+                    var sys=MilitaryConstructionSystem.getIfPresent(target);
+                    int cleared=sys==null?0:sys.clearAllSites(target);
+                    c.getSource().sendSuccess(()->Component.literal("Cleared "+cleared+" military engineer site(s) in "+target.dimension().location()),true);
+                    return cleared;
+                }))
                 .then(Commands.literal("crisis")
                     .then(Commands.argument("stage",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,5)).executes(c->{
                         var city=c.getSource().getServer().getLevel(CITY);
                         if(city==null||!CitySystem.futian(city)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
                         int stage=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"stage");
                         var sys=MilitaryConstructionSystem.get(city);
-                        int added=sys.autoPlanForCrisis(stage);
+                        int added=sys.autoPlanForCrisis(city,stage);
                         c.getSource().sendSuccess(()->Component.literal("Military Engineer Corps mobilized for Crisis Stage "+stage+": +"+added+" new sites ("+sys.allSites().size()+" total)"),true);
                         return added;
                     })))

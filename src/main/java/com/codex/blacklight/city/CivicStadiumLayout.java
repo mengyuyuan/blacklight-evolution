@@ -153,7 +153,8 @@ public final class CivicStadiumLayout {
     }
 
     static Block block(int x, int y, int z) {
-        if (!bounds(x, z) || y < GROUND || y > TOP) return null;
+        if (!bounds(x, z) || y < GROUND) return null;
+        if (y > TOP) return Blocks.AIR;
 
         int ax = Math.abs(x - CX);
         int az = Math.abs(z - CZ);

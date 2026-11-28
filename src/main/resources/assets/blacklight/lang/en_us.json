@@ -2985,5 +2985,11 @@
   "district.blacklight.futian_port.short": "Fubao",
   "district.blacklight.huanggang_logistics.short": "Huanggang",
   "district.blacklight.futian_harbor.short": "Harbor",
-  "district.blacklight.south_airfield.short": "Airport"
+  "district.blacklight.south_airfield.short": "Airport",
+  "desk.blacklight.career_appointed": "Appointed",
+  "desk.blacklight.career_promoted": "Promoted",
+  "desk.blacklight.career_transferred": "Transferred",
+  "desk.blacklight.career_battle": "Combat",
+  "desk.blacklight.career_kia": "KIA",
+  "desk.blacklight.career_replaced": "Relieved"
 }

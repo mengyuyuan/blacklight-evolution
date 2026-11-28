@@ -160,7 +160,7 @@ final class JointBoard {
                     g.fill(xx,top,xx+cell,top+plate,on?dark:hover?0xff3c5868:0xff284454);
                     for(int t=xx+7;t<xx+cell-4;t+=16)g.vLine(t,top+3,top+plate-18,0xff2d4e60);
                     for(int t=top+7;t<top+plate-17;t+=12)g.hLine(xx+4,xx+cell-4,t,0xff2d4e60);
-                    int sw=Math.min(cell-10,(plate-24)*5),sh=Math.max(1,sw/5);
+                    int sw=Math.max(1,Math.min(cell-10,(plate-24)*5)),sh=Math.max(1,sw/5);
                     g.blit(SHAPES,xx+(cell-sw)/2,top+2+(plate-20-sh)/2,sw,sh,0f,i*64f,320,64,320,128);
                     g.hLine(xx+4,xx+cell-4,top+plate-18,0xff537180);
                     if(on)g.fill(xx,top+plate-2,xx+cell,top+plate,style.accent);
@@ -178,7 +178,7 @@ final class JointBoard {
                     g.fill(xx,top,xx+cell,top+plate,on?dark:hover?0xff364c69:0xff23354c);
                     for(int t=xx+7;t<xx+cell-4;t+=16)g.vLine(t,top+3,top+plate-18,0xff2b405c);
                     for(int t=top+7;t<top+plate-17;t+=12)g.hLine(xx+4,xx+cell-4,t,0xff2b405c);
-                    int sw=Math.min(cell-10,(plate-24)*5),sh=Math.max(1,sw/5);
+                    int sw=Math.max(1,Math.min(cell-10,(plate-24)*5)),sh=Math.max(1,sw/5);
                     g.blit(AIR_SHAPES,xx+(cell-sw)/2,top+2+(plate-20-sh)/2,sw,sh,0f,i*64f,320,64,320,128);
                     g.hLine(xx+4,xx+cell-4,top+plate-18,0xff566e8d);
                     if(on)g.fill(xx,top+plate-2,xx+cell,top+plate,style.accent);
@@ -191,21 +191,28 @@ final class JointBoard {
             if(hull!=2){clipped(g,f,txt(navy?"carrier_air_group":s.service().equals("air")?"land_air_group":"attached_air",all.size()).getString(),x+8,top,w-16,dark);top+=14;
                 var grid=ManifestLayout.fit(w-8,all.size(),Math.max(48,h-(top+offset-y)-91));int k=0;for(var v:all){int xx=x+4+grid.left(k),yy=top+grid.top(k),cell=grid.right(k)-grid.left(k),ch=grid.height()-2;boolean on=v.id().equals(plane);var frame=Airframe.of(v.fighter(),v.fleet());int ink=on?INK:dark;
                     g.fill(xx,yy,xx+cell,yy+ch,on?dark:style.panel);if(on)g.fill(xx,yy,xx+2,yy+ch,style.accent);
-                    if(ch>=46&&cell>=92){
-                        int drawW=cell*2/5;planeShape(g,frame,xx,yy,drawW,ch,ink);
-                        clipped(g,f,frame.label,xx+drawW+2,yy+5,cell-drawW-6,ink);
-                        clipped(g,f,"#"+serial(v.id()),xx+drawW+2,yy+19,cell-drawW-6,ink);
-                        clipped(g,f,txt("wing_"+v.status()).getString(),xx+drawW+2,yy+ch-13,cell-drawW-6,ink);
-                    }else{planeShape(g,frame,xx,yy,cell,ch-14,ink);clipped(g,f,frame.label+" · "+serial(v.id()),xx+4,yy+ch-11,cell-8,ink);}
-                    if(v.status().equals("lost")){
-                        CommandArt.drawLostCross(g,xx,yy,cell,ch);
+                    boolean wideCard = ch >= 46 && cell >= 92;
+                    int drawW = wideCard ? cell * 2 / 5 : cell;
+                    int drawH = wideCard ? ch : Math.max(8, ch - 14);
+                    if (wideCard) {
+                        planeShape(g, frame, xx, yy, drawW, ch, ink);
+                        clipped(g, f, frame.label, xx + drawW + 2, yy + 5, cell - drawW - 6, ink);
+                        clipped(g, f, "#" + serial(v.id()), xx + drawW + 2, yy + 19, cell - drawW - 6, ink);
+                        clipped(g, f, txt("wing_" + v.status()).getString(), xx + drawW + 2, yy + ch - 13, cell - drawW - 6, ink);
+                    } else {
+                        planeShape(g, frame, xx, yy, drawW, drawH, ink);
+                        clipped(g, f, frame.label + " · " + serial(v.id()), xx + 4, yy + ch - 11, cell - 8, ink);
                     }
-                    if(v.status().equals("lost")||v.hp()<0||v.hp()<v.max()){
-                        var badge=FormationCanvas.damageStatusBadge(v.hp(),v.max(),v.status().equals("lost"));
-                        String tag=txt(badge.langKey()).getString();
-                        int pw=f.width(tag)+6;
-                        g.fill(xx+3,yy+2,xx+3+pw,yy+12,badge.bgColor());
-                        g.drawString(f,tag,xx+6,yy+3,badge.textColor(),false);
+                    if (v.status().equals("lost")) {
+                        // Bold Signal-Lost red X strictly over the airframe silhouette plate so serial # and status stay 100% crisp!
+                        CommandArt.drawLostCross(g, xx, yy, drawW, drawH);
+                    }
+                    if (v.status().equals("lost") || v.hp() < 0 || v.hp() < v.max()) {
+                        var badge = FormationCanvas.damageStatusBadge(v.hp(), v.max(), v.status().equals("lost"));
+                        String tag = txt(badge.langKey()).getString();
+                        int pw = Math.min(Math.max(8, cell - 6), f.width(tag) + 6);
+                        g.fill(xx + 3, yy + 2, xx + 3 + pw, yy + 12, badge.bgColor());
+                        clipped(g, f, tag, xx + 6, yy + 3, Math.max(4, pw - 4), badge.textColor());
                     }
                     hits.add(new Hit(xx,yy,cell,ch,()->{plane=v.id();hull=navy?1:0;}));k++;}top+=grid.rows()*grid.height();
                 if(all.isEmpty()){clipped(g,f,txt("wing_empty").getString(),x+9,top+3,w-18,dark);top+=18;}}

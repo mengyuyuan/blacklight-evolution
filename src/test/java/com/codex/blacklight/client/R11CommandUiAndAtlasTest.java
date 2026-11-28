@@ -3,7 +3,9 @@ package com.codex.blacklight.client;
 import com.codex.blacklight.city.FutianDistricts;
 import com.codex.blacklight.network.FormationBook;
 import com.codex.blacklight.network.MindWeb;
+import com.codex.blacklight.network.SwarmCampaignStatePayload;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -53,10 +55,27 @@ final class R11CommandUiAndAtlasTest {
         var web = new MindWeb(nodes, List.of(), strength, List.of());
 
         var dock = MindWebCanvas.buildSpeciesDock(web, nodes);
-        assertEquals(4, dock.size(), "Prototype + Evolved Commanders + Arbiter species + 1 merged Common Infected slot");
+        assertEquals(3, dock.size(), "Prototype + Evolved Commanders (no duplicate!) + 1 merged Common Infected slot");
         assertTrue(dock.get(0).isPrototype());
         assertTrue(dock.get(1).isEvolved());
         assertEquals(1, dock.get(1).count());
+        // Strict disjointness: NO entity UUID may ever appear in two dock slots (prevents double-highlighting!)
+        var seenMembers = new HashSet<UUID>();
+        for (var slot : dock) {
+            for (UUID member : slot.members()) {
+                assertTrue(seenMembers.add(member), "Duplicate MindWeb dock member UUID across slots: " + member);
+            }
+        }
+        // Verify Evolved Commander node synthesizes live uplink + subordinate hubs (never an empty isolated dot!)
+        var evolvedHubs = MindWebCanvas.buildVirtualHubs(web, nodes.get(1), List.of(), 4);
+        assertTrue(evolvedHubs.size() >= 2, "Evolved Commander must link back to Prototype + subordinate pack");
+        assertTrue(evolvedHubs.stream().anyMatch(h -> protoId.equals(h.targetNodeId())),
+                "Evolved Commander must synthesize an interactive neural uplink back to Prototype");
+        // Verify Prototype with ONLY already-linked real peers never fabricates a duplicate "Nearby" hub!
+        var singlePeerWeb = new MindWeb(List.of(nodes.get(0), nodes.get(1)), List.of(),
+                new MindWeb.Strength(2, false, 1, 0, 0, 0, 0, 0, 0, List.of()), List.of());
+        var dupCheckHubs = MindWebCanvas.buildVirtualHubs(singlePeerWeb, nodes.get(0), List.of(evolvedId), 5);
+        assertTrue(dupCheckHubs.isEmpty(), "Already-linked real peers must not produce a duplicate Nearby hub");
         var commonSlot = dock.stream().filter(s -> s.key().equals("entity.blacklight.common_infected")).findFirst().orElseThrow();
         assertEquals(25000, commonSlot.count(), "1,000 observed + 24,000 strategic horde merged into one clean card");
         assertEquals(75, commonSlot.avgHpPct());
@@ -67,6 +86,44 @@ final class R11CommandUiAndAtlasTest {
         var smallDock = MindWebCanvas.buildSpeciesDock(smallWeb, nodes.subList(0, 22));
         var smallCommon = smallDock.stream().filter(s -> s.key().equals("entity.blacklight.common_infected")).findFirst().orElseThrow();
         assertEquals(35, smallCommon.count(), "20 observed + 15 strategic horde must sum cleanly to 35");
+    }
+
+    @Test
+    void musterSpeciesCapsAndPresetsStrictlyRespectRealServerBroodInventory() {
+        // Real HordeBrood.born(24000) ratios: ~93.75% common (22,500) + 6.25% specialists (1,500 total across 9 kinds)
+        List<Integer> broodReady = List.of(281, 281, 187, 187, 187, 94, 94, 94, 95);
+        int specTotal = broodReady.stream().mapToInt(Integer::intValue).sum();
+        assertEquals(1500, specTotal);
+        var horde = new SwarmCampaignStatePayload.Horde(
+                24000, 0, 0, 0, 0L, null, null, null, 64, -1, 0, "overwhelm", broodReady);
+        int[] caps = MusterScreen.computeSpeciesCaps(horde);
+        assertEquals(22500, caps[0], "Common cap must equal ready - sum(broodReady)");
+        for (int i = 0; i < 9; i++) {
+            assertEquals(broodReady.get(i), caps[1 + i]);
+        }
+        // Every single preset must stay strictly within server-synced speciesCaps AND conserve 100% of total 24,000!
+        for (var preset : MusterScreen.Preset.values()) {
+            int[] draft = MusterScreen.computePresetCounts(preset, 24000, caps);
+            int sum = 0;
+            for (int i = 0; i < 10; i++) {
+                assertTrue(draft[i] >= 0 && draft[i] <= caps[i],
+                        "Preset " + preset + " slot " + i + " exceeded real server stock: " + draft[i] + " > " + caps[i]);
+                sum += draft[i];
+            }
+            assertEquals(24000, sum, "Preset " + preset + " must spill excess specialist weight cleanly into available stock");
+        }
+    }
+
+    @Test
+    void infantryBreakdownDoesNotInflateBattalionStrengthWhenReadyAndDeployedOverlap() {
+        var b = FormationCanvas.computeInfantryBreakdown(770, 770, 420, false);
+        assertEquals(770, b.total(), "770-man battalion must report 770 total, never 770+420=1190");
+        assertEquals(770, b.active());
+        assertEquals(770, b.rifle() + b.carbine() + b.heavy() + b.grenadier() + b.atRto());
+        // Healthy split battalion (256 reserve + 256 deployed = 512 living) must report 100% readiness, not 50%!
+        var split = FormationCanvas.computeInfantryBreakdown(512, 256, 256, false);
+        assertEquals(512, split.total());
+        assertEquals(512, split.active());
     }
 
     @Test

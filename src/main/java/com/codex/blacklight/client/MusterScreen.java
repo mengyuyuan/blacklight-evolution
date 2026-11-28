@@ -25,15 +25,61 @@ public final class MusterScreen extends LiveCommandScreen {
 
     /** Pure brood composition allocator guaranteeing exact total conservation across all 10 unit types. */
     public static int[] computePresetCounts(Preset preset, int totalBudget) {
+        return computePresetCounts(preset, totalBudget, null);
+    }
+
+    /**
+     * Species-stock-aware brood allocator: clamps every specialist against its real server-synced inventory
+     * ({@code speciesCaps}) and gracefully spills excess weight into remaining available stock (common/other)
+     * so every preset draft passes {@code SandboxMuster.send()} atomically with {@code sent > 0}.
+     */
+    public static int[] computePresetCounts(Preset preset, int totalBudget, int[] speciesCaps) {
         int[] out = new int[IDS.length];
         if (preset == null || totalBudget <= 0) return out;
-        int sum = 0;
-        for (int i = 1; i < IDS.length; i++) {
-            out[i] = (int) ((long) totalBudget * preset.weights[i] / 100L);
-            sum += out[i];
+        int[] caps = new int[IDS.length];
+        if (speciesCaps != null && speciesCaps.length == IDS.length) {
+            for (int i = 0; i < IDS.length; i++) caps[i] = Math.clamp(speciesCaps[i], 0, totalBudget);
+        } else {
+            java.util.Arrays.fill(caps, totalBudget);
         }
-        out[0] = Math.max(0, totalBudget - sum);
+        int remaining = totalBudget;
+        for (int i = 1; i < IDS.length && remaining > 0; i++) {
+            int want = (int) ((long) totalBudget * preset.weights[i] / 100L);
+            int grant = Math.min(remaining, Math.min(want, caps[i]));
+            out[i] = grant;
+            remaining -= grant;
+        }
+        if (remaining > 0) {
+            int commonGrant = Math.min(remaining, caps[0]);
+            out[0] = commonGrant;
+            remaining -= commonGrant;
+        }
+        // If common stock was exhausted before hitting totalBudget, spill into any remaining specialist stock
+        for (int i = 1; i < IDS.length && remaining > 0; i++) {
+            int room = Math.max(0, caps[i] - out[i]);
+            int extra = Math.min(remaining, room);
+            out[i] += extra;
+            remaining -= extra;
+        }
         return out;
+    }
+
+    /** Pure per-species available inventory resolver synchronized with server {@code HordeBrood.ready[9]}. */
+    public static int[] computeSpeciesCaps(SwarmCampaignStatePayload.Horde horde) {
+        int budget = computeMaxBudget(horde);
+        int[] caps = new int[IDS.length];
+        if (horde != null && horde.broodReady() != null && horde.broodReady().size() == IDS.length - 1) {
+            int specSum = 0;
+            for (int k = 0; k < IDS.length - 1; k++) {
+                int avail = Math.clamp(horde.broodReady().get(k), 0, Math.max(0, budget - specSum));
+                caps[1 + k] = avail;
+                specSum += avail;
+            }
+            caps[0] = Math.max(0, budget - specSum);
+        } else {
+            java.util.Arrays.fill(caps, budget);
+        }
+        return caps;
     }
 
     /** Pure budget-capped slider clamp guaranteeing total allocated troops never exceed ready reserve. */
@@ -104,6 +150,7 @@ public final class MusterScreen extends LiveCommandScreen {
     private final UUID post;
     private final SwarmCampaignStatePayload.Horde horde;
     private final int[] counts = new int[IDS.length];
+    private final int[] speciesCaps = new int[IDS.length];
     private final TroopSlider[] sliders = new TroopSlider[IDS.length];
     private Button sendButton;
     private LayoutMetrics layout;
@@ -115,9 +162,14 @@ public final class MusterScreen extends LiveCommandScreen {
         this.parent = parent;
         this.post = post;
         this.horde = horde;
+        System.arraycopy(computeSpeciesCaps(horde), 0, this.speciesCaps, 0, IDS.length);
     }
 
     private int maxBudget() { return computeMaxBudget(horde); }
+
+    private int slotMax(int idx) {
+        return Math.min(Math.max(0, maxBudget() - otherAllocated(idx)), Math.max(0, speciesCaps[idx]));
+    }
 
     private int otherAllocated(int excludeIndex) {
         int sum = 0;
@@ -128,12 +180,12 @@ public final class MusterScreen extends LiveCommandScreen {
     }
 
     private void setSlotCount(int idx, int desired) {
-        counts[idx] = clampSliderValue(desired, otherAllocated(idx), maxBudget());
+        counts[idx] = Math.clamp(desired, 0, slotMax(idx));
         syncSendActive();
     }
 
     private void applyPreset(Preset preset) {
-        int[] draft = computePresetCounts(preset, maxBudget());
+        int[] draft = computePresetCounts(preset, maxBudget(), speciesCaps);
         System.arraycopy(draft, 0, counts, 0, Math.min(draft.length, counts.length));
         syncSendActive();
     }
@@ -185,7 +237,7 @@ public final class MusterScreen extends LiveCommandScreen {
             int col = i / 5, row = i % 5;
             int cellX = x + 10 + col * (colW + 8);
             int ry = layout.rowsTop() + layout.rowStep() * row;
-            counts[i] = clampSliderValue(counts[i], otherAllocated(i), maxBudget());
+            counts[i] = Math.clamp(counts[i], 0, slotMax(i));
             var label = Component.translatable("entity.blacklight." + IDS[i]);
             sliders[i] = new TroopSlider(i, cellX + labelW + 6, ry + 1, sliderW, layout.sliderH(), label);
             addRenderableWidget(sliders[i]);
@@ -201,7 +253,7 @@ public final class MusterScreen extends LiveCommandScreen {
         addRenderableWidget(back);
 
         sendButton = SwarmHudVisuals.button(Component.translatable("desk.blacklight.draft_send"), b -> {
-            if (draftedTotal() <= 0) return;
+            if (draftedTotal() <= 0 || post == null || minecraft == null || minecraft.player == null || minecraft.player.connection == null) return;
             var cmd = new StringBuilder("blacklightcity crisis muster ").append(post);
             for (int c : counts) cmd.append(' ').append(Math.max(0, c));
             minecraft.player.connection.sendCommand(cmd.toString());
@@ -303,7 +355,7 @@ public final class MusterScreen extends LiveCommandScreen {
             CommandDesk.clipped(g, font, Component.translatable("entity.blacklight." + IDS[i]).getString(),
                     cellX + 6, ry + Math.max(2, (rowH - 8) / 2), labelW - 4, counts[i] > 0 ? 0xfffff3eb : 0xffc7b0b5);
             if (capW > 0) {
-                int maxSlot = Math.max(0, budget - otherAllocated(i));
+                int maxSlot = slotMax(i);
                 int capX = cellX + labelW + 6 + sliderW + 3;
                 String capTxt = formatCapLabel(maxSlot, budget, capW < 46);
                 if (font.width(capTxt) > capW - 2) {
@@ -328,16 +380,16 @@ public final class MusterScreen extends LiveCommandScreen {
         }
 
         private void applyMouseX(double mx) {
-            int budget = maxBudget();
-            int maxSlot = Math.max(0, budget - otherAllocated(idx));
+            int maxSlot = slotMax(idx);
+            int scaleDenom = Math.max(1, speciesCaps[idx]);
             double ratio = (mx - (getX() + 3)) / Math.max(1.0, width - 6.0);
-            int next = sliderCountFromRatio(ratio, maxSlot, budget);
+            int next = sliderCountFromRatio(ratio, maxSlot, scaleDenom);
             setSlotCount(idx, next);
         }
 
         void nudge(int dir, boolean fast, boolean fine) {
-            int budget = maxBudget();
-            int step = fine ? 1 : fast ? Math.max(25, budget / 20) : (budget >= 400 ? 10 : budget >= 100 ? 5 : 1);
+            int cap = Math.max(1, speciesCaps[idx]);
+            int step = fine ? 1 : fast ? Math.max(10, cap / 20) : (cap >= 400 ? 10 : cap >= 100 ? 5 : 1);
             setSlotCount(idx, counts[idx] + dir * step);
         }
 
@@ -379,22 +431,22 @@ public final class MusterScreen extends LiveCommandScreen {
             int accent = ROW_ACCENTS[idx];
             int budget = maxBudget();
             int cur = Math.max(0, counts[idx]);
-            int maxSlot = Math.max(0, budget - otherAllocated(idx));
+            int maxSlot = slotMax(idx);
+            int cap = Math.max(1, speciesCaps[idx]);
             boolean hot = isHoveredOrFocused() || dragging;
 
             // Track shell
             g.fill(sx, sy, sx + sw, sy + sh, hot ? 0xff281620 : 0xff1b0f17);
             g.renderOutline(sx, sy, sw, sh, hot ? accent : 0xff4c2f39);
 
-            // Available remaining budget backdrop in unified [0..budget] coordinate frame
-            int denom = Math.max(1, budget);
-            int availW = budget <= 0 ? 0 : (int) Math.round((double) Math.min(budget, maxSlot) * (sw - 4) / denom);
+            // Available remaining budget backdrop in each species' true [0..speciesCap] scale
+            int availW = speciesCaps[idx] <= 0 ? 0 : (int) Math.round((double) Math.min(cap, maxSlot) * (sw - 4) / cap);
             if (availW > 0) {
                 g.fill(sx + 2, sy + 2, sx + 2 + availW, sy + sh - 2, 0x38ffffff);
             }
 
             // Filled allocation bar
-            int fillW = budget <= 0 ? 0 : (int) Math.round((double) Math.min(budget, cur) * (sw - 4) / denom);
+            int fillW = speciesCaps[idx] <= 0 ? 0 : (int) Math.round((double) Math.min(cap, cur) * (sw - 4) / cap);
             if (fillW > 0) {
                 int fillCol = (0xcc << 24) | (accent & 0x00ffffff);
                 g.fill(sx + 2, sy + 2, sx + 2 + fillW, sy + sh - 2, fillCol);

@@ -4,9 +4,11 @@ import com.codex.blacklight.registry.MilitaryFacilityBlocks;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -66,18 +68,30 @@ public final class EngineerBlueprintCatalog {
     }
 
     private static final Map<BlueprintKind, List<BlockStep>> CATALOG = new EnumMap<>(BlueprintKind.class);
+    private static final Map<BlueprintKind, Set<BlockPos>> OFFSETS = new EnumMap<>(BlueprintKind.class);
 
     static {
         CATALOG.put(BlueprintKind.CHECKPOINT_LINE, sortBottomUp(buildCheckpointLine()));
         CATALOG.put(BlueprintKind.FIELD_HOSPITAL, sortBottomUp(buildFieldHospital()));
         CATALOG.put(BlueprintKind.EVAC_TENT_CAMP, sortBottomUp(buildEvacTentCamp()));
         CATALOG.put(BlueprintKind.MG_BUNKER_TOWER, sortBottomUp(buildMgBunkerTower()));
+        for (var e : CATALOG.entrySet()) {
+            var set = new HashSet<BlockPos>(e.getValue().size() * 2);
+            for (var s : e.getValue()) set.add(s.offset());
+            OFFSETS.put(e.getKey(), Set.copyOf(set));
+        }
     }
 
     private EngineerBlueprintCatalog() {}
 
     public static List<BlockStep> steps(BlueprintKind kind) {
         return CATALOG.getOrDefault(kind, List.of());
+    }
+
+    /** True iff {@code rel} is an actual blueprint step offset for {@code kind} (prevents air-cell lock saturation). */
+    public static boolean containsOffset(BlueprintKind kind, BlockPos rel) {
+        if (kind == null || rel == null) return false;
+        return OFFSETS.getOrDefault(kind, Set.of()).contains(rel);
     }
 
     private static List<BlockStep> sortBottomUp(List<BlockStep> raw) {

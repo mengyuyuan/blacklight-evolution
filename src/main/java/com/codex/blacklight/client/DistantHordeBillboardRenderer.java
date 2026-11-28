@@ -49,11 +49,18 @@ public final class DistantHordeBillboardRenderer {
         if (event.getStage() != ShaderPackCompat.effectStage()) return;
         if (ShaderPackCompat.isShadowPass()) return;
         if (!isEnabledNow()) return;
-        var fronts = CrowdProxySimulation.collectFronts(CityMassingData.skyline(), HordeVista.activeFront());
+        // During active Mega-Siege, MegaSiegeHordeRenderer renders 20,000 realistic 3D & sprite zombies cleanly to 460m;
+        // suppress flat Tier-2 billboards so no untextured bars overlap distant skyscrapers!
+        var skyline = CityMassingData.skyline();
+        if (skyline != null && skyline.fortressSiegeHotspot() != null && BattlefieldVisualConfig.megaSiegeActive()) {
+            return;
+        }
+        var fronts = CrowdProxySimulation.collectFronts(skyline, HordeVista.activeFront());
         if (fronts.isEmpty()) return;
 
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
+        double maxLoadedDist = Math.max(128.0, mc.options.getEffectiveRenderDistance() * 16.0 - 8.0);
 
         var cam = event.getCamera().getPosition();
         var look = event.getCamera().getLookVector();
@@ -98,6 +105,8 @@ public final class DistantHordeBillboardRenderer {
 
             for (var front : sortedFronts) {
                 double dist = Math.hypot(front.x() - cam.x, front.z() - cam.z);
+                // Strictly stay inside loaded world chunks so billboards NEVER float unoccluded over distant massing skyscrapers!
+                if (dist > maxLoadedDist) continue;
                 float alpha = bandAlpha(dist);
                 if (alpha <= 0.01F) continue;
 
@@ -135,15 +144,18 @@ public final class DistantHordeBillboardRenderer {
                     }
                     double wx = front.x() - dirX * depth + perpX * lateral;
                     double wz = front.z() - dirZ * depth + perpZ * lateral;
+                    if (!mc.level.hasChunk(Mth.floor(wx) >> 4, Mth.floor(wz) >> 4)
+                            || Math.hypot(wx - cam.x, wz - cam.z) > maxLoadedDist) continue;
                     double wy = front.y() + 0.15;
                     var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
                     float scaledW = halfW * pt.scale();
                     float scaledH = h * pt.scale();
                     if (!BattlefieldSkylineRenderer.clearsNearPlane(pt.rx(), pt.ry() + scaledH * 0.5F, pt.rz(), look.x, look.y, look.z, scaledH * 0.5F)) continue;
-                    int a = (int) (alpha * (rank == 3 ? 225.0F : rank == 0 ? 210.0F : rank == 1 ? 185.0F : 165.0F));
-                    int rr = rank == 3 ? 95 : rank == 1 ? 78 : rank == 0 ? 68 : 50;
-                    int gg = rank == 3 ? 18 : rank == 1 ? 16 : 19;
-                    int bb = rank == 3 ? 34 : rank == 1 ? 30 : 21;
+                    int a = (int) (alpha * (rank == 3 ? 215.0F : rank == 0 ? 195.0F : rank == 1 ? 175.0F : 155.0F));
+                    // Grounded apocalyptic dark charcoal / ash-olive tones (never neon/flat crimson bars!)
+                    int rr = rank == 3 ? 64 : rank == 1 ? 56 : rank == 0 ? 52 : 44;
+                    int gg = rank == 3 ? 52 : rank == 1 ? 50 : 48;
+                    int bb = rank == 3 ? 50 : rank == 1 ? 46 : 44;
                     emitQuad(buf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, scaledW, scaledH, rr, gg, bb, a);
                     emitted++;
                 }
@@ -155,6 +167,8 @@ public final class DistantHordeBillboardRenderer {
                     boolean tankAnchor = (r == 1 || r == defCount - 2);
                     double wx = front.x() + dirX * (tankAnchor ? 19.0 : 12.0) + perpX * lateral;
                     double wz = front.z() + dirZ * (tankAnchor ? 19.0 : 12.0) + perpZ * lateral;
+                    if (!mc.level.hasChunk(Mth.floor(wx) >> 4, Mth.floor(wz) >> 4)
+                            || Math.hypot(wx - cam.x, wz - cam.z) > maxLoadedDist) continue;
                     double wy = front.y() + 0.15;
                     var pt = BattlefieldSkylineRenderer.projectIntoWorldDepth(wx, wy, wz, cam.x, cam.y, cam.z, worldDepthFar);
                     float lineH = (tankAnchor ? 2.85F : 2.1F) * pt.scale();

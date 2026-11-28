@@ -234,8 +234,24 @@ public final class MindCommandScreen extends LiveCommandScreen {
             var order=self&&roster!=null?txt("direct_bodies",roster.members().size()):owned(n)?txt("mind_order",n.group(),Component.translatable("screen.blacklight.swarm."+n.order())):txt("observed_body");
             clipped(g,font,order.getString(),x,y+72,room,BONE);
             g.hLine(sx()+3,sx()+side-4,linksY()-7,BORDER);
-            clipped(g,font,txt("peers",links.size()).getString(),x,linksY(),room-36,PINK);
-            if(links.isEmpty())clipped(g,font,CityOperationsMap.text("no_links").getString(),x,linksY()+16,room,PINK);
+            var allRealPeers = links.stream().map(e -> MindWebCanvas.peer(e, n.id())).distinct().toList();
+            var vHubs = MindWebCanvas.buildVirtualHubs(web, n, allRealPeers, Math.max(0, 6 - allRealPeers.size()));
+            int totalLiveLinks = links.size() + vHubs.size();
+            clipped(g,font,txt("peers",totalLiveLinks).getString(),x,linksY(),room-36,PINK);
+            if(totalLiveLinks==0){
+                clipped(g,font,CityOperationsMap.text("no_links").getString(),x,linksY()+16,room,PINK);
+            }else if(!vHubs.isEmpty()){
+                int visiblePeerBtns = 0;
+                for (var pb : peers) if (pb != null && pb.visible) visiblePeerBtns++;
+                int ly = linksY() + 14 + visiblePeerBtns * 17 + (visiblePeerBtns > 0 ? 2 : 0);
+                int limitY = top + h - 34;
+                for (int vi = 0; vi < vHubs.size() && ly + 11 <= limitY; vi++) {
+                    var vh = vHubs.get(vi);
+                    String line = "→ " + vh.tieLabel() + " · " + vh.label() + " ×" + MindWebCanvas.formatCompactCount(vh.count());
+                    clipped(g, font, line, x, ly, room, 0xfff2d2bf);
+                    ly += 12;
+                }
+            }
         }
         super.render(g,mx,my,partial);
         if(!tierTip.isEmpty())g.renderComponentTooltip(font,tierTip,mx,my);

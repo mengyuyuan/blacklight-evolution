@@ -294,11 +294,38 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     stamp_box(1148, 1388, 1172, 1412, 46, 196, True)  # 45m Air Traffic Control tower + aviation beacon
     for hx0 in (832, 964, 1096):
         stamp_box(hx0, 1618, hx0 + 92, 1732, 19, 148, False)  # 3 reinforced military airlift hangars
-    # R11 Enlarged Futian Civic Stadium (208x168: x=1064..1272, z=920..1088)
-    stamp_box(1072, 928, 1264, 1080, 36, 192, False)  # Enlarged double-deck stadium bowl & truss canopy
-    for px in (1088, 1240):
+    # R11 Enlarged Futian Civic Stadium (208x168: x=1064..1272, z=920..1088, CX=1168, CZ=1004, RX=98, RZ=78)
+    # Stamp ONLY the hollow elliptical grandstand bowl + roof ring (0.65 <= r <= 1.00) and explicitly clear open pitch & outer plaza corners!
+    for wz in range(920, 1088, CELL):
+        for wx in range(1064, 1272, CELL):
+            gx, gz = wx // CELL, wz // CELL
+            if 0 <= gx < gw and 0 <= gz < gd:
+                cx_w, cz_w = gx * CELL + 4, gz * CELL + 4
+                r = math.hypot((cx_w - 1168.0) / 98.0, (cz_w - 1004.0) / 78.0)
+                idx = gz * gw + gx
+                did = authoritative_futian_district(auth_grid, cx_w, cz_w)
+                if r < 0.65:
+                    heights[idx] = 0
+                    flags[idx] = (did & 0x0F)
+                    shades[idx] = 110
+                elif r <= 1.00:
+                    roof_h = 32 + round(5.0 * math.sin((r - 0.65) / 0.35 * math.pi))
+                    heights[idx] = min(255, roof_h)
+                    flags[idx] = (did & 0x0F) | 0x40
+                    shades[idx] = 192
+                else:
+                    heights[idx] = 0
+                    flags[idx] = (did & 0x0F)
+                    shades[idx] = 148
+    for px in (1092, 1244):
         for pz in (944, 1064):
-            stamp_box(px, pz, px + 8, pz + 8, 44, 218, True)  # 4 towering 44m corner floodlight masts
+            gx, gz = px // CELL, pz // CELL
+            if 0 <= gx < gw and 0 <= gz < gd:
+                idx = gz * gw + gx
+                did = authoritative_futian_district(auth_grid, gx * CELL + 4, gz * CELL + 4)
+                heights[idx] = 44
+                flags[idx] = (did & 0x0F) | 0x40 | 0x10
+                shades[idx] = 218  # 4 towering 44m corner floodlight masts (exact CX±76, CZ±60)
     # R10 South Fortress Bastion (x=104..216, z=1544..1656 — strictly inside x < 220)
     stamp_box(112, 1564, 208, 1576, 10, 128, False)  # 96m concrete curtain wall
     stamp_box(138, 1606, 182, 1638, 16, 146, False)  # 2-story reinforced Command Bunker HQ + helipad

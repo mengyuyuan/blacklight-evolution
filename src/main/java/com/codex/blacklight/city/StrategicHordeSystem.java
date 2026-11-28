@@ -344,9 +344,11 @@ public final class StrategicHordeSystem {
         if (h == null) return new Horde(0, 0, 0, 0, 0, null, null, null,
                 MilitaryCampaignConfig.STRATEGIC_BATTLEFIELD_LIMIT.get(), -1, 0, "march");
         var wings=h.wings();var lead=wings.stream().filter(w->w.operation!=null).findFirst().orElse(h);
+        var broodReady=new java.util.ArrayList<Integer>(HordeBrood.COUNT);
+        for(int i=0;i<HordeBrood.COUNT;i++)broodReady.add(Math.max(0,h.brood.ready[i]));
         return new Horde(h.ready, wings.stream().mapToInt(w->w.marching).sum(), h.wounded, wings.stream().mapToInt(w->w.field.size()).sum(), h.losses, h.hatch, lead.operation,
                 destination(data,lead), MilitaryCampaignConfig.STRATEGIC_BATTLEFIELD_LIMIT.get(),
-                h.lastRetreat, h.lastBattleLoss, lead.mandate);
+                h.lastRetreat, h.lastBattleLoss, lead.mandate, broodReady);
     }
 
     private static boolean provision(StrategicHorde h, ColonyNutrients.Mouth mouth) {

@@ -274,6 +274,7 @@ public final class MegaSiegeSimulation {
         ClientLevel level = mc.level;
         if (level == null || mc.player == null || !BattlefieldVisualConfig.megaSiegeActive()) {
             if (activeCount > 0) clear();
+            if (MegaSiegeHordeRenderer.hasAllocatedBuffer()) MegaSiegeHordeRenderer.releaseGpuResources();
             return;
         }
         if (level != lastWorld) {

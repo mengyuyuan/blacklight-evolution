@@ -365,7 +365,7 @@ public final class CrowdProxySimulation {
                 double dz = spot.originZ() != 0 ? (spot.z() - spot.originZ()) : 0.4;
                 double len = Math.max(1.0, Math.hypot(dx, dz));
                 boolean bw = spot.kind() == TheaterSkylinePayload.HOTSPOT_HELI_PATROL;
-                fronts.add(new FrontSpec(spot.x(), Math.max(64.0, spot.y() - 16.0), spot.z(),
+                fronts.add(new FrontSpec(spot.x(), 64.0, spot.z(),
                         dx / len, dz / len, Math.clamp(spot.intensity(), 25, 100), bw, 31 * i + spot.x() * 7 + spot.z()));
             }
         }

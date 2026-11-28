@@ -19,12 +19,20 @@ public record SwarmCampaignStatePayload(int group, boolean unlocked, boolean bat
     public record Target(UUID id, BlockPos pos, int frontline, int reserves) {}
     public record Horde(int ready, int marching, int wounded, int field, long losses, @Nullable BlockPos hatch,
                         @Nullable UUID mission, @Nullable BlockPos target, int fieldLimit, int lastRetreat, int lastBattleLoss,
-                        String doctrine) {
+                        String doctrine, List<Integer> broodReady) {
+        public Horde {
+            broodReady = broodReady == null ? List.of() : List.copyOf(broodReady);
+        }
+        public Horde(int ready, int marching, int wounded, int field, long losses, @Nullable BlockPos hatch,
+                     @Nullable UUID mission, @Nullable BlockPos target, int fieldLimit, int lastRetreat, int lastBattleLoss,
+                     String doctrine) {
+            this(ready, marching, wounded, field, losses, hatch, mission, target, fieldLimit, lastRetreat, lastBattleLoss, doctrine, List.of());
+        }
         public Horde(int ready, int marching, int wounded, int field, long losses, @Nullable BlockPos hatch,
                      @Nullable UUID mission, @Nullable BlockPos target, int fieldLimit, int lastRetreat, int lastBattleLoss) {
-            this(ready, marching, wounded, field, losses, hatch, mission, target, fieldLimit, lastRetreat, lastBattleLoss, "march");
+            this(ready, marching, wounded, field, losses, hatch, mission, target, fieldLimit, lastRetreat, lastBattleLoss, "march", List.of());
         }
-        public static final Horde EMPTY = new Horde(0, 0, 0, 0, 0L, null, null, null, 0, -1, 0, "march");
+        public static final Horde EMPTY = new Horde(0, 0, 0, 0, 0L, null, null, null, 0, -1, 0, "march", List.of());
     }
     public SwarmCampaignStatePayload(int group, boolean unlocked, boolean battleEnabled, int home, int away,
                                      int capacity, boolean recruiting, List<Target> targets, UUID squadMission,
@@ -77,6 +85,7 @@ public record SwarmCampaignStatePayload(int group, boolean unlocked, boolean bat
                 buf.writeVarInt(h.lastRetreat);
                 buf.writeVarInt(h.lastBattleLoss);
                 buf.writeUtf(h.doctrine == null ? "march" : h.doctrine, 24);
+                buf.writeCollection(h.broodReady, FriendlyByteBuf::writeVarInt);
                 value.city.write(buf);
             },
             buf -> new SwarmCampaignStatePayload(buf.readUnsignedByte(), buf.readBoolean(), buf.readBoolean(),
@@ -89,7 +98,7 @@ public record SwarmCampaignStatePayload(int group, boolean unlocked, boolean bat
                     new Horde(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarLong(),
                             buf.readNullable(in -> in.readBlockPos()), buf.readNullable(in -> in.readUUID()),
                             buf.readNullable(in -> in.readBlockPos()), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                            buf.readUtf(24)),
+                            buf.readUtf(24), buf.readCollection(FriendlyByteBuf.limitValue(ArrayList::new, 16), FriendlyByteBuf::readVarInt)),
                     CityFrontView.read(buf)));
 
     public SwarmCampaignStatePayload {

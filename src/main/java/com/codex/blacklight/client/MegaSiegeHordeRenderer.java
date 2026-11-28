@@ -152,6 +152,7 @@ public final class MegaSiegeHordeRenderer {
         int wallZ = MegaSiegeSimulation.wallZ();
         double distToFrontSq = (cam.x - wallX) * (cam.x - wallX) + (cam.z - (wallZ - 120.0)) * (cam.z - (wallZ - 120.0));
         if (distToFrontSq > 1100.0 * 1100.0) {
+            if (hasAllocatedBuffer()) releaseGpuResources();
             return;
         }
 

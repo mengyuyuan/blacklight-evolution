@@ -333,12 +333,22 @@ final class CityAtlasCanvas {
             }
         }
         var placed=new java.util.ArrayList<int[]>();
+        int[] floatingExclusion = null;
+        com.codex.blacklight.city.FutianDistricts.District hovered = null;
+        if(atlas.futian()&&depth<=1){
+            hovered=inPlot(mouseX,mouseY)?com.codex.blacklight.city.FutianDistricts.at(
+                    west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
+            hoveredDistrictId=hovered==null?0:hovered.id();
+        }
         if(atlas.futian()&&(activeLayer==MapLayer.RECON||activeLayer==MapLayer.HUBS)){
             placed.add(new int[]{vx+2,vy+1,vx+vw-2,vy+16});
         }
         if(wideOverview&&atlas.futian()&&activeDistrictId()>0){
             var fbox=floatingCardLayout(vx,vy,vw,vh,px(0),true);
-            if(fbox!=null)placed.add(new int[]{fbox.x()-4,fbox.y()-4,fbox.x()+fbox.w()+4,fbox.y()+fbox.h()+3});
+            if(fbox!=null){
+                floatingExclusion=new int[]{fbox.x()-4,fbox.y()-4,fbox.x()+fbox.w()+4,fbox.y()+fbox.h()+3};
+                placed.add(floatingExclusion);
+            }
         }
         if(atlas.futian()){
             for(int[] seg:com.codex.blacklight.city.FutianDistricts.boundarySegments()){
@@ -348,9 +358,6 @@ final class CityAtlasCanvas {
                 else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xead4ece0);
             }
             if(depth<=1){
-                var hovered=inPlot(mouseX,mouseY)?com.codex.blacklight.city.FutianDistricts.at(
-                        west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
-                hoveredDistrictId=hovered==null?0:hovered.id();
                 int ph=f.lineHeight+3;
                 int hbx=-1,hby=-1,hpw=0;
                 String hoveredName=null;
@@ -375,9 +382,11 @@ final class CityAtlasCanvas {
                     }
                 }
                 // Crisp 1.0x native pixel district pills (concise short names at overview zoom, full names on zoom/hover!)
+                // On MapLayer.HUBS, hide southern harbor/airport district pills (ids 11 & 12) so the 4 Strategic Hub badges have clean space!
                 int[][] offsets2d={{0,0},{0,-(ph+2)},{0,ph+2},{-18,0},{18,0},{-20,-(ph+2)},{20,-(ph+2)},{-20,ph+2},{20,ph+2},{0,-(ph+2)*2},{0,(ph+2)*2}};
                 for(var d:com.codex.blacklight.city.FutianDistricts.all()){
                     if(hovered!=null&&d.id()==hovered.id())continue;
+                    if(activeLayer==MapLayer.HUBS&&depth==0&&d.id()>=11)continue;
                     int lx=px(com.codex.blacklight.city.FutianDistricts.labelX(d.id()));
                     int lz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(d.id()));
                     if(!inPlot(lx,lz))continue;
@@ -457,20 +466,20 @@ final class CityAtlasCanvas {
             g.renderOutline(ax-5,ay-5,11,11,AMBER);g.fill(ax-1,ay-1,ax+2,ay+2,AMBER);
         }
         if(atlas.futian()){
-            drawLayerOverlay(g,f,board,placed);
+            drawLayerOverlay(g,f,board,placed,floatingExclusion);
         }
         g.disableScissor();
         int tabsLeft = atlas.futian() ? drawLayerTabs(g, f, x, y, w) : (x + w - 4);
         if (!atlas.futian()) {
             for (int i = 0; i < 4; i++) layerTabRects[i][2] = 0;
         }
-        var hovered=postAt(board,mouseX,mouseY);
-        if(hovered==null&&inPlot(mouseX,mouseY))for(var pin:pins)if(Math.abs(mouseX-pin.x)<=pin.size/2+1&&Math.abs(mouseY-pin.y)<=pin.size/2+1){String s=pin.sign.label();int xx=Math.clamp(mouseX+8,x+3,x+w-3-f.width(s));g.fill(xx-2,mouseY-13,xx+f.width(s)+2,mouseY-2,GRAPHITE);g.drawString(f,s,xx,mouseY-12,INK,false);break;}
+        var hoveredPost=postAt(board,mouseX,mouseY);
+        if(hoveredPost==null&&inPlot(mouseX,mouseY))for(var pin:pins)if(Math.abs(mouseX-pin.x)<=pin.size/2+1&&Math.abs(mouseY-pin.y)<=pin.size/2+1){String s=pin.sign.label();int xx=Math.clamp(mouseX+8,x+3,Math.max(x+3,x+w-3-f.width(s)));g.fill(xx-2,mouseY-13,xx+f.width(s)+2,mouseY-2,GRAPHITE);g.drawString(f,s,xx,mouseY-12,INK,false);break;}
         if(inspectedPlace!=null){var old=inspectedPlace;var live=board.markers().stream().filter(m->m.kind()==old.kind()&&(old.id()!=null?old.id().equals(m.id()):old.pos().equals(m.pos()))).findFirst().orElse(null);if(live==null)inspectedPlace=null;else{var sign=PlaceSign.of(board,live);String caption=sign.label()+"   "+live.pos().getX()+" : "+live.pos().getZ();var fbox=wideOverview&&atlas.futian()&&activeDistrictId()>0?floatingCardLayout(vx,vy,vw,vh,px(0),true):null;int xx=vx+4,yy=fbox!=null?Math.max(vy+2,fbox.y()-21):vy+vh-18;g.fill(xx,yy,xx+Math.min(vw-7,22+f.width(caption)),yy+16,0xf01a2a2a);sign.draw(g,xx+2,yy+1,14);clipped(g,f,caption,xx+19,yy+4,vw-30,INK);}}
-        if(hovered!=null){
-            var p=board.theater().posts().stream().filter(v->v.id().equals(hovered.id())).findFirst().orElse(null);
-            String info=choosing()&&p!=null?txt("camp_preview",p.campCapacity()<0?"?":Math.max(0,p.campCapacity()-p.arrived()-p.travelling()),hovered.stock()<0?"?":hovered.stock()).getString():PlaceSign.of(board,hovered).label()+"  ›";
-            int tx=Math.clamp(mouseX+7,x+2,Math.max(x+2,x+w-3-f.width(info))),ty=Math.clamp(mouseY-15,y+15,y+h-21);
+        if(hoveredPost!=null){
+            var p=board.theater().posts().stream().filter(v->v.id().equals(hoveredPost.id())).findFirst().orElse(null);
+            String info=choosing()&&p!=null?txt("camp_preview",p.campCapacity()<0?"?":Math.max(0,p.campCapacity()-p.arrived()-p.travelling()),hoveredPost.stock()<0?"?":hoveredPost.stock()).getString():PlaceSign.of(board,hoveredPost).label()+"  ›";
+            int tx=Math.clamp(mouseX+7,x+2,Math.max(x+2,x+w-3-f.width(info))),ty=Math.clamp(mouseY-15,y+15,Math.max(y+15,y+h-21));
             g.fill(tx-2,ty-1,tx+f.width(info)+2,ty+10,0xff213c40);g.drawString(f,info,tx,ty,INK,false);
         }
         int titleMaxW = Math.max(36, tabsLeft - (x + 5) - 6);
@@ -508,7 +517,7 @@ final class CityAtlasCanvas {
         return leftmost;
     }
 
-    private void drawLayerOverlay(GuiGraphics g, Font f, CityFrontView board, List<int[]> placed) {
+    private void drawLayerOverlay(GuiGraphics g, Font f, CityFrontView board, List<int[]> placed, int[] floatingExclusion) {
         var mc = Minecraft.getInstance();
         if (activeLayer == MapLayer.RECON && mc != null && mc.level != null && mc.player != null) {
             var scanBox = mc.player.getBoundingBox().inflate(256.0);
@@ -560,10 +569,10 @@ final class CityAtlasCanvas {
             // Supply & logistics lifelines linking Airport/Harbor -> Civic Core & Fortress
             route(g, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, new BlockPos(670, 64, 560), airOrd == 2 ? 0xffc84a42 : 0xff62d49a);
             route(g, new BlockPos(430, 64, 1540), com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, 0xff6cb4d9);
-            drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placed, 0);
-            drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placed, 1);
-            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0, placed, 0);
-            drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd, placed, -1);
+            drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placed, floatingExclusion, 1);
+            drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placed, floatingExclusion, 1);
+            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0, placed, floatingExclusion, 0);
+            drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd, placed, floatingExclusion, -1);
             String hubChip = txt("hub_summary",
                     txt(airOrd == 2 ? "hub_infected" : airOrd == 1 ? "hub_contested" : "hub_military").getString(),
                     txt(stadOrd == 2 ? "hub_infected" : stadOrd == 1 ? "hub_contested" : "hub_military").getString(),
@@ -575,39 +584,77 @@ final class CityAtlasCanvas {
         }
     }
 
-    private void drawHubBadge(GuiGraphics g, Font f, BlockPos at, String nameKey, int controlOrd, List<int[]> placedHubs, int sideBias) {
+    private static int rectOverlapArea(int ax1, int ay1, int ax2, int ay2, int bx1, int by1, int bx2, int by2) {
+        int ow = Math.min(ax2, bx2) - Math.max(ax1, bx1);
+        int oh = Math.min(ay2, by2) - Math.max(ay1, by1);
+        return (ow > 0 && oh > 0) ? ow * oh : 0;
+    }
+
+    private void drawHubBadge(GuiGraphics g, Font f, BlockPos at, String nameKey, int controlOrd,
+                              List<int[]> placedHubs, int[] floatingExclusion, int sideBias) {
         int hx = px(at.getX()), hz = pz(at.getZ());
         if (!inPlot(hx, hz)) return;
         String stateKey = controlOrd == 2 ? "hub_infected" : controlOrd == 1 ? "hub_contested" : "hub_military";
         int accent = controlOrd == 2 ? 0xffeb5e55 : controlOrd == 1 ? 0xfff0b243 : 0xff58d68d;
         String text = txt(nameKey).getString() + " · " + txt(stateKey).getString();
-        int bw = Math.min(vw - 8, f.width(text) + 8);
+        int bw = Math.min(Math.max(16, vw - 8), f.width(text) + 8);
         int bh = 12;
-        int[][] tries = {
-                {sideBias * 26, -16}, {sideBias * 26, 10}, {sideBias * 42, -29},
-                {sideBias * 42, 23}, {0, -29}, {0, 23}, {-34, -16}, {34, -16}, {0, -42}, {0, 36}
+        int minX = vx + 2, maxX = Math.max(minX, vx + vw - bw - 2);
+        int minY = vy + 16, maxY = Math.max(minY, vy + vh - bh - 2);
+        int rightMarginX = Math.clamp(px(com.codex.blacklight.city.FutianMap.WIDTH) + 6, minX, maxX);
+        int leftSafeX = floatingExclusion != null ? Math.clamp(floatingExclusion[2] + 4, minX, maxX) : minX;
+
+        // Broad 2D candidate grid covering pin-relative, right-aligned, left-safe, wide right margin, and staggered rows
+        int[][] candidates = {
+                {hx + (sideBias > 0 ? 10 : sideBias < 0 ? 10 : -bw / 2), hz - 18},
+                {hx + 10, hz + 10},
+                {hx - bw / 2, hz - 20},
+                {hx - bw / 2, hz + 12},
+                {leftSafeX, hz - 20},
+                {leftSafeX, hz + 12},
+                {leftSafeX, hz - 36},
+                {leftSafeX, hz + 26},
+                {rightMarginX, hz - 6},
+                {rightMarginX, hz - 22},
+                {rightMarginX, hz + 10},
+                {rightMarginX, hz - 38},
+                {hx - bw / 2, hz - 36},
+                {hx - bw / 2, hz - 52},
+                {leftSafeX, hz - 52},
+                {vx + 4, floatingExclusion != null ? floatingExclusion[1] - bh - 6 : hz - 24},
+                {vx + 4, floatingExclusion != null ? floatingExclusion[1] - (bh + 4) * 2 : hz - 40},
+                {hx + 18, hz - 36},
+                {hx + 18, hz + 24},
+                {hx - bw - 10, hz - 18}
         };
-        int bx = Math.clamp(hx - bw / 2, vx + 2, Math.max(vx + 2, vx + vw - bw - 2));
-        int by = Math.clamp(hz - 16, vy + 16, Math.max(vy + 16, vy + vh - bh - 2));
-        for (int[] off : tries) {
-            int cx = Math.clamp(hx - bw / 2 + off[0], vx + 2, Math.max(vx + 2, vx + vw - bw - 2));
-            int cy = Math.clamp(hz + off[1], vy + 16, Math.max(vy + 16, vy + vh - bh - 2));
-            boolean hit = false;
-            for (int[] box : placedHubs) {
-                if (cx < box[2] + 3 && cx + bw + 3 > box[0] && cy < box[3] + 2 && cy + bh + 2 > box[1]) {
-                    hit = true;
-                    break;
-                }
+        int bx = Math.clamp(leftSafeX, minX, maxX);
+        int by = Math.clamp(hz - 18, minY, maxY);
+        int bestPenalty = Integer.MAX_VALUE;
+        for (int[] cand : candidates) {
+            int cx = Math.clamp(cand[0], minX, maxX);
+            int cy = Math.clamp(cand[1], minY, maxY);
+            int penalty = 0;
+            if (floatingExclusion != null) {
+                int fArea = rectOverlapArea(cx - 2, cy - 2, cx + bw + 2, cy + bh + 2,
+                        floatingExclusion[0], floatingExclusion[1], floatingExclusion[2], floatingExclusion[3]);
+                if (fArea > 0) penalty += 1_000_000 + fArea * 100;
             }
-            if (!hit) {
+            for (int[] box : placedHubs) {
+                int area = rectOverlapArea(cx - 2, cy - 2, cx + bw + 2, cy + bh + 2, box[0], box[1], box[2], box[3]);
+                if (area > 0) penalty += 10_000 + area * 10;
+            }
+            // Prefer closer candidates when overlap penalty ties (especially zero-overlap!)
+            penalty += Math.abs((cx + bw / 2) - hx) + Math.abs((cy + bh / 2) - hz);
+            if (penalty < bestPenalty) {
+                bestPenalty = penalty;
                 bx = cx;
                 by = cy;
-                break;
+                if (penalty < 60) break;
             }
         }
         placedHubs.add(new int[]{bx, by, bx + bw, by + bh});
         // Crisp leader connector from exact map pin to badge edge when offset
-        int anchorX = Math.clamp(hx, bx + 4, bx + bw - 4);
+        int anchorX = Math.clamp(hx, bx + 4, Math.max(bx + 4, bx + bw - 4));
         int anchorY = (by + bh / 2) < hz ? (by + bh) : by;
         if (Math.abs(anchorY - hz) > 6 || Math.abs(anchorX - hx) > 8) {
             int steps = Math.max(4, Math.max(Math.abs(anchorX - hx), Math.abs(anchorY - hz)) / 2);
@@ -622,7 +669,7 @@ final class CityAtlasCanvas {
         g.fill(bx, by, bx + bw, by + bh, 0xf0111e22);
         g.fill(bx, by, bx + 2, by + bh, accent);
         g.renderOutline(bx, by, bw, bh, accent);
-        clipped(g, f, text, bx + 4, by + 2, bw - 5, 0xfff5faf7);
+        clipped(g, f, text, bx + 4, by + 2, Math.max(4, bw - 5), 0xfff5faf7);
     }
 
     private void route(GuiGraphics g,BlockPos a,BlockPos b,int ink){

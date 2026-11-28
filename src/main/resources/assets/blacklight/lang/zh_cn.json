@@ -2985,5 +2985,11 @@
   "district.blacklight.futian_port.short": "福保口岸",
   "district.blacklight.huanggang_logistics.short": "皇岗",
   "district.blacklight.futian_harbor.short": "福田南港",
-  "district.blacklight.south_airfield.short": "南岸机场"
+  "district.blacklight.south_airfield.short": "南岸机场",
+  "desk.blacklight.career_appointed": "任命",
+  "desk.blacklight.career_promoted": "晋升",
+  "desk.blacklight.career_transferred": "调任",
+  "desk.blacklight.career_battle": "参战",
+  "desk.blacklight.career_kia": "阵亡",
+  "desk.blacklight.career_replaced": "接替"
 }

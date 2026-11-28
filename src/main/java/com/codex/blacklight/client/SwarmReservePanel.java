@@ -97,10 +97,15 @@ final class SwarmReservePanel {
         button(add, "missions", () -> show(Tab.MISSIONS));
         button(add, "horde", () -> show(Tab.HORDE));
         button(add, "city", () -> show(Tab.CITY));
-        button(add, "city_scout", () -> submit(Action.HORDE_VANGUARD, cityMap.selected().id()));
-        button(add, "city_march", () -> submit(Action.HORDE_MARCH, cityMap.selected().id()));
-        button(add,"muster_custom",()->{var mc=net.minecraft.client.Minecraft.getInstance();mc.setScreen(new MusterScreen(mc.screen,cityMap.selected().id(),state==null?null:state.horde()));});
-        button(add,"city_half",()->submit(Action.HORDE_HALF,cityMap.selected().id()));
+        button(add, "city_scout", () -> { var sel = cityMap.selected(); if (sel != null) submit(Action.HORDE_VANGUARD, sel.id()); });
+        button(add, "city_march", () -> { var sel = cityMap.selected(); if (sel != null) submit(Action.HORDE_MARCH, sel.id()); });
+        button(add, "muster_custom", () -> {
+            var sel = cityMap.selected();
+            if (sel == null) return;
+            var mc = net.minecraft.client.Minecraft.getInstance();
+            mc.setScreen(new MusterScreen(mc.screen, sel.id(), state == null ? null : state.horde()));
+        });
+        button(add, "city_half", () -> { var sel = cityMap.selected(); if (sel != null) submit(Action.HORDE_HALF, sel.id()); });
         button(add,"city_guard",()->submit(Action.HORDE_GUARD,null));
         button(add,"doctrine_overwhelm",()->submit(Action.HORDE_DOCTRINE_OVERWHELM,recallId()));
         button(add,"doctrine_starve",()->submit(Action.HORDE_DOCTRINE_STARVE,recallId()));
@@ -109,7 +114,7 @@ final class SwarmReservePanel {
         button(add,"station_one",()->submit(Action.STATION_ONE,stationId()));
         button(add,"station_eight",()->submit(Action.STATION_SQUAD,stationId()));
         button(add,"station_many",()->submit(Action.STATION_COMPANY,stationId()));
-        button(add,"elites",()->submit(Action.HORDE_ELITES,cityMap.selected().id()));
+        button(add, "elites", () -> { var sel = cityMap.selected(); if (sel != null) submit(Action.HORDE_ELITES, sel.id()); });
         button(add, "horde_link", () -> submit(state.horde().hatch() == null ? Action.HORDE_LINK : Action.HORDE_UNLINK, null));
         button(add, "horde_rally", () -> submit(Action.HORDE_RALLY, null));
         button(add, "horde_vanguard", () -> submit(Action.HORDE_VANGUARD, selectedTarget));

@@ -84,21 +84,24 @@ public final class FormationCanvas {
                                     int activeDots, int reserveDots, int totalDots) {}
     private record Hit(int x, int y, int w, int h, Runnable select) {}
 
-    /** Pure battalion infantry 5-specialty breakdown conserving exact personnel totals and readiness dot counts. */
+    /** Pure battalion infantry 5-specialty breakdown conserving exact authorized personnel totals and readiness dot counts. */
     public static InfantryBreakdown computeInfantryBreakdown(int authorized, int ready, int deployed, boolean watch) {
         int total = Math.max(0, authorized);
-        int active = ready >= 0 || deployed >= 0
-                ? Math.clamp(Math.max(0, ready) + Math.max(0, deployed), 0, Math.max(total, Math.max(0, ready) + Math.max(0, deployed)))
-                : total;
-        int base = Math.max(total, active);
+        int rdy = Math.max(0, ready);
+        int dep = Math.max(0, deployed);
+        int base = total > 0 ? total : Math.max(rdy, dep);
+        int active = (ready >= 0 && deployed >= 0) ? Math.min(base, rdy + dep)
+                : ready >= 0 ? Math.min(base, rdy)
+                : deployed >= 0 ? Math.min(base, dep)
+                : base;
         int carbine = base * (watch ? 18 : 15) / 100;
         int heavy = base * (watch ? 12 : 10) / 100;
         int grenadier = base * 6 / 100;
         int atRto = base * 4 / 100;
         int rifle = Math.max(0, base - carbine - heavy - grenadier - atRto);
         int totalDots = 24;
-        int activeDots = base <= 0 ? 0 : Math.clamp(Math.round((float) Math.max(0, deployed) * totalDots / base), 0, totalDots);
-        int readyDots = base <= 0 ? 0 : Math.clamp(Math.round((float) Math.max(0, ready) * totalDots / base), 0, totalDots - activeDots);
+        int activeDots = base <= 0 ? 0 : Math.clamp(Math.round((float) Math.min(base, dep) * totalDots / base), 0, totalDots);
+        int readyDots = base <= 0 ? 0 : Math.clamp(Math.round((float) Math.min(base, rdy) * totalDots / base), 0, totalDots - activeDots);
         if (ready < 0 && deployed < 0 && base > 0) {
             readyDots = totalDots;
         }
@@ -422,7 +425,13 @@ public final class FormationCanvas {
             }
             if (peoplePage) {
                 var station = theater.station(post.id());
-                if (station == null) return;
+                if (station == null) {
+                    dossier = null;
+                    scrollMax = 0;
+                    scroll = 0;
+                    clipped(g, f, txt("wing_unknown").getString(), x + 7, y + 8, w - 14, DARK);
+                    return;
+                }
                 var people = station.people();
                 dossier = people.stream().filter(p -> p.id().equals(selectedPerson)).findFirst().orElse(people.isEmpty() ? null : people.getFirst());
                 int yy = y + 4 - scroll;
@@ -461,6 +470,11 @@ public final class FormationCanvas {
                 }
                 scrollMax = Math.max(0, yy + scroll - y - h);
                 scroll = Math.min(scroll, scrollMax);
+                if (scrollMax > 0) {
+                    int thumb = Math.max(8, h * h / (h + scrollMax));
+                    int sy = y + (h - thumb) * scroll / scrollMax;
+                    g.fill(x + w - 2, sy, x + w, sy + thumb, LINE);
+                }
                 return;
             }
 
@@ -520,7 +534,7 @@ public final class FormationCanvas {
                 int rowBg = selected ? rowStyle.ink
                         : hovered ? 0xfff5edcb
                         : isMarineRow ? 0xffe4d3bc
-                        : isHome ? 0xffc6d4c4 : (row.depth() % 2 == 0 ? style.panel : 0xffd1d8c6);
+                        : isHome ? 0xffc6d4c4 : (row.depth() % 2 == 0 ? rowStyle.panel : 0xffd1d8c6);
                 g.fill(x + 4, yy, x + w - 4, yy + rowH - 1, rowBg);
                 int leftEdgeCol = selected ? rowStyle.accent : echelonColor(row.grade(), rowStyle, false);
                 g.fill(x + 4, yy, x + 6, yy + rowH - 1, leftEdgeCol);
@@ -680,12 +694,12 @@ public final class FormationCanvas {
                     CommandArt.drawLostCross(g, sx, sy, cell, ch - 13);
                 }
 
-                // Crisp status badge in top-left corner
+                // Crisp status badge in top-left corner (clamped strictly inside card width)
                 var badge = vehicleStatusBadge(hull);
                 String badgeTxt = txt(badge.langKey()).getString();
-                int bw = f.width(badgeTxt) + 5;
+                int bw = Math.min(Math.max(8, cell - 4), f.width(badgeTxt) + 5);
                 g.fill(sx + 2, sy + 2, sx + 2 + bw, sy + 11, badge.bgColor());
-                g.drawString(f, badgeTxt, sx + 4, sy + 3, badge.textColor(), false);
+                clipped(g, f, badgeTxt, sx + 4, sy + 3, Math.max(4, bw - 3), badge.textColor());
 
                 String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
                 clipped(g, f, serial + " " + model(hull.kind(), post != null && post.watch()), sx + 4, sy + ch - 11, cell - 8,
@@ -865,9 +879,36 @@ public final class FormationCanvas {
         return y + 36;
     }
 
+    private static String localizeCareerEntry(String entry, boolean watch) {
+        if (entry == null || entry.isBlank()) return "";
+        String[] prefixes = {"APPOINTED", "PROMOTED", "TRANSFERRED", "BATTLE", "KIA", "REPLACED"};
+        String[] keys = {"career_appointed", "career_promoted", "career_transferred", "career_battle", "career_kia", "career_replaced"};
+        for (int i = 0; i < prefixes.length; i++) {
+            if (entry.startsWith(prefixes[i])) {
+                String label = txt(keys[i]).getString();
+                String tail = entry.substring(prefixes[i].length()).trim();
+                if (tail.startsWith("G")) {
+                    int sp = tail.indexOf(' ');
+                    String num = sp > 1 ? tail.substring(1, sp) : tail.substring(1);
+                    String rest = sp > 0 ? tail.substring(sp) : "";
+                    try {
+                        int g = Integer.parseInt(num);
+                        if (g >= 0 && g < GRADES.length) {
+                            return label + " · "
+                                    + Component.translatable("war.blacklight." + (watch ? "watch_" : "army_") + GRADES[g]).getString()
+                                    + rest;
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+                return tail.isEmpty() ? label : label + " · " + tail;
+            }
+        }
+        return entry;
+    }
+
     void details(java.util.function.BiConsumer<Component, Integer> row) {
         if (post == null) return;
-        if (peoplePage && dossier != null && dossier.grade() >= 0) {
+        if (peoplePage && dossier != null && dossier.grade() >= 0 && dossier.grade() < GRADES.length) {
             if (dossier.base() != null) row.accept(txt("officer_base", dossier.base().getX(), dossier.base().getZ()), JADE);
             if (dossier.leaf() >= 0) row.accept(txt("scope", name(dossier.grade(), node(post, dossier.grade(), dossier.leaf()))), INK);
             if (dossier.leaf() >= 0 && dossier.grade() > 0) {
@@ -898,14 +939,13 @@ public final class FormationCanvas {
             if (dossier.previous() != null) row.accept(txt("former_chief", dossier.previous().toString().substring(0, 8)), AMBER);
             if (!dossier.career().isEmpty()) {
                 row.accept(txt("career_history"), JADE);
-                for (String entry : dossier.career()) row.accept(Component.literal("· " + entry), MUTED);
+                for (String entry : dossier.career()) row.accept(Component.literal("· " + localizeCareerEntry(entry, post.watch())), MUTED);
             }
         }
         if (peoplePage) {
             if (dossier == null) { row.accept(txt("wing_unknown"), MUTED); return; }
             var p = dossier;
-            row.accept(duty(p).copy().append(" #" + p.id().toString().substring(0, 8)), JADE);
-            if (!p.rank().isEmpty()) row.accept(Component.translatable("rank.blacklight." + p.rank()), INK);
+            row.accept(Component.literal("#" + p.id().toString().substring(0, 8)), JADE);
             if (p.present()) {
                 row.accept(txt("vital", p.health(), p.max()), INK);
                 if (p.rounds() >= 0) {
