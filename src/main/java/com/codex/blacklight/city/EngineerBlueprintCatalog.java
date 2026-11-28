@@ -82,7 +82,9 @@ public final class EngineerBlueprintCatalog {
 
     private static List<BlockStep> sortBottomUp(List<BlockStep> raw) {
         var copy = new ArrayList<>(raw);
+        // Place solid support blocks before wall-attached blocks (like ladders) on the same Y layer!
         copy.sort(Comparator.comparingInt((BlockStep s) -> s.offset().getY())
+                .thenComparingInt(s -> "ladder".equals(s.blockTag()) ? 1 : 0)
                 .thenComparingInt(s -> s.offset().getZ())
                 .thenComparingInt(s -> s.offset().getX()));
         return List.copyOf(copy);
@@ -342,13 +344,13 @@ public final class EngineerBlueprintCatalog {
                                 () -> yy == 0 ? Blocks.POLISHED_DEEPSLATE.defaultBlockState() : Blocks.GRAY_CONCRETE.defaultBlockState()));
                     }
                 }
-                // Reinforced concrete roof deck at y=4 (leave interior ladder hatch at x=5, z=7)
-                if (!(x == 5 && z == 7)) {
+                // Reinforced concrete roof deck at y=4 (leave interior ladder hatch at x=6, z=7 backed by solid wall at x=6, z=8!)
+                if (!(x == 6 && z == 7)) {
                     list.add(vanilla(x, 4, z, "polished_deepslate", () -> Blocks.POLISHED_DEEPSLATE.defaultBlockState()));
                 }
             }
         }
-        // Interior ammo crates, terminal & ladder climb shaft
+        // Interior ammo crates, terminal & wall-supported ladder climb shaft (backed by solid wall x=6, z=8 for all y=0..4)
         list.add(facility(3, 0, 3, "military_crate", Direction.SOUTH,
                 () -> MilitaryFacilityBlocks.MILITARY_CRATE.get().defaultBlockState(),
                 () -> Blocks.SPRUCE_PLANKS.defaultBlockState()));
@@ -356,7 +358,8 @@ public final class EngineerBlueprintCatalog {
                 () -> MilitaryFacilityBlocks.COMMAND_TERMINAL.get().defaultBlockState(),
                 () -> Blocks.POLISHED_DEEPSLATE.defaultBlockState()));
         for (int y = 0; y <= 4; y++) {
-            list.add(vanilla(5, y, 7, "ladder", () -> Blocks.LADDER.defaultBlockState()));
+            list.add(vanilla(6, y, 7, "ladder",
+                    () -> Blocks.LADDER.defaultBlockState().setValue(net.minecraft.world.level.block.LadderBlock.FACING, Direction.NORTH)));
         }
         // Upper observation deck parapet (y=5 sandbags + corner concrete pillars + roof canopy y=7)
         for (int x = 2; x <= 8; x++) {

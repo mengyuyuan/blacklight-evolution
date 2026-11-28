@@ -160,7 +160,7 @@ public final class MegaSiegeHordeRenderer {
                 || (cam.x - uploadedCamX) * (cam.x - uploadedCamX)
                 + (cam.y - uploadedCamY) * (cam.y - uploadedCamY)
                 + (cam.z - uploadedCamZ) * (cam.z - uploadedCamZ) > 4.0;
-        if (!hasAllocatedBuffer() || uploadedSimVersion != curVersion || camShifted) {
+        if (uploadedSimVersion != curVersion || camShifted) {
             rebuildBuffers(cam.x, cam.y, cam.z, wallX, wallZ, curVersion);
             uploadedSimVersion = curVersion;
             uploadedCamX = cam.x;
@@ -168,7 +168,7 @@ public final class MegaSiegeHordeRenderer {
             uploadedCamZ = cam.z;
         }
 
-        if (!hasAllocatedBuffer() || lastRenderedCount <= 0) return;
+        if (!hasAllocatedBuffer()) return;
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -384,8 +384,8 @@ public final class MegaSiegeHordeRenderer {
         // 3) Pale zombie head (forward predatory hunch) + dark hair cap
         addBox(buf, rx - 0.19F, y + 1.42F * scale, rz - 0.12F, rx + 0.19F, y + 1.74F * scale, rz + 0.26F, skinCol);
         addBox(buf, rx - 0.20F, y + 1.72F * scale, rz - 0.14F, rx + 0.20F, y + 1.84F * scale, rz + 0.25F, hairCol);
-        // 4) Outstretched reaching zombie arms (+Z toward fortress wall!)
-        float armLift = 1.18F * scale + stride * 0.06F;
+        // 4) Outstretched reaching zombie arms (+Z toward fortress wall!) — anchored relative to zombie camera-space y!
+        float armLift = y + 1.18F * scale + stride * 0.06F;
         addBox(buf, rx - 0.35F, armLift, rz + 0.04F, rx - 0.23F, armLift + 0.22F * scale, rz + 0.56F, skinCol);
         addBox(buf, rx + 0.23F, armLift - 0.04F, rz + 0.04F, rx + 0.35F, armLift + 0.18F * scale, rz + 0.56F, skinCol);
     }

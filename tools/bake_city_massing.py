@@ -297,7 +297,7 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     # R11 Enlarged Futian Civic Stadium (208x168: x=1064..1272, z=920..1088)
     stamp_box(1072, 928, 1264, 1080, 36, 192, False)  # Enlarged double-deck stadium bowl & truss canopy
     for px in (1088, 1240):
-        for pz in (940, 1060):
+        for pz in (944, 1064):
             stamp_box(px, pz, px + 8, pz + 8, 44, 218, True)  # 4 towering 44m corner floodlight masts
     # R10 South Fortress Bastion (x=104..216, z=1544..1656 — strictly inside x < 220)
     stamp_box(112, 1564, 208, 1576, 10, 128, False)  # 96m concrete curtain wall

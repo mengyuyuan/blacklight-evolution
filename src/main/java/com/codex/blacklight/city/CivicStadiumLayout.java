@@ -32,7 +32,7 @@ public final class CivicStadiumLayout {
     /** Inner edge of the North/South grandstands along x == CX (r == 0.65 => 50.7 blocks from CZ). */
     public static final int INNER_NORTH_Z = CZ - 50; // 954
     public static final int INNER_SOUTH_Z = CZ + 50; // 1054
-    public static final int TUNNEL_REACH = 44;       // NORTH+44 = 964 > 954; SOUTH-44 = 1044 < 1054
+    public static final int TUNNEL_REACH = 35;       // NORTH+35 = 955 > 954; SOUTH-35 = 1053 < 1054 (flush with inner bowl!)
 
     public static final BlockPos HUB_CENTER = new BlockPos(CX, 64, CZ);
     public static final BlockPos NORTH_GATE = new BlockPos(CX, 64, NORTH + 6);
@@ -67,7 +67,7 @@ public final class CivicStadiumLayout {
         return r < 0.64;
     }
 
-    /** Pure headless-testable structural role matching {@link #block(int, int, int)} with zero Minecraft Bootstrap requirement. */
+    /** Pure headless-testable structural role matching {@link #block(int, int, int)} voxel-for-voxel with zero Bootstrap requirement. */
     public enum Part {
         OUT_OF_BOUNDS, AIR, PITCH_TURF, PITCH_LINE, TRACK, TRACK_LINE, PLAZA,
         GOALPOST, FLOODLIGHT, GATE, BOWL, ROOF, PERIMETER
@@ -79,6 +79,7 @@ public final class CivicStadiumLayout {
         int az = Math.abs(z - CZ);
         double r = Math.hypot((x - CX) / (double) RX, (z - CZ) / (double) RZ);
         int h = y - GROUND;
+
         if (y == GROUND) {
             if (ax <= 48 && az <= 32) {
                 boolean outerLine = (ax == 48 || az == 32);
@@ -98,7 +99,11 @@ public final class CivicStadiumLayout {
             }
             return Part.PLAZA;
         }
-        if (ax == 48 && az <= 4 && h >= 1 && h <= 3 && (az == 4 || h == 3)) return Part.GOALPOST;
+
+        if (ax == 48 && az <= 4 && h >= 1 && h <= 3) {
+            return (az == 4 || h == 3) ? Part.GOALPOST : Part.AIR;
+        }
+
         for (int sx : new int[]{-76, 76}) {
             for (int sz : new int[]{-60, 60}) {
                 int px = Math.abs(x - (CX + sx));
@@ -108,17 +113,41 @@ public final class CivicStadiumLayout {
                 }
             }
         }
-        if (isGateTunnelClear(x, y, z)) return Part.AIR;
+
         boolean gateOuter = ax <= 8 && (z <= NORTH + 20 || z >= SOUTH - 20);
-        boolean gateTunnel = ax <= 6 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH);
-        if ((gateOuter && h <= 10) || (gateTunnel && h >= 1 && h <= 6)) return Part.GATE;
+        boolean gateTunnel = ax <= 6 && r >= 0.65 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH);
+        if (isGateTunnelClear(x, y, z)) return Part.AIR;
+        if (gateTunnel && h >= 1 && h <= 6) {
+            if (h == 6 || ax == 6) return Part.GATE;
+            return Part.AIR;
+        }
+        if (gateOuter && h <= 10) {
+            if (ax == 8 || h == 9 || h == 10) return Part.GATE;
+            if ((z == NORTH + 6 || z == SOUTH - 6) && h >= 6 && h <= 8) return Part.GATE;
+            if (h <= 5) return Part.AIR;
+        }
+
         if (r >= 0.65 && r <= 1.00) {
             int roofH = 32 + (int) Math.round(5.0 * Math.sin((r - 0.65) / 0.35 * Math.PI));
             if (r >= 0.68 && (h == roofH || h == roofH + 1)) return Part.ROOF;
-            return Part.BOWL;
+            if (r >= 0.94 && h <= roofH) {
+                if (gateOuter && h <= 9) return Part.AIR;
+                return Part.BOWL;
+            }
+            if (r < 0.94) {
+                if (r >= 0.80 && r < 0.83) {
+                    return h <= 18 ? Part.BOWL : Part.AIR;
+                }
+                int tierTop = r < 0.80
+                        ? 2 + (int) Math.floor((r - 0.65) / 0.15 * 12.0)
+                        : 18 + (int) Math.floor((r - 0.83) / 0.11 * 10.0);
+                return h <= tierTop ? Part.BOWL : Part.AIR;
+            }
+            return Part.AIR;
         }
-        if ((x == WEST + 2 || x == EAST - 3 || z == NORTH + 2 || z == SOUTH - 3) && h >= 1 && h <= 3 && ax > 8) {
-            return Part.PERIMETER;
+
+        if ((x == WEST + 2 || x == EAST - 3 || z == NORTH + 2 || z == SOUTH - 3) && h >= 1 && h <= 3) {
+            return ax <= 8 ? Part.AIR : Part.PERIMETER;
         }
         return Part.AIR;
     }
@@ -135,7 +164,6 @@ public final class CivicStadiumLayout {
 
         // 1) Ground surface layer (y == 63): FIFA football pitch + white touchlines + 400m terracotta athletics track
         if (y == GROUND) {
-            // FIFA-proportioned football pitch: 96m (E-W, ax <= 48) x 64m (N-S, az <= 32)
             if (ax <= 48 && az <= 32) {
                 boolean outerLine = (ax == 48 || az == 32);
                 boolean halfway = (ax == 0);
@@ -146,20 +174,16 @@ public final class CivicStadiumLayout {
                 if (outerLine || halfway || centerCircle || penaltyBox || goalBox) {
                     return Blocks.WHITE_CONCRETE;
                 }
-                // Alternating freshly mown turf stripes every 6 blocks
                 return (((x - WEST) / 6) & 1) == 0 ? Blocks.GREEN_CONCRETE : Blocks.LIME_TERRACOTTA;
             }
-            // Surrounding 400m terracotta athletics running track (r < 0.65)
             if (r < 0.65) {
                 if (r >= 0.56) {
                     boolean laneStripe = Math.abs(r - 0.585) < 0.006 || Math.abs(r - 0.615) < 0.006 || Math.abs(r - 0.645) < 0.006;
                     return laneStripe ? Blocks.WHITE_CONCRETE : Blocks.TERRACOTTA;
                 }
-                // Grass apron between football pitch and curved running track ends
                 return Blocks.GREEN_CONCRETE;
             }
             if (r <= 1.04) return Blocks.POLISHED_ANDESITE;
-            // Paved outer stadium civic plaza
             return ((x + z) % 8 == 0) ? Blocks.POLISHED_ANDESITE : Blocks.SMOOTH_STONE;
         }
 
@@ -176,7 +200,6 @@ public final class CivicStadiumLayout {
                 int pz = Math.abs(z - (CZ + sz));
                 if (px <= 3 && pz <= 3 && h >= 1 && h <= 44) {
                     if (h >= 39) {
-                        // Wide high-intensity floodlight array head facing inward
                         if (h == 44 || px == 3 || pz == 3) return Blocks.WHITE_CONCRETE;
                         return Blocks.SEA_LANTERN;
                     }
@@ -188,41 +211,36 @@ public final class CivicStadiumLayout {
             }
         }
 
-        // 4) Wide Vehicle-Grade North & South Stadium Gatehouses + Full Through-Tunnels onto the Track & Pitch
+        // 4) Wide Vehicle-Grade North & South Stadium Gatehouses + Flush Bowl Tunnels (zero track protrusion!)
         boolean gateOuter = ax <= 8 && (z <= NORTH + 20 || z >= SOUTH - 20);
-        boolean gateTunnel = ax <= 6 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH);
+        boolean gateTunnel = ax <= 6 && r >= 0.65 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH);
         if (isGateTunnelClear(x, y, z)) return Blocks.AIR;
+        if (gateTunnel && h >= 1 && h <= 6) {
+            if (h == 6) return Blocks.SMOOTH_STONE;
+            if (ax == 6) return Blocks.POLISHED_DEEPSLATE;
+            return Blocks.AIR;
+        }
         if (gateOuter && h <= 10) {
             if (ax == 8) return Blocks.POLISHED_DEEPSLATE;
             if (h == 10 || h == 9) return Blocks.GRAY_CONCRETE;
             if ((z == NORTH + 6 || z == SOUTH - 6) && h >= 6 && h <= 8) return Blocks.IRON_BARS;
             if (h <= 5) return Blocks.AIR;
         }
-        if (gateTunnel && h >= 1 && h <= 6) {
-            if (h == 6) return Blocks.SMOOTH_STONE;
-            if (ax == 6) return Blocks.POLISHED_DEEPSLATE;
-            return Blocks.AIR;
-        }
 
         // 5) Elliptical Double-Deck Stadium Bowl, VIP Skybox Ring & Cantilevered Steel-Truss Roof Canopy
         if (r >= 0.65 && r <= 1.00) {
-            // Sweeping cantilevered roof canopy overhanging both seating decks (r in [0.68, 1.00], h=32..37)
             int roofH = 32 + (int) Math.round(5.0 * Math.sin((r - 0.65) / 0.35 * Math.PI));
             if (r >= 0.68 && (h == roofH || h == roofH + 1)) {
-                if (r < 0.72) return Blocks.LIGHT_BLUE_STAINED_GLASS; // Translucent inner skylight rim
+                if (r < 0.72) return Blocks.LIGHT_BLUE_STAINED_GLASS;
                 boolean truss = (ax % 12 == 0 || az % 12 == 0);
                 return truss ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE;
             }
-            // Outer architectural colonnade & glass curtain-wall facade (r in [0.94, 1.00])
             if (r >= 0.94 && h <= roofH) {
                 if (gateOuter && h <= 9) return Blocks.AIR;
                 boolean rib = ((x + z) % 8 == 0) || (h == 1 || h == 15 || h == 28 || h == roofH - 1);
                 return rib ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_BLUE_STAINED_GLASS;
             }
-            // Double-deck stepped grandstands (r in [0.65, 0.94])
             if (r < 0.94) {
-                if (gateTunnel && h <= 6) return Blocks.AIR;
-                // Mid-bowl VIP Skybox Concourse & illuminated stadium ribbon (r in [0.80, 0.83])
                 if (r >= 0.80 && r < 0.83) {
                     if (h <= 14) return Blocks.GRAY_CONCRETE;
                     if (h == 15) return Blocks.SEA_LANTERN;
@@ -232,15 +250,12 @@ public final class CivicStadiumLayout {
                 }
                 int tierTop;
                 if (r < 0.80) {
-                    // Lower bowl: smooth steep slope from h=2 to h=14
                     tierTop = 2 + (int) Math.floor((r - 0.65) / 0.15 * 12.0);
                 } else {
-                    // Upper deck: dramatic elevation from h=18 to h=28
                     tierTop = 18 + (int) Math.floor((r - 0.83) / 0.11 * 10.0);
                 }
                 if (h <= tierTop) {
                     if (h == tierTop) {
-                        // Stadium aisle steps vs modern blue/cyan spectator seating rows
                         boolean aisle = (ax % 14 <= 1 || az % 14 <= 1);
                         if (aisle) return Blocks.SMOOTH_STONE;
                         return ((tierTop & 1) == 0) ? Blocks.CYAN_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE;

@@ -26,6 +26,16 @@ public final class CityTravel {
     static ServerLevel commandLevel(net.minecraft.commands.CommandSourceStack source) {
         return isCity(source.getLevel().dimension())?source.getLevel():source.getServer().getLevel(WORLD);
     }
+    private static ServerLevel engineerLevel(net.minecraft.commands.CommandSourceStack source) {
+        var cur = source.getLevel();
+        if (cur.dimension().equals(CITY)) return cur;
+        if (MilitaryCampaignSystem.supported(cur)) {
+            var existing = MilitaryConstructionSystem.getIfPresent(cur);
+            if (existing != null && !existing.allSites().isEmpty()) return cur;
+        }
+        var city = source.getServer().getLevel(CITY);
+        return city != null ? city : (MilitaryCampaignSystem.supported(cur) ? cur : null);
+    }
     private static final String RETURN = "BlacklightCityReturn";
     static int visitWing(ServerPlayer player,boolean fleet){return travel(player,CITY,HarborLayout.post(fleet).south(4),fleet?"desk.blacklight.arrive_harbor":"desk.blacklight.arrive_airport");}
 
@@ -74,6 +84,7 @@ public final class CityTravel {
                     .then(Commands.argument("kind",com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c->{
                         var player=c.getSource().getPlayerOrException();
                         var level=player.serverLevel();
+                        if(!MilitaryCampaignSystem.supported(level)){c.getSource().sendFailure(Component.literal("Military Engineer Corps is not supported in this dimension."));return 0;}
                         var kind=EngineerBlueprintCatalog.BlueprintKind.fromCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(c,"kind"));
                         if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker"));return 0;}
                         var pos=player.blockPosition();
@@ -97,19 +108,25 @@ public final class CityTravel {
                     })))
                 .then(Commands.literal("pace")
                     .then(Commands.literal("normal").executes(c->{
-                        MilitaryConstructionSystem.get(c.getSource().getLevel()).setBlocksPerStep(2);
-                        c.getSource().sendSuccess(()->Component.literal("Engineer build pace set to normal (2 blocks/step)"),false);
+                        var target=engineerLevel(c.getSource());
+                        if(target==null){c.getSource().sendFailure(Component.literal("No supported engineering dimension available."));return 0;}
+                        MilitaryConstructionSystem.get(target).setBlocksPerStep(2);
+                        c.getSource().sendSuccess(()->Component.literal("Engineer build pace set to normal (2 blocks/step) in "+target.dimension().location()),false);
                         return 1;
                     }))
                     .then(Commands.literal("fast").executes(c->{
-                        MilitaryConstructionSystem.get(c.getSource().getLevel()).setBlocksPerStep(12);
-                        c.getSource().sendSuccess(()->Component.literal("Engineer build pace set to fast (12 blocks/step)"),false);
+                        var target=engineerLevel(c.getSource());
+                        if(target==null){c.getSource().sendFailure(Component.literal("No supported engineering dimension available."));return 0;}
+                        MilitaryConstructionSystem.get(target).setBlocksPerStep(12);
+                        c.getSource().sendSuccess(()->Component.literal("Engineer build pace set to fast (12 blocks/step) in "+target.dimension().location()),false);
                         return 1;
                     })))
                 .then(Commands.literal("status").executes(c->{
-                    var sys=MilitaryConstructionSystem.get(c.getSource().getLevel());
-                    var sites=sys.allSites();
-                    if(sites.isEmpty()){c.getSource().sendSuccess(()->Component.literal("Military Engineer Corps: 0 active construction sites."),false);return 0;}
+                    var target=engineerLevel(c.getSource());
+                    if(target==null){c.getSource().sendFailure(Component.literal("No supported engineering dimension available."));return 0;}
+                    var sys=MilitaryConstructionSystem.getIfPresent(target);
+                    var sites=sys==null?java.util.List.<MilitaryConstructionSystem.ConstructionSite>of():sys.allSites();
+                    if(sites.isEmpty()){c.getSource().sendSuccess(()->Component.literal("Military Engineer Corps ("+target.dimension().location()+"): 0 active construction sites."),false);return 0;}
                     for(var s:sites){
                         c.getSource().sendSuccess(()->Component.literal(
                                 String.format(java.util.Locale.ROOT,"[ENG] %s @ %s — %d/%d (%d%%) engineers=%d",

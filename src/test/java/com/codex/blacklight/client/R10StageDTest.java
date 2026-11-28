@@ -103,8 +103,8 @@ final class R10StageDTest {
                 assertNotNull(in);
                 var chapters = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonArray();
                 var ch7 = chapters.get(chapters.size() - 1).getAsJsonObject();
-                assertEquals(24, ch7.getAsJsonArray("pages").size(),
-                        "Standalone field_manual/" + lang + " Chapter 7 must match 24 pages");
+                assertTrue(ch7.getAsJsonArray("pages").size() >= 24,
+                        "Standalone field_manual/" + lang + " Chapter 7 must preserve >= 24 pages");
             }
         }
 

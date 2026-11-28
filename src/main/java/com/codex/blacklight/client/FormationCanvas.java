@@ -708,7 +708,10 @@ public final class FormationCanvas {
     /** Zone B: 5 Pentagon Tactical Infantry Role Cards with pixel weapon silhouettes, share %, readiness bars & fireteam pips. */
     private int drawInfantryMatrix(GuiGraphics g, Font f, ServiceStyle style, int x, int yy, int w) {
         var b = computeInfantryBreakdown(establishment(), book.ready(), book.deployed(), post != null && post.watch());
-        int cardH = 58;
+        boolean wrap = w < 190;
+        int cellGap = 2;
+        int subH = 42;
+        int cardH = wrap ? (16 + subH * 2 + cellGap) : 58;
         g.fill(x - 2, yy, x + w + 2, yy + cardH, 0xff162925);
         g.renderOutline(x - 2, yy, w + 4, cardH, 0xff2f4a43);
         g.fill(x - 2, yy, x + w + 2, yy + 12, 0xff1e3530);
@@ -725,15 +728,27 @@ public final class FormationCanvas {
         };
         int[] counts = {b.rifle(), b.carbine(), b.heavy(), b.grenadier(), b.atRto()};
         int[] colors = {0xff6be09a, 0xff7ec8eb, 0xfff0b254, 0xffd698e0, 0xffeb7a6c};
-        int cellGap = 2;
-        int cellW = Math.max(36, (w - cellGap * 4) / 5);
-        int rowY = yy + 14;
-        int subH = 42;
         float readyFrac = b.total() <= 0 ? 1.0F : Math.clamp((float) b.active() / b.total(), 0.0F, 1.0F);
         int readyBarCol = rtsHealthColor(readyFrac);
         for (int i = 0; i < 5; i++) {
-            int cx = x + i * (cellW + cellGap);
-            int cw = i == 4 ? Math.max(cellW, x + w - cx) : cellW;
+            int cx, rowY, cw;
+            if (!wrap) {
+                int cellW = (w - cellGap * 4) / 5;
+                cx = x + i * (cellW + cellGap);
+                cw = i == 4 ? Math.max(16, x + w - cx) : cellW;
+                rowY = yy + 14;
+            } else if (i < 3) {
+                int cellW = (w - cellGap * 2) / 3;
+                cx = x + i * (cellW + cellGap);
+                cw = i == 2 ? Math.max(16, x + w - cx) : cellW;
+                rowY = yy + 14;
+            } else {
+                int j = i - 3;
+                int cellW = (w - cellGap) / 2;
+                cx = x + j * (cellW + cellGap);
+                cw = j == 1 ? Math.max(16, x + w - cx) : cellW;
+                rowY = yy + 14 + subH + cellGap;
+            }
             g.fill(cx, rowY, cx + cw, rowY + subH, 0xff10201d);
             g.renderOutline(cx, rowY, cw, subH, 0xff26413b);
             g.fill(cx, rowY, cx + cw, rowY + 2, colors[i]);
@@ -742,9 +757,9 @@ public final class FormationCanvas {
             int iconSz = cw >= 62 ? 16 : 12;
             CommandArt.infantryRole(g, i, cx + 3, rowY + 5, iconSz, colors[i]);
             int tx = cx + 5 + iconSz;
-            int sharePct = b.total() <= 0 ? 0 : Math.max(1, Math.round(counts[i] * 100.0F / b.total()));
-            clipped(g, f, labels[i], tx, rowY + 4, Math.max(12, cw - (tx - cx) - 2), 0xffe2ede8);
-            clipped(g, f, counts[i] + " (" + sharePct + "%)", tx, rowY + 14, Math.max(12, cw - (tx - cx) - 2), colors[i]);
+            int sharePct = (b.total() <= 0 || counts[i] <= 0) ? 0 : Math.max(1, Math.round(counts[i] * 100.0F / b.total()));
+            clipped(g, f, labels[i], tx, rowY + 4, Math.max(10, cw - (tx - cx) - 2), 0xffe2ede8);
+            clipped(g, f, counts[i] + " (" + sharePct + "%)", tx, rowY + 14, Math.max(10, cw - (tx - cx) - 2), colors[i]);
 
             // 4-pip fireteam readiness blocks
             int pipY = rowY + 27;
@@ -801,7 +816,8 @@ public final class FormationCanvas {
 
     int insignia(GuiGraphics g, Font font, int x, int y, int width) {
         if (post == null) return y;
-        if (peoplePage && dossier != null) {
+        if (peoplePage) {
+            if (dossier == null) return y;
             var style = style();
             int ec = dossier.grade() >= 0 ? echelonColor(dossier.grade(), style, true) : style.accent;
             g.fill(x, y, x + width, y + 36, style.ink);

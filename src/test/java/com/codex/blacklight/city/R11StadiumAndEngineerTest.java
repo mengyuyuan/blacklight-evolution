@@ -61,13 +61,20 @@ final class R11StadiumAndEngineerTest {
         assertEquals(CivicStadiumLayout.Part.GOALPOST,
                 CivicStadiumLayout.partAt(CivicStadiumLayout.CX + 48, CivicStadiumLayout.GROUND + 3, CivicStadiumLayout.CZ));
 
-        // Verify North/South vehicle tunnels pass unobstructed through double-deck stands onto the running track/pitch
+        // Verify North/South vehicle tunnels pass unobstructed through double-deck stands AND never protrude onto the 400m track!
         for (int z = CivicStadiumLayout.NORTH + 1; z <= CivicStadiumLayout.NORTH + CivicStadiumLayout.TUNNEL_REACH; z++) {
             assertTrue(CivicStadiumLayout.isGateTunnelClear(CivicStadiumLayout.CX, 65, z));
         }
         for (int z = CivicStadiumLayout.SOUTH - CivicStadiumLayout.TUNNEL_REACH; z <= CivicStadiumLayout.SOUTH - 1; z++) {
             assertTrue(CivicStadiumLayout.isGateTunnelClear(CivicStadiumLayout.CX, 65, z));
         }
+        // Track at r < 0.65 (z = 956..964 and 1044..1052) must have ZERO protruding tunnel walls/roof!
+        for (int z = 956; z <= 964; z++) {
+            assertEquals(CivicStadiumLayout.Part.AIR, CivicStadiumLayout.partAt(CivicStadiumLayout.CX + 6, 65, z));
+            assertEquals(CivicStadiumLayout.Part.AIR, CivicStadiumLayout.partAt(CivicStadiumLayout.CX, 69, z));
+        }
+        // Sky above seating tiers (e.g. inner tier y=80 at r=0.70) must report Part.AIR matching block()==Blocks.AIR!
+        assertEquals(CivicStadiumLayout.Part.AIR, CivicStadiumLayout.partAt(CivicStadiumLayout.CX, 80, CivicStadiumLayout.CZ - 54));
     }
 
     @Test
@@ -120,14 +127,38 @@ final class R11StadiumAndEngineerTest {
             }
         }
 
-        // Verify NBT round-trip persistence
+        // Verify MG_BUNKER_TOWER ladders at (6, 0..4, 7) are backed by solid wall blocks at (6, y, 8) and sorted after support walls
+        var bunkerSteps = EngineerBlueprintCatalog.steps(BlueprintKind.MG_BUNKER_TOWER);
+        for (int y = 0; y <= 3; y++) {
+            int yy = y;
+            int wallIdx = -1, ladderIdx = -1;
+            for (int idx = 0; idx < bunkerSteps.size(); idx++) {
+                var off = bunkerSteps.get(idx).offset();
+                if (off.equals(new BlockPos(6, yy, 8))) wallIdx = idx;
+                if (off.equals(new BlockPos(6, yy, 7)) && "ladder".equals(bunkerSteps.get(idx).blockTag())) ladderIdx = idx;
+            }
+            assertTrue(wallIdx >= 0 && ladderIdx > wallIdx,
+                    "MG_BUNKER_TOWER ladder at y=" + yy + " must be backed by solid wall placed before it");
+        }
+
+        // Verify NBT round-trip persistence including assigned engineer UUIDs & South Gate open-plaza placement
         sys.setBlocksPerStep(8);
-        sys.allSites().getFirst().placedCount = 42;
+        var firstSite = sys.allSites().getFirst();
+        firstSite.placedCount = 42;
+        var engId = java.util.UUID.randomUUID();
+        firstSite.engineers.add(engId);
         CompoundTag saved = sys.save(new CompoundTag(), null);
         var loaded = MilitaryConstructionSystem.load(saved, null);
         assertEquals(8, loaded.blocksPerStep());
         assertEquals(5, loaded.allSites().size());
         assertEquals(42, loaded.allSites().getFirst().placedCount);
+        assertEquals(List.of(engId), loaded.allSites().getFirst().engineers);
+        for (var site : loaded.allSites()) {
+            if (site.kind == BlueprintKind.CHECKPOINT_LINE || site.kind == BlueprintKind.MG_BUNKER_TOWER) {
+                assertTrue(site.origin.getZ() >= CivicStadiumLayout.SOUTH,
+                        site.kind + " must sit on clear open South Gate plaza, not colliding with North skyscrapers");
+            }
+        }
         assertEquals(MilitaryConstructionSystem.completionPercent(42, loaded.allSites().getFirst().totalBlocks),
                 loaded.allSites().getFirst().percentComplete());
     }
@@ -145,5 +176,16 @@ final class R11StadiumAndEngineerTest {
             }
         }
         assertTrue(maxH >= 44, "Rebaked futian_massing.bin.gz must reflect 44m enlarged stadium floodlights, got " + maxH);
+        for (String lang : new String[]{"zh_cn", "en_us"}) {
+            try (var pIn = getClass().getResourceAsStream("/assets/blacklight/patchouli_books/survival_manual/" + lang + "/entries/engineer_corps.json");
+                 var fIn = getClass().getResourceAsStream("/assets/blacklight/field_manual/" + lang + ".json")) {
+                assertNotNull(pIn, "Missing R11 Patchouli engineer_corps.json for " + lang);
+                assertNotNull(fIn, "Missing standalone field_manual for " + lang);
+                var pJson = JsonParser.parseReader(new InputStreamReader(pIn, StandardCharsets.UTF_8)).getAsJsonObject();
+                assertEquals(3, pJson.getAsJsonArray("pages").size());
+                var chs = JsonParser.parseReader(new InputStreamReader(fIn, StandardCharsets.UTF_8)).getAsJsonArray();
+                assertEquals(25, chs.get(chs.size() - 1).getAsJsonObject().getAsJsonArray("pages").size());
+            }
+        }
     }
 }

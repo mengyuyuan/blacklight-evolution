@@ -3,6 +3,7 @@ package com.codex.blacklight.city;
 import com.codex.blacklight.city.EngineerBlueprintCatalog.BlockStep;
 import com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind;
 import com.codex.blacklight.entity.MilitarySoldier;
+import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.military.MilitaryRole;
 import com.codex.blacklight.registry.ModEntities;
 import java.util.ArrayList;
@@ -38,18 +39,20 @@ import net.neoforged.neoforge.event.EventHooks;
  * Instead of spawning static hospitals, refugee camps, checkpoints, or bunkers during worldgen:
  * - At Crisis Stage 1 (peaceful / early), the enlarged 208x168 Futian Civic Stadium stays a clean sports arena.
  * - As Crisis escalates (Stage 2 -> 5), Military Command automatically schedules strategic field works
- *   (Field Hospital + Evac Tent Camps inside the Stadium pitch, North Avenue Checkpoint, and Gate MG Bunkers),
- *   and officers can also dispatch custom build sites via {@code /blacklightcity engineer build <kind>}.
+ *   (Field Hospital + Evac Tent Camps inside the Stadium pitch, South Gate Avenue Checkpoint & MG Bunker on open plaza),
+ *   and officers can also dispatch custom build sites via {@code /blacklightcity engineer build <kind>} in any supported dimension.
  * - Real {@link MilitarySoldier} Combat Engineers physically walk to each site, swing offhand tools, emit
  *   dust + welding spark particles & construction audio, lay blocks layer-by-layer (bottom-up), and repair
- *   damaged blocks if combat breaches their fortifications — strictly respecting {@code mobGriefing} and
- *   NeoForge {@link BlockSnapshot} / {@link EventHooks#onBlockPlace}.
+ *   damaged blocks if combat breaches their fortifications — strictly respecting {@code mobGriefing},
+ *   {@code doMobSpawning}, {@code WorldBorder}, non-griefing air/replaceable placement, and {@link BlockSnapshot}.
  */
 public final class MilitaryConstructionSystem extends SavedData {
     private static final String DATA_NAME = "blacklight_military_construction";
     public static final String ENGINEER_TAG = "BlacklightCombatEngineerSite";
     private static final int MAX_SITES = 24;
     private static final int ENGINEERS_PER_SITE = 3;
+    private static final long ACTIVE_STEP_INTERVAL = 20L;
+    private static final long COMPLETE_REPAIR_INTERVAL = 120L;
 
     public static final class ConstructionSite {
         public final UUID id;
@@ -91,6 +94,13 @@ public final class MilitaryConstructionSystem extends SavedData {
 
     public static MilitaryConstructionSystem get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(
+                new Factory<>(MilitaryConstructionSystem::new, MilitaryConstructionSystem::load),
+                DATA_NAME);
+    }
+
+    /** Non-creating lookup so non-Futian worlds never generate empty SavedData files unless a site is explicitly ordered. */
+    public static MilitaryConstructionSystem getIfPresent(ServerLevel level) {
+        return level.getDataStorage().get(
                 new Factory<>(MilitaryConstructionSystem::new, MilitaryConstructionSystem::load),
                 DATA_NAME);
     }
@@ -138,7 +148,6 @@ public final class MilitaryConstructionSystem extends SavedData {
             }
         }
         if (sites.size() >= MAX_SITES) {
-            // Evict oldest completed site if capacity is reached
             UUID oldestDone = null;
             for (var e : sites.entrySet()) {
                 if (e.getValue().isComplete()) { oldestDone = e.getKey(); break; }
@@ -152,7 +161,10 @@ public final class MilitaryConstructionSystem extends SavedData {
         return site;
     }
 
-    /** Automatically plans crisis-driven Futian Civic Stadium & perimeter fortifications as Outbreak escalates. */
+    /**
+     * Automatically plans crisis-driven Futian Civic Stadium & South Gate open-plaza fortifications as Outbreak escalates.
+     * Verified strictly clear of northern skyscrapers (uses clean open ground south of CivicStadiumLayout.SOUTH = 1088).
+     */
     public int autoPlanForCrisis(int crisisStage) {
         var desired = desiredKindsForCrisisStage(crisisStage);
         if (desired.isEmpty()) return 0;
@@ -176,43 +188,45 @@ public final class MilitaryConstructionSystem extends SavedData {
                     true, true);
             added += sites.size() - before;
         }
-        // 3) Armored North Avenue Checkpoint Line right outside Civic Stadium North Gate
+        // 3) Armored South Gate Avenue Checkpoint Line on flat open plaza right outside Stadium South Gate (z=1090..1097)
         if (desired.contains(BlueprintKind.CHECKPOINT_LINE)) {
             int before = sites.size();
             scheduleSite(BlueprintKind.CHECKPOINT_LINE,
-                    new BlockPos(CivicStadiumLayout.CX - 7, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.NORTH - 9),
+                    new BlockPos(CivicStadiumLayout.CX - 7, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.SOUTH + 2),
                     true, true);
             if (sites.size() > before) added++;
         }
-        // 4) Reinforced Heavy MG Bunker Watchtower guarding the North-West Stadium perimeter approach at Stage 4+
+        // 4) Reinforced Heavy MG Bunker Watchtower guarding the South-West Stadium approach on flat open plaza (z=1090..1101)
         if (desired.contains(BlueprintKind.MG_BUNKER_TOWER)) {
             int before = sites.size();
             scheduleSite(BlueprintKind.MG_BUNKER_TOWER,
-                    new BlockPos(CivicStadiumLayout.CX - 25, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.NORTH - 14),
+                    new BlockPos(CivicStadiumLayout.CX - 25, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.SOUTH + 2),
                     true, true);
             if (sites.size() > before) added++;
         }
         return added;
     }
 
-    /** Server tick entry point called every 20 ticks from MilitaryCampaignSystem. */
+    /** Server tick entry point called every 20 ticks from MilitaryCampaignSystem across all supported levels. */
     public static void tick(ServerLevel level) {
-        if (level == null || !level.dimension().equals(CityTravel.CITY) || !CitySystem.futian(level)) return;
-        if (level.players().isEmpty()) return;
+        if (level == null || level.players().isEmpty()) return;
+        boolean futianCity = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        var sys = futianCity ? get(level) : getIfPresent(level);
 
-        var sys = get(level);
-        // Check Outbreak crisis stage and schedule military engineering deployments as crisis worsens
-        int crisisStage = resolveCrisisStage(level);
-        if (crisisStage >= 2 && level.getGameTime() % 100 == 0) {
-            sys.autoPlanForCrisis(crisisStage);
+        if (futianCity) {
+            int crisisStage = resolveCrisisStage(level);
+            if (crisisStage >= 2 && level.getGameTime() % 100 == 0) {
+                sys.autoPlanForCrisis(crisisStage);
+            }
         }
-        if (sys.sites.isEmpty()) return;
+        if (sys == null || sys.sites.isEmpty()) return;
         if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) return;
 
         long now = level.getGameTime();
         for (var site : List.copyOf(sys.sites.values())) {
             if (!level.hasChunkAt(site.origin) || !level.isPositionEntityTicking(site.origin)) continue;
-            if (now - site.lastStepTick < 20L) continue;
+            long interval = site.isComplete() ? COMPLETE_REPAIR_INTERVAL : ACTIVE_STEP_INTERVAL;
+            if (now - site.lastStepTick < interval) continue;
             sys.stepSite(level, site, now);
         }
     }
@@ -224,23 +238,24 @@ public final class MilitaryConstructionSystem extends SavedData {
         var steps = EngineerBlueprintCatalog.steps(site.kind);
         if (steps.isEmpty()) return 0;
 
-        // Recompute true placed count and gather pending/damaged block steps
+        // Recompute true placed count and gather pending/damaged block steps (strictly air or replaceable non-fluid without BlockEntities)
         int currentBuilt = 0;
+        int loadedSteps = 0;
         var missing = new ArrayList<BlockStep>();
         for (var step : steps) {
             BlockPos worldPos = site.origin.offset(step.offset());
-            if (!level.hasChunkAt(worldPos) || !level.getWorldBorder().isWithinBounds(worldPos)) continue;
+            if (level.isOutsideBuildHeight(worldPos) || !level.hasChunkAt(worldPos)
+                    || !level.isPositionEntityTicking(worldPos) || !level.getWorldBorder().isWithinBounds(worldPos)) {
+                continue;
+            }
+            loadedSteps++;
             BlockState target = step.resolveState();
             BlockState existing = level.getBlockState(worldPos);
             if (existing.is(target.getBlock())) {
                 currentBuilt++;
-            } else if (existing.isAir() || existing.canBeReplaced()) {
+            } else if ((existing.isAir() || (existing.canBeReplaced() && existing.getFluidState().isEmpty()))
+                    && !existing.hasBlockEntity()) {
                 missing.add(step);
-            } else if (site.autoRepair && !existing.is(target.getBlock())) {
-                // Only replace non-structural debris if clear; leave solid foreign player builds intact
-                if (existing.getDestroySpeed(level, worldPos) >= 0.0F && existing.getDestroySpeed(level, worldPos) <= 0.6F) {
-                    missing.add(step);
-                }
             }
         }
         if (currentBuilt != site.placedCount) {
@@ -248,37 +263,48 @@ public final class MilitaryConstructionSystem extends SavedData {
             setDirty();
         }
         if (missing.isEmpty()) {
-            site.placedCount = site.totalBlocks;
+            // Never falsely report 100% if blocks were unloaded or blocked by solid foreign structures!
+            int trueCount = (loadedSteps == steps.size()) ? currentBuilt : site.placedCount;
+            if (trueCount != site.placedCount) {
+                site.placedCount = trueCount;
+                setDirty();
+            }
             site.lastStepTick = now;
-            setDirty();
             return 0;
         }
 
         var squad = ensureEngineers(level, site);
-        if (squad.isEmpty()) return 0;
+        if (squad.isEmpty()) {
+            site.lastStepTick = now;
+            return 0;
+        }
 
         int placedNow = 0;
         int quota = Math.max(1, blocksPerStep);
+        boolean[] marched = new boolean[squad.size()];
         for (int i = 0; i < missing.size() && placedNow < quota; i++) {
             BlockStep step = missing.get(i);
             BlockPos worldPos = site.origin.offset(step.offset());
-            MilitarySoldier eng = squad.get(i % squad.size());
+            int engIdx = i % squad.size();
+            MilitarySoldier eng = squad.get(engIdx);
             if (!EventHooks.canEntityGrief(level, eng)) continue;
 
-            // Direct the engineer physically toward the work block
             double distSq = eng.distanceToSqr(worldPos.getX() + 0.5, worldPos.getY(), worldPos.getZ() + 0.5);
-            if (distSq > 7.5 * 7.5) {
+            if (distSq > 7.5 * 7.5 && !marched[engIdx]) {
                 eng.marchForDistrict(worldPos, 1);
-                // If engineer is far away, only place if at least one engineer is already working close to site
-                if (distSq > 18.0 * 18.0) continue;
+                marched[engIdx] = true;
             }
+            if (distSq > 18.0 * 18.0) continue;
             if (!level.getEntities(null, new AABB(worldPos)).isEmpty()) continue;
 
             BlockState targetState = step.resolveState();
+            if (!targetState.canSurvive(level, worldPos)) continue;
             var snapshot = BlockSnapshot.create(level.dimension(), level, worldPos);
             if (!level.setBlockAndUpdate(worldPos, targetState)) continue;
             if (EventHooks.onBlockPlace(eng, snapshot, Direction.UP)) {
-                level.setBlockAndUpdate(worldPos, snapshot.getState());
+                if (level.getBlockState(worldPos).is(targetState.getBlock())) {
+                    level.setBlockAndUpdate(worldPos, snapshot.getState());
+                }
                 continue;
             }
             eng.swing(InteractionHand.OFF_HAND, true);
@@ -298,24 +324,60 @@ public final class MilitaryConstructionSystem extends SavedData {
         return placedNow;
     }
 
-    /** Recruits nearby idle military soldiers or deploys up to 3 combat engineers with offhand shovels/bricks. */
+    /** Re-adopts existing tagged site engineers, recruits safe idle troopers, or spawns bounded engineers cleanly. */
     private List<MilitarySoldier> ensureEngineers(ServerLevel level, ConstructionSite site) {
         var active = new ArrayList<MilitarySoldier>();
-        site.engineers.removeIf(uuid -> {
-            var e = level.getEntity(uuid);
-            if (e instanceof MilitarySoldier s && s.isAlive()) {
-                active.add(s);
-                return false;
-            }
-            return true;
-        });
-
         BlockPos center = site.center();
+        boolean neighborhoodLoaded = level.hasChunkAt(center)
+                && level.hasChunkAt(center.offset(-24, 0, -24))
+                && level.hasChunkAt(center.offset(24, 0, 24));
+
+        // 1) First re-adopt any nearby alive soldiers already tagged with THIS site.id (prevents duplicate spawns after reload!)
+        var taggedHere = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(center).inflate(48.0),
+                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)
+                        && s.getPersistentData().hasUUID(ENGINEER_TAG)
+                        && site.id.equals(s.getPersistentData().getUUID(ENGINEER_TAG)));
+        for (var s : taggedHere) {
+            if (!site.engineers.contains(s.getUUID())) {
+                site.engineers.add(s.getUUID());
+                setDirty();
+            }
+        }
+
+        // 2) Resolve tracked UUIDs; only prune missing UUIDs when the full work neighborhood is loaded (never on chunk unload!)
+        var it = site.engineers.iterator();
+        boolean pruned = false;
+        while (it.hasNext()) {
+            UUID uuid = it.next();
+            var e = level.getEntity(uuid);
+            if (e instanceof MilitarySoldier s && s.isAlive() && !BlacklightInfectionSystem.isInfected(s)) {
+                if (!active.contains(s)) active.add(s);
+            } else if (e != null || neighborhoodLoaded) {
+                it.remove();
+                pruned = true;
+            }
+        }
+        if (pruned) setDirty();
+
+        // If chunks around the site aren't fully loaded yet and we already have tracked engineers, wait instead of spawning extras!
+        if (!neighborhoodLoaded && site.engineers.size() >= ENGINEERS_PER_SITE) {
+            return active;
+        }
+
+        // 3) Recruit safe, uninfected, unencumbered nearby idle troopers (never hijacking occupied/garrison workers!)
         if (active.size() < ENGINEERS_PER_SITE) {
             var nearby = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(center).inflate(36.0),
-                    s -> s.isAlive() && s.commandRole() == MilitaryRole.TROOPER && s.getTarget() == null
-                            && !site.engineers.contains(s.getUUID())
-                            && !s.getPersistentData().hasUUID(ENGINEER_TAG));
+                    s -> s.isAlive()
+                            && s.tacticsAvailable()
+                            && !BlacklightInfectionSystem.isInfected(s)
+                            && !s.isPassenger()
+                            && s.commandRole() == MilitaryRole.TROOPER
+                            && s.getTarget() == null
+                            && !MilitaryHomeSystem.ordered(s)
+                            && !MilitaryCampaignSystem.active(s)
+                            && !s.getPersistentData().hasUUID(DistrictEngineers.DETAIL)
+                            && !s.getPersistentData().hasUUID(ENGINEER_TAG)
+                            && !site.engineers.contains(s.getUUID()));
             for (var s : nearby) {
                 if (active.size() >= ENGINEERS_PER_SITE) break;
                 assignEngineer(s, site);
@@ -323,20 +385,23 @@ public final class MilitaryConstructionSystem extends SavedData {
             }
         }
 
-        // Spawn dedicated military combat engineers at site perimeter when garrison lacks spare troopers
+        // 4) Spawn dedicated combat engineers only when fully loaded, doMobSpawning is true, and spawn spot is collision-free
         int attempts = 0;
-        while (active.size() < ENGINEERS_PER_SITE && attempts < ENGINEERS_PER_SITE) {
+        while (active.size() < ENGINEERS_PER_SITE && site.engineers.size() < ENGINEERS_PER_SITE && attempts < ENGINEERS_PER_SITE) {
             attempts++;
-            if (!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) break;
+            if (!neighborhoodLoaded || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) break;
+            BlockPos spawnPos = new BlockPos(site.origin.getX() - 1 + (attempts * 3), site.origin.getY(), site.origin.getZ() - 2);
+            if (level.isOutsideBuildHeight(spawnPos) || !level.getWorldBorder().isWithinBounds(spawnPos) || !level.hasChunkAt(spawnPos)) {
+                continue;
+            }
             var soldier = ModEntities.MILITARY_SOLDIER.get().create(level);
             if (soldier == null) break;
-            double sx = site.origin.getX() - 1.5 + (attempts * 3.5);
-            double sz = site.origin.getZ() - 1.5;
-            soldier.moveTo(sx, site.origin.getY(), sz, 0.0F, 0.0F);
+            soldier.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0.0F, 0.0F);
+            if (!level.noCollision(soldier)) continue;
             soldier.setPersistenceRequired();
             soldier.initializeWeapon();
-            assignEngineer(soldier, site);
             if (level.addFreshEntity(soldier)) {
+                assignEngineer(soldier, site);
                 active.add(soldier);
             }
         }
@@ -350,8 +415,10 @@ public final class MilitaryConstructionSystem extends SavedData {
                     (site.engineers.size() & 1) == 0 ? Items.IRON_SHOVEL : Items.BRICKS));
             soldier.setDropChance(EquipmentSlot.OFFHAND, 0.0F);
         }
-        site.engineers.add(soldier.getUUID());
-        setDirty();
+        if (!site.engineers.contains(soldier.getUUID())) {
+            site.engineers.add(soldier.getUUID());
+            setDirty();
+        }
     }
 
     private static int resolveCrisisStage(ServerLevel level) {
@@ -381,6 +448,13 @@ public final class MilitaryConstructionSystem extends SavedData {
             st.putBoolean("AutoRepair", site.autoRepair);
             st.putInt("Placed", site.placedCount);
             st.putLong("LastStep", site.lastStepTick);
+            var engList = new ListTag();
+            for (UUID u : site.engineers) {
+                var ut = new CompoundTag();
+                ut.putUUID("U", u);
+                engList.add(ut);
+            }
+            st.put("Engineers", engList);
             list.add(st);
         }
         tag.put("Sites", list);
@@ -406,6 +480,11 @@ public final class MilitaryConstructionSystem extends SavedData {
             var site = new ConstructionSite(id, kind, origin, st.getBoolean("CrisisManaged"), st.getBoolean("AutoRepair"));
             site.placedCount = Math.clamp(st.getInt("Placed"), 0, site.totalBlocks);
             site.lastStepTick = st.getLong("LastStep");
+            var engList = st.getList("Engineers", Tag.TAG_COMPOUND);
+            for (int j = 0; j < engList.size(); j++) {
+                var ut = engList.getCompound(j);
+                if (ut.hasUUID("U")) site.engineers.add(ut.getUUID("U"));
+            }
             sys.sites.put(site.id, site);
         }
         return sys;

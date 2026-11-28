@@ -332,6 +332,14 @@ final class CityAtlasCanvas {
                 }
             }
         }
+        var placed=new java.util.ArrayList<int[]>();
+        if(atlas.futian()&&(activeLayer==MapLayer.RECON||activeLayer==MapLayer.HUBS)){
+            placed.add(new int[]{vx+2,vy+1,vx+vw-2,vy+16});
+        }
+        if(wideOverview&&atlas.futian()&&activeDistrictId()>0){
+            var fbox=floatingCardLayout(vx,vy,vw,vh,px(0),true);
+            if(fbox!=null)placed.add(new int[]{fbox.x()-4,fbox.y()-4,fbox.x()+fbox.w()+4,fbox.y()+fbox.h()+3});
+        }
         if(atlas.futian()){
             for(int[] seg:com.codex.blacklight.city.FutianDistricts.boundarySegments()){
                 int x1=px(seg[0]),z1=pz(seg[1]),x2=px(seg[2]),z2=pz(seg[3]);
@@ -343,11 +351,6 @@ final class CityAtlasCanvas {
                 var hovered=inPlot(mouseX,mouseY)?com.codex.blacklight.city.FutianDistricts.at(
                         west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
                 hoveredDistrictId=hovered==null?0:hovered.id();
-                var placed=new java.util.ArrayList<int[]>();
-                if(wideOverview&&activeDistrictId()>0){
-                    var fbox=floatingCardLayout(vx,vy,vw,vh,px(0),true);
-                    if(fbox!=null)placed.add(new int[]{fbox.x()-4,fbox.y()-4,fbox.x()+fbox.w()+4,fbox.y()+fbox.h()+3});
-                }
                 int ph=f.lineHeight+3;
                 int hbx=-1,hby=-1,hpw=0;
                 String hoveredName=null;
@@ -454,7 +457,7 @@ final class CityAtlasCanvas {
             g.renderOutline(ax-5,ay-5,11,11,AMBER);g.fill(ax-1,ay-1,ax+2,ay+2,AMBER);
         }
         if(atlas.futian()){
-            drawLayerOverlay(g,f,board);
+            drawLayerOverlay(g,f,board,placed);
         }
         g.disableScissor();
         int tabsLeft = atlas.futian() ? drawLayerTabs(g, f, x, y, w) : (x + w - 4);
@@ -505,7 +508,7 @@ final class CityAtlasCanvas {
         return leftmost;
     }
 
-    private void drawLayerOverlay(GuiGraphics g, Font f, CityFrontView board) {
+    private void drawLayerOverlay(GuiGraphics g, Font f, CityFrontView board, List<int[]> placed) {
         var mc = Minecraft.getInstance();
         if (activeLayer == MapLayer.RECON && mc != null && mc.level != null && mc.player != null) {
             var scanBox = mc.player.getBoundingBox().inflate(256.0);
@@ -557,15 +560,10 @@ final class CityAtlasCanvas {
             // Supply & logistics lifelines linking Airport/Harbor -> Civic Core & Fortress
             route(g, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, new BlockPos(670, 64, 560), airOrd == 2 ? 0xffc84a42 : 0xff62d49a);
             route(g, new BlockPos(430, 64, 1540), com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, 0xff6cb4d9);
-            var placedHubs = new ArrayList<int[]>();
-            if (activeDistrictId() > 0) {
-                var fbox = floatingCardLayout(vx, vy, vw, vh, px(0), true);
-                if (fbox != null) placedHubs.add(new int[]{fbox.x() - 4, fbox.y() - 4, fbox.x() + fbox.w() + 4, fbox.y() + fbox.h() + 3});
-            }
-            drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placedHubs, 0);
-            drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placedHubs, 1);
-            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0, placedHubs, 0);
-            drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd, placedHubs, -1);
+            drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placed, 0);
+            drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placed, 1);
+            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0, placed, 0);
+            drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd, placed, -1);
             String hubChip = txt("hub_summary",
                     txt(airOrd == 2 ? "hub_infected" : airOrd == 1 ? "hub_contested" : "hub_military").getString(),
                     txt(stadOrd == 2 ? "hub_infected" : stadOrd == 1 ? "hub_contested" : "hub_military").getString(),

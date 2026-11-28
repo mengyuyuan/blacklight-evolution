@@ -787,7 +787,7 @@ final class SwarmReservePanel {
                 var p=m==null?null:view.theater().posts().stream().filter(post->post.id().equals(m.id())).findFirst().orElse(null);
                 if(p==null)row.accept(label("no_observations"),muted);
                 else{
-                    if(!formation.peoplePage())y[0]=formation.insignia(g,font,x+2,y[0],sidebar-6);
+                    y[0]=formation.insignia(g,font,x+2,y[0],sidebar-6);
                     formation.details(row);
                     var station=view.theater().station(p.id());if(station!=null)row.accept(CommandDesk.txt("muster_roll",station.people().size()),mint);
                     row.accept(CommandDesk.txt("garrison").copy().append("  "+m.strength()),muted);

@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
@@ -23,17 +24,15 @@ import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL32;
 
 /**
- * R11 AAA Volumetric Battlefield Spectacle Renderer (zero flat diamonds, zero extra server TPS, Iris/Sodium safe):
- * - Pass 1 (POSITION_TEX_COLOR + blacklight:textures/effect/battlefield_vfx_atlas.png 512x512 4x4 bilinear atlas):
- *   1) Animated 4-frame volumetric artillery explosions + horizontal ground shockwave rings + spark bursts,
- *   2) Organic multi-layered licking napalm fire walls + scorched ground ember pools + rising black oil smoke,
- *   3) Smooth circular Gaussian parachute illumination flares + soft FBM battle smoke & crimson bio-spore clouds,
- *   4) Tapered glowing comet MG/artillery tracers, starburst muzzle flashes & soft radial volumetric searchlight cones.
- * - Pass 2 (POSITION_COLOR): Crisp 11-quad attack gunship & 7-quad supersonic strike jet silhouettes + contrails.
+ * R11 AAA Volumetric Battlefield Spectacle Renderer (zero flat diamonds, zero alpha-discard pop, Iris/Sodium safe):
+ * - Pass 1 (DefaultVertexFormat.BLOCK + GameRenderer::getRendertypeBeaconBeamShader + 512x512 4x4 bilinear atlas):
+ *   Uses beacon_beam shader (no <0.1 alpha discard!) with fog range saved/pushed to Float.MAX_VALUE so soft
+ *   searchlight beams, fading smoke/spore puffs, 4-frame explosions, ground shockwave rings, Gaussian flares,
+ *   and irregular napalm walls blend silky-smooth all the way to alpha = 0 without mid-air cutoffs.
+ * - Pass 2 (POSITION_COLOR): Crisp 11-quad attack gunship & 7-quad supersonic strike jet silhouettes + camera-facing contrails.
  *
  * Preserves the exact event projection matrix with hardware GL_DEPTH_CLAMP + GL_LEQUAL and unmodified
- * camera-relative world coordinates, sorted back-to-front so far-beyond plumes render cleanly over sky/LOD
- * skylines while NEVER bypassing any real foreground geometry.
+ * camera-relative world coordinates, sorted back-to-front, with both vertical AND horizontal XZ near-plane guards.
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class BattlefieldSkylineRenderer {
@@ -41,12 +40,6 @@ public final class BattlefieldSkylineRenderer {
 
     public static final ResourceLocation VFX_ATLAS =
             ResourceLocation.fromNamespaceAndPath("blacklight", "textures/effect/battlefield_vfx_atlas.png");
-
-    // 4x4 VFX Atlas Cell Coordinates (col, row):
-    // Row 0: col 0..3 = 4-frame animated volumetric explosion (flash -> fireball -> turbulent smoke+fire -> rising mushroom)
-    // Row 1: (0,1)=napalm flame A, (1,1)=napalm flame B, (2,1)=ground shockwave dust ring, (3,1)=fiery spark burst
-    // Row 2: (0,2)=volumetric smoke puff A, (1,2)=volumetric smoke puff B, (2,2)=Gaussian flare + canopy, (3,2)=red bio-spore cloud
-    // Row 3: (0,3)=tapered comet tracer, (1,3)=starburst muzzle flash, (2,3)=volumetric searchlight cone, (3,3)=ground ember glow pool
 
     private BattlefieldSkylineRenderer() {}
 
@@ -109,12 +102,20 @@ public final class BattlefieldSkylineRenderer {
         return (float) ((dist - 32.0) / 20.0);
     }
 
-    /** Near-plane safety guard under GL_DEPTH_CLAMP. */
+    /** Vertical billboard near-plane safety guard under GL_DEPTH_CLAMP. */
     public static boolean clearsNearPlane(float rx, float ry, float rz,
                                           float lookX, float lookY, float lookZ,
                                           float halfVerticalExtent) {
         float viewZ = rx * lookX + ry * lookY + rz * lookZ;
         return viewZ > Math.abs(lookY) * Math.max(0.0F, halfVerticalExtent) + 1.5F;
+    }
+
+    /** Horizontal XZ ground-quad near-plane safety guard under GL_DEPTH_CLAMP (prevents near corners clamping to NDC Z=-1). */
+    public static boolean clearsNearPlaneGround(float rx, float ry, float rz,
+                                                float lookX, float lookY, float lookZ,
+                                                float halfW, float halfD) {
+        float viewZ = rx * lookX + ry * lookY + rz * lookZ;
+        return viewZ > Math.abs(lookX) * Math.max(0.0F, halfW) + Math.abs(lookZ) * Math.max(0.0F, halfD) + 1.5F;
     }
 
     @SubscribeEvent
@@ -171,6 +172,8 @@ public final class BattlefieldSkylineRenderer {
         var prevShader = RenderSystem.getShader();
         int prevTex0 = RenderSystem.getShaderTexture(0);
         float[] prevShaderColor = RenderSystem.getShaderColor().clone();
+        float prevFogStart = RenderSystem.getShaderFogStart();
+        float prevFogEnd = RenderSystem.getShaderFogEnd();
 
         try {
             RenderSystem.enableBlend();
@@ -181,13 +184,15 @@ public final class BattlefieldSkylineRenderer {
             RenderSystem.disableCull();
             GL11.glEnable(GL32.GL_DEPTH_CLAMP);
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+            RenderSystem.setShaderFogStart(Float.MAX_VALUE);
+            RenderSystem.setShaderFogEnd(Float.MAX_VALUE);
 
             // =========================================================================
-            // PASS 1: Volumetric Soft-Edged Textured VFX Atlas (smoke, fire, flares, blasts, tracers, beams)
+            // PASS 1: Volumetric Soft-Edged Textured VFX Atlas (beacon_beam shader = zero <0.1 alpha discard!)
             // =========================================================================
-            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+            RenderSystem.setShader(GameRenderer::getRendertypeBeaconBeamShader);
             RenderSystem.setShaderTexture(0, VFX_ATLAS);
-            var texBuf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            var texBuf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
             int texEmitted = 0;
 
             for (int idx : order) {
@@ -228,7 +233,6 @@ public final class BattlefieldSkylineRenderer {
                         atlasBillboard(texBuf, pt.rx(), pt.ry(), pt.rz(), rightX, rightZ, puffR, puffR * 0.88F, cellCol, 2, ((p ^ idx) & 1) == 1, col);
                         texEmitted++;
                     }
-                    // Smooth circular Gaussian Parachute Flare over intense battlezones
                     if (drawTracers && !red && intensity >= 0.72F) {
                         float fCycle = ((time * 0.0045F) + idx * 0.41F) % 1.0F;
                         double fy = spot.y() + 114.0 - fCycle * 52.0;
@@ -266,15 +270,14 @@ public final class BattlefieldSkylineRenderer {
 
                         var p0 = projectIntoWorldDepth(x0, y0, z0, cam.x, cam.y, cam.z, worldDepthFar);
                         var p1 = projectIntoWorldDepth(x1, y1, z1, cam.x, cam.y, cam.z, worldDepthFar);
-                        if (clearsNearPlane(p0.rx(), p0.ry(), p0.rz(), look.x, look.y, look.z, 2.0F)
-                                && clearsNearPlane(p1.rx(), p1.ry(), p1.rz(), look.x, look.y, look.z, 2.0F)) {
+                        if (clearsNearPlane(p0.rx(), p0.ry(), p0.rz(), look.x, look.y, look.z, 2.2F)
+                                && clearsNearPlane(p1.rx(), p1.ry(), p1.rz(), look.x, look.y, look.z, 2.2F)) {
                             int tracerCol = sIdx == 0 ? argb(0.96F * approach, 1.0F, 0.85F, 0.55F)
                                     : argb(0.92F * approach, 1.0F, 0.65F, 0.38F);
                             atlasRibbon(texBuf, p0.rx(), p0.ry(), p0.rz(), p1.rx(), p1.ry(), p1.rz(), 2.2F, 2.2F, 0, 3, tracerCol);
                             texEmitted++;
                         }
 
-                        // Volumetric 4-frame explosion + horizontal shockwave dust ring on arrival!
                         if (cycle > 0.82F) {
                             float age01 = Math.clamp((cycle - 0.82F) / 0.18F, 0.0F, 1.0F);
                             float fade = (1.0F - age01 * 0.72F) * approach;
@@ -285,9 +288,11 @@ public final class BattlefieldSkylineRenderer {
                                 atlasBillboard(texBuf, pe.rx(), pe.ry(), pe.rz(), rightX, rightZ, rad, rad,
                                         frame, 0, (idx & 1) == 1, argb(0.95F * fade, 1.0F, 1.0F, 1.0F));
                                 texEmitted++;
-                                if (age01 < 0.65F) {
-                                    var pg = projectIntoWorldDepth(ex + xOff, ey + 0.8, ez + zOff, cam.x, cam.y, cam.z, worldDepthFar);
-                                    float ringR = (8.0F + 22.0F * age01) * intensity;
+                            }
+                            if (age01 < 0.65F) {
+                                var pg = projectIntoWorldDepth(ex + xOff, ey + 0.8, ez + zOff, cam.x, cam.y, cam.z, worldDepthFar);
+                                float ringR = (8.0F + 22.0F * age01) * intensity;
+                                if (clearsNearPlaneGround(pg.rx(), pg.ry(), pg.rz(), look.x, look.y, look.z, ringR, ringR)) {
                                     atlasGroundQuad(texBuf, pg.rx(), pg.ry(), pg.rz(), ringR, ringR,
                                             2, 1, argb(0.70F * (1.0F - age01 / 0.65F) * approach, 1.0F, 0.88F, 0.72F));
                                     texEmitted++;
@@ -315,15 +320,15 @@ public final class BattlefieldSkylineRenderer {
                     if (clearsNearPlane(ptTop.rx(), ptTop.ry(), ptTop.rz(), look.x, look.y, look.z, 0.6F)
                             && clearsNearPlane(ptBot.rx(), ptBot.ry(), ptBot.rz(), look.x, look.y, look.z, 0.6F)) {
                         atlasCone(texBuf, ptTop.rx(), ptTop.ry(), ptTop.rz(), ptBot.rx(), ptBot.ry(), ptBot.rz(),
-                                rightX, rightZ, 1.4F, 13.5F, 2, 3, argb(0.36F * approach, 0.96F, 0.98F, 0.90F));
+                                rightX, rightZ, 1.4F, 13.5F, 2, 3, argb(0.42F * approach, 0.96F, 0.98F, 0.90F));
                         texEmitted++;
                     }
                     if (((int) (time + idx * 17) % 52) < 14) {
                         var ptGun = projectIntoWorldDepth(hx + fx * 2.8 * worldScale, hy - 1.1 * worldScale, hz + fz * 2.8 * worldScale,
                                 cam.x, cam.y, cam.z, worldDepthFar);
                         var ptHit = projectIntoWorldDepth(sweepX, spot.y(), sweepZ, cam.x, cam.y, cam.z, worldDepthFar);
-                        if (clearsNearPlane(ptGun.rx(), ptGun.ry(), ptGun.rz(), look.x, look.y, look.z, 0.9F)
-                                && clearsNearPlane(ptHit.rx(), ptHit.ry(), ptHit.rz(), look.x, look.y, look.z, 0.9F)) {
+                        if (clearsNearPlane(ptGun.rx(), ptGun.ry(), ptGun.rz(), look.x, look.y, look.z, 1.2F)
+                                && clearsNearPlane(ptHit.rx(), ptHit.ry(), ptHit.rz(), look.x, look.y, look.z, 1.2F)) {
                             atlasRibbon(texBuf, ptGun.rx(), ptGun.ry(), ptGun.rz(), ptHit.rx(), ptHit.ry(), ptHit.rz(),
                                     1.2F, 1.2F, 0, 3, argb(0.95F * approach, 1.0F, 0.52F, 0.28F));
                             texEmitted++;
@@ -349,8 +354,8 @@ public final class BattlefieldSkylineRenderer {
                                 double mz1 = Mth.lerp(mFrac, jz, spot.z());
                                 var pm0 = projectIntoWorldDepth(mx0, my0, mz0, cam.x, cam.y, cam.z, worldDepthFar);
                                 var pm1 = projectIntoWorldDepth(mx1, my1, mz1, cam.x, cam.y, cam.z, worldDepthFar);
-                                if (clearsNearPlane(pm0.rx(), pm0.ry(), pm0.rz(), look.x, look.y, look.z, 1.2F)
-                                        && clearsNearPlane(pm1.rx(), pm1.ry(), pm1.rz(), look.x, look.y, look.z, 1.2F)) {
+                                if (clearsNearPlane(pm0.rx(), pm0.ry(), pm0.rz(), look.x, look.y, look.z, 1.4F)
+                                        && clearsNearPlane(pm1.rx(), pm1.ry(), pm1.rz(), look.x, look.y, look.z, 1.4F)) {
                                     atlasRibbon(texBuf, pm0.rx(), pm0.ry(), pm0.rz(), pm1.rx(), pm1.ry(), pm1.rz(),
                                             1.4F, 1.4F, 0, 3, argb(0.98F * approach, 1.0F, 0.90F, 0.58F));
                                     texEmitted++;
@@ -360,7 +365,7 @@ public final class BattlefieldSkylineRenderer {
                     }
                 }
 
-                // 4) Fortress Mega-Siege Volumetric Firepower (Searchlights, MG Comet Fans, Gaussian Flares, 4-Frame Blasts & Organic Napalm Wall!)
+                // 4) Fortress Mega-Siege Volumetric Firepower
                 if (drawTracers && spot.kind() == TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE) {
                     texEmitted += emitFortressVolumetricFirepower(texBuf, spot, cam.x, cam.y, cam.z,
                             look.x, look.y, look.z, rightX, rightZ, worldDepthFar, time, intensity);
@@ -376,7 +381,7 @@ public final class BattlefieldSkylineRenderer {
             }
 
             // =========================================================================
-            // PASS 2: Crisp Geometric Aircraft Silhouettes & Jet Contrails (POSITION_COLOR)
+            // PASS 2: Crisp Geometric Aircraft Silhouettes & Camera-Facing Jet Contrails (POSITION_COLOR)
             // =========================================================================
             if (drawTracers) {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
@@ -426,7 +431,7 @@ public final class BattlefieldSkylineRenderer {
                                                 jz - trackZ * 4.5 + wingPerpZ * wingSign * 2.2, cam.x, cam.y, cam.z, worldDepthFar);
                                         var pTail = projectIntoWorldDepth(jx - trackX * 46.0 + wingPerpX * wingSign * 2.8, jy + 1.1,
                                                 jz - trackZ * 46.0 + wingPerpZ * wingSign * 2.8, cam.x, cam.y, cam.z, worldDepthFar);
-                                        if (clearsNearPlane(pTip.rx(), pTip.ry(), pTip.rz(), look.x, look.y, look.z, 1.0F)
+                                        if (clearsNearPlane(pTip.rx(), pTip.ry(), pTip.rz(), look.x, look.y, look.z, 1.2F)
                                                 && clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.8F)) {
                                             ribbon(geoBuf, pTip.rx(), pTip.ry(), pTip.rz(), pTail.rx(), pTail.ry(), pTail.rz(),
                                                     0.36F, 1.15F, argb(0.30F * approach, 0.94F, 0.96F, 1.0F));
@@ -462,6 +467,8 @@ public final class BattlefieldSkylineRenderer {
                 }
             }
         } finally {
+            RenderSystem.setShaderFogStart(prevFogStart);
+            RenderSystem.setShaderFogEnd(prevFogEnd);
             if (wasDepthClamp) GL11.glEnable(GL32.GL_DEPTH_CLAMP); else GL11.glDisable(GL32.GL_DEPTH_CLAMP);
             RenderSystem.depthFunc(prevDepthFunc);
             RenderSystem.depthMask(wasDepthMask);
@@ -475,14 +482,6 @@ public final class BattlefieldSkylineRenderer {
         }
     }
 
-    /**
-     * AAA Volumetric Fortress Mega-Siege Firepower:
-     * 1) 4 soft radial volumetric searchlight beams sweeping across the surging horde,
-     * 2) Crisscrossing comet-tail MG tracer streams + starburst muzzle flashes from all 4 bastions,
-     * 3) 3 smooth circular Gaussian parachute illumination flares over the kill-zone,
-     * 4) 4 synchronized animated 4-frame volumetric artillery blast craters + ground shockwave rings + sparks,
-     * 5) Organic 30-plume licking napalm fire wall + scorched ground ember carpet + 16 rising black oil-smoke columns!
-     */
     private static int emitFortressVolumetricFirepower(BufferBuilder buf, TheaterSkylinePayload.Hotspot spot,
                                                        double camX, double camY, double camZ,
                                                        float lookX, float lookY, float lookZ,
@@ -505,12 +504,12 @@ public final class BattlefieldSkylineRenderer {
             if (clearsNearPlane(pTop.rx(), pTop.ry(), pTop.rz(), lookX, lookY, lookZ, 1.0F)
                     && clearsNearPlane(pBot.rx(), pBot.ry(), pBot.rz(), lookX, lookY, lookZ, 2.0F)) {
                 atlasCone(buf, pTop.rx(), pTop.ry(), pTop.rz(), pBot.rx(), pBot.ry(), pBot.rz(),
-                        rightX, rightZ, 1.6F, 18.0F, 2, 3, argb(0.38F * intensity, 0.94F, 0.97F, 1.0F));
+                        rightX, rightZ, 1.6F, 18.0F, 2, 3, argb(0.45F * intensity, 0.94F, 0.97F, 1.0F));
                 emitted++;
             }
         }
 
-        // 2) Four Heavy MG Bastions firing tapered glowing comet tracer fans + starburst muzzle flashes!
+        // 2) Four Heavy MG Bastions firing camera-facing tapered glowing comet tracer fans + starburst muzzle flashes!
         int[] mgOffsets = {-40, -14, 14, 40};
         for (int b = 0; b < mgOffsets.length; b++) {
             double mx = wallX + mgOffsets[b];
@@ -546,7 +545,7 @@ public final class BattlefieldSkylineRenderer {
             }
         }
 
-        // 3) Three Smooth Circular Gaussian Parachute Illumination Flares over the kill-zone (ZERO diamonds!)
+        // 3) Three Smooth Circular Gaussian Parachute Illumination Flares
         for (int f = 0; f < 3; f++) {
             float cycle = ((time * 0.0042F) + f * 0.333F) % 1.0F;
             double fx = wallX + (f - 1) * 68.0 + Mth.sin(time * 0.015F + f) * 7.0;
@@ -562,7 +561,7 @@ public final class BattlefieldSkylineRenderer {
             }
         }
 
-        // 4) Four Synchronized Animated 4-Frame Volumetric Artillery Blast Craters + Ground Shockwave Rings + Sparks!
+        // 4) Four Synchronized Animated 4-Frame Volumetric Artillery Blast Craters + Guarded Ground Shockwave Rings + Sparks!
         for (int c = 0; c < MegaSiegeSimulation.CRATERS.length; c++) {
             float shock = MegaSiegeSimulation.craterShockFactor(c, time);
             if (shock <= 0.04F) continue;
@@ -578,13 +577,6 @@ public final class BattlefieldSkylineRenderer {
                 atlasBillboard(buf, pc.rx(), pc.ry(), pc.rz(), rightX, rightZ, rad, rad * 1.05F,
                         frame, 0, (c & 1) == 1, argb(blastAlpha, 1.0F, 1.0F, 1.0F));
                 emitted++;
-                if (age01 < 0.70F) {
-                    var pg = projectIntoWorldDepth(cx, 64.4, cz, camX, camY, camZ, worldDepthFar);
-                    float ringR = (9.0F + 26.0F * age01) * intensity;
-                    atlasGroundQuad(buf, pg.rx(), pg.ry(), pg.rz(), ringR, ringR,
-                            2, 1, argb(0.75F * (1.0F - age01 / 0.70F), 1.0F, 0.88F, 0.70F));
-                    emitted++;
-                }
                 if (age01 < 0.55F) {
                     float sparkR = rad * 1.15F;
                     atlasBillboard(buf, pc.rx(), pc.ry() + 2.0F, pc.rz(), rightX, rightZ, sparkR, sparkR,
@@ -592,14 +584,22 @@ public final class BattlefieldSkylineRenderer {
                     emitted++;
                 }
             }
+            if (age01 < 0.70F) {
+                var pg = projectIntoWorldDepth(cx, 64.4, cz, camX, camY, camZ, worldDepthFar);
+                float ringR = (9.0F + 26.0F * age01) * intensity;
+                if (clearsNearPlaneGround(pg.rx(), pg.ry(), pg.rz(), lookX, lookY, lookZ, ringR, ringR)) {
+                    atlasGroundQuad(buf, pg.rx(), pg.ry(), pg.rz(), ringR, ringR,
+                            2, 1, argb(0.75F * (1.0F - age01 / 0.70F), 1.0F, 0.88F, 0.70F));
+                    emitted++;
+                }
+            }
         }
 
-        // 5) Organic Multi-Layer 180m Napalm Fire Wall + Scorched Ember Carpet + Billowing Black Oil Smoke!
+        // 5) Organic Multi-Layer 180m Napalm Fire Wall + Guarded Scorched Ember Carpet + Billowing Black Oil Smoke!
         float jCycle = (time * 0.009F) % 1.0F;
         double napalmZ = wallZ - 106.0;
         if (jCycle < 0.82F) {
             float u = jCycle / 0.82F;
-            // 5a) Scorched glowing ember carpet hugging the burning ground along the napalm line
             int emberCount = 12;
             for (int ec = 0; ec < emberCount; ec++) {
                 float fPos = ec / (float) (emberCount - 1);
@@ -610,13 +610,12 @@ public final class BattlefieldSkylineRenderer {
                 double ex = (wallX + 96.0) - fPos * 192.0;
                 double ez = napalmZ + Mth.sin(ec * 2.1F) * 4.5;
                 var pg = projectIntoWorldDepth(ex, 64.35, ez, camX, camY, camZ, worldDepthFar);
-                if (clearsNearPlane(pg.rx(), pg.ry(), pg.rz(), lookX, lookY, lookZ, 4.0F)) {
+                if (clearsNearPlaneGround(pg.rx(), pg.ry(), pg.rz(), lookX, lookY, lookZ, 14.0F, 10.5F)) {
                     atlasGroundQuad(buf, pg.rx(), pg.ry(), pg.rz(), 14.0F, 10.5F,
                             3, 3, argb(0.72F * burn, 1.0F, 0.62F, 0.24F));
                     emitted++;
                 }
             }
-            // 5b) 16 billowing black volumetric oil-smoke plumes rising high above the napalm wall
             int smokeCols = 16;
             for (int sc = 0; sc < smokeCols; sc++) {
                 float fPos = sc / (float) (smokeCols - 1);
@@ -637,7 +636,6 @@ public final class BattlefieldSkylineRenderer {
                     emitted++;
                 }
             }
-            // 5c) 28 irregular organic licking napalm flame tongues (varied heights, widths, jitter & flip — ZERO diamonds!)
             int fireCols = 28;
             for (int fc = 0; fc < fireCols; fc++) {
                 float fPos = fc / (float) (fireCols - 1);
@@ -665,6 +663,15 @@ public final class BattlefieldSkylineRenderer {
         return emitted;
     }
 
+    /** Emit a BLOCK-format vertex (POSITION, COLOR, UV0, UV2=FULL_BRIGHT, NORMAL=UP) for beacon_beam shader. */
+    private static void vfxVertex(BufferBuilder b, float x, float y, float z, float u, float v, int argb) {
+        b.addVertex(x, y, z)
+                .setColor(argb)
+                .setUv(u, v)
+                .setLight(LightTexture.FULL_BRIGHT)
+                .setNormal(0.0F, 1.0F, 0.0F);
+    }
+
     /** Emit a soft-edged textured billboard from our 4x4 battlefield_vfx_atlas.png. */
     private static void atlasBillboard(BufferBuilder b, float cx, float cy, float cz,
                                        float rx, float rz, float hw, float hh,
@@ -673,31 +680,55 @@ public final class BattlefieldSkylineRenderer {
         float u0 = flipX ? uv[2] : uv[0];
         float u1 = flipX ? uv[0] : uv[2];
         float v0 = uv[1], v1 = uv[3];
-        b.addVertex(cx - rx * hw, cy - hh, cz - rz * hw).setUv(u0, v1).setColor(argb);
-        b.addVertex(cx + rx * hw, cy - hh, cz + rz * hw).setUv(u1, v1).setColor(argb);
-        b.addVertex(cx + rx * hw, cy + hh, cz + rz * hw).setUv(u1, v0).setColor(argb);
-        b.addVertex(cx - rx * hw, cy + hh, cz - rz * hw).setUv(u0, v0).setColor(argb);
+        vfxVertex(b, cx - rx * hw, cy - hh, cz - rz * hw, u0, v1, argb);
+        vfxVertex(b, cx + rx * hw, cy - hh, cz + rz * hw, u1, v1, argb);
+        vfxVertex(b, cx + rx * hw, cy + hh, cz + rz * hw, u1, v0, argb);
+        vfxVertex(b, cx - rx * hw, cy + hh, cz - rz * hw, u0, v0, argb);
     }
 
     /** Emit a horizontal ground-hugging textured shockwave ring or ember carpet quad. */
     private static void atlasGroundQuad(BufferBuilder b, float cx, float cy, float cz,
                                         float hw, float hd, int col, int row, int argb) {
         float[] uv = vfxCellUv(col, row);
-        b.addVertex(cx - hw, cy, cz - hd).setUv(uv[0], uv[1]).setColor(argb);
-        b.addVertex(cx + hw, cy, cz - hd).setUv(uv[2], uv[1]).setColor(argb);
-        b.addVertex(cx + hw, cy, cz + hd).setUv(uv[2], uv[3]).setColor(argb);
-        b.addVertex(cx - hw, cy, cz + hd).setUv(uv[0], uv[3]).setColor(argb);
+        vfxVertex(b, cx - hw, cy, cz - hd, uv[0], uv[1], argb);
+        vfxVertex(b, cx + hw, cy, cz - hd, uv[2], uv[1], argb);
+        vfxVertex(b, cx + hw, cy, cz + hd, uv[2], uv[3], argb);
+        vfxVertex(b, cx - hw, cy, cz + hd, uv[0], uv[3], argb);
     }
 
-    /** Emit a tapered comet-tail textured tracer ribbon from (x0,y0,z0) -> (x1,y1,z1). */
+    /** Computes a camera-facing unit perpendicular side vector to segment (p0 -> p1) in camera-relative space. */
+    private static float[] cameraFacingSide(float x0, float y0, float z0, float x1, float y1, float z1) {
+        float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        float mx = (x0 + x1) * 0.5F, my = (y0 + y1) * 0.5F, mz = (z0 + z1) * 0.5F;
+        // cross(dir, mid) is perpendicular to BOTH the tracer ray AND the vector to the camera (0,0,0)!
+        float sx = dy * mz - dz * my;
+        float sy = dz * mx - dx * mz;
+        float sz = dx * my - dy * mx;
+        float len = Mth.sqrt(sx * sx + sy * sy + sz * sz);
+        if (len > 1e-4F) {
+            return new float[]{sx / len, sy / len, sz / len};
+        }
+        // Safe orthogonal fallback if ray points straight at camera
+        float ax = Math.abs(dx) < 0.9F ? 1.0F : 0.0F;
+        float ay = ax == 0.0F ? 1.0F : 0.0F;
+        sx = dy * 0.0F - dz * ay;
+        sy = dz * ax - dx * 0.0F;
+        sz = dx * ay - dy * ax;
+        len = Mth.sqrt(sx * sx + sy * sy + sz * sz);
+        return len > 1e-4F ? new float[]{sx / len, sy / len, sz / len} : new float[]{0.0F, 1.0F, 0.0F};
+    }
+
+    /** Emit a camera-facing tapered comet-tail textured tracer ribbon visible from ALL aerial and ground angles. */
     private static void atlasRibbon(BufferBuilder b, float x0, float y0, float z0,
                                     float x1, float y1, float z1, float thick0, float thick1,
                                     int col, int row, int argb) {
         float[] uv = vfxCellUv(col, row);
-        b.addVertex(x0, y0 - thick0, z0).setUv(uv[0], uv[3]).setColor(argb);
-        b.addVertex(x1, y1 - thick1, z1).setUv(uv[2], uv[3]).setColor(argb);
-        b.addVertex(x1, y1 + thick1, z1).setUv(uv[2], uv[1]).setColor(argb);
-        b.addVertex(x0, y0 + thick0, z0).setUv(uv[0], uv[1]).setColor(argb);
+        float[] side = cameraFacingSide(x0, y0, z0, x1, y1, z1);
+        float sx = side[0], sy = side[1], sz = side[2];
+        vfxVertex(b, x0 - sx * thick0, y0 - sy * thick0, z0 - sz * thick0, uv[0], uv[3], argb);
+        vfxVertex(b, x1 - sx * thick1, y1 - sy * thick1, z1 - sz * thick1, uv[2], uv[3], argb);
+        vfxVertex(b, x1 + sx * thick1, y1 + sy * thick1, z1 + sz * thick1, uv[2], uv[1], argb);
+        vfxVertex(b, x0 + sx * thick0, y0 + sy * thick0, z0 + sz * thick0, uv[0], uv[1], argb);
     }
 
     /** Emit a soft radial volumetric searchlight cone from top origin to ground sweep footprint. */
@@ -705,10 +736,10 @@ public final class BattlefieldSkylineRenderer {
                                   float bx, float by, float bz, float rx, float rz,
                                   float topHalf, float bottomHalf, int col, int row, int argb) {
         float[] uv = vfxCellUv(col, row);
-        b.addVertex(bx - rx * bottomHalf, by, bz - rz * bottomHalf).setUv(uv[0], uv[3]).setColor(argb);
-        b.addVertex(bx + rx * bottomHalf, by, bz + rz * bottomHalf).setUv(uv[2], uv[3]).setColor(argb);
-        b.addVertex(tx + rx * topHalf, ty, tz + rz * topHalf).setUv(uv[2], uv[1]).setColor(argb);
-        b.addVertex(tx - rx * topHalf, ty, tz - rz * topHalf).setUv(uv[0], uv[1]).setColor(argb);
+        vfxVertex(b, bx - rx * bottomHalf, by, bz - rz * bottomHalf, uv[0], uv[3], argb);
+        vfxVertex(b, bx + rx * bottomHalf, by, bz + rz * bottomHalf, uv[2], uv[3], argb);
+        vfxVertex(b, tx + rx * topHalf, ty, tz + rz * topHalf, uv[2], uv[1], argb);
+        vfxVertex(b, tx - rx * topHalf, ty, tz - rz * topHalf, uv[0], uv[1], argb);
     }
 
     /** Emit a recognizable 11-quad military attack gunship silhouette. */
@@ -765,12 +796,15 @@ public final class BattlefieldSkylineRenderer {
         b.addVertex(cx + fx * u3, cy + v3, cz + fz * u3).setColor(argb);
     }
 
+    /** Camera-facing untextured ribbon (for high-altitude jet contrails visible from ground looking up). */
     private static void ribbon(BufferBuilder b, float x0, float y0, float z0,
                                float x1, float y1, float z1, float thick0, float thick1, int argb) {
-        b.addVertex(x0, y0 - thick0, z0).setColor(argb);
-        b.addVertex(x1, y1 - thick1, z1).setColor(argb);
-        b.addVertex(x1, y1 + thick1, z1).setColor(argb);
-        b.addVertex(x0, y0 + thick0, z0).setColor(argb);
+        float[] side = cameraFacingSide(x0, y0, z0, x1, y1, z1);
+        float sx = side[0], sy = side[1], sz = side[2];
+        b.addVertex(x0 - sx * thick0, y0 - sy * thick0, z0 - sz * thick0).setColor(argb);
+        b.addVertex(x1 - sx * thick1, y1 - sy * thick1, z1 - sz * thick1).setColor(argb);
+        b.addVertex(x1 + sx * thick1, y1 + sy * thick1, z1 + sz * thick1).setColor(argb);
+        b.addVertex(x0 + sx * thick0, y0 + sy * thick0, z0 + sz * thick0).setColor(argb);
     }
 
     private static int argb(float a, float r, float g, float b) {

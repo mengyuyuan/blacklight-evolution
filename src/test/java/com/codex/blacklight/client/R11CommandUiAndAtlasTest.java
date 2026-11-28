@@ -60,6 +60,13 @@ final class R11CommandUiAndAtlasTest {
         var commonSlot = dock.stream().filter(s -> s.key().equals("entity.blacklight.common_infected")).findFirst().orElseThrow();
         assertEquals(25000, commonSlot.count(), "1,000 observed + 24,000 strategic horde merged into one clean card");
         assertEquals(75, commonSlot.avgHpPct());
+
+        // Also verify small positive strategic horde (<= observed count) is never dropped
+        var smallWeb = new MindWeb(nodes.subList(0, 22), List.of(),
+                new MindWeb.Strength(22, false, 21, 15, 0, 15, 0, 0, 0, List.of()), List.of());
+        var smallDock = MindWebCanvas.buildSpeciesDock(smallWeb, nodes.subList(0, 22));
+        var smallCommon = smallDock.stream().filter(s -> s.key().equals("entity.blacklight.common_infected")).findFirst().orElseThrow();
+        assertEquals(35, smallCommon.count(), "20 observed + 15 strategic horde must sum cleanly to 35");
     }
 
     @Test

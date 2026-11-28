@@ -58,7 +58,7 @@ final class MindWebCanvas {
             for (var m : group) { hp += Math.max(0, m.hp()); max += Math.max(1, m.max()); ids.add(m.id()); }
             int pct = max > 0 ? (int) Math.clamp(hp * 100L / max, 0, 100) : 100;
             int totalCnt = group.size();
-            if ("entity.blacklight.common_infected".equals(entry.getKey()) && hordeTotal > totalCnt) {
+            if ("entity.blacklight.common_infected".equals(entry.getKey()) && hordeTotal > 0) {
                 totalCnt += hordeTotal;
             }
             out.add(new SpeciesSlot(entry.getKey(), Component.translatable(entry.getKey()),
@@ -99,7 +99,16 @@ final class MindWebCanvas {
         var old=selected(web);if(old==null||old.id().equals(id)||web.nodes().stream().noneMatch(n->n.id().equals(id)))return;
         if(history.size()==32)history.removeFirst();
         history.addLast(old.id());selection=id;
-        for(int i=0;i<list.size();i++)if(list.get(i).id().equals(id)&&(i<first||i>=first+visible))first=i;
+        int end=Math.min(dockSlots.size(),first+Math.max(1,visible));
+        boolean alreadyVisible=false;
+        for(int i=first;i<end;i++){
+            if(dockSlots.get(i).members().contains(id)){alreadyVisible=true;break;}
+        }
+        if(!alreadyVisible){
+            for(int i=0;i<dockSlots.size();i++){
+                if(dockSlots.get(i).members().contains(id)){first=i;break;}
+            }
+        }
     }
     boolean canBack(MindWeb web){return history.stream().anyMatch(id->web.nodes().stream().anyMatch(n->id.equals(n.id())));}
     void back(MindWeb web){

@@ -79,6 +79,9 @@ final class R11RealisticHordeAndVfxTest {
         assertEquals(3, BattlefieldSkylineRenderer.explosionFrame(0.95F));
         assertEquals(11, BattlefieldSkylineRenderer.gunshipQuadCount());
         assertEquals(7, BattlefieldSkylineRenderer.strikeJetQuadCount());
+        // Horizontal ground-quad near-plane guard rejects nearby wide shockwaves when looking horizontally
+        assertFalse(BattlefieldSkylineRenderer.clearsNearPlaneGround(0.0F, -2.0F, 12.0F, 0.0F, 0.0F, 1.0F, 20.0F, 20.0F));
+        assertTrue(BattlefieldSkylineRenderer.clearsNearPlaneGround(0.0F, -2.0F, 35.0F, 0.0F, 0.0F, 1.0F, 20.0F, 20.0F));
     }
 
     private static void assertImageSize(String path, int expectedW, int expectedH) throws Exception {
