@@ -1,0 +1,20 @@
+{
+  "name": "军方工兵动态筑城与大体育馆",
+  "category": "blacklight:command",
+  "sortnum": 40,
+  "icon": "blacklight:field_barrier",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "福田东部的市民体育馆已扩容至 208×168 格国际标准规模：自带草坪分色足球场、400 米红土跑道、双层斜坡看台、悬挑钢构穹顶、4 座 44 米泛光灯塔与宽幅车辆通道，和平阶段默认保持干净空场，不再由系统硬生成帐篷。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "随着疫情升至 2~5 级危机，军方工兵连（MilitaryConstructionSystem）会派遣实体作战工兵携带铁锹与建材进场，伴随扬尘、焊花与施工音效逐层实景修筑街道检查站、红十字野战医院、疏散帐篷营地与双层重机枪碉堡，并在战损后自动抢修破口。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "司令官可随时通过 /blacklightcity engineer build <checkpoint|hospital|camp|bunker> 下达筑城指令，用 /blacklightcity engineer crisis <1-5> 动员危机工程，或用 status 查看实时完工进度。"
+    }
+  ]
+}

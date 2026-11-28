@@ -10,11 +10,11 @@
     },
     {
       "type": "patchouli:text",
-      "text": "During fortress mega-sieges, the client GPU-batched horde engine renders 3,500 (Balanced) to 20,000+ (Cinematic) surging infected silhouettes across a 300m 3-sided assault front plus dynamic climbing body-pyramid ramps against the walls, while strictly clearing the inner 48m melee zone at zero server TPS cost."
+      "text": "During fortress mega-sieges, the multi-tier GPU engine renders 6-part articulated 3D low-poly zombies in dark tattered civilian clothes across 50-115m mid-range and seamlessly transitions to a crisp 4x4 animated pixel-art sprite atlas + textured organic corpse ramps at 115-460m, strictly clearing the inner 48m melee zone at zero server TPS cost."
     },
     {
       "type": "patchouli:text",
-      "text": "Fortress defenses unleash sweeping searchlight cones, criss-crossing heavy MG tracer fans, drifting parachute flares, artillery blast craters, and low-pass jet napalm fire walls. Adjust presets anytime via /blacklightvisuals; switching to Off immediately frees all GPU buffers."
+      "text": "All battlefield firepower uses a soft bilinear 4x4 volumetric VFX atlas: 4-frame expanding blast fireballs with ground shockwave rings, organic irregular napalm flame walls with rising black oil smoke, smooth circular Gaussian parachute flares, comet tracers, and soft volumetric searchlights. Adjust presets via /blacklightvisuals; Off frees all GPU buffers immediately."
     }
   ]
 }

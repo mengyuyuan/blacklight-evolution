@@ -565,16 +565,20 @@
         "East of South Harbor stands the Futian Dual-Use International Airport (09L/27R runway, glass terminal, 45m ATC tower, 3 military airlift hangars); losing it severs airlift supply and forces CVN-78 naval fallback. Inside eastern Futian sits the Civic Stadium evacuation bastion — breaching its quarantine gates triggers a chain outbreak surging strategic horde reserves!"
       ],
       [
-        "Fortress Bastion & Mega-Siege",
-        "West of South Harbor rises the multi-tier South Fortress Bastion: outer minefield and wire entanglements, a 96-block-wide 8m-high reinforced concrete curtain wall, 4 projecting heavy MG bastions, 4 towering searchlight towers, 3 tank firing ramps, and a 2-story Command HQ topped with an H helipad."
+        "5-Branch HQ, Insignia & Crisp Atlas",
+        "All five military branches (Army, Navy, Air Force, Marines, Blackwatch) display dedicated 7-tier echelon emblems (Corps XXX to Section •) across the OOB tree and Officer Roster. Battalion warboards group vehicles into Armor, Mobility, Fire/AA, and Air/Recon with live counts, bold full-card crimson X on KIA hulls, 5 Pentagon infantry role cards, and 1.0x native pixel Futian Atlas labels."
       ],
       [
-        "Fortress Bastion & Mega-Siege",
-        "During fortress mega-sieges, the client GPU-batched horde engine renders 3,500 (Balanced) to 20,000+ (Cinematic) surging infected silhouettes across a 300m 3-sided assault front plus dynamic climbing body-pyramid ramps against the walls, while strictly clearing the inner 48m melee zone at zero server TPS cost."
+        "Combat Engineers & 208x168 Stadium",
+        "Eastern Futian's Civic Stadium now spans a clean 208x168 international arena (FIFA pitch, 400m track, double-deck stands, 44m floodlights). As crisis rises (Stages 2-5), live Military Combat Engineers physically build Checkpoints, Red Cross Field Hospitals, Evac Tent Camps, and MG Bunkers block-by-block with auto-repair—also dispatchable via /blacklightcity engineer."
       ],
       [
-        "Fortress Bastion & Mega-Siege",
-        "Fortress defenses unleash sweeping searchlight cones, criss-crossing heavy MG tracer fans, drifting parachute flares, artillery blast craters, and low-pass jet napalm fire walls. Adjust presets anytime via /blacklightvisuals; switching to Off immediately frees all GPU buffers."
+        "Million-Scale MindWeb & Muster Caps",
+        "The Hive Mind Web renders a living multi-tier hierarchy (Prototype core, Evolved sub-minds, Squads 1-4, Strategic Horde Legion) paired with a scalable aggregated Species Command Dock that never spams duplicate zombie tabs even at 1,000,000+ infected. Muster sliders display each unit's live controllable max cap on the right."
+      ],
+      [
+        "Fortress Bastion & Volumetric Mega-Siege",
+        "Fortress Mega-Sieges render articulated 3D dark-clothed zombies at 50-115m mid-range, animated pixel-art sprite hordes + textured organic corpse ramps at 115-460m, and soft 4x4 volumetric VFX (4-frame explosions + shockwave rings, irregular napalm walls + black oil smoke, smooth circular Gaussian flares, comet tracers) with instant Off VRAM release via /blacklightvisuals."
       ]
     ]
   }

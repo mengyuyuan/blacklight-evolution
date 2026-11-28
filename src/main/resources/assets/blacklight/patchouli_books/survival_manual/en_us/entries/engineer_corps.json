@@ -1,0 +1,20 @@
+{
+  "name": "Combat Engineers & Grand Stadium",
+  "category": "blacklight:command",
+  "sortnum": 40,
+  "icon": "blacklight:field_barrier",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "Eastern Futian's Civic Stadium now spans a full 208x168 international arena featuring a striped FIFA football pitch, 400m terracotta running track, double-deck grandstands, cantilevered truss roof, four 44m corner floodlight masts, and wide vehicle tunnels. It generates completely clean during peaceful Stage 1."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "As the outbreak escalates (Stages 2-5), live Military Combat Engineers physically deploy with shovels and materials—emitting dust, sparks, and build audio—to construct Street Checkpoints, Red Cross Field Hospitals, Evacuation Tent Camps, and Reinforced MG Bunkers layer-by-layer, and automatically repair battle damage."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "Commanders can dispatch engineering works anytime with /blacklightcity engineer build <checkpoint|hospital|camp|bunker>, mobilize crisis works via /blacklightcity engineer crisis <1-5>, or inspect live progress via /blacklightcity engineer status."
+    }
+  ]
+}
