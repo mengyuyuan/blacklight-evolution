@@ -214,9 +214,9 @@ public final class CrowdProxyRenderer {
         int torsoCol, headCol, limbCol;
         if (a.faction == CrowdProxySimulation.Faction.INFECTED) {
             boolean pincer = a.role == CrowdProxySimulation.Role.PINCER_FLANK;
-            torsoCol = pincer ? 0xFF561B2E : 0xFF421C1E;
-            headCol = pincer ? 0xFF78243E : 0xFF5D2628;
-            limbCol = pincer ? 0xFF3A1220 : 0xFF321618;
+            torsoCol = pincer ? 0xFF332934 : MegaSiegeHordeRenderer.civilianTorsoColor(a.seed);
+            headCol = pincer ? 0xFF707572 : 0xFF7F8678;
+            limbCol = pincer ? 0xFF231F26 : 0xFF282C32;
         } else if (a.faction == CrowdProxySimulation.Faction.BLACKWATCH) {
             torsoCol = 0xFF1C2027;
             headCol = 0xFF282024;
