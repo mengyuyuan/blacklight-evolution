@@ -2924,6 +2924,7 @@
   "desk.blacklight.hull_heli": "武装直升机",
   "desk.blacklight.hull_recon_uav": "侦察无人机",
   "desk.blacklight.hull_strike_uav": "察打攻击机",
+  "desk.blacklight.hull_loiter_uav": "巡飞弹",
   "desk.blacklight.oob_infantry_zone": "步兵编制与兵种矩阵 · 共 %s 人",
   "desk.blacklight.oob_role_rifle": "步枪",
   "desk.blacklight.oob_role_carbine": "突击",

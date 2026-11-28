@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Resident Evil 5-scale Multi-Tier Steel-Concrete Military Fortress Bastion on Futian's
- * southwestern waterfront (x in [112, 224), z in [1544, 1656)), strictly west of HarborLayout (x >= 320).
+ * southwestern waterfront (x in [104, 216), z in [1544, 1656)), strictly west of x=220 & HarborLayout (x >= 320).
  * Faces NORTH across a 300m-deep unobstructed coastal kill-zone toward dense Futian skyscrapers.
  * Features: outer dragon's-teeth/minefield & wire, 96m-wide 8m-high crenellated curtain wall,
  * 4 projecting heavy MG concrete bastions, 4 towering 22m searchlight towers, 3 tank firing ramps,

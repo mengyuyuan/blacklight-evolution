@@ -15,7 +15,7 @@ final class CityMilitaryTerrain {
                 if(c.core==null)return new CityMilitaryPlan.Surface(c.ground,c.water>0,
                         !c.parts.isEmpty()||c.landmark!=null||c.bridge>0||c.arnis!=null||c.scenery&&c.top>c.ground+1,c.road>0);
             }
-            return legacy(seed,x,z);
+            return legacy(seed,x,z,!(generator instanceof BlacklightWorldGenerator));
         };
     }
     /** Bounded coarse noise survey for new ordinary-world starts, not chunk requests. */
@@ -30,12 +30,12 @@ final class CityMilitaryTerrain {
             var result=new CityMilitaryPlan.Surface(ground,surface>ground,false,false);cache.put(key,result);return result;
         };
     }
-    private static CityMilitaryPlan.Surface legacy(long seed,int x,int z){
+    private static CityMilitaryPlan.Surface legacy(long seed,int x,int z,boolean cityHubs){
         if(!FutianMap.inside(x,z))return new CityMilitaryPlan.Surface(63,true,true,false);
-        var column=FutianLayout.column(seed,x,z);BlockState floor=column.state(63);
+        var column=cityHubs?FutianLayout.cityColumn(seed,x,z):FutianLayout.column(seed,x,z);BlockState floor=column.state(63);
         boolean water=!floor.getFluidState().isEmpty();
         boolean road=floor.is(Blocks.GRAY_CONCRETE)||floor.is(Blocks.BLACK_CONCRETE)||floor.is(Blocks.WHITE_CONCRETE);
-        boolean blocked=Math.abs(x-670)<48&&Math.abs(z-820)<48;
+        boolean blocked=(Math.abs(x-670)<48&&Math.abs(z-820)<48)||(cityHubs&&CivicStadiumLayout.bounds(x,z));
         // Scan the complete proposed footprint later, including narrow map buildings.
         for(int y=64;y<=Math.min(column.top,100)&&!blocked;y++){
             var state=column.state(y);

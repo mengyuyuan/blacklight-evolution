@@ -300,9 +300,9 @@ final class CityAtlasCanvas {
             // Futian Civic Stadium elliptical footprint
             g.fill(px(1094),pz(968),px(1210),pz(1064),0xff6d8285);
             g.fill(px(1114),pz(984),px(1190),pz(1048),0xff3a6e4c);
-            // South Fortress Bastion footprint
-            g.fill(px(120),pz(1564),px(216),pz(1646),0xff4b5452);
-            g.fill(px(120),pz(1564),px(216),pz(1574),0xff808b88);
+            // South Fortress Bastion footprint (aligned with FortressBastionLayout curtain wall x=112..208)
+            g.fill(px(112),pz(1564),px(208),pz(1646),0xff4b5452);
+            g.fill(px(112),pz(1564),px(208),pz(1574),0xff808b88);
             g.fill(px(0),pz(0),px(maxX),pz(maxZ),0x26080c10);}
         for(int iz=Math.floorDiv(minZ,256);iz<=Math.floorDiv(mapH-1,256);iz++)for(int ix=Math.floorDiv(minX,256);ix<=Math.floorDiv(mapW-1,256);ix++){
             int sx=px(ix*256),sz=pz(iz*256),ex=px(Math.min(mapW,(ix+1)*256)),ez=pz(Math.min(mapH,(iz+1)*256));if(ex<vx||ez<vy||sx>=vx+vw||sz>=vy+vh)continue;
@@ -539,14 +539,16 @@ final class CityAtlasCanvas {
                 g.fill(ux - 2, uz - 2, ux + 3, uz + 3, 0xff8be69a);
             }
             // Show recent recon events from theater report feed
+            int fireMarkCnt = 0;
             for (var rep : board.reports()) {
                 if (rep.event() == CityFrontView.Event.RECON_REPORT || rep.event() == CityFrontView.Event.RECON_SENT) {
+                    fireMarkCnt++;
                     route(g, rep.from(), rep.to(), 0xff5ce0e6);
                     int rx = px(rep.to().getX()), rz = pz(rep.to().getZ());
                     g.renderOutline(rx - 4, rz - 4, 9, 9, 0xff5ce0e6);
                 }
             }
-            String radarChip = txt("recon_radar_summary", uavCnt, ucavCnt, humveeCnt).getString();
+            String radarChip = txt("recon_radar_summary", uavCnt, ucavCnt, humveeCnt, fireMarkCnt).getString();
             int cw = Math.min(vw - 8, f.width(radarChip) + 10);
             g.fill(vx + 4, vy + 3, vx + 4 + cw, vy + 14, 0xd8122024);
             g.fill(vx + 4, vy + 3, vx + 6, vy + 14, 0xff5ce0e6);

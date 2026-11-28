@@ -141,7 +141,7 @@ final class R10StageBTest {
             for (String key : new String[]{
                     "entity.blacklight.military_humvee", "entity.blacklight.strike_uav", "entity.blacklight.loiter_uav",
                     "desk.blacklight.oob_infantry_zone", "desk.blacklight.oob_air_recon_strip",
-                    "desk.blacklight.hull_recon_uav", "desk.blacklight.hull_strike_uav"
+                    "desk.blacklight.hull_recon_uav", "desk.blacklight.hull_strike_uav", "desk.blacklight.hull_loiter_uav"
             }) {
                 assertTrue(zh.has(key) && en.has(key), "Missing Stage B lang key: " + key);
             }

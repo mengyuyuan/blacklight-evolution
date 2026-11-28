@@ -92,6 +92,12 @@ public final class StrategicHubSystem extends SavedData {
         };
     }
 
+    /** Quantizes scaled reinforcement interval to a multiple of 20 ticks so MilitaryCampaignSystem's 20-tick loop stays aligned. */
+    public static int scaledReinforcementInterval(int baseInterval, ControlState airportState) {
+        double scaled = Math.max(20.0, baseInterval / theaterSupplyMultiplier(airportState));
+        return Math.max(20, (int) (Math.round(scaled / 20.0) * 20L));
+    }
+
     public void setControl(Hub hub, ControlState next) {
         if (hub != null && next != null && states.put(hub, next) != next) {
             setDirty();

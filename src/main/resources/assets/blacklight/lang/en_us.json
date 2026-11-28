@@ -2924,6 +2924,7 @@
   "desk.blacklight.hull_heli": "Attack Gunship",
   "desk.blacklight.hull_recon_uav": "Recon UAV",
   "desk.blacklight.hull_strike_uav": "Strike UCAV",
+  "desk.blacklight.hull_loiter_uav": "Loitering Munition",
   "desk.blacklight.oob_infantry_zone": "Infantry Specialties & Readiness · %s Men",
   "desk.blacklight.oob_role_rifle": "Rifle",
   "desk.blacklight.oob_role_carbine": "Carbine",

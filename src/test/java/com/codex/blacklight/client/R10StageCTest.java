@@ -106,6 +106,13 @@ final class R10StageCTest {
 
         assertTrue(StrategicHubSystem.theaterSupplyMultiplier(StrategicHubSystem.ControlState.MILITARY)
                 > StrategicHubSystem.theaterSupplyMultiplier(StrategicHubSystem.ControlState.INFECTED));
+        int fastInterval = StrategicHubSystem.scaledReinforcementInterval(400, StrategicHubSystem.ControlState.MILITARY);
+        int baseInterval = StrategicHubSystem.scaledReinforcementInterval(400, StrategicHubSystem.ControlState.CONTESTED);
+        int slowInterval = StrategicHubSystem.scaledReinforcementInterval(400, StrategicHubSystem.ControlState.INFECTED);
+        assertEquals(0, fastInterval % 20);
+        assertEquals(0, baseInterval % 20);
+        assertEquals(0, slowInterval % 20);
+        assertTrue(fastInterval < baseInterval && baseInterval < slowInterval);
 
         int lowBreach = StrategicHubSystem.computeBreachInjection(1, 5);
         int highBreach = StrategicHubSystem.computeBreachInjection(5, 50);

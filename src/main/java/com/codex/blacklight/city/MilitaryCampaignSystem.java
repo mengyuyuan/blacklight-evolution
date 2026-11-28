@@ -126,8 +126,8 @@ public final class MilitaryCampaignSystem {
         FieldReinforcementSystem.retire(level,observers);
         int effReinforceInterval = MilitaryCampaignConfig.reinforcementInterval();
         if (level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level)) {
-            double airMult = StrategicHubSystem.theaterSupplyMultiplier(StrategicHubSystem.get(level).state(StrategicHubSystem.Hub.AIRPORT));
-            effReinforceInterval = Math.max(20, (int) Math.round(effReinforceInterval / airMult));
+            effReinforceInterval = StrategicHubSystem.scaledReinforcementInterval(
+                    effReinforceInterval, StrategicHubSystem.get(level).state(StrategicHubSystem.Hub.AIRPORT));
         }
         if(WorldOutbreakSystem.active(level)&&level.getDifficulty()!=Difficulty.PEACEFUL
                 &&level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
