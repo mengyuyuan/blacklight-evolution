@@ -89,7 +89,10 @@ public final class MilitaryCampaignSystem {
     }
     @SubscribeEvent public static void tick(LevelTickEvent.Post event){
         if(event.getLevel() instanceof ServerLevel level&&level.getGameTime()%20==0){
-            if(level.getGameTime()%40==0&&level.dimension().equals(CityTravel.CITY)&&CitySystem.futian(level))StrategicHubSystem.tick(level);
+            if(level.dimension().equals(CityTravel.CITY)&&CitySystem.futian(level)){
+                MilitaryConstructionSystem.tick(level);
+                if(level.getGameTime()%40==0)StrategicHubSystem.tick(level);
+            }
             if(supported(level))SwarmCampaignSystem.tick(level);
             else if(CrisisDistrict.lab(level.dimension())){
                 var d=get(level);d.survey.observe(level,d);StrategicHordeSystem.step(level,d);SwarmHostReserve.tick(level,d);

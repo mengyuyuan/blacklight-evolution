@@ -69,8 +69,9 @@ final class R10StageCTest {
             assertTrue(CivicStadiumLayout.isGateTunnelClear(CivicStadiumLayout.CX, 65, z),
                     "South stadium gate tunnel must be unobstructed at z=" + z);
         }
-        // Verify inner pitch threshold (r < 0.60 -> z=987 & z=1045) is reached cleanly by the tunnel!
-        assertTrue(CivicStadiumLayout.NORTH + 30 > 987 && CivicStadiumLayout.SOUTH - 30 < 1045);
+        // Verify inner pitch threshold is reached cleanly by the enlarged vehicle tunnels!
+        assertTrue(CivicStadiumLayout.NORTH + CivicStadiumLayout.TUNNEL_REACH > CivicStadiumLayout.INNER_NORTH_Z
+                && CivicStadiumLayout.SOUTH - CivicStadiumLayout.TUNNEL_REACH < CivicStadiumLayout.INNER_SOUTH_Z);
 
         // Verify blacklight:world default FutianLayout (cityHubs=false) NEVER touches MotherPlazaStructure Lot #3 ([1088..1121) x [960..1037))!
         assertFalse(FutianLayout.columnUsesStadium(false, 1100, 1000),

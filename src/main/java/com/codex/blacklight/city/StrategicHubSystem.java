@@ -175,7 +175,7 @@ public final class StrategicHubSystem extends SavedData {
 
         // 2) Civic Stadium Quarantine Breach monitoring (30s sustained breach triggers chain outbreak!)
         if (level.isPositionEntityTicking(CivicStadiumLayout.HUB_CENTER)) {
-            int[] counts = countPresence(level, CivicStadiumLayout.HUB_CENTER, 56.0);
+            int[] counts = countPresence(level, CivicStadiumLayout.HUB_CENTER, 84.0);
             ControlState prev = hubData.state(Hub.STADIUM);
             ControlState next = evaluateControl(counts[0], counts[1], prev);
             if (counts[1] >= 4 && counts[1] > counts[0]) {

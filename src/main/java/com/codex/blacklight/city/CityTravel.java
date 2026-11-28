@@ -69,6 +69,54 @@ public final class CityTravel {
                         c.getSource().sendSuccess(()->Component.literal("Fortress Mega-Siege STAND DOWN"),true);
                         return 1;
                     }))))
+            .then(Commands.literal("engineer").requires(s->s.hasPermission(2))
+                .then(Commands.literal("build")
+                    .then(Commands.argument("kind",com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c->{
+                        var player=c.getSource().getPlayerOrException();
+                        var level=player.serverLevel();
+                        var kind=EngineerBlueprintCatalog.BlueprintKind.fromCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(c,"kind"));
+                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker"));return 0;}
+                        var pos=player.blockPosition();
+                        var origin=new BlockPos(pos.getX()-kind.widthX/2,pos.getY(),pos.getZ()-kind.depthZ/2);
+                        var sys=MilitaryConstructionSystem.get(level);
+                        var site=sys.scheduleSite(kind,origin,false,true);
+                        if(site==null){c.getSource().sendFailure(Component.literal("Engineer queue full."));return 0;}
+                        sys.stepSite(level,site,level.getGameTime());
+                        c.getSource().sendSuccess(()->Component.literal("Combat Engineers dispatched: "+kind.commandId+" ("+site.totalBlocks+" blocks) at "+origin.toShortString()),true);
+                        return 1;
+                    })))
+                .then(Commands.literal("crisis")
+                    .then(Commands.argument("stage",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,5)).executes(c->{
+                        var city=c.getSource().getServer().getLevel(CITY);
+                        if(city==null||!CitySystem.futian(city)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
+                        int stage=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"stage");
+                        var sys=MilitaryConstructionSystem.get(city);
+                        int added=sys.autoPlanForCrisis(stage);
+                        c.getSource().sendSuccess(()->Component.literal("Military Engineer Corps mobilized for Crisis Stage "+stage+": +"+added+" new sites ("+sys.allSites().size()+" total)"),true);
+                        return added;
+                    })))
+                .then(Commands.literal("pace")
+                    .then(Commands.literal("normal").executes(c->{
+                        MilitaryConstructionSystem.get(c.getSource().getLevel()).setBlocksPerStep(2);
+                        c.getSource().sendSuccess(()->Component.literal("Engineer build pace set to normal (2 blocks/step)"),false);
+                        return 1;
+                    }))
+                    .then(Commands.literal("fast").executes(c->{
+                        MilitaryConstructionSystem.get(c.getSource().getLevel()).setBlocksPerStep(12);
+                        c.getSource().sendSuccess(()->Component.literal("Engineer build pace set to fast (12 blocks/step)"),false);
+                        return 1;
+                    })))
+                .then(Commands.literal("status").executes(c->{
+                    var sys=MilitaryConstructionSystem.get(c.getSource().getLevel());
+                    var sites=sys.allSites();
+                    if(sites.isEmpty()){c.getSource().sendSuccess(()->Component.literal("Military Engineer Corps: 0 active construction sites."),false);return 0;}
+                    for(var s:sites){
+                        c.getSource().sendSuccess(()->Component.literal(
+                                String.format(java.util.Locale.ROOT,"[ENG] %s @ %s — %d/%d (%d%%) engineers=%d",
+                                        s.kind.commandId,s.origin.toShortString(),s.placedCount,s.totalBlocks,s.percentComplete(),s.engineers.size())),false);
+                    }
+                    return sites.size();
+                })))
             .then(Commands.literal("shenzhen").requires(s -> s.hasPermission(2)).executes(c -> travelToCity(c.getSource().getPlayerOrException(),false)))
             .then(Commands.literal("cities").executes(c -> {
                 c.getSource().sendSuccess(()->Component.translatable("city.blacklight.destinations"),false);return 1;

@@ -296,9 +296,10 @@ final class CityAtlasCanvas {
             g.hLine(px(792),px(1312),pz(1547),0xffcad6d0);
             g.fill(px(888),pz(1368),px(1128),pz(1446),0xff628ea8); // glass international terminal
             g.fill(px(832),pz(1618),px(1188),pz(1732),0xff4f5d5b); // 3 military airlift hangars
-            // Futian Civic Stadium elliptical footprint
-            g.fill(px(1094),pz(968),px(1210),pz(1064),0xff6d8285);
-            g.fill(px(1114),pz(984),px(1190),pz(1048),0xff3a6e4c);
+            // R11 Enlarged Futian Civic Stadium (208x168) elliptical bowl + terracotta running track + green FIFA pitch
+            g.fill(px(1068),pz(924),px(1268),pz(1084),0xff6d8285);
+            g.fill(px(1098),pz(948),px(1238),pz(1060),0xff9b5a46);
+            g.fill(px(1118),pz(970),px(1218),pz(1038),0xff3a6e4c);
             // South Fortress Bastion footprint (aligned with FortressBastionLayout curtain wall x=112..208)
             g.fill(px(112),pz(1564),px(208),pz(1646),0xff4b5452);
             g.fill(px(112),pz(1564),px(208),pz(1574),0xff808b88);

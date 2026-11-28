@@ -6,22 +6,33 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Futian Civic Stadium & Emergency Evacuation Bastion located on an open flat urban plaza
- * (x in [1088, 1216), z in [960, 1072)), causing zero overlap with imported skyscrapers or hives.
- * Features an elliptical tiered stadium bowl, cantilevered arched roof canopy, 4 corner floodlight
- * pylons, central emergency refugee tent camp + field medical pavilion, and dual armored quarantine gates.
+ * R11 Enlarged Futian Civic Stadium (208m x 168m — 2.44x larger than R10!) located on an open flat urban zone
+ * (x in [1064, 1272), z in [920, 1088)), verified strictly disjoint from all 8 Futian hives (z <= 825),
+ * Dual-Use Airport (z >= 1344), HarborLayout, FortressBastionLayout, and MotherPlazaStructure on blacklight:world.
+ *
+ * Generates as a CLEAN, authentic international sports stadium at world creation (FIFA-scale striped green
+ * football pitch with white markings & goalposts, 400m terracotta athletics track, double-deck tiered seating
+ * with skybox concourse, cantilevered steel-truss roof canopy, 4 towering 44m corner floodlight masts, and
+ * wide vehicle-grade North/South tunnels). Field hospitals, evacuation tents, checkpoints, and MG bunkers are
+ * NO LONGER pre-spawned by terrain generation — they are dynamically constructed block-by-block by live
+ * Military Combat Engineers ({@link MilitaryConstructionSystem}) as the crisis escalates!
  */
 public final class CivicStadiumLayout {
-    public static final int WEST = 1088;
-    public static final int EAST = 1216;
-    public static final int NORTH = 960;
-    public static final int SOUTH = 1072;
-    public static final int CX = 1152;
-    public static final int CZ = 1016;
-    public static final int RX = 58;
-    public static final int RZ = 48;
+    public static final int WEST = 1064;
+    public static final int EAST = 1272;
+    public static final int NORTH = 920;
+    public static final int SOUTH = 1088;
+    public static final int CX = 1168;
+    public static final int CZ = 1004;
+    public static final int RX = 98;
+    public static final int RZ = 78;
     public static final int GROUND = 63;
-    public static final int TOP = 99;
+    public static final int TOP = 108;
+
+    /** Inner edge of the North/South grandstands along x == CX (r == 0.65 => 50.7 blocks from CZ). */
+    public static final int INNER_NORTH_Z = CZ - 50; // 954
+    public static final int INNER_SOUTH_Z = CZ + 50; // 1054
+    public static final int TUNNEL_REACH = 44;       // NORTH+44 = 964 > 954; SOUTH-44 = 1044 < 1054
 
     public static final BlockPos HUB_CENTER = new BlockPos(CX, 64, CZ);
     public static final BlockPos NORTH_GATE = new BlockPos(CX, 64, NORTH + 6);
@@ -42,123 +53,208 @@ public final class CivicStadiumLayout {
         return block == null ? null : block.defaultBlockState();
     }
 
-    /** Pure headless-verifiable predicate matching the unobstructed North/South quarantine gate tunnels onto the pitch. */
+    /** Pure headless-verifiable predicate matching the unobstructed North/South vehicle tunnels onto the pitch. */
     public static boolean isGateTunnelClear(int x, int y, int z) {
         if (!bounds(x, z)) return false;
         int h = y - GROUND;
-        return Math.abs(x - CX) <= 4 && (z <= NORTH + 30 || z >= SOUTH - 30) && h >= 1 && h <= 4;
+        return Math.abs(x - CX) <= 5 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH) && h >= 1 && h <= 5;
+    }
+
+    /** True if (x, z) lies on the open interior arena floor (football pitch + running track) where engineers can build. */
+    public static boolean isOpenArenaPitch(int x, int z) {
+        if (!bounds(x, z)) return false;
+        double r = Math.hypot((x - CX) / (double) RX, (z - CZ) / (double) RZ);
+        return r < 0.64;
+    }
+
+    /** Pure headless-testable structural role matching {@link #block(int, int, int)} with zero Minecraft Bootstrap requirement. */
+    public enum Part {
+        OUT_OF_BOUNDS, AIR, PITCH_TURF, PITCH_LINE, TRACK, TRACK_LINE, PLAZA,
+        GOALPOST, FLOODLIGHT, GATE, BOWL, ROOF, PERIMETER
+    }
+
+    public static Part partAt(int x, int y, int z) {
+        if (!bounds(x, z) || y < GROUND || y > TOP) return Part.OUT_OF_BOUNDS;
+        int ax = Math.abs(x - CX);
+        int az = Math.abs(z - CZ);
+        double r = Math.hypot((x - CX) / (double) RX, (z - CZ) / (double) RZ);
+        int h = y - GROUND;
+        if (y == GROUND) {
+            if (ax <= 48 && az <= 32) {
+                boolean outerLine = (ax == 48 || az == 32);
+                boolean halfway = (ax == 0);
+                double centerDist = Math.hypot(ax, az);
+                boolean centerCircle = Math.abs(centerDist - 9.0) <= 0.65 || (ax == 0 && az == 0);
+                boolean penaltyBox = (ax >= 34 && az <= 16) && (ax == 34 || az == 16);
+                boolean goalBox = (ax >= 43 && az <= 7) && (ax == 43 || az == 7);
+                return (outerLine || halfway || centerCircle || penaltyBox || goalBox) ? Part.PITCH_LINE : Part.PITCH_TURF;
+            }
+            if (r < 0.65) {
+                if (r >= 0.56) {
+                    boolean laneStripe = Math.abs(r - 0.585) < 0.006 || Math.abs(r - 0.615) < 0.006 || Math.abs(r - 0.645) < 0.006;
+                    return laneStripe ? Part.TRACK_LINE : Part.TRACK;
+                }
+                return Part.PITCH_TURF;
+            }
+            return Part.PLAZA;
+        }
+        if (ax == 48 && az <= 4 && h >= 1 && h <= 3 && (az == 4 || h == 3)) return Part.GOALPOST;
+        for (int sx : new int[]{-76, 76}) {
+            for (int sz : new int[]{-60, 60}) {
+                int px = Math.abs(x - (CX + sx));
+                int pz = Math.abs(z - (CZ + sz));
+                if (px <= 3 && pz <= 3 && h >= 1 && h <= 44) {
+                    if (h >= 39 || (px <= 1 && pz <= 1)) return Part.FLOODLIGHT;
+                }
+            }
+        }
+        if (isGateTunnelClear(x, y, z)) return Part.AIR;
+        boolean gateOuter = ax <= 8 && (z <= NORTH + 20 || z >= SOUTH - 20);
+        boolean gateTunnel = ax <= 6 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH);
+        if ((gateOuter && h <= 10) || (gateTunnel && h >= 1 && h <= 6)) return Part.GATE;
+        if (r >= 0.65 && r <= 1.00) {
+            int roofH = 32 + (int) Math.round(5.0 * Math.sin((r - 0.65) / 0.35 * Math.PI));
+            if (r >= 0.68 && (h == roofH || h == roofH + 1)) return Part.ROOF;
+            return Part.BOWL;
+        }
+        if ((x == WEST + 2 || x == EAST - 3 || z == NORTH + 2 || z == SOUTH - 3) && h >= 1 && h <= 3 && ax > 8) {
+            return Part.PERIMETER;
+        }
+        return Part.AIR;
     }
 
     static Block block(int x, int y, int z) {
         if (!bounds(x, z) || y < GROUND || y > TOP) return null;
 
+        int ax = Math.abs(x - CX);
+        int az = Math.abs(z - CZ);
         double dx = (x - CX) / (double) RX;
         double dz = (z - CZ) / (double) RZ;
         double r = Math.hypot(dx, dz);
         int h = y - GROUND;
 
-        // 1) Ground surface layer (y == 63)
+        // 1) Ground surface layer (y == 63): FIFA football pitch + white touchlines + 400m terracotta athletics track
         if (y == GROUND) {
-            if (r < 0.60) {
-                // Central green arena pitch + crisp cross access walkways for refugee triage
-                if (Math.abs(x - CX) <= 2 || Math.abs(z - CZ) <= 2) return Blocks.SMOOTH_STONE;
+            // FIFA-proportioned football pitch: 96m (E-W, ax <= 48) x 64m (N-S, az <= 32)
+            if (ax <= 48 && az <= 32) {
+                boolean outerLine = (ax == 48 || az == 32);
+                boolean halfway = (ax == 0);
+                double centerDist = Math.hypot(ax, az);
+                boolean centerCircle = Math.abs(centerDist - 9.0) <= 0.65 || (ax == 0 && az == 0);
+                boolean penaltyBox = (ax >= 34 && az <= 16) && (ax == 34 || az == 16);
+                boolean goalBox = (ax >= 43 && az <= 7) && (ax == 43 || az == 7);
+                if (outerLine || halfway || centerCircle || penaltyBox || goalBox) {
+                    return Blocks.WHITE_CONCRETE;
+                }
+                // Alternating freshly mown turf stripes every 6 blocks
+                return (((x - WEST) / 6) & 1) == 0 ? Blocks.GREEN_CONCRETE : Blocks.LIME_TERRACOTTA;
+            }
+            // Surrounding 400m terracotta athletics running track (r < 0.65)
+            if (r < 0.65) {
+                if (r >= 0.56) {
+                    boolean laneStripe = Math.abs(r - 0.585) < 0.006 || Math.abs(r - 0.615) < 0.006 || Math.abs(r - 0.645) < 0.006;
+                    return laneStripe ? Blocks.WHITE_CONCRETE : Blocks.TERRACOTTA;
+                }
+                // Grass apron between football pitch and curved running track ends
                 return Blocks.GREEN_CONCRETE;
             }
             if (r <= 1.04) return Blocks.POLISHED_ANDESITE;
-            return Blocks.SMOOTH_STONE;
+            // Paved outer stadium civic plaza
+            return ((x + z) % 8 == 0) ? Blocks.POLISHED_ANDESITE : Blocks.SMOOTH_STONE;
         }
 
-        // 2) Four towering corner stadium floodlight pylons (y=64..98)
-        for (int sx : new int[]{-44, 44}) {
-            for (int sz : new int[]{-36, 36}) {
+        // 2) Clean football goal frames at East & West ends (only y=64..67 — zero hospital/tents!)
+        if (ax == 48 && az <= 4 && h >= 1 && h <= 3) {
+            if (az == 4 || h == 3) return Blocks.WHITE_CONCRETE;
+            return Blocks.AIR;
+        }
+
+        // 3) Four Towering Corner Floodlight Masts (y=64..107, h=1..44) illuminating the entire 208x168 arena
+        for (int sx : new int[]{-76, 76}) {
+            for (int sz : new int[]{-60, 60}) {
                 int px = Math.abs(x - (CX + sx));
                 int pz = Math.abs(z - (CZ + sz));
-                if (px <= 2 && pz <= 2 && h >= 1 && h <= 35) {
-                    if (h >= 32) return (px <= 1 || pz <= 1) ? Blocks.SEA_LANTERN : Blocks.WHITE_CONCRETE;
-                    return (px <= 1 && pz <= 1) ? Blocks.IRON_BLOCK : Blocks.AIR;
+                if (px <= 3 && pz <= 3 && h >= 1 && h <= 44) {
+                    if (h >= 39) {
+                        // Wide high-intensity floodlight array head facing inward
+                        if (h == 44 || px == 3 || pz == 3) return Blocks.WHITE_CONCRETE;
+                        return Blocks.SEA_LANTERN;
+                    }
+                    if (px <= 1 && pz <= 1) {
+                        return (px == 0 && pz == 0) ? Blocks.IRON_BLOCK
+                                : (h % 4 == 0 ? Blocks.WHITE_CONCRETE : Blocks.IRON_BARS);
+                    }
                 }
             }
         }
 
-        // 3) Armored North & South Quarantine Gatehouses + full through-tunnels opening onto the central pitch
-        boolean gateOuter = Math.abs(x - CX) <= 7 && (z <= NORTH + 16 || z >= SOUTH - 16);
-        boolean gateTunnel = Math.abs(x - CX) <= 5 && (z <= NORTH + 30 || z >= SOUTH - 30);
+        // 4) Wide Vehicle-Grade North & South Stadium Gatehouses + Full Through-Tunnels onto the Track & Pitch
+        boolean gateOuter = ax <= 8 && (z <= NORTH + 20 || z >= SOUTH - 20);
+        boolean gateTunnel = ax <= 6 && (z <= NORTH + TUNNEL_REACH || z >= SOUTH - TUNNEL_REACH);
         if (isGateTunnelClear(x, y, z)) return Blocks.AIR;
-        if (gateOuter && h <= 8) {
-            if (Math.abs(x - CX) == 7) return Blocks.POLISHED_DEEPSLATE;
-            if (h == 8) return Blocks.GRAY_CONCRETE;
-            if ((z == NORTH + 6 || z == SOUTH - 6) && h >= 5 && h <= 7) return Blocks.IRON_BARS;
-            if (h <= 4) return Blocks.AIR;
+        if (gateOuter && h <= 10) {
+            if (ax == 8) return Blocks.POLISHED_DEEPSLATE;
+            if (h == 10 || h == 9) return Blocks.GRAY_CONCRETE;
+            if ((z == NORTH + 6 || z == SOUTH - 6) && h >= 6 && h <= 8) return Blocks.IRON_BARS;
+            if (h <= 5) return Blocks.AIR;
         }
-        if (gateTunnel && h >= 1 && h <= 5) {
-            if (h == 5) return Blocks.SMOOTH_STONE;
-            if (Math.abs(x - CX) == 5) return Blocks.POLISHED_DEEPSLATE;
+        if (gateTunnel && h >= 1 && h <= 6) {
+            if (h == 6) return Blocks.SMOOTH_STONE;
+            if (ax == 6) return Blocks.POLISHED_DEEPSLATE;
             return Blocks.AIR;
         }
 
-        // 4) Elliptical Stadium Bowl: Exterior facade, stepped tiered seating & cantilevered roof canopy
-        if (r >= 0.60 && r <= 1.00) {
-            // Sweeping cantilevered roof canopy overhanging the stands (r in [0.64, 1.00], h=24..28)
-            int roofH = 24 + (int) Math.round(4.0 * Math.sin((r - 0.60) / 0.40 * Math.PI));
-            if (r >= 0.63 && (h == roofH || h == roofH + 1)) {
-                return (Math.abs(x - CX) % 10 == 0 || Math.abs(z - CZ) % 10 == 0)
-                        ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE;
+        // 5) Elliptical Double-Deck Stadium Bowl, VIP Skybox Ring & Cantilevered Steel-Truss Roof Canopy
+        if (r >= 0.65 && r <= 1.00) {
+            // Sweeping cantilevered roof canopy overhanging both seating decks (r in [0.68, 1.00], h=32..37)
+            int roofH = 32 + (int) Math.round(5.0 * Math.sin((r - 0.65) / 0.35 * Math.PI));
+            if (r >= 0.68 && (h == roofH || h == roofH + 1)) {
+                if (r < 0.72) return Blocks.LIGHT_BLUE_STAINED_GLASS; // Translucent inner skylight rim
+                boolean truss = (ax % 12 == 0 || az % 12 == 0);
+                return truss ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE;
             }
-            // Outer architectural colonnade & glass concourse facade (r in [0.93, 1.00])
-            if (r >= 0.93 && h <= roofH) {
-                if (gateOuter && h <= 7) return Blocks.AIR;
-                boolean rib = ((x + z) % 6 == 0) || (h == 1 || h == 12 || h == 23);
+            // Outer architectural colonnade & glass curtain-wall facade (r in [0.94, 1.00])
+            if (r >= 0.94 && h <= roofH) {
+                if (gateOuter && h <= 9) return Blocks.AIR;
+                boolean rib = ((x + z) % 8 == 0) || (h == 1 || h == 15 || h == 28 || h == roofH - 1);
                 return rib ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_BLUE_STAINED_GLASS;
             }
-            // Stepped concrete seating tiers sloping upward from inner field edge (r=0.60 -> h=2) to outer rim (r=0.93 -> h=19)
-            if (r < 0.93) {
-                if (gateTunnel && h <= 5) return Blocks.AIR;
-                int tierTop = 2 + (int) Math.floor((r - 0.60) / 0.33 * 17.0);
+            // Double-deck stepped grandstands (r in [0.65, 0.94])
+            if (r < 0.94) {
+                if (gateTunnel && h <= 6) return Blocks.AIR;
+                // Mid-bowl VIP Skybox Concourse & illuminated stadium ribbon (r in [0.80, 0.83])
+                if (r >= 0.80 && r < 0.83) {
+                    if (h <= 14) return Blocks.GRAY_CONCRETE;
+                    if (h == 15) return Blocks.SEA_LANTERN;
+                    if (h == 16 || h == 17) return Blocks.LIGHT_BLUE_STAINED_GLASS;
+                    if (h == 18) return Blocks.WHITE_CONCRETE;
+                    return Blocks.AIR;
+                }
+                int tierTop;
+                if (r < 0.80) {
+                    // Lower bowl: smooth steep slope from h=2 to h=14
+                    tierTop = 2 + (int) Math.floor((r - 0.65) / 0.15 * 12.0);
+                } else {
+                    // Upper deck: dramatic elevation from h=18 to h=28
+                    tierTop = 18 + (int) Math.floor((r - 0.83) / 0.11 * 10.0);
+                }
                 if (h <= tierTop) {
-                    if (h == tierTop) return ((tierTop % 2) == 0) ? Blocks.LIGHT_GRAY_CONCRETE : Blocks.SMOOTH_STONE;
+                    if (h == tierTop) {
+                        // Stadium aisle steps vs modern blue/cyan spectator seating rows
+                        boolean aisle = (ax % 14 <= 1 || az % 14 <= 1);
+                        if (aisle) return Blocks.SMOOTH_STONE;
+                        return ((tierTop & 1) == 0) ? Blocks.CYAN_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE;
+                    }
                     return Blocks.GRAY_CONCRETE;
                 }
             }
             return Blocks.AIR;
         }
 
-        // 5) Central Refugee Shelter Settlement Camp & Medical Triage Pavilion inside the pitch (r < 0.56)
-        if (r < 0.56 && h >= 1 && h <= 6) {
-            // Central Field Medical Triage Pavilion (around CX, CZ) with bold red medical cross on white roof
-            int mdx = Math.abs(x - CX);
-            int mdz = Math.abs(z - CZ);
-            if (mdx <= 7 && mdz <= 5) {
-                if (h == 5) {
-                    boolean cross = (mdx <= 1 && mdz <= 3) || (mdz <= 1 && mdx <= 3);
-                    return cross ? Blocks.RED_CONCRETE : Blocks.WHITE_CONCRETE;
-                }
-                if (h <= 4 && (mdx == 7 || mdz == 5)) {
-                    boolean door = (mdx <= 1 || mdz <= 1) && h <= 3;
-                    return door ? Blocks.AIR : Blocks.WHITE_CONCRETE;
-                }
-                if (h == 4 && mdx == 0 && mdz == 0) return Blocks.SEA_LANTERN;
-                return Blocks.AIR;
-            }
-            // Rows of olive/white emergency refugee shelter tents flanking the walkways
-            if (Math.abs(x - CX) >= 10 && Math.abs(z - CZ) >= 7) {
-                int tx = Math.floorMod(x - (CX - 30), 10);
-                int tz = Math.floorMod(z - (CZ - 22), 8);
-                if (tx >= 1 && tx <= 7 && tz >= 1 && tz <= 5) {
-                    boolean ridge = (tz == 3);
-                    if (h == 4 && ridge) return Blocks.GREEN_WOOL;
-                    if (h == 3 && tz >= 2 && tz <= 4) return Blocks.GREEN_WOOL;
-                    if (h <= 2 && (tx == 1 || tx == 7 || tz == 1 || tz == 5)) {
-                        if (tz == 1 && tx >= 3 && tx <= 5) return Blocks.AIR;
-                        return Blocks.LIGHT_GRAY_WOOL;
-                    }
-                }
-            }
-        }
-
-        // 6) Outer perimeter security fence around stadium grounds
-        if ((x == WEST + 2 || x == EAST - 3 || z == NORTH + 2 || z == SOUTH - 3) && h >= 1 && h <= 4) {
-            if (Math.abs(x - CX) <= 6) return Blocks.AIR;
-            return h == 4 ? Blocks.IRON_BARS : Blocks.GRAY_CONCRETE;
+        // 6) Clean Low Architectural Perimeter Plaza Bollards / Fence (with wide North/South vehicle entrances)
+        if ((x == WEST + 2 || x == EAST - 3 || z == NORTH + 2 || z == SOUTH - 3) && h >= 1 && h <= 3) {
+            if (ax <= 8) return Blocks.AIR;
+            return h == 3 ? Blocks.IRON_BARS : Blocks.SMOOTH_STONE;
         }
 
         return Blocks.AIR;
