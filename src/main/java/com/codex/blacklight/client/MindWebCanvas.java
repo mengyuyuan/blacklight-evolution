@@ -9,14 +9,85 @@ import net.minecraft.network.chat.Component;
 
 /** The lens shows the selected body's actual links. All observed bodies remain in the contact strip. */
 final class MindWebCanvas {
+    public record SpeciesSlot(String key, Component label, CommandArt art, int count, int avgHpPct,
+                              boolean isPrototype, boolean isEvolved, List<UUID> members) {}
+    private record VirtualHub(String label, int count, CommandArt art, int color, UUID targetNodeId, Point pt, String tieLabel) {}
+
+    /**
+     * Pure scalable biotype & command-tier dock aggregator:
+     * Never emits duplicate per-zombie tabs even with 1,000,000+ infected!
+     * Slot 0 = Prototype Master Mind, Slot 1 = Evolved Sub-Minds (if present),
+     * remaining slots = strictly 1 merged summary card per distinct species key.
+     */
+    public static List<SpeciesSlot> buildSpeciesDock(MindWeb web, List<MindWeb.Node> nodes) {
+        if (nodes == null || nodes.isEmpty()) return List.of();
+        var out = new ArrayList<SpeciesSlot>();
+        MindWeb.Node proto = null;
+        var evolved = new ArrayList<MindWeb.Node>();
+        var bySpecies = new LinkedHashMap<String, List<MindWeb.Node>>();
+        for (var n : nodes) {
+            if (n.mind() == MindWeb.Mind.PROTOTYPE) {
+                if (proto == null) proto = n;
+                continue;
+            }
+            if (n.mind() == MindWeb.Mind.EVOLVED || n.mind() == MindWeb.Mind.BROOD_MOTHER
+                    || n.mind() == MindWeb.Mind.ALPHA || n.mind() == MindWeb.Mind.RELAY
+                    || n.mind() == MindWeb.Mind.SENSOR) {
+                evolved.add(n);
+            }
+            bySpecies.computeIfAbsent(n.name(), k -> new ArrayList<>()).add(n);
+        }
+        if (proto != null) {
+            int pct = proto.max() > 0 ? Math.clamp(proto.hp() * 100 / proto.max(), 0, 100) : 100;
+            out.add(new SpeciesSlot("prototype", Component.translatable(proto.name()), CommandArt.PROTOTYPE,
+                    1, pct, true, false, List.of(proto.id())));
+        }
+        if (!evolved.isEmpty()) {
+            long hp = 0, max = 0;
+            var ids = new ArrayList<UUID>(evolved.size());
+            for (var e : evolved) { hp += Math.max(0, e.hp()); max += Math.max(1, e.max()); ids.add(e.id()); }
+            int pct = max > 0 ? (int) Math.clamp(hp * 100L / max, 0, 100) : 100;
+            out.add(new SpeciesSlot("evolved_commanders", CommandDesk.txt("mind_evolved_group"),
+                    CommandArt.EVOLVED, evolved.size(), pct, false, true, List.copyOf(ids)));
+        }
+        int hordeTotal = web == null ? 0 : Math.max(0, web.strength().horde());
+        for (var entry : bySpecies.entrySet()) {
+            var group = entry.getValue();
+            long hp = 0, max = 0;
+            var ids = new ArrayList<UUID>(group.size());
+            for (var m : group) { hp += Math.max(0, m.hp()); max += Math.max(1, m.max()); ids.add(m.id()); }
+            int pct = max > 0 ? (int) Math.clamp(hp * 100L / max, 0, 100) : 100;
+            int totalCnt = group.size();
+            if ("entity.blacklight.common_infected".equals(entry.getKey()) && hordeTotal > totalCnt) {
+                totalCnt += hordeTotal;
+            }
+            out.add(new SpeciesSlot(entry.getKey(), Component.translatable(entry.getKey()),
+                    CommandArt.of(group.getFirst()), totalCnt, pct, false, false, List.copyOf(ids)));
+        }
+        if (hordeTotal > 0 && !bySpecies.containsKey("entity.blacklight.common_infected")) {
+            UUID fallback = proto != null ? proto.id() : nodes.getFirst().id();
+            out.add(new SpeciesSlot("strategic_horde", CommandDesk.txt("mind_strategic_horde"),
+                    CommandArt.CLUSTER, hordeTotal, 100, false, false, List.of(fallback)));
+        }
+        return List.copyOf(out);
+    }
+
+    public static String formatCompactCount(int count) {
+        if (count >= 100_000) return String.format(Locale.ROOT, "%.1fW", count / 10_000.0);
+        if (count >= 10_000) return String.format(Locale.ROOT, "%,d", count);
+        return Integer.toString(count);
+    }
+
     record Point(int x,int y){}
-    private record Contact(UUID id,int x,int y,int w,int h){}
+    private record Contact(List<UUID> ids,int x,int y,int w,int h){}
     private record Strand(MindWeb.Edge edge,Point[] path){}
     private final Map<UUID,Point> positions=new LinkedHashMap<>();
     private final List<Contact> contacts=new ArrayList<>();
     private final List<Strand> strands=new ArrayList<>();
+    private final List<VirtualHub> virtualHubs=new ArrayList<>();
     private final Deque<UUID> history=new ArrayDeque<>();
     private List<MindWeb.Node> list=List.of();
+    private List<SpeciesSlot> dockSlots=List.of();
     private UUID selection;
     private int first,visible,stripY,left,right;
     private Component hover;
@@ -43,17 +114,24 @@ final class MindWebCanvas {
     static UUID peer(MindWeb.Edge e,UUID id){return id.equals(e.from())?e.to():e.from();}
     static Component label(MindWeb.Tie tie){return Component.translatable(tie==MindWeb.Tie.BROOD?"desk.blacklight.brood_link":"mind.blacklight."+tie.name().toLowerCase(Locale.ROOT));}
     void roster(List<MindWeb.Node> nodes,boolean reset){list=nodes;if(reset)first=0;}
-    void page(MindWeb web,int dir){first=Math.clamp(first+dir*Math.max(1,visible),0,Math.max(0,list.size()-visible));}
+    void page(MindWeb web,int dir){first=Math.clamp(first+dir*Math.max(1,visible),0,Math.max(0,dockSlots.size()-visible));}
     boolean click(MindWeb web,double x,double y){
         var focus=selected(web);if(focus==null)return false;
         if(y>=stripY){
             if(x<left+14)page(web,-1);else if(x>right-14)page(web,1);
-            else for(var c:contacts)if(x>=c.x&&x<c.x+c.w&&y>=c.y&&y<c.y+c.h){select(web,c.id);break;}
+            else for(var c:contacts)if(x>=c.x&&x<c.x+c.w&&y>=c.y&&y<c.y+c.h&&!c.ids.isEmpty()){
+                int idx=c.ids.indexOf(focus.id());
+                UUID next=c.ids.get(idx<0?0:(idx+1)%c.ids.size());
+                select(web,next);break;
+            }
             return true;
         }
         var picked=positions.entrySet().stream().filter(e->Math.hypot(e.getValue().x-x,e.getValue().y-y)<12)
                 .min(Comparator.comparingDouble(e->Math.hypot(e.getValue().x-x,e.getValue().y-y)));
         if(picked.isPresent()){select(web,picked.get().getKey());return true;}
+        for(var vh:virtualHubs){
+            if(vh.targetNodeId!=null&&Math.hypot(vh.pt.x-x,vh.pt.y-y)<15){select(web,vh.targetNodeId);return true;}
+        }
         var edge=nearest(x,y);if(edge==null)return false;
         select(web,peer(edge,focus.id()));return true;
     }
@@ -84,7 +162,8 @@ final class MindWebCanvas {
         }return points;
     }
     void draw(GuiGraphics g,Font font,int x,int y,int w,int h,MindWeb web,int mx,int my,boolean received,int firstLink){
-        positions.clear();contacts.clear();strands.clear();hover=null;left=x;right=x+w;stripY=y+h-33;
+        positions.clear();contacts.clear();strands.clear();virtualHubs.clear();hover=null;left=x;right=x+w;stripY=y+h-33;
+        dockSlots=buildSpeciesDock(web,list);
         var focus=selected(web);g.enableScissor(x,y,x+w,y+h);
         try{
             int pulse=(int)(net.minecraft.client.Minecraft.getInstance().level==null?0:
@@ -110,14 +189,107 @@ final class MindWebCanvas {
                 CommandDesk.clipped(g,font,CommandDesk.txt("strength_tag"+k).getString(),xx+3,y+4,ww-6,0xffc09ba0);
                 CommandDesk.clipped(g,font,vals[k],xx+3,y+13,ww-6,0xffffe7d5);}
             if(focus==null){CommandDesk.clipped(g,font,CommandDesk.txt(received?"listen":"listening").getString(),x+7,y+h/2,w-14,0xffd39b95);return;}
-            var all=links(web,focus.id());var peers=all.stream().skip(firstLink).map(e->peer(e,focus.id())).distinct().limit(h>=195?6:4).toList();
+            var all=links(web,focus.id());var peers=new ArrayList<>(all.stream().skip(firstLink).map(e->peer(e,focus.id())).distinct().limit(h>=195?6:4).toList());
             var edges=all.stream().filter(e->peers.contains(peer(e,focus.id()))).toList();
-            int cy=(y+28+stripY-11)/2,cx=x+(peers.isEmpty()?w/2:w/5);
-            positions.put(focus.id(),new Point(cx,cy));
-            for(int i=0;i<peers.size();i++){
-                int cols=peers.size()>2?2:1,rows=Math.ceilDiv(peers.size(),cols),row=i/cols,col=i%cols;
-                int near=y+36,far=stripY-23;
-                positions.put(peers.get(i),new Point(x+w*(cols==1?70:col==0?53:81)/100,rows==1?cy:near+(far-near)*row/(rows-1)));
+
+            // Multi-tier Living Hive Mind Hierarchy: when inspecting Prototype Master Mind, synthesize interactive
+            // Command Cluster Hubs (Evolved Sub-Minds, Active Squads 1-4, & Strategic Horde Legion) so the neural web is NEVER an empty single dot!
+            if(focus.mind()==MindWeb.Mind.PROTOTYPE){
+                var squads=new LinkedHashMap<Integer,List<MindWeb.Node>>();
+                var evolvedPeers=new ArrayList<MindWeb.Node>();
+                for(var nd:web.nodes()){
+                    if(nd.id().equals(focus.id())||peers.contains(nd.id()))continue;
+                    if(nd.mind()==MindWeb.Mind.EVOLVED||nd.mind()==MindWeb.Mind.BROOD_MOTHER||nd.mind()==MindWeb.Mind.ALPHA
+                            ||nd.mind()==MindWeb.Mind.RELAY||nd.mind()==MindWeb.Mind.SENSOR){
+                        evolvedPeers.add(nd);
+                    }else if(nd.group()>=1&&nd.group()<=4){
+                        squads.computeIfAbsent(nd.group(),k->new ArrayList<>()).add(nd);
+                    }
+                }
+                int hubLimit=Math.max(0,6-peers.size());
+                var rawHubs=new ArrayList<VirtualHub>();
+                for(var ev:evolvedPeers){
+                    if(rawHubs.size()>=Math.min(2,hubLimit))break;
+                    rawHubs.add(new VirtualHub(Component.translatable(ev.name()).getString(),
+                            Math.max(1,ev.followers()),CommandArt.of(ev),0xfff59876,ev.id(),new Point(0,0),
+                            CommandDesk.txt("mind_hub_submind").getString()));
+                }
+                for(var sq:squads.entrySet()){
+                    if(rawHubs.size()>=hubLimit)break;
+                    var firstUnit=sq.getValue().getFirst();
+                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_hub_squad",sq.getKey()).getString(),
+                            sq.getValue().size(),CommandArt.PACK,0xffe8b878,firstUnit.id(),new Point(0,0),
+                            CommandDesk.txt("mind_hub_direct").getString()));
+                }
+                if(count.horde()>0&&rawHubs.size()<Math.max(1,hubLimit)){
+                    UUID rep=web.nodes().stream().filter(nd->!nd.id().equals(focus.id())).map(MindWeb.Node::id).findFirst().orElse(null);
+                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_strategic_horde").getString(),
+                            count.horde(),CommandArt.CLUSTER,0xfffa594b,rep,new Point(0,0),
+                            CommandDesk.txt("mind_hub_legion").getString()));
+                }
+                if(rawHubs.isEmpty()&&web.nodes().size()>1){
+                    var near=web.nodes().stream().filter(nd->!nd.id().equals(focus.id())).toList();
+                    rawHubs.add(new VirtualHub(CommandDesk.txt("mind_hub_nearby").getString(),
+                            near.size(),CommandArt.INSTINCT,0xffce94a6,near.getFirst().id(),new Point(0,0),
+                            CommandDesk.txt("mind_hub_sense").getString()));
+                }
+                int totalOut=peers.size()+rawHubs.size();
+                int cy=(y+28+stripY-11)/2,cx=x+(totalOut==0?w/2:w/5);
+                positions.put(focus.id(),new Point(cx,cy));
+                int near=y+40,far=stripY-25;
+                int cols=totalOut>2?2:1,rows=Math.max(1,Math.ceilDiv(totalOut,cols));
+                for(int i=0;i<peers.size();i++){
+                    int row=i/cols,col=i%cols;
+                    positions.put(peers.get(i),new Point(x+w*(cols==1?70:col==0?54:82)/100,rows==1?cy:near+(far-near)*row/Math.max(1,rows-1)));
+                }
+                for(int j=0;j<rawHubs.size();j++){
+                    int idx=peers.size()+j,row=idx/cols,col=idx%cols;
+                    var rh=rawHubs.get(j);
+                    var pt=new Point(x+w*(cols==1?70:col==0?54:82)/100,rows==1?cy:near+(far-near)*row/Math.max(1,rows-1));
+                    virtualHubs.add(new VirtualHub(rh.label,rh.count,rh.art,rh.color,rh.targetNodeId,pt,rh.tieLabel));
+                }
+            }else{
+                int cy=(y+28+stripY-11)/2,cx=x+(peers.isEmpty()?w/2:w/5);
+                positions.put(focus.id(),new Point(cx,cy));
+                for(int i=0;i<peers.size();i++){
+                    int cols=peers.size()>2?2:1,rows=Math.ceilDiv(peers.size(),cols),row=i/cols,col=i%cols;
+                    int near=y+36,far=stripY-23;
+                    positions.put(peers.get(i),new Point(x+w*(cols==1?70:col==0?53:81)/100,rows==1?cy:near+(far-near)*row/Math.max(1,rows-1)));
+                }
+            }
+
+            // Draw pulsing neural tendrils to virtual command cluster hubs
+            var focusPt=positions.get(focus.id());
+            for(int vi=0;vi<virtualHubs.size();vi++){
+                var vh=virtualHubs.get(vi);
+                double dx=vh.pt.x-focusPt.x,dy=vh.pt.y-focusPt.y,len=Math.max(1,Math.hypot(dx,dy));
+                double bend=Math.min(18,len*0.20)*((vi%2==0)?1:-1);
+                var pts=new Point[13];
+                for(int s=0;s<=12;s++){
+                    double t=s/12.0,sin=Math.sin(t*Math.PI)*bend;
+                    pts[s]=new Point((int)Math.round(focusPt.x+t*dx-sin*dy/len),(int)Math.round(focusPt.y+t*dy+sin*dx/len));
+                }
+                boolean vhOver=Math.hypot(mx-vh.pt.x,my-vh.pt.y)<15;
+                int ink=vhOver?0xffffefe0:vh.color;
+                for(int s=1;s<pts.length;s++)line(g,pts[s-1],pts[s],ink);
+                int sparkIdx=Math.floorMod((pulse/2)+vi*3,pts.length);
+                var sp=pts[sparkIdx];
+                g.fill(sp.x-1,sp.y-1,sp.x+2,sp.y+2,0xffffe8b8);
+                int r=12;
+                for(int i=-r;i<=r;i++){
+                    int half=r-Math.max(0,Math.abs(i)-r/2);
+                    g.hLine(vh.pt.x-half,vh.pt.x+half,vh.pt.y+i,vhOver?0xff6d2638:0xff3b1925);
+                }
+                vh.art.draw(g,vh.pt.x-r,vh.pt.y-r,2*r,vhOver?0xffffffff:vh.color);
+                String cntTag="×"+formatCompactCount(vh.count);
+                int bx=vh.pt.x+r-2,by=vh.pt.y-r-2;
+                g.fill(bx-1,by-1,bx+font.width(cntTag)+2,by+9,0xff521c2a);
+                g.drawString(font,cntTag,bx,by,0xffffdfba,false);
+                String nm=font.plainSubstrByWidth(vh.label,w/3);
+                int nx=Math.clamp(vh.pt.x-font.width(nm)/2,x+3,x+w-3-font.width(nm)),ny=Math.min(stripY-12,vh.pt.y+r+3);
+                g.fill(nx-3,ny-1,nx+font.width(nm)+3,ny+9,0xd91a1218);
+                g.drawString(font,nm,nx,ny,vhOver?0xffffffff:0xffe8d5d0,false);
+                if(vhOver)hover=Component.literal(vh.label+" · "+cntTag+" ("+vh.tieLabel+")");
             }
             for(var e:edges)strands.add(new Strand(e,curve(positions.get(e.from()),positions.get(e.to()),e)));
             var under=nearest(mx,my);
@@ -167,23 +339,30 @@ final class MindWebCanvas {
                     g.drawString(font,name,xx,yy,active?0xffffe8c5:0xffd2d7cb,false);
                 }
             }
+            // Scalable Million-Scale Biotype & Command-Tier Aggregated Bottom Dock (ZERO duplicate zombie browser tabs!)
             g.fill(x,stripY,x+w,y+h,0xff26171c);g.hLine(x,x+w-1,stripY,0xff70343b);
-            visible=Math.max(1,(w-29)/64);int cell=(w-29)/visible;first=Math.clamp(first,0,Math.max(0,list.size()-visible));
+            visible=Math.max(1,(w-29)/82);int cell=(w-29)/visible;first=Math.clamp(first,0,Math.max(0,dockSlots.size()-visible));
             g.drawString(font,"‹",x+4,stripY+15,first==0?0xff795057:0xfff6d7c1,false);
-            g.drawString(font,"›",x+w-10,stripY+15,first+visible>=list.size()?0xff795057:0xfff6d7c1,false);
-            if(list.isEmpty())CommandDesk.clipped(g,font,CommandDesk.txt("empty_lens").getString(),x+16,stripY+12,w-30,0xffd8b8af);
-            for(int i=first;i<Math.min(first+visible,list.size());i++){
-                var n=list.get(i);int px=x+15+(i-first)*cell,py=stripY+4;boolean on=n.equals(focus);
-                g.fill(px,py,px+cell-2,py+25,on?0xff7b2632:0xff3b252c);
-                CommandArt.of(n).draw(g,px+1,py+1,17,on?0xffffddc7:0xffd4a5a5);
-                CommandDesk.clipped(g,font,Component.translatable(n.name()).getString(),px+20,py+5,cell-23,0xffffddc7);
-                if(n.max()>0){
-                    int healthWidth=Math.clamp((int)((cell-7L)*n.hp()/n.max()),0,cell-7);
-                    g.fill(px+2,py+20,px+cell-5,py+22,0xff50333a);
-                    g.fill(px+2,py+20,px+2+healthWidth,py+22,n.hp()*4<=n.max()?0xfff16758:on?0xffffad88:0xffbc8885);
+            g.drawString(font,"›",x+w-10,stripY+15,first+visible>=dockSlots.size()?0xff795057:0xfff6d7c1,false);
+            if(dockSlots.isEmpty())CommandDesk.clipped(g,font,CommandDesk.txt("empty_lens").getString(),x+16,stripY+12,w-30,0xffd8b8af);
+            for(int i=first;i<Math.min(first+visible,dockSlots.size());i++){
+                var slot=dockSlots.get(i);int px=x+15+(i-first)*cell,py=stripY+4;
+                boolean on=slot.members().contains(focus.id());
+                int bg=on?0xff7b2632:slot.isPrototype()?0xff4c1e2a:slot.isEvolved()?0xff472234:0xff331e25;
+                g.fill(px,py,px+cell-2,py+25,bg);
+                g.renderOutline(px,py,cell-2,25,on?0xffe86e66:slot.isEvolved()?0xffb86882:0xff58323c);
+                slot.art().draw(g,px+2,py+2,16,on?0xffffe2c4:slot.isEvolved()?0xfff5b28c:0xffd4a5a5);
+                String cntStr=slot.isPrototype()?"":"×"+formatCompactCount(slot.count());
+                int cntW=cntStr.isEmpty()?0:font.width(cntStr)+4;
+                CommandDesk.clipped(g,font,slot.label().getString(),px+20,py+3,Math.max(12,cell-23-cntW),0xffffddc7);
+                if(!cntStr.isEmpty()){
+                    g.drawString(font,cntStr,px+cell-4-font.width(cntStr),py+3,on?0xffffe096:0xfff0aa8c,false);
                 }
-                contacts.add(new Contact(n.id(),px,py,cell-2,25));
-                if(mx>=px&&mx<px+cell-2&&my>=py&&my<py+25)hover=Component.translatable(n.name());
+                int healthWidth=Math.clamp((cell-7)*slot.avgHpPct()/100,0,cell-7);
+                g.fill(px+2,py+20,px+cell-5,py+22,0xff50333a);
+                g.fill(px+2,py+20,px+2+healthWidth,py+22,slot.avgHpPct()<=25?0xfff16758:on?0xffffad88:0xffbc8885);
+                contacts.add(new Contact(slot.members(),px,py,cell-2,25));
+                if(mx>=px&&mx<px+cell-2&&my>=py&&my<py+25)hover=Component.literal(slot.label().getString()+(cntStr.isEmpty()?"":"  "+cntStr));
             }
         }finally{g.disableScissor();}
     }

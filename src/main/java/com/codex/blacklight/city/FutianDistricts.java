@@ -18,6 +18,7 @@ public final class FutianDistricts {
 
     public record District(int id, String key, Role role, int hubX, int hubZ, int tint) {
         public String nameKey() { return "district.blacklight." + key; }
+        public String shortNameKey() { return "district.blacklight." + key + ".short"; }
         public boolean supplyHub() { return role == Role.MARKET_HUB || role == Role.LOGISTICS; }
         public boolean denseHousing() { return role == Role.HIGH_DENSITY || role == Role.RESIDENTIAL; }
     }
@@ -247,5 +248,6 @@ public final class FutianDistricts {
     public static int labelZ(int id) { return id >= 1 && id <= DISTRICTS.size() ? Baked.LABEL_Z[id] : 0; }
     public static List<int[]> boundarySegments() { return Baked.BOUNDARIES; }
     public static Component name(District d) { return Component.translatable(d.nameKey()); }
+    public static Component shortName(District d) { return Component.translatable(d.shortNameKey()); }
     public static Component roleName(Role r) { return Component.translatable(r.labelKey()); }
 }

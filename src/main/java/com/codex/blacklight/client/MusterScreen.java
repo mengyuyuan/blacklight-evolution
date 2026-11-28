@@ -70,8 +70,8 @@ public final class MusterScreen extends LiveCommandScreen {
 
     /** Pure responsive vertical & horizontal layout ensuring Back/Send stay on-screen even at 320x180. */
     public static LayoutMetrics computeLayout(int screenW, int screenH) {
-        int panelW = Math.min(480, Math.max(260, screenW - 16));
-        int panelH = Math.min(216, Math.max(156, screenH - 8));
+        int panelW = Math.min(548, Math.max(260, screenW - 14));
+        int panelH = Math.min(220, Math.max(156, screenH - 8));
         int x = Math.max(0, (screenW - panelW) / 2);
         int y = Math.max(2, (screenH - panelH) / 2);
         boolean compact = panelH < 196;
@@ -87,6 +87,17 @@ public final class MusterScreen extends LiveCommandScreen {
         return new LayoutMetrics(panelW, panelH, x, y, headerH, summaryY, presetY, rowsTop, rowStep, sliderH, footerY);
     }
 
+    /** Compact formatter for the right-side controllable max cap column next to every slider. */
+    public static String formatCapLabel(int maxSlot, int budget, boolean compact) {
+        int cap = Math.max(0, maxSlot);
+        if (compact) {
+            if (cap >= 100_000) return "/" + (cap / 1000) + "k";
+            if (cap >= 10_000) return "/" + String.format(java.util.Locale.ROOT, "%.1fk", cap / 1000.0);
+            return "/" + cap;
+        }
+        return "/" + String.format(java.util.Locale.ROOT, "%,d", cap);
+    }
+
     private static final String[] IDS={"common_infected","blacklight_stalker","blacklight_spitter","spine_beast","blacklight_brute","lurker","choir_arbiter","reclaimer","relay_host","trail_seer"};
     private static final int[] ROW_ACCENTS={0xffb8c2bb,0xfff0a48b,0xff9cd49b,0xffd7b982,0xffe88578,0xff9cbce8,0xffd49ce8,0xff7fd4b8,0xff8cb3f2,0xffe8cf7a};
     private final Screen parent;
@@ -96,7 +107,7 @@ public final class MusterScreen extends LiveCommandScreen {
     private final TroopSlider[] sliders = new TroopSlider[IDS.length];
     private Button sendButton;
     private LayoutMetrics layout;
-    private int colW, labelW, sliderW;
+    private int colW, labelW, sliderW, capW;
 
     MusterScreen(Screen parent, UUID post) { this(parent, post, null); }
     MusterScreen(Screen parent, UUID post, SwarmCampaignStatePayload.Horde horde) {
@@ -143,8 +154,9 @@ public final class MusterScreen extends LiveCommandScreen {
         layout = computeLayout(width, height);
         int x = layout.x(), panelW = layout.panelW();
         colW = (panelW - 28) / 2;
-        labelW = Math.min(82, Math.max(54, colW * 36 / 100));
-        sliderW = Math.max(52, colW - labelW - 10);
+        labelW = Math.min(76, Math.max(50, colW * 30 / 100));
+        capW = colW >= 185 ? Math.min(54, Math.max(38, colW * 22 / 100)) : 0;
+        sliderW = Math.max(48, colW - labelW - capW - (capW > 0 ? 12 : 10));
 
         var presets = Preset.values();
         int presetGap = 4;
@@ -255,7 +267,7 @@ public final class MusterScreen extends LiveCommandScreen {
         int sumY = layout.summaryY();
         g.fill(x + 10, sumY, right - 10, sumY + 12, 0xe624141d);
         var summary = ready >= 0
-                ? Component.translatable("desk.blacklight.draft_summary", drafted, ready)
+                ? Component.translatable("desk.blacklight.draft_summary_cap", drafted, budget, Math.max(0, budget - drafted))
                 : Component.translatable("desk.blacklight.draft_selected", drafted);
         String sumStr = summary.getString();
         String hintStr = Component.translatable("desk.blacklight.draft_slider_hint").getString();
@@ -290,6 +302,16 @@ public final class MusterScreen extends LiveCommandScreen {
             g.fill(cellX, ry, cellX + 2, ry + rowH, ROW_ACCENTS[i]);
             CommandDesk.clipped(g, font, Component.translatable("entity.blacklight." + IDS[i]).getString(),
                     cellX + 6, ry + Math.max(2, (rowH - 8) / 2), labelW - 4, counts[i] > 0 ? 0xfffff3eb : 0xffc7b0b5);
+            if (capW > 0) {
+                int maxSlot = Math.max(0, budget - otherAllocated(i));
+                int capX = cellX + labelW + 6 + sliderW + 3;
+                String capTxt = formatCapLabel(maxSlot, budget, capW < 46);
+                if (font.width(capTxt) > capW - 2) {
+                    capTxt = formatCapLabel(maxSlot, budget, true);
+                }
+                int capCol = maxSlot <= 0 ? 0xff7e6068 : (counts[i] >= maxSlot && counts[i] > 0) ? 0xfff5c97a : 0xffb8a0a8;
+                CommandDesk.clipped(g, font, capTxt, capX, ry + Math.max(2, (rowH - 8) / 2), capW - 2, capCol);
+            }
         }
         g.hLine(x + 10, right - 10, layout.footerY() - 4, 0xff59373f);
         syncSendActive();

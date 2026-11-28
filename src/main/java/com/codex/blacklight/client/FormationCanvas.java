@@ -17,6 +17,66 @@ import static com.codex.blacklight.client.CommandDesk.*;
  * with expand/collapse carets, connector lines, and an inline crisp blueprint vehicle manifest for focused battalions.
  */
 public final class FormationCanvas {
+    public enum EquipmentGroup {
+        ARMOR("oob_grp_armor", 0xff62d49a),
+        MOBILITY("oob_grp_mobility", 0xff7ec4e6),
+        FIRE_AA("oob_grp_fire_aa", 0xfff0b254),
+        AIR_RECON("oob_grp_air_recon", 0xffc698f0);
+        public final String langKey;
+        public final int accent;
+        EquipmentGroup(String langKey, int accent) { this.langKey = langKey; this.accent = accent; }
+    }
+
+    /** Classify every vehicle/aircraft/UAV hull into its dedicated tactical equipment branch. */
+    public static EquipmentGroup equipmentGroupOf(FormationBook.Type type) {
+        if (type == null) return EquipmentGroup.ARMOR;
+        return switch (type) {
+            case TANK, APC -> EquipmentGroup.ARMOR;
+            case HUMVEE, TRUCK -> EquipmentGroup.MOBILITY;
+            case SPG, GUN, AA -> EquipmentGroup.FIRE_AA;
+            case HELI, AIR, RECON_UAV, STRIKE_UAV -> EquipmentGroup.AIR_RECON;
+        };
+    }
+
+    /** Pure headless-testable equipment grouping preserving original hull indices inside each branch. */
+    public static Map<EquipmentGroup, List<Integer>> groupHullIndices(List<FormationBook.Hull> hulls) {
+        var map = new EnumMap<EquipmentGroup, List<Integer>>(EquipmentGroup.class);
+        for (var g : EquipmentGroup.values()) map.put(g, new ArrayList<>());
+        if (hulls != null) {
+            for (int i = 0; i < hulls.size(); i++) {
+                var h = hulls.get(i);
+                if (h != null) map.get(equipmentGroupOf(h.kind())).add(i);
+            }
+        }
+        return map;
+    }
+
+    /** Crisp NATO/echelon rank code accompanying every row's dedicated pixel echelon emblem. */
+    public static String echelonCode(int grade) {
+        return switch (Math.clamp(grade, 0, 6)) {
+            case 6 -> "XXX";
+            case 5 -> "XX";
+            case 4 -> "X";
+            case 3 -> "II";
+            case 2 -> "I";
+            case 1 -> "•••";
+            default -> "•";
+        };
+    }
+
+    /** Distinct per-echelon emblem accent so Corps/Div/Bde/Bn/Co/Plt/Sec read apart in 0.1s. */
+    public static int echelonColor(int grade, ServiceStyle style, boolean selected) {
+        if (selected) return style.accent;
+        return switch (Math.clamp(grade, 0, 6)) {
+            case 6 -> 0xffb87818; // Corps gold
+            case 5 -> 0xff9e6622; // Division bronze-gold
+            case 4 -> style == ServiceStyle.MARINES ? 0xffb84c2e : 0xff3b6e8c; // Brigade / Marines
+            case 3 -> 0xff2d6b56; // Battalion emerald
+            case 2 -> 0xff466358; // Company sage
+            default -> 0xff5a6e68; // Platoon/Section slate
+        };
+    }
+
     public record BranchEntry(int grade, int id, int size) {}
     public record TreeRow(int grade, int id, int size, int depth, boolean expandable, boolean expanded, boolean lastChild, int parentMask) {}
     public record StatusBadge(String langKey, int bgColor, int textColor) {}
@@ -370,11 +430,34 @@ public final class FormationCanvas {
                 yy += 38;
                 for (var p : people) {
                     boolean on = p == dossier;
-                    g.fill(x + 4, yy, x + w - 4, yy + 17, on ? DARK : over(x + 4, yy, w - 8, 17) ? 0xfff5edcb : 0xffd5d8c6);
-                    clipped(g, f, duty(p).getString(), x + 8, yy + 4, w / 2 - 8, on ? INK : DARK);
-                    clipped(g, f, "#" + p.id().toString().substring(0, 8) + (p.present() ? "" : " · " + txt("hull_tag_standby").getString()), x + w / 2, yy + 4, w / 2 - 9, on ? JADE : DARK);
-                    hits.add(new Hit(x + 4, yy, w - 8, 17, () -> selectedPerson = p.id()));
-                    yy += 19;
+                    int rowBg = on ? DARK : over(x + 4, yy, w - 8, 19) ? 0xfff5edcb : 0xffd5d8c6;
+                    g.fill(x + 4, yy, x + w - 4, yy + 19, rowBg);
+                    int stripe = p.grade() >= 0 ? echelonColor(p.grade(), style, on) : style.accent;
+                    g.fill(x + 4, yy, x + 7, yy + 19, stripe);
+                    int tx = x + 10;
+                    if (p.grade() >= 0 && p.grade() < GRADES.length) {
+                        CommandArt.echelon(g, p.grade(), tx, yy + 3, 12, stripe);
+                        tx += 15;
+                        String code = echelonCode(p.grade());
+                        int cw = Math.max(14, f.width(code) + 4);
+                        g.fill(tx, yy + 4, tx + cw, yy + 15, on ? 0xff2c3f38 : 0xff22312c);
+                        g.drawString(f, code, tx + (cw - f.width(code)) / 2, yy + 6, stripe, false);
+                        tx += cw + 4;
+                    } else {
+                        CommandArt.infantryRole(g, 0, tx, yy + 3, 12, on ? JADE : DARK);
+                        tx += 15;
+                    }
+                    String leftLabel = duty(p).getString();
+                    if (!p.rank().isEmpty()) {
+                        leftLabel = leftLabel + " · " + Component.translatable("rank.blacklight." + p.rank()).getString();
+                    }
+                    int rightW = Math.min(110, Math.max(64, w / 3));
+                    int leftMax = Math.max(24, (x + w - 8 - rightW) - tx);
+                    clipped(g, f, leftLabel, tx, yy + 5, leftMax, on ? INK : DARK);
+                    String rightTag = "#" + p.id().toString().substring(0, 8) + (p.present() ? "" : " · " + txt("hull_tag_standby").getString());
+                    clipped(g, f, rightTag, x + w - 6 - rightW, yy + 5, rightW - 2, on ? JADE : DARK);
+                    hits.add(new Hit(x + 4, yy, w - 8, 19, () -> selectedPerson = p.id()));
+                    yy += 21;
                 }
                 scrollMax = Math.max(0, yy + scroll - y - h);
                 scroll = Math.min(scroll, scrollMax);
@@ -410,32 +493,40 @@ public final class FormationCanvas {
                 int svcW = (rem - 3) / 2;
                 for (int i = 0; i < 2; i++) {
                     String service = i == 0 ? "air" : "navy";
+                    ServiceStyle svcStyle = i == 0 ? ServiceStyle.AIR : ServiceStyle.NAVY;
                     int sx = btnX + i * (svcW + 3);
                     var unit = theater.stations().stream().filter(s -> service.equals(s.service())).findFirst().orElse(null);
                     boolean overSvc = unit != null && over(sx, yy, svcW, 15);
                     g.fill(sx, yy, sx + svcW, yy + 15, unit == null ? 0xffd7d9cc : overSvc ? 0xfffff4cf : 0xffbdd0cd);
                     g.fill(sx, yy, sx + 2, yy + 15, i == 0 ? 0xff5a85a8 : 0xff2b5973);
-                    clipped(g, f, txt("org_" + service).getString(), sx + 5, yy + 3, svcW - 7, unit == null ? 0xff6d7772 : DARK);
+                    svcStyle.badge(g, sx + 4, yy + 2, 11);
+                    clipped(g, f, txt("org_" + service).getString(), sx + 17, yy + 3, Math.max(8, svcW - 19), unit == null ? 0xff6d7772 : DARK);
                     if (unit != null) hits.add(new Hit(sx, yy, svcW, 15, () -> openAir.accept(unit.post())));
                 }
             }
             yy += 19;
 
-            // 3) Collapsible Vertical Hierarchical OOB Tree
+            // 3) Collapsible Vertical Hierarchical OOB Tree with Dedicated 7-Tier Echelon & Branch Insignia
             var rows = buildTreeRows(post, expandedNodes);
             int rootTotal = Math.max(1, FormationTree.totalAuthorized(post));
             boolean homeSkipsDiv = FormationTree.skipsDivision(post, 0, post.leaf());
-            int rowH = 18;
+            int rowH = 19;
             for (var row : rows) {
                 boolean selected = row.grade() == level && row.id() == index;
                 boolean isHome = !(row.grade() == 5 && homeSkipsDiv) && row.id() == node(post, row.grade(), post.leaf());
+                boolean isMarineRow = !post.watch() && FormationTree.skipsDivision(post, row.grade(), row.id());
+                ServiceStyle rowStyle = post.watch() ? ServiceStyle.WATCH : isMarineRow ? ServiceStyle.MARINES : ServiceStyle.ARMY;
                 boolean hovered = over(x + 4, yy, w - 8, rowH - 1);
-                int rowBg = selected ? style.ink : hovered ? 0xfff5edcb : isHome ? 0xffc6d4c4 : (row.depth() % 2 == 0 ? style.panel : 0xffd1d8c6);
+                int rowBg = selected ? rowStyle.ink
+                        : hovered ? 0xfff5edcb
+                        : isMarineRow ? 0xffe4d3bc
+                        : isHome ? 0xffc6d4c4 : (row.depth() % 2 == 0 ? style.panel : 0xffd1d8c6);
                 g.fill(x + 4, yy, x + w - 4, yy + rowH - 1, rowBg);
-                if (selected) g.fill(x + 4, yy, x + 6, yy + rowH - 1, style.accent);
+                int leftEdgeCol = selected ? rowStyle.accent : echelonColor(row.grade(), rowStyle, false);
+                g.fill(x + 4, yy, x + 6, yy + rowH - 1, leftEdgeCol);
 
                 // Indentation connector tree guide lines (│, ├, └)
-                int indentStep = Math.min(13, Math.max(9, w / 34));
+                int indentStep = Math.min(12, Math.max(8, w / 36));
                 int baseX = x + 8;
                 int guideCol = selected ? 0xff709184 : LINE;
                 for (int d = 0; d < row.depth(); d++) {
@@ -454,35 +545,53 @@ public final class FormationCanvas {
                 int textColor = selected ? INK : DARK;
                 if (row.expandable()) {
                     String caret = row.expanded() ? "▾" : "▸";
-                    g.drawString(f, caret, caretX, yy + 4, selected ? style.accent : DARK, false);
+                    g.drawString(f, caret, caretX, yy + 5, selected ? rowStyle.accent : DARK, false);
                     final int rg = row.grade(), ri = row.id();
-                    hits.add(new Hit(caretX - 2, yy, 13, rowH - 1, () -> toggleExpand(rg, ri)));
+                    hits.add(new Hit(caretX - 2, yy, 11, rowH - 1, () -> toggleExpand(rg, ri)));
                 } else {
-                    g.fill(caretX + 2, yy + 7, caretX + 5, yy + 10, selected ? style.accent : LINE);
+                    g.fill(caretX + 2, yy + 8, caretX + 5, yy + 11, selected ? rowStyle.accent : LINE);
+                }
+
+                // High-contrast 12x12 military echelon emblem BEFORE text + branch emblem for Marines/Blackwatch!
+                int iconX = caretX + 9;
+                int emblemCol = echelonColor(row.grade(), rowStyle, selected);
+                g.fill(iconX - 1, yy + 2, iconX + 13, yy + 16, selected ? 0x66000000 : 0x26182622);
+                CommandArt.echelon(g, row.grade(), iconX, yy + 3, 12, emblemCol);
+                int labelX = iconX + 15;
+                if ((isMarineRow && row.grade() == 4) || (post.watch() && row.grade() == 6)) {
+                    rowStyle.badge(g, labelX, yy + 3, 12);
+                    labelX += 14;
                 }
 
                 String sizeStr = String.format(Locale.ROOT, "%,d", row.size());
                 int sizeW = f.width(sizeStr);
-                int labelX = caretX + 11;
-                int labelMaxW = Math.max(24, (x + w - 10 - sizeW) - labelX - 6);
+                String eCode = echelonCode(row.grade());
+                int codeW = f.width(eCode) + 6;
+                int codeX = x + w - 10 - sizeW - codeW - 4;
+                boolean showCode = codeX > labelX + 36;
+                int labelMaxW = Math.max(20, (showCode ? codeX - 4 : (x + w - 10 - sizeW - 4)) - labelX);
                 String labelStr = name(row.grade(), row.id()).getString();
                 if (isHome && !selected) labelStr = "★ " + labelStr;
-                clipped(g, f, labelStr, labelX, yy + 4, labelMaxW, textColor);
-                g.drawString(f, sizeStr, x + w - 8 - sizeW, yy + 4, selected ? style.accent : 0xff3b5249, false);
+                clipped(g, f, labelStr, labelX, yy + 5, labelMaxW, textColor);
+                if (showCode) {
+                    g.fill(codeX, yy + 3, codeX + codeW, yy + 14, selected ? 0x55000000 : 0x281e2c28);
+                    g.drawString(f, eCode, codeX + 3, yy + 5, selected ? rowStyle.accent : emblemCol, false);
+                }
+                g.drawString(f, sizeStr, x + w - 8 - sizeW, yy + 5, selected ? rowStyle.accent : 0xff3b5249, false);
 
                 // Subtle relative strength bar along bottom of row for upper echelons
                 if (row.grade() >= 3) {
                     int barW = Math.max(2, (int) ((long) (w - 8) * Math.min(row.size(), rootTotal) / rootTotal));
-                    g.fill(x + 4, yy + rowH - 2, x + 4 + barW, yy + rowH - 1, selected ? style.accent : 0xff758d7c);
+                    g.fill(x + 4, yy + rowH - 2, x + 4 + barW, yy + rowH - 1, selected ? rowStyle.accent : leftEdgeCol);
                 }
 
                 final int rg = row.grade(), ri = row.id();
-                hits.add(new Hit(labelX, yy, Math.max(12, x + w - 4 - labelX), rowH - 1, () -> focus(rg, ri)));
+                hits.add(new Hit(iconX, yy, Math.max(12, x + w - 4 - iconX), rowH - 1, () -> focus(rg, ri)));
                 yy += rowH;
 
-                // 4) Inline Crisp Blueprint Vehicle Manifest Drawer right under the selected Battalion row!
+                // 4) Inline Categorized Equipment Manifest + Tactical Infantry Cards right under selected Battalion!
                 if (selected && row.grade() == 3 && book != null && !book.hulls().isEmpty()) {
-                    yy = drawVehicleDrawer(g, f, style, x, yy, w, h);
+                    yy = drawVehicleDrawer(g, f, rowStyle, x, yy, w, h);
                 }
             }
 
@@ -501,74 +610,112 @@ public final class FormationCanvas {
     private int drawVehicleDrawer(GuiGraphics g, Font f, ServiceStyle style, int x, int yy, int w, int viewportH) {
         int padX = x + 12;
         int innerW = Math.max(80, w - 18);
-        g.fill(padX - 2, yy, padX + innerW + 2, yy + 14, 0xff223630);
-        clipped(g, f, txt("manifest", txt("kit_" + key(book.kit())), book.hulls().size()).getString(), padX + 4, yy + 3, innerW - 8, style.accent);
-        yy += 15;
-        var grid = ManifestLayout.fit(innerW, book.hulls().size(), Math.max(54, Math.min(126, viewportH - 96)));
-        for (int i = 0; i < book.hulls().size(); i++) {
-            var hull = book.hulls().get(i);
-            int sx = padX + grid.left(i), sy = yy + grid.top(i), id = i;
-            int cell = grid.right(i) - grid.left(i), ch = grid.height() - 2;
-            boolean sel = vehicle == i;
-            boolean hover = over(sx, sy, cell, ch);
-            boolean lost = hull.state() == FormationBook.Station.LOST;
-            // Sleek dark Pentagon tactical blueprint plate matching JointBoard's naval/air CAD cards
-            int plateBg = lost ? (sel ? 0xff291416 : 0xff211214)
-                    : sel ? 0xff0f2420 : hover ? 0xff223d37 : 0xff192f2b;
-            int gridLine = lost ? 0xff30181b : sel ? 0xff19352f : 0xff203b35;
-            g.fill(sx, sy, sx + cell, sy + ch, plateBg);
-            for (int gx = sx + 8; gx < sx + cell - 2; gx += 14) g.vLine(gx, sy + 2, sy + ch - 13, gridLine);
-            for (int gy = sy + 8; gy < sy + ch - 13; gy += 10) g.hLine(sx + 2, sx + cell - 2, gy, gridLine);
-            g.fill(sx, sy + ch - 13, sx + cell, sy + ch, lost ? 0xff1a0e10 : sel ? 0xff152e29 : 0xff12221f);
-            g.hLine(sx + 1, sx + cell - 1, sy + ch - 13, sel ? style.accent : lost ? 0xff6e2c2b : 0xff36564e);
-            g.renderOutline(sx, sy, cell, ch, sel ? style.accent : lost ? 0xff6e2c2b : hover ? 0xff6b8f84 : 0xff2f4a43);
+        var grouped = groupHullIndices(book.hulls());
+        int armorN = grouped.get(EquipmentGroup.ARMOR).size();
+        int mobN = grouped.get(EquipmentGroup.MOBILITY).size();
+        int fireN = grouped.get(EquipmentGroup.FIRE_AA).size();
+        int airN = grouped.get(EquipmentGroup.AIR_RECON).size();
 
-            int color = hull.hp() >= 0 || lost
-                    ? hullColor(hull) : (sel ? 0xffe4f0eb : 0xffc2d2cc);
-            int sw = Math.min(cell - 8, (ch - 16) * 2);
-            int sh = Math.max(1, sw / 2);
-            CommandArt.vehicle(g, hull.kind(), sx + (cell - sw) / 2, sy + Math.max(3, (ch - 13 - sh) / 2), sw, color);
-            if (lost) {
-                // Subtle knocked-out / charred hull marker in top-right corner so KIA never looks like a live low-HP hull
-                int rx = sx + cell - 10, ry = sy + 3;
-                for (int d = 0; d < 7; d++) {
-                    g.fill(rx + d, ry + d, rx + d + 1, ry + d + 1, 0xffb84844);
-                    g.fill(rx + 6 - d, ry + d, rx + 7 - d, ry + d + 1, 0xffb84844);
+        // Top Battalion Equipment Summary Strip with per-branch counts
+        g.fill(padX - 2, yy, padX + innerW + 2, yy + 14, 0xff1c2f2a);
+        String topSummary = txt("manifest", txt("kit_" + key(book.kit())), book.hulls().size()).getString()
+                + "  ·  " + txt("oob_cat_summary", armorN, mobN, fireN, airN).getString();
+        clipped(g, f, topSummary, padX + 4, yy + 3, innerW - 8, style.accent);
+        yy += 16;
+
+        int cols = Math.max(2, Math.min(5, innerW / 74));
+        int cellGap = 2;
+        int cellW = Math.max(54, (innerW - cellGap * (cols - 1)) / cols);
+        int cellH = Math.clamp(cellW * 58 / 100, 44, 58);
+
+        for (var grp : EquipmentGroup.values()) {
+            var indices = grouped.get(grp);
+            if (indices == null || indices.isEmpty()) continue;
+            int liveCnt = 0, lostCnt = 0, standbyCnt = 0;
+            for (int hi : indices) {
+                var h = book.hulls().get(hi);
+                if (h.state() == FormationBook.Station.LOST) lostCnt++;
+                else if (h.hp() >= 0 && h.max() > 0) liveCnt++;
+                else standbyCnt++;
+            }
+            // Crisp category sub-header bar with live counts
+            g.fill(padX - 2, yy, padX + innerW + 2, yy + 12, 0xff162623);
+            g.fill(padX - 2, yy, padX + 1, yy + 12, grp.accent);
+            String grpHeader = txt(grp.langKey).getString() + " · " + txt("oob_grp_count", indices.size(), liveCnt).getString()
+                    + (lostCnt > 0 ? " · " + txt("oob_grp_lost", lostCnt).getString() : "")
+                    + (standbyCnt > 0 ? " · " + txt("oob_grp_standby", standbyCnt).getString() : "");
+            clipped(g, f, grpHeader, padX + 5, yy + 2, innerW - 8, grp.accent);
+            yy += 13;
+
+            int grpRows = Math.ceilDiv(indices.size(), cols);
+            for (int k = 0; k < indices.size(); k++) {
+                int hi = indices.get(k);
+                var hull = book.hulls().get(hi);
+                int r = k / cols, c = k % cols;
+                int sx = padX + c * (cellW + cellGap);
+                int sy = yy + r * (cellH + 2);
+                int cell = c == cols - 1 ? Math.max(cellW, padX + innerW - sx) : cellW;
+                int ch = cellH;
+                boolean sel = vehicle == hi;
+                boolean hover = over(sx, sy, cell, ch);
+                boolean lost = hull.state() == FormationBook.Station.LOST;
+
+                int plateBg = lost ? (sel ? 0xff2b1114 : 0xff220f12)
+                        : sel ? 0xff0f2420 : hover ? 0xff223d37 : 0xff192f2b;
+                int gridLine = lost ? 0xff34161a : sel ? 0xff19352f : 0xff203b35;
+                g.fill(sx, sy, sx + cell, sy + ch, plateBg);
+                for (int gx = sx + 8; gx < sx + cell - 2; gx += 14) g.vLine(gx, sy + 2, sy + ch - 13, gridLine);
+                for (int gy = sy + 8; gy < sy + ch - 13; gy += 10) g.hLine(sx + 2, sx + cell - 2, gy, gridLine);
+                g.fill(sx, sy + ch - 13, sx + cell, sy + ch, lost ? 0xff1b0b0d : sel ? 0xff152e29 : 0xff12221f);
+                g.hLine(sx + 1, sx + cell - 1, sy + ch - 13, sel ? style.accent : lost ? 0xffa82b2b : 0xff36564e);
+                g.renderOutline(sx, sy, cell, ch, sel ? style.accent : lost ? 0xffb82c2c : hover ? 0xff6b8f84 : 0xff2f4a43);
+
+                int color = hull.hp() >= 0 || lost
+                        ? hullColor(hull) : (sel ? 0xffe4f0eb : 0xffc2d2cc);
+                int sw = Math.min(cell - 8, (ch - 15) * 2);
+                int sh = Math.max(1, sw / 2);
+                CommandArt.vehicle(g, hull.kind(), sx + (cell - sw) / 2, sy + Math.max(3, (ch - 13 - sh) / 2), sw, color);
+                if (lost) {
+                    // Full-card bold "Signal Lost / 掉线红" diagonal crimson X across the entire wrecked CAD plate!
+                    CommandArt.drawLostCross(g, sx, sy, cell, ch - 13);
                 }
-            }
 
-            // Crisp pill status badge in top-left corner (NO confusing '?'!)
-            var badge = vehicleStatusBadge(hull);
-            String badgeTxt = txt(badge.langKey()).getString();
-            int bw = f.width(badgeTxt) + 5;
-            g.fill(sx + 2, sy + 2, sx + 2 + bw, sy + 11, badge.bgColor());
-            g.drawString(f, badgeTxt, sx + 4, sy + 3, badge.textColor(), false);
+                // Crisp status badge in top-left corner
+                var badge = vehicleStatusBadge(hull);
+                String badgeTxt = txt(badge.langKey()).getString();
+                int bw = f.width(badgeTxt) + 5;
+                g.fill(sx + 2, sy + 2, sx + 2 + bw, sy + 11, badge.bgColor());
+                g.drawString(f, badgeTxt, sx + 4, sy + 3, badge.textColor(), false);
 
-            String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
-            clipped(g, f, serial + " " + model(hull.kind(), post != null && post.watch()), sx + 4, sy + ch - 11, cell - 8,
-                    sel ? style.accent : lost ? 0xffcfa4a0 : 0xffe9efe8);
-            if (!lost && hull.max() > 0 && hull.hp() > 0) {
-                g.fill(sx + 1, sy + ch - 2, sx + cell - 1, sy + ch - 1, 0xff0d1715);
-                int barFill = Math.min(cell - 2, Math.max(1, (int) ((long) (cell - 2) * hull.hp() / hull.max())));
-                g.fill(sx + 1, sy + ch - 2, sx + 1 + barFill, sy + ch - 1, color);
+                String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
+                clipped(g, f, serial + " " + model(hull.kind(), post != null && post.watch()), sx + 4, sy + ch - 11, cell - 8,
+                        sel ? style.accent : lost ? 0xffe69c98 : 0xffe9efe8);
+                if (!lost && hull.max() > 0 && hull.hp() > 0) {
+                    g.fill(sx + 1, sy + ch - 2, sx + cell - 1, sy + ch - 1, 0xff0d1715);
+                    int barFill = Math.min(cell - 2, Math.max(1, (int) ((long) (cell - 2) * hull.hp() / hull.max())));
+                    g.fill(sx + 1, sy + ch - 2, sx + 1 + barFill, sy + ch - 1, color);
+                }
+                final int pick = hi;
+                hits.add(new Hit(sx, sy, cell, ch, () -> vehicle = pick));
             }
-            hits.add(new Hit(sx, sy, cell, ch, () -> vehicle = id));
+            yy += grpRows * (cellH + 2) + 2;
         }
-        int afterVehicles = yy + grid.rows() * grid.height() + 3;
+        int afterVehicles = yy + 2;
         afterVehicles = drawInfantryMatrix(g, f, style, padX, afterVehicles, innerW);
         return drawAirspaceReconStrip(g, f, style, padX, afterVehicles, innerW);
     }
 
-    /** Zone B: 5-specialty infantry squad manifest + live readiness dot-matrix card. */
+    /** Zone B: 5 Pentagon Tactical Infantry Role Cards with pixel weapon silhouettes, share %, readiness bars & fireteam pips. */
     private int drawInfantryMatrix(GuiGraphics g, Font f, ServiceStyle style, int x, int yy, int w) {
         var b = computeInfantryBreakdown(establishment(), book.ready(), book.deployed(), post != null && post.watch());
-        int cardH = 38;
+        int cardH = 58;
         g.fill(x - 2, yy, x + w + 2, yy + cardH, 0xff162925);
         g.renderOutline(x - 2, yy, w + 4, cardH, 0xff2f4a43);
-        g.fill(x - 2, yy, x + w + 2, yy + 11, 0xff1e3530);
-        clipped(g, f, txt("oob_infantry_zone", b.total()).getString(), x + 2, yy + 2, w - 4, style.accent);
+        g.fill(x - 2, yy, x + w + 2, yy + 12, 0xff1e3530);
+        int activePct = b.total() <= 0 ? 100 : Math.clamp(Math.round(b.active() * 100.0F / b.total()), 0, 100);
+        String header = txt("oob_infantry_zone", b.total()).getString() + "  ·  " + txt("oob_infantry_ready", b.active(), activePct).getString();
+        clipped(g, f, header, x + 2, yy + 2, w - 4, style.accent);
 
-        // 5-specialty horizontal cells: Rifle / Carbine / Heavy MG / Grenadier-Eng / AT-RTO
         String[] labels = {
                 txt("oob_role_rifle").getString(),
                 txt("oob_role_carbine").getString(),
@@ -577,27 +724,40 @@ public final class FormationCanvas {
                 txt("oob_role_at_rto").getString()
         };
         int[] counts = {b.rifle(), b.carbine(), b.heavy(), b.grenadier(), b.atRto()};
-        int[] colors = {0xff78d89c, 0xff8dc8e6, 0xfff0b254, 0xffd698e0, 0xffeb7a6c};
+        int[] colors = {0xff6be09a, 0xff7ec8eb, 0xfff0b254, 0xffd698e0, 0xffeb7a6c};
         int cellGap = 2;
-        int cellW = Math.max(22, (w - cellGap * 4) / 5);
-        int rowY = yy + 13;
+        int cellW = Math.max(36, (w - cellGap * 4) / 5);
+        int rowY = yy + 14;
+        int subH = 42;
+        float readyFrac = b.total() <= 0 ? 1.0F : Math.clamp((float) b.active() / b.total(), 0.0F, 1.0F);
+        int readyBarCol = rtsHealthColor(readyFrac);
         for (int i = 0; i < 5; i++) {
             int cx = x + i * (cellW + cellGap);
             int cw = i == 4 ? Math.max(cellW, x + w - cx) : cellW;
-            g.fill(cx, rowY, cx + cw, rowY + 14, 0xff10201d);
-            g.fill(cx, rowY, cx + 2, rowY + 14, colors[i]);
-            clipped(g, f, labels[i] + " " + counts[i], cx + 4, rowY + 3, cw - 5, 0xffe2ede8);
-        }
+            g.fill(cx, rowY, cx + cw, rowY + subH, 0xff10201d);
+            g.renderOutline(cx, rowY, cw, subH, 0xff26413b);
+            g.fill(cx, rowY, cx + cw, rowY + 2, colors[i]);
 
-        // Squad readiness dot-matrix strip (24 tactical fire-team pips)
-        int dotY = yy + 30;
-        int step = Math.max(4, Math.min(8, (w - 4) / b.totalDots()));
-        for (int d = 0; d < b.totalDots(); d++) {
-            int dx = x + 2 + d * step;
-            if (dx + 3 > x + w) break;
-            int col = d < b.activeDots() ? 0xff42d96b
-                    : d < b.activeDots() + b.reserveDots() ? 0xff8ea89f : 0xff2b3e39;
-            g.fill(dx, dotY, dx + Math.max(2, step - 2), dotY + 4, col);
+            // Custom 16x16 pixel weapon/role silhouette on the left + count & % on the right!
+            int iconSz = cw >= 62 ? 16 : 12;
+            CommandArt.infantryRole(g, i, cx + 3, rowY + 5, iconSz, colors[i]);
+            int tx = cx + 5 + iconSz;
+            int sharePct = b.total() <= 0 ? 0 : Math.max(1, Math.round(counts[i] * 100.0F / b.total()));
+            clipped(g, f, labels[i], tx, rowY + 4, Math.max(12, cw - (tx - cx) - 2), 0xffe2ede8);
+            clipped(g, f, counts[i] + " (" + sharePct + "%)", tx, rowY + 14, Math.max(12, cw - (tx - cx) - 2), colors[i]);
+
+            // 4-pip fireteam readiness blocks
+            int pipY = rowY + 27;
+            int litPips = Math.round(readyFrac * 4.0F);
+            int pipW = Math.max(4, (cw - 14) / 4);
+            for (int p = 0; p < 4; p++) {
+                int px = cx + 4 + p * (pipW + 2);
+                g.fill(px, pipY, px + pipW, pipY + 4, p < litPips ? colors[i] : 0xff243733);
+            }
+            // Bottom readiness HP strip
+            g.fill(cx + 3, rowY + subH - 5, cx + cw - 3, rowY + subH - 3, 0xff0b1412);
+            int fillW = Math.max(1, Math.round((cw - 6) * readyFrac));
+            g.fill(cx + 3, rowY + subH - 5, cx + 3 + fillW, rowY + subH - 3, readyBarCol);
         }
         return yy + cardH + 3;
     }
@@ -641,6 +801,25 @@ public final class FormationCanvas {
 
     int insignia(GuiGraphics g, Font font, int x, int y, int width) {
         if (post == null) return y;
+        if (peoplePage && dossier != null) {
+            var style = style();
+            int ec = dossier.grade() >= 0 ? echelonColor(dossier.grade(), style, true) : style.accent;
+            g.fill(x, y, x + width, y + 36, style.ink);
+            g.fill(x, y, x + 3, y + 36, ec);
+            if (dossier.grade() >= 0 && dossier.grade() < GRADES.length) {
+                CommandArt.echelon(g, dossier.grade(), x + 7, y + 6, 24, ec);
+            } else {
+                style.badge(g, x + 7, y + 5, 26);
+            }
+            String title = duty(dossier).getString();
+            String sub = !dossier.rank().isEmpty()
+                    ? Component.translatable("rank.blacklight." + dossier.rank()).getString()
+                    : txt("org_" + style.key).getString();
+            if (dossier.grade() >= 0) sub = "[" + echelonCode(dossier.grade()) + "] " + sub;
+            clipped(g, font, title, x + 36, y + 6, width - 40, INK);
+            clipped(g, font, sub, x + 36, y + 20, width - 40, ec);
+            return y + 41;
+        }
         if (level == 3 && book != null && !book.hulls().isEmpty()) {
             var h = book.hulls().get(Math.min(vehicle, book.hulls().size() - 1));
             int color = h.hp() >= 0 || h.state() == FormationBook.Station.LOST ? hullColor(h) : 0xffd5decb;
@@ -648,6 +827,9 @@ public final class FormationCanvas {
             for (int px = x + 5; px < x + width - 4; px += 10) g.vLine(px, y + 35, y + 37, 0xff456052);
             int sw = Math.min(84, width / 2);
             CommandArt.vehicle(g, h.kind(), x + 2, y + 2, sw, color);
+            if (h.state() == FormationBook.Station.LOST) {
+                CommandArt.drawLostCross(g, x + 2, y + 2, sw, Math.max(24, sw / 2));
+            }
             int xx = x + sw + 5;
             clipped(g, font, "#" + String.format(Locale.ROOT, "%03d", h.serial() + 1), xx, y + 4, width - sw - 8, INK);
             clipped(g, font, model(h.kind(), post != null && post.watch()), xx, y + 15, width - sw - 8, color);

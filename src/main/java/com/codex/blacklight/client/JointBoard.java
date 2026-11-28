@@ -197,6 +197,9 @@ final class JointBoard {
                         clipped(g,f,"#"+serial(v.id()),xx+drawW+2,yy+19,cell-drawW-6,ink);
                         clipped(g,f,txt("wing_"+v.status()).getString(),xx+drawW+2,yy+ch-13,cell-drawW-6,ink);
                     }else{planeShape(g,frame,xx,yy,cell,ch-14,ink);clipped(g,f,frame.label+" · "+serial(v.id()),xx+4,yy+ch-11,cell-8,ink);}
+                    if(v.status().equals("lost")){
+                        CommandArt.drawLostCross(g,xx,yy,cell,ch);
+                    }
                     if(v.status().equals("lost")||v.hp()<0||v.hp()<v.max()){
                         var badge=FormationCanvas.damageStatusBadge(v.hp(),v.max(),v.status().equals("lost"));
                         String tag=txt(badge.langKey()).getString();

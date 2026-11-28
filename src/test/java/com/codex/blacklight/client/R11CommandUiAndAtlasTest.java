@@ -1,0 +1,75 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.city.FutianDistricts;
+import com.codex.blacklight.network.FormationBook;
+import com.codex.blacklight.network.MindWeb;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+final class R11CommandUiAndAtlasTest {
+
+    @Test
+    void equipmentGroupsPartitionAllVehicleTypesWithExactCounts() {
+        var hulls = List.of(
+                new FormationBook.Hull(0, FormationBook.Type.TANK, FormationBook.Station.FIELD, 100, 100, 40, 4, UUID.randomUUID()),
+                new FormationBook.Hull(1, FormationBook.Type.APC, FormationBook.Station.FIELD, 80, 100, 30, 4, UUID.randomUUID()),
+                new FormationBook.Hull(2, FormationBook.Type.HUMVEE, FormationBook.Station.FIELD, 60, 100, 120, 2, UUID.randomUUID()),
+                new FormationBook.Hull(3, FormationBook.Type.TRUCK, FormationBook.Station.FIELD, 25, 100, 0, 2, UUID.randomUUID()),
+                new FormationBook.Hull(4, FormationBook.Type.SPG, FormationBook.Station.LOST, 0, 100, 0, 0, null),
+                new FormationBook.Hull(5, FormationBook.Type.AA, FormationBook.Station.PAPER, -1, -1, -1, -1, null),
+                new FormationBook.Hull(6, FormationBook.Type.GUN, FormationBook.Station.FIELD, 100, 100, 20, 3, UUID.randomUUID()),
+                new FormationBook.Hull(7, FormationBook.Type.HELI, FormationBook.Station.FIELD, 90, 100, 100, 2, UUID.randomUUID()),
+                new FormationBook.Hull(8, FormationBook.Type.RECON_UAV, FormationBook.Station.FIELD, 100, 100, 0, 0, UUID.randomUUID()),
+                new FormationBook.Hull(9, FormationBook.Type.STRIKE_UAV, FormationBook.Station.FIELD, 95, 100, 4, 0, UUID.randomUUID())
+        );
+        var grouped = FormationCanvas.groupHullIndices(hulls);
+        assertEquals(List.of(0, 1), grouped.get(FormationCanvas.EquipmentGroup.ARMOR));
+        assertEquals(List.of(2, 3), grouped.get(FormationCanvas.EquipmentGroup.MOBILITY));
+        assertEquals(List.of(4, 5, 6), grouped.get(FormationCanvas.EquipmentGroup.FIRE_AA));
+        assertEquals(List.of(7, 8, 9), grouped.get(FormationCanvas.EquipmentGroup.AIR_RECON));
+        assertEquals("XXX", FormationCanvas.echelonCode(6));
+        assertEquals("XX", FormationCanvas.echelonCode(5));
+        assertEquals("X", FormationCanvas.echelonCode(4));
+        assertEquals("II", FormationCanvas.echelonCode(3));
+        assertEquals("I", FormationCanvas.echelonCode(2));
+    }
+
+    @Test
+    void mindWebSpeciesDockAggregatesThousandsOfCommonInfectedIntoSingleSlot() {
+        var nodes = new ArrayList<MindWeb.Node>();
+        UUID protoId = UUID.randomUUID();
+        nodes.add(new MindWeb.Node(protoId, BlockPos.ZERO, "entity.minecraft.player", MindWeb.Mind.PROTOTYPE, 0L, false, 100, 100, -1, -1, 1, 0, "follow", "player", "owned", 1200));
+        UUID evolvedId = UUID.randomUUID();
+        nodes.add(new MindWeb.Node(evolvedId, BlockPos.ZERO, "entity.blacklight.choir_arbiter", MindWeb.Mind.EVOLVED, 0L, false, 120, 120, -1, -1, 2, 1, "follow", "choir_arbiter", "owned", 48));
+        for (int i = 0; i < 1000; i++) {
+            nodes.add(new MindWeb.Node(UUID.randomUUID(), BlockPos.ZERO, "entity.blacklight.common_infected", MindWeb.Mind.PACK, 0L, false, 15, 20, -1, -1, 10 + i, 1 + (i % 4), "follow", "common_infected", "owned", 0));
+        }
+        var strength = new MindWeb.Strength(1002, false, 1001, 24000, 0, 24000, 0, 0, 0, List.of());
+        var web = new MindWeb(nodes, List.of(), strength, List.of());
+
+        var dock = MindWebCanvas.buildSpeciesDock(web, nodes);
+        assertEquals(4, dock.size(), "Prototype + Evolved Commanders + Arbiter species + 1 merged Common Infected slot");
+        assertTrue(dock.get(0).isPrototype());
+        assertTrue(dock.get(1).isEvolved());
+        assertEquals(1, dock.get(1).count());
+        var commonSlot = dock.stream().filter(s -> s.key().equals("entity.blacklight.common_infected")).findFirst().orElseThrow();
+        assertEquals(25000, commonSlot.count(), "1,000 observed + 24,000 strategic horde merged into one clean card");
+        assertEquals(75, commonSlot.avgHpPct());
+    }
+
+    @Test
+    void musterRightCapFormatterAndNativeAtlasScalePreventBlur() {
+        assertEquals("/24,000", MusterScreen.formatCapLabel(24000, 24000, false));
+        assertEquals("/24.0k", MusterScreen.formatCapLabel(24000, 24000, true));
+        assertEquals(1.0F, CityAtlasCanvas.districtLabelScale(), 1e-6F);
+        assertEquals(12, FutianDistricts.all().size());
+        for (var d : FutianDistricts.all()) {
+            assertTrue(d.shortNameKey().endsWith(".short"));
+        }
+    }
+}

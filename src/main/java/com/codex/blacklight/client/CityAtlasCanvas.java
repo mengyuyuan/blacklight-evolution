@@ -244,15 +244,14 @@ final class CityAtlasCanvas {
         }
         return txt("sector",code(sectorX,sectorZ));
     }
-    private static void drawDistrictPill(GuiGraphics g,Font f,String s,int bx,int by,int pw,int ph,float sc,int accent,boolean active){
-        g.fill(bx,by,bx+pw,by+ph,active?0xf024373c:0xd8162226);
+    /** Strict 1.0x native integer-pixel district pill rendering (never downscales Chinese glyphs <1.0f). */
+    public static float districtLabelScale() { return 1.0F; }
+
+    private static void drawDistrictPill(GuiGraphics g,Font f,String s,int bx,int by,int pw,int ph,int accent,boolean active){
+        g.fill(bx,by,bx+pw,by+ph,active?0xf222383e:0xe2131f24);
         g.fill(bx,by,bx+2,by+ph,accent);
-        if(active)g.renderOutline(bx,by,pw,ph,accent);
-        g.pose().pushPose();
-        g.pose().translate(bx+4,by+1+(ph-2-f.lineHeight*sc)*0.5f,0);
-        g.pose().scale(sc,sc,1f);
-        g.drawString(f,s,0,0,active?0xfffff6e8:INK,false);
-        g.pose().popPose();
+        g.renderOutline(bx,by,pw,ph,active?accent:0x88446166);
+        g.drawString(f,s,bx+4,by+Math.max(1,(ph-f.lineHeight)/2),active?0xfffff8eb:0xffeef6f2,false);
     }
     private boolean contains(int x,int z){return x*256<east&&z*256<south&&(x+1)*256>west&&(z+1)*256>north;}
     void draw(GuiGraphics g,Font f,int x,int y,int w,int h,CityFrontView board,int mouseX,int mouseY,boolean civil){
@@ -340,8 +339,6 @@ final class CityAtlasCanvas {
                 else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xead4ece0);
             }
             if(depth<=1){
-                int mapPxW=Math.max(1,px(FutianMap.WIDTH)-px(0));
-                float lScale=depth==0?(mapPxW<220?0.54f:0.70f):0.85f;
                 var hovered=inPlot(mouseX,mouseY)?com.codex.blacklight.city.FutianDistricts.at(
                         west+(int)Math.floor((mouseX-left)/scale),north+(int)Math.floor((mouseY-top)/scale)):null;
                 hoveredDistrictId=hovered==null?0:hovered.id();
@@ -350,56 +347,54 @@ final class CityAtlasCanvas {
                     var fbox=floatingCardLayout(vx,vy,vw,vh,px(0),true);
                     if(fbox!=null)placed.add(new int[]{fbox.x()-4,fbox.y()-4,fbox.x()+fbox.w()+4,fbox.y()+fbox.h()+3});
                 }
-                // Reserve the hovered district pill first so neighboring labels cleanly shift or yield around it.
-                int hbx=-1,hby=-1,hpw=0,hph=0;
-                float hs=Math.max(lScale,0.70f);
+                int ph=f.lineHeight+3;
+                int hbx=-1,hby=-1,hpw=0;
                 String hoveredName=null;
                 if(hovered!=null){
                     int hlx=px(com.codex.blacklight.city.FutianDistricts.labelX(hovered.id()));
                     int hlz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(hovered.id()));
                     if(inPlot(hlx,hlz)){
                         hoveredName=com.codex.blacklight.city.FutianDistricts.name(hovered).getString();
-                        hpw=Math.round(f.width(hoveredName)*hs)+6;
-                        hph=Math.max(8,Math.round(f.lineHeight*hs)+2);
+                        hpw=f.width(hoveredName)+8;
                         int candX=Math.clamp(hlx-hpw/2,vx+2,Math.max(vx+2,vx+vw-hpw-2));
-                        int[] hShifts={0,-(hph+2),hph+2,-(hph+2)*2};
+                        int[] hShifts={0,-(ph+2),ph+2,-(ph+2)*2};
                         for(int sh:hShifts){
-                            int candY=Math.clamp(hlz-hph/2+sh,vy+2,Math.max(vy+2,vy+vh-hph-2));
+                            int candY=Math.clamp(hlz-ph/2+sh,vy+2,Math.max(vy+2,vy+vh-ph-2));
                             boolean hit=false;
                             for(int[] box:placed){
-                                if(candX<box[2]+2&&candX+hpw+2>box[0]&&candY<box[3]+2&&candY+hph+2>box[1]){hit=true;break;}
+                                if(candX<box[2]+2&&candX+hpw+2>box[0]&&candY<box[3]+2&&candY+ph+2>box[1]){hit=true;break;}
                             }
                             if(!hit){hbx=candX;hby=candY;break;}
                         }
-                        if(hbx<0){hbx=candX;hby=Math.clamp(hlz-hph/2,vy+2,Math.max(vy+2,vy+vh-hph-2));}
-                        placed.add(new int[]{hbx,hby,hbx+hpw,hby+hph});
+                        if(hbx<0){hbx=candX;hby=Math.clamp(hlz-ph/2,vy+2,Math.max(vy+2,vy+vh-ph-2));}
+                        placed.add(new int[]{hbx,hby,hbx+hpw,hby+ph});
                     }
                 }
-                int ph=Math.max(7,Math.round(f.lineHeight*lScale)+2);
+                // Crisp 1.0x native pixel district pills (concise short names at overview zoom, full names on zoom/hover!)
+                int[][] offsets2d={{0,0},{0,-(ph+2)},{0,ph+2},{-18,0},{18,0},{-20,-(ph+2)},{20,-(ph+2)},{-20,ph+2},{20,ph+2},{0,-(ph+2)*2},{0,(ph+2)*2}};
                 for(var d:com.codex.blacklight.city.FutianDistricts.all()){
                     if(hovered!=null&&d.id()==hovered.id())continue;
                     int lx=px(com.codex.blacklight.city.FutianDistricts.labelX(d.id()));
                     int lz=pz(com.codex.blacklight.city.FutianDistricts.labelZ(d.id()));
                     if(!inPlot(lx,lz))continue;
-                    String s=com.codex.blacklight.city.FutianDistricts.name(d).getString();
-                    int pw=Math.round(f.width(s)*lScale)+6;
-                    int bx=Math.clamp(lx-pw/2,vx+2,Math.max(vx+2,vx+vw-pw-2));
-                    int chosenY=-1;
-                    int[] shifts={0,-(ph+2),ph+2,-(ph+2)*2,(ph+2)*2};
-                    for(int sh:shifts){
-                        int by=Math.clamp(lz-ph/2+sh,vy+2,Math.max(vy+2,vy+vh-ph-2));
+                    String s=(depth==0?com.codex.blacklight.city.FutianDistricts.shortName(d):com.codex.blacklight.city.FutianDistricts.name(d)).getString();
+                    int pw=f.width(s)+8;
+                    int chosenX=-1,chosenY=-1;
+                    for(int[] off:offsets2d){
+                        int bx=Math.clamp(lx-pw/2+off[0],vx+2,Math.max(vx+2,vx+vw-pw-2));
+                        int by=Math.clamp(lz-ph/2+off[1],vy+2,Math.max(vy+2,vy+vh-ph-2));
                         boolean hit=false;
                         for(int[] box:placed){
-                            if(bx<box[2]+3&&bx+pw+3>box[0]&&by<box[3]+2&&by+ph+2>box[1]){hit=true;break;}
+                            if(bx<box[2]+2&&bx+pw+2>box[0]&&by<box[3]+2&&by+ph+2>box[1]){hit=true;break;}
                         }
-                        if(!hit){chosenY=by;break;}
+                        if(!hit){chosenX=bx;chosenY=by;break;}
                     }
                     if(chosenY<0)continue;
-                    placed.add(new int[]{bx,chosenY,bx+pw,chosenY+ph});
-                    drawDistrictPill(g,f,s,bx,chosenY,pw,ph,lScale,d.tint(),false);
+                    placed.add(new int[]{chosenX,chosenY,chosenX+pw,chosenY+ph});
+                    drawDistrictPill(g,f,s,chosenX,chosenY,pw,ph,d.tint(),false);
                 }
                 if(hovered!=null&&hoveredName!=null&&hbx>=0){
-                    drawDistrictPill(g,f,hoveredName,hbx,hby,hpw,hph,hs,hovered.tint(),true);
+                    drawDistrictPill(g,f,hoveredName,hbx,hby,hpw,ph,hovered.tint(),true);
                 }
             }
         }
@@ -561,10 +556,15 @@ final class CityAtlasCanvas {
             // Supply & logistics lifelines linking Airport/Harbor -> Civic Core & Fortress
             route(g, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, new BlockPos(670, 64, 560), airOrd == 2 ? 0xffc84a42 : 0xff62d49a);
             route(g, new BlockPos(430, 64, 1540), com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, 0xff6cb4d9);
-            drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd);
-            drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd);
-            drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd);
-            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0);
+            var placedHubs = new ArrayList<int[]>();
+            if (activeDistrictId() > 0) {
+                var fbox = floatingCardLayout(vx, vy, vw, vh, px(0), true);
+                if (fbox != null) placedHubs.add(new int[]{fbox.x() - 4, fbox.y() - 4, fbox.x() + fbox.w() + 4, fbox.y() + fbox.h() + 3});
+            }
+            drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placedHubs, 0);
+            drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placedHubs, 1);
+            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0, placedHubs, 0);
+            drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd, placedHubs, -1);
             String hubChip = txt("hub_summary",
                     txt(airOrd == 2 ? "hub_infected" : airOrd == 1 ? "hub_contested" : "hub_military").getString(),
                     txt(stadOrd == 2 ? "hub_infected" : stadOrd == 1 ? "hub_contested" : "hub_military").getString(),
@@ -576,20 +576,53 @@ final class CityAtlasCanvas {
         }
     }
 
-    private void drawHubBadge(GuiGraphics g, Font f, BlockPos at, String nameKey, int controlOrd) {
+    private void drawHubBadge(GuiGraphics g, Font f, BlockPos at, String nameKey, int controlOrd, List<int[]> placedHubs, int sideBias) {
         int hx = px(at.getX()), hz = pz(at.getZ());
         if (!inPlot(hx, hz)) return;
         String stateKey = controlOrd == 2 ? "hub_infected" : controlOrd == 1 ? "hub_contested" : "hub_military";
         int accent = controlOrd == 2 ? 0xffeb5e55 : controlOrd == 1 ? 0xfff0b243 : 0xff58d68d;
         String text = txt(nameKey).getString() + " · " + txt(stateKey).getString();
         int bw = Math.min(vw - 8, f.width(text) + 8);
+        int bh = 12;
+        int[][] tries = {
+                {sideBias * 26, -16}, {sideBias * 26, 10}, {sideBias * 42, -29},
+                {sideBias * 42, 23}, {0, -29}, {0, 23}, {-34, -16}, {34, -16}, {0, -42}, {0, 36}
+        };
         int bx = Math.clamp(hx - bw / 2, vx + 2, Math.max(vx + 2, vx + vw - bw - 2));
-        int by = Math.clamp(hz - 14, vy + 2, Math.max(vy + 2, vy + vh - 13));
+        int by = Math.clamp(hz - 16, vy + 16, Math.max(vy + 16, vy + vh - bh - 2));
+        for (int[] off : tries) {
+            int cx = Math.clamp(hx - bw / 2 + off[0], vx + 2, Math.max(vx + 2, vx + vw - bw - 2));
+            int cy = Math.clamp(hz + off[1], vy + 16, Math.max(vy + 16, vy + vh - bh - 2));
+            boolean hit = false;
+            for (int[] box : placedHubs) {
+                if (cx < box[2] + 3 && cx + bw + 3 > box[0] && cy < box[3] + 2 && cy + bh + 2 > box[1]) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) {
+                bx = cx;
+                by = cy;
+                break;
+            }
+        }
+        placedHubs.add(new int[]{bx, by, bx + bw, by + bh});
+        // Crisp leader connector from exact map pin to badge edge when offset
+        int anchorX = Math.clamp(hx, bx + 4, bx + bw - 4);
+        int anchorY = (by + bh / 2) < hz ? (by + bh) : by;
+        if (Math.abs(anchorY - hz) > 6 || Math.abs(anchorX - hx) > 8) {
+            int steps = Math.max(4, Math.max(Math.abs(anchorX - hx), Math.abs(anchorY - hz)) / 2);
+            for (int s = 0; s <= steps; s++) {
+                int lx = hx + (anchorX - hx) * s / steps;
+                int ly = hz + (anchorY - hz) * s / steps;
+                g.fill(lx, ly, lx + 1, ly + 1, (accent & 0xffffff) | 0xb0000000);
+            }
+        }
         g.fill(hx - 3, hz - 3, hx + 4, hz + 4, accent);
         g.renderOutline(hx - 5, hz - 5, 11, 11, accent);
-        g.fill(bx, by, bx + bw, by + 11, 0xec122022);
-        g.fill(bx, by, bx + 2, by + 11, accent);
-        g.renderOutline(bx, by, bw, 11, accent);
+        g.fill(bx, by, bx + bw, by + bh, 0xf0111e22);
+        g.fill(bx, by, bx + 2, by + bh, accent);
+        g.renderOutline(bx, by, bw, bh, accent);
         clipped(g, f, text, bx + 4, by + 2, bw - 5, 0xfff5faf7);
     }
 
