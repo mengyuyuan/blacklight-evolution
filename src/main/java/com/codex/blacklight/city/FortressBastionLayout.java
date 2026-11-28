@@ -14,11 +14,11 @@ import net.minecraft.world.level.block.state.BlockState;
  * and a 2-story reinforced Command Bunker HQ topped with a yellow H helipad.
  */
 public final class FortressBastionLayout {
-    public static final int WEST = 112;
-    public static final int EAST = 224;
+    public static final int WEST = 104;
+    public static final int EAST = 216;
     public static final int NORTH = 1544;
     public static final int SOUTH = 1656;
-    public static final int CX = 168;
+    public static final int CX = 160;
     public static final int WALL_Z = 1568;
     public static final int GROUND = 63;
     public static final int TOP = 94;
@@ -26,9 +26,9 @@ public final class FortressBastionLayout {
     public static final BlockPos HUB_CENTER = new BlockPos(CX, 72, WALL_Z + 2);
     public static final BlockPos KILL_ZONE_CENTER = new BlockPos(CX, 64, 1448);
     public static final BlockPos HELIPAD = new BlockPos(CX, 79, 1622);
-    public static final int[] MG_BASTION_X = {128, 154, 182, 208};
-    public static final int[] SEARCHLIGHT_X = {124, 156, 180, 212};
-    public static final int[] TANK_RAMP_X = {140, 168, 196};
+    public static final int[] MG_BASTION_X = {120, 146, 174, 200};
+    public static final int[] SEARCHLIGHT_X = {116, 148, 172, 204};
+    public static final int[] TANK_RAMP_X = {132, 160, 188};
 
     private FortressBastionLayout() {}
 
@@ -51,7 +51,7 @@ public final class FortressBastionLayout {
 
         // 1) Ground pavement: reinforced military concrete pad inside bastion, compacted war earth outside
         if (y == GROUND) {
-            if (z >= 1564 && z <= 1648 && x >= 118 && x <= 218) {
+            if (z >= 1564 && z <= 1648 && x >= 110 && x <= 210) {
                 return ((x + z) % 8 == 0) ? Blocks.POLISHED_ANDESITE : Blocks.GRAY_CONCRETE;
             }
             if (z >= 1546 && z < 1564 && (x % 6 == 0) && (z % 6 == 0)) {
@@ -61,7 +61,7 @@ public final class FortressBastionLayout {
         }
 
         // 2) Outer Minefield, Dragon's Teeth & Razor Wire Entanglements (z=1546..1560)
-        if (z >= 1546 && z <= 1560 && x >= 116 && x <= 220) {
+        if (z >= 1546 && z <= 1560 && x >= 108 && x <= 212) {
             // Staggered anti-tank concrete dragon's teeth (z=1548..1553)
             if (z >= 1548 && z <= 1553 && (x % 8 == 2 || x % 8 == 3)) {
                 if (h == 1) return Blocks.POLISHED_ANDESITE;
@@ -91,12 +91,12 @@ public final class FortressBastionLayout {
             }
         }
 
-        // 4) 96m-Wide 8m-High Crenellated Reinforced Concrete Curtain Wall (x=120..216, z=1564..1574)
-        if (x >= 120 && x <= 216 && z >= 1564 && z <= 1574) {
+        // 4) 96m-Wide 8m-High Crenellated Reinforced Concrete Curtain Wall (x=112..208, z=1564..1574)
+        if (x >= 112 && x <= 208 && z >= 1564 && z <= 1574) {
             // Sloped armored glacis base on north face
             if (h <= 3 && z == 1564) return Blocks.POLISHED_DEEPSLATE;
             if (h <= 8) {
-                boolean innerCorridor = (h >= 2 && h <= 5 && z >= 1567 && z <= 1571 && x >= 124 && x <= 212);
+                boolean innerCorridor = (h >= 2 && h <= 5 && z >= 1567 && z <= 1571 && x >= 116 && x <= 204);
                 if (innerCorridor) {
                     return (h == 5 && x % 12 == 0 && z == 1569) ? Blocks.SEA_LANTERN : Blocks.AIR;
                 }
@@ -113,8 +113,8 @@ public final class FortressBastionLayout {
         }
 
         // 5) Flanking Side Return Walls & Rear Perimeter (enclosing fortress courtyard)
-        boolean sideWall = ((x >= 120 && x <= 125) || (x >= 211 && x <= 216)) && z > 1574 && z <= 1646;
-        boolean rearWall = z >= 1642 && z <= 1646 && x >= 120 && x <= 216 && Math.abs(x - CX) > 8;
+        boolean sideWall = ((x >= 112 && x <= 117) || (x >= 203 && x <= 208)) && z > 1574 && z <= 1646;
+        boolean rearWall = z >= 1642 && z <= 1646 && x >= 112 && x <= 208 && Math.abs(x - CX) > 8;
         if ((sideWall || rearWall) && h >= 1 && h <= 9) {
             if (h == 9) return ((x + z) % 3 == 0) ? Blocks.AIR : Blocks.LIGHT_GRAY_CONCRETE;
             return Blocks.GRAY_CONCRETE;
@@ -153,12 +153,12 @@ public final class FortressBastionLayout {
             }
         }
 
-        // 8) 2-Story Reinforced Command Bunker HQ + Rooftop H Helipad (x=146..190, z=1606..1638, y=64..78)
-        if (x >= 146 && x <= 190 && z >= 1606 && z <= 1638) {
+        // 8) 2-Story Reinforced Command Bunker HQ + Rooftop H Helipad (x=138..182, z=1606..1638, y=64..78)
+        if (x >= 138 && x <= 182 && z >= 1606 && z <= 1638) {
             // Radio communications tower on south-east corner of HQ roof (h=16..28)
-            if (x >= 184 && x <= 188 && z >= 1632 && z <= 1636 && h >= 16 && h <= 28) {
-                if (x == 186 && z == 1634) return h == 28 ? Blocks.RED_CONCRETE : Blocks.IRON_BLOCK;
-                if ((h == 21 || h == 25) && (x == 186 || z == 1634)) return Blocks.IRON_BARS;
+            if (x >= 176 && x <= 180 && z >= 1632 && z <= 1636 && h >= 16 && h <= 28) {
+                if (x == 178 && z == 1634) return h == 28 ? Blocks.RED_CONCRETE : Blocks.IRON_BLOCK;
+                if ((h == 21 || h == 25) && (x == 178 || z == 1634)) return Blocks.IRON_BARS;
             }
             if (h >= 1 && h <= 15) {
                 // Rooftop Helipad deck (h == 15, y == 78) with painted yellow H & corner beacon lights
@@ -173,7 +173,7 @@ public final class FortressBastionLayout {
                     if (padRing) return (Math.abs(hx) == 10 && Math.abs(hz) == 10) ? Blocks.SEA_LANTERN : Blocks.WHITE_CONCRETE;
                     return Blocks.GRAY_CONCRETE;
                 }
-                boolean outer = (x == 146 || x == 147 || x == 189 || x == 190 || z == 1606 || z == 1607 || z == 1637 || z == 1638);
+                boolean outer = (x == 138 || x == 139 || x == 181 || x == 182 || z == 1606 || z == 1607 || z == 1637 || z == 1638);
                 if (outer) {
                     // Armored north & south bunker doors
                     if ((z == 1606 || z == 1607 || z == 1637 || z == 1638) && Math.abs(x - CX) <= 3 && h <= 4) {
@@ -187,7 +187,7 @@ public final class FortressBastionLayout {
                 }
                 // Interior 2nd floor slab (h == 7) + ceiling lighting
                 if (h == 7) {
-                    boolean stairHole = x >= 176 && x <= 182 && z >= 1618 && z <= 1626;
+                    boolean stairHole = x >= 168 && x <= 174 && z >= 1618 && z <= 1626;
                     return stairHole ? Blocks.AIR : Blocks.SMOOTH_STONE;
                 }
                 if ((h == 6 || h == 14) && (x % 10 == 0) && (z % 10 == 0)) return Blocks.SEA_LANTERN;

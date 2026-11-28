@@ -39,7 +39,7 @@ public final class CitySystem {
     private static int hiveZ(ServerLevel level,int hive){return futian(level)?FutianLayout.hive(level.getSeed(),hive).cellZ():CityLayout.hiveZ(level.getSeed(),hive);}
     private static boolean sanctuary(ServerLevel level,int x,int z){return futian(level)?FutianLayout.sanctuary(x*cell(level)+cell(level)/2,z*cell(level)+cell(level)/2):CityLayout.sanctuary(x,z);}
     private static CityLayout.Zone zone(ServerLevel level,int x,int z){return futian(level)?FutianLayout.zone(level.getSeed(),x*cell(level)+cell(level)/2,z*cell(level)+cell(level)/2):CityLayout.zone(level.getSeed(),x,z);}
-    private static net.minecraft.world.level.block.state.BlockState original(ServerLevel level,BlockPos p){return futian(level)?FutianLayout.state(level.getSeed(),p.getX(),p.getY(),p.getZ()):CityChunkGenerator.state(level.getSeed(),p.getX(),p.getY(),p.getZ());}
+    private static net.minecraft.world.level.block.state.BlockState original(ServerLevel level,BlockPos p){return futian(level)?(level.dimension().equals(CityTravel.CITY)?FutianLayout.cityState(level.getSeed(),p.getX(),p.getY(),p.getZ()):FutianLayout.state(level.getSeed(),p.getX(),p.getY(),p.getZ())):CityChunkGenerator.state(level.getSeed(),p.getX(),p.getY(),p.getZ());}
     private static BlockPos populationPoint(ServerLevel level,int x,int z){
         if(!futian(level))return new BlockPos(x*64+32,64,z*64+10);
         int s=cell(level);

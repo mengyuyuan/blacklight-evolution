@@ -51,7 +51,7 @@ public final class FormationDesk {
             for (var h : rows) if (h.body() != null) seenBodies.add(h.body());
             var area = new net.minecraft.world.phys.AABB(p.box).inflate(128.0);
             int extraSerial = Math.max(pack * 8 + slots.size(), 900);
-            for (var v : l.getEntitiesOfClass(MilitaryVehicle.class, area, v -> v.isAlive() && !seenBodies.contains(v.getUUID())
+            for (var v : l.getEntitiesOfClass(MilitaryVehicle.class, area, v -> v.isAlive() && v.health() > 0 && !seenBodies.contains(v.getUUID())
                     && (v.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH) == p.watch)) {
                 Type extraType = null;
                 if (v.fieldEquipment() == com.codex.blacklight.military.vehicle.FieldEquipment.RECON_HUMVEE) extraType = Type.HUMVEE;
@@ -63,16 +63,16 @@ public final class FormationDesk {
                         Math.max(0, v.serviceStock()), v.getPassengers().size(), v.getUUID()));
                 if (rows.size() >= 12) break;
             }
-            if (rows.size() < 12) {
+            if (p.watch && rows.size() < 12) {
                 for (var heli : l.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class, area,
-                        h -> h.isAlive() && !seenBodies.contains(h.getUUID()))) {
+                        h -> h.isAlive() && h.health() > 0 && !seenBodies.contains(h.getUUID()))) {
                     seenBodies.add(heli.getUUID());
                     rows.add(new Hull(extraSerial++, Type.HELI, Station.FIELD, (int) Math.ceil(heli.health()),
                             (int) com.codex.blacklight.entity.BlackwatchHelicopter.MAX_HEALTH, -1, heli.getPassengers().size(), heli.getUUID()));
                     if (rows.size() >= 12) break;
                 }
             }
-            if (rows.size() < 12) {
+            if (p.watch && rows.size() < 12) {
                 for (var uav : l.getEntitiesOfClass(com.codex.blacklight.entity.MilitaryUav.class, area,
                         u -> u.isAlive() && !seenBodies.contains(u.getUUID()))) {
                     seenBodies.add(uav.getUUID());

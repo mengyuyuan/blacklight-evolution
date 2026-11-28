@@ -54,7 +54,6 @@ public final class MegaSiegeSimulation {
     private static int builtCap = -1;
     private static int builtWallX = Integer.MIN_VALUE;
     private static int builtWallZ = Integer.MIN_VALUE;
-    private static int builtIntensity;
     private static int simVersion;
     private static ClientLevel lastWorld;
 
@@ -100,18 +99,17 @@ public final class MegaSiegeSimulation {
         builtCap = -1;
         builtWallX = Integer.MIN_VALUE;
         builtWallZ = Integer.MIN_VALUE;
-        builtIntensity = 0;
         simVersion++;
         lastWorld = null;
     }
 
     /**
-     * Dynamic climbing body-pyramid height against the 4 fortress MG bastion faces (z in [1544, 1564]).
-     * Rises smoothly from ground (y=64) up to the parapet rim (y=72.6) as bodies pile up.
+     * Dynamic climbing body-pyramid height against the exterior north faces of the 4 fortress MG bastions (z in [1540, 1559]).
+     * Rises smoothly from ground (y=64) up to the parapet rim (y=72.6) without embedding inside solid z=1559..1568 concrete bastions.
      */
     public static float bodyPyramidHeight(double wx, double wz, int wallCenterX, int wallZ) {
-        float dz = (float) ((wallZ - 4.0) - wz); // 0 at wall face z=1564, positive northward
-        if (dz < -1.5F || dz > 19.0F) return 64.0F;
+        float dz = (float) ((wallZ - 9.2) - wz); // 0 at bastion exterior face z=1558.8, positive northward
+        if (dz < -1.0F || dz > 19.0F) return 64.0F;
         float best = 64.0F;
         int[] offsets = {-40, -14, 14, 40};
         for (int off : offsets) {
@@ -197,7 +195,6 @@ public final class MegaSiegeSimulation {
         builtCap = cap;
         builtWallX = wallCenterX;
         builtWallZ = wallZ;
-        builtIntensity = intensity;
         simVersion++;
     }
 
@@ -206,7 +203,7 @@ public final class MegaSiegeSimulation {
         if (activeCount <= 0) return;
         int wx = wallX();
         int wz = wallZ();
-        float wallFaceZ = wz - 4.2F;
+        float wallFaceZ = wz - 9.2F;
         float backZ = wz - 306.0F;
         float spanZ = wallFaceZ - backZ;
 

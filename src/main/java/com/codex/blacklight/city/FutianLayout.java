@@ -31,6 +31,14 @@ public final class FutianLayout {
         return CityLayout.Zone.NORMAL;
     }
     public static BlockState state(long seed,int x,int y,int z){return overlay(seed,x,y,z,FutianMap.state(x,y,z));}
+    /** Authoritative block state for blacklight:city including waterfront Harbor, Airport, Stadium & Fortress hubs. */
+    public static BlockState cityState(long seed,int x,int y,int z){
+        if(HarborLayout.bounds(x,z)&&y>=47){var m=HarborLayout.state(x,y,z);if(m!=null)return m;}
+        if(!HarborLayout.bounds(x,z)&&DualUseAirportLayout.bounds(x,z)&&y>=DualUseAirportLayout.GROUND){var m=DualUseAirportLayout.state(x,y,z);if(m!=null)return m;}
+        if(!HarborLayout.bounds(x,z)&&!DualUseAirportLayout.bounds(x,z)&&CivicStadiumLayout.bounds(x,z)&&y>=CivicStadiumLayout.GROUND){var m=CivicStadiumLayout.state(x,y,z);if(m!=null)return m;}
+        if(!HarborLayout.bounds(x,z)&&!DualUseAirportLayout.bounds(x,z)&&!CivicStadiumLayout.bounds(x,z)&&FortressBastionLayout.bounds(x,z)&&y>=FortressBastionLayout.GROUND){var m=FortressBastionLayout.state(x,y,z);if(m!=null)return m;}
+        return state(seed,x,y,z);
+    }
     public static BlockState overlay(long seed,int x,int y,int z,BlockState base){
         base=FutianCivicCentre.state(x,y,z,base);
         base=finishOverlay(seed,x,y,z,base);
@@ -56,6 +64,11 @@ public final class FutianLayout {
         }
         return base;
     }
+    /** Pure headless-verifiable hub guard: blacklight:world (cityHubs=false) never overwrites MotherPlazaStructure Lot #3. */
+    public static boolean columnUsesStadium(boolean cityHubs, int x, int z) {
+        return cityHubs && !HarborLayout.bounds(x, z) && !DualUseAirportLayout.bounds(x, z) && CivicStadiumLayout.bounds(x, z);
+    }
+
     /** Resolve the tile and costly roof geometry once for a vertical column, not once per block. */
     static final class Column {
         private final long seed;
@@ -65,13 +78,16 @@ public final class FutianLayout {
         final int top;private final boolean harbor,airport,stadium,fortress;
         private final GreeneHiveCave.Column den;
         Column(long seed,int x,int z,FutianMap.Tile tile){
+            this(seed,x,z,tile,false);
+        }
+        Column(long seed,int x,int z,FutianMap.Tile tile,boolean cityHubs){
             den=GreeneHiveCave.at(seed,x,z);
             this.seed=seed;this.x=x;this.z=z;this.tile=tile;
             geometry=FutianCivicCentre.geometry(x,z);
-            harbor=HarborLayout.bounds(x,z);
-            airport=!harbor&&DualUseAirportLayout.bounds(x,z);
-            stadium=!harbor&&!airport&&CivicStadiumLayout.bounds(x,z);
-            fortress=!harbor&&!airport&&!stadium&&FortressBastionLayout.bounds(x,z);
+            harbor=cityHubs&&HarborLayout.bounds(x,z);
+            airport=cityHubs&&!harbor&&DualUseAirportLayout.bounds(x,z);
+            stadium=columnUsesStadium(cityHubs,x,z);
+            fortress=cityHubs&&!harbor&&!airport&&!stadium&&FortressBastionLayout.bounds(x,z);
             int baseTop=Math.max(72,Math.max(tile==null?63:tile.top(x&15,z&15),
                 Math.max(geometry.inside()?geometry.cover()+2:63,FutianPublicSpace.top(x,z))));
             top=harbor?HarborLayout.DECK+40
@@ -97,7 +113,10 @@ public final class FutianLayout {
         }
     }
     static Column column(long seed,int x,int z){
-        return new Column(seed,x,z,FutianMap.inside(x,z)?FutianMap.tile(x>>4,z>>4):null);
+        return new Column(seed,x,z,FutianMap.inside(x,z)?FutianMap.tile(x>>4,z>>4):null,false);
+    }
+    static Column cityColumn(long seed,int x,int z){
+        return new Column(seed,x,z,FutianMap.inside(x,z)?FutianMap.tile(x>>4,z>>4):null,true);
     }
     private static List<Site> load(){
         try(var stream=FutianLayout.class.getResourceAsStream("/data/blacklight/city/futian/hives.json")){

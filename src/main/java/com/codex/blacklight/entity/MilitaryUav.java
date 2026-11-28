@@ -58,7 +58,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         }
     }
     private boolean candidate(LivingEntity target){return target!=null&&target!=this&&target.isAlive()&&!target.isRemoved()&&target.level()==level()&&BlacklightInfectionSystem.isInfected(target)&&(!(target instanceof Player p)||!p.isCreative()&&!p.isSpectator());}
-    @Override public boolean isAlliedTo(Entity target){return target instanceof MilitarySoldier||target instanceof MilitaryUav||target instanceof EncounterMob m&&m.kind().military||super.isAlliedTo(target);}
+    @Override public boolean isAlliedTo(Entity target){return target instanceof MilitarySoldier||target instanceof MilitaryUav||target instanceof MilitaryAttackUav||target instanceof EncounterMob m&&m.kind().military||super.isAlliedTo(target);}
     @Override public void tick(){
         super.tick();if(level().isClientSide)return;var level=(ServerLevel)level();
         if(!isAlive()||isNoAi()||level.getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL||com.codex.blacklight.combat.ImpactControl.stunned(this)){recon.tick(null,false,false);resetScan();setDeltaMovement(Vec3.ZERO);return;}
@@ -83,7 +83,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
             if(target!=null){
                 com.codex.blacklight.military.ReconFireNet.publish(level,target,true,getUUID(),90);
                 long now=level.getGameTime();
-                if(now-lastSurveyTick>=200L&&com.codex.blacklight.city.CityTravel.isCity(level.dimension())){
+                if((lastSurveyTick==Long.MIN_VALUE||now-lastSurveyTick>=200L)&&com.codex.blacklight.city.CityTravel.isCity(level.dimension())){
                     lastSurveyTick=now;
                     var origin=home==null?blockPosition():net.minecraft.core.BlockPos.containing(home);
                     com.codex.blacklight.city.UrbanSurvey.reportRecon(level,origin,target.blockPosition(),1,true);

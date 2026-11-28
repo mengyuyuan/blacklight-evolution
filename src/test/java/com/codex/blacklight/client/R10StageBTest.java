@@ -63,9 +63,12 @@ final class R10StageBTest {
         assertTrue(verts.get() >= 40 * 24, "HMMWV mesh must emit full armored body + 4 wheels + turret geometry");
 
         assertTrue(FieldEquipment.RECON_HUMVEE.armed());
+        assertEquals(FieldEquipment.RECON_HUMVEE, FieldEquipment.from(FieldEquipment.RECON_HUMVEE.ordinal()));
         assertTrue(FieldEquipment.RECON_HUMVEE.supports("autocannon"));
         assertFalse(FieldEquipment.RECON_HUMVEE.supports("tank_he"));
         assertTrue(FieldEquipment.RECON_HUMVEE.accepts(null));
+        assertTrue(FormationCanvas.model(FormationBook.Type.STRIKE_UAV, false).startsWith("MQ-9"));
+        assertTrue(FormationCanvas.model(FormationBook.Type.STRIKE_UAV, true).startsWith("Switchblade"));
     }
 
     @Test

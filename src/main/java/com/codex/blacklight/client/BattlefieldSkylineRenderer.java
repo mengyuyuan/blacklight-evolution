@@ -168,8 +168,10 @@ public final class BattlefieldSkylineRenderer {
             for (int idx : order) {
                 int i = idx;
                 var spot = spots.get(i);
+                if (spot.kind() == TheaterSkylinePayload.HOTSPOT_HUB_STATE) continue;
                 double distSq = dists[i];
-                if (distSq < 32.0 * 32.0 || distSq > 1650.0 * 1650.0) continue;
+                boolean isFortressSiege = spot.kind() == TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE;
+                if ((!isFortressSiege && distSq < 32.0 * 32.0) || distSq > 1650.0 * 1650.0) continue;
                 float approach = approachFade(Math.sqrt(distSq));
                 float intensity = Math.clamp(spot.intensity() / 100.0F, 0.2F, 1.0F);
 

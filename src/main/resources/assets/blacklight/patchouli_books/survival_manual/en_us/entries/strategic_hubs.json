@@ -10,7 +10,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "The Futian City Atlas (]) provides four toggleable tactical layers along the bottom bar: Zoning (functional roles), Risk Map (Green/Yellow/Red & blackout), Recon Radar (live UAV scan rings, patrol vectors, ReconFireNet contacts), and Strategic Hubs (real-time control over Airport, Stadium, Fortress, and CVN-78 Harbor)."
+      "text": "The Futian City Atlas (]) provides four toggleable tactical layers along the top-right bar: Zoning (functional roles), Risk Map (Green/Yellow/Red & blackout), Recon Radar (live UAV scan rings, patrol vectors, ReconFireNet contacts), and Strategic Hubs (real-time control over Airport, Stadium, Fortress, and CVN-78 Harbor)."
     },
     {
       "type": "patchouli:text",

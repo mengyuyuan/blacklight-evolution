@@ -114,6 +114,7 @@ public final class DistantBattleAudio {
         TheaterSkylinePayload.Hotspot chosenDistant = null;
         double bestDistantDist = Double.MAX_VALUE;
         for (var spot : skyline.hotspots()) {
+            if (spot.kind() == TheaterSkylinePayload.HOTSPOT_HUB_STATE) continue;
             double dist = Math.hypot(spot.x() - mc.player.getX(), spot.z() - mc.player.getZ());
             if (dist >= CLOSE_BRIDGE_MIN_DIST && dist < MIN_BATTLE_DIST
                     && isCloseCombatHotspot(spot.kind()) && closeBridgeVolume(dist, volScale) > 0.01F

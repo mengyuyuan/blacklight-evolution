@@ -528,8 +528,8 @@ public final class MilitaryVehicle extends Entity {
         // loads invoked by dismount, sound or damage callbacks.
         destructionEpoch++;
         fieldEquipment=fixedEquipment()?factoryEquipment:FieldEquipment.from(tag.getInt("FieldEquipment"));
-        // Old save slot 4 was fitted to tanks. Its modern replacement must match that original hull.
-        if(fieldEquipment.armed())fieldEquipment=chassisId().equals("apc")?FieldEquipment.AIR_DEFENCE:FieldEquipment.HOWITZER;
+        // Old save slot 4 was fitted to tanks. Its modern replacement must match that original hull (never overwrite fixed-equipment hulls like RECON_HUMVEE).
+        if(!fixedEquipment()&&fieldEquipment.armed())fieldEquipment=chassisId().equals("apc")?FieldEquipment.AIR_DEFENCE:FieldEquipment.HOWITZER;
         serviceStock=fieldEquipment==FieldEquipment.NONE||fieldEquipment.armed()?0:Math.clamp(tag.getInt("ServiceStock"),0,FieldEquipment.CAPACITY);
         // Vanilla supplies no owned vehicle fields for an ordinary new /summon.
         // Any partial vehicle record still takes the strict schema path below.

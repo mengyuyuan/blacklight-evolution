@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
 
 /**
@@ -43,8 +44,8 @@ public final class MilitaryAttackUavRenderer extends EntityRenderer<MilitaryAtta
         stack.pushPose();
         try {
             stack.translate(0.0, 0.45, 0.0);
-            stack.mulPose(Axis.YP.rotationDegrees(180.0F - yaw));
-            stack.mulPose(Axis.XP.rotationDegrees(entity.getXRot()));
+            stack.mulPose(Axis.YP.rotationDegrees(-yaw));
+            stack.mulPose(Axis.XP.rotationDegrees(Mth.lerp(partial, entity.xRotO, entity.getXRot())));
 
             var consumer = buffers.getBuffer(RenderType.entityCutoutNoCull(SKIN));
             if (loiter) {

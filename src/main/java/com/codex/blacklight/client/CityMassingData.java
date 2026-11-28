@@ -104,12 +104,25 @@ public final class CityMassingData {
                 || prev.crisisStage() != payload.crisisStage()
                 || !java.util.Arrays.equals(prev.districtStates(), payload.districtStates());
         boolean frontsChanged = dimChanged
-                || !prev.hotspots().equals(payload.hotspots());
+                || !spatialHotspotsEqual(prev.hotspots(), payload.hotspots());
         latestSkyline = payload;
         skylineReceivedTick = gameTime;
         if (colorChanged) districtColorRevision++;
         if (frontsChanged) frontHotspotsRevision++;
         if (colorChanged || frontsChanged) skylineRevision++;
+    }
+
+    private static boolean spatialHotspotsEqual(java.util.List<TheaterSkylinePayload.Hotspot> a,
+                                                java.util.List<TheaterSkylinePayload.Hotspot> b) {
+        int i = 0, j = 0;
+        while (true) {
+            while (i < a.size() && a.get(i).kind() == TheaterSkylinePayload.HOTSPOT_HUB_STATE) i++;
+            while (j < b.size() && b.get(j).kind() == TheaterSkylinePayload.HOTSPOT_HUB_STATE) j++;
+            if (i >= a.size() || j >= b.size()) return i >= a.size() && j >= b.size();
+            if (!a.get(i).equals(b.get(j))) return false;
+            i++;
+            j++;
+        }
     }
 
     public static TheaterSkylinePayload skyline() {

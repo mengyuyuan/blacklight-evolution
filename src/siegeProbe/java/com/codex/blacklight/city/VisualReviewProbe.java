@@ -128,13 +128,16 @@ final class VisualReviewProbe {
             boolean hasVbo = CityMassingRenderer.hasAllocatedBuffer();
             boolean hasRt = CityMassingRenderer.hasAllocatedRenderTarget();
             boolean hasPost = CrisisAtmosphereSystem.hasAllocatedChain();
-            if (!(hasVbo && hasRt && hasPost) && waitFrames < 140) return false;
+            boolean hasMega = com.codex.blacklight.client.MegaSiegeHordeRenderer.hasAllocatedBuffer();
+            int megaCount = com.codex.blacklight.client.MegaSiegeSimulation.activeCount();
+            if (!(hasVbo && hasRt && hasPost && hasMega && megaCount > 0) && waitFrames < 140) return false;
             log.add("alloc_initial hasVbo=" + hasVbo + " hasTarget=" + hasRt + " hasPostChain=" + hasPost
+                    + " hasMegaVbo=" + hasMega + " megaCount=" + megaCount
                     + " quads=" + CityMassingRenderer.lastQuadCount()
                     + " builds=" + CityMassingRenderer.buildCount()
                     + " uploads=" + CityMassingRenderer.uploadCount());
-            if (!hasVbo || !hasRt || !hasPost) {
-                throw new AssertionError("Expected all GPU resources allocated before OFF hot-toggle: " + log.getLast());
+            if (!hasVbo || !hasRt || !hasPost || !hasMega || megaCount <= 0) {
+                throw new AssertionError("Expected all GPU resources (including MegaSiege) allocated before OFF hot-toggle: " + log.getLast());
             }
             screenshot(mc, directory, "r3-crisis-sandbox-vanilla");
             perfBaseUploads = CityMassingRenderer.uploadCount();
@@ -223,10 +226,13 @@ final class VisualReviewProbe {
             boolean onVbo = CityMassingRenderer.hasAllocatedBuffer();
             boolean onRt = CityMassingRenderer.hasAllocatedRenderTarget();
             boolean onPost = CrisisAtmosphereSystem.hasAllocatedChain();
-            if (!(onVbo && onRt && onPost) && waitFrames < 90) return false;
-            log.add("hot_toggle_cycle_" + toggleCycle + "_REALLOC hasVbo=" + onVbo + " hasTarget=" + onRt + " hasPostChain=" + onPost);
-            if (!onVbo || !onRt || !onPost) {
-                throw new AssertionError("Failed to reallocate GPU resources on BALANCED toggle: " + log.getLast());
+            boolean onMega = com.codex.blacklight.client.MegaSiegeHordeRenderer.hasAllocatedBuffer();
+            int onMegaCount = com.codex.blacklight.client.MegaSiegeSimulation.activeCount();
+            if (!(onVbo && onRt && onPost && onMega && onMegaCount > 0) && waitFrames < 90) return false;
+            log.add("hot_toggle_cycle_" + toggleCycle + "_REALLOC hasVbo=" + onVbo + " hasTarget=" + onRt + " hasPostChain=" + onPost
+                    + " hasMegaVbo=" + onMega + " megaCount=" + onMegaCount);
+            if (!onVbo || !onRt || !onPost || !onMega || onMegaCount <= 0) {
+                throw new AssertionError("Failed to reallocate GPU resources (including MegaSiege) on BALANCED toggle: " + log.getLast());
             }
             BattlefieldVisualConfig.applyPreset(BattlefieldVisualConfig.QualityPreset.OFF);
             phase = 3;
@@ -657,6 +663,7 @@ final class VisualReviewProbe {
         int[] states = new int[12];
         java.util.Arrays.fill(states, districtState);
         var spots = List.of(
+                new TheaterSkylinePayload.Hotspot(spotX, 65, spotZ, TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE, 96, 450, 1520),
                 new TheaterSkylinePayload.Hotspot(spotX, 118, spotZ, TheaterSkylinePayload.HOTSPOT_BATTLE_SMOKE, 95, 450, 1520),
                 new TheaterSkylinePayload.Hotspot(spotX + 40, 120, spotZ - 20, TheaterSkylinePayload.HOTSPOT_ARTILLERY, 85, 450, 1520),
                 new TheaterSkylinePayload.Hotspot(spotX - 35, 115, spotZ - 15, TheaterSkylinePayload.HOTSPOT_HELI_PATROL, 85, 450, 1520)

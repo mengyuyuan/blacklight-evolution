@@ -49,6 +49,9 @@ public final class TheaterSkylineSync {
 
     public static int snapshotBuildCount() { return snapshotBuildCount; }
     public static int packetsSentCount() { return packetsSentCount; }
+    public static void invalidate(ServerLevel level) {
+        if (level != null) CACHE.remove(level);
+    }
     public static void resetMetricsForTest() {
         snapshotBuildCount = 0;
         packetsSentCount = 0;
@@ -118,6 +121,18 @@ public final class TheaterSkylineSync {
             crisisStage = Math.max(crisisStage, Math.clamp(1 + (int) (ageMinutes / 10L), 1, 5));
         }
 
+        // Highest priority: Fortress Mega-Siege hotspot on blacklight:city Futian (emitted first so MAX_HOTSPOTS never starves it!)
+        BlockPos navalOrigin = HarborLayout.post(true);
+        boolean isFutianCity = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        if (isFutianCity) {
+            var hubs = StrategicHubSystem.get(level);
+            if (hubs.isFortressUnderMegaSiege()) {
+                hotspots.add(new Hotspot(FortressBastionLayout.CX, FortressBastionLayout.GROUND + 1,
+                        FortressBastionLayout.WALL_Z, TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE,
+                        Math.max(50, hubs.fortressSiegeIntensity()), navalOrigin.getX(), navalOrigin.getZ()));
+            }
+        }
+
         // Evaluate 12 Futian districts from live territories, posts, and active operations.
         int fallenDistricts = 0;
         for (var territory : data.territories.values()) {
@@ -135,7 +150,6 @@ public final class TheaterSkylineSync {
             }
         }
 
-        BlockPos navalOrigin = HarborLayout.post(true);
         for (var post : data.posts().toList()) {
             var d = FutianDistricts.at(post.box.getX(), post.box.getZ());
             int idx = d == null ? -1 : d.id() - 1;
@@ -180,21 +194,8 @@ public final class TheaterSkylineSync {
             }
         }
 
-        // Infrastructure power blackout check + Strategic Hub states & Fortress Mega-Siege sync on Futian
+        // Infrastructure power blackout check on Futian (Strategic Hub control states travel authoritatively in TheaterView!)
         if (CitySystem.futian(level)) {
-            var hubs = StrategicHubSystem.get(level);
-            for (var hub : StrategicHubSystem.Hub.values()) {
-                if (hotspots.size() < TheaterSkylinePayload.MAX_HOTSPOTS) {
-                    hotspots.add(new Hotspot(hub.id, hubs.state(hub).ordinal(),
-                            hub == StrategicHubSystem.Hub.FORTRESS ? hubs.fortressSiegeIntensity() : hubs.stadiumBreachTicks(),
-                            TheaterSkylinePayload.HOTSPOT_HUB_STATE, 100, 0, 0));
-                }
-            }
-            if (hubs.isFortressUnderMegaSiege() && hotspots.size() < TheaterSkylinePayload.MAX_HOTSPOTS) {
-                hotspots.add(new Hotspot(FortressBastionLayout.CX, FortressBastionLayout.GROUND + 1,
-                        FortressBastionLayout.WALL_Z, TheaterSkylinePayload.HOTSPOT_FORTRESS_SIEGE,
-                        Math.max(50, hubs.fortressSiegeIntensity()), navalOrigin.getX(), navalOrigin.getZ()));
-            }
             for (int s : states) if (s >= TheaterSkylinePayload.DISTRICT_RED) fallenDistricts++;
             if (fallenDistricts >= 3) crisisStage = Math.max(crisisStage, 3);
             if (fallenDistricts >= 6) crisisStage = Math.max(crisisStage, 4);

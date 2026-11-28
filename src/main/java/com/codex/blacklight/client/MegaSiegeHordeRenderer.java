@@ -84,7 +84,7 @@ public final class MegaSiegeHordeRenderer {
         boolean camShifted = Double.isNaN(uploadedCamX)
                 || (cam.x - uploadedCamX) * (cam.x - uploadedCamX)
                 + (cam.y - uploadedCamY) * (cam.y - uploadedCamY)
-                + (cam.z - uploadedCamZ) * (cam.z - uploadedCamZ) > 100.0;
+                + (cam.z - uploadedCamZ) * (cam.z - uploadedCamZ) > 4.0;
         if (hordeBuffer == null || uploadedSimVersion != curVersion || camShifted) {
             rebuildBuffer(cam.x, cam.y, cam.z, wallX, wallZ);
             uploadedSimVersion = curVersion;
@@ -115,9 +115,12 @@ public final class MegaSiegeHordeRenderer {
             mv.translate((float) (uploadedCamX - cam.x), (float) (uploadedCamY - cam.y), (float) (uploadedCamZ - cam.z));
 
             hordeBuffer.bind();
-            hordeBuffer.drawWithShader(mv, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
-            VertexBuffer.unbind();
-            lastDrawCallCount = 1;
+            try {
+                hordeBuffer.drawWithShader(mv, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
+                lastDrawCallCount = 1;
+            } finally {
+                VertexBuffer.unbind();
+            }
         } finally {
             RenderSystem.depthMask(wasDepthMask);
             if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
@@ -138,14 +141,21 @@ public final class MegaSiegeHordeRenderer {
 
         BufferBuilder buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         int rendered = 0;
+        // 50m upload-time exclusion radius guarantees strict <48m melee clearance even across the 2m camera shift window!
+        final double safeMinDistSq = 50.0 * 50.0;
+        final double maxDistSq = 950.0 * 950.0;
 
-        // 1) Emit 4 organic climbing body-pyramid mounds piled against the 4 fortress MG bastions!
+        // 1) Emit 4 organic climbing body-pyramid mounds piled cleanly against the north exterior face (z=1558.8) of the 4 MG bastions!
         int[] offsets = {-40, -14, 14, 40};
         for (int off : offsets) {
             double bx = wallX + off;
-            double bz = wallZ - 4.4;
-            double dSq = (bx - originX) * (bx - originX) + (bz - originZ) * (bz - originZ);
-            if (dSq < 26.0 * 26.0) continue;
+            double bz = wallZ - 9.2;
+            // Exact closest-point distance from camera to ramp AABB [bx-13.5..bx+13.5] x [64..72.2] x [bz-18..bz]
+            double cx = Math.clamp(originX, bx - 13.5, bx + 13.5);
+            double cy = Math.clamp(originY, 64.0, 72.2);
+            double cz = Math.clamp(originZ, bz - 18.0, bz);
+            double nearSq = (cx - originX) * (cx - originX) + (cy - originY) * (cy - originY) + (cz - originZ) * (cz - originZ);
+            if (nearSq < safeMinDistSq || nearSq > maxDistSq) continue;
             emitBodyPyramidRamp(buf, (float) (bx - originX), (float) (64.0 - originY), (float) (bz - originZ));
         }
 
@@ -155,7 +165,7 @@ public final class MegaSiegeHordeRenderer {
             double dy = ys[i] - originY;
             double dz = zs[i] - originZ;
             double distSq = dx * dx + dy * dy + dz * dz;
-            if (MegaSiegeSimulation.isExcludedNearCamera(distSq) || distSq > 950.0 * 950.0) continue;
+            if (distSq < safeMinDistSq || MegaSiegeSimulation.isExcludedNearCamera(distSq) || distSq > maxDistSq) continue;
 
             float rx = (float) dx;
             float ry = (float) dy;
@@ -218,8 +228,11 @@ public final class MegaSiegeHordeRenderer {
             hordeBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
         }
         hordeBuffer.bind();
-        hordeBuffer.upload(mesh);
-        VertexBuffer.unbind();
+        try {
+            hordeBuffer.upload(mesh);
+        } finally {
+            VertexBuffer.unbind();
+        }
     }
 
     /** Layered dark crimson-charcoal sloped body-pyramid ramp piled against the 8m concrete curtain wall. */

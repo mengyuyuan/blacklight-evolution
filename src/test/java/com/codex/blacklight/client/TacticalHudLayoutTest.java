@@ -164,7 +164,7 @@ final class TacticalHudLayoutTest {
         var zoomed = CityAtlasCanvas.floatingCardLayout(17, 70, 446, 149, 50, true);
         assertNotNull(zoomed);
         assertTrue(zoomed.compact(), "zoomed view should switch to compact 1x4 strip");
-        assertEquals(34, zoomed.h());
+        assertEquals(43, zoomed.h(), "compact card includes dedicated 9px district role-bonus sub-line");
         assertTrue(zoomed.y() >= 70 && zoomed.y() + zoomed.h() <= 70 + 149);
     }
 

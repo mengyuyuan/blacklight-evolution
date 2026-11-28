@@ -410,7 +410,15 @@ public final class TheaterCommand {
                        l.isPositionEntityTicking(station.box)?CivilProtection.capacity(l,d,station):-1,station.campBeds.size()-arrived,arrived,c!=null&&station.id.equals(c.requestedPost),next!=null&&office.commands(next)?next.box:null,f.fortBuilt,
                        d.crisisPosts.containsKey(station.id),f.strategy,f.supplyState,a.totalAuthorized(),a.packages.length));
         }
-        return new TheaterView(rows,d.survey.view(l,p,office),d.civil.view(d,office),d.trails.view(p,office),d.outside.view(l,d,office),wings,stations,d.households.view(d,office));
+        List<Integer> hubStates = List.of(0, 0, 0);
+        if (l.dimension().equals(CityTravel.CITY) && CitySystem.futian(l)) {
+            var hubs = StrategicHubSystem.get(l);
+            hubStates = List.of(
+                    hubs.state(StrategicHubSystem.Hub.AIRPORT).ordinal(),
+                    hubs.state(StrategicHubSystem.Hub.STADIUM).ordinal(),
+                    hubs.state(StrategicHubSystem.Hub.FORTRESS).ordinal());
+        }
+        return new TheaterView(rows,d.survey.view(l,p,office),d.civil.view(d,office),d.trails.view(p,office),d.outside.view(l,d,office),wings,stations,d.households.view(d,office),hubStates);
     }
     static void reportTheaterPosture(ServerPlayer viewer){
         var level=viewer.serverLevel();

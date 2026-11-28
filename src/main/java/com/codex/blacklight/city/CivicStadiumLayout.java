@@ -42,6 +42,13 @@ public final class CivicStadiumLayout {
         return block == null ? null : block.defaultBlockState();
     }
 
+    /** Pure headless-verifiable predicate matching the unobstructed North/South quarantine gate tunnels onto the pitch. */
+    public static boolean isGateTunnelClear(int x, int y, int z) {
+        if (!bounds(x, z)) return false;
+        int h = y - GROUND;
+        return Math.abs(x - CX) <= 4 && (z <= NORTH + 30 || z >= SOUTH - 30) && h >= 1 && h <= 4;
+    }
+
     static Block block(int x, int y, int z) {
         if (!bounds(x, z) || y < GROUND || y > TOP) return null;
 
@@ -73,13 +80,20 @@ public final class CivicStadiumLayout {
             }
         }
 
-        // 3) Armored North & South Quarantine Gatehouses (choke points for quarantine breach defense)
-        boolean gatePassage = Math.abs(x - CX) <= 7 && (z <= NORTH + 16 || z >= SOUTH - 16);
-        if (gatePassage && h <= 8) {
+        // 3) Armored North & South Quarantine Gatehouses + full through-tunnels opening onto the central pitch
+        boolean gateOuter = Math.abs(x - CX) <= 7 && (z <= NORTH + 16 || z >= SOUTH - 16);
+        boolean gateTunnel = Math.abs(x - CX) <= 5 && (z <= NORTH + 30 || z >= SOUTH - 30);
+        if (isGateTunnelClear(x, y, z)) return Blocks.AIR;
+        if (gateOuter && h <= 8) {
             if (Math.abs(x - CX) == 7) return Blocks.POLISHED_DEEPSLATE;
             if (h == 8) return Blocks.GRAY_CONCRETE;
             if ((z == NORTH + 6 || z == SOUTH - 6) && h >= 5 && h <= 7) return Blocks.IRON_BARS;
             if (h <= 4) return Blocks.AIR;
+        }
+        if (gateTunnel && h >= 1 && h <= 5) {
+            if (h == 5) return Blocks.SMOOTH_STONE;
+            if (Math.abs(x - CX) == 5) return Blocks.POLISHED_DEEPSLATE;
+            return Blocks.AIR;
         }
 
         // 4) Elliptical Stadium Bowl: Exterior facade, stepped tiered seating & cantilevered roof canopy
@@ -92,12 +106,13 @@ public final class CivicStadiumLayout {
             }
             // Outer architectural colonnade & glass concourse facade (r in [0.93, 1.00])
             if (r >= 0.93 && h <= roofH) {
-                if (gatePassage && h <= 7) return Blocks.AIR;
+                if (gateOuter && h <= 7) return Blocks.AIR;
                 boolean rib = ((x + z) % 6 == 0) || (h == 1 || h == 12 || h == 23);
                 return rib ? Blocks.WHITE_CONCRETE : Blocks.LIGHT_BLUE_STAINED_GLASS;
             }
             // Stepped concrete seating tiers sloping upward from inner field edge (r=0.60 -> h=2) to outer rim (r=0.93 -> h=19)
             if (r < 0.93) {
+                if (gateTunnel && h <= 5) return Blocks.AIR;
                 int tierTop = 2 + (int) Math.floor((r - 0.60) / 0.33 * 17.0);
                 if (h <= tierTop) {
                     if (h == tierTop) return ((tierTop % 2) == 0) ? Blocks.LIGHT_GRAY_CONCRETE : Blocks.SMOOTH_STONE;

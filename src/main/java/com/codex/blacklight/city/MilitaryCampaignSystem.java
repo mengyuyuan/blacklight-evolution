@@ -89,7 +89,7 @@ public final class MilitaryCampaignSystem {
     }
     @SubscribeEvent public static void tick(LevelTickEvent.Post event){
         if(event.getLevel() instanceof ServerLevel level&&level.getGameTime()%20==0){
-            if(level.getGameTime()%40==0&&CitySystem.futian(level))StrategicHubSystem.tick(level);
+            if(level.getGameTime()%40==0&&level.dimension().equals(CityTravel.CITY)&&CitySystem.futian(level))StrategicHubSystem.tick(level);
             if(supported(level))SwarmCampaignSystem.tick(level);
             else if(CrisisDistrict.lab(level.dimension())){
                 var d=get(level);d.survey.observe(level,d);StrategicHordeSystem.step(level,d);SwarmHostReserve.tick(level,d);
@@ -124,9 +124,14 @@ public final class MilitaryCampaignSystem {
         allocateRelief(level, d, observers);
         for(var op:new ArrayList<>(d.operations.values()))update(level,d,op,observers);
         FieldReinforcementSystem.retire(level,observers);
+        int effReinforceInterval = MilitaryCampaignConfig.reinforcementInterval();
+        if (level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level)) {
+            double airMult = StrategicHubSystem.theaterSupplyMultiplier(StrategicHubSystem.get(level).state(StrategicHubSystem.Hub.AIRPORT));
+            effReinforceInterval = Math.max(20, (int) Math.round(effReinforceInterval / airMult));
+        }
         if(WorldOutbreakSystem.active(level)&&level.getDifficulty()!=Difficulty.PEACEFUL
                 &&level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)
-                &&level.getGameTime()%MilitaryCampaignConfig.reinforcementInterval()==0){
+                &&level.getGameTime()%effReinforceInterval==0){
             FieldReinforcementSystem.reinforce(level,observers);
             com.codex.blacklight.infection.AirPopulation.patrol(level,observers);
         }

@@ -173,12 +173,23 @@ public final class MilitaryAttackUav extends Monster {
                 || super.isAlliedTo(other);
     }
 
+    @Override
+    public boolean canBeAffected(net.minecraft.world.effect.MobEffectInstance effect) {
+        if (effect != null && effect.getEffect().value() == com.codex.blacklight.registry.ModEffects.BLACKLIGHT_INFECTION.value()) {
+            return false;
+        }
+        return super.canBeAffected(effect);
+    }
+
     private boolean validHostile(LivingEntity target) {
         if (target == null || target == this || !target.isAlive() || target.isRemoved() || target.level() != level()) {
             return false;
         }
         if (isAlliedTo(target)) return false;
-        if (target instanceof Player p && (p.isCreative() || p.isSpectator())) return false;
+        if (target instanceof Player p && (p.isCreative() || p.isSpectator()
+                || com.codex.blacklight.disguise.DisguiseSystem.fooled(this, p))) {
+            return false;
+        }
         return BlacklightInfectionSystem.isInfected(target);
     }
 
@@ -186,6 +197,7 @@ public final class MilitaryAttackUav extends Monster {
         Vec3 eye = getEyePosition();
         Vec3 aim = target.getBoundingBox().getCenter();
         if (eye.distanceToSqr(aim) > RECON_NET_RADIUS * RECON_NET_RADIUS) return false;
+        if (!com.codex.blacklight.military.vehicle.VehicleDamageBridge.loaded(level, eye, aim)) return false;
         var hit = level.clip(new ClipContext(eye, aim, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
         return hit.getType() == HitResult.Type.MISS || hit.getLocation().distanceToSqr(aim) <= 4.0;
     }
@@ -208,7 +220,7 @@ public final class MilitaryAttackUav extends Monster {
         if (local != null) {
             ReconFireNet.publish(level, local, watch, getUUID(), targetPriority(local));
             long now = level.getGameTime();
-            if (now - lastSurveyTick >= 240L && CityTravel.isCity(level.dimension())) {
+            if ((lastSurveyTick == Long.MIN_VALUE || now - lastSurveyTick >= 240L) && CityTravel.isCity(level.dimension())) {
                 lastSurveyTick = now;
                 UrbanSurvey.reportRecon(level, home == null ? blockPosition() : BlockPos.containing(home),
                         local.blockPosition(), 1, watch);
@@ -283,7 +295,7 @@ public final class MilitaryAttackUav extends Monster {
     }
 
     private void tickLoiterMunition(ServerLevel level, LivingEntity target) {
-        if (target != null) {
+        if (target != null && ammo > 0) {
             phase = PHASE_DIVING;
             Vec3 aim = target.getBoundingBox().getCenter();
             Vec3 step = computeDiveStep(position(), aim, Mode.LOITER_MUNITION);
@@ -292,8 +304,9 @@ public final class MilitaryAttackUav extends Monster {
             faceMotion(step, pitch);
             moveSafely(level, step);
             level.sendParticles(ParticleTypes.FLAME, getX(), getY() + 0.1, getZ(), 2, 0.06, 0.06, 0.06, 0.01);
-            if (position().distanceToSqr(aim) <= 2.6 * 2.6 || horizontalCollision || verticalCollision) {
-                detonatePayload(level, aim, Mode.LOITER_MUNITION, target);
+            boolean directHit = position().distanceToSqr(aim) <= 2.6 * 2.6;
+            if (directHit || horizontalCollision || verticalCollision) {
+                detonatePayload(level, directHit ? aim : position(), Mode.LOITER_MUNITION, directHit ? target : null);
                 ammo = 0;
                 discard();
             }

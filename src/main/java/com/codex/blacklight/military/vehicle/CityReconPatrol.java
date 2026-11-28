@@ -21,10 +21,16 @@ final class CityReconPatrol {
                     &&fleet.target()!=null&&to.distToCenterSqr(fleet.target().x(),fleet.target().y(),fleet.target().z())<2;
             if(assigned&&now<=tag.getLong(UNTIL)&&fleet.status()!=VehicleFleet.Status.BLOCKED){
                 boolean humvee=lead.fieldEquipment()==FieldEquipment.RECON_HUMVEE;
-                if(humvee&&(now%40L)==0L){
+                if(humvee){
                     boolean watch=lead.faction()==MilitaryFaction.BLACKWATCH;
+                    net.minecraft.world.entity.Mob spotter=lead.occupant(VehicleDefinition.Job.DRIVER) instanceof net.minecraft.world.entity.Mob m?m:null;
                     level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,lead.getBoundingBox().inflate(40),
-                            t->t.isAlive()&&com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(t))
+                            t->t.isAlive()&&!t.isRemoved()&&com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(t)
+                                    &&(!(t instanceof net.minecraft.world.entity.player.Player p)||(!p.isCreative()&&!p.isSpectator()
+                                    &&(spotter!=null?!com.codex.blacklight.disguise.DisguiseSystem.fooled(spotter,p):!p.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).isDisguised())))
+                                    &&VehicleDamageBridge.loaded(level,lead.getEyePosition(),t.getBoundingBox().getCenter())
+                                    &&level.clip(new net.minecraft.world.level.ClipContext(lead.getEyePosition(),t.getBoundingBox().getCenter(),
+                                    net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,lead)).getType()==net.minecraft.world.phys.HitResult.Type.MISS)
                             .stream().min(Comparator.comparingDouble(lead::distanceToSqr))
                             .ifPresent(contact->com.codex.blacklight.military.ReconFireNet.publish(level,contact,watch,lead.getUUID(),84));
                 }

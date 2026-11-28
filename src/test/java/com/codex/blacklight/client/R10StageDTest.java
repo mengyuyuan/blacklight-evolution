@@ -47,8 +47,11 @@ final class R10StageDTest {
         }
         assertTrue(maxX - minX >= 240.0F, "3-sided tsunami front width must exceed 240m: " + (maxX - minX));
         assertTrue(maxY >= 71.0F, "Wall-foot climbing body pyramids must rise near parapet height: " + maxY);
-        assertTrue(MegaSiegeSimulation.bodyPyramidHeight(FortressBastionLayout.CX - 14, FortressBastionLayout.WALL_Z - 4.5,
+        assertTrue(MegaSiegeSimulation.bodyPyramidHeight(FortressBastionLayout.CX - 14, FortressBastionLayout.WALL_Z - 9.5,
                 FortressBastionLayout.CX, FortressBastionLayout.WALL_Z) > 71.5F);
+        assertEquals(64.0F, MegaSiegeSimulation.bodyPyramidHeight(FortressBastionLayout.CX - 14, FortressBastionLayout.WALL_Z - 4.5,
+                FortressBastionLayout.CX, FortressBastionLayout.WALL_Z), 0.01F,
+                "Body pyramid must pile against north exterior bastion face (z=1558.8) and never embed inside solid z=1559..1568 concrete");
         assertTrue(MegaSiegeSimulation.craterShockFactor(0, 1.0F) > 0.5F);
 
         // Strict < 48m inner melee entity exclusion
@@ -86,6 +89,11 @@ final class R10StageDTest {
                     }
                     if ("swarm_rts".equals(slug) || "joint_hq".equals(slug)) {
                         assertTrue(pages.get(0).getAsJsonObject().get("text").getAsString().contains("~ (`)"));
+                    }
+                    if ("strategic_hubs".equals(slug)) {
+                        String page2 = pages.get(1).getAsJsonObject().get("text").getAsString();
+                        assertTrue(page2.contains("zh_cn".equals(lang) ? "右上角" : "top-right bar"),
+                                "strategic_hubs page 2 must accurately reference top-right Atlas layer bar");
                     }
                 }
             }

@@ -53,7 +53,7 @@ final class RedZoneVehicleSpawns {
         var players=level.players().stream().filter(p->!p.isSpectator()&&p.isAlive()).toList();
         if(players.isEmpty())return;
         var player=players.get(level.random.nextInt(players.size()));
-        String chassis=switch(level.random.nextInt(6)){case 0,1->"truck";case 2->"apc";case 3->"tank";case 4->"air_defence";default->"howitzer";};
+        String chassis=switch(level.random.nextInt(7)){case 0,1->"truck";case 2->"apc";case 3->"tank";case 4->"air_defence";case 5->"humvee";default->"howitzer";};
         var faction=level.random.nextInt(3)==0?MilitaryFaction.MILITARY:MilitaryFaction.BLACKWATCH;
         for(int attempt=0;attempt<12;attempt++){
             double angle=level.random.nextDouble()*Math.PI*2,range=48+level.random.nextInt(33);

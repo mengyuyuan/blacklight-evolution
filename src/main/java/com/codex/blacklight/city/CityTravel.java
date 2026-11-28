@@ -41,26 +41,31 @@ public final class CityTravel {
                 .then(Commands.literal("stadium")
                     .executes(c->travel(c.getSource().getPlayerOrException(),CITY,CivicStadiumLayout.HUB_CENTER,"desk.blacklight.hub_stadium"))
                     .then(Commands.literal("breach").executes(c->{
-                        var l=c.getSource().getLevel();
-                        int added=StrategicHubSystem.get(l).triggerStadiumBreach(l,18);
+                        var city=c.getSource().getServer().getLevel(CITY);
+                        if(city==null||!CitySystem.futian(city)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
+                        int added=StrategicHubSystem.get(city).triggerStadiumBreach(city,18);
+                        TheaterSkylineSync.invalidate(city);
+                        TheaterSkylineSync.syncLevel(city);
                         c.getSource().sendSuccess(()->Component.literal("Stadium quarantine breach triggered: +"+added+" strategic horde reserve"),true);
                         return added;
                     })))
                 .then(Commands.literal("fortress")
                     .executes(c->travel(c.getSource().getPlayerOrException(),CITY,FortressBastionLayout.HUB_CENTER,"desk.blacklight.hub_fortress"))
                     .then(Commands.literal("siege").executes(c->{
-                        var l=c.getSource().getLevel();
-                        StrategicHubSystem.get(l).setForcedFortressSiege(true,96);
-                        TheaterSkylineSync.resetMetricsForTest();
-                        TheaterSkylineSync.syncLevel(l);
+                        var city=c.getSource().getServer().getLevel(CITY);
+                        if(city==null||!CitySystem.futian(city)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
+                        StrategicHubSystem.get(city).setForcedFortressSiege(true,96);
+                        TheaterSkylineSync.invalidate(city);
+                        TheaterSkylineSync.syncLevel(city);
                         c.getSource().sendSuccess(()->Component.literal("Fortress Mega-Siege ENGAGED (intensity=96)"),true);
                         return 1;
                     }))
                     .then(Commands.literal("reset").executes(c->{
-                        var l=c.getSource().getLevel();
-                        StrategicHubSystem.get(l).setForcedFortressSiege(false,0);
-                        TheaterSkylineSync.resetMetricsForTest();
-                        TheaterSkylineSync.syncLevel(l);
+                        var city=c.getSource().getServer().getLevel(CITY);
+                        if(city==null||!CitySystem.futian(city)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
+                        StrategicHubSystem.get(city).setForcedFortressSiege(false,0);
+                        TheaterSkylineSync.invalidate(city);
+                        TheaterSkylineSync.syncLevel(city);
                         c.getSource().sendSuccess(()->Component.literal("Fortress Mega-Siege STAND DOWN"),true);
                         return 1;
                     }))))

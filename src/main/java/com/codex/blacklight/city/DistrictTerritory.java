@@ -27,8 +27,19 @@ final class DistrictTerritory {
         long key=cell(p.box),now=level.getGameTime();
         var old=data.territories.get(key);var t=new DistrictTerritory(p.id);
         t.anchor=p.box;t.watch=p.watch;t.captureStrength=attackers;
-        t.changes=(old==null?0:old.changes)+1;t.occupied=true;t.nextAttempt=now+1200;
-        t.resistance=Math.clamp(1+attackers/1000,1,3);
+        t.changes=(old==null?0:old.changes)+1;t.occupied=true;
+        long retryDelay=1200L;
+        int resist=Math.clamp(1+attackers/1000,1,3);
+        if(CitySystem.futian(level)){
+            var dist=FutianDistricts.at(p.box);
+            if(dist!=null){
+                var roleBonus=DistrictRoleBonuses.forRole(dist.role());
+                retryDelay=Math.max(600L,Math.round(1200.0/Math.max(0.5,roleBonus.cordonDefense()*roleBonus.supplyRate())));
+                resist=Math.clamp((int)Math.round(resist*roleBonus.outbreakSurge()),1,4);
+            }
+        }
+        t.nextAttempt=now+retryDelay;
+        t.resistance=resist;
         data.territories.put(key,t);
         for(var same:DistrictOperations.sector(data,p.box)){
             same.retreat=1200;same.pendingSiegeDrain=0;var a=data.theaters.get(same.watch);

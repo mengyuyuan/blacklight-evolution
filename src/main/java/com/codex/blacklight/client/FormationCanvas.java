@@ -327,7 +327,7 @@ public final class FormationCanvas {
     public boolean skipsDivisionInBreadcrumbs() { return skipsDivision(); }
     ServiceStyle style() { if (post == null) return ServiceStyle.ARMY; if (post.watch()) return ServiceStyle.WATCH; return skipsDivision() ? ServiceStyle.MARINES : ServiceStyle.ARMY; }
     static String key(Enum<?> e) { return e.name().toLowerCase(Locale.ROOT); }
-    private static String model(FormationBook.Type type) {
+    static String model(FormationBook.Type type, boolean watch) {
         return switch (type) {
             case TANK -> "M1A2 Abrams";
             case APC -> "M2A3 Bradley";
@@ -339,7 +339,8 @@ public final class FormationCanvas {
             case GUN -> "M777 " + txt("hull_gun").getString();
             case HELI -> "AH-64 " + txt("hull_heli").getString();
             case RECON_UAV -> "RQ-7 " + txt("hull_recon_uav").getString();
-            case STRIKE_UAV -> "MQ-9 " + txt("hull_strike_uav").getString();
+            case STRIKE_UAV -> watch ? ("Switchblade " + txt("hull_loiter_uav").getString())
+                    : ("MQ-9 " + txt("hull_strike_uav").getString());
         };
     }
 
@@ -544,7 +545,7 @@ public final class FormationCanvas {
             g.drawString(f, badgeTxt, sx + 4, sy + 3, badge.textColor(), false);
 
             String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
-            clipped(g, f, serial + " " + model(hull.kind()), sx + 4, sy + ch - 11, cell - 8,
+            clipped(g, f, serial + " " + model(hull.kind(), post != null && post.watch()), sx + 4, sy + ch - 11, cell - 8,
                     sel ? style.accent : lost ? 0xffcfa4a0 : 0xffe9efe8);
             if (!lost && hull.max() > 0 && hull.hp() > 0) {
                 g.fill(sx + 1, sy + ch - 2, sx + cell - 1, sy + ch - 1, 0xff0d1715);
@@ -649,7 +650,7 @@ public final class FormationCanvas {
             CommandArt.vehicle(g, h.kind(), x + 2, y + 2, sw, color);
             int xx = x + sw + 5;
             clipped(g, font, "#" + String.format(Locale.ROOT, "%03d", h.serial() + 1), xx, y + 4, width - sw - 8, INK);
-            clipped(g, font, model(h.kind()), xx, y + 15, width - sw - 8, color);
+            clipped(g, font, model(h.kind(), post != null && post.watch()), xx, y + 15, width - sw - 8, color);
             String dmgKey = h.state() == FormationBook.Station.LOST ? "hull_status_lost"
                     : h.hp() < 0 || h.max() <= 0 ? "hull_status_unknown"
                     : h.hp() * 4 <= h.max() ? "hull_status_crit"

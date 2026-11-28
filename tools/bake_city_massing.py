@@ -299,10 +299,10 @@ def bake_futian(repo: pathlib.Path, out_path: pathlib.Path) -> int:
     for px in (1104, 1192):
         for pz in (976, 1048):
             stamp_box(px, pz, px + 8, pz + 8, 35, 215, True)  # 4 corner stadium floodlight pylons
-    # R10 South Fortress Bastion (x=112..224, z=1544..1656)
-    stamp_box(120, 1564, 216, 1576, 10, 128, False)  # 96m concrete curtain wall
-    stamp_box(146, 1606, 190, 1638, 16, 146, False)  # 2-story reinforced Command Bunker HQ + helipad
-    for sx in (120, 152, 176, 208):
+    # R10 South Fortress Bastion (x=104..216, z=1544..1656 — strictly inside x < 220)
+    stamp_box(112, 1564, 208, 1576, 10, 128, False)  # 96m concrete curtain wall
+    stamp_box(138, 1606, 182, 1638, 16, 146, False)  # 2-story reinforced Command Bunker HQ + helipad
+    for sx in (112, 144, 168, 200):
         stamp_box(sx, 1572, sx + 8, 1580, 24, 184, True)  # 4 towering 22m searchlight towers
 
     buf = bytearray(struct.pack(">IIiiIIII", MAGIC, VERSION, 0, 0, CELL, gw, gd, base_y))

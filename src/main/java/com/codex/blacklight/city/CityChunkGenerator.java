@@ -51,7 +51,7 @@ public final class CityChunkGenerator extends FlatLevelSource {
     }
     @Override public int getBaseHeight(int x,int z,Heightmap.Types type,LevelHeightAccessor h,RandomState random){
         if(futian){
-            var column=FutianLayout.column(seed,x,z);
+            var column=FutianLayout.cityColumn(seed,x,z);
             for(int y=Math.min(column.top,h.getMaxBuildHeight()-1);y>=h.getMinBuildHeight();y--)
                 if(type.isOpaque().test(column.state(y,civilian)))return y+1;
             return h.getMinBuildHeight();
@@ -61,7 +61,7 @@ public final class CityChunkGenerator extends FlatLevelSource {
     }
     @Override public NoiseColumn getBaseColumn(int x,int z,LevelHeightAccessor h,RandomState random){
         BlockState[] a=new BlockState[h.getHeight()];
-        var column=futian?FutianLayout.column(seed,x,z):null;
+        var column=futian?FutianLayout.cityColumn(seed,x,z):null;
         for(int i=0;i<a.length;i++)a[i]=column!=null?column.state(h.getMinBuildHeight()+i,civilian):state(seed,x,h.getMinBuildHeight()+i,z);
         return new NoiseColumn(h.getMinBuildHeight(),a);
     }
@@ -72,7 +72,7 @@ public final class CityChunkGenerator extends FlatLevelSource {
         var surface=chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
         var floor=chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-            var column=new FutianLayout.Column(seed,bx+x,bz+z,tile);
+            var column=new FutianLayout.Column(seed,bx+x,bz+z,tile,true);
             int top=column.top;
             for(int y=Math.max(0,chunk.getMinBuildHeight());y<=Math.min(top,chunk.getMaxBuildHeight()-1);y++){
                 var state=column.state(y,civilian);

@@ -122,24 +122,33 @@ public final class StrategicHubSystem extends SavedData {
         }
         int injected = computeBreachInjection(crisisStage, attackers);
         var data = MilitaryCampaignData.get(level);
-        boolean applied = false;
-        for (var horde : data.hordes.values()) {
-            int room = Math.max(0, StrategicHorde.CAPACITY - horde.living());
-            int add = Math.min(room, injected);
-            if (add > 0) {
-                horde.ready += add;
-                horde.brood.born(add);
-                applied = true;
+        int totalAdded = 0;
+        int hordeCount = data.hordes.size();
+        if (hordeCount > 0) {
+            int remaining = injected;
+            int idx = 0;
+            for (var horde : data.hordes.values()) {
+                int share = (idx == hordeCount - 1) ? remaining : Math.max(1, injected / hordeCount);
+                int room = Math.max(0, StrategicHorde.CAPACITY - horde.living());
+                int add = Math.min(room, Math.min(remaining, share));
+                if (add > 0) {
+                    horde.ready += add;
+                    horde.brood.born(add);
+                    totalAdded += add;
+                    remaining -= add;
+                }
+                idx++;
+                if (remaining <= 0) break;
             }
         }
-        if (applied) data.setDirty();
-        broadcast(level, Component.translatable("message.blacklight.hub_stadium_breach", injected));
+        if (totalAdded > 0) data.setDirty();
+        broadcast(level, Component.translatable("message.blacklight.hub_stadium_breach", totalAdded));
         setDirty();
-        return injected;
+        return totalAdded;
     }
 
     public static void tick(ServerLevel level) {
-        if (level == null || !CitySystem.futian(level) || level.players().isEmpty()) return;
+        if (level == null || !level.dimension().equals(CityTravel.CITY) || !CitySystem.futian(level) || level.players().isEmpty()) return;
         var hubData = get(level);
         long now = level.getGameTime();
 
@@ -164,11 +173,15 @@ public final class StrategicHubSystem extends SavedData {
             ControlState prev = hubData.state(Hub.STADIUM);
             ControlState next = evaluateControl(counts[0], counts[1], prev);
             if (counts[1] >= 4 && counts[1] > counts[0]) {
-                hubData.stadiumBreachTicks = Math.min(BREACH_TICKS_REQUIRED + 40, hubData.stadiumBreachTicks + 40);
+                int nextTicks = Math.min(BREACH_TICKS_REQUIRED + 40, hubData.stadiumBreachTicks + 40);
+                if (nextTicks != hubData.stadiumBreachTicks) {
+                    hubData.stadiumBreachTicks = nextTicks;
+                    hubData.setDirty();
+                }
                 if (hubData.stadiumBreachTicks >= BREACH_TICKS_REQUIRED
                         && (hubData.lastStadiumBreachTick == Long.MIN_VALUE || now - hubData.lastStadiumBreachTick >= BREACH_COOLDOWN_TICKS)) {
                     hubData.triggerStadiumBreach(level, counts[1]);
-                } else {
+                } else if (prev != ControlState.INFECTED) {
                     hubData.setControl(Hub.STADIUM, ControlState.CONTESTED);
                 }
             } else {
@@ -185,13 +198,16 @@ public final class StrategicHubSystem extends SavedData {
             }
         }
 
-        // 3) South Fortress Bastion Mega-Siege monitoring
+        // 3) South Fortress Bastion Mega-Siege monitoring (scans BOTH kill-zone and fortress courtyard/walls/HQ)
         if (hubData.forcedFortressSiege) {
             hubData.fortressSiegeIntensity = Math.max(85, hubData.fortressSiegeIntensity);
         } else {
             int liveSiege = 0;
             if (level.isPositionEntityTicking(FortressBastionLayout.HUB_CENTER)) {
-                int[] counts = countPresence(level, FortressBastionLayout.KILL_ZONE_CENTER, 128.0);
+                AABB fortressAndKillZone = new AABB(
+                        FortressBastionLayout.WEST - 64.0, 56.0, 1320.0,
+                        FortressBastionLayout.EAST + 64.0, 108.0, FortressBastionLayout.SOUTH + 16.0);
+                int[] counts = countPresenceInBox(level, fortressAndKillZone);
                 liveSiege = counts[1] >= 4 ? Math.clamp(35 + counts[1] * 4, 40, 100) : 0;
                 ControlState prev = hubData.state(Hub.FORTRESS);
                 ControlState next = evaluateControl(counts[0], counts[1], prev);
@@ -220,7 +236,10 @@ public final class StrategicHubSystem extends SavedData {
     }
 
     private static int[] countPresence(ServerLevel level, BlockPos center, double radius) {
-        AABB box = new AABB(center).inflate(radius, 32.0, radius);
+        return countPresenceInBox(level, new AABB(center).inflate(radius, 32.0, radius));
+    }
+
+    private static int[] countPresenceInBox(ServerLevel level, AABB box) {
         int military = 0;
         int infected = 0;
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
