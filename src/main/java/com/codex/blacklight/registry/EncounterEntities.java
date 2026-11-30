@@ -20,7 +20,7 @@ public final class EncounterEntities {
         if(kind==EncounterKind.BRAWLER)continue; // Legacy ID below resolves to the original hunter.
         var type=ENTITIES.register(kind.id,()->EntityType.Builder.<EncounterMob>of((t,l)->new EncounterMob(t,l,kind),MobCategory.MONSTER).sized(kind.width,kind.height).clientTrackingRange(16).updateInterval(1).build(kind.id));
         CREATURES.put(kind,type);
-        var egg=ITEMS.register(kind.id+"_spawn_egg",()->kind.enabled()?new net.neoforged.neoforge.common.DeferredSpawnEggItem(type,kind.military?0x293638:0x381e22,kind.boss?0xd52922:0x9c7161,new Item.Properties()):new Item(new Item.Properties()));
+        var egg=ITEMS.register(kind.id+"_spawn_egg",()->kind.enabled()?new net.neoforged.neoforge.common.DeferredSpawnEggItem(type,0xFFFFFF,0xFFFFFF,new Item.Properties()):new Item(new Item.Properties()));
         if(kind.enabled())EGGS.add(egg);
     }}
     /** Keep saved entities, spawners and command IDs readable; the instance uses the canonical type. */
@@ -40,17 +40,17 @@ public final class EncounterEntities {
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.combat.PlayerGazeField>> PLAYER_GAZE_FIELD=ENTITIES.register("player_gaze_field",()->EntityType.Builder.<com.codex.blacklight.combat.PlayerGazeField>of(com.codex.blacklight.combat.PlayerGazeField::new,MobCategory.MISC).sized(.3F,.3F).clientTrackingRange(12).updateInterval(1).noSave().noSummon().build("player_gaze_field"));
     public static final DeferredHolder<EntityType<?>,EntityType<GoddessCommandProjectile>> GODDESS_COMMAND_PROJECTILE=ENTITIES.register("goddess_command_projectile",()->EntityType.Builder.<GoddessCommandProjectile>of(GoddessCommandProjectile::new,MobCategory.MISC).sized(1.0F,1.0F).clientTrackingRange(12).updateInterval(1).build("goddess_command_projectile"));
     public static final DeferredHolder<EntityType<?>,EntityType<GreeneSegmentCorpse>> GREENE_SEGMENT_CORPSE=ENTITIES.register("greene_segment_corpse",()->EntityType.Builder.<GreeneSegmentCorpse>of(GreeneSegmentCorpse::new,MobCategory.MISC).sized(.1F,.1F).clientTrackingRange(16).updateInterval(1).build("greene_segment_corpse"));
-    public static final DeferredHolder<Item,Item> UAV_EGG=ITEMS.register("recon_uav_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(UAV,0x293638,0xd73333,new Item.Properties()));
-    public static final DeferredHolder<Item,Item> COMMON_EGG=legacyEgg("common_infected",ModEntities.COMMON_INFECTED,0x655951,0x792323);
-    public static final DeferredHolder<Item,Item> HOST_EGG=legacyEgg("infected_host",ModEntities.INFECTED_HOST,0x4d5243,0x9c3025);
-    public static final DeferredHolder<Item,Item> STALKER_EGG=legacyEgg("blacklight_stalker",ModEntities.BLACKLIGHT_STALKER,0x382522,0xad3d2a);
-    public static final DeferredHolder<Item,Item> SPITTER_EGG=legacyEgg("blacklight_spitter",ModEntities.BLACKLIGHT_SPITTER,0x4d4732,0xa4ad59);
-    public static final DeferredHolder<Item,Item> BRUTE_EGG=legacyEgg("blacklight_brute",ModEntities.BLACKLIGHT_BRUTE,0x382c2a,0x994438);
-    public static final DeferredHolder<Item,Item> HIVE_EGG=legacyEgg("blacklight_hive",ModEntities.BLACKLIGHT_HIVE,0x351718,0x991e23);
-    public static final DeferredHolder<Item,Item> GREENE_SPIDER_EGG=ITEMS.register("greene_spider_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(false,0x2b161b,0xb82028,new Item.Properties()));
-    public static final DeferredHolder<Item,Item> GREENE_GODDESS_EGG=ITEMS.register("greene_goddess_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(true,0x4a1219,0xf0483e,new Item.Properties()));
+    public static final DeferredHolder<Item,Item> UAV_EGG=ITEMS.register("recon_uav_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(UAV,0xFFFFFF,0xFFFFFF,new Item.Properties()));
+    public static final DeferredHolder<Item,Item> COMMON_EGG=legacyEgg("common_infected",ModEntities.COMMON_INFECTED,0xFFFFFF,0xFFFFFF);
+    public static final DeferredHolder<Item,Item> HOST_EGG=legacyEgg("infected_host",ModEntities.INFECTED_HOST,0xFFFFFF,0xFFFFFF);
+    public static final DeferredHolder<Item,Item> STALKER_EGG=legacyEgg("blacklight_stalker",ModEntities.BLACKLIGHT_STALKER,0xFFFFFF,0xFFFFFF);
+    public static final DeferredHolder<Item,Item> SPITTER_EGG=legacyEgg("blacklight_spitter",ModEntities.BLACKLIGHT_SPITTER,0xFFFFFF,0xFFFFFF);
+    public static final DeferredHolder<Item,Item> BRUTE_EGG=legacyEgg("blacklight_brute",ModEntities.BLACKLIGHT_BRUTE,0xFFFFFF,0xFFFFFF);
+    public static final DeferredHolder<Item,Item> HIVE_EGG=legacyEgg("blacklight_hive",ModEntities.BLACKLIGHT_HIVE,0xFFFFFF,0xFFFFFF);
+    public static final DeferredHolder<Item,Item> GREENE_SPIDER_EGG=ITEMS.register("greene_spider_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(false,0xFFFFFF,0xFFFFFF,new Item.Properties()));
+    public static final DeferredHolder<Item,Item> GREENE_GODDESS_EGG=ITEMS.register("greene_goddess_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(true,0xFFFFFF,0xFFFFFF,new Item.Properties()));
     private static DeferredHolder<Item,Item> legacyEgg(String id,java.util.function.Supplier<? extends EntityType<? extends Mob>> type,int shell,int spots){
-        return ITEMS.register(id+"_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(type,shell,spots,new Item.Properties()));
+        return ITEMS.register(id+"_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(type,0xFFFFFF,0xFFFFFF,new Item.Properties()));
     }
     /** Enumerate after registration so old, new and future Blacklight spawn eggs share one tab. */
     public static List<Item> allSpawnEggs(){

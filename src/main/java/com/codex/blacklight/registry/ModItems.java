@@ -57,14 +57,14 @@ public final class ModItems {
 
     public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> HUNTER_SPAWN_EGG = ITEMS.registerItem(
             "blacklight_hunter_spawn_egg", props -> new net.neoforged.neoforge.common.DeferredSpawnEggItem(
-                    ModEntities.BLACKLIGHT_HUNTER, 0x242626, 0x9d302b, props), new Item.Properties());
+                    ModEntities.BLACKLIGHT_HUNTER, 0xFFFFFF, 0xFFFFFF, props), new Item.Properties());
 
     public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> SUPREME_HUNTER_SPAWN_EGG = ITEMS.registerItem(
             "supreme_hunter_spawn_egg", props -> new net.neoforged.neoforge.common.DeferredSpawnEggItem(
-                    ModEntities.SUPREME_HUNTER, 0x14100f, 0xc4241c, props), new Item.Properties());
+                    ModEntities.SUPREME_HUNTER, 0xFFFFFF, 0xFFFFFF, props), new Item.Properties());
 
     public static final DeferredItem<com.codex.blacklight.item.HiveTissueItem> LIVING_HIVE_TISSUE = ITEMS.registerItem("living_hive_tissue",com.codex.blacklight.item.HiveTissueItem::new,new Item.Properties().stacksTo(16).rarity(Rarity.RARE));
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> HYDRA_SPAWN_EGG = ITEMS.registerItem("blacklight_hydra_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKLIGHT_HYDRA,0x361b22,0xcba886,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> HYDRA_SPAWN_EGG = ITEMS.registerItem("blacklight_hydra_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKLIGHT_HYDRA,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
     public static final DeferredItem<BlockItem> TISSUE_ATTACHMENT = ITEMS.registerSimpleBlockItem(ModBlocks.TISSUE_ATTACHMENT);
     public static final DeferredItem<BlockItem> BUILDING_CORE = ITEMS.registerSimpleBlockItem(ModBlocks.BUILDING_CORE);
     public static final DeferredItem<BlockItem> HIVE_FLESH = ITEMS.registerSimpleBlockItem(ModBlocks.HIVE_FLESH);
@@ -82,19 +82,19 @@ public final class ModItems {
     public static final DeferredItem<BlockItem> WEAVE_BED = ITEMS.registerSimpleBlockItem(ModBlocks.WEAVE_BED);
     public static final DeferredItem<BlockItem> NUTRIENT_NODE = ITEMS.registerSimpleBlockItem(ModBlocks.NUTRIENT_NODE);
 
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_SOLDIER_SPAWN_EGG=ITEMS.registerItem("blackwatch_soldier_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_SOLDIER,0x20262a,0x8a2222,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_HEAVY_SPAWN_EGG=ITEMS.registerItem("blackwatch_heavy_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_HEAVY,0x20262a,0xb0a285,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_SOLDIER_SPAWN_EGG=ITEMS.registerItem("blackwatch_soldier_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_SOLDIER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_HEAVY_SPAWN_EGG=ITEMS.registerItem("blackwatch_heavy_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_HEAVY,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
     public static final DeferredItem<Item> MILITARY_CIRCUIT=ITEMS.registerItem("military_circuit",Item::new,new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_SOLDIER_SPAWN_EGG=ITEMS.registerItem("military_soldier_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_SOLDIER,0x4c5942,0x9a966c,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_HEAVY_SPAWN_EGG=ITEMS.registerItem("military_heavy_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_HEAVY,0x4c5942,0x333f36,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_SOLDIER_SPAWN_EGG=ITEMS.registerItem("military_soldier_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_SOLDIER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_HEAVY_SPAWN_EGG=ITEMS.registerItem("military_heavy_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_HEAVY,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
     public static final DeferredItem<com.codex.blacklight.item.FieldScannerItem> FIELD_SCANNER=ITEMS.registerItem("field_scanner",com.codex.blacklight.item.FieldScannerItem::new,new Item.Properties().stacksTo(1));
 
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_TEAM_LEADER_SPAWN_EGG=ITEMS.registerItem("military_team_leader_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_TEAM_LEADER,0x4c5942,0xb59a5e,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_OFFICER_SPAWN_EGG=ITEMS.registerItem("military_officer_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_OFFICER,0x4c5942,0xd3bd80,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_COMMANDER_SPAWN_EGG=ITEMS.registerItem("military_commander_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_COMMANDER,0x4c5942,0xe7d6a0,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_TEAM_LEADER_SPAWN_EGG=ITEMS.registerItem("blackwatch_team_leader_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_TEAM_LEADER,0x20262a,0xb59a5e,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_OFFICER_SPAWN_EGG=ITEMS.registerItem("blackwatch_officer_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_OFFICER,0x20262a,0xd3bd80,p),new Item.Properties());
-    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_COMMANDER_SPAWN_EGG=ITEMS.registerItem("blackwatch_commander_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_COMMANDER,0x20262a,0xe7d6a0,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_TEAM_LEADER_SPAWN_EGG=ITEMS.registerItem("military_team_leader_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_TEAM_LEADER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_OFFICER_SPAWN_EGG=ITEMS.registerItem("military_officer_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_OFFICER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> MILITARY_COMMANDER_SPAWN_EGG=ITEMS.registerItem("military_commander_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.MILITARY_COMMANDER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_TEAM_LEADER_SPAWN_EGG=ITEMS.registerItem("blackwatch_team_leader_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_TEAM_LEADER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_OFFICER_SPAWN_EGG=ITEMS.registerItem("blackwatch_officer_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_OFFICER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> BLACKWATCH_COMMANDER_SPAWN_EGG=ITEMS.registerItem("blackwatch_commander_spawn_egg",p->new net.neoforged.neoforge.common.DeferredSpawnEggItem(ModEntities.BLACKWATCH_COMMANDER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
 
     public static final DeferredItem<com.codex.blacklight.item.ParasiteSyringeItem> SUPREME_PARASITE_SYRINGE = ITEMS.registerItem("supreme_parasite_syringe",com.codex.blacklight.item.ParasiteSyringeItem::new,new Item.Properties().stacksTo(4).rarity(Rarity.EPIC));
     // Legacy registry IDs remain loadable; new crafting and creative access live in the independent mod.
