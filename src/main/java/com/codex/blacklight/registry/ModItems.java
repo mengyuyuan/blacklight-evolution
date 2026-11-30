@@ -54,13 +54,13 @@ public final class ModItems {
     public static final RegistryObject<BlacklightSampleItem> BLACKLIGHT_SAMPLE = ITEMS.register("blacklight_sample", () -> new BlacklightSampleItem(new Item.Properties().stacksTo(4).rarity(Rarity.EPIC).fireResistant()));
 
     public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> HUNTER_SPAWN_EGG = ITEMS.register("blacklight_hunter_spawn_egg", () -> new net.minecraftforge.common.ForgeSpawnEggItem(
-                    ModEntities.BLACKLIGHT_HUNTER, 0x242626, 0x9d302b, new Item.Properties()));
+                    ModEntities.BLACKLIGHT_HUNTER, 0xFFFFFF, 0xFFFFFF, new Item.Properties()));
 
     public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> SUPREME_HUNTER_SPAWN_EGG = ITEMS.register("supreme_hunter_spawn_egg", () -> new net.minecraftforge.common.ForgeSpawnEggItem(
-                    ModEntities.SUPREME_HUNTER, 0x14100f, 0xc4241c, new Item.Properties()));
+                    ModEntities.SUPREME_HUNTER, 0xFFFFFF, 0xFFFFFF, new Item.Properties()));
 
     public static final RegistryObject<com.codex.blacklight.item.HiveTissueItem> LIVING_HIVE_TISSUE=ITEMS.register("living_hive_tissue",()->new com.codex.blacklight.item.HiveTissueItem(new Item.Properties().stacksTo(16).rarity(Rarity.RARE)));
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> HYDRA_SPAWN_EGG=ITEMS.register("blacklight_hydra_spawn_egg",()->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKLIGHT_HYDRA,0x361b22,0xcba886,new Item.Properties()));
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> HYDRA_SPAWN_EGG=ITEMS.register("blacklight_hydra_spawn_egg",()->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKLIGHT_HYDRA,0xFFFFFF,0xFFFFFF,new Item.Properties()));
     public static final RegistryObject<BlockItem> TISSUE_ATTACHMENT=ITEMS.register("tissue_attachment",()->new BlockItem(ModBlocks.TISSUE_ATTACHMENT.get(),new Item.Properties()));
     public static final RegistryObject<BlockItem> BUILDING_CORE=ITEMS.register("building_infection_core",()->new BlockItem(ModBlocks.BUILDING_CORE.get(),new Item.Properties()));
     public static final RegistryObject<BlockItem> HIVE_FLESH = ITEMS.register("hive_flesh", () -> new BlockItem(ModBlocks.HIVE_FLESH.get(), new Item.Properties()));
@@ -78,19 +78,19 @@ public final class ModItems {
     public static final RegistryObject<BlockItem> WEAVE_BED = ITEMS.register("weave_bed",()->new BlockItem(ModBlocks.WEAVE_BED.get(),new Item.Properties()));
     public static final RegistryObject<BlockItem> NUTRIENT_NODE = ITEMS.register("nutrient_node", () -> new BlockItem(ModBlocks.NUTRIENT_NODE.get(), new Item.Properties()));
 
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_SOLDIER_SPAWN_EGG=registerItem("blackwatch_soldier_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_SOLDIER,0x20262a,0x8a2222,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_HEAVY_SPAWN_EGG=registerItem("blackwatch_heavy_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_HEAVY,0x20262a,0xb0a285,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_SOLDIER_SPAWN_EGG=registerItem("blackwatch_soldier_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_SOLDIER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_HEAVY_SPAWN_EGG=registerItem("blackwatch_heavy_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_HEAVY,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
     public static final RegistryObject<Item> MILITARY_CIRCUIT=registerItem("military_circuit",Item::new,new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_SOLDIER_SPAWN_EGG=registerItem("military_soldier_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_SOLDIER,0x4c5942,0x9a966c,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_HEAVY_SPAWN_EGG=registerItem("military_heavy_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_HEAVY,0x4c5942,0x333f36,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_SOLDIER_SPAWN_EGG=registerItem("military_soldier_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_SOLDIER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_HEAVY_SPAWN_EGG=registerItem("military_heavy_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_HEAVY,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
     public static final RegistryObject<com.codex.blacklight.item.FieldScannerItem> FIELD_SCANNER=registerItem("field_scanner",com.codex.blacklight.item.FieldScannerItem::new,new Item.Properties().stacksTo(1));
 
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_TEAM_LEADER_SPAWN_EGG=registerItem("military_team_leader_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_TEAM_LEADER,0x4c5942,0xb59a5e,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_OFFICER_SPAWN_EGG=registerItem("military_officer_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_OFFICER,0x4c5942,0xd3bd80,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_COMMANDER_SPAWN_EGG=registerItem("military_commander_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_COMMANDER,0x4c5942,0xe7d6a0,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_TEAM_LEADER_SPAWN_EGG=registerItem("blackwatch_team_leader_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_TEAM_LEADER,0x20262a,0xb59a5e,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_OFFICER_SPAWN_EGG=registerItem("blackwatch_officer_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_OFFICER,0x20262a,0xd3bd80,p),new Item.Properties());
-    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_COMMANDER_SPAWN_EGG=registerItem("blackwatch_commander_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_COMMANDER,0x20262a,0xe7d6a0,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_TEAM_LEADER_SPAWN_EGG=registerItem("military_team_leader_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_TEAM_LEADER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_OFFICER_SPAWN_EGG=registerItem("military_officer_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_OFFICER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> MILITARY_COMMANDER_SPAWN_EGG=registerItem("military_commander_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.MILITARY_COMMANDER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_TEAM_LEADER_SPAWN_EGG=registerItem("blackwatch_team_leader_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_TEAM_LEADER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_OFFICER_SPAWN_EGG=registerItem("blackwatch_officer_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_OFFICER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
+    public static final RegistryObject<net.minecraftforge.common.ForgeSpawnEggItem> BLACKWATCH_COMMANDER_SPAWN_EGG=registerItem("blackwatch_commander_spawn_egg",p->new net.minecraftforge.common.ForgeSpawnEggItem(ModEntities.BLACKWATCH_COMMANDER,0xFFFFFF,0xFFFFFF,p),new Item.Properties());
 
     public static final RegistryObject<com.codex.blacklight.item.ParasiteSyringeItem> SUPREME_PARASITE_SYRINGE = ITEMS.register("supreme_parasite_syringe",()->new com.codex.blacklight.item.ParasiteSyringeItem(new Item.Properties().stacksTo(4).rarity(Rarity.EPIC)));
     // Legacy registry IDs remain loadable; new crafting and creative access live in the independent mod.
