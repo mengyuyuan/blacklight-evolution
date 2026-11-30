@@ -777,7 +777,7 @@ public final class PrototypeMovementSystem {
                 }
                 target.push(push.x * 0.85D, 0.42D, push.z * 0.85D);
                 com.codex.blacklight.combat.WeaponImpact.contact(player, target, com.codex.blacklight.combat.ImpactTier.HEAVY,
-                        hit.size() == 1, com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY);
+                        hit.size() == 1, com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY, PowerForm.CLAWS);
             }
         }
     }

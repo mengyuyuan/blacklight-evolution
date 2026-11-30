@@ -24,7 +24,10 @@ public final class DisguiseControls {
     private static int heldTicks;
     private static boolean jumpHeld;
     private DisguiseControls(){}
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e){e.register(SWITCH);e.register(ABILITY);}
+    @EventBusSubscriber(modid="blacklight", bus=EventBusSubscriber.Bus.MOD, value=Dist.CLIENT)
+    public static final class ModEvents {
+        @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e){e.register(SWITCH);e.register(ABILITY);}
+    }
     @SubscribeEvent public static void key(InputEvent.Key e){
         if(SWITCH.matches(e.getKey(),e.getScanCode())&&(e.getAction()==GLFW.GLFW_PRESS||e.getAction()==GLFW.GLFW_RELEASE))
             press(e.getAction()==GLFW.GLFW_PRESS);

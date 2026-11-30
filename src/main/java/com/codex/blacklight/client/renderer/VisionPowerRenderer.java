@@ -34,13 +34,19 @@ public final class VisionPowerRenderer {
                 : UtilityPowerSystem.active(p, PowerForm.THERMAL_VISION) ? 1 : 0;
     }
     private static void closeEffect() {
+        boolean destroyed = effect != null || depthCopy != null;
         if (effect != null) { effect.close(); effect = null; }
         if (depthCopy != null) { depthCopy.destroyBuffers(); depthCopy = null; }
         effectMode = 0;
+        width = height = -1;
+        if (destroyed) Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
     }
-    @SubscribeEvent public static void reload(RegisterClientReloadListenersEvent e) {
-        e.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager ->
-                Minecraft.getInstance().execute(() -> { closeEffect(); failed = false; }));
+    @EventBusSubscriber(modid="blacklight", bus=EventBusSubscriber.Bus.MOD, value=Dist.CLIENT)
+    public static final class ReloadEvents {
+        @SubscribeEvent public static void reload(RegisterClientReloadListenersEvent e) {
+            e.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager ->
+                    Minecraft.getInstance().execute(() -> { closeEffect(); failed = false; }));
+        }
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post e) {
         var current = Minecraft.getInstance().level;
@@ -58,33 +64,46 @@ public final class VisionPowerRenderer {
         if (strength == 0 && !entering) { closeEffect(); displayedMode = wanted; }
         return displayedMode;
     }
-    private static void colourWorld(Minecraft mc, int mode, float partial) {
+    private static void colourWorld(Minecraft mc, int mode, float partial, float passStrength) {
         if (failed) return;
+        var main = mc.getMainRenderTarget();
+        if (org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING) != main.frameBufferId) return;
         boolean savedDepth = false;
+        boolean wasBlend = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean wasDepth = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
         try {
             if (effect == null || effectMode != mode) {
                 closeEffect();
-                effect = new PostChain(mc.getTextureManager(), mc.getResourceManager(), mc.getMainRenderTarget(),
+                effect = new PostChain(mc.getTextureManager(), mc.getResourceManager(), main,
                         ResourceLocation.fromNamespaceAndPath("blacklight", "shaders/post/" + (mode == 1 ? "thermal" : "infected") + ".json"));
                 effectMode = mode;
                 width = height = -1;
             }
-            if (width != mc.getMainRenderTarget().width || height != mc.getMainRenderTarget().height) {
-                width = mc.getMainRenderTarget().width; height = mc.getMainRenderTarget().height;
+            if (width != main.width || height != main.height || depthCopy == null || depthCopy.isStencilEnabled() != main.isStencilEnabled()) {
+                width = main.width; height = main.height;
                 effect.resize(width, height);
                 if (depthCopy != null) depthCopy.destroyBuffers();
                 depthCopy = new com.mojang.blaze3d.pipeline.TextureTarget(width, height, true, Minecraft.ON_OSX);
+                if (main.isStencilEnabled()) depthCopy.enableStencil();
             }
-            depthCopy.copyDepthFrom(mc.getMainRenderTarget());
+            depthCopy.copyDepthFrom(main);
             savedDepth = true;
-            effect.setUniform("Strength", strength * strength * (3 - 2 * strength));
+            effect.setUniform("Strength", passStrength * passStrength * (3 - 2 * passStrength));
+            com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+            com.mojang.blaze3d.systems.RenderSystem.resetTextureMatrix();
             effect.process(partial);
-            mc.getMainRenderTarget().copyDepthFrom(depthCopy);
+            main.copyDepthFrom(depthCopy);
         } catch (Exception ex) {
-            if (savedDepth && depthCopy != null) mc.getMainRenderTarget().copyDepthFrom(depthCopy);
-            closeEffect(); failed = true;
+            if (savedDepth && depthCopy != null) main.copyDepthFrom(depthCopy);
+            failed = true;
             BlacklightNeoMod.LOGGER.error("Sensory colour pass unavailable; reload resources to retry", ex);
-        } finally { mc.getMainRenderTarget().bindWrite(false); }
+        } finally {
+            if (wasDepth) com.mojang.blaze3d.systems.RenderSystem.enableDepthTest(); else com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+            if (wasBlend) com.mojang.blaze3d.systems.RenderSystem.enableBlend(); else com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            if (failed) closeEffect();
+            else main.bindWrite(false);
+        }
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e) {
         if (e.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || drawing) return;
@@ -93,10 +112,11 @@ public final class VisionPowerRenderer {
         float partial = e.getPartialTick().getGameTimeDeltaPartialTick(false);
         int mode = transition(mc, partial);
         if (mode == 0 || strength <= 0) return;
+        final float passStrength = strength;
         var savedProjection = new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
         var savedSorting = com.mojang.blaze3d.systems.RenderSystem.getVertexSorting();
         mc.renderBuffers().bufferSource().endBatch();
-        colourWorld(mc, mode, partial);
+        com.codex.blacklight.client.ShaderPackCompat.afterLevel(() -> colourWorld(mc, mode, partial, passStrength));
         double radius = mode == 2 ? 32 : 24;
         var targets = mc.level.getEntitiesOfClass(LivingEntity.class, mc.player.getBoundingBox().inflate(radius),
                 v -> v != mc.player && v.isAlive() && !v.isSpectator() && !v.isInvisibleTo(mc.player)

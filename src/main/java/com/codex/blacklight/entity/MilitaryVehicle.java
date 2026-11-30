@@ -81,7 +81,7 @@ public final class MilitaryVehicle extends Entity {
         setNoGravity(true);
         setPos(getX(), getY(), getZ());
         collisionParts=new VehicleHullPart[]{new VehicleHullPart(this)};
-        collisionParts[0].setId(getId()+1);updateHullPart();
+        setId(ENTITY_COUNTER.getAndAdd(collisionParts.length+1)+1);updateHullPart();
         syncVehicleState();
     }
     public String chassisId() { return definition.id(); }
@@ -297,11 +297,15 @@ public final class MilitaryVehicle extends Entity {
         if (hand != InteractionHand.MAIN_HAND || destroyed || player.distanceToSqr(this) > 36) return InteractionResult.PASS;
         if (player.getItemInHand(hand).getItem() instanceof com.codex.blacklight.firearms.FirearmItem) return InteractionResult.PASS;
         if (level().isClientSide) return InteractionResult.SUCCESS;
+        if (!level().mayInteract(player, blockPosition())) return InteractionResult.FAIL;
         if (hand==InteractionHand.MAIN_HAND && player instanceof ServerPlayer operator && com.codex.blacklight.world.FutianDispatch.intercept(this,operator)) return InteractionResult.CONSUME;
         var supply=com.codex.blacklight.military.vehicle.VehicleRegistry.supply(player,this,hand);
         if(supply!=InteractionResult.PASS)return supply;
         if(player instanceof ServerPlayer server && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
         if (player.getVehicle() == this) return player instanceof ServerPlayer server && requestNextSeat(server) ? InteractionResult.CONSUME : InteractionResult.PASS;
+        if (getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance)) return InteractionResult.FAIL;
+        if (playerOwner != null && !playerOwner.equals(player.getUUID())
+                && getPassengers().stream().noneMatch(e -> playerOwner.equals(e.getUUID()))) return InteractionResult.FAIL;
         return player.startRiding(this) ? InteractionResult.CONSUME : InteractionResult.PASS;
     }
     /** Trusted server movement primitive used by actual AI and terrain QA; never accepts a client position. */

@@ -773,7 +773,7 @@ public final class BlacklightInfectedHost extends Monster {
             // The client initially registered reserved IDs before HOST was received.
             // Drop unused parts once species is known; ordinary hordes do not need 20
             // extra entries in NeoForge's global multipart collision queries.
-            if(level().isClientSide&&level().getEntity(getId())==this)
+            if(level().getEntity(getId())==this)
                 level().getPartEntities().removeIf(p->p instanceof InfectedHostPart part&&part.getParent()==this&&!part.active());
             if(!level().isClientSide&&bossBar!=null)updateBossBar(true);
         }

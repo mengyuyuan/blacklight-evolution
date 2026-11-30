@@ -74,83 +74,86 @@ public final class ClientClawEvents {
     private ClientClawEvents() {
     }
 
-    @SubscribeEvent
-    public static void registerKeys(RegisterKeyMappingsEvent event) {
-        event.register(GRAB);
-        event.register(GazeInput.KEY);
-        event.register(ContextActionInput.KEY);
-        event.register(CYCLE_FORM);
-        event.register(TOGGLE_CLAWS);
-        event.register(PROTOTYPE_MODE);
-        event.register(TARGET_LOCK);
-        event.register(TARGET_INFO);
-        event.register(UPGRADE_PANEL);
-    }
+    @EventBusSubscriber(modid = BlacklightNeoMod.MOD_ID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+    public static final class ModEvents {
+        @SubscribeEvent
+        public static void registerKeys(RegisterKeyMappingsEvent event) {
+            event.register(GRAB);
+            event.register(GazeInput.KEY);
+            event.register(ContextActionInput.KEY);
+            event.register(CYCLE_FORM);
+            event.register(TOGGLE_CLAWS);
+            event.register(PROTOTYPE_MODE);
+            event.register(TARGET_LOCK);
+            event.register(TARGET_INFO);
+            event.register(UPGRADE_PANEL);
+        }
 
-    @SubscribeEvent
-    public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_HELICOPTER.get(),com.codex.blacklight.client.renderer.HelicopterRenderer::new);
-        com.codex.blacklight.registry.EncounterEntities.CREATURES.forEach((kind,type)-> {
-            if(kind==com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE)
-                event.registerEntityRenderer(type.get(),com.codex.blacklight.client.renderer.GreeneEncounterRenderer::new);
-            else event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<>(context,com.codex.blacklight.entity.EncounterMob::asset));
-        });
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.UAV.get(),com.codex.blacklight.client.renderer.UavRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.PROJECTILE.get(),context->new net.minecraft.client.renderer.entity.ThrownItemRenderer<>(context));
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_PROJECTILE.get(),com.codex.blacklight.client.renderer.GreeneProjectileRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GODDESS_COMMAND_PROJECTILE.get(),com.codex.blacklight.client.renderer.GoddessCommandRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_SPIDER.get(), com.codex.blacklight.client.renderer.GreeneSpiderRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_GODDESS.get(), com.codex.blacklight.client.renderer.GreeneGoddessRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_HOST.get(),com.codex.blacklight.client.renderer.GreeneHostRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_SEGMENT_CORPSE.get(),com.codex.blacklight.client.renderer.GreeneSegmentCorpseRenderer::new);
-        event.registerEntityRenderer(ModEntities.VEHICLE_ORDNANCE.get(),com.codex.blacklight.client.renderer.OrdnanceRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.PLAYER_GAZE_FIELD.get(),net.minecraft.client.renderer.entity.NoopRenderer::new);
-        event.registerEntityRenderer(ModEntities.HELLFIRE_BLAST.get(),net.minecraft.client.renderer.entity.NoopRenderer::new);
-        event.registerEntityRenderer(ModEntities.MILITARY_TRUCK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"truck"));
-        event.registerEntityRenderer(ModEntities.MILITARY_APC.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"apc"));
-        event.registerEntityRenderer(ModEntities.MILITARY_TANK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"tank"));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_TRUCK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"truck"));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_APC.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"apc"));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_TANK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"tank"));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_HEAVY.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,true));
-        event.registerEntityRenderer(ModEntities.MILITARY_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
-        event.registerEntityRenderer(ModEntities.MILITARY_HEAVY.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,true,true));
-        event.registerEntityRenderer(ModEntities.MILITARY_TEAM_LEADER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
-        event.registerEntityRenderer(ModEntities.MILITARY_OFFICER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
-        event.registerEntityRenderer(ModEntities.MILITARY_COMMANDER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_TEAM_LEADER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_OFFICER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
-        event.registerEntityRenderer(ModEntities.BLACKWATCH_COMMANDER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
-        event.registerEntityRenderer(ModEntities.THROWN_BLOCK.get(),com.codex.blacklight.client.renderer.ThrownBlockRenderer::new);
-        event.registerEntityRenderer(ModEntities.HYDRA_DEBRIS.get(),com.codex.blacklight.client.renderer.HydraDebrisRenderer::new);
-        event.registerEntityRenderer(ModEntities.BIOMASS_HUSK.get(),com.codex.blacklight.client.renderer.BiomassHuskRenderer::new);
-        event.registerEntityRenderer(ModEntities.INFECTED_HOST.get(), com.codex.blacklight.client.renderer.InfectedHostRenderer::new);
-        event.registerEntityRenderer(ModEntities.COMMON_INFECTED.get(), com.codex.blacklight.client.renderer.CommonInfectedRenderer::new);
-        event.registerEntityRenderer(ModEntities.GREENE_TENDRIL_POD.get(),com.codex.blacklight.client.renderer.GreeneTendrilPodRenderer::new);
-        event.registerEntityRenderer(ModEntities.GREENE_SPINE_CANNON.get(),com.codex.blacklight.client.renderer.GoddessEmplacementRenderer::new);
-        event.registerEntityRenderer(ModEntities.GREENE_GROUND_WRIST.get(),com.codex.blacklight.client.renderer.GoddessEmplacementRenderer::new);
-        event.registerEntityRenderer(ModEntities.GROUND_SPIKE.get(), GroundSpikeRenderer::new);
-        for(var type:java.util.List.of(ModEntities.BLACKLIGHT_STALKER,ModEntities.BLACKLIGHT_SPITTER,ModEntities.BLACKLIGHT_BRUTE))
-            event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightMutant>(context,com.codex.blacklight.entity.BlacklightMutant::asset));
-        event.registerEntityRenderer(ModEntities.HIVE_TENDRIL.get(),com.codex.blacklight.client.renderer.HiveTendrilRenderer::new);
-        event.registerEntityRenderer(ModEntities.BLACKLIGHT_HIVE.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightHive>(context,e->"blacklight_hive"));
-        event.registerEntityRenderer(ModEntities.BACKSPINE_QUILL.get(),com.codex.blacklight.client.renderer.BackspineQuillRenderer::new);
-        event.registerEntityRenderer(ModEntities.QUILL_ORGAN.get(),com.codex.blacklight.client.renderer.QuillOrganRenderer::new);
-        event.registerEntityRenderer(ModEntities.BLACKLIGHT_SPIT.get(),com.codex.blacklight.client.renderer.BlacklightSpitRenderer::new);
-        event.registerEntityRenderer(ModEntities.EVOLVED_QUILL.get(),com.codex.blacklight.client.renderer.EvolvedQuillRenderer::new);
-        event.registerEntityRenderer(ModEntities.INFECTED_TUMOR.get(),com.codex.blacklight.client.renderer.InfectedTumorRenderer::new);
-        event.registerEntityRenderer(ModEntities.BLACKLIGHT_HUNTER.get(), com.codex.blacklight.client.renderer.BlacklightHunterRenderer::new);
-        event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.LEGACY_BRAWLER.get(), com.codex.blacklight.client.renderer.BlacklightHunterRenderer::new);
-        event.registerEntityRenderer(ModEntities.SUPREME_HUNTER.get(), com.codex.blacklight.client.renderer.SupremeHunterRenderer::new);
-        event.registerEntityRenderer(ModEntities.SUPREME_HUNTER_DEBRIS.get(), context->new net.minecraft.client.renderer.entity.ThrownItemRenderer<>(context,2.6F,false));
-        event.registerEntityRenderer(ModEntities.BLACKLIGHT_HYDRA.get(), com.codex.blacklight.client.renderer.BlacklightHydraRenderer::new);
-        event.registerEntityRenderer(ModEntities.BLACKLIGHT_VIRUS_VIAL.get(), com.codex.blacklight.client.renderer.VirusVialRenderer::new);
-    }
+        @SubscribeEvent
+        public static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_HELICOPTER.get(),com.codex.blacklight.client.renderer.HelicopterRenderer::new);
+            com.codex.blacklight.registry.EncounterEntities.CREATURES.forEach((kind,type)-> {
+                if(kind==com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE)
+                    event.registerEntityRenderer(type.get(),com.codex.blacklight.client.renderer.GreeneEncounterRenderer::new);
+                else event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<>(context,com.codex.blacklight.entity.EncounterMob::asset));
+            });
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.UAV.get(),com.codex.blacklight.client.renderer.UavRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.PROJECTILE.get(),context->new net.minecraft.client.renderer.entity.ThrownItemRenderer<>(context));
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_PROJECTILE.get(),com.codex.blacklight.client.renderer.GreeneProjectileRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GODDESS_COMMAND_PROJECTILE.get(),com.codex.blacklight.client.renderer.GoddessCommandRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_SPIDER.get(), com.codex.blacklight.client.renderer.GreeneSpiderRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_GODDESS.get(), com.codex.blacklight.client.renderer.GreeneGoddessRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_HOST.get(),com.codex.blacklight.client.renderer.GreeneHostRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.GREENE_SEGMENT_CORPSE.get(),com.codex.blacklight.client.renderer.GreeneSegmentCorpseRenderer::new);
+            event.registerEntityRenderer(ModEntities.VEHICLE_ORDNANCE.get(),com.codex.blacklight.client.renderer.OrdnanceRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.PLAYER_GAZE_FIELD.get(),net.minecraft.client.renderer.entity.NoopRenderer::new);
+            event.registerEntityRenderer(ModEntities.HELLFIRE_BLAST.get(),net.minecraft.client.renderer.entity.NoopRenderer::new);
+            event.registerEntityRenderer(ModEntities.MILITARY_TRUCK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"truck"));
+            event.registerEntityRenderer(ModEntities.MILITARY_APC.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"apc"));
+            event.registerEntityRenderer(ModEntities.MILITARY_TANK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"tank"));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_TRUCK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"truck"));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_APC.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"apc"));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_TANK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"tank"));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_HEAVY.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,true));
+            event.registerEntityRenderer(ModEntities.MILITARY_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
+            event.registerEntityRenderer(ModEntities.MILITARY_HEAVY.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,true,true));
+            event.registerEntityRenderer(ModEntities.MILITARY_TEAM_LEADER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
+            event.registerEntityRenderer(ModEntities.MILITARY_OFFICER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
+            event.registerEntityRenderer(ModEntities.MILITARY_COMMANDER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false,true));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_TEAM_LEADER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_OFFICER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
+            event.registerEntityRenderer(ModEntities.BLACKWATCH_COMMANDER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));
+            event.registerEntityRenderer(ModEntities.THROWN_BLOCK.get(),com.codex.blacklight.client.renderer.ThrownBlockRenderer::new);
+            event.registerEntityRenderer(ModEntities.HYDRA_DEBRIS.get(),com.codex.blacklight.client.renderer.HydraDebrisRenderer::new);
+            event.registerEntityRenderer(ModEntities.BIOMASS_HUSK.get(),com.codex.blacklight.client.renderer.BiomassHuskRenderer::new);
+            event.registerEntityRenderer(ModEntities.INFECTED_HOST.get(), com.codex.blacklight.client.renderer.InfectedHostRenderer::new);
+            event.registerEntityRenderer(ModEntities.COMMON_INFECTED.get(), com.codex.blacklight.client.renderer.CommonInfectedRenderer::new);
+            event.registerEntityRenderer(ModEntities.GREENE_TENDRIL_POD.get(),com.codex.blacklight.client.renderer.GreeneTendrilPodRenderer::new);
+            event.registerEntityRenderer(ModEntities.GREENE_SPINE_CANNON.get(),com.codex.blacklight.client.renderer.GoddessEmplacementRenderer::new);
+            event.registerEntityRenderer(ModEntities.GREENE_GROUND_WRIST.get(),com.codex.blacklight.client.renderer.GoddessEmplacementRenderer::new);
+            event.registerEntityRenderer(ModEntities.GROUND_SPIKE.get(), GroundSpikeRenderer::new);
+            for(var type:java.util.List.of(ModEntities.BLACKLIGHT_STALKER,ModEntities.BLACKLIGHT_SPITTER,ModEntities.BLACKLIGHT_BRUTE))
+                event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightMutant>(context,com.codex.blacklight.entity.BlacklightMutant::asset));
+            event.registerEntityRenderer(ModEntities.HIVE_TENDRIL.get(),com.codex.blacklight.client.renderer.HiveTendrilRenderer::new);
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_HIVE.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightHive>(context,e->"blacklight_hive"));
+            event.registerEntityRenderer(ModEntities.BACKSPINE_QUILL.get(),com.codex.blacklight.client.renderer.BackspineQuillRenderer::new);
+            event.registerEntityRenderer(ModEntities.QUILL_ORGAN.get(),com.codex.blacklight.client.renderer.QuillOrganRenderer::new);
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_SPIT.get(),com.codex.blacklight.client.renderer.BlacklightSpitRenderer::new);
+            event.registerEntityRenderer(ModEntities.EVOLVED_QUILL.get(),com.codex.blacklight.client.renderer.EvolvedQuillRenderer::new);
+            event.registerEntityRenderer(ModEntities.INFECTED_TUMOR.get(),com.codex.blacklight.client.renderer.InfectedTumorRenderer::new);
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_HUNTER.get(), com.codex.blacklight.client.renderer.BlacklightHunterRenderer::new);
+            event.registerEntityRenderer(com.codex.blacklight.registry.EncounterEntities.LEGACY_BRAWLER.get(), com.codex.blacklight.client.renderer.BlacklightHunterRenderer::new);
+            event.registerEntityRenderer(ModEntities.SUPREME_HUNTER.get(), com.codex.blacklight.client.renderer.SupremeHunterRenderer::new);
+            event.registerEntityRenderer(ModEntities.SUPREME_HUNTER_DEBRIS.get(), context->new net.minecraft.client.renderer.entity.ThrownItemRenderer<>(context,2.6F,false));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_HYDRA.get(), com.codex.blacklight.client.renderer.BlacklightHydraRenderer::new);
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_VIRUS_VIAL.get(), com.codex.blacklight.client.renderer.VirusVialRenderer::new);
+        }
 
-    @SubscribeEvent
-    public static void registerLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
-        event.registerLayerDefinition(ClawArmModel.LAYER, ClawArmModel::createLayer);
+        @SubscribeEvent
+        public static void registerLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
+            event.registerLayerDefinition(ClawArmModel.LAYER, ClawArmModel::createLayer);
+        }
     }
 
     @SubscribeEvent

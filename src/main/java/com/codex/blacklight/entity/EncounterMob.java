@@ -333,6 +333,19 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         spider.synchronizeShellHealth();
         greeneBattle.beginOpeningAtSurface();
     }
+    public void startGreeneGoddess() {
+        entityData.set(GREENE_OUTBREAK,true);
+        greeneBattle.beginGoddessAtSurface();
+        goddess.born();
+    }
+    @Override public net.minecraft.world.item.ItemStack getPickResult() {
+        if (kind == EncounterKind.ELIZABETH_GREENE && greeneOutbreak()) {
+            return new net.minecraft.world.item.ItemStack(goddess.active()
+                    ? com.codex.blacklight.registry.EncounterEntities.GREENE_GODDESS_EGG.get()
+                    : com.codex.blacklight.registry.EncounterEntities.GREENE_SPIDER_EGG.get());
+        }
+        return super.getPickResult();
+    }
 
     // A render-only animation instance belongs to this boss and is never added to the level.
     private GreeneSpider spiderShell;
@@ -1223,7 +1236,9 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
     @Override public boolean hurt(DamageSource source,float amount){
         if(!Float.isFinite(amount)||amount<=0)return false;
         if(kind==EncounterKind.ELIZABETH_GREENE){
-            if(goddess.active()||!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY))return hurtGreeneCore(source,amount);
+            boolean adminBypass=source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)
+                    ||source.is(net.minecraft.world.damagesource.DamageTypes.FELL_OUT_OF_WORLD);
+            if(!adminBypass&&(goddess.active()||!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)))return hurtGreeneCore(source,amount);
             // A bypassing hit can arrive reentrantly inside another hurt hook.
             // Its transaction must not inherit that outer core floor.
             int prior=greeneOwnDamageDepth;greeneOwnDamageDepth=0;
@@ -1403,10 +1418,14 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         super.die(source);
         if (dead) BossSiteData.defeated(this, source.getEntity());
     }
+    @Override protected boolean shouldDespawnInPeaceful() {
+        return kind == null || !kind.boss;
+    }
     @Override public void remove(Entity.RemovalReason reason){
-        if (reason.shouldDestroy()) BossSiteData.removed(this);
+        boolean departed=reason.shouldDestroy()||reason==Entity.RemovalReason.CHANGED_DIMENSION;
+        if (departed) BossSiteData.removed(this);
         if(kind==EncounterKind.ELIZABETH_GREENE)greeneStateEpoch++;
-        if(kind==EncounterKind.ELIZABETH_GREENE&&greeneBattle!=null&&reason.shouldDestroy())greeneBattle.dispose();
+        if(kind==EncounterKind.ELIZABETH_GREENE&&greeneBattle!=null&&departed)greeneBattle.dispose();
         super.remove(reason);
     }
     private boolean strikeWoundedContact(LivingEntity victim,HydraContact.Box volume,float damage,com.codex.blacklight.infection.InfectedAttackStyle style){

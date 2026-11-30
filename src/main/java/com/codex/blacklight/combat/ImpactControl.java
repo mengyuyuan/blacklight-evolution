@@ -36,7 +36,7 @@ public final class ImpactControl {
     public static boolean begin(LivingEntity entity,ImpactProfile profile,float yaw){
         if(entity.isAlive()&&GroundSpikePin.held(entity))return false;
         if(NativeBossBodyControl.ownsPose(entity)){if(!entity.level().isClientSide)cancel(entity);return false;}
-        if(entity.isRemoved()){if(entity instanceof Mob mob)ACTIVE.remove(mob);return false;}
+        if(entity.isRemoved()){if(entity instanceof Mob mob){GroundSpikePin.forget(mob);ACTIVE.remove(mob);}return false;}
         if(entity instanceof com.codex.blacklight.entity.BlacklightHive){cancel(entity);return false;}
         if(ConsumeSystem.grappleProtected(entity)||ModAttachments.peekData(entity, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active())return false;
         long consumeUntil=0;
@@ -122,7 +122,7 @@ public final class ImpactControl {
     @SubscribeEvent public static void tick(EntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide)return;
         if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return;}
-        if(mob.isRemoved()){ACTIVE.remove(mob);return;}
+        if(mob.isRemoved()){GroundSpikePin.forget(mob);ACTIVE.remove(mob);return;}
         var control=ACTIVE.get(mob);if(control==null)return;
         if(!mob.onGround()&&!control.airborne()){control=new Control(control.knockdown(),control.flightStarted(),true,control.consumeUntil());ACTIVE.put(mob,control);}
         var hit=ModAttachments.peekData(mob, ModAttachments.HIT_REACTION, HitReaction.EMPTY);long now=mob.level().getGameTime(),age=now-hit.started();
@@ -159,5 +159,5 @@ public final class ImpactControl {
         publish(mob,new HitReaction(now,(int)(control.consumeUntil()-now),HitReaction.STAGGER,hit.yaw(),ImpactProfile.BODY));
     }
     @SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent e){if(e.getEntity() instanceof Mob m&&!m.level().isClientSide)cancel(m);}
-    @SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent e){for(var m:List.copyOf(ACTIVE.keySet()))cancel(m);}
+    @SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent e){for(var m:List.copyOf(ACTIVE.keySet()))cancel(m);GroundSpikePin.clearAll();}
 }

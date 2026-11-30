@@ -103,5 +103,7 @@ public final class VehicleHijackSystem {
         }
         if(sessions.isEmpty())ACTIVE.remove(level);
     }
+    public static void clearLevel(ServerLevel level) { if (level != null) ACTIVE.remove(level); }
+    public static void clearAll() { ACTIVE.clear(); }
     @SubscribeEvent public static void afterTick(LevelTickEvent.Post event){if(event.getLevel() instanceof ServerLevel level)tick(level);}
 }

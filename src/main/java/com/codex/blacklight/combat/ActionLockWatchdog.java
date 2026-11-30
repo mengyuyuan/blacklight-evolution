@@ -100,7 +100,9 @@ public final class ActionLockWatchdog {
     public static void releaseAll(ServerPlayer p) {
         WeaponCombatSystem.cancel(p);
         DevastatorSystem.cancel(p);
+        ConsumeSystem.cancelTails(p);
         ConsumeSystem.cancel(p);
+        p.getPersistentData().remove("GreeneGrasp");
         var block = BlockThrowSystem.held(p);
         if (block != null) block.drop();
         BlockThrowSystem.clear(p);

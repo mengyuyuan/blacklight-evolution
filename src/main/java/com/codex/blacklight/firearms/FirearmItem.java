@@ -28,7 +28,10 @@ public final class FirearmItem extends Item {
     @Override public InteractionResultHolder<ItemStack> use(Level level,Player player,InteractionHand hand){
         ItemStack stack=player.getItemInHand(hand);
         if(level.isClientSide)return InteractionResultHolder.success(stack);
-        if(!player.isAlive()||player.isSpectator()||com.codex.blacklight.combat.ConsumeControl.ownsMotion(player))return InteractionResultHolder.fail(stack);
+        if(!player.isAlive()||player.isSpectator()||com.codex.blacklight.combat.ConsumeControl.ownsMotion(player)
+                ||com.codex.blacklight.power.BiomassSystem.active(player)
+                ||player instanceof net.minecraft.server.level.ServerPlayer sp&&com.codex.blacklight.combat.GoddessStruggle.controlling(sp)
+                ||com.codex.blacklight.city.HydraTransport.active(player))return InteractionResultHolder.fail(stack);
         if(player.getCooldowns().isOnCooldown(this))return InteractionResultHolder.fail(stack);
         long now=level.getGameTime();
         AmmoState before=state(stack,0);
@@ -47,7 +50,10 @@ public final class FirearmItem extends Item {
     /** Validated held-item operation. A reload request never supplies ammunition counts or deadlines. */
     public boolean reload(Player player,InteractionHand hand){
         if(player==null||player.level().isClientSide||!player.isAlive()||player.isRemoved()||player.isSpectator()
-                ||player.getItemInHand(hand).getItem()!=this||com.codex.blacklight.combat.ConsumeControl.ownsMotion(player))return false;
+                ||player.getItemInHand(hand).getItem()!=this||com.codex.blacklight.combat.ConsumeControl.ownsMotion(player)
+                ||com.codex.blacklight.power.BiomassSystem.active(player)
+                ||player instanceof net.minecraft.server.level.ServerPlayer sp&&com.codex.blacklight.combat.GoddessStruggle.controlling(sp)
+                ||com.codex.blacklight.city.HydraTransport.active(player))return false;
         var stack=player.getItemInHand(hand);long now=player.level().getGameTime();
         var before=state(stack,reserveAmmo(player));
         if(player.getCooldowns().isOnCooldown(this)||now<before.readyAt())return false;

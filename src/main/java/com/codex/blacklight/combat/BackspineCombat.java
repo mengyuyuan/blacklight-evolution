@@ -216,8 +216,11 @@ public final class BackspineCombat {
             case DRAW -> {
                 sampleDraw(p,s,age);
                 if(age>=4&&age%3==1)ventShoulders(p,s,age);
-                if(age==(s.air?6:10)&&s.special)
+                if(age==(s.air?6:10)&&s.special){
                     ModWeaponSounds.play(p,PowerForm.BACKSPINES,"morph",p.getEyePosition(),.34F,1.32F);
+                    net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CHARGE_SURGE,.75F));
+                }
                 if(age==8&&!s.air){
                     var pos=p.getOnPos();
                     var block=p.level().getBlockState(pos);
@@ -432,5 +435,11 @@ public final class BackspineCombat {
         }
         float pitch=paired?.68F:counter?.80F:groundHeavy?1.06F:heavy?(cutting?.98F:.76F):burst?(follow?1.35F:.99F):1.18F;
         ModWeaponSounds.play(p,PowerForm.BACKSPINES,heavy?"heavy":"swing",release,heavy?.83F:.48F,pitch);
+        boolean volley=heavy&&(paired||pairs>0||roofFour);
+        var effect=volley?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_VOLLEY
+                :(centerRight?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_SHOT_RIGHT
+                :com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_SHOT_LEFT);
+        float impulse=volley?.92F:heavy?.72F:(burst?(follow?.62F:.48F):.42F);
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(effect,impulse));
     }
 }

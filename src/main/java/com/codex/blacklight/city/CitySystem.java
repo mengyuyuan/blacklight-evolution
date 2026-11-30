@@ -22,6 +22,7 @@ public final class CitySystem {
     private static final int[][] PORTS=CityLayout.HATCHES;
     private CitySystem(){}
     @SubscribeEvent public static void placed(net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent event){
+        if(event.isCanceled()||event.getEntity() instanceof net.neoforged.neoforge.common.util.FakePlayer)return;
         if(!(event.getLevel() instanceof ServerLevel level)||!CityTravel.isCity(level.dimension()))return;
         if(event instanceof net.neoforged.neoforge.event.level.BlockEvent.EntityMultiPlaceEvent multi){
             for(var snapshot:multi.getReplacedBlockSnapshots())protect(level,snapshot.getPos());

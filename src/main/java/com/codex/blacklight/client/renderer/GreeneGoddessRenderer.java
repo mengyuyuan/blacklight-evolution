@@ -32,8 +32,23 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     private final Quaternionf from=new Quaternionf(), to=new Quaternionf();
     private final org.joml.Matrix4f transform=new org.joml.Matrix4f();
     private java.util.concurrent.CompletableFuture<Void> loading;
+    private boolean failed;
     void warm(){
-        if(groups==null && loading==null)loading=java.util.concurrent.CompletableFuture.runAsync(this::load,net.minecraft.Util.backgroundExecutor());
+        if(groups==null && !failed && loading==null)loading=java.util.concurrent.CompletableFuture.runAsync(this::load,net.minecraft.Util.backgroundExecutor());
+    }
+    private boolean ensureLoaded(){
+        if(groups!=null)return true;
+        if(failed)return false;
+        warm();
+        if(loading==null)return groups!=null;
+        try{
+            loading.join();
+            return groups!=null;
+        }catch(RuntimeException ex){
+            failed=true;
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene goddess mesh unavailable",ex);
+            return false;
+        }finally{loading=null;}
     }
     private int frames, fps;
 
@@ -116,7 +131,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     }
     // Shader packs receive the very same entity vertices and materials during emergence and combat.
     void drawMolt(float[] matrices,PoseStack stack,MultiBufferSource buffers,int light) {
-        if(groups==null){warm();loading.join();}
+        if(!ensureLoaded())return;
         int skin=-2;
         VertexConsumer out=null;
         for(var group:groups){
@@ -132,7 +147,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         }
     }
     void writeJointMatrices(float ticks,float[] matrices) {
-        if(groups==null){warm();loading.join();}
+        if(!ensureLoaded())return;
         float sample=ticks*fps/20F%frames;
         int frame=(int)sample, a=7*frame, b=7*((frame+1)%frames);
         float mix=sample-frame;
@@ -147,7 +162,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         draw(ticks,stack,buffers,light,overlay,null,null,0);
     }
     void draw(float ticks,PoseStack stack,MultiBufferSource buffers,int light,int overlay,Matrix4f[] offsets,com.codex.blacklight.entity.EncounterMob boss,float partial) {
-        if(groups==null){warm();loading.join();}
+        if(!ensureLoaded())return;
         var flow=GoddessLimbFlow.active(boss,partial,flows);
         if(flow!=null)liquidSheen.reset();
         float jawOpening=boss==null || boss.goddess.attacks.move()!=com.codex.blacklight.combat.GoddessAttacks.Move.SONIC_CRY?0:

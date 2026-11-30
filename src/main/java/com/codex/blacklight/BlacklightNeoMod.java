@@ -97,7 +97,13 @@ public final class BlacklightNeoMod {
         NeoForge.EVENT_BUS.register(com.codex.blacklight.disguise.DisguiseSystem.class);
         NeoForge.EVENT_BUS.register(com.codex.blacklight.disguise.SpeciesAbilities.class);
         if (net.neoforged.fml.ModList.get().isLoaded("parcool")) {
-            NeoForge.EVENT_BUS.register(com.codex.blacklight.integration.parcool.ParCoolCompatibility.class);
+            try {
+                Class.forName("com.alrex.parcool.api.unstable.action.ParCoolActionEvent$TryToStartEvent");
+                Class.forName("com.alrex.parcool.api.unstable.action.ParCoolActionEvent$TryToContinueEvent");
+                NeoForge.EVENT_BUS.register(com.codex.blacklight.integration.parcool.ParCoolCompatibility.class);
+            } catch (Throwable error) {
+                LOGGER.warn("Skipping optional ParCool integration due to incompatible ParCool API version", error);
+            }
         }
         LOGGER.info("Blacklight: Ascension initialized with independent player actions, skeletal rendering and GeckoLib entity animations");
     }

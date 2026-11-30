@@ -79,7 +79,10 @@ public final class SpeciesAbilities {
     private static boolean blink(ServerPlayer p,Vec3 look) {
         var level=p.serverLevel();
         var end=p.getEyePosition().add(look.scale(8));
-        if(!level.hasChunksAt(p.blockPosition(),net.minecraft.core.BlockPos.containing(end)))return false;
+        var from=p.blockPosition();
+        var to=net.minecraft.core.BlockPos.containing(end);
+        if(!level.hasChunksAt(new net.minecraft.core.BlockPos(Math.min(from.getX(),to.getX()),Math.min(from.getY(),to.getY()),Math.min(from.getZ(),to.getZ())),
+                new net.minecraft.core.BlockPos(Math.max(from.getX(),to.getX()),Math.max(from.getY(),to.getY()),Math.max(from.getZ(),to.getZ()))))return false;
         var hit=level.clip(new ClipContext(p.getEyePosition(),p.getEyePosition().add(look.scale(8)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
         double distance=Math.min(8,p.getEyePosition().distanceTo(hit.getLocation())-.7);
         for(double d=distance;d>=1.5;d-=.5) {

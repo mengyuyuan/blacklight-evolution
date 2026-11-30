@@ -90,10 +90,10 @@ public final class ParasiteSystem {
         }
         int utility=p.getData(ModAttachments.UTILITY_POWERS);
         if(utility!=0){
-            for(var form:new PowerForm[]{PowerForm.SHIELD,PowerForm.ARMOR,PowerForm.THERMAL_VISION,PowerForm.INFECTED_VISION,PowerForm.SOVEREIGN_WINGS})
+            for(var form:new PowerForm[]{PowerForm.SHIELD,PowerForm.ARMOR,PowerForm.THERMAL_VISION,PowerForm.INFECTED_VISION,PowerForm.SOVEREIGN_WINGS,PowerForm.GAZE_VACUOLE})
                 if((p.getData(ModAttachments.UTILITY_POWERS)&form.bit())!=0)UtilityPowerSystem.toggle(p,form);
         }
-        if(BiomassSystem.active(p))BiomassSystem.cancel(p);
+        if(BiomassSystem.active(p)&&BiomassSystem.state(p).recallable())BiomassSystem.cancel(p);
         var wither=p.getEffect(MobEffects.WITHER);
         if(wither==null||!wither.isInfiniteDuration())p.addEffect(new MobEffectInstance(MobEffects.WITHER,MobEffectInstance.INFINITE_DURATION,0,false,true,true));
     }

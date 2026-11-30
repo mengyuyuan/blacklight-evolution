@@ -146,14 +146,20 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         var damage=getAttribute(Attributes.ATTACK_DAMAGE);if(damage!=null)damage.setBaseValue(damage.getBaseValue()*1.25);
         if(level() instanceof net.minecraft.server.level.ServerLevel s)s.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.75F,.05F,.55F),2F),getX(),getY()+1.5,getZ(),60,.6,1,.6,.05);
     }
+    private int parasiteFloorBypassDepth;
     @Override public boolean hurt(DamageSource source,float amount){
         // A locked Infected Hunter only leaves through consumption (or /kill).
-        if(parasiteLocked()&&!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)
+        boolean bypass=source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY);
+        if(parasiteLocked()&&!bypass
                 && !com.codex.blacklight.combat.ConsumeContactDamage.owns(this,source))return false;
+        if(bypass){
+            parasiteFloorBypassDepth++;
+            try{return super.hurt(source,amount);}finally{parasiteFloorBypassDepth--;}
+        }
         return super.hurt(source,amount);
     }
     @Override public void setHealth(float health){
-        if(parasite()&&!isConsumeRemains()&&health<1&&!level().isClientSide&&!isBeingConsumed()&&isAlive()){
+        if(parasite()&&parasiteFloorBypassDepth==0&&!isConsumeRemains()&&health<1&&!level().isClientSide&&!isBeingConsumed()&&isAlive()){
             super.setHealth(1);
             if(!parasiteLocked()){entityData.set(PARASITE,2);cancelAttack();getNavigation().stop();setTarget(null);playSound(net.minecraft.sounds.SoundEvents.RAVAGER_STUNNED,1.5F,.7F);}
             return;

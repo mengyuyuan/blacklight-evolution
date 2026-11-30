@@ -25,6 +25,7 @@ public final class ClawCombatState {
     private double dashX;
     private double dashZ;
     private int lastTransformTick = Integer.MIN_VALUE / 2;
+    private int lastWeaponSwitchTick = Integer.MIN_VALUE / 2;
     private int groundSpikeOffGroundTicks;
 
     public void tickIdle() {
@@ -87,9 +88,15 @@ public final class ClawCombatState {
 
     /** Minimum interval between claw morph toggles, keyed on the player's tick count. */
     public boolean canToggleTransform(int playerTickCount) {
-        return playerTickCount - lastTransformTick >= 10;
+        return (long)playerTickCount - lastTransformTick >= 10L;
     }
     public void markTransformToggled(int playerTickCount) { lastTransformTick = playerTickCount; }
+
+    /** Minimum interval between weapon form swaps to prevent packet-spam morphing. */
+    public boolean canSwitchWeapon(int playerTickCount) {
+        return (long)playerTickCount - lastWeaponSwitchTick >= 3L;
+    }
+    public void markWeaponSwitched(int playerTickCount) { lastWeaponSwitchTick = playerTickCount; }
 
     /** True while the post-combo grace window keeps the chain alive. */
     public boolean inComboGrace() { return comboGraceTicks > 0; }

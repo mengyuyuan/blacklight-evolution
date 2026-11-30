@@ -74,7 +74,7 @@ public final class LairSystem {
                     data.pending.add(new Pending(key,level.getGameTime()+1200));
             }
         }
-        for(var it=data.jobs.iterator();it.hasNext();){
+        if(!level.noSave())for(var it=data.jobs.iterator();it.hasNext();){
             var job=it.next();
             if(level.getGameTime()<job.nextHiveAttempt)continue;
             boolean ready=true;
@@ -85,7 +85,7 @@ public final class LairSystem {
             if(finish(level,job)){
                 it.remove();
                 if(!data.lairs.contains(job.entrance.asLong()))data.lairs.add(job.entrance.asLong());
-                checkpoint(level,data);
+                data.setDirty();
             }
             return;
         }
@@ -257,8 +257,7 @@ public final class LairSystem {
             job.nextHiveAttempt=level.getGameTime()+100;
             return false;
         }
-        // Both chunk and entity storage must commit before dropping the redo journal.
-        level.save(null,true,false);
+        Data.get(level).setDirty();
         return true;
     }
     private static BlockState b(net.minecraft.world.level.block.Block block){return block.defaultBlockState();}

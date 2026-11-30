@@ -47,6 +47,8 @@ public final class EncounterEntities {
     public static final DeferredHolder<Item,Item> SPITTER_EGG=legacyEgg("blacklight_spitter",ModEntities.BLACKLIGHT_SPITTER,0x4d4732,0xa4ad59);
     public static final DeferredHolder<Item,Item> BRUTE_EGG=legacyEgg("blacklight_brute",ModEntities.BLACKLIGHT_BRUTE,0x382c2a,0x994438);
     public static final DeferredHolder<Item,Item> HIVE_EGG=legacyEgg("blacklight_hive",ModEntities.BLACKLIGHT_HIVE,0x351718,0x991e23);
+    public static final DeferredHolder<Item,Item> GREENE_SPIDER_EGG=ITEMS.register("greene_spider_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(false,0x2b161b,0xb82028,new Item.Properties()));
+    public static final DeferredHolder<Item,Item> GREENE_GODDESS_EGG=ITEMS.register("greene_goddess_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(true,0x4a1219,0xf0483e,new Item.Properties()));
     private static DeferredHolder<Item,Item> legacyEgg(String id,java.util.function.Supplier<? extends EntityType<? extends Mob>> type,int shell,int spots){
         return ITEMS.register(id+"_spawn_egg",()->new net.neoforged.neoforge.common.DeferredSpawnEggItem(type,shell,spots,new Item.Properties()));
     }
@@ -62,6 +64,10 @@ public final class EncounterEntities {
         CREATURES.forEach((kind,type)->event.put(type.get(),EncounterMob.attributes(kind).build()));event.put(UAV.get(),MilitaryUav.attributes().build());
         event.put(GREENE_HOST.get(),Mob.createMobAttributes().build());
         event.put(LEGACY_BRAWLER.get(),BlacklightHunter.attributes().build());
-    });}
+    });bus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event)->event.enqueueWork(()->{
+        var dispense=com.codex.blacklight.item.GreenePhaseSpawnEggItem.dispenseBehavior();
+        net.minecraft.world.level.block.DispenserBlock.registerBehavior(GREENE_SPIDER_EGG.get(),dispense);
+        net.minecraft.world.level.block.DispenserBlock.registerBehavior(GREENE_GODDESS_EGG.get(),dispense);
+    }));}
     private EncounterEntities(){}
 }
