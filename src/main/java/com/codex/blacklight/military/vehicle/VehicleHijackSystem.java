@@ -101,5 +101,7 @@ public final class VehicleHijackSystem {
         }
         if(sessions.isEmpty())ACTIVE.remove(level);
     }
+    public static void clearLevel(ServerLevel level) { if (level != null) ACTIVE.remove(level); }
+    public static void clearAll() { ACTIVE.clear(); }
     @SubscribeEvent public static void afterTick(net.minecraftforge.event.TickEvent.LevelTickEvent event){if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;if(event.level instanceof ServerLevel level)tick(level);}
 }

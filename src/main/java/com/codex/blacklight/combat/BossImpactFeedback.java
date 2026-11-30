@@ -65,9 +65,18 @@ public final class BossImpactFeedback {
             case BREAK -> PhysicalFeedbackPayload.Effect.BOSS_BREAK;
         };
         double distance = player.getEyePosition().distanceTo(point);
-        float force = kind == Contact.BREAK ? 1.25F : Math.min(1F, .55F + (float)Math.sqrt(amount) * .055F);
+        float force = kind == Contact.BREAK ? 1.55F : kind == Contact.WEAK ? Math.min(1.2F, .65F + (float)Math.sqrt(amount) * .06F) : Math.min(1F, .55F + (float)Math.sqrt(amount) * .055F);
         float camera = (float)(force / (1 + Math.max(0, distance - 5) / 14));
         PacketDistributor.sendToPlayer(player, new PhysicalFeedbackPayload(effect, camera));
         ContactEffects.boss(boss, point, kind, force);
+        var level = player.serverLevel();
+        if (kind == Contact.ARMOR) {
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, point.x, point.y, point.z, 8, .22, .22, .22, .22);
+            level.playSound(null, point.x, point.y, point.z, net.minecraft.sounds.SoundEvents.ANVIL_LAND, net.minecraft.sounds.SoundSource.PLAYERS, .38F, 1.45F);
+        } else if (kind == Contact.BREAK) {
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.EXPLOSION, point.x, point.y, point.z, 3, .35, .35, .35, .05);
+            level.playSound(null, point.x, point.y, point.z, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.PLAYERS, .9F, .72F);
+            HeavySlowMotion.trigger(player, 2);
+        }
     }
 }

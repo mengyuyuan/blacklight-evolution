@@ -115,8 +115,14 @@ public final class ProjectileDefenseSystem {
         float strength=RicochetRules.strength(power,capacity);
         boolean fresh=recordContact(p,point,incoming,strength,shield,!reflected);
         // Successful deflections stand firm. Overloads use the existing reduced-damage knockback only.
-        if(fresh)com.codex.blacklight.registry.ModWeaponSounds.defense(p,shield?PowerForm.SHIELD:PowerForm.ARMOR,
-                reflected?"deflect":"heavy",point,strength);
+        if(fresh){
+            com.codex.blacklight.registry.ModWeaponSounds.defense(p,shield?PowerForm.SHIELD:PowerForm.ARMOR,
+                    reflected?"deflect":"heavy",point,strength);
+            p.serverLevel().sendParticles(reflected?ParticleTypes.CRIT:ParticleTypes.POOF,point.x,point.y,point.z,reflected?8:6,.16,.16,.16,reflected?.22:.08);
+            com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    reflected?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE,
+                    reflected?net.minecraft.util.Mth.clamp(.75F*strength,.55F,1.15F):.95F));
+        }
     }
     static boolean recordContact(ServerPlayer p,Vec3 point,Vec3 incoming,float strength,boolean shield,boolean braced) {
         long now=p.level().getGameTime();

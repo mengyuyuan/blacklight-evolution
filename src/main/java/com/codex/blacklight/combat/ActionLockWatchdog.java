@@ -101,7 +101,9 @@ public final class ActionLockWatchdog {
         if (!ModAttachments.available(p)) return;
         WeaponCombatSystem.cancel(p);
         DevastatorSystem.cancel(p);
+        ConsumeSystem.cancelTails(p);
         ConsumeSystem.cancel(p);
+        p.getPersistentData().remove("GreeneGrasp");
         var block = BlockThrowSystem.held(p);
         if (block != null) block.drop();
         BlockThrowSystem.clear(p);

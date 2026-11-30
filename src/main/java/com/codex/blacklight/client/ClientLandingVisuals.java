@@ -39,6 +39,7 @@ public final class ClientLandingVisuals {
     private static final int CRACK_LIFETIME_TICKS = 120;
     private static final float CRACK_GROWTH_TICKS = 8.0F;
     private static final ArrayDeque<CrackField> ACTIVE_FIELDS = new ArrayDeque<>();
+    private static ClientLevel lastLevel;
 
     private ClientLandingVisuals() {
     }
@@ -81,12 +82,13 @@ public final class ClientLandingVisuals {
     @SubscribeEvent
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event){if(event.phase != net.minecraftforge.event.TickEvent.Phase.END)return;
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) {
+        if (minecraft.level == null || minecraft.level != lastLevel) {
             ACTIVE_FIELDS.clear();
-            return;
+            lastLevel = minecraft.level;
+            if (minecraft.level == null) return;
         }
         long now = minecraft.level.getGameTime();
-        ACTIVE_FIELDS.removeIf(field -> now - field.createdAt() > field.lifetime());
+        ACTIVE_FIELDS.removeIf(field -> now < field.createdAt() || now - field.createdAt() > field.lifetime());
     }
 
     @SubscribeEvent

@@ -23,8 +23,11 @@ final class SourceActionCamera {
     private float facing;
     private LivingEntity cachedVictim;
     private long victimTick=Long.MIN_VALUE;
+    private static final double IMPACT_DURATION=.15;
+    private double impactTime=IMPACT_DURATION,impactPeak,impactRoll;
+    private double smoothedDollyScale=1;
     private final SourceCameraShake shake=new SourceCameraShake();
-    void reset(){previous=null;current=leaving=entry=Values.NEUTRAL;exitTime=exitDuration=0;entryAt=entryOut=0;highWater=-.000001;cachedVictim=null;victimTick=Long.MIN_VALUE;shake.reset();}
+    void reset(){previous=null;current=leaving=entry=Values.NEUTRAL;exitTime=exitDuration=0;entryAt=entryOut=0;highWater=-.000001;cachedVictim=null;victimTick=Long.MIN_VALUE;impactTime=IMPACT_DURATION;impactPeak=0;impactRoll=0;smoothedDollyScale=1;shake.reset();}
     Values update(LocalPlayer player,float partial,double dt,Vec3 camera) {
         Clock clock=clock(player,partial);
         if(clock==null) {
@@ -55,7 +58,27 @@ final class SourceActionCamera {
             current=active==null?entryValue(clock.seconds):sample(active,from,clock.seconds,pivotHeight);
             previous=clock;facing=clock.facing;leaving=current;exitTime=0;
         }
-        shake.update(dt);return current;
+        if(dt>0)impactTime=Math.min(IMPACT_DURATION,impactTime+dt);
+        shake.update(dt);
+        double pulse=impactPulse();
+        var visual=ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL);
+        double targetScale=1;
+        if(visual.charging()&&visual.spec()!=null){
+            double age=com.codex.blacklight.util.MathCompat.clamp((player.level().getGameTime()+partial-visual.started())/14D,0D,1D);
+            targetScale=1+.055*age;
+        }else if(!player.onGround()&&visual.spec()!=null&&visual.spec().divingStrike()){
+            double dive=com.codex.blacklight.util.MathCompat.clamp((-player.getDeltaMovement().y-.15)/1.15,0D,1D);
+            targetScale=1-.07*dive;
+        }
+        double alpha=1-Math.exp(-Math.max(0,dt)*18D);
+        smoothedDollyScale+=(targetScale-smoothedDollyScale)*alpha;
+        if(Math.abs(targetScale-smoothedDollyScale)<1e-4)smoothedDollyScale=targetScale;
+        double dollyScale=smoothedDollyScale*(1+(pulse>0?impactPeak*pulse:0));
+        return dollyScale==1?current:new Values(current.dolly()*dollyScale,current.zoom(),current.reAim(),current.offset());
+    }
+    private double impactPulse() {
+        if(impactTime>=IMPACT_DURATION||impactPeak<=0)return 0;
+        return impactTime<.03?ease(impactTime/.03):ease(1-(impactTime-.03)/(IMPACT_DURATION-.03));
     }
     private Values entryValue(double time) {
         if(time<entryAt-.001)return Values.NEUTRAL;
@@ -81,21 +104,40 @@ final class SourceActionCamera {
     }
     private double remainingOut(){return Math.max(lastOut(previous),Math.max(0,entryOut-(previous.seconds-entryAt)));}
     float facing(){return facing;}
-    Vec3 rotation(){return shake.rotation();}
+    Vec3 rotation(){
+        double pulse=impactPulse();
+        return pulse<=0?shake.rotation():shake.rotation().add(0,0,impactRoll*pulse);
+    }
     Vec3 translation(){return shake.translation();}
     void impact(com.codex.blacklight.network.PhysicalFeedbackPayload payload,LocalPlayer player,Vec3 camera) {
         var move=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL).spec();
-        if(move!=null&&SourceCameraEvents.events(move.id).stream().anyMatch(e->e.kind().equals("cameraShakeRequest")))return;
+        boolean authoredShake=move!=null&&SourceCameraEvents.events(move.id).stream().anyMatch(e->e.kind().equals("cameraShakeRequest"));
         // Minecraft contact/landing events bridge to source common/light/medium/heavy presets.
         // Traversal starts have no matching source shake event, so they do not invent a pulse.
         int size=switch(payload.effect()) {
-            case LIGHT_LANDING,CLAW_HIT,BLADE_CUT,BLADE_RETURN,BOSS_ARMOR,BOSS_HIT -> 0;
-            case HEAVY_LANDING,CLAW_HEAVY,BLADE_HEAVY,GROUND_SPIKE,SPRINT_COLLISION -> 1;
+            case LIGHT_LANDING,CLAW_HIT,CLAW_RETURN,BLADE_CUT,BLADE_RETURN,BOSS_ARMOR,BOSS_HIT,MUSCLE_IMPACT,WHIP_SNAP,WHIP_RETURN_SNAP,
+                 CHARGE_SURGE,SPINE_SHOT_LEFT,SPINE_SHOT_RIGHT -> 0;
+            case HEAVY_LANDING,CLAW_HEAVY,BLADE_HEAVY,GROUND_SPIKE,SPRINT_COLLISION,HAMMER_IMPACT,UPPERCUT_LAUNCH,
+                 SHIELD_PARRY,SHIELD_BRACE,SPINE_VOLLEY -> 1;
             case BOSS_WEAK,BOSS_STRIKE -> 1;
-            case DEVASTATING_LANDING,BOSS_BREAK -> 2;
+            case DEVASTATING_LANDING,BOSS_BREAK,HAMMER_SLAM -> 2;
             default -> -1;
         };
-        if(size>=0&&payload.intensity()>0)shake.request(size,size,player.position(),camera);
+        if(size>=0&&payload.intensity()>0) {
+            if(!authoredShake||size>=1||payload.intensity()>=.9F)
+                shake.request(authoredShake&&size==0?1:size,Math.max(1,size),player.position(),camera);
+            if(payload.combatImpact()) {
+                double nextPeak=com.codex.blacklight.util.MathCompat.clamp(.035+.022*payload.intensity()+(size>=2?.015:0),0,.08);
+                if(impactTime>=IMPACT_DURATION||nextPeak>=impactPeak*impactPulse()*.85) {
+                    boolean fresh=impactTime>=IMPACT_DURATION;
+                    impactTime=0;
+                    impactPeak=nextPeak;
+                    if(payload.lateralSign()!=0)
+                        impactRoll=payload.lateralSign()*(.75+.55*Math.min(1.4,payload.intensity()));
+                    else if(fresh)impactRoll=0;
+                }
+            }
+        }
     }
     boolean hint(String name) {
         if(previous==null)return false;

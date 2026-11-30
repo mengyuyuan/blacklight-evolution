@@ -58,7 +58,8 @@ public final class BiomassSystem {
         if(!ModAttachments.available(p))return false;
         var power=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
         if(active(p)||!power.isInfected()||!power.isPrototypeMode()||p.isSpectator()||p.isRemoved())return false;
-        if(!fatal&&(com.codex.blacklight.city.HydraTransport.active(p)||!p.isAlive()||p.isPassenger()||p.isSleeping()||p.isFallFlying()
+        if(!fatal&&(com.codex.blacklight.city.HydraTransport.active(p)||com.codex.blacklight.combat.GoddessStruggle.controlling(p)
+                ||!p.isAlive()||p.isPassenger()||p.isSleeping()||p.isFallFlying()
                 ||com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING)||WeaponCombatSystem.busy(p)||DevastatorSystem.busy(p)))return false;
         return true;
     }
@@ -80,7 +81,7 @@ public final class BiomassSystem {
             shell=husk.getUUID().toString();
         }
         var heldBlock=BlockThrowSystem.held(p);if(heldBlock!=null)heldBlock.drop();
-        ConsumeSystem.cancel(p);WeaponCombatSystem.cancel(p);WeaponCombatSystem.cancelHeldInput(p);
+        ConsumeSystem.cancelTails(p);ConsumeSystem.cancel(p);WeaponCombatSystem.cancel(p);WeaponCombatSystem.cancelHeldInput(p);
         com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).reset();com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE).reset();
         com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.JUMP_CHARGE,0);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.JUMP_CHARGE);
         com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.PLAYER_ACTION,com.codex.blacklight.animation.NativeActionState.EMPTY);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_ACTION);

@@ -72,14 +72,14 @@ public final class BuildingBiomassSystem {
         if(placed&&!c.supply.pay(2))return;boolean committed=false;
         var snapshot=BlockSnapshot.create(level.dimension(),level,pos);boolean updating=UPDATING.get();UPDATING.set(true);
         try {
-            if(!level.setBlock(pos,next,3))return;
             if(placed) {
                 if(!NaturalInfectionPlacement.permits(level,snapshot,next)) {
-                    if(level.getBlockState(pos).equals(next))level.setBlock(pos,before,3);
                     if(c.severed.size()<BuildingBiomassPlan.CELL_LIMIT)c.severed.add(pos.asLong());
                     return;
                 }
+                if(!level.getBlockState(pos).equals(before))return;
             }
+            if(!level.setBlock(pos,next,3))return;
             if(!level.getBlockState(pos).equals(next))return;
             if(placed)c.massBlocks++;else if(next.isAir())c.massBlocks=Math.max(0,c.massBlocks-1);
             committed=true;BuildingInfectionData.get(level).setDirty();

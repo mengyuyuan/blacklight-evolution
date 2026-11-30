@@ -1510,5 +1510,7 @@
   "boss.blacklight.struggle.reprise": "回摆时按 %s 补抓发结",
   "boss.blacklight.struggle.escape": "翻身落地",
   "boss.blacklight.struggle.slip": "支撑正在松脱",
-  "book.blacklight.notes.city_site": "城市 · %1$s（X %2$s，Z %3$s）"
+  "book.blacklight.notes.city_site": "城市 · %1$s（X %2$s，Z %3$s）",
+  "item.blacklight.greene_spider_spawn_egg": "伊丽莎白·格林（母巢巨蛛）刷怪蛋",
+  "item.blacklight.greene_goddess_spawn_egg": "伊丽莎白·格林（悬空女神）刷怪蛋"
 }

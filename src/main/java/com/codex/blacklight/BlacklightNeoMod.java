@@ -98,7 +98,13 @@ public final class BlacklightNeoMod {
         MinecraftForge.EVENT_BUS.register(com.codex.blacklight.disguise.DisguiseSystem.class);
         MinecraftForge.EVENT_BUS.register(com.codex.blacklight.disguise.SpeciesAbilities.class);
         if (net.minecraftforge.fml.ModList.get().isLoaded("parcool")) {
-            MinecraftForge.EVENT_BUS.register(com.codex.blacklight.integration.parcool.ParCoolCompatibility.class);
+            try {
+                Class.forName("com.alrex.parcool.api.unstable.action.ParCoolActionEvent$TryToStartEvent");
+                Class.forName("com.alrex.parcool.api.unstable.action.ParCoolActionEvent$TryToContinueEvent");
+                MinecraftForge.EVENT_BUS.register(com.codex.blacklight.integration.parcool.ParCoolCompatibility.class);
+            } catch (Throwable error) {
+                LOGGER.warn("Skipping optional ParCool integration due to incompatible ParCool API version", error);
+            }
         }
         if (net.minecraftforge.fml.ModList.get().isLoaded("epicfight")) {
             com.codex.blacklight.compat.EpicFightBlacklightBridge.register(MinecraftForge.EVENT_BUS);

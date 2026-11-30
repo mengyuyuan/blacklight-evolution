@@ -77,16 +77,24 @@ public final class MotherPlazaStructure extends Structure {
 
     /** Existing saves can have fully explored this fixed city block before the encounter was added. */
     public static boolean chart(ServerLevel level){
+        if(!level.dimension().equals(CityTravel.WORLD) || !level.getServer().getWorldData().worldGenOptions().generateStructures()
+                || !(level.getChunkSource().getGenerator() instanceof BlacklightWorldGenerator generator)) return false;
+        var data=CityData.get(level);
+        if(data.motherPlazaCharted) return true;
+        var candidate=origin(level.getSeed());
+        var border=level.getWorldBorder();
+        if(!border.isWithinBounds(candidate) || !border.isWithinBounds(candidate.offset(32,0,76))) return false;
         var origin=installedOrigin(level);
+        if(!border.isWithinBounds(origin) || !border.isWithinBounds(origin.offset(32,0,76))) return false;
         var console=origin.offset(16,1,28);
         var startChunk=new ChunkPos(anchor(level.getSeed()));
-        if(!level.dimension().equals(CityTravel.WORLD) || !level.getServer().getWorldData().worldGenOptions().generateStructures()
-                || !(level.getChunkSource().getGenerator() instanceof BlacklightWorldGenerator generator)
-                || !level.getWorldBorder().isWithinBounds(origin) || !level.getWorldBorder().isWithinBounds(origin.offset(32,0,76))) return false;
         var structure=level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(ID);
         var start=level.getChunk(startChunk.x,startChunk.z).getStartForStructure(structure);
         boolean existing=hasPump(level,console);
-        if(existing && level.getBlockState(origin.offset(8,1,68)).is(com.codex.blacklight.registry.ModBlocks.FIELD_POST.get())) return true;
+        if(existing && level.getBlockState(origin.offset(8,1,68)).is(com.codex.blacklight.registry.ModBlocks.FIELD_POST.get())){
+            data.motherPlazaCharted=true;data.setDirty();
+            return true;
+        }
         if(!existing && start!=null && start.isValid()) return false;
         var template=level.getStructureManager().get(ID).orElse(null);
         if(template==null) return false;
@@ -103,6 +111,8 @@ public final class MotherPlazaStructure extends Structure {
         }
         var settings=new StructurePlaceSettings().setIgnoreEntities(true);
         if(existing) settings.setBoundingBox(BoundingBox.fromCorners(origin.offset(0,0,33),origin.offset(size.getX()-1,size.getY()-1,size.getZ()-1)));
-        return template.placeInWorld(level,origin,origin,settings,level.random,2);
+        boolean placed=template.placeInWorld(level,origin,origin,settings,level.random,2);
+        if(placed){data.motherPlazaCharted=true;data.setDirty();}
+        return placed;
     }
 }

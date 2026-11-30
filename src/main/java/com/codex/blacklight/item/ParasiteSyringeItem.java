@@ -23,10 +23,12 @@ public final class ParasiteSyringeItem extends Item {
     @Override public InteractionResultHolder<ItemStack> use(Level level,Player player,InteractionHand hand){
         var stack=player.getItemInHand(hand);
         if(level.isClientSide)return InteractionResultHolder.success(stack);
+        if(player.getCooldowns().isOnCooldown(this))return InteractionResultHolder.fail(stack);
         return ParasiteSystem.inject((ServerPlayer)player,player)?InteractionResultHolder.consume(spend(player,stack)):InteractionResultHolder.fail(stack);
     }
     @Override public InteractionResult interactLivingEntity(ItemStack stack,Player player,LivingEntity target,InteractionHand hand){
         if(player.level().isClientSide)return InteractionResult.SUCCESS;
+        if(player.getCooldowns().isOnCooldown(this))return InteractionResult.FAIL;
         if(!(target instanceof Player||target instanceof BlacklightHunter||target instanceof BlacklightHive)){
             FieldNotes.record(player, Component.translatable("message.blacklight.syringe_no_effect"));return InteractionResult.FAIL;
         }

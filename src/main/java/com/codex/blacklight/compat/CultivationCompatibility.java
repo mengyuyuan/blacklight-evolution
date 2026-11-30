@@ -48,7 +48,9 @@ public final class CultivationCompatibility {
         Method dataMethod = PLAYER_DATA.get(player.getClass());
         if (dataMethod == null) return false;
         try {
-            Object data = ((java.util.Optional<?>)dataMethod.invoke(null, player)).orElse(null);
+            Object raw = dataMethod.invoke(null, player);
+            if (!(raw instanceof java.util.Optional<?> optional)) return false;
+            Object data = optional.orElse(null);
             if (data == null || REALM.get(data.getClass()) == null) return false;
             Object realm = REALM.get(data.getClass()).invoke(data);
             return realm instanceof Enum<?> value && !value.name().equals("MORTAL");
@@ -93,12 +95,15 @@ public final class CultivationCompatibility {
         AttackAccess access = ATTACK.get(source.getClass());
         try {
             double attack = attribute;
-            if (access.melee() != null) attack = ((Number)access.melee().invoke(null, source, (float)attribute, false)).doubleValue();
-            else if (access.beastBonus() != null) attack += ((Number)access.beastBonus().invoke(source)).doubleValue();
+            if (access.melee() != null && access.melee().invoke(null, source, (float)attribute, false) instanceof Number n)
+                attack = n.doubleValue();
+            else if (access.beastBonus() != null && access.beastBonus().invoke(source) instanceof Number n)
+                attack += n.doubleValue();
             else if (access.technique() != null) {
                 // Older releases expose technique attack, but not the complete melee calculation.
                 Object bonus = access.technique().invoke(source);
-                attack += Math.max(0, ((Number)bonus.getClass().getField("attack").get(bonus)).doubleValue());
+                if (bonus != null && bonus.getClass().getField("attack").get(bonus) instanceof Number n)
+                    attack += Math.max(0, n.doubleValue());
             }
             return Double.isFinite(attack) ? Math.max(attribute, attack) : attribute;
         } catch (ReflectiveOperationException | LinkageError ignored) { return attribute; }
@@ -118,7 +123,7 @@ public final class CultivationCompatibility {
         try {
             if (!(access.entity().invoke(event) instanceof LivingEntity victim) || victim.level().isClientSide
                     || !creature(victim) || victim.isRemoved()) return false;
-            DamageSource source = (DamageSource)access.source().invoke(event);
+            if (!(access.source().invoke(event) instanceof DamageSource source)) return false;
             return NativeCombatAccess.bypassNpcShield(victim,source);
         } catch (ReflectiveOperationException | LinkageError ignored) { return false; }
     }

@@ -2,8 +2,10 @@ package com.codex.blacklight.movement;
 
 import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.codex.blacklight.power.MovementUpgrade;
+import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.registry.ModParticles;
+import com.codex.blacklight.registry.ModWeaponSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -71,8 +73,7 @@ public final class PrototypeMovementEffects {
                 14, 0.38D, 0.48D, 0.38D, 0.13D);
         level.sendParticles(BIOMASS_RED, origin.x, origin.y, origin.z,
                 18, 0.32D, 0.52D, 0.32D, 0.08D);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, 1.0F, 0.52F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", origin, 0.72F, 0.78F);
         feedback(player, PhysicalFeedbackPayload.Effect.AIR_DASH, 0.92F);
     }
 
@@ -135,8 +136,12 @@ public final class PrototypeMovementEffects {
                 10, 0.24D, 0.20D, 0.24D, 0.06D);
         level.sendParticles(ParticleTypes.CLOUD, edge.x, edge.y, edge.z,
                 3, 0.24D, 0.16D, 0.24D, 0.0D);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, 0.7F, 0.78F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", edge, 0.45F, 1.10F);
+        BlockPos edgePos = BlockPos.containing(edge);
+        BlockState edgeState = level.getBlockState(edgePos);
+        if (edgeState.isAir()) edgeState = level.getBlockState(player.blockPosition().below());
+        level.playSound(null, edgePos, edgeState.getSoundType().getStepSound(),
+                SoundSource.PLAYERS, 0.38F, 0.92F);
         feedback(player, PhysicalFeedbackPayload.Effect.WALL_MANTLE, 0.92F);
     }
 
@@ -145,8 +150,7 @@ public final class PrototypeMovementEffects {
         var tail = player.position().add(0, 1, 0).subtract(forward.scale(.4));
         level.sendParticles(ParticleTypes.CLOUD, tail.x, tail.y, tail.z, 9, .45, .18, .45, .035);
         level.sendParticles(BIOMASS_RED, tail.x, tail.y, tail.z, 12, .4, .4, .4, .025);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, .65F, .7F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", tail, 0.48F, 0.88F);
     }
 
     public static void tickGlide(ServerPlayer player, Vec3 forward) {
@@ -176,8 +180,7 @@ public final class PrototypeMovementEffects {
         level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(),
                 player.getX(), player.getY() + 0.035D, player.getZ(),
                 1, 0.0D, 0.0D, 0.0D, 0.0D);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, 0.72F, 0.62F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", burst, 0.56F, 0.76F);
         level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_STEP,
                 SoundSource.PLAYERS, 0.42F, 0.88F);
         feedback(player, PhysicalFeedbackPayload.Effect.SPRINT_START, 0.95F);

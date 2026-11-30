@@ -25,6 +25,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
     private static GreeneMoltRenderer scene;
     private record SceneData(ByteBuffer animation,ByteBuffer climb){}
     private static java.util.concurrent.CompletableFuture<SceneData> loading;
+    private static boolean failed;
     private final int clamberTexture;
     private final float[] climbPose=new float[202*10*12];
     private final float[] climbFrames;
@@ -32,7 +33,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         return ByteBuffer.wrap(MoltAnimationData.read(open(name))).order(ByteOrder.LITTLE_ENDIAN);
     }
     private static void beginLoad(){
-        if(loading!=null)return;
+        if(loading!=null||failed)return;
         var textureManager=Minecraft.getInstance().getTextureManager();
         var executor=net.minecraft.Util.backgroundExecutor();
         textureManager.preload(id("textures/entity/greene_goddess_tissue.png"),executor);
@@ -45,10 +46,13 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         },net.minecraft.Util.backgroundExecutor());
     }
     public static void warm(){
-        if(scene!=null)return;beginLoad();
-        if(loading.isDone())try(var saved=new State()){
-            scene=new GreeneMoltRenderer(loading.join());loading=null;
-        }catch(IOException ex){throw new IllegalStateException("Cannot prepare Greene molt",ex);}
+        if(scene!=null||failed)return;beginLoad();
+        if(loading!=null&&loading.isDone())try(var saved=new State()){
+            scene=new GreeneMoltRenderer(loading.join());
+        }catch(IOException|RuntimeException ex){
+            failed=true;
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene molt renderer unavailable; reload resources to retry",ex);
+        }finally{loading=null;}
     }
     private static final String DIR="greene/molt/";
     private static final int JOINTS=791, BONES=JOINTS*16, SAMPLE_RATE=10;
@@ -520,12 +524,19 @@ public final class GreeneMoltRenderer implements AutoCloseable {
     static void draw(EncounterMob boss,float partial,PoseStack stack,
                      net.minecraft.client.renderer.MultiBufferSource buffers,int light,
                      GreeneSpiderRenderer spider,GreeneGoddessRenderer goddess){
+        if(failed)return;
         if(scene==null){
             beginLoad();
+            if(loading==null)return;
             try(var saved=new State()){
-                scene=new GreeneMoltRenderer(loading.join());loading=null;
-            }catch(IOException ex){throw new IllegalStateException("Cannot load Greene molt",ex);}
+                scene=new GreeneMoltRenderer(loading.join());
+            }catch(IOException|RuntimeException ex){
+                failed=true;
+                com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene molt renderer unavailable; reload resources to retry",ex);
+                return;
+            }finally{loading=null;}
         }
+        if(scene==null)return;
         float t=Math.min(23,boss.greeneBattle().age(partial)/20F);
         scene.combatModel=goddess;
         if(t<13.2F || ShaderPackCompat.active()){
@@ -604,7 +615,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             scene.render(boss,partial,camera,light,skins,lightmap);
         }
     }
-    public static void invalidate(){packedScenes.clear();litColonies.clear();loading=null;if(scene!=null){scene.close();scene=null;}}
+    public static void invalidate(){packedScenes.clear();litColonies.clear();loading=null;failed=false;if(scene!=null){scene.close();scene=null;}}
     @Override public void close(){
         for(int v:vaos)glDeleteVertexArrays(v);for(int v:buffers)glDeleteBuffers(v);
         for(int v:textures)glDeleteTextures(v);for(int v:programs)glDeleteProgram(v);

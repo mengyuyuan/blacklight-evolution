@@ -249,7 +249,7 @@ public final class BlacklightSupremeHunter extends Monster {
             thrownEscaped=true;p.removeEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN);
             ModAttachments.setData(p,ModAttachments.HIT_REACTION,com.codex.blacklight.combat.HitReaction.EMPTY);ModAttachments.syncData(p,ModAttachments.HIT_REACTION);
             p.fallDistance=0;p.setDeltaMovement(p.getDeltaMovement().multiply(.4,.3,.4).add(0,.25,0));p.hurtMarked=true;
-            level().playSound(null,p.blockPosition(),SoundEvents.PLAYER_ATTACK_SWEEP,SoundSource.PLAYERS,1F,1.3F);
+            com.codex.blacklight.registry.ModWeaponSounds.play(p, com.codex.blacklight.power.PowerForm.NONE, "swing", p.position(), .68F, 1.15F);
         }
         if(age>3&&victim.onGround()){
             thrownId=-1;

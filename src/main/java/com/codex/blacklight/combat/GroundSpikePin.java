@@ -49,6 +49,7 @@ final class GroundSpikePin {
     }
     static boolean held(LivingEntity entity){return entity instanceof Mob mob&&HELD.containsKey(mob);}
     static void forget(Mob mob){HELD.remove(mob);}
+    static void clearAll(){HELD.clear();}
 
     private static boolean clearFor(Mob mob,Vec3 feet) {
         var body=mob.getBoundingBox().move(feet.subtract(mob.position()));

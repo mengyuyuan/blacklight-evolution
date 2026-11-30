@@ -60,7 +60,7 @@ public final class ClientDevastatorPostEffect {
     }
     @SubscribeEvent public static void tick(ClientTickEvent event){if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         var current=Minecraft.getInstance().level;
-        if(current!=level){close();SpiderPainEffect.reset();failed=false;level=current;}
+        if(current!=level){close();SpiderPainEffect.reset();com.codex.blacklight.client.renderer.GreeneMoltRenderer.invalidate();failed=false;level=current;}
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderLevelStageEvent event){
@@ -102,10 +102,11 @@ public final class ClientDevastatorPostEffect {
                         new ResourceLocation("blacklight","shaders/post/devastator_lens.json"));
                 width=height=-1;
             }
-            if(width!=main.width||height!=main.height){
+            if(width!=main.width||height!=main.height||savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()){
                 width=main.width;height=main.height;effect.resize(width,height);
                 if(savedDepth!=null)savedDepth.destroyBuffers();
                 savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                if(main.isStencilEnabled())savedDepth.enableStencil();
             }
             float centreX=.5F,centreY=.5F;
             if(!mc.options.getCameraType().isFirstPerson()){

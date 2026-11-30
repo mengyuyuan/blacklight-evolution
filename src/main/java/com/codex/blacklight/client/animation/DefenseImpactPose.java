@@ -51,8 +51,8 @@ public final class DefenseImpactPose {
     public static org.joml.Matrix4f shield(Player p,float partial){
         var s=impact(p);var m=new org.joml.Matrix4f();if(!s.shield())return m;
         var v=local(p,partial);
-        if(!s.braced())return m.translate(0,0,v[2]*.025F).rotateX(v[0]*.05F).rotateY(v[1]*.06F);
+        if(!s.braced())return m.translate(0,0,v[2]*.055F).rotateX(v[0]*.12F).rotateY(v[1]*.14F);
         float stroke=s.followThrough(p.level().getGameTime()+partial);
-        return m.translate(0,0,v[2]*.10F-stroke*.04F).rotateX(v[0]*.22F).rotateY(v[1]*.25F-stroke*.20F);
+        return m.translate(0,0,v[2]*.16F-stroke*.06F).rotateX(v[0]*.30F).rotateY(v[1]*.32F-stroke*.24F);
     }
 }

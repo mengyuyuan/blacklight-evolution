@@ -18,7 +18,7 @@ import java.util.WeakHashMap;
 
 /** Prevents vanilla survival interactions while Prototype rules own the player. */
 public final class PrototypeSurvivalLock {
-    private static final Map<Player, Integer> LAST_CLIENT_NOTICE = new WeakHashMap<>();
+    private static final Map<Player, Integer> LAST_CLIENT_NOTICE = new com.google.common.collect.MapMaker().weakKeys().makeMap();
 
     private PrototypeSurvivalLock() {
     }
@@ -66,7 +66,18 @@ public final class PrototypeSurvivalLock {
 
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!isLocked(event.getEntity()) || canOperateConsole(event.getEntity(),event.getPos())) return;
+        if (!isLocked(event.getEntity())) return;
+        if (canOperateConsole(event.getEntity(), event.getPos())) {
+            var state = event.getLevel().getBlockState(event.getPos());
+            var stack = event.getItemStack();
+            boolean consoleItem = state.getBlock() instanceof com.codex.blacklight.world.WeaveBlock
+                    || stack.is(com.codex.blacklight.registry.ModItems.CONTAINMENT_DECODER.get())
+                    || stack.is(com.codex.blacklight.registry.ModItems.BLOODTOX_COMMAND_KEY.get())
+                    || stack.is(com.codex.blacklight.registry.ModItems.GREENE_TISSUE.get())
+                    || stack.is(com.codex.blacklight.registry.ModItems.MOTHER_CORE.get());
+            if (!consoleItem) event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
+            return;
+        }
         if (usingTissue(event.getEntity())) {
             event.setCancellationResult(InteractionResult.PASS);
             event.setCanceled(true);

@@ -205,16 +205,21 @@ public final class ThrownBlock extends Projectile {
                 com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtPhysicalAircraft(owner,craft,impactDamage,this,impact,
                         ()->!isRemoved()&&getOwner()==owner&&level()==craft.level());
             }
+            boolean directHit=false;
             if(victim!=null&&victim.getEntity() instanceof LivingEntity target&&allowed(target)){
                 if(BlockThrowCollision.hurt(victim,damageSources().thrown(this,getOwner()),impactDamage)){
+                    directHit=true;
                     var push=velocity.normalize().scale(impactKnockback);
-                    if(!(target instanceof EncounterMob mother && mother.goddess.active())){
+                    if(!com.codex.blacklight.combat.CombatTargeting.anchoredBody(target)
+                            &&!(target instanceof EncounterMob mother && mother.goddess.active())){
                         target.push(push.x,Math.min(.65,.2+impactKnockback*.15),push.z);
                         target.hurtMarked=true;
                     }
-                    com.codex.blacklight.combat.WeaponImpact.contact(getOwner() instanceof net.minecraft.server.level.ServerPlayer owner?owner:null,target,
+                    com.codex.blacklight.combat.WeaponImpact.contact(
+                            getOwner() instanceof net.minecraft.server.level.ServerPlayer owner && owner.level()==level() ? owner : null,
+                            target,
                             impactDamage>=20?com.codex.blacklight.combat.ImpactTier.FINISHER:com.codex.blacklight.combat.ImpactTier.HEAVY,true,
-                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY);
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM);
                     // A charged block that kills outright bursts the body like a full-charge blow.
                     if(chargeSnapshot>=com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS*.9||impactDamage>=target.getMaxHealth()*1.5F)
                         com.codex.blacklight.combat.HeavyBlow.shatter(target,velocity);
@@ -224,6 +229,11 @@ public final class ThrownBlock extends Projectile {
             debrisLevel.sendParticles(new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,block()),getX(),getY(),getZ(),24,.35,.35,.35,.12);
             // The thrown block breaks apart: real block chunks scatter off the contact, more for a bigger charge.
             double charge=Math.min(1,chargeSnapshot/(double)com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS);
+            for(int i=0;i<8;i++){
+                double a=i*Math.PI/4,dx=Math.cos(a),dz=Math.sin(a);
+                debrisLevel.sendParticles(ModParticles.HAMMER_WAVE_DUST.get(),impact.x+dx*.45,impact.y+.1,impact.z+dz*.45,0,dx*(.12+.08*charge),0,dz*(.12+.08*charge),1);
+            }
+            debrisLevel.sendParticles(ModParticles.HAMMER_BURST_DUST.get(),impact.x,impact.y+.1,impact.z,4+(int)Math.round(4*charge),.35,.12,.35,.08);
             int chunks=4+(int)Math.round(4*charge)+Math.min(4,cargo().cells().size()/3);
             var back=velocity.lengthSqr()<1e-6?Vec3.ZERO:velocity.normalize().scale(-.18);
             for(int i=0;i<chunks;i++){
@@ -232,6 +242,17 @@ public final class ThrownBlock extends Projectile {
                         back.add(rnd.scale(.35+.25*charge)),(float)(.14+random.nextDouble()*.18),22+random.nextInt(12));
             }
             level().playSound(null,blockPosition(),block().getSoundType().getBreakSound(),net.minecraft.sounds.SoundSource.PLAYERS,1.1F,.7F);
+            level().playSound(null,blockPosition(),net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE,net.minecraft.sounds.SoundSource.PLAYERS,(float)(.42+.25*charge),(float)(.62-.10*charge));
+            float shakeBase=(float)(.75+.45*charge);
+            for(var nearby:debrisLevel.players()){
+                if(directHit&&nearby==getOwner())continue;
+                double dist=nearby.position().distanceTo(impact);
+                if(dist<=18D){
+                    float falloff=(float)Math.max(.18,1D-dist/18D);
+                    com.codex.blacklight.forge.PacketDistributor.sendToPlayer(nearby,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,shakeBase*falloff));
+                }
+            }
             drop();return;
         }
         setPos(end);setDeltaMovement(BlockThrowBallistics.nextVelocity(velocity,isInWater()));
