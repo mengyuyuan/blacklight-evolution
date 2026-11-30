@@ -100,17 +100,17 @@ class GreenePhaseSpawnEggTest {
 
             BufferedImage img = ImageIO.read(new java.io.ByteArrayInputStream(bytes));
             assertNotNull(img, "Invalid PNG: " + texPath);
-            assertEquals(64, img.getWidth(), id + " width");
-            assertEquals(64, img.getHeight(), id + " height");
+            assertEquals(32, img.getWidth(), id + " width");
+            assertEquals(32, img.getHeight(), id + " height");
             int opaque = 0;
-            for (int y = 0; y < 64; y++) {
-                for (int x = 0; x < 64; x++) {
+            for (int y = 0; y < 32; y++) {
+                for (int x = 0; x < 32; x++) {
                     int alpha = (img.getRGB(x, y) >>> 24) & 0xFF;
                     assertTrue(alpha == 0 || alpha == 255, id + " must have crisp binary alpha at (" + x + "," + y + ")");
                     if (alpha == 255) opaque++;
                 }
             }
-            assertTrue(opaque >= 450, id + " texture should have substantial visible pixels, got " + opaque);
+            assertTrue(opaque >= 160, id + " texture should have substantial visible pixels, got " + opaque);
         }
     }
 }
