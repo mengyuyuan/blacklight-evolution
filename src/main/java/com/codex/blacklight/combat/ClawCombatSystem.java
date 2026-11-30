@@ -315,7 +315,7 @@ public final class ClawCombatSystem {
                 alreadyHit.add(target);
                 if (hurtWithClaws(player,target,sweep,clawDamage(player,state,16F))) {
                     if(!CombatTargeting.anchoredBody(target))target.push(combat.dashX() * 0.9D, 0.3D, combat.dashZ() * 0.9D);
-                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, true, null);
+                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, true, null, PowerForm.CLAWS);
                 }
             }
             hitHulls(player,sweep,clawDamage(player,state,16F),alreadyHit,Integer.MAX_VALUE);

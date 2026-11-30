@@ -95,7 +95,8 @@ public final class QuillHarvest {
         }
         mark.putDouble("attack", attack(p));
         mob.getPersistentData().put(MARK,mark);
-        return organ(p.serverLevel(),mob,mark);
+        if(!(mob.level() instanceof ServerLevel mobLevel))return null;
+        return organ(mobLevel,mob,mark);
     }
     public static Vec3 anchor(Mob mob, CompoundTag mark) {
         return mob.position().add(new Vec3(mark.getDouble("x"),mark.getDouble("y"),mark.getDouble("z"))

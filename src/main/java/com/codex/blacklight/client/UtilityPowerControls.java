@@ -22,7 +22,10 @@ public final class UtilityPowerControls {
     private static PowerForm lastDefense = PowerForm.SHIELD, lastSense = PowerForm.INFECTED_VISION;
     private static int senseHeld;
     private static boolean senseConsumed;
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(DEFENSE); e.register(SENSE); }
+    @EventBusSubscriber(modid="blacklight", bus=EventBusSubscriber.Bus.MOD, value=Dist.CLIENT)
+    public static final class ModEvents {
+        @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(DEFENSE); e.register(SENSE); }
+    }
     @SubscribeEvent public static void tick(ClientTickEvent.Post e) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.screen != null || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) {

@@ -17,9 +17,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class NativeRootMovementMixin {
     @Shadow public ServerPlayer player;
     @Shadow private net.minecraft.world.phys.Vec3 awaitingPositionFromClient;
+    @Shadow private boolean clientIsFloating;
 
     @Unique private boolean blacklight$ownsRootPosition(){
-        if(player.isRemoved()||!player.isAlive())return false;
+        if(!com.codex.blacklight.registry.ModAttachments.available(player)
+                ||player.server==null||player.connection==null||player.isRemoved()||!player.isAlive())return false;
         return com.codex.blacklight.combat.GoddessHeldMovement.controls(player)
                 || NativeRootMotion.controlsGroundRoot(player)
                 ||com.codex.blacklight.city.HydraTransport.active(player)
@@ -34,21 +36,29 @@ public abstract class NativeRootMovementMixin {
         // outstanding teleport acknowledgement pointing at the old air position.
         // Keep its ID and vanilla acknowledgement handling; only reconcile its
         // position when our server-owned action has committed a collision result.
-        if(player.server.isSameThread()&&awaitingPositionFromClient!=null&&blacklight$ownsRootPosition())
+        if(player.server!=null&&player.server.isSameThread()&&awaitingPositionFromClient!=null&&blacklight$ownsRootPosition())
             awaitingPositionFromClient=player.position();
     }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
     private void blacklight$serverRootPosition(ServerboundMovePlayerPacket packet, CallbackInfo ci) {
         // Vanilla schedules this handler onto the server thread; never mutate entities on Netty.
-        if (!player.server.isSameThread() || !blacklight$ownsRootPosition()) return;
+        if (player.server==null || !player.server.isSameThread() || !blacklight$ownsRootPosition()) return;
         float yaw = packet.getYRot(player.getYRot()), pitch = packet.getXRot(player.getXRot());
         // Preserve vanilla's malformed-packet disconnect path.
         if (!Double.isFinite(packet.getX(0)) || !Double.isFinite(packet.getY(0))
                 || !Double.isFinite(packet.getZ(0)) || !Float.isFinite(yaw) || !Float.isFinite(pitch)) return;
+        if(com.codex.blacklight.city.HydraTransport.active(player)){
+            com.codex.blacklight.city.HydraTransport.place(player);
+            player.connection.resetPosition();
+            clientIsFloating = false;
+            ci.cancel();
+            return;
+        }
         player.setYRot(Mth.wrapDegrees(yaw));
         player.setXRot(Math.clamp(Mth.wrapDegrees(pitch), -90, 90));
         player.setYHeadRot(player.getYRot());
+        clientIsFloating = false;
         ci.cancel();
     }
 }

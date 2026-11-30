@@ -204,6 +204,14 @@ public final class GreeneBattleCycle {
      * MotherEmerge("justCore") before its15s HUD wait. The host transfer supplies
      * a final surface before tracking. Other spawn paths supply it on their first tick.
      * This first wave must not borrow repeat-emergence Hydra scheduling. */
+    public void beginGoddessAtSurface(){
+        if(owner.level().isClientSide)return;
+        initializeNew();
+        openingPending=false;choosePlayer();
+        surfaceY=owner.getY();goalY=surfaceY;
+        waveCount=2;armourWave=2;minimumHealth=0;coreDamageable=true;
+        releaseRoot();enter(GUARDED);
+    }
     public void beginOpeningAtSurface(){
         if(owner.level().isClientSide || !openingPending)return;
         openingPending=false;choosePlayer();surfaceY=owner.getY();
@@ -303,7 +311,7 @@ public final class GreeneBattleCycle {
     }
     public void dispose(){
         if(owner.level().isClientSide||disposed)return;
-        disposed=true;molt.clear(owner);emergence.clear();brood.dispose(owner);releaseRoot();publish();
+        disposed=true;owner.spider.actions.cancel();molt.clear(owner);emergence.clear();brood.dispose(owner);releaseRoot();publish();
     }
     private void publish(){
         if(owner.level().isClientSide)return;

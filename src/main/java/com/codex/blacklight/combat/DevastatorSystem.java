@@ -240,8 +240,8 @@ public final class DevastatorSystem {
             s.feedback=true;CombatImpactEffects.ground(p,s.move,s.direction);
         }
         if(s.move==WeaponMove.BULLETDIVE_DROP||s.spent){
-            if(age>=s.timing.damageStart()&&age<=s.timing.damageEnd())strike(p,s,age);
-            directStrike(p,s,age);
+            if(age>=s.timing.damageStart()&&age<=s.timing.damageEnd()){strike(p,s,age);if(ACTIVE.get(p)!=s)return;}
+            directStrike(p,s,age);if(ACTIVE.get(p)!=s)return;
         }
         float releaseOffset=s.definition.charge().orElseThrow().releaseTime();
         double clip=(p.level().getGameTime()-s.released)/20D+(s.landed?s.definition.landing().orElseThrow().impactTime():releaseOffset);
@@ -309,6 +309,7 @@ public final class DevastatorSystem {
             }
         }
         for(var plan:s.targets){
+            if(ACTIVE.get(p)!=s)return;
             var target=plan.target();
             if(s.struck.size()>=s.timing.targets())break;
             if(s.struck.contains(target.getUUID())||!CombatTargeting.damageable(p,target)||!CombatTargeting.visibleWithinRange(p,target,radius))continue;
@@ -332,6 +333,7 @@ public final class DevastatorSystem {
             float damage=s.timing.damage();
             if(kind==3)damage=BulletdivePhysics.impactDamage(damage,s.highest-s.origin.y);
             if(hurt(p,target,damage,s.move==WeaponMove.BULLETDIVE_DROP,skin,new HitContext("target_control",0,contact,damage))){
+                if(ACTIVE.get(p)!=s)return;
                 s.struck.add(target.getUUID());s.hits++;
                 if(kind==0){
                     int ticks=(int)Math.ceil((s.timing.effectEnd()-.2-age)*20);
@@ -437,6 +439,7 @@ public final class DevastatorSystem {
             var candidates=CombatTargeting.candidates(p,volume,t->CombatTargeting.damageable(p,t));
             candidates.sort(CombatTargeting.contactPriority(p));
             for(var target:candidates){
+                if(ACTIVE.get(p)!=s)return;
                 if(struck.size()>=64)break;
                 if (struck.contains(target.getUUID())
                         || !CombatTargeting.visibleWithinRange(p,target,radius+center.distanceTo(end)+Math.abs(track.offsetY())*scale)) continue;
@@ -455,6 +458,7 @@ public final class DevastatorSystem {
                 float damage=DevastatorDamage.secondary(track.damage());
                 if(hurt(p,target,damage,s.move==WeaponMove.BULLETDIVE_DROP,skin,new HitContext("direct_"+track.sourceTrack(),track.sourceTrack(),
                         DevastatorCollision.activeStart(s.move,s.timing)+track.begin(),damage))){
+                    if(ACTIVE.get(p)!=s)return;
                     struck.add(target.getUUID());s.hits++;CombatImpactEffects.devastator(p,target,s.move,capsuleOrigin);
                 }
             }

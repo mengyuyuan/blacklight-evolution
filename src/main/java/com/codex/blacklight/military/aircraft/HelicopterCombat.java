@@ -167,14 +167,23 @@ public final class HelicopterCombat {
             else if(rockets>0&&rocketWait==0&&manualFire(player,true,lock,aim.point())){rockets--;rocketWait=60;recordShot(true);}
         }
     }
+    private Vec3 safeCarrierVelocity(){
+        Vec3 v=craft.getDeltaMovement();
+        double lenSqr=v.lengthSqr();
+        if(!Double.isFinite(lenSqr))return Vec3.ZERO;
+        if(lenSqr>2.5*2.5)return v.scale(2.5/Math.sqrt(lenSqr));
+        return v;
+    }
     private boolean manualRapid(net.minecraft.server.level.ServerPlayer player,HelicopterManualAim.Solution solution,int side){
         var level=player.serverLevel();Vec3 pivot=HelicopterHellfireRack.rapidPod(side),breech=craft.weaponPoint(pivot);
         Vec3 muzzle=craft.weaponPoint(pivot.add(0,0,.748163));
         if(!VehicleDamageBridge.loaded(level,breech,muzzle)||level.clip(new ClipContext(breech,muzzle,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()!=HitResult.Type.MISS)return false;
         Vec3 target=solution.point();
-        var aim=HelicopterArmament.aim(target.subtract(muzzle),craft.getYRot(),craft.bank());
-        Vec3 direction=solution.locked()?target.subtract(muzzle).normalize():HelicopterArmament.rotate(HelicopterArmament.direction(Math.max(-10,Math.min(10,aim.yaw())),Math.max(-60,Math.min(35,aim.pitch()))),craft.getYRot(),craft.bank());
-        var projectile=new VehicleOrdnanceProjectile(level,player,craft,"helicopter_70mm");projectile.setPos(muzzle);projectile.launchRapid(direction,craft.getDeltaMovement());
+        Vec3 toTarget=target.subtract(muzzle);
+        var aim=HelicopterArmament.aim(toTarget,craft.getYRot(),craft.bank());
+        Vec3 fallback=HelicopterArmament.rotate(HelicopterArmament.direction(Math.max(-10,Math.min(10,aim.yaw())),Math.max(-60,Math.min(35,aim.pitch()))),craft.getYRot(),craft.bank());
+        Vec3 direction=solution.locked()&&toTarget.lengthSqr()>=1e-6?toTarget.normalize():fallback;
+        var projectile=new VehicleOrdnanceProjectile(level,player,craft,"helicopter_70mm");projectile.setPos(muzzle);projectile.launchRapid(direction,safeCarrierVelocity());
         if(!level.addFreshEntity(projectile))return false;
         GunplayEffects.shot(player,craft,VehicleWeaponDefinition.require("helicopter_70mm").weapon(),muzzle,muzzle.add(direction.scale(12)),0,direction.scale(-1));craft.recordAirShot();return true;
     }
@@ -207,9 +216,10 @@ public final class HelicopterCombat {
                     &&level.clip(new ClipContext(muzzle,point,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()==HitResult.Type.MISS){
                 end=point;tracked=lock.target();
             }
-            var launch=lock!=null&&tracked==lock.target()?end.subtract(muzzle).normalize():
-                    HelicopterHellfireRack.launchDirection(end.subtract(muzzle),craft.getYRot(),craft.bank(),true);
-            var projectile=new VehicleOrdnanceProjectile(level,player,craft,"helicopter_hellfire");projectile.setPos(muzzle);projectile.launchHellfire(launch,craft.getDeltaMovement(),tracked,end,true);
+            Vec3 toEnd=end.subtract(muzzle);
+            var launch=lock!=null&&tracked==lock.target()&&toEnd.lengthSqr()>=1e-6?toEnd.normalize():
+                    HelicopterHellfireRack.launchDirection(toEnd.lengthSqr()<1e-6?direction:toEnd,craft.getYRot(),craft.bank(),true);
+            var projectile=new VehicleOrdnanceProjectile(level,player,craft,"helicopter_hellfire");projectile.setPos(muzzle);projectile.launchHellfire(launch,safeCarrierVelocity(),tracked,end,true);
             if(!level.addFreshEntity(projectile))return false;
             GunplayEffects.shot(player,craft,definition,muzzle,muzzle.add(launch.scale(12)),0,launch.scale(-1));
         }else{

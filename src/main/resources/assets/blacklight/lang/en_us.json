@@ -1510,5 +1510,7 @@
   "boss.blacklight.struggle.reprise": "Press %s on the returning swing",
   "boss.blacklight.struggle.escape": "Roll clear",
   "boss.blacklight.struggle.slip": "Losing your grip",
-  "book.blacklight.notes.city_site": "City · %1$s (X %2$s, Z %3$s)"
+  "book.blacklight.notes.city_site": "City · %1$s (X %2$s, Z %3$s)",
+  "item.blacklight.greene_spider_spawn_egg": "Elizabeth Greene (Hive Spider) Spawn Egg",
+  "item.blacklight.greene_goddess_spawn_egg": "Elizabeth Greene (Airborne Goddess) Spawn Egg"
 }

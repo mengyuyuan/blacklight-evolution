@@ -354,6 +354,8 @@ public final class BlackwatchHelicopter extends Entity {
         if(!(player instanceof net.minecraft.server.level.ServerPlayer server)||!level().mayInteract(player,blockPosition()))return net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return pilot.hijack().request(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()==this)return pilot.switchSeat(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
+        var owner=pilot.owner();
+        if(owner!=null&&!owner.equals(player.getUUID())&&getPassengers().stream().noneMatch(e->owner.equals(e.getUUID())))return net.minecraft.world.InteractionResult.FAIL;
         Vec3 port=local(-1.8,1.6,2.1),other=local(1.8,1.6,2.1);if(player.getEyePosition().distanceToSqr(other)<player.getEyePosition().distanceToSqr(port))port=other;
         if(player.getEyePosition().distanceToSqr(port)>3.5*3.5||level().clip(new net.minecraft.world.level.ClipContext(player.getEyePosition(),port,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return net.minecraft.world.InteractionResult.FAIL;
         return player.startRiding(this)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;

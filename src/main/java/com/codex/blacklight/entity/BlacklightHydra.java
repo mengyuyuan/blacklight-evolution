@@ -268,6 +268,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         var cargo=com.codex.blacklight.combat.BlockThrowSystem.held(p);if(cargo!=null)cargo.drop();
         var rescue=new CompoundTag();rescue.putString("Dimension",level().dimension().location().toString());
         rescue.putLong("Position",BlockPos.containing(pickupPosition==null?p.position():pickupPosition).asLong());
+        rescue.putLong("ExpiresAt",level().getGameTime()+200L);
         p.getPersistentData().put("BlacklightHydraRescue",rescue);
         entityData.set(HELD,p.getId());entityData.set(PICKUP,p.position().subtract(position()).toVector3f());
         p.setData(com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,getId());p.syncData(com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER);return true;

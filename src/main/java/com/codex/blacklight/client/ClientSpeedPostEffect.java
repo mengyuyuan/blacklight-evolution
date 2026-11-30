@@ -63,6 +63,7 @@ public final class ClientSpeedPostEffect {
             // The world unloaded: release the PostChain so a resource reload can
             // never leave us holding stale shader references.
             closeChain();
+            resetMotion();
             failed = false;
             return;
         }
@@ -114,7 +115,17 @@ public final class ClientSpeedPostEffect {
     @SubscribeEvent
     public static void onLogout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
         closeChain();
+        resetMotion();
         failed = false;
+    }
+
+    private static void resetMotion() {
+        previousIntensity = 0.0F;
+        intensity = 0.0F;
+        previousBiasX = 0.0F;
+        biasX = 0.0F;
+        previousBiasY = 0.0F;
+        biasY = 0.0F;
     }
 
     @SubscribeEvent
@@ -183,12 +194,14 @@ public final class ClientSpeedPostEffect {
             targetHeight = -1;
             BlacklightNeoMod.LOGGER.info("Loaded Prototype velocity-corrected speed shader");
         }
-        int width = minecraft.getMainRenderTarget().width;
-        int height = minecraft.getMainRenderTarget().height;
-        if (width != targetWidth || height != targetHeight) {
+        var main = minecraft.getMainRenderTarget();
+        int width = main.width;
+        int height = main.height;
+        if (width != targetWidth || height != targetHeight || savedDepth == null || savedDepth.isStencilEnabled() != main.isStencilEnabled()) {
             chain.resize(width, height);
             if(savedDepth!=null)savedDepth.destroyBuffers();
             savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+            if(main.isStencilEnabled())savedDepth.enableStencil();
             targetWidth = width;
             targetHeight = height;
         }

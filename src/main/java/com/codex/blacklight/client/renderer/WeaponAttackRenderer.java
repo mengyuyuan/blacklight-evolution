@@ -66,7 +66,9 @@ public final class WeaponAttackRenderer {
                 var control=pos.add(0,1.05,0).add(trailing.scale(AttackReach.reach(player,move)*extent*.58));
                 var points=new java.util.ArrayList<Vec3>();
                 for(int i=0;i<=32;i++)points.add(curve(hand,control,end,i/32.));
-                WhipArmSurface.render(stack,out,light,WhipCurveContact.visiblePoints(points,mc.level,player),.105);
+                var visible=WhipCurveContact.visiblePoints(points,mc.level,player);
+                WhipArmSurface.render(stack,out,light,visible,.105);
+                if(visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.getLast());
             }
             stack.popPose();
         }

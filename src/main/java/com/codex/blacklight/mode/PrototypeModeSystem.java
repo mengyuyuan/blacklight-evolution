@@ -20,7 +20,9 @@ public final class PrototypeModeSystem {
     }
 
     public static void handle(ServerPlayer player, boolean enabled) {
-        if(com.codex.blacklight.power.BiomassSystem.active(player))return;
+        if(com.codex.blacklight.power.BiomassSystem.active(player)
+                ||com.codex.blacklight.combat.GoddessStruggle.controlling(player)
+                ||com.codex.blacklight.city.HydraTransport.active(player))return;
         BlacklightState state = player.getData(ModAttachments.PLAYER_STATE);
         if (!state.isInfected()) {
             FieldNotes.record(player, Component.translatable(
@@ -43,7 +45,7 @@ public final class PrototypeModeSystem {
         if(enabled && !ParasiteSystem.allows(player,state.getActivePower()))state.activate(PowerForm.CLAWS);
         player.setData(ModAttachments.PLAYER_STATE, state);
         player.syncData(ModAttachments.PLAYER_STATE);
-        player.getData(ModAttachments.MOVEMENT_STATE).reset();
+        player.getData(ModAttachments.MOVEMENT_STATE).resetForModeToggle();
         player.stopUsingItem();
         if (enabled) {
             player.closeContainer();

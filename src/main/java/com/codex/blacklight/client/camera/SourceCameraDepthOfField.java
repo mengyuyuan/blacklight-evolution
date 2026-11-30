@@ -22,29 +22,47 @@ public final class SourceCameraDepthOfField {
     private static Object level;
     private static int width,height;
     private static boolean failed;
-    private static void close(){if(effect!=null){effect.close();effect=null;}if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}}
-    @SubscribeEvent public static void reload(RegisterClientReloadListenersEvent e) {
-        e.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)manager->
-                Minecraft.getInstance().execute(()->{close();failed=false;}));
+    private static void close(){
+        boolean destroyed=effect!=null||savedDepth!=null;
+        if(effect!=null){effect.close();effect=null;}
+        if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+        width=height=-1;
+        if(destroyed)Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
+    }
+    @EventBusSubscriber(modid="blacklight", bus=EventBusSubscriber.Bus.MOD, value=Dist.CLIENT)
+    public static final class ReloadEvents {
+        @SubscribeEvent public static void reload(RegisterClientReloadListenersEvent e) {
+            e.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)manager->
+                    Minecraft.getInstance().execute(()->{close();failed=false;}));
+        }
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post e) {
         var current=Minecraft.getInstance().level;
         if(current!=level){close();failed=false;level=current;}
     }
     @SubscribeEvent(priority=EventPriority.HIGH) public static void render(RenderLevelStageEvent e) {
+        if(e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL)
+            com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(e));
+    }
+    private static void apply(RenderLevelStageEvent e) {
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
         var frame=PrototypeChaseCamera.filmFrame();
         if(frame==null||frame.dof()<.5||frame.weight()<=0){if(effect!=null)close();return;}
         var mc=Minecraft.getInstance();if(failed||mc.level==null)return;
+        var main=mc.getMainRenderTarget();
+        if(org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
         boolean copied=false;
+        boolean wasBlend=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
+        boolean wasDepth=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
         try {
             mc.renderBuffers().bufferSource().endBatch();
-            if(effect==null){effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),mc.getMainRenderTarget(),
+            if(effect==null){effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,
                     ResourceLocation.fromNamespaceAndPath("blacklight","shaders/post/source_dof.json"));width=height=-1;}
-            var main=mc.getMainRenderTarget();
-            if(width!=main.width||height!=main.height) {
+            if(width!=main.width||height!=main.height||savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()) {
                 width=main.width;height=main.height;effect.resize(width,height);
-                if(savedDepth!=null)savedDepth.destroyBuffers();savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                if(savedDepth!=null)savedDepth.destroyBuffers();
+                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                if(main.isStencilEnabled())savedDepth.enableStencil();
             }
             savedDepth.copyDepthFrom(main);copied=true;
             effect.setUniform("Strength",(float)frame.weight());
@@ -53,12 +71,18 @@ public final class SourceCameraDepthOfField {
             effect.setUniform("Aperture",(float)frame.aperture());
             effect.setUniform("NearPlane",PrototypeChaseCamera.nearPlane());
             effect.setUniform("FarPlane",PrototypeChaseCamera.farPlane(mc.gameRenderer.getDepthFar()));
+            com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+            com.mojang.blaze3d.systems.RenderSystem.resetTextureMatrix();
             effect.process(e.getPartialTick().getGameTimeDeltaPartialTick(false));
         } catch(Exception ex) {
             failed=true;BlacklightNeoMod.LOGGER.error("Source cinematic depth pass unavailable; reload resources to retry",ex);
         } finally {
-            if(copied&&savedDepth!=null)mc.getMainRenderTarget().copyDepthFrom(savedDepth);
-            mc.getMainRenderTarget().bindWrite(false);if(failed)close();
+            if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
+            if(wasDepth)com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();else com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
+            if(wasBlend)com.mojang.blaze3d.systems.RenderSystem.enableBlend();else com.mojang.blaze3d.systems.RenderSystem.disableBlend();
+            if(failed)close();
+            else main.bindWrite(false);
         }
     }
 }

@@ -14,6 +14,11 @@ public final class LithiumVehicleCollision {
         Entity blacklight$collisionMover();
         AABB blacklight$collisionQuery();
     }
+    /** True if Lithium shape narrowing applies to this entity (including empty-shape skipping). */
+    public static boolean isNarrowedEntity(Entity other){
+        return other instanceof MilitaryVehicle || other instanceof VehicleHullPart
+                || other instanceof com.codex.blacklight.entity.BlackwatchHelicopter;
+    }
     public static VoxelShape narrow(VoxelShape original,Entity other,Entity mover,AABB query){
         if(other instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft && mover instanceof net.minecraft.world.entity.LivingEntity){
             return mover.isPassengerOfSameVehicle(craft)?Shapes.empty():

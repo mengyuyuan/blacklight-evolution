@@ -98,6 +98,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
                         ||player.getData(ModAttachments.GRAB_STAGE)!=com.codex.blacklight.combat.ConsumeVisual.NONE)
                     pose=com.codex.blacklight.client.animation.BlacklightRenderPose.sample(player,partial);
             }
+            pose=com.codex.blacklight.client.animation.FirstPersonArmMotion.apply(player,pose,weapon!=null,preview!=null,partial,left,probeOnly);
             var matrices=com.codex.blacklight.animation.PlayerMotionController.skeleton().getPoseMatrices(pose);
             var frame=new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
             var side=left?com.codex.blacklight.client.tuning.ClawTransformSettings.HandSide.LEFT:com.codex.blacklight.client.tuning.ClawTransformSettings.HandSide.RIGHT;

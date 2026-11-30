@@ -29,15 +29,15 @@ public final class NaturalInfectionPlacement {
         if (!level.isInWorldBounds(pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
         var before = level.getBlockState(pos);
         var snapshot = BlockSnapshot.create(level.dimension(), level, pos);
+        if (!permits(level, snapshot, next)) return false;
+        if (!level.getBlockState(pos).equals(before)) return false;
         var previous = PLACING.get();
         PLACING.set(new Placement(level, pos.immutable()));
         boolean changed;
         try { changed = level.setBlock(pos, next, 3); }
         finally { if (previous == null) PLACING.remove(); else PLACING.set(previous); }
         if (!changed || !level.getBlockState(pos).equals(next)) return false;
-        boolean permitted = permits(level, snapshot, next);
-        if (!level.getBlockState(pos).equals(next)) return false;
-        if (!permitted || next.is(ModBlocks.BUILDING_CORE.get()) && !BuildingInfectionSystem.register(level, pos)) {
+        if (next.is(ModBlocks.BUILDING_CORE.get()) && !BuildingInfectionSystem.register(level, pos)) {
             level.setBlock(pos, before, 3);
             return false;
         }

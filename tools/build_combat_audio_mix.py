@@ -9,11 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 import argparse,subprocess,zipfile,json,io,os,wave
 import numpy as np
 parser=argparse.ArgumentParser()
-parser.add_argument('--baseline',type=Path,required=True)
+parser.add_argument('--baseline',type=Path)
+parser.add_argument('--from-project-weapons',action='store_true')
 parser.add_argument('--project',type=Path,required=True)
 parser.add_argument('--evidence',type=Path,required=True)
 parser.add_argument('--ffmpeg',default='ffmpeg')
 args=parser.parse_args()
+if not args.from_project_weapons and args.baseline is None:
+    parser.error('Pass --baseline PATH or --from-project-weapons')
 sr=44100
 out=args.project/'src/main/resources/assets/blacklight'
 prefix='assets/blacklight/'
@@ -45,13 +48,21 @@ def master(x,target):
     over=abs(y)>.64
     y[over]=np.sign(y[over])*(.64+.24*np.tanh((abs(y[over])-.64)/.24))
     return y
-with zipfile.ZipFile(args.baseline) as z:
-    original=json.loads(z.read(prefix+'sounds.json'))
-    if 'consume.grip' in original:raise ValueError('Use the original pre-remix JAR as the input bank')
+if args.from_project_weapons:
+    original=json.loads((out/'sounds.json').read_bytes())
     paths={(entry if isinstance(entry,str) else entry['name']).split(':')[1]
-           for key,event in original.items() if key.startswith('weapon.')
+           for key,event in original.items()
+           if key.startswith('weapon.') and not key.startswith('weapon.backspines.')
            for entry in event['sounds'] if isinstance(entry,str) or entry.get('type','sound')=='sound'}
-    payload={p:z.read(prefix+'sounds/'+p+'.ogg') for p in paths}
+    payload={p:(out/'sounds'/(p+'.ogg')).read_bytes() for p in paths}
+else:
+    with zipfile.ZipFile(args.baseline) as z:
+        original=json.loads(z.read(prefix+'sounds.json'))
+        if 'consume.grip' in original:raise ValueError('Use the original pre-remix JAR as the input bank')
+        paths={(entry if isinstance(entry,str) else entry['name']).split(':')[1]
+               for key,event in original.items() if key.startswith('weapon.')
+               for entry in event['sounds'] if isinstance(entry,str) or entry.get('type','sound')=='sound'}
+        payload={p:z.read(prefix+'sounds/'+p+'.ogg') for p in paths}
 def process(name):
     old=decode(payload[name])
     target=.17 if 'swing' in name else .22 if any(x in name for x in ('heavy','ground')) else .19
@@ -76,7 +87,7 @@ recipes={
  'skill.charge':[('muscle_mass_morph',.78,.9,0),('whipfist_swing',.88,.36,.12)],
  'skill.groundspike':[('hammerfists_ground',.86,1,0),('claws_ground',1.12,.72,.095)],
  'skill.tendril':[('whipfist_swing',.84,.8,0),('whipfist_heavy',.84,1,.055),('claws_morph',.93,.55,.12)],
- 'skill.pain':[('blade_swing',.91,.70,0),('muscle_mass_heavy',.87,1,.045)],
+ 'skill.pain':[('muscle_mass_swing',.78,.65,0),('muscle_mass_heavy',.84,1,.035),('hammerfists_ground',.92,.65,.075)],
  'skill.dive':[('hammerfists_ground',.75,1,0),('muscle_mass_ground',1,.64,.105)]}
 events=json.loads((out/'sounds.json').read_bytes())
 labels=['Closes grip','Piercing impact','Cleaving impact','Tissue tears','Blunt impact','Crushing impact','Slashing impact','Biomass draws inward','Absorption completes','Power gathers','Groundspikes erupt','Tendrils burst','Focused strike releases','Dive impacts']

@@ -135,7 +135,10 @@ public final class MilitaryHomeSystem {
         var home=currentBase(soldier).orElse(null);if(home!=null&&!home.health.inactive()){
             if(originalPostApplies(soldier,home)&&soldier.getPersistentData().contains(CityMilitaryService.POST_TAG))return Optional.empty();
             // Unknown is not destroyed. Hold a local position until the loaded core is observable again.
-            return Optional.of(home.health.operational()?rally(home):Vec3.atBottomCenterOf(BlockPos.of(soldier.getPersistentData().getLong(HOLD_TAG))));
+            return Optional.of(home.health.operational()?rally(home)
+                    :soldier.getPersistentData().contains(HOLD_TAG)
+                    ?Vec3.atBottomCenterOf(BlockPos.of(soldier.getPersistentData().getLong(HOLD_TAG)))
+                    :soldier.position());
         }
         var tag=soldier.getPersistentData();return tag.contains(FIELD_ANCHOR_TAG)&&tag.getString(FIELD_DIMENSION_TAG).equals(soldier.level().dimension().location().toString())?Optional.of(Vec3.atBottomCenterOf(BlockPos.of(tag.getLong(FIELD_ANCHOR_TAG)))):Optional.empty();
     }
