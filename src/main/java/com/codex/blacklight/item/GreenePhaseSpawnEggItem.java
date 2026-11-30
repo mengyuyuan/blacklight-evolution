@@ -46,8 +46,13 @@ public final class GreenePhaseSpawnEggItem extends SpawnEggItem {
     }
 
     @Override
-    public EntityType<?> getType(@Nullable CompoundTag tag) {
+    protected EntityType<?> getDefaultType() {
         return EncounterEntities.CREATURES.get(EncounterKind.ELIZABETH_GREENE).get();
+    }
+
+    @Override
+    public EntityType<?> getType(@Nullable CompoundTag tag) {
+        return getDefaultType();
     }
 
     @Nullable
