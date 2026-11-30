@@ -113,4 +113,11 @@ class GreenePhaseSpawnEggTest {
             assertTrue(opaque >= 160, id + " texture should have substantial visible pixels, got " + opaque);
         }
     }
+
+    @Test
+    void greenePhaseSpawnEggOverridesGetDefaultType() throws Exception {
+        var method = com.codex.blacklight.item.GreenePhaseSpawnEggItem.class.getDeclaredMethod("getDefaultType");
+        assertEquals(net.minecraft.world.entity.EntityType.class, method.getReturnType(),
+                "GreenePhaseSpawnEggItem must override getDefaultType() so SpawnEggItem.requiredFeatures() is non-null");
+    }
 }

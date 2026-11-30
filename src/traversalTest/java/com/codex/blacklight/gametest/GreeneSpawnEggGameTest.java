@@ -37,6 +37,10 @@ public final class GreeneSpawnEggGameTest {
         h.assertTrue(eggs.contains(baseEgg), "elizabeth_greene_spawn_egg missing from creative tab");
         h.assertTrue(eggs.contains(EncounterEntities.GREENE_SPIDER_EGG.get()), "greene_spider_spawn_egg missing from creative tab");
         h.assertTrue(eggs.contains(EncounterEntities.GREENE_GODDESS_EGG.get()), "greene_goddess_spawn_egg missing from creative tab");
+        for (var egg : eggs) {
+            h.assertTrue(egg.isEnabled(level.enabledFeatures()),
+                    "spawn egg must be enabled for creative tab: " + BuiltInRegistries.ITEM.getKey(egg));
+        }
         h.assertTrue(net.minecraftforge.common.ForgeSpawnEggItem.fromEntityType(EncounterEntities.CREATURES.get(EncounterKind.ELIZABETH_GREENE).get()) == baseEgg,
                 "base Elizabeth Greene spawn egg lookup must remain unchanged");
 
