@@ -19,15 +19,15 @@ import org.spongepowered.asm.mixin.injection.At;
 @Pseudo
 @Mixin(targets="net.caffeinemc.mods.lithium.common.entity.LithiumEntityCollisions",remap=false)
 public abstract class OptionalLithiumVehicleCollisionMixin {
-    @WrapOperation(method="appendEntityCollisions",at=@At(value="INVOKE",target="Ljava/util/List;add(Ljava/lang/Object;)Z",remap=false),require=1)
+    @WrapOperation(method="appendEntityCollisions",at=@At(value="INVOKE",target="Ljava/util/List;add(Ljava/lang/Object;)Z",remap=false),require=0)
     private static boolean blacklight$skipEmptyVehicleContact(List<VoxelShape> collisions,Object value,Operation<Boolean> original,
             @Local(ordinal=1) Entity other){
-        if((other instanceof MilitaryVehicle||other instanceof VehicleHullPart)&&value instanceof VoxelShape shape&&shape.isEmpty())return false;
+        if(LithiumVehicleCollision.isNarrowedEntity(other)&&value instanceof VoxelShape shape&&shape.isEmpty())return false;
         return original.call(collisions,value);
     }
 
     @ModifyExpressionValue(method="appendEntityCollisions",at=@At(value="INVOKE",
-            target="Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;",remap=false),require=1)
+            target="Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;",remap=false),require=0)
     private static VoxelShape blacklight$nativeVehicleContact(VoxelShape original,
             @Local(ordinal=1) Entity other,@Local(argsOnly=true) Entity mover,@Local(argsOnly=true) AABB query){
         return LithiumVehicleCollision.narrow(original,other,mover,query);

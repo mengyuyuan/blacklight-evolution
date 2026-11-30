@@ -25,16 +25,17 @@ public abstract class OptionalLithiumCollisionIteratorMixin {
     @Unique private Entity blacklight$collisionMover;
     @Unique private AABB blacklight$collisionQuery;
     @Unique private boolean blacklight$emptyVehicleContact;
-    @Inject(method="<init>",at=@At("RETURN"),require=1,remap=false)
+    @Inject(method="<init>",at=@At("RETURN"),require=0,remap=false)
     private void blacklight$captureCollisionContext(@Coerce Object iterable,CallbackInfo ci){
-        var query=(LithiumVehicleCollision.Query)iterable;
-        blacklight$collisionMover=query.blacklight$collisionMover();
-        blacklight$collisionQuery=query.blacklight$collisionQuery();
+        if(iterable instanceof LithiumVehicleCollision.Query query){
+            blacklight$collisionMover=query.blacklight$collisionMover();
+            blacklight$collisionQuery=query.blacklight$collisionQuery();
+        }
     }
     // Lithium's noCollision path asks only hasNext(), so an empty contact must be
     // skipped rather than returned as one collision. The original iterator still
     // owns every index, entity filter, world-border result and endOfData transition.
-    @WrapMethod(method="computeNext()Lnet/minecraft/world/phys/shapes/VoxelShape;",require=1)
+    @WrapMethod(method="computeNext()Lnet/minecraft/world/phys/shapes/VoxelShape;",require=0)
     private VoxelShape blacklight$skipEmptyVehicleContact(Operation<VoxelShape> original){
         while(true){
             blacklight$emptyVehicleContact=false;
@@ -43,10 +44,10 @@ public abstract class OptionalLithiumCollisionIteratorMixin {
         }
     }
     @ModifyExpressionValue(method="computeNext()Lnet/minecraft/world/phys/shapes/VoxelShape;",at=@At(value="INVOKE",
-            target="Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;",remap=false),require=1)
+            target="Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;",remap=false),require=0)
     private VoxelShape blacklight$nativeVehicleContact(VoxelShape original,@Local(ordinal=0) Entity other){
         VoxelShape result=LithiumVehicleCollision.narrow(original,other,blacklight$collisionMover,blacklight$collisionQuery);
-        blacklight$emptyVehicleContact=(other instanceof MilitaryVehicle||other instanceof VehicleHullPart)&&result.isEmpty();
+        blacklight$emptyVehicleContact=LithiumVehicleCollision.isNarrowedEntity(other)&&result.isEmpty();
         return result;
     }
 }

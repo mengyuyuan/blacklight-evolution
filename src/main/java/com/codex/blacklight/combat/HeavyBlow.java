@@ -68,7 +68,7 @@ public final class HeavyBlow {
             // Prototype's slowMotion/small: a short slow window once the contact freeze lets go.
             HeavySlowMotion.trigger(p,8);
             // Full charge: the longest freeze plus the heaviest camera hit (prototype_musclemass/hit_freeze + full_charge_attack).
-            com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.6F));
+            com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.6F));
             v.level().playSound(null,v.getX(),v.getY(),v.getZ(),SoundEvents.GENERIC_EXPLODE,SoundSource.PLAYERS,.55F,1.35F);
         }
         return true;
@@ -154,7 +154,7 @@ public final class HeavyBlow {
         v.setDeltaMovement(surface.rebound(f.before));
         v.hurtMarked = true;
         HitStop.victim(v,3);
-        if(attacker!=null)com.codex.blacklight.forge.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.1F));
+        if(attacker!=null)com.codex.blacklight.forge.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.1F));
     }
     private static void bowl(ServerLevel level,LivingEntity v,Flight f,ServerPlayer attacker,double speed){
         if (f.previousBox == null) return;

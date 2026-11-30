@@ -458,5 +458,16 @@ public final class VehicleGarageService {
             tag.put("Garages",list);return tag;
         }
     }
+    public static void clearLevel(ServerLevel level) {
+        if (level == null) return;
+        PREVIEWS.remove(level);
+        RECRUITS.remove(level);
+        CURSORS.remove(level);
+    }
+    public static void clearAll() {
+        PREVIEWS.clear();
+        RECRUITS.clear();
+        CURSORS.clear();
+    }
     private VehicleGarageService() { }
 }

@@ -69,8 +69,15 @@ public final class ModWeaponSounds {
     }
     private ModWeaponSounds(){}
     public static void register(IEventBus bus){SOUNDS.register(bus);}
-    /** Shared unarmed/air clips still use the equipped weapon's sound bank. */
+    /** Active equipped power form (for UI/haptics, not shared-move audio routing). */
     public static PowerForm equipped(ServerPlayer player){return ModAttachments.getData(player,ModAttachments.PLAYER_STATE).getActivePower();}
+    /** Resolve sound bank from the actual move so shared unarmed/kick/devastator actions never play Blade sounds. */
+    public static PowerForm forMove(PowerForm equipped, com.codex.blacklight.combat.WeaponMove move) {
+        return com.codex.blacklight.combat.WeaponMove.soundForm(equipped, move);
+    }
+    public static PowerForm forMove(ServerPlayer player, com.codex.blacklight.combat.WeaponMove move) {
+        return forMove(equipped(player), move);
+    }
     public static SoundEvent event(String id){
         var entry=EVENTS.get(id);return entry==null?null:entry.get();
     }

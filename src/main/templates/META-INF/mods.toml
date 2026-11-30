@@ -18,7 +18,7 @@ Default builds include the complete repository motion, camera and HUD profile. F
 [[dependencies.${mod_id}]]
 modId="forge"
 mandatory=true
-versionRange="[${forge_version},)"
+versionRange="${forge_version_range}"
 ordering="NONE"
 side="BOTH"
 [[dependencies.${mod_id}]]
@@ -30,12 +30,12 @@ side="BOTH"
 [[dependencies.${mod_id}]]
 modId="geckolib"
 mandatory=true
-versionRange="[${geckolib_version},5)"
+versionRange="${geckolib_version_range}"
 ordering="AFTER"
 side="BOTH"
 [[dependencies.${mod_id}]]
 modId="parcool"
 mandatory=false
-versionRange="[3.4.3.3,3.5)"
+versionRange="[0,)"
 ordering="AFTER"
 side="BOTH"

@@ -102,6 +102,14 @@ public enum WeaponMove {
         this.damage=damage;this.reach=reach;this.arc=arc;
     }
     public static WeaponMove byId(int id){return id<0||id>=values().length?null:values()[id];}
+    /** Resolve sound bank from the actual move so shared unarmed/kick/devastator actions never play Blade sounds. */
+    public static PowerForm soundForm(PowerForm equipped, WeaponMove move) {
+        if (move == null) return PowerForm.NONE;
+        if (move.id.startsWith("dev_") || move == BULLETDIVE_DROP) return PowerForm.NONE;
+        if (move.shared() || move.form == PowerForm.MUSCLE_MASS)
+            return equipped == PowerForm.MUSCLE_MASS ? PowerForm.MUSCLE_MASS : PowerForm.NONE;
+        return move.form;
+    }
     public static boolean supports(PowerForm form){return form==PowerForm.NONE||form==PowerForm.CLAWS||form==PowerForm.BLADE||form==PowerForm.HAMMERFISTS||form==PowerForm.WHIPFIST||form==PowerForm.MUSCLE_MASS;}
     public static boolean controls(PowerForm form,boolean emptyHands){return form==PowerForm.BACKSPINES||supports(form)&&(form!=PowerForm.NONE||emptyHands);}
     public float damageFor(net.minecraft.world.entity.player.Player player, PowerForm active) {
@@ -260,7 +268,7 @@ public enum WeaponMove {
     }
     public boolean firstCombo(){return this==BLADE_CUT||this==HAMMER_JAB||this==WHIP_LASH||this==MUSCLE_JAB;}
     public boolean basicCombo(){return firstCombo()||nextAttack()!=null||nextSpecial()!=null||this==BLADE_COMBO_D||uncharged()==HAMMER_COMBO_D||uncharged()==WHIP_COMBO_C||this==MUSCLE_CROSS;}
-    public int comboBufferTick(){return form==PowerForm.HAMMERFISTS||form==PowerForm.MUSCLE_MASS||shared()?1:Math.max(1,start-2);}
+    public int comboBufferTick(){return form==PowerForm.HAMMERFISTS||form==PowerForm.MUSCLE_MASS||shared()?1:Math.max(1,start-3);}
     /** Source contact bounds mark the low point of a downpunch, independent of a victim. */
     public int groundImpactTick(){
         if(this==BLADE_DIVE)return start;
@@ -274,23 +282,22 @@ public enum WeaponMove {
         if(next==null)return duration;
         int sourceTick=SourceComboTiming.linkTick(id,localMotion);
         if(sourceTick>=0){
-            // Trim only recovery between grounded ordinary combo hits. Source poses,
-            // damage windows, charge holds, dives and receiver scenes keep their clock.
+            // Trim only recovery between grounded ordinary combo hits. Same-owner combos
+            // clear hurt cooldown on contact, so we do not hold back links for 10 ticks.
             if(!aerial()&&!landingAttack()&&!rush()&&!frenzy()&&!groundSpike()){
-                int safe=Math.max(end+1,end-1+10-next.start);
+                int safe=end+1;
                 int recovery=Math.max(0,sourceTick-safe);
-                sourceTick-=Math.min(recovery,(int)Math.ceil(recovery*.40));
+                sourceTick-=Math.min(recovery,(int)Math.ceil(recovery*.55));
             }
-            // A reviewed source hook can still precede Minecraft's hurt-resistance
-            // boundary. Extend that hook without removing any source contact.
-        return Math.min(duration,sourceTick);
+            return Math.min(duration,sourceTick);
         }
         // Until the source event sentinel is fully resolved, retain every active
-        // contact and a short follow-through. Do not cancel into the next attack.
+        // contact and a short weight-tuned follow-through.
         boolean quick=!aerial()&&!landingAttack()&&!rush()&&!frenzy()&&!groundSpike();
-        int followThrough=end+com.codex.blacklight.util.MathCompat.clamp((duration-end)/3,quick?1:2,quick?3:4);
-        int hurtResistance=end-1+10-next.start;
-        return Math.min(duration,Math.max(followThrough,hurtResistance));
+        int minMargin=form==PowerForm.HAMMERFISTS?2:1;
+        int maxMargin=form==PowerForm.HAMMERFISTS?4:form==PowerForm.CLAWS||form==PowerForm.BLADE||form==PowerForm.MUSCLE_MASS?2:3;
+        int followThrough=end+com.codex.blacklight.util.MathCompat.clamp((duration-end)/4,quick?minMargin:2,quick?maxMargin:4);
+        return Math.min(duration,followThrough);
     }
     /** Three distinct cuts, separated by ten ticks so normal hurt resistance remains intact. */
     public int contactIndex(int tick){

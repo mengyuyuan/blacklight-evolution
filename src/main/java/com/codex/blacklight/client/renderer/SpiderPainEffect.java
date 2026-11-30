@@ -125,9 +125,10 @@ public final class SpiderPainEffect {
             mc.renderBuffers().bufferSource().endBatch();
             if (chain == null) chain = new PostChain(mc.getTextureManager(), mc.getResourceManager(), main,
                     new ResourceLocation("blacklight", "shaders/post/greene_refraction.json"));
-            if (depth == null || depth.width != main.width || depth.height != main.height) {
+            if (depth == null || depth.width != main.width || depth.height != main.height || depth.isStencilEnabled() != main.isStencilEnabled()) {
                 if (depth != null) depth.destroyBuffers();
                 depth = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
+                if (main.isStencilEnabled()) depth.enableStencil();
                 chain.resize(main.width, main.height);
             }
             depth.copyDepthFrom(main);

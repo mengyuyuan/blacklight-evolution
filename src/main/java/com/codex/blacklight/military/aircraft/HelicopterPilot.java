@@ -100,9 +100,9 @@ public final class HelicopterPilot {
         // One loadout per airframe. Dismounts, seat changes, another player and
         // reloads must not turn finite player weapons into infinite magazines.
         if(!initialStoresIssued){initialStoresIssued=true;craft.combat().fillPlayerStores();}
-        owner=player.getUUID();
+        if(owner==null)owner=player.getUUID();
     }
-    public void captured(ServerPlayer player){claim(player);craft.combat().finish();reconcile();craft.setFlightPhase(BlackwatchHelicopter.Phase.MANUAL);sync();}
+    public void captured(ServerPlayer player){owner=player.getUUID();claim(player);craft.combat().finish();reconcile();craft.setFlightPhase(BlackwatchHelicopter.Phase.MANUAL);sync();}
     public void sync(){
         if(craft.level().isClientSide)return;
         var data=new CompoundTag();var positions=new CompoundTag();seats.occupants().forEach(positions::putUUID);data.put("Seats",positions);

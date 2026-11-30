@@ -270,7 +270,7 @@ public final class GreeneHost extends PathfinderMob {
     }
     @Override public boolean isPushable(){return false;}
     @Override public void remove(Entity.RemovalReason reason) {
-        if(reason.shouldDestroy()) BossSiteData.removed(this);
+        if(reason.shouldDestroy()||reason==Entity.RemovalReason.CHANGED_DIMENSION) BossSiteData.removed(this);
         super.remove(reason);
     }
     @Override public void addAdditionalSaveData(CompoundTag tag) {

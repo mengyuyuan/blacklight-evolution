@@ -189,7 +189,7 @@ public final class ConsumeSystem {
             if(p.tickCount-s.started-s.landingDelay>=s.completionTick()&&ABSORBING.remove(mob,tail))finish(p,s);
         }
     }
-    private static void cancelTails(ServerPlayer p){
+    public static void cancelTails(ServerPlayer p){
         if(!p.isRemoved() && ModAttachments.getData(p,ModAttachments.CONSUME_BODY_VISUAL).active()){
             ModAttachments.setData(p,ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);ModAttachments.syncData(p,ModAttachments.CONSUME_BODY_VISUAL);
         }
@@ -756,7 +756,7 @@ public final class ConsumeSystem {
                 RagdollImpact.send(target,ImpactProfile.FALL,55,false,target.getDeltaMovement());
                 if (session.form == PowerForm.WHIPFIST)
                     com.codex.blacklight.registry.ModWeaponSounds.play(player, session.form, "swing", target.getBoundingBox().getCenter(), .58F, 1.28F);
-                else player.level().playSound(null,target.blockPosition(),SoundEvents.PLAYER_ATTACK_SWEEP,SoundSource.PLAYERS,.8F,.7F);
+                else com.codex.blacklight.registry.ModWeaponSounds.play(player, PowerForm.NONE, "swing", target.getBoundingBox().getCenter(), .72F, muscle ? .72F : .84F);
             }
             return;
         }
@@ -1104,7 +1104,11 @@ public final class ConsumeSystem {
         if(mechanical!=null&&mechanical.distance()>=wallDistance-1e-5)mechanical=null;
         if(mechanical!=null&&hit!=null){if(mechanical.distance()<=from.distanceTo(hit.getLocation())+1e-5)hit=null;else mechanical=null;}
         Vec3 contact=mechanical!=null?mechanical.point():hit!=null?hit.getLocation():to;
-        mob.move(MoverType.SELF,contact.subtract(from));mob.setDeltaMovement(shot.velocity());mob.hurtMarked=true;mob.fallDistance=0;
+        mob.move(MoverType.SELF,contact.subtract(from));
+        if(mob.isRemoved()||!mob.isAlive()||THROWN.get(mob)!=shot||mob.level()!=shot.owner().level()){
+            THROWN.remove(mob);release(mob);return;
+        }
+        mob.setDeltaMovement(shot.velocity());mob.hurtMarked=true;mob.fallDistance=0;
         // Native movement may stop first at an entity or a conservative rotated hull envelope.
         // A later exact geometric contact must not deal remote damage past that real stop.
         boolean stoppedBeforeContact=mob.position().add(0,mob.getBbHeight()*.5,0).distanceToSqr(contact)>.03*.03;
@@ -1180,7 +1184,7 @@ public final class ConsumeSystem {
         if (event.getLevel().isClientSide()) return;
         THROWN.remove(event.getEntity());
         if(event.getEntity() instanceof ServerPlayer p)cancelTails(p);
-        else if(event.getEntity() instanceof Mob mob)ABSORBING.remove(mob);
+        else if(event.getEntity() instanceof Mob mob && ABSORBING.remove(mob)!=null)release(mob);
         for (var entry : List.copyOf(ACTIVE.entrySet()))
             if (entry.getValue().victim() == event.getEntity() || entry.getKey() == event.getEntity()) cancel(entry.getKey());
     }

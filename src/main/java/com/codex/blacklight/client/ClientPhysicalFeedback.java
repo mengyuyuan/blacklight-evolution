@@ -21,6 +21,8 @@ public final class ClientPhysicalFeedback {
     private static float strength;
     private static float fovImpulse;
     private static float previousFovImpulse;
+    private static float combatFovPunch;
+    private static float previousCombatFovPunch;
     private static float previousVerticalKick;
     private static float verticalKick;
     private static float previousRunStrength;
@@ -29,7 +31,9 @@ public final class ClientPhysicalFeedback {
     private static float wallStrength;
     private static int ticksRemaining;
     private static int phase;
-    private static float bladeKick,previousBladeKick;
+    private static float lateralKick,previousLateralKick;
+    private static float chargeTension,previousChargeTension;
+    private static float divePressure,previousDivePressure;
 
     private ClientPhysicalFeedback() {
     }
@@ -41,7 +45,7 @@ public final class ClientPhysicalFeedback {
         }
         float effectScale = switch (payload.effect()) {
             case LIGHT_LANDING -> 0.22F;
-            case JUMP_LAUNCH, CLAW_HIT -> 0.38F;
+            case JUMP_LAUNCH, CLAW_HIT, CLAW_RETURN -> 0.40F;
             case AIR_DASH, HEAVY_LANDING -> 0.72F;
             case CLAW_HEAVY -> 0.88F;
             case BOSS_ARMOR -> .26F;
@@ -55,43 +59,76 @@ public final class ClientPhysicalFeedback {
             case WALL_MANTLE -> 0.82F;
             case BLADE_CUT, BLADE_RETURN -> .55F;
             case BLADE_HEAVY -> .90F;
+            case HAMMER_IMPACT -> .84F;
+            case HAMMER_SLAM -> 1.05F;
+            case MUSCLE_IMPACT -> .54F;
+            case UPPERCUT_LAUNCH -> .86F;
+            case WHIP_SNAP, WHIP_RETURN_SNAP -> .58F;
+            case CHARGE_SURGE -> .36F;
+            case SHIELD_PARRY -> .54F;
+            case SHIELD_BRACE -> .74F;
+            case SPINE_SHOT_LEFT, SPINE_SHOT_RIGHT -> .34F;
+            case SPINE_VOLLEY -> .72F;
         };
-        if(payload.effect()==PhysicalFeedbackPayload.Effect.BLADE_CUT||payload.effect()==PhysicalFeedbackPayload.Effect.BLADE_RETURN||payload.effect()==PhysicalFeedbackPayload.Effect.BLADE_HEAVY){
-            bladeKick=(payload.effect()==PhysicalFeedbackPayload.Effect.BLADE_RETURN?-1:1)*payload.intensity();
-            previousBladeKick=bladeKick;
+        int sign = payload.lateralSign();
+        if (sign != 0) {
+            float lateralScale = switch (payload.effect()) {
+                case BLADE_HEAVY -> 1.15F;
+                case BLADE_CUT, BLADE_RETURN -> 1.0F;
+                case WHIP_SNAP, WHIP_RETURN_SNAP -> .92F;
+                case HAMMER_IMPACT -> .88F;
+                case CLAW_HEAVY -> .84F;
+                case SPINE_SHOT_LEFT, SPINE_SHOT_RIGHT -> .74F;
+                case CLAW_HIT, CLAW_RETURN -> .68F;
+                case MUSCLE_IMPACT -> .56F;
+                default -> .65F;
+            };
+            lateralKick = sign * payload.intensity() * lateralScale;
+            previousLateralKick = lateralKick;
         }
         strength = Math.max(strength, payload.intensity() * effectScale);
         previousStrength = Math.max(previousStrength, strength);
-        fovImpulse = Math.max(fovImpulse, payload.intensity() * effectScale);
-        if (payload.effect() == PhysicalFeedbackPayload.Effect.GROUND_SPIKE
-                || payload.effect() == PhysicalFeedbackPayload.Effect.HEAVY_LANDING
-                || payload.effect() == PhysicalFeedbackPayload.Effect.DEVASTATING_LANDING
-                || payload.effect() == PhysicalFeedbackPayload.Effect.SPRINT_COLLISION
-                || payload.effect() == PhysicalFeedbackPayload.Effect.WALL_RUN_START
-                || payload.effect() == PhysicalFeedbackPayload.Effect.WALL_MANTLE) {
-            float kickScale = switch (payload.effect()) {
-                case GROUND_SPIKE -> 2.15F;
-                case DEVASTATING_LANDING -> 1.62F;
-                case HEAVY_LANDING -> 0.82F;
-                case SPRINT_COLLISION -> 1.05F;
-                case WALL_RUN_START -> 0.72F;
-                case WALL_MANTLE -> 1.18F;
-                default -> 0.0F;
-            };
-            verticalKick = Math.max(verticalKick, payload.intensity() * kickScale);
-            previousVerticalKick = Math.max(previousVerticalKick, verticalKick);
+        if (payload.combatImpact()) {
+            combatFovPunch = Math.max(combatFovPunch, payload.intensity() * effectScale);
+            previousCombatFovPunch = Math.max(previousCombatFovPunch, combatFovPunch);
+        } else {
+            fovImpulse = Math.max(fovImpulse, payload.intensity() * effectScale);
+            previousFovImpulse = Math.max(previousFovImpulse, fovImpulse);
+        }
+        float kickScale = switch (payload.effect()) {
+            case GROUND_SPIKE -> 2.15F;
+            case HAMMER_SLAM -> 1.95F;
+            case DEVASTATING_LANDING -> 1.62F;
+            case HAMMER_IMPACT -> 1.15F;
+            case WALL_MANTLE -> 1.18F;
+            case SPRINT_COLLISION -> 1.05F;
+            case SHIELD_BRACE -> 0.95F;
+            case HEAVY_LANDING -> 0.82F;
+            case WALL_RUN_START -> 0.72F;
+            case SHIELD_PARRY -> 0.42F;
+            case SPINE_SHOT_LEFT, SPINE_SHOT_RIGHT -> -0.28F;
+            case MUSCLE_IMPACT -> -0.48F;
+            case SPINE_VOLLEY -> -0.65F;
+            case UPPERCUT_LAUNCH -> -1.35F;
+            default -> 0.0F;
+        };
+        if (kickScale != 0.0F) {
+            float signedKick = payload.intensity() * kickScale;
+            if (Math.abs(signedKick) >= Math.abs(verticalKick)) {
+                verticalKick = signedKick;
+                previousVerticalKick = verticalKick;
+            }
         }
         int duration = switch (payload.effect()) {
-            case GROUND_SPIKE, DEVASTATING_LANDING -> 10;
-            case HEAVY_LANDING -> 8;
-            case SPRINT_COLLISION -> 6;
-            case SPRINT_START -> 7;
+            case GROUND_SPIKE, DEVASTATING_LANDING, HAMMER_SLAM -> 10;
+            case HEAVY_LANDING, BOSS_BREAK -> 8;
+            case SPRINT_COLLISION, HAMMER_IMPACT, UPPERCUT_LAUNCH -> 6;
+            case SPRINT_START, WALL_MANTLE -> 7;
             case WALL_RUN_START -> 8;
-            case WALL_MANTLE -> 7;
-            case BLADE_CUT,BLADE_RETURN -> 3;
-            case BLADE_HEAVY, BOSS_WEAK, BOSS_STRIKE -> 5;
-            case BOSS_ARMOR, BOSS_HIT -> 3;
-            case BOSS_BREAK -> 8;
+            case BLADE_CUT, BLADE_RETURN, CLAW_HIT, CLAW_RETURN, BOSS_ARMOR, BOSS_HIT, WHIP_SNAP, WHIP_RETURN_SNAP,
+                 SPINE_SHOT_LEFT, SPINE_SHOT_RIGHT -> 3;
+            case MUSCLE_IMPACT -> 4;
+            case BLADE_HEAVY, BOSS_WEAK, BOSS_STRIKE, CHARGE_SURGE, SHIELD_PARRY, SHIELD_BRACE, SPINE_VOLLEY -> 5;
             default -> 7;
         };
         ticksRemaining = Math.max(ticksRemaining, duration);
@@ -112,15 +149,21 @@ public final class ClientPhysicalFeedback {
         previousRunStrength = runStrength;
         previousWallStrength = wallStrength;
         previousFovImpulse = fovImpulse;
-        previousBladeKick=bladeKick;bladeKick*=.4F;
+        previousCombatFovPunch = combatFovPunch;
+        previousLateralKick = lateralKick;
+        previousChargeTension = chargeTension;
+        previousDivePressure = divePressure;
+        lateralKick *= .44F;
         if (ticksRemaining > 0) {
             ticksRemaining--;
             strength *= 0.72F;
             fovImpulse *= 0.68F;
+            combatFovPunch *= 0.62F;
             phase++;
         } else {
             strength = 0.0F;
             fovImpulse = 0.0F;
+            combatFovPunch = 0.0F;
         }
         verticalKick *= 0.56F;
 
@@ -139,6 +182,17 @@ public final class ClientPhysicalFeedback {
         runStrength += (runTarget - runStrength) * smoothing;
         float wallTarget = ClientMovementEvents.isWallRunning() ? 1.0F : 0.0F;
         wallStrength += (wallTarget - wallStrength) * (wallTarget > wallStrength ? 0.36F : 0.24F);
+        var visual = ModAttachments.getData(minecraft.player, ModAttachments.WEAPON_VISUAL);
+        float chargeTarget = 0F;
+        if (visual.charging() && visual.spec() != null) {
+            chargeTarget = Mth.clamp((minecraft.level.getGameTime() - visual.started()) / 14F, 0F, 1F);
+        }
+        chargeTension += (chargeTarget - chargeTension) * (chargeTarget > chargeTension ? 0.32F : 0.28F);
+        float diveTarget = 0F;
+        if (!minecraft.player.onGround() && visual.spec() != null && visual.spec().divingStrike()) {
+            diveTarget = (float)Mth.clamp((-minecraft.player.getDeltaMovement().y - 0.15) / 1.15, 0.0, 1.0);
+        }
+        divePressure += (diveTarget - divePressure) * (diveTarget > divePressure ? 0.35F : 0.25F);
     }
 
     @SubscribeEvent
@@ -154,19 +208,26 @@ public final class ClientPhysicalFeedback {
         float kick = Mth.lerp(partial, previousVerticalKick, verticalKick);
         float running = Mth.lerp(partial, previousRunStrength, runStrength);
         float wall = Mth.lerp(partial, previousWallStrength, wallStrength);
-        float blade=Mth.lerp(partial,previousBladeKick,bladeKick);
-        if (amplitude < 0.001F && kick < 0.001F && running < 0.001F && wall < 0.001F&&Math.abs(blade)<.001F) return;
+        float lateral = Mth.lerp(partial, previousLateralKick, lateralKick);
+        float charge = Mth.lerp(partial, previousChargeTension, chargeTension);
+        float dive = Mth.lerp(partial, previousDivePressure, divePressure);
+        if (amplitude < 0.001F && Math.abs(kick) < 0.001F && running < 0.001F && wall < 0.001F
+                && Math.abs(lateral) < .001F && charge < .001F && dive < .001F) return;
         double time = phase + partial;
         double stride = (minecraft.player.tickCount + partial) * 1.08D;
-        event.setPitch(event.getPitch() + kick-Math.abs(blade)*.5F
-                + (float)Math.sin(time * 2.73D) * amplitude * 1.35F
+        event.setPitch(event.getPitch() + kick - Math.abs(lateral) * .38F
+                + (float)Math.sin(time * 2.73D) * amplitude * 1.15F
                 + (float)Math.sin(stride * 2.0D) * running * 0.34F
-                + (float)Math.sin(stride * 2.4D) * wall * 0.42F);
-        event.setYaw(event.getYaw() + (float)Math.cos(time * 2.11D) * amplitude * 0.62F
-                + (float)Math.sin(stride) * running * 0.14F);
-        event.setRoll(event.getRoll() +blade*1.15F+ (float)Math.sin(time * 3.37D) * amplitude * 0.82F
+                + (float)Math.sin(stride * 2.4D) * wall * 0.42F
+                + (float)Math.sin(stride * 5.6D) * charge * 0.18F
+                + (float)Math.sin(stride * 4.8D) * dive * 0.24F);
+        event.setYaw(event.getYaw() + lateral * .52F + (float)Math.cos(time * 2.11D) * amplitude * 0.54F
+                + (float)Math.sin(stride) * running * 0.14F
+                + (float)Math.cos(stride * 6.1D) * charge * 0.14F);
+        event.setRoll(event.getRoll() + lateral * 1.18F + (float)Math.sin(time * 3.37D) * amplitude * 0.72F
                 + (float)Math.cos(stride) * running * 0.68F
-                + (float)Math.sin(stride * 1.2D) * wall * 0.92F);
+                + (float)Math.sin(stride * 1.2D) * wall * 0.92F
+                + (float)Math.cos(stride * 3.9D) * dive * 0.32F);
     }
 
     @SubscribeEvent
@@ -175,15 +236,19 @@ public final class ClientPhysicalFeedback {
         if(com.codex.blacklight.client.camera.HydraCinematicCamera.active())return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || event.getCamera().getEntity() != minecraft.player
-                ||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(minecraft.player)
-                || (fovImpulse < 0.001F && runStrength < 0.001F
-                && wallStrength < 0.001F)) return;
+                ||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(minecraft.player)) return;
         if(com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView())return;
         float partial = (float)event.getPartialTick();
         float running = Mth.lerp(partial, previousRunStrength, runStrength);
         float wall = Mth.lerp(partial, previousWallStrength, wallStrength);
         float impulse = Mth.lerp(partial, previousFovImpulse, fovImpulse);
-        event.setFOV(event.getFOV() + impulse * 1.65D + running * 4.5D + wall * 3.2D);
+        float punch = Mth.lerp(partial, previousCombatFovPunch, combatFovPunch);
+        float charge = Mth.lerp(partial, previousChargeTension, chargeTension);
+        float dive = Mth.lerp(partial, previousDivePressure, divePressure);
+        if (impulse < 0.001F && punch < 0.001F && running < 0.001F
+                && wall < 0.001F && charge < 0.001F && dive < 0.001F) return;
+        event.setFOV(event.getFOV() + impulse * 1.65D - punch * 2.1D + running * 4.5D + wall * 3.2D
+                - charge * 2.4D + dive * 3.8D);
     }
 
     private static void reset() {
@@ -191,6 +256,8 @@ public final class ClientPhysicalFeedback {
         strength = 0.0F;
         fovImpulse = 0.0F;
         previousFovImpulse = 0.0F;
+        combatFovPunch = 0.0F;
+        previousCombatFovPunch = 0.0F;
         previousVerticalKick = 0.0F;
         verticalKick = 0.0F;
         previousRunStrength = 0.0F;
@@ -199,6 +266,8 @@ public final class ClientPhysicalFeedback {
         wallStrength = 0.0F;
         ticksRemaining = 0;
         phase = 0;
-        bladeKick=previousBladeKick=0;
+        lateralKick = previousLateralKick = 0;
+        chargeTension = previousChargeTension = 0F;
+        divePressure = previousDivePressure = 0F;
     }
 }

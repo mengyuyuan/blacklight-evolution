@@ -174,9 +174,9 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         applyJoint(poseStack, poses[handJoint.getId()]);
         poseStack.scale(width*fit, fit, width*fit);
         var visual=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.WEAPON_VISUAL);
-        if(authoritative&&!mirror&&visual.charging()&&visual.spec()!=null&&visual.spec().form==com.codex.blacklight.power.PowerForm.BLADE){
-            float age=player.level().getGameTime()-visual.started();
-            BiomassTendrils.charge(poseStack,buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)),packedLight,com.codex.blacklight.util.MathCompat.clamp(.35F+age/18F,0,1),.68F,player.tickCount);
+        if(authoritative&&visual.charging()&&visual.spec()!=null&&visual.spec().form==form&&com.codex.blacklight.client.animation.WeaponMorphTiming.arm(form,mirror)){
+            float age=player.level().getGameTime()-visual.started()+partial;
+            BiomassTendrils.charge(poseStack,buffer.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)),packedLight,com.codex.blacklight.util.MathCompat.clamp(.35F+age/18F,0,1),form==PowerForm.CLAWS?.52F:.68F,time);
         }
         org.joml.Matrix4f wristDelta=null;
         boolean traversal=com.codex.blacklight.movement.WallPoseState.get(player)!=null||!player.onGround();

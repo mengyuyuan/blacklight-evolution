@@ -319,13 +319,22 @@ public final class GoddessEncounter {
         age++;
         if (action == Action.FLYING) attacks.tick();
         var player = actor == null ? null : boss.level().getPlayerByUUID(actor);
-        if (action == Action.FALLING && age == 38) {
+        if (action == Action.FALLING && age >= 38) {
             change(Action.DOWN);
             boss.playSound(SoundEvents.GENERIC_EXPLODE,2,.65F);
+        } else if (action == Action.DOWN) {
+            if (approach == null) {
+                if (age > 0 && age % 40 == 0) {
+                    site(part);
+                    if (approach != null) publish();
+                }
+                if (approach == null && age >= 160) change(Action.RISING);
+            }
         } else if (action == Action.GRIPPED && (player == null || !nearPart(player) || age >= 100)) release();
         else if (action == Action.EXTRACTING) tickExecution(player);
         else if (action == Action.RISING && age >= 50) {
-            if (life.waiting()) fall(); else change(Action.FLYING);
+            if (life.waiting() && GoddessLanding.find(boss, nextPart(), facing, false) != null) fall();
+            else change(Action.FLYING);
         } else if (action == Action.STAGGER) {
             if (age == LOWER_TICKS && approach != null) SpiderFoley.ground(boss,approach,1.8F,SpiderFoley.Cue.BRACE);
             if (age >= LOWER_TICKS + OPEN_TICKS + RECOVER_TICKS) change(Action.FLYING);

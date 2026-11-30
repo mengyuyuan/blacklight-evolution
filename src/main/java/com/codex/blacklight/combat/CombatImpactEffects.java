@@ -16,49 +16,55 @@ import com.codex.blacklight.forge.PacketDistributor;
 public final class CombatImpactEffects {
     private CombatImpactEffects(){}
     public static void swing(ServerPlayer p,WeaponMove move,Vec3 forward){
-        boolean hammer=move.form==PowerForm.HAMMERFISTS;
-        boolean blade=move.form==PowerForm.BLADE;
-        com.codex.blacklight.registry.ModWeaponSounds.play(p,com.codex.blacklight.registry.ModWeaponSounds.equipped(p),"swing",p.position(),.75F,WeaponImpact.finisher(move)?.86F:1F);
-
+        com.codex.blacklight.registry.ModWeaponSounds.play(p,com.codex.blacklight.registry.ModWeaponSounds.forMove(p,move),"swing",p.position(),.75F,WeaponImpact.finisher(move)?.86F:1F);
     }
-    public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward){
+    public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward){return ground(p,move,forward,1F);}
+    public static boolean ground(ServerPlayer p,WeaponMove move,Vec3 forward,float heightScale){
         if(!p.onGround())return false;
-        if(move==WeaponMove.BLADE_DIVE)return BladeEffects.ground(p);
+        if(move==WeaponMove.BLADE_DIVE)return BladeEffects.ground(p,heightScale);
         var level=p.serverLevel();var center=p.position().add(forward.scale(move.quake()?0:1.05));
         var hit=level.clip(new ClipContext(center.add(0,.9,0),center.add(0,-1.2,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
-        return ground(p,move,hit);
+        return ground(p,move,hit,heightScale);
     }
     /** The physical fist sweep supplies its actual block surface, including slabs and slopes. */
-    public static boolean ground(ServerPlayer p,WeaponMove move,BlockHitResult hit){
+    public static boolean ground(ServerPlayer p,WeaponMove move,BlockHitResult hit){return ground(p,move,hit,1F);}
+    public static boolean ground(ServerPlayer p,WeaponMove move,BlockHitResult hit,float heightScale){
         if(hit.getType()!=HitResult.Type.BLOCK||hit.getDirection()!=net.minecraft.core.Direction.UP)return false;
-        var level=p.serverLevel();var center=hit.getLocation();float radius=(float)(move.quake()?AttackReach.reach(p,move):(move==move.uncharged()?1.65:2.2)*AttackReach.scale(p));
+        float scale=net.minecraft.util.Mth.clamp(heightScale,1F,1.85F);
+        var level=p.serverLevel();var center=hit.getLocation();float radius=(float)((move.quake()?AttackReach.reach(p,move):(move==move.uncharged()?1.65:2.2)*AttackReach.scale(p))*(1F+(scale-1F)*.3F));
         if(!TerrainImpactEffects.emit(p,hit,radius,move.quake()))return false;
-        hammerEmitters(p,move,center,radius);
-        var form = com.codex.blacklight.registry.ModWeaponSounds.equipped(p);
+        hammerEmitters(p,move,center,radius,scale);
+        var form = com.codex.blacklight.registry.ModWeaponSounds.forMove(p,move);
         boolean hammer = form == PowerForm.HAMMERFISTS;
-        TerrainImpactEffects.weaponGroundSound(p,form,hit,hammer?.92F:1F,move.quake()?.90F:1F);
-        PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(move.quake()?PhysicalFeedbackPayload.Effect.GROUND_SPIKE:PhysicalFeedbackPayload.Effect.CLAW_HEAVY,move.quake()?1:.42F));
+        float pitch = Math.max(.70F,(hammer?.92F:1F)-(scale-1F)*.16F);
+        float volume = Math.min(1.25F,(move.quake()?.90F:1F)*Math.max(1F,scale*.85F));
+        TerrainImpactEffects.weaponGroundSound(p,form,hit,pitch,volume);
+        var feedback=move.quake()?PhysicalFeedbackPayload.Effect.GROUND_SPIKE
+                :hammer?PhysicalFeedbackPayload.Effect.HAMMER_SLAM:PhysicalFeedbackPayload.Effect.CLAW_HEAVY;
+        float intensity=Math.min(1.65F,(move.quake()?1F:hammer?.52F:.42F)*scale);
+        PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(feedback,intensity));
         return true;
     }
-    private static void hammerEmitters(ServerPlayer p,WeaponMove move,Vec3 center,float radius) {
+    private static void hammerEmitters(ServerPlayer p,WeaponMove move,Vec3 center,float radius,float heightScale) {
         if (!HammerQuakeContact.owns(move) && move!=WeaponMove.HAMMER_DROP && !move.hammerComboSlam()) return;
         var level=p.serverLevel();
         double y=center.y+.12;
         // shockWave001 combines distortion and dust. The existing terrain ripple
         // supplies the distortion at this same contact; sample its dust around it.
-        for (int i=0;i<8;i++) {
-            double angle=i*Math.PI/4, dx=Math.cos(angle), dz=Math.sin(angle);
-            double distance=Math.min(radius*.22,.8);
+        int ring=heightScale>=1.2F?12:8;
+        for (int i=0;i<ring;i++) {
+            double angle=i*(Math.PI*2/ring), dx=Math.cos(angle), dz=Math.sin(angle);
+            double distance=Math.min(radius*.22,.8)*Math.max(1F,heightScale*.85F);
             level.sendParticles(ModParticles.HAMMER_WAVE_DUST.get(),center.x+dx*distance,y,center.z+dz*distance,
-                    0,dx*.14,0,dz*.14,1);
+                    0,dx*.14*heightScale,0,dz*.14*heightScale,1);
         }
         boolean drop=move==WeaponMove.HAMMER_DROP || move.hammerComboSlam();
         if (move==WeaponMove.HAMMER_QUAKE) return;
         int delay=drop && move==move.uncharged()?0:1;
         level.sendParticles(ModParticles.HAMMER_FIRE.get(),center.x,y+.1,center.z,0,delay,0,0,1);
-        level.sendParticles(ModParticles.HAMMER_BURST_DUST.get(),center.x,y,center.z,4,.35,.05,.35,.07);
+        level.sendParticles(ModParticles.HAMMER_BURST_DUST.get(),center.x,y,center.z,heightScale>=1.2F?8:4,.35*heightScale,.05,.35*heightScale,.07*heightScale);
         level.sendParticles(ModParticles.HAMMER_DIRT.get(),center.x,y,center.z,5,.35,.09,.35,.09);
-        if (move==WeaponMove.HAMMER_COMBO_SPECIAL_CHARGED)
+        if (move==WeaponMove.HAMMER_COMBO_SPECIAL_CHARGED || heightScale>=1.2F)
             level.sendParticles(ModParticles.HAMMER_DEBRIS.get(),center.x,y,center.z,4,.3,.1,.3,.14);
     }
 
