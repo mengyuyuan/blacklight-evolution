@@ -141,6 +141,7 @@ public final class ClientSpeedPostEffect {
         if (minecraft.level == null || minecraft.player == null || minecraft.screen != null) return;
         float partial = event.getPartialTick();
         float renderedIntensity = Mth.lerp(partial, previousIntensity, intensity);
+        if (renderedIntensity < 0.015F && chain != null && lastResourceManager == minecraft.getResourceManager()) return;
         // Shader packs/portal renderers may own a different output here. Sampling the
         // main texture and rebinding main would discard their view, even at intensity zero.
         var main = minecraft.getMainRenderTarget();

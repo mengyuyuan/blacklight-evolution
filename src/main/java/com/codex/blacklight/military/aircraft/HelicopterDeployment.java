@@ -91,7 +91,7 @@ public final class HelicopterDeployment {
                 boolean existing=soldier!=null;
                 if(!existing)soldier=ModEntities.BLACKWATCH_SOLDIER.get().create(level);
                 if(soldier!=null){
-                    soldier.setPos(HelicopterRappel.anchor(craft,side));soldier.setPersistenceRequired();soldier.setAutomaticUnitJoin(false);
+                    soldier.setPos(HelicopterRappel.anchor(craft,side));soldier.getPersistentData().putBoolean("BlacklightCampaignField",true);soldier.setAutomaticUnitJoin(false);
                     if(!existing)soldier.initializeNativeLoadout("rappel:"+craft.getUUID()+":"+craft.level().getGameTime()+":"+next);
                     HelicopterRappel.begin(craft,soldier,side);
                     if(!existing&&!level.addFreshEntity(soldier)){HelicopterRappel.release(soldier,craft,false);soldier.discard();}

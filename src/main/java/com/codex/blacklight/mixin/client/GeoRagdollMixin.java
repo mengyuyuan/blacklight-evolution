@@ -17,6 +17,7 @@ public abstract class GeoRagdollMixin {
             at=@At(value="INVOKE",target="Lsoftware/bernie/geckolib/renderer/GeoEntityRenderer;renderCubesOfBone(Lcom/mojang/blaze3d/vertex/PoseStack;Lsoftware/bernie/geckolib/cache/object/GeoBone;Lcom/mojang/blaze3d/vertex/VertexConsumer;IIFFFF)V"),
             require=0)
     private void blacklight$bone(GeoEntityRenderer<?> renderer,PoseStack stack,GeoBone bone,VertexConsumer out,int light,int overlay,float red,float green,float blue,float alpha,Operation<Void> original){
+        if(!AdaptiveRagdoll.hasActiveFrame()){original.call(renderer,stack,bone,out,light,overlay,red,green,blue,alpha);return;}
         stack.pushPose();
         try{RenderUtils.translateToPivotPoint(stack,bone);AdaptiveRagdoll.bone(bone,bone.getParent(),stack.last().pose(),bone.getName());}
         finally{stack.popPose();}

@@ -316,9 +316,9 @@ public final class BlacklightSupremeHunter extends Monster {
     }
     private void shockwave(ServerLevel level,Vec3 at,double radius){
         playSound(SoundEvents.GENERIC_EXPLODE,2F,.6F);
-        for(int i=0;i<24;i++){double a=i*Math.PI/12;double x=at.x+Math.cos(a)*radius*.8,z=at.z+Math.sin(a)*radius*.8;
-            level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(BlockPos.containing(x,at.y,z).below())),x,at.y+.2,z,4,.3,.1,.3,.1);}
-        level.sendParticles(com.codex.blacklight.registry.ModParticles.IMPACT_SMOKE.get(),at.x,at.y+.2,at.z,20,radius*.4,.1,radius*.4,.04);
+        for(int i=0;i<12;i++){double a=i*Math.PI/6;double x=at.x+Math.cos(a)*radius*.8,z=at.z+Math.sin(a)*radius*.8;
+            level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(BlockPos.containing(x,at.y,z).below())),x,at.y+.2,z,2,.3,.1,.3,.1);}
+        level.sendParticles(com.codex.blacklight.registry.ModParticles.IMPACT_SMOKE.get(),at.x,at.y+.2,at.z,12,radius*.4,.1,radius*.4,.04);
     }
     private void spike(ServerLevel level,Vec3 at){
         playSound(SoundEvents.WARDEN_EMERGE,2.5F,.7F);
@@ -329,9 +329,9 @@ public final class BlacklightSupremeHunter extends Monster {
     }
     private void tendrils(ServerLevel level,double radius){
         var red=new DustParticleOptions(new org.joml.Vector3f(.5F,.04F,.04F),2.6F);
-        for(int i=0;i<36;i++){double a=random.nextDouble()*Math.PI*2,r=2+random.nextDouble()*(radius-2);
+        for(int i=0;i<18;i++){double a=random.nextDouble()*Math.PI*2,r=2+random.nextDouble()*(radius-2);
             Vec3 tip=position().add(Math.cos(a)*r,1+random.nextDouble()*3,Math.sin(a)*r);
-            for(int k=1;k<=6;k++){Vec3 p=position().add(0,2.5,0).lerp(tip,k/6.0);level.sendParticles(red,p.x,p.y,p.z,1,.05,.05,.05,0);}}
+            for(int k=1;k<=2;k++){Vec3 p=position().add(0,2.5,0).lerp(tip,k/2.0);level.sendParticles(red,p.x,p.y,p.z,1,.05,.05,.05,0);}}
         level.sendParticles(ParticleTypes.SONIC_BOOM,getX(),getY()+2.5,getZ(),1,0,0,0,0);
     }
     private void throwDebris(ServerLevel level,LivingEntity target){

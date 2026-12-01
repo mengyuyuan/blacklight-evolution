@@ -111,13 +111,13 @@ public final class ModAttachments {
             "weapon_visual",()->AttachmentType.builder(()->com.codex.blacklight.combat.WeaponVisual.EMPTY).sync(com.codex.blacklight.combat.WeaponVisual.CODEC).build());
 
     public static final Supplier<AttachmentType<com.codex.blacklight.state.GrowthProgress>> GROWTH=ATTACHMENTS.register(
-            "growth",()->AttachmentType.builder(()->com.codex.blacklight.state.GrowthProgress.EMPTY).serialize(com.codex.blacklight.state.GrowthProgress.CODEC).copyOnDeath().sync(com.codex.blacklight.state.GrowthProgress.STREAM_CODEC).build());
+            "growth",()->AttachmentType.builder(()->com.codex.blacklight.state.GrowthProgress.EMPTY).serialize(com.codex.blacklight.state.GrowthProgress.CODEC).copyOnDeath().syncOwner(com.codex.blacklight.state.GrowthProgress.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.InfiniteProgress>> INFINITE_EVOLUTION=ATTACHMENTS.register(
-            "infinite_evolution",()->AttachmentType.builder(()->com.codex.blacklight.state.InfiniteProgress.EMPTY).serialize(com.codex.blacklight.state.InfiniteProgress.CODEC).copyOnDeath().sync(com.codex.blacklight.state.InfiniteProgress.STREAM_CODEC).build());
+            "infinite_evolution",()->AttachmentType.builder(()->com.codex.blacklight.state.InfiniteProgress.EMPTY).serialize(com.codex.blacklight.state.InfiniteProgress.CODEC).copyOnDeath().syncOwner(com.codex.blacklight.state.InfiniteProgress.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.EvolutionMilestones>> EVOLUTION_MILESTONES=ATTACHMENTS.register(
-            "evolution_milestones",()->AttachmentType.builder(()->com.codex.blacklight.state.EvolutionMilestones.EMPTY).serialize(com.codex.blacklight.state.EvolutionMilestones.CODEC).copyOnDeath().sync(com.codex.blacklight.state.EvolutionMilestones.STREAM_CODEC).build());
+            "evolution_milestones",()->AttachmentType.builder(()->com.codex.blacklight.state.EvolutionMilestones.EMPTY).serialize(com.codex.blacklight.state.EvolutionMilestones.CODEC).copyOnDeath().syncOwner(com.codex.blacklight.state.EvolutionMilestones.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.OrganResearch>> ORGAN_RESEARCH=ATTACHMENTS.register(
-            "organ_research",()->AttachmentType.builder(()->com.codex.blacklight.state.OrganResearch.EMPTY).serialize(com.codex.blacklight.state.OrganResearch.CODEC).copyOnDeath().sync(com.codex.blacklight.state.OrganResearch.STREAM_CODEC).build());
+            "organ_research",()->AttachmentType.builder(()->com.codex.blacklight.state.OrganResearch.EMPTY).serialize(com.codex.blacklight.state.OrganResearch.CODEC).copyOnDeath().syncOwner(com.codex.blacklight.state.OrganResearch.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.power.UtilityState>> UTILITY_STATE = ATTACHMENTS.register(
             "utility_state", () -> AttachmentType.builder(() -> com.codex.blacklight.power.UtilityState.EMPTY)
                     .serialize(com.codex.blacklight.power.UtilityState.CODEC)
@@ -126,10 +126,10 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<com.codex.blacklight.power.AdaptivePassiveState>> ADAPTIVE_PASSIVES =
             ATTACHMENTS.register("adaptive_passives", () -> AttachmentType.builder(() -> com.codex.blacklight.power.AdaptivePassiveState.EMPTY)
                     .serialize(com.codex.blacklight.power.AdaptivePassiveState.CODEC).copyOnDeath()
-                    .sync(com.codex.blacklight.power.AdaptivePassiveState.STREAM_CODEC).build());
+                    .syncOwner(com.codex.blacklight.power.AdaptivePassiveState.STREAM_CODEC).build());
 
     public static final Supplier<AttachmentType<Long>> RICOCHET_LEVEL=ATTACHMENTS.register("ricochet_level",
-            ()->AttachmentType.builder(()->0L).serialize(com.mojang.serialization.Codec.LONG).copyOnDeath().sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
+            ()->AttachmentType.builder(()->0L).serialize(com.mojang.serialization.Codec.LONG).copyOnDeath().syncOwner(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.power.DefenseImpact>> DEFENSE_IMPACT=ATTACHMENTS.register("defense_impact",
             ()->AttachmentType.builder(()->com.codex.blacklight.power.DefenseImpact.EMPTY).sync(com.codex.blacklight.power.DefenseImpact.CODEC).build());
 
@@ -141,12 +141,12 @@ public final class ModAttachments {
     /** Mirror of the blacklightPrototypeHunger game rule for the HUD and sprint gate. Not saved. */
     /** Game time the held-body throw wind-up started, -1 when not charging. Transient. */
     public static final Supplier<AttachmentType<Long>> GRAB_THROW_CHARGE=ATTACHMENTS.register("grab_throw_charge",()->AttachmentType.builder(()->-1L).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
-    public static final Supplier<AttachmentType<Boolean>> PROTOTYPE_HUNGER=ATTACHMENTS.register("prototype_hunger",()->AttachmentType.builder(()->false).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.BOOL).build());
+    public static final Supplier<AttachmentType<Boolean>> PROTOTYPE_HUNGER=ATTACHMENTS.register("prototype_hunger",()->AttachmentType.builder(()->false).syncOwner(com.codex.blacklight.forge.codec.ByteBufCodecs.BOOL).build());
     public static final Supplier<AttachmentType<Integer>> DISMEMBER=ATTACHMENTS.register("dismember",()->AttachmentType.builder(()->0).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.combat.HitReaction>> HIT_REACTION=ATTACHMENTS.register("hit_reaction",
             ()->AttachmentType.builder(()->com.codex.blacklight.combat.HitReaction.EMPTY).sync(com.codex.blacklight.combat.HitReaction.CODEC).build());
     /** ParasiteSystem bits: 1 suppressed, 2 apex. Survives death and is synced. */
-    public static final Supplier<AttachmentType<Integer>> PARASITE=ATTACHMENTS.register("parasite",()->AttachmentType.builder(()->0).serialize(com.mojang.serialization.Codec.INT).copyOnDeath().sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
+    public static final Supplier<AttachmentType<Integer>> PARASITE=ATTACHMENTS.register("parasite",()->AttachmentType.builder(()->0).serialize(com.mojang.serialization.Codec.INT).copyOnDeath().syncOwner(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<Integer>> UTILITY_POWERS=ATTACHMENTS.register("utility_powers",()->AttachmentType.builder(()->0).sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.power.PowerMorph>> POWER_MORPH=ATTACHMENTS.register("power_morph",()->AttachmentType.builder(()->com.codex.blacklight.power.PowerMorph.NONE).sync(com.codex.blacklight.power.PowerMorph.CODEC).build());
 
@@ -154,10 +154,10 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<com.codex.blacklight.power.CriticalMassState>> CRITICAL_MASS =
             ATTACHMENTS.register("critical_mass", () -> AttachmentType.builder(() -> com.codex.blacklight.power.CriticalMassState.EMPTY)
                     .serialize(com.codex.blacklight.power.CriticalMassState.CODEC)
-                    .sync(com.codex.blacklight.power.CriticalMassState.STREAM_CODEC).build());
+                    .syncOwner(com.codex.blacklight.power.CriticalMassState.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.power.AdrenalineState>> ADRENALINE =
             ATTACHMENTS.register("adrenaline", () -> AttachmentType.builder(() -> com.codex.blacklight.power.AdrenalineState.EMPTY)
-                    .sync(com.codex.blacklight.power.AdrenalineState.STREAM_CODEC).build());
+                    .syncOwner(com.codex.blacklight.power.AdrenalineState.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.combat.DevastatorVisual>> DEVASTATOR_VISUAL =
             ATTACHMENTS.register("devastator_visual", () -> AttachmentType.builder(() -> com.codex.blacklight.combat.DevastatorVisual.EMPTY)
                     .sync(com.codex.blacklight.combat.DevastatorVisual.CODEC).build());
@@ -194,7 +194,7 @@ public final class ModAttachments {
                     .syncOwner(com.codex.blacklight.disguise.DisguiseLibrary.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<Long>> SPECIES_READY_AT=ATTACHMENTS.register(
             "species_ready_at",()->AttachmentType.builder(()->0L).serialize(com.mojang.serialization.Codec.LONG)
-                    .copyOnDeath().sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
+                    .copyOnDeath().syncOwner(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.disguise.DisguiseMorph>> DISGUISE_MORPH=ATTACHMENTS.register(
             "disguise_morph",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseMorph.EMPTY)
                     .sync(com.codex.blacklight.disguise.DisguiseMorph.CODEC).build());

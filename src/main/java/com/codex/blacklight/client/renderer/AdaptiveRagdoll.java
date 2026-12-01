@@ -359,6 +359,7 @@ public final class AdaptiveRagdoll {
             else {while(PENDING.size()>=MAX_BODIES)PENDING.remove(PENDING.keySet().iterator().next());PENDING.put(e,new Pending(new ArrayList<>(List.of(hit)),scene.getGameTime()));}
         }
     }
+    public static boolean hasActiveFrame(){return CURRENT.get()!=null;}
     /** Called once around the actual dispatcher render, including custom entity renderers. */
     public static Frame begin(Entity entity,PoseStack stack,MultiBufferSource buffers,float partial){
         reset();
@@ -375,9 +376,16 @@ public final class AdaptiveRagdoll {
         if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.getData(e, com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).consuming()){
             BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);
         }
+        boolean capturing=active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e));
         var player=Minecraft.getInstance().player;
-        if(player==null||player.distanceToSqr(e)>64*64)return null;
-        return new Frame(e,stack,buffers,partial,active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e)));
+        double limitSqr=capturing?64*64:24*24;
+        if(player==null||player.distanceToSqr(e)>limitSqr)return null;
+        if(!capturing){
+            var prev=HISTORY.get(e);
+            double now=scene.getGameTime()+partial;
+            if(prev!=null&&Math.abs(now-prev.time)<4.0)return null;
+        }
+        return new Frame(e,stack,buffers,partial,capturing);
     }
     static void consumeBlades(LivingEntity actor,com.codex.blacklight.power.PowerForm form,Map<String,List<Vec3>> edges,float partial){
         for(var body:BODIES.values()){
@@ -552,7 +560,7 @@ public final class AdaptiveRagdoll {
                             var normal=new Matrix3f(inverseNormal).invert();
                             for(var v:vertices)v.emit(output.getBuffer(v.type),transform(entry,v.p.subtract(origin)),
                                     vec(normal.transform(v.n.toVector3f())).normalize(),v.color,v.overlay,v.light);
-                            if(history==null||time-history.time>.05)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+                            if(history==null||Math.abs(time-history.time)>=4.0)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
                             return;
                         }
                     }
@@ -583,7 +591,7 @@ public final class AdaptiveRagdoll {
                     for(var c:collectors.values())c.replay();BODIES.remove(entity);PENDING.remove(entity);COOLDOWN.put(entity,scene.getGameTime()+120);
                 }
             }
-            if(history==null||time-history.time>.05)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+            if(history==null||Math.abs(time-history.time)>=4.0)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
         }
         @Override public void close(){
             try{if(!finished)for(var c:collectors.values())c.replay();}

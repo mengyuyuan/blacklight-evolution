@@ -242,6 +242,7 @@ public final class CitySystem {
     private static void paintSpread(ServerLevel level,CityData data){
         int budget=32;
         int size=cell(level),total=size*size;
+        boolean dirty=false;
         for(int visit=0;visit<64&&budget>0;visit++){
             int cell=(int)Math.floorMod(level.getGameTime()/20+visit,64),probes=0;
             int cx=cell%8,cz=cell/8;if(!data.infected(cx,cz)
@@ -252,35 +253,40 @@ public final class CitySystem {
                 var current=level.getBlockState(p);
                 boolean allowed=futian(level)?inside(level,x,z)&&!FutianLayout.sanctuary(x,z)&&(current.is(Blocks.GRASS_BLOCK)||current.is(Blocks.DIRT)||current.is(Blocks.MOSS_BLOCK)):x%64>=8&&z%64>=8;
                 if(allowed&&com.codex.blacklight.infection.InfectionEcology.hasSource(level,p)&&CityLayout.tissue(level.getSeed(),x,z)>.48&&!data.editedBlocks.contains(p.asLong())&&current.equals(original(level,p)))com.codex.blacklight.infection.NaturalInfectionPlacement.place(level,p,CityBlocks.FLESH.get().defaultBlockState());
-                data.spreadProgress[cell]=(i+1)%total;budget--;data.setDirty();
+                data.spreadProgress[cell]=(i+1)%total;budget--;dirty=true;
             }
         }
+        if(dirty)data.setDirty();
     }
     private static void woundFacade(ServerLevel level,CityData data,int hive){
         if(futian(level)){woundFutian(level,data,hive);return;}
         // Gradual visual collapse of the lower facade. No new explosion, drops or block entity deletion.
         int cx=CityLayout.hiveX(level.getSeed(),hive)*64,cz=CityLayout.hiveZ(level.getSeed(),hive)*64;
         int budget=32,total=4*37*7;
+        boolean dirty=false;
         while(data.facadeProgress[hive]<total&&budget-->0){
             int i=data.facadeProgress[hive],side=i/259,n=(i%259)/7,y=64+i%7;
             int x=cx+(side==0?14:side==1?50:14+n),z=cz+(side==2?14:side==3?50:14+n);
-            BlockPos p=new BlockPos(x,y,z);if(!loaded(level,p))return;
+            BlockPos p=new BlockPos(x,y,z);if(!loaded(level,p)){if(dirty)data.setDirty();return;}
             var state=level.getBlockState(p);
             if(!data.editedBlocks.contains(p.asLong())&&(state.is(CityBlocks.FLESH.get())||state.is(CityBlocks.VEIN.get())||state.is(CityBlocks.SAC.get()))&&state.equals(CityChunkGenerator.state(level.getSeed(),x,y,z)))
-                level.setBlock(p,CityBlocks.WOUNDED.get().defaultBlockState(),3);
-            data.facadeProgress[hive]++;data.setDirty();
+                level.setBlock(p,CityBlocks.WOUNDED.get().defaultBlockState(),2);
+            data.facadeProgress[hive]++;dirty=true;
         }
+        if(dirty)data.setDirty();
     }
     private static void woundFutian(ServerLevel level,CityData data,int hive){
         var site=FutianLayout.hive(level.getSeed(),hive);int width=site.maxX()-site.minX()+1,depth=site.maxZ()-site.minZ()+1;
         int total=width*depth*9,budget=32;
+        boolean dirty=false;
         while(data.facadeProgress[hive]<total&&budget-->0){
             int i=data.facadeProgress[hive],column=i/9;
             BlockPos p=new BlockPos(site.minX()+column%width,64+i%9,site.minZ()+column/width);
-            if(!loaded(level,p))return;
+            if(!loaded(level,p)){if(dirty)data.setDirty();return;}
             var state=level.getBlockState(p);
-            if(!data.editedBlocks.contains(p.asLong())&&(state.is(CityBlocks.FLESH.get())||state.is(CityBlocks.VEIN.get())||state.is(CityBlocks.SAC.get()))&&state.equals(original(level,p)))level.setBlock(p,CityBlocks.WOUNDED.get().defaultBlockState(),3);
-            data.facadeProgress[hive]++;data.setDirty();
+            if(!data.editedBlocks.contains(p.asLong())&&(state.is(CityBlocks.FLESH.get())||state.is(CityBlocks.VEIN.get())||state.is(CityBlocks.SAC.get()))&&state.equals(original(level,p)))level.setBlock(p,CityBlocks.WOUNDED.get().defaultBlockState(),2);
+            data.facadeProgress[hive]++;dirty=true;
         }
+        if(dirty)data.setDirty();
     }
 }
