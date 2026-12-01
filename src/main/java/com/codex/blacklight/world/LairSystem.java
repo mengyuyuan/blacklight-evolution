@@ -206,8 +206,6 @@ public final class LairSystem {
 
     private static void checkpoint(ServerLevel level,Data data){
         data.setDirty();
-        level.getDataStorage().save();
-        net.neoforged.neoforge.common.IOUtilities.waitUntilIOWorkerComplete();
     }
 
     static void placeBlocks(ServerLevel level,LairConstruction job,long deadline){
@@ -250,7 +248,7 @@ public final class LairSystem {
     }
 
     private static boolean finish(ServerLevel level,LairConstruction job){
-        placeBlocks(level,job,System.nanoTime()+20_000_000L);
+        placeBlocks(level,job,System.nanoTime()+3_000_000L);
         if(job.cursor<job.positions.length)return false;
         if(!spawnHives(level,job)){
             // A cancelled spawn keeps its journal and yields to other construction jobs.

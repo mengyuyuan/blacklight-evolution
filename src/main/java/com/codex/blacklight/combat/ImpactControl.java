@@ -108,8 +108,9 @@ public final class ImpactControl {
     }
     public static boolean stunned(Mob mob){
         if(mob.level().isClientSide)return false;
-        if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return false;}
+        if(ACTIVE.isEmpty())return false;
         var control=ACTIVE.get(mob);if(control==null)return false;
+        if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return false;}
         var hit=ModAttachments.peekData(mob,ModAttachments.HIT_REACTION,HitReaction.EMPTY);long now=mob.level().getGameTime();
         boolean evolvedLimit=!control.consume(now)&&mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.isEvolved()
                 &&now-control.flightStarted()>=com.codex.blacklight.infection.EvolvedPoise.MAX_CONTROL_TICKS;
@@ -121,9 +122,10 @@ public final class ImpactControl {
     }
     @SubscribeEvent public static void tick(EntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide)return;
-        if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return;}
+        if(ACTIVE.isEmpty())return;
         if(mob.isRemoved()){GroundSpikePin.forget(mob);ACTIVE.remove(mob);return;}
         var control=ACTIVE.get(mob);if(control==null)return;
+        if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return;}
         if(!mob.onGround()&&!control.airborne()){control=new Control(control.knockdown(),control.flightStarted(),true,control.consumeUntil());ACTIVE.put(mob,control);}
         var hit=ModAttachments.peekData(mob, ModAttachments.HIT_REACTION, HitReaction.EMPTY);long now=mob.level().getGameTime(),age=now-hit.started();
         if(ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()){cancel(mob);return;}

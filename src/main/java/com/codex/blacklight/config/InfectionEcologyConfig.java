@@ -58,7 +58,16 @@ public final class InfectionEcologyConfig {
         }
         return false;
     }
-    public static boolean immune(LivingEntity mob){return mob.getType().is(TagKey.create(Registries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("blacklight","infection_immune")))||matches(mob,value(IMMUNE));}
+    private static final TagKey<net.minecraft.world.entity.EntityType<?>> INFECTION_IMMUNE_TAG=TagKey.create(Registries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("blacklight","infection_immune"));
+    private static volatile List<? extends String> cachedImmuneRules;
+    private static final java.util.Map<net.minecraft.world.entity.EntityType<?>,Boolean> IMMUNE_CACHE=new java.util.concurrent.ConcurrentHashMap<>();
+    public static boolean immune(LivingEntity mob){
+        var type=mob.getType();
+        if(type.is(INFECTION_IMMUNE_TAG))return true;
+        List<? extends String> rules=value(IMMUNE);
+        if(cachedImmuneRules!=rules&&!java.util.Objects.equals(cachedImmuneRules,rules)){IMMUNE_CACHE.clear();cachedImmuneRules=List.copyOf(rules);}
+        return IMMUNE_CACHE.computeIfAbsent(type,t->matches(mob,rules));
+    }
     public static boolean naturalDimension(ServerLevel level){return !value(EXCLUDED_DIMENSIONS).contains(level.dimension().location().toString());}
     public static int dimensionCap(ServerLevel level){return Math.min(com.codex.blacklight.infection.OutbreakConfig.DIMENSION_CAP.get(),value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_CAP:WORLD_CAP));}
     public static int regionalCap(ServerLevel level,int population,int districtCap){return Math.min(districtCap,Math.max(1,(int)Math.floor(Math.max(16,population)*value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_SHARE:WORLD_SHARE))));}

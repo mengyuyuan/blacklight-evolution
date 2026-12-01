@@ -106,7 +106,7 @@ public final class ProjectileDefenseSystem {
         var hit=ProjectileUtil.getEntityHitResult(p.level(),p,start,end,new AABB(start,end).inflate(.2),e->e!=p&&e instanceof LivingEntity living&&living.isAlive()&&e.isPickable()&&!p.isAlliedTo(e));
         if(hit!=null){end=hit.getEntity().getBoundingBox().clip(start,end).orElse(hit.getLocation());if(!(hit.getEntity() instanceof Player other)||p.canHarmPlayer(other))
             hit.getEntity().hurt(p.damageSources().mobProjectile(p,p),(float)Math.min(Float.MAX_VALUE/16D,damage*RicochetRules.multiplier(level(p))));}
-        for(double d=0;d<start.distanceTo(end);d+=1){var q=start.add(outgoing.scale(d));p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK,q.x,q.y,q.z,1,0,0,0,0);}
+        for(double d=0;d<start.distanceTo(end);d+=3.5){var q=start.add(outgoing.scale(d));p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK,q.x,q.y,q.z,1,0,0,0,0);}
         return true;
     }
     private static void feedback(ServerPlayer p,Vec3 point,Vec3 incoming,Vec3 outgoing,double power,double capacity,double speed,boolean shield,boolean reflected){

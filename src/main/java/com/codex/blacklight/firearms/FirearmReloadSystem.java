@@ -20,7 +20,8 @@ public final class FirearmReloadSystem {
         if(!(event.getEntity() instanceof LivingEntity actor)||actor.level().isClientSide||!actor.isAlive())return;
         for(var hand:net.minecraft.world.InteractionHand.values()){
             var stack=actor.getItemInHand(hand);if(!(stack.getItem() instanceof FirearmItem gun))continue;
-            var tag=stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();if(!tag.contains(START))continue;
+            var custom=stack.get(DataComponents.CUSTOM_DATA);if(custom==null||!custom.contains(START))continue;
+            var tag=custom.copyTag();
             long start=tag.getLong(START),now=actor.level().getGameTime(),end=tag.getLong("WeaponReadyAt");
             if(now<start||now>=end||end-start!=gun.definition().reloadTicks())continue;
             double p=(double)(now-start)/(end-start);int mask=tag.getInt(CUES),next=mask;

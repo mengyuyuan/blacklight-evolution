@@ -57,12 +57,14 @@ public final class InfectedLimbTrails {
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;var mc=Minecraft.getInstance();if(mc.level==null){STATES.clear();return;}
+        if(STATES.isEmpty())return;
         double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);STATES.entrySet().removeIf(v->{if(v.getKey().isRemoved()||v.getKey().level()!=mc.level)return true;for(var q:v.getValue().values())while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();return v.getValue().values().stream().allMatch(ArrayDeque::isEmpty);});
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();pose.translate(-camera.x,-camera.y,-camera.z);
+        if(STATES.isEmpty())return;
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();com.mojang.blaze3d.vertex.VertexConsumer out=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();pose.translate(-camera.x,-camera.y,-camera.z);
         for(var state:STATES.entrySet())for(var q:state.getValue().values()){
             while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();Sample old=null;
-            for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=(int)(fade*150);ConsumedMobVisuals.tube(pose,out,0x00b000b0,old.point,sample.point,.016+fade*.025,(a<<24)|0x7d3340);}old=sample;}
+            for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(out==null)out=buffers.getBuffer(type);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=(int)(fade*150);ConsumedMobVisuals.tube(pose,out,0x00b000b0,old.point,sample.point,.016+fade*.025,(a<<24)|0x7d3340);}old=sample;}
         }
-        pose.popPose();buffers.endBatch(type);
+        pose.popPose();if(out!=null)buffers.endBatch(type);
     }
 }

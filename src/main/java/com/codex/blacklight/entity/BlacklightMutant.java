@@ -303,6 +303,7 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     }));}
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return cache;}
     private final class AssaultGoal extends Goal {
+        private int repathTicks;
         AssaultGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){
             // A committed swing owns its original aim even if the target selector changes its choice.
@@ -316,9 +317,11 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
             var move=MutantMove.choose(kind.name(),distanceTo(target),sequence);
             if(cooldown==0&&beginAttack(move,target)){sequence++;return;}
             double preferred=kind==Kind.SPITTER?10:kind==Kind.STALKER?1.1:1.55;
-            if(distanceToSqr(target)>preferred*preferred||!hasLineOfSight(target))getNavigation().moveTo(target,1.1);
-            else getNavigation().stop();
+            if(distanceToSqr(target)>preferred*preferred||!hasLineOfSight(target)){
+                if(repathTicks<=0||getNavigation().isDone()){getNavigation().moveTo(target,1.1);repathTicks=distanceToSqr(target)>100?12:6;}
+                else repathTicks--;
+            }else{repathTicks=0;getNavigation().stop();}
         }
-        @Override public void stop(){cancelAttack();}
+        @Override public void stop(){repathTicks=0;cancelAttack();}
     }
 }

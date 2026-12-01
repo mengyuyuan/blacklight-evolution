@@ -51,6 +51,7 @@ public final class ConsumeAbsorptionFx {
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();var buffers=mc.renderBuffers().bufferSource();
         var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
         RenderType segmentType=null;
+        com.mojang.blaze3d.vertex.VertexConsumer out=null;
         for(var entity:mc.level.entitiesForRendering()){
             if(entity instanceof LivingEntity small&&!small.isRemoved()&&small.distanceToSqr(camera)<=96*96){
                 var v=small.getData(ModAttachments.CONSUME_VISUAL);
@@ -69,10 +70,11 @@ public final class ConsumeAbsorptionFx {
             Vec3 position=mob.getPosition(partial).add(placement).subtract(camera);
             Vec3 to=destination(mob,partial,placement);
             stack.pushPose();stack.translate(position.x,position.y,position.z);
-            draw(mob,partial,stack,buffers.getBuffer(type),mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
+            if(out==null)out=buffers.getBuffer(type);
+            draw(mob,partial,stack,out,mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
             stack.popPose();
         }
-        buffers.endBatch(type);
+        if(out!=null)buffers.endBatch(type);
         if(segmentType!=null)buffers.endBatch(segmentType);
     }
     private static void draw(LivingEntity mob,float partial,PoseStack stack,VertexConsumer out,int light,Vec3 to,ConsumeFracture.Phase phase) {

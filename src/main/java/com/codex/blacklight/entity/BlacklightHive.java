@@ -30,11 +30,20 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     private long nextConventionalHit;
     private static final net.minecraft.network.syncher.EntityDataAccessor<Float> GROWTH=net.minecraft.network.syncher.SynchedEntityData.defineId(BlacklightHive.class,net.minecraft.network.syncher.EntityDataSerializers.FLOAT);
     private static final net.minecraft.network.syncher.EntityDataAccessor<Long> HATCHED=net.minecraft.network.syncher.SynchedEntityData.defineId(BlacklightHive.class,net.minecraft.network.syncher.EntityDataSerializers.LONG);
+    private float serverGrowth=.3F;
     /** Ticks for a fresh hive to swell from a seed to its full size (original: it grows on Blacklight tissue). */
     public static final int GROW_TICKS=20*20,RELEASE_TICK=8,OPEN_TICKS=20,SHRINK_TICKS=30;
     @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder b){super.defineSynchedData(b);b.define(GROWTH,.3F);b.define(HATCHED,-1000L);}
-    public float growth(){return entityData.get(GROWTH);}
-    public void setGrowth(float g){entityData.set(GROWTH,Math.clamp(g,.3F,1F));refreshDimensions();}
+    public float growth(){return level().isClientSide?entityData.get(GROWTH):serverGrowth;}
+    public void setGrowth(float g){
+        float clamped=Math.clamp(g,.3F,1F);
+        serverGrowth=clamped;
+        float synced=entityData.get(GROWTH);
+        if(Math.abs(clamped-synced)>=0.04F||(clamped==1F&&synced!=1F)||(clamped==.3F&&synced!=.3F)){
+            entityData.set(GROWTH,clamped);
+            refreshDimensions();
+        }
+    }
     /** Seconds since the crown last split open to release a brood. */
     public float hatchAge(float partial){return level().getGameTime()-entityData.get(HATCHED)+partial;}
     @Override public void onSyncedDataUpdated(net.minecraft.network.syncher.EntityDataAccessor<?> key){super.onSyncedDataUpdated(key);if(GROWTH.equals(key))refreshDimensions();}
@@ -109,7 +118,7 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         if(alive>=BROOD_CAP[brood]||!com.codex.blacklight.infection.WorldOutbreakSystem.broodRoom(server,blockPosition())){cancelHatch();return;}
         Mob mob=broodType().create(level());
         if(mob==null || !(brood==FLYER_BROOD ? placeFlyer(server,mob) : place(mob,getBbWidth()*.5+1.2,1.5)||placeGuard(mob))){cancelHatch();return;}
-        mob.setPersistenceRequired();mob.restrictTo(blockPosition(),24);
+        mob.restrictTo(blockPosition(),24);
         mob.getPersistentData().putUUID("BlacklightHiveGuard",getUUID());
         if(!com.codex.blacklight.infection.WorldOutbreakSystem.addBrood(server,mob)){cancelHatch();return;}
         waves++;cooldown=0;pendingHatch=false;
@@ -148,14 +157,16 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         for(int i=0;i<3;i++){
             var at=blockPosition().offset(random.nextInt(radius*2+1)-radius,0,random.nextInt(radius*2+1)-radius);
             for(int dy=1;dy>=-2;dy--){
-                var ground=at.offset(0,dy-1,0);var state=level.getBlockState(ground);
+                var ground=at.offset(0,dy-1,0);
+                if(!level.hasChunkAt(ground)||!level.isInWorldBounds(ground))continue;
+                var state=level.getBlockState(ground);
                 if(!level.getBlockState(ground.above()).isAir()&&!level.getBlockState(ground.above()).canBeReplaced())continue;
                 if(state.is(ModBlocks.HIVE_FLESH.get())||state.is(ModBlocks.HIVE_CARAPACE.get())||state.is(ModBlocks.HIVE_SAC.get()))break;
                 boolean soil=state.is(net.minecraft.tags.BlockTags.DIRT)||state.is(net.minecraft.tags.BlockTags.SAND)||state.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
                         ||state.is(net.minecraft.world.level.block.Blocks.GRAVEL)||state.is(net.minecraft.world.level.block.Blocks.COBBLESTONE)||state.is(net.minecraft.world.level.block.Blocks.STONE_BRICKS);
                 if(!soil||level.getBlockEntity(ground)!=null)continue;
                 var block=random.nextInt(9)==0?ModBlocks.HIVE_SAC.get():random.nextInt(4)==0?ModBlocks.HIVE_CARAPACE.get():ModBlocks.HIVE_FLESH.get();
-                level.setBlock(ground,block.defaultBlockState(),3);break;
+                level.setBlock(ground,block.defaultBlockState(),2);break;
             }
         }
     }
