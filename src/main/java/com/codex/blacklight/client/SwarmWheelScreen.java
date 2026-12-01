@@ -35,10 +35,13 @@ public final class SwarmWheelScreen extends Screen {
             new Slot("follow", "wheel.blacklight.rts.follow", 0xFF8CE8C6),
             new Slot("stance_delegate", "wheel.blacklight.rts.delegate", 0xFFF2B249),
             new Slot("next_group", "wheel.blacklight.rts.next_group", 0xFFC5B0E8),
+            new Slot("open_flyer_proj", "wheel.blacklight.rts.flyer_proj", 0xFFFF728A),
             new Slot("open_tactical", "wheel.blacklight.rts.overhead", 0xFF8BE0E6)
     );
 
     public static final List<Slot> OFFICER_SLOTS = List.of(
+            new Slot("open_military_rts", "wheel.blacklight.rts.military_rts", 0xFF7AE8B8),
+            new Slot("open_drone_pod", "wheel.blacklight.rts.drone_pod", 0xFF8AE2FF),
             new Slot("officer_gunship", "wheel.blacklight.rts.gunship", 0xFF9BE8CC),
             new Slot("officer_strike", "wheel.blacklight.rts.strike", 0xFFFFB27A),
             new Slot("officer_divert", "wheel.blacklight.rts.divert", 0xFFF0D484),
@@ -309,6 +312,17 @@ public final class SwarmWheelScreen extends Screen {
             case "next_group" -> {
                 ClientSwarmCommands.requestNextSquad();
                 onClose();
+            }
+            case "open_flyer_proj" -> {
+                onClose();
+                TacticalCameraController.requestFlyerProjection();
+            }
+            case "open_military_rts" -> {
+                TacticalCameraController.enterMilitaryRts();
+            }
+            case "open_drone_pod" -> {
+                onClose();
+                TacticalCameraController.requestMilitaryDronePod();
             }
             case "open_tactical" -> {
                 var screen = new SwarmCommandScreen(capturedAim, null, false);

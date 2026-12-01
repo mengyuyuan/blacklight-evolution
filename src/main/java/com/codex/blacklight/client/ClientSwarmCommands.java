@@ -41,6 +41,10 @@ public final class ClientSwarmCommands {
     static final KeyMapping ATLAS=binding("city_atlas",GLFW.GLFW_KEY_RIGHT_BRACKET);
     static final KeyMapping RETURN_TO_BODY=binding("command_return",GLFW.GLFW_KEY_END);
     static final KeyMapping NEXT_SQUAD=binding("swarm_next",GLFW.GLFW_KEY_BACKSLASH);
+    static final KeyMapping MILITARY_RTS=binding("military_rts",GLFW.GLFW_KEY_O);
+    static final KeyMapping FLYER_PROJECTION=binding("flyer_projection",GLFW.GLFW_KEY_Y);
+    static final KeyMapping DRONE_POD=binding("drone_pod",GLFW.GLFW_KEY_K);
+    static final KeyMapping BESTIARY=binding("field_bestiary",GLFW.GLFW_KEY_J);
     static int group = 1;
     private static Object lastLevel;
     private static int requestedFocus=-1, markedTarget=-1, markUntil;
@@ -70,14 +74,20 @@ public final class ClientSwarmCommands {
         event.register(ARMY);event.register(ATLAS);
         event.register(RETURN_TO_BODY);
         event.register(NEXT_SQUAD);
+        event.register(MILITARY_RTS);
+        event.register(FLYER_PROJECTION);
+        event.register(DRONE_POD);
+        event.register(BESTIARY);
     }
 
     @SubscribeEvent public static void returnToBody(ScreenEvent.KeyPressed.Pre event){
         if(!RETURN_TO_BODY.matches(event.getKeyCode(),event.getScanCode()))return;
         var screen=event.getScreen();
         if(screen instanceof CommandBoardScreen||screen instanceof MindCommandScreen||screen instanceof MusterScreen
-                ||screen instanceof FieldDeskScreen||screen instanceof SwarmCommandScreen||screen instanceof SwarmWheelScreen){
+                ||screen instanceof FieldDeskScreen||screen instanceof SwarmCommandScreen||screen instanceof SwarmWheelScreen
+                ||screen instanceof MilitaryRtsScreen){
             event.setCanceled(true);
+            TacticalCameraController.exitToFirstPerson();
             Minecraft.getInstance().setScreen(null);
         }
     }
@@ -118,6 +128,21 @@ public final class ClientSwarmCommands {
             int target = locked != null ? locked.getId() : aim(mc,camera.getPosition(),Vec3.directionFromRotation(camera.getXRot(),camera.getYRot()),64).entity();
             requestedFocus=target;markedTarget=-1;responders=List.of();markUntil=mc.player.tickCount+40;
             SwarmCommandPayload.send("focus", group, target, null, List.of());
+        }
+        while (MILITARY_RTS.consumeClick()) {
+            if (mc.screen == null && canCommand(mc)) TacticalCameraController.enterMilitaryRts();
+        }
+        while (FLYER_PROJECTION.consumeClick()) {
+            if (mc.screen == null && canCommand(mc)) TacticalCameraController.requestFlyerProjection();
+        }
+        while (DRONE_POD.consumeClick()) {
+            if (mc.screen == null && canCommand(mc)) {
+                if (net.minecraft.client.gui.screens.Screen.hasShiftDown()) TacticalCameraController.enterDirectorDrone();
+                else TacticalCameraController.requestMilitaryDronePod();
+            }
+        }
+        while (RETURN_TO_BODY.consumeClick()) {
+            if (TacticalCameraController.active()) TacticalCameraController.exitToFirstPerson();
         }
     }
 
@@ -326,7 +351,7 @@ public final class ClientSwarmCommands {
     public static void placeCamera(Camera camera, float partial) {
         var mc = Minecraft.getInstance();
         var screen = (SwarmCommandScreen) mc.screen;
-        float yaw = mc.player.getViewYRot(partial);
+        float yaw = screen.orbitYaw(mc.player.getViewYRot(partial), partial);
         float zoomRatio = Math.clamp((screen.distance() - 8.0F) / 64.0F, 0.0F, 1.0F);
         float pitch = 58.0F + zoomRatio * 18.0F;
         var pivot = mc.player.getPosition(partial).add(0, mc.player.getEyeHeight(), 0).add(screen.pan(partial));
@@ -337,9 +362,13 @@ public final class ClientSwarmCommands {
     }
 
     @SubscribeEvent public static void capture(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL
-                && Minecraft.getInstance().screen instanceof SwarmCommandScreen screen && screen.tactical()) {
-            screen.capture(event);
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            var screen = Minecraft.getInstance().screen;
+            if (screen instanceof SwarmCommandScreen swarm && swarm.tactical()) {
+                swarm.capture(event);
+            } else if (screen instanceof MilitaryRtsScreen mil) {
+                mil.capture(event);
+            }
         }
     }
 

@@ -25,6 +25,26 @@ public final class BlacklightCommands {
                 .then(HiveCommands.commands())
                 .then(CompatibilityCommands.commands())
                 .then(MilitaryCommands.commands())
+                .then(Commands.literal("rts")
+                        .then(Commands.argument("mode", StringArgumentType.word())
+                                .suggests((context, builder) -> net.minecraft.commands.SharedSuggestionProvider.suggest(
+                                        new String[]{"swarm", "military", "flyer", "drone", "director", "exit"}, builder))
+                                .executes(context -> {
+                                    ServerPlayer p = context.getSource().getPlayerOrException();
+                                    String m = StringArgumentType.getString(context, "mode").toLowerCase(java.util.Locale.ROOT);
+                                    if (!java.util.Set.of("swarm", "military", "flyer", "drone", "director", "exit").contains(m)) {
+                                        context.getSource().sendFailure(Component.literal("Unknown RTS mode: " + m));
+                                        return 0;
+                                    }
+                                    if (("military".equals(m) || "drone".equals(m))
+                                            && !com.codex.blacklight.military.MilitaryRtsServer.canCommandMilitaryRts(p)) {
+                                        context.getSource().sendFailure(Component.translatable("message.blacklight.rts.military_auth_required"));
+                                        return 0;
+                                    }
+                                    net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+                                            new com.codex.blacklight.network.TacticalModeOpenPayload(m));
+                                    return 1;
+                                })))
                 .then(Commands.literal("infect").requires(source -> source.hasPermission(2)).executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     BlacklightState state = player.getData(ModAttachments.PLAYER_STATE);

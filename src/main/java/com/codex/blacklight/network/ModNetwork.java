@@ -173,7 +173,25 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer p)
                             com.codex.blacklight.combat.GoddessStruggle.input(p,payload.entityId(),payload.sequence(),payload.controls());
-                    }));
+                    }))
+                .playToServer(MilitaryRtsOrderPayload.TYPE,MilitaryRtsOrderPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->{
+                        if(context.player() instanceof ServerPlayer p)payload.handle(p);
+                    }))
+                .playToServer(FlyerProjectionPayload.TYPE,FlyerProjectionPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->{
+                        if(context.player() instanceof ServerPlayer p)payload.handle(p);
+                    }))
+                .playToClient(FlyerProjectionStatePayload.TYPE,FlyerProjectionStatePayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->com.codex.blacklight.client.TacticalCameraController.acceptFlyerState(payload)))
+                .playToServer(DroneReconPayload.TYPE,DroneReconPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->{
+                        if(context.player() instanceof ServerPlayer p)payload.handle(p);
+                    }))
+                .playToClient(DroneStatePayload.TYPE,DroneStatePayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->com.codex.blacklight.client.TacticalCameraController.acceptDroneState(payload)))
+                .playToClient(TacticalModeOpenPayload.TYPE,TacticalModeOpenPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->com.codex.blacklight.client.TacticalCameraController.acceptOpenMode(payload)));
     }
 
     private static boolean canAct(ServerPlayer player) {

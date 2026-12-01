@@ -27,8 +27,8 @@ import org.lwjgl.glfw.GLFW;
 /** Commands operate on the living world behind the panel, including in single player. */
 public final class SwarmCommandScreen extends LiveCommandScreen {
     private static final int MARGIN = 5, TOP = 29;
-    private static final int PAN_RADIUS_MAX = 96;
-    private static final float MAX_OVERHEAD_DISTANCE = 72.0F;
+    private static final int PAN_RADIUS_MAX = 128;
+    private static final float MAX_OVERHEAD_DISTANCE = 76.0F;
     private static final List<String> ESCORT_ACTIONS = List.of("recruit", "follow", "release");
     private static final List<String> SQUAD_ACTIONS = List.of("recruit", "follow", "hold", "move", "attack_move", "attack", "select");
     private static final List<String> SQUAD_MANAGEMENT = List.of("group", "release", "aggregate", "separate");
@@ -56,10 +56,11 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private long lastSelectMillis;
     private float lastPlayerHealth = -1F;
     private float distance = 22;
+    private float orbitYawOffset, prevOrbitYawOffset;
     private Vec3 pan = Vec3.ZERO, previousPan = Vec3.ZERO;
     private Matrix4f inverse, lastView, lastProj;
     private Vec3 eye;
-    private Button tactical, expedition, cityBoard, moreButton, mapToggle, lockToggle, layerToggle, directTab, autoTab;
+    private Button tactical, expedition, cityBoard, moreButton, mapToggle, lockToggle, layerToggle, flyerProjButton, directTab, autoTab;
 
     SwarmCommandScreen(ClientSwarmCommands.Aim aim,MindCommandScreen parent,boolean horde) {
         super(label("title"));
@@ -119,6 +120,11 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         lockToggle.setTooltip(Tooltip.create(label("lock_view_tip")));
         layerToggle = addRenderableWidget(SwarmHudVisuals.button(label("layer_0"), b -> cycleLayer(1), ""));
         layerToggle.setTooltip(Tooltip.create(label("layer_tip")));
+        flyerProjButton = addRenderableWidget(SwarmHudVisuals.button(Component.translatable("screen.blacklight.swarm.flyer_proj"), b -> {
+            onClose();
+            TacticalCameraController.requestFlyerProjection();
+        }, "tactical"));
+        flyerProjButton.setTooltip(Tooltip.create(Component.translatable("screen.blacklight.swarm.flyer_proj_tip")));
         reservePanel.init(this::addRenderableWidget, this::refresh, this::closeReserve);
         reservePanel.setZoomBackToOverhead(() -> {
             closeReserve();
@@ -424,6 +430,9 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         place(layerToggle, lockToggle.getX() - layerWidth - 3, MARGIN, layerWidth, 18);
         layerToggle.setMessage(label("layer_" + pickLayer));
         SwarmHudVisuals.style(layerToggle, pickLayer != 0, null, 0, -1);
+        flyerProjButton.visible = flyerProjButton.active = field;
+        int fpW = Math.min(68, Math.max(48, topCell));
+        place(flyerProjButton, layerToggle.getX() - fpW - 3, MARGIN, fpW, 18);
         place(cityBoard,field ? MARGIN : MARGIN+compactWidth()+4,field ? TOP+2 : MARGIN,77,18);
         int tabX = field ? deckLeft() + 4 : MARGIN + 4;
         int tabY = field ? deckTop() + 27 : active ? bodyTabY() : MARGIN;
@@ -441,10 +450,16 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
 
     boolean tactical() { return overhead && state != null && state.active() && state.tactical(); }
     float distance() { return distance; }
+    float orbitYaw(float baseYaw, float partial) {
+        return net.minecraft.util.Mth.wrapDegrees(baseYaw + net.minecraft.util.Mth.lerp(partial, prevOrbitYawOffset, orbitYawOffset));
+    }
     Vec3 pan(float partial) { return previousPan.lerp(pan, partial); }
 
     private void moveCamera() {
         previousPan = pan;
+        prevOrbitYawOffset = orbitYawOffset;
+        if (panKeys.contains(GLFW.GLFW_KEY_Q)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset - 3.6F);
+        if (panKeys.contains(GLFW.GLFW_KEY_E)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + 3.6F);
         if (!canFocus(pan)) pan = previousPan = Vec3.ZERO;
         if (!minecraft.isWindowActive()) { panKeys.clear(); return; }
         int right = ((panKeys.contains(GLFW.GLFW_KEY_RIGHT) || panKeys.contains(GLFW.GLFW_KEY_D)) ? 1 : 0)
@@ -452,7 +467,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         int forward = ((panKeys.contains(GLFW.GLFW_KEY_UP) || panKeys.contains(GLFW.GLFW_KEY_W)) ? 1 : 0)
                 - ((panKeys.contains(GLFW.GLFW_KEY_DOWN) || panKeys.contains(GLFW.GLFW_KEY_S)) ? 1 : 0);
         if (right == 0 && forward == 0) return;
-        double yaw = Math.toRadians(minecraft.player.getYRot());
+        double yaw = Math.toRadians(minecraft.player.getYRot() + orbitYawOffset);
         double speed = Math.max(1.0, distance / 20.0);
         var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
                 -Math.sin(yaw) * right + Math.cos(yaw) * forward).normalize().scale(speed);
@@ -799,6 +814,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         if (tactical() && key == GLFW.GLFW_KEY_L) { toggleLock(); return true; }
         if (tactical() && key == GLFW.GLFW_KEY_PAGE_UP) { cycleLayer(1); return true; }
         if (tactical() && key == GLFW.GLFW_KEY_PAGE_DOWN) { cycleLayer(-1); return true; }
+        if (tactical() && key == GLFW.GLFW_KEY_TAB) { BattleScoreboardHud.toggle(); return true; }
+        if (tactical() && (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E)) { panKeys.add(key); return true; }
         if (tactical() && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
                 || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
             panKeys.add(key);
@@ -876,6 +893,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private void fieldHud(GuiGraphics g, int mouseX, int mouseY) {
         int top = deckTop(), left = deckLeft(), right = left + deckWidth();
         var view = new ScreenRectangle(0, TOP, width, Math.max(1, top - TOP));
+        BattleScoreboardHud.render(g, font, width, TOP + 4, Component.translatable("hud.blacklight.rts.mode_swarm").getString());
         overlay.render(g, font, points, state.members(), this::isSelected, view);
         if (dragging) {
             int mx = Math.clamp(mouseX, 0, width - 1), my = Math.clamp(mouseY, TOP, top - 1);

@@ -15,11 +15,13 @@ public abstract class PrototypeChaseCameraMixin {
     @WrapMethod(method="setup")
     private void blacklight$finishCamera(BlockGetter level,Entity entity,boolean detached,
             boolean reverse,float partial,Operation<Void> original) {
+        boolean r12Cam=com.codex.blacklight.client.TacticalCameraController.active();
         boolean cinematic=com.codex.blacklight.client.camera.HydraCinematicCamera.update();
         boolean tactical=ClientSwarmCommands.tactical();
         boolean executing=com.codex.blacklight.client.camera.GoddessExecutionCamera.update(entity);
         boolean preserveUserOrbit=executing && com.codex.blacklight.client.camera.GoddessExecutionCamera.finalHead();
-        original.call(level,entity,tactical||cinematic||executing||detached,tactical||cinematic||executing&&!preserveUserOrbit?false:reverse,partial);
+        original.call(level,entity,r12Cam||tactical||cinematic||executing||detached,r12Cam||tactical||cinematic||executing&&!preserveUserOrbit?false:reverse,partial);
+        if(r12Cam){com.codex.blacklight.client.TacticalCameraController.placeCamera((Camera)(Object)this,partial);return;}
         if(tactical){ClientSwarmCommands.placeCamera((Camera)(Object)this,partial);return;}
         if(executing){com.codex.blacklight.client.camera.GoddessExecutionCamera.apply((Camera)(Object)this,partial);return;}
         if(cinematic){com.codex.blacklight.client.camera.HydraCinematicCamera.apply((Camera)(Object)this);return;}
