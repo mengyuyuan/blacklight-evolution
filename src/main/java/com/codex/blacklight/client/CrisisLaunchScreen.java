@@ -10,6 +10,8 @@ import org.lwjgl.glfw.GLFW;
 
 /** A playable incident board; the live city remains visible behind the overlay. */
 final class CrisisLaunchScreen extends CommandBoardScreen {
+    /** Launch Edition keeps original Blacklight survival storyline only; flip to false when merging Story/Sandbox in Full Release. */
+    static final boolean LAUNCH_EDITION_LOCKED = true;
     private static final List<String> PRESETS=List.of("calm","police","constabulary","militia","army","outbreak");
     private final Screen parent;
     private int left,top,panelWidth,panelHeight,cardWidth,cardHeight;
@@ -39,7 +41,11 @@ final class CrisisLaunchScreen extends CommandBoardScreen {
         story=addRenderableWidget(SwarmHudVisuals.button(label("story"),b->launch("blacklightcity crisis resume"),"atlas"));
         start=addRenderableWidget(SwarmHudVisuals.button(label("sandbox_start"),b->launch("blacklightcity crisis sandbox "+selected),"attack"));
         back=addRenderableWidget(SwarmHudVisuals.button(label("back"),b->onClose(),""));
-        story.setTooltip(Tooltip.create(label("story_tip")));
+        story.setTooltip(Tooltip.create(LAUNCH_EDITION_LOCKED?label("locked_tip"):label("story_tip")));
+        if(LAUNCH_EDITION_LOCKED){
+            start.setTooltip(Tooltip.create(label("locked_tip")));
+            for(var stageBtn:stages)stageBtn.setTooltip(Tooltip.create(label("locked_tip")));
+        }
         if(minecraft.player!=null&&com.codex.blacklight.city.CrisisDistrict.lab(minecraft.player.level().dimension()))minecraft.player.connection.sendCommand("blacklightcity crisis board");
         layoutCards();
     }
@@ -54,18 +60,18 @@ final class CrisisLaunchScreen extends CommandBoardScreen {
         cardHeight=Math.clamp((footer-y0-(compact?44:62))/2,compact?18:35,compact?48:150);
         for(int i=0;i<stages.length;i++){
             int row=i/3,col=i%3;var b=stages[i];
-            place(b,left+10+col*(cardWidth+4),y0+row*(cardHeight+5),cardWidth,cardHeight);b.visible=b.active=true;
-            SwarmHudVisuals.style(b,selected.equals(PRESETS.get(i)),null,0,-1);
+            place(b,left+10+col*(cardWidth+4),y0+row*(cardHeight+5),cardWidth,cardHeight);b.visible=true;b.active=!LAUNCH_EDITION_LOCKED;
+            SwarmHudVisuals.style(b,!LAUNCH_EDITION_LOCKED&&selected.equals(PRESETS.get(i)),null,0,-1);
         }
         int innerWidth=panelWidth-20;
         place(story,left+10,top+(compact?29:36),innerWidth/2-3,20);
-        story.visible=story.active=true;SwarmHudVisuals.style(story,false,null,0,-1);
+        story.visible=true;story.active=!LAUNCH_EDITION_LOCKED;SwarmHudVisuals.style(story,false,null,0,-1);
         place(start,left+10+innerWidth/2+3,top+(compact?29:36),innerWidth-innerWidth/2-3,20);
-        start.visible=start.active=true;SwarmHudVisuals.style(start,true,null,0,-1);
+        start.visible=true;start.active=!LAUNCH_EDITION_LOCKED;SwarmHudVisuals.style(start,!LAUNCH_EDITION_LOCKED,null,0,-1);
         place(back,left+panelWidth-57,top+7,46,17);back.visible=back.active=true;
     }
     private void launch(String command){
-        if(minecraft.player==null||minecraft.getConnection()==null)return;
+        if(LAUNCH_EDITION_LOCKED||minecraft.player==null||minecraft.getConnection()==null)return;
         minecraft.player.connection.sendCommand(command);
         minecraft.setScreen(null);
     }
@@ -73,8 +79,8 @@ final class CrisisLaunchScreen extends CommandBoardScreen {
     @Override public void onClose(){minecraft.setScreen(parent);}
     @Override public boolean keyPressed(int key,int scan,int mods){
         if(key==GLFW.GLFW_KEY_ESCAPE){onClose();return true;}
-        if(key>=GLFW.GLFW_KEY_1&&key<=GLFW.GLFW_KEY_6){selected=PRESETS.get(key-GLFW.GLFW_KEY_1);layoutCards();return true;}
-        if(key==GLFW.GLFW_KEY_ENTER){launch("blacklightcity crisis sandbox "+selected);return true;}
+        if(!LAUNCH_EDITION_LOCKED&&key>=GLFW.GLFW_KEY_1&&key<=GLFW.GLFW_KEY_6){selected=PRESETS.get(key-GLFW.GLFW_KEY_1);layoutCards();return true;}
+        if(!LAUNCH_EDITION_LOCKED&&key==GLFW.GLFW_KEY_ENTER){launch("blacklightcity crisis sandbox "+selected);return true;}
         return super.keyPressed(key,scan,mods);
     }
     @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial){}

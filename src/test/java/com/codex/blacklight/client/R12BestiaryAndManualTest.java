@@ -79,6 +79,21 @@ final class R12BestiaryAndManualTest {
         }
     }
 
+    @Test
+    void launchEditionLocksStoryAndSandboxEntries() throws Exception {
+        assertTrue(CrisisLaunchScreen.LAUNCH_EDITION_LOCKED,
+                "Launch Edition must keep Crisis Story & Sandbox UI entries grayed out until Full Release merge");
+        var en = loadLang("/assets/blacklight/lang/en_us.json");
+        var zh = loadLang("/assets/blacklight/lang/zh_cn.json");
+        for (String key : List.of(
+                "desk.blacklight.crisis_launch_locked",
+                "desk.blacklight.crisis_launch_locked_tip",
+                "crisisui.blacklight.locked_tip")) {
+            assertTrue(en.has(key), "Missing en_us key: " + key);
+            assertTrue(zh.has(key), "Missing zh_cn key: " + key);
+        }
+    }
+
     private static com.google.gson.JsonObject loadLang(String path) throws Exception {
         try (var in = R12BestiaryAndManualTest.class.getResourceAsStream(path)) {
             assertNotNull(in, "Missing lang resource: " + path);

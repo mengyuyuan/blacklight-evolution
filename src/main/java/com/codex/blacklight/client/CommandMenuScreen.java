@@ -105,10 +105,13 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                 ()->minecraft.setScreen(new FieldDeskScreen(ClientSwarmCommands.cityDesk(minecraft),this,null,null)));
         var back=addRenderableWidget(SwarmHudVisuals.button(CommandDesk.txt("close_desk"),b->onClose(),""));
         place(back,left+panelWidth-49,top+7,42,18);
-        crisis=addRenderableWidget(SwarmHudVisuals.button(CommandDesk.txt("crisis_launch"),
-                b->minecraft.setScreen(new CrisisLaunchScreen(this)),"attack"));
+        boolean crisisLocked=CrisisLaunchScreen.LAUNCH_EDITION_LOCKED;
+        crisis=addRenderableWidget(SwarmHudVisuals.button(
+                CommandDesk.txt(crisisLocked?"crisis_launch_locked":"crisis_launch"),
+                b->{if(!crisisLocked)minecraft.setScreen(new CrisisLaunchScreen(this));},"attack"));
         place(crisis,left+7,top+panelHeight-23,panelWidth-14,17);
-        crisis.setTooltip(Tooltip.create(CommandDesk.txt("crisis_launch_tip")));
+        crisis.active=!crisisLocked;
+        crisis.setTooltip(Tooltip.create(CommandDesk.txt(crisisLocked?"crisis_launch_locked_tip":"crisis_launch_tip")));
     }
     private void addDestination(int index,boolean column,int w,int h,CommandArt icon,String title,String help,int accent,KeyMapping key,Runnable navigate){
         int x=left+7+(column?0:index*(w+2)),y=top+42+(column?index*(h+3):0);
@@ -201,7 +204,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
         CommandDesk.clipped(g,font,channel,left+panelWidth/2,top+18,panelWidth/2-53,0xffbba59b);
         int signal=left+10+(panelWidth-20)*pulse/80;
         g.fill(signal,top+panelHeight-4,Math.min(left+panelWidth-10,signal+6),top+panelHeight-2,0xffe86555);
-        if(crisis!=null&&crisis.isHoveredOrFocused())
+        if(crisis!=null&&crisis.active&&crisis.isHoveredOrFocused())
             g.renderOutline(left+5,top+panelHeight-25,panelWidth-10,21,0xffffb080);
     }
 }
