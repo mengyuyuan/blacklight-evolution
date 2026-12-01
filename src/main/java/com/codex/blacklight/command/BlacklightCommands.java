@@ -45,6 +45,12 @@ public final class BlacklightCommands {
                                             new com.codex.blacklight.network.TacticalModeOpenPayload(m));
                                     return 1;
                                 })))
+                .then(Commands.literal("bestiary").executes(context -> {
+                    ServerPlayer p = context.getSource().getPlayerOrException();
+                    net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+                            new com.codex.blacklight.network.TacticalModeOpenPayload("bestiary"));
+                    return 1;
+                }))
                 .then(Commands.literal("infect").requires(source -> source.hasPermission(2)).executes(context -> {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     BlacklightState state = player.getData(ModAttachments.PLAYER_STATE);

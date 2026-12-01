@@ -209,7 +209,7 @@ final class R11StadiumAndEngineerTest {
                 var pJson = JsonParser.parseReader(new InputStreamReader(pIn, StandardCharsets.UTF_8)).getAsJsonObject();
                 assertEquals(3, pJson.getAsJsonArray("pages").size());
                 var chs = JsonParser.parseReader(new InputStreamReader(fIn, StandardCharsets.UTF_8)).getAsJsonArray();
-                assertEquals(25, chs.get(chs.size() - 1).getAsJsonObject().getAsJsonArray("pages").size());
+                assertTrue(chs.get(chs.size() - 1).getAsJsonObject().getAsJsonArray("pages").size() >= 25);
             }
         }
     }

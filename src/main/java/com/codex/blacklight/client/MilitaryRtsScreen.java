@@ -93,6 +93,10 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                 b -> TacticalCameraController.enterDirectorDrone()).bounds(lx + 72, topY, 68, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_scoreboard"),
                 b -> BattleScoreboardHud.toggle()).bounds(lx + 144, topY, 60, 18).build());
+        addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_bestiary"), b -> {
+            TacticalCameraController.exitToFirstPerson();
+            minecraft.setScreen(new FieldBestiaryScreen());
+        }).bounds(lx + 208, topY, 48, 18).build());
 
         // Top-right exit & Atlas buttons
         int rx = width - 6;

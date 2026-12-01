@@ -85,7 +85,7 @@ public final class ClientSwarmCommands {
         var screen=event.getScreen();
         if(screen instanceof CommandBoardScreen||screen instanceof MindCommandScreen||screen instanceof MusterScreen
                 ||screen instanceof FieldDeskScreen||screen instanceof SwarmCommandScreen||screen instanceof SwarmWheelScreen
-                ||screen instanceof MilitaryRtsScreen){
+                ||screen instanceof MilitaryRtsScreen||screen instanceof FieldBestiaryScreen){
             event.setCanceled(true);
             TacticalCameraController.exitToFirstPerson();
             Minecraft.getInstance().setScreen(null);
@@ -143,6 +143,11 @@ public final class ClientSwarmCommands {
         }
         while (RETURN_TO_BODY.consumeClick()) {
             if (TacticalCameraController.active()) TacticalCameraController.exitToFirstPerson();
+        }
+        while (BESTIARY.consumeClick()) {
+            if (mc.screen == null && mc.level != null && mc.player != null) {
+                mc.setScreen(new FieldBestiaryScreen());
+            }
         }
     }
 

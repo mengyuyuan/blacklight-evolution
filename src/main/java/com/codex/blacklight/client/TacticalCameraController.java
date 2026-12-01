@@ -232,6 +232,7 @@ public final class TacticalCameraController {
             case "director" -> enterDirectorDrone();
             case "bestiary" -> {
                 exitToFirstPerson();
+                mc.setScreen(new FieldBestiaryScreen());
             }
             case "exit" -> exitToFirstPerson();
             default -> {}

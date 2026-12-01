@@ -191,7 +191,9 @@ public final class ModNetwork {
                 .playToClient(DroneStatePayload.TYPE,DroneStatePayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->com.codex.blacklight.client.TacticalCameraController.acceptDroneState(payload)))
                 .playToClient(TacticalModeOpenPayload.TYPE,TacticalModeOpenPayload.STREAM_CODEC,(payload,context)->
-                    context.enqueueWork(()->com.codex.blacklight.client.TacticalCameraController.acceptOpenMode(payload)));
+                    context.enqueueWork(()->com.codex.blacklight.client.TacticalCameraController.acceptOpenMode(payload)))
+                .playToClient(BestiarySyncPayload.TYPE,BestiarySyncPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->com.codex.blacklight.client.FieldBestiaryScreen.acceptSync(payload)));
     }
 
     private static boolean canAct(ServerPlayer player) {
