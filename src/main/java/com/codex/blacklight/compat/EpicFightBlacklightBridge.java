@@ -35,6 +35,10 @@ public final class EpicFightBlacklightBridge {
 
         // The event hook must still notify Epic Fight listeners. Only cancel the
         // mode event afterwards, and only for Blacklight's active Prototype form.
+        return gatePostedModeEvent(event, posted);
+    }
+
+    public static Object gatePostedModeEvent(Object event, Object posted) {
         try {
             Object patch = invokeNoArgs(event, "getPlayerPatch");
             Object original = originalEntity(patch);

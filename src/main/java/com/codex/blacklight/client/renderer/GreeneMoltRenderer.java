@@ -123,7 +123,6 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
         glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
         glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
-        glPixelStorei(GL_UNPACK_SWAP_BYTES,0);
     }
     private int dataTexture(int width,int rows,int channels,float[] data){
         if(data!=null && data.length<(long)width*rows*channels)throw new IllegalArgumentException("Short Greene texture");
@@ -171,8 +170,9 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             }
             combatTiming=dataTexture(1,3,4,null);
             surgeTerrain=dataTexture(MoltSurgeFloor.SIDE,MoltSurgeFloor.SIDE,3,null);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            boolean gles=String.valueOf(glGetString(GL_VERSION)).contains("OpenGL ES");
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,gles?GL_NEAREST:GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,gles?GL_NEAREST:GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
             grid(4,144,12);grid(5,14,8);
@@ -418,6 +418,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
     }
     private static boolean drawColony(GreeneGoddessRenderer colony,float ticks,Matrix4f view,Matrix4f projection,int light,int overlay,
                                       Matrix4f[] offsets,float radiance,boolean emissionOnly){
+        if(failed)return false;
         var renderer=scene;
         if(renderer==null)return false;
         // The mesh is already resident after the transformation. Only joint poses change each frame.
@@ -498,7 +499,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             scene.combatProfiles[at+2]=.28F+.19F*(slot+1);
             scene.combatProfiles[at+3]=needle?-1F:1F;
         }
-        if(rows==0)return;
+        if(failed||rows==0||scene==null)return;
         var renderer=scene;
         var view=new Matrix4f(RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
         var eye=view.invert(new Matrix4f()).transformPosition(new org.joml.Vector3f());
@@ -515,6 +516,9 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             float brightness=.38F+.62F*Math.max((light>>20)&15,(light>>4)&15)/15F;
             float seconds=(boss.tickCount+partial)/20F;
             renderer.gridPass(shader,0,rows*3,camera,new float[]{eye.x,eye.y,eye.z},seconds,brightness);
+        }catch(RuntimeException ex){
+            failed=true;
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene combat tendrils disabled after GL error",ex);
         }
     }
     // The entity pass may run more than once for a shader pack (including its shadow map).
@@ -561,12 +565,16 @@ public final class GreeneMoltRenderer implements AutoCloseable {
     }
 
     public static void finishFrame(Matrix4f view,Matrix4f projection,Vec3 eye,float partial){
+        var mc=Minecraft.getInstance();
+        var main=mc.getMainRenderTarget();
+        if(main==null||org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId){
+            packedScenes.clear();litColonies.clear();return;
+        }
         if(scene!=null && !scene.surgeFloors.isEmpty())scene.drawLingeringSurges(view,projection,eye,partial);
         if(packedScenes.isEmpty() && litColonies.isEmpty())return;
-        var mc=Minecraft.getInstance();
         try{
             if(!ShaderPackCompat.active())return;
-            mc.getMainRenderTarget().bindWrite(true);
+            main.bindWrite(true);
             for(var entry:litColonies.entrySet()){
                 var boss=entry.getKey();
                 if(boss.isRemoved() || boss.level()!=mc.level || !boss.goddess.active())continue;
@@ -590,6 +598,8 @@ public final class GreeneMoltRenderer implements AutoCloseable {
 
     private void drawLingeringSurges(Matrix4f view,Matrix4f projection,Vec3 eye,float partial){
         var mc=Minecraft.getInstance();
+        var main=mc.getMainRenderTarget();
+        if(main==null||org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
         for(var it=surgeFloors.entrySet().iterator();it.hasNext();){
             var entry=it.next();
             var boss=entry.getKey();
@@ -600,12 +610,14 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             if(floor.age<GreeneMoltSurge.ARRIVAL-3 || age>=MoltSurgeFloor.CLEAR_AGE){it.remove();continue;}
             var offset=floor.origin.subtract(eye);
             var camera=new Matrix4f(projection).mul(view).translate((float)offset.x,(float)offset.y,(float)offset.z);
-            mc.getMainRenderTarget().bindWrite(true);
+            main.bindWrite(true);
             try(var saved=new State()){drawSurge(eye.subtract(floor.origin),age,camera,floor);}
+            catch(RuntimeException ex){failed=true;com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene surge disabled after GL error",ex);return;}
         }
     }
 
     private static void drawScene(EncounterMob boss,float partial,Matrix4f camera,int light){
+        if(failed||scene==null)return;
         int[] skins=new int[7];skins[0]=skin("textures/entity/greene_goddess_tissue.png");
         for(int i=0;i<4;i++)skins[i+1]=Minecraft.getInstance().getTextureManager().getTexture(CommonInfectedRenderer.skin(i)).getId();
         skins[5]=Minecraft.getInstance().getTextureManager().getTexture(ConsumeTendrilSegmentMesh.TEXTURE).getId();
@@ -613,6 +625,9 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         int lightmap=ShaderPackCompat.active()?0:levelLightmap();
         try(var state=new State()){
             scene.render(boss,partial,camera,light,skins,lightmap);
+        }catch(RuntimeException ex){
+            failed=true;
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene molt draw disabled after GL error",ex);
         }
     }
     public static void invalidate(){packedScenes.clear();litColonies.clear();loading=null;failed=false;if(scene!=null){scene.close();scene=null;}}
@@ -626,7 +641,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         final boolean blend=glIsEnabled(GL_BLEND),cull=glIsEnabled(GL_CULL_FACE),depth=glIsEnabled(GL_DEPTH_TEST),write=glGetBoolean(GL_DEPTH_WRITEMASK);
         final int unpackBuffer=glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING),alignment=glGetInteger(GL_UNPACK_ALIGNMENT);
         final int rowLength=glGetInteger(GL_UNPACK_ROW_LENGTH),skipRows=glGetInteger(GL_UNPACK_SKIP_ROWS);
-        final int skipPixels=glGetInteger(GL_UNPACK_SKIP_PIXELS),swapBytes=glGetInteger(GL_UNPACK_SWAP_BYTES);
+        final int skipPixels=glGetInteger(GL_UNPACK_SKIP_PIXELS);
         final int[] texture=new int[15];
         State(){for(int i=0;i<texture.length;i++){glActiveTexture(GL_TEXTURE0+i);texture[i]=glGetInteger(GL_TEXTURE_BINDING_2D);}}
         private void toggle(int f,boolean on){if(on)glEnable(f);else glDisable(f);}
@@ -634,7 +649,6 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpackBuffer);
             glPixelStorei(GL_UNPACK_ALIGNMENT,alignment);glPixelStorei(GL_UNPACK_ROW_LENGTH,rowLength);
             glPixelStorei(GL_UNPACK_SKIP_ROWS,skipRows);glPixelStorei(GL_UNPACK_SKIP_PIXELS,skipPixels);
-            glPixelStorei(GL_UNPACK_SWAP_BYTES,swapBytes);
             for(int i=0;i<texture.length;i++)bind(i,texture[i]);glActiveTexture(active);
             glUseProgram(program);glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,buffer);
             toggle(GL_BLEND,blend);toggle(GL_CULL_FACE,cull);toggle(GL_DEPTH_TEST,depth);

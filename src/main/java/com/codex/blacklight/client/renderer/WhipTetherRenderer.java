@@ -84,7 +84,7 @@ public final class WhipTetherRenderer {
         if(!mc.options.getCameraType().isFirstPerson())firstPerson=null;
         for(var entity:level.entitiesForRendering()){
             if(!(entity instanceof LivingEntity mob))continue;
-            var data=mob.getData(ModAttachments.CONSUME_VISUAL);
+            var data=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
             if(!data.active()||!data.drivesActor(data.consumerId())||data.form()!=PowerForm.WHIPFIST.ordinal())continue;
             if(!(level.getEntity(data.consumerId()) instanceof AbstractClientPlayer player)
                     ||player.getData(ModAttachments.PLAYER_STATE).getActivePower()!=PowerForm.WHIPFIST
@@ -94,7 +94,7 @@ public final class WhipTetherRenderer {
                     phase==null?0:phase.opening(),phase==null?0:phase.returnFlow());
             if(amount.reach()<=.003)continue;
             var prior=GRABS.get(player.getId());
-            if(prior==null||prior.receiver().getData(ModAttachments.CONSUME_VISUAL).started()<data.started())
+            if(prior==null||ModAttachments.peekData(prior.receiver(),ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).started()<data.started())
                 GRABS.put(player.getId(),new Grab(mob,amount));
         }
     }
@@ -116,7 +116,7 @@ public final class WhipTetherRenderer {
                 var forward=Vec3.directionFromRotation(0,owner.getYRot());var right=new Vec3(-forward.z,0,forward.x);
                 wrist=new Wrist(owner.getPosition(partial).add(0,1.13,0).add(right.scale(.34)).add(forward.scale(.21)),right,forward);
             }
-            var visual=mob.getData(ModAttachments.CONSUME_VISUAL);
+            var visual=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
             var placement=com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob,partial);
             var transform=ConsumeVictimPose.effectTransform(mob,partial);
             Vec3 up=new Vec3(transform.transformDirection(new Vector3f(0,1,0))).normalize();

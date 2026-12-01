@@ -83,12 +83,13 @@ public final class ClientDevastatorPostEffect {
                 flight==null?0:flight.optics().strength()*mc.options.screenEffectScale().get());
         if(!lens.active()){close();return;}
         if(failed)return;
+        var main=mc.getMainRenderTarget();
+        if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
         boolean copied=false;
         boolean wasBlend=GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         try {
             mc.renderBuffers().bufferSource().endBatch();
-            var main=mc.getMainRenderTarget();
             if(effect==null){
                 effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,
                         ResourceLocation.fromNamespaceAndPath("blacklight","shaders/post/devastator_lens.json"));
@@ -129,6 +130,7 @@ public final class ClientDevastatorPostEffect {
             effect.setUniform("FlightAxis",lastFlightAxis);
             effect.setUniform("Rush",flight==null?0:(float)DevastatorEffectTimeline.flightRush(flight.speed()));
             effect.setUniform("FlightTime",flight==null?0:(float)(flight.seconds()%4096));
+            RenderSystem.resetTextureMatrix();
             effect.process(partial);passes++;
         }catch(Exception exception){
             failed=true;BlacklightNeoMod.LOGGER.error("Devastator scene lens unavailable; reload resources to retry",exception);

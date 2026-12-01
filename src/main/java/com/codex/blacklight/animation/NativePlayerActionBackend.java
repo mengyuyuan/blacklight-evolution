@@ -108,7 +108,6 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
                 if (state.heldTime() != hold) {
                     player.setData(ModAttachments.PLAYER_ACTION, new NativeActionState(state.clipId(), state.started(),
                             state.clipOffset(), state.transition(), state.duration(), state.yaw(), false, hold, state.revision()));
-                    player.syncData(ModAttachments.PLAYER_ACTION);
                 }
                 return;
             }
@@ -120,11 +119,8 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
                 && !player.getData(ModAttachments.CONSUMING)) clear(player);
     }
 
-    @SubscribeEvent public static void tracking(PlayerEvent.StartTracking event) {
-        if (event.getTarget() instanceof ServerPlayer target) target.syncData(ModAttachments.PLAYER_ACTION);
-    }
-
-    @SubscribeEvent public static void death(LivingDeathEvent event) {
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent event) {
+        if (event.isCanceled()) return;
         if (event.getEntity() instanceof ServerPlayer player) { clear(player); com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1); }
     }
 

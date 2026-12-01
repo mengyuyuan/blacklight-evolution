@@ -30,7 +30,7 @@ public final class ModAttachments {
             ATTACHMENTS.register("skill_settings",()->AttachmentType.builder(
                     ()->com.codex.blacklight.power.SkillSettings.DEFAULT)
                     .serialize(com.codex.blacklight.power.SkillSettings.CODEC).copyOnDeath()
-                    .sync(com.codex.blacklight.power.SkillSettings.STREAM_CODEC).build());
+                    .sync((holder,to)->holder==to,com.codex.blacklight.power.SkillSettings.STREAM_CODEC).build());
 
     public static final Supplier<AttachmentType<ClawCombatState>> CLAW_COMBAT = ATTACHMENTS.register(
             "claw_combat",
@@ -98,7 +98,7 @@ public final class ModAttachments {
             "weapon_visual",()->AttachmentType.builder(()->com.codex.blacklight.combat.WeaponVisual.EMPTY).sync(com.codex.blacklight.combat.WeaponVisual.CODEC).build());
 
     public static final Supplier<AttachmentType<com.codex.blacklight.state.GrowthProgress>> GROWTH=ATTACHMENTS.register(
-            "growth",()->AttachmentType.builder(()->com.codex.blacklight.state.GrowthProgress.EMPTY).serialize(com.codex.blacklight.state.GrowthProgress.CODEC).copyOnDeath().sync((holder,to)->holder==to,com.codex.blacklight.state.GrowthProgress.STREAM_CODEC).build());
+            "growth",()->AttachmentType.builder(()->com.codex.blacklight.state.GrowthProgress.EMPTY).serialize(com.codex.blacklight.state.GrowthProgress.CODEC).copyOnDeath().sync(com.codex.blacklight.state.GrowthProgress.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.InfiniteProgress>> INFINITE_EVOLUTION=ATTACHMENTS.register(
             "infinite_evolution",()->AttachmentType.builder(()->com.codex.blacklight.state.InfiniteProgress.EMPTY).serialize(com.codex.blacklight.state.InfiniteProgress.CODEC).copyOnDeath().sync((holder,to)->holder==to,com.codex.blacklight.state.InfiniteProgress.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.EvolutionMilestones>> EVOLUTION_MILESTONES=ATTACHMENTS.register(

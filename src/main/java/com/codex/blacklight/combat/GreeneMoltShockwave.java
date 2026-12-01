@@ -121,6 +121,7 @@ final class GreeneMoltShockwave {
     }
 
     private static void scatter(ServerLevel level, java.util.List<ServerPlayer> audience, Vec3 pos, BlockPos surface, int count) {
+        if (!level.hasChunkAt(surface)) return;
         var chips = new BlockParticleOption(ParticleTypes.BLOCK, level.getBlockState(surface));
         for (ServerPlayer player : audience)
             level.sendParticles(player, chips, true, pos.x, pos.y, pos.z, count, .8, .14, .8, .16);
@@ -140,7 +141,7 @@ final class GreeneMoltShockwave {
             if(ray.getType()!=net.minecraft.world.phys.HitResult.Type.BLOCK)continue;
             Vec3 target=ray.getLocation().add(0,.012,0);
             BlockPos ground=BlockPos.containing(target);
-            if (!level.getWorldBorder().isWithinBounds(ground) || !level.getBlockState(ground.below()).blocksMotion()
+            if (!level.hasChunkAt(ground) || !level.hasChunkAt(ground.below()) || !level.getWorldBorder().isWithinBounds(ground) || !level.getBlockState(ground.below()).blocksMotion()
                     || !level.getFluidState(ground.below()).isEmpty()
                     || !level.noCollision(player, player.getBoundingBox().move(target.subtract(player.position())))) continue;
             double cost = Math.abs(target.y - boss.getY()) + i * 1.5;

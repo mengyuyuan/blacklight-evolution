@@ -414,6 +414,12 @@ public final class GoddessEncounter {
             var source = player == null ? boss.damageSources().generic() : boss.damageSources().playerAttack(player);
             boss.setHealth(0);
             boss.die(source);
+            if (boss.isAlive()) {
+                boss.setHealth(Math.max(1F, boss.getHealth()));
+                actor = null;
+                committed = false;
+                change(Action.RISING);
+            }
         } else {
             actor=null;
             committed=false;
@@ -460,15 +466,26 @@ public final class GoddessEncounter {
         part=t.getInt("Part");
         previousMask=t.getInt("Before") & 7;
         gripLead=Math.max(0,Math.min(6,t.getInt("GripLead")));
-        gripYaw=t.contains("GripYaw") ? t.getFloat("GripYaw") : t.getFloat("Facing");
+        float loadedFacing=t.getFloat("Facing");
+        facing=Float.isFinite(loadedFacing)?loadedFacing:0F;
+        double loadedLift=t.getDouble("LandingLift");
+        lift=Double.isFinite(loadedLift)?loadedLift:0D;
+        float loadedGripYaw=t.contains("GripYaw")?t.getFloat("GripYaw"):facing;
+        gripYaw=Float.isFinite(loadedGripYaw)?loadedGripYaw:facing;
         staggerLocked=t.getBoolean("StaggerLocked") || action==Action.STAGGER;
-        entryYaw=t.contains("EntryYaw") ? t.getFloat("EntryYaw") : t.getFloat("Facing");
-        fallFrom=fraction(t.getFloat("FallFrom"));fallEntryLift=t.contains("FallEntryLift")?t.getDouble("FallEntryLift"):t.getDouble("LandingLift")*fallFrom;
-        facing=t.getFloat("Facing");lift=t.getDouble("LandingLift");
-        approach=t.contains("FloorX")?new Vec3(t.getDouble("FloorX"),t.getDouble("FloorY"),t.getDouble("FloorZ")):null;
+        float loadedEntryYaw=t.contains("EntryYaw")?t.getFloat("EntryYaw"):facing;
+        entryYaw=Float.isFinite(loadedEntryYaw)?loadedEntryYaw:facing;
+        fallFrom=fraction(t.getFloat("FallFrom"));
+        double loadedFallEntry=t.contains("FallEntryLift")?t.getDouble("FallEntryLift"):lift*fallFrom;
+        fallEntryLift=Double.isFinite(loadedFallEntry)?loadedFallEntry:0D;
+        if(t.contains("FloorX")){
+            double fx=t.getDouble("FloorX"),fy=t.getDouble("FloorY"),fz=t.getDouble("FloorZ");
+            approach=Double.isFinite(fx)&&Double.isFinite(fy)&&Double.isFinite(fz)?new Vec3(fx,fy,fz):null;
+        }else approach=null;
         committed=t.getBoolean("Committed");
         actor=t.hasUUID("Actor") ? t.getUUID("Actor") : null;
-        grabFrom=new Vec3(t.getDouble("GripX"),t.getDouble("GripY"),t.getDouble("GripZ"));
+        double gx=t.getDouble("GripX"),gy=t.getDouble("GripY"),gz=t.getDouble("GripZ");
+        grabFrom=Double.isFinite(gx)&&Double.isFinite(gy)&&Double.isFinite(gz)?new Vec3(gx,gy,gz):Vec3.ZERO;
         life.restore(t.getInt("Removed"), t.getBoolean("Waiting"), t.getFloat("Remainder"));
         publish();
     }
