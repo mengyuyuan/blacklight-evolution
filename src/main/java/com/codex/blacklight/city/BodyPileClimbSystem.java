@@ -84,14 +84,14 @@ public final class BodyPileClimbSystem {
     private static final DustParticleOptions DARK_ICHOR =
             new DustParticleOptions(new Vector3f(0.18F, 0.03F, 0.04F), 1.65F);
 
-    // Exterior skid & lower-tail offsets hugging the helicopter skids/hull outside cockpit melee reach
+    // Exterior stub-wing, cabin-door rail & tail-boom offsets aligned to helicopter-model.json (clear silhouette, outside cockpit reach!)
     private static final double[][] HELI_CLING_OFFSETS = {
-            {-1.75,  0.22,  0.65}, // port skid mid-fwd
-            { 1.75,  0.22,  0.65}, // starboard skid mid-fwd
-            {-1.75,  0.22, -1.05}, // port skid aft
-            { 1.75,  0.22, -1.05}, // starboard skid aft
-            { 0.00,  0.25, -2.10}, // belly-tail boom underside
-            { 0.00,  0.58, -3.40}  // rear tail boom
+            {-2.25, -0.05,  1.25}, // port rocket-pod / stub-wing hang
+            { 2.25, -0.05,  1.25}, // starboard rocket-pod / stub-wing hang
+            {-1.95, -0.10, -0.55}, // port cabin doorway rail grip
+            { 1.95, -0.10, -0.55}, // starboard cabin doorway rail grip
+            {-0.55,  0.35, -3.55}, // mid tail-boom port flank cling
+            { 0.55,  0.65, -4.95}  // aft tail-boom starboard cling ahead of tail rotor
     };
 
     private static final class ClingerSlot {
@@ -703,12 +703,12 @@ public final class BodyPileClimbSystem {
                         mob.setAggressive(false);
                         mob.setNoGravity(true);
                         mob.getPersistentData().putBoolean(TAG_CLING_NO_GRAVITY, true);
-                        double yawRad = Math.toRadians(heli.getYRot());
                         double[] off = HELI_CLING_OFFSETS[freeSlot % HELI_CLING_OFFSETS.length];
-                        double wx = heli.getX() + off[0] * Math.cos(yawRad) + off[2] * Math.sin(yawRad);
-                        double wy = heli.onGround() ? Math.max(heli.getY(), heli.getY() + off[1]) : heli.getY() + off[1];
-                        double wz = heli.getZ() + off[2] * Math.cos(yawRad) - off[0] * Math.sin(yawRad);
-                        mob.setPos(wx, wy, wz);
+                        Vec3 attachPos = heli.local(off[0], off[1], off[2]);
+                        double wy = heli.onGround() ? Math.max(heli.getY(), attachPos.y) : attachPos.y;
+                        if (level.getWorldBorder().isWithinBounds(attachPos.x, attachPos.z)) {
+                            mob.setPos(attachPos.x, wy, attachPos.z);
+                        }
                         mob.setDeltaMovement(heli.getDeltaMovement());
                         mob.setOnGround(false);
                         mob.hurtMarked = true;
@@ -785,12 +785,10 @@ public final class BodyPileClimbSystem {
                 else if (slot.whipTicks > 0) slot.whipTicks--;
 
                 double[] off = HELI_CLING_OFFSETS[slot.slotIndex % HELI_CLING_OFFSETS.length];
-                double wx = heli.getX() + off[0] * cos + off[2] * sin;
-                double wy = heli.getY() + off[1];
-                if (heli.onGround()) {
-                    wy = Math.max(wy, heli.getY());
-                }
-                double wz = heli.getZ() + off[2] * cos - off[0] * sin;
+                Vec3 worldOff = heli.local(off[0], off[1], off[2]);
+                double wx = worldOff.x;
+                double wy = heli.onGround() ? Math.max(heli.getY(), worldOff.y) : worldOff.y;
+                double wz = worldOff.z;
                 BlockPos targetPos = BlockPos.containing(wx, wy + 0.8, wz);
                 boolean wallScraped = !level.hasChunkAt(targetPos)
                         || !level.getWorldBorder().isWithinBounds(wx, wz)
