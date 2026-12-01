@@ -25,7 +25,12 @@ import net.minecraft.world.phys.Vec3;
 public final class SwarmController {
     static final String KEY = "BlacklightSwarm";
     public static final int MAX_WAYPOINTS = 4;
-    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "attack_move", "charge_all", "waypoint", "attack", "group", "release", "aggregate", "separate");
+    public static final int FRENZY_BIOMASS_COST = 15;
+    public static final int AMBUSH_BIOMASS_COST = 10;
+    public static final int FRENZY_COOLDOWN_TICKS = 240;
+    public static final int AMBUSH_COOLDOWN_TICKS = 200;
+    private static final java.util.Map<java.util.UUID, java.util.Map<String, Long>> SKILL_COOLDOWNS = new java.util.HashMap<>();
+    private static final Set<String> ORDERS = Set.of("follow", "hold", "move", "attack_move", "charge_all", "waypoint", "attack", "group", "release", "aggregate", "separate", "frenzy", "ambush");
     private static final Set<String> OFFICER_ACTIONS = Set.of("officer_gunship", "officer_strike", "officer_mark", "officer_divert");
     private static final Set<String> ESCORT_ORDERS = Set.of("recruit", "follow", "release");
     private static final int GUARD_RADIUS = 14;
@@ -180,6 +185,82 @@ public final class SwarmController {
         if(mob.distanceToSqr(player)>64||!player.hasLineOfSight(mob))return "approach";
         if(cost+roster.usedPoints(player.getUUID())>capacity(tier))return "points_needed";return "ready";
     }
+    /**
+     * Aerial consciousness-projection order handler: validates 160m range & LoS from the airborne Flyer host
+     * (never the hidden player body!), excludes the piloted Flyer itself, and falls back terrain mark_attack to attack_move.
+     */
+    public static int handleAerialOrder(ServerPlayer player, Mob host, String rawAction, int targetId, BlockPos groundPos) {
+        if (player == null || host == null || !active(player)) return 0;
+        ServerLevel level = player.serverLevel();
+        int maxAerialRange = 160;
+        var allOwned = SwarmRoster.get(level).members(player.getUUID());
+        List<Mob> units = new ArrayList<>();
+        for (var id : allOwned) {
+            if (id.equals(host.getUUID())) continue;
+            if (level.getEntity(id) instanceof Mob mob && mob.isAlive() && bound(mob)
+                    && order(mob).getUUID("Owner").equals(player.getUUID())
+                    && mob.distanceToSqr(host) <= (double) maxAerialRange * maxAerialRange) {
+                units.add(mob);
+            }
+        }
+        if (units.isEmpty()) {
+            message(player, "empty");
+            return 0;
+        }
+        String action = rawAction;
+        Entity rawTarget = targetId >= 0 ? level.getEntity(targetId) : null;
+        LivingEntity enemy = rawTarget instanceof LivingEntity living && living != player && living != host
+                && !player.isAlliedTo(living) && !living.isAlliedTo(player)
+                && living.distanceToSqr(host) <= (double) maxAerialRange * maxAerialRange
+                && host.hasLineOfSight(living) ? living : null;
+        if ("focus".equals(action)) {
+            if (enemy != null) {
+                action = "attack";
+            } else if (groundPos != null && !groundPos.equals(BlockPos.ZERO)) {
+                action = "attack_move";
+            } else {
+                message(player, "enemy");
+                return 0;
+            }
+        }
+        if ("attack_move".equals(action)) {
+            if (groundPos == null || groundPos.equals(BlockPos.ZERO)
+                    || !groundPos.closerToCenterThan(host.position(), maxAerialRange)
+                    || !level.isInWorldBounds(groundPos) || !level.getWorldBorder().isWithinBounds(groundPos)
+                    || !level.hasChunkAt(groundPos)) {
+                message(player, "outside");
+                return 0;
+            }
+        }
+        Map<Mob, BlockPos> rallies = "attack_move".equals(action)
+                ? SwarmHierarchy.rallyPoints(level, host.position(), units, groundPos, maxAerialRange) : Map.of();
+        int accepted = 0;
+        for (var unit : units) {
+            if (SwarmUnits.anchored(unit) && !"attack".equals(action)) continue;
+            if ("attack".equals(action)) {
+                if (!SwarmUnits.validTarget(unit, enemy)) continue;
+                SwarmStance.pause(unit);
+                setOrder(unit, "attack", unit.blockPosition(), enemy);
+                order(unit).putBoolean("FieldFocus", true);
+                accepted++;
+            } else if ("attack_move".equals(action)) {
+                SwarmStance.pause(unit);
+                setOrder(unit, "attack_move", rallies.getOrDefault(unit, groundPos), null);
+                accepted++;
+            } else if ("follow".equals(action)) {
+                SwarmStance.pause(unit);
+                setOrder(unit, "follow", unit.blockPosition(), null);
+                accepted++;
+            }
+        }
+        if (accepted > 0) {
+            if ("attack".equals(action) && enemy != null) message(player, "charge_all", accepted);
+            else if ("attack_move".equals(action)) message(player, "attack_move", accepted);
+            else message(player, "accepted", accepted);
+        }
+        return accepted;
+    }
+
     public static void handle(ServerPlayer player, String action, int group, int targetId, BlockPos ground, List<Integer> selected) {
         if (OFFICER_ACTIONS.contains(action)) {
             com.codex.blacklight.city.TheaterCommand.handleFieldOfficerAction(player, action, targetId, ground);
@@ -240,6 +321,14 @@ public final class SwarmController {
         }
         if ("separate".equals(action)) {
             message(player, AggregateFormation.disband(units) > 0 ? "aggregate_open" : "aggregate_none");
+            return;
+        }
+        if ("frenzy".equals(action)) {
+            handleBiomassFrenzy(player, level, units);
+            return;
+        }
+        if ("ambush".equals(action)) {
+            handleBiomassAmbush(player, level, tier, units, ground);
             return;
         }
         if (chargeAll) {
@@ -313,6 +402,93 @@ public final class SwarmController {
         else if (accepted > 0) message(player, "accepted", accepted);
         else if ("waypoint".equals(action)) message(player, "waypoint_full", MAX_WAYPOINTS);
         else message(player, "enemy");
+    }
+
+    /** Pure headless-testable Swarm RTS active skill cost lookup. */
+    public static int swarmSkillBiomassCost(String skillAction) {
+        return "frenzy".equals(skillAction) ? FRENZY_BIOMASS_COST : "ambush".equals(skillAction) ? AMBUSH_BIOMASS_COST : 0;
+    }
+
+    /** Clears skill cooldowns on server stop so state never leaks across singleplayer worlds. */
+    public static void clearSkillCooldowns() {
+        SKILL_COOLDOWNS.clear();
+    }
+
+    private static int remainingSkillCdSec(ServerPlayer player, String key, long now) {
+        var map = SKILL_COOLDOWNS.get(player.getUUID());
+        if (map == null) return 0;
+        long ready = map.getOrDefault(key, 0L);
+        return now >= ready ? 0 : Math.max(1, (int) Math.ceil((ready - now) / 20.0));
+    }
+
+    private static void handleBiomassFrenzy(ServerPlayer player, ServerLevel level, List<Mob> units) {
+        long now = level.getGameTime();
+        int rem = remainingSkillCdSec(player, "frenzy", now);
+        if (rem > 0) { message(player, "skill_cooldown", rem); return; }
+        if (!player.isCreative()) {
+            var state = player.getData(ModAttachments.PLAYER_STATE);
+            if (!state.spendBiomass(FRENZY_BIOMASS_COST)) {
+                message(player, "biomass_needed", FRENZY_BIOMASS_COST);
+                return;
+            }
+            com.codex.blacklight.combat.QuillHarvest.sync(player);
+        }
+        SKILL_COOLDOWNS.computeIfAbsent(player.getUUID(), k -> new java.util.HashMap<>())
+                .put("frenzy", now + (player.isCreative() ? 40L : FRENZY_COOLDOWN_TICKS));
+        var crimson = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.96F, 0.14F, 0.22F), 1.4F);
+        int affected = 0;
+        for (var u : units) {
+            if (!u.isAlive()) continue;
+            u.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED, 160, 1));
+            u.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.DAMAGE_BOOST, 160, 0));
+            level.sendParticles(crimson, u.getX(), u.getY() + 1.1, u.getZ(), 8, 0.45, 0.5, 0.45, 0.04);
+            affected++;
+        }
+        level.playSound(null, player.blockPosition(), net.minecraft.sounds.SoundEvents.RAVAGER_ROAR,
+                net.minecraft.sounds.SoundSource.PLAYERS, 0.9F, 1.35F);
+        message(player, "frenzy_ok", affected);
+    }
+
+    private static void handleBiomassAmbush(ServerPlayer player, ServerLevel level, int tier, List<Mob> units, BlockPos ground) {
+        int radius = range(tier);
+        if (ground == null || ground.equals(BlockPos.ZERO) || !ground.closerToCenterThan(player.position(), radius)
+                || !level.isInWorldBounds(ground) || !level.getWorldBorder().isWithinBounds(ground) || !level.hasChunkAt(ground)) {
+            message(player, "outside");
+            return;
+        }
+        var mobile = units.stream().filter(u -> u.isAlive() && !SwarmUnits.anchored(u)).toList();
+        if (mobile.isEmpty()) {
+            message(player, "empty");
+            return;
+        }
+        long now = level.getGameTime();
+        int rem = remainingSkillCdSec(player, "ambush", now);
+        if (rem > 0) { message(player, "skill_cooldown", rem); return; }
+        if (!player.isCreative()) {
+            var state = player.getData(ModAttachments.PLAYER_STATE);
+            if (!state.spendBiomass(AMBUSH_BIOMASS_COST)) {
+                message(player, "biomass_needed", AMBUSH_BIOMASS_COST);
+                return;
+            }
+            com.codex.blacklight.combat.QuillHarvest.sync(player);
+        }
+        SKILL_COOLDOWNS.computeIfAbsent(player.getUUID(), k -> new java.util.HashMap<>())
+                .put("ambush", now + (player.isCreative() ? 40L : AMBUSH_COOLDOWN_TICKS));
+        Map<Mob, BlockPos> rallies = SwarmHierarchy.rallyPoints(player, mobile, ground, radius);
+        int affected = 0;
+        for (var u : mobile) {
+            SwarmStance.pause(u);
+            setOrder(u, "attack_move", rallies.getOrDefault(u, ground), null);
+            u.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED, 120, 0));
+            if (!SwarmUnits.apex(u)) {
+                u.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.INVISIBILITY, 100, 0, true, false));
+            }
+            affected++;
+        }
+        com.codex.blacklight.military.MilitaryRtsServer.emitGroundRipple(level, ground, 0xD83A52);
+        level.playSound(null, ground, net.minecraft.sounds.SoundEvents.SCULK_SHRIEKER_SHRIEK,
+                net.minecraft.sounds.SoundSource.PLAYERS, 0.75F, 1.3F);
+        message(player, "ambush_ok", affected);
     }
 
     /** Server-authoritative single-packet formation command handler verifying ownership, range, bounds, and terrain-snapped slots. */

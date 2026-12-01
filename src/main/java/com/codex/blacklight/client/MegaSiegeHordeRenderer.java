@@ -180,12 +180,15 @@ public final class MegaSiegeHordeRenderer {
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        boolean wasDepthClamp = GL11.glIsEnabled(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
+        int prevDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         var prevShader = RenderSystem.getShader();
         int prevTex0 = RenderSystem.getShaderTexture(0);
         float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
         try {
             RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
@@ -221,9 +224,10 @@ public final class MegaSiegeHordeRenderer {
                 }
             }
 
-            // Pass 3: Far-Range (115m..460m) Crisp Pixel-Art Sprite-Atlas Zombie Tide (binary alpha cutout in position_tex_color.fsh)
+            // Pass 3: Far-Range (115m..460m) Crisp Pixel-Art Sprite-Atlas Zombie Tide (depth-clamped so distant horde renders past vanilla far)
             if (farSpriteBuffer != null) {
                 RenderSystem.disableCull();
+                GL11.glEnable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
                 RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
                 RenderSystem.setShaderTexture(0, HORDE_ATLAS);
                 farSpriteBuffer.bind();
@@ -237,6 +241,8 @@ public final class MegaSiegeHordeRenderer {
 
             lastDrawCallCount = calls;
         } finally {
+            if (wasDepthClamp) GL11.glEnable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP); else GL11.glDisable(org.lwjgl.opengl.GL32.GL_DEPTH_CLAMP);
+            RenderSystem.depthFunc(prevDepthFunc);
             RenderSystem.depthMask(wasDepthMask);
             if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();

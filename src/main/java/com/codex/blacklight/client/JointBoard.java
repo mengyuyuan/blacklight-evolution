@@ -252,6 +252,6 @@ final class JointBoard {
         row.accept(txt("roll_guide"),MUTED);
         if(hull!=2&&s.service().equals("air"))row.accept(txt("bench_help_air"),MUTED);
         else if(style(view)==ServiceStyle.NAVY)row.accept(txt("bench_help"),MUTED);
-        if(hull!=2&&s.signed()!=null){row.accept(txt(s.automatic()?"auto_air_receipt":"player_air_receipt",serial(s.signed()),serial(s.airframe())),AMBER);}
+        if(hull!=2&&s.signed()!=null){row.accept(txt(s.automatic()?"auto_air_receipt":"player_air_receipt",serial(s.signed()),s.airframe()==null?"?":serial(s.airframe())),AMBER);}
     }
 }

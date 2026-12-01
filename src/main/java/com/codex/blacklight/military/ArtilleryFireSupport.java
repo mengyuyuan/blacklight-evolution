@@ -52,7 +52,7 @@ public final class ArtilleryFireSupport {
     private static final Map<ServerLevel, List<StrikeOrder>> PENDING = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> MILITARY_ORDNANCE_CONTEXT = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    private enum StrikeKind { HOWITZER_ARC, A10_STRAFE_SHOT, F35_JDAM, NAVAL_SHELL }
+    private enum StrikeKind { HOWITZER_ARC, A10_STRAFE_SHOT, F35_JDAM, NAVAL_SHELL, TACTICAL_AIRDROP, MOAB_THERMOBARIC, MOAB_AFTERMATH }
 
     private static final class StrikeOrder {
         final StrikeKind kind;
@@ -68,6 +68,9 @@ public final class ArtilleryFireSupport {
         final boolean blackwatch;
         int age;
         boolean whistled;
+        int droppedSlotMask;
+        Vec3 flyoverStart;
+        Vec3 flyoverEnd;
 
         StrikeOrder(StrikeKind kind, Vec3 origin, Vec3 target, double apexY,
                     int delayTicks, int totalFlightTicks, float damage, double radius,
@@ -213,7 +216,7 @@ public final class ArtilleryFireSupport {
             double tz = targetCenter.z + Math.sin(angle) * spread;
             int bx = Mth.floor(tx), bz = Mth.floor(tz);
             if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
-            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            int ty = MilitaryRtsServer.resolveGroundY(level, new BlockPos(bx, Mth.floor(targetCenter.y), bz));
             Vec3 impact = new Vec3(tx, ty + 0.1, tz);
             double horiz = Math.hypot(impact.x - origin.x, impact.z - origin.z);
             int flight = flightTicks(horiz);
@@ -248,7 +251,7 @@ public final class ArtilleryFireSupport {
             double tz = targetCenter.z + dir.z * offset;
             int bx = Mth.floor(tx), bz = Mth.floor(tz);
             if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
-            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            int ty = MilitaryRtsServer.resolveGroundY(level, new BlockPos(bx, Mth.floor(targetCenter.y), bz));
             Vec3 hit = new Vec3(tx, ty + 0.1, tz);
             list.add(new StrikeOrder(StrikeKind.A10_STRAFE_SHOT, gunOrigin, hit, gunOrigin.y,
                     8 + i * 2, 4, 24.0F, 3.8,
@@ -302,7 +305,7 @@ public final class ArtilleryFireSupport {
             double tz = targetCenter.z + ((i % 2 == 0) ? -2.5 : 3.0);
             int bx = Mth.floor(tx), bz = Mth.floor(tz);
             if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
-            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            int ty = MilitaryRtsServer.resolveGroundY(level, new BlockPos(bx, Mth.floor(targetCenter.y), bz));
             Vec3 hit = new Vec3(tx, ty + 0.1, tz);
             list.add(new StrikeOrder(StrikeKind.NAVAL_SHELL, shipOrigin, hit, shipOrigin.y + 30.0,
                     i * 12, 28, 54.0F, 7.2,
@@ -310,6 +313,129 @@ public final class ArtilleryFireSupport {
             scheduled++;
         }
         return scheduled;
+    }
+
+    /**
+     * Ebbtide-inspired Tactical Parachute Airdrop Support with Low-Altitude 3D C-130 Hercules Flyover:
+     * Pops an emerald signal flare on the LZ, sends a 3D C-130 transport roaring overhead across the LZ
+     * with 4 turboprop trails & wingtip contrails, jumps 3 QRF paratroopers (Heavy, Rifleman, Field Medic)
+     * in sequence out the rear ramp under real 16-ribbed 3D PilotCanopy chutes (tracked by 3-bit slot mask),
+     * drops a supply pod that rearms & heals friendly soldiers within 16m, and ground-falls-back ONLY blocked slots.
+     */
+    public static boolean scheduleTacticalAirdrop(ServerLevel level, Vec3 targetCenter, boolean blackwatch, LivingEntity caller) {
+        if (level == null || targetCenter == null) return false;
+        BlockPos bp = BlockPos.containing(targetCenter);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp) || level.dimensionType().hasCeiling()) {
+            return false;
+        }
+        var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
+        if (list.size() >= MAX_PENDING_PER_LEVEL) return false;
+        int gy = MilitaryRtsServer.resolveGroundY(level, bp);
+        Vec3 lz = new Vec3(targetCenter.x, gy + 0.1, targetCenter.z);
+        double flyY = Math.min(level.getMaxBuildHeight() - 10, gy + 32.0);
+        Vec3 c130Start = new Vec3(lz.x - 88.0, flyY, lz.z - 22.0);
+        Vec3 c130End = new Vec3(lz.x + 88.0, flyY, lz.z + 22.0);
+        Vec3 dropOrigin = lz.add(0.0, 32.0, 0.0);
+        StrikeOrder order = new StrikeOrder(StrikeKind.TACTICAL_AIRDROP, dropOrigin, lz, flyY,
+                0, 70, 0.0F, 16.0,
+                caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch);
+        order.flyoverStart = c130Start;
+        order.flyoverEnd = c130End;
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL
+                || !level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) {
+            order.droppedSlotMask = 0b111;
+        }
+        list.add(order);
+
+        // Broadcast 3D C-130 Hercules low-altitude flyover pass to all nearby players in this dimension
+        var flyPayload = new com.codex.blacklight.network.C130FlyoverPayload(
+                c130Start.x, c130Start.y, c130Start.z, c130End.x, c130End.y, c130End.z, 70, blackwatch);
+        for (var sp : level.players()) {
+            if (sp.connection != null && sp.position().distanceToSqr(lz) <= 280.0 * 280.0) {
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(sp, flyPayload);
+            }
+        }
+        var greenSmoke = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.18F, 0.96F, 0.45F), 1.6F);
+        level.sendParticles(greenSmoke, lz.x, lz.y + 0.6, lz.z, 24, 0.8, 1.4, 0.8, 0.04);
+        level.sendParticles(ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, lz.x, lz.y + 0.5, lz.z, 12, 0.4, 0.8, 0.4, 0.05);
+        level.playSound(null, bp, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 1.4F, 1.15F);
+        level.playSound(null, bp, SoundEvents.PHANTOM_SWOOP, SoundSource.PLAYERS, 2.6F, 0.45F);
+        return true;
+    }
+
+    /**
+     * MOAB Thermobaric Airburst & Napalm Firestorm Finale (zero city terrain griefing — pure overpressure + thermal damage!):
+     * 50-tick inbound drop -> 110F / 22m shockwave + expanding ground Mach ring + towering incandescent mushroom cloud
+     * + 3.6s residual napalm fire corridor burning hostile infected (strictly friendly-safe & PvP-aware).
+     */
+    public static boolean scheduleThermobaricMoab(ServerLevel level, Vec3 targetCenter, boolean blackwatch, LivingEntity caller) {
+        if (level == null || targetCenter == null) return false;
+        BlockPos bp = BlockPos.containing(targetCenter);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp) || level.dimensionType().hasCeiling()) {
+            return false;
+        }
+        var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
+        if (list.size() + 2 > MAX_PENDING_PER_LEVEL) return false;
+        int gy = MilitaryRtsServer.resolveGroundY(level, bp);
+        Vec3 gz = new Vec3(targetCenter.x, gy + 0.2, targetCenter.z);
+        Vec3 dropOrigin = gz.add(-16.0, 58.0, -10.0);
+        list.add(new StrikeOrder(StrikeKind.MOAB_THERMOBARIC, dropOrigin, gz, dropOrigin.y,
+                0, 50, 110.0F, 22.0,
+                caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
+        var warnFlare = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.32F, 0.12F), 2.0F);
+        level.sendParticles(warnFlare, gz.x, gz.y + 0.8, gz.z, 26, 1.2, 1.6, 1.2, 0.04);
+        level.playSound(null, bp, SoundEvents.RAID_HORN.value(), SoundSource.HOSTILE, 2.2F, 0.62F);
+        return true;
+    }
+
+    /** Pure headless-testable 3-bit paratrooper slot mask helper (bit 0=Heavy, 1=Rifleman, 2=Field Medic). */
+    public static boolean isParatrooperSlotDropped(int mask, int slotIndex) {
+        return slotIndex >= 0 && slotIndex < 3 && (mask & (1 << slotIndex)) != 0;
+    }
+
+    /** Jumps a single role-indexed paratrooper out the C-130 rear ramp under full 3D PilotCanopy. */
+    private static boolean dropSingleAirborneParatrooper(ServerLevel level, StrikeOrder order, int slotIndex, Vec3 planePos) {
+        if (isParatrooperSlotDropped(order.droppedSlotMask, slotIndex)) return false;
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL
+                || !level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) {
+            order.droppedSlotMask |= (1 << slotIndex);
+            return false;
+        }
+        int cap = Math.min(32, com.codex.blacklight.city.CityConfig.MILITARY_GARRISON_LIMIT.get());
+        int nearby = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(order.target, order.target).inflate(72.0),
+                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+        if (nearby >= cap) {
+            order.droppedSlotMask |= (1 << slotIndex);
+            return false;
+        }
+        int[][] offsets = {{0, 0}, {3, 2}, {-3, -2}};
+        BlockPos lzBlock = BlockPos.containing(order.target);
+        BlockPos groundCol = lzBlock.offset(offsets[slotIndex][0], 0, offsets[slotIndex][1]);
+        if (!level.hasChunkAt(groundCol) || !level.getWorldBorder().isWithinBounds(groundCol)) return false;
+        int sy = MilitaryRtsServer.resolveGroundY(level, groundCol);
+        int airY = Math.min(level.getMaxBuildHeight() - 4, Math.max(sy + 18 + slotIndex * 2, (int) Math.round(planePos.y - 4.0)));
+        BlockPos airPos = new BlockPos(groundCol.getX(), airY, groundCol.getZ());
+        if (level.isOutsideBuildHeight(airPos)) return false;
+        var type = order.blackwatch
+                ? (slotIndex == 0 ? com.codex.blacklight.registry.ModEntities.BLACKWATCH_HEAVY.get() : com.codex.blacklight.registry.ModEntities.BLACKWATCH_SOLDIER.get())
+                : (slotIndex == 0 ? com.codex.blacklight.registry.ModEntities.MILITARY_HEAVY.get() : com.codex.blacklight.registry.ModEntities.MILITARY_SOLDIER.get());
+        MilitarySoldier trooper = type.create(level);
+        if (trooper == null) return false;
+        trooper.moveTo(airPos.getX() + 0.5, airY, airPos.getZ() + 0.5, (slotIndex * 120.0F) % 360.0F, 0.0F);
+        if (!level.noCollision(trooper)) return false;
+        trooper.initializeWeapon();
+        if (slotIndex == 2) trooper.setFieldMedic(true);
+        trooper.getPersistentData().putBoolean("BlacklightAssimilationSettled", true);
+        trooper.getPersistentData().putBoolean("BlacklightAirdropQrf", true);
+        trooper.openCanopy();
+        trooper.orderRtsSlot(new BlockPos(groundCol.getX(), sy, groundCol.getZ()), 4, true, 600);
+        if (level.addFreshEntity(trooper)) {
+            order.droppedSlotMask |= (1 << slotIndex);
+            level.sendParticles(ParticleTypes.CLOUD, airPos.getX() + 0.5, airY + 2.8, airPos.getZ() + 0.5, 10, 0.9, 0.3, 0.9, 0.02);
+            level.playSound(null, airPos, SoundEvents.ARMOR_EQUIP_ELYTRA.value(), SoundSource.PLAYERS, 1.3F, 0.9F);
+            return true;
+        }
+        return false;
     }
 
     @SubscribeEvent
@@ -331,12 +457,63 @@ public final class ArtilleryFireSupport {
             if (order.age <= order.delayTicks) continue;
             int flightAge = order.age - order.delayTicks;
             double t = (double) flightAge / (double) order.totalFlightTicks;
+            if (order.kind == StrikeKind.MOAB_AFTERMATH) {
+                tickMoabAftermath(level, order, flightAge);
+                if (flightAge >= order.totalFlightTicks) it.remove();
+                continue;
+            }
             Vec3 pos = order.kind == StrikeKind.A10_STRAFE_SHOT || order.kind == StrikeKind.F35_JDAM
+                    || order.kind == StrikeKind.TACTICAL_AIRDROP || order.kind == StrikeKind.MOAB_THERMOBARIC
                     ? order.origin.lerp(order.target, Mth.clamp(t, 0.0, 1.0))
                     : parabolicPoint(order.origin, order.target, order.apexY, t);
 
-            if (level.hasChunkAt(BlockPos.containing(pos))) {
-                if (order.kind == StrikeKind.A10_STRAFE_SHOT) {
+            if (order.kind == StrikeKind.TACTICAL_AIRDROP) {
+                // Animate overhead C-130 Hercules 4-engine turboprop trails & drop 3 paratroopers right out its rear ramp over LZ!
+                if (order.flyoverStart != null && order.flyoverEnd != null) {
+                    Vec3 plane = order.flyoverStart.lerp(order.flyoverEnd, Mth.clamp(t, 0.0, 1.0));
+                    if (level.hasChunkAt(BlockPos.containing(plane))) {
+                        Vec3 hDir = order.flyoverEnd.subtract(order.flyoverStart);
+                        double hLen = Math.max(1.0, Math.hypot(hDir.x, hDir.z));
+                        double rx = -hDir.z / hLen, rz = hDir.x / hLen;
+                        // Twin wingtip condensation trails + 4 turboprop exhaust puffs
+                        level.sendParticles(ParticleTypes.CLOUD, plane.x + rx * 11.0, plane.y, plane.z + rz * 11.0, 1, 0.15, 0.1, 0.15, 0.01);
+                        level.sendParticles(ParticleTypes.CLOUD, plane.x - rx * 11.0, plane.y, plane.z - rz * 11.0, 1, 0.15, 0.1, 0.15, 0.01);
+                        if (flightAge % 2 == 0) {
+                            for (double offset : new double[]{-7.5, -4.0, 4.0, 7.5}) {
+                                level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                                        plane.x + rx * offset, plane.y - 0.5, plane.z + rz * offset, 1, 0.1, 0.1, 0.1, 0.005);
+                            }
+                        }
+                    }
+                    if (flightAge == 24) dropSingleAirborneParatrooper(level, order, 0, plane);
+                    else if (flightAge == 28) dropSingleAirborneParatrooper(level, order, 1, plane);
+                    else if (flightAge == 32) dropSingleAirborneParatrooper(level, order, 2, plane);
+                    if (flightAge == 35 && level.hasChunkAt(BlockPos.containing(order.target))) {
+                        level.playSound(null, BlockPos.containing(order.target), SoundEvents.ENDER_DRAGON_FLAP,
+                                SoundSource.PLAYERS, 2.2F, 0.48F);
+                    }
+                }
+                if (flightAge >= 26) {
+                    double podT = Mth.clamp((flightAge - 26.0) / 44.0, 0.0, 1.0);
+                    Vec3 podPos = order.origin.lerp(order.target, podT);
+                    if (level.hasChunkAt(BlockPos.containing(podPos))) {
+                        level.sendParticles(ParticleTypes.CLOUD, podPos.x, podPos.y + 2.6, podPos.z, 5, 1.1, 0.25, 1.1, 0.01);
+                        level.sendParticles(ParticleTypes.END_ROD, podPos.x, podPos.y, podPos.z, 2, 0.18, 0.18, 0.18, 0.01);
+                    }
+                }
+                if (flightAge % 4 == 0 && level.hasChunkAt(BlockPos.containing(order.target))) {
+                    var greenSmoke = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.18F, 0.96F, 0.45F), 1.4F);
+                    level.sendParticles(greenSmoke, order.target.x, order.target.y + 0.6, order.target.z, 6, 0.5, 0.9, 0.5, 0.03);
+                }
+            } else if (level.hasChunkAt(BlockPos.containing(pos))) {
+                if (order.kind == StrikeKind.MOAB_THERMOBARIC) {
+                    level.sendParticles(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 5, 0.25, 0.25, 0.25, 0.04);
+                    level.sendParticles(ParticleTypes.LARGE_SMOKE, pos.x, pos.y, pos.z, 4, 0.2, 0.2, 0.2, 0.02);
+                    if (flightAge % 4 == 0 && level.hasChunkAt(BlockPos.containing(order.target))) {
+                        var warn = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.28F, 0.12F), 1.6F);
+                        level.sendParticles(warn, order.target.x, order.target.y + 0.8, order.target.z, 6, 0.8, 0.8, 0.8, 0.02);
+                    }
+                } else if (order.kind == StrikeKind.A10_STRAFE_SHOT) {
                     level.sendParticles(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 3, 0.12, 0.12, 0.12, 0.02);
                     level.sendParticles(ParticleTypes.SMOKE, pos.x, pos.y, pos.z, 2, 0.1, 0.1, 0.1, 0.01);
                 } else {
@@ -344,7 +521,8 @@ public final class ArtilleryFireSupport {
                     level.sendParticles(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 2, 0.08, 0.08, 0.08, 0.01);
                 }
             }
-            if (!order.whistled && order.totalFlightTicks - flightAge <= 8 && order.kind != StrikeKind.A10_STRAFE_SHOT) {
+            if (!order.whistled && order.totalFlightTicks - flightAge <= 8
+                    && order.kind != StrikeKind.A10_STRAFE_SHOT && order.kind != StrikeKind.TACTICAL_AIRDROP) {
                 order.whistled = true;
                 if (level.hasChunkAt(BlockPos.containing(order.target))) {
                     level.playSound(null, BlockPos.containing(order.target), SoundEvents.FIREWORK_ROCKET_TWINKLE,
@@ -369,6 +547,14 @@ public final class ArtilleryFireSupport {
         BlockPos impactBlock = BlockPos.containing(order.target);
         if (!level.hasChunkAt(impactBlock)) return;
 
+        if (order.kind == StrikeKind.TACTICAL_AIRDROP) {
+            completeTacticalAirdrop(level, order, impactBlock);
+            return;
+        }
+        if (order.kind == StrikeKind.MOAB_THERMOBARIC) {
+            detonateThermobaricMoab(level, order, impactBlock);
+            return;
+        }
         Entity callerEntity = order.callerId != null ? level.getEntity(order.callerId) : null;
         if (callerEntity == null && order.playerCaller && order.callerId != null) {
             callerEntity = level.getServer().getPlayerList().getPlayer(order.callerId);
@@ -414,6 +600,173 @@ public final class ArtilleryFireSupport {
             }
         } finally {
             MILITARY_ORDNANCE_CONTEXT.set(Boolean.FALSE);
+        }
+    }
+
+    private static void completeTacticalAirdrop(ServerLevel level, StrikeOrder order, BlockPos impactBlock) {
+        level.playSound(null, impactBlock, SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 1.1F, 0.85F);
+        level.sendParticles(ParticleTypes.CLOUD, order.target.x, order.target.y + 0.5, order.target.z, 24, 1.8, 0.4, 1.8, 0.06);
+        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, order.target.x, order.target.y + 1.0, order.target.z, 18, 2.2, 0.8, 2.2, 0.03);
+        MilitaryRtsServer.emitGroundRipple(level, impactBlock, 0x5CE89A);
+
+        AABB supplyBox = new AABB(order.target, order.target).inflate(16.0);
+        for (var s : level.getEntitiesOfClass(MilitarySoldier.class, supplyBox,
+                e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e))) {
+            s.heal(8.0F);
+            if (s.ammoDeficit() > 0) s.receiveAmmo(Math.min(45, s.ammoDeficit()));
+            level.sendParticles(ParticleTypes.HEART, s.getX(), s.getY() + 1.8, s.getZ(), 2, 0.2, 0.2, 0.2, 0.01);
+        }
+
+        if ((order.droppedSlotMask & 0b111) == 0b111) return;
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL
+                || !level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) {
+            return;
+        }
+        int cap = Math.min(32, com.codex.blacklight.city.CityConfig.MILITARY_GARRISON_LIMIT.get());
+        int nearby = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(order.target, order.target).inflate(72.0),
+                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+        int[][] offsets = {{0, 0}, {2, 1}, {-2, -1}};
+        for (int i = 0; i < offsets.length && nearby < cap; i++) {
+            if (isParatrooperSlotDropped(order.droppedSlotMask, i)) continue;
+            BlockPos sp = impactBlock.offset(offsets[i][0], 0, offsets[i][1]);
+            if (!level.hasChunkAt(sp) || !level.getWorldBorder().isWithinBounds(sp)) continue;
+            int sy = MilitaryRtsServer.resolveGroundY(level, sp);
+            var type = order.blackwatch
+                    ? (i == 0 ? com.codex.blacklight.registry.ModEntities.BLACKWATCH_HEAVY.get() : com.codex.blacklight.registry.ModEntities.BLACKWATCH_SOLDIER.get())
+                    : (i == 0 ? com.codex.blacklight.registry.ModEntities.MILITARY_HEAVY.get() : com.codex.blacklight.registry.ModEntities.MILITARY_SOLDIER.get());
+            MilitarySoldier trooper = type.create(level);
+            if (trooper == null) continue;
+            trooper.moveTo(sp.getX() + 0.5, sy, sp.getZ() + 0.5, 0.0F, 0.0F);
+            if (!level.noCollision(trooper)) continue;
+            trooper.initializeWeapon();
+            if (i == 2) trooper.setFieldMedic(true);
+            trooper.getPersistentData().putBoolean("BlacklightAssimilationSettled", true);
+            trooper.getPersistentData().putBoolean("BlacklightAirdropQrf", true);
+            trooper.orderRtsSlot(new BlockPos(sp.getX(), sy, sp.getZ()), 4, true, 400);
+            if (level.addFreshEntity(trooper)) {
+                order.droppedSlotMask |= (1 << i);
+                nearby++;
+            }
+        }
+    }
+
+    private static void detonateThermobaricMoab(ServerLevel level, StrikeOrder order, BlockPos impactBlock) {
+        Entity callerEntity = order.callerId != null ? level.getEntity(order.callerId) : null;
+        if (callerEntity == null && order.playerCaller && order.callerId != null) {
+            callerEntity = level.getServer().getPlayerList().getPlayer(order.callerId);
+        }
+        LivingEntity attacker = callerEntity instanceof LivingEntity living ? living : null;
+        var dmgSource = level.damageSources().explosion(null, attacker);
+
+        // Deep layered thunderclap + initial incandescent fireball (ZERO city block destruction!)
+        level.playSound(null, impactBlock, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 4.0F, 0.42F);
+        level.playSound(null, impactBlock, SoundEvents.WITHER_SPAWN, SoundSource.HOSTILE, 2.2F, 0.55F);
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, order.target.x, order.target.y + 1.5, order.target.z, 6, 3.0, 2.0, 3.0, 0.0);
+        level.sendParticles(ParticleTypes.FLASH, order.target.x, order.target.y + 2.5, order.target.z, 2, 0.4, 0.4, 0.4, 0.0);
+        level.sendParticles(ParticleTypes.FLAME, order.target.x, order.target.y + 1.5, order.target.z, 64, 4.5, 2.5, 4.5, 0.22);
+        level.sendParticles(ParticleTypes.LAVA, order.target.x, order.target.y + 1.2, order.target.z, 28, 3.5, 1.5, 3.5, 0.15);
+        MilitaryRtsServer.emitGroundRipple(level, impactBlock, 0xFFFF6828);
+
+        AABB blastBox = new AABB(order.target, order.target).inflate(order.radius);
+        MILITARY_ORDNANCE_CONTEXT.set(Boolean.TRUE);
+        try {
+            for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, blastBox, LivingEntity::isAlive)) {
+                if (order.playerCaller && target instanceof Player
+                        && (attacker == null || !level.getServer().isPvpAllowed())) {
+                    continue;
+                }
+                if (isProtectedFromStrike(level, attacker, target)) continue;
+                double dist = target.getBoundingBox().getCenter().distanceTo(order.target);
+                float dmg = splashDamage(order.damage, dist, order.radius);
+                if (dmg <= 0.0F) continue;
+                if (!(target instanceof Player)) {
+                    target.invulnerableTime = Math.min(target.invulnerableTime, 1);
+                }
+                if (target.hurt(dmgSource, dmg)) {
+                    target.igniteForSeconds(12);
+                    if (!(target instanceof BlacklightHive)) {
+                        Vec3 push = target.position().subtract(order.target);
+                        double hLen = Math.max(0.1, push.horizontalDistance());
+                        double kb = (1.0 - Mth.clamp(target.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE), 0.0, 0.85));
+                        target.push((push.x / hLen) * 1.35 * kb, 0.58 * kb, (push.z / hLen) * 1.35 * kb);
+                        target.hurtMarked = true;
+                    }
+                }
+            }
+        } finally {
+            MILITARY_ORDNANCE_CONTEXT.set(Boolean.FALSE);
+        }
+
+        // Schedule 72-tick (3.6s) shockwave ring + towering mushroom cloud + napalm firestorm aftermath
+        var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
+        if (list.size() < MAX_PENDING_PER_LEVEL) {
+            list.add(new StrikeOrder(StrikeKind.MOAB_AFTERMATH, order.target, order.target, order.target.y + 34.0,
+                    0, 72, 6.0F, 14.0, order.callerId, order.playerCaller, order.blackwatch));
+        }
+    }
+
+    private static void tickMoabAftermath(ServerLevel level, StrikeOrder order, int age) {
+        BlockPos bp = BlockPos.containing(order.target);
+        if (!level.hasChunkAt(bp)) return;
+        double cx = order.target.x, cy = order.target.y, cz = order.target.z;
+
+        // Stage 1 (0..24t): Expanding Mach condensation shockwave ring at ground level (2m -> 22m)
+        if (age <= 24 && age % 2 == 0) {
+            double ringR = 2.0 + (age / 24.0) * 20.0;
+            for (int i = 0; i < 24; i++) {
+                double a = (Math.PI * 2.0 * i) / 24.0;
+                double px = cx + Math.cos(a) * ringR;
+                double pz = cz + Math.sin(a) * ringR;
+                level.sendParticles(ParticleTypes.CLOUD, px, cy + 0.9, pz, 1, 0.2, 0.25, 0.2, 0.03);
+                if (i % 3 == 0 && age <= 16) {
+                    level.sendParticles(ParticleTypes.FLAME, px, cy + 0.6, pz, 1, 0.15, 0.15, 0.15, 0.04);
+                }
+            }
+        }
+
+        // Stage 2 (0..64t): Towering rising thermobaric mushroom stem + incandescent rolling cap (y+2 -> y+34)
+        if (age <= 64 && age % 2 == 0) {
+            double frac = age / 64.0;
+            double stemTop = cy + 3.0 + frac * 28.0;
+            double capY = Math.min(level.getMaxBuildHeight() - 3, stemTop);
+            var amberGlow = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.48F, 0.12F), 2.4F);
+            // Rising stem column
+            for (int s = 0; s < 3; s++) {
+                double sy = cy + 1.5 + (stemTop - cy - 1.5) * (s / 3.0);
+                level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, cx, sy, cz, 4, 1.6, 1.2, 1.6, 0.03);
+                if (age <= 40) {
+                    level.sendParticles(ParticleTypes.FLAME, cx, sy, cz, 3, 1.2, 0.9, 1.2, 0.05);
+                }
+            }
+            // Rolling incandescent mushroom cap ring
+            double capR = 3.5 + frac * 10.5;
+            for (int k = 0; k < 10; k++) {
+                double a = (Math.PI * 2.0 * k) / 10.0 + age * 0.11;
+                double px = cx + Math.cos(a) * capR;
+                double pz = cz + Math.sin(a) * capR;
+                level.sendParticles(ParticleTypes.LARGE_SMOKE, px, capY, pz, 2, 1.2, 0.9, 1.2, 0.02);
+                if (age <= 48) {
+                    level.sendParticles(amberGlow, px, capY - 1.0, pz, 2, 1.0, 0.7, 1.0, 0.01);
+                }
+            }
+        }
+
+        // Stage 3 (12..72t every 12t): Residual napalm thermal burn corridor (hostile infected only, zero block fire griefing!)
+        if (age >= 12 && age % 12 == 0) {
+            level.sendParticles(ParticleTypes.FLAME, cx, cy + 0.5, cz, 24, 6.5, 0.6, 6.5, 0.03);
+            level.sendParticles(ParticleTypes.LAVA, cx, cy + 0.4, cz, 10, 5.5, 0.4, 5.5, 0.02);
+            Entity callerEntity = order.callerId != null ? level.getEntity(order.callerId) : null;
+            if (callerEntity == null && order.playerCaller && order.callerId != null) {
+                callerEntity = level.getServer().getPlayerList().getPlayer(order.callerId);
+            }
+            LivingEntity attacker = callerEntity instanceof LivingEntity living ? living : null;
+            var fireBox = new AABB(order.target, order.target).inflate(order.radius);
+            for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, fireBox, LivingEntity::isAlive)) {
+                if (target instanceof Player || isProtectedFromStrike(level, attacker, target)) continue;
+                if (!BlacklightInfectionSystem.isInfected(target) && !(target instanceof BlacklightHive)) continue;
+                target.igniteForSeconds(6);
+                target.hurt(level.damageSources().onFire(), order.damage);
+            }
         }
     }
 }

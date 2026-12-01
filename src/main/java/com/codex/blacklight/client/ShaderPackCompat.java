@@ -89,14 +89,27 @@ public final class ShaderPackCompat {
     }
 
     private static net.minecraft.client.renderer.MultiBufferSource.BufferSource effectBuffers;
+    private static com.mojang.blaze3d.vertex.ByteBufferBuilder effectBuilder;
     /** Buffers for large world effects. A shader pack replaces the shared source with its own
      * fully batched one, which does not honour per-layer flushes; effects then get a private
      * immediate source that is drawn when the effect ends its batch. */
     public static net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers(){
         if(!active())return Minecraft.getInstance().renderBuffers().bufferSource();
-        if(effectBuffers==null)effectBuffers=net.minecraft.client.renderer.MultiBufferSource.immediate(
-                new com.mojang.blaze3d.vertex.ByteBufferBuilder(1<<21));
+        if(effectBuffers==null){
+            effectBuilder=new com.mojang.blaze3d.vertex.ByteBufferBuilder(1<<21);
+            effectBuffers=net.minecraft.client.renderer.MultiBufferSource.immediate(effectBuilder);
+        }
         return effectBuffers;
+    }
+
+    @SubscribeEvent
+    public static void onLogout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event){
+        DEFERRED.clear();
+        if(effectBuilder!=null){
+            try{effectBuilder.close();}catch(Throwable ignored){}
+            effectBuilder=null;
+            effectBuffers=null;
+        }
     }
 
     /** Runs a full-screen post pass now, or after the shader pack composites the frame. */
@@ -119,6 +132,15 @@ public final class ShaderPackCompat {
         var view=RenderSystem.getModelViewStack();
         boolean blend=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
         boolean depth=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
+        boolean depthMask=org.lwjgl.opengl.GL11.glGetBoolean(org.lwjgl.opengl.GL11.GL_DEPTH_WRITEMASK);
+        int depthFunc=org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_DEPTH_FUNC);
+        int srcRgb=org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_RGB);
+        int dstRgb=org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_RGB);
+        int srcA=org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_SRC_ALPHA);
+        int dstA=org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL14.GL_BLEND_DST_ALPHA);
+        var prevShader=RenderSystem.getShader();
+        int prevTex0=RenderSystem.getShaderTexture(0);
+        float[] prevCol=RenderSystem.getShaderColor().clone();
         view.pushMatrix();
         try{
             event.getGuiGraphics().flush();
@@ -129,9 +151,14 @@ public final class ShaderPackCompat {
             view.popMatrix();RenderSystem.applyModelViewMatrix();
             RenderSystem.setProjectionMatrix(projection,sorting);
             main.bindWrite(true);
-            RenderSystem.defaultBlendFunc();
+            RenderSystem.depthMask(depthMask);
+            RenderSystem.depthFunc(depthFunc);
+            RenderSystem.blendFuncSeparate(srcRgb,dstRgb,srcA,dstA);
             if(blend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
             if(depth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
+            if(prevShader!=null)RenderSystem.setShader(()->prevShader);
+            RenderSystem.setShaderTexture(0,prevTex0);
+            RenderSystem.setShaderColor(prevCol[0],prevCol[1],prevCol[2],prevCol[3]);
         }
     }
 }

@@ -37,7 +37,12 @@ public final class FutianLayout {
         if(!HarborLayout.bounds(x,z)&&DualUseAirportLayout.bounds(x,z)&&y>=DualUseAirportLayout.GROUND){var m=DualUseAirportLayout.state(x,y,z);if(m!=null)return m;}
         if(!HarborLayout.bounds(x,z)&&!DualUseAirportLayout.bounds(x,z)&&CivicStadiumLayout.bounds(x,z)&&y>=CivicStadiumLayout.GROUND){var m=CivicStadiumLayout.state(x,y,z);if(m!=null)return m;}
         if(!HarborLayout.bounds(x,z)&&!DualUseAirportLayout.bounds(x,z)&&!CivicStadiumLayout.bounds(x,z)&&FortressBastionLayout.bounds(x,z)&&y>=FortressBastionLayout.GROUND){var m=FortressBastionLayout.state(x,y,z);if(m!=null)return m;}
-        return state(seed,x,y,z);
+        BlockState out=state(seed,x,y,z);
+        if(y==CivicStadiumLayout.GROUND){
+            out=CivicStadiumLayout.southApronGround(x,y,z,out);
+            out=FortressBastionLayout.killZoneGround(x,y,z,out);
+        }
+        return out;
     }
     public static BlockState overlay(long seed,int x,int y,int z,BlockState base){
         base=FutianCivicCentre.state(x,y,z,base);
@@ -75,7 +80,7 @@ public final class FutianLayout {
         private final int x,z;
         private final FutianMap.Tile tile;
         private final FutianCivicCentre.Geometry geometry;
-        final int top;private final boolean harbor,airport,stadium,fortress;
+        final int top;private final boolean harbor,airport,stadium,fortress,cityHubs,allowFortress;
         private final GreeneHiveCave.Column den;
         private final boolean overlayCandidate;
         private final BlockState hivePort65;
@@ -92,6 +97,7 @@ public final class FutianLayout {
             den=GreeneHiveCave.at(seed,x,z);
             this.seed=seed;this.x=x;this.z=z;this.tile=tile;
             geometry=FutianCivicCentre.geometry(x,z);
+            this.cityHubs=cityHubs;this.allowFortress=allowFortress;
             harbor=cityHubs&&HarborLayout.bounds(x,z);
             airport=cityHubs&&!harbor&&DualUseAirportLayout.bounds(x,z);
             stadium=columnUsesStadium(cityHubs,x,z);
@@ -141,6 +147,12 @@ public final class FutianLayout {
             if(y>=63){
                 var civic=FutianCivicCentre.state(x,y,z,base,geometry);
                 base=civilian?FutianPublicSpace.state(x,y,z,civic):finishOverlayCached(y,civic);
+                if(y==63&&cityHubs){
+                    base=CivicStadiumLayout.southApronGround(x,y,z,base);
+                    if(allowFortress&&!civilian){
+                        base=FortressBastionLayout.killZoneGround(x,y,z,base);
+                    }
+                }
             }
             return civilian||den==null?base:den.replace(y,base);
         }

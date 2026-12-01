@@ -86,6 +86,11 @@ public final class MilitaryConstructionSystem extends SavedData {
         public int remainingRepairs;
         /** Unconditional lifetime block-placement budget (initial build + finite repair reserve) defeating all TNT/creeper/fire/mining farms. */
         public int remainingPlacements;
+        /** Anti-clone-farm cooldown & finite lifetime engineer spawn budget per construction site. */
+        public long nextEngineerSpawnTick;
+        public int remainingEngineerSpawns;
+        public long nextAmbulanceSpawnTick;
+        public int remainingAmbulanceSpawns;
         public int placedCount;
         public final int totalBlocks;
         public long lastStepTick;
@@ -103,6 +108,8 @@ public final class MilitaryConstructionSystem extends SavedData {
             this.totalBlocks = EngineerBlueprintCatalog.steps(kind).size();
             this.remainingRepairs = autoRepair ? Math.clamp(totalBlocks / 4, 8, 32) : 0;
             this.remainingPlacements = this.totalBlocks + this.remainingRepairs;
+            this.remainingEngineerSpawns = ENGINEERS_PER_SITE * 2;
+            this.remainingAmbulanceSpawns = kind == BlueprintKind.FIELD_HOSPITAL ? 2 : 0;
         }
 
         public boolean isComplete() {
@@ -731,9 +738,14 @@ public final class MilitaryConstructionSystem extends SavedData {
             }
         }
         if (sys == null) return;
+        long now = level.getGameTime();
+        // Run live Fortification Functional Auras & Smart Post-Battle CASEVAC Coordinator on completed sites even if mobGriefing=false!
+        if (!sys.sites.isEmpty() && now % 40L == 0L) {
+            sys.tickFortificationAuras(level, now);
+            com.codex.blacklight.military.FieldMedicalEvacSystem.tickTriageCoordinator(level, sys, now);
+        }
         if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) return;
 
-        long now = level.getGameTime();
         if (!sys.pendingLocalAnchors.isEmpty()) {
             var it = sys.pendingLocalAnchors.entrySet().iterator();
             while (it.hasNext()) {
@@ -765,6 +777,109 @@ public final class MilitaryConstructionSystem extends SavedData {
             long interval = (site.everCompleted || site.isComplete()) ? COMPLETE_REPAIR_INTERVAL : ACTIVE_STEP_INTERVAL;
             if (now - site.lastStepTick < interval) continue;
             sys.stepSite(level, site, now);
+        }
+    }
+
+    /** True when a completed fortification retains >= 65% of its blueprint blocks (stops healing/radar if core is destroyed!). */
+    public boolean isSiteOperational(ServerLevel level, ConstructionSite site) {
+        if (level == null || site == null || (!site.isComplete() && !site.everCompleted && site.prebuiltAppliedPercent < 100)) {
+            return false;
+        }
+        if (!level.hasChunkAt(site.origin) || !level.isPositionEntityTicking(site.origin)) return false;
+        var steps = EngineerBlueprintCatalog.steps(site.kind);
+        if (steps.isEmpty()) return false;
+        int checked = 0, intact = 0;
+        // Sample every 3rd step for ultra-fast O(1) structural integrity verification
+        for (int i = 0; i < steps.size(); i += 3) {
+            var step = steps.get(i);
+            BlockPos wp = site.origin.offset(step.offset());
+            if (!level.hasChunkAt(wp)) continue;
+            checked++;
+            if (level.getBlockState(wp).is(step.resolveState().getBlock())) intact++;
+        }
+        return checked > 0 && intact * 100 >= checked * 65;
+    }
+
+    /**
+     * Brings all 5 Combat Engineer fortifications to life with tactical battlefield functionality:
+     * - FIELD_HOSPITAL: 18m active triage healing for wounded soldiers/civilians + Cepheus bio-screening alarm for latent infected!
+     * - BLACKWATCH_OUTPOST: 48m active viral biosignature radar pulse auto-publishing infected/hives onto ReconFireNet!
+     * - CHECKPOINT_LINE & MG_BUNKER_TOWER: 14m garrison ammo resupply point + fortified cover Resistance cohesion!
+     * - EVAC_TENT_CAMP: 18m refugee shelter recovery + calm civilian rally!
+     */
+    private void tickFortificationAuras(ServerLevel level, long now) {
+        for (var site : List.copyOf(sites.values())) {
+            if (!isSiteOperational(level, site)) continue;
+            BlockPos center = site.center();
+            switch (site.kind) {
+                case FIELD_HOSPITAL -> {
+                    AABB ward = new AABB(center).inflate(18.0, 8.0, 18.0);
+                    for (var s : level.getEntitiesOfClass(MilitarySoldier.class, ward,
+                            e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e) && e.getHealth() < e.getMaxHealth())) {
+                        float before = s.getHealth();
+                        s.heal(3.0F);
+                        if (s.getHealth() > before + 0.1F) {
+                            level.sendParticles(ParticleTypes.HEART, s.getX(), s.getY() + 1.9, s.getZ(), 2, 0.22, 0.18, 0.22, 0.01);
+                        }
+                    }
+                    for (var c : level.getEntitiesOfClass(CityResident.class, ward, CityResident::isAlive)) {
+                        if (BlacklightInfectionSystem.isInfected(c)) {
+                            // Cepheus Protocol bio-screening alarm: flag latent-infected intruder onto ReconFireNet!
+                            com.codex.blacklight.military.ReconFireNet.publish(level, c, true, site.id, 92);
+                            level.sendParticles(ParticleTypes.FLAME, c.getX(), c.getY() + 2.0, c.getZ(), 4, 0.25, 0.2, 0.25, 0.02);
+                            level.playSound(null, c.blockPosition(), SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.7F, 0.65F);
+                        } else if (c.getHealth() < c.getMaxHealth()) {
+                            c.heal(2.5F);
+                            level.sendParticles(ParticleTypes.HEART, c.getX(), c.getY() + 1.7, c.getZ(), 1, 0.2, 0.15, 0.2, 0.01);
+                        }
+                    }
+                }
+                case BLACKWATCH_OUTPOST -> {
+                    if (now % 120L != 0L) continue;
+                    // Rooftop crimson bio-radar sweep pulse (48m automatic ReconFireNet viral contact detection!)
+                    BlockPos spire = site.origin.offset(9, 10, 9);
+                    var crimson = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.95F, 0.16F, 0.22F), 1.45F);
+                    for (int i = 0; i < 12; i++) {
+                        double a = (Math.PI * 2.0 * i) / 12.0;
+                        level.sendParticles(crimson, spire.getX() + 0.5 + Math.cos(a) * 3.0, spire.getY() + 0.4,
+                                spire.getZ() + 0.5 + Math.sin(a) * 3.0, 1, 0.0, 0.05, 0.0, 0.0);
+                    }
+                    AABB radar = new AABB(center).inflate(48.0, 24.0, 48.0);
+                    int spotted = 0;
+                    for (var hostile : level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, radar,
+                            e -> e.isAlive() && !e.isRemoved()
+                                    && (BlacklightInfectionSystem.isInfected(e) || e instanceof com.codex.blacklight.entity.BlacklightHive)
+                                    && !(e instanceof Player))) {
+                        com.codex.blacklight.military.ReconFireNet.publish(level, hostile, true, site.id,
+                                hostile instanceof com.codex.blacklight.entity.BlacklightHive ? 95 : 86);
+                        if (++spotted >= 12) break;
+                    }
+                }
+                case CHECKPOINT_LINE, MG_BUNKER_TOWER -> {
+                    if (now % 80L != 0L) continue;
+                    AABB postBox = new AABB(center).inflate(14.0, 8.0, 14.0);
+                    for (var s : level.getEntitiesOfClass(MilitarySoldier.class, postBox,
+                            e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e))) {
+                        // Fortified sandbag/bunker cover cohesion
+                        s.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                                net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 100, 0, true, false));
+                        if (s.ammoDeficit() > 0 && s.reserveAmmo() < 30) {
+                            int granted = s.receiveAmmo(Math.min(24, s.ammoDeficit()));
+                            if (granted > 0) {
+                                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, s.getX(), s.getY() + 1.5, s.getZ(), 2, 0.2, 0.2, 0.2, 0.01);
+                            }
+                        }
+                    }
+                }
+                case EVAC_TENT_CAMP -> {
+                    if (now % 80L != 0L) continue;
+                    AABB camp = new AABB(center).inflate(18.0, 6.0, 18.0);
+                    for (var c : level.getEntitiesOfClass(CityResident.class, camp,
+                            e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e) && e.getHealth() < e.getMaxHealth())) {
+                        c.heal(2.0F);
+                    }
+                }
+            }
         }
     }
 
@@ -996,9 +1111,19 @@ public final class MilitaryConstructionSystem extends SavedData {
             }
         }
 
-        // 4) Spawn dedicated faction-matched combat engineers only when fully loaded, doMobSpawning is true, and spawn spot is collision-free
+        // 4) Spawn dedicated faction-matched combat engineers only when fully loaded, doMobSpawning is true,
+        //    under MILITARY_GARRISON_LIMIT, off respawn cooldown (600t), and within finite per-site lifetime budget!
+        long now = level.getGameTime();
+        int maxLocalGarrison = Math.min(32, CityConfig.MILITARY_GARRISON_LIMIT.get());
+        int nearbyFriendly = active.size() < ENGINEERS_PER_SITE && site.engineers.size() < ENGINEERS_PER_SITE
+                ? level.getEntitiesOfClass(MilitarySoldier.class, new AABB(center).inflate(64.0),
+                        s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size()
+                : maxLocalGarrison;
         int attempts = 0;
-        while (active.size() < ENGINEERS_PER_SITE && site.engineers.size() < ENGINEERS_PER_SITE && attempts < ENGINEERS_PER_SITE) {
+        boolean spawnedAny = false;
+        while (active.size() < ENGINEERS_PER_SITE && site.engineers.size() < ENGINEERS_PER_SITE
+                && site.remainingEngineerSpawns > 0 && now >= site.nextEngineerSpawnTick
+                && nearbyFriendly < maxLocalGarrison && attempts < ENGINEERS_PER_SITE) {
             attempts++;
             if (!neighborhoodLoaded || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) break;
             BlockPos spawnPos = new BlockPos(site.origin.getX() - 1 + (attempts * 3), site.origin.getY(), site.origin.getZ() - 2);
@@ -1014,7 +1139,14 @@ public final class MilitaryConstructionSystem extends SavedData {
             if (level.addFreshEntity(soldier)) {
                 assignEngineer(soldier, site);
                 active.add(soldier);
+                nearbyFriendly++;
+                site.remainingEngineerSpawns = Math.max(0, site.remainingEngineerSpawns - 1);
+                spawnedAny = true;
             }
+        }
+        if (spawnedAny) {
+            site.nextEngineerSpawnTick = now + 600L;
+            setDirty();
         }
         return active;
     }
@@ -1067,6 +1199,10 @@ public final class MilitaryConstructionSystem extends SavedData {
             st.putBoolean("GarrisonSpawned", site.garrisonSpawned);
             st.putInt("RemainingRepairs", site.remainingRepairs);
             st.putInt("RemainingPlacements", site.remainingPlacements);
+            st.putLong("NextEngSpawn", site.nextEngineerSpawnTick);
+            st.putInt("RemainingEngSpawns", site.remainingEngineerSpawns);
+            st.putLong("NextAmbSpawn", site.nextAmbulanceSpawnTick);
+            st.putInt("RemainingAmbSpawns", site.remainingAmbulanceSpawns);
             st.putInt("Placed", site.placedCount);
             st.putLong("LastStep", site.lastStepTick);
             if (!site.lockedPositions.isEmpty()) {
@@ -1138,6 +1274,14 @@ public final class MilitaryConstructionSystem extends SavedData {
             } else {
                 site.remainingPlacements = Math.max(0, site.totalBlocks - site.placedCount)
                         + (site.autoRepair ? site.remainingRepairs : 0);
+            }
+            site.nextEngineerSpawnTick = st.getLong("NextEngSpawn");
+            if (st.contains("RemainingEngSpawns")) {
+                site.remainingEngineerSpawns = Math.clamp(st.getInt("RemainingEngSpawns"), 0, ENGINEERS_PER_SITE * 2);
+            }
+            site.nextAmbulanceSpawnTick = st.getLong("NextAmbSpawn");
+            if (st.contains("RemainingAmbSpawns")) {
+                site.remainingAmbulanceSpawns = Math.clamp(st.getInt("RemainingAmbSpawns"), 0, 4);
             }
             site.lastStepTick = st.getLong("LastStep");
             if (st.contains("Locked", Tag.TAG_LONG_ARRAY)) {

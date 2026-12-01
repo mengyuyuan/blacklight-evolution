@@ -328,6 +328,8 @@ public final class CityMassingRenderer {
             int prevBlendDstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
             var prevShader = RenderSystem.getShader();
             float[] prevShaderColor = RenderSystem.getShaderColor().clone();
+            float prevFogStart = RenderSystem.getShaderFogStart();
+            float prevFogEnd = RenderSystem.getShaderFogEnd();
             try {
                 Matrix4f modelView = new Matrix4f(event.getModelViewMatrix());
                 modelView.translate((float) (grid.originX() - cam.x), (float) -cam.y, (float) (grid.originZ() - cam.z));
@@ -340,10 +342,14 @@ public final class CityMassingRenderer {
                 GL11.glEnable(GL32.GL_DEPTH_CLAMP);
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
                 RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
+                RenderSystem.setShaderFogStart(1_000_000.0F);
+                RenderSystem.setShaderFogEnd(2_000_000.0F);
                 staticBuffer.bind();
                 staticBuffer.drawWithShader(modelView, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
             } finally {
                 VertexBuffer.unbind();
+                RenderSystem.setShaderFogStart(prevFogStart);
+                RenderSystem.setShaderFogEnd(prevFogEnd);
                 if (wasDepthClamp) GL11.glEnable(GL32.GL_DEPTH_CLAMP); else GL11.glDisable(GL32.GL_DEPTH_CLAMP);
                 RenderSystem.depthMask(wasDepthMask);
                 RenderSystem.depthFunc(prevDepthFunc);

@@ -205,6 +205,8 @@ public final class CityTravel {
         root.then(Commands.literal("pantry").executes(c->{var p=c.getSource().getPlayerOrException();var l=p.serverLevel();var d=MilitaryCampaignData.get(l);var bread=p.getMainHandItem();int n=bread.getCount();if(p.isCreative()||p.isSpectator()||!bread.is(net.minecraft.world.item.Items.BREAD)||!d.households.provision(DistrictTerritory.cell(p.blockPosition()),n))return 0;bread.shrink(n);p.getInventory().setChanged();d.setDirty();c.getSource().sendSuccess(()->Component.literal("+"+n),false);return n;}));
         root.then(CityPregenerator.command());
         root.then(CrisisDistrict.commands());
+        root.then(skirmishCommand());
+        root.then(convoyCommand());
         root.then(Commands.literal("interiors").requires(source->source.hasPermission(2)).executes(c->{
             var p=c.getSource().getPlayerOrException();
             int changed=HarborInteriors.refit(p.serverLevel(),p.blockPosition());
@@ -237,6 +239,180 @@ public final class CityTravel {
             p.displayClientMessage(Component.translatable(ok?"desk.blacklight.duty_ended":"desk.blacklight.no_bench"),true);return ok?1:0;
         }))));
         event.getDispatcher().register(root);
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> convoyCommand() {
+        var node = Commands.literal("convoy").requires(s -> s.hasPermission(2));
+        node.then(Commands.literal("start").executes(c -> {
+            var player = c.getSource().getPlayerOrException();
+            if (!player.isCreative()) {
+                c.getSource().sendFailure(Component.translatable("message.blacklight.skirmish_creative_only"));
+                return 0;
+            }
+            var look = player.getLookAngle();
+            var horiz = new net.minecraft.world.phys.Vec3(look.x, 0, look.z);
+            if (horiz.lengthSqr() < 1e-4) horiz = new net.minecraft.world.phys.Vec3(0, 0, 1);
+            horiz = horiz.normalize();
+            BlockPos dest = BlockPos.containing(player.position().add(horiz.scale(96.0)));
+            boolean watch = com.codex.blacklight.military.MilitaryRtsServer.isBlackwatchCommander(player);
+            return com.codex.blacklight.military.ArmoredConvoySystem.launchConvoy(player, player.serverLevel(), dest, watch) ? 1 : 0;
+        }));
+        node.then(Commands.literal("stop").executes(c -> {
+            var player = c.getSource().getPlayerOrException();
+            if (!player.isCreative()) {
+                c.getSource().sendFailure(Component.translatable("message.blacklight.skirmish_creative_only"));
+                return 0;
+            }
+            boolean stopped = com.codex.blacklight.military.ArmoredConvoySystem.stopConvoy(player.serverLevel());
+            if (stopped) {
+                player.displayClientMessage(Component.translatable("message.blacklight.convoy.stopped"), true);
+            }
+            return stopped ? 1 : 0;
+        }));
+        return node;
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> skirmishCommand() {
+        var node = Commands.literal("skirmish").requires(s -> s.hasPermission(2));
+        for (String preset : java.util.List.of("squad", "company", "armored", "blackwatch")) {
+            node.then(Commands.literal(preset).executes(c -> {
+                var player = c.getSource().getPlayerOrException();
+                if (!player.isCreative()) {
+                    c.getSource().sendFailure(Component.translatable("message.blacklight.skirmish_creative_only"));
+                    return 0;
+                }
+                int spawned = spawnSkirmishPreset(player, preset);
+                c.getSource().sendSuccess(() -> Component.translatable("message.blacklight.skirmish_spawned", preset, spawned), true);
+                return spawned;
+            }));
+        }
+        return node;
+    }
+
+    /** Creative+OP instant AI-vs-AI skirmish preset spawner for Director Cam / 斗蛐蛐 / CASEVAC testing (ZERO Survival access). */
+    private static int spawnSkirmishPreset(ServerPlayer player, String preset) {
+        ServerLevel level = player.serverLevel();
+        var look = player.getLookAngle();
+        var horiz = new net.minecraft.world.phys.Vec3(look.x, 0, look.z);
+        if (horiz.lengthSqr() < 1e-4) horiz = new net.minecraft.world.phys.Vec3(0, 0, 1);
+        horiz = horiz.normalize();
+        var right = new net.minecraft.world.phys.Vec3(-horiz.z, 0, horiz.x);
+        var milBase = player.position().add(horiz.scale(14.0));
+        var infBase = player.position().add(horiz.scale(42.0));
+        boolean watch = "blackwatch".equals(preset);
+        int total = 0;
+
+        int troopers = switch (preset) { case "squad" -> 6; case "company" -> 10; case "armored" -> 6; default -> 8; };
+        int heavies = switch (preset) { case "squad" -> 0; case "company" -> 2; case "armored" -> 1; default -> 2; };
+        for (int i = 0; i < troopers; i++) {
+            var pt = milBase.add(right.scale((i - troopers / 2.0) * 2.1)).add(horiz.scale((i & 1) * -2.0));
+            var type = watch ? com.codex.blacklight.registry.ModEntities.BLACKWATCH_SOLDIER.get()
+                    : com.codex.blacklight.registry.ModEntities.MILITARY_SOLDIER.get();
+            if (spawnSkirmishSoldier(level, type, pt, i == 0)) total++;
+        }
+        for (int i = 0; i < heavies; i++) {
+            var pt = milBase.add(right.scale((i == 0 ? -3.5 : 3.5))).add(horiz.scale(1.5));
+            var type = watch ? com.codex.blacklight.registry.ModEntities.BLACKWATCH_HEAVY.get()
+                    : com.codex.blacklight.registry.ModEntities.MILITARY_HEAVY.get();
+            if (spawnSkirmishSoldier(level, type, pt, false)) total++;
+        }
+        if ("squad".equals(preset)) {
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_HUMVEE.get(), milBase.add(horiz.scale(-4.0)), null, false)) total++;
+        } else if ("company".equals(preset)) {
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_TANK.get(), milBase.add(right.scale(-5.0)), null, false)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_APC.get(), milBase.add(right.scale(5.0)), null, false)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_TRUCK.get(), milBase.add(horiz.scale(-7.0)),
+                    com.codex.blacklight.military.vehicle.FieldEquipment.MEDICAL, false)) total++;
+        } else if ("armored".equals(preset)) {
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_TANK.get(), milBase.add(right.scale(-6.0)), null, false)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_TANK.get(), milBase.add(right.scale(6.0)), null, false)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_APC.get(), milBase.add(right.scale(-12.0)), null, false)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_SPG.get(), milBase.add(horiz.scale(-9.0)).add(right.scale(-4.0)), null, false)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.MILITARY_AA.get(), milBase.add(horiz.scale(-9.0)).add(right.scale(4.0)), null, false)) total++;
+        } else if ("blackwatch".equals(preset)) {
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.BLACKWATCH_TANK.get(), milBase.add(right.scale(-5.0)), null, true)) total++;
+            if (spawnSkirmishVehicle(level, com.codex.blacklight.registry.ModEntities.BLACKWATCH_APC.get(), milBase.add(right.scale(5.0)), null, true)) total++;
+            if (spawnSkirmishMob(level, com.codex.blacklight.registry.EncounterEntities.CREATURES.get(com.codex.blacklight.entity.EncounterKind.SUPER_SOLDIER).get(), milBase.add(horiz.scale(3.0)), false)) total++;
+        }
+
+        int commons = switch (preset) { case "squad" -> 10; case "company" -> 16; case "armored" -> 14; default -> 14; };
+        for (int i = 0; i < commons; i++) {
+            var pt = infBase.add(right.scale((i - commons / 2.0) * 1.9)).add(horiz.scale((i % 3) * 2.0));
+            if (spawnSkirmishMob(level, com.codex.blacklight.registry.ModEntities.COMMON_INFECTED.get(), pt, false)) total++;
+        }
+        int hunters = "squad".equals(preset) ? 1 : 2;
+        for (int i = 0; i < hunters; i++) {
+            if (spawnSkirmishMob(level, com.codex.blacklight.registry.ModEntities.BLACKLIGHT_HUNTER.get(),
+                    infBase.add(right.scale((i == 0 ? -4.0 : 4.0))).add(horiz.scale(2.0)), false)) total++;
+        }
+        if (!"squad".equals(preset)) {
+            if (spawnSkirmishMob(level, com.codex.blacklight.registry.EncounterEntities.CREATURES.get(com.codex.blacklight.entity.EncounterKind.JUGGERNAUT).get(),
+                    infBase.add(horiz.scale(4.0)), false)) total++;
+        }
+        if ("armored".equals(preset)) {
+            if (spawnSkirmishMob(level, com.codex.blacklight.registry.EncounterEntities.CREATURES.get(com.codex.blacklight.entity.EncounterKind.FLYER).get(),
+                    infBase, true)) total++;
+            if (spawnSkirmishMob(level, com.codex.blacklight.registry.EncounterEntities.CREATURES.get(com.codex.blacklight.entity.EncounterKind.GOLIATH).get(),
+                    infBase.add(horiz.scale(8.0)), false)) total++;
+        }
+        return total;
+    }
+
+    private static boolean spawnSkirmishSoldier(ServerLevel level, net.minecraft.world.entity.EntityType<? extends com.codex.blacklight.entity.MilitarySoldier> type,
+                                                net.minecraft.world.phys.Vec3 pos, boolean medic) {
+        BlockPos bp = BlockPos.containing(pos);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
+        int gy = com.codex.blacklight.military.MilitaryRtsServer.resolveGroundY(level, bp);
+        var s = type.create(level);
+        if (s == null) return false;
+        s.moveTo(pos.x, gy, pos.z, 0.0F, 0.0F);
+        if (!level.noCollision(s)) return false;
+        s.initializeWeapon();
+        if (medic) { s.setFieldMedic(true); s.setCivicUniform(2); }
+        return level.addFreshEntity(s);
+    }
+
+    private static boolean spawnSkirmishVehicle(ServerLevel level, net.minecraft.world.entity.EntityType<? extends com.codex.blacklight.entity.MilitaryVehicle> type,
+                                                net.minecraft.world.phys.Vec3 pos, com.codex.blacklight.military.vehicle.FieldEquipment equip, boolean watch) {
+        BlockPos bp = BlockPos.containing(pos);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
+        int gy = com.codex.blacklight.military.MilitaryRtsServer.resolveGroundY(level, bp);
+        var v = type.create(level);
+        if (v == null) return false;
+        v.moveTo(pos.x, gy, pos.z, 0.0F, 0.0F);
+        if (!level.noCollision(v)) return false;
+        if (equip != null) {
+            v.fitEquipment(equip);
+            v.loadServiceStock(com.codex.blacklight.military.vehicle.FieldEquipment.CAPACITY);
+        }
+        v.inventory().issueInitialLoadout();
+        if (!level.addFreshEntity(v)) return false;
+        v.syncVehicleState();
+        var crewType = watch ? com.codex.blacklight.registry.ModEntities.BLACKWATCH_SOLDIER.get()
+                : com.codex.blacklight.registry.ModEntities.MILITARY_SOLDIER.get();
+        int crewNeed = "truck".equals(v.chassisId()) ? 1 : 2;
+        for (int i = 0; i < crewNeed; i++) {
+            var c = crewType.create(level);
+            if (c != null) {
+                c.moveTo(pos.x, gy, pos.z, 0.0F, 0.0F);
+                c.initializeWeapon();
+                if (level.addFreshEntity(c)) c.startRiding(v, true);
+            }
+        }
+        return true;
+    }
+
+    private static boolean spawnSkirmishMob(ServerLevel level, net.minecraft.world.entity.EntityType<?> type, net.minecraft.world.phys.Vec3 pos, boolean airborne) {
+        BlockPos bp = BlockPos.containing(pos);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
+        int groundY = com.codex.blacklight.military.MilitaryRtsServer.resolveGroundY(level, bp);
+        int gy = airborne ? Math.min(level.getMaxBuildHeight() - 6, groundY + 14) : groundY;
+        if (level.isOutsideBuildHeight(new BlockPos(bp.getX(), gy, bp.getZ()))) return false;
+        var e = type.create(level);
+        if (e == null) return false;
+        e.moveTo(pos.x, gy, pos.z, 0.0F, 0.0F);
+        if (!level.noCollision(e)) return false;
+        return level.addFreshEntity(e);
     }
 
     private static final java.util.Map<ServerPlayer,PendingTravel> PENDING=new java.util.HashMap<>();

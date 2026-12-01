@@ -197,11 +197,13 @@ public final class CrowdProxyRenderer {
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean wasDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         var prevShader = RenderSystem.getShader();
         float[] prevShaderColor = RenderSystem.getShaderColor().clone();
 
         try {
             RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
             RenderSystem.enableCull();
@@ -217,6 +219,7 @@ public final class CrowdProxyRenderer {
                 VertexBuffer.unbind();
             }
         } finally {
+            RenderSystem.depthFunc(prevDepthFunc);
             RenderSystem.depthMask(wasDepthMask);
             if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
             if (wasBlend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();

@@ -55,11 +55,12 @@ public final class VehicleThreatBridge {
         double range=engagementRange(vehicle.fieldEquipment());
         boolean watch=vehicle.faction()==MilitaryFaction.BLACKWATCH;
         if(vehicle.fieldEquipment()==FieldEquipment.HOWITZER){
-            // Query ReconFireNet first (O(marks) instead of scanning a 290x290 world box for indirect artillery!)
-            var marked=ReconFireNet.highestPriorityNear(level,vehicle.position(),range,watch);
-            if(marked.isPresent()&&level.getEntity(marked.get().targetId()) instanceof LivingEntity living
-                    &&legalTarget(vehicle,living)&&selectable(vehicle,living)){
-                return Optional.of(living);
+            // Iterate sorted ReconFireNet marks so a single flying/too-close/civilian-adjacent mark never shadows valid 24-145m artillery targets!
+            for(var mark : ReconFireNet.sortedMarksNear(level,vehicle.position(),range,watch)){
+                if(level.getEntity(mark.targetId()) instanceof LivingEntity living
+                        &&legalTarget(vehicle,living)&&selectable(vehicle,living)){
+                    return Optional.of(living);
+                }
             }
             // Fallback direct-LOS scan is capped to 64m so unspotted distant mobs never trigger 290x290 scans.
             range=Math.min(range,64.0);
@@ -99,10 +100,12 @@ public final class VehicleThreatBridge {
 
     /** Friendly-fire blast safety: vetoes when an allied soldier, civilian, non-infected player, or undercover disguised player is in blast radius. */
     private static boolean clearSplash(MilitaryVehicle vehicle,LivingEntity target,float radius){
-        double minDistSq=vehicle.fieldEquipment()==FieldEquipment.HOWITZER
-                ?ArtilleryFireSupport.HOWITZER_MIN_RANGE*ArtilleryFireSupport.HOWITZER_MIN_RANGE
-                :36.0;
-        if(vehicle.distanceToSqr(target)<minDistSq)return false;
+        if(vehicle.fieldEquipment()==FieldEquipment.HOWITZER){
+            double horiz=Math.hypot(target.getX()-vehicle.getX(),target.getZ()-vehicle.getZ());
+            if(horiz<ArtilleryFireSupport.HOWITZER_MIN_RANGE||horiz>ArtilleryFireSupport.HOWITZER_MAX_RANGE)return false;
+        }else if(vehicle.distanceToSqr(target)<36.0){
+            return false;
+        }
         var actor=actor(vehicle);
         return vehicle.level().getEntitiesOfClass(LivingEntity.class,target.getBoundingBox().inflate(radius+1.5),
                 other->other!=target&&other.isAlive()
@@ -114,9 +117,11 @@ public final class VehicleThreatBridge {
     public static boolean engage(MilitaryVehicle vehicle,LivingEntity target){
         if(!legalTarget(vehicle,target))return false;var actor=actor(vehicle);
         if(!(vehicle.level() instanceof ServerLevel serverLevel))return false;
-        // Curved-arc indirect Howitzer / SPG barrage path (24-145m, arcs over rooftops onto spotted/ReconFireNet targets!)
+        // Curved-arc indirect Howitzer / SPG barrage path (24-145m 2D horizontal, arcs over rooftops onto spotted/ReconFireNet targets!)
+        double horizDist = Math.hypot(target.getX() - vehicle.getX(), target.getZ() - vehicle.getZ());
         if(vehicle.fieldEquipment()==FieldEquipment.HOWITZER
-                &&vehicle.distanceToSqr(target)>=ArtilleryFireSupport.HOWITZER_MIN_RANGE*ArtilleryFireSupport.HOWITZER_MIN_RANGE){
+                && horizDist >= ArtilleryFireSupport.HOWITZER_MIN_RANGE
+                && horizDist <= ArtilleryFireSupport.HOWITZER_MAX_RANGE){
             var spec=VehicleWeaponDefinition.require("tank_he");var weapon=spec.weapon();
             if(vehicle.inventory().ammunition(weapon.ammoId())>0
                     &&serverLevel.getGameTime()>=vehicle.inventory().cooldownUntil("tank_he")

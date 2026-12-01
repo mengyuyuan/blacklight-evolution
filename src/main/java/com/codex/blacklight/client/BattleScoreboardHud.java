@@ -113,7 +113,7 @@ public final class BattleScoreboardHud {
         Minecraft mc = Minecraft.getInstance();
         refreshIfNeeded(mc);
 
-        int barW = Math.min(350, avail);
+        int barW = Math.min(480, avail);
         int x0 = minX + (avail - barW) / 2;
         int h = 30;
         g.fill(x0, topY, x0 + barW, topY + h, 0xCC0D1318);

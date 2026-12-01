@@ -37,11 +37,29 @@ public final class BestiaryLedger {
         return out;
     }
 
+    /** Normalizes variant entity IDs onto their canonical BestiaryCatalog entry ID so kills always award medals truthfully. */
+    public static String canonicalId(String rawId) {
+        if (rawId == null) return "";
+        return switch (rawId) {
+            case "blacklight:patrol_fighter" -> "blacklight:strike_plane";
+            case "blacklight:military_field_gun" -> "blacklight:military_howitzer";
+            case "blacklight:blackwatch_field_gun" -> "blacklight:blackwatch_howitzer";
+            case "blacklight:military_flak_post" -> "blacklight:military_air_defence";
+            case "blacklight:blackwatch_flak_post" -> "blacklight:blackwatch_air_defence";
+            case "blacklight:military_team_leader", "blacklight:military_commander" -> "blacklight:military_officer";
+            case "blacklight:blackwatch_team_leader", "blacklight:blackwatch_officer" -> "blacklight:blackwatch_commander";
+            case "blacklight:blackwatch_humvee" -> "blacklight:military_humvee";
+            case "blacklight:blackwatch_truck" -> "blacklight:military_truck";
+            default -> rawId;
+        };
+    }
+
     public static void recordKill(ServerPlayer player, String entityId) {
-        if (player == null || entityId == null || !entityId.startsWith("blacklight:")) return;
+        String id = canonicalId(entityId);
+        if (player == null || !id.startsWith("blacklight:")) return;
         CompoundTag root = player.getPersistentData().getCompound(TAG_KEY);
-        int next = Math.min(99999, root.getInt(entityId) + 1);
-        root.putInt(entityId, next);
+        int next = Math.min(99999, root.getInt(id) + 1);
+        root.putInt(id, next);
         player.getPersistentData().put(TAG_KEY, root);
         syncTo(player);
     }
@@ -56,6 +74,10 @@ public final class BestiaryLedger {
         if (pdata.getBoolean(com.codex.blacklight.swarm.FlyerProjectionServer.TEMP_SUMMON_TAG)) return;
         if (pdata.hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)) return;
         if (pdata.hasUUID("BlacklightStrikeUavOwner")) return;
+        if (pdata.getBoolean("BlacklightAirdropQrf")) return;
+        if (pdata.getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)) return;
+        if (pdata.getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)) return;
+        if (pdata.getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_AMBUSH)) return;
         var key = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
         if (key == null || !"blacklight".equals(key.getNamespace())) return;
         String id = key.toString();

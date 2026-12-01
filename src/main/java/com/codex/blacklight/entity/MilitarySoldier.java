@@ -478,9 +478,23 @@ public abstract class MilitarySoldier extends Monster {
     private long districtLease;
     private long districtRetreat;
     private long formationLease=-1;
+    private long rtsOrderUntil;
     public void holdDistrictSlot(BlockPos destination,boolean withdrawing){
         marchForDistrict(destination,2);formationLease=districtLease;districtRetreat=withdrawing?districtLease:0;
     }
+    /** Dedicated RTS / CASEVAC sustained march or hold lease (survives full marches instead of expiring after 1.5s!). */
+    public void orderRtsSlot(BlockPos destination,int radius,boolean holdPosition,int durationTicks){
+        if(destination==null)return;
+        long until=level().getGameTime()+Math.clamp(durationTicks,30,1200);
+        districtDestination=destination.immutable();
+        districtRadius=Math.max(1,radius);
+        districtLease=until;
+        formationLease=holdPosition?until:-1;
+        districtRetreat=0;
+        rtsOrderUntil=until;
+    }
+    public boolean hasActiveRtsOrder(){return level()!=null&&level().getGameTime()<=rtsOrderUntil&&districtDestination!=null;}
+    public void clearRtsOrder(){rtsOrderUntil=0;}
     public BlockPos districtSlot(){return formationLease>=level().getGameTime()&&formationLease==districtLease?districtDestination:null;}
     public void withdrawForDistrict(BlockPos destination){
         marchForDistrict(destination,5);
@@ -502,7 +516,8 @@ public abstract class MilitarySoldier extends Monster {
         private int countdown;
         DistrictMarchGoal(){setFlags(EnumSet.of(Flag.MOVE));}
         @Override public boolean canUse(){return districtDestination!=null && level().getGameTime()<=districtLease
-                && tacticsAvailable() && getTarget()==null && !com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this);}
+                && tacticsAvailable() && getTarget()==null
+                && (hasActiveRtsOrder() || !com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this));}
         @Override public boolean canContinueToUse(){return canUse();}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public void start(){countdown=0;}
@@ -518,7 +533,7 @@ public abstract class MilitarySoldier extends Monster {
     }
     private final class PatrolGoal extends Goal {
         PatrolGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
-        @Override public boolean canUse() { return tacticsAvailable() && getTarget() == null; }
+        @Override public boolean canUse() { return tacticsAvailable() && getTarget() == null && !hasActiveRtsOrder(); }
         @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public void tick() { BlackwatchSquadSystem.patrol(MilitarySoldier.this); }
         @Override public void stop() { getNavigation().stop(); }

@@ -106,6 +106,11 @@ public final class CombatCinematics {
         // Shader packs may own another output here; never sample or rebind over it.
         if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
         boolean copied=false,wasBlend=GL11.glIsEnabled(GL11.GL_BLEND),wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean wasDepthMask=GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevDepthFunc=GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
+        var prevShader=RenderSystem.getShader();
+        int prevTex0=RenderSystem.getShaderTexture(0);
+        float[] prevCol=RenderSystem.getShaderColor().clone();
         try{
             if(chain==null){chain=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,EFFECT);width=height=-1;}
             if(width!=main.width||height!=main.height){
@@ -126,8 +131,13 @@ public final class CombatCinematics {
             failed=true;BlacklightNeoMod.LOGGER.error("Combat impact grade unavailable; reload resources to retry",exception);
         }finally{
             if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
+            RenderSystem.depthMask(wasDepthMask);
+            RenderSystem.depthFunc(prevDepthFunc);
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
+            if(prevShader!=null)RenderSystem.setShader(()->prevShader);
+            RenderSystem.setShaderTexture(0,prevTex0);
+            RenderSystem.setShaderColor(prevCol[0],prevCol[1],prevCol[2],prevCol[3]);
             main.bindWrite(false);
             if(failed)close();
         }

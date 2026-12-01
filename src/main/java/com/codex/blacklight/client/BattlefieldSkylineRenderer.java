@@ -41,6 +41,30 @@ public final class BattlefieldSkylineRenderer {
     public static final ResourceLocation VFX_ATLAS =
             ResourceLocation.fromNamespaceAndPath("blacklight", "textures/effect/battlefield_vfx_atlas.png");
 
+    private record C130Flyover(String dimId, double sx, double sy, double sz,
+                               double ex, double ey, double ez,
+                               long startTick, int durationTicks, boolean blackwatch) {}
+
+    private static final java.util.List<C130Flyover> ACTIVE_C130 = new java.util.ArrayList<>();
+
+    public static void acceptC130Flyover(com.codex.blacklight.network.C130FlyoverPayload p) {
+        var mc = Minecraft.getInstance();
+        if (mc.level == null || p == null || p.durationTicks() <= 0) return;
+        if (ACTIVE_C130.size() >= 6) ACTIVE_C130.removeFirst();
+        ACTIVE_C130.add(new C130Flyover(
+                mc.level.dimension().location().toString(),
+                p.startX(), p.startY(), p.startZ(),
+                p.endX(), p.endY(), p.endZ(),
+                mc.level.getGameTime(),
+                Math.max(10, p.durationTicks()),
+                p.blackwatch()));
+    }
+
+    @SubscribeEvent
+    public static void onLogout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        ACTIVE_C130.clear();
+    }
+
     private BattlefieldSkylineRenderer() {}
 
     /** Pure headless-testable UV bounds [u0, v0, u1, v1] for a cell in the 4x4 battlefield_vfx_atlas.png (padded to avoid bilinear bleed). */
@@ -122,16 +146,22 @@ public final class BattlefieldSkylineRenderer {
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != ShaderPackCompat.effectStage()) return;
         if (ShaderPackCompat.isShadowPass()) return;
-        if (!BattlefieldVisualConfig.smokeSporeActive() && !BattlefieldVisualConfig.tracersAndLightsActive()) return;
-        var skyline = CityMassingData.skyline();
-        if (skyline == null || skyline.hotspots().isEmpty()) return;
-
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
 
+        long gameTick = mc.level.getGameTime();
+        String curDim = mc.level.dimension().location().toString();
+        ACTIVE_C130.removeIf(f -> !curDim.equals(f.dimId) || gameTick > f.startTick + f.durationTicks + 4L || gameTick < f.startTick - 20L);
+        boolean hasC130 = !ACTIVE_C130.isEmpty();
+
         boolean drawSmoke = BattlefieldVisualConfig.smokeSporeActive();
         boolean drawTracers = BattlefieldVisualConfig.tracersAndLightsActive();
-        float time = (mc.level.getGameTime() % 24000L) + event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        var skyline = CityMassingData.skyline();
+        boolean hasSkyline = skyline != null && !skyline.hotspots().isEmpty() && (drawSmoke || drawTracers);
+        if (!hasSkyline && !hasC130) return;
+
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        float time = (gameTick % 24000L) + partial;
         var cam = event.getCamera().getPosition();
         var look = event.getCamera().getLookVector();
         float yaw = event.getCamera().getYRot() * Mth.DEG_TO_RAD;
@@ -139,7 +169,7 @@ public final class BattlefieldSkylineRenderer {
         float fallbackFar = Math.max(64.0F, mc.options.getEffectiveRenderDistance() * 64.0F);
         float worldDepthFar = extractProjectionFar(event.getProjectionMatrix(), fallbackFar);
 
-        var spots = skyline.hotspots();
+        var spots = hasSkyline ? skyline.hotspots() : java.util.List.<TheaterSkylinePayload.Hotspot>of();
         int[] order = new int[spots.size()];
         double[] dists = new double[spots.size()];
         for (int i = 0; i < spots.size(); i++) {
@@ -184,8 +214,9 @@ public final class BattlefieldSkylineRenderer {
             RenderSystem.disableCull();
             GL11.glEnable(GL32.GL_DEPTH_CLAMP);
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-            RenderSystem.setShaderFogStart(Float.MAX_VALUE);
-            RenderSystem.setShaderFogEnd(Float.MAX_VALUE);
+            // Distinct finite far bounds prevent GLSL smoothstep(start, end, d) / 0-div NaN explosions under Iris shaderpacks!
+            RenderSystem.setShaderFogStart(1_000_000.0F);
+            RenderSystem.setShaderFogEnd(2_000_000.0F);
 
             // =========================================================================
             // PASS 1: Volumetric Soft-Edged Textured VFX Atlas (beacon_beam shader = zero <0.1 alpha discard!)
@@ -381,13 +412,44 @@ public final class BattlefieldSkylineRenderer {
             }
 
             // =========================================================================
-            // PASS 2: Crisp Geometric Aircraft Silhouettes & Camera-Facing Jet Contrails (POSITION_COLOR)
+            // PASS 2: Crisp Geometric Aircraft Silhouettes, Camera-Facing Contrails & 3D C-130 Paratroop Flyovers
             // =========================================================================
-            if (drawTracers) {
+            if ((hasSkyline && drawTracers) || hasC130) {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
                 var geoBuf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
                 int geoEmitted = 0;
 
+                // Live 3D C-130 Hercules low-altitude transport flyovers (true 3D fuselage + 24m high wings + 4 props + T-tail!)
+                for (var fly : ACTIVE_C130) {
+                    double frac = Mth.clamp(((gameTick - fly.startTick) + partial) / (double) fly.durationTicks, 0.0, 1.0);
+                    double px = Mth.lerp(frac, fly.sx, fly.ex);
+                    double py = Mth.lerp(frac, fly.sy, fly.ey);
+                    double pz = Mth.lerp(frac, fly.sz, fly.ez);
+                    double hdx = fly.ex - fly.sx, hdz = fly.ez - fly.sz;
+                    double hlen = Math.max(1.0, Math.hypot(hdx, hdz));
+                    float fx = (float) (hdx / hlen), fz = (float) (hdz / hlen);
+                    var pc = projectIntoWorldDepth(px, py, pz, cam.x, cam.y, cam.z, worldDepthFar);
+                    float c130ViewZ = pc.rx() * look.x + pc.ry() * look.y + pc.rz() * look.z;
+                    if (c130ViewZ > 15.0F) {
+                        float alpha = (float) Math.min(1.0, Math.min(frac * 8.0, (1.0 - frac) * 8.0));
+                        geoEmitted += emitC130Hercules3D(geoBuf, pc.rx(), pc.ry(), pc.rz(), fx, fz, time, alpha, fly.blackwatch);
+                        float wx = -fz, wz = fx;
+                        for (float side : new float[]{-1.0F, 1.0F}) {
+                            var pTip = projectIntoWorldDepth(px - fx * 1.5 + wx * side * 12.2, py + 1.1, pz - fz * 1.5 + wz * side * 12.2,
+                                    cam.x, cam.y, cam.z, worldDepthFar);
+                            var pTail = projectIntoWorldDepth(px - fx * 34.0 + wx * side * 13.0, py + 1.5, pz - fz * 34.0 + wz * side * 13.0,
+                                    cam.x, cam.y, cam.z, worldDepthFar);
+                            if (clearsNearPlane(pTip.rx(), pTip.ry(), pTip.rz(), look.x, look.y, look.z, 1.2F)
+                                    && clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.6F)) {
+                                ribbon(geoBuf, pTip.rx(), pTip.ry(), pTip.rz(), pTail.rx(), pTail.ry(), pTail.rz(),
+                                        0.38F, 1.25F, argb(0.42F * alpha, 0.94F, 0.96F, 1.0F));
+                                geoEmitted++;
+                            }
+                        }
+                    }
+                }
+
+                if (hasSkyline && drawTracers) {
                 for (int idx : order) {
                     var spot = spots.get(idx);
                     if (spot.kind() == TheaterSkylinePayload.HOTSPOT_HUB_STATE) continue;
@@ -456,6 +518,7 @@ public final class BattlefieldSkylineRenderer {
                             }
                         }
                     }
+                }
                 }
 
                 if (geoEmitted > 0) {
@@ -781,6 +844,61 @@ public final class BattlefieldSkylineRenderer {
         profileQuad(b, cx, cy, cz, fx, fz, -8.4F * s, -0.10F * s, -5.1F * s, -0.44F * s, -5.1F * s, 0.44F * s, -8.4F * s, 0.10F * s, burnerOuter);
         profileQuad(b, cx, cy, cz, fx, fz, -6.9F * s, -0.05F * s, -5.1F * s, -0.22F * s, -5.1F * s, 0.22F * s, -6.9F * s, 0.05F * s, burnerCore);
         return 7;
+    }
+
+    /** Emit a true 3D multi-quad C-130 Hercules military heavy transport (24m wingspan, 4 props, T-tail, wingtip strobes). */
+    private static int emitC130Hercules3D(BufferBuilder b, float cx, float cy, float cz,
+                                          float fx, float fz, float time, float alphaScale, boolean blackwatch) {
+        float wx = -fz, wz = fx;
+        int hullTop = blackwatch ? argb(0.97F * alphaScale, 0.16F, 0.17F, 0.20F) : argb(0.97F * alphaScale, 0.44F, 0.48F, 0.50F);
+        int hullSide = blackwatch ? argb(0.97F * alphaScale, 0.12F, 0.13F, 0.16F) : argb(0.97F * alphaScale, 0.34F, 0.38F, 0.41F);
+        int hullBelly = blackwatch ? argb(0.96F * alphaScale, 0.09F, 0.10F, 0.12F) : argb(0.96F * alphaScale, 0.26F, 0.30F, 0.33F);
+        int stripeCol = blackwatch ? argb(0.96F * alphaScale, 0.78F, 0.18F, 0.20F) : argb(0.96F * alphaScale, 0.54F, 0.62F, 0.48F);
+        int cockpit = argb(0.95F * alphaScale, 0.16F, 0.30F, 0.40F);
+        int propBlur = argb(0.55F * alphaScale, 0.78F, 0.82F, 0.86F);
+        boolean blink = ((int) (time * 0.5F) % 4) < 2;
+        int portStrobe = blink ? argb(0.98F * alphaScale, 1.0F, 0.22F, 0.18F) : argb(0.45F * alphaScale, 0.5F, 0.1F, 0.1F);
+        int stbdStrobe = blink ? argb(0.98F * alphaScale, 0.22F, 1.0F, 0.42F) : argb(0.45F * alphaScale, 0.1F, 0.5F, 0.2F);
+
+        int quads = 0;
+        // Fuselage top/bottom + left/right walls (length -10..+9.5, half-width 1.65, height -1.3..+1.5)
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -9.5F, 1.5F, -1.6F,  9.2F, 1.3F, -1.4F,  9.2F, 1.3F, 1.4F, -9.5F, 1.5F, 1.6F, hullTop); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -9.5F, -1.2F, -1.6F, 9.2F, -1.0F, -1.4F, 9.2F, -1.0F, 1.4F, -9.5F, -1.2F, 1.6F, hullBelly); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -9.5F, -1.2F, -1.6F, 9.5F, -0.7F, -1.4F, 9.2F, 1.3F, -1.4F, -9.5F, 1.5F, -1.6F, hullSide); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -9.5F, -1.2F, 1.6F,  9.5F, -0.7F, 1.4F,  9.2F, 1.3F, 1.4F,  -9.5F, 1.5F, 1.6F, hullSide); quads++;
+        // Nose cone & cockpit band
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, 9.0F, -0.6F, -1.2F, 11.4F, -0.2F, -0.5F, 11.4F, 0.4F, 0.5F, 9.0F, 0.9F, 1.2F, hullTop); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, 7.6F, 0.55F, -1.42F, 9.7F, 0.35F, -1.15F, 9.7F, 0.35F, 1.15F, 7.6F, 0.55F, 1.42F, cockpit); quads++;
+        // Broad high-mounted main wings spanning +/-12.5m with faction invasion stripes
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -1.8F, 1.35F, -12.5F, 2.2F, 1.42F, -12.5F, 2.6F, 1.55F, 12.5F, -2.0F, 1.45F, 12.5F, hullTop); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -1.6F, 1.10F, -12.5F, 2.0F, 1.18F, -12.5F, 2.4F, 1.25F, 12.5F, -1.8F, 1.20F, 12.5F, hullBelly); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -1.4F, 1.48F, -6.4F, 1.8F, 1.52F, -6.4F, 1.8F, 1.52F, -5.0F, -1.4F, 1.48F, -5.0F, stripeCol); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -1.4F, 1.48F, 5.0F, 1.8F, 1.52F, 5.0F, 1.8F, 1.52F, 6.4F, -1.4F, 1.48F, 6.4F, stripeCol); quads++;
+        // Horizontal tailplane & towering vertical fin
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -10.8F, 1.45F, -4.8F, -7.8F, 1.50F, -4.8F, -7.8F, 1.50F, 4.8F, -10.8F, 1.45F, 4.8F, hullTop); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -10.6F, 1.4F, 0.0F, -6.8F, 1.4F, 0.0F, -8.8F, 6.2F, 0.0F, -11.0F, 5.9F, 0.0F, hullSide); quads++;
+        // 4 under-wing turboprop nacelles + spinning propeller discs
+        float propR = 1.45F + 0.20F * Mth.sin(time * 2.8F);
+        for (float wy : new float[]{-7.5F, -4.1F, 4.1F, 7.5F}) {
+            quad3d(b, cx, cy, cz, fx, fz, wx, wz, -0.4F, 0.55F, wy - 0.45F, 3.6F, 0.55F, wy - 0.45F, 3.6F, 1.25F, wy + 0.45F, -0.4F, 1.25F, wy + 0.45F, hullBelly); quads++;
+            quad3d(b, cx, cy, cz, fx, fz, wx, wz, 3.7F, 0.9F - propR, wy - propR, 3.7F, 0.9F - propR, wy + propR, 3.7F, 0.9F + propR, wy + propR, 3.7F, 0.9F + propR, wy - propR, propBlur); quads++;
+        }
+        // Wingtip navigation strobes (red port, green starboard)
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -0.5F, 1.0F, -12.8F, 0.9F, 1.0F, -12.8F, 0.9F, 1.8F, -12.2F, -0.5F, 1.8F, -12.2F, portStrobe); quads++;
+        quad3d(b, cx, cy, cz, fx, fz, wx, wz, -0.5F, 1.0F, 12.2F, 0.9F, 1.0F, 12.2F, 0.9F, 1.8F, 12.8F, -0.5F, 1.8F, 12.8F, stbdStrobe); quads++;
+        return quads;
+    }
+
+    private static void quad3d(BufferBuilder b, float cx, float cy, float cz,
+                               float fx, float fz, float wx, float wz,
+                               float f0, float y0, float w0,
+                               float f1, float y1, float w1,
+                               float f2, float y2, float w2,
+                               float f3, float y3, float w3, int argb) {
+        b.addVertex(cx + fx * f0 + wx * w0, cy + y0, cz + fz * f0 + wz * w0).setColor(argb);
+        b.addVertex(cx + fx * f1 + wx * w1, cy + y1, cz + fz * f1 + wz * w1).setColor(argb);
+        b.addVertex(cx + fx * f2 + wx * w2, cy + y2, cz + fz * f2 + wz * w2).setColor(argb);
+        b.addVertex(cx + fx * f3 + wx * w3, cy + y3, cz + fz * f3 + wz * w3).setColor(argb);
     }
 
     private static void profileQuad(BufferBuilder b, float cx, float cy, float cz, float fx, float fz,

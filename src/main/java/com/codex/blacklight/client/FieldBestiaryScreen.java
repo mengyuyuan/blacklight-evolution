@@ -72,6 +72,10 @@ public final class FieldBestiaryScreen extends Screen {
     private float modelPitch = -14.0F;
     private float modelZoom = 1.0F;
     private boolean autoSpin = true;
+    private boolean marchingPose = false;
+    private Button poseButton;
+    private double poseAccum;
+    private int lastPoseTick;
     private long lastRenderNanos;
     private boolean draggingModel;
     private double lastDragX, lastDragY;
@@ -154,17 +158,22 @@ public final class FieldBestiaryScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(width - doneW - 12, topY, doneW, 18).build());
 
-        // Bottom viewport spin & reset buttons fitted strictly inside [stageLeft + 6 .. detailLeft - 14]
+        // Bottom viewport spin, pose (Idle/March) & reset buttons fitted strictly inside [stageLeft + 6 .. detailLeft - 14]
         int stageLeft = listRight() + 8;
-        int stageW = Math.max(80, detailLeft() - stageLeft - 8);
-        int btnW = Math.min(78, Math.max(38, (stageW - 16) / 2));
+        int stageW = Math.max(64, detailLeft() - stageLeft - 8);
+        int gap = 3;
+        int btnW = Math.min(72, Math.max(18, (stageW - 12 - gap * 2) / 3));
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.spin"), b -> autoSpin = !autoSpin)
                 .bounds(stageLeft + 6, height - 28, btnW, 16).build());
+        poseButton = addRenderableWidget(Button.builder(poseLabel(), b -> {
+            marchingPose = !marchingPose;
+            b.setMessage(poseLabel());
+        }).bounds(stageLeft + 6 + btnW + gap, height - 28, btnW, 16).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.reset_view"), b -> {
             modelYaw = 212.0F;
             modelPitch = -14.0F;
             modelZoom = 1.0F;
-        }).bounds(stageLeft + 10 + btnW, height - 28, btnW, 16).build());
+        }).bounds(stageLeft + 6 + (btnW + gap) * 2, height - 28, btnW, 16).build());
 
         rebuildList();
     }
@@ -174,6 +183,12 @@ public final class FieldBestiaryScreen extends Screen {
         previewCache.clear();
         cacheLevel = null;
         super.removed();
+    }
+
+    private Component poseLabel() {
+        return Component.translatable(marchingPose
+                ? "screen.blacklight.bestiary.pose_march"
+                : "screen.blacklight.bestiary.pose_idle");
     }
 
     private void rebuildList() {
@@ -219,9 +234,13 @@ public final class FieldBestiaryScreen extends Screen {
         long nowNanos = System.nanoTime();
         double dt = lastRenderNanos == 0L ? 0.016 : Math.min(0.1, (nowNanos - lastRenderNanos) * 1e-9);
         lastRenderNanos = nowNanos;
+        if (minecraft != null && !minecraft.isWindowActive()) {
+            draggingModel = false;
+        }
         if (autoSpin && !draggingModel) {
             modelYaw = Mth.wrapDegrees(modelYaw + (float) (32.0 * dt));
         }
+        poseAccum += dt;
 
         // Deep tactical dossier backdrop
         g.fill(0, 0, width, height, 0xEC090E13);
@@ -283,7 +302,7 @@ public final class FieldBestiaryScreen extends Screen {
             g.drawString(font, badgeStr, s0 + 8, top + 6, activeFaction.accentColor, false);
             g.drawString(font, zoomStr, s1 - zoomW - 8, top + 6, 0xFF9FB5C0, false);
 
-            render3dSpecimen(g, entry, s0 + 4, top + 18, s1 - 4, bot - 34, stageMidX, stageFloorY - 4);
+            render3dSpecimen(g, entry, s0 + 4, top + 18, s1 - 4, bot - 46, stageMidX, stageFloorY - 4);
             String dragHint = fitText(Component.translatable("screen.blacklight.bestiary.drag_hint").getString(), stageW - 12);
             g.drawCenteredString(font, dragHint, stageMidX, bot - 42, 0xFF8EA4B0);
 
@@ -313,6 +332,22 @@ public final class FieldBestiaryScreen extends Screen {
         try {
             Entity entity = previewEntity(entry);
             if (entity == null || dispatcher.getRenderer(entity) == null) return;
+            if (entity instanceof net.minecraft.world.entity.LivingEntity living) {
+                if (marchingPose) {
+                    int curTick = (int) (poseAccum * 20.0);
+                    living.tickCount = curTick;
+                    int steps = Math.min(3, Math.max(0, curTick - lastPoseTick));
+                    for (int s = 0; s < steps; s++) {
+                        living.walkAnimation.update(0.82F, 0.35F);
+                    }
+                    lastPoseTick = curTick;
+                } else {
+                    living.walkAnimation.setSpeed(0.0F);
+                    lastPoseTick = (int) (poseAccum * 20.0);
+                }
+            } else if (marchingPose) {
+                entity.tickCount = (int) (poseAccum * 20.0);
+            }
             float scale = entry.previewScale() * modelZoom * Math.min(1.15F, Math.max(0.60F, (x1 - x0) / 170.0F));
             pose.pushPose();
             pushed = true;
@@ -326,6 +361,7 @@ public final class FieldBestiaryScreen extends Screen {
             pose.mulPose(flipZ);
 
             Lighting.setupForEntityInInventory();
+            dispatcher.overrideCameraOrientation(new Quaternionf(flipZ).conjugate());
             dispatcher.setRenderShadow(false);
             shadowDisabled = true;
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
@@ -408,8 +444,15 @@ public final class FieldBestiaryScreen extends Screen {
                 + "  ·  " + Component.translatable("screen.blacklight.bestiary.kills", kills).getString();
         g.drawString(font, fitText(sub, w), x0 + pad, y0 + 19, e.faction().accentColor, false);
 
+        // Always-visible tactical counter highlight pill right below header (no scroll needed!)
+        String counterSummary = Component.translatable(e.counterKey()).getString();
+        String counterTag = Component.translatable("screen.blacklight.bestiary.counter_pill", counterSummary).getString();
+        g.fill(x0 + 4, y0 + 36, x1 - 4, y0 + 49, 0xCC112622);
+        g.fill(x0 + 4, y0 + 36, x0 + 6, y0 + 49, 0xFF5CE8B0);
+        g.drawString(font, fitText(counterTag, Math.max(24, w - 2)), x0 + 10, y0 + 39, 0xFFAEF8DC, false);
+
         // Scrollable dossier body (stat bars + armament + counter + lore — never clipped off at GUI scale 3!)
-        int bodyTop = y0 + 38;
+        int bodyTop = y0 + 53;
         int bodyBot = y1 - 6;
         int viewH = Math.max(20, bodyBot - bodyTop);
         int maxScroll = Math.max(0, lastDossierContentH - viewH);
@@ -533,7 +576,7 @@ public final class FieldBestiaryScreen extends Screen {
             return true;
         }
         if (x >= detailLeft() && x <= width - 12) {
-            int viewH = Math.max(20, (contentBottom() - 6) - (contentTop() + 38));
+            int viewH = Math.max(20, (contentBottom() - 6) - (contentTop() + 53));
             dossierScroll = Mth.clamp(dossierScroll - (int) Math.round(vert * 22.0), 0, Math.max(0, lastDossierContentH - viewH));
             return true;
         }

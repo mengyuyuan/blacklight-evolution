@@ -67,6 +67,11 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
     @Override protected void init() {
         rows.clear();
         presetButtons.clear();
+        if (!BattlefieldVisualConfig.isLoaded()) {
+            addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+                    .bounds(width / 2 - 50, height / 2 + 12, 100, 20).build());
+            return;
+        }
         int panelW = Math.min(440, width - 24);
         int left = (width - panelW) / 2;
 

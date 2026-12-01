@@ -47,6 +47,7 @@ public final class DroneReconServer {
 
     private static final Map<UUID, PodSession> ACTIVE_POD = new HashMap<>();
     private static final Map<UUID, Long> LAUNCH_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> LAST_LAUNCH_TICK = new HashMap<>();
     private static final Map<UUID, Long> LAST_LASER_TICK = new HashMap<>();
 
     private DroneReconServer() {}
@@ -68,10 +69,17 @@ public final class DroneReconServer {
     }
 
     private static void launchPod(ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        long nowTick = level.getGameTime();
+        Long lastLaunch = LAST_LAUNCH_TICK.get(player.getUUID());
+        if (lastLaunch != null && nowTick >= lastLaunch && nowTick - lastLaunch < 10L) {
+            PacketDistributor.sendToPlayer(player, new DroneStatePayload(false, -1, 0, false));
+            return;
+        }
+        LAST_LAUNCH_TICK.put(player.getUUID(), nowTick);
         if (ACTIVE_POD.containsKey(player.getUUID())) {
             releasePodEntity(player, ACTIVE_POD.remove(player.getUUID()));
         }
-        ServerLevel level = player.serverLevel();
         Entity existing = findNearbyFriendlyDrone(player, level);
         boolean tempSummon = false;
         Entity drone = existing;
@@ -82,11 +90,13 @@ public final class DroneReconServer {
             if (!creativeOp && now < readyAt) {
                 int rem = Math.max(1, (int) Math.ceil((readyAt - now) / 20.0));
                 player.displayClientMessage(Component.translatable("message.blacklight.rts.support_cooldown", rem), true);
+                PacketDistributor.sendToPlayer(player, new DroneStatePayload(false, -1, 0, false));
                 return;
             }
             drone = spawnTemporaryPodDrone(player, level);
             if (drone == null) {
                 player.displayClientMessage(Component.translatable("message.blacklight.rts.drone_unavailable"), true);
+                PacketDistributor.sendToPlayer(player, new DroneStatePayload(false, -1, 0, false));
                 return;
             }
             tempSummon = true;
@@ -106,7 +116,7 @@ public final class DroneReconServer {
             return attackUavs.getFirst();
         }
         var reconUavs = level.getEntitiesOfClass(MilitaryUav.class, player.getBoundingBox().inflate(MAX_LASER_RANGE),
-                u -> u.isAlive() && !u.isRemoved());
+                u -> u.isAlive() && !u.isRemoved() && !u.getPersistentData().hasUUID(POD_OWNER_TAG));
         if (!reconUavs.isEmpty()) {
             reconUavs.sort(Comparator.comparingDouble(player::distanceToSqr));
             return reconUavs.getFirst();
@@ -115,14 +125,27 @@ public final class DroneReconServer {
     }
 
     private static Entity spawnTemporaryPodDrone(ServerPlayer player, ServerLevel level) {
-        Vec3 pos = player.position().add(0.0, 34.0, 0.0);
-        BlockPos bp = BlockPos.containing(pos);
-        if (level.isOutsideBuildHeight(bp) || !level.getWorldBorder().isWithinBounds(bp) || !level.hasChunkAt(bp)) return null;
-        // Spawn unarmed RQ-7 optical recon pod so Drone Pod does not bypass MilitaryRtsServer's armed UAV missile cooldown!
         MilitaryUav created = EncounterEntities.UAV.get().create(level);
         if (created == null) return null;
-        created.setPos(pos);
+        double[] candidateYs = {
+                player.getY() + 34.0,
+                MilitaryRtsServer.resolveGroundY(level, player.blockPosition()) + 28.0
+        };
+        Vec3 chosenPos = null;
+        for (double cy : candidateYs) {
+            Vec3 pos = new Vec3(player.getX(), cy, player.getZ());
+            BlockPos bp = BlockPos.containing(pos);
+            if (level.isOutsideBuildHeight(bp) || !level.getWorldBorder().isWithinBounds(bp) || !level.hasChunkAt(bp)) continue;
+            created.setPos(pos);
+            if (level.noCollision(created)) {
+                chosenPos = pos;
+                break;
+            }
+        }
+        if (chosenPos == null) return null;
+        created.setPos(chosenPos);
         created.getPersistentData().putUUID(POD_OWNER_TAG, player.getUUID());
+        created.getPersistentData().putBoolean("BlacklightAssimilationSettled", true);
         if (!level.addFreshEntity(created)) return null;
         return created;
     }
@@ -150,12 +173,16 @@ public final class DroneReconServer {
             case DroneReconPayload.STRIKE_A10 -> "a10";
             case DroneReconPayload.STRIKE_F35 -> "f35";
             case DroneReconPayload.STRIKE_NAVAL -> "naval";
+            case DroneReconPayload.STRIKE_AIRDROP -> "airdrop";
+            case DroneReconPayload.STRIKE_THERMOBARIC -> "moab";
             default -> "artillery";
         };
         int survivalCd = switch (payload.strikeMode()) {
             case DroneReconPayload.STRIKE_A10 -> 180;
             case DroneReconPayload.STRIKE_F35 -> 220;
             case DroneReconPayload.STRIKE_NAVAL -> 200;
+            case DroneReconPayload.STRIKE_AIRDROP -> 240;
+            case DroneReconPayload.STRIKE_THERMOBARIC -> 600;
             default -> 140;
         };
         int rem = MilitaryRtsServer.remainingSupportCooldownSec(player, cdKey, now);
@@ -175,7 +202,7 @@ public final class DroneReconServer {
         if (impact == null && payload.targetPos() != null && !payload.targetPos().equals(BlockPos.ZERO)) {
             BlockPos bp = payload.targetPos();
             if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return;
-            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bp.getX(), bp.getZ());
+            int y = MilitaryRtsServer.resolveGroundY(level, bp);
             impact = new Vec3(bp.getX() + 0.5, y + 0.1, bp.getZ() + 0.5);
         }
         if (impact == null) return;
@@ -188,6 +215,8 @@ public final class DroneReconServer {
             case DroneReconPayload.STRIKE_A10 -> ArtilleryFireSupport.scheduleA10Strafe(level, impact, player.getLookAngle(), watch, player) > 0;
             case DroneReconPayload.STRIKE_F35 -> ArtilleryFireSupport.scheduleF35Jdam(level, impact, watch, player);
             case DroneReconPayload.STRIKE_NAVAL -> ArtilleryFireSupport.scheduleNavalSalvo(level, impact, watch, player) > 0;
+            case DroneReconPayload.STRIKE_AIRDROP -> ArtilleryFireSupport.scheduleTacticalAirdrop(level, impact, watch, player);
+            case DroneReconPayload.STRIKE_THERMOBARIC -> ArtilleryFireSupport.scheduleThermobaricMoab(level, impact, watch, player);
             default -> ArtilleryFireSupport.scheduleArtilleryBarrage(level, impact, watch, player, 3) > 0;
         };
         if (!ok) return;
@@ -208,6 +237,12 @@ public final class DroneReconServer {
         }
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, impact.x, impact.y + 0.6, impact.z, 12, 0.7, 0.4, 0.7, 0.03);
         level.playSound(null, BlockPos.containing(impact), SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.PLAYERS, 1.2F, 1.65F);
+        int ammo = drone instanceof MilitaryAttackUav ucav ? ucav.ammo() : 0;
+        boolean armed = drone instanceof MilitaryAttackUav;
+        if (player.connection != null) {
+            PacketDistributor.sendToPlayer(player, new DroneStatePayload(true, drone.getId(), ammo, armed,
+                    DroneReconPayload.strikeEtaTicks(payload.strikeMode()), payload.strikeMode()));
+        }
         player.displayClientMessage(Component.translatable("message.blacklight.rts.laser_fired"), true);
     }
 
@@ -230,7 +265,9 @@ public final class DroneReconServer {
         if (player == null) return;
         PodSession removed = ACTIVE_POD.remove(player.getUUID());
         if (removed != null) releasePodEntity(player, removed);
-        PacketDistributor.sendToPlayer(player, new DroneStatePayload(false, -1, 0, false));
+        if (player.connection != null) {
+            PacketDistributor.sendToPlayer(player, new DroneStatePayload(false, -1, 0, false));
+        }
     }
 
     @SubscribeEvent
@@ -241,7 +278,18 @@ public final class DroneReconServer {
         }
         ACTIVE_POD.clear();
         LAUNCH_COOLDOWNS.clear();
+        LAST_LAUNCH_TICK.clear();
         LAST_LASER_TICK.clear();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerDeath(net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p && ACTIVE_POD.containsKey(p.getUUID())) stop(p);
+    }
+
+    @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (event.getEntity() instanceof ServerPlayer p && ACTIVE_POD.containsKey(p.getUUID())) stop(p);
     }
 
     @SubscribeEvent
@@ -251,8 +299,33 @@ public final class DroneReconServer {
             if (removed != null) releasePodEntity(p, removed);
             long now = p.serverLevel().getGameTime();
             LAUNCH_COOLDOWNS.entrySet().removeIf(entry -> entry.getValue() <= now);
+            LAST_LAUNCH_TICK.remove(p.getUUID());
             LAST_LASER_TICK.remove(p.getUUID());
         }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (player.tickCount % 10 != 0) return;
+        PodSession session = ACTIVE_POD.get(player.getUUID());
+        if (session == null) return;
+        ServerLevel level = player.serverLevel();
+        if (!player.isAlive() || player.isSpectator() || player.isPassenger()
+                || !MilitaryRtsServer.canCommandMilitaryRts(player)
+                || !level.dimension().equals(session.dimension())) {
+            stop(player);
+            return;
+        }
+        Entity drone = level.getEntity(session.droneId());
+        if (drone == null || !drone.isAlive() || drone.isRemoved()
+                || drone.distanceToSqr(player) > MAX_LASER_RANGE * MAX_LASER_RANGE) {
+            stop(player);
+            return;
+        }
+        int ammo = drone instanceof MilitaryAttackUav ucav ? ucav.ammo() : 0;
+        boolean armed = drone instanceof MilitaryAttackUav;
+        PacketDistributor.sendToPlayer(player, new DroneStatePayload(true, drone.getId(), ammo, armed));
     }
 
     @SubscribeEvent

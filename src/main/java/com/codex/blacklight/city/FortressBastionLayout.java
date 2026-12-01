@@ -32,8 +32,35 @@ public final class FortressBastionLayout {
 
     private FortressBastionLayout() {}
 
+    public static final int KILL_ZONE_NORTH = 1456;
+    public static final int KILL_ZONE_WEST = WEST - 24;
+    public static final int KILL_ZONE_EAST = EAST + 24;
+
     public static boolean bounds(int x, int z) {
         return x >= WEST && x < EAST && z >= NORTH && z < SOUTH;
+    }
+
+    /** True if (x, z) falls in the war-scarred coastal kill-zone immediately north of the Fortress curtain wall. */
+    public static boolean inNorthKillZone(int x, int z) {
+        return x >= KILL_ZONE_WEST && x < KILL_ZONE_EAST && z >= KILL_ZONE_NORTH && z < NORTH;
+    }
+
+    /** Replaces pristine lawn/dirt in the northern siege approach with craters, mud, gravel & charred ash (never overwrites roads/buildings). */
+    public static BlockState killZoneGround(int x, int y, int z, BlockState base) {
+        if (y != GROUND || !inNorthKillZone(x, z) || base == null) return base;
+        if (!base.is(Blocks.GRASS_BLOCK) && !base.is(Blocks.DIRT) && !base.is(Blocks.MOSS_BLOCK)
+                && !base.is(Blocks.SAND) && !base.is(Blocks.COARSE_DIRT)) {
+            return base;
+        }
+        int distNorth = NORTH - z; // 1..88
+        int hash = (x * 734287 ^ z * 912931) & 31;
+        // Organic fade near northern edge (z=1456..1476) so warzone blends seamlessly into Futian streets
+        if (distNorth > 68 && (hash & 3) == 0) return base;
+        if (hash <= 3) return Blocks.BLACKSTONE.defaultBlockState();
+        if (hash <= 7) return Blocks.BASALT.defaultBlockState();
+        if (hash <= 14) return Blocks.GRAVEL.defaultBlockState();
+        if (hash <= 22) return Blocks.PODZOL.defaultBlockState();
+        return Blocks.COARSE_DIRT.defaultBlockState();
     }
 
     public static int top(int x, int z) {

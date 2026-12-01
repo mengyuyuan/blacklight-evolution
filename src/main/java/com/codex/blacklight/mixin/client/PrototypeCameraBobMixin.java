@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PrototypeCameraBobMixin {
     @Inject(method="bobView",at=@At("HEAD"),cancellable=true)
     private void blacklight$sourceCameraBob(PoseStack pose,float partial,CallbackInfo ci) {
-        if(PrototypeChaseCamera.ownsView())ci.cancel();
+        if(PrototypeChaseCamera.ownsView()
+                ||com.codex.blacklight.client.TacticalCameraController.active()
+                ||com.codex.blacklight.client.ClientSwarmCommands.tactical())ci.cancel();
     }
 }

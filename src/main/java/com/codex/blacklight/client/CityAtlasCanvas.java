@@ -280,7 +280,10 @@ final class CityAtlasCanvas {
         cx=Math.clamp(cx,minX+halfX,mapW-halfX);cz=Math.clamp(cz,minZ+halfZ,mapH-halfZ);
         left=(int)Math.round(vx+vw*.5-(cx-west)*scale);top=(int)Math.round(vy+vh*.5-(cz-north)*scale);
         g.fill(x,y,x+w,y+h,0xff1a292c);
+        var assignment=board.chapter();
+        boolean mission=assignment.goal()!=null&&assignment.step().startsWith("crisis_");
         g.enableScissor(vx,vy,vx+vw,vy+vh);
+        try {
         if(!atlas.futian()||depth>1)hoveredDistrictId=0;
         if(atlas.futian()){g.blit(MAP,px(0),pz(0),px(FutianMap.WIDTH)-px(0),pz(FutianMap.DEPTH)-pz(0),0,0,FutianMap.WIDTH,FutianMap.DEPTH,FutianMap.WIDTH,FutianMap.DEPTH);
             g.fill(px(0),pz(FutianMap.DEPTH),px(maxX),pz(maxZ),0xff2b3c3b);
@@ -459,8 +462,6 @@ final class CityAtlasCanvas {
             if(civil&&depth==2&&pin.sign==PlaceSign.INTAKE){String s=pin.sign.label();g.fill(pin.x-2,pin.y+8,pin.x+f.width(s)+4,pin.y+19,0xef213034);g.drawString(f,s,pin.x+1,pin.y+10,JADE,false);}
         }
         int mx=px(pl.getBlockX()),my=pz(pl.getBlockZ());g.fill(mx-1,my-1,mx+2,my+2,0xfffbf9ee);
-        var assignment=board.chapter();
-        boolean mission=assignment.goal()!=null&&assignment.step().startsWith("crisis_");
         if(mission){
             int ax=px(assignment.goal().getX()),ay=pz(assignment.goal().getZ());
             g.renderOutline(ax-5,ay-5,11,11,AMBER);g.fill(ax-1,ay-1,ax+2,ay+2,AMBER);
@@ -468,7 +469,9 @@ final class CityAtlasCanvas {
         if(atlas.futian()){
             drawLayerOverlay(g,f,board,placed,floatingExclusion);
         }
-        g.disableScissor();
+        } finally {
+            g.disableScissor();
+        }
         int tabsLeft = atlas.futian() ? drawLayerTabs(g, f, x, y, w) : (x + w - 4);
         if (!atlas.futian()) {
             for (int i = 0; i < 4; i++) layerTabRects[i][2] = 0;
@@ -577,12 +580,18 @@ final class CityAtlasCanvas {
                     txt(airOrd == 2 ? "hub_infected" : airOrd == 1 ? "hub_contested" : "hub_military").getString(),
                     txt(stadOrd == 2 ? "hub_infected" : stadOrd == 1 ? "hub_contested" : "hub_military").getString(),
                     txt(fortOrd == 2 ? "hub_infected" : fortOrd == 1 ? "hub_contested" : "hub_military").getString()).getString();
-            int cw = Math.min(vw - 8, f.width(hubChip) + 10);
-            int chipY = vy + vh - 15;
-            g.fill(vx + 4, chipY, vx + 4 + cw, chipY + 11, 0xd8122024);
-            g.fill(vx + 4, chipY, vx + 6, chipY + 11, 0xff95e096);
-            clipped(g, f, hubChip, vx + 9, chipY + 2, cw - 7, 0xffdaf7dc);
+            int[] chip = hubSummaryChipBounds(vx, vy, vw, f.width(hubChip));
+            int cw = chip[2] - chip[0];
+            g.fill(chip[0], chip[1], chip[2], chip[3], 0xd8122024);
+            g.fill(chip[0], chip[1], chip[0] + 2, chip[3], 0xff95e096);
+            clipped(g, f, hubChip, chip[0] + 5, chip[1] + 2, cw - 7, 0xffdaf7dc);
         }
+    }
+
+    /** Pure headless-testable placement for the HUBS summary chip (top-left below map border, strictly clear of bottom-left district card and hub badges). */
+    public static int[] hubSummaryChipBounds(int vx, int vy, int vw, int textWidth) {
+        int cw = Math.min(Math.max(16, vw - 8), Math.max(0, textWidth) + 10);
+        return new int[]{vx + 4, vy + 3, vx + 4 + cw, vy + 14};
     }
 
     private static int rectOverlapArea(int ax1, int ay1, int ax2, int ay2, int bx1, int by1, int bx2, int by2) {
@@ -695,7 +704,7 @@ final class CityAtlasCanvas {
     private List<BlockPos> alerts(CityFrontView view){
         var spots=new LinkedHashMap<Long,BlockPos>();long time=view.theater().atlas().clock();
         for(var t:view.theater().traces())if(t.source()==TheaterView.Source.FIELD&&time-t.time()<=1200&&switch(t.phase()){case FULL,NO_FOOD,NO_CAMP,ROAD->true;default->false;}){
-            var p=t.home();spots.put(net.minecraft.world.level.ChunkPos.asLong(p.getX()>>8,p.getZ()>>8),p);
+            var p=t.home();if(p!=null)spots.put(net.minecraft.world.level.ChunkPos.asLong(p.getX()>>8,p.getZ()>>8),p);
         }
         for(var c:priorities(view.theater().atlas()))spots.putIfAbsent(net.minecraft.world.level.ChunkPos.asLong(c.x(),c.z()),new BlockPos(c.x()*256+128,64,c.z()*256+128));
         return List.copyOf(spots.values());

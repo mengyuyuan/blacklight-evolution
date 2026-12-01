@@ -17,6 +17,20 @@ public record DroneReconPayload(String action, int strikeMode, int targetEntityI
     public static final int STRIKE_A10 = 1;
     public static final int STRIKE_F35 = 2;
     public static final int STRIKE_NAVAL = 3;
+    public static final int STRIKE_AIRDROP = 4;
+    public static final int STRIKE_THERMOBARIC = 5;
+
+    /** Shared server+client ETA in ticks for Drone optical pod ordnance countdown HUD. */
+    public static int strikeEtaTicks(int strikeMode) {
+        return switch (strikeMode) {
+            case STRIKE_A10 -> 24;
+            case STRIKE_F35 -> 20;
+            case STRIKE_NAVAL -> 44;
+            case STRIKE_AIRDROP -> 70;
+            case STRIKE_THERMOBARIC -> 50;
+            default -> 36;
+        };
+    }
 
     public static final Type<DroneReconPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath("blacklight", "drone_recon"));

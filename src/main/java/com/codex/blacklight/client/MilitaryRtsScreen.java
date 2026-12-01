@@ -220,14 +220,17 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         int sW = compact ? 74 : 86;
         int sX = width - sW - 5;
         int sY = 66;
-        int sH = height < 270 ? 15 : 17;
-        int sGap = height < 270 ? 17 : 20;
+        int sH = height < 320 ? 14 : 15;
+        int sGap = height < 320 ? 15 : 17;
         String[][] supports = {
                 {"support_artillery", "hud.blacklight.rts.strike_artillery"},
                 {"support_a10", "hud.blacklight.rts.strike_a10"},
                 {"support_f35", "hud.blacklight.rts.strike_f35"},
                 {"support_uav", "screen.blacklight.military_rts.support_uav"},
-                {"support_naval", "hud.blacklight.rts.strike_naval"}
+                {"support_naval", "hud.blacklight.rts.strike_naval"},
+                {"support_airdrop", "hud.blacklight.rts.strike_airdrop"},
+                {"support_moab", "hud.blacklight.rts.strike_moab"},
+                {"support_convoy", "screen.blacklight.military_rts.support_convoy"}
         };
         for (int i = 0; i < supports.length; i++) {
             String action = supports[i][0];
@@ -355,6 +358,8 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         }
         if (!minecraft.isWindowActive()) {
             heldKeys.clear();
+            leftDragging = rightDragging = middlePanning = false;
+            rDragStart = null;
         }
         prevPan = pan;
         prevOrbitYaw = orbitYaw;
@@ -373,7 +378,8 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
 
         // Mouse Screen-Edge Scrolling when cursor touches viewport edge (and not dragging)
         if (edgeScrollEnabled && right == 0F && fwd == 0F && !leftDragging && !rightDragging && !middlePanning
-                && minecraft.isWindowActive() && minecraft.getWindow().getScreenWidth() > 0) {
+                && minecraft.isWindowActive()
+                && minecraft.getWindow().getScreenWidth() > 0 && minecraft.getWindow().getScreenHeight() > 0) {
             double scaledX = minecraft.mouseHandler.xpos() * width / minecraft.getWindow().getScreenWidth();
             double scaledY = minecraft.mouseHandler.ypos() * height / minecraft.getWindow().getScreenHeight();
             float[] edge = edgePanAxis(scaledX, scaledY, width, height);
@@ -470,11 +476,9 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         if (minecraft == null || minecraft.level == null) return;
         long nowTick = minecraft.level.getGameTime();
 
-        // Top tactical header bar & live Battle Scoreboard
+        // Top tactical header bar (scoreboard renders AFTER world markers so markers never paint over it!)
         g.fill(0, 0, width, 28, 0xB80A1216);
         g.hLine(0, width - 1, 28, 0xAA3A6068);
-        BattleScoreboardHud.render(g, font, width, 32,
-                Component.translatable("hud.blacklight.rts.mode_military").getString());
 
         // Dashed march/focus lines from selected units to recent destination/target
         if (lastView != null && lastProj != null && eye != null && nowTick <= lastOrderDisplayUntil && !selected.isEmpty()) {
@@ -557,7 +561,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         // RMB-drag Combined-Arms Defense Line Preview (Armor Front / Infantry Mid / SPG+AA Rear!)
         if (rightDragging && rDragStart != null && inverse != null && lastView != null && lastProj != null && eye != null
                 && Math.hypot(mouseX - rDragX, mouseY - rDragY) >= 8) {
-            var endGround = rayAim(mouseX, mouseY).ground();
+            var endGround = resolveAimGround(rayAim(mouseX, mouseY));
             if (endGround != null && !rDragStart.equals(endGround)) {
                 renderCombinedArmsPreview(g, rDragStart, endGround);
             }
@@ -566,16 +570,20 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         // Armed Fortification Blueprint Footprint Preview or Strike / Attack-Move Reticle
         if (!armedMode.isEmpty() && inverse != null && lastView != null && lastProj != null && eye != null) {
             var aim = rayAim(mouseX, mouseY);
-            if (aim.ground() != null) {
+            BlockPos aimGround = resolveAimGround(aim);
+            if (aimGround != null) {
                 int bIdx = parseBuildIndex();
                 if (bIdx >= 0) {
-                    renderBlueprintFootprintPreview(g, aim.ground(), BlueprintKind.values()[bIdx]);
+                    renderBlueprintFootprintPreview(g, aimGround, BlueprintKind.values()[bIdx]);
                 } else {
                     var p = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
-                            aim.ground().getX() + 0.5, aim.ground().getY() + 0.4, aim.ground().getZ() + 0.5, width, height);
+                            aimGround.getX() + 0.5, aimGround.getY() + 0.4, aimGround.getZ() + 0.5, width, height);
                     if (p.onScreen()) {
                         int px = Math.round(p.x()), py = Math.round(p.y());
-                        int col = "attack_move".equals(armedMode) ? 0xFFFF5E66 : 0xFFFF9A56;
+                        int col = "attack_move".equals(armedMode) ? 0xFFFF5E66
+                                : "support_airdrop".equals(armedMode) ? 0xFF68F0A8
+                                : "support_moab".equals(armedMode) ? 0xFFFF5228
+                                : "support_convoy".equals(armedMode) ? 0xFFFFD860 : 0xFFFF9A56;
                         g.renderOutline(px - 14, py - 14, 28, 28, col);
                         g.hLine(px - 20, px + 20, py, col);
                         g.vLine(px, py - 20, py + 20, col);
@@ -583,6 +591,10 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                 }
             }
         }
+
+        // Render live Battle Scoreboard cleanly ABOVE world markers & box-select
+        BattleScoreboardHud.render(g, font, width, 32,
+                Component.translatable("hud.blacklight.rts.mode_military").getString());
 
         // Bottom-Left Clickable Tactical Minimap (M toggle)
         if (showMinimapNow()) {
@@ -709,6 +721,9 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             case "support_f35" -> Component.translatable("hud.blacklight.rts.strike_f35").getString();
             case "support_uav" -> Component.translatable("screen.blacklight.military_rts.support_uav").getString();
             case "support_naval" -> Component.translatable("hud.blacklight.rts.strike_naval").getString();
+            case "support_airdrop" -> Component.translatable("hud.blacklight.rts.strike_airdrop").getString();
+            case "support_moab" -> Component.translatable("hud.blacklight.rts.strike_moab").getString();
+            case "support_convoy" -> Component.translatable("screen.blacklight.military_rts.support_convoy").getString();
             default -> armedMode;
         };
     }
@@ -725,17 +740,36 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             }
         }
         var slots = MilitaryRtsServer.planCombinedArmsLine(start, end, armor, inf, sup);
+        int[][] prevByEchelon = new int[3][];
+        int legendX = -1, legendY = -1;
         for (var slot : slots) {
             var p = WorldHudProjection.project(lastView, lastProj, eye.x, eye.y, eye.z,
                     slot.pos().getX() + 0.5, slot.pos().getY() + 0.35, slot.pos().getZ() + 0.5, width, height);
             if (!p.onScreen()) continue;
             int x = Math.round(p.x()), y = Math.round(p.y());
+            int eIdx = slot.echelon().ordinal();
             int col = switch (slot.echelon()) {
                 case ARMOR_FRONT -> 0xFFFFD066;
-                case INFANTRY_MID -> 0xFF70F0C2;
-                case SUPPORT_REAR -> 0xFF88B8FF;
+                case INFANTRY_MID -> 0xFF5CE89A;
+                case SUPPORT_REAR -> 0xFF66D8FF;
             };
-            g.fill(x - 3, y - 3, x + 3, y + 3, col);
+            if (prevByEchelon[eIdx] != null) {
+                drawDashedLine(g, prevByEchelon[eIdx][0], prevByEchelon[eIdx][1], x, y, (col & 0x00FFFFFF) | 0x99000000);
+            }
+            prevByEchelon[eIdx] = new int[]{x, y};
+            int r = slot.echelon() == MilitaryRtsServer.Echelon.ARMOR_FRONT ? 4 : 3;
+            g.fill(x - r, y - r, x + r, y + r, col);
+            g.renderOutline(x - r - 1, y - r - 1, r * 2 + 2, r * 2 + 2, 0xEE0B1216);
+            if (legendX < 0) { legendX = x; legendY = y; }
+        }
+        if (legendX >= 0) {
+            String leg = Component.translatable("screen.blacklight.military_rts.echelon_legend").getString();
+            int lw = font.width(leg) + 10;
+            int lx = Mth.clamp(legendX - lw / 2, 6, Math.max(6, width - lw - 6));
+            int ly = Mth.clamp(legendY - 20, 32, Math.max(32, height - 80));
+            g.fill(lx, ly, lx + lw, ly + 12, 0xCC0A1216);
+            g.renderOutline(lx, ly, lw, 12, 0xAA68A8B8);
+            g.drawString(font, leg, lx + 5, ly + 2, 0xFFE6F4F8, false);
         }
     }
 
@@ -767,6 +801,17 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         int cx = (px[0] + px[2]) / 2, cy = (py[0] + py[2]) / 2;
         g.drawCenteredString(font, Component.translatable("blueprint.blacklight." + kind.commandId).getString()
                 + " (" + kind.widthX + "×" + kind.depthZ + ")", cx, cy - 4, col);
+    }
+
+    /** Always resolves a valid ground BlockPos even when the ray lands directly on a Hive, Tank, or Soldier! */
+    private BlockPos resolveAimGround(ClientSwarmCommands.Aim aim) {
+        if (aim == null) return null;
+        if (aim.ground() != null) return aim.ground();
+        if (aim.entity() >= 0 && minecraft != null && minecraft.level != null) {
+            Entity target = minecraft.level.getEntity(aim.entity());
+            if (target != null) return target.blockPosition();
+        }
+        return null;
     }
 
     @Override
@@ -838,27 +883,28 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             if (!armedMode.isEmpty()) {
                 var aim = rayAim(x, y);
-                if (aim.ground() != null || ("attack_move".equals(armedMode) && aim.entity() >= 0)) {
+                BlockPos aimGround = resolveAimGround(aim);
+                if (aimGround != null || ("attack_move".equals(armedMode) && aim.entity() >= 0)) {
                     int bIdx = parseBuildIndex();
-                    if (bIdx >= 0 && aim.ground() != null) {
-                        MilitaryRtsOrderPayload.send("build_site", aim.ground(), aim.ground(), -1, bIdx, List.of());
-                        recordOrderVisual(aim.ground().getCenter(), 0xFF5CE89C, false, -1);
+                    if (bIdx >= 0 && aimGround != null) {
+                        MilitaryRtsOrderPayload.send("build_site", aimGround, aimGround, -1, bIdx, List.of());
+                        recordOrderVisual(aimGround.getCenter(), 0xFF5CE89C, false, -1);
                     } else if ("attack_move".equals(armedMode)) {
                         Entity target = (aim.entity() >= 0 && minecraft != null && minecraft.level != null)
                                 ? minecraft.level.getEntity(aim.entity()) : null;
                         if (target instanceof LivingEntity living && (BlacklightInfectionSystem.isInfected(living) || living instanceof BlacklightHive)) {
                             MilitaryRtsOrderPayload.send("attack", living.blockPosition(), living.blockPosition(), living.getId(), 0, new ArrayList<>(selected));
                             recordOrderVisual(living.position(), 0xFFFF6860, true, living.getId());
-                        } else {
-                            BlockPos dst = aim.ground() != null ? aim.ground() : (target != null ? target.blockPosition() : null);
-                            if (dst != null) {
-                                MilitaryRtsOrderPayload.send("attack_move", dst, dst, aim.entity(), 0, new ArrayList<>(selected));
-                                recordOrderVisual(dst.getCenter(), 0xFFFF6860, true, -1);
-                            }
+                        } else if (aimGround != null) {
+                            MilitaryRtsOrderPayload.send("attack_move", aimGround, aimGround, aim.entity(), 0, new ArrayList<>(selected));
+                            recordOrderVisual(aimGround.getCenter(), 0xFFFF6860, true, -1);
                         }
-                    } else if (aim.ground() != null) {
-                        MilitaryRtsOrderPayload.send(armedMode, aim.ground(), aim.ground(), aim.entity(), 0, List.of());
-                        recordOrderVisual(aim.ground().getCenter(), 0xFFFF9A56, true, aim.entity());
+                    } else if (aimGround != null) {
+                        MilitaryRtsOrderPayload.send(armedMode, aimGround, aimGround, aim.entity(), 0, List.of());
+                        int vCol = "support_airdrop".equals(armedMode) ? 0xFF68F0A8
+                                : "support_moab".equals(armedMode) ? 0xFFFF5228
+                                : "support_convoy".equals(armedMode) ? 0xFFFFD860 : 0xFFFF9A56;
+                        recordOrderVisual(aimGround.getCenter(), vCol, true, aim.entity());
                     }
                     if (!hasShiftDown()) armedMode = "";
                 }
@@ -883,11 +929,12 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                     return true;
                 }
             }
-            if (aim.ground() != null) {
+            BlockPos startGround = resolveAimGround(aim);
+            if (startGround != null) {
                 rightDragging = true;
                 rDragX = x;
                 rDragY = y;
-                rDragStart = aim.ground();
+                rDragStart = startGround;
                 return true;
             }
         }
@@ -970,9 +1017,9 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         if (rightDragging && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
             rightDragging = false;
             if (!selected.isEmpty() && rDragStart != null) {
-                var endAim = rayAim(x, y);
-                BlockPos endGround = (Math.hypot(x - rDragX, y - rDragY) >= 8.0 && endAim.ground() != null)
-                        ? endAim.ground() : rDragStart;
+                BlockPos endAimGround = resolveAimGround(rayAim(x, y));
+                BlockPos endGround = (Math.hypot(x - rDragX, y - rDragY) >= 8.0 && endAimGround != null)
+                        ? endAimGround : rDragStart;
                 MilitaryRtsOrderPayload.send("formation_line", rDragStart, endGround, -1, 0, new ArrayList<>(selected));
                 Vec3 mid = rDragStart.getCenter().lerp(endGround.getCenter(), 0.5);
                 recordOrderVisual(mid, 0xFF70F0C2, false, -1);

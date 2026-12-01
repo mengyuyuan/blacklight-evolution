@@ -69,7 +69,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
             active=available();
             if(origin instanceof AbstractContainerScreen<?> inventory){
                 int tabs=inventory instanceof CreativeModeInventoryScreen?30:0;
-                setX(Math.clamp(inventory.getGuiLeft()+inventory.getXSize()-getWidth(),3,origin.width-getWidth()-3));
+                setX(Math.clamp(inventory.getGuiLeft()+inventory.getXSize()-getWidth(),3,Math.max(3,origin.width-getWidth()-3)));
                 setY(Math.max(2,inventory.getGuiTop()-tabs-getHeight()-3));
             }else if(origin instanceof PauseScreen){
                 setX(origin.width-getWidth()-7);setY(7);
@@ -125,7 +125,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
              }
              private void drawTile(GuiGraphics g){
                 int base=switch(icon){case PROTOTYPE->0xec37141f;case HQ->0xe91f382e;default->0xe91d3540;};
-                active=icon!=CommandArt.HQ||com.codex.blacklight.city.CommandAccess.wearingOfficer(minecraft.player);
+                active=icon!=CommandArt.HQ||(minecraft!=null&&minecraft.player!=null&&com.codex.blacklight.city.CommandAccess.wearingOfficer(minecraft.player));
                 int ink=active?accent:0xffa09c91;
                 int opacity=isHoveredOrFocused()?0xf4:0xde;
                 g.fill(x+2,y+2,x+w-2,y+h-2,active?(base&0x00ffffff)|(opacity<<24):0xc31e1d20);
@@ -149,7 +149,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                 int room=Math.max(12,x+w-textX-(active?5:15)-badgeReserve);
                 g.fill(textX,textY-3,textX+Math.min(room,18),textY-1,accent);
                 CommandDesk.fitted(g,font,getMessage().getString(),textX,textY+2,room,0xfffff1df);
-                String lock=active?"":com.codex.blacklight.city.CommandAccess.lockReason(minecraft.player);
+                String lock=active||minecraft==null||minecraft.player==null?"":com.codex.blacklight.city.CommandAccess.lockReason(minecraft.player);
                 if(!lock.equals(reason)){reason=lock;setTooltip(active?shortcut:Tooltip.create(CommandDesk.txt(lock)));}
                 String desc=CommandDesk.txt(!active?lock:icon==CommandArt.ATLAS&&ClientSwarmCommands.cityDesk(minecraft)==SwarmReservePanel.Desk.MILITARY_CITY?"menu_staff_atlas":help).getString();
                 int yy=textY+20;
@@ -172,7 +172,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                 }else{g.renderOutline(x+w-14,y+9,8,6,ink);g.renderOutline(x+w-12,y+5,4,5,ink);}
             }
         };
-        tile.active=icon!=CommandArt.HQ||com.codex.blacklight.city.CommandAccess.wearingOfficer(minecraft.player);
+        tile.active=icon!=CommandArt.HQ||(minecraft!=null&&minecraft.player!=null&&com.codex.blacklight.city.CommandAccess.wearingOfficer(minecraft.player));
         place(tile,x,y,w,h);
         addRenderableWidget(tile);
     }
@@ -183,7 +183,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
             minecraft.setScreen(new InventoryScreen(minecraft.player));
         }else minecraft.setScreen(origin);
     }
-    @Override public boolean isPauseScreen(){return origin.isPauseScreen();}
+    @Override public boolean isPauseScreen(){return origin!=null&&origin.isPauseScreen();}
     @Override public void renderBackground(GuiGraphics g,int mx,int my,float partial){}
     @Override protected void drawBoard(GuiGraphics g){
         int pulse=minecraft.level==null?0:(int)(minecraft.level.getGameTime()%80);

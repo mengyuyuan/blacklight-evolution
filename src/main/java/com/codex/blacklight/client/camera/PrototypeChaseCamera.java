@@ -100,7 +100,9 @@ public final class PrototypeChaseCamera {
     }
     public static boolean ownsView() {
         var mc=Minecraft.getInstance();var p=mc.player;
-        return !HydraCinematicCamera.active()&&!CameraCompatibility.externalOwnsView()&&p!=null&&!com.codex.blacklight.power.BiomassSystem.active(p)&&mc.level!=null&&mc.getCameraEntity()==p&&PrototypeModeSystem.isActive(p)
+        return !HydraCinematicCamera.active()&&!CameraCompatibility.externalOwnsView()
+                &&!com.codex.blacklight.client.TacticalCameraController.active()&&!com.codex.blacklight.client.ClientSwarmCommands.tactical()
+                &&p!=null&&!com.codex.blacklight.power.BiomassSystem.active(p)&&mc.level!=null&&mc.getCameraEntity()==p&&PrototypeModeSystem.isActive(p)
                 &&p.isAlive()&&!p.isSpectator()&&!p.isSleeping()&&!p.isUsingItem()&&!com.codex.blacklight.client.VehicleControls.riding()
                 &&mc.options.getCameraType()==CameraType.THIRD_PERSON_BACK&&!mc.player.isScoping()
                 &&ChaseCameraProfile.get("Ground")!=null&&SourceCameraEvents.available();

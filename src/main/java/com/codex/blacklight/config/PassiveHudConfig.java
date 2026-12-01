@@ -8,6 +8,7 @@ public final class PassiveHudConfig {
     public static final ModConfigSpec.BooleanValue CINEMATIC_COMBAT,FULLSCREEN_MENU_CURSOR;
     public static final ModConfigSpec.DoubleValue CINEMATIC_STRENGTH;
     public static final ModConfigSpec.BooleanValue DISTANT_CROWD_MODELS;
+    public static final ModConfigSpec.BooleanValue SHOW_KEYBIND_HINTS;
     static {
         var b = new ModConfigSpec.Builder();
         SHOW_ZONE=b.comment("Show the server-owned infection zone label. Display only.").define("showInfectionZone",true);
@@ -17,6 +18,7 @@ public final class PassiveHudConfig {
         CINEMATIC_STRENGTH=b.comment("Strength of the local hit accents. Also scaled by vanilla Screen Effect and FOV Effect sliders.").defineInRange("cinematicStrength",1D,.25D,1.5D);
         FULLSCREEN_MENU_CURSOR=b.comment("Draw a software cursor in fullscreen menus, for drivers that hide the native pointer. Windowed mode and camera controls keep their native cursor behavior.").define("fullscreenMenuCursor",true);
         DISTANT_CROWD_MODELS=b.comment("Use low-detail bodies for distant ordinary infected and soldiers in battles of 128 or more.").define("distantCrowdModels",true);
+        SHOW_KEYBIND_HINTS=b.comment("Show GTA-style contextual keybind hints in the corner matching your current vehicle, firearm, prototype or command mode. Toggle anytime with F9.").define("showKeybindHints",true);
         BattlefieldVisualConfig.define(b);
         SPEC = b.build();
     }

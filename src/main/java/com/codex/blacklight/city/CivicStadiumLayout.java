@@ -40,8 +40,32 @@ public final class CivicStadiumLayout {
 
     private CivicStadiumLayout() {}
 
+    public static final int SOUTH_APRON_WEST = CX - 34;
+    public static final int SOUTH_APRON_EAST = CX + 34;
+    public static final int SOUTH_APRON_SOUTH = SOUTH + 20;
+
     public static boolean bounds(int x, int z) {
         return x >= WEST && x < EAST && z >= NORTH && z < SOUTH;
+    }
+
+    /** True if (x, z) lies on the South Gate tactical staging apron where Checkpoint, MG Bunker & Blackwatch Outpost deploy. */
+    public static boolean inSouthTacticalApron(int x, int z) {
+        return x >= SOUTH_APRON_WEST && x < SOUTH_APRON_EAST && z >= SOUTH && z < SOUTH_APRON_SOUTH;
+    }
+
+    /** Paves continuous weathered reinforced concrete under South Gate fortifications (never overwrites roads/buildings). */
+    public static BlockState southApronGround(int x, int y, int z, BlockState base) {
+        if (y != GROUND || !inSouthTacticalApron(x, z) || base == null) return base;
+        if (!base.is(Blocks.GRASS_BLOCK) && !base.is(Blocks.DIRT) && !base.is(Blocks.COARSE_DIRT)
+                && !base.is(Blocks.SAND) && !base.is(Blocks.GRAVEL) && !base.is(Blocks.PODZOL)
+                && !base.is(Blocks.MOSS_BLOCK)) {
+            return base;
+        }
+        int ax = Math.abs(x - CX);
+        if (ax == 7 && (z % 2 == 0)) return Blocks.YELLOW_CONCRETE.defaultBlockState();
+        if (ax <= 6) return Blocks.GRAY_CONCRETE.defaultBlockState();
+        boolean seam = (x % 8 == 0) || (z % 8 == 0);
+        return seam ? Blocks.POLISHED_ANDESITE.defaultBlockState() : Blocks.GRAY_CONCRETE.defaultBlockState();
     }
 
     public static int top(int x, int z) {

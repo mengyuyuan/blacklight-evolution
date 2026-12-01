@@ -6,6 +6,10 @@
     "blacklight:greene_spine_cannon",
     "blacklight:greene_ground_wrist",
     "blacklight:recon_uav",
+    "blacklight:strike_uav",
+    "blacklight:loiter_uav",
+    "blacklight:strike_plane",
+    "blacklight:patrol_fighter",
     "blacklight:biomass_husk"
   ]
 }

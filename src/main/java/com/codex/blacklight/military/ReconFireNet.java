@@ -85,13 +85,19 @@ public final class ReconFireNet {
     }
 
     public static Optional<ContactMark> highestPriorityNear(ServerLevel level, Vec3 origin, double radius, boolean blackwatch) {
-        if (level == null || origin == null) return Optional.empty();
+        var all = sortedMarksNear(level, origin, radius, blackwatch);
+        return all.isEmpty() ? Optional.empty() : Optional.of(all.getFirst());
+    }
+
+    /** Returns all active ReconFireNet marks within {@code radius} sorted by priority, freshness, and proximity (prevents single-mark shadowing). */
+    public static java.util.List<ContactMark> sortedMarksNear(ServerLevel level, Vec3 origin, double radius, boolean blackwatch) {
+        if (level == null || origin == null) return java.util.List.of();
         var map = LEVELS.get(level);
-        if (map == null || map.isEmpty()) return Optional.empty();
+        if (map == null || map.isEmpty()) return java.util.List.of();
         long now = level.getGameTime();
         double r2 = radius * radius;
-        ContactMark best = null;
-        double bestDistSq = Double.POSITIVE_INFINITY;
+        var results = new java.util.ArrayList<ContactMark>();
+        var dists = new HashMap<UUID, Double>();
         var it = map.entrySet().iterator();
         while (it.hasNext()) {
             var entry = it.next();
@@ -109,16 +115,13 @@ public final class ReconFireNet {
             double d2 = living.position().distanceToSqr(origin);
             if (d2 > r2) continue;
             var refreshed = new ContactMark(m.targetId(), living.blockPosition(), m.priority(), m.expiresAt(), m.factionMask(), m.reporterId());
-            if (best == null
-                    || refreshed.priority() > best.priority()
-                    || (refreshed.priority() == best.priority()
-                        && (refreshed.expiresAt() > best.expiresAt()
-                            || (refreshed.expiresAt() == best.expiresAt() && d2 < bestDistSq)))) {
-                best = refreshed;
-                bestDistSq = d2;
-            }
+            results.add(refreshed);
+            dists.put(m.targetId(), d2);
         }
-        return Optional.ofNullable(best);
+        results.sort(Comparator.comparingInt(ContactMark::priority).reversed()
+                .thenComparing(Comparator.comparingLong(ContactMark::expiresAt).reversed())
+                .thenComparingDouble(m -> dists.getOrDefault(m.targetId(), Double.POSITIVE_INFINITY)));
+        return results;
     }
 
     public static LivingEntity resolveHighestPriority(ServerLevel level, Vec3 origin, double radius, boolean blackwatch) {

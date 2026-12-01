@@ -136,23 +136,23 @@ public final class CrisisDistrict extends SavedData {
             p.sendSystemMessage(link("crisis.blacklight.story","story"));
             for(String name:PRESETS)p.sendSystemMessage(link("crisis.blacklight."+name,"sandbox "+name));
             return 1;});
-        root.then(Commands.literal("resume").executes(c->resume(c.getSource().getPlayerOrException())));
-        var adjust=Commands.literal("stage");
+        root.then(Commands.literal("resume").requires(s->s.hasPermission(2)).executes(c->resume(c.getSource().getPlayerOrException())));
+        var adjust=Commands.literal("stage").requires(s->s.hasPermission(2));
         for(int i=0;i<PRESETS.size();i++){int stage=i;adjust.then(Commands.literal(PRESETS.get(i)).executes(c->selectStage(c.getSource().getPlayerOrException(),stage)));}
         root.then(adjust);
         root.then(Commands.literal("board").executes(c->{var p=c.getSource().getPlayerOrException();if(!lab(p.level().dimension()))return 0;
             var w=get(p.serverLevel()).ward(p.blockPosition());sendBoard(p,w.stage,w.center,"stage");return 1;}));
         root.then(SandboxWatch.commands());
         root.then(SandboxMuster.commands());
-        root.then(Commands.literal("support").then(Commands.literal("patrol").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),true)))
+        root.then(Commands.literal("support").requires(s->s.hasPermission(2)).then(Commands.literal("patrol").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),true)))
                 .then(Commands.literal("strike").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),false)))
                 .then(Commands.literal("gunship").executes(c->TheaterCommand.requestGunship(c.getSource().getPlayerOrException()))));
-        root.then(Commands.literal("return_bill").then(Commands.argument("id",com.mojang.brigadier.arguments.LongArgumentType.longArg(1)).executes(c->{
+        root.then(Commands.literal("return_bill").requires(s->s.hasPermission(2)).then(Commands.argument("id",com.mojang.brigadier.arguments.LongArgumentType.longArg(1)).executes(c->{
             var p=c.getSource().getPlayerOrException();if(p.level().dimension()!=SANDBOX)return 0;var d=get(p.serverLevel());
             boolean changed=d.freight.returnBill(com.mojang.brigadier.arguments.LongArgumentType.getLong(c,"id"),sector(p.blockPosition()));
             if(changed)d.setDirty();return changed?1:0;})));
-        root.then(Commands.literal("story").executes(c->enter(c.getSource().getPlayerOrException(),true,0)));
-        var sandbox=Commands.literal("sandbox");
+        root.then(Commands.literal("story").requires(s->s.hasPermission(2)).executes(c->enter(c.getSource().getPlayerOrException(),true,0)));
+        var sandbox=Commands.literal("sandbox").requires(s->s.hasPermission(2));
         for(int i=0;i<PRESETS.size();i++){int stage=i;sandbox.then(Commands.literal(PRESETS.get(i)).executes(c->enter(c.getSource().getPlayerOrException(),false,stage)));}
         root.then(sandbox);
         root.then(Commands.literal("status").executes(c->{var p=c.getSource().getPlayerOrException();if(!lab(p.level().dimension()))return 0;
@@ -190,7 +190,7 @@ public final class CrisisDistrict extends SavedData {
                         audit==null||audit.conservationOk()?"OK":"MISMATCH"));
             }
             return 1;}));
-        root.then(Commands.literal("leave").executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
+        root.then(Commands.literal("leave").requires(s->s.hasPermission(2)).executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
         return root;
     }
     static int enter(ServerPlayer p,boolean story,int stage){

@@ -199,8 +199,9 @@ public final class MilitaryVehicle extends Entity {
                     &&Math.abs(desiredPitch-gunPitch)<3.0F;
         }
         lastAiAimTick=now;
-        float nextYaw=turretYaw+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw),-6F,6F);
-        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(desiredPitch-gunPitch,-4F,4F);
+        // Fast hydraulic slew scaled for 16-tick Howitzer engagement cadence (completes 180deg traverse in ~4s instead of 24s!)
+        float nextYaw=turretYaw+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw),-18F,18F);
+        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(desiredPitch-gunPitch,-12F,12F);
         nextPitch=net.minecraft.util.Mth.clamp(nextPitch,minGunPitch(),15F);
         if(VehicleKinematics.clearArticulation(this,turretYaw,nextYaw,gunPitch,nextPitch)!=VehicleKinematics.StopReason.NONE)return false;
         turretYaw=net.minecraft.util.Mth.wrapDegrees(nextYaw);
@@ -358,6 +359,8 @@ public final class MilitaryVehicle extends Entity {
         if(supply!=InteractionResult.PASS)return supply;
         if(player instanceof ServerPlayer server && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
         if (player.getVehicle() == this) return player instanceof ServerPlayer server && requestNextSeat(server) ? InteractionResult.CONSUME : InteractionResult.PASS;
+        if (!player.isCreative() && (getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
+                || getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE))) return InteractionResult.FAIL;
         return player.startRiding(this) ? InteractionResult.CONSUME : InteractionResult.PASS;
     }
     /** Trusted server movement primitive used by actual AI and terrain QA; never accepts a client position. */
@@ -408,12 +411,18 @@ public final class MilitaryVehicle extends Entity {
             if ((tickCount + getId()) % scanCadence == 0) {
                 VehicleThreatBridge.find(this).ifPresent(t->VehicleThreatBridge.engage(this,t));
             }
-            if (tickCount % 200 == 0 && inventory.snapshot().initialLoadoutIssued()) {
-                // Keep deployed AI-crewed combat vehicles supplied during prolonged sieges & RTS battles
-                for (var entry : definition.ammunitionCapacities().entrySet()) {
-                    if (inventory.ammunition(entry.getKey()) <= 2) {
-                        inventory.addAmmunition(entry.getKey(), Math.max(4, entry.getValue() / 2));
+            if (tickCount % 200 == 0 && inventory.snapshot().initialLoadoutIssued()
+                    && !getPersistentData().getBoolean("BlacklightPlayerFired")) {
+                int usedResupplies = getPersistentData().getInt("BlacklightAiResupplyUsed");
+                if (usedResupplies < 4) {
+                    boolean refilled = false;
+                    for (var entry : definition.ammunitionCapacities().entrySet()) {
+                        if (inventory.ammunition(entry.getKey()) <= 2) {
+                            inventory.addAmmunition(entry.getKey(), Math.max(4, entry.getValue() / 2));
+                            refilled = true;
+                        }
                     }
+                    if (refilled) getPersistentData().putInt("BlacklightAiResupplyUsed", usedResupplies + 1);
                 }
             }
         }
@@ -429,8 +438,14 @@ public final class MilitaryVehicle extends Entity {
                 boolean clear = VehicleKinematics.clearArticulation(this,turretYaw,nextYaw,gunPitch,nextPitch) == VehicleKinematics.StopReason.NONE;
                 if (clear) { turretYaw = net.minecraft.util.Mth.wrapDegrees(nextYaw); gunPitch = nextPitch; setBoundingBox(makeBoundingBox()); updateHullPart(); }
             }
-            if(input.primaryFire()&&!selectedPrimary.isEmpty())VehicleAttackService.fire(this,player,selectedPrimary);
-            if(input.secondaryFire()&&!secondaryWeapon().isEmpty())VehicleAttackService.fire(this,player,secondaryWeapon());
+            if(input.primaryFire()&&!selectedPrimary.isEmpty()){
+                if(!player.isCreative())getPersistentData().putBoolean("BlacklightPlayerFired",true);
+                VehicleAttackService.fire(this,player,selectedPrimary);
+            }
+            if(input.secondaryFire()&&!secondaryWeapon().isEmpty()){
+                if(!player.isCreative())getPersistentData().putBoolean("BlacklightPlayerFired",true);
+                VehicleAttackService.fire(this,player,secondaryWeapon());
+            }
         }
         syncVehicleState();
     }
@@ -472,7 +487,9 @@ public final class MilitaryVehicle extends Entity {
         mechanicalHealth = Math.max(0, mechanicalHealth-amount); markHurt(); lastHurt=level().getGameTime();
         hitFeedback(source,amount,contact,incoming,kind);
         if (mechanicalHealth == 0) {
-            if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer killer) {
+            if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer killer
+                    && !getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
+                    && !getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)) {
                 var key = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType());
                 if (key != null) com.codex.blacklight.world.BestiaryLedger.recordKill(killer, key.toString());
             }

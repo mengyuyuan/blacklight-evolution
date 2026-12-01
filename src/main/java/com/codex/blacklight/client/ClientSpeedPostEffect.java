@@ -137,6 +137,11 @@ public final class ClientSpeedPostEffect {
         boolean copied=false;
         boolean wasBlend=GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean wasDepthMask=GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevDepthFunc=GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
+        var prevShader=RenderSystem.getShader();
+        int prevTex0=RenderSystem.getShaderTexture(0);
+        float[] prevCol=RenderSystem.getShaderColor().clone();
         try {
             ensureChain(minecraft);
             if (chain == null) return;
@@ -162,8 +167,13 @@ public final class ClientSpeedPostEffect {
             // A full-screen post pass clears its output depth. Preserve the scene
             // for later outlines/post effects and never leave hands on a swap FBO.
             if(copied&&savedDepth!=null)minecraft.getMainRenderTarget().copyDepthFrom(savedDepth);
+            RenderSystem.depthMask(wasDepthMask);
+            RenderSystem.depthFunc(prevDepthFunc);
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
+            if(prevShader!=null)RenderSystem.setShader(()->prevShader);
+            RenderSystem.setShaderTexture(0,prevTex0);
+            RenderSystem.setShaderColor(prevCol[0],prevCol[1],prevCol[2],prevCol[3]);
             minecraft.getMainRenderTarget().bindWrite(false);
             if(failed)closeChain();
         }

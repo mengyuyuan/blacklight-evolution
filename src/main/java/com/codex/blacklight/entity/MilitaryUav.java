@@ -63,6 +63,18 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         super.tick();if(level().isClientSide)return;var level=(ServerLevel)level();
         if(!isAlive()||isNoAi()||level.getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL||com.codex.blacklight.combat.ImpactControl.stunned(this)){recon.tick(null,false,false);resetScan();setDeltaMovement(Vec3.ZERO);return;}
         if(home==null)home=position();if(--battery<=0){resetScan();discard();return;}
+        // Player-controlled temporary optical Drone Pod orbits passively without blowing disguised commanders or spawning free gunships!
+        if(getPersistentData().hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)){
+            resetScan();
+            var podOwner=level.getPlayerByUUID(getPersistentData().getUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG));
+            Vec3 anchorPos=podOwner!=null&&podOwner.isAlive()?podOwner.position().add(0,34,0):home;
+            Vec3 orbit=anchorPos.add(Math.sin(tickCount*.018)*8,0,Math.cos(tickCount*.018)*8);
+            Vec3 delta=orbit.subtract(position());
+            Vec3 step=delta.lengthSqr()>0.04?delta.normalize().scale(Math.min(0.45,delta.length())):Vec3.ZERO;
+            setDeltaMovement(step);
+            move(net.minecraft.world.entity.MoverType.SELF,step);
+            return;
+        }
         var captain=owner==null?null:level.getEntity(owner);if(captain instanceof MilitarySoldier soldier&&soldier.isAlive()&&position().distanceToSqr(soldier.position())<48*48)home=soldier.position();
         LivingEntity target=scanTarget==null?null:level.getEntity(scanTarget) instanceof LivingEntity l?l:null;
         if(target!=null&&(!candidate(target)||distanceToSqr(anchor(target))>(anchor(target) instanceof BlackwatchHelicopter?44*44:24*24)||enclosed(target)&&scanProgress()<com.codex.blacklight.military.UavRecon.SCAN_TICKS)){target=null;resetScan();}

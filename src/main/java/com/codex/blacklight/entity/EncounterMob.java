@@ -647,6 +647,9 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             updateParts();return;
         }
         if(cooldown>0)cooldown--;
+        if(kind==EncounterKind.FLYER&&com.codex.blacklight.swarm.FlyerProjectionServer.isProjectedHost(getUUID())){
+            flight.interruptedTick();updateParts();return;
+        }
         if(kind==EncounterKind.FLYER){flight.tick();updateParts();return;}
         int next=getHealth()<getMaxHealth()*.30?2:getHealth()<getMaxHealth()*.65?1:0;
         if(kind.boss&&kind!=EncounterKind.ELIZABETH_GREENE&&kind!=EncounterKind.GOLIATH&&next>phase()){entityData.set(PHASE,next);cancelAttack();cooldown=40;playSound(SoundEvents.RAVAGER_ROAR,1,.6F);}

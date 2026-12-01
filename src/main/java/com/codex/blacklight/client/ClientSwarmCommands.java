@@ -150,8 +150,15 @@ public final class ClientSwarmCommands {
         }
         while (DRONE_POD.consumeClick()) {
             if (mc.screen == null && canCommand(mc)) {
-                if (net.minecraft.client.gui.screens.Screen.hasShiftDown()) TacticalCameraController.enterDirectorDrone();
-                else TacticalCameraController.requestMilitaryDronePod();
+                if (net.minecraft.client.gui.screens.Screen.hasShiftDown()) {
+                    if (TacticalCameraController.mode() == TacticalCameraController.Mode.DIRECTOR_DRONE) {
+                        TacticalCameraController.exitToFirstPerson();
+                    } else {
+                        TacticalCameraController.enterDirectorDrone();
+                    }
+                } else {
+                    TacticalCameraController.requestMilitaryDronePod();
+                }
             }
         }
         while (RETURN_TO_BODY.consumeClick()) {
@@ -159,6 +166,7 @@ public final class ClientSwarmCommands {
         }
         while (BESTIARY.consumeClick()) {
             if (mc.screen == null && mc.level != null && mc.player != null) {
+                if (TacticalCameraController.active()) TacticalCameraController.exitToFirstPerson();
                 mc.setScreen(new FieldBestiaryScreen());
             }
         }

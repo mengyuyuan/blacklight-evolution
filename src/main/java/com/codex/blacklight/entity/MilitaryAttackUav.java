@@ -291,7 +291,9 @@ public final class MilitaryAttackUav extends Monster {
         double angle = tickCount * orbitSpeed + (getUUID().getLeastSignificantBits() & 255) * 0.025;
         double desiredX = anchor.x + Math.cos(angle) * orbitRadius;
         double desiredZ = anchor.z + Math.sin(angle) * orbitRadius;
-        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(desiredX), Mth.floor(desiredZ));
+        int ground = level.hasChunkAt(BlockPos.containing(desiredX, anchor.y, desiredZ))
+                ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(desiredX), Mth.floor(desiredZ))
+                : Mth.floor(anchor.y);
         double desiredY = Math.max(anchor.y + 18.0, ground + 16.0);
         Vec3 desired = new Vec3(desiredX, desiredY, desiredZ);
 
@@ -333,7 +335,9 @@ public final class MilitaryAttackUav extends Monster {
         double angle = tickCount * 0.038 + (getUUID().getLeastSignificantBits() & 255) * 0.03;
         double desiredX = home.x + Math.cos(angle) * 18.0;
         double desiredZ = home.z + Math.sin(angle) * 18.0;
-        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(desiredX), Mth.floor(desiredZ));
+        int ground = level.hasChunkAt(BlockPos.containing(desiredX, home.y, desiredZ))
+                ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(desiredX), Mth.floor(desiredZ))
+                : Mth.floor(home.y);
         Vec3 desired = new Vec3(desiredX, Math.max(home.y + 15.0, ground + 14.0), desiredZ);
         Vec3 step = computeDiveStep(position(), desired, Mode.STRIKE_UCAV);
         faceMotion(step, 0.0F);

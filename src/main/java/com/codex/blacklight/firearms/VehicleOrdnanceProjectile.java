@@ -128,6 +128,23 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
         }
         return ordinary;
     }
+    private boolean aaFlakCached;
+    private boolean aaFlakChecked;
+    private static final net.minecraft.core.particles.DustParticleOptions AA_TRACER_RED =
+            new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.24F, 0.16F), 1.9F);
+    private static final net.minecraft.core.particles.DustParticleOptions AA_TRACER_GOLD =
+            new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1.0F, 0.86F, 0.26F), 1.75F);
+
+    private boolean isAaFlak(ServerLevel level) {
+        if (!aaFlakChecked) {
+            aaFlakChecked = true;
+            aaFlakCached = originVehicle != null && "autocannon".equals(weaponId())
+                    && level.getEntity(originVehicle) instanceof MilitaryVehicle originVeh
+                    && originVeh.fieldEquipment() == com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE;
+        }
+        return aaFlakCached;
+    }
+
     @Override public void tick(){
         Vec3 flightMovement=null;
         if(level() instanceof ServerLevel level){
@@ -150,6 +167,29 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
             }
             if(!hellfire()&&!rapidRocket()&&tickCount>100||distanceToSqr(shotStart)>definition.range()*definition.range()||!Double.isFinite(getDeltaMovement().lengthSqr())||getDeltaMovement().lengthSqr()>64*64
                     ||!VehicleKinematics.loaded(level,new AABB(position(),position().add(getDeltaMovement())).inflate(1))){discard();return;}
+            // High-visibility dual-color night AA tracer curtain + real mid-air proximity fuse against flying hostiles!
+            if (isAaFlak(level)) {
+                Vec3 pos = position();
+                Vec3 vel = getDeltaMovement();
+                var tracer = ((tickCount + getId()) & 1) == 0 ? AA_TRACER_RED : AA_TRACER_GOLD;
+                level.sendParticles(tracer, pos.x, pos.y, pos.z, 2, 0.06, 0.06, 0.06, 0.0);
+                Vec3 mid = pos.subtract(vel.scale(0.45));
+                level.sendParticles(tracer, mid.x, mid.y, mid.z, 1, 0.05, 0.05, 0.05, 0.0);
+                if (tickCount % 2 == 0) {
+                    level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME, pos.x, pos.y, pos.z, 1, 0.03, 0.03, 0.03, 0.0);
+                }
+                if (tickCount >= 2) {
+                    for (LivingEntity air : CombatTargeting.candidates(this, new AABB(pos, pos).inflate(3.2), LivingEntity::isAlive)) {
+                        if (!allowedLiving(level, actor, air) || !isFlyingHostile(air)) continue;
+                        Vec3 airCenter = air.getBoundingBox().getCenter();
+                        if (VehicleDamageBridge.loaded(level, pos, airCenter)
+                                && level.clip(new ClipContext(pos, airCenter, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this)).getType() == HitResult.Type.MISS) {
+                            onHit(new EntityHitResult(air, pos));
+                            return;
+                        }
+                    }
+                }
+            }
         }
         super.tick();
         // Native collision/event handling remains intact; its generic .99 drag is
@@ -175,16 +215,48 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
             craft.hurtAt(actor.damageSources().thrown(this,actor),definition.damage(),center);
         MilitaryVehicle direct=result instanceof EntityHitResult hit?VehicleDamageBridge.vehicle(hit.getEntity()):null;
         if(direct!=null)VehicleDamageBridge.hurt(actor,direct,definition,definition.damage(),this,center);
+        boolean aaFlak = isAaFlak(level);
         LivingEntity directLiving=result instanceof EntityHitResult hit?CombatTargeting.resolveTarget(hit.getEntity()):null;
         if(directLiving!=null&&allowedLiving(level,actor,directLiving)){
+            boolean flyingDirect = isFlyingHostile(directLiving);
+            float directDmg = definition.damage() + (aaFlak && flyingDirect ? 10.0F : 0.0F);
+            if (aaFlak && flyingDirect && !(directLiving instanceof net.minecraft.world.entity.player.Player)) {
+                directLiving.invulnerableTime = 0;
+            }
             var body=AnimatedHurtBody.of(directLiving);
             if(body!=null){
                 var contact=HydraHurtContact.ray(body.hurtRegions(0),position(),
                         center.add(getDeltaMovement().normalize().scale(.0001)),com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
-                if(contact!=null&&body.hurtAt(damageSources().explosion(this,actor),definition.damage(),contact))
+                if (contact == null && aaFlak && flyingDirect) {
+                    contact = OrdnanceBodyContact.nearestContact(body.hurtRegions(0), center, pt -> true);
+                }
+                if(contact!=null&&body.hurtAt(damageSources().explosion(this,actor),directDmg,contact))
                     impactImpulse(directLiving,getDeltaMovement(),.95);
-            }else if(directLiving.hurt(damageSources().explosion(this,actor),definition.damage()))
+                else if (contact == null && aaFlak && flyingDirect && directLiving.hurt(damageSources().explosion(this, actor), directDmg))
+                    impactImpulse(directLiving, getDeltaMovement(), .95);
+            }else if(directLiving.hurt(damageSources().explosion(this,actor),directDmg))
                 impactImpulse(directLiving,getDeltaMovement(),.95);
+        }
+        if (aaFlak) {
+            // R12 AA Flak proximity airburst shrapnel cloud (3.5m anti-air AoE + dense black-amber flak puff!)
+            level.playSound(null, net.minecraft.core.BlockPos.containing(center), net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(),
+                    net.minecraft.sounds.SoundSource.HOSTILE, 0.9F, 1.55F);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.EXPLOSION, center.x, center.y, center.z, 1, 0.25, 0.25, 0.25, 0.0);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE, center.x, center.y, center.z, 7, 0.75, 0.65, 0.75, 0.02);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.CAMPFIRE_COSY_SMOKE, center.x, center.y, center.z, 5, 0.65, 0.55, 0.65, 0.02);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME, center.x, center.y, center.z, 8, 0.55, 0.55, 0.55, 0.09);
+            level.sendParticles(AA_TRACER_GOLD, center.x, center.y, center.z, 8, 0.9, 0.7, 0.9, 0.03);
+            final Vec3 flakCenter = center;
+            float flakDmg = Math.max(8.0F, definition.damage() * 0.65F);
+            for (LivingEntity airTarget : CombatTargeting.candidates(this, new AABB(center, center).inflate(3.5), LivingEntity::isAlive)) {
+                if (airTarget == directLiving || !allowedLiving(level, actor, airTarget) || !isFlyingHostile(airTarget)) continue;
+                var surface = OrdnanceBodyContact.nearest(airTarget, flakCenter, pt -> flakCenter.distanceToSqr(pt) <= 3.5 * 3.5
+                        && VehicleDamageBridge.loaded(level, flakCenter, pt)
+                        && level.clip(new ClipContext(flakCenter, pt, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this)).getType() == HitResult.Type.MISS);
+                if (surface == null) continue;
+                if (!(airTarget instanceof net.minecraft.world.entity.player.Player)) airTarget.invulnerableTime = 0;
+                surface.hurt(damageSources().explosion(this, actor), flakDmg);
+            }
         }
         if(rapidRocket()){
             // The ordinary missile contact handles source60 first. Its final FIG
@@ -212,6 +284,14 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
         GunplayEffects.explosion(level,actor,definition,center,result instanceof BlockHitResult block?Vec3.atLowerCornerOf(block.getDirection().getNormal()):new Vec3(0,1,0));
         discard();
     }
+    private static boolean isFlyingHostile(LivingEntity target) {
+        return (target instanceof com.codex.blacklight.entity.EncounterMob em && em.kind().flying)
+                || target instanceof net.minecraft.world.entity.FlyingMob
+                || target instanceof net.minecraft.world.entity.animal.FlyingAnimal
+                || (target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host
+                    && host.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation);
+    }
+
     /** Gameplay impulse for an accepted vehicle hit. Anchored bosses retain their authored reactions. */
     public static void impactImpulse(LivingEntity target,Vec3 incoming,double strength){
         if(CombatTargeting.anchoredBody(target)||target.isPassenger())return;

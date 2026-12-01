@@ -145,6 +145,7 @@ public final class ClientPhysicalFeedback {
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
         if(com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView())return;
         if(com.codex.blacklight.client.camera.HydraCinematicCamera.active())return;
+        if(TacticalCameraController.active()||ClientSwarmCommands.tactical())return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || event.getCamera().getEntity() != minecraft.player) return;
         if (!com.codex.blacklight.mode.PrototypeModeSystem.isActive(minecraft.player)) return;
@@ -173,6 +174,7 @@ public final class ClientPhysicalFeedback {
     public static void onFov(ViewportEvent.ComputeFov event) {
         if(!event.usedConfiguredFov()||com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView())return;
         if(com.codex.blacklight.client.camera.HydraCinematicCamera.active())return;
+        if(TacticalCameraController.active()||ClientSwarmCommands.tactical())return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || event.getCamera().getEntity() != minecraft.player
                 ||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(minecraft.player)

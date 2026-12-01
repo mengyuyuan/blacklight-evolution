@@ -71,6 +71,15 @@ public final class TacticalCameraController {
     private static float droneGimbalYaw, droneGimbalPitch = 42.0F;
     private static int droneStrikeMode = DroneReconPayload.STRIKE_ARTILLERY;
     private static boolean droneFlirTint = true;
+    private static long droneImpactTick = -1L;
+    private static long droneFlashUntilTick = -1L;
+    private static int droneImpactMode = -1;
+
+    // Cached 5Hz drone rangefinder aim so renderMilitaryDroneHud never runs 175m raycasts at 144Hz
+    private static int cachedDroneRange;
+    private static String cachedDroneTarget = "";
+    private static boolean cachedDroneEntityLock;
+    private static long cachedDroneAimTick = -1L;
 
     // Free city-crossing director drone state
     private static Vec3 directorPos = Vec3.ZERO;
@@ -91,6 +100,33 @@ public final class TacticalCameraController {
     private TacticalCameraController() {}
 
     public static Mode mode() { return mode; }
+    public static boolean isDirectorCleanCinema() { return directorCleanCinema; }
+
+    /** Pure headless-testable ETA in ticks for Drone optical pod laser-designated ordnance countdown display. */
+    public static int droneStrikeEtaTicks(int strikeMode) {
+        return DroneReconPayload.strikeEtaTicks(strikeMode);
+    }
+
+    /** Pure headless-testable top Y for Drone optical badges guaranteeing zero overlap with BattleScoreboardHud at 480p..4K. */
+    public static int droneBadgeTopY(int guiW, boolean scoreboardEnabled, int leftBadgeW, int rightBadgeW) {
+        int pad = 20;
+        int leftEnd = pad + 4 + leftBadgeW + 8;
+        int rightStart = guiW - pad - 4 - rightBadgeW - 8;
+        if (scoreboardEnabled && rightStart - leftEnd < 340) {
+            return 44; // Sit cleanly below full-width BattleScoreboardHud (y = 10..40) on narrow / 1080p GUI-scale-3 viewports
+        }
+        return pad + 4;
+    }
+
+    private static void resetDroneHudState() {
+        droneImpactTick = -1L;
+        droneFlashUntilTick = -1L;
+        droneImpactMode = -1;
+        cachedDroneRange = 0;
+        cachedDroneTarget = "";
+        cachedDroneEntityLock = false;
+        cachedDroneAimTick = -1L;
+    }
 
     /** True when ANY R12 camera mode overrides the player's first-person view. */
     public static boolean active() {
@@ -208,7 +244,9 @@ public final class TacticalCameraController {
         if (mc.screen != null) mc.setScreen(null);
         mode = Mode.DIRECTOR_DRONE;
         lockPlayerLook(mc);
-        directorPos = mc.player.getEyePosition().add(0.0, 14.0, 0.0);
+        double spawnY = Mth.clamp(mc.player.getEyePosition().y + 14.0,
+                mc.level.getMinBuildHeight() + 6.0, mc.level.getMaxBuildHeight() - 6.0);
+        directorPos = new Vec3(mc.player.getX(), spawnY, mc.player.getZ());
         directorVel = Vec3.ZERO;
         directorYaw = mc.player.getYRot();
         directorPitch = 22.0F;
@@ -227,6 +265,7 @@ public final class TacticalCameraController {
         awaitingFlyerStart = false;
         awaitingDroneStart = false;
         playerLookLocked = false;
+        resetDroneHudState();
         smoothPos = null;
         lastFrameNanos = 0L;
         lastMouseX = lastMouseY = Double.NaN;
@@ -274,6 +313,7 @@ public final class TacticalCameraController {
             DroneReconPayload.sendStop();
             droneEntityId = -1;
             awaitingDroneStart = false;
+            resetDroneHudState();
         }
     }
 
@@ -318,17 +358,28 @@ public final class TacticalCameraController {
                 smoothPos = null;
             }
             droneEntityId = -1;
+            resetDroneHudState();
             return;
         }
         if (mode == Mode.MILITARY_DRONE) {
             droneEntityId = payload.droneEntityId();
             droneAmmo = payload.ammo();
             droneArmed = payload.armedUcav();
+            if (payload.strikeEtaTicks() > 0 && payload.strikeMode() >= 0) {
+                var mc = Minecraft.getInstance();
+                if (mc.level != null) {
+                    long now = mc.level.getGameTime();
+                    droneImpactMode = payload.strikeMode();
+                    droneImpactTick = now + payload.strikeEtaTicks();
+                    droneFlashUntilTick = droneImpactTick + 14L;
+                }
+            }
             return;
         }
         if (!awaitingDroneStart) return;
         awaitingDroneStart = false;
         mode = Mode.MILITARY_DRONE;
+        resetDroneHudState();
         droneEntityId = payload.droneEntityId();
         droneAmmo = payload.ammo();
         droneArmed = payload.armedUcav();
@@ -430,16 +481,18 @@ public final class TacticalCameraController {
         mode = Mode.NONE;
         awaitingFlyerStart = awaitingDroneStart = playerLookLocked = false;
         flyerEntityId = droneEntityId = -1;
+        resetDroneHudState();
         smoothPos = null;
         resetSwarmCameraSmoothing();
         lastLevel = lastPlayer = null;
         lastMouseX = lastMouseY = Double.NaN;
     }
 
-    /** Clean Esc exit: intercept PauseScreen opening while in Flyer / Drone / Director mode. */
+    /** Clean Esc exit: intercept PauseScreen opening ONLY while window is active (so Alt-Tab pauses normally!). */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onScreenOpening(ScreenEvent.Opening event) {
-        if (ownsLiveInput() && event.getNewScreen() instanceof PauseScreen) {
+        var mc = Minecraft.getInstance();
+        if (ownsLiveInput() && mc.isWindowActive() && event.getNewScreen() instanceof PauseScreen) {
             event.setCanceled(true);
             exitToFirstPerson();
         }
@@ -466,7 +519,8 @@ public final class TacticalCameraController {
             if (event.getAction() != GLFW.GLFW_PRESS || !mc.mouseHandler.isMouseGrabbed()) return;
             if (mode == Mode.FLYER_PROJECTION) {
                 Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
-                Vec3 look = Vec3.directionFromRotation(flyerCamPitch, flyerCamYaw);
+                var lv = mc.gameRenderer.getMainCamera().getLookVector();
+                Vec3 look = new Vec3(lv.x(), lv.y(), lv.z());
                 var aimed = ClientSwarmCommands.aim(mc, camPos, look, 140.0);
                 if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && (aimed.entity() >= 0 || aimed.ground() != null)) {
                     FlyerProjectionPayload.sendAerialOrder("mark_attack", aimed.entity(), aimed.ground());
@@ -475,7 +529,8 @@ public final class TacticalCameraController {
                 }
             } else if (mode == Mode.MILITARY_DRONE && btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
-                Vec3 look = Vec3.directionFromRotation(droneGimbalPitch, droneGimbalYaw);
+                var lv = mc.gameRenderer.getMainCamera().getLookVector();
+                Vec3 look = new Vec3(lv.x(), lv.y(), lv.z());
                 var aimed = ClientSwarmCommands.aim(mc, camPos, look, 175.0);
                 if (aimed.entity() >= 0 || aimed.ground() != null) {
                     DroneReconPayload.sendLaserDesignate(droneStrikeMode, aimed.entity(), aimed.ground());
@@ -516,6 +571,7 @@ public final class TacticalCameraController {
         while (mc.options.keySwapOffhand.consumeClick()) {}
         while (mc.options.keyDrop.consumeClick()) {}
         while (mc.options.keyInventory.consumeClick()) {}
+        while (mc.options.keyTogglePerspective.consumeClick()) {}
         mc.options.keyPlayerList.setDown(false);
     }
 
@@ -539,9 +595,11 @@ public final class TacticalCameraController {
         }
         if (lastLevel != mc.level || lastPlayer != mc.player) {
             if (mode != Mode.NONE || awaitingFlyerStart || awaitingDroneStart) {
+                if (mc.getConnection() != null) exitNonRtsServerSessions();
                 mode = Mode.NONE;
                 awaitingFlyerStart = awaitingDroneStart = playerLookLocked = false;
                 flyerEntityId = droneEntityId = -1;
+                resetDroneHudState();
                 smoothPos = null;
             }
             lastMouseX = lastMouseY = Double.NaN;
@@ -549,7 +607,8 @@ public final class TacticalCameraController {
             lastPlayer = mc.player;
         }
         if (mc.level == null || mc.player == null) return;
-        if (!mc.player.isAlive() && mode != Mode.NONE) {
+        if ((!mc.player.isAlive() || mc.player.isPassenger()
+                || (mode == Mode.DIRECTOR_DRONE && !canDirectorClient(mc))) && mode != Mode.NONE) {
             exitToFirstPerson();
             return;
         }
@@ -575,14 +634,15 @@ public final class TacticalCameraController {
             return;
         }
 
-        // Update mouse-look rotation for Flyer / Drone / Director modes without rotating player body
+        // Update mouse-look rotation for Flyer / Drone / Director modes (respects invertYMouse!) without rotating player body
         double mx = mc.mouseHandler.xpos();
         double my = mc.mouseHandler.ypos();
         if (!Double.isNaN(lastMouseX)) {
             double sens = mc.options.sensitivity().get() * 0.6 + 0.2;
             double scale = sens * sens * sens * 1.15;
             float dYaw = (float) ((mx - lastMouseX) * scale);
-            float dPitch = (float) ((my - lastMouseY) * scale);
+            float ySign = mc.options.invertYMouse().get() ? -1.0F : 1.0F;
+            float dPitch = (float) ((my - lastMouseY) * scale) * ySign;
             if (mode == Mode.FLYER_PROJECTION) {
                 flyerCamYaw = Mth.wrapDegrees(flyerCamYaw + dYaw);
                 flyerCamPitch = Mth.clamp(flyerCamPitch + dPitch, -45.0F, 72.0F);
@@ -619,13 +679,39 @@ public final class TacticalCameraController {
                 targetVel = targetVel.normalize().scale(0.85 * directorSpeedMul);
             }
             directorVel = directorVel.lerp(targetVel, 0.28);
-            Vec3 candidate = directorPos.add(directorVel);
-            BlockPos bp = BlockPos.containing(candidate);
-            if (mc.level.hasChunkAt(bp) && mc.level.getWorldBorder().isWithinBounds(bp)
-                    && candidate.y > mc.level.getMinBuildHeight() + 4 && candidate.y < mc.level.getMaxBuildHeight() - 4) {
-                directorPos = candidate;
-            } else {
-                directorVel = Vec3.ZERO;
+            double minY = mc.level.getMinBuildHeight() + 4.5;
+            double maxY = mc.level.getMaxBuildHeight() - 4.5;
+            double nx = directorPos.x + directorVel.x;
+            double ny = Mth.clamp(directorPos.y + directorVel.y, minY, maxY);
+            double nz = directorPos.z + directorVel.z;
+            BlockPos bpX = BlockPos.containing(nx, ny, directorPos.z);
+            if (!mc.level.hasChunkAt(bpX) || !mc.level.getWorldBorder().isWithinBounds(bpX)) {
+                nx = directorPos.x;
+                directorVel = new Vec3(0.0, directorVel.y, directorVel.z);
+            }
+            BlockPos bpZ = BlockPos.containing(nx, ny, nz);
+            if (!mc.level.hasChunkAt(bpZ) || !mc.level.getWorldBorder().isWithinBounds(bpZ)) {
+                nz = directorPos.z;
+                directorVel = new Vec3(directorVel.x, directorVel.y, 0.0);
+            }
+            directorPos = new Vec3(nx, ny, nz);
+        }
+        if (mode == Mode.MILITARY_DRONE && (mc.level.getGameTime() - cachedDroneAimTick >= 4L || cachedDroneAimTick > mc.level.getGameTime())) {
+            cachedDroneAimTick = mc.level.getGameTime();
+            Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
+            var lv = mc.gameRenderer.getMainCamera().getLookVector();
+            var aimed = ClientSwarmCommands.aim(mc, camPos, new Vec3(lv.x(), lv.y(), lv.z()), 175.0);
+            cachedDroneEntityLock = false;
+            cachedDroneRange = 0;
+            cachedDroneTarget = Component.translatable("hud.blacklight.rts.drone_ground").getString();
+            if (aimed.entity() >= 0 && mc.level.getEntity(aimed.entity()) != null) {
+                Entity tgt = mc.level.getEntity(aimed.entity());
+                cachedDroneRange = (int) Math.round(camPos.distanceTo(tgt.position()));
+                cachedDroneTarget = tgt.getDisplayName().getString();
+                cachedDroneEntityLock = true;
+            } else if (aimed.ground() != null) {
+                cachedDroneRange = (int) Math.round(camPos.distanceTo(aimed.ground().getCenter()));
+                cachedDroneTarget = aimed.ground().getX() + "," + aimed.ground().getZ();
             }
         }
     }
@@ -651,6 +737,8 @@ public final class TacticalCameraController {
             else if (key == GLFW.GLFW_KEY_2) droneStrikeMode = DroneReconPayload.STRIKE_A10;
             else if (key == GLFW.GLFW_KEY_3) droneStrikeMode = DroneReconPayload.STRIKE_F35;
             else if (key == GLFW.GLFW_KEY_4) droneStrikeMode = DroneReconPayload.STRIKE_NAVAL;
+            else if (key == GLFW.GLFW_KEY_5) droneStrikeMode = DroneReconPayload.STRIKE_AIRDROP;
+            else if (key == GLFW.GLFW_KEY_6) droneStrikeMode = DroneReconPayload.STRIKE_THERMOBARIC;
             else if (key == GLFW.GLFW_KEY_C) droneFlirTint = !droneFlirTint;
             else if (key == GLFW.GLFW_KEY_G) enterDirectorDrone();
         } else if (mode == Mode.DIRECTOR_DRONE) {
@@ -700,13 +788,29 @@ public final class TacticalCameraController {
 
     @SubscribeEvent
     public static void onRenderOverlay(RenderGuiLayerEvent.Post event) {
-        if (!event.getName().equals(VanillaGuiLayers.CHAT)) return;
         if (!active() || mode == Mode.MILITARY_RTS) return;
         var mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null || mc.screen != null) return;
+        if (mc.level == null || mc.player == null || mc.screen != null || mc.options.hideGui) return;
         GuiGraphics g = event.getGuiGraphics();
         int w = mc.getWindow().getGuiScaledWidth();
         int h = mc.getWindow().getGuiScaledHeight();
+
+        // Render FLIR green thermal wash BEFORE Chat/Actionbar (on CAMERA_OVERLAYS) so messages stay razor-crisp!
+        if (event.getName().equals(VanillaGuiLayers.CAMERA_OVERLAYS)) {
+            if (mode == Mode.MILITARY_DRONE && droneFlirTint) {
+                g.fill(0, 0, w, h, 0x420D3422);
+                for (int sy = 0; sy < h; sy += 4) {
+                    g.fill(0, sy, w, sy + 1, 0x1A04160E);
+                }
+                int vig = Math.max(8, Math.min(20, w / 36));
+                g.fill(0, 0, w, vig, 0x3604100A);
+                g.fill(0, h - vig, w, h, 0x3604100A);
+                g.fill(0, vig, vig, h - vig, 0x2C04100A);
+                g.fill(w - vig, vig, w, h - vig, 0x2C04100A);
+            }
+            return;
+        }
+        if (!event.getName().equals(VanillaGuiLayers.CHAT)) return;
 
         if (mode == Mode.FLYER_PROJECTION) {
             renderFlyerProjectionHud(g, mc, w, h);
@@ -743,7 +847,7 @@ public final class TacticalCameraController {
         int alt = flyer != null ? (int) Math.round(flyer.getY()) : (int) Math.round(mc.player.getY() + 12);
         BattleScoreboardHud.render(g, font, w, 10, Component.translatable("hud.blacklight.rts.mode_flyer").getString());
 
-        int bw = Math.min(430, w - 16);
+        int bw = Math.min(540, w - 16);
         int bx = (w - bw) / 2;
         int by = h - 34;
         g.fill(bx, by, bx + bw, by + 24, 0xCC1E0E12);
@@ -757,66 +861,126 @@ public final class TacticalCameraController {
 
     private static void renderMilitaryDroneHud(GuiGraphics g, Minecraft mc, int w, int h) {
         var font = mc.font;
-        if (droneFlirTint) {
-            g.fill(0, 0, w, h, 0x24123626);
-        }
-        int lineCol = 0xCC6AE8A2;
-        int pad = 22;
+        long now = mc.level.getGameTime();
+        int lineCol = droneFlirTint ? 0xDD6AE8A2 : 0xCCD2E8F0;
+        int pad = 20;
         g.hLine(pad, pad + 34, pad, lineCol); g.vLine(pad, pad, pad + 34, lineCol);
         g.hLine(w - pad - 34, w - pad, pad, lineCol); g.vLine(w - pad, pad, pad + 34, lineCol);
         g.hLine(pad, pad + 34, h - pad, lineCol); g.vLine(pad, h - pad - 34, h - pad, lineCol);
         g.hLine(w - pad - 34, w - pad, h - pad, lineCol); g.vLine(w - pad, h - pad - 34, h - pad, lineCol);
+
+        // Optical sensor badge (top-left) + independent Drone callsign/ALT/MSL telemetry (top-right, zero overlap with BattleScoreboardHud!)
+        String opticsBadge = droneFlirTint ? "FLIR // IR-GREEN" : "EO // DAYLIGHT";
+        int obW = font.width(opticsBadge) + 10;
+
+        Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
+        Entity drone = mc.level.getEntity(droneEntityId);
+        int alt = drone != null ? (int) Math.round(drone.getY()) : (int) Math.round(camPos.y);
+        String callsign = Component.translatable(droneArmed ? "hud.blacklight.rts.drone_callsign_mq9" : "hud.blacklight.rts.drone_callsign_rq7").getString();
+        String altTag = Component.translatable("hud.blacklight.rts.drone_alt", alt).getString();
+        String rightBadge = droneArmed ? callsign + " · " + altTag + " · MSL " + droneAmmo : callsign + " · " + altTag;
+        int rbW = font.width(rightBadge) + 10;
+        int badgeY = droneBadgeTopY(w, BattleScoreboardHud.isEnabled(), obW, rbW);
+
+        g.fill(pad + 4, badgeY, pad + 4 + obW, badgeY + 12, 0xC0081612);
+        g.renderOutline(pad + 4, badgeY, obW, 12, lineCol);
+        g.drawString(font, opticsBadge, pad + 9, badgeY + 2, droneFlirTint ? 0xFF7CF5B4 : 0xFFE2F2FA, false);
+
+        if (w - pad - 4 - rbW > pad + 10 + obW) {
+            int rbx = w - pad - 4 - rbW;
+            g.fill(rbx, badgeY, rbx + rbW, badgeY + 12, 0xC0081612);
+            g.renderOutline(rbx, badgeY, rbW, 12, lineCol);
+            g.drawString(font, rightBadge, rbx + 5, badgeY + 2, 0xFFB8F8D4, false);
+        }
 
         int cx = w / 2, cy = h / 2;
         g.hLine(cx - 24, cx - 7, cy, lineCol);
         g.hLine(cx + 7, cx + 24, cy, lineCol);
         g.vLine(cx, cy - 20, cy - 7, lineCol);
         g.vLine(cx, cy + 7, cy + 20, lineCol);
-        g.renderOutline(cx - 8, cy - 8, 16, 16, 0xAA8BF5B8);
+        g.renderOutline(cx - 8, cy - 8, 16, 16, droneFlirTint ? 0xBB8BF5B8 : 0xBBD8ECF4);
 
-        Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();
-        Vec3 look = Vec3.directionFromRotation(droneGimbalPitch, droneGimbalYaw);
-        var aimed = ClientSwarmCommands.aim(mc, camPos, look, 175.0);
-        int rng = 0;
-        String lockStr = Component.translatable("hud.blacklight.rts.drone_ground").getString();
-        if (aimed.entity() >= 0 && mc.level.getEntity(aimed.entity()) != null) {
-            Entity tgt = mc.level.getEntity(aimed.entity());
-            rng = (int) Math.round(camPos.distanceTo(tgt.position()));
-            lockStr = tgt.getDisplayName().getString();
-            g.renderOutline(cx - 12, cy - 12, 24, 24, 0xFFFF6860);
-        } else if (aimed.ground() != null) {
-            rng = (int) Math.round(camPos.distanceTo(aimed.ground().getCenter()));
-            lockStr = aimed.ground().getX() + "," + aimed.ground().getZ();
+        // Live laser-strike impact countdown & detonation flash banner
+        if (droneImpactTick > 0L) {
+            if (now < droneImpactTick) {
+                double remSec = (droneImpactTick - now) / 20.0;
+                String etaKey = droneImpactMode == DroneReconPayload.STRIKE_AIRDROP
+                        ? "hud.blacklight.rts.drone_drop_eta"
+                        : droneImpactMode == DroneReconPayload.STRIKE_THERMOBARIC
+                                ? "hud.blacklight.rts.drone_moab_eta"
+                                : "hud.blacklight.rts.drone_impact_eta";
+                String etaTxt = Component.translatable(etaKey, String.format(java.util.Locale.ROOT, "%.1f", remSec)).getString();
+                int ew = font.width(etaTxt) + 12;
+                int ex = cx - ew / 2;
+                int ey = cy + 24;
+                boolean pulse = ((now / 3L) & 1L) == 0;
+                int col = droneImpactMode == DroneReconPayload.STRIKE_AIRDROP ? 0xFF68F0A8
+                        : droneImpactMode == DroneReconPayload.STRIKE_THERMOBARIC ? (pulse ? 0xFFFF4626 : 0xFFFFB240)
+                        : (pulse ? 0xFFFF9A56 : 0xFFFFD07A);
+                g.fill(ex, ey, ex + ew, ey + 13, 0xCC121814);
+                g.renderOutline(ex, ey, ew, 13, col);
+                g.drawCenteredString(font, etaTxt, cx, ey + 3, col);
+            } else if (now <= droneFlashUntilTick) {
+                if (now - droneImpactTick <= 3L) {
+                    int flashAlpha = (int) ((4L - (now - droneImpactTick)) * (droneImpactMode == DroneReconPayload.STRIKE_THERMOBARIC ? 34L : 24L));
+                    int flashRgb = droneImpactMode == DroneReconPayload.STRIKE_AIRDROP ? 0x48E898
+                            : droneImpactMode == DroneReconPayload.STRIKE_THERMOBARIC ? 0xFF6E24 : 0xFFD890;
+                    g.fill(0, 0, w, h, (flashAlpha << 24) | flashRgb);
+                }
+                String hitKey = droneImpactMode == DroneReconPayload.STRIKE_AIRDROP
+                        ? "hud.blacklight.rts.drone_drop_done"
+                        : droneImpactMode == DroneReconPayload.STRIKE_THERMOBARIC
+                                ? "hud.blacklight.rts.drone_moab_done"
+                                : "hud.blacklight.rts.drone_impact_hit";
+                String hitTxt = Component.translatable(hitKey).getString();
+                int hw = font.width(hitTxt) + 12;
+                g.fill(cx - hw / 2, cy + 24, cx + hw / 2, cy + 37, 0xCC1A140E);
+                g.renderOutline(cx - hw / 2, cy + 24, hw, 13, 0xFFFFD878);
+                g.drawCenteredString(font, hitTxt, cx, cy + 27, 0xFFFFE69A);
+            } else {
+                droneImpactTick = -1L;
+                droneImpactMode = -1;
+            }
         }
-        String rngLine = fit(font, Component.translatable("hud.blacklight.rts.drone_rng", rng, lockStr).getString(), Math.max(60, w / 2 - 28));
+
+        if (cachedDroneEntityLock) {
+            g.renderOutline(cx - 12, cy - 12, 24, 24, 0xFFFF6860);
+        }
+        String lockStr = cachedDroneTarget.isEmpty() ? Component.translatable("hud.blacklight.rts.drone_ground").getString() : cachedDroneTarget;
+        String rngLine = fit(font, Component.translatable("hud.blacklight.rts.drone_rng", cachedDroneRange, lockStr).getString(), Math.max(60, w / 2 - 28));
         int rngW = font.width(rngLine);
         g.fill(cx + 13, cy - 6, cx + 19 + rngW, cy + 6, 0xB8091511);
         g.renderOutline(cx + 13, cy - 6, rngW + 6, 12, 0x8848A878);
         g.drawString(font, rngLine, cx + 16, cy - 4, 0xFFB0FFD0, false);
 
-        Entity drone = mc.level.getEntity(droneEntityId);
-        int alt = drone != null ? (int) Math.round(drone.getY()) : (int) Math.round(camPos.y);
-        String callsign = Component.translatable(droneArmed ? "hud.blacklight.rts.drone_callsign_mq9" : "hud.blacklight.rts.drone_callsign_rq7").getString();
-        String altTag = Component.translatable("hud.blacklight.rts.drone_alt", alt).getString();
-        BattleScoreboardHud.render(g, font, w, 10, callsign + " · " + altTag);
+        if (badgeY == pad + 4) {
+            BattleScoreboardHud.renderInBounds(g, font, pad + 12 + obW, w - pad - 12 - rbW, 10, callsign + " · " + altTag);
+        } else {
+            BattleScoreboardHud.render(g, font, w, 10, callsign + " · " + altTag);
+        }
 
         String[] modes = {
                 Component.translatable("hud.blacklight.rts.strike_artillery").getString(),
                 Component.translatable("hud.blacklight.rts.strike_a10").getString(),
                 Component.translatable("hud.blacklight.rts.strike_f35").getString(),
-                Component.translatable("hud.blacklight.rts.strike_naval").getString()
+                Component.translatable("hud.blacklight.rts.strike_naval").getString(),
+                Component.translatable("hud.blacklight.rts.strike_airdrop").getString(),
+                Component.translatable("hud.blacklight.rts.strike_moab").getString()
         };
-        int bw = Math.min(470, w - 16);
+        int bw = Math.min(600, w - 16);
         int bx = (w - bw) / 2;
         int by = h - 42;
         g.fill(bx, by, bx + bw, by + 32, 0xCC0A1814);
         g.renderOutline(bx, by, bw, 32, lineCol);
-        int slotW = Math.max(40, bw / 4);
-        for (int i = 0; i < 4; i++) {
+        int slotW = Math.max(36, bw / 6);
+        for (int i = 0; i < 6; i++) {
             int sx = bx + i * slotW;
             boolean sel = i == droneStrikeMode;
-            if (sel) g.fill(sx + 2, by + 2, sx + slotW - 2, by + 16, 0xAA2A7858);
-            String label = fit(font, "[" + (i + 1) + "] " + modes[i], slotW - 6);
+            if (sel) {
+                int selBg = i == 4 ? 0xAA1F7A52 : (i == 5 ? 0xAA8A3018 : 0xAA2A7858);
+                g.fill(sx + 2, by + 2, sx + slotW - 2, by + 16, selBg);
+            }
+            String label = fit(font, "[" + (i + 1) + "] " + modes[i], slotW - 5);
             g.drawCenteredString(font, label, sx + slotW / 2, by + 5, sel ? 0xFFFFFFFF : 0xFF96CBB0);
         }
         String hint = fit(font, Component.translatable("hud.blacklight.rts.drone_controls", droneFlirTint ? "FLIR" : "EO").getString(), bw - 12);

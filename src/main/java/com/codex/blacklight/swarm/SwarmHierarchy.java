@@ -17,6 +17,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.Vec3;
 
 /** The roster stores player → commander → field members; the entity tag retains its player's identity. */
 public final class SwarmHierarchy {
@@ -36,8 +37,12 @@ public final class SwarmHierarchy {
 
     /** Lay out commanded companies around one rally point, once when the order is issued. */
     static Map<Mob, BlockPos> rallyPoints(ServerPlayer owner, List<Mob> recipients, BlockPos center, int range) {
+        return rallyPoints(owner.serverLevel(), owner.position(), recipients, center, range);
+    }
+
+    /** Anchor-aware overload so aerial Flyer Projection orders validate rally slots from the Flyer host, not the distant player. */
+    static Map<Mob, BlockPos> rallyPoints(ServerLevel level, Vec3 anchorPos, List<Mob> recipients, BlockPos center, int range) {
         if (center == null || recipients.size() < 2) return Map.of();
-        var level = owner.serverLevel();
         var commanders = recipients.stream().filter(mob -> commander(mob) && subordinates(level, mob.getUUID()) > 0).toList();
         if (commanders.size() < 2) return Map.of();
 
@@ -50,7 +55,7 @@ public final class SwarmHierarchy {
         for (var offset : OFFSETS) {
             var candidate = center.offset(offset.getX() * 7, 0, offset.getZ() * 7);
             var footing = findFooting(level, candidate);
-            if (footing == null || !footing.closerToCenterThan(owner.position(), range)) continue;
+            if (footing == null || !footing.closerToCenterThan(anchorPos, range)) continue;
             var nearest = free.stream().min(Comparator.comparingDouble(host -> host.distanceToSqr(footing.getBottomCenter()))).orElseThrow();
             free.remove(nearest);
             result.put(nearest, footing);

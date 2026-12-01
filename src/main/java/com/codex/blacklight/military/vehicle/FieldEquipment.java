@@ -80,7 +80,10 @@ public enum FieldEquipment {
             vehicle.fitEquipment(next);
             spend(player,stack,1);
         } else if(removing) {
-            if(vehicle.fixedEquipment()||!module.armed()&&vehicle.serviceStock()!=0)return InteractionResult.FAIL;
+            if(vehicle.fixedEquipment()
+                    || vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)
+                    || vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
+                    || !module.armed()&&vehicle.serviceStock()!=0)return InteractionResult.FAIL;
             var removed=VehicleRegistry.item(module.id()+"_module").getDefaultInstance();
             vehicle.fitEquipment(NONE);
             if(!player.getInventory().add(removed))player.drop(removed,false);
