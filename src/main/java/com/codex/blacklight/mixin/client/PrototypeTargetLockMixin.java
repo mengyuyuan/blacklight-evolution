@@ -22,6 +22,7 @@ public abstract class PrototypeTargetLockMixin {
     @WrapOperation(method="turnPlayer",at=@At(value="INVOKE",
             target="Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
     private void blacklight$sourceMouse(LocalPlayer player,double x,double y,Operation<Void> original){
+        if(com.codex.blacklight.client.TacticalCameraController.ownsLiveInput())return;
         if(!PrototypeChaseCamera.mouse(x,y))original.call(player,x,y);
     }
 }

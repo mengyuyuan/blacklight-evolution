@@ -131,6 +131,9 @@ public final class ClientSwarmCommands {
                 SwarmCommandPayload.send("focus", group, target, null, List.of());
             }
         } else {
+            wheelWasDown = false;
+            wheelHoldTicks = 0;
+            wheelOpened = false;
             while (COMMAND_WHEEL.consumeClick()) {}
             while (PANEL.consumeClick()) {}
             while (ARMY.consumeClick()) {}

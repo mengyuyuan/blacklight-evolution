@@ -64,13 +64,14 @@ public final class ArtilleryFireSupport {
         final float damage;
         final double radius;
         final UUID callerId;
+        final boolean playerCaller;
         final boolean blackwatch;
         int age;
         boolean whistled;
 
         StrikeOrder(StrikeKind kind, Vec3 origin, Vec3 target, double apexY,
                     int delayTicks, int totalFlightTicks, float damage, double radius,
-                    UUID callerId, boolean blackwatch) {
+                    UUID callerId, boolean playerCaller, boolean blackwatch) {
             this.kind = kind;
             this.origin = origin;
             this.target = target;
@@ -80,6 +81,7 @@ public final class ArtilleryFireSupport {
             this.damage = damage;
             this.radius = radius;
             this.callerId = callerId;
+            this.playerCaller = playerCaller;
             this.blackwatch = blackwatch;
         }
     }
@@ -181,7 +183,7 @@ public final class ArtilleryFireSupport {
         boolean watch = vehicle.faction() == MilitaryFaction.BLACKWATCH;
         list.add(new StrikeOrder(StrikeKind.HOWITZER_ARC, start, targetPos, apexY,
                 0, flight, HOWITZER_DAMAGE, HOWITZER_RADIUS,
-                gunner != null ? gunner.getUUID() : null, watch));
+                gunner != null ? gunner.getUUID() : null, gunner instanceof Player, watch));
         return true;
     }
 
@@ -218,7 +220,7 @@ public final class ArtilleryFireSupport {
             double apexY = Math.max(origin.y, impact.y) + Mth.clamp(horiz * 0.35, 22.0, 56.0);
             list.add(new StrikeOrder(StrikeKind.HOWITZER_ARC, origin, impact, apexY,
                     i * 9, flight, HOWITZER_DAMAGE, HOWITZER_RADIUS,
-                    caller != null ? caller.getUUID() : null, blackwatch));
+                    caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
             scheduled++;
         }
         if (scheduled > 0 && loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
@@ -250,7 +252,7 @@ public final class ArtilleryFireSupport {
             Vec3 hit = new Vec3(tx, ty + 0.1, tz);
             list.add(new StrikeOrder(StrikeKind.A10_STRAFE_SHOT, gunOrigin, hit, gunOrigin.y,
                     8 + i * 2, 4, 24.0F, 3.8,
-                    caller != null ? caller.getUUID() : null, blackwatch));
+                    caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
             scheduled++;
         }
         if (scheduled > 0 && loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
@@ -271,7 +273,7 @@ public final class ArtilleryFireSupport {
         Vec3 dropOrigin = targetCenter.add(-26.0, 54.0, -18.0);
         list.add(new StrikeOrder(StrikeKind.F35_JDAM, dropOrigin, targetCenter, dropOrigin.y,
                 0, 20, 64.0F, 8.0,
-                caller != null ? caller.getUUID() : null, blackwatch));
+                caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
         level.playSound(null, bp, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 2.4F, 0.55F);
 
         var flyers = level.getEntitiesOfClass(EncounterMob.class,
@@ -304,7 +306,7 @@ public final class ArtilleryFireSupport {
             Vec3 hit = new Vec3(tx, ty + 0.1, tz);
             list.add(new StrikeOrder(StrikeKind.NAVAL_SHELL, shipOrigin, hit, shipOrigin.y + 30.0,
                     i * 12, 28, 54.0F, 7.2,
-                    caller != null ? caller.getUUID() : null, blackwatch));
+                    caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
             scheduled++;
         }
         return scheduled;
@@ -368,6 +370,9 @@ public final class ArtilleryFireSupport {
         if (!level.hasChunkAt(impactBlock)) return;
 
         Entity callerEntity = order.callerId != null ? level.getEntity(order.callerId) : null;
+        if (callerEntity == null && order.playerCaller && order.callerId != null) {
+            callerEntity = level.getServer().getPlayerList().getPlayer(order.callerId);
+        }
         LivingEntity attacker = callerEntity instanceof LivingEntity living ? living : null;
         var dmgSource = level.damageSources().explosion(null, attacker);
 
@@ -388,6 +393,10 @@ public final class ArtilleryFireSupport {
         MILITARY_ORDNANCE_CONTEXT.set(Boolean.TRUE);
         try {
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, blastBox, LivingEntity::isAlive)) {
+                if (order.playerCaller && target instanceof Player
+                        && (attacker == null || !level.getServer().isPvpAllowed())) {
+                    continue;
+                }
                 if (isProtectedFromStrike(level, attacker, target)) continue;
                 double dist = target.getBoundingBox().getCenter().distanceTo(order.target);
                 float dmg = splashDamage(order.damage, dist, order.radius);

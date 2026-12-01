@@ -118,10 +118,10 @@ public final class DroneReconServer {
         Vec3 pos = player.position().add(0.0, 34.0, 0.0);
         BlockPos bp = BlockPos.containing(pos);
         if (level.isOutsideBuildHeight(bp) || !level.getWorldBorder().isWithinBounds(bp) || !level.hasChunkAt(bp)) return null;
-        MilitaryAttackUav created = EncounterEntities.STRIKE_UAV.get().create(level);
+        // Spawn unarmed RQ-7 optical recon pod so Drone Pod does not bypass MilitaryRtsServer's armed UAV missile cooldown!
+        MilitaryUav created = EncounterEntities.UAV.get().create(level);
         if (created == null) return null;
         created.setPos(pos);
-        created.assignHome(pos, player.getUUID());
         created.getPersistentData().putUUID(POD_OWNER_TAG, player.getUUID());
         if (!level.addFreshEntity(created)) return null;
         return created;
@@ -211,14 +211,19 @@ public final class DroneReconServer {
         player.displayClientMessage(Component.translatable("message.blacklight.rts.laser_fired"), true);
     }
 
-    private static void releasePodEntity(ServerPlayer player, PodSession session) {
-        if (player == null || session == null || !session.temporarySummon() || player.getServer() == null) return;
-        ServerLevel origLevel = player.getServer().getLevel(session.dimension());
+    private static void releasePodEntity(net.minecraft.server.MinecraftServer server, PodSession session) {
+        if (server == null || session == null || !session.temporarySummon()) return;
+        ServerLevel origLevel = server.getLevel(session.dimension());
         if (origLevel == null) return;
         Entity e = origLevel.getEntity(session.droneId());
         if (e != null && e.getPersistentData().hasUUID(POD_OWNER_TAG)) {
             e.discard();
         }
+    }
+
+    private static void releasePodEntity(ServerPlayer player, PodSession session) {
+        if (player == null) return;
+        releasePodEntity(player.getServer(), session);
     }
 
     public static void stop(ServerPlayer player) {
@@ -230,6 +235,10 @@ public final class DroneReconServer {
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
+        var server = event.getServer();
+        for (PodSession s : java.util.List.copyOf(ACTIVE_POD.values())) {
+            releasePodEntity(server, s);
+        }
         ACTIVE_POD.clear();
         LAUNCH_COOLDOWNS.clear();
         LAST_LASER_TICK.clear();
@@ -240,7 +249,8 @@ public final class DroneReconServer {
         if (event.getEntity() instanceof ServerPlayer p) {
             PodSession removed = ACTIVE_POD.remove(p.getUUID());
             if (removed != null) releasePodEntity(p, removed);
-            LAUNCH_COOLDOWNS.remove(p.getUUID());
+            long now = p.serverLevel().getGameTime();
+            LAUNCH_COOLDOWNS.entrySet().removeIf(entry -> entry.getValue() <= now);
             LAST_LASER_TICK.remove(p.getUUID());
         }
     }

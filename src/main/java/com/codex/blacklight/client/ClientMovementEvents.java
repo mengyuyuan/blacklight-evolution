@@ -62,6 +62,7 @@ public final class ClientMovementEvents {
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void lockWeaponMovement(net.neoforged.neoforge.client.event.MovementInputUpdateEvent event) {
+        if(TacticalCameraController.shouldFreezePlayerInput()){clearWeaponTravelInput(event.getInput());return;}
         if(com.codex.blacklight.city.HydraTransport.active(event.getEntity())){clearWeaponTravelInput(event.getInput());return;}
         var hop=event.getEntity().getData(ModAttachments.PLAYER_ACTION);
         if(hop.clipId().equals("basic_dodge_roll")&&hop.active(event.getEntity().level().getGameTime())
@@ -244,6 +245,11 @@ public final class ClientMovementEvents {
         boolean directDodge=false;
         while(DODGE.consumeClick()) directDodge=true;
         if (TacticalCameraController.ownsLiveInput()) {
+            if (minecraft.player != null && minecraft.getConnection() != null
+                    && (lastJumpHeld || lastForwardInput != 0 || lastSidewaysInput != 0 || lastSprinting || lastDetach)) {
+                PacketDistributor.sendToServer(new MovementInputPayload(false, false, 0, 0, false, false, cameraYaw(minecraft)));
+                lastForwardInput = 0; lastSidewaysInput = 0; lastForwardHeld = false; lastMovingHeld = false; lastSprinting = false; lastDetach = false;
+            }
             DODGE_TAP.reset(); JUMP_INPUT.reset(); lastJumpHeld = false; clientChargeTicks = 0; resetClientWallRun(); return;
         }
         if(minecraft.player!=null&&(com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)||com.codex.blacklight.power.BiomassSystem.active(minecraft.player))){DODGE_TAP.reset();JUMP_INPUT.reset();lastJumpHeld=false;clientChargeTicks=0;resetClientWallRun();return;}

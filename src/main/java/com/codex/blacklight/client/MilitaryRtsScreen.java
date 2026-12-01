@@ -596,7 +596,8 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         g.hLine(0, width - 1, height - 24, 0xAA3A6068);
         String rawStatus = armedMode.isEmpty()
                 ? Component.translatable("screen.blacklight.military_rts.footer",
-                        selected.size(), Math.round(pitchAngle), edgeScrollEnabled ? "ON" : "OFF").getString()
+                        selected.size(), Math.round(pitchAngle),
+                        Component.translatable(edgeScrollEnabled ? "options.on" : "options.off").getString()).getString()
                 : Component.translatable("screen.blacklight.military_rts.armed_hint", armedLabel()).getString();
         String status = fitText(rawStatus, width - 16);
         g.drawCenteredString(font, status, width / 2, height - 16, armedMode.isEmpty() ? 0xFFCFE6EC : 0xFFFFD878);
@@ -842,10 +843,18 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                         MilitaryRtsOrderPayload.send("build_site", aim.ground(), aim.ground(), -1, bIdx, List.of());
                         recordOrderVisual(aim.ground().getCenter(), 0xFF5CE89C, false, -1);
                     } else if ("attack_move".equals(armedMode)) {
-                        BlockPos dst = aim.ground() != null ? aim.ground() : BlockPos.ZERO;
-                        MilitaryRtsOrderPayload.send("attack_move", dst, dst, aim.entity(), 0, new ArrayList<>(selected));
-                        Vec3 vpos = aim.ground() != null ? aim.ground().getCenter() : null;
-                        recordOrderVisual(vpos, 0xFFFF6860, true, aim.entity());
+                        Entity target = (aim.entity() >= 0 && minecraft != null && minecraft.level != null)
+                                ? minecraft.level.getEntity(aim.entity()) : null;
+                        if (target instanceof LivingEntity living && (BlacklightInfectionSystem.isInfected(living) || living instanceof BlacklightHive)) {
+                            MilitaryRtsOrderPayload.send("attack", living.blockPosition(), living.blockPosition(), living.getId(), 0, new ArrayList<>(selected));
+                            recordOrderVisual(living.position(), 0xFFFF6860, true, living.getId());
+                        } else {
+                            BlockPos dst = aim.ground() != null ? aim.ground() : (target != null ? target.blockPosition() : null);
+                            if (dst != null) {
+                                MilitaryRtsOrderPayload.send("attack_move", dst, dst, aim.entity(), 0, new ArrayList<>(selected));
+                                recordOrderVisual(dst.getCenter(), 0xFFFF6860, true, -1);
+                            }
+                        }
                     } else if (aim.ground() != null) {
                         MilitaryRtsOrderPayload.send(armedMode, aim.ground(), aim.ground(), aim.entity(), 0, List.of());
                         recordOrderVisual(aim.ground().getCenter(), 0xFFFF9A56, true, aim.entity());

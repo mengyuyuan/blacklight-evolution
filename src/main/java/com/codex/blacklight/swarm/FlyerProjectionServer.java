@@ -152,9 +152,8 @@ public final class FlyerProjectionServer {
         UUID pid = player.getUUID();
         var flyers = level.getEntitiesOfClass(EncounterMob.class, player.getBoundingBox().inflate(MAX_PROJECTION_RANGE),
                 m -> m.isAlive() && !m.isRemoved() && m.kind() == EncounterKind.FLYER
-                        && ((SwarmController.bound(m) && pid.equals(SwarmController.order(m).getUUID("Owner")))
-                                || (m.getPersistentData().hasUUID("BlacklightFlyerProjectionOwner")
-                                        && pid.equals(m.getPersistentData().getUUID("BlacklightFlyerProjectionOwner")))));
+                        && !m.getPersistentData().getBoolean(TEMP_SUMMON_TAG)
+                        && SwarmController.bound(m) && pid.equals(SwarmController.order(m).getUUID("Owner")));
         if (flyers.isEmpty()) return null;
         flyers.sort(Comparator.comparingDouble(player::distanceToSqr));
         return flyers.getFirst();
@@ -233,18 +232,25 @@ public final class FlyerProjectionServer {
         level.playSound(null, host.blockPosition(), SoundEvents.WARDEN_SONIC_CHARGE, SoundSource.PLAYERS, 0.7F, 1.5F);
     }
 
-    private static void releaseSessionEntity(ServerPlayer player, Session session) {
-        if (player == null || session == null || player.getServer() == null) return;
-        ServerLevel origLevel = player.getServer().getLevel(session.dimension);
+    private static void releaseSessionEntity(net.minecraft.server.MinecraftServer server, Session session) {
+        if (server == null || session == null) return;
+        ServerLevel origLevel = server.getLevel(session.dimension);
         if (origLevel == null) return;
         Entity e = origLevel.getEntity(session.flyerId);
         if (e instanceof EncounterMob host) {
-            host.setNoGravity(false);
-            if (session.temporarySummon && host.getPersistentData().getBoolean(TEMP_SUMMON_TAG)) {
+            // Preserve native flying capability (EncounterKind.FLYER has flying == true); never ground owned Swarm Flyers!
+            host.setNoGravity(host.kind().flying);
+            host.setDeltaMovement(Vec3.ZERO);
+            if (session.temporarySummon || host.getPersistentData().getBoolean(TEMP_SUMMON_TAG)) {
                 origLevel.sendParticles(CRIMSON_BEAM, host.getX(), host.getY() + 0.5, host.getZ(), 14, 0.6, 0.4, 0.6, 0.04);
                 host.discard();
             }
         }
+    }
+
+    private static void releaseSessionEntity(ServerPlayer player, Session session) {
+        if (player == null) return;
+        releaseSessionEntity(player.getServer(), session);
     }
 
     public static void stop(ServerPlayer player) {
@@ -299,8 +305,34 @@ public final class FlyerProjectionServer {
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
+        // Release/discard all active projection hosts BEFORE server saves chunks or fires logout!
+        var server = event.getServer();
+        for (Session s : List.copyOf(SESSIONS.values())) {
+            releaseSessionEntity(server, s);
+        }
         SESSIONS.clear();
         SUMMON_COOLDOWNS.clear();
+    }
+
+    @SubscribeEvent
+    public static void onEntityJoinDiskCleanup(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
+        if (event.getLevel().isClientSide() || !event.loadedFromDisk()) return;
+        Entity e = event.getEntity();
+        if (e != null && (e.getPersistentData().getBoolean(TEMP_SUMMON_TAG)
+                || e.getPersistentData().hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG))) {
+            e.discard();
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTempSummonXpDrop(net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent event) {
+        var victim = event.getEntity();
+        if (victim != null && (victim.getPersistentData().getBoolean(TEMP_SUMMON_TAG)
+                || victim.getPersistentData().hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)
+                || victim.getPersistentData().hasUUID("BlacklightStrikeUavOwner"))) {
+            event.setDroppedExperience(0);
+        }
     }
 
     @SubscribeEvent
@@ -308,7 +340,9 @@ public final class FlyerProjectionServer {
         if (event.getEntity() instanceof ServerPlayer p) {
             Session removed = SESSIONS.remove(p.getUUID());
             if (removed != null) releaseSessionEntity(p, removed);
-            SUMMON_COOLDOWNS.remove(p.getUUID());
+            // Prune only expired cooldowns so players cannot bypass cooldowns via instant relog
+            long now = p.serverLevel().getGameTime();
+            SUMMON_COOLDOWNS.entrySet().removeIf(entry -> entry.getValue() <= now);
         }
     }
 

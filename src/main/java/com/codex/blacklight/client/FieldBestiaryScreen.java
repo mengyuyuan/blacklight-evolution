@@ -363,17 +363,23 @@ public final class FieldBestiaryScreen extends Screen {
             cacheLevel = mc.level;
         }
         return previewCache.computeIfAbsent(entry.id(), id -> {
-            ResourceLocation rl = ResourceLocation.tryParse(entry.entityId());
+            ResourceLocation rl = entry.variantFlag() == BestiaryCatalog.VARIANT_MARINE
+                    ? ResourceLocation.fromNamespaceAndPath("blacklight", "military_team_leader")
+                    : ResourceLocation.tryParse(entry.entityId());
             if (rl == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(rl)) return null;
             Entity created = BuiltInRegistries.ENTITY_TYPE.get(rl).create(mc.level);
             if (created instanceof MilitarySoldier soldier) {
                 if (entry.variantFlag() == BestiaryCatalog.VARIANT_ENGINEER) {
-                    soldier.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.IRON_PICKAXE));
+                    // Distinct militia/engineer utility uniform + compact tactical carbine visibly rendered by BlackwatchRenderer/BlackwatchModel
+                    soldier.setCivicUniform(3);
+                    soldier.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(
+                            com.codex.blacklight.firearms.FirearmsRegistry.weapon(com.codex.blacklight.firearms.WeaponCatalog.CARBINE.id())));
                 } else if (entry.variantFlag() == BestiaryCatalog.VARIANT_MEDIC) {
                     soldier.setCivicUniform(2);
                 } else if (entry.variantFlag() == BestiaryCatalog.VARIANT_MARINE) {
-                    // Distinct Marine amphibious combat helmet & tactical shield offhand accent for instant 3D visual separation
-                    soldier.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.TURTLE_HELMET));
+                    // Marine: Team-Leader helmet stripe + radio pack + heavy SAW machine gun visibly distinct from Army Trooper!
+                    soldier.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(
+                            com.codex.blacklight.firearms.FirearmsRegistry.weapon(com.codex.blacklight.firearms.WeaponCatalog.MACHINE_GUN.id())));
                 }
             }
             return created;

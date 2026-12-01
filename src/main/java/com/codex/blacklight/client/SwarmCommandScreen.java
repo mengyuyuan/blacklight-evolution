@@ -413,28 +413,29 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         expedition.visible = expedition.active = tactical.active;
         cityBoard.visible=cityBoard.active=active;
         tactical.setMessage(label(field ? "body" : "tactical"));
-        int topCell = Math.min(72, (width - 18) / 4);
+        boolean compactTop = width < 480;
+        int topCell = compactTop ? 52 : Math.min(72, (width - 18) / 4);
         int afterActions = active ? belowBodyActions() : MARGIN;
         place(tactical, field ? width - MARGIN - topCell : MARGIN + 4,
                 field ? MARGIN : afterActions, field ? topCell : compactCell - 2, 18);
         place(expedition, field ? width - MARGIN - 2 * topCell - 3 : MARGIN + 4 + compactCell,
                 field ? MARGIN : afterActions, field ? topCell : compactCell - 2, 18);
         mapToggle.visible = mapToggle.active = field;
-        int mapWidth = Math.max(33, topCell * 2 / 3);
+        int mapWidth = compactTop ? 36 : Math.max(33, topCell * 2 / 3);
         place(mapToggle, expedition.getX() - mapWidth - 3, MARGIN, mapWidth, 18);
         SwarmHudVisuals.style(mapToggle, mapShown(), null, 0, -1);
         lockToggle.visible = lockToggle.active = field;
-        int lockWidth = Math.min(48, Math.max(36, topCell * 2 / 3));
+        int lockWidth = compactTop ? 38 : Math.min(48, Math.max(36, topCell * 2 / 3));
         place(lockToggle, mapToggle.getX() - lockWidth - 3, MARGIN, lockWidth, 18);
         lockToggle.setMessage(label(lockOverhead ? "lock_view_on" : "lock_view"));
         SwarmHudVisuals.style(lockToggle, lockOverhead, null, 0, -1);
         layerToggle.visible = layerToggle.active = field;
-        int layerWidth = Math.min(54, Math.max(40, topCell * 3 / 4));
+        int layerWidth = compactTop ? 42 : Math.min(54, Math.max(40, topCell * 3 / 4));
         place(layerToggle, lockToggle.getX() - layerWidth - 3, MARGIN, layerWidth, 18);
         layerToggle.setMessage(label("layer_" + pickLayer));
         SwarmHudVisuals.style(layerToggle, pickLayer != 0, null, 0, -1);
         flyerProjButton.visible = flyerProjButton.active = field;
-        int fpW = Math.min(68, Math.max(48, topCell));
+        int fpW = compactTop ? 52 : Math.min(68, Math.max(48, topCell));
         place(flyerProjButton, layerToggle.getX() - fpW - 3, MARGIN, fpW, 18);
         place(cityBoard,field ? MARGIN : MARGIN+compactWidth()+4,field ? TOP+2 : MARGIN,77,18);
         int tabX = field ? deckLeft() + 4 : MARGIN + 4;

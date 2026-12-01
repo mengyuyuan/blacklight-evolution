@@ -26,6 +26,7 @@ public final class DisguiseControls {
     private DisguiseControls(){}
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e){e.register(SWITCH);e.register(ABILITY);}
     @SubscribeEvent public static void key(InputEvent.Key e){
+        if(TacticalCameraController.ownsLiveInput())return;
         if(SWITCH.matches(e.getKey(),e.getScanCode())&&(e.getAction()==GLFW.GLFW_PRESS||e.getAction()==GLFW.GLFW_RELEASE))
             press(e.getAction()==GLFW.GLFW_PRESS);
     }
@@ -59,7 +60,7 @@ public final class DisguiseControls {
     private static void press(boolean current){
         boolean pressed=current&&!down,released=!current&&down;down=current;
         var mc=Minecraft.getInstance();
-        if(pressed && mc.player!=null && mc.getConnection()!=null && mc.screen==null && mc.isWindowActive()
+        if(pressed && mc.player!=null && mc.getConnection()!=null && mc.screen==null && mc.isWindowActive() && !TacticalCameraController.ownsLiveInput()
                 && com.codex.blacklight.combat.ConsumeVisual.carrying(mc.player.getData(ModAttachments.GRAB_STAGE))){
             pending=false;heldTicks=0;
             PacketDistributor.sendToServer(new com.codex.blacklight.network.ClawActionPayload(com.codex.blacklight.network.ClawActionPayload.Action.IMPLANT_HELD));

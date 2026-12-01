@@ -408,7 +408,7 @@ public final class MilitaryRtsServer {
         if (uav == null) return false;
         uav.setPos(spawnPos);
         uav.assignHome(spawnPos, player.getUUID());
-        uav.getPersistentData().putUUID("BlacklightDronePodOwner", player.getUUID());
+        uav.getPersistentData().putUUID("BlacklightStrikeUavOwner", player.getUUID());
         return level.addFreshEntity(uav);
     }
 
@@ -424,8 +424,11 @@ public final class MilitaryRtsServer {
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer p) {
             LAST_ORDER_TICK.remove(p.getUUID());
-            SUPPORT_COOLDOWNS.remove(p.getUUID());
-            BUILD_COOLDOWNS.remove(p.getUUID());
+            // Prune only expired cooldowns so players cannot bypass survival cooldowns via instant relog
+            long now = p.serverLevel().getGameTime();
+            BUILD_COOLDOWNS.entrySet().removeIf(entry -> entry.getValue() <= now);
+            SUPPORT_COOLDOWNS.values().forEach(m -> m.entrySet().removeIf(e -> e.getValue() <= now));
+            SUPPORT_COOLDOWNS.entrySet().removeIf(entry -> entry.getValue().isEmpty());
         }
     }
 

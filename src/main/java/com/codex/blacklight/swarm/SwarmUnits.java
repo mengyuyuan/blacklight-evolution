@@ -86,7 +86,7 @@ public final class SwarmUnits {
     }
 
     private static boolean recruitableSpecies(Mob mob) {
-        var tags=mob.getPersistentData();if(tags.hasUUID("BlacklightGreeneOwner")||tags.hasUUID("GreeneMoltOwner")||tags.hasUUID("BlacklightHiveGuard")||tags.hasUUID("EncounterOwner")||isPlayerOwned(mob))return false;
+        var tags=mob.getPersistentData();if(tags.getBoolean(FlyerProjectionServer.TEMP_SUMMON_TAG)||tags.hasUUID("BlacklightGreeneOwner")||tags.hasUUID("GreeneMoltOwner")||tags.hasUUID("BlacklightHiveGuard")||tags.hasUUID("EncounterOwner")||isPlayerOwned(mob))return false;
         if (mob instanceof BlacklightInfectedHost host) {
             return !host.hasMultipartBody() && !host.devourerIdentity() && !host.hostData().getBoolean("Tamed")
                     && !host.hostData().getBoolean("SwarmProtectedSource") && !protectedType(host.getType())

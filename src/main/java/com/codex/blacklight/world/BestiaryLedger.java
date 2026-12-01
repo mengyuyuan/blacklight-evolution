@@ -55,6 +55,7 @@ public final class BestiaryLedger {
         var pdata = victim.getPersistentData();
         if (pdata.getBoolean(com.codex.blacklight.swarm.FlyerProjectionServer.TEMP_SUMMON_TAG)) return;
         if (pdata.hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)) return;
+        if (pdata.hasUUID("BlacklightStrikeUavOwner")) return;
         var key = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
         if (key == null || !"blacklight".equals(key.getNamespace())) return;
         String id = key.toString();

@@ -186,9 +186,26 @@ public final class MilitaryAttackUav extends Monster {
             return false;
         }
         if (isAlliedTo(target)) return false;
-        if (target instanceof Player p && (p.isCreative() || p.isSpectator()
-                || com.codex.blacklight.disguise.DisguiseSystem.fooled(this, p))) {
-            return false;
+        if (target instanceof Player p) {
+            if (p.isCreative() || p.isSpectator()
+                    || com.codex.blacklight.disguise.DisguiseSystem.fooled(this, p)) {
+                return false;
+            }
+            UUID oid = owner != null ? owner
+                    : (getPersistentData().hasUUID("BlacklightStrikeUavOwner")
+                            ? getPersistentData().getUUID("BlacklightStrikeUavOwner")
+                            : (getPersistentData().hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)
+                                    ? getPersistentData().getUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG) : null));
+            if (oid != null) {
+                if (p.getUUID().equals(oid)) return false;
+                if (level() instanceof ServerLevel sl) {
+                    if (!sl.getServer().isPvpAllowed()) return false;
+                    net.minecraft.server.level.ServerPlayer op = sl.getServer().getPlayerList().getPlayer(oid);
+                    if (op == null || (p instanceof net.minecraft.server.level.ServerPlayer tp && !op.canHarmPlayer(tp))) {
+                        return false;
+                    }
+                }
+            }
         }
         return BlacklightInfectionSystem.isInfected(target);
     }

@@ -124,10 +124,10 @@ public final class TacticalCameraController {
         return dirs[idx];
     }
 
-    /** Pure client-side Military RTS authorization preview (server still re-verifies every packet). */
+    /** Pure client-side Military RTS authorization preview (matches server MilitaryRtsServer.canCommandMilitaryRts). */
     public static boolean canMilitaryRtsClient(Minecraft mc) {
         if (mc == null || mc.player == null) return false;
-        return CommandAccess.wearingOfficer(mc.player) || mc.player.isCreative() || mc.player.hasPermissions(2);
+        return CommandAccess.wearingOfficer(mc.player) || (mc.player.isCreative() && mc.player.hasPermissions(2));
     }
 
     /** Pure client-side Director Drone authorization preview. */
@@ -496,6 +496,16 @@ public final class TacticalCameraController {
         event.getEntity().setSprinting(false);
     }
 
+    private static void enforceLockedPlayerLook(Minecraft mc) {
+        if (!playerLookLocked || mc == null || mc.player == null) return;
+        mc.player.setYRot(lockedPlayerYaw);
+        mc.player.setXRot(lockedPlayerPitch);
+        mc.player.yRotO = lockedPlayerYaw;
+        mc.player.xRotO = lockedPlayerPitch;
+        mc.player.yHeadRot = lockedPlayerYaw;
+        mc.player.yHeadRotO = lockedPlayerYaw;
+    }
+
     private static void drainVanillaLiveKeys(Minecraft mc) {
         for (KeyMapping km : mc.options.keyHotbarSlots) {
             while (km.consumeClick()) {}
@@ -505,6 +515,20 @@ public final class TacticalCameraController {
         while (mc.options.keyPickItem.consumeClick()) {}
         while (mc.options.keySwapOffhand.consumeClick()) {}
         while (mc.options.keyDrop.consumeClick()) {}
+        while (mc.options.keyInventory.consumeClick()) {}
+        mc.options.keyPlayerList.setDown(false);
+    }
+
+    /** Drain vanilla keybinds & lock player look BEFORE Minecraft.handleKeybinds() runs in tick! */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onClientTickPre(ClientTickEvent.Pre event) {
+        if (!ownsLiveInput()) return;
+        var mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) return;
+        enforceLockedPlayerLook(mc);
+        if (mc.screen == null) {
+            drainVanillaLiveKeys(mc);
+        }
     }
 
     @SubscribeEvent
@@ -537,11 +561,7 @@ public final class TacticalCameraController {
         if (mode == Mode.NONE || mode == Mode.MILITARY_RTS) return;
 
         // Keep player body look locked while operating aerial camera
-        if (playerLookLocked) {
-            mc.player.setYRot(lockedPlayerYaw);
-            mc.player.setXRot(lockedPlayerPitch);
-            mc.player.yHeadRot = lockedPlayerYaw;
-        }
+        enforceLockedPlayerLook(mc);
         drainVanillaLiveKeys(mc);
 
         // If chat / menu / alt-tab is active, reset mouse baseline and idle steering cleanly
@@ -640,12 +660,15 @@ public final class TacticalCameraController {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
-        if (mode != Mode.DIRECTOR_DRONE) return;
+        if (!ownsLiveInput()) return;
         var mc = Minecraft.getInstance();
         if (mc.screen != null) return;
-        directorSpeedMul = Mth.clamp(directorSpeedMul + (float) event.getScrollDeltaY() * 0.25F, 0.35F, 4.0F);
+        if (mode == Mode.DIRECTOR_DRONE) {
+            directorSpeedMul = Mth.clamp(directorSpeedMul + (float) event.getScrollDeltaY() * 0.25F, 0.35F, 4.0F);
+        }
+        // Always cancel mouse wheel in screenless aerial modes so hotbar slot never rotates
         event.setCanceled(true);
     }
 

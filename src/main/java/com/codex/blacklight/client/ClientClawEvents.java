@@ -596,6 +596,7 @@ public final class ClientClawEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onAttack(InputEvent.InteractionKeyMappingTriggered event) {
+        if (TacticalCameraController.ownsLiveInput()) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
         if (VehicleControls.riding() || event.isUseItem() && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;

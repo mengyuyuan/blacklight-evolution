@@ -157,7 +157,9 @@ public final class VehicleThreatBridge {
             if(hull!=null&&(hull.vehicle()!=target.getVehicle()||VehicleDamageBridge.protectedHull(actor,hull.vehicle())))return false;
             // Only veto if a FRIENDLY/civilian blocks line of fire; another zombie walking in front of the target is fair game!
             var hit=net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(vehicle.level(),actor,muzzle,end,new AABB(muzzle,end).inflate(.4),
-                    entity->entity instanceof LivingEntity living&&entity!=actor&&entity.getVehicle()!=vehicle&&!BlacklightInfectionSystem.isInfected(living));
+                    entity->entity instanceof LivingEntity living&&entity!=actor&&entity.getVehicle()!=vehicle
+                            &&(!BlacklightInfectionSystem.isInfected(living)
+                                    ||(living instanceof Player p&&com.codex.blacklight.disguise.DisguiseSystem.fooled(actor,p))));
             if(hit!=null&&hit.getEntity()!=target)return false;
             return VehicleAttackService.fire(vehicle,actor,id);
         }
