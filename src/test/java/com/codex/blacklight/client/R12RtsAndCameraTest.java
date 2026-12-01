@@ -34,6 +34,12 @@ final class R12RtsAndCameraTest {
         assertTrue(vel.length() <= FlyerProjectionServer.MAX_FLIGHT_SPEED + 1e-6);
         assertEquals(0.0, FlyerProjectionServer.computeFlightVelocity(Float.NaN, 0F, 1F, 0F, 0F).length(), 1e-6);
 
+        // Verify left/right strafe sign at yaw=0 (facing +Z: Left/A=+1 -> +X, Right/D=-1 -> -X)
+        var strafeLeft = FlyerProjectionServer.computeFlightVelocity(0.0F, 0.0F, 0.0F, 1.0F, 0.0F);
+        var strafeRight = FlyerProjectionServer.computeFlightVelocity(0.0F, 0.0F, 0.0F, -1.0F, 0.0F);
+        assertTrue(strafeLeft.x > 0.5 && Math.abs(strafeLeft.z) < 1e-5, "A (strafe +1) at yaw 0 must move +X (left)");
+        assertTrue(strafeRight.x < -0.5 && Math.abs(strafeRight.z) < 1e-5, "D (strafe -1) at yaw 0 must move -X (right)");
+
         float f1 = TacticalCameraController.smoothFactor(0.016, 14.0);
         float f2 = TacticalCameraController.smoothFactor(0.050, 14.0);
         assertTrue(f1 > 0.05F && f1 < f2 && f2 <= 1.0F);
@@ -41,6 +47,38 @@ final class R12RtsAndCameraTest {
         assertEquals("N", TacticalCameraController.cardinalHeading(180.0F));
         assertEquals("E", TacticalCameraController.cardinalHeading(270.0F));
         assertEquals("W", TacticalCameraController.cardinalHeading(90.0F));
+    }
+
+    @Test
+    void m35SurpassingRtsPitchEdgeScrollMinimapCentroidAndKeybindsHold() {
+        // Total War 28..78 degree pitch tilt clamp + NaN safety
+        assertEquals(28.0F, MilitaryRtsScreen.clampPitch(5.0F), 1e-5F);
+        assertEquals(78.0F, MilitaryRtsScreen.clampPitch(95.0F), 1e-5F);
+        assertEquals(56.0F, MilitaryRtsScreen.clampPitch(Float.NaN), 1e-5F);
+
+        // Screen-edge scrolling detection
+        assertArrayEquals(new float[]{-1F, 1F}, MilitaryRtsScreen.edgePanAxis(2, 2, 640, 360), 1e-5F);
+        assertArrayEquals(new float[]{1F, -1F}, MilitaryRtsScreen.edgePanAxis(638, 358, 640, 360), 1e-5F);
+        assertArrayEquals(new float[]{0F, 0F}, MilitaryRtsScreen.edgePanAxis(320, 180, 640, 360), 1e-5F);
+
+        // Clickable minimap coordinate mapping (center = 0, corners bounded by PAN_RADIUS)
+        var centerOff = MilitaryRtsScreen.minimapToPanOffset(48, 148, 6, 106, 84, 128);
+        assertEquals(0.0, centerOff.length(), 1e-5);
+        var cornerOff = MilitaryRtsScreen.minimapToPanOffset(6, 106, 6, 106, 84, 128);
+        assertTrue(cornerOff.length() <= 128.001 && cornerOff.x < 0 && cornerOff.z < 0);
+
+        // Control group double-tap camera centroid
+        var centroid = MilitaryRtsScreen.computeCentroid(List.of(
+                new net.minecraft.world.phys.Vec3(10, 64, 20),
+                new net.minecraft.world.phys.Vec3(30, 64, 40)));
+        assertNotNull(centroid);
+        assertEquals(20.0, centroid.x, 1e-5);
+        assertEquals(30.0, centroid.z, 1e-5);
+        assertNull(MilitaryRtsScreen.computeCentroid(List.of()));
+
+        // Conflict-free R12 keybinds (I != Y SpeciesAbility, PERIOD != J Gaze)
+        assertEquals(org.lwjgl.glfw.GLFW.GLFW_KEY_I, ClientSwarmCommands.FLYER_PROJECTION.getDefaultKey().getValue());
+        assertEquals(org.lwjgl.glfw.GLFW.GLFW_KEY_PERIOD, ClientSwarmCommands.BESTIARY.getDefaultKey().getValue());
     }
 
     @Test

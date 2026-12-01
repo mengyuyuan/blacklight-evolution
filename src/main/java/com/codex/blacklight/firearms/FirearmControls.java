@@ -15,7 +15,7 @@ public final class FirearmControls {
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(RELOAD);}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var mc=Minecraft.getInstance();while(RELOAD.consumeClick()){
-            if(mc.player==null||mc.level==null||mc.screen!=null||mc.isPaused()||!mc.player.isAlive()||mc.player.isSpectator())continue;
+            if(mc.player==null||mc.level==null||mc.screen!=null||com.codex.blacklight.client.TacticalCameraController.ownsLiveInput()||mc.isPaused()||!mc.player.isAlive()||mc.player.isSpectator())continue;
             InteractionHand hand=mc.player.getMainHandItem().getItem() instanceof FirearmItem?InteractionHand.MAIN_HAND:InteractionHand.OFF_HAND;
             if(mc.player.getItemInHand(hand).getItem() instanceof FirearmItem){
                 PacketDistributor.sendToServer(new com.codex.blacklight.network.FirearmReloadPayload(hand.ordinal()));

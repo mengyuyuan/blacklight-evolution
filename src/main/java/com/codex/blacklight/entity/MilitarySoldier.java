@@ -446,12 +446,13 @@ public abstract class MilitarySoldier extends Monster {
                 ally.grantOfficerAura(now+30L);
             }
         }
-        // Field Medic duty: heals wounded nearby allies within 10m every 40t
+        // Field Medic duty: heals wounded standing nearby allies within 10m every 40t (never bypasses downed rescue!)
         if(isFieldMedic()&&(tickCount+getId())%40==0){
             MilitarySoldier patient=null;
             float worstRatio=0.92F;
             for(var ally:server.getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(10.0),
-                    s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.faction()==faction()&&s.getHealth()<s.getMaxHealth())){
+                    s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&!CasualtyRescueSystem.isDowned(s)
+                            &&s.faction()==faction()&&s.getHealth()<s.getMaxHealth())){
                 float r=ally.getHealth()/Math.max(1.0F,ally.getMaxHealth());
                 if(r<worstRatio){worstRatio=r;patient=ally;}
             }
@@ -898,9 +899,10 @@ public abstract class MilitarySoldier extends Monster {
     private boolean safeExplosion(LivingEntity target,WeaponDefinition d){
         if(d.kind()==WeaponDefinition.Kind.BULLET||!validTarget(target)||distanceToSqr(target)<10*10||!clearLine(target))return false;
         long now = level().getGameTime();
-        if (cachedExplosiveTick != Long.MIN_VALUE && now - cachedExplosiveTick < 6L
+        // Only short-circuit cached UNSAFE verdicts so a friendly stepping into the blast zone is always checked live!
+        if (!cachedExplosiveSafe && cachedExplosiveTick != Long.MIN_VALUE && now >= cachedExplosiveTick && now - cachedExplosiveTick < 6L
                 && target.getUUID().equals(cachedExplosiveTarget) && d.id().equals(cachedExplosiveWeapon)) {
-            return cachedExplosiveSafe;
+            return false;
         }
         Vec3 center=explosiveImpact(target,d);
         boolean safe = false;

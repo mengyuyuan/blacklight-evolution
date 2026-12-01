@@ -15,11 +15,14 @@ public record BestiarySyncPayload(Map<String, Integer> kills) implements CustomP
 
     public static final StreamCodec<FriendlyByteBuf, BestiarySyncPayload> STREAM_CODEC = StreamCodec.of(
             (buf, v) -> {
-                buf.writeVarInt(v.kills.size());
-                v.kills.forEach((k, count) -> {
-                    buf.writeUtf(k, 48);
-                    buf.writeVarInt(count);
-                });
+                int count = Math.min(MAX_ENTRIES, v.kills.size());
+                buf.writeVarInt(count);
+                int written = 0;
+                for (var entry : v.kills.entrySet()) {
+                    if (written++ >= count) break;
+                    buf.writeUtf(entry.getKey(), 48);
+                    buf.writeVarInt(Math.max(0, entry.getValue()));
+                }
             },
             buf -> {
                 int n = Math.min(MAX_ENTRIES, Math.max(0, buf.readVarInt()));
@@ -31,7 +34,18 @@ public record BestiarySyncPayload(Map<String, Integer> kills) implements CustomP
             });
 
     public BestiarySyncPayload {
-        kills = kills == null ? Map.of() : Map.copyOf(kills);
+        if (kills == null || kills.isEmpty()) {
+            kills = Map.of();
+        } else {
+            Map<String, Integer> capped = new LinkedHashMap<>(Math.min(MAX_ENTRIES, kills.size()));
+            for (var e : kills.entrySet()) {
+                if (capped.size() >= MAX_ENTRIES) break;
+                if (e.getKey() == null || e.getKey().isEmpty()) continue;
+                String key = e.getKey().length() > 48 ? e.getKey().substring(0, 48) : e.getKey();
+                capped.put(key, Math.max(0, e.getValue() == null ? 0 : e.getValue()));
+            }
+            kills = Map.copyOf(capped);
+        }
     }
 
     @Override

@@ -33,7 +33,16 @@ public final class BlacklightCommands {
                                     ServerPlayer p = context.getSource().getPlayerOrException();
                                     String m = StringArgumentType.getString(context, "mode").toLowerCase(java.util.Locale.ROOT);
                                     if (!java.util.Set.of("swarm", "military", "flyer", "drone", "director", "exit").contains(m)) {
-                                        context.getSource().sendFailure(Component.literal("Unknown RTS mode: " + m));
+                                        context.getSource().sendFailure(Component.translatable("message.blacklight.rts.unknown_mode", m));
+                                        return 0;
+                                    }
+                                    if ("director".equals(m) && !p.isCreative() && !p.isSpectator() && !p.hasPermissions(2)) {
+                                        context.getSource().sendFailure(Component.translatable("message.blacklight.rts.director_auth_required"));
+                                        return 0;
+                                    }
+                                    if (("flyer".equals(m) || "swarm".equals(m))
+                                            && !com.codex.blacklight.mode.PrototypeModeSystem.isActive(p) && !p.isCreative()) {
+                                        context.getSource().sendFailure(Component.translatable("message.blacklight.rts.prototype_required"));
                                         return 0;
                                     }
                                     if (("military".equals(m) || "drone".equals(m))

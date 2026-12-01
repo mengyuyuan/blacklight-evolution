@@ -6,15 +6,15 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Press O (or /blacklight rts military) to open the 3D Military Commander RTS: 128m smooth WASD/MMB pan, Q/E 360° orbit, LMB box-select squads & armor, Ctrl+1-4 groups, RMB-drag combined-arms defense lines (Armor front / Infantry mid / SPG+AA rear), live Combat Engineer bunker/hospital placement, and 145m Curved Artillery / A-10C / F-35A / DDG-79 strikes."
+      "text": "Press O (or /blacklight rts military) for the 3D Military Commander RTS: 128m smooth WASD/MMB/edge-scroll pan, Q/E 360° orbit, R/F 28°-78° Total War pitch tilt, LMB box-select & double-click same-type select, unit-type filter cards, Ctrl+1-4 groups (double-tap to snap camera), clickable bottom-left minimap (M), V unit-follow action cam, X attack-move, RMB-drag combined-arms lines, live Combat Engineer fortification building, and 145m Artillery / A-10C / F-35A / DDG-79 strikes."
     },
     {
       "type": "patchouli:text",
-      "text": "Press Y (or /blacklight rts flyer) to project Prototype consciousness into a soaring Flying Infected and command the swarm from above. Press K to enter an RQ-7/MQ-9 FLIR optical pod with a live Laser Designator for artillery & airstrikes, Shift+K for Free City-Crossing Director Drone mode, and Esc to return to 1st-person action in 0.1s."
+      "text": "Press I (or /blacklight rts flyer) to project Prototype consciousness into a soaring Flying Infected and command the swarm from above. Press K to enter an RQ-7/MQ-9 FLIR optical pod with a live Laser Designator for artillery & airstrikes, Shift+K for Free City-Crossing Director Drone mode, and Esc to return to 1st-person action in 0.1s."
     },
     {
       "type": "patchouli:text",
-      "text": "Press J (or /blacklight bestiary) to open the 44-entry 3-Faction 3D Field Bestiary (Full Appreciation Mode enabled by default with live combat kill medals) covering Regular Military, Blackwatch, and Infected/Evolved/Bosses with draggable 3D models and live code-driven stat bars. Modern forces now field burst-capable rifles, 145m curved howitzers, -82° AA flak, A-10C/F-35A strikes, and heavy ordnance Hive penetration."
+      "text": "Press . (Period, or /blacklight bestiary) to open the 44-entry 3-Faction 3D Field Bestiary (Full Appreciation Mode enabled by default with live combat kill medals) covering Regular Military, Blackwatch, and Infected/Evolved/Bosses with draggable 3D models and live code-driven stat bars. Modern forces now field burst-capable rifles, 145m curved howitzers, -82° AA flak, A-10C/F-35A strikes, and heavy ordnance Hive penetration."
     }
   ]
 }

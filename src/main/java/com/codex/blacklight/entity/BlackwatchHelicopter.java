@@ -457,7 +457,13 @@ public final class BlackwatchHelicopter extends Entity {
             var dent=HelicopterSkinContact.dent(this,contact,incoming,amount);
             if(dent!=null)setDents(VehicleDeformation.add(dents(),dent));
         }
-        if(health()<=0){phase(Phase.CRASH);playSound(VehicleSounds.event("helicopter_alarm"),2,1);}
+        if(health()<=0){
+            if(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer killer){
+                var key=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType());
+                if(key!=null)com.codex.blacklight.world.BestiaryLedger.recordKill(killer,key.toString());
+            }
+            phase(Phase.CRASH);playSound(VehicleSounds.event("helicopter_alarm"),2,1);
+        }
         return true;
     }
     private boolean crashExploded;

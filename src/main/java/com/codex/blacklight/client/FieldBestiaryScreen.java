@@ -24,8 +24,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -36,6 +39,7 @@ import org.lwjgl.glfw.GLFW;
  * Full Appreciation Mode is active by default (all 44 entries live-rotatable in 3D from tick 0)
  * while tracking real encounter/kill medals per entry.
  */
+@EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class FieldBestiaryScreen extends Screen {
     private static Map<String, Integer> clientKills = Map.of();
 
@@ -47,10 +51,17 @@ public final class FieldBestiaryScreen extends Screen {
         return clientKills.getOrDefault(entityId, 0);
     }
 
+    @SubscribeEvent
+    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        clientKills = Map.of();
+    }
+
     private Faction activeFaction = Faction.REGULAR_MILITARY;
     private List<Entry> visibleEntries = List.of();
     private int selectedIndex;
     private int scrollOffset;
+    private int dossierScroll;
+    private int lastDossierContentH;
     private String searchQuery = "";
 
     private EditBox searchBox;
@@ -61,6 +72,7 @@ public final class FieldBestiaryScreen extends Screen {
     private float modelPitch = 12.0F;
     private float modelZoom = 1.0F;
     private boolean autoSpin = true;
+    private long lastRenderNanos;
     private boolean draggingModel;
     private double lastDragX, lastDragY;
 
@@ -77,6 +89,7 @@ public final class FieldBestiaryScreen extends Screen {
         this.activeFaction = faction == null ? Faction.REGULAR_MILITARY : faction;
         this.selectedIndex = 0;
         this.scrollOffset = 0;
+        this.dossierScroll = 0;
         this.modelZoom = 1.0F;
         rebuildList();
     }
@@ -91,6 +104,7 @@ public final class FieldBestiaryScreen extends Screen {
                     if (searchBox != null) searchBox.setValue("");
                     rebuildList();
                     selectedIndex = i;
+                    dossierScroll = 0;
                     ensureVisible();
                     return;
                 }
@@ -101,7 +115,10 @@ public final class FieldBestiaryScreen extends Screen {
     @Override
     protected void init() {
         int topY = 8;
-        int tabW = Math.min(118, (width - 210) / 3);
+        int doneW = 44;
+        int searchW = Math.min(116, Math.max(64, width / 5));
+        int tabsRoom = Math.max(120, width - 24 - searchW - doneW - 14);
+        int tabW = Math.min(118, Math.max(40, (tabsRoom - 8) / 3));
         int tabX = 12;
         for (int i = 0; i < Faction.values().length; i++) {
             Faction f = Faction.values()[i];
@@ -111,8 +128,9 @@ public final class FieldBestiaryScreen extends Screen {
                     b -> selectFaction(f)).bounds(tabX + i * (tabW + 4), topY, tabW, 18).build());
         }
 
-        int searchW = Math.min(130, Math.max(82, width - (tabX + 3 * (tabW + 4)) - 76));
-        searchBox = new EditBox(font, width - searchW - 64, topY + 1, searchW, 16,
+        int searchX = Math.max(tabX + 3 * (tabW + 4) + 2, width - searchW - doneW - 16);
+        int actualSearchW = Math.max(48, (width - doneW - 16) - searchX);
+        searchBox = new EditBox(font, searchX, topY + 1, actualSearchW, 16,
                 Component.translatable("screen.blacklight.bestiary.search"));
         searchBox.setHint(Component.translatable("screen.blacklight.bestiary.search"));
         searchBox.setValue(searchQuery);
@@ -120,25 +138,34 @@ public final class FieldBestiaryScreen extends Screen {
             searchQuery = text;
             selectedIndex = 0;
             scrollOffset = 0;
+            dossierScroll = 0;
             rebuildList();
         });
         addRenderableWidget(searchBox);
 
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(width - 58, topY, 48, 18).build());
+                .bounds(width - doneW - 12, topY, doneW, 18).build());
 
-        // Bottom viewport spin toggle
+        // Bottom viewport spin & reset buttons fitted strictly inside [stageLeft + 6 .. detailLeft - 14]
         int stageLeft = listRight() + 8;
-        int stageW = detailLeft() - stageLeft - 8;
+        int stageW = Math.max(80, detailLeft() - stageLeft - 8);
+        int btnW = Math.min(78, Math.max(38, (stageW - 16) / 2));
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.spin"), b -> autoSpin = !autoSpin)
-                .bounds(stageLeft + 6, height - 28, Math.min(82, Math.max(58, stageW / 3)), 16).build());
+                .bounds(stageLeft + 6, height - 28, btnW, 16).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.reset_view"), b -> {
             modelYaw = 215.0F;
             modelPitch = 12.0F;
             modelZoom = 1.0F;
-        }).bounds(stageLeft + 6 + Math.min(82, Math.max(58, stageW / 3)) + 4, height - 28, Math.min(72, Math.max(52, stageW / 3)), 16).build());
+        }).bounds(stageLeft + 10 + btnW, height - 28, btnW, 16).build());
 
         rebuildList();
+    }
+
+    @Override
+    public void removed() {
+        previewCache.clear();
+        cacheLevel = null;
+        super.removed();
     }
 
     private void rebuildList() {
@@ -151,9 +178,16 @@ public final class FieldBestiaryScreen extends Screen {
         return Component.translatable("bestiary.blacklight.entry." + e.id() + ".name").getString();
     }
 
+    private String fitText(String text, int maxW) {
+        if (maxW <= 8) return "";
+        if (font.width(text) <= maxW) return text;
+        int ell = font.width("…");
+        return font.plainSubstrByWidth(text, Math.max(4, maxW - ell)) + "…";
+    }
+
     private int listLeft() { return 12; }
-    private int listRight() { return Math.min(188, Math.max(126, (int) (width * 0.25F))); }
-    private int detailLeft() { return width - Math.min(248, Math.max(176, (int) (width * 0.36F))) - 12; }
+    private int listRight() { return Math.min(188, Math.max(106, (int) (width * 0.25F))); }
+    private int detailLeft() { return width - Math.min(248, Math.max(150, (int) (width * 0.36F))) - 12; }
     private int contentTop() { return 34; }
     private int contentBottom() { return height - 10; }
 
@@ -174,8 +208,11 @@ public final class FieldBestiaryScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
+        long nowNanos = System.nanoTime();
+        double dt = lastRenderNanos == 0L ? 0.016 : Math.min(0.1, (nowNanos - lastRenderNanos) * 1e-9);
+        lastRenderNanos = nowNanos;
         if (autoSpin && !draggingModel) {
-            modelYaw = Mth.wrapDegrees(modelYaw + 0.55F);
+            modelYaw = Mth.wrapDegrees(modelYaw + (float) (32.0 * dt));
         }
 
         // Deep tactical dossier backdrop
@@ -203,9 +240,7 @@ public final class FieldBestiaryScreen extends Screen {
             g.fill(l0 + 3, ry, l1 - 3, ry + rh - 2, bg);
             if (sel) g.fill(l0 + 3, ry, l0 + 6, ry + rh - 2, activeFaction.accentColor);
 
-            String title = entryTitle(e);
-            int maxW = (l1 - l0) - 24;
-            if (font.width(title) > maxW) title = font.plainSubstrByWidth(title, Math.max(16, maxW - 6)) + "…";
+            String title = fitText(entryTitle(e), (l1 - l0) - 24);
             g.drawString(font, title, l0 + 10, ry + 5, sel ? 0xFFFFFFFF : 0xFFC5D4DC, false);
 
             int tier = BestiaryCatalog.medalTier(killsFor(e.entityId()));
@@ -214,7 +249,6 @@ public final class FieldBestiaryScreen extends Screen {
                 g.fill(l1 - 11, ry + 6, l1 - 6, ry + 11, mCol);
             }
         }
-        // Scrollbar thumb
         if (visibleEntries.size() > rows) {
             int trackH = bot - top - 8;
             int thumbH = Math.max(16, trackH * rows / visibleEntries.size());
@@ -225,24 +259,27 @@ public final class FieldBestiaryScreen extends Screen {
         // 2. Center Interactive 3D Specimen Viewport
         g.fill(s0, top, s1, bot, 0xD80A1016);
         g.renderOutline(s0, top, s1 - s0, bot - top, activeFaction.accentColor);
-        // Subtle technical pedestal grid inside stage
+        int stageW = Math.max(20, s1 - s0);
         int stageMidX = (s0 + s1) / 2;
         int stageFloorY = top + (int) ((bot - top) * 0.72F);
         g.fill(s0 + 12, stageFloorY, s1 - 12, stageFloorY + 2, 0x6640606C);
-        g.fill(stageMidX - 36, stageFloorY + 2, stageMidX + 36, stageFloorY + 4, (activeFaction.accentColor & 0x00FFFFFF) | 0x55000000);
+        int pedHalf = Math.min(36, Math.max(12, stageW / 4));
+        g.fill(stageMidX - pedHalf, stageFloorY + 2, stageMidX + pedHalf, stageFloorY + 4, (activeFaction.accentColor & 0x00FFFFFF) | 0x55000000);
 
         Entry entry = currentEntry();
         if (entry != null) {
-            g.drawString(font, Component.translatable("screen.blacklight.bestiary.appreciation_badge"),
-                    s0 + 8, top + 6, activeFaction.accentColor, false);
             String zoomStr = String.format(java.util.Locale.ROOT, "3D · %.0f%%", modelZoom * 100.0F);
-            g.drawString(font, zoomStr, s1 - font.width(zoomStr) - 8, top + 6, 0xFF9FB5C0, false);
+            int zoomW = font.width(zoomStr);
+            String badgeStr = fitText(Component.translatable("screen.blacklight.bestiary.appreciation_badge").getString(),
+                    Math.max(24, stageW - zoomW - 22));
+            g.drawString(font, badgeStr, s0 + 8, top + 6, activeFaction.accentColor, false);
+            g.drawString(font, zoomStr, s1 - zoomW - 8, top + 6, 0xFF9FB5C0, false);
 
             render3dSpecimen(g, entry, s0 + 4, top + 18, s1 - 4, bot - 34, stageMidX, stageFloorY - 4);
-            g.drawCenteredString(font, Component.translatable("screen.blacklight.bestiary.drag_hint"),
-                    stageMidX, bot - 42, 0xFF8EA4B0);
+            String dragHint = fitText(Component.translatable("screen.blacklight.bestiary.drag_hint").getString(), stageW - 12);
+            g.drawCenteredString(font, dragHint, stageMidX, bot - 42, 0xFF8EA4B0);
 
-            // 3. Right Technical Dossier Card
+            // 3. Right Scrollable Technical Dossier Card
             renderDossierCard(g, entry, d0, top, d1, bot);
         }
 
@@ -250,18 +287,27 @@ public final class FieldBestiaryScreen extends Screen {
     }
 
     private void render3dSpecimen(GuiGraphics g, Entry entry, int x0, int y0, int x1, int y1, int cx, int floorY) {
+        if (x1 <= x0 || y1 <= y0) return;
         if (entry.variantFlag() == BestiaryCatalog.VARIANT_NAVAL_SCHEMATIC) {
-            renderNavalSchematic(g, x0, y0, x1, y1, cx, floorY);
+            g.enableScissor(x0, y0, x1, y1);
+            try {
+                renderNavalSchematic(g, x0, y0, x1, y1, cx, floorY);
+            } finally {
+                g.disableScissor();
+            }
             return;
         }
-        Entity entity = previewEntity(entry);
-        if (entity == null) return;
-
         g.enableScissor(x0, y0, x1, y1);
+        var pose = g.pose();
+        var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        boolean pushed = false;
+        boolean shadowDisabled = false;
         try {
-            float scale = entry.previewScale() * modelZoom * Math.min(1.15F, Math.max(0.68F, (x1 - x0) / 170.0F));
-            var pose = g.pose();
+            Entity entity = previewEntity(entry);
+            if (entity == null || dispatcher.getRenderer(entity) == null) return;
+            float scale = entry.previewScale() * modelZoom * Math.min(1.15F, Math.max(0.60F, (x1 - x0) / 170.0F));
             pose.pushPose();
+            pushed = true;
             pose.translate(cx, floorY - entry.previewYOffset() * scale, 180.0F);
             pose.scale(scale, scale, -scale);
 
@@ -272,38 +318,41 @@ public final class FieldBestiaryScreen extends Screen {
             pose.mulPose(flipZ);
 
             Lighting.setupForEntityInInventory();
-            var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
             dispatcher.setRenderShadow(false);
+            shadowDisabled = true;
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             RenderSystem.runAsFancy(() -> dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0F, 1.0F, pose, buffers, 0xF000F0));
             buffers.endBatch();
-            dispatcher.setRenderShadow(true);
-            pose.popPose();
-            Lighting.setupFor3DItems();
         } catch (Throwable ignored) {
-            // Never crash UI on any custom entity model edge case
+            // Never crash UI or leave PoseStack / GL scissor / lighting unbalanced on any custom renderer edge case
         } finally {
+            if (shadowDisabled) dispatcher.setRenderShadow(true);
+            if (pushed) pose.popPose();
+            Lighting.setupFor3DItems();
             g.disableScissor();
         }
     }
 
     private void renderNavalSchematic(GuiGraphics g, int x0, int y0, int x1, int y1, int cx, int floorY) {
         int midY = (y0 + y1) / 2;
-        int w = Math.min(180, (x1 - x0) - 24);
+        int availW = Math.max(40, (x1 - x0) - 16);
+        int w = Math.min(180, availW);
         int sx = cx - w / 2;
         // CVN-78 Gerald R. Ford elevation blueprint
         g.fill(sx + 8, midY - 26, sx + w - 8, midY - 12, 0xFF4D6270);
-        g.fill(sx, midY - 28, sx + w, midY - 24, 0xFF7B94A4); // flat CATOBAR flight deck
-        g.fill(sx + (int) (w * 0.72), midY - 46, sx + (int) (w * 0.84), midY - 28, 0xFF6B8494); // aft stealth island
-        g.hLine(sx + 4, sx + w - 4, midY - 26, 0xFFE8C868); // catapult track stripe
-        g.drawCenteredString(font, "CVN-78 USS Gerald R. Ford (337×78)", cx, midY - 6, 0xFF9EE4F5);
+        g.fill(sx, midY - 28, sx + w, midY - 24, 0xFF7B94A4);
+        g.fill(sx + (int) (w * 0.72), midY - 46, sx + (int) (w * 0.84), midY - 28, 0xFF6B8494);
+        g.hLine(sx + 4, sx + w - 4, midY - 26, 0xFFE8C868);
+        String cvn = fitText(Component.translatable("screen.blacklight.bestiary.naval_cvn78").getString(), availW);
+        g.drawCenteredString(font, cvn, cx, midY - 6, 0xFF9EE4F5);
         // DDG-79 Arleigh Burke destroyer elevation blueprint
         int dw = (int) (w * 0.68);
         int dx = cx - dw / 2;
         g.fill(dx + 8, midY + 24, dx + dw - 6, midY + 34, 0xFF435866);
         g.fill(dx + (int) (dw * 0.30), midY + 12, dx + (int) (dw * 0.62), midY + 24, 0xFF5D7686);
         g.vLine(dx + (int) (dw * 0.45), midY + 2, midY + 12, 0xFFA2C8D8);
-        g.drawCenteredString(font, "DDG-79 Arleigh Burke Guided-Missile Destroyer", cx, midY + 40, 0xFF8BE2C4);
+        String ddg = fitText(Component.translatable("screen.blacklight.bestiary.naval_ddg79").getString(), availW);
+        g.drawCenteredString(font, ddg, cx, midY + 40, 0xFF8BE2C4);
     }
 
     private Entity previewEntity(Entry entry) {
@@ -322,6 +371,9 @@ public final class FieldBestiaryScreen extends Screen {
                     soldier.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.IRON_PICKAXE));
                 } else if (entry.variantFlag() == BestiaryCatalog.VARIANT_MEDIC) {
                     soldier.setCivicUniform(2);
+                } else if (entry.variantFlag() == BestiaryCatalog.VARIANT_MARINE) {
+                    // Distinct Marine amphibious combat helmet & tactical shield offhand accent for instant 3D visual separation
+                    soldier.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.TURTLE_HELMET));
                 }
             }
             return created;
@@ -332,45 +384,61 @@ public final class FieldBestiaryScreen extends Screen {
         g.fill(x0, y0, x1, y1, 0xD80D141B);
         g.renderOutline(x0, y0, x1 - x0, y1 - y0, 0xAA354A56);
         int pad = 8;
-        int w = (x1 - x0) - pad * 2;
-        int cy = y0 + 8;
+        int w = Math.max(40, (x1 - x0) - pad * 2);
 
-        // Header banner
+        // Fixed header banner
         g.fill(x0 + 2, y0 + 2, x1 - 2, y0 + 34, e.faction().headerBg);
-        g.drawString(font, entryTitle(e), x0 + pad, cy, 0xFFFFFFFF, false);
-        cy += 11;
+        g.drawString(font, fitText(entryTitle(e), w), x0 + pad, y0 + 8, 0xFFFFFFFF, false);
         int kills = killsFor(e.entityId());
         String sub = Component.translatable(e.branchKey()).getString()
                 + "  ·  " + Component.translatable("screen.blacklight.bestiary.kills", kills).getString();
-        g.drawString(font, font.plainSubstrByWidth(sub, w), x0 + pad, cy, e.faction().accentColor, false);
-        cy = y0 + 40;
+        g.drawString(font, fitText(sub, w), x0 + pad, y0 + 19, e.faction().accentColor, false);
 
-        // 5 Live Code-Driven Stat Bars
-        cy = drawStatBar(g, x0 + pad, cy, w, Component.translatable("screen.blacklight.bestiary.stat_hp").getString(),
-                formatNum(e.hp()), (float) Math.min(1.0, Math.log1p(e.hp()) / Math.log1p(1400.0)), 0xFF56DC92);
-        cy = drawStatBar(g, x0 + pad, cy, w, Component.translatable("screen.blacklight.bestiary.stat_armor").getString(),
-                formatNum(e.armor()), (float) Math.min(1.0, e.armor() / 30.0), 0xFF66B8F2);
-        cy = drawStatBar(g, x0 + pad, cy, w, Component.translatable("screen.blacklight.bestiary.stat_dmg").getString(),
-                formatNum(e.damage()), (float) Math.min(1.0, e.damage() / 64.0), 0xFFFF7A66);
-        cy = drawStatBar(g, x0 + pad, cy, w, Component.translatable("screen.blacklight.bestiary.stat_range").getString(),
-                formatNum(e.range()) + "m", (float) Math.min(1.0, e.range() / 160.0), 0xFFFFD06E);
-        cy = drawStatBar(g, x0 + pad, cy, w, Component.translatable("screen.blacklight.bestiary.stat_speed").getString(),
-                formatNum(e.speed()), (float) Math.min(1.0, e.speed() / 14.0), 0xFFB898F8);
+        // Scrollable dossier body (stat bars + armament + counter + lore — never clipped off at GUI scale 3!)
+        int bodyTop = y0 + 38;
+        int bodyBot = y1 - 6;
+        int viewH = Math.max(20, bodyBot - bodyTop);
+        int maxScroll = Math.max(0, lastDossierContentH - viewH);
+        dossierScroll = Mth.clamp(dossierScroll, 0, maxScroll);
 
-        cy += 4;
-        cy = drawSection(g, x0 + pad, cy, w, y1 - 8,
-                Component.translatable("screen.blacklight.bestiary.sec_armament").getString(),
-                Component.translatable(e.armamentKey()).getString(), 0xFFE8D08A);
-        cy = drawSection(g, x0 + pad, cy, w, y1 - 8,
-                Component.translatable("screen.blacklight.bestiary.sec_counter").getString(),
-                Component.translatable(e.counterKey()).getString(), 0xFF8BE5C4);
-        drawSection(g, x0 + pad, cy, w, y1 - 8,
-                Component.translatable("screen.blacklight.bestiary.sec_lore").getString(),
-                Component.translatable(e.loreKey()).getString(), 0xFFD0DCE4);
+        g.enableScissor(x0 + 2, bodyTop, x1 - 2, bodyBot);
+        try {
+            int startY = bodyTop - dossierScroll;
+            int cy = startY;
+            cy = drawStatBar(g, x0 + pad, cy, w - 4, Component.translatable("screen.blacklight.bestiary.stat_hp").getString(),
+                    formatNum(e.hp()), (float) Math.min(1.0, Math.log1p(e.hp()) / Math.log1p(1400.0)), 0xFF56DC92);
+            cy = drawStatBar(g, x0 + pad, cy, w - 4, Component.translatable("screen.blacklight.bestiary.stat_armor").getString(),
+                    formatNum(e.armor()), (float) Math.min(1.0, e.armor() / 30.0), 0xFF66B8F2);
+            cy = drawStatBar(g, x0 + pad, cy, w - 4, Component.translatable("screen.blacklight.bestiary.stat_dmg").getString(),
+                    formatNum(e.damage()), (float) Math.min(1.0, e.damage() / 64.0), 0xFFFF7A66);
+            cy = drawStatBar(g, x0 + pad, cy, w - 4, Component.translatable("screen.blacklight.bestiary.stat_range").getString(),
+                    formatNum(e.range()) + "m", (float) Math.min(1.0, e.range() / 160.0), 0xFFFFD06E);
+            cy = drawStatBar(g, x0 + pad, cy, w - 4, Component.translatable("screen.blacklight.bestiary.stat_speed").getString(),
+                    formatNum(e.speed()), (float) Math.min(1.0, e.speed() / 14.0), 0xFFB898F8);
+
+            cy += 4;
+            cy = drawSection(g, x0 + pad, cy, w - 4,
+                    Component.translatable("screen.blacklight.bestiary.sec_armament").getString(),
+                    Component.translatable(e.armamentKey()).getString(), 0xFFE8D08A);
+            cy = drawSection(g, x0 + pad, cy, w - 4,
+                    Component.translatable("screen.blacklight.bestiary.sec_counter").getString(),
+                    Component.translatable(e.counterKey()).getString(), 0xFF8BE5C4);
+            cy = drawSection(g, x0 + pad, cy, w - 4,
+                    Component.translatable("screen.blacklight.bestiary.sec_lore").getString(),
+                    Component.translatable(e.loreKey()).getString(), 0xFFD0DCE4);
+            lastDossierContentH = cy - startY;
+        } finally {
+            g.disableScissor();
+        }
+        if (lastDossierContentH > viewH) {
+            int thumbH = Math.max(14, viewH * viewH / lastDossierContentH);
+            int thumbY = bodyTop + (viewH - thumbH) * dossierScroll / Math.max(1, lastDossierContentH - viewH);
+            g.fill(x1 - 4, thumbY, x1 - 2, thumbY + thumbH, activeFaction.accentColor);
+        }
     }
 
     private int drawStatBar(GuiGraphics g, int x, int y, int w, String label, String value, float ratio, int color) {
-        g.drawString(font, label, x, y, 0xFFAABBC6, false);
+        g.drawString(font, fitText(label, Math.max(20, w - font.width(value) - 6)), x, y, 0xFFAABBC6, false);
         g.drawString(font, value, x + w - font.width(value), y, 0xFFFFFFFF, false);
         int barY = y + 9;
         g.fill(x, barY, x + w, barY + 4, 0xFF1A242D);
@@ -379,13 +447,11 @@ public final class FieldBestiaryScreen extends Screen {
         return y + 16;
     }
 
-    private int drawSection(GuiGraphics g, int x, int y, int w, int maxY, String heading, String body, int headColor) {
-        if (y + 18 >= maxY) return y;
+    private int drawSection(GuiGraphics g, int x, int y, int w, String heading, String body, int headColor) {
         g.drawString(font, heading, x, y, headColor, false);
         y += 10;
-        List<FormattedCharSequence> lines = font.split(Component.literal(body), w);
+        List<FormattedCharSequence> lines = font.split(Component.literal(body), Math.max(30, w));
         for (var line : lines) {
-            if (y + 9 > maxY) break;
             g.drawString(font, line, x, y, 0xFFD4E0E8, false);
             y += 10;
         }
@@ -407,6 +473,7 @@ public final class FieldBestiaryScreen extends Screen {
                 int idx = scrollOffset + (int) ((y - (top + 4)) / rowHeight());
                 if (idx >= 0 && idx < visibleEntries.size()) {
                     selectedIndex = idx;
+                    dossierScroll = 0;
                     modelZoom = 1.0F;
                     return true;
                 }
@@ -449,6 +516,11 @@ public final class FieldBestiaryScreen extends Screen {
             scrollOffset = Mth.clamp(scrollOffset - (int) Math.signum(vert) * 2, 0, Math.max(0, visibleEntries.size() - visibleRows()));
             return true;
         }
+        if (x >= detailLeft() && x <= width - 12) {
+            int viewH = Math.max(20, (contentBottom() - 6) - (contentTop() + 38));
+            dossierScroll = Mth.clamp(dossierScroll - (int) Math.round(vert * 22.0), 0, Math.max(0, lastDossierContentH - viewH));
+            return true;
+        }
         if (x >= listRight() + 8 && x <= detailLeft() - 8) {
             modelZoom = Mth.clamp(modelZoom + (float) vert * 0.12F, 0.55F, 1.85F);
             return true;
@@ -462,8 +534,8 @@ public final class FieldBestiaryScreen extends Screen {
             if (key == GLFW.GLFW_KEY_ESCAPE) { searchBox.setFocused(false); return true; }
             return super.keyPressed(key, scan, mods);
         }
-        if (key == GLFW.GLFW_KEY_UP && selectedIndex > 0) { selectedIndex--; ensureVisible(); return true; }
-        if (key == GLFW.GLFW_KEY_DOWN && selectedIndex + 1 < visibleEntries.size()) { selectedIndex++; ensureVisible(); return true; }
+        if (key == GLFW.GLFW_KEY_UP && selectedIndex > 0) { selectedIndex--; dossierScroll = 0; ensureVisible(); return true; }
+        if (key == GLFW.GLFW_KEY_DOWN && selectedIndex + 1 < visibleEntries.size()) { selectedIndex++; dossierScroll = 0; ensureVisible(); return true; }
         if (key == GLFW.GLFW_KEY_1) { selectFaction(Faction.REGULAR_MILITARY); return true; }
         if (key == GLFW.GLFW_KEY_2) { selectFaction(Faction.BLACKWATCH); return true; }
         if (key == GLFW.GLFW_KEY_3) { selectFaction(Faction.INFECTED_SWARM); return true; }

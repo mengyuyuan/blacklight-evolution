@@ -2,6 +2,7 @@ package com.codex.blacklight.swarm;
 
 import com.codex.blacklight.entity.EncounterKind;
 import com.codex.blacklight.entity.EncounterMob;
+import com.codex.blacklight.military.MilitaryRtsServer;
 import com.codex.blacklight.mode.PrototypeModeSystem;
 import com.codex.blacklight.network.FlyerProjectionPayload;
 import com.codex.blacklight.network.FlyerProjectionStatePayload;
@@ -15,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -22,45 +24,51 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
-import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector3f;
 
 /**
  * Server-authoritative Prototype Consciousness Projection into a controlled Flying Infected (Flyer).
- * Lets the Prototype soar high above Futian in the Flyer's body, view the entire battlefield,
- * and paint crimson swarm focus-attack & attack-move commands directly from the sky.
+ * Strictly enforces owner checks (no cross-player hijack), summon cooldown, temporary-summon disposal
+ * (no persistent Flyer farming/DoS), cross-dimension cleanup, and Prototype-mode validity.
  */
 @EventBusSubscriber(modid = "blacklight")
 public final class FlyerProjectionServer {
     public static final double MAX_PROJECTION_RANGE = 160.0;
     public static final double MAX_FLIGHT_SPEED = 0.88;
+    public static final String TEMP_SUMMON_TAG = "BlacklightProjectionSummon";
+    private static final int SURVIVAL_SUMMON_COOLDOWN = 300;
     private static final DustParticleOptions CRIMSON_BEAM = new DustParticleOptions(new Vector3f(0.95F, 0.14F, 0.18F), 1.4F);
 
     private static final class Session {
         final UUID flyerId;
+        final ResourceKey<Level> dimension;
+        final boolean temporarySummon;
         float yaw;
         float pitch;
         float forward;
         float strafe;
         float vertical;
-        long lastInputTick;
-        long lastOrderTick;
+        long lastOrderTick = Long.MIN_VALUE;
 
-        Session(UUID flyerId, float yaw, float pitch, long now) {
+        Session(UUID flyerId, ResourceKey<Level> dimension, boolean temporarySummon, float yaw, float pitch) {
             this.flyerId = flyerId;
+            this.dimension = dimension;
+            this.temporarySummon = temporarySummon;
             this.yaw = yaw;
             this.pitch = pitch;
-            this.lastInputTick = now;
         }
     }
 
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
+    private static final Map<UUID, Long> SUMMON_COOLDOWNS = new HashMap<>();
 
     private FlyerProjectionServer() {}
 
@@ -77,18 +85,23 @@ public final class FlyerProjectionServer {
         double rad = Math.toRadians(yawDeg);
         double fx = -Math.sin(rad);
         double fz = Math.cos(rad);
-        double rx = -Math.cos(rad);
-        double rz = -Math.sin(rad);
-        double vx = (fx * f + rx * s) * MAX_FLIGHT_SPEED;
-        double vz = (fz * f + rz * s) * MAX_FLIGHT_SPEED;
+        // Minecraft strafe convention: +1 = Left (A), -1 = Right (D). At yaw 0 (+Z), left is +X (cos 0 = +1, sin 0 = 0).
+        double lx = Math.cos(rad);
+        double lz = Math.sin(rad);
+        double vx = (fx * f + lx * s) * MAX_FLIGHT_SPEED;
+        double vz = (fz * f + lz * s) * MAX_FLIGHT_SPEED;
         double vy = (v * 0.58) - (Math.sin(Math.toRadians(Mth.clamp(pitchDeg, -60F, 60F))) * f * 0.42);
         Vec3 raw = new Vec3(vx, Mth.clamp(vy, -0.65, 0.65), vz);
         double len = raw.length();
         return len > MAX_FLIGHT_SPEED ? raw.scale(MAX_FLIGHT_SPEED / len) : raw;
     }
 
+    private static boolean canProject(ServerPlayer player) {
+        return MilitaryRtsServer.canAct(player) && (PrototypeModeSystem.isActive(player) || player.isCreative());
+    }
+
     public static void handle(ServerPlayer player, FlyerProjectionPayload payload) {
-        if (player == null || !player.isAlive() || player.isSpectator()) {
+        if (player == null || !canProject(player)) {
             stop(player);
             return;
         }
@@ -104,44 +117,62 @@ public final class FlyerProjectionServer {
     }
 
     private static void start(ServerPlayer player) {
-        if (!PrototypeModeSystem.isActive(player) && !player.isCreative()) {
-            player.displayClientMessage(Component.translatable("message.blacklight.rts.flyer_proto_required"), true);
-            return;
+        // Clean up any existing projection session before binding a new host (prevents abandoned NoGravity Flyers!)
+        if (SESSIONS.containsKey(player.getUUID())) {
+            releaseSessionEntity(player, SESSIONS.remove(player.getUUID()));
         }
         ServerLevel level = player.serverLevel();
-        EncounterMob flyer = findOrSummonOwnedFlyer(player, level);
+        EncounterMob owned = findOwnedFlyer(player, level);
+        boolean tempSummon = false;
+        EncounterMob flyer = owned;
         if (flyer == null) {
-            player.displayClientMessage(Component.translatable("message.blacklight.rts.flyer_unavailable"), true);
-            return;
+            long now = level.getGameTime();
+            long readyAt = SUMMON_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+            if (!player.isCreative() && now < readyAt) {
+                int rem = Math.max(1, (int) Math.ceil((readyAt - now) / 20.0));
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.support_cooldown", rem), true);
+                return;
+            }
+            flyer = summonTemporaryFlyer(player, level);
+            if (flyer == null) {
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.flyer_unavailable"), true);
+                return;
+            }
+            tempSummon = true;
+            if (!player.isCreative()) SUMMON_COOLDOWNS.put(player.getUUID(), now + SURVIVAL_SUMMON_COOLDOWN);
         }
-        flyer.setPersistenceRequired();
-        flyer.getPersistentData().putUUID("BlacklightFlyerProjectionOwner", player.getUUID());
-        SESSIONS.put(player.getUUID(), new Session(flyer.getUUID(), player.getYRot(), 18.0F, level.getGameTime()));
+        SESSIONS.put(player.getUUID(), new Session(flyer.getUUID(), level.dimension(), tempSummon, player.getYRot(), 18.0F));
         level.playSound(null, flyer.blockPosition(), SoundEvents.ENDER_DRAGON_FLAP, SoundSource.PLAYERS, 0.9F, 1.35F);
         level.sendParticles(CRIMSON_BEAM, flyer.getX(), flyer.getY() + 0.6, flyer.getZ(), 18, 0.8, 0.5, 0.8, 0.04);
         PacketDistributor.sendToPlayer(player,
                 new FlyerProjectionStatePayload(true, flyer.getId(), flyer.getHealth(), flyer.getMaxHealth()));
     }
 
-    private static EncounterMob findOrSummonOwnedFlyer(ServerPlayer player, ServerLevel level) {
-        var flyers = level.getEntitiesOfClass(EncounterMob.class, player.getBoundingBox().inflate(96.0),
-                m -> m.isAlive() && m.kind() == EncounterKind.FLYER
-                        && (SwarmController.bound(m) || (m.getPersistentData().hasUUID("BlacklightFlyerProjectionOwner")
-                                && player.getUUID().equals(m.getPersistentData().getUUID("BlacklightFlyerProjectionOwner")))));
-        if (!flyers.isEmpty()) {
-            flyers.sort(Comparator.comparingDouble(player::distanceToSqr));
-            return flyers.getFirst();
-        }
+    private static EncounterMob findOwnedFlyer(ServerPlayer player, ServerLevel level) {
+        UUID pid = player.getUUID();
+        var flyers = level.getEntitiesOfClass(EncounterMob.class, player.getBoundingBox().inflate(MAX_PROJECTION_RANGE),
+                m -> m.isAlive() && !m.isRemoved() && m.kind() == EncounterKind.FLYER
+                        && ((SwarmController.bound(m) && pid.equals(SwarmController.order(m).getUUID("Owner")))
+                                || (m.getPersistentData().hasUUID("BlacklightFlyerProjectionOwner")
+                                        && pid.equals(m.getPersistentData().getUUID("BlacklightFlyerProjectionOwner")))));
+        if (flyers.isEmpty()) return null;
+        flyers.sort(Comparator.comparingDouble(player::distanceToSqr));
+        return flyers.getFirst();
+    }
+
+    private static EncounterMob summonTemporaryFlyer(ServerPlayer player, ServerLevel level) {
         var type = EncounterEntities.CREATURES.get(EncounterKind.FLYER);
         if (type == null) return null;
         EncounterMob created = type.get().create(level);
         if (created == null) return null;
         Vec3 spawnPos = player.position().add(0.0, 11.0, 0.0);
         BlockPos bp = BlockPos.containing(spawnPos);
-        if (!level.getWorldBorder().isWithinBounds(bp) || !level.hasChunkAt(bp)) return null;
+        if (level.isOutsideBuildHeight(bp) || !level.getWorldBorder().isWithinBounds(bp) || !level.hasChunkAt(bp)) return null;
         created.moveTo(spawnPos.x, spawnPos.y, spawnPos.z, player.getYRot(), 0.0F);
+        if (!level.noCollision(created)) return null;
         created.setCustomName(Component.translatable("entity.blacklight.flyer"));
-        created.setPersistenceRequired();
+        created.getPersistentData().putBoolean(TEMP_SUMMON_TAG, true);
+        created.getPersistentData().putUUID("BlacklightFlyerProjectionOwner", player.getUUID());
         if (!level.addFreshEntity(created)) return null;
         return created;
     }
@@ -154,15 +185,15 @@ public final class FlyerProjectionServer {
         session.forward = Mth.clamp(Float.isFinite(p.forward()) ? p.forward() : 0F, -1F, 1F);
         session.strafe = Mth.clamp(Float.isFinite(p.strafe()) ? p.strafe() : 0F, -1F, 1F);
         session.vertical = Mth.clamp(Float.isFinite(p.vertical()) ? p.vertical() : 0F, -1F, 1F);
-        session.lastInputTick = player.serverLevel().getGameTime();
     }
 
     private static void aerialOrder(ServerPlayer player, String swarmAction, int targetEntityId, BlockPos groundPos) {
         Session session = SESSIONS.get(player.getUUID());
         if (session == null) return;
         ServerLevel level = player.serverLevel();
+        if (!level.dimension().equals(session.dimension)) { stop(player); return; }
         long now = level.getGameTime();
-        if (now - session.lastOrderTick < 4L) return;
+        if (session.lastOrderTick != Long.MIN_VALUE && now >= session.lastOrderTick && now - session.lastOrderTick < 6L) return;
         session.lastOrderTick = now;
 
         Entity flyer = level.getEntity(session.flyerId);
@@ -170,11 +201,21 @@ public final class FlyerProjectionServer {
             stop(player);
             return;
         }
-        // Dispatch to ALL 4 squads when projecting consciousness from above for decisive battlefield impact!
-        for (int g = 1; g <= 4; g++) {
-            SwarmController.handle(player, swarmAction, g, targetEntityId,
-                    groundPos == null ? BlockPos.ZERO : groundPos, List.of());
+        var snap = SwarmController.snapshot(player);
+        if (!snap.active() || snap.members().isEmpty()) {
+            player.displayClientMessage(Component.translatable("message.blacklight.swarm.empty"), true);
+            return;
         }
+        // Only issue to squads that actually have living members (avoids 4x duplicate rejection chat spam)
+        boolean anyIssued = false;
+        for (int g = 1; g <= 4; g++) {
+            int grp = g;
+            if (snap.members().stream().noneMatch(m -> m.group() == grp)) continue;
+            SwarmController.handle(player, swarmAction, grp, targetEntityId,
+                    groundPos == null ? BlockPos.ZERO : groundPos, List.of());
+            anyIssued = true;
+        }
+        if (!anyIssued) return;
         Vec3 targetVec = null;
         if (targetEntityId >= 0 && level.getEntity(targetEntityId) != null) {
             targetVec = level.getEntity(targetEntityId).getBoundingBox().getCenter();
@@ -192,15 +233,24 @@ public final class FlyerProjectionServer {
         level.playSound(null, host.blockPosition(), SoundEvents.WARDEN_SONIC_CHARGE, SoundSource.PLAYERS, 0.7F, 1.5F);
     }
 
+    private static void releaseSessionEntity(ServerPlayer player, Session session) {
+        if (player == null || session == null || player.getServer() == null) return;
+        ServerLevel origLevel = player.getServer().getLevel(session.dimension);
+        if (origLevel == null) return;
+        Entity e = origLevel.getEntity(session.flyerId);
+        if (e instanceof EncounterMob host) {
+            host.setNoGravity(false);
+            if (session.temporarySummon && host.getPersistentData().getBoolean(TEMP_SUMMON_TAG)) {
+                origLevel.sendParticles(CRIMSON_BEAM, host.getX(), host.getY() + 0.5, host.getZ(), 14, 0.6, 0.4, 0.6, 0.04);
+                host.discard();
+            }
+        }
+    }
+
     public static void stop(ServerPlayer player) {
         if (player == null) return;
         Session removed = SESSIONS.remove(player.getUUID());
-        if (removed != null && player.level() instanceof ServerLevel level) {
-            Entity e = level.getEntity(removed.flyerId);
-            if (e instanceof EncounterMob host) {
-                host.setNoGravity(false);
-            }
-        }
+        if (removed != null) releaseSessionEntity(player, removed);
         PacketDistributor.sendToPlayer(player, new FlyerProjectionStatePayload(false, -1, 0F, 0F));
     }
 
@@ -209,18 +259,17 @@ public final class FlyerProjectionServer {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session session = SESSIONS.get(player.getUUID());
         if (session == null) return;
-        ServerLevel level = player.serverLevel();
-        if (!player.isAlive() || player.isSpectator()) {
+        if (!canProject(player) || !player.serverLevel().dimension().equals(session.dimension)) {
             stop(player);
             return;
         }
+        ServerLevel level = player.serverLevel();
         Entity entity = level.getEntity(session.flyerId);
         if (!(entity instanceof EncounterMob flyer) || !flyer.isAlive() || flyer.isRemoved()) {
             player.displayClientMessage(Component.translatable("message.blacklight.rts.flyer_lost"), true);
             stop(player);
             return;
         }
-        // Apply server-validated aerial flight kinematics to the real 3D Flyer
         flyer.setNoGravity(true);
         flyer.fallDistance = 0.0F;
         flyer.setTarget(null);
@@ -229,7 +278,7 @@ public final class FlyerProjectionServer {
         Vec3 vel = computeFlightVelocity(session.yaw, session.pitch, session.forward, session.strafe, session.vertical);
         Vec3 next = flyer.position().add(vel);
         BlockPos nextBp = BlockPos.containing(next);
-        if (level.getWorldBorder().isWithinBounds(nextBp) && level.hasChunkAt(nextBp)
+        if (!level.isOutsideBuildHeight(nextBp) && level.getWorldBorder().isWithinBounds(nextBp) && level.hasChunkAt(nextBp)
                 && next.distanceToSqr(player.position()) <= MAX_PROJECTION_RANGE * MAX_PROJECTION_RANGE
                 && next.y >= level.getMinBuildHeight() + 8 && next.y <= level.getMaxBuildHeight() - 12) {
             flyer.setDeltaMovement(vel);
@@ -249,8 +298,18 @@ public final class FlyerProjectionServer {
     }
 
     @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        SESSIONS.clear();
+        SUMMON_COOLDOWNS.clear();
+    }
+
+    @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer p) SESSIONS.remove(p.getUUID());
+        if (event.getEntity() instanceof ServerPlayer p) {
+            Session removed = SESSIONS.remove(p.getUUID());
+            if (removed != null) releaseSessionEntity(p, removed);
+            SUMMON_COOLDOWNS.remove(p.getUUID());
+        }
     }
 
     @SubscribeEvent

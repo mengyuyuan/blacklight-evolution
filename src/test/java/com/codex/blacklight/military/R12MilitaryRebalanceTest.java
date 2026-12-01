@@ -65,6 +65,9 @@ final class R12MilitaryRebalanceTest {
         assertEquals(80.0, VehicleThreatBridge.engagementRange(FieldEquipment.AIR_DEFENCE), 1e-6);
         assertEquals(145.0, VehicleThreatBridge.engagementRange(FieldEquipment.HOWITZER), 1e-6);
         assertFalse(ArtilleryFireSupport.isHeavyMilitaryOrdnance(null, 40.0F));
+        assertFalse(ArtilleryFireSupport.isHeavyMilitaryOrdnance(null, Float.NaN));
+        assertEquals(0.0F, ArtilleryFireSupport.heavyOrdnanceDamage(Float.NaN), 1e-5F);
+        assertEquals(0.0F, ArtilleryFireSupport.splashDamage(Float.NaN, 1.0, 6.0), 1e-5F);
         assertEquals(22.0F, ArtilleryFireSupport.heavyOrdnanceDamage(44.0F), 1e-4F);
         assertEquals(8.0F, ArtilleryFireSupport.heavyOrdnanceDamage(14.0F), 1e-4F);
     }

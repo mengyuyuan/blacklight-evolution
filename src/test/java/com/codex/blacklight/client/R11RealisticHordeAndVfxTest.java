@@ -30,10 +30,10 @@ final class R11RealisticHordeAndVfxTest {
 
     @Test
     void megaSiegeHordeRendererEnforcesRealisticPaletteAndThreeTierLodBands() {
-        // Strict exclusion below 50m, 3D articulated mid-range in [50..115m], sprite atlas in (115..460m]
+        // Strict exclusion below 56m (guaranteeing >=48m live-entity clearance across 8m hysteresis), 3D mid-range in [56..115m], sprite atlas in (115..460m]
         assertEquals(0, MegaSiegeHordeRenderer.classifyLodBand(47.0 * 47.0));
-        assertEquals(0, MegaSiegeHordeRenderer.classifyLodBand(49.5 * 49.5));
-        assertEquals(1, MegaSiegeHordeRenderer.classifyLodBand(52.0 * 52.0));
+        assertEquals(0, MegaSiegeHordeRenderer.classifyLodBand(55.0 * 55.0));
+        assertEquals(1, MegaSiegeHordeRenderer.classifyLodBand(58.0 * 58.0));
         assertEquals(1, MegaSiegeHordeRenderer.classifyLodBand(110.0 * 110.0));
         assertEquals(2, MegaSiegeHordeRenderer.classifyLodBand(125.0 * 125.0));
         assertEquals(2, MegaSiegeHordeRenderer.classifyLodBand(360.0 * 360.0));

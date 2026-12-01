@@ -184,6 +184,7 @@ public final class ClientClawEvents {
 
     @SubscribeEvent
     public static void onKey(InputEvent.Key event) {
+        if (TacticalCameraController.ownsLiveInput()) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (VehicleControls.riding() && !TARGET_LOCK.matches(event.getKey(),event.getScanCode())
                 || minecraft.options.keyUse.matches(event.getKey(),event.getScanCode()) && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;
@@ -238,7 +239,7 @@ public final class ClientClawEvents {
         GazeInput.poll();
         resetInputOwner();
         suppressPrototypePlayerList();
-        if(VehicleControls.riding()){
+        if(VehicleControls.riding()||TacticalCameraController.ownsLiveInput()){
             clearLeftAttackHold();deferredGrabTick=-1;lastGrabDown=physicalGrabDown();
             ClientWeaponCombat.poll();return;
         }
@@ -253,6 +254,7 @@ public final class ClientClawEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRawMouseButton(InputEvent.MouseButton.Pre event) {
+        if (TacticalCameraController.ownsLiveInput()) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
         if (VehicleControls.riding() || SkillBindings.mouse(minecraft.options.keyUse,event.getButton())

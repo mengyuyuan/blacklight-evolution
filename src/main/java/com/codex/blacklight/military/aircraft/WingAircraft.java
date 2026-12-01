@@ -149,18 +149,20 @@ public final class WingAircraft extends PathfinderMob {
         UrbanSurvey.reportRecon(l,berth,blockPosition(),1,belongs(true));
         if(!loaded)return;
         var enemy=l.getEntitiesOfClass(Mob.class,getBoundingBox().inflate(44,64,44),
-                        m->m.isAlive()&&BlacklightInfectionSystem.isInfected(m))
+                        m->m.isAlive()&&BlacklightInfectionSystem.isInfected(m)
+                                &&(hasLineOfSight(m)||l.canSeeSky(m.blockPosition().above())))
                 .stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
         if(enemy!=null){
-            loaded=false;
             boolean watch=belongs(true);
             com.codex.blacklight.military.ReconFireNet.publish(l,enemy,watch,pilot.getUUID(),95);
+            boolean launched;
             if(fighter){
-                com.codex.blacklight.military.ArtilleryFireSupport.scheduleF35Jdam(l,enemy.position(),watch,pilot);
+                launched=com.codex.blacklight.military.ArtilleryFireSupport.scheduleF35Jdam(l,enemy.position(),watch,pilot);
             }else{
                 Vec3 runDir=Vec3.directionFromRotation(0F,getYRot());
-                com.codex.blacklight.military.ArtilleryFireSupport.scheduleA10Strafe(l,enemy.position(),runDir,watch,pilot);
+                launched=com.codex.blacklight.military.ArtilleryFireSupport.scheduleA10Strafe(l,enemy.position(),runDir,watch,pilot)>0;
             }
+            if(launched)loaded=false;
         }
     }
     @Override public void addAdditionalSaveData(CompoundTag n){super.addAdditionalSaveData(n);n.putInt("WingGear",entityData.get(GEAR));if(alternate!=null)n.putLong("WingAlternate",alternate.asLong());if(hull!=null){n.putUUID("WingHull",hull);n.putLong("WingSlot",slot.asLong());}if(berth!=null)n.putLong("WingBerth",berth.asLong());if(goal!=null)n.putLong("WingGoal",goal.asLong());n.putDouble("WingCruise",cruiseY);n.putString("WingLeg",leg.name());n.putBoolean("WingDeck",afloat);n.putBoolean("WingStore",loaded);}

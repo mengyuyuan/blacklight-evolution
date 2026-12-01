@@ -42,9 +42,9 @@ public final class ClientSwarmCommands {
     static final KeyMapping RETURN_TO_BODY=binding("command_return",GLFW.GLFW_KEY_END);
     static final KeyMapping NEXT_SQUAD=binding("swarm_next",GLFW.GLFW_KEY_BACKSLASH);
     static final KeyMapping MILITARY_RTS=binding("military_rts",GLFW.GLFW_KEY_O);
-    static final KeyMapping FLYER_PROJECTION=binding("flyer_projection",GLFW.GLFW_KEY_Y);
+    static final KeyMapping FLYER_PROJECTION=binding("flyer_projection",GLFW.GLFW_KEY_I);
     static final KeyMapping DRONE_POD=binding("drone_pod",GLFW.GLFW_KEY_K);
-    static final KeyMapping BESTIARY=binding("field_bestiary",GLFW.GLFW_KEY_J);
+    static final KeyMapping BESTIARY=binding("field_bestiary",GLFW.GLFW_KEY_PERIOD);
     static int group = 1;
     private static Object lastLevel;
     private static int requestedFocus=-1, markedTarget=-1, markUntil;
@@ -101,33 +101,43 @@ public final class ClientSwarmCommands {
             wheelHoldTicks=0;wheelWasDown=false;wheelOpened=false;
             lastLevel = mc.level;
         }
-        handleCommandWheelKey(mc);
-        while (PANEL.consumeClick()) {
-            if (mc.screen == null && canCommand(mc)) mc.setScreen(new MindCommandScreen(null));
-        }
-        while(ARMY.consumeClick())if(mc.screen==null&&canCommand(mc)){
-            if(com.codex.blacklight.city.CommandAccess.wearingOfficer(mc.player))mc.setScreen(new FieldDeskScreen(SwarmReservePanel.Desk.ARMY,null,null,null));
-            else mc.player.displayClientMessage(CommandDesk.txt("officer_required"),true);
-        }
-        while(ATLAS.consumeClick())if(mc.screen==null&&canCommand(mc)){
-            if(net.minecraft.client.gui.screens.Screen.hasShiftDown())mc.player.connection.sendCommand("blacklightcity crisis watch locate");
-            else mc.setScreen(new FieldDeskScreen(cityDesk(mc),null,null,null));}
-        while(NEXT_SQUAD.consumeClick())if(mc.screen==null&&canCommand(mc)){
-            chooseSquad=true;
-            SwarmCommandPayload.send("status",group,-1,null,List.of());
-        }
-        while (RECALL.consumeClick()) {
-            if (mc.screen == null && canCommand(mc)) {
-                requestedFocus=markedTarget=-1;responders=List.of();
-                SwarmCommandPayload.send("follow", group, -1, null, List.of());
+        if (!TacticalCameraController.ownsLiveInput()) {
+            handleCommandWheelKey(mc);
+            while (PANEL.consumeClick()) {
+                if (mc.screen == null && canCommand(mc)) mc.setScreen(new MindCommandScreen(null));
             }
-        }
-        while (FOCUS.consumeClick()) if (mc.screen == null && canCommand(mc)) {
-            var locked = ClientTargetLock.target();
-            var camera=mc.gameRenderer.getMainCamera();
-            int target = locked != null ? locked.getId() : aim(mc,camera.getPosition(),Vec3.directionFromRotation(camera.getXRot(),camera.getYRot()),64).entity();
-            requestedFocus=target;markedTarget=-1;responders=List.of();markUntil=mc.player.tickCount+40;
-            SwarmCommandPayload.send("focus", group, target, null, List.of());
+            while(ARMY.consumeClick())if(mc.screen==null&&canCommand(mc)){
+                if(com.codex.blacklight.city.CommandAccess.wearingOfficer(mc.player))mc.setScreen(new FieldDeskScreen(SwarmReservePanel.Desk.ARMY,null,null,null));
+                else mc.player.displayClientMessage(CommandDesk.txt("officer_required"),true);
+            }
+            while(ATLAS.consumeClick())if(mc.screen==null&&canCommand(mc)){
+                if(net.minecraft.client.gui.screens.Screen.hasShiftDown())mc.player.connection.sendCommand("blacklightcity crisis watch locate");
+                else mc.setScreen(new FieldDeskScreen(cityDesk(mc),null,null,null));}
+            while(NEXT_SQUAD.consumeClick())if(mc.screen==null&&canCommand(mc)){
+                chooseSquad=true;
+                SwarmCommandPayload.send("status",group,-1,null,List.of());
+            }
+            while (RECALL.consumeClick()) {
+                if (mc.screen == null && canCommand(mc)) {
+                    requestedFocus=markedTarget=-1;responders=List.of();
+                    SwarmCommandPayload.send("follow", group, -1, null, List.of());
+                }
+            }
+            while (FOCUS.consumeClick()) if (mc.screen == null && canCommand(mc)) {
+                var locked = ClientTargetLock.target();
+                var camera=mc.gameRenderer.getMainCamera();
+                int target = locked != null ? locked.getId() : aim(mc,camera.getPosition(),Vec3.directionFromRotation(camera.getXRot(),camera.getYRot()),64).entity();
+                requestedFocus=target;markedTarget=-1;responders=List.of();markUntil=mc.player.tickCount+40;
+                SwarmCommandPayload.send("focus", group, target, null, List.of());
+            }
+        } else {
+            while (COMMAND_WHEEL.consumeClick()) {}
+            while (PANEL.consumeClick()) {}
+            while (ARMY.consumeClick()) {}
+            while (ATLAS.consumeClick()) {}
+            while (NEXT_SQUAD.consumeClick()) {}
+            while (RECALL.consumeClick()) {}
+            while (FOCUS.consumeClick()) {}
         }
         while (MILITARY_RTS.consumeClick()) {
             if (mc.screen == null && canCommand(mc)) TacticalCameraController.enterMilitaryRts();
@@ -357,13 +367,9 @@ public final class ClientSwarmCommands {
         var mc = Minecraft.getInstance();
         var screen = (SwarmCommandScreen) mc.screen;
         float yaw = screen.orbitYaw(mc.player.getViewYRot(partial), partial);
-        float zoomRatio = Math.clamp((screen.distance() - 8.0F) / 64.0F, 0.0F, 1.0F);
-        float pitch = 58.0F + zoomRatio * 18.0F;
+        float pitch = screen.pitch(partial);
         var pivot = mc.player.getPosition(partial).add(0, mc.player.getEyeHeight(), 0).add(screen.pan(partial));
-        var access = (PrototypeCameraAccess) camera;
-        access.blacklight$setPosition(pivot);
-        access.blacklight$setRotation(yaw, pitch, 0);
-        access.blacklight$move(-access.blacklight$getMaxZoom(screen.distance()), 0, 0);
+        TacticalCameraController.placeSwarmCamera(camera, pivot, yaw, pitch, screen.distance());
     }
 
     @SubscribeEvent public static void capture(RenderLevelStageEvent event) {

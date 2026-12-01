@@ -19,13 +19,26 @@ import net.minecraft.world.entity.LivingEntity;
  * Toggleable top "Battle Scoreboard" HUD ("斗蛐蛐" live Army/Blackwatch vs Infected Swarm telemetry).
  * Scans entitiesForRendering() once every 5 client ticks (zero per-frame allocations).
  */
+@net.neoforged.fml.common.EventBusSubscriber(modid = "blacklight", value = net.neoforged.api.distmarker.Dist.CLIENT)
 public final class BattleScoreboardHud {
     private static boolean enabled = true;
     private static long lastSampleTick = Long.MIN_VALUE;
+    private static Object lastLevel;
     private static int armyInfantry, blackwatchInfantry, vehiclesAlive, airAssetsAlive;
     private static int infectedAlive, hivesAlive;
 
     private BattleScoreboardHud() {}
+
+    public static void reset() {
+        lastSampleTick = Long.MIN_VALUE;
+        lastLevel = null;
+        armyInfantry = blackwatchInfantry = vehiclesAlive = airAssetsAlive = infectedAlive = hivesAlive = 0;
+    }
+
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onLogout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        reset();
+    }
 
     public static boolean isEnabled() { return enabled; }
     public static void setEnabled(boolean value) { enabled = value; }
@@ -42,7 +55,14 @@ public final class BattleScoreboardHud {
     }
 
     public static void refreshIfNeeded(Minecraft mc) {
-        if (mc == null || mc.level == null) return;
+        if (mc == null || mc.level == null) {
+            if (lastLevel != null) reset();
+            return;
+        }
+        if (lastLevel != mc.level) {
+            reset();
+            lastLevel = mc.level;
+        }
         long now = mc.level.getGameTime();
         if (lastSampleTick != Long.MIN_VALUE && now >= lastSampleTick && now - lastSampleTick < 5L) return;
         lastSampleTick = now;
@@ -82,12 +102,19 @@ public final class BattleScoreboardHud {
     }
 
     public static void render(GuiGraphics g, Font font, int screenWidth, int topY, String modeBadge) {
+        renderInBounds(g, font, 12, screenWidth - 12, topY, modeBadge);
+    }
+
+    /** Renders centered within [minX, maxX]; gracefully compacts or hides if available width < 168px (zero overlap at GUI scale 3!). */
+    public static void renderInBounds(GuiGraphics g, Font font, int minX, int maxX, int topY, String modeBadge) {
         if (!enabled) return;
+        int avail = maxX - minX;
+        if (avail < 168) return;
         Minecraft mc = Minecraft.getInstance();
         refreshIfNeeded(mc);
 
-        int barW = Math.min(350, screenWidth - 24);
-        int x0 = (screenWidth - barW) / 2;
+        int barW = Math.min(350, avail);
+        int x0 = minX + (avail - barW) / 2;
         int h = 30;
         g.fill(x0, topY, x0 + barW, topY + h, 0xCC0D1318);
         g.renderOutline(x0, topY, barW, h, 0xCC3E5A64);
@@ -104,13 +131,18 @@ public final class BattleScoreboardHud {
         int fps = mc.getFps();
         String centerTag = (modeBadge != null && !modeBadge.isEmpty() ? modeBadge + " · " : "") + fps + " FPS";
 
-        g.drawString(font, leftText, x0 + 6, topY + 4, 0xFF8BE5C4, false);
+        int halfAvail = Math.max(24, (barW - 18) / 2);
+        if (font.width(leftText) > halfAvail) leftText = font.plainSubstrByWidth(leftText, halfAvail);
+        if (font.width(rightText) > halfAvail) rightText = font.plainSubstrByWidth(rightText, halfAvail);
+        int lw = font.width(leftText);
         int rw = font.width(rightText);
+
+        g.drawString(font, leftText, x0 + 6, topY + 4, 0xFF8BE5C4, false);
         g.drawString(font, rightText, x0 + barW - rw - 6, topY + 4, 0xFFFF867C, false);
         int cw = font.width(centerTag);
-        if (x0 + 6 + font.width(leftText) + 6 < (screenWidth - cw) / 2
-                && (screenWidth + cw) / 2 + 6 < x0 + barW - rw - 6) {
-            g.drawString(font, centerTag, (screenWidth - cw) / 2, topY + 4, 0xFFE2D7B8, false);
+        int centerX = x0 + (barW - cw) / 2;
+        if (x0 + 6 + lw + 6 < centerX && centerX + cw + 6 < x0 + barW - rw - 6) {
+            g.drawString(font, centerTag, centerX, topY + 4, 0xFFE2D7B8, false);
         }
 
         // Tug-of-war battlefield balance meter

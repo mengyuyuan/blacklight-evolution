@@ -50,6 +50,15 @@ final class R12BestiaryAndManualTest {
         var buf = new FriendlyByteBuf(Unpooled.buffer());
         BestiarySyncPayload.STREAM_CODEC.encode(buf, payload);
         assertEquals(payload, BestiarySyncPayload.STREAM_CODEC.decode(buf));
+
+        // Verify BestiarySyncPayload enforces MAX_ENTRIES cap against oversized maps
+        var huge = new java.util.LinkedHashMap<String, Integer>();
+        for (int i = 0; i < 140; i++) huge.put("blacklight:unit_" + i, i);
+        var capped = new BestiarySyncPayload(huge);
+        assertEquals(BestiarySyncPayload.MAX_ENTRIES, capped.kills().size());
+        var bufCap = new FriendlyByteBuf(Unpooled.buffer());
+        BestiarySyncPayload.STREAM_CODEC.encode(bufCap, capped);
+        assertEquals(BestiarySyncPayload.MAX_ENTRIES, BestiarySyncPayload.STREAM_CODEC.decode(bufCap).kills().size());
     }
 
     @Test

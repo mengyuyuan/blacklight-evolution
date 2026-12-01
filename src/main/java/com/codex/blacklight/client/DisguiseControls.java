@@ -32,6 +32,7 @@ public final class DisguiseControls {
     @SubscribeEvent public static void tick(ClientTickEvent.Post e){
         var mc=Minecraft.getInstance();if(mc.getWindow()==null)return;
         if(owner!=mc.player){owner=mc.player;down=physical();pending=false;heldTicks=0;}
+        if(TacticalCameraController.ownsLiveInput()){pending=false;heldTicks=0;while(SWITCH.consumeClick()){}while(ABILITY.consumeClick()){}return;}
         boolean jump=mc.player!=null && mc.screen==null && SkillBindings.down(mc.options.keyJump);
         if(jump && !jumpHeld){
             var bosses=mc.level.getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,mc.player.getBoundingBox().inflate(46),
@@ -50,7 +51,7 @@ public final class DisguiseControls {
     private static boolean physical(){return SkillBindings.down(SWITCH);}
     private static boolean valid(){
         var mc=Minecraft.getInstance();
-        return mc.player!=null&&mc.getConnection()!=null&&mc.screen==null&&mc.isWindowActive()
+        return mc.player!=null&&mc.getConnection()!=null&&mc.screen==null&&mc.isWindowActive()&&!TacticalCameraController.ownsLiveInput()
             &&mc.getCameraEntity()==mc.player&&com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player)
             &&!mc.player.getData(ModAttachments.CONSUMING)
             &&!net.minecraft.client.gui.screens.Screen.hasControlDown();
@@ -77,7 +78,7 @@ public final class DisguiseControls {
     @SubscribeEvent public static void hud(RenderGuiEvent.Post e){
         GoddessStruggleHud.render(e.getGuiGraphics());
         var mc=Minecraft.getInstance();
-        if(mc.player==null||mc.screen!=null||mc.options.hideGui||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player))return;
+        if(mc.player==null||mc.screen!=null||mc.options.hideGui||TacticalCameraController.ownsLiveInput()||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player))return;
         var id=mc.player.getData(ModAttachments.DISGUISE_IDENTITY);if(!id.valid())return;
         Component text=Component.translatable(DisguiseSystem.active(mc.player)?"hud.blacklight.disguise_active":"hud.blacklight.disguise_ready",
                 id.entityType().getDescription(),SWITCH.getTranslatedKeyMessage());

@@ -38,13 +38,12 @@ public final class VehicleThreatBridge {
         double distSq=vehicle.distanceToSqr(target);
         if(distSq>range*range)return false;
         if(vehicle.fieldEquipment()==FieldEquipment.HOWITZER&&distSq>=ArtilleryFireSupport.HOWITZER_MIN_RANGE*ArtilleryFireSupport.HOWITZER_MIN_RANGE){
-            // Curved-arc artillery can fire indirectly onto ReconFireNet marks or allied-spotted enemies without direct LOS!
+            // Curved-arc artillery can fire indirectly onto ReconFireNet marks without direct LOS, or onto direct-LOS targets within loaded chunks.
             if(vehicle.level() instanceof ServerLevel sl){
                 boolean watch=vehicle.faction()==MilitaryFaction.BLACKWATCH;
                 if(ReconFireNet.isMarked(sl,target.getUUID(),watch))return true;
-                if(actor.hasLineOfSight(target))return true;
-                return !sl.getEntitiesOfClass(MilitarySoldier.class,target.getBoundingBox().inflate(52.0),
-                        s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.hasLineOfSight(target)).isEmpty();
+                return VehicleKinematics.loaded(vehicle.level(),new AABB(actor.getEyePosition(),target.getBoundingBox().getCenter()).inflate(.1))
+                        &&actor.hasLineOfSight(target);
             }
         }
         return VehicleKinematics.loaded(vehicle.level(),new AABB(actor.getEyePosition(),target.getBoundingBox().getCenter()).inflate(.1))
@@ -54,9 +53,19 @@ public final class VehicleThreatBridge {
     public static Optional<LivingEntity> find(MilitaryVehicle vehicle){
         if(!(vehicle.level() instanceof ServerLevel level)||actor(vehicle)==null)return Optional.empty();
         double range=engagementRange(vehicle.fieldEquipment());
+        boolean watch=vehicle.faction()==MilitaryFaction.BLACKWATCH;
+        if(vehicle.fieldEquipment()==FieldEquipment.HOWITZER){
+            // Query ReconFireNet first (O(marks) instead of scanning a 290x290 world box for indirect artillery!)
+            var marked=ReconFireNet.highestPriorityNear(level,vehicle.position(),range,watch);
+            if(marked.isPresent()&&level.getEntity(marked.get().targetId()) instanceof LivingEntity living
+                    &&legalTarget(vehicle,living)&&selectable(vehicle,living)){
+                return Optional.of(living);
+            }
+            // Fallback direct-LOS scan is capped to 64m so unspotted distant mobs never trigger 290x290 scans.
+            range=Math.min(range,64.0);
+        }
         var candidates=new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class,vehicle.getBoundingBox().inflate(range),target->legalTarget(vehicle,target)));
         if(candidates.isEmpty())return Optional.empty();
-        boolean watch=vehicle.faction()==MilitaryFaction.BLACKWATCH;
         var scores=new HashMap<UUID,Double>(candidates.size());
         for(var target:candidates){
             boolean recon=ReconFireNet.isMarked(level,target.getUUID(),watch);
@@ -88,15 +97,18 @@ public final class VehicleThreatBridge {
         return vehicle.fieldEquipment()!=FieldEquipment.HOWITZER||clearSplash(vehicle,target,VehicleWeaponDefinition.require("tank_he").weapon().radius());
     }
 
-    /** Friendly-fire blast safety: ONLY vetoes when an allied soldier, civilian, or non-infected player is in blast radius (never another zombie!). */
+    /** Friendly-fire blast safety: vetoes when an allied soldier, civilian, non-infected player, or undercover disguised player is in blast radius. */
     private static boolean clearSplash(MilitaryVehicle vehicle,LivingEntity target,float radius){
         double minDistSq=vehicle.fieldEquipment()==FieldEquipment.HOWITZER
                 ?ArtilleryFireSupport.HOWITZER_MIN_RANGE*ArtilleryFireSupport.HOWITZER_MIN_RANGE
                 :36.0;
         if(vehicle.distanceToSqr(target)<minDistSq)return false;
+        var actor=actor(vehicle);
         return vehicle.level().getEntitiesOfClass(LivingEntity.class,target.getBoundingBox().inflate(radius+1.5),
-                other->other!=target&&other.isAlive()&&!BlacklightInfectionSystem.isInfected(other)
-                        &&!(other instanceof com.codex.blacklight.entity.BlacklightHive)).isEmpty();
+                other->other!=target&&other.isAlive()
+                        &&!(other instanceof com.codex.blacklight.entity.BlacklightHive)
+                        &&(!BlacklightInfectionSystem.isInfected(other)
+                                ||(other instanceof Player p&&actor!=null&&com.codex.blacklight.disguise.DisguiseSystem.fooled(actor,p)))).isEmpty();
     }
 
     public static boolean engage(MilitaryVehicle vehicle,LivingEntity target){
@@ -109,12 +121,15 @@ public final class VehicleThreatBridge {
             if(vehicle.inventory().ammunition(weapon.ammoId())>0
                     &&serverLevel.getGameTime()>=vehicle.inventory().cooldownUntil("tank_he")
                     &&clearSplash(vehicle,target,(float)ArtilleryFireSupport.HOWITZER_RADIUS)){
-                vehicle.aimHowitzerToward(target.position());
+                if(!vehicle.aimHowitzerToward(target.position()))return false;
+                var before=vehicle.inventory().snapshot();
                 if(vehicle.inventory().tryFire("tank_he",serverLevel.getGameTime())){
+                    var debited=vehicle.inventory().snapshot();
                     if(ArtilleryFireSupport.launchHowitzerShell(serverLevel,vehicle,actor,target.position())){
                         vehicle.recordShot("tank_he");
                         return true;
                     }
+                    vehicle.restoreResourcesIfUnchanged(before,debited);
                 }
             }
             return false;

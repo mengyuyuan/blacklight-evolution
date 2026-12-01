@@ -11,6 +11,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.server.level.ServerLevel;
 
 /** Server-owned ecology policy, independent of genetic/evolution limits. */
+@net.neoforged.fml.common.EventBusSubscriber(modid = "blacklight")
 public final class InfectionEcologyConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue LOCAL_SOURCE, PRESERVE_EXTERNAL, PROTECT_NAMED, PROTECT_PETS, PROTECT_TRADERS, PROTECT_CLAIMS;
@@ -48,11 +49,25 @@ public final class InfectionEcologyConfig {
         SPEC=b.build();
     }
     private static final TagKey<EntityType<?>> IMMUNE_TAG = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "infection_immune"));
+    private static final Object IMMUNE_CACHE_LOCK = new Object();
     private static volatile List<? extends String> cachedImmuneRules;
     private static volatile int cachedImmuneRulesHash;
+    private static volatile long immuneCacheEpoch;
     private static final java.util.concurrent.ConcurrentHashMap<EntityType<?>, Boolean> IMMUNE_TYPE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private InfectionEcologyConfig(){}
+    public static void invalidateImmuneCache(){
+        synchronized(IMMUNE_CACHE_LOCK){
+            immuneCacheEpoch++;
+            IMMUNE_TYPE_CACHE.clear();
+            cachedImmuneRules=null;
+            cachedImmuneRulesHash=0;
+        }
+    }
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onTagsUpdated(net.neoforged.neoforge.event.TagsUpdatedEvent event){invalidateImmuneCache();}
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event){invalidateImmuneCache();}
     public static <T>T value(ModConfigSpec.ConfigValue<T> setting){return SPEC.isLoaded()?setting.get():setting.getDefault();}
     public static boolean matches(LivingEntity mob,List<? extends String> rules){
         if(rules==null||rules.isEmpty())return false;
@@ -71,15 +86,21 @@ public final class InfectionEcologyConfig {
         List<? extends String> rules=value(IMMUNE);
         int hash=rules==null?0:rules.hashCode();
         if(rules!=cachedImmuneRules||hash!=cachedImmuneRulesHash){
-            IMMUNE_TYPE_CACHE.clear();
-            cachedImmuneRules=rules;
-            cachedImmuneRulesHash=hash;
+            synchronized(IMMUNE_CACHE_LOCK){
+                if(rules!=cachedImmuneRules||hash!=cachedImmuneRulesHash){
+                    immuneCacheEpoch++;
+                    IMMUNE_TYPE_CACHE.clear();
+                    cachedImmuneRules=rules;
+                    cachedImmuneRulesHash=hash;
+                }
+            }
         }
+        long epoch=immuneCacheEpoch;
         EntityType<?> type=mob.getType();
         Boolean cached=IMMUNE_TYPE_CACHE.get(type);
         if(cached!=null)return cached;
         boolean res=type.is(IMMUNE_TAG)||matches(mob,rules);
-        IMMUNE_TYPE_CACHE.put(type,res);
+        if(immuneCacheEpoch==epoch)IMMUNE_TYPE_CACHE.put(type,res);
         return res;
     }
     public static boolean naturalDimension(ServerLevel level){return !value(EXCLUDED_DIMENSIONS).contains(level.dimension().location().toString());}

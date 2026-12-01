@@ -2,6 +2,7 @@ package com.codex.blacklight.military;
 
 import com.codex.blacklight.city.CommandAccess;
 import com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind;
+import com.codex.blacklight.city.MilitaryCampaignSystem;
 import com.codex.blacklight.city.MilitaryConstructionSystem;
 import com.codex.blacklight.entity.BlacklightHive;
 import com.codex.blacklight.entity.MilitaryAttackUav;
@@ -10,11 +11,14 @@ import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.military.vehicle.FieldEquipment;
 import com.codex.blacklight.military.vehicle.VehicleDefinition;
+import com.codex.blacklight.military.vehicle.VehicleThreatBridge;
 import com.codex.blacklight.network.MilitaryRtsOrderPayload;
 import com.codex.blacklight.registry.EncounterEntities;
+import com.codex.blacklight.registry.ModAttachments;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -29,46 +33,83 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
  * Server-authoritative Military Commander 3D RTS command engine:
  * - Combined-arms front-line formation sorting (Armor front / Infantry mid / SPG+AA+Logistics rear)
- * - Active AI vehicle driving toward RTS waypoints
- * - Live RTS Combat Engineer modern fortification placement (MG Bunker / Checkpoint / Hospital / Evac Camp)
- * - Tactical fire/air/naval support call-ins (Curved Artillery / A-10C / F-35A / MQ-9 / DDG-79)
+ * - Attack-Move (A-Move), active AI vehicle driving, and PvP/faction-safe focus fire
+ * - Live RTS Combat Engineer modern fortification placement (strictly bounded, mobGriefing & cooldown gated)
+ * - Shared tactical fire/air/naval support cooldowns (unified with DroneReconServer)
  */
 @EventBusSubscriber(modid = "blacklight")
 public final class MilitaryRtsServer {
     public static final double MAX_ORDER_RANGE = 160.0;
     public static final double MAX_BUILD_RANGE = 128.0;
+    private static final int SURVIVAL_BUILD_COOLDOWN = 600;
+    private static final int MAX_NON_CRISIS_SITES_SURVIVAL = 4;
 
     private static final Map<UUID, Long> LAST_ORDER_TICK = new HashMap<>();
     private static final Map<UUID, Map<String, Long>> SUPPORT_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> BUILD_COOLDOWNS = new HashMap<>();
 
-    private record VehicleMoveOrder(UUID vehicleId, Vec3 target, long expiresAt) {}
+    private record VehicleMoveOrder(UUID vehicleId, Vec3 target, boolean attackMove, long expiresAt) {}
     private static final Map<ServerLevel, Map<UUID, VehicleMoveOrder>> VEHICLE_ORDERS = new WeakHashMap<>();
 
-    /** Combined-arms echelon role used to auto-sort RTS defense lines: front Armor, mid Infantry, rear Fire/AA/Support. */
     public enum Echelon { ARMOR_FRONT, INFANTRY_MID, SUPPORT_REAR }
-
     public record FormationSlot(int unitId, Echelon echelon, BlockPos pos) {}
 
     private MilitaryRtsServer() {}
 
-    /** Pure headless-testable authority gate: Disguised Officer OR Creative/OP Director mode. */
-    public static boolean canCommandMilitaryRts(ServerPlayer player) {
-        if (player == null || !player.isAlive() || player.isSpectator()) return false;
-        return CommandAccess.wearingOfficer(player)
-                || (player.isCreative() && player.hasPermissions(2));
+    public static boolean canAct(ServerPlayer player) {
+        return player != null && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying()
+                && !com.codex.blacklight.combat.GoddessStruggle.controlling(player)
+                && !com.codex.blacklight.city.HydraTransport.active(player)
+                && !com.codex.blacklight.power.BiomassSystem.active(player);
     }
 
-    /** Pure headless-testable combined-arms formation solver: Armor front (+3m fwd), Infantry mid (0m), SPG/AA rear (-5m back). */
+    /** Pure authority gate: Disguised Officer OR Creative/OP Director mode (and not incapacitated). */
+    public static boolean canCommandMilitaryRts(ServerPlayer player) {
+        if (!canAct(player)) return false;
+        return CommandAccess.wearingOfficer(player) || (player.isCreative() && player.hasPermissions(2));
+    }
+
+    /** Null = Creative+OP (commands both factions); otherwise locked to disguised officer's exact faction. */
+    public static MilitaryFaction commandedFaction(ServerPlayer player) {
+        if (player.isCreative() && player.hasPermissions(2)) return null;
+        var id = player.getData(ModAttachments.DISGUISE_IDENTITY);
+        if (id != null && MilitaryFaction.BLACKWATCH.id().equals(id.family())) return MilitaryFaction.BLACKWATCH;
+        return MilitaryFaction.MILITARY;
+    }
+
+    public static boolean isBlackwatchCommander(ServerPlayer player) {
+        return commandedFaction(player) == MilitaryFaction.BLACKWATCH;
+    }
+
+    /** Unified cooldown check shared by MilitaryRtsServer and DroneReconServer (no double-tap bypass). */
+    public static int remainingSupportCooldownSec(ServerPlayer player, String key, long now) {
+        var map = SUPPORT_COOLDOWNS.get(player.getUUID());
+        if (map == null) return 0;
+        long readyAt = map.getOrDefault(key, 0L);
+        if (now >= readyAt) return 0;
+        return Math.max(1, (int) Math.ceil((readyAt - now) / 20.0));
+    }
+
+    public static void markSupportCooldown(ServerPlayer player, String key, long now, int survivalCooldown) {
+        int cd = (player.isCreative() && player.hasPermissions(2)) ? 30 : survivalCooldown;
+        SUPPORT_COOLDOWNS.computeIfAbsent(player.getUUID(), k -> new HashMap<>()).put(key, now + cd);
+    }
+
+    /** Pure headless-testable combined-arms formation solver: Armor front (+3m fwd), Infantry mid (0m), SPG/AA rear (-5.5m back). */
     public static List<FormationSlot> planCombinedArmsLine(
             BlockPos start, BlockPos end, List<Integer> armorIds, List<Integer> infantryIds, List<Integer> supportIds) {
         if (start == null) return List.of();
@@ -78,7 +119,6 @@ public final class MilitaryRtsServer {
         double len = Math.hypot(dx, dz);
         double dirX = len > 1e-3 ? dx / len : 1.0;
         double dirZ = len > 1e-3 ? dz / len : 0.0;
-        // Perpendicular normal facing the threat (left-hand normal of drag vector)
         double fwdX = -dirZ;
         double fwdZ = dirX;
 
@@ -109,7 +149,9 @@ public final class MilitaryRtsServer {
 
     public static void handle(ServerPlayer player, MilitaryRtsOrderPayload payload) {
         if (!canCommandMilitaryRts(player)) {
-            player.displayClientMessage(Component.translatable("message.blacklight.rts.military_auth_required"), true);
+            if (player != null) {
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.military_auth_required"), true);
+            }
             return;
         }
         ServerLevel level = player.serverLevel();
@@ -119,7 +161,8 @@ public final class MilitaryRtsServer {
         LAST_ORDER_TICK.put(player.getUUID(), now);
 
         switch (payload.action()) {
-            case "move", "formation_line" -> handleFormationOrder(player, level, payload);
+            case "move", "formation_line" -> handleFormationOrder(player, level, payload, false);
+            case "attack_move" -> handleFormationOrder(player, level, payload, true);
             case "hold" -> handleHoldOrder(player, level, payload);
             case "attack" -> handleFocusAttackOrder(player, level, payload);
             case "build_site" -> handleBuildSiteOrder(player, level, payload);
@@ -138,21 +181,29 @@ public final class MilitaryRtsServer {
         return player.position().distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= maxRange * maxRange;
     }
 
-    private static void handleFormationOrder(ServerPlayer player, ServerLevel level, MilitaryRtsOrderPayload payload) {
+    private static boolean factionAllowed(MilitaryFaction req, MilitaryFaction unitFaction) {
+        return req == null || req == unitFaction;
+    }
+
+    private static void handleFormationOrder(ServerPlayer player, ServerLevel level, MilitaryRtsOrderPayload payload, boolean attackMove) {
         if (!inRangeAndLoaded(player, level, payload.startPos(), MAX_ORDER_RANGE)) return;
         BlockPos endPos = inRangeAndLoaded(player, level, payload.endPos(), MAX_ORDER_RANGE)
                 ? payload.endPos() : payload.startPos();
+        MilitaryFaction reqFaction = commandedFaction(player);
 
         List<Integer> armorIds = new ArrayList<>();
         List<Integer> infantryIds = new ArrayList<>();
         List<Integer> supportIds = new ArrayList<>();
-        for (int id : payload.selectedUnits()) {
+        for (int id : new LinkedHashSet<>(payload.selectedUnits())) {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.isRemoved()) continue;
             if (e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()) {
+            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()
+                    && factionAllowed(reqFaction, s.faction())) {
                 infantryIds.add(id);
-            } else if (e instanceof MilitaryVehicle v && v.health() > 0 && !v.controlLocked() && v.playerOwner() == null) {
+            } else if (e instanceof MilitaryVehicle v && v.health() > 0 && !v.controlLocked() && v.playerOwner() == null
+                    && v.getPassengers().stream().noneMatch(Player.class::isInstance)
+                    && factionAllowed(reqFaction, v.faction())) {
                 var eq = v.fieldEquipment();
                 if (eq == FieldEquipment.HOWITZER || eq == FieldEquipment.AIR_DEFENCE || v.chassisId().equals("truck")) {
                     supportIds.add(id);
@@ -173,33 +224,41 @@ public final class MilitaryRtsServer {
             BlockPos ground = new BlockPos(slot.pos().getX(), y, slot.pos().getZ());
             Entity e = level.getEntity(slot.unitId());
             if (e instanceof MilitarySoldier s) {
-                s.holdDistrictSlot(ground, false);
+                if (attackMove) {
+                    s.marchForDistrict(ground, 3);
+                } else {
+                    s.holdDistrictSlot(ground, false);
+                }
                 MilitaryFormationSystem.navigate(s, ground.getBottomCenter(), 1.05);
                 ordered++;
             } else if (e instanceof MilitaryVehicle v && !v.emplacement()) {
-                vehicleMap.put(v.getUUID(), new VehicleMoveOrder(v.getUUID(), ground.getBottomCenter(), now + 320L));
+                vehicleMap.put(v.getUUID(), new VehicleMoveOrder(v.getUUID(), ground.getBottomCenter(), attackMove, now + 320L));
                 ordered++;
             }
         }
         if (ordered > 0) {
-            level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
+            level.sendParticles(attackMove ? ParticleTypes.FLAME : ParticleTypes.HAPPY_VILLAGER,
                     payload.startPos().getX() + 0.5, payload.startPos().getY() + 1.0, payload.startPos().getZ() + 0.5,
                     8, 0.8, 0.2, 0.8, 0.02);
-            player.displayClientMessage(Component.translatable("message.blacklight.rts.military_ordered", ordered), true);
+            player.displayClientMessage(Component.translatable(
+                    attackMove ? "message.blacklight.rts.military_attack_move" : "message.blacklight.rts.military_ordered",
+                    ordered), true);
         }
     }
 
     private static void handleHoldOrder(ServerPlayer player, ServerLevel level, MilitaryRtsOrderPayload payload) {
+        MilitaryFaction reqFaction = commandedFaction(player);
         int count = 0;
         var vehicleMap = VEHICLE_ORDERS.get(level);
-        for (int id : payload.selectedUnits()) {
+        for (int id : new LinkedHashSet<>(payload.selectedUnits())) {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s)) {
+            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && factionAllowed(reqFaction, s.faction())) {
                 s.holdDistrictSlot(s.blockPosition(), false);
                 s.getNavigation().stop();
                 count++;
-            } else if (e instanceof MilitaryVehicle v && vehicleMap != null) {
+            } else if (e instanceof MilitaryVehicle v && factionAllowed(reqFaction, v.faction())
+                    && v.getPassengers().stream().noneMatch(Player.class::isInstance) && vehicleMap != null) {
                 vehicleMap.remove(v.getUUID());
                 count++;
             }
@@ -209,26 +268,36 @@ public final class MilitaryRtsServer {
         }
     }
 
+    public static boolean validHostileTarget(ServerPlayer commander, ServerLevel level, LivingEntity target) {
+        if (target == null || !target.isAlive() || target.isRemoved()) return false;
+        if (ArtilleryFireSupport.isProtectedFromStrike(level, commander, target)) return false;
+        return BlacklightInfectionSystem.isInfected(target) || target instanceof BlacklightHive;
+    }
+
     private static void handleFocusAttackOrder(ServerPlayer player, ServerLevel level, MilitaryRtsOrderPayload payload) {
         Entity rawTarget = level.getEntity(payload.targetEntityId());
-        if (!(rawTarget instanceof LivingEntity target) || !target.isAlive() || target.isRemoved()) return;
-        if (!BlacklightInfectionSystem.isInfected(target) && !(target instanceof BlacklightHive)) return;
+        if (!(rawTarget instanceof LivingEntity target) || !validHostileTarget(player, level, target)) return;
         if (target.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) return;
 
-        // Publish to BOTH Regular & Blackwatch ReconFireNet so artillery, tanks, MQ-9s, and infantry converge fire!
-        ReconFireNet.publish(level, target, false, player.getUUID(), 96);
-        ReconFireNet.publish(level, target, true, player.getUUID(), 96);
+        MilitaryFaction reqFaction = commandedFaction(player);
+        if (reqFaction == null) {
+            ReconFireNet.publish(level, target, false, player.getUUID(), 96);
+            ReconFireNet.publish(level, target, true, player.getUUID(), 96);
+        } else {
+            ReconFireNet.publish(level, target, reqFaction == MilitaryFaction.BLACKWATCH, player.getUUID(), 96);
+        }
 
         int count = 0;
-        for (int id : payload.selectedUnits()) {
+        for (int id : new LinkedHashSet<>(payload.selectedUnits())) {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()) {
+            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()
+                    && factionAllowed(reqFaction, s.faction()) && s.validTarget(target)) {
                 s.setTarget(target);
                 count++;
-            } else if (e instanceof MilitaryVehicle v && v.health() > 0) {
-                com.codex.blacklight.military.vehicle.VehicleThreatBridge.engage(v, target);
-                count++;
+            } else if (e instanceof MilitaryVehicle v && v.health() > 0 && factionAllowed(reqFaction, v.faction())
+                    && v.getPassengers().stream().noneMatch(Player.class::isInstance)) {
+                if (VehicleThreatBridge.engage(v, target)) count++;
             }
         }
         level.sendParticles(ParticleTypes.FLAME, target.getX(), target.getY() + target.getBbHeight() + 0.5, target.getZ(), 10, 0.4, 0.3, 0.4, 0.04);
@@ -236,27 +305,65 @@ public final class MilitaryRtsServer {
     }
 
     private static void handleBuildSiteOrder(ServerPlayer player, ServerLevel level, MilitaryRtsOrderPayload payload) {
+        boolean creativeOp = player.isCreative() && player.hasPermissions(2);
+        if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
+            player.displayClientMessage(Component.translatable("message.blacklight.rts.build_disabled"), true);
+            return;
+        }
+        if (!creativeOp && !MilitaryCampaignSystem.supported(level)) {
+            player.displayClientMessage(Component.translatable("message.blacklight.rts.build_disabled"), true);
+            return;
+        }
         if (!inRangeAndLoaded(player, level, payload.startPos(), MAX_BUILD_RANGE)) {
             player.displayClientMessage(Component.translatable("message.blacklight.rts.build_out_of_range"), true);
             return;
         }
-        if (!level.mayInteract(player, payload.startPos())) return;
+        long now = level.getGameTime();
+        if (!creativeOp) {
+            long readyAt = BUILD_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+            if (now < readyAt) {
+                int rem = Math.max(1, (int) Math.ceil((readyAt - now) / 20.0));
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.support_cooldown", rem), true);
+                return;
+            }
+        }
         BlueprintKind[] kinds = BlueprintKind.values();
         int idx = payload.param();
         if (idx < 0 || idx >= kinds.length) return;
         BlueprintKind kind = kinds[idx];
 
-        // Snap site origin cleanly to terrain surface
         int surfaceY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, payload.startPos().getX(), payload.startPos().getZ());
         BlockPos origin = new BlockPos(payload.startPos().getX() - kind.widthX / 2, surfaceY, payload.startPos().getZ() - kind.depthZ / 2);
-        if (!level.hasChunkAt(origin) || !level.getWorldBorder().isWithinBounds(origin)) return;
+        BlockPos farCorner = origin.offset(kind.widthX - 1, kind.heightY - 1, kind.depthZ - 1);
+        BlockPos[] corners = {
+                origin,
+                origin.offset(kind.widthX - 1, 0, 0),
+                origin.offset(0, 0, kind.depthZ - 1),
+                origin.offset(kind.widthX - 1, 0, kind.depthZ - 1),
+                farCorner
+        };
+        for (BlockPos corner : corners) {
+            if (level.isOutsideBuildHeight(corner) || !level.hasChunkAt(corner)
+                    || !level.getWorldBorder().isWithinBounds(corner) || !level.mayInteract(player, corner)) {
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.build_out_of_range"), true);
+                return;
+            }
+        }
 
         var sys = MilitaryConstructionSystem.get(level);
+        if (!creativeOp) {
+            long nonCrisisActive = sys.allSites().stream().filter(s -> !s.crisisManaged && !s.isComplete()).count();
+            if (nonCrisisActive >= MAX_NON_CRISIS_SITES_SURVIVAL) {
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.build_limit"), true);
+                return;
+            }
+        }
         var site = sys.scheduleSite(level, kind, origin, false, true);
         if (site == null) {
             player.displayClientMessage(Component.translatable("message.blacklight.rts.build_limit"), true);
             return;
         }
+        if (!creativeOp) BUILD_COOLDOWNS.put(player.getUUID(), now + SURVIVAL_BUILD_COOLDOWN);
         level.playSound(null, origin, SoundEvents.ANVIL_PLACE, SoundSource.BLOCKS, 0.9F, 1.15F);
         level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                 origin.getX() + kind.widthX * 0.5, origin.getY() + 1.5, origin.getZ() + kind.depthZ * 0.5,
@@ -268,17 +375,14 @@ public final class MilitaryRtsServer {
     private static void handleSupport(ServerPlayer player, ServerLevel level, BlockPos targetPos, String key, int survivalCooldown) {
         if (!inRangeAndLoaded(player, level, targetPos, MAX_ORDER_RANGE)) return;
         long now = level.getGameTime();
-        var cdMap = SUPPORT_COOLDOWNS.computeIfAbsent(player.getUUID(), k -> new HashMap<>());
-        long readyAt = cdMap.getOrDefault(key, 0L);
-        int cd = player.isCreative() ? 30 : survivalCooldown;
-        if (now < readyAt) {
-            int remSec = Math.max(1, (int) Math.ceil((readyAt - now) / 20.0));
+        int remSec = remainingSupportCooldownSec(player, key, now);
+        if (remSec > 0) {
             player.displayClientMessage(Component.translatable("message.blacklight.rts.support_cooldown", remSec), true);
             return;
         }
         int groundY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, targetPos.getX(), targetPos.getZ());
         Vec3 strikePos = new Vec3(targetPos.getX() + 0.5, groundY + 0.1, targetPos.getZ() + 0.5);
-        boolean watch = false;
+        boolean watch = isBlackwatchCommander(player);
         boolean ok = switch (key) {
             case "artillery" -> ArtilleryFireSupport.scheduleArtilleryBarrage(level, strikePos, watch, player, 3) > 0;
             case "a10" -> ArtilleryFireSupport.scheduleA10Strafe(level, strikePos, player.getLookAngle(), watch, player) > 0;
@@ -288,7 +392,7 @@ public final class MilitaryRtsServer {
             default -> false;
         };
         if (ok) {
-            cdMap.put(key, now + cd);
+            markSupportCooldown(player, key, now, survivalCooldown);
             player.displayClientMessage(Component.translatable("message.blacklight.rts.support_" + key), true);
         }
     }
@@ -297,12 +401,32 @@ public final class MilitaryRtsServer {
         int existing = level.getEntitiesOfClass(MilitaryAttackUav.class,
                 new AABB(targetPos, targetPos).inflate(128.0), LivingEntity::isAlive).size();
         if (existing >= 3) return false;
+        Vec3 spawnPos = targetPos.add(0.0, 32.0, 0.0);
+        BlockPos bp = BlockPos.containing(spawnPos);
+        if (level.isOutsideBuildHeight(bp) || !level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
         var uav = EncounterEntities.STRIKE_UAV.get().create(level);
         if (uav == null) return false;
-        Vec3 spawnPos = targetPos.add(0.0, 32.0, 0.0);
         uav.setPos(spawnPos);
         uav.assignHome(spawnPos, player.getUUID());
+        uav.getPersistentData().putUUID("BlacklightDronePodOwner", player.getUUID());
         return level.addFreshEntity(uav);
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        LAST_ORDER_TICK.clear();
+        SUPPORT_COOLDOWNS.clear();
+        BUILD_COOLDOWNS.clear();
+        VEHICLE_ORDERS.clear();
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) {
+            LAST_ORDER_TICK.remove(p.getUUID());
+            SUPPORT_COOLDOWNS.remove(p.getUUID());
+            BUILD_COOLDOWNS.remove(p.getUUID());
+        }
     }
 
     @SubscribeEvent
@@ -316,12 +440,13 @@ public final class MilitaryRtsServer {
             var order = it.next().getValue();
             if (now >= order.expiresAt()) { it.remove(); continue; }
             Entity e = level.getEntity(order.vehicleId());
-            if (!(e instanceof MilitaryVehicle v) || v.isRemoved() || v.health() <= 0 || v.controlLocked() || v.emplacement()) {
+            if (!(e instanceof MilitaryVehicle v) || v.isRemoved() || v.health() <= 0 || v.controlLocked() || v.emplacement()
+                    || v.getPassengers().stream().anyMatch(Player.class::isInstance)) {
                 it.remove();
                 continue;
             }
-            if (v.occupant(VehicleDefinition.Job.DRIVER) instanceof ServerPlayer) {
-                it.remove();
+            if (order.attackMove() && now % 8L == 0L && VehicleThreatBridge.find(v).isPresent()) {
+                // Halt briefly to fire on sighted enemies during Attack-Move!
                 continue;
             }
             Vec3 delta = order.target().subtract(v.position());

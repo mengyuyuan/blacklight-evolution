@@ -46,10 +46,15 @@ public final class BestiaryLedger {
         syncTo(player);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
+        if (event.isCanceled()) return;
         LivingEntity victim = event.getEntity();
         if (victim == null || victim.level().isClientSide) return;
+        // Never allow farming kill medals from temporary projection Flyers or Drone Recon pods!
+        var pdata = victim.getPersistentData();
+        if (pdata.getBoolean(com.codex.blacklight.swarm.FlyerProjectionServer.TEMP_SUMMON_TAG)) return;
+        if (pdata.hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)) return;
         var key = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
         if (key == null || !"blacklight".equals(key.getNamespace())) return;
         String id = key.toString();

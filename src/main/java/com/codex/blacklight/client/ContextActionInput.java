@@ -19,7 +19,7 @@ public final class ContextActionInput {
         while(KEY.consumeClick()){} // Drain repeats even while a screen owns input.
         if(owner!=mc.player){owner=mc.player;wasDown=down;return;}
         boolean edge=down&&!wasDown;wasDown=down;
-        if(!edge||mc.player==null||mc.level==null||mc.screen!=null||!mc.isWindowActive()||mc.isPaused()
+        if(!edge||mc.player==null||mc.level==null||mc.screen!=null||TacticalCameraController.ownsLiveInput()||!mc.isWindowActive()||mc.isPaused()
                 ||!mc.player.isAlive()||mc.player.isSpectator()||mc.player.isPassenger())return;
         var state=mc.player.getData(ModAttachments.PLAYER_STATE);
         if(state.isInfected()&&state.isPrototypeMode())PacketDistributor.sendToServer(new ContextActionPayload());

@@ -75,8 +75,10 @@ public final class NativeInfectedCombat {
             face(target);
             if(!host.getSensing().hasLineOfSight(target)||distance>kind.range*.82){
                 if(host.family().equals("ground")){
-                    if(host.getNavigation().isDone()||((host.tickCount+host.getId())%8==0
-                            &&InfectedPathBudget.consumeSlot(host.level(),host.level().getGameTime(),InfectedPathBudget.STANDARD_PATHS_PER_TICK))){
+                    boolean navDone=host.getNavigation().isDone();
+                    if((navDone&&InfectedPathBudget.consumeSlot(host.level(),host.level().getGameTime(),InfectedPathBudget.PRIORITY_PATHS_PER_TICK))
+                            ||(!navDone&&(host.tickCount+host.getId())%8==0
+                                    &&InfectedPathBudget.consumeSlot(host.level(),host.level().getGameTime(),InfectedPathBudget.STANDARD_PATHS_PER_TICK))){
                         host.getNavigation().moveTo(target,1.15);
                     }
                 }

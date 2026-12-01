@@ -21,7 +21,8 @@ public final class MilitaryTactics {
         if(!heavyHit)return;
         int dur = soldier.hasOfficerAura() ? 12 : 22;
         var tag=soldier.getPersistentData();
-        tag.putLong("SuppressedUntil",soldier.level().getGameTime()+dur);
+        long until = soldier.level().getGameTime() + dur;
+        tag.putLong("SuppressedUntil", Math.max(tag.getLong("SuppressedUntil"), until));
     }
     public static boolean tick(MilitarySoldier soldier,LivingEntity target){
         if(CasualtyRescueSystem.isDowned(soldier)){soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);return true;}

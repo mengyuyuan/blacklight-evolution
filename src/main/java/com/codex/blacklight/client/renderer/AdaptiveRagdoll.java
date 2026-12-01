@@ -509,17 +509,25 @@ public final class AdaptiveRagdoll {
             entry=new Matrix4f(stack.last().pose());inverse=new Matrix4f(entry).invert();
             inverseNormal=new Matrix3f(stack.last().normal()).invert();origin=e.getPosition(partial);
             previous=CURRENT.get();CURRENT.set(this);activeFrameDepth++;
-            if(!capturing){var offset=recoveryOffset(e,partial);if(offset.lengthSqr()>0){stack.pushPose();placed=true;stack.translate(offset.x,offset.y,offset.z);}}
-            net.minecraft.client.renderer.entity.EntityRenderer<?> renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(e);
-            if(renderer instanceof LivingEntityRenderer<?,?> living)
-                bindModel(entity,living.getModel());
-            if(capturing&&RagdollDrive.captured(e)&&!(renderer instanceof LivingEntityRenderer<?,?>)
-                    &&!(renderer instanceof AnatomicalGeoRenderer<?>)&&!(renderer instanceof InfectedHostRenderer)
-                    &&!(renderer instanceof net.minecraft.client.renderer.entity.EnderDragonRenderer)){
-                stack.pushPose();placed=true;
-                var offset=com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(e,partial);
-                stack.translate(offset.x,offset.y,offset.z);
-                com.codex.blacklight.client.animation.ConsumeVictimPose.body(e,stack,partial);
+            try{
+                if(!capturing){var offset=recoveryOffset(e,partial);if(offset.lengthSqr()>0){stack.pushPose();placed=true;stack.translate(offset.x,offset.y,offset.z);}}
+                net.minecraft.client.renderer.entity.EntityRenderer<?> renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(e);
+                if(renderer instanceof LivingEntityRenderer<?,?> living)
+                    bindModel(entity,living.getModel());
+                if(capturing&&RagdollDrive.captured(e)&&!(renderer instanceof LivingEntityRenderer<?,?>)
+                        &&!(renderer instanceof AnatomicalGeoRenderer<?>)&&!(renderer instanceof InfectedHostRenderer)
+                        &&!(renderer instanceof net.minecraft.client.renderer.entity.EnderDragonRenderer)){
+                    stack.pushPose();placed=true;
+                    var offset=com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(e,partial);
+                    stack.translate(offset.x,offset.y,offset.z);
+                    com.codex.blacklight.client.animation.ConsumeVictimPose.body(e,stack,partial);
+                }
+            }catch(Throwable t){
+                finished=true;
+                if(placed){stack.popPose();placed=false;}
+                activeFrameDepth=Math.max(0,activeFrameDepth-1);
+                if(previous==null)CURRENT.remove();else CURRENT.set(previous);
+                throw t;
             }
         }
         void node(Object key,Object parent,Matrix4f pose,int region){

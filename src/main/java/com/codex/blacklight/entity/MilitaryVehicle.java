@@ -186,16 +186,28 @@ public final class MilitaryVehicle extends Entity {
         turretYaw=net.minecraft.util.Mth.wrapDegrees(nextYaw);gunPitch=nextPitch;setBoundingBox(makeBoundingBox());updateHullPart();syncVehicleState();
         return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<1.5 && Math.abs(desiredPitch-gunPitch)<1.5;
     }
-    /** Aim turret yaw and elevation toward a world point (used by curved-arc Howitzer indirect fire). */
-    public void aimHowitzerToward(Vec3 targetPos){
-        if(level().isClientSide||targetPos==null)return;
+    /** Aim turret yaw and elevation toward a world point (used by curved-arc Howitzer indirect fire). Returns true when converged. */
+    public boolean aimHowitzerToward(Vec3 targetPos){
+        if(level().isClientSide||targetPos==null||controlLocked()||playerOwner!=null
+                ||getPassengers().stream().anyMatch(Player.class::isInstance))return false;
         double dx=targetPos.x-getX(),dz=targetPos.z-getZ();
         float desiredYaw=net.minecraft.util.Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(dx,dz))-getYRot());
+        float desiredPitch=net.minecraft.util.Mth.clamp(-42F,minGunPitch(),15F);
+        long now=level().getGameTime();
+        if(lastAiAimTick==now){
+            return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<2.5F
+                    &&Math.abs(desiredPitch-gunPitch)<3.0F;
+        }
+        lastAiAimTick=now;
         float nextYaw=turretYaw+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw),-6F,6F);
-        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(-42F-gunPitch,-4F,4F);
+        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(desiredPitch-gunPitch,-4F,4F);
+        nextPitch=net.minecraft.util.Mth.clamp(nextPitch,minGunPitch(),15F);
+        if(VehicleKinematics.clearArticulation(this,turretYaw,nextYaw,gunPitch,nextPitch)!=VehicleKinematics.StopReason.NONE)return false;
         turretYaw=net.minecraft.util.Mth.wrapDegrees(nextYaw);
-        gunPitch=net.minecraft.util.Mth.clamp(nextPitch,minGunPitch(),15F);
+        gunPitch=nextPitch;
         setBoundingBox(makeBoundingBox());updateHullPart();syncVehicleState();
+        return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<2.5F
+                &&Math.abs(desiredPitch-gunPitch)<3.0F;
     }
     public UUID playerOwner(){return playerOwner;}
     public void setPlayerOwner(UUID owner){if(!level().isClientSide)playerOwner=owner;}
@@ -392,7 +404,8 @@ public final class MilitaryVehicle extends Entity {
         Entity operator = weaponOperator();
         if(operator instanceof MilitarySoldier && playerOwner==null && !definition.weapons().isEmpty()
                 && getPassengers().stream().noneMatch(Player.class::isInstance)) {
-            if (tickCount % 4 == 0) {
+            int scanCadence = fieldEquipment == FieldEquipment.HOWITZER ? 16 : 4;
+            if ((tickCount + getId()) % scanCadence == 0) {
                 VehicleThreatBridge.find(this).ifPresent(t->VehicleThreatBridge.engage(this,t));
             }
             if (tickCount % 200 == 0 && inventory.snapshot().initialLoadoutIssued()) {
@@ -459,6 +472,10 @@ public final class MilitaryVehicle extends Entity {
         mechanicalHealth = Math.max(0, mechanicalHealth-amount); markHurt(); lastHurt=level().getGameTime();
         hitFeedback(source,amount,contact,incoming,kind);
         if (mechanicalHealth == 0) {
+            if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer killer) {
+                var key = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType());
+                if (key != null) com.codex.blacklight.world.BestiaryLedger.recordKill(killer, key.toString());
+            }
             com.codex.blacklight.city.ConvoyChapter.destroyedBy(this,source.getEntity());
             destroyOnce();
         } else syncVehicleState();
@@ -559,7 +576,7 @@ public final class MilitaryVehicle extends Entity {
         sig = sig * 31L + seats.occupants().hashCode();
         sig = sig * 31L + leases.hashCode();
         long now = level().getGameTime();
-        if (sig == lastSyncedSig && lastSyncedTick != Long.MIN_VALUE && now - lastSyncedTick < 40L) return;
+        if (sig == lastSyncedSig && lastSyncedTick != Long.MIN_VALUE && now >= lastSyncedTick && now - lastSyncedTick < 40L) return;
         lastSyncedSig = sig;
         lastSyncedTick = now;
         var tag=new CompoundTag();tag.putLong("PrimaryShot",primaryShot);tag.putLong("SecondaryShot",secondaryShot);tag.putFloat("Health",mechanicalHealth);tag.putLong("HurtAt",lastHurt);tag.putFloat("TurretYaw",turretYaw);tag.putFloat("GunPitch",gunPitch);

@@ -197,6 +197,11 @@ public final class EmbodiedBattlefieldOverlayRenderer {
 
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
+        if (mc.level != lastLevel) {
+            clearCaches();
+            lastLevel = mc.level;
+            return;
+        }
 
         var vehicles = CACHED_VEHICLES;
         var soldiers = CACHED_OFFICERS;

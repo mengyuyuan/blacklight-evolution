@@ -25,6 +25,7 @@ import org.lwjgl.opengl.GL11;
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class CrowdProxyRenderer {
     private static VertexBuffer cachedBuffer;
+    private static Object lastLevel;
     private static long uploadedTick = Long.MIN_VALUE;
     private static double uploadedCamX = Double.NaN, uploadedCamY = Double.NaN, uploadedCamZ = Double.NaN;
     private static int uploadedClusterCount = -1;
@@ -53,11 +54,14 @@ public final class CrowdProxyRenderer {
         uploadedCamX = uploadedCamY = uploadedCamZ = Double.NaN;
         uploadedClusterCount = -1;
         lastRenderedCount = 0;
+        lastCulledFrontCount = 0;
+        lastCheckedAgentCount = 0;
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         releaseGpuResources();
+        lastLevel = null;
     }
 
     public static int lastRenderedCount() { return lastRenderedCount; }
@@ -94,23 +98,25 @@ public final class CrowdProxyRenderer {
     public static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
         if (ShaderPackCompat.isShadowPass()) return;
-        lastRenderedCount = 0;
-        lastCulledFrontCount = 0;
-        lastCheckedAgentCount = 0;
         if (!CrowdProxySimulation.isEnabledNow()) {
-            if (cachedBuffer != null) releaseGpuResources();
+            if (cachedBuffer != null || lastRenderedCount != 0) releaseGpuResources();
             return;
         }
         var clusters = CrowdProxySimulation.clusters();
         if (clusters.isEmpty()) {
-            if (cachedBuffer != null) releaseGpuResources();
+            if (cachedBuffer != null || lastRenderedCount != 0) releaseGpuResources();
             return;
         }
 
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
-            if (cachedBuffer != null) releaseGpuResources();
+            if (cachedBuffer != null || lastRenderedCount != 0) releaseGpuResources();
+            lastLevel = null;
             return;
+        }
+        if (mc.level != lastLevel) {
+            releaseGpuResources();
+            lastLevel = mc.level;
         }
 
         var cam = event.getCamera().getPosition();

@@ -40,8 +40,8 @@ public final class MegaSiegeHordeRenderer {
     public static final ResourceLocation CORPSE_RAMP_TEX =
             ResourceLocation.fromNamespaceAndPath("blacklight", "textures/effect/corpse_ramp_tile.png");
 
-    /** 50m upload-time exclusion guarantees strict <48m live-entity melee clearance across the 2m camera shift window. */
-    public static final double SAFE_MIN_DIST = 50.0;
+    /** 56m upload-time exclusion guarantees strict >=48m live-entity melee clearance across the 8m camera-shift hysteresis window. */
+    public static final double SAFE_MIN_DIST = 56.0;
     /** Mid-range threshold where articulated 6-part 3D voxel zombies seamlessly hand off to far-range sprite atlas. */
     public static final double MID_3D_MAX_DIST = 115.0;
     public static final double MAX_RENDER_DIST = 460.0;
@@ -146,7 +146,10 @@ public final class MegaSiegeHordeRenderer {
             return;
         }
         var mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) {
+            if (hasAllocatedBuffer()) releaseGpuResources();
+            return;
+        }
 
         var cam = event.getCamera().getPosition();
         int wallX = MegaSiegeSimulation.wallX();

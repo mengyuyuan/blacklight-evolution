@@ -1,11 +1,16 @@
 package com.codex.blacklight.military;
 
+import com.codex.blacklight.disguise.DisguiseSystem;
 import com.codex.blacklight.entity.BlacklightHive;
+import com.codex.blacklight.entity.BlackwatchHelicopter;
 import com.codex.blacklight.entity.EncounterKind;
 import com.codex.blacklight.entity.EncounterMob;
+import com.codex.blacklight.entity.MilitaryAttackUav;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
+import com.codex.blacklight.military.aircraft.WingAircraft;
+import com.codex.blacklight.registry.ModAttachments;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -15,9 +20,11 @@ import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -26,13 +33,13 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
- * Real server-authoritative indirect curved-arc artillery (40-145m), A-10C GAU-8 30mm strafing runs,
+ * Real server-authoritative indirect curved-arc artillery (24-145m), A-10C GAU-8 30mm strafing runs,
  * F-35A/C precision JDAM strikes, and DDG-79 naval gunfire salvos.
- * Every strike is friendly-safe (never harms allied soldiers, civilians, or non-infected players)
- * and pierces armored targets & Blacklight Hives via heavy explosive DamageSource.
+ * Strictly friendly-safe, PvP-aware, chunk-load safe, and CME-safe.
  */
 @EventBusSubscriber(modid = "blacklight")
 public final class ArtilleryFireSupport {
@@ -43,6 +50,7 @@ public final class ArtilleryFireSupport {
 
     private static final int MAX_PENDING_PER_LEVEL = 64;
     private static final Map<ServerLevel, List<StrikeOrder>> PENDING = new WeakHashMap<>();
+    private static final ThreadLocal<Boolean> MILITARY_ORDNANCE_CONTEXT = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private enum StrikeKind { HOWITZER_ARC, A10_STRAFE_SHOT, F35_JDAM, NAVAL_SHELL }
 
@@ -95,30 +103,58 @@ public final class ArtilleryFireSupport {
 
     /** Pure radial blast falloff (minimum 35% at perimeter edge). */
     public static float splashDamage(float baseDamage, double distance, double radius) {
-        if (radius <= 0.0 || distance < 0.0 || distance > radius) return 0.0F;
+        if (!Float.isFinite(baseDamage) || radius <= 0.0 || distance < 0.0 || distance > radius) return 0.0F;
         double falloff = Mth.clamp(1.0 - (distance / radius) * 0.65, 0.35, 1.0);
         return (float) (baseDamage * falloff);
     }
 
-    /** Heavy military ordnance (tanks, curved artillery, rockets, A-10/F-35/MQ-9 strikes) penetrates Hive shell. */
-    public static boolean isHeavyMilitaryOrdnance(net.minecraft.world.damagesource.DamageSource source, float amount) {
-        if (source == null || amount < 14.0F) return false;
-        if (source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION)) return true;
+    /**
+     * Heavy military ordnance (tanks, curved artillery, rockets, A-10/F-35/MQ-9 strikes) penetrates Hive shell.
+     * Rejects NaN/Inf and keeps vanilla TNT/End Crystal/Nether Bed explosions under HiveDefense.chipDamage.
+     */
+    public static boolean isHeavyMilitaryOrdnance(DamageSource source, float amount) {
+        if (source == null || !Float.isFinite(amount) || amount < 14.0F) return false;
+        if (Boolean.TRUE.equals(MILITARY_ORDNANCE_CONTEXT.get())) return true;
         Entity direct = source.getDirectEntity();
         Entity attacker = source.getEntity();
         return direct instanceof com.codex.blacklight.firearms.VehicleOrdnanceProjectile
                 || direct instanceof com.codex.blacklight.firearms.OrdnanceProjectile
-                || direct instanceof com.codex.blacklight.entity.MilitaryAttackUav
-                || direct instanceof com.codex.blacklight.military.aircraft.WingAircraft
-                || direct instanceof com.codex.blacklight.entity.BlackwatchHelicopter
+                || direct instanceof MilitaryAttackUav
+                || direct instanceof WingAircraft
+                || direct instanceof BlackwatchHelicopter
                 || attacker instanceof MilitaryVehicle
-                || attacker instanceof com.codex.blacklight.entity.MilitaryAttackUav
-                || attacker instanceof com.codex.blacklight.military.aircraft.WingAircraft;
+                || attacker instanceof MilitaryAttackUav
+                || attacker instanceof WingAircraft
+                || attacker instanceof BlackwatchHelicopter
+                || (attacker instanceof MilitarySoldier && source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION));
     }
 
-    /** Heavy ordnance penetration damage applied to a Hive without bypassing structural resistance completely. */
+    /** Heavy ordnance penetration damage applied to a Hive (finite-safe). */
     public static float heavyOrdnanceDamage(float rawAmount) {
-        return Math.max(8.0F, rawAmount * 0.5F);
+        if (!Float.isFinite(rawAmount) || rawAmount <= 0.0F) return 0.0F;
+        return Math.max(8.0F, Math.min(80.0F, rawAmount * 0.5F));
+    }
+
+    /** Shared PvP / self / ally / undercover disguise protection check for all military strikes. */
+    public static boolean isProtectedFromStrike(ServerLevel level, LivingEntity attacker, LivingEntity target) {
+        if (target == null || !target.isAlive() || target.isRemoved()) return true;
+        if (target == attacker) return true;
+        if (attacker != null && (attacker.isAlliedTo(target) || target.isAlliedTo(attacker))) return true;
+        if (target instanceof MilitarySoldier && !BlacklightInfectionSystem.isInfected(target)) return true;
+        if (target instanceof com.codex.blacklight.city.CityResident && !BlacklightInfectionSystem.isInfected(target)) return true;
+        if (target instanceof Player p) {
+            if (p.isCreative() || p.isSpectator() || !BlacklightInfectionSystem.isInfected(p)) return true;
+            if (DisguiseSystem.active(p) && p.getData(ModAttachments.PLAYER_STATE).getAlert() == 0) return true;
+            if (attacker instanceof ServerPlayer sp && p instanceof ServerPlayer tp) {
+                if (!level.getServer().isPvpAllowed() || !sp.canHarmPlayer(tp)) return true;
+            }
+        }
+        return !BlacklightInfectionSystem.isInfected(target) && !(target instanceof BlacklightHive);
+    }
+
+    private static boolean loadedInBounds(ServerLevel level, int x, int y, int z) {
+        BlockPos bp = new BlockPos(x, y, z);
+        return level.hasChunkAt(bp) && level.getWorldBorder().isWithinBounds(bp);
     }
 
     /** Fire a real curved-arc shell from a Howitzer/Field Gun toward a distant target point (24-145m). */
@@ -128,14 +164,14 @@ public final class ArtilleryFireSupport {
         Vec3 start = vehicle.position().add(0.0, vehicle.definition().height() + 0.85, 0.0);
         double horiz = Math.hypot(targetPos.x - start.x, targetPos.z - start.z);
         if (horiz < HOWITZER_MIN_RANGE || horiz > HOWITZER_MAX_RANGE) return false;
-        if (!level.hasChunkAt(BlockPos.containing(targetPos))) return false;
+        BlockPos targetBp = BlockPos.containing(targetPos);
+        if (!level.hasChunkAt(targetBp) || !level.getWorldBorder().isWithinBounds(targetBp)) return false;
 
         int flight = flightTicks(horiz);
         double apexY = Math.max(start.y, targetPos.y) + Mth.clamp(horiz * 0.36, 18.0, 58.0);
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         if (list.size() >= MAX_PENDING_PER_LEVEL) return false;
 
-        // Muzzle blast sound + cannon smoke plume at the firing SPG / Field Gun
         level.playSound(null, vehicle.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
                 SoundSource.HOSTILE, 2.2F, 0.62F);
         level.sendParticles(ParticleTypes.EXPLOSION, start.x, start.y, start.z, 2, 0.4, 0.4, 0.4, 0.02);
@@ -149,14 +185,13 @@ public final class ArtilleryFireSupport {
         return true;
     }
 
-    /** Schedule an off-map or battery-linked 3-shell curved artillery barrage onto a target area. */
+    /** Schedule an off-map or battery-linked 3-shell curved artillery barrage onto a target area (chunk-load safe). */
     public static int scheduleArtilleryBarrage(ServerLevel level, Vec3 targetCenter, boolean blackwatch,
                                                LivingEntity caller, int shells) {
         if (level == null || targetCenter == null) return 0;
         int count = Mth.clamp(shells, 1, 5);
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         if (list.size() + count > MAX_PENDING_PER_LEVEL) return 0;
-        // Prefer an actual loaded friendly Howitzer within 145m as origin, else fire from 95m behind the front
         Vec3 origin = null;
         var vehicles = level.getEntitiesOfClass(MilitaryVehicle.class,
                 new AABB(targetCenter, targetCenter).inflate(HOWITZER_MAX_RANGE),
@@ -174,8 +209,10 @@ public final class ArtilleryFireSupport {
             double spread = i == 0 ? 0.0 : 3.2 + i * 1.1;
             double tx = targetCenter.x + Math.cos(angle) * spread;
             double tz = targetCenter.z + Math.sin(angle) * spread;
-            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(tx), Mth.floor(tz));
-            Vec3 impact = new Vec3(tx, Math.max(ty, targetCenter.y - 4.0), tz);
+            int bx = Mth.floor(tx), bz = Mth.floor(tz);
+            if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
+            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            Vec3 impact = new Vec3(tx, ty + 0.1, tz);
             double horiz = Math.hypot(impact.x - origin.x, impact.z - origin.z);
             int flight = flightTicks(horiz);
             double apexY = Math.max(origin.y, impact.y) + Mth.clamp(horiz * 0.35, 22.0, 56.0);
@@ -184,12 +221,14 @@ public final class ArtilleryFireSupport {
                     caller != null ? caller.getUUID() : null, blackwatch));
             scheduled++;
         }
-        level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.EXPERIENCE_ORB_PICKUP,
-                SoundSource.PLAYERS, 0.9F, 1.35F);
+        if (scheduled > 0 && loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
+            level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.EXPERIENCE_ORB_PICKUP,
+                    SoundSource.PLAYERS, 0.9F, 1.35F);
+        }
         return scheduled;
     }
 
-    /** Schedule an A-10C Warthog GAU-8 30mm explosive strafing corridor across targetCenter. */
+    /** Schedule an A-10C Warthog GAU-8 30mm explosive strafing corridor across targetCenter (chunk-load safe). */
     public static int scheduleA10Strafe(ServerLevel level, Vec3 targetCenter, Vec3 runDir,
                                         boolean blackwatch, LivingEntity caller) {
         if (level == null || targetCenter == null) return 0;
@@ -200,39 +239,44 @@ public final class ArtilleryFireSupport {
                 ? new Vec3(1.0, 0.0, 0.35).normalize()
                 : new Vec3(runDir.x, 0.0, runDir.z).normalize();
         Vec3 gunOrigin = targetCenter.subtract(dir.scale(34.0)).add(0.0, 38.0, 0.0);
+        int scheduled = 0;
         for (int i = 0; i < bursts; i++) {
             double offset = -12.0 + i * 3.0;
             double tx = targetCenter.x + dir.x * offset;
             double tz = targetCenter.z + dir.z * offset;
-            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(tx), Mth.floor(tz));
-            Vec3 hit = new Vec3(tx, Math.max(ty, targetCenter.y - 3.0), tz);
+            int bx = Mth.floor(tx), bz = Mth.floor(tz);
+            if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
+            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            Vec3 hit = new Vec3(tx, ty + 0.1, tz);
             list.add(new StrikeOrder(StrikeKind.A10_STRAFE_SHOT, gunOrigin, hit, gunOrigin.y,
                     8 + i * 2, 4, 24.0F, 3.8,
                     caller != null ? caller.getUUID() : null, blackwatch));
+            scheduled++;
         }
-        // Iconic jet scream / approach cue
-        level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.PHANTOM_SWOOP,
-                SoundSource.HOSTILE, 2.2F, 0.55F);
-        return bursts;
+        if (scheduled > 0 && loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
+            level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.PHANTOM_SWOOP,
+                    SoundSource.HOSTILE, 2.2F, 0.55F);
+        }
+        return scheduled;
     }
 
     /** Schedule an F-35A/C precision JDAM strike (64 dmg, 8m blast) + auto anti-air sweep vs Flyers. */
     public static boolean scheduleF35Jdam(ServerLevel level, Vec3 targetCenter,
                                           boolean blackwatch, LivingEntity caller) {
         if (level == null || targetCenter == null) return false;
+        BlockPos bp = BlockPos.containing(targetCenter);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         if (list.size() >= MAX_PENDING_PER_LEVEL) return false;
         Vec3 dropOrigin = targetCenter.add(-26.0, 54.0, -18.0);
         list.add(new StrikeOrder(StrikeKind.F35_JDAM, dropOrigin, targetCenter, dropOrigin.y,
                 0, 20, 64.0F, 8.0,
                 caller != null ? caller.getUUID() : null, blackwatch));
-        level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.FIREWORK_ROCKET_LAUNCH,
-                SoundSource.HOSTILE, 2.4F, 0.55F);
+        level.playSound(null, bp, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 2.4F, 0.55F);
 
-        // Air superiority intercept: immediately engage up to 2 nearby hostile Flyers within 48m!
         var flyers = level.getEntitiesOfClass(EncounterMob.class,
                 new AABB(targetCenter, targetCenter).inflate(48.0),
-                m -> m.isAlive() && m.kind() == EncounterKind.FLYER);
+                m -> m.isAlive() && m.kind() == EncounterKind.FLYER && !isProtectedFromStrike(level, caller, m));
         int intercepts = 0;
         for (var flyer : flyers) {
             if (++intercepts > 2) break;
@@ -244,22 +288,31 @@ public final class ArtilleryFireSupport {
         return true;
     }
 
-    /** Schedule a 3-round DDG-79 127mm naval gunfire salvo onto targetCenter. */
+    /** Schedule a 3-round DDG-79 127mm naval gunfire salvo onto targetCenter (chunk-load safe). */
     public static int scheduleNavalSalvo(ServerLevel level, Vec3 targetCenter, boolean blackwatch, LivingEntity caller) {
         if (level == null || targetCenter == null) return 0;
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         if (list.size() + 3 > MAX_PENDING_PER_LEVEL) return 0;
         Vec3 shipOrigin = targetCenter.add(0.0, 48.0, 120.0);
+        int scheduled = 0;
         for (int i = 0; i < 3; i++) {
             double tx = targetCenter.x + (i - 1) * 4.5;
             double tz = targetCenter.z + ((i % 2 == 0) ? -2.5 : 3.0);
-            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(tx), Mth.floor(tz));
-            Vec3 hit = new Vec3(tx, Math.max(ty, targetCenter.y - 3.0), tz);
+            int bx = Mth.floor(tx), bz = Mth.floor(tz);
+            if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
+            int ty = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+            Vec3 hit = new Vec3(tx, ty + 0.1, tz);
             list.add(new StrikeOrder(StrikeKind.NAVAL_SHELL, shipOrigin, hit, shipOrigin.y + 30.0,
                     i * 12, 28, 54.0F, 7.2,
                     caller != null ? caller.getUUID() : null, blackwatch));
+            scheduled++;
         }
-        return 3;
+        return scheduled;
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        PENDING.clear();
     }
 
     @SubscribeEvent
@@ -268,6 +321,7 @@ public final class ArtilleryFireSupport {
         var list = PENDING.get(level);
         if (list == null || list.isEmpty()) return;
 
+        List<StrikeOrder> matured = null;
         Iterator<StrikeOrder> it = list.iterator();
         while (it.hasNext()) {
             StrikeOrder order = it.next();
@@ -279,7 +333,6 @@ public final class ArtilleryFireSupport {
                     ? order.origin.lerp(order.target, Mth.clamp(t, 0.0, 1.0))
                     : parabolicPoint(order.origin, order.target, order.apexY, t);
 
-            // Emit visible high-altitude curved smoke/tracer arc while in flight
             if (level.hasChunkAt(BlockPos.containing(pos))) {
                 if (order.kind == StrikeKind.A10_STRAFE_SHOT) {
                     level.sendParticles(ParticleTypes.FLAME, pos.x, pos.y, pos.z, 3, 0.12, 0.12, 0.12, 0.02);
@@ -298,8 +351,14 @@ public final class ArtilleryFireSupport {
             }
 
             if (flightAge >= order.totalFlightTicks) {
-                detonate(level, order);
                 it.remove();
+                if (matured == null) matured = new ArrayList<>(4);
+                matured.add(order);
+            }
+        }
+        if (matured != null) {
+            for (StrikeOrder order : matured) {
+                detonate(level, order);
             }
         }
     }
@@ -312,7 +371,6 @@ public final class ArtilleryFireSupport {
         LivingEntity attacker = callerEntity instanceof LivingEntity living ? living : null;
         var dmgSource = level.damageSources().explosion(null, attacker);
 
-        // Volumetric cinematic visuals & sound
         if (order.kind == StrikeKind.A10_STRAFE_SHOT) {
             level.playSound(null, impactBlock, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.35F, 1.45F);
             level.sendParticles(ParticleTypes.EXPLOSION, order.target.x, order.target.y + 0.5, order.target.z, 2, 0.5, 0.4, 0.5, 0.04);
@@ -326,27 +384,27 @@ public final class ArtilleryFireSupport {
             level.sendParticles(ParticleTypes.CLOUD, order.target.x, order.target.y + 0.4, order.target.z, 16, 2.4, 0.4, 2.4, 0.09);
         }
 
-        // Friendly-safe area damage piercing armor & Hives
         AABB blastBox = new AABB(order.target, order.target).inflate(order.radius);
-        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, blastBox, LivingEntity::isAlive)) {
-            if (target instanceof MilitarySoldier && !BlacklightInfectionSystem.isInfected(target)) continue;
-            if (target instanceof com.codex.blacklight.city.CityResident && !BlacklightInfectionSystem.isInfected(target)) continue;
-            if (target instanceof Player p && (!BlacklightInfectionSystem.isInfected(p) || p.isCreative() || p.isSpectator())) continue;
-            if (!BlacklightInfectionSystem.isInfected(target) && !(target instanceof BlacklightHive)) continue;
-
-            double dist = target.getBoundingBox().getCenter().distanceTo(order.target);
-            float dmg = splashDamage(order.damage, dist, order.radius);
-            if (dmg <= 0.0F) continue;
-            if (!(target instanceof Player)) {
-                target.invulnerableTime = Math.min(target.invulnerableTime, 1);
+        MILITARY_ORDNANCE_CONTEXT.set(Boolean.TRUE);
+        try {
+            for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, blastBox, LivingEntity::isAlive)) {
+                if (isProtectedFromStrike(level, attacker, target)) continue;
+                double dist = target.getBoundingBox().getCenter().distanceTo(order.target);
+                float dmg = splashDamage(order.damage, dist, order.radius);
+                if (dmg <= 0.0F) continue;
+                if (!(target instanceof Player)) {
+                    target.invulnerableTime = Math.min(target.invulnerableTime, 1);
+                }
+                if (target.hurt(dmgSource, dmg) && !(target instanceof BlacklightHive)) {
+                    Vec3 push = target.position().subtract(order.target);
+                    double hLen = Math.max(0.1, push.horizontalDistance());
+                    double kb = (1.0 - Mth.clamp(target.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE), 0.0, 0.9));
+                    target.push((push.x / hLen) * 0.65 * kb, 0.34 * kb, (push.z / hLen) * 0.65 * kb);
+                    target.hurtMarked = true;
+                }
             }
-            if (target.hurt(dmgSource, dmg) && !(target instanceof BlacklightHive)) {
-                Vec3 push = target.position().subtract(order.target);
-                double hLen = Math.max(0.1, push.horizontalDistance());
-                double kb = (1.0 - Mth.clamp(target.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE), 0.0, 0.9));
-                target.push((push.x / hLen) * 0.65 * kb, 0.34 * kb, (push.z / hLen) * 0.65 * kb);
-                target.hurtMarked = true;
-            }
+        } finally {
+            MILITARY_ORDNANCE_CONTEXT.set(Boolean.FALSE);
         }
     }
 }

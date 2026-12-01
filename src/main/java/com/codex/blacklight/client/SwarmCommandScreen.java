@@ -57,6 +57,9 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private float lastPlayerHealth = -1F;
     private float distance = 22;
     private float orbitYawOffset, prevOrbitYawOffset;
+    private float pitchOffset, prevPitchOffset;
+    private int lastGroupTap = -1;
+    private long lastGroupTapMs;
     private Vec3 pan = Vec3.ZERO, previousPan = Vec3.ZERO;
     private Matrix4f inverse, lastView, lastProj;
     private Vec3 eye;
@@ -451,26 +454,61 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     boolean tactical() { return overhead && state != null && state.active() && state.tactical(); }
     float distance() { return distance; }
     float orbitYaw(float baseYaw, float partial) {
-        return net.minecraft.util.Mth.wrapDegrees(baseYaw + net.minecraft.util.Mth.lerp(partial, prevOrbitYawOffset, orbitYawOffset));
+        return net.minecraft.util.Mth.wrapDegrees(baseYaw + net.minecraft.util.Mth.rotLerp(partial, prevOrbitYawOffset, orbitYawOffset));
+    }
+    float pitch(float partial) {
+        float zoomRatio = Math.clamp((distance - 8.0F) / 64.0F, 0.0F, 1.0F);
+        float basePitch = 56.0F + zoomRatio * 18.0F;
+        return MilitaryRtsScreen.clampPitch(basePitch + net.minecraft.util.Mth.lerp(partial, prevPitchOffset, pitchOffset));
     }
     Vec3 pan(float partial) { return previousPan.lerp(pan, partial); }
+
+    private void snapCameraToGroup(int group) {
+        if (state == null || minecraft == null || minecraft.level == null || minecraft.player == null) return;
+        java.util.List<Vec3> pts = new java.util.ArrayList<>();
+        for (var m : state.members()) {
+            if (m.group() != group) continue;
+            var e = minecraft.level.getEntity(m.entityId());
+            if (e != null && e.isAlive()) pts.add(e.position());
+        }
+        Vec3 c = MilitaryRtsScreen.computeCentroid(pts);
+        if (c != null) {
+            Vec3 next = new Vec3(c.x - minecraft.player.getX(), 0.0, c.z - minecraft.player.getZ());
+            int limit = panRadius();
+            if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
+            if (canFocus(next)) pan = next;
+        }
+    }
 
     private void moveCamera() {
         previousPan = pan;
         prevOrbitYawOffset = orbitYawOffset;
+        prevPitchOffset = pitchOffset;
         if (panKeys.contains(GLFW.GLFW_KEY_Q)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset - 3.6F);
         if (panKeys.contains(GLFW.GLFW_KEY_E)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + 3.6F);
+        if (panKeys.contains(GLFW.GLFW_KEY_R)) pitchOffset = Math.clamp(pitchOffset - 2.4F, -32.0F, 22.0F);
+        if (panKeys.contains(GLFW.GLFW_KEY_F)) pitchOffset = Math.clamp(pitchOffset + 2.4F, -32.0F, 22.0F);
         if (!canFocus(pan)) pan = previousPan = Vec3.ZERO;
         if (!minecraft.isWindowActive()) { panKeys.clear(); return; }
-        int right = ((panKeys.contains(GLFW.GLFW_KEY_RIGHT) || panKeys.contains(GLFW.GLFW_KEY_D)) ? 1 : 0)
-                - ((panKeys.contains(GLFW.GLFW_KEY_LEFT) || panKeys.contains(GLFW.GLFW_KEY_A)) ? 1 : 0);
-        int forward = ((panKeys.contains(GLFW.GLFW_KEY_UP) || panKeys.contains(GLFW.GLFW_KEY_W)) ? 1 : 0)
-                - ((panKeys.contains(GLFW.GLFW_KEY_DOWN) || panKeys.contains(GLFW.GLFW_KEY_S)) ? 1 : 0);
-        if (right == 0 && forward == 0) return;
+        float right = ((panKeys.contains(GLFW.GLFW_KEY_RIGHT) || panKeys.contains(GLFW.GLFW_KEY_D)) ? 1F : 0F)
+                - ((panKeys.contains(GLFW.GLFW_KEY_LEFT) || panKeys.contains(GLFW.GLFW_KEY_A)) ? 1F : 0F);
+        float forward = ((panKeys.contains(GLFW.GLFW_KEY_UP) || panKeys.contains(GLFW.GLFW_KEY_W)) ? 1F : 0F)
+                - ((panKeys.contains(GLFW.GLFW_KEY_DOWN) || panKeys.contains(GLFW.GLFW_KEY_S)) ? 1F : 0F);
+        if (right == 0F && forward == 0F && !dragging && !rightDragging && !middlePanning
+                && minecraft.getWindow().getScreenWidth() > 0) {
+            double sx = minecraft.mouseHandler.xpos() * width / minecraft.getWindow().getScreenWidth();
+            double sy = minecraft.mouseHandler.ypos() * height / minecraft.getWindow().getScreenHeight();
+            float[] edge = MilitaryRtsScreen.edgePanAxis(sx, sy, width, height);
+            right = edge[0] * 0.78F;
+            forward = edge[1] * 0.78F;
+        }
+        if (right == 0F && forward == 0F) return;
         double yaw = Math.toRadians(minecraft.player.getYRot() + orbitYawOffset);
         double speed = Math.max(1.0, distance / 20.0);
-        var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
-                -Math.sin(yaw) * right + Math.cos(yaw) * forward).normalize().scale(speed);
+        var raw = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
+                -Math.sin(yaw) * right + Math.cos(yaw) * forward);
+        if (raw.lengthSqr() < 1e-6) return;
+        var delta = raw.normalize().scale(speed);
         var next = pan.add(delta);
         int limit = panRadius();
         if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
@@ -519,10 +557,20 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     private ClientSwarmCommands.Aim fieldAim(double x, double y) {
+        if (inverse == null || eye == null || minecraft == null || minecraft.level == null || width <= 0 || height <= 0) {
+            return new ClientSwarmCommands.Aim(-1, null);
+        }
         var clip = new Vector4f((float)(2 * x / width - 1), (float)(1 - 2 * y / height), 0, 1);
         inverse.transform(clip);
-        var direction = new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w).normalize();
-        return ClientSwarmCommands.aimLayer(minecraft, eye, direction, 96, pickLayer);
+        if (!Float.isFinite(clip.w) || Math.abs(clip.w) < 1e-6F) {
+            return new ClientSwarmCommands.Aim(-1, null);
+        }
+        var direction = new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w);
+        double lenSq = direction.lengthSqr();
+        if (!Double.isFinite(lenSq) || lenSq < 1e-8) {
+            return new ClientSwarmCommands.Aim(-1, null);
+        }
+        return ClientSwarmCommands.aimLayer(minecraft, eye, direction.normalize(), 96, pickLayer);
     }
 
     private void finishSelection(double x, double y) {
@@ -723,7 +771,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
         if (middlePanning && tactical() && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
-            double yaw = Math.toRadians(minecraft.player.getYRot());
+            double yaw = Math.toRadians(minecraft.player.getYRot() + orbitYawOffset);
             double scale = Math.max(0.14, distance * 0.0085);
             double right = -dx * scale;
             double forward = dy * scale;
@@ -815,15 +863,26 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         if (tactical() && key == GLFW.GLFW_KEY_PAGE_UP) { cycleLayer(1); return true; }
         if (tactical() && key == GLFW.GLFW_KEY_PAGE_DOWN) { cycleLayer(-1); return true; }
         if (tactical() && key == GLFW.GLFW_KEY_TAB) { BattleScoreboardHud.toggle(); return true; }
-        if (tactical() && (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E)) { panKeys.add(key); return true; }
+        if (tactical() && (key == GLFW.GLFW_KEY_Q || key == GLFW.GLFW_KEY_E || key == GLFW.GLFW_KEY_R || key == GLFW.GLFW_KEY_F)) { panKeys.add(key); return true; }
         if (tactical() && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
                 || key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN)) {
             panKeys.add(key);
             return true;
         }
         if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_4 && state != null && state.active() && state.tier() >= 1) {
-            if (hasControlDown() && !assignable().isEmpty()) choosingGroup = true;
-            chooseGroup(key - GLFW.GLFW_KEY_0); return true;
+            int grp = key - GLFW.GLFW_KEY_0;
+            if (hasControlDown() && !assignable().isEmpty()) {
+                choosingGroup = true;
+                chooseGroup(grp);
+            } else {
+                long nowMs = System.currentTimeMillis();
+                boolean doubleTap = tactical() && grp == lastGroupTap && nowMs - lastGroupTapMs <= 360L;
+                lastGroupTap = grp;
+                lastGroupTapMs = nowMs;
+                chooseGroup(grp);
+                if (doubleTap) snapCameraToGroup(grp);
+            }
+            return true;
         }
         return super.keyPressed(key, scan, mods);
     }
@@ -838,7 +897,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void onClose(){attackMoveKeyDown = false; minecraft.setScreen(parent);}
+    @Override public void removed() { panKeys.clear(); attackMoveKeyDown = false; TacticalCameraController.resetSwarmCameraSmoothing(); super.removed(); }
+    @Override public void onClose(){attackMoveKeyDown = false; panKeys.clear(); TacticalCameraController.resetSwarmCameraSmoothing(); minecraft.setScreen(parent);}
     @Override public void renderBackground(GuiGraphics g, int x, int y, float partial) {}
 
     private String selectionName = "", selectionOrder = "", selectionStance = "";
@@ -893,7 +953,10 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private void fieldHud(GuiGraphics g, int mouseX, int mouseY) {
         int top = deckTop(), left = deckLeft(), right = left + deckWidth();
         var view = new ScreenRectangle(0, TOP, width, Math.max(1, top - TOP));
-        BattleScoreboardHud.render(g, font, width, TOP + 4, Component.translatable("hud.blacklight.rts.mode_swarm").getString());
+        int scoreMinX = cityBoard.getX() + cityBoard.getWidth() + 4;
+        int scoreMaxX = mapShown() ? mapBounds().left() - 4 : width - 6;
+        BattleScoreboardHud.renderInBounds(g, font, scoreMinX, scoreMaxX, TOP + 2,
+                Component.translatable("hud.blacklight.rts.mode_swarm").getString());
         overlay.render(g, font, points, state.members(), this::isSelected, view);
         if (dragging) {
             int mx = Math.clamp(mouseX, 0, width - 1), my = Math.clamp(mouseY, TOP, top - 1);
@@ -962,7 +1025,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             g.fill(0, TOP, 3, top, pulse);
             g.fill(width - 3, TOP, width, top, pulse);
         }
-        int headerWidth = Math.min(182, layerToggle.getX() - MARGIN - 3);
+        int headerWidth = Math.min(182, Math.max(80, flyerProjButton.getX() - MARGIN - 3));
         SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + headerWidth, TOP - 2);
         line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 58, 0xFFFFC6A5);
         SwarmTierRibbon.drawCompactPips(g, font, MARGIN + headerWidth - 4, MARGIN + 2, state.tier(), state.active());

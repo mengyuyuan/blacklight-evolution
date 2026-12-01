@@ -66,8 +66,23 @@ public final class CombatSurfaceWounds {
     static void accept(LivingEntity victim,InfectedImpactPayload hit,double start) {
         if(hit.strike()==FleshStrike.QUILL || victim.isRemoved())return;
         if(!MARKS.containsKey(victim) && MARKS.size()>=MAX_LIVE_WOUNDED){
-            var it=MARKS.keySet().iterator();
-            if(it.hasNext()){it.next();it.remove();}
+            long now = victim.level() != null ? victim.level().getGameTime() : (long) start;
+            MARKS.entrySet().removeIf(entry -> {
+                var e = entry.getKey();
+                var list = entry.getValue();
+                if (e == null || e.isRemoved() || list == null) return true;
+                list.removeIf(m -> now > m.expires);
+                return list.isEmpty();
+            });
+            if(MARKS.size()>=MAX_LIVE_WOUNDED){
+                var localPlayer = victim.level() != null && victim.level().isClientSide
+                        ? net.minecraft.client.Minecraft.getInstance().player : null;
+                var it=MARKS.keySet().iterator();
+                while(it.hasNext() && MARKS.size()>=MAX_LIVE_WOUNDED){
+                    var candidate = it.next();
+                    if (candidate != localPlayer) { it.remove(); break; }
+                }
+            }
         }
         var marks=MARKS.computeIfAbsent(victim,k->new ArrayList<>());
         if(marks.stream().anyMatch(m->m.seed==hit.seed()))return;
