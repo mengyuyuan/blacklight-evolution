@@ -162,6 +162,9 @@ public final class MilitaryVehicle extends Entity {
     public boolean aimAiWeapon(MilitarySoldier actor,LivingEntity target){
         return aimAiWeapon(actor,target,selectedPrimary);
     }
+    public float minGunPitch(){
+        return fieldEquipment()==FieldEquipment.AIR_DEFENCE?-82F:fieldEquipment()==FieldEquipment.HOWITZER?-48F:-25F;
+    }
     public boolean aimAiWeapon(MilitarySoldier actor,LivingEntity target,String weapon){
         if(level().isClientSide||controlLocked()||playerOwner!=null||target==null||target.level()!=level()||!target.isAlive()
                 ||actor==null||weaponOperator()!=actor||actor.getVehicle()!=this||!crewOperational(actor)
@@ -171,14 +174,28 @@ public final class MilitaryVehicle extends Entity {
         var delta=target.getBoundingBox().getCenter().subtract(anchor.x(),anchor.y(),anchor.z());
         float desiredYaw=net.minecraft.util.Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(delta.x,delta.z))-getYRot());
         float desiredPitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.sqrt(delta.x*delta.x+delta.z*delta.z)));
-        if(desiredPitch < -25||desiredPitch > 15)return false;
-        if(lastAiAimTick==level().getGameTime())return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<.5&&Math.abs(desiredPitch-gunPitch)<.5;
+        float minPitch=minGunPitch();
+        if(desiredPitch < minPitch||desiredPitch > 15)return false;
+        if(lastAiAimTick==level().getGameTime())return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<1.5&&Math.abs(desiredPitch-gunPitch)<1.5;
         lastAiAimTick=level().getGameTime();
-        float nextYaw=turretYaw+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw),-3,3);
-        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(desiredPitch-gunPitch,-2,2);
+        float yawStep=fieldEquipment()==FieldEquipment.AIR_DEFENCE?7.5F:4.5F;
+        float pitchStep=fieldEquipment()==FieldEquipment.AIR_DEFENCE?6.0F:3.0F;
+        float nextYaw=turretYaw+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw),-yawStep,yawStep);
+        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(desiredPitch-gunPitch,-pitchStep,pitchStep);
         if(VehicleKinematics.clearArticulation(this,turretYaw,nextYaw,gunPitch,nextPitch)!=VehicleKinematics.StopReason.NONE)return false;
         turretYaw=net.minecraft.util.Mth.wrapDegrees(nextYaw);gunPitch=nextPitch;setBoundingBox(makeBoundingBox());updateHullPart();syncVehicleState();
-        return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<.5 && Math.abs(desiredPitch-gunPitch)<.5;
+        return Math.abs(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw))<1.5 && Math.abs(desiredPitch-gunPitch)<1.5;
+    }
+    /** Aim turret yaw and elevation toward a world point (used by curved-arc Howitzer indirect fire). */
+    public void aimHowitzerToward(Vec3 targetPos){
+        if(level().isClientSide||targetPos==null)return;
+        double dx=targetPos.x-getX(),dz=targetPos.z-getZ();
+        float desiredYaw=net.minecraft.util.Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(dx,dz))-getYRot());
+        float nextYaw=turretYaw+net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desiredYaw-turretYaw),-6F,6F);
+        float nextPitch=gunPitch+net.minecraft.util.Mth.clamp(-42F-gunPitch,-4F,4F);
+        turretYaw=net.minecraft.util.Mth.wrapDegrees(nextYaw);
+        gunPitch=net.minecraft.util.Mth.clamp(nextPitch,minGunPitch(),15F);
+        setBoundingBox(makeBoundingBox());updateHullPart();syncVehicleState();
     }
     public UUID playerOwner(){return playerOwner;}
     public void setPlayerOwner(UUID owner){if(!level().isClientSide)playerOwner=owner;}
@@ -373,7 +390,20 @@ public final class MilitaryVehicle extends Entity {
             else setDeltaMovement(Vec3.ZERO);
         } else setDeltaMovement(Vec3.ZERO);
         Entity operator = weaponOperator();
-        if((emplacement()||getPersistentData().hasUUID("BlacklightBatteryPost"))&&operator instanceof MilitarySoldier&&tickCount%4==0)VehicleThreatBridge.find(this).ifPresent(t->VehicleThreatBridge.engage(this,t));
+        if(operator instanceof MilitarySoldier && playerOwner==null && !definition.weapons().isEmpty()
+                && getPassengers().stream().noneMatch(Player.class::isInstance)) {
+            if (tickCount % 4 == 0) {
+                VehicleThreatBridge.find(this).ifPresent(t->VehicleThreatBridge.engage(this,t));
+            }
+            if (tickCount % 200 == 0 && inventory.snapshot().initialLoadoutIssued()) {
+                // Keep deployed AI-crewed combat vehicles supplied during prolonged sieges & RTS battles
+                for (var entry : definition.ammunitionCapacities().entrySet()) {
+                    if (inventory.ammunition(entry.getKey()) <= 2) {
+                        inventory.addAmmunition(entry.getKey(), Math.max(4, entry.getValue() / 2));
+                    }
+                }
+            }
+        }
         if (operator instanceof ServerPlayer player && crewOperational(player) && !definition.weapons().isEmpty()) {
             var input = controlState(player);
             // Body steering cannot aim the gun instantaneously. Every turret/pitch transition is swept.
@@ -381,7 +411,7 @@ public final class MilitaryVehicle extends Entity {
                 float desired = net.minecraft.util.Mth.wrapDegrees((float)input.aimYaw() - getYRot());
                 float nextYaw = turretYaw + net.minecraft.util.Mth.clamp(net.minecraft.util.Mth.wrapDegrees(desired-turretYaw), -3, 3);
                 float nextPitch = gunPitch + net.minecraft.util.Mth.clamp((float)input.aimPitch()-gunPitch, -2, 2);
-                nextPitch = net.minecraft.util.Mth.clamp(nextPitch, -25, 15);
+                nextPitch = net.minecraft.util.Mth.clamp(nextPitch, minGunPitch(), 15);
                 var origin = new VehicleDefinition.Vec3(getX(),getY(),getZ());
                 boolean clear = VehicleKinematics.clearArticulation(this,turretYaw,nextYaw,gunPitch,nextPitch) == VehicleKinematics.StopReason.NONE;
                 if (clear) { turretYaw = net.minecraft.util.Mth.wrapDegrees(nextYaw); gunPitch = nextPitch; setBoundingBox(makeBoundingBox()); updateHullPart(); }
@@ -584,7 +614,7 @@ public final class MilitaryVehicle extends Entity {
         dents=valid?VehicleDeformation.read(chassisId(),tag.getList("VehicleDents",10)):List.of();
         try { inventory=valid?readInventory(tag.getCompound("VehicleInventory")):new VehicleInventory(definition); }
         catch (IllegalArgumentException failure) { inventory=new VehicleInventory(definition); }
-        float yaw=tag.getFloat("VehicleTurretYaw"),pitch=tag.getFloat("VehicleGunPitch");turretYaw=Float.isFinite(yaw)?net.minecraft.util.Mth.wrapDegrees(yaw):0;gunPitch=Float.isFinite(pitch)?net.minecraft.util.Mth.clamp(pitch,-25,15):0;
+        float yaw=tag.getFloat("VehicleTurretYaw"),pitch=tag.getFloat("VehicleGunPitch");turretYaw=Float.isFinite(yaw)?net.minecraft.util.Mth.wrapDegrees(yaw):0;gunPitch=Float.isFinite(pitch)?net.minecraft.util.Mth.clamp(pitch,minGunPitch(),15):0;
         selectedPrimary=tag.getString("VehicleSelectedPrimary");if(!definition.weapons().containsKey(selectedPrimary)||selectedPrimary.equals(secondaryWeapon()))selectedPrimary=defaultPrimary();
         nativeOrigin=tag.getString("VehicleNativeOrigin");nativeDimension=tag.getString("VehicleNativeDimension");currentHome=tag.getString("VehicleCurrentHome");
         if(nativeOrigin.length()>256||nativeDimension.length()>256){nativeOrigin="";nativeDimension="";}if(currentHome.length()>256)currentHome="";

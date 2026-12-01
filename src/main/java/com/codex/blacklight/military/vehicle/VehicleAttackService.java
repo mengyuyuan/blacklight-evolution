@@ -75,13 +75,32 @@ public final class VehicleAttackService {
     }
     private static void hurtContact(MilitaryVehicle origin,LivingEntity actor,net.minecraft.world.entity.Entity first,
                                     LivingEntity target,Vec3 from,Vec3 to,float damage){
+        if(!(target instanceof Player)){
+            target.invulnerableTime=Math.min(target.invulnerableTime,1);
+            first.invulnerableTime=Math.min(first.invulnerableTime,1);
+        }
+        float effectiveDmg=damage;
+        boolean aaFlak=origin.fieldEquipment()==FieldEquipment.AIR_DEFENCE
+                &&target instanceof com.codex.blacklight.entity.EncounterMob em&&em.kind().flying;
+        if(aaFlak)effectiveDmg+=10.0F;
         var source=actor.damageSources().mobProjectile(origin,actor);
         var body=AnimatedHurtBody.of(target);
         if(body!=null){
             // The vehicle muzzle and native narrowed surface are authoritative, not the driver's eye/look ray.
             var contact=HydraHurtContact.ray(body.hurtRegions(0),from,to.add(to.subtract(from).normalize().scale(.0001)),
                     com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
-            if(contact!=null)body.hurtAt(source,damage,contact);
-        }else first.hurt(source,damage);
+            if(contact!=null)body.hurtAt(source,effectiveDmg,contact);
+        }else first.hurt(source,effectiveDmg);
+        if(aaFlak&&origin.level() instanceof ServerLevel sl){
+            // High-elevation AA Flak proximity airburst shrapnel cloud against flying infected
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.EXPLOSION,to.x,to.y,to.z,1,0.2,0.2,0.2,0.0);
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE,to.x,to.y,to.z,6,0.9,0.6,0.9,0.04);
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.FLAME,to.x,to.y,to.z,6,0.5,0.5,0.5,0.08);
+            for(var nearby:sl.getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,new AABB(to,to).inflate(3.5),
+                    m->m!=target&&m.isAlive()&&m.kind().flying)){
+                nearby.invulnerableTime=Math.min(nearby.invulnerableTime,1);
+                nearby.hurt(source,10.0F);
+            }
+        }
     }
 }

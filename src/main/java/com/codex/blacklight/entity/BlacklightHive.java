@@ -49,6 +49,12 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     @Override public boolean hurt(DamageSource source,float amount){
         if(com.codex.blacklight.combat.ConsumeLastChance.executing(this) || com.codex.blacklight.combat.HiveDefense.fullDamage(source))return super.hurt(source,amount);
         if(level().isClientSide||level().getGameTime()<nextConventionalHit)return false;
+        if(com.codex.blacklight.military.ArtilleryFireSupport.isHeavyMilitaryOrdnance(source, amount)){
+            float pen=com.codex.blacklight.military.ArtilleryFireSupport.heavyOrdnanceDamage(amount);
+            boolean accepted=super.hurt(source,pen);
+            if(accepted)nextConventionalHit=level().getGameTime()+10L;
+            return accepted;
+        }
         float chip=com.codex.blacklight.combat.HiveDefense.chipDamage(amount);
         if(chip<=0)return false;
         boolean accepted=super.hurt(source,chip);

@@ -12,7 +12,17 @@ import net.minecraft.world.phys.Vec3;
 public final class MilitaryTactics {
     public static final int RADIO_TICKS=77;
     public static final String BARRICADE_HOLD_UNTIL="BarricadeHoldUntil";
-    public static void hurt(MilitarySoldier soldier){if(soldier.level().isClientSide)return;soldier.temper().hurt();var tag=soldier.getPersistentData();tag.putLong("SuppressedUntil",soldier.level().getGameTime()+40);soldier.cancelRadio();}
+    public static void hurt(MilitarySoldier soldier){hurt(soldier, 4.0F);}
+    public static void hurt(MilitarySoldier soldier, float amount){
+        if(soldier.level().isClientSide)return;
+        soldier.temper().hurt();
+        soldier.cancelRadio();
+        boolean heavyHit = amount >= 4.0F || soldier.getHealth() < soldier.getMaxHealth() * 0.65F;
+        if(!heavyHit)return;
+        int dur = soldier.hasOfficerAura() ? 12 : 22;
+        var tag=soldier.getPersistentData();
+        tag.putLong("SuppressedUntil",soldier.level().getGameTime()+dur);
+    }
     public static boolean tick(MilitarySoldier soldier,LivingEntity target){
         if(CasualtyRescueSystem.isDowned(soldier)){soldier.cancelRadio();BlackwatchSquadSystem.release(soldier);return true;}
         long now=soldier.level().getGameTime();var tag=soldier.getPersistentData();

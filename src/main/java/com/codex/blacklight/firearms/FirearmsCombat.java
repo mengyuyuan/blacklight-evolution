@@ -67,9 +67,24 @@ public final class FirearmsCombat {
                             ||level.getServer().isPvpAllowed()&&attacker.canHarmPlayer(playerTarget))){
                     float damage=definition.damage()*scale;
                     if(owner instanceof com.codex.blacklight.entity.MilitarySoldier soldier
-                            &&soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH
-                            &&target instanceof com.codex.blacklight.entity.BlacklightCommonInfected)damage*=4;
+                            &&soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH){
+                        boolean specialTarget=target instanceof com.codex.blacklight.entity.BlacklightHunter
+                                ||target instanceof com.codex.blacklight.entity.BlacklightMutant
+                                ||target instanceof com.codex.blacklight.entity.EncounterMob
+                                ||target instanceof com.codex.blacklight.entity.SpineBeast
+                                ||target instanceof com.codex.blacklight.entity.Reclaimer
+                                ||target instanceof com.codex.blacklight.entity.ChoirMind
+                                ||target instanceof com.codex.blacklight.entity.BlacklightHive
+                                ||target instanceof com.codex.blacklight.entity.BlacklightHydra
+                                ||target instanceof com.codex.blacklight.entity.BlacklightSupremeHunter;
+                        damage*=specialTarget?1.35F:1.15F;
+                    }
                     if(!(target instanceof net.minecraft.server.level.ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,start,end,damage,4)){
+                        if(!(target instanceof Player)&&owner instanceof com.codex.blacklight.entity.MilitarySoldier){
+                            // Prevent vanilla 10-tick damage immunity from swallowing 70% of modern rifle/SAW squad volleys.
+                            target.invulnerableTime=Math.min(target.invulnerableTime,1);
+                            hit.getEntity().invulnerableTime=Math.min(hit.getEntity().invulnerableTime,1);
+                        }
                         var source=owner.damageSources().mobProjectile(owner,owner);
                         var body=com.codex.blacklight.combat.AnimatedHurtBody.of(target);
                         if(body!=null){

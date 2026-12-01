@@ -42,7 +42,7 @@ public abstract class MilitarySoldier extends Monster {
     }
     private static final EntityDataAccessor<Long> HIT_STARTED=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.LONG);
     public long hitStarted(){return entityData.get(HIT_STARTED);}
-    @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount){boolean hit=super.hurt(source,amount);if(hit){com.codex.blacklight.military.MilitaryTactics.hurt(this);if(!level().isClientSide&&isAlive()&&amount>0)entityData.set(HIT_STARTED,level().getGameTime());}return hit;}
+    @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount){boolean hit=super.hurt(source,amount);if(hit){com.codex.blacklight.military.MilitaryTactics.hurt(this,amount);if(!level().isClientSide&&isAlive()&&amount>0)entityData.set(HIT_STARTED,level().getGameTime());}return hit;}
     private static final EntityDataAccessor<Float> GUN_AIM_YAW=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.FLOAT);
     private float previousGunAimYaw=Float.NaN;
     /** World bearing shared by the server firing gate and the visible two-hand gun rig. */
@@ -51,7 +51,29 @@ public abstract class MilitarySoldier extends Monster {
         return weaponDefinition().kind()==WeaponDefinition.Kind.BULLET
                 &&commandRole()!=MilitaryRole.OFFICER&&commandRole()!=MilitaryRole.COMMANDER;
     }
-    private double firingRange(){return rifleAimBank()?MilitaryFireControl.RIFLE_RANGE:MilitaryFireControl.OTHER_RANGED_RANGE;}
+    private double firingRange(){
+        var w=weaponDefinition();
+        if(w.kind()!=WeaponDefinition.Kind.BULLET)return 42.0;
+        if(w.id().equals(WeaponCatalog.MACHINE_GUN.id()))return 56.0;
+        return 48.0;
+    }
+    public boolean isMarine(){return faction()==MilitaryFaction.MILITARY&&getPersistentData().getBoolean("BlacklightMarine");}
+    public void setMarine(boolean marine){if(!level().isClientSide){getPersistentData().putBoolean("BlacklightMarine",marine);refreshCombatAttributes();}}
+    public boolean isFieldMedic(){return civicUniform()==2||getPersistentData().getBoolean("BlacklightFieldMedic");}
+    public void setFieldMedic(boolean medic){if(!level().isClientSide){getPersistentData().putBoolean("BlacklightFieldMedic",medic);}}
+    private long officerAuraUntil=Long.MIN_VALUE;
+    public boolean hasOfficerAura(){return level()!=null&&level().getGameTime()<=officerAuraUntil;}
+    public void grantOfficerAura(long until){if(until>officerAuraUntil)officerAuraUntil=until;}
+    private long nextOverwhelmCheck=Long.MIN_VALUE;
+    private boolean cachedHordeOverwhelm;
+    private boolean hordeOverwhelm(long now){
+        if(now<nextOverwhelmCheck)return cachedHordeOverwhelm;
+        nextOverwhelmCheck=now+10L;
+        int hostiles=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(28.0),
+                e->e.isAlive()&&BlacklightInfectionSystem.isInfected(e)).size();
+        cachedHordeOverwhelm=hostiles>=6;
+        return cachedHordeOverwhelm;
+    }
     private boolean withinFiringRange(LivingEntity target){double range=firingRange();return distanceToSqr(target)<=range*range;}
     private boolean rifleAimReady(LivingEntity target){
         if(!rifleAimBank())return true;
@@ -236,12 +258,25 @@ public abstract class MilitarySoldier extends Monster {
         return net.minecraft.network.chat.Component.translatable("entity.blacklight."+faction().id()+"_"+suffix);
     }
     public MilitaryRank rank() { int ordinal=entityData.get(RANK); return ordinal>=0&&ordinal<MilitaryRank.values().length?MilitaryRank.values()[ordinal]:MilitaryRank.PRIVATE; }
-    public void setRank(MilitaryRank rank) { entityData.set(RANK,(rank==null?MilitaryRank.PRIVATE:rank).ordinal()); }
+    public void setRank(MilitaryRank rank) { entityData.set(RANK,(rank==null?MilitaryRank.PRIVATE:rank).ordinal()); refreshCombatAttributes(); }
     public java.util.UUID unitId() { return unitId; }
     public void setUnitId(java.util.UUID id) { unitId=id; }
     public boolean automaticUnitJoin(){return automaticUnitJoin;}
     public void setAutomaticUnitJoin(boolean value){automaticUnitJoin=value;}
-    public MilitaryCombatProfile profile() { return MilitaryCombatProfile.of(faction(),heavy()); }
+    public MilitaryCombatProfile profile() { return MilitaryCombatProfile.effective(faction(),heavy(),isMarine(),rank()); }
+    private void refreshCombatAttributes(){
+        if(level()==null||level().isClientSide)return;
+        var p=profile();
+        var maxHp=getAttribute(Attributes.MAX_HEALTH);
+        if(maxHp!=null&&Math.abs(maxHp.getBaseValue()-p.health())>0.01){
+            double prevMax=Math.max(1.0,maxHp.getBaseValue());
+            float ratio=getHealth()/(float)prevMax;
+            maxHp.setBaseValue(p.health());
+            if(isAlive())setHealth(Math.min((float)p.health(),Math.max(1.0F,(float)(p.health()*ratio))));
+        }
+        var spd=getAttribute(Attributes.MOVEMENT_SPEED);if(spd!=null)spd.setBaseValue(p.speed());
+        updateEquipmentProtection();
+    }
     private BlockPos home;
     private FireTeamGoal fireTeamGoal;
     private String homeDimension = "";
@@ -260,7 +295,7 @@ public abstract class MilitarySoldier extends Monster {
     public static AttributeSupplier.Builder attributes(MilitaryFaction faction,boolean heavy){
         var p=MilitaryCombatProfile.of(faction,heavy);
         return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,p.health()).add(Attributes.MOVEMENT_SPEED,p.speed())
-                .add(Attributes.ARMOR,p.armour()).add(Attributes.ATTACK_DAMAGE,heavy?4:2).add(Attributes.FOLLOW_RANGE,28)
+                .add(Attributes.ARMOR,p.armour()).add(Attributes.ATTACK_DAMAGE,heavy?4:2).add(Attributes.FOLLOW_RANGE,56)
                 .add(Attributes.KNOCKBACK_RESISTANCE,p.knockbackResistance());
     }
     @Override protected void registerGoals(){
@@ -393,9 +428,38 @@ public abstract class MilitarySoldier extends Monster {
             home();
             com.codex.blacklight.military.MilitaryOrganizationSystem.ensureMember(this);
             if (!tacticsAvailable()) suspendTactics();
-            else {BlackwatchSquadSystem.tick(this);temper().observe(this,(ServerLevel)level());}
+            else {
+                BlackwatchSquadSystem.tick(this);
+                temper().observe(this,(ServerLevel)level());
+                if ((tickCount + getId()) % 20 == 0) tickOfficerAndMedicSupport((ServerLevel) level());
+            }
         }
         super.tick();
+    }
+    private void tickOfficerAndMedicSupport(ServerLevel server){
+        long now=server.getGameTime();
+        // Officer rank aura (Sergeant+): steadies morale & reduces suppression for allies within 16-24m
+        if(rank().ordinal()>=MilitaryRank.SERGEANT.ordinal()){
+            double radius=commandRole()==MilitaryRole.COMMANDER?24.0:commandRole()==MilitaryRole.OFFICER?20.0:16.0;
+            for(var ally:server.getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(radius),
+                    s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.faction()==faction())){
+                ally.grantOfficerAura(now+30L);
+            }
+        }
+        // Field Medic duty: heals wounded nearby allies within 10m every 40t
+        if(isFieldMedic()&&(tickCount+getId())%40==0){
+            MilitarySoldier patient=null;
+            float worstRatio=0.92F;
+            for(var ally:server.getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(10.0),
+                    s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.faction()==faction()&&s.getHealth()<s.getMaxHealth())){
+                float r=ally.getHealth()/Math.max(1.0F,ally.getMaxHealth());
+                if(r<worstRatio){worstRatio=r;patient=ally;}
+            }
+            if(patient!=null){
+                patient.heal(3.5F);
+                server.sendParticles(net.minecraft.core.particles.ParticleTypes.HEART,patient.getX(),patient.getY()+1.9,patient.getZ(),2,0.25,0.2,0.25,0.02);
+            }
+        }
     }
     /** Control can begin between entity ticks; clear both the visible and internal gun cycle now. */
     public void suspendTactics() {
@@ -553,9 +617,10 @@ public abstract class MilitarySoldier extends Monster {
             if (burstAt >= 0 && now >= readyAt) {
                 burstAt = -1; BlackwatchSquadSystem.release(MilitarySoldier.this);
             }
+            boolean overwhelm = hordeOverwhelm(now);
             if (burstAt >= 0) {
                 int age = (int) (now - burstAt);
-                if (age < plan.leaseTicks() && (!squad.hasFirePermit(getUUID(), now) || !clearShot(target))) {
+                if (age < plan.leaseTicks() && ((!overwhelm && !squad.hasFirePermit(getUUID(), now)) || !clearShot(target))) {
                     interrupt(); entityData.set(PHASE,MilitaryFireControl.IDLE); return;
                 }
                 if(age<plan.leaseTicks()&&!rifleAimReady(target)){
@@ -580,7 +645,7 @@ public abstract class MilitarySoldier extends Monster {
                 entityData.set(PHASE,MilitaryFireControl.AIM);getNavigation().stop();return;
             }
             plan=MilitaryFireControl.plan(weaponDefinition(),profile());
-            if (squad.requestFire(getUUID(), now, plan.leaseTicks())) {
+            if (overwhelm || squad.requestFire(getUUID(), now, plan.leaseTicks())) {
                 firingWeapon=weaponDefinition().id();burstAt=now;readyAt=now+plan.cycleTicks();entityData.set(PHASE,MilitaryFireControl.AIM);
                 if (distance >= 5 * 5) getNavigation().stop();
             } else {
