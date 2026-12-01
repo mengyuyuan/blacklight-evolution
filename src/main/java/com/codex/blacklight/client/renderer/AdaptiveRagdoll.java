@@ -43,6 +43,7 @@ public final class AdaptiveRagdoll {
     static final int MAX_BASE_PARTS=48, MAX_PARTS=64;
     private static final Object WHOLE=new Object();
     private static final ThreadLocal<Frame> CURRENT=new ThreadLocal<>();
+    private static int activeFrameDepth;
     private static final Map<LivingEntity,Pending> PENDING=new LinkedHashMap<>();
     // A server-confirmed fatal contact can arrive before synchronized HEALTH.
     // Never activate this cache while alive or guess a network-delay timeout.
@@ -61,7 +62,7 @@ public final class AdaptiveRagdoll {
     private record History(double time,Map<Object,Node> nodes) {}
     record Node(Object key,Object parent,Vec3 pivot,Quaternionf rotation,int region) {}
     private AdaptiveRagdoll() {}
-    public static void invalidateModels(){PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
+    public static void invalidateModels(){PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();ConsumeAnatomy.clearCache();}
     /** Preserve a small terrain accommodation when the native renderer takes over,
      * then settle smoothly to that renderer's own pose. Never move gameplay state. */
     public static Vec3 recoveryOffset(LivingEntity entity,float partial){
@@ -374,8 +375,18 @@ public final class AdaptiveRagdoll {
             BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);
         }
         var player=Minecraft.getInstance().player;
-        if(player==null||player.distanceToSqr(e)>64*64)return null;
-        return new Frame(e,stack,buffers,partial,active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e)));
+        if(player==null)return null;
+        double distSq=player.distanceToSqr(e);
+        if(distSq>64*64)return null;
+        boolean capturing=active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e));
+        boolean recovering=!capturing&&RELEASES.containsKey(e);
+        if(!capturing&&!recovering){
+            // Zero-allocation fast-path: skip healthy/idle mobs instead of running full skeleton math on 150 entities/frame.
+            if(distSq>24*24)return null;
+            if(e.hurtTime<=0&&e.deathTime<=0&&e.getHealth()>e.getMaxHealth()*0.45F
+                    &&!PENDING.containsKey(e)&&!NATIVE_FATAL.containsKey(e))return null;
+        }
+        return new Frame(e,stack,buffers,partial,capturing);
     }
     static void consumeBlades(LivingEntity actor,com.codex.blacklight.power.PowerForm form,Map<String,List<Vec3>> edges,float partial){
         for(var body:BODIES.values()){
@@ -388,6 +399,7 @@ public final class AdaptiveRagdoll {
     }
     /** A host's detached appearance supplies the skeleton, never a second physical body. */
     public static void bindModel(LivingEntity e,net.minecraft.client.model.EntityModel<?> model){
+        if(activeFrameDepth<=0)return;
         var frame=CURRENT.get();if(frame==null)return;
         if(e!=frame.entity){
             if(!(frame.entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost host)||host.appearance()!=e)return;
@@ -400,9 +412,11 @@ public final class AdaptiveRagdoll {
             frame.rigidOwners.putAll(military.ragdollOwners());
     }
     private static LivingEntity renderOwner(LivingEntity e){
+        if(activeFrameDepth<=0)return e;
         var frame=CURRENT.get();return frame!=null&&frame.appearance==e?frame.entity:e;
     }
     public static void enterPart(ModelPart part){
+        if(activeFrameDepth<=0)return;
         var frame=CURRENT.get();if(frame==null)return;
         Object parent=frame.parts.peekLast();frame.parents.putIfAbsent(part,parent);frame.parts.addLast(part);
         if(parent instanceof ModelPart p){
@@ -415,20 +429,23 @@ public final class AdaptiveRagdoll {
             });
         }
     }
-    public static void leavePart(){var frame=CURRENT.get();if(frame!=null&&!frame.parts.isEmpty())frame.parts.removeLast();}
+    public static void leavePart(){if(activeFrameDepth<=0)return;var frame=CURRENT.get();if(frame!=null&&!frame.parts.isEmpty())frame.parts.removeLast();}
     public static void modelPart(ModelPart part,PoseStack.Pose pose){
+        if(activeFrameDepth<=0)return;
         var frame=CURRENT.get();if(frame!=null)frame.node(part,frame.parents.get(part),pose.pose(),frame.regions.getOrDefault(part,32));
     }
     /** Public adapter hook for renderers with their own bone abstraction. Call clearPart afterwards. */
     public static void bone(Object key,Object parent,Matrix4f pivotMatrix,String name){
+        if(activeFrameDepth<=0)return;
         var frame=CURRENT.get();if(frame!=null){
             int named=ConsumeAnatomy.named(name,-1);var ancestor=frame.nodes.get(parent);
             frame.node(key,parent,pivotMatrix,named>=0?region(named):ancestor==null?32:ancestor.region);
         }
     }
-    public static void clearPart(){var frame=CURRENT.get();if(frame!=null)frame.current=null;}
+    public static void clearPart(){if(activeFrameDepth<=0)return;var frame=CURRENT.get();if(frame!=null)frame.current=null;}
     /** A geometry adapter's ModelPart is a view of a real bone, not another rigid body. */
     public static void attachmentAlias(Object part,Object bone){
+        if(activeFrameDepth<=0)return;
         var frame=CURRENT.get();if(frame!=null)frame.attachmentAliases.put(part,bone);
     }
     static Object attachmentOwner(){var frame=CURRENT.get();return frame==null?null:frame.current;}
@@ -491,7 +508,7 @@ public final class AdaptiveRagdoll {
             entity=e;this.stack=stack;this.output=output;this.partial=partial;this.capturing=capturing;
             entry=new Matrix4f(stack.last().pose());inverse=new Matrix4f(entry).invert();
             inverseNormal=new Matrix3f(stack.last().normal()).invert();origin=e.getPosition(partial);
-            previous=CURRENT.get();CURRENT.set(this);
+            previous=CURRENT.get();CURRENT.set(this);activeFrameDepth++;
             if(!capturing){var offset=recoveryOffset(e,partial);if(offset.lengthSqr()>0){stack.pushPose();placed=true;stack.translate(offset.x,offset.y,offset.z);}}
             net.minecraft.client.renderer.entity.EntityRenderer<?> renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(e);
             if(renderer instanceof LivingEntityRenderer<?,?> living)
@@ -581,11 +598,11 @@ public final class AdaptiveRagdoll {
                     for(var c:collectors.values())c.replay();BODIES.remove(entity);PENDING.remove(entity);COOLDOWN.put(entity,scene.getGameTime()+120);
                 }
             }
-            if(history==null||time-history.time>.05)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+            if(history==null||time-history.time>(capturing?.05:2.5))HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
         }
         @Override public void close(){
             try{if(!finished)for(var c:collectors.values())c.replay();}
-            finally{if(placed)stack.popPose();if(previous==null)CURRENT.remove();else CURRENT.set(previous);}
+            finally{if(placed)stack.popPose();activeFrameDepth=Math.max(0,activeFrameDepth-1);if(previous==null)CURRENT.remove();else CURRENT.set(previous);}
         }
     }
 

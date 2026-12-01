@@ -52,6 +52,7 @@ public final class CityMassingRenderer {
     private static int chunkMaskRevision;
     private static boolean builtAboveGround = true;
     private static boolean builtShaderPack;
+    private static final long SOFT_REBUILD_DEBOUNCE_MS = 350L;
     private static int builtFogKey = -1;
     private static boolean builtNight;
     private static boolean builtLivingLights;
@@ -59,6 +60,9 @@ public final class CityMassingRenderer {
     private static int lastQuadCount;
     private static int buildCount;
     private static int uploadCount;
+    private static long lastRebuildTimeMs;
+    private static long[] sortScratch = new long[0];
+    private static byte[] cellChunkMask = new byte[0];
 
     static {
         BattlefieldVisualConfig.addChangeListener(CityMassingRenderer::onConfigChanged);
@@ -117,12 +121,12 @@ public final class CityMassingRenderer {
         return (double) (dcx * dcx + dcz * dcz) <= limit * limit;
     }
 
-    /** 4-bit-per-channel fog quantization (~6.7% step) so subtle frame jitter never triggers redundant VBO rebuilds. */
+    /** 3-bit-per-channel fog quantization (~14% step) so smooth atmospheric transitions don't hammer synchronous VBO rebuilds. */
     public static int quantizeFogColor(float r, float g, float b) {
-        int qr = Math.clamp(Math.round(Mth.clamp(r, 0.0F, 1.0F) * 15.0F), 0, 15);
-        int qg = Math.clamp(Math.round(Mth.clamp(g, 0.0F, 1.0F) * 15.0F), 0, 15);
-        int qb = Math.clamp(Math.round(Mth.clamp(b, 0.0F, 1.0F) * 15.0F), 0, 15);
-        return (qr << 8) | (qg << 4) | qb;
+        int qr = Math.clamp(Math.round(Mth.clamp(r, 0.0F, 1.0F) * 7.0F), 0, 7);
+        int qg = Math.clamp(Math.round(Mth.clamp(g, 0.0F, 1.0F) * 7.0F), 0, 7);
+        int qb = Math.clamp(Math.round(Mth.clamp(b, 0.0F, 1.0F) * 7.0F), 0, 7);
+        return (qr << 6) | (qg << 3) | qb;
     }
 
     /** Pure rebuild predicate: caches built-but-empty skylines until chunk mask or effective visual inputs change. */
@@ -265,23 +269,26 @@ public final class CityMassingRenderer {
         float liveFogB = hasLiveFog ? Mth.clamp(liveFog[2], 0.0F, 1.0F) : (night ? 0.14F : 0.92F);
         int curFogKey = hasDistantBand ? quantizeFogColor(liveFogR, liveFogG, liveFogB) : 0;
 
-        boolean needsRebuild = needsMeshRebuild(
+        boolean hardRebuild = needsMeshRebuild(
                 meshBuilt, dimKey, builtDim,
                 pcx, builtChunkX, pcz, builtChunkZ,
                 renderDist, builtRenderDist,
                 maxDist, builtMaxDist,
                 skylineRev, builtSkylineRev,
-                curChunkRev, builtChunkMaskRev,
+                builtChunkMaskRev, builtChunkMaskRev,
                 night, builtNight,
                 livingLights, builtLivingLights)
                 || aboveGround != builtAboveGround
-                || shaderPack != builtShaderPack
-                || curFogKey != builtFogKey;
+                || shaderPack != builtShaderPack;
+        boolean softChanged = curChunkRev != builtChunkMaskRev || curFogKey != builtFogKey;
+        long nowMs = System.currentTimeMillis();
+        boolean needsRebuild = hardRebuild || (softChanged && (nowMs - lastRebuildTimeMs >= SOFT_REBUILD_DEBOUNCE_MS));
 
         if (needsRebuild) {
             rebuildMesh(level, grid, pcx, pcz, renderDist, maxDist, night, livingLights,
                     aboveGround, shaderPack, liveFogR, liveFogG, liveFogB, CityMassingData.skyline(), 0);
             meshBuilt = true;
+            lastRebuildTimeMs = nowMs;
             builtDim = dimKey;
             builtChunkX = pcx;
             builtChunkZ = pcz;
@@ -549,6 +556,12 @@ public final class CityMassingRenderer {
             }
         }
 
+        // Pre-size reusable scratch arrays (eliminates 322 KB sort allocation & duplicate 40,320 hasChunk lookups per rebuild!)
+        int totalCells = grid.count();
+        if (sortScratch.length < totalCells) sortScratch = new long[totalCells];
+        if (cellChunkMask.length < totalCells) cellChunkMask = new byte[totalCells];
+        java.util.Arrays.fill(cellChunkMask, 0, totalCells, (byte) 0);
+
         // Pass A: Continuous unloaded/uncompiled urban ground, avenues, parks & coastal harbor deck so ZERO pale-sky
         // "unloaded void" gap appears between compiled real chunks and distant skyline towers.
         if (aboveGround) for (int gz = 0; gz < gridD; gz++) {
@@ -560,11 +573,11 @@ public final class CityMassingRenderer {
                 double dx = (wx + cell * 0.5) - playerX;
                 double d2 = dx * dx + dz * dz;
                 if (d2 > maxBlockDistSq) continue;
+                int idx = gz * gridW + gx;
                 int cx = wx >> 4;
                 boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
+                cellChunkMask[idx] = hasChunk ? (byte) 2 : (byte) 1;
                 if (isGroundCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist, shaderPack)) continue;
-
-                int idx = gz * gridW + gx;
                 float dist = (float) Math.sqrt(d2);
                 float farFade = 1.0F - Mth.clamp((dist - maxDist * 0.78F) / (maxDist * 0.22F), 0.0F, 1.0F);
                 float gAlpha = farFade * 0.99F;
@@ -617,7 +630,7 @@ public final class CityMassingRenderer {
 
         // Collect surviving building cells and sort strictly back-to-front by horizontal distance squared from (playerX, playerZ)
         // so both translucent vanilla blending and depthMask(false) shaderpack rendering layer far towers behind near towers.
-        long[] visibleKeys = new long[grid.count()];
+        long[] visibleKeys = sortScratch;
         int visibleCount = 0;
         for (int gz = 0; gz < gridD; gz++) {
             int wz = grid.worldZ(gz);
@@ -632,7 +645,8 @@ public final class CityMassingRenderer {
                 if (d2 > maxBlockDistSq) continue;
                 // Strictly mask out real compiled chunks inside render distance so massing never Z-fights real blocks.
                 int cx = wx >> 4;
-                boolean hasChunk = level.getChunkSource().hasChunk(cx, cz);
+                byte mask = cellChunkMask[idx];
+                boolean hasChunk = mask != 0 ? (mask == 2) : level.getChunkSource().hasChunk(cx, cz);
                 if (isCellCoveredByRealChunks(hasChunk, cx, cz, pcx, pcz, renderDist)) continue;
                 long distKey = Math.min(0x7FFFFFFFL, Math.round(d2));
                 visibleKeys[visibleCount++] = (distKey << 32) | (idx & 0xFFFFFFFFL);

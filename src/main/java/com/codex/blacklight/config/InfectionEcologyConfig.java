@@ -47,18 +47,41 @@ public final class InfectionEcologyConfig {
         b.pop();
         SPEC=b.build();
     }
+    private static final TagKey<EntityType<?>> IMMUNE_TAG = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "infection_immune"));
+    private static volatile List<? extends String> cachedImmuneRules;
+    private static volatile int cachedImmuneRulesHash;
+    private static final java.util.concurrent.ConcurrentHashMap<EntityType<?>, Boolean> IMMUNE_TYPE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
     private InfectionEcologyConfig(){}
     public static <T>T value(ModConfigSpec.ConfigValue<T> setting){return SPEC.isLoaded()?setting.get():setting.getDefault();}
     public static boolean matches(LivingEntity mob,List<? extends String> rules){
+        if(rules==null||rules.isEmpty())return false;
         var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
+        String idStr=id.toString();
+        String nsStar=id.getNamespace()+":*";
         for(String raw:rules){
             String rule=raw.trim();
-            if(rule.equals(id.toString())||rule.equals(id.getNamespace()+":*"))return true;
+            if(rule.equals(idStr)||rule.equals(nsStar))return true;
             if(rule.startsWith("#")){var tag=ResourceLocation.tryParse(rule.substring(1));if(tag!=null&&mob.getType().is(TagKey.create(Registries.ENTITY_TYPE,tag)))return true;}
         }
         return false;
     }
-    public static boolean immune(LivingEntity mob){return mob.getType().is(TagKey.create(Registries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("blacklight","infection_immune")))||matches(mob,value(IMMUNE));}
+    public static boolean immune(LivingEntity mob){
+        if(mob==null)return false;
+        List<? extends String> rules=value(IMMUNE);
+        int hash=rules==null?0:rules.hashCode();
+        if(rules!=cachedImmuneRules||hash!=cachedImmuneRulesHash){
+            IMMUNE_TYPE_CACHE.clear();
+            cachedImmuneRules=rules;
+            cachedImmuneRulesHash=hash;
+        }
+        EntityType<?> type=mob.getType();
+        Boolean cached=IMMUNE_TYPE_CACHE.get(type);
+        if(cached!=null)return cached;
+        boolean res=type.is(IMMUNE_TAG)||matches(mob,rules);
+        IMMUNE_TYPE_CACHE.put(type,res);
+        return res;
+    }
     public static boolean naturalDimension(ServerLevel level){return !value(EXCLUDED_DIMENSIONS).contains(level.dimension().location().toString());}
     public static int dimensionCap(ServerLevel level){return Math.min(com.codex.blacklight.infection.OutbreakConfig.DIMENSION_CAP.get(),value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_CAP:WORLD_CAP));}
     public static int regionalCap(ServerLevel level,int population,int districtCap){return Math.min(districtCap,Math.max(1,(int)Math.floor(Math.max(16,population)*value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_SHARE:WORLD_SHARE))));}

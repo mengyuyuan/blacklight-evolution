@@ -139,8 +139,11 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         return true;
     }
     private boolean reservedAir(ServerLevel level,Vec3 from,Vec3 to){
+        var activeHelis=BlackwatchHelicopter.activeIn(level);
+        if(activeHelis.isEmpty())return false;
         var begin=getBoundingBox().move(from.subtract(position()));var end=begin.move(to.subtract(from));var swept=begin.expandTowards(to.subtract(from));
-        for(var craft:level.getEntitiesOfClass(BlackwatchHelicopter.class,getBoundingBox().inflate(96))){
+        for(var craft:activeHelis){
+            if(craft.distanceToSqr(this)>96.0*96.0)continue;
             var zone=reservation(craft);if(zone==null)continue;
             if(!swept.intersects(zone))continue;
             // A reservation can appear around an existing UAV. Let it retreat without
@@ -158,8 +161,11 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         return reserved?new net.minecraft.world.phys.AABB(p.x-7.5,p.y,p.z-7.5,p.x+7.5,p.y+6.5,p.z+7.5):null;
     }
     private Vec3 reservationExit(ServerLevel level){
+        var activeHelis=BlackwatchHelicopter.activeIn(level);
+        if(activeHelis.isEmpty())return null;
         var box=getBoundingBox();
-        for(var craft:level.getEntitiesOfClass(BlackwatchHelicopter.class,box.inflate(96))){
+        for(var craft:activeHelis){
+            if(craft.distanceToSqr(this)>96.0*96.0)continue;
             var zone=reservation(craft);if(zone==null||!box.intersects(zone))continue;
             var exits=new ArrayList<>(List.of(new Vec3(zone.minX-box.maxX-.01,0,0),new Vec3(zone.maxX-box.minX+.01,0,0),new Vec3(0,zone.maxY-box.minY+.01,0),new Vec3(0,0,zone.minZ-box.maxZ-.01),new Vec3(0,0,zone.maxZ-box.minZ+.01)));
             exits.sort(Comparator.comparingDouble(Vec3::lengthSqr));

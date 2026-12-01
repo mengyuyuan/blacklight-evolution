@@ -133,7 +133,8 @@ public final class CasualtyRescueSystem {
                 tag.putBoolean(PENDING_STAND, true);
             }
         }
-        if ((soldier.tickCount + soldier.getId()) % 4 == 0 && soldier.tacticsAvailable()) {
+        int dodgeCadence = soldier.getTarget() != null ? 4 : 10;
+        if ((soldier.tickCount + soldier.getId()) % dodgeCadence == 0 && soldier.tacticsAvailable()) {
             tryReactiveDodge(level, soldier, now);
         }
     }
@@ -287,14 +288,17 @@ public final class CasualtyRescueSystem {
                 break;
             }
         }
-        // 3) Check high-speed diving Alex Mercer or apex infected overhead
+        // 3) Check high-speed diving Alex Mercer or apex infected overhead (direct level.players() loop avoids AABB section scan)
         if (hazardPos == null) {
-            for (var player : level.getEntitiesOfClass(Player.class, soldier.getBoundingBox().inflate(10.0),
-                    p -> p.isAlive() && !p.isSpectator() && !p.isCreative() && p.getDeltaMovement().y < -0.55
-                            && p.getY() > soldier.getY() + 1.5)) {
-                hazardPos = player.position();
-                threatVy = player.getDeltaMovement().y;
-                break;
+            for (var player : level.players()) {
+                if (player.isAlive() && !player.isSpectator() && !player.isCreative()
+                        && player.getDeltaMovement().y < -0.55
+                        && player.getY() > soldier.getY() + 1.5
+                        && player.distanceToSqr(soldier) <= 10.0 * 10.0) {
+                    hazardPos = player.position();
+                    threatVy = player.getDeltaMovement().y;
+                    break;
+                }
             }
         }
         if (hazardPos == null) return false;

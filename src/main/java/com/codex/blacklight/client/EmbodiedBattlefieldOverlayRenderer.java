@@ -43,22 +43,44 @@ import org.lwjgl.opengl.GL14;
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class EmbodiedBattlefieldOverlayRenderer {
     private static final int MAX_BEACONS = 24;
+    private static final int MAX_BEACON_RADIUS = 18;
+    private static final int RINGS_PER_TICK = 3;
     private static final double ENTITY_RANGE = 60.0;
+    private static final double ENTITY_RANGE_SQ = ENTITY_RANGE * ENTITY_RANGE;
 
     private record BeaconPos(double x, double y, double z, boolean searchlight) {}
 
     private static final List<BeaconPos> CACHED_BEACONS = new ArrayList<>(MAX_BEACONS);
+    private static final List<BeaconPos> STAGING_BEACONS = new ArrayList<>(MAX_BEACONS);
+    private static final List<MilitaryVehicle> CACHED_VEHICLES = new ArrayList<>(16);
+    private static final List<MilitarySoldier> CACHED_OFFICERS = new ArrayList<>(24);
+    private static final List<ChoirMind> CACHED_ARBITERS = new ArrayList<>(8);
+    private static final List<RelayHost> CACHED_RELAYS = new ArrayList<>(8);
     private static ClientLevel lastLevel;
     private static long lastScanTick = Long.MIN_VALUE;
+    private static long lastEntityCacheTick = Long.MIN_VALUE;
     private static int lastScanX = Integer.MIN_VALUE, lastScanY = Integer.MIN_VALUE, lastScanZ = Integer.MIN_VALUE;
+    private static int sweepOriginX, sweepOriginY, sweepOriginZ;
+    private static int sweepRing = MAX_BEACON_RADIUS + 1;
 
     static {
         BattlefieldVisualConfig.addChangeListener(() -> {
             if (!isActiveNow()) {
-                CACHED_BEACONS.clear();
-                lastScanTick = Long.MIN_VALUE;
+                clearCaches();
             }
         });
+    }
+
+    private static void clearCaches() {
+        CACHED_BEACONS.clear();
+        STAGING_BEACONS.clear();
+        CACHED_VEHICLES.clear();
+        CACHED_OFFICERS.clear();
+        CACHED_ARBITERS.clear();
+        CACHED_RELAYS.clear();
+        lastScanTick = Long.MIN_VALUE;
+        lastEntityCacheTick = Long.MIN_VALUE;
+        sweepRing = MAX_BEACON_RADIUS + 1;
     }
 
     private EmbodiedBattlefieldOverlayRenderer() {}
@@ -74,57 +96,95 @@ public final class EmbodiedBattlefieldOverlayRenderer {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        CACHED_BEACONS.clear();
+        clearCaches();
         lastLevel = null;
-        lastScanTick = Long.MIN_VALUE;
     }
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || !isActiveNow()) {
-            if (!CACHED_BEACONS.isEmpty()) CACHED_BEACONS.clear();
+            if (!CACHED_BEACONS.isEmpty() || !CACHED_VEHICLES.isEmpty() || !CACHED_OFFICERS.isEmpty()
+                    || !CACHED_ARBITERS.isEmpty() || !CACHED_RELAYS.isEmpty()) {
+                clearCaches();
+            }
             return;
         }
         if (mc.level != lastLevel) {
-            CACHED_BEACONS.clear();
+            clearCaches();
             lastLevel = mc.level;
-            lastScanTick = Long.MIN_VALUE;
         }
         long now = mc.level.getGameTime();
+        // 1) Refresh all 4 entity lists in ONE single entitiesForRendering() pass at 5 Hz instead of 4 AABB queries every render frame!
+        if (lastEntityCacheTick == Long.MIN_VALUE || now - lastEntityCacheTick >= 4L) {
+            lastEntityCacheTick = now;
+            CACHED_VEHICLES.clear();
+            CACHED_OFFICERS.clear();
+            CACHED_ARBITERS.clear();
+            CACHED_RELAYS.clear();
+            double pxD = mc.player.getX(), pyD = mc.player.getY(), pzD = mc.player.getZ();
+            for (var e : mc.level.entitiesForRendering()) {
+                if (!e.isAlive() || e.isRemoved()) continue;
+                double dx = e.getX() - pxD, dy = e.getY() - pyD, dz = e.getZ() - pzD;
+                if (dx * dx + dz * dz > ENTITY_RANGE_SQ || dy < -28.0 || dy > 36.0) continue;
+                if (e instanceof MilitaryVehicle v && v.health() > 0) {
+                    CACHED_VEHICLES.add(v);
+                } else if (e instanceof MilitarySoldier s
+                        && (s.radioStarted() >= 0 || s.commandRole() == MilitaryRole.OFFICER || s.commandRole() == MilitaryRole.COMMANDER)) {
+                    CACHED_OFFICERS.add(s);
+                } else if (e instanceof ChoirMind mind) {
+                    CACHED_ARBITERS.add(mind);
+                } else if (e instanceof RelayHost relay) {
+                    CACHED_RELAYS.add(relay);
+                }
+            }
+        }
+
+        // 2) Time-sliced concentric beacon sweep (3 rings/tick instead of 36,015 block lookups in 1 tick!).
         int px = mc.player.getBlockX(), py = mc.player.getBlockY(), pz = mc.player.getBlockZ();
-        boolean movedFar = Math.abs(px - lastScanX) > 6 || Math.abs(py - lastScanY) > 4 || Math.abs(pz - lastScanZ) > 6;
-        if (!movedFar && now - lastScanTick < 20) return;
-
-        lastScanTick = now;
-        lastScanX = px;
-        lastScanY = py;
-        lastScanZ = pz;
-        CACHED_BEACONS.clear();
-
-        var barrierBlock = MilitaryFacilityBlocks.FIELD_BARRIER.get();
-        var searchlightBlock = MilitaryFacilityBlocks.MILITARY_SEARCHLIGHT.get();
-        var cursor = new BlockPos.MutableBlockPos();
-        // Expanding stride-1 concentric ring scan (radius 24) guarantees nearest searchlights & barriers with zero parity blink or quadrant bias.
-        int maxR = 24;
-        for (int ring = 0; ring <= maxR && CACHED_BEACONS.size() < MAX_BEACONS; ring++) {
-            for (int dx = -ring; dx <= ring && CACHED_BEACONS.size() < MAX_BEACONS; dx++) {
-                for (int dz = -ring; dz <= ring && CACHED_BEACONS.size() < MAX_BEACONS; dz++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
-                    int wx = px + dx, wz = pz + dz;
-                    if (!mc.level.hasChunk(wx >> 4, wz >> 4)) continue;
-                    for (int dy = -6; dy <= 8; dy++) {
-                        cursor.set(wx, py + dy, wz);
-                        var st = mc.level.getBlockState(cursor);
-                        if (st.is(searchlightBlock)) {
-                            CACHED_BEACONS.add(new BeaconPos(wx + 0.5, py + dy + 0.95, wz + 0.5, true));
-                            break;
-                        } else if (st.is(barrierBlock)) {
-                            CACHED_BEACONS.add(new BeaconPos(wx + 0.5, py + dy + 1.08, wz + 0.5, false));
-                            break;
+        boolean movedFar = Math.abs(px - lastScanX) > 8 || Math.abs(py - lastScanY) > 5 || Math.abs(pz - lastScanZ) > 8;
+        if (sweepRing > MAX_BEACON_RADIUS && (movedFar || lastScanTick == Long.MIN_VALUE || now - lastScanTick >= 100L)) {
+            lastScanTick = now;
+            lastScanX = px;
+            lastScanY = py;
+            lastScanZ = pz;
+            sweepOriginX = px;
+            sweepOriginY = py;
+            sweepOriginZ = pz;
+            sweepRing = 0;
+            STAGING_BEACONS.clear();
+        }
+        if (sweepRing <= MAX_BEACON_RADIUS) {
+            var barrierBlock = MilitaryFacilityBlocks.FIELD_BARRIER.get();
+            var searchlightBlock = MilitaryFacilityBlocks.MILITARY_SEARCHLIGHT.get();
+            var cursor = new BlockPos.MutableBlockPos();
+            int endRing = Math.min(MAX_BEACON_RADIUS, sweepRing + RINGS_PER_TICK - 1);
+            for (; sweepRing <= endRing && STAGING_BEACONS.size() < MAX_BEACONS; sweepRing++) {
+                int r = sweepRing;
+                for (int dx = -r; dx <= r && STAGING_BEACONS.size() < MAX_BEACONS; dx++) {
+                    int dzStep = (Math.abs(dx) == r) ? 1 : (r == 0 ? 1 : r * 2);
+                    for (int dz = -r; dz <= r && STAGING_BEACONS.size() < MAX_BEACONS; dz += dzStep) {
+                        int wx = sweepOriginX + dx, wz = sweepOriginZ + dz;
+                        if (!mc.level.hasChunk(wx >> 4, wz >> 4)) continue;
+                        for (int dy = -4; dy <= 5; dy++) {
+                            cursor.set(wx, sweepOriginY + dy, wz);
+                            var st = mc.level.getBlockState(cursor);
+                            if (st.is(searchlightBlock)) {
+                                STAGING_BEACONS.add(new BeaconPos(wx + 0.5, sweepOriginY + dy + 0.95, wz + 0.5, true));
+                                break;
+                            } else if (st.is(barrierBlock)) {
+                                STAGING_BEACONS.add(new BeaconPos(wx + 0.5, sweepOriginY + dy + 1.08, wz + 0.5, false));
+                                break;
+                            }
                         }
                     }
                 }
+            }
+            if (sweepRing > MAX_BEACON_RADIUS || STAGING_BEACONS.size() >= MAX_BEACONS) {
+                CACHED_BEACONS.clear();
+                CACHED_BEACONS.addAll(STAGING_BEACONS);
+                STAGING_BEACONS.clear();
+                sweepRing = MAX_BEACON_RADIUS + 1;
             }
         }
     }
@@ -138,6 +198,15 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
 
+        var vehicles = CACHED_VEHICLES;
+        var soldiers = CACHED_OFFICERS;
+        var arbiters = CACHED_ARBITERS;
+        var relays = CACHED_RELAYS;
+
+        if (vehicles.isEmpty() && soldiers.isEmpty() && arbiters.isEmpty() && relays.isEmpty() && CACHED_BEACONS.isEmpty()) {
+            return;
+        }
+
         var cam = event.getCamera().getPosition();
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float time = (mc.level.getGameTime() % 24000L) + partial;
@@ -145,18 +214,6 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         float rightX = Mth.cos(yawRad), rightZ = Mth.sin(yawRad);
         var frustum = event.getFrustum();
         boolean lowLight = mc.level.getSkyDarken(partial) < 0.78F;
-
-        AABB box = new AABB(cam.x - ENTITY_RANGE, cam.y - 24.0, cam.z - ENTITY_RANGE,
-                cam.x + ENTITY_RANGE, cam.y + 32.0, cam.z + ENTITY_RANGE);
-        var vehicles = mc.level.getEntitiesOfClass(MilitaryVehicle.class, box, v -> v.isAlive() && v.health() > 0);
-        var soldiers = mc.level.getEntitiesOfClass(MilitarySoldier.class, box,
-                s -> s.isAlive() && (s.radioStarted() >= 0 || s.commandRole() == MilitaryRole.OFFICER || s.commandRole() == MilitaryRole.COMMANDER));
-        var arbiters = mc.level.getEntitiesOfClass(ChoirMind.class, box, ChoirMind::isAlive);
-        var relays = mc.level.getEntitiesOfClass(RelayHost.class, box, RelayHost::isAlive);
-
-        if (vehicles.isEmpty() && soldiers.isEmpty() && arbiters.isEmpty() && relays.isEmpty() && CACHED_BEACONS.isEmpty()) {
-            return;
-        }
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -185,14 +242,14 @@ public final class EmbodiedBattlefieldOverlayRenderer {
 
             // 1) Embodied Swarm Command Nodes (ChoirMind / RelayHost) — synaptic ring + hovering crimson-violet halo
             for (var mind : arbiters) {
-                if (!frustum.isVisible(mind.getBoundingBox().inflate(2.5))) continue;
+                if (!mind.isAlive() || mind.isRemoved() || !frustum.isVisible(mind.getBoundingBox().inflate(2.5))) continue;
                 float rx = (float) (Mth.lerp(partial, mind.xo, mind.getX()) - cam.x);
                 float ry = (float) (Mth.lerp(partial, mind.yo, mind.getY()) - cam.y);
                 float rz = (float) (Mth.lerp(partial, mind.zo, mind.getZ()) - cam.z);
                 emitted += emitSynapticNodeOverlay(buf, rx, ry, rz, mind.getBbHeight(), rightX, rightZ, time, mind.getId(), mind.arbiter());
             }
             for (var relay : relays) {
-                if (!frustum.isVisible(relay.getBoundingBox().inflate(2.2))) continue;
+                if (!relay.isAlive() || relay.isRemoved() || !frustum.isVisible(relay.getBoundingBox().inflate(2.2))) continue;
                 float rx = (float) (Mth.lerp(partial, relay.xo, relay.getX()) - cam.x);
                 float ry = (float) (Mth.lerp(partial, relay.yo, relay.getY()) - cam.y);
                 float rz = (float) (Mth.lerp(partial, relay.zo, relay.getZ()) - cam.z);
@@ -201,6 +258,7 @@ public final class EmbodiedBattlefieldOverlayRenderer {
 
             // 2) Military Vehicles — emergency lightbars (Medical/Convoy), tactical beacons & dusk/night headlights
             for (var v : vehicles) {
+                if (!v.isAlive() || v.isRemoved() || v.health() <= 0) continue;
                 boolean emitHeadlight = lowLight && !v.emplacement();
                 if (!frustum.isVisible(v.getBoundingBox().inflate(emitHeadlight ? 12.0 : 3.5))) continue;
                 float rx = (float) (Mth.lerp(partial, v.xo, v.getX()) - cam.x);
@@ -248,7 +306,7 @@ public final class EmbodiedBattlefieldOverlayRenderer {
 
             // 3) Military Officers & Active RTOs — crisp diegetic hierarchy chevron / comms beacon
             for (var s : soldiers) {
-                if (!frustum.isVisible(s.getBoundingBox().inflate(1.2))) continue;
+                if (!s.isAlive() || s.isRemoved() || !frustum.isVisible(s.getBoundingBox().inflate(1.2))) continue;
                 float rx = (float) (Mth.lerp(partial, s.xo, s.getX()) - cam.x);
                 float ry = (float) (Mth.lerp(partial, s.yo, s.getY()) - cam.y);
                 float rz = (float) (Mth.lerp(partial, s.zo, s.getZ()) - cam.z);

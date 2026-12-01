@@ -240,6 +240,24 @@ public final class BlackwatchHelicopter extends Entity {
         entityData.set(BANK,Mth.clamp(Mth.wrapDegrees(getYRot()-yRotO)*-3,-14,14));
         return !holding&&position().distanceTo(goal)<(landingFlight?.000001:.22)&&step.length()<.06;
     }
+    private static final java.util.Map<ServerLevel, java.util.Set<BlackwatchHelicopter>> ACTIVE_HELICOPTERS = new java.util.WeakHashMap<>();
+
+    /** O(1)-size live helicopter registry per ServerLevel so UAV airspace checks never scan 144 chunks every tick. */
+    public static List<BlackwatchHelicopter> activeIn(ServerLevel level) {
+        synchronized (ACTIVE_HELICOPTERS) {
+            var set = ACTIVE_HELICOPTERS.get(level);
+            if (set == null || set.isEmpty()) return List.of();
+            set.removeIf(h -> h == null || h.isRemoved() || !h.isAlive());
+            return set.isEmpty() ? List.of() : List.copyOf(set);
+        }
+    }
+
+    private void trackActive(ServerLevel level) {
+        synchronized (ACTIVE_HELICOPTERS) {
+            ACTIVE_HELICOPTERS.computeIfAbsent(level, k -> java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>())).add(this);
+        }
+    }
+
     @Override public void tick(){
         super.tick();
         previousRotorAngle=rotorAngle;rotorAngle+=rotor()*1.25F;
@@ -247,11 +265,13 @@ public final class BlackwatchHelicopter extends Entity {
             if(lerpSteps>0){setPos(getX()+(lerpX-getX())/lerpSteps,getY()+(lerpY-getY())/lerpSteps,getZ()+(lerpZ-getZ())/lerpSteps);setYRot(getYRot()+Mth.wrapDegrees(lerpYaw-getYRot())/lerpSteps);lerpSteps--;}
             return;
         }
+        if(level() instanceof ServerLevel sl)trackActive(sl);
         if(crashExploded){discard();return;}
         Vec3 audioStart=position(),audioBefore=getDeltaMovement();long audioEpoch=destructionEpoch;
         try {
         phaseAge++;if(phase()!=Phase.IDLE)missionAge++;
-        entityData.set(ROTOR,Mth.clamp(rotor()+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1));
+        float curRotor=rotor(),nextRotor=Mth.clamp(curRotor+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1);
+        if(Math.abs(nextRotor-curRotor)>1e-4F)entityData.set(ROTOR,nextRotor);
         deployment.tick();
         if(pilot.tick()){deployment.tick();positionPassengers();return;}
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
@@ -298,7 +318,8 @@ public final class BlackwatchHelicopter extends Entity {
             if(destructionEpoch==audioEpoch){
                 Vec3 moved=position().subtract(audioStart);
                 var sound=com.codex.blacklight.military.aircraft.HelicopterAudioState.controls(audioRunning(),rotor(),moved.length(),getDeltaMovement().subtract(audioBefore).length(),moved.y);
-                entityData.set(AUDIO_VELOCITY,sound.velocity());entityData.set(AUDIO_THROTTLE,sound.throttle());
+                if(Math.abs(sound.velocity()-entityData.get(AUDIO_VELOCITY))>=0.03F||(sound.velocity()==0F&&entityData.get(AUDIO_VELOCITY)!=0F))entityData.set(AUDIO_VELOCITY,sound.velocity());
+                if(Math.abs(sound.throttle()-entityData.get(AUDIO_THROTTLE))>=0.03F||(sound.throttle()==0F&&entityData.get(AUDIO_THROTTLE)!=0F))entityData.set(AUDIO_THROTTLE,sound.throttle());
             }
         }
     }

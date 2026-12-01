@@ -77,6 +77,11 @@ public final class FutianLayout {
         private final FutianCivicCentre.Geometry geometry;
         final int top;private final boolean harbor,airport,stadium,fortress;
         private final GreeneHiveCave.Column den;
+        private final boolean overlayCandidate;
+        private final BlockState hivePort65;
+        private final boolean infectedZone;
+        private final double columnTissue;
+        private final long columnHash;
         Column(long seed,int x,int z,FutianMap.Tile tile){
             this(seed,x,z,tile,false);
         }
@@ -95,6 +100,31 @@ public final class FutianLayout {
                     :stadium?Math.max(baseTop,CivicStadiumLayout.top(x,z))
                     :fortress?Math.max(baseTop,FortressBastionLayout.top(x,z))
                     :baseTop;
+            overlayCandidate=FutianMap.inside(x,z)&&!sanctuary(x,z);
+            BlockState port=null;
+            if(overlayCandidate){
+                for(int i=0;i<2&&port==null;i++){
+                    var h=hive(seed,i);
+                    if(x<h.minX||x>h.maxX||z<h.minZ||z>h.maxZ)continue;
+                    for(var p:h.ports)if(p.pos.getX()==x&&p.pos.getZ()==z){port=CityBlocks.HATCH.get().defaultBlockState().setValue(CityHatchBlock.FACING,p.facing);break;}
+                }
+            }
+            hivePort65=port;
+            infectedZone=overlayCandidate&&zone(seed,x,z)==CityLayout.Zone.INFECTED;
+            columnTissue=infectedZone?CityLayout.tissue(seed,x,z):0.0;
+            columnHash=infectedZone?CityLayout.hash(seed,x,z):0L;
+        }
+        private BlockState finishOverlayCached(int y,BlockState base){
+            base=FutianPublicSpace.state(x,y,z,base);
+            if(y<63||y>72||!overlayCandidate)return base;
+            if(y==65&&hivePort65!=null)return hivePort65;
+            if(!infectedZone)return base;
+            if(y==63){
+                if(columnTissue>.48&&(base.is(Blocks.GRASS_BLOCK)||base.is(Blocks.DIRT)||base.is(Blocks.MOSS_BLOCK)))return CityBlocks.FLESH.get().defaultBlockState();
+            }else if(y<64+columnTissue*9&&base.isSolid()&&!base.hasBlockEntity()&&base.getFluidState().isEmpty()){
+                return (Math.floorMod(columnHash,17)==0?CityBlocks.SAC:Math.floorMod(columnHash,9)==0?CityBlocks.VEIN:CityBlocks.FLESH).get().defaultBlockState();
+            }
+            return base;
         }
         BlockState state(int y){return state(y,false);}
         BlockState state(int y,boolean civilian){
@@ -107,7 +137,7 @@ public final class FutianLayout {
             var base=y<63||tile==null?FutianMap.state(x,y,z):tile.state(x&15,y,z&15);
             if(y>=63){
                 var civic=FutianCivicCentre.state(x,y,z,base,geometry);
-                base=civilian?FutianPublicSpace.state(x,y,z,civic):finishOverlay(seed,x,y,z,civic);
+                base=civilian?FutianPublicSpace.state(x,y,z,civic):finishOverlayCached(y,civic);
             }
             return civilian||den==null?base:den.replace(y,base);
         }

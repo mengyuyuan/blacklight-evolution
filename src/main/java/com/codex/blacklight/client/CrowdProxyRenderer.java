@@ -2,34 +2,63 @@ package com.codex.blacklight.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 
 /**
- * Tier 1 (56-140 blocks) single-draw-call batched low-poly 3D echelon battlefield renderer.
- * Renders disciplined military barricades, multi-part 3D battle tanks with oriented 120mm barrels,
- * mobile command radar posts, synchronized horizontal crossfire tracers, towering crimson Juggernauts,
- * levitating Swarm Command Nodes, and flanking Stalker pincers — 100% Vanilla/Sodium/Iris compatible.
+ * Tier 1 (56-140 blocks) persistent-VBO single-draw-call batched low-poly 3D echelon battlefield renderer.
+ * Rebuilds its GPU VertexBuffer at ~5 Hz (or on >4m camera shift) instead of immediate-mode re-tessellation every frame!
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class CrowdProxyRenderer {
+    private static VertexBuffer cachedBuffer;
+    private static long uploadedTick = Long.MIN_VALUE;
+    private static double uploadedCamX = Double.NaN, uploadedCamY = Double.NaN, uploadedCamZ = Double.NaN;
+    private static int uploadedClusterCount = -1;
     private static int lastRenderedCount;
     private static int lastCulledFrontCount;
     private static int lastCheckedAgentCount;
 
+    static {
+        com.codex.blacklight.config.BattlefieldVisualConfig.addChangeListener(() -> {
+            if (!CrowdProxySimulation.isEnabledNow()) {
+                var mc = Minecraft.getInstance();
+                if (mc != null) mc.execute(CrowdProxyRenderer::releaseGpuResources);
+                else releaseGpuResources();
+            }
+        });
+    }
+
     private CrowdProxyRenderer() {}
+
+    public static void releaseGpuResources() {
+        if (cachedBuffer != null) {
+            try { cachedBuffer.close(); } catch (Throwable ignored) {}
+            cachedBuffer = null;
+        }
+        uploadedTick = Long.MIN_VALUE;
+        uploadedCamX = uploadedCamY = uploadedCamZ = Double.NaN;
+        uploadedClusterCount = -1;
+        lastRenderedCount = 0;
+    }
+
+    @SubscribeEvent
+    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        releaseGpuResources();
+    }
 
     public static int lastRenderedCount() { return lastRenderedCount; }
     public static int lastCulledFrontCount() { return lastCulledFrontCount; }
@@ -68,17 +97,95 @@ public final class CrowdProxyRenderer {
         lastRenderedCount = 0;
         lastCulledFrontCount = 0;
         lastCheckedAgentCount = 0;
-        if (!CrowdProxySimulation.isEnabledNow()) return;
+        if (!CrowdProxySimulation.isEnabledNow()) {
+            if (cachedBuffer != null) releaseGpuResources();
+            return;
+        }
         var clusters = CrowdProxySimulation.clusters();
-        if (clusters.isEmpty()) return;
+        if (clusters.isEmpty()) {
+            if (cachedBuffer != null) releaseGpuResources();
+            return;
+        }
 
         var mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null) {
+            if (cachedBuffer != null) releaseGpuResources();
+            return;
+        }
 
         var cam = event.getCamera().getPosition();
-        float time = (mc.level.getGameTime() % 12000L) + event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        var frustum = event.getFrustum();
-        Matrix4f mv = new Matrix4f();
+        long nowTick = mc.level.getGameTime();
+        boolean camMoved = Double.isNaN(uploadedCamX)
+                || (cam.x - uploadedCamX) * (cam.x - uploadedCamX)
+                + (cam.y - uploadedCamY) * (cam.y - uploadedCamY)
+                + (cam.z - uploadedCamZ) * (cam.z - uploadedCamZ) > 16.0;
+        boolean needsRebuild = cachedBuffer == null
+                || uploadedTick == Long.MIN_VALUE
+                || nowTick - uploadedTick >= 4L
+                || nowTick < uploadedTick
+                || uploadedClusterCount != clusters.size()
+                || camMoved;
+
+        if (needsRebuild) {
+            float time = (nowTick % 12000L);
+            Matrix4f idMv = new Matrix4f();
+            var buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            int drawn = 0;
+            int culledFronts = 0;
+            int checkedAgents = 0;
+
+            for (int c = 0; c < clusters.size(); c++) {
+                var cluster = clusters.get(c);
+                if (cluster.bounds.distanceToSqr(cam) > CrowdProxySimulation.TIER1_MAX_DIST_SQ) {
+                    culledFronts++;
+                    continue;
+                }
+                emitFrontBarricadeLine(buf, idMv, mc.level, cluster.spec, cam.x, cam.y, cam.z, time, null);
+
+                var list = cluster.agents;
+                for (int i = 0; i < list.size(); i++) {
+                    checkedAgents++;
+                    var a = list.get(i);
+                    double dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z;
+                    double distSq = dx * dx + dy * dy + dz * dz;
+                    if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
+
+                    float rx = (float) dx, ry = (float) dy, rz = (float) dz;
+                    float edge = tier1EdgeScale(Math.sqrt(distSq));
+                    switch (a.role) {
+                        case ARMOR_SPEARHEAD -> emitDetailedTank(buf, idMv, a, rx, ry, rz, time, edge);
+                        case COMMAND_POST -> emitCommandPost(buf, idMv, a, rx, ry, rz, time, edge);
+                        case JUGGERNAUT -> emitJuggernautHulk(buf, idMv, a, rx, ry, rz, time, edge);
+                        case SWARM_NODE -> emitSwarmCommandNode(buf, idMv, a, rx, ry, rz, time, edge);
+                        default -> emitHumanoidSixBox(buf, idMv, a, rx, ry, rz, time, edge);
+                    }
+                    drawn++;
+                }
+            }
+            MeshData mesh = buf.build();
+            if (mesh != null) {
+                if (cachedBuffer == null) cachedBuffer = new VertexBuffer(VertexBuffer.Usage.DYNAMIC);
+                cachedBuffer.bind();
+                try {
+                    cachedBuffer.upload(mesh);
+                } finally {
+                    VertexBuffer.unbind();
+                }
+            } else if (cachedBuffer != null) {
+                try { cachedBuffer.close(); } catch (Throwable ignored) {}
+                cachedBuffer = null;
+            }
+            uploadedTick = nowTick;
+            uploadedCamX = cam.x;
+            uploadedCamY = cam.y;
+            uploadedCamZ = cam.z;
+            uploadedClusterCount = clusters.size();
+            lastRenderedCount = drawn;
+            lastCulledFrontCount = culledFronts;
+            lastCheckedAgentCount = checkedAgents;
+        }
+
+        if (cachedBuffer == null) return;
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -95,63 +202,14 @@ public final class CrowdProxyRenderer {
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
-            var buf = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            int drawn = 0;
-            int culledFronts = 0;
-            int checkedAgents = 0;
-
-            for (int c = 0; c < clusters.size(); c++) {
-                var cluster = clusters.get(c);
-                if (cluster.bounds.distanceToSqr(cam) > CrowdProxySimulation.TIER1_MAX_DIST_SQ
-                        || !frustum.isVisible(cluster.bounds)) {
-                    culledFronts++;
-                    continue;
-                }
-
-                // Emit crisp Jersey concrete barricade line snapped to real street heightmap separating Order from Chaos.
-                emitFrontBarricadeLine(buf, mv, mc.level, cluster.spec, cam.x, cam.y, cam.z, time, frustum);
-
-                var list = cluster.agents;
-                for (int i = 0; i < list.size(); i++) {
-                    checkedAgents++;
-                    var a = list.get(i);
-                    double dx = a.x - cam.x, dy = a.y - cam.y, dz = a.z - cam.z;
-                    double distSq = dx * dx + dy * dy + dz * dz;
-                    if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
-                    float halfExt = switch (a.role) {
-                        case ARMOR_SPEARHEAD -> 4.2F;
-                        case COMMAND_POST -> 3.0F;
-                        case JUGGERNAUT -> 1.8F;
-                        case SWARM_NODE -> 1.5F;
-                        default -> 0.9F;
-                    };
-                    float topExt = switch (a.role) {
-                        case COMMAND_POST, SWARM_NODE -> 6.5F;
-                        case JUGGERNAUT -> 5.2F;
-                        default -> 3.2F;
-                    };
-                    if (!frustum.isVisible(new AABB(a.x - halfExt, a.y, a.z - halfExt, a.x + halfExt, a.y + topExt, a.z + halfExt))) continue;
-
-                    float rx = (float) dx, ry = (float) dy, rz = (float) dz;
-                    float edge = tier1EdgeScale(Math.sqrt(distSq));
-                    switch (a.role) {
-                        case ARMOR_SPEARHEAD -> emitDetailedTank(buf, mv, a, rx, ry, rz, time, edge);
-                        case COMMAND_POST -> emitCommandPost(buf, mv, a, rx, ry, rz, time, edge);
-                        case JUGGERNAUT -> emitJuggernautHulk(buf, mv, a, rx, ry, rz, time, edge);
-                        case SWARM_NODE -> emitSwarmCommandNode(buf, mv, a, rx, ry, rz, time, edge);
-                        default -> emitHumanoidSixBox(buf, mv, a, rx, ry, rz, time, edge);
-                    }
-                    drawn++;
-                }
+            Matrix4f drawMv = new Matrix4f(event.getModelViewMatrix());
+            drawMv.translate((float) (uploadedCamX - cam.x), (float) (uploadedCamY - cam.y), (float) (uploadedCamZ - cam.z));
+            cachedBuffer.bind();
+            try {
+                cachedBuffer.drawWithShader(drawMv, event.getProjectionMatrix(), GameRenderer.getPositionColorShader());
+            } finally {
+                VertexBuffer.unbind();
             }
-
-            var mesh = buf.build();
-            if (mesh != null) {
-                BufferUploader.drawWithShader(mesh);
-            }
-            lastRenderedCount = drawn;
-            lastCulledFrontCount = culledFronts;
-            lastCheckedAgentCount = checkedAgents;
         } finally {
             RenderSystem.depthMask(wasDepthMask);
             if (wasCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
@@ -190,7 +248,6 @@ public final class CrowdProxyRenderer {
             double dx = wx - camX, dy = wy - camY, dz = wz - camZ;
             double distSq = dx * dx + dy * dy + dz * dz;
             if (!CrowdProxySimulation.isInTier1Band(distSq)) continue;
-            if (!frustum.isVisible(new AABB(wx - 3.5, wy, wz - 3.5, wx + 3.5, wy + 2.2, wz + 3.5))) continue;
 
             float rx = (float) dx, ry = (float) dy, rz = (float) dz;
             float e = tier1EdgeScale(Math.sqrt(distSq));

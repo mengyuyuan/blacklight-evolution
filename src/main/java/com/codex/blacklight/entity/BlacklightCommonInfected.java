@@ -209,18 +209,19 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
     private final class CivilianAttackGoal extends Goal{
         private int cooldown,sequence,leapCooldown;private LivingEntity committed;private float committedYaw;
         private boolean launched,leapHit,leapTracking;private float previousLeapYaw;private net.minecraft.world.phys.Vec3 previousLeap;
+        private long nextRepathTick=Long.MIN_VALUE;private double lastPathX=Double.NaN,lastPathZ=Double.NaN;
         CivilianAttackGoal(){setFlags(java.util.EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public boolean canUse(){return validTarget(attackStarted()>=0?committed:getTarget())&&combatAvailable();}
         @Override public boolean canContinueToUse(){return canUse();}
-        @Override public void stop(){endAttack(true);getNavigation().stop();committed=null;launched=leapTracking=false;previousLeap=null;}
+        @Override public void stop(){endAttack(true);getNavigation().stop();committed=null;launched=leapTracking=false;previousLeap=null;nextRepathTick=Long.MIN_VALUE;lastPathX=lastPathZ=Double.NaN;}
         @Override public void tick(){
             long start=attackStarted(),elapsed=start<0?-1:level().getGameTime()-start;
             var target=start>=0?committed:getTarget();if(target==null)return;
             if(cooldown>0)cooldown--;
             if(leapCooldown>0)leapCooldown--;
             setAggressive(true);getLookControl().setLookAt(target,25,25);
-            if(start<0&&leapExitWeight()>0){getNavigation().moveTo(target,1.25);return;}
+            if(start<0&&leapExitWeight()>0){navigateAttackApproach(target);return;}
             if(start>=0){
                 getNavigation().stop();setYRot(committedYaw);yBodyRot=committedYaw;yHeadRot=committedYaw;
                 if(!validTarget(target)||hurtTime>0||restrained()){cancelAttack();cooldown=10;committed=null;return;}
@@ -256,15 +257,26 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
             }else navigateAttackApproach(target);
         }
         private void navigateAttackApproach(LivingEntity target){
-            if(tacticalApproach!=null&&level().getGameTime()<tacticalApproachUntil
+            boolean useTactical = tacticalApproach!=null&&level().getGameTime()<tacticalApproachUntil
                     &&target.getUUID().equals(tacticalTargetId)
                     &&distanceToSqr(target)>com.codex.blacklight.city.EmbodiedTactics.CRESCENT_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.CRESCENT_SNAP_DIST
                     &&position().distanceToSqr(tacticalApproach)>4.0
-                    &&level().hasChunkAt(net.minecraft.core.BlockPos.containing(tacticalApproach))){
-                getNavigation().moveTo(tacticalApproach.x,tacticalApproach.y,tacticalApproach.z,1.25);
+                    &&level().hasChunkAt(net.minecraft.core.BlockPos.containing(tacticalApproach));
+            double gx = useTactical ? tacticalApproach.x : target.getX();
+            double gz = useTactical ? tacticalApproach.z : target.getZ();
+            if (!com.codex.blacklight.infection.InfectedPathBudget.allowRepath(
+                    BlacklightCommonInfected.this, target, nextRepathTick, lastPathX, lastPathZ, gx, gz)) {
                 return;
             }
-            getNavigation().moveTo(target,1.25);
+            nextRepathTick = com.codex.blacklight.infection.InfectedPathBudget.nextRepathTick(
+                    level().getGameTime(), getId(), distanceToSqr(target));
+            lastPathX = gx;
+            lastPathZ = gz;
+            if (useTactical) {
+                getNavigation().moveTo(tacticalApproach.x, tacticalApproach.y, tacticalApproach.z, 1.25);
+            } else {
+                getNavigation().moveTo(target, 1.25);
+            }
         }
         private net.minecraft.world.phys.Vec3 targetVelocity(LivingEntity target){
             var velocity=target.getDeltaMovement();

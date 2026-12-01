@@ -47,7 +47,7 @@ public final class CityMilitaryService {
             var chunk=level.getChunkSource().getChunkNow(x,z);if(chunk==null)continue;
             for(var start:chunk.getAllStarts().values())if(start.isValid())discoverPieces(level,start.getPieces());
         }
-        if(time%10==0&&CityConfig.SPAWNS.get()&&(!CityTravel.isCity(level.dimension())||CityData.get(level).population))maintain(level,level.players().stream().map(p->p.position()).toList());
+        if(time%20==0&&CityConfig.SPAWNS.get()&&(!CityTravel.isCity(level.dimension())||CityData.get(level).population))maintain(level,level.players().stream().map(p->p.position()).toList());
     }
     /** Discover only saved native pieces. This never adds pieces or places blocks. */
     public static void discoverPieces(ServerLevel level,List<net.minecraft.world.level.levelgen.structure.StructurePiece> pieces){

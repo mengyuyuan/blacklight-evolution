@@ -495,11 +495,12 @@ public abstract class MilitarySoldier extends Monster {
                 entityData.set(PHASE,reloadingWeapon()?MilitaryFireControl.RELOAD:MilitaryFireControl.RECOVER);return;
             }
             boolean cornered=room==InfantrySpacing.Choice.NO_EXIT&&distanceToSqr(target)<=MilitaryFireControl.MELEE_RANGE*MilitaryFireControl.MELEE_RANGE;
-            temper().decision(cornered?"no_exit":hold?"hold_shot":hasLineOfSight(target)?"engaged":"reported");
+            boolean sight=getSensing().hasLineOfSight(target);
+            temper().decision(cornered?"no_exit":hold?"hold_shot":sight?"engaged":"reported");
             if(!cornered&&com.codex.blacklight.military.MilitaryTactics.tick(MilitarySoldier.this,target)){interrupt();entityData.set(PHASE,radioStarted()>=0?6:MilitaryFireControl.RECOVER);return;}
             selectWeapon(target);
             if(burstAt>=0&&!weaponDefinition().id().equals(firingWeapon))interrupt();
-            double distance=distanceToSqr(target);boolean sight=hasLineOfSight(target);
+            double distance=distanceToSqr(target);
             var station=districtSlot();if(station!=null&&com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this))station=null;
             if(!hold&&station!=null&&distance>9&&!spacing.delayFormation(now,station,target)){
                 if(!station.closerToCenterThan(position(),2.5)){
@@ -824,16 +825,33 @@ public abstract class MilitarySoldier extends Monster {
         }
         return null;
     }
+    private java.util.UUID cachedExplosiveTarget;
+    private String cachedExplosiveWeapon;
+    private long cachedExplosiveTick = Long.MIN_VALUE;
+    private boolean cachedExplosiveSafe;
+
     private boolean safeExplosion(LivingEntity target,WeaponDefinition d){
         if(d.kind()==WeaponDefinition.Kind.BULLET||!validTarget(target)||distanceToSqr(target)<10*10||!clearLine(target))return false;
-        Vec3 center=explosiveImpact(target,d);
-        if(center==null||center.distanceToSqr(getEyePosition().add(0,-.18,0))<10*10)return false;
-        // Radius margin covers the living body's height and projectile collision inflation.
-        double radius=d.radius()+1;
-        for(LivingEntity nearby:level().getEntitiesOfClass(LivingEntity.class,new AABB(center,center).inflate(radius),LivingEntity::isAlive)){
-            if(nearby.getBoundingBox().getCenter().distanceToSqr(center)<=radius*radius&&!validTarget(nearby))return false;
+        long now = level().getGameTime();
+        if (cachedExplosiveTick != Long.MIN_VALUE && now - cachedExplosiveTick < 6L
+                && target.getUUID().equals(cachedExplosiveTarget) && d.id().equals(cachedExplosiveWeapon)) {
+            return cachedExplosiveSafe;
         }
-        return true;
+        Vec3 center=explosiveImpact(target,d);
+        boolean safe = false;
+        if(center!=null&&center.distanceToSqr(getEyePosition().add(0,-.18,0))>=10*10){
+            // Radius margin covers the living body's height and projectile collision inflation.
+            double radius=d.radius()+1;
+            safe = true;
+            for(LivingEntity nearby:level().getEntitiesOfClass(LivingEntity.class,new AABB(center,center).inflate(radius),LivingEntity::isAlive)){
+                if(nearby.getBoundingBox().getCenter().distanceToSqr(center)<=radius*radius&&!validTarget(nearby)){safe=false;break;}
+            }
+        }
+        cachedExplosiveTarget = target.getUUID();
+        cachedExplosiveWeapon = d.id();
+        cachedExplosiveTick = now;
+        cachedExplosiveSafe = safe;
+        return safe;
     }
     private void fire(LivingEntity target){
         if(!(level() instanceof ServerLevel level) || !tacticsAvailable() || !validTarget(target)

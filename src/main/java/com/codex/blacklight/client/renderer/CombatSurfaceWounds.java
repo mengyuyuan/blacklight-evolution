@@ -60,8 +60,15 @@ public final class CombatSurfaceWounds {
                 ||style==InfectedAttackStyle.WHIP||style==InfectedAttackStyle.TEAR)return Shape.GROOVE;
         return Shape.DENT;
     }
+    private static final int MAX_LIVE_WOUNDED = 12;
+    private static final double LIVE_WOUND_MAX_DIST_SQ = 28.0 * 28.0;
+
     static void accept(LivingEntity victim,InfectedImpactPayload hit,double start) {
         if(hit.strike()==FleshStrike.QUILL || victim.isRemoved())return;
+        if(!MARKS.containsKey(victim) && MARKS.size()>=MAX_LIVE_WOUNDED){
+            var it=MARKS.keySet().iterator();
+            if(it.hasNext()){it.next();it.remove();}
+        }
         var marks=MARKS.computeIfAbsent(victim,k->new ArrayList<>());
         if(marks.stream().anyMatch(m->m.seed==hit.seed()))return;
         if(marks.size()>=5)marks.remove(0);
@@ -72,10 +79,15 @@ public final class CombatSurfaceWounds {
         return active(victim) && MARKS.get(victim).stream().anyMatch(m -> m.applied.get()!=parts);
     }
     static boolean active(LivingEntity victim) {
+        if(MARKS.isEmpty())return false;
         var marks=MARKS.get(victim);
         if(marks==null)return false;
         marks.removeIf(m->victim.level().getGameTime()>m.expires);
         if(marks.isEmpty()){MARKS.remove(victim);return false;}
+        if(observer==null && victim.level().isClientSide){
+            var player=net.minecraft.client.Minecraft.getInstance().player;
+            if(player!=null && player.distanceToSqr(victim)>LIVE_WOUND_MAX_DIST_SQ)return false;
+        }
         return true;
     }
     private static Vec3 rotate(Vec3 v,Quaternionf q){return new Vec3(q.transform(v.toVector3f()));}

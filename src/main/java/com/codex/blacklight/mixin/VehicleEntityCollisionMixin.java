@@ -22,8 +22,18 @@ public interface VehicleEntityCollisionMixin {
     // Empty geometry must therefore be absent, not present as an empty VoxelShape.
     @ModifyReturnValue(method="getEntityCollisions",at=@At("RETURN"))
     default List<VoxelShape> blacklight$onlyActualContacts(List<VoxelShape> original){
-        if(original.stream().noneMatch(VoxelShape::isEmpty))return original;
-        return original.stream().filter(shape->!shape.isEmpty()).toList();
+        if(original.isEmpty())return original;
+        boolean anyEmpty=false;
+        for(int i=0,n=original.size();i<n;i++){
+            if(original.get(i).isEmpty()){anyEmpty=true;break;}
+        }
+        if(!anyEmpty)return original;
+        var filtered=new java.util.ArrayList<VoxelShape>(original.size());
+        for(int i=0,n=original.size();i<n;i++){
+            var s=original.get(i);
+            if(!s.isEmpty())filtered.add(s);
+        }
+        return filtered;
     }
 
     @WrapOperation(method="getEntityCollisions",at=@At(value="INVOKE",target="Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;"))

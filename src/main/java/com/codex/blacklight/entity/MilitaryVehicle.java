@@ -333,9 +333,25 @@ public final class MilitaryVehicle extends Entity {
     }
     /** Trusted server movement primitive used by actual AI and terrain QA; never accepts a client position. */
     public VehicleKinematics.MoveResult moveVehicle(double distance, float yawDelta) { if(emplacement()||controlLocked())return new VehicleKinematics.MoveResult(0,0,VehicleKinematics.StopReason.BLOCKED); return VehicleKinematics.advance(this, distance, yawDelta); }
+    private double lastClientX = Double.NaN, lastClientY = Double.NaN, lastClientZ = Double.NaN;
+    private float lastClientYaw = Float.NaN, lastClientTurret = Float.NaN, lastClientPitch = Float.NaN;
+    private long lastSyncedSig = Long.MIN_VALUE;
+    private long lastSyncedTick = Long.MIN_VALUE;
+
     @Override public void tick() {
         super.tick();
-        if (level().isClientSide) { setBoundingBox(makeBoundingBox()); updateHullPart(); return; }
+        if (level().isClientSide) {
+            float ty = turretYaw(), gp = gunPitch();
+            if (Double.isNaN(lastClientX)
+                    || Math.abs(getX() - lastClientX) > 1e-4 || Math.abs(getY() - lastClientY) > 1e-4 || Math.abs(getZ() - lastClientZ) > 1e-4
+                    || Math.abs(getYRot() - lastClientYaw) > 0.1F || Math.abs(ty - lastClientTurret) > 0.1F || Math.abs(gp - lastClientPitch) > 0.1F) {
+                lastClientX = getX(); lastClientY = getY(); lastClientZ = getZ();
+                lastClientYaw = getYRot(); lastClientTurret = ty; lastClientPitch = gp;
+                setBoundingBox(makeBoundingBox());
+                updateHullPart();
+            }
+            return;
+        }
         // A committed destruction restored from a save is terminal, not a new
         // damage event. Retire it without sending a second wreck or blast sound.
         if (destroyed) {
@@ -489,6 +505,33 @@ public final class MilitaryVehicle extends Entity {
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { builder.define(STATE,new CompoundTag()); }
     public void syncVehicleState() {
         if (definition == null || level().isClientSide) return;
+        boolean running = engineRunning();
+        float load = running ? Math.round(driveLoad() * 20.0F) / 20.0F : 0.0F;
+        var snap = inventory.snapshot();
+        long sig = 17L;
+        sig = sig * 31L + primaryShot;
+        sig = sig * 31L + secondaryShot;
+        sig = sig * 31L + Float.floatToIntBits(mechanicalHealth);
+        sig = sig * 31L + lastHurt;
+        sig = sig * 31L + Float.floatToIntBits(turretYaw);
+        sig = sig * 31L + Float.floatToIntBits(gunPitch);
+        sig = sig * 31L + fieldEquipment.ordinal();
+        sig = sig * 31L + serviceStock;
+        sig = sig * 31L + lastPrimaryWeapon.hashCode();
+        sig = sig * 31L + impactAt;
+        sig = sig * 31L + dents.size();
+        sig = sig * 31L + (running ? 1 : 0);
+        sig = sig * 31L + Float.floatToIntBits(load);
+        sig = sig * 31L + selectedPrimary.hashCode();
+        sig = sig * 31L + stopReason.ordinal();
+        sig = sig * 31L + snap.ammunition().hashCode();
+        sig = sig * 31L + (snap.fuelTicks() / 20L);
+        sig = sig * 31L + seats.occupants().hashCode();
+        sig = sig * 31L + leases.hashCode();
+        long now = level().getGameTime();
+        if (sig == lastSyncedSig && lastSyncedTick != Long.MIN_VALUE && now - lastSyncedTick < 40L) return;
+        lastSyncedSig = sig;
+        lastSyncedTick = now;
         var tag=new CompoundTag();tag.putLong("PrimaryShot",primaryShot);tag.putLong("SecondaryShot",secondaryShot);tag.putFloat("Health",mechanicalHealth);tag.putLong("HurtAt",lastHurt);tag.putFloat("TurretYaw",turretYaw);tag.putFloat("GunPitch",gunPitch);
         if(fieldEquipment!=FieldEquipment.NONE){tag.putInt("FieldEquipment",fieldEquipment.ordinal());tag.putInt("ServiceStock",serviceStock);}
         tag.putString("ShotWeapon",lastPrimaryWeapon);tag.putLong("ImpactAt",impactAt);tag.putFloat("ImpactStrength",impactStrength);
@@ -496,7 +539,7 @@ public final class MilitaryVehicle extends Entity {
         tag.putFloat("ImpactLeverX",(float)impactLever.x);tag.putFloat("ImpactLeverZ",(float)impactLever.z);
         tag.putDouble("ContactX",impactPoint.x);tag.putDouble("ContactY",impactPoint.y);tag.putDouble("ContactZ",impactPoint.z);
         tag.put("Dents",VehicleDeformation.write(dents));
-        tag.putBoolean("EngineRunning",engineRunning());tag.putFloat("DriveLoad",engineRunning()?driveLoad():0);
+        tag.putBoolean("EngineRunning",running);tag.putFloat("DriveLoad",load);
         tag.putString("SelectedPrimary",selectedPrimary);tag.putString("StopReason",stopReason.name());tag.put("Inventory",writeInventory());
         var occupants=new CompoundTag();seats.occupants().forEach(occupants::putUUID);tag.put("Seats",occupants);
         var tokens=new CompoundTag();leases.forEach((id,token)->tokens.putUUID(id.toString(),token));tag.put("Leases",tokens);entityData.set(STATE,tag);

@@ -128,6 +128,8 @@ public final class ClientSpeedPostEffect {
         if (minecraft.level == null || minecraft.player == null || minecraft.screen != null) return;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float renderedIntensity = Mth.lerp(partial, previousIntensity, intensity);
+        // Zero-GL-stall fast path once the chain is already compiled and validated on this ResourceManager.
+        if (chain != null && lastResourceManager == minecraft.getResourceManager() && renderedIntensity < 0.015F) return;
         // Shader packs/portal renderers may own a different output here. Sampling the
         // main texture and rebinding main would discard their view, even at intensity zero.
         var main = minecraft.getMainRenderTarget();

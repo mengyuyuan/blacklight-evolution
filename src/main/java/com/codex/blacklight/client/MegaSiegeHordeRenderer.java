@@ -71,6 +71,7 @@ public final class MegaSiegeHordeRenderer {
     private static int lastMid3dCount;
     private static int lastFarSpriteCount;
     private static int lastDrawCallCount;
+    private static int[] farIndicesScratch = new int[0];
 
     private MegaSiegeHordeRenderer() {}
 
@@ -157,10 +158,11 @@ public final class MegaSiegeHordeRenderer {
         }
 
         int curVersion = MegaSiegeSimulation.simVersion();
+        // 8m camera-shift hysteresis prevents rebuilding 308k-vertex VBOs every frame while sprinting or gliding (GPU translates smoothly in-between!).
         boolean camShifted = Double.isNaN(uploadedCamX)
                 || (cam.x - uploadedCamX) * (cam.x - uploadedCamX)
                 + (cam.y - uploadedCamY) * (cam.y - uploadedCamY)
-                + (cam.z - uploadedCamZ) * (cam.z - uploadedCamZ) > 4.0;
+                + (cam.z - uploadedCamZ) * (cam.z - uploadedCamZ) > 64.0;
         if (uploadedSimVersion != curVersion || camShifted) {
             rebuildBuffers(cam.x, cam.y, cam.z, wallX, wallZ, curVersion);
             uploadedSimVersion = curVersion;
@@ -275,8 +277,9 @@ public final class MegaSiegeHordeRenderer {
         int midCount = 0;
         final int maxMid3d = 2200;
 
-        // First collect indices so we upload cleanly without interleaving Tesselator BufferBuilders (Tesselator owns one shared ByteBuffer!)
-        int[] farIndices = new int[count];
+        // First collect indices into reusable scratch array without interleaving Tesselator BufferBuilders
+        if (farIndicesScratch.length < count) farIndicesScratch = new int[count];
+        int[] farIndices = farIndicesScratch;
         int farLen = 0;
 
         for (int i = 0; i < count; i++) {
@@ -419,12 +422,14 @@ public final class MegaSiegeHordeRenderer {
         }
 
         int frame = Math.floorMod((simVersion / 2) + (seed & 3), 4);
-        float[] uv = atlasCellUv(frame, row);
+        float eps = 0.002F;
+        float cu0 = frame * 0.25F + eps;
+        float cu1 = (frame + 1) * 0.25F - eps;
         boolean flip = ((seed >>> 5) & 1) == 1;
-        float u0 = flip ? uv[2] : uv[0];
-        float u1 = flip ? uv[0] : uv[2];
-        float v0 = uv[1];
-        float v1 = uv[3];
+        float u0 = flip ? cu1 : cu0;
+        float u1 = flip ? cu0 : cu1;
+        float v0 = row * 0.25F + eps;
+        float v1 = (row + 1) * 0.25F - eps;
 
         // Subtle atmospheric dusk perspective tint beyond 140m (keeps nearby sprites rich, far horizon cohesive!)
         float fog = Math.clamp((dist - 140.0F) / 340.0F, 0.0F, 0.45F);

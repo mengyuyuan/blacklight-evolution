@@ -9,7 +9,9 @@ import java.util.*;
 /** Semantic parts survive posing: never infer an arm from a world-space cut plane. */
 public final class ConsumeAnatomy {
     public static final int BODY=0,HEAD=1,RIGHT_ARM=2,LEFT_ARM=3,RIGHT_LEG=4,LEFT_LEG=5,TAIL=6,COUNT=7;
+    private static final Map<EntityModel<?>,Map<ModelPart,Integer>> MODEL_CACHE=new WeakHashMap<>();
     private ConsumeAnatomy(){}
+    public static void clearCache(){MODEL_CACHE.clear();}
     public interface Consumer {
         void anatomy(int part);
         void anatomy(float[] weights);
@@ -27,6 +29,9 @@ public final class ConsumeAnatomy {
         return fallback;
     }
     public static Map<ModelPart,Integer> model(EntityModel<?> model){
+        if(model==null)return Map.of();
+        Map<ModelPart,Integer> cached=MODEL_CACHE.get(model);
+        if(cached!=null)return cached;
         Map<ModelPart,Integer> parts=new IdentityHashMap<>();
         if(model instanceof HumanoidModel<?> h){
             tree(parts,h.body,BODY);tree(parts,h.head,HEAD);tree(parts,h.hat,HEAD);
@@ -38,7 +43,9 @@ public final class ConsumeAnatomy {
             int[] ids={BODY,RIGHT_LEG,LEFT_LEG,RIGHT_ARM,LEFT_ARM,TAIL};int i=0;
             for(var body:a.blacklight$body())tree(parts,body,ids[Math.min(i++,ids.length-1)]);
         }
-        return parts;
+        Map<ModelPart,Integer> frozen=Collections.unmodifiableMap(parts);
+        MODEL_CACHE.put(model,frozen);
+        return frozen;
     }
     private static void tree(Map<ModelPart,Integer> out,ModelPart p,int id){
         out.put(p,id);

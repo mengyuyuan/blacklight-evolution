@@ -44,7 +44,7 @@ public final class BattlefieldVisualConfig {
         MASSING_MODE = b.comment("Offline City Massing LOD mode: AUTO (yields to Distant Horizons when installed), FORCE_ON, or OFF.")
                 .defineEnum("cityMassingMode", MassingMode.AUTO);
         MASSING_DISTANCE = b.comment("Maximum City Massing LOD skyline render distance in blocks (256-1600).")
-                .defineInRange("cityMassingDistance", 1280, 256, 1600);
+                .defineInRange("cityMassingDistance", 960, 256, 1600);
         LIVING_SKYLINE_LIGHTS = b.comment("Enable district-linked procedural window lights, aviation beacons, blackout darkness, and red-zone fire glow.")
                 .define("livingSkylineLights", true);
         SKYLINE_WAR_ENABLED = b.comment("Master toggle for Tier 3 full-city macro battlefield effects.")
@@ -60,7 +60,7 @@ public final class BattlefieldVisualConfig {
         CROWD_PROXY_ENABLED = b.comment("Enable Tier 1 mid-range client-side batched low-poly crowd proxies (zero server TPS cost).")
                 .define("crowdProxyEnabled", true);
         CROWD_PROXY_CAP = b.comment("Maximum mid-range batched crowd proxy figures (0-2500).")
-                .defineInRange("crowdProxyCap", 600, 0, 2500);
+                .defineInRange("crowdProxyCap", 240, 0, 2500);
         FAR_BILLBOARD_ENABLED = b.comment("Enable Tier 2 far-range animated flipbook cluster ribbons (140-450 blocks).")
                 .define("farBillboardEnabled", true);
         MEGA_SIEGE_ENABLED = b.comment("Enable GPU-batched Fortress Mega-Siege horde waves & climbing body pyramids (zero server TPS cost).")
@@ -70,9 +70,9 @@ public final class BattlefieldVisualConfig {
         ATMOSPHERE_SKY_FOG = b.comment("Enable Red/Yellow/Green crisis-stage dynamic sky and distance fog tinting.")
                 .define("atmosphereSkyFog", true);
         ATMOSPHERE_POST_GRADE = b.comment("Enable lightweight crisis atmospheric PostChain grading (routes through ShaderPackCompat, yields to vision modes).")
-                .define("atmospherePostGrade", true);
+                .define("atmospherePostGrade", false);
         ATMOSPHERE_POST_STRENGTH = b.comment("Intensity of lightweight crisis atmospheric PostChain grading (0.0-1.0).")
-                .defineInRange("atmospherePostStrength", 0.65D, 0.0D, 1.0D);
+                .defineInRange("atmospherePostStrength", 0.0D, 0.0D, 1.0D);
         DH_POLICY = b.comment("Distant Horizons soft-compatibility mode: AUTO_COMPAT (recommended), DYNAMIC_WAR_ONLY, or DISABLE_BRIDGE.")
                 .defineEnum("distantHorizonsPolicy", DhPolicy.AUTO_COMPAT);
         b.pop();
@@ -109,7 +109,7 @@ public final class BattlefieldVisualConfig {
         return switch (preset) {
             case OFF -> new PresetValues(MassingMode.OFF, 512, false, false, false, false, false, 0.0, false, 0, false, false, false, 0.0);
             case MINIMAL -> new PresetValues(MassingMode.AUTO, 768, false, true, true, false, false, 0.5, false, 0, false, true, false, 0.0);
-            case BALANCED, CUSTOM -> new PresetValues(MassingMode.AUTO, 1280, true, true, true, true, true, 0.75, true, 600, true, true, true, 0.65);
+            case BALANCED, CUSTOM -> new PresetValues(MassingMode.AUTO, 960, true, true, true, true, true, 0.75, true, 240, true, true, false, 0.0);
             case HIGH -> new PresetValues(MassingMode.AUTO, 1440, true, true, true, true, true, 0.85, true, 1500, true, true, true, 0.80);
             case CINEMATIC -> new PresetValues(MassingMode.AUTO, 1600, true, true, true, true, true, 1.0, true, 2500, true, true, true, 1.0);
         };

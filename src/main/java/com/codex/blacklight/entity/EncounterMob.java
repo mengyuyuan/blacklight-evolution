@@ -1619,17 +1619,24 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             return envelope;
         }if(kind==EncounterKind.FLYER)return bounds.inflate(3,2,3);if(greeneParts!=null)for(var part:greeneParts)if(part!=null)bounds=bounds.minmax(part.getBoundingBox());return bounds;}
     private final class FightGoal extends Goal{
+        private long nextRepathTick = Long.MIN_VALUE, nextNearbyScanTick = Long.MIN_VALUE;
+        private double lastPathX = Double.NaN, lastPathZ = Double.NaN;
+        private int cachedNearby;
         FightGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){return !disabled()&&(waitingForConvoyGate()||move()!=EncounterMove.NONE||enemy(getTarget())
                 ||kind==EncounterKind.GOLIATH&&exposed()||kind==EncounterKind.FLYER&&flyerStage()!=FlyerMotion.IDLE);}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public void tick(){var target=getTarget();if(spider.first()||waitingForConvoyGate()||move()!=EncounterMove.NONE||!enemy(target)||exposed()||kind==EncounterKind.ELIZABETH_GREENE&&!greeneBattle.canAttack()||kind==EncounterKind.FLYER&&flyerStage()!=FlyerMotion.IDLE)return;getLookControl().setLookAt(target,30,30);
             double distance=distanceTo(target);
+            long now = level().getGameTime();
             EncounterMove next=EncounterMove.NONE;
             if(cooldown==0){
                 brood.removeIf(id->!( ((ServerLevel)level()).getEntity(id) instanceof LivingEntity living)||!living.isAlive());
-                int nearby=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(5),EncounterMob.this::enemy).size();
-                var situation=new EncounterTactics.Situation(distance,phase(),getHealth()/getMaxHealth(),level().getGameTime()-lastThreatAt<60,nearby,brood.size(),previous);
+                if(now >= nextNearbyScanTick){
+                    nextNearbyScanTick = now + 5;
+                    cachedNearby=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(5),EncounterMob.this::enemy).size();
+                }
+                var situation=new EncounterTactics.Situation(distance,phase(),getHealth()/getMaxHealth(),now-lastThreatAt<60,cachedNearby,brood.size(),previous);
                 // Greene's distance observer runs while other attacks are active.
                 // begin() remains an explicit action request for scripted fixtures;
                 // only the autonomous selector applies the six-second dwell gate.
@@ -1642,12 +1649,26 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             if(next!=EncounterMove.NONE)preferred=Math.min(preferred,actionRange(next)+kind.width*.5+target.getBbWidth()*.5-.6);
             if(kind.flying){flight.circle(target);}
             else if(kind.speed>0){
-                if(!hasLineOfSight(target)||distance>preferred+.35)getNavigation().moveTo(target,kind==EncounterKind.GOLIATH&&broken(0)?.72:1);
-                else if(preferred>=4&&distance<preferred-1){var away=position().subtract(target.position()).multiply(1,0,1).normalize().scale(3);getNavigation().moveTo(getX()+away.x,getY(),getZ()+away.z,1);}
+                if(!getSensing().hasLineOfSight(target)||distance>preferred+.35){
+                    if(com.codex.blacklight.infection.InfectedPathBudget.allowRepath(EncounterMob.this,target,nextRepathTick,lastPathX,lastPathZ,target.getX(),target.getZ())){
+                        nextRepathTick=com.codex.blacklight.infection.InfectedPathBudget.nextRepathTick(now,getId(),distance*distance);
+                        lastPathX=target.getX();lastPathZ=target.getZ();
+                        getNavigation().moveTo(target,kind==EncounterKind.GOLIATH&&broken(0)?.72:1);
+                    }
+                }
+                else if(preferred>=4&&distance<preferred-1){
+                    var away=position().subtract(target.position()).multiply(1,0,1).normalize().scale(3);
+                    double ax=getX()+away.x,az=getZ()+away.z;
+                    if(com.codex.blacklight.infection.InfectedPathBudget.allowRepath(EncounterMob.this,target,nextRepathTick,lastPathX,lastPathZ,ax,az)){
+                        nextRepathTick=com.codex.blacklight.infection.InfectedPathBudget.nextRepathTick(now,getId(),distance*distance);
+                        lastPathX=ax;lastPathZ=az;
+                        getNavigation().moveTo(ax,getY(),az,1);
+                    }
+                }
                 else getNavigation().stop();
             }
         }
-        @Override public void stop(){cancelAttack();}
+        @Override public void stop(){cancelAttack();nextRepathTick=Long.MIN_VALUE;lastPathX=lastPathZ=Double.NaN;}
     }
 }
 

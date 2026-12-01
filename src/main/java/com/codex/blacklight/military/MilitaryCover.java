@@ -175,7 +175,7 @@ public final class MilitaryCover {
         if(!(soldier.level() instanceof ServerLevel level)||!soldier.tacticsAvailable()||!soldier.validTarget(enemy)){clear();return false;}
         long now=level.getGameTime();if(!observe(enemy,now)){clear();return false;}
         var claims=claims(level);
-        if(destination!=null){var feet=Vec3.atBottomCenterOf(destination);if(!standing(level,feet)||!free(claims,feet)||!shielded(level,feet))reject(now);}
+        if(destination!=null&&((now+soldier.getId())%4==0||!arrived)){var feet=Vec3.atBottomCenterOf(destination);if(!standing(level,feet)||!free(claims,feet)||!shielded(level,feet))reject(now);}
         if(destination==null){
             if(now<nextScan)return false;
             totalScanTicks++;
@@ -211,7 +211,7 @@ public final class MilitaryCover {
                 return false;
             } else {
                 // Continue next 24-candidate slice shortly without stalling the whole server tick.
-                nextScan = now + 2;
+                nextScan = now + 4;
                 return false;
             }
         }

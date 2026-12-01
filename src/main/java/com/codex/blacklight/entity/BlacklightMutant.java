@@ -325,6 +325,8 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     }));}
     @Override public AnimatableInstanceCache getAnimatableInstanceCache(){return cache;}
     private final class AssaultGoal extends Goal {
+        private long nextRepathTick = Long.MIN_VALUE;
+        private double lastPathX = Double.NaN, lastPathZ = Double.NaN;
         AssaultGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){
             // A committed swing owns its original aim even if the target selector changes its choice.
@@ -339,19 +341,30 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
             if(cooldown==0&&beginAttack(move,target)){sequence++;return;}
             double preferred=kind==Kind.SPITTER?10:kind==Kind.STALKER?1.1:1.55;
             double distSq=distanceToSqr(target);
-            if(kind==Kind.STALKER&&distSq>com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST&&hasLineOfSight(target)){
+            boolean sight=getSensing().hasLineOfSight(target);
+            if(kind==Kind.STALKER&&distSq>com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST*com.codex.blacklight.city.EmbodiedTactics.PINCER_SNAP_DIST&&sight){
                 // Stalkers naturally curve onto deterministic bilateral +/-38-degree flanking wings before snapping inward.
                 int wingSign=com.codex.blacklight.city.EmbodiedTactics.wingSignFor(getUUID());
                 var wp=com.codex.blacklight.city.EmbodiedTactics.computePincerWaypoint(getX(),getZ(),target.getX(),target.getZ(),wingSign,8.5);
                 var wpPos=net.minecraft.core.BlockPos.containing(wp.x(),target.getY(),wp.z());
                 if(isWithinRestriction(wpPos)&&level().hasChunkAt(wpPos)){
-                    getNavigation().moveTo(wp.x(),target.getY(),wp.z(),1.15);
+                    if(com.codex.blacklight.infection.InfectedPathBudget.allowRepath(BlacklightMutant.this,target,nextRepathTick,lastPathX,lastPathZ,wp.x(),wp.z())){
+                        nextRepathTick=com.codex.blacklight.infection.InfectedPathBudget.nextRepathTick(level().getGameTime(),getId(),distSq);
+                        lastPathX=wp.x();lastPathZ=wp.z();
+                        getNavigation().moveTo(wp.x(),target.getY(),wp.z(),1.15);
+                    }
                     return;
                 }
             }
-            if(distSq>preferred*preferred||!hasLineOfSight(target))getNavigation().moveTo(target,1.1);
+            if(distSq>preferred*preferred||!sight){
+                if(com.codex.blacklight.infection.InfectedPathBudget.allowRepath(BlacklightMutant.this,target,nextRepathTick,lastPathX,lastPathZ,target.getX(),target.getZ())){
+                    nextRepathTick=com.codex.blacklight.infection.InfectedPathBudget.nextRepathTick(level().getGameTime(),getId(),distSq);
+                    lastPathX=target.getX();lastPathZ=target.getZ();
+                    getNavigation().moveTo(target,1.1);
+                }
+            }
             else getNavigation().stop();
         }
-        @Override public void stop(){cancelAttack();}
+        @Override public void stop(){cancelAttack();nextRepathTick=Long.MIN_VALUE;lastPathX=lastPathZ=Double.NaN;}
     }
 }
