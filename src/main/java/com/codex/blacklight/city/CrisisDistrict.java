@@ -144,7 +144,8 @@ public final class CrisisDistrict extends SavedData {
             var w=get(p.serverLevel()).ward(p.blockPosition());sendBoard(p,w.stage,w.center,"stage");return 1;}));
         root.then(SandboxWatch.commands());
         root.then(SandboxMuster.commands());
-        root.then(Commands.literal("support").requires(s->s.hasPermission(2)).then(Commands.literal("patrol").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),true)))
+        // support patrol/strike/gunship authenticates disguised Survival officers internally via TheaterCommand/CommandAccess
+        root.then(Commands.literal("support").then(Commands.literal("patrol").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),true)))
                 .then(Commands.literal("strike").executes(c->TheaterCommand.requestAir(c.getSource().getPlayerOrException(),false)))
                 .then(Commands.literal("gunship").executes(c->TheaterCommand.requestGunship(c.getSource().getPlayerOrException()))));
         root.then(Commands.literal("return_bill").requires(s->s.hasPermission(2)).then(Commands.argument("id",com.mojang.brigadier.arguments.LongArgumentType.longArg(1)).executes(c->{
