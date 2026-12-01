@@ -3,6 +3,7 @@ package com.codex.blacklight.client.renderer;
 import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.registry.ModAttachments;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.RenderType;
@@ -109,8 +110,9 @@ public final class WeaponTrailRenderer {
     public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null){TRAILS.clear();FROZEN_AT.clear();return;}
+        if(TRAILS.isEmpty()){FROZEN_AT.clear();return;}
         double now=mc.level.getGameTime()+e.getPartialTick();
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();VertexConsumer out=null;
         var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
         TRAILS.entrySet().removeIf(entry->entry.getKey().isRemoved()||entry.getKey().level()!=mc.level);
         FROZEN_AT.keySet().removeIf(player->player.isRemoved()||player.level()!=mc.level);
@@ -134,13 +136,14 @@ public final class WeaponTrailRenderer {
                     double life=trailLife(sample.form);
                     if(sampleNow-sample.time>life)continue;
                     if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0009){
+                        if(out==null)out=buffers.getBuffer(type);
                         drawSegment(out,stack,previous,sample,sampleNow);
                     }
                     previous=sample;
                 }
             }
         }
-        stack.popPose();buffers.endBatch(type);
+        stack.popPose();if(out!=null)buffers.endBatch(type);
     }
     static void shiftFrozenSamples(ArrayDeque<Sample> samples,long frozenAction,int frozenMove,double delta,long newAction){
         int count=samples.size();

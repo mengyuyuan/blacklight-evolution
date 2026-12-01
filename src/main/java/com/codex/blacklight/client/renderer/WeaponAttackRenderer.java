@@ -19,13 +19,14 @@ public final class WeaponAttackRenderer {
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         float partial=e.getPartialTick();var camera=e.getCamera().getPosition();
-        var buffers=mc.renderBuffers().bufferSource();var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(type);var stack=e.getPoseStack();
-        for(var entity:mc.level.entitiesForRendering()){
-            if(!(entity instanceof Player player)||player.distanceToSqr(camera)>96*96)continue;
+        var buffers=mc.renderBuffers().bufferSource();var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
+        com.mojang.blaze3d.vertex.VertexConsumer out=null;
+        var stack=e.getPoseStack();
+        for(var player:mc.level.players()){
+            if(player.distanceToSqr(camera)>96*96)continue;
             var visual=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL);var move=visual.spec();if(move==null)continue;
             if(visual.traveling())continue;
-            if(move.form==PowerForm.WHIPFIST && player instanceof net.minecraft.client.player.AbstractClientPlayer client
-                    && WhipTetherRenderer.deployedGrab(client))continue;
+            if(move.form==PowerForm.WHIPFIST && WhipTetherRenderer.deployedGrab(player))continue;
             double tick=visual.attackPose()>=0?visual.attackPose()*20:mc.level.getGameTime()+partial-visual.started();
             var definition=LocalWeaponMotion.find(move.id);
             WhipCurve sourceCurve=null;
@@ -51,6 +52,7 @@ public final class WeaponAttackRenderer {
                     if(hand!=null)points=new java.util.ArrayList<>(WhipCurveContact.attachHand(points,hand));
                     var visible=WhipCurveContact.visiblePoints(points,mc.level,player);
                     boolean tipVisible=visible.size()==points.size() && visible.get(visible.size()-1).distanceToSqr(points.get(points.size()-1))<1e-8;
+                    if(out==null)out=buffers.getBuffer(type);
                     WhipArmSurface.render(stack,out,light,visible,Math.max(.105,sourceCurve.radius()),tipVisible);
                     if(tipVisible && visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.get(visible.size()-1));
                     stack.popPose();continue;
@@ -67,12 +69,13 @@ public final class WeaponAttackRenderer {
                 var points=new java.util.ArrayList<Vec3>();
                 for(int i=0;i<=32;i++)points.add(curve(hand,control,end,i/32.));
                 var visible=WhipCurveContact.visiblePoints(points,mc.level,player);
+                if(out==null)out=buffers.getBuffer(type);
                 WhipArmSurface.render(stack,out,light,visible,.105);
                 if(visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.get(visible.size()-1));
             }
             stack.popPose();
         }
-        buffers.endBatch(type);
+        if(out!=null)buffers.endBatch(type);
     }
     private static Vec3 curve(Vec3 hand,Vec3 control,Vec3 tip,double t){
         return hand.scale((1-t)*(1-t)).add(control.scale(2*t*(1-t))).add(tip.scale(t*t));

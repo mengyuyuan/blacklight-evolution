@@ -648,7 +648,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             yBodyRot=yBodyRotO=getYRot();
         }
         if(kind==EncounterKind.FLYER&&FlyerPhysics.hasPose(this)){float bodyYaw=flyerBodyData().getFloat("yaw");setYRot(bodyYaw);yBodyRot=yBodyRotO=bodyYaw;yHeadRot=bodyYaw;}
-        updateParts();if(level().isClientSide)return;
+        if(level().isClientSide||kind!=EncounterKind.FLYER)updateParts();if(level().isClientSide)return;
         updateBossBars();
         if(kind==EncounterKind.FLYER&&flyerPhysics.tick()){flight.interruptedTick();updateParts();return;}
         if(disabled()){
@@ -1074,7 +1074,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         }
         if(action==EncounterMove.SLAM||action==EncounterMove.ERUPTION)ring(reach,.06,ParticleTypes.CRIT);
         if(sphere&&!wave&&!GoliathSlam.uses(kind,action)&&age==source.contact())ring(reach,.06,ParticleTypes.CRIT);
-        if(wave&&age%3==0)ring(reach,.06,ParticleTypes.CLOUD);
+        if(wave&&age%6==0)ring(reach,.06,ParticleTypes.CLOUD);
         if(action==EncounterMove.ERUPTION&&(age-action.contact)%4==0){
             for(int i=0;i<6;i++){double a=i*Math.PI/3;Vec3 p=position().add(Math.sin(a)*reach,0,Math.cos(a)*reach);
                 if(!level().hasChunkAt(net.minecraft.core.BlockPos.containing(p)))continue;
@@ -1137,7 +1137,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         }return false;
     }
     private Vec3 sourcePoint(org.joml.Vector3f point){double a=Math.toRadians(getYRot()),x=-point.x,z=-point.z;return position().add(x*Math.cos(a)-z*Math.sin(a),point.y,x*Math.sin(a)+z*Math.cos(a));}
-    private void ring(double radius,double speed,SimpleParticleType particle){var s=(ServerLevel)level();int points=Math.max(18,Math.min(144,(int)(radius*5)));for(int i=0;i<points;i++){double a=i*2*Math.PI/points;s.sendParticles(particle,getX()+Math.sin(a)*radius,getY()+.15,getZ()+Math.cos(a)*radius,1,0,.05,0,speed);}}
+    private void ring(double radius,double speed,SimpleParticleType particle){var s=(ServerLevel)level();int points=Math.max(16,Math.min(32,(int)(radius*5)));for(int i=0;i<points;i++){double a=i*2*Math.PI/points;s.sendParticles(particle,getX()+Math.sin(a)*radius,getY()+.15,getZ()+Math.cos(a)*radius,1,0,.05,0,speed);}}
     private void shoot(EncounterMove action,LivingEntity target){
         if(kind==EncounterKind.ELIZABETH_GREENE||!hasLineOfSight(target))return;int count=action==EncounterMove.ORBS?5:1;
         Vec3 muzzle=position().add(0,Math.min(kind.height*.65,4),0);
@@ -1637,6 +1637,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             return envelope;
         }if(kind==EncounterKind.FLYER)return bounds.inflate(3,2,3);if(greeneParts!=null)for(var part:greeneParts)if(part!=null)bounds=bounds.minmax(part.getBoundingBox());return bounds;}
     private final class FightGoal extends Goal{
+        private int repathTicks;
         FightGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){return !disabled()&&(waitingForConvoyGate()||move()!=EncounterMove.NONE||enemy(getTarget())
                 ||kind==EncounterKind.GOLIATH&&exposed()||kind==EncounterKind.FLYER&&flyerStage()!=FlyerMotion.IDLE);}
@@ -1660,12 +1661,16 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             if(next!=EncounterMove.NONE)preferred=Math.min(preferred,actionRange(next)+kind.width*.5+target.getBbWidth()*.5-.6);
             if(kind.flying){flight.circle(target);}
             else if(kind.speed>0){
-                if(!hasLineOfSight(target)||distance>preferred+.35)getNavigation().moveTo(target,kind==EncounterKind.GOLIATH&&broken(0)?.72:1);
-                else if(preferred>=4&&distance<preferred-1){var away=position().subtract(target.position()).multiply(1,0,1).normalize().scale(3);getNavigation().moveTo(getX()+away.x,getY(),getZ()+away.z,1);}
-                else getNavigation().stop();
+                if(!hasLineOfSight(target)||distance>preferred+.35){
+                    if(repathTicks<=0||getNavigation().isDone()){getNavigation().moveTo(target,kind==EncounterKind.GOLIATH&&broken(0)?.72:1);repathTicks=distance>10?12:6;}
+                    else repathTicks--;
+                }else if(preferred>=4&&distance<preferred-1){
+                    if(repathTicks<=0||getNavigation().isDone()){var away=position().subtract(target.position()).multiply(1,0,1).normalize().scale(3);getNavigation().moveTo(getX()+away.x,getY(),getZ()+away.z,1);repathTicks=6;}
+                    else repathTicks--;
+                }else{repathTicks=0;getNavigation().stop();}
             }
         }
-        @Override public void stop(){cancelAttack();}
+        @Override public void stop(){repathTicks=0;cancelAttack();}
     }
 }
 

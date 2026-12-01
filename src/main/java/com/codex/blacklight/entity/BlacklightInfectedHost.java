@@ -714,7 +714,7 @@ public final class BlacklightInfectedHost extends Monster {
         if(colossal)applyBossAttributes(profile);else if(encounterBoss())applyCompactEncounterAttributes(profile);
         setHealth(Math.max(1,getMaxHealth()*source.getHealth()/source.getMaxHealth()));
         appliedInfectionRules=com.codex.blacklight.infection.InfectionStatScaling.rules();
-        setPersistenceRequired();setupNavigation();
+        if(encounterBoss()||hasCustomName()||source.isPersistenceRequired())setPersistenceRequired();setupNavigation();
         if(!level().isClientSide)updateBossBar(true);
     }
     private void applyBossAttributes(InfectedBossProfile profile) {
@@ -1363,6 +1363,6 @@ public final class BlacklightInfectedHost extends Monster {
         defense=TissueDefense.read(tag.getCompound("BlacklightTissueDefense"));publishDefense();
         vascular=com.codex.blacklight.infection.TissueVascular.read(tag.getCompound("BlacklightTissueVascular"));setVascularVisual(new CompoundTag());
         appliedInfectionRules=null;refreshInfectionStats();
-        updateTissueCombat();refreshDimensions();setPersistenceRequired();
+        updateTissueCombat();refreshDimensions();if(encounterBoss()||hasCustomName())setPersistenceRequired();
     }
 }

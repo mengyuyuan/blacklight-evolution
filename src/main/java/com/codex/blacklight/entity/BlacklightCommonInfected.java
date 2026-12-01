@@ -123,20 +123,24 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
     @Override protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource damage){return net.minecraft.sounds.SoundEvents.PLAYER_HURT;}
     @Override protected net.minecraft.sounds.SoundEvent getDeathSound(){return com.codex.blacklight.registry.ModInfectedSounds.event(com.codex.blacklight.infection.InfectedSoundCue.COMMON_DEATH);}
     private final class CivilianAttackGoal extends Goal{
-        private int cooldown,sequence,leapCooldown;private LivingEntity committed;private float committedYaw;
+        private int cooldown,sequence,leapCooldown,repathTicks;private LivingEntity committed;private float committedYaw;
         private boolean launched,leapHit,leapTracking;private float previousLeapYaw;private net.minecraft.world.phys.Vec3 previousLeap;
         CivilianAttackGoal(){setFlags(java.util.EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public boolean canUse(){return validTarget(attackStarted()>=0?committed:getTarget())&&combatAvailable();}
         @Override public boolean canContinueToUse(){return canUse();}
-        @Override public void stop(){endAttack(true);getNavigation().stop();committed=null;launched=leapTracking=false;previousLeap=null;}
+        @Override public void stop(){endAttack(true);getNavigation().stop();committed=null;launched=leapTracking=false;previousLeap=null;repathTicks=0;}
+        private void chase(LivingEntity target){
+            if(repathTicks>0&&!getNavigation().isDone()){repathTicks--;return;}
+            getNavigation().moveTo(target,1.25);repathTicks=distanceToSqr(target)>100?12:6;
+        }
         @Override public void tick(){
             long start=attackStarted(),elapsed=start<0?-1:level().getGameTime()-start;
             var target=start>=0?committed:getTarget();if(target==null)return;
             if(cooldown>0)cooldown--;
             if(leapCooldown>0)leapCooldown--;
             setAggressive(true);getLookControl().setLookAt(target,25,25);
-            if(start<0&&leapExitWeight()>0){getNavigation().moveTo(target,1.25);return;}
+            if(start<0&&leapExitWeight()>0){chase(target);return;}
             if(start>=0){
                 getNavigation().stop();setYRot(committedYaw);yBodyRot=committedYaw;yHeadRot=committedYaw;
                 if(!validTarget(target)||hurtTime>0||restrained()){cancelAttack();cooldown=10;committed=null;return;}
@@ -168,8 +172,8 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
                     getNavigation().stop();leapExit.clear();committed=target;committedYaw=yaw;launched=leapHit=leapTracking=false;previousLeap=null;
                     entityData.set(LEAP_PUNCH,-1L);entityData.set(LEAP_LANDED,-1L);
                     attackGeneration++;entityData.set(ATTACK_HAND,com.codex.blacklight.infection.CommonInfectedLeap.HAND);entityData.set(ATTACK_STARTED,level().getGameTime());
-                }else getNavigation().moveTo(target,1.25);
-            }else getNavigation().moveTo(target,1.25);
+                }else chase(target);
+            }else chase(target);
         }
         private net.minecraft.world.phys.Vec3 targetVelocity(LivingEntity target){
             var velocity=target.getDeltaMovement();

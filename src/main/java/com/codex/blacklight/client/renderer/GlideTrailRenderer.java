@@ -44,15 +44,18 @@ public final class GlideTrailRenderer {
             samples.add(new Sample(now,point,new Vec3(-dir.z,0,dir.x)));
             while(samples.size()>32)samples.removeFirst();
         }
+        if(TRAILS.isEmpty())return;
         var stack=e.getPoseStack();var camera=e.getCamera().getPosition();
         stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);
-        var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);
+        var buffers=mc.renderBuffers().bufferSource();VertexConsumer out=null;
         for(var samples:TRAILS.values()) {
             while(!samples.isEmpty()&&now-samples.getFirst().time>6)samples.removeFirst();
             Sample previous=null;
             for(var current:samples) {
-                if(previous!=null) for(int sign:new int[]{-1,1}) {
+                if(previous!=null){
+                    if(out==null)out=buffers.getBuffer(type);
+                    for(int sign:new int[]{-1,1}) {
                     for(int strand=0;strand<2;strand++) {
                         Vec3 a=point(previous,now,sign,strand),b=point(current,now,sign,strand);
                         double fadeA=net.minecraft.util.Mth.clamp(1-(now-previous.time)/6,0,1);
@@ -62,11 +65,11 @@ public final class GlideTrailRenderer {
                         quad(out,stack,a,b,new Vec3(0,.026*fadeA,0),new Vec3(0,.026*fadeB,0),
                                 (int)(165*fadeA)<<24|0xa32a2b,(int)(165*fadeB)<<24|0xa32a2b);
                     }
-                }
+                }}
                 previous=current;
             }
         }
-        stack.popPose();buffers.endBatch(type);
+        stack.popPose();if(out!=null)buffers.endBatch(type);
     }
     private static Vec3 point(Sample s,double now,int sign,int strand) {
         double age=now-s.time;

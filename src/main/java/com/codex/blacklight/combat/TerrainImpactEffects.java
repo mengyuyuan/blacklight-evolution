@@ -68,7 +68,9 @@ public final class TerrainImpactEffects {
         }
         PacketDistributor.sendToPlayersNear(level,null,center.x,center.y,center.z,80,
                 new CombatImpactPayload(center.x,center.y,center.z,radius,true));
-        for(var sample:surfaces(actor,center,radius)) {
+        var samples=surfaces(actor,center,radius);
+        for(int i=0;i<samples.size();i+=3) {
+            var sample=samples.get(i);
             emitSurface(level, sample, level.getBlockState(sample.hit().getBlockPos()), heavy);
         }
         disturbItems(actor,center,radius,heavy?.35:.18);

@@ -163,7 +163,7 @@ public final class TargetLockHud {
                     .sorted(java.util.Comparator.comparingDouble(mc.player::distanceToSqr)).limit(8).toList();
         }
         for(var mob:candidates){
-            if(!ready(mc,mob)||(radius>=0 ? !canRecall(mc,mob) : !mc.player.hasLineOfSight(mob)||mc.player.distanceToSqr(mob)>16*16))continue;
+            if(!ready(mc,mob)||(radius>=0 ? !canRecall(mc,mob) : mc.player.distanceToSqr(mob)>16*16))continue;
             var p=mob.getPosition(captured.partial).add(0,mob.getBbHeight()+.35,0);var eye=captured.camera;
             var screen=WorldHudProjection.project(captured.view,captured.projection,eye.x,eye.y,eye.z,p.x,p.y,p.z,g.guiWidth(),g.guiHeight());
             if(!screen.onScreen())continue;readyCount++;int x=Math.round(screen.x()),y=Math.round(screen.y());

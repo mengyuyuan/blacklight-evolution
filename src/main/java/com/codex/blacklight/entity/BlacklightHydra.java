@@ -145,7 +145,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     public int wallImpacts(){return wallImpacts;}
     public Vec3 obstaclePoint(){return obstaclePoint;}
     private final java.util.Set<UUID> attackVictims=new java.util.HashSet<>();
-    public BlacklightHydra(EntityType<? extends BlacklightHydra> t,Level l){super(t,l);setPersistenceRequired();xpReward=30;if(!l.isClientSide)setBodySize(1.6F+random.nextFloat()*.8F);parts=new HydraPart[HydraContact.regionBones().size()];for(int i=0;i<parts.length;i++)parts[i]=new HydraPart(this,i);setId(ENTITY_COUNTER.getAndAdd(parts.length+1)+1);updateParts();}
+    public BlacklightHydra(EntityType<? extends BlacklightHydra> t,Level l){super(t,l);xpReward=30;if(!l.isClientSide)setBodySize(1.6F+random.nextFloat()*.8F);parts=new HydraPart[HydraContact.regionBones().size()];for(int i=0;i<parts.length;i++)parts[i]=new HydraPart(this,i);setId(ENTITY_COUNTER.getAndAdd(parts.length+1)+1);updateParts();}
     @Override public boolean isMultipartEntity(){return parts!=null;}
     @Override public HydraPart[] getParts(){return parts;}
     @Override public void setId(int id){super.setId(id);if(parts!=null)for(int i=0;i<parts.length;i++)parts[i].setId(id+i+1);}
@@ -207,7 +207,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     public HydraLink link(){return link;}
     public void connect(UUID player,HydraLink endpoint){
         owner=player;link=endpoint;arrivalOnly=false;entityData.set(PLANTED,true);
-        age=HydraGrowth.MATURE_TICKS;feeds=HydraGrowth.REQUIRED_FEEDS;entityData.set(GROWTH,1F);
+        age=HydraGrowth.MATURE_TICKS;feeds=HydraGrowth.REQUIRED_FEEDS;entityData.set(GROWTH,1F);setPersistenceRequired();
     }
     public boolean availableForArrival(ServerPlayer p){
         return com.codex.blacklight.registry.ModAttachments.available(p)&&isAlive()&&planted()&&growth()>=1&&p.getUUID().equals(owner)&&heldId()<0&&(action()==0||action()==11);
@@ -216,7 +216,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         if(link==null)return destination.prepare(source);
         return destination.prepare(source.getServer().getLevel(link.dimension()),link.position());
     }
-    public void plant(UUID player){owner=player;entityData.set(PLANTED,true);entityData.set(GROWTH,0F);}
+    public void plant(UUID player){owner=player;entityData.set(PLANTED,true);entityData.set(GROWTH,0F);setPersistenceRequired();}
     @Override public boolean canBeLeashed(Player player){return false;}
     private void action(int value){if(value==0||value==11){if(scenePlayerId()>=0)destination.release();entityData.set(SCENE_PLAYER,-1);}entityData.set(PREVIOUS,action());entityData.set(PREVIOUS_TIME,!combatAction()?actionTime():(int)combatPoseAge(0));entityData.set(ACTION,value);entityData.set(TIME,0);if(HydraCombatAction.get(value)!=null||HydraThrow.action(value)){entityData.set(COMBAT_STARTED,level().getGameTime());entityData.set(COMBAT_RECOIL,-1F);}}
     private float[][] combatPoseAt(float age){return HydraMotion.INSTANCE.pose(action(),age,entityData.get(PREVIOUS),entityData.get(PREVIOUS_TIME));}
@@ -286,7 +286,14 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         // Arrival starts already buried; don't blend from standing idle across the dimension boundary.
         entityData.set(PREVIOUS,-1);if(!hold(player)){discard();return false;}player.fallDistance=0;return true;
     }
-    @Override public void tick(){try{tickHydra();}finally{updateParts();}}
+    @Override public void tick(){
+        try{tickHydra();}
+        finally{
+            if(level().isClientSide||planted()||action()!=0||hurtTime>0||tickCount%10==0||getDeltaMovement().horizontalDistanceSqr()>=1.0E-5D){
+                updateParts();
+            }
+        }
+    }
     private void tickHydra(){
         super.tick();if(moltCaptive())return;setDeltaMovement(0,getDeltaMovement().y,0);
         if(level().isClientSide||!isAlive())return;
@@ -737,7 +744,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     @Override public boolean hurt(DamageSource source,float amount){boolean accepted=super.hurt(source,amount);if(accepted&&!level().isClientSide&&isAlive()&&transporting())abortTravel();return accepted;}
     @Override public void remove(RemovalReason reason){if(combatCargo!=null&&!combatCargo.released())combatCargo.discard();destination.release();if(!level().isClientSide)if(heldPlayer()!=null)restorePassenger(heldPlayer());releaseHeld();super.remove(reason);}
     @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);if(moltCaptive())tag.putBoolean("GreeneMoltCaptive",true);tag.putFloat("BodySize",bodySize());tag.putBoolean("ArrivalOnly",arrivalOnly);tag.putBoolean("Planted",planted());if(owner!=null)tag.putUUID("Planter",owner);tag.putInt("GrowthAge",age);tag.putInt("Feeds",feeds);tag.putInt("SpreadCursor",spreadCursor);if(link!=null)tag.put("HydraLink",link.save());saveGreene(tag);saveNativeDeath(tag);}
-    @Override public void readAdditionalSaveData(CompoundTag tag){deathEpoch++;super.readAdditionalSaveData(tag);setMoltCaptive(tag.getBoolean("GreeneMoltCaptive"));if(tag.contains("BodySize"))setBodySize(tag.getFloat("BodySize"));link=HydraLink.load(tag.getCompound("HydraLink"));expiredArrival=tag.getBoolean("ArrivalOnly")&&link==null;waitForDeparture=true;entityData.set(PLANTED,tag.getBoolean("Planted"));owner=tag.hasUUID("Planter")?tag.getUUID("Planter"):null;age=HydraGrowth.age(tag.getInt("GrowthAge"));feeds=HydraGrowth.feeds(tag.getInt("Feeds"));spreadCursor=net.minecraft.util.Mth.clamp(tag.getInt("SpreadCursor"),0,169);entityData.set(GROWTH,planted()?HydraGrowth.progress(age,feeds):1F);finishAction();cooldown=100;loadGreene(tag);loadNativeDeath(tag);}
+    @Override public void readAdditionalSaveData(CompoundTag tag){deathEpoch++;super.readAdditionalSaveData(tag);setMoltCaptive(tag.getBoolean("GreeneMoltCaptive"));if(tag.contains("BodySize"))setBodySize(tag.getFloat("BodySize"));link=HydraLink.load(tag.getCompound("HydraLink"));expiredArrival=tag.getBoolean("ArrivalOnly")&&link==null;waitForDeparture=true;entityData.set(PLANTED,tag.getBoolean("Planted"));owner=tag.hasUUID("Planter")?tag.getUUID("Planter"):null;age=HydraGrowth.age(tag.getInt("GrowthAge"));feeds=HydraGrowth.feeds(tag.getInt("Feeds"));spreadCursor=net.minecraft.util.Mth.clamp(tag.getInt("SpreadCursor"),0,169);entityData.set(GROWTH,planted()?HydraGrowth.progress(age,feeds):1F);finishAction();cooldown=100;loadGreene(tag);loadNativeDeath(tag);if(planted()||greeneOwner!=null||link!=null)setPersistenceRequired();}
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar c){
         c.add(new AnimationController<>(this,"body",5,s->{
             String clip=HydraMotion.clip(action());
