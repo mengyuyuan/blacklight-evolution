@@ -21,7 +21,7 @@ import net.minecraftforge.client.event.RenderLevelStageEvent;
 public final class ConsumeAbsorptionFx {
     private ConsumeAbsorptionFx() {}
     public static Vec3 destination(LivingEntity victim,float partial,Vec3 placement) {
-        var data=com.codex.blacklight.registry.ModAttachments.getData(victim, ModAttachments.CONSUME_VISUAL);
+        var data=ModAttachments.peekData(victim,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
         var owner=victim.level().getEntity(data.consumerId());if(owner==null)return Vec3.ZERO;
         if(data.stage()==ConsumeVisual.MOBILE_CONSUME && owner instanceof LivingEntity actor){
             if(ChestConsumeTendrils.matches(data))
@@ -54,7 +54,7 @@ public final class ConsumeAbsorptionFx {
         com.mojang.blaze3d.vertex.VertexConsumer out=null;
         for(var entity:mc.level.entitiesForRendering()){
             if(entity instanceof LivingEntity small&&!small.isRemoved()&&small.distanceToSqr(camera)<=96*96){
-                var v=ModAttachments.getData(small,ModAttachments.CONSUME_VISUAL);
+                var v=ModAttachments.peekData(small,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
                 var bridges=ChestConsumeTendrils.bridges(v);
                 if(bridges!=null&&!bridges.tracks().isEmpty()&&ConsumeSystem.smallDirectReceiver(small)&&mc.level.getEntity(v.consumerId()) instanceof LivingEntity owner){
                     if(segmentType==null)segmentType=RenderType.entityCutoutNoCull(ConsumeTendrilSegmentMesh.TEXTURE);
@@ -64,7 +64,7 @@ public final class ConsumeAbsorptionFx {
                 }
             }
             if(!(entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon mob)||mob.distanceToSqr(camera)>96*96)continue;
-            var visual=com.codex.blacklight.registry.ModAttachments.getData(mob, ModAttachments.CONSUME_VISUAL);if(!visual.consuming()||mc.level.getEntity(visual.consumerId())==null)continue;
+            var visual=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);if(!visual.consuming()||mc.level.getEntity(visual.consumerId())==null)continue;
             var phase=ConsumeFracture.phase(mob,partial);if(phase.opening()<=0)continue;
             var placement=ClientCarryPlacement.consumeOffset(mob,partial);
             Vec3 position=mob.getPosition(partial).add(placement).subtract(camera);
@@ -91,7 +91,7 @@ public final class ConsumeAbsorptionFx {
         var level=Minecraft.getInstance().level;
         boolean sourced=false;
         if(level!=null&&level.getEntity(seed) instanceof LivingEntity small){
-            var visual=ModAttachments.getData(small,ModAttachments.CONSUME_VISUAL);
+            var visual=ModAttachments.peekData(small,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
             sourced=visual.form()==phase.form().ordinal()&&ChestConsumeTendrils.bridges(visual)!=null&&ConsumeSystem.smallDirectReceiver(small);
         }
         if(!sourced)ConsumeTendrils.draw(stack,out,light,roots,to,phase,seed,grounded);

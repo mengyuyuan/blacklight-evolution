@@ -118,7 +118,7 @@ public final class CriticalMassSystem {
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void death(LivingDeathEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer p) || p.isSpectator()
+        if (event.isCanceled() || !(event.getEntity() instanceof ServerPlayer p) || p.isSpectator()
                 || event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) return;
         var state = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
         var mass = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CRITICAL_MASS);

@@ -58,7 +58,7 @@ public final class BiomassHusk extends PathfinderMob {
         if(erupted()){setNoGravity(true);setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);}
         if(level().isClientSide||erupted()||owner()==null)return;
         var p=level().getServer().getPlayerList().getPlayer(owner());
-        if(p==null)return; // Unloaded/offline owners do not delete a shell.
+        if(p==null||p.level()!=level())return; // Unloaded/offline/cross-dimension owners do not delete a shell.
         var state=BiomassSystem.state(p);
         if(!state.active()||!state.shell().equals(getUUID().toString())||state.consumed())burst(p);
     }

@@ -74,7 +74,7 @@ public final class GoddessEmplacement extends Mob implements AnimatedHurtBody {
             if(hit.getType()!=HitResult.Type.BLOCK || !l.hasChunkAt(hit.getBlockPos()))continue;
             if(wall && (hit.getDirection().getAxis().isVertical() || hit.getLocation().distanceToSqr(at)<16))continue;
             if(!wall && (hit.getDirection()!=Direction.UP || Math.abs(at.y-hit.getLocation().y)>1.25))continue;
-            if(!l.getFluidState(hit.getBlockPos().relative(hit.getDirection())).isEmpty())continue;
+            if(!l.hasChunkAt(hit.getBlockPos().relative(hit.getDirection())) || !l.getFluidState(hit.getBlockPos().relative(hit.getDirection())).isEmpty())continue;
             return hit;
         }
         return null;

@@ -289,7 +289,8 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     @Override public void tick(){
         try{tickHydra();}
         finally{
-            if(level().isClientSide||planted()||action()!=0||hurtTime>0||tickCount%10==0||getDeltaMovement().horizontalDistanceSqr()>=1.0E-5D){
+            if(level().isClientSide||!isAlive()||planted()||action()!=0||hurtTime>0||tickCount%10==0
+                    ||getDeltaMovement().lengthSqr()>=1.0E-5D||getX()!=xo||getY()!=yo||getZ()!=zo){
                 updateParts();
             }
         }

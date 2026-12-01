@@ -28,6 +28,7 @@ public final class BiomassSystem {
 
     private record RejectedPrey(java.util.UUID target,long until){}
     private static final java.util.Map<ServerPlayer,RejectedPrey> REJECTED=new java.util.WeakHashMap<>();
+    private static final java.util.Map<ServerPlayer,Long> TOGGLE_AT=new java.util.WeakHashMap<>();
     private static final java.util.Set<ServerPlayer> STARTING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     public static BiomassState state(Entity p){return ModAttachments.peekData(p,ModAttachments.BIOMASS_FORM,BiomassState.EMPTY);}
     public static boolean active(Entity p){return state(p).active();}
@@ -70,6 +71,9 @@ public final class BiomassSystem {
         if(fatal){var carrier=com.codex.blacklight.city.HydraTransport.carrier(p);if(carrier!=null)carrier.abortTransport(p);}
         String oldPower=power.getActivePower().id(),shell="";
         if(!fatal){
+            long now=p.level().getGameTime();
+            Long last=TOGGLE_AT.get(p);
+            if(last!=null&&now>=last&&now-last<4)return false;
             var husk=new BiomassHusk(ModEntities.BIOMASS_HUSK.get(),p.level());
             husk.initialize(p);if(!p.serverLevel().addFreshEntity(husk))return false;
             // Join listeners can remove the shell or change the owner's mode,
@@ -90,6 +94,7 @@ public final class BiomassSystem {
         p.stopRiding();p.stopUsingItem();p.getAbilities().flying=false;p.onUpdateAbilities();p.setSprinting(false);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
         if(fatal){p.setHealth(Math.max(1,p.getMaxHealth()*.05F));p.clearFire();p.invulnerableTime=40;}
         p.getPersistentData().remove("blacklightSlimeTrail");
+        if(!fatal)TOGGLE_AT.put(p,p.level().getGameTime());
         publish(p,new BiomassState(fatal?BiomassState.SHATTERING:BiomassState.CRAWLING,p.level().getGameTime(),fatal,shell,oldPower,-1));
         return true;
     }
@@ -101,6 +106,9 @@ public final class BiomassSystem {
             FieldNotes.record(p, Component.translatable(s.fatal()?"message.blacklight.biomass_need_prey":"message.blacklight.biomass_reforming"));
             return false;
         }
+        long now=p.level().getGameTime();
+        Long last=TOGGLE_AT.get(p);
+        if(last!=null&&now>=last&&now-last<4)return false;
         BiomassHusk husk=null;
         try{var found=p.serverLevel().getEntity(java.util.UUID.fromString(s.shell()));if(found instanceof BiomassHusk h)husk=h;}catch(IllegalArgumentException ignored){}
         if(husk==null||!husk.isAlive()||husk.erupted()||!p.getUUID().equals(husk.owner())){
@@ -115,6 +123,7 @@ public final class BiomassSystem {
         husk.discard();p.teleportTo(at.x,at.y,at.z);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
         var power=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);power.activate(PowerForm.byId(s.previousPower()));
         publish(p,BiomassState.EMPTY);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);
+        TOGGLE_AT.put(p,now);
         FieldNotes.record(p, Component.translatable("message.blacklight.biomass_recalled"));
         return true;
     }
@@ -272,4 +281,10 @@ public final class BiomassSystem {
     }
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e){if(e.getEntity() instanceof ServerPlayer p)recoverSession(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e){if(e.getEntity() instanceof ServerPlayer p)recoverSession(p);}
+    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){
+        if(e.getEntity() instanceof ServerPlayer p){BiomassAttachment.clear(p);BiomassReformation.clear(p);REJECTED.remove(p);TOGGLE_AT.remove(p);}
+    }
+    @SubscribeEvent public static void stopping(net.minecraftforge.event.server.ServerStoppingEvent e){
+        REJECTED.clear();TOGGLE_AT.clear();STARTING.clear();BiomassAttachment.clearAll();
+    }
 }

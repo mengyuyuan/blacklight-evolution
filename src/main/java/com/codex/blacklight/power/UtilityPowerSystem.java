@@ -61,12 +61,12 @@ public final class UtilityPowerSystem {
             var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
             publish(p, new UtilityState(s.shield(), s.recoverAt(), p.level().getGameTime(), old & DEFENSE, s.hitAt()));
         }
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, mask); com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.UTILITY_POWERS); attributes(p);
+        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, mask); attributes(p);
         if(form==PowerForm.SOVEREIGN_WINGS)com.codex.blacklight.movement.WingFlightSystem.transform(p,(mask&form.bit())!=0);
         if(group==DEFENSE)ModWeaponSounds.defense(p,form,(mask & form.bit()) != 0 ? "deploy" : "retract",p.position(),1);
         else p.level().playSound(null, p.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, .5F, (mask & form.bit()) != 0 ? .8F : 1.3F);
     }
-    private static void publish(ServerPlayer p, UtilityState s) { com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_STATE, s); com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.UTILITY_STATE); }
+    private static void publish(ServerPlayer p, UtilityState s) { com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_STATE, s); }
     private static void modifier(ServerPlayer p, Attribute type, String name, double value, AttributeModifier.Operation operation, boolean enabled) {
         var attribute = p.getAttribute(type); if (attribute == null) return;
         var id = CombatScale.modifierId(new ResourceLocation("blacklight", name));
@@ -87,7 +87,7 @@ public final class UtilityPowerSystem {
         if (!(e.player instanceof ServerPlayer p)) return;
         var state = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
         if (!p.isAlive() || !state.isInfected() || !state.isPrototypeMode()) {
-            if (com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_POWERS) != 0) { com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, 0); com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.UTILITY_POWERS); }
+            if (com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_POWERS) != 0) com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, 0);
             attributes(p);
             return;
         }

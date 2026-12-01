@@ -22,10 +22,15 @@ public final class BulletImpactMist extends RenderType {
                     .setShaderState(new ShaderStateShard(()->shader)).setTransparencyState(TRANSLUCENT_TRANSPARENCY)
                     .setCullState(NO_CULL).setWriteMaskState(COLOR_WRITE).createCompositeState(false));
     private BulletImpactMist(){super("blacklight_mist_factory",DefaultVertexFormat.POSITION_TEX_COLOR,VertexFormat.Mode.QUADS,8192,false,true,()->{},()->{});}
-    @SubscribeEvent public static void register(RegisterShadersEvent event)throws IOException {
+    @SubscribeEvent public static void register(RegisterShadersEvent event) {
         shader=null;
-        event.registerShader(new ShaderInstance(event.getResourceProvider(),new ResourceLocation("blacklight","impact_mist"),
-                DefaultVertexFormat.POSITION_TEX_COLOR),loaded->shader=loaded);
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),new ResourceLocation("blacklight","impact_mist"),
+                    DefaultVertexFormat.POSITION_TEX_COLOR),loaded->shader=loaded);
+        } catch (IOException | RuntimeException e) {
+            shader=null;
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.warn("Impact mist shader unavailable, using fallback particles", e);
+        }
     }
     public static boolean ready(){return shader!=null;}
     private static ResourceLocation puff;

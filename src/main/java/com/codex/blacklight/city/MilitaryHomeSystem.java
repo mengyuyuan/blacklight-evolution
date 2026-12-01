@@ -35,7 +35,7 @@ public final class MilitaryHomeSystem {
     private MilitaryHomeSystem(){}
     static void joined(MilitarySoldier soldier){
         if(!(soldier.level() instanceof ServerLevel level))return;
-        if(!MilitaryCampaignSystem.ambient(soldier))soldier.setPersistenceRequired(); // Existing garrisons retain their persistent identity.
+        if(!MilitaryCampaignSystem.ambient(soldier)&&!soldier.getPersistentData().getBoolean("BlacklightAmbientSoldier"))soldier.setPersistenceRequired(); // Existing garrisons retain their persistent identity.
         state(level).entries.putIfAbsent(soldier.getUUID(),new Entry(level.getGameTime(),soldier.blockPosition()));
         if(GOALS.put(soldier,Boolean.TRUE)==null)soldier.goalSelector.addGoal(5,new HomePatrolGoal(soldier));
     }
@@ -54,7 +54,7 @@ public final class MilitaryHomeSystem {
         for(var soldier:soldiers){
             var entry=state.entries.get(soldier.getUUID());
             if(now-entry.joined<20||BlacklightInfectionSystem.isInfected(soldier))continue;
-            if(!entry.ready){entry.ready=true;if(!MilitaryCampaignSystem.ambient(soldier))soldier.setPersistenceRequired();migrateOrigin(level,soldier);}
+            if(!entry.ready){entry.ready=true;if(!MilitaryCampaignSystem.ambient(soldier)&&!soldier.getPersistentData().getBoolean("BlacklightAmbientSoldier"))soldier.setPersistenceRequired();migrateOrigin(level,soldier);}
             update(level,soldier,entry,state,now);
         }
     }

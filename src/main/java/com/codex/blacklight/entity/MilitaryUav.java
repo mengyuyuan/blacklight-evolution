@@ -50,7 +50,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
 
     private boolean deathBurst;
     @Override public void die(net.minecraft.world.damagesource.DamageSource source){
-        super.die(source);if(!deathBurst&&level() instanceof ServerLevel server){deathBurst=true;resetScan();
+        super.die(source);if(dead&&!deathBurst&&level() instanceof ServerLevel server){deathBurst=true;resetScan();
             playSound(com.codex.blacklight.military.vehicle.VehicleSounds.event("uav_break"),1,1);
             com.codex.blacklight.military.vehicle.VehicleDestructionEffects.emit(this,com.codex.blacklight.military.vehicle.VehicleDestruction.Chassis.UAV,true,0,0,false);
             // The source replaces the live machine with uav001Husk. Its cosmetic receipt owns the wreck.

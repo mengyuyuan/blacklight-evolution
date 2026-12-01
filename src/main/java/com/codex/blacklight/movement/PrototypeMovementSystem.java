@@ -572,7 +572,6 @@ public final class PrototypeMovementSystem {
     private static void clearGlideTrail(ServerPlayer player) {
         if (com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.GLIDE_UNTIL) != 0L) {
             com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.GLIDE_UNTIL, 0L);
-            com.codex.blacklight.registry.ModAttachments.syncData(player,ModAttachments.GLIDE_UNTIL);
         }
     }
 
@@ -616,7 +615,6 @@ public final class PrototypeMovementSystem {
         if (entering) PrototypeMovementEffects.onGlideStarted(player, horizontal.normalize());
         if (entering || player.tickCount % 3 == 0) {
             com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.GLIDE_UNTIL, player.level().getGameTime() + 5);
-            com.codex.blacklight.registry.ModAttachments.syncData(player,ModAttachments.GLIDE_UNTIL);
         }
         PrototypeMovementEffects.tickGlide(player, horizontal.normalize());
     }
@@ -714,7 +712,7 @@ public final class PrototypeMovementSystem {
     }
 
     /** Per-player targets already clawed during the current air pounce. */
-    private static final Map<ServerPlayer, Set<LivingEntity>> AIR_POUNCE_HITS = new WeakHashMap<>();
+    private static final Map<ServerPlayer, Set<UUID>> AIR_POUNCE_HITS = new WeakHashMap<>();
 
     /** Super-sprint body-check: minimum speed and per-target hit cooldown. */
     private static final double BODY_CHECK_MIN_SPEED = 0.45D;
@@ -760,14 +758,14 @@ public final class PrototypeMovementSystem {
     private static void sweepAirPounceHits(ServerPlayer player) {
         BlacklightState state = com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE);
         if (state.getActivePower() != PowerForm.CLAWS) return;
-        Set<LivingEntity> hit = AIR_POUNCE_HITS.computeIfAbsent(player,
+        Set<UUID> hit = AIR_POUNCE_HITS.computeIfAbsent(player,
                 ignored -> new HashSet<>());
         AABB sweep = player.getBoundingBox().inflate(0.95D, 0.55D, 0.95D);
         for (LivingEntity target : player.serverLevel().getEntitiesOfClass(
                 LivingEntity.class, sweep,
                 target -> com.codex.blacklight.combat.CombatTargeting.damageable(player,target)
-                        && com.codex.blacklight.combat.CombatTargeting.visible(player,target) && !hit.contains(target))) {
-            hit.add(target);
+                        && com.codex.blacklight.combat.CombatTargeting.visible(player,target) && !hit.contains(target.getUUID()))) {
+            hit.add(target.getUUID());
             float damage = ClawDamageRules.applyDamageUpgrade(12.0F,
                     state.hasClawUpgrade(ClawUpgrade.DAMAGE));
             if (target.hurt(player.damageSources().playerAttack(player), damage)) {
@@ -796,7 +794,7 @@ public final class PrototypeMovementSystem {
     }
 
     private static void syncCharge(ServerPlayer player,int charge){
-        if(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.JUMP_CHARGE)!=charge){com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.JUMP_CHARGE,charge);com.codex.blacklight.registry.ModAttachments.syncData(player,ModAttachments.JUMP_CHARGE);}
+        if(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.JUMP_CHARGE)!=charge)com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.JUMP_CHARGE,charge);
     }
 
     private static void finishDashPose(ServerPlayer player){
@@ -857,5 +855,13 @@ public final class PrototypeMovementSystem {
         if((animation==PlayerAction.JUMP_RISE||animation==PlayerAction.JUMP_FALL)
                 &&com.codex.blacklight.combat.BackspineCombat.busy(player))return;
         PlayerActions.get().play(player, animation, 0.08F);
+    }
+
+    @SubscribeEvent public static void logout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event){
+        if(event.getEntity() instanceof ServerPlayer p){AIR_POUNCE_HITS.remove(p);BODY_CHECK_HITS.remove(p);}
+    }
+
+    @SubscribeEvent public static void stopping(net.minecraftforge.event.server.ServerStoppingEvent event){
+        AIR_POUNCE_HITS.clear();BODY_CHECK_HITS.clear();
     }
 }

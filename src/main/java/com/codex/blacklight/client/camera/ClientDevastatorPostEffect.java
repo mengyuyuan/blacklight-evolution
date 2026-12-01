@@ -71,8 +71,8 @@ public final class ClientDevastatorPostEffect {
         }
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
         // Snapshot the frame matrices; with a shader pack the pass runs later in the frame.
-        var view=new org.joml.Matrix4f(event.getPoseStack().last().pose());
-        var projection=new org.joml.Matrix4f(event.getProjectionMatrix());
+        var view=new org.joml.Matrix4f(entityView);
+        var projection=new org.joml.Matrix4f(entityProjection);
         com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(entityView,entityProjection,event.getCamera().getPosition(),event.getPartialTick());
         SpiderPainEffect.finishFrame(entityView,entityProjection,event.getCamera().getPosition(),event.getPartialTick());
         com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(event,view,projection));
@@ -91,12 +91,13 @@ public final class ClientDevastatorPostEffect {
                 flight==null?0:flight.optics().strength()*mc.options.screenEffectScale().get());
         if(!lens.active()){close();return;}
         if(failed)return;
+        var main=mc.getMainRenderTarget();
+        if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
         boolean copied=false;
         boolean wasBlend=GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         try {
             mc.renderBuffers().bufferSource().endBatch();
-            var main=mc.getMainRenderTarget();
             if(effect==null){
                 effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,
                         new ResourceLocation("blacklight","shaders/post/devastator_lens.json"));
@@ -137,6 +138,7 @@ public final class ClientDevastatorPostEffect {
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlightAxis",lastFlightAxis);
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"Rush",flight==null?0:(float)DevastatorEffectTimeline.flightRush(flight.speed()));
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlightTime",flight==null?0:(float)(flight.seconds()%4096));
+            RenderSystem.resetTextureMatrix();
             effect.process(partial);passes++;
         }catch(Exception exception){
             failed=true;BlacklightNeoMod.LOGGER.error("Devastator scene lens unavailable; reload resources to retry",exception);

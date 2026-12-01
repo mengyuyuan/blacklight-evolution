@@ -224,7 +224,7 @@ public final class VehicleLogisticsService {
             goal(soldier);ACTIVE.computeIfAbsent(level,ignored->new LinkedHashMap<>()).putIfAbsent(job(soldier).getString("Garage"),soldier.getUUID());
         }
     }
-    @SubscribeEvent public static void died(LivingDeathEvent event){if(event.getEntity() instanceof MilitarySoldier s&&!s.level().isClientSide&&s.getPersistentData().contains(JOB_TAG))cancel(s);}
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST) public static void died(LivingDeathEvent event){if(event.isCanceled())return;if(event.getEntity() instanceof MilitarySoldier s&&!s.level().isClientSide&&s.getPersistentData().contains(JOB_TAG))cancel(s);}
     @SubscribeEvent public static void left(EntityLeaveLevelEvent event){if(event.getEntity() instanceof MilitarySoldier s&&!s.level().isClientSide&&s.getPersistentData().contains(JOB_TAG))cancel(s);}
     @SubscribeEvent public static void stopping(ServerStoppingEvent event){
         for(var level:event.getServer().getAllLevels())for(UUID id:reserved(level))if(level.getEntity(id) instanceof MilitarySoldier s)cancel(s);

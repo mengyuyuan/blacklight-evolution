@@ -111,7 +111,6 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
                 if (state.heldTime() != hold) {
                     com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_ACTION, new NativeActionState(state.clipId(), state.started(),
                             state.clipOffset(), state.transition(), state.duration(), state.yaw(), false, hold, state.revision()));
-                    com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_ACTION);
                 }
                 return;
             }
@@ -123,11 +122,8 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
                 && !com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.CONSUMING)) clear(player);
     }
 
-    @SubscribeEvent public static void tracking(PlayerEvent.StartTracking event) {
-        if (event.getTarget() instanceof ServerPlayer target) com.codex.blacklight.registry.ModAttachments.syncData(target, ModAttachments.PLAYER_ACTION);
-    }
-
-    @SubscribeEvent public static void death(LivingDeathEvent event) {
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent event) {
+        if (event.isCanceled()) return;
         if (event.getEntity() instanceof ServerPlayer player) { clear(player); com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1); }
     }
 

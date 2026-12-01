@@ -30,9 +30,14 @@ public record AttachmentSyncPayload(int entityId, UUID uuid, ResourceLocation di
                 int count = buffer.readVarInt();
                 if (count < 0 || count > MAX_FIELDS) throw new DecoderException("Invalid Blacklight attachment count");
                 Map<String, byte[]> fields = new LinkedHashMap<>();
+                int totalBytes = 0;
                 for (int i = 0; i < count; i++) {
                     String name = buffer.readUtf(64);
+                    var type = com.codex.blacklight.registry.ModAttachments.types().get(name);
+                    if (type == null || type.syncCodec() == null) throw new DecoderException("Unknown Blacklight attachment");
                     byte[] value = buffer.readByteArray(ForgePayloadRegistrar.MAX_PACKET_BYTES);
+                    totalBytes += value.length;
+                    if (totalBytes > ForgePayloadRegistrar.MAX_PACKET_BYTES) throw new DecoderException("Oversized Blacklight attachment payload");
                     if (fields.putIfAbsent(name, value) != null) throw new DecoderException("Duplicate Blacklight attachment");
                 }
                 return new AttachmentSyncPayload(id, uuid, dimension, Map.copyOf(fields));

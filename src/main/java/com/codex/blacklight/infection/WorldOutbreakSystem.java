@@ -191,6 +191,9 @@ public final class WorldOutbreakSystem {
     private static int pendingInfected(ServerLevel level){int count=0;for(boolean infected:births(level).pending.values())if(infected)count++;return count;}
     /** All scheduled producers commit or release the same slot around the real join event. */
     public static boolean addScheduled(ServerLevel level,Mob mob){
+        return addScheduled(level,mob,false);
+    }
+    private static boolean addScheduled(ServerLevel level,Mob mob,boolean roomChecked){
         if(!level.getServer().isSameThread()||mob==null||mob.level()!=level||!mob.isAlive()||mob.isRemoved()
                 ||level.getEntity(mob.getUUID())!=null||!level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING))return false;
         var box=mob.getBoundingBox();
@@ -201,7 +204,7 @@ public final class WorldOutbreakSystem {
         for(int x=minX;x<=maxX;x++)for(int z=minZ;z<=maxZ;z++)if(level.getChunkSource().getChunkNow(x,z)==null)return false;
         var window=births(level);if(window.pending.containsKey(mob))return false;
         boolean infected=nativeMob(mob);
-        if(infected){if(!populationRoom(level,mob.blockPosition()))return false;}
+        if(infected){if(!roomChecked&&!populationRoom(level,mob.blockPosition()))return false;}
         else if(CityTravel.isCity(level.dimension())){
             if(!CityConfig.SPAWNS.get()||!CityData.get(level).population)return false;
             if(cityPopulationSlots(level,false)==0)return false;
@@ -299,7 +302,7 @@ public final class WorldOutbreakSystem {
         }
         if(requireExit&&!hasWalkout(level,mob))return null;
         mob.getPersistentData().putBoolean("blacklight:outbreak_spawn",true);
-        return addScheduled(level,mob)?mob:null;
+        return addScheduled(level,mob,true)?mob:null;
     }
     /** A structural hatch cannot publish into a body-sized sealed pocket. No chunk requests. */
     public static boolean hasWalkout(ServerLevel level,Mob mob){
