@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 import java.lang.reflect.Constructor;
@@ -198,6 +199,38 @@ class AuditFixesRegressionTest {
                 }
             }
             assertTrue(foundModEvent, name + " must handle at least one IModBusEvent");
+        }
+    }
+
+    @Test
+    void coreVanillaMixinsUseChainableMixinExtrasInsteadOfRedirectOrModifyConstant() throws Exception {
+        ClassLoader cl = AuditFixesRegressionTest.class.getClassLoader();
+        for (String name : List.of(
+                "com.codex.blacklight.mixin.HeavySlowMotionServerMixin",
+                "com.codex.blacklight.mixin.WingFlightFloatingMixin",
+                "com.codex.blacklight.mixin.ServerEntityTickMixin",
+                "com.codex.blacklight.mixin.BulletdiveBlockFeedbackMixin",
+                "com.codex.blacklight.mixin.ScaledAbsorptionMixin"
+        )) {
+            String resource = name.replace('.', '/') + ".class";
+            try (var in = cl.getResourceAsStream(resource)) {
+                assertNotNull(in, "Missing mixin bytecode for " + name);
+                new ClassReader(in).accept(new ClassVisitor(Opcodes.ASM9) {
+                    @Override
+                    public MethodVisitor visitMethod(int access, String mName, String desc, String sig, String[] ex) {
+                        return new MethodVisitor(Opcodes.ASM9) {
+                            @Override
+                            public AnnotationVisitor visitAnnotation(String annotationDesc, boolean visible) {
+                                assertNotEquals("Lorg/spongepowered/asm/mixin/injection/ModifyConstant;", annotationDesc,
+                                        name + "#" + mName + " must not use non-chainable @ModifyConstant");
+                                assertNotEquals("Lorg/spongepowered/asm/mixin/injection/Redirect;", annotationDesc,
+                                        name + "#" + mName + " must not use non-chainable @Redirect");
+                                return null;
+                            }
+                        };
+                    }
+                }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            }
         }
     }
 }
