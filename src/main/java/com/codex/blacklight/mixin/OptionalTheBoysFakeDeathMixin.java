@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets="net.benniao.theboysmod.server.ragdoll.FakeDeathService",remap=false)
 public abstract class OptionalTheBoysFakeDeathMixin {
-    @Inject(method="onDeath(Lnet/neoforged/neoforge/event/entity/living/LivingDeathEvent;)V",
+    @Inject(method="onDeath(Lnet/minecraftforge/event/entity/living/LivingDeathEvent;)V",
             at=@At("HEAD"),cancellable=true,require=0,remap=false)
     private static void blacklight$keepOwnDeathTransition(LivingDeathEvent event,CallbackInfo callback) {
         // Do not cancel/uncancel the death event here: let Blacklight and other

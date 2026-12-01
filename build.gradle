@@ -465,7 +465,7 @@ dependencies {
     // the installable artifact separately embeds it through Jar-in-Jar below.
     minecraftLibrary 'org.tukaani:xz:1.10'
     implementation(jarJar('org.tukaani:xz:1.10')) {
-        jarJar.ranged(it, '[1.10,1.11)')
+        jarJar.ranged(it, '[1.10,2.0)')
         jarJar.pin(it, '1.10')
     }
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"

@@ -34,7 +34,7 @@ public final class CombatScale {
     }
     public static float originalMaximum(LivingEntity entity){return entity.getMaxHealth()/units(entity);}
     public static boolean modifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation){
-        if(attribute==null)return false;
+        if(attribute==null||!Double.isFinite(amount))return false;
         var old=attribute.getModifier(modifierId(id));
         if(old!=null&&old.getAmount()==amount&&old.getOperation()==operation)return false;
         if(old!=null)attribute.removeModifier(modifierId(id));
@@ -52,8 +52,11 @@ public final class CombatScale {
         modifier(entity.getAttribute(Attributes.ATTACK_SPEED),ATTACK_SPEED,enhanced?.15:0,AttributeModifier.Operation.MULTIPLY_TOTAL);
     }
     public static void preserveHealthFraction(LivingEntity entity,float previousMaximum,float previousHealth){
-        if(previousMaximum>0&&previousMaximum!=entity.getMaxHealth())
-            entity.setHealth(com.codex.blacklight.util.MathCompat.clamp(previousHealth/previousMaximum*entity.getMaxHealth(),0,entity.getMaxHealth()));
+        float currentMax=entity.getMaxHealth();
+        if(!Float.isFinite(previousMaximum)||!Float.isFinite(previousHealth)||!Float.isFinite(currentMax)
+                ||previousMaximum<=0F||currentMax<=0F||previousMaximum==currentMax)return;
+        float scaled=(float)(Math.max(0D,previousHealth)/previousMaximum*currentMax);
+        entity.setHealth(Float.isFinite(scaled)?com.codex.blacklight.util.MathCompat.clamp(scaled,0F,currentMax):currentMax);
     }
     /** Also migrates saved ordinary mobs that carry the old global modifiers. */
     public static void synchronizeMob(Mob mob){
@@ -79,21 +82,26 @@ public final class CombatScale {
         return java.util.UUID.nameUUIDFromBytes(id.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
     public static float damageUnits(LivingEntity entity,float amount){
-        return !entity.level().isClientSide&&amount>0
+        if(!Float.isFinite(amount))return 0F;
+        return !entity.level().isClientSide&&amount>0F
                 ?(float)Math.min(Float.MAX_VALUE,(double)amount*units(entity)):amount;
     }
     /** Forge applies this once at its actual damage-before-absorption boundary. */
     public static float finalDamage(LivingEntity entity,net.minecraft.world.damagesource.DamageSource source,float damage){
+        if(!Float.isFinite(damage)||damage<=0F)return 0F;
         damage=com.codex.blacklight.compat.CultivationCompatibility.afterCultivationDefense(entity,source,damage);
+        if(!Float.isFinite(damage)||damage<=0F)return 0F;
         float scaled = com.codex.blacklight.infection.TissueCompetition.finalDamage(entity,source,
                 com.codex.blacklight.combat.CrossModCombat.defend(entity,source,
                         InfiniteEvolutionSystem.damage(entity,source,damageUnits(entity,AssimilationSystem.damage(entity,source,damage)))));
-        return com.codex.blacklight.combat.ConsumeContactDamage.limitDamage(entity,source,scaled);
+        return Float.isFinite(scaled)?com.codex.blacklight.combat.ConsumeContactDamage.limitDamage(entity,source,scaled):0F;
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void heal(LivingHealEvent event){
         if (event.getEntity().getPersistentData().getBoolean("adaptive_passives:healing")) return;
-        if(!event.getEntity().level().isClientSide&&event.getAmount()>0)
-            event.setAmount(event.getAmount()*units(event.getEntity()));
+        if(event.getEntity().level().isClientSide)return;
+        float amount=event.getAmount();
+        if(!Float.isFinite(amount)){event.setAmount(0F);return;}
+        if(amount>0F)event.setAmount((float)Math.min(Float.MAX_VALUE,(double)amount*units(event.getEntity())));
     }
 }

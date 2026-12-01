@@ -120,6 +120,7 @@ public final class CitySystem {
         // Finalization may change the body dimensions; validate the complete body again.
         if(!level.noCollision(mob)||level.containsAnyLiquid(mob.getBoundingBox()))return false;
         mob.getPersistentData().putBoolean(POPULATION,true);
+        if(mob instanceof com.codex.blacklight.entity.MilitarySoldier)mob.getPersistentData().putBoolean("BlacklightAmbientSoldier",true);
         mob.addTag(POPULATION); // Infection replacements preserve vanilla entity tags.
         // Residents persist in their district; hostile vanilla mobs may despawn normally.
         if(type==EntityType.VILLAGER)mob.setPersistenceRequired();

@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Keep noCollision and hard-entity queries consistent with optimized movement. */
 @Pseudo
-@Mixin(targets="net.caffeinemc.mods.lithium.common.entity.LithiumEntityCollisions$1$1",remap=false)
+@Mixin(targets="me.jellysquid.mods.lithium.common.entity.LithiumEntityCollisions$1$1",remap=false)
 public abstract class OptionalLithiumCollisionIteratorMixin {
     @Unique private Entity blacklight$collisionMover;
     @Unique private AABB blacklight$collisionQuery;
@@ -44,7 +44,7 @@ public abstract class OptionalLithiumCollisionIteratorMixin {
         }
     }
     @ModifyExpressionValue(method="computeNext()Lnet/minecraft/world/phys/shapes/VoxelShape;",at=@At(value="INVOKE",
-            target="Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;",remap=false),require=0)
+            target="Lnet/minecraft/world/phys/shapes/Shapes;m_83064_(Lnet/minecraft/world/phys/AABB;)Lnet/minecraft/world/phys/shapes/VoxelShape;",remap=false),require=0)
     private VoxelShape blacklight$nativeVehicleContact(VoxelShape original,@Local(ordinal=0) Entity other){
         VoxelShape result=LithiumVehicleCollision.narrow(original,other,blacklight$collisionMover,blacklight$collisionQuery);
         blacklight$emptyVehicleContact=LithiumVehicleCollision.isNarrowedEntity(other)&&result.isEmpty();

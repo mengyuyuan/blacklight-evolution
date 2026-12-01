@@ -1246,8 +1246,8 @@ public final class AdaptiveRagdoll {
             double dt=history==null?0:scene.getGameTime()+partial-history.time;
             for(var part:parts){
                 var old=history==null?null:history.nodes.get(part.key);
-                part.velocity=old!=null&&dt>.05&&dt<3?RagdollDrive.limit(part.bind.pivot.subtract(old.pivot).scale(1/dt),1.2):RagdollDrive.limit(e.getDeltaMovement(),1.2);
-                if(old!=null&&dt>.05&&dt<3){
+                part.velocity=old!=null&&dt>.05&&dt<4.5?RagdollDrive.limit(part.bind.pivot.subtract(old.pivot).scale(1/dt),1.2):RagdollDrive.limit(e.getDeltaMovement(),1.2);
+                if(old!=null&&dt>.05&&dt<4.5){
                     var turn=new Quaternionf(part.bind.rotation).mul(new Quaternionf(old.rotation).conjugate()).normalize();
                     if(turn.w<0)turn.mul(-1);double length=Math.sqrt(turn.x*turn.x+turn.y*turn.y+turn.z*turn.z);
                     if(length>1e-6)part.spin.set(RagdollDrive.limit(new Vec3(turn.x,turn.y,turn.z).scale(2*Math.atan2(length,turn.w)/(length*dt)),.5).toVector3f());

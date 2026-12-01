@@ -175,7 +175,8 @@ public final class BlacklightSupremeHunter extends Monster {
                 if(t==move.event(0)){playSound(SoundEvents.WARDEN_SONIC_CHARGE,2F,.6F);if(actionTarget!=null)leapTarget=actionTarget.position();}
                 if(t>move.event(0)&&t<move.event(1)&&actionTarget!=null&&actionTarget.isAlive()){
                     Vec3 p=actionTarget.position();leapTarget=leapTarget.lerp(p,.08);
-                    level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(BlockPos.containing(leapTarget).below())),leapTarget.x,leapTarget.y+.1,leapTarget.z,4,.6,.05,.6,.05);
+                    BlockPos groundPos=BlockPos.containing(leapTarget).below();
+                    if(level.hasChunkAt(groundPos))level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(groundPos)),leapTarget.x,leapTarget.y+.1,leapTarget.z,4,.6,.05,.6,.05);
                 }
                 if(t==move.event(1)){
                     spike(level,leapTarget);
@@ -193,7 +194,7 @@ public final class BlacklightSupremeHunter extends Monster {
                 }
             }
             case PICKUP_THROW->{
-                if(t==move.event(0)){carried=level.getBlockState(blockPosition().below());if(carried.isAir())carried=net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+                if(t==move.event(0)){BlockPos under=blockPosition().below();carried=level.hasChunkAt(under)?level.getBlockState(under):net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();if(carried.isAir())carried=net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
                     level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,carried),getX(),getY()+.2,getZ(),30,1,.2,1,.1);playSound(SoundEvents.ROOTED_DIRT_BREAK,2F,.5F);}
                 if(t==move.event(1)&&actionTarget!=null){throwDebris(level,actionTarget);carried=null;}
             }
@@ -254,7 +255,8 @@ public final class BlacklightSupremeHunter extends Monster {
         if(age>3&&victim.onGround()){
             thrownId=-1;
             if(!thrownEscaped){SupremeHunterBalance.hit(this,victim,SupremeHunterMove.GRAB_THROW,SupremeHunterBalance.GRAB_LANDING,damageSources().mobAttack(this));
-                ((ServerLevel)level()).sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level().getBlockState(victim.blockPosition().below())),victim.getX(),victim.getY()+.1,victim.getZ(),20,.5,.1,.5,.1);}
+                BlockPos hitUnder=victim.blockPosition().below();
+                if(level().hasChunkAt(hitUnder))((ServerLevel)level()).sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level().getBlockState(hitUnder)),victim.getX(),victim.getY()+.1,victim.getZ(),20,.5,.1,.5,.1);}
         }
     }
     /** Running tramples anything it runs through (feedback #27). */
@@ -312,19 +314,22 @@ public final class BlacklightSupremeHunter extends Monster {
     }
     private void shake(ServerLevel level,Vec3 at,float size){
         level.sendParticles(ParticleTypes.EXPLOSION,at.x,at.y+.3,at.z,1,0,0,0,0);
-        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(BlockPos.containing(at).below())),at.x,at.y+.2,at.z,(int)(30*size),1.4*size,.15,1.4*size,.15);
+        BlockPos under=BlockPos.containing(at).below();
+        if(level.hasChunkAt(under))level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(under)),at.x,at.y+.2,at.z,(int)(30*size),1.4*size,.15,1.4*size,.15);
     }
     private void shockwave(ServerLevel level,Vec3 at,double radius){
         playSound(SoundEvents.GENERIC_EXPLODE,2F,.6F);
         for(int i=0;i<12;i++){double a=i*Math.PI/6;double x=at.x+Math.cos(a)*radius*.8,z=at.z+Math.sin(a)*radius*.8;
-            level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(BlockPos.containing(x,at.y,z).below())),x,at.y+.2,z,2,.3,.1,.3,.1);}
+            BlockPos ringUnder=BlockPos.containing(x,at.y,z).below();
+            if(level.hasChunkAt(ringUnder))level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,level.getBlockState(ringUnder)),x,at.y+.2,z,2,.3,.1,.3,.1);}
         level.sendParticles(com.codex.blacklight.registry.ModParticles.IMPACT_SMOKE.get(),at.x,at.y+.2,at.z,12,radius*.4,.1,radius*.4,.04);
     }
     private void spike(ServerLevel level,Vec3 at){
         playSound(SoundEvents.WARDEN_EMERGE,2.5F,.7F);
         var visual=new GroundSpikeEntity(com.codex.blacklight.registry.ModEntities.GROUND_SPIKE.get(),level);
-        var surface=level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,BlockPos.containing(at));
-        visual.moveTo(at.x,surface.getY(),at.z,committedYaw,0);level.addFreshEntity(visual);
+        BlockPos atPos=BlockPos.containing(at);
+        double surfaceY=level.hasChunkAt(atPos)?level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,atPos).getY():at.y;
+        visual.moveTo(at.x,surfaceY,at.z,committedYaw,0);level.addFreshEntity(visual);
         shake(level,at,1.2F);
     }
     private void tendrils(ServerLevel level,double radius){

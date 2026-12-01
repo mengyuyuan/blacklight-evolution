@@ -115,14 +115,14 @@ public final class DevastatorSystem {
         com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Devastator begin {} session={} actor={} y={} onGround={}",
                 move.id,s.id,p.getGameProfile().getName(),p.getY(),p.onGround());
         movement.cancelCharge();movement.consumeDashRequest();movement.clearSprintDrive();
-        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GLIDE_UNTIL,-1L);com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.GLIDE_UNTIL);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GLIDE_UNTIL,-1L);
         com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.charge",p.position(),.80F,1F);
         play(p,s,true,0,-1);publish(p,s);return true;
     }
     private static void play(ServerPlayer p,Session s,boolean charging,float offset,float heldPose){
         long clock=p.level().getGameTime()-(charging?0:Math.round(offset*20));
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),clock,s.yaw,charging,offset,s.target==null?-1:s.target.getId(),heldPose));
-        com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.WEAPON_VISUAL);PlayerActions.get().playWeapon(p,s.move,charging,offset);
+        PlayerActions.get().playWeapon(p,s.move,charging,offset);
         PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),charging,offset));
     }
     private static void publish(ServerPlayer p,Session s){
@@ -131,7 +131,6 @@ public final class DevastatorSystem {
                 Math.max(0,s.highest-(s.landed?s.origin.y:p.getY())),s.peakDown,
                 s.targets.stream().map(plan->new DevastatorVisual.Contact(plan.target().getId(),(float)plan.contact(),plan.groundAnchor())).toList(),
                 s.move==WeaponMove.BULLETDIVE_DROP&&!s.landed&&s.target!=null?s.target.position():null));
-        com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.DEVASTATOR_VISUAL);
     }
     @SubscribeEvent public static void tick(PlayerTickEvent event){
         if (!com.codex.blacklight.registry.ModAttachments.available(event.player)) { if (event.player instanceof net.minecraft.server.level.ServerPlayer removed) cancel(removed); return; }
@@ -252,7 +251,7 @@ public final class DevastatorSystem {
             // tissue and scene-distortion fade keep only their observer snapshot.
             s.bodyRecovered=true;s.phase=RECOVERY;
             if(com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL).move()==s.move.ordinal()){
-                com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,WeaponVisual.EMPTY);com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.WEAPON_VISUAL);NativePlayerActionBackend.clear(p);
+                com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,WeaponVisual.EMPTY);NativePlayerActionBackend.clear(p);
             }
             publish(p,s);
         }
@@ -268,7 +267,7 @@ public final class DevastatorSystem {
         s.direction=ray;s.yaw=(float)Math.toDegrees(Math.atan2(-ray.x,ray.z));
         var v=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL);
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(v.move(),v.started(),s.yaw,v.charging(),v.clipOffset(),s.target==null?-1:s.target.getId(),v.travelPose(),v.attackPose()));
-        com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.WEAPON_VISUAL);publish(p,s);
+        publish(p,s);
     }
     private static void commitLandingPosition(ServerPlayer p,Session s){
         boolean support=com.codex.blacklight.movement.TerrainTraversal.supportBelow(p,.01);
@@ -478,14 +477,14 @@ public final class DevastatorSystem {
         INPUT.remove(p);var s=ACTIVE.remove(p);if(s==null)return;
         if(kind(s.move)==0)GroundSpikePin.releaseSession(p,s.id);
         if(!ModAttachments.available(p))return;
-        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.DEVASTATOR_VISUAL,DevastatorVisual.EMPTY);com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.DEVASTATOR_VISUAL);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.DEVASTATOR_VISUAL,DevastatorVisual.EMPTY);
         if(com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL).move()==s.move.ordinal()){
-            com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,WeaponVisual.EMPTY);com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.WEAPON_VISUAL);
+            com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,WeaponVisual.EMPTY);
             NativePlayerActionBackend.clear(p);
         }
         if(!s.bodyRecovered)p.fallDistance=0;
     }
-    @SubscribeEvent public static void death(LivingDeathEvent e){if(e.getEntity() instanceof ServerPlayer p)cancel(p);}
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent e){if(!e.isCanceled()&&e.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){if(e.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e){if(e.getEntity() instanceof ServerPlayer p)cancel(p);}
 }

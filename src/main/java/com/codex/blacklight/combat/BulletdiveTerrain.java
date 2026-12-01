@@ -173,7 +173,7 @@ public final class BulletdiveTerrain {
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event){if(event.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event){if(event.getEntity() instanceof ServerPlayer p)cancel(p);}
-    @SubscribeEvent public static void death(LivingDeathEvent event){if(event.getEntity() instanceof ServerPlayer p)cancel(p);}
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent event){if(!event.isCanceled()&&event.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void stopping(ServerStoppingEvent event){JOBS.clear();ACTIVE_OWNERS.clear();OWN_BREAK.remove();nextJob=0;}
 
     /** One pending terrain attack per online owner. Superseding is an explicit

@@ -112,7 +112,7 @@ final class GoddessBrood {
     }
     private Vec3 floor(ServerLevel level,Vec3 point){
         var h=level.clip(new ClipContext(point.add(0,7,0),point.add(0,-50,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
-        if(h.getType()!=HitResult.Type.BLOCK || h.getDirection()!=net.minecraft.core.Direction.UP || !level.getFluidState(h.getBlockPos().above()).isEmpty()) return null;
+        if(h.getType()!=HitResult.Type.BLOCK || h.getDirection()!=net.minecraft.core.Direction.UP || !level.hasChunkAt(h.getBlockPos().above()) || !level.getFluidState(h.getBlockPos().above()).isEmpty()) return null;
         return h.getLocation().add(0,.01,0);
     }
     private Mob spawn(ServerLevel level,ServerPlayer p,boolean elite,boolean food,int seed,double heading){

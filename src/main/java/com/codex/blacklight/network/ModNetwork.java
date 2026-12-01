@@ -56,17 +56,21 @@ public final class ModNetwork {
                 }))
                 .playToServer(WingSpeedPayload.class,WingSpeedPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer player&&WingSpeedPayload.valid(payload.percent())){
-                        com.codex.blacklight.registry.ModAttachments.setData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS).withWingSpeed(payload.percent()));
-                        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                        var old=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                        var next=old.withWingSpeed(payload.percent());
+                        if(!next.equals(old))com.codex.blacklight.registry.ModAttachments.setData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,next);
                     }
                 }))
                 .playToServer(SkillSettingsPayload.class,SkillSettingsPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
-                            com.codex.blacklight.registry.ModAttachments.setData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,payload.apply(com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS)));
-                            if(payload.setting()==SkillSettingsPayload.Setting.BULLETDIVE_BLOCKS)
-                                com.codex.blacklight.combat.BulletdiveTerrain.settingsChanged(player);
-                            com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                            var old=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                            var next=payload.apply(old);
+                            if(!next.equals(old)){
+                                com.codex.blacklight.registry.ModAttachments.setData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,next);
+                                if(payload.setting()==SkillSettingsPayload.Setting.BULLETDIVE_BLOCKS)
+                                    com.codex.blacklight.combat.BulletdiveTerrain.settingsChanged(player);
+                            }
                         }
                     }))
                 .playToClient(NativeRootMotionPayload.class, NativeRootMotionPayload.STREAM_CODEC, (payload, context) ->
@@ -92,7 +96,9 @@ public final class ModNetwork {
                 .playToServer(WeaponInputPayload.class,WeaponInputPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
-                            if(payload.cancelled() || com.codex.blacklight.combat.GoddessStruggle.controlling(player))com.codex.blacklight.combat.WeaponCombatSystem.cancelHeldInput(player);
+                            if(payload.cancelled() || !player.isAlive() || player.isSpectator() || player.isDeadOrDying()
+                                    || com.codex.blacklight.combat.GoddessStruggle.controlling(player))
+                                com.codex.blacklight.combat.WeaponCombatSystem.cancelHeldInput(player);
                             else com.codex.blacklight.combat.WeaponCombatSystem.acceptInput(player,payload.attack(),payload.special(),payload.action(),payload.jump());
                         }
                     }))
@@ -102,7 +108,8 @@ public final class ModNetwork {
                             var forms=com.codex.blacklight.power.PowerForm.values();
                             if(payload.formId()>=0 && payload.formId()<forms.length) {
                                 var form=forms[payload.formId()];
-                                if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())
+                                var before=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).getActivePower();
+                                if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&before!=form&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())
                                     com.codex.blacklight.power.PowerMorph.begin(player,form);
                             }
                         }
@@ -200,29 +207,12 @@ public final class ModNetwork {
         }
     }
 
-    @SubscribeEvent public static void onPlayerTracking(PlayerEvent.StartTracking event) {
-        if (event.getTarget() instanceof ServerPlayer target) {
-            com.codex.blacklight.registry.ModAttachments.syncData(target, com.codex.blacklight.registry.ModAttachments.CRITICAL_MASS);
-            com.codex.blacklight.registry.ModAttachments.syncData(target, com.codex.blacklight.registry.ModAttachments.ADRENALINE);
-            com.codex.blacklight.registry.ModAttachments.syncData(target, com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
-        }
-    }
-
     private static void synchronizePersistentState(ServerPlayer player) {
         com.codex.blacklight.city.CityEcology.synchronize(player);
         com.codex.blacklight.animation.NativePlayerActionBackend.clear(player);
         com.codex.blacklight.power.GrowthSystem.updateHealth(player);
         // Copy-on-death restores server data; explicitly publish it for the new client
         // entity as well. Client mode reconciliation tolerates either packet order.
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.GROWTH);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.UTILITY_STATE);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.DISGUISE_MORPH);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.CRITICAL_MASS);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.ADRENALINE);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
         com.codex.blacklight.registry.ModAttachments.syncAll(player, player);
 
     }

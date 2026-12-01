@@ -217,6 +217,7 @@ public final class SpiderPhase {
         return m;
     }
     public void contact(int id,DamageSource source,float amount,HydraHurtContact.Contact hit){
+        if(!Float.isFinite(amount)||amount<=0F||hit==null)return;
         if(id>SpiderAnatomy.FIRST_ROOT && id<SpiderAnatomy.FIRST_LEG && actions.move()==SpiderActions.Move.ORAL_SCISSORS){
             SpiderFoley.play(boss,hit.point(),SpiderFoley.Cue.TEAR,1.35F);actions.cancel();return;
         }
@@ -507,7 +508,7 @@ public final class SpiderPhase {
         return true;
     }
     public void tick(){
-        if(!live() || !(boss.level() instanceof ServerLevel level) || boss.isNoAi())return;
+        if(!live() || !(boss.level() instanceof ServerLevel level) || boss.isNoAi() || !level.hasChunkAt(boss.blockPosition()))return;
         if(boss.tickCount%10==0)limitEvolvedPressure(level);
         if(data().getInt("Meals")==3 && data().contains("LastTumor")){
             long since=now()-data().getLong("LastTumor");
@@ -526,7 +527,7 @@ public final class SpiderPhase {
 
             var entity=level.getEntity(data().getUUID("Prey"));
             if(entity!=null && entity.getId()!=data().getInt("PreyId")){var sync=data().copy();sync.putInt("PreyId",entity.getId());boss.spiderData(sync);}
-            if(!(entity instanceof Mob mob) || !naturalPrey(mob)){interruptMeal();return;}
+            if(!(entity instanceof Mob mob) || !naturalPrey(mob) || !level.hasChunkAt(mob.blockPosition())){interruptMeal();return;}
             var mouth=mouth(1);
             // The jaws hold the prey beside the open throat until the closing bite.
             int lastBite=mob instanceof BlacklightHydra?7:3;

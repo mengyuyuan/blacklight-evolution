@@ -47,7 +47,7 @@ public final class ModAttachments {
             ATTACHMENTS.register("skill_settings",()->AttachmentType.builder(
                     ()->com.codex.blacklight.power.SkillSettings.DEFAULT)
                     .serialize(com.codex.blacklight.power.SkillSettings.CODEC).copyOnDeath()
-                    .sync(com.codex.blacklight.power.SkillSettings.STREAM_CODEC).build());
+                    .syncOwner(com.codex.blacklight.power.SkillSettings.STREAM_CODEC).build());
 
     public static final Supplier<AttachmentType<ClawCombatState>> CLAW_COMBAT = ATTACHMENTS.register(
             "claw_combat",
@@ -111,7 +111,7 @@ public final class ModAttachments {
             "weapon_visual",()->AttachmentType.builder(()->com.codex.blacklight.combat.WeaponVisual.EMPTY).sync(com.codex.blacklight.combat.WeaponVisual.CODEC).build());
 
     public static final Supplier<AttachmentType<com.codex.blacklight.state.GrowthProgress>> GROWTH=ATTACHMENTS.register(
-            "growth",()->AttachmentType.builder(()->com.codex.blacklight.state.GrowthProgress.EMPTY).serialize(com.codex.blacklight.state.GrowthProgress.CODEC).copyOnDeath().syncOwner(com.codex.blacklight.state.GrowthProgress.STREAM_CODEC).build());
+            "growth",()->AttachmentType.builder(()->com.codex.blacklight.state.GrowthProgress.EMPTY).serialize(com.codex.blacklight.state.GrowthProgress.CODEC).copyOnDeath().sync(com.codex.blacklight.state.GrowthProgress.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.InfiniteProgress>> INFINITE_EVOLUTION=ATTACHMENTS.register(
             "infinite_evolution",()->AttachmentType.builder(()->com.codex.blacklight.state.InfiniteProgress.EMPTY).serialize(com.codex.blacklight.state.InfiniteProgress.CODEC).copyOnDeath().syncOwner(com.codex.blacklight.state.InfiniteProgress.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.state.EvolutionMilestones>> EVOLUTION_MILESTONES=ATTACHMENTS.register(
@@ -274,6 +274,7 @@ public final class ModAttachments {
 
     private static void publish(Entity entity, AttachmentType<?> type) {
         if (type.syncCodec() == null) return;
+        if (type == BIOMASS_FORM.get() && !com.codex.blacklight.power.BiomassSync.shouldSync(entity)) return;
         String name = ATTACHMENTS.types.entrySet().stream().filter(field -> field.getValue() == type)
                 .map(Map.Entry::getKey).findFirst().orElseThrow();
         var update=packet(entity,Map.of(name,encodeField(entity,type)));
@@ -285,6 +286,24 @@ public final class ModAttachments {
         return new AttachmentSyncPayload(entity.getId(), entity.getUUID(), entity.level().dimension().location(), fields);
     }
 
+    static java.util.List<Map<String, byte[]>> chunkFields(Map<String, byte[]> fields, int maxBytes) {
+        java.util.List<Map<String, byte[]>> batches = new java.util.ArrayList<>();
+        Map<String, byte[]> current = new LinkedHashMap<>();
+        int currentBytes = 0;
+        for (var entry : fields.entrySet()) {
+            int entryBytes = 8 + entry.getKey().length() * 3 + entry.getValue().length;
+            if (!current.isEmpty() && currentBytes + entryBytes > maxBytes) {
+                batches.add(Map.copyOf(current));
+                current.clear();
+                currentBytes = 0;
+            }
+            current.put(entry.getKey(), entry.getValue());
+            currentBytes += entryBytes;
+        }
+        if (!current.isEmpty()) batches.add(Map.copyOf(current));
+        return batches;
+    }
+
     public static void syncAll(Entity entity, ServerPlayer observer) {
         if (!available(entity)) return;
         Map<String, byte[]> fields = new LinkedHashMap<>();
@@ -292,7 +311,7 @@ public final class ModAttachments {
             if (type.syncCodec() != null && (!type.ownerOnly() || entity==observer) && (entity instanceof Player || storage(entity).has(type)))
                 fields.put(name, encodeField(entity, type));
         });
-        if (!fields.isEmpty()) PacketDistributor.sendToPlayer(observer, packet(entity, Map.copyOf(fields)));
+        for (var batch : chunkFields(fields, 32_768)) PacketDistributor.sendToPlayer(observer, packet(entity, batch));
     }
 
     private static <T> byte[] encodeField(Entity entity, AttachmentType<T> type) {
