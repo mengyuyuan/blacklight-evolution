@@ -24,7 +24,7 @@ public final class DistrictZoneHud {
     @SubscribeEvent public static void render(RenderGuiEvent.Post event){
         var mc=Minecraft.getInstance();
         if(state==null||!state.active()||!PassiveHudConfig.SHOW_ZONE.get()||mc.level==null||mc.player==null
-                ||mc.options.hideGui||mc.screen!=null||!state.dimension().equals(mc.level.dimension().location()))return;
+                ||mc.options.hideGui||mc.screen!=null||TacticalCameraController.active()||!state.dimension().equals(mc.level.dimension().location()))return;
         var label=Component.translatable("zone.blacklight."+(state.zone()==2?"red":state.zone()==1?"yellow":"green"));
         int color=state.zone()==2?0xFFF16A65:state.zone()==1?0xFFF0C76B:0xFF81CE9A;
         int w=mc.font.width(label),x=mc.getWindow().getGuiScaledWidth()-w-14,y=mc.getWindow().getGuiScaledHeight()-52;

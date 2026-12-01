@@ -101,7 +101,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     private int lastGroupTap = -1;
     private long lastGroupTapMs;
 
-    // Armed mode: "", "attack_move", "build:0..3", "support_artillery" / "support_a10" / "support_f35" / "support_uav" / "support_naval"
+    // Armed mode: "", "attack_move", "build:0..4", "support_artillery" / "support_a10" / "support_f35" / "support_uav" / "support_naval"
     private String armedMode = "";
 
     public MilitaryRtsScreen(float initialYaw) {
@@ -173,7 +173,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     public float orbitYaw(float partial) { return Mth.rotLerp(partial, prevOrbitYaw, orbitYaw); }
     public float pitch(float partial) { return Mth.lerp(partial, prevPitchAngle, pitchAngle); }
 
-    private int minimapSize() { return width >= 540 && height >= 310 ? 84 : 68; }
+    private int minimapSize() { return width >= 800 && height >= 420 ? 104 : (width >= 540 && height >= 310 ? 84 : 68); }
     private int minimapX() { return 6; }
     private int minimapY() { return height - 48 - minimapSize() - 22; }
     private boolean showMinimapNow() { return minimapVisible && width >= 390 && height >= 236; }
@@ -236,7 +236,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             }).bounds(sX, sY + i * sGap, sW, sH).build());
         }
 
-        // Bottom bar (y = height - 44): Left unit actions + Right 4 Combat Engineer blueprints (dynamically sized, ZERO overlap!)
+        // Bottom bar (y = height - 44): Left unit actions + Right 5 Combat Engineer blueprints (dynamically sized, ZERO overlap!)
         int uY = height - 44;
         int uW = compact ? 38 : 48;
         int uX = 5;
@@ -257,15 +257,16 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         int leftEnd = uX + (compact ? 32 : 38) + 6;
 
         BlueprintKind[] kinds = BlueprintKind.values();
+        int gapB = compact ? 2 : 3;
         int rightAvail = Math.max(120, (width - 5) - leftEnd);
-        int bW = Math.min(72, Math.max(36, (rightAvail - (kinds.length - 1) * 3) / kinds.length));
-        int startBX = width - 5 - kinds.length * bW - (kinds.length - 1) * 3;
+        int bW = Math.min(64, Math.max(32, (rightAvail - (kinds.length - 1) * gapB) / kinds.length));
+        int startBX = width - 5 - kinds.length * bW - (kinds.length - 1) * gapB;
         for (int i = 0; i < kinds.length; i++) {
             int idx = i;
             String tag = "build:" + idx;
             addRenderableWidget(Button.builder(Component.translatable("blueprint.blacklight." + kinds[i].commandId), b -> {
                 armedMode = armedMode.equals(tag) ? "" : tag;
-            }).bounds(startBX + i * (bW + 3), uY, bW, 17).build());
+            }).bounds(startBX + i * (bW + gapB), uY, bW, 17).build());
         }
     }
 

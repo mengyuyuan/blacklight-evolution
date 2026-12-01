@@ -44,7 +44,7 @@ public final class FieldContextHintHud {
     public static void render(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null || mc.options.hideGui
-                || mc.player.isSpectator() || ClientSwarmCommands.tactical()) return;
+                || mc.player.isSpectator() || ClientSwarmCommands.tactical() || TacticalCameraController.active()) return;
         if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return;
         var pos = hit.getBlockPos();
         if (pos.distToCenterSqr(mc.player.position()) > 6.5 * 6.5) return;

@@ -679,7 +679,10 @@ public final class TacticalCameraController {
 
     @SubscribeEvent
     public static void onHideVanillaHud(RenderGuiLayerEvent.Pre event) {
-        if (!active() || mode == Mode.MILITARY_RTS) return;
+        var mc = Minecraft.getInstance();
+        boolean modalUi = mc.screen instanceof FieldBestiaryScreen || mc.screen instanceof FieldDeskScreen;
+        boolean fullUi = modalUi || mc.screen instanceof MilitaryRtsScreen;
+        if (!active() && !fullUi) return;
         var layer = event.getName();
         if (layer.equals(VanillaGuiLayers.HOTBAR)
                 || layer.equals(VanillaGuiLayers.EXPERIENCE_BAR)
@@ -688,7 +691,9 @@ public final class TacticalCameraController {
                 || layer.equals(VanillaGuiLayers.PLAYER_HEALTH)
                 || layer.equals(VanillaGuiLayers.FOOD_LEVEL)
                 || layer.equals(VanillaGuiLayers.ARMOR_LEVEL)
-                || layer.equals(VanillaGuiLayers.CROSSHAIR)) {
+                || layer.equals(VanillaGuiLayers.CROSSHAIR)
+                || layer.equals(VanillaGuiLayers.EFFECTS)
+                || (modalUi && layer.equals(VanillaGuiLayers.OVERLAY_MESSAGE))) {
             event.setCanceled(true);
         }
     }
@@ -784,13 +789,16 @@ public final class TacticalCameraController {
             lockStr = aimed.ground().getX() + "," + aimed.ground().getZ();
         }
         String rngLine = fit(font, Component.translatable("hud.blacklight.rts.drone_rng", rng, lockStr).getString(), Math.max(60, w / 2 - 28));
-        g.drawString(font, rngLine, cx + 16, cy - 4, 0xFF9AF5C0, false);
+        int rngW = font.width(rngLine);
+        g.fill(cx + 13, cy - 6, cx + 19 + rngW, cy + 6, 0xB8091511);
+        g.renderOutline(cx + 13, cy - 6, rngW + 6, 12, 0x8848A878);
+        g.drawString(font, rngLine, cx + 16, cy - 4, 0xFFB0FFD0, false);
 
         Entity drone = mc.level.getEntity(droneEntityId);
         int alt = drone != null ? (int) Math.round(drone.getY()) : (int) Math.round(camPos.y);
         String callsign = Component.translatable(droneArmed ? "hud.blacklight.rts.drone_callsign_mq9" : "hud.blacklight.rts.drone_callsign_rq7").getString();
         String altTag = Component.translatable("hud.blacklight.rts.drone_alt", alt).getString();
-        BattleScoreboardHud.render(g, font, w, 10, callsign + " · " + cardinalHeading(droneGimbalYaw) + " · " + altTag);
+        BattleScoreboardHud.render(g, font, w, 10, callsign + " · " + altTag);
 
         String[] modes = {
                 Component.translatable("hud.blacklight.rts.strike_artillery").getString(),

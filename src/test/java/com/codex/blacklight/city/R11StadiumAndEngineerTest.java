@@ -110,6 +110,8 @@ final class R11StadiumAndEngineerTest {
         assertEquals(2, MilitaryConstructionSystem.desiredKindsForCrisisStage(2).size());
         assertEquals(3, MilitaryConstructionSystem.desiredKindsForCrisisStage(3).size());
         assertEquals(4, MilitaryConstructionSystem.desiredKindsForCrisisStage(4).size());
+        assertEquals(5, MilitaryConstructionSystem.desiredKindsForCrisisStage(5).size());
+        assertTrue(MilitaryConstructionSystem.desiredKindsForCrisisStage(5).contains(BlueprintKind.BLACKWATCH_OUTPOST));
 
         var sys = new MilitaryConstructionSystem();
         assertEquals(0, sys.autoPlanForCrisis(1), "Stage 1 must keep Civic Stadium clean and peaceful");
@@ -127,25 +129,37 @@ final class R11StadiumAndEngineerTest {
             }
         }
 
-        // Verify MG_BUNKER_TOWER ladders at (6, 0..4, 7) are backed by solid wall blocks at (6, y, 8) and sorted after support walls
-        var bunkerSteps = EngineerBlueprintCatalog.steps(BlueprintKind.MG_BUNKER_TOWER);
-        for (int y = 0; y <= 3; y++) {
-            int yy = y;
-            int wallIdx = -1, ladderIdx = -1;
-            for (int idx = 0; idx < bunkerSteps.size(); idx++) {
-                var off = bunkerSteps.get(idx).offset();
-                if (off.equals(new BlockPos(6, yy, 8))) wallIdx = idx;
-                if (off.equals(new BlockPos(6, yy, 7)) && "ladder".equals(bunkerSteps.get(idx).blockTag())) ladderIdx = idx;
+        // Verify ALL 5 blueprints obey strict structural survival & bounds invariants (zero floating ladders/lanterns/carpets!)
+        for (BlueprintKind kind : BlueprintKind.values()) {
+            var steps = EngineerBlueprintCatalog.steps(kind);
+            var placedByOffset = new java.util.HashMap<BlockPos, String>();
+            for (int idx = 0; idx < steps.size(); idx++) {
+                var st = steps.get(idx);
+                var off = st.offset();
+                assertTrue(off.getX() >= 0 && off.getX() < kind.widthX
+                        && off.getY() >= 0 && off.getY() < kind.heightY
+                        && off.getZ() >= 0 && off.getZ() < kind.depthZ,
+                        kind + " offset out of bounds: " + off);
+                if ("ladder".equals(st.blockTag())) {
+                    assertTrue(placedByOffset.containsKey(off.south()),
+                            kind + " ladder at " + off + " must have solid backing at " + off.south() + " placed earlier");
+                }
+                if ("lantern".equals(st.blockTag()) || st.blockTag().endsWith("_carpet")) {
+                    assertTrue(off.getY() == 0 || placedByOffset.containsKey(off.below()),
+                            kind + " " + st.blockTag() + " at " + off + " must have solid support below placed earlier");
+                }
+                placedByOffset.put(off, st.blockTag());
             }
-            assertTrue(wallIdx >= 0 && ladderIdx > wallIdx,
-                    "MG_BUNKER_TOWER ladder at y=" + yy + " must be backed by solid wall placed before it");
         }
 
-        // Verify NBT round-trip persistence including assigned engineer UUIDs, anti-farming locks & repair budget
+        // Verify NBT round-trip persistence including assigned engineer UUIDs, prebuilt stage state, anti-farming locks & repair budget
         sys.setBlocksPerStep(8);
         var firstSite = sys.allSites().getFirst();
         firstSite.placedCount = 42;
         firstSite.everCompleted = true;
+        firstSite.prebuiltTargetPercent = 100;
+        firstSite.prebuiltAppliedPercent = 35;
+        firstSite.garrisonSpawned = true;
         firstSite.remainingRepairs = 12;
         firstSite.remainingPlacements = 19;
         assertTrue(EngineerBlueprintCatalog.containsOffset(firstSite.kind, EngineerBlueprintCatalog.steps(firstSite.kind).getFirst().offset()));
@@ -162,6 +176,9 @@ final class R11StadiumAndEngineerTest {
         var loadedFirst = loaded.allSites().getFirst();
         assertEquals(42, loadedFirst.placedCount);
         assertTrue(loadedFirst.everCompleted);
+        assertEquals(100, loadedFirst.prebuiltTargetPercent);
+        assertEquals(35, loadedFirst.prebuiltAppliedPercent);
+        assertTrue(loadedFirst.garrisonSpawned);
         assertEquals(12, loadedFirst.remainingRepairs);
         assertEquals(19, loadedFirst.remainingPlacements);
         assertTrue(loadedFirst.lockedPositions.contains(minedPos.asLong()));
@@ -174,6 +191,137 @@ final class R11StadiumAndEngineerTest {
         }
         assertEquals(MilitaryConstructionSystem.completionPercent(42, loadedFirst.totalBlocks),
                 loadedFirst.percentComplete());
+    }
+
+    @Test
+    void doorwaysHaveFullTwoBlockHeadroomAndCheckpointSandbagNotOverwritten() {
+        // 1) EVAC_TENT_CAMP: all 4 tents must have full 2.0m clearance (y=1 & y=2 empty!) at doorways and interior walking corridor
+        var campBlocks = new java.util.HashMap<BlockPos, String>();
+        for (var st : EngineerBlueprintCatalog.steps(BlueprintKind.EVAC_TENT_CAMP)) {
+            campBlocks.put(st.offset(), st.blockTag());
+        }
+        for (int[] origin : new int[][]{{1, 1}, {12, 1}, {1, 9}, {12, 9}}) {
+            int ox = origin[0], oz = origin[1];
+            assertFalse(campBlocks.containsKey(new BlockPos(ox, 1, oz + 2)), "West tent door y=1 must be clear");
+            assertFalse(campBlocks.containsKey(new BlockPos(ox, 2, oz + 2)), "West tent door y=2 must be clear");
+            assertFalse(campBlocks.containsKey(new BlockPos(ox + 7, 1, oz + 2)), "East tent door y=1 must be clear");
+            assertFalse(campBlocks.containsKey(new BlockPos(ox + 7, 2, oz + 2)), "East tent door y=2 must be clear");
+            for (int dx = 1; dx <= 6; dx++) {
+                assertEquals("spruce_planks", campBlocks.get(new BlockPos(ox + dx, 0, oz + 2)), "Tent floor must be solid spruce_planks");
+                assertFalse(campBlocks.containsKey(new BlockPos(ox + dx, 2, oz + 2)), "Tent interior y=2 must be clear for 2.0m headroom");
+                assertEquals("green_wool", campBlocks.get(new BlockPos(ox + dx, 3, oz + 2)), "Tent roof sits at y=3");
+            }
+        }
+
+        // 2) MG_BUNKER_TOWER: rear blast doorway at (5, 0..2, 8) must stay open with lintel at (5, 3, 8)
+        var bunkerBlocks = new java.util.HashMap<BlockPos, String>();
+        for (var st : EngineerBlueprintCatalog.steps(BlueprintKind.MG_BUNKER_TOWER)) {
+            bunkerBlocks.put(st.offset(), st.blockTag());
+        }
+        assertFalse(bunkerBlocks.containsKey(new BlockPos(5, 0, 8)));
+        assertFalse(bunkerBlocks.containsKey(new BlockPos(5, 1, 8)));
+        assertFalse(bunkerBlocks.containsKey(new BlockPos(5, 2, 8)));
+        assertEquals("yellow_concrete", bunkerBlocks.get(new BlockPos(5, 3, 8)));
+
+        // 3) CHECKPOINT_LINE: east flank sandbag at (14, 0, 3) preserved while east floodlight mast sits at (14, 0..4, 4)
+        var cpBlocks = new java.util.HashMap<BlockPos, String>();
+        for (var st : EngineerBlueprintCatalog.steps(BlueprintKind.CHECKPOINT_LINE)) {
+            cpBlocks.put(st.offset(), st.blockTag());
+        }
+        assertEquals("sandbag_cover", cpBlocks.get(new BlockPos(14, 0, 3)));
+        assertEquals("iron_bars", cpBlocks.get(new BlockPos(14, 0, 4)));
+        assertEquals("military_searchlight", cpBlocks.get(new BlockPos(14, 4, 4)));
+
+        // 4) Waiting garrison spawn slots across ALL 5 blueprints: 2.0m clear air (rel & rel.above) + solid floor below!
+        for (BlueprintKind kind : BlueprintKind.values()) {
+            var voxelMap = new java.util.HashMap<BlockPos, String>();
+            for (var st : EngineerBlueprintCatalog.steps(kind)) {
+                voxelMap.put(st.offset(), st.blockTag());
+            }
+            var guards = MilitaryConstructionSystem.guardSpawnOffsets(kind);
+            assertFalse(guards.isEmpty(), kind + " must define waiting guard spawn slots");
+            for (BlockPos rel : guards) {
+                assertFalse(voxelMap.containsKey(rel),
+                        kind + " guard slot " + rel + " collides with blueprint block " + voxelMap.get(rel));
+                assertFalse(voxelMap.containsKey(rel.above()),
+                        kind + " guard slot headroom " + rel.above() + " collides with " + voxelMap.get(rel.above()));
+                assertTrue(rel.getY() == 0 || voxelMap.containsKey(rel.below()),
+                        kind + " guard slot " + rel + " must stand on world ground (y==0) or solid blueprint block below");
+            }
+        }
+    }
+
+    @Test
+    void oldRandomWorldgenMilitaryBasesAreDisabledAndSixStagePrebuiltMatrixWorks() throws Exception {
+        // 1) Old static random natural military bases disabled by default (while preserving structure codecs & survival clues!)
+        assertFalse(MilitaryCampaignConfig.naturalBases(), "Natural random static military bases must default to false");
+        try (var cityIn = getClass().getResourceAsStream("/data/blacklight/dimension/city.json");
+             var worldIn = getClass().getResourceAsStream("/data/blacklight/dimension/world.json");
+             var milTagIn = getClass().getResourceAsStream("/data/blacklight/tags/worldgen/biome/has_structure/military_outpost.json");
+             var bwTagIn = getClass().getResourceAsStream("/data/blacklight/tags/worldgen/biome/has_structure/blackwatch_outpost.json");
+             var cluesIn = getClass().getResourceAsStream("/data/blacklight/tags/worldgen/biome/has_structure/boss_sites.json")) {
+            assertNotNull(cityIn);
+            assertNotNull(worldIn);
+            assertNotNull(milTagIn);
+            assertNotNull(bwTagIn);
+            assertNotNull(cluesIn);
+            var cityOverrides = JsonParser.parseReader(new InputStreamReader(cityIn, StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonObject("generator").getAsJsonObject("settings").getAsJsonArray("structure_overrides");
+            assertEquals(0, cityOverrides.size(), "Futian city dimension must not spawn legacy city_military_bases");
+            var worldOverrides = JsonParser.parseReader(new InputStreamReader(worldIn, StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonObject("generator").getAsJsonObject("settings").getAsJsonArray("structure_overrides");
+            assertEquals(1, worldOverrides.size());
+            assertEquals("blacklight:mother_plaza", worldOverrides.get(0).getAsString());
+            assertEquals(0, JsonParser.parseReader(new InputStreamReader(milTagIn, StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonArray("values").size(), "Legacy military_outpost natural tag must be empty");
+            assertEquals(0, JsonParser.parseReader(new InputStreamReader(bwTagIn, StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonArray("values").size(), "Legacy blackwatch_outpost natural tag must be empty");
+            assertTrue(JsonParser.parseReader(new InputStreamReader(cluesIn, StandardCharsets.UTF_8))
+                    .getAsJsonObject().getAsJsonArray("values").size() >= 3, "Survival clue structures (boss_sites) must stay intact");
+        }
+
+        // 2) 6-Stage differentiated pre-built military base matrix (0=calm .. 5=outbreak)
+        assertTrue(MilitaryConstructionSystem.stageHubSpecs(0).isEmpty());
+        assertTrue(MilitaryConstructionSystem.stageHubSpecs(1).isEmpty());
+        assertNull(MilitaryConstructionSystem.localForwardKindForStage(0));
+        assertNull(MilitaryConstructionSystem.localForwardKindForStage(1));
+
+        var s2 = MilitaryConstructionSystem.stageHubSpecs(2);
+        assertEquals(2, s2.size());
+        assertEquals(100, s2.get(0).prebuiltPercent());
+        assertEquals(35, s2.get(1).prebuiltPercent());
+        assertEquals(BlueprintKind.CHECKPOINT_LINE, MilitaryConstructionSystem.localForwardKindForStage(2));
+
+        var s3 = MilitaryConstructionSystem.stageHubSpecs(3);
+        assertEquals(4, s3.size());
+        assertEquals(40, s3.get(3).prebuiltPercent());
+
+        var s4 = MilitaryConstructionSystem.stageHubSpecs(4);
+        assertEquals(5, s4.size());
+        assertTrue(s4.stream().allMatch(sp -> sp.prebuiltPercent() == 100));
+        assertEquals(BlueprintKind.MG_BUNKER_TOWER, MilitaryConstructionSystem.localForwardKindForStage(4));
+
+        var s5 = MilitaryConstructionSystem.stageHubSpecs(5);
+        assertEquals(6, s5.size());
+        assertTrue(s5.stream().anyMatch(sp -> sp.kind() == BlueprintKind.BLACKWATCH_OUTPOST && sp.prebuiltPercent() == 100 && sp.blackwatchSite()));
+        assertEquals(BlueprintKind.BLACKWATCH_OUTPOST, MilitaryConstructionSystem.localForwardKindForStage(5));
+
+        var stagedSys = new MilitaryConstructionSystem();
+        assertEquals(0, stagedSys.deployStagePreset(null, 0, null));
+        assertEquals(2, stagedSys.deployStagePreset(null, 2, null));
+        // Upgrading Stage 2 -> Stage 5 raises hospital prebuiltTargetPercent 35 -> 100 and adds the remaining 4 hub sites!
+        assertTrue(stagedSys.deployStagePreset(null, 5, null) >= 5);
+        assertEquals(6, stagedSys.allSites().size());
+        assertEquals(0, stagedSys.deployStagePreset(null, 5, null), "Stage deployment must be idempotent");
+        assertTrue(stagedSys.allSites().stream().allMatch(s -> s.prebuiltTargetPercent == 100 && s.prebuiltAppliedPercent == 0));
+
+        // Verify crisisManaged hub sites are NEVER evicted when queue reaches MAX_SITES (anti-farming lock protection!)
+        for (int i = 0; i < 24; i++) {
+            var extra = stagedSys.scheduleSite(BlueprintKind.CHECKPOINT_LINE, new BlockPos(200 + i * 32, 64, 200), false, false);
+            if (extra != null) extra.everCompleted = true;
+        }
+        assertEquals(6, stagedSys.allSites().stream().filter(s -> s.crisisManaged).count(),
+                "All 6 crisisManaged hub sites must survive MAX_SITES eviction");
     }
 
     @Test

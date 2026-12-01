@@ -581,12 +581,20 @@
         "Fortress Mega-Sieges render articulated 3D dark-clothed zombies at 50-115m mid-range, animated pixel-art sprite hordes + textured organic corpse ramps at 115-460m, and soft 4x4 volumetric VFX (4-frame explosions + shockwave rings, irregular napalm walls + black oil smoke, smooth circular Gaussian flares, comet tracers) with instant Off VRAM release via /blacklightvisuals."
       ],
       [
-        "Dual-Faction 3D RTS, Flyer & Drone Cams",
-        "Press O (or /blacklight rts military) for 3D Military RTS: box-select squads & armor, right-drag auto-sorted combined-arms defense lines (Armor front / Infantry mid / SPG+AA rear), place live Combat Engineer bunkers/hospitals, and call 145m curved artillery or A-10C/F-35A strikes. Press I to project Prototype consciousness into a soaring Flyer; press K for RQ-7/MQ-9 FLIR Laser Designator pod (Shift+K for Free City-Crossing Director Drone), and Esc to drop back to 1st-person action in 0.1s."
+        "Military 3D RTS & Combined Arms",
+        "Press O (or /blacklight rts military) to open the 3D Military RTS view.\n\nBox-select squads and vehicles, right-drag auto-sorted defense lines (Armor front, Infantry mid, SPG & AA rear), and use the bottom-left minimap and type cards."
       ],
       [
-        "3-Faction 3D Bestiary & Modern Balance",
-        "Press . (or /blacklight bestiary) to open the 44-entry 3-Faction 3D Field Bestiary (Full Appreciation Mode enabled by default with live kill medals) covering Regular Military, Blackwatch, and Infected/Evolved/Bosses with mouse-draggable 3D models and live code-driven stat bars. Modern forces now field burst-capable rifles, 145m curved howitzers, -82° high-elevation AA flak, A-10C/F-35A strikes, and heavy ordnance Hive penetration."
+        "Combat Engineers & Blackwatch Outpost",
+        "Deploy 5 live Combat Engineer blueprints from RTS: Checkpoint, Field Hospital, Evac Camp, Sloped MG Bunker, and the Blackwatch Bio-Outpost.\n\nCall 145m curved artillery, A-10C strafes, F-35A JDAMs, and DDG-79 naval salvos from the right deck."
+      ],
+      [
+        "Flyer Projection, Drone & Director Cam",
+        "Press I as a Prototype to project consciousness into a soaring Flyer and mark swarm targets from high altitude.\n\nPress K for the RQ-7/MQ-9 FLIR Laser Pod, Shift+K for Free City-Crossing Director Cam, and Esc to return to 1st-person in 0.1s."
+      ],
+      [
+        "3-Faction 3D Bestiary & Rebalance",
+        "Press . to open the 44-entry 3D Field Bestiary with mouse-draggable 3D models, live stat bars, and combat kill medals.\n\nModern forces field burst rifles, 145m curved howitzers, 82° high-elevation AA flak, and heavy ordnance Hive penetration."
       ]
     ]
   }

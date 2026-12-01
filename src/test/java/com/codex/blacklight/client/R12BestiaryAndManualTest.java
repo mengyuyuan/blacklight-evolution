@@ -72,7 +72,7 @@ final class R12BestiaryAndManualTest {
                 assertEquals(3, pJson.getAsJsonArray("pages").size());
                 var root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonArray();
                 assertTrue(root.size() >= 7);
-                assertEquals(27, root.get(root.size() - 1).getAsJsonObject().getAsJsonArray("pages").size());
+                assertEquals(29, root.get(root.size() - 1).getAsJsonObject().getAsJsonArray("pages").size());
                 String dump = root.toString();
                 assertTrue(dump.contains("3D") && dump.contains("145"), "R12 manual content missing in " + locale);
             }

@@ -58,6 +58,11 @@ public final class CrisisDistrict extends SavedData {
     final CivicFreight freight=new CivicFreight();
     final SpatialLedgerMigrator.Ledger spatial=new SpatialLedgerMigrator.Ledger();
     Collection<Ward> allWards(){return wards.values();}
+    int highestActiveStage(){
+        int best=0;
+        for(var w:wards.values())if(w.stage>best)best=w.stage;
+        return best;
+    }
     public SpatialLedgerMigrator.Ledger spatialLedger(){return spatial;}
     private static ResourceKey<Level> dimension(String name){return ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,ResourceLocation.fromNamespaceAndPath("blacklight",name));}
     public static boolean lab(ResourceKey<Level> key){return key==STORY||key==SANDBOX;}
@@ -194,6 +199,10 @@ public final class CrisisDistrict extends SavedData {
         var origin=STARTS[stage];int accepted=CityTravel.travel(p,key,origin,"crisis.blacklight.welcome");
         if(accepted!=0){
             var d=get(l);if(!story&&d.ward(origin).preset>=0){applyStage(d.ward(origin),stage);d.setDirty();}else d.start(origin,stage);
+            if(!story&&stage>=2){
+                int deployed=MilitaryConstructionSystem.get(l).deployStagePreset(l,stage,origin);
+                if(deployed>0)p.sendSystemMessage(Component.translatable("crisis.blacklight.stage_bases_ready",label(stage),CivicStadiumLayout.CX,CivicStadiumLayout.CZ));
+            }
             if(story)p.sendSystemMessage(objective(d.ward(origin)));
         }
         return accepted;
@@ -207,6 +216,10 @@ public final class CrisisDistrict extends SavedData {
     static int selectStage(ServerPlayer player,int stage){
         if(stage<0||stage>=PRESETS.size()||!lab(player.serverLevel().dimension()))return 0;
         var data=get(player.serverLevel());applyStage(data.ward(player.blockPosition()),stage);data.setDirty();
+        if(stage>=2){
+            int deployed=MilitaryConstructionSystem.get(player.serverLevel()).deployStagePreset(player.serverLevel(),stage,player.blockPosition());
+            if(deployed>0)player.sendSystemMessage(Component.translatable("crisis.blacklight.stage_bases_ready",label(stage),CivicStadiumLayout.CX,CivicStadiumLayout.CZ));
+        }
         player.sendSystemMessage(Component.translatable("crisis.blacklight.stage_selected",label(stage)));return 1;
     }
     private static void applyStage(Ward ward,int stage){

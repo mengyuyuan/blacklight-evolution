@@ -13,7 +13,7 @@ import net.neoforged.neoforge.client.event.*;
 public final class FirearmHud {
     private FirearmHud(){}
     @SubscribeEvent public static void render(RenderGuiEvent.Post e){
-        var mc=Minecraft.getInstance();if(mc.player==null||mc.level==null||mc.options.hideGui||mc.screen!=null||mc.player.isPassenger())return;
+        var mc=Minecraft.getInstance();if(mc.player==null||mc.level==null||mc.options.hideGui||mc.screen!=null||mc.player.isPassenger()||TacticalCameraController.active())return;
         var stack=mc.player.getMainHandItem();if(!(stack.getItem() instanceof FirearmItem))stack=mc.player.getOffhandItem();
         if(!(stack.getItem() instanceof FirearmItem gun))return;
         var ammo=FirearmItem.state(stack,0);long started=FirearmReloadSystem.started(stack),now=mc.level.getGameTime();

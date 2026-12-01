@@ -632,6 +632,7 @@ public final class CityMassingRenderer {
         // so both translucent vanilla blending and depthMask(false) shaderpack rendering layer far towers behind near towers.
         long[] visibleKeys = sortScratch;
         int visibleCount = 0;
+        boolean omitFortress = isFutianGrid && com.codex.blacklight.city.CrisisDistrict.lab(level.dimension());
         for (int gz = 0; gz < gridD; gz++) {
             int wz = grid.worldZ(gz);
             double dz = (wz + cell * 0.5) - playerZ;
@@ -640,6 +641,7 @@ public final class CityMassingRenderer {
                 int idx = gz * gridW + gx;
                 if (grid.heightOffset(idx) <= 2) continue;
                 int wx = grid.worldX(gx);
+                if (omitFortress && com.codex.blacklight.city.FortressBastionLayout.bounds(wx + cell / 2, wz + cell / 2)) continue;
                 double dx = (wx + cell * 0.5) - playerX;
                 double d2 = dx * dx + dz * dz;
                 if (d2 > maxBlockDistSq) continue;

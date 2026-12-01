@@ -340,6 +340,10 @@ public final class FormationCanvas {
         level = g;
         index = i;
         vehicle = 0;
+        if (skipsDivision() && post != null && !post.watch()) {
+            // Keep Marines OOB view cleanly focused on Marines brigade instead of leaving unrelated Army division tree open
+            expandedNodes.clear();
+        }
         expandPathTo(g, i);
         if (g >= 3) expandedNodes.add(nodeKey(g, i));
         if (g <= 3) {
@@ -390,6 +394,22 @@ public final class FormationCanvas {
     public boolean skipsDivisionInBreadcrumbs() { return skipsDivision(); }
     ServiceStyle style() { if (post == null) return ServiceStyle.ARMY; if (post.watch()) return ServiceStyle.WATCH; return skipsDivision() ? ServiceStyle.MARINES : ServiceStyle.ARMY; }
     static String key(Enum<?> e) { return e.name().toLowerCase(Locale.ROOT); }
+    static String shortModel(FormationBook.Type type, boolean watch) {
+        return switch (type) {
+            case TANK -> "M1A2";
+            case APC -> "M2A3";
+            case AA -> "M-SHORAD";
+            case SPG -> "M109A7";
+            case AIR -> txt("hull_air").getString();
+            case TRUCK -> "FMTV";
+            case HUMVEE -> "M1151";
+            case GUN -> "M777";
+            case HELI -> "AH-64";
+            case RECON_UAV -> "RQ-7";
+            case STRIKE_UAV -> watch ? "Switchblade" : "MQ-9";
+        };
+    }
+
     static String model(FormationBook.Type type, boolean watch) {
         return switch (type) {
             case TANK -> "M1A2 Abrams";
@@ -612,9 +632,10 @@ public final class FormationCanvas {
             scrollMax = Math.max(0, yy + scroll + 4 - (y + h));
             scroll = Math.min(scroll, scrollMax);
             if (scrollMax > 0) {
-                int thumb = Math.max(8, h * h / (h + scrollMax));
+                g.fill(x + w - 4, y + 2, x + w - 1, y + h - 2, 0x44000000);
+                int thumb = Math.max(12, h * h / (h + scrollMax));
                 int sy = y + (h - thumb) * scroll / scrollMax;
-                g.fill(x + w - 2, sy, x + w, sy + thumb, LINE);
+                g.fill(x + w - 4, sy, x + w - 1, sy + thumb, style.accent);
             }
         } finally {
             g.disableScissor();
@@ -637,10 +658,10 @@ public final class FormationCanvas {
         clipped(g, f, topSummary, padX + 4, yy + 3, innerW - 8, style.accent);
         yy += 16;
 
-        int cols = Math.max(2, Math.min(5, innerW / 74));
-        int cellGap = 2;
-        int cellW = Math.max(54, (innerW - cellGap * (cols - 1)) / cols);
-        int cellH = Math.clamp(cellW * 58 / 100, 44, 58);
+        int cols = Math.max(2, Math.min(4, innerW / 92));
+        int cellGap = 3;
+        int cellW = Math.min(innerW, Math.max(54, (innerW - cellGap * (cols - 1)) / cols));
+        int cellH = Math.clamp(cellW * 54 / 100, 42, 54);
 
         for (var grp : EquipmentGroup.values()) {
             var indices = grouped.get(grp);
@@ -701,8 +722,12 @@ public final class FormationCanvas {
                 g.fill(sx + 2, sy + 2, sx + 2 + bw, sy + 11, badge.bgColor());
                 clipped(g, f, badgeTxt, sx + 4, sy + 3, Math.max(4, bw - 3), badge.textColor());
 
-                String serial = String.format(Locale.ROOT, "#%03d", hull.serial() + 1);
-                clipped(g, f, serial + " " + model(hull.kind(), post != null && post.watch()), sx + 4, sy + ch - 11, cell - 8,
+                String serial = String.format(Locale.ROOT, "#%02d", hull.serial() + 1);
+                String fullTag = serial + " " + model(hull.kind(), post != null && post.watch());
+                String plateTag = f.width(fullTag) <= cell - 8
+                        ? fullTag
+                        : serial + " " + shortModel(hull.kind(), post != null && post.watch());
+                clipped(g, f, plateTag, sx + 4, sy + ch - 11, cell - 8,
                         sel ? style.accent : lost ? 0xffe69c98 : 0xffe9efe8);
                 if (!lost && hull.max() > 0 && hull.hp() > 0) {
                     g.fill(sx + 1, sy + ch - 2, sx + cell - 1, sy + ch - 1, 0xff0d1715);
@@ -963,13 +988,17 @@ public final class FormationCanvas {
         row.accept(name(level, index), JADE);
         row.accept(txt("authorized_size", String.format(Locale.ROOT, "%,d", establishment())), INK);
         if (level == 3 && book != null) {
-            if (book.ready() >= 0) row.accept(txt("men", book.ready(), book.deployed()), MUTED);
+            if (book.ready() >= 0) {
+                int cap = establishment();
+                int shownReady = cap > 0 ? Math.min(cap, book.ready()) : book.ready();
+                row.accept(txt("men", shownReady, book.deployed()), MUTED);
+            }
             if (!book.hulls().isEmpty()) {
                 var h = book.hulls().get(Math.min(vehicle, book.hulls().size() - 1));
                 row.accept(txt("state_" + key(h.state())), AMBER);
                 if (h.hp() >= 0) row.accept(txt("condition", h.hp(), h.max(), h.rounds(), h.crew()), INK);
             }
-            if (book.exchanged() >= 0) row.accept(txt("swapped", book.exchanged() + 1), JADE);
+            if (book.exchanged() >= 0) row.accept(txt(post.watch() ? "swapped_watch" : "swapped", book.exchanged() + 1), JADE);
         } else if (level > 0) row.accept(txt("tree_help"), MUTED);
         if (index == node(post, level, post.leaf()) && post.staffed().contains(level)) row.accept(txt("staffed"), JADE);
         if (post.grade() >= 0) row.accept(txt("posting", Component.translatable("war.blacklight." + (post.watch() ? "watch_" : "army_") + GRADES[post.grade()])), AMBER);

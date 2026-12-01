@@ -310,7 +310,7 @@ public final class MilitaryRtsServer {
             player.displayClientMessage(Component.translatable("message.blacklight.rts.build_disabled"), true);
             return;
         }
-        if (!creativeOp && !MilitaryCampaignSystem.supported(level)) {
+        if (!creativeOp && !MilitaryConstructionSystem.supportedDimension(level)) {
             player.displayClientMessage(Component.translatable("message.blacklight.rts.build_disabled"), true);
             return;
         }

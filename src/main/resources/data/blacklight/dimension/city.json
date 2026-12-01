@@ -10,7 +10,7 @@
           "block": "minecraft:bedrock"
         }
       ],
-      "structure_overrides": ["blacklight:city_military_bases"],
+      "structure_overrides": [],
       "lakes": false,
       "features": false
     },

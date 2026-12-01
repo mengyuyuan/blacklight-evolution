@@ -68,8 +68,8 @@ public final class FieldBestiaryScreen extends Screen {
     private final Map<String, Entity> previewCache = new HashMap<>();
     private Object cacheLevel;
 
-    private float modelYaw = 215.0F;
-    private float modelPitch = 12.0F;
+    private float modelYaw = 212.0F;
+    private float modelPitch = -14.0F;
     private float modelZoom = 1.0F;
     private boolean autoSpin = true;
     private long lastRenderNanos;
@@ -90,6 +90,8 @@ public final class FieldBestiaryScreen extends Screen {
         this.selectedIndex = 0;
         this.scrollOffset = 0;
         this.dossierScroll = 0;
+        this.modelYaw = 212.0F;
+        this.modelPitch = -14.0F;
         this.modelZoom = 1.0F;
         rebuildList();
     }
@@ -105,6 +107,9 @@ public final class FieldBestiaryScreen extends Screen {
                     rebuildList();
                     selectedIndex = i;
                     dossierScroll = 0;
+                    modelYaw = 212.0F;
+                    modelPitch = -14.0F;
+                    modelZoom = 1.0F;
                     ensureVisible();
                     return;
                 }
@@ -139,6 +144,9 @@ public final class FieldBestiaryScreen extends Screen {
             selectedIndex = 0;
             scrollOffset = 0;
             dossierScroll = 0;
+            modelYaw = 212.0F;
+            modelPitch = -14.0F;
+            modelZoom = 1.0F;
             rebuildList();
         });
         addRenderableWidget(searchBox);
@@ -153,8 +161,8 @@ public final class FieldBestiaryScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.spin"), b -> autoSpin = !autoSpin)
                 .bounds(stageLeft + 6, height - 28, btnW, 16).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.reset_view"), b -> {
-            modelYaw = 215.0F;
-            modelPitch = 12.0F;
+            modelYaw = 212.0F;
+            modelPitch = -14.0F;
             modelZoom = 1.0F;
         }).bounds(stageLeft + 10 + btnW, height - 28, btnW, 16).build());
 
@@ -186,7 +194,7 @@ public final class FieldBestiaryScreen extends Screen {
     }
 
     private int listLeft() { return 12; }
-    private int listRight() { return Math.min(188, Math.max(106, (int) (width * 0.25F))); }
+    private int listRight() { return Math.min(204, Math.max(114, (int) (width * 0.265F))); }
     private int detailLeft() { return width - Math.min(248, Math.max(150, (int) (width * 0.36F))) - 12; }
     private int contentTop() { return 34; }
     private int contentBottom() { return height - 10; }
@@ -480,6 +488,8 @@ public final class FieldBestiaryScreen extends Screen {
                 if (idx >= 0 && idx < visibleEntries.size()) {
                     selectedIndex = idx;
                     dossierScroll = 0;
+                    modelYaw = 212.0F;
+                    modelPitch = -14.0F;
                     modelZoom = 1.0F;
                     return true;
                 }
@@ -508,7 +518,7 @@ public final class FieldBestiaryScreen extends Screen {
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (draggingModel && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             modelYaw = Mth.wrapDegrees(modelYaw + (float) (x - lastDragX) * 1.4F);
-            modelPitch = Mth.clamp(modelPitch + (float) (y - lastDragY) * 0.75F, -40.0F, 55.0F);
+            modelPitch = Mth.clamp(modelPitch - (float) (y - lastDragY) * 0.75F, -55.0F, 35.0F);
             lastDragX = x;
             lastDragY = y;
             return true;
@@ -540,8 +550,8 @@ public final class FieldBestiaryScreen extends Screen {
             if (key == GLFW.GLFW_KEY_ESCAPE) { searchBox.setFocused(false); return true; }
             return super.keyPressed(key, scan, mods);
         }
-        if (key == GLFW.GLFW_KEY_UP && selectedIndex > 0) { selectedIndex--; dossierScroll = 0; ensureVisible(); return true; }
-        if (key == GLFW.GLFW_KEY_DOWN && selectedIndex + 1 < visibleEntries.size()) { selectedIndex++; dossierScroll = 0; ensureVisible(); return true; }
+        if (key == GLFW.GLFW_KEY_UP && selectedIndex > 0) { selectedIndex--; dossierScroll = 0; modelYaw = 212.0F; modelPitch = -14.0F; modelZoom = 1.0F; ensureVisible(); return true; }
+        if (key == GLFW.GLFW_KEY_DOWN && selectedIndex + 1 < visibleEntries.size()) { selectedIndex++; dossierScroll = 0; modelYaw = 212.0F; modelPitch = -14.0F; modelZoom = 1.0F; ensureVisible(); return true; }
         if (key == GLFW.GLFW_KEY_1) { selectFaction(Faction.REGULAR_MILITARY); return true; }
         if (key == GLFW.GLFW_KEY_2) { selectFaction(Faction.BLACKWATCH); return true; }
         if (key == GLFW.GLFW_KEY_3) { selectFaction(Faction.INFECTED_SWARM); return true; }

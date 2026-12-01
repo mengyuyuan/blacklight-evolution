@@ -14,7 +14,7 @@ public final class MilitaryCampaignConfig {
         var b=new ModConfigSpec.Builder();
         STRATEGIC_BATTLEFIELD_LIMIT=b.comment("战略尸潮在战区96格内可占用的现场总兵力，已在场的感染者、军人和军车共用。0暂停上场，最高1000。").defineInRange("strategicBattlefieldLimit",96,0,1000);
         ENABLED=b.comment("启用主世界和黑光维度的军事清剿与基地争夺。关闭不删除已有实体或据点。").define("enabled",true);
-        NATURAL_BASES=b.comment("在新的主世界与黑光城市区块选择不同阵营的天然军事基地；不覆盖已探索区块。").define("naturalBases",true);
+        NATURAL_BASES=b.comment("默认关闭：旧版世界随机生成的静态军事基地已由分阶段差异化预建与军队/黑色守望工兵主动建设取代；仅在确需兼容旧随机大基地时手动改回 true（不影响已有存档）。").define("naturalBases",false);
         VEHICLE_PATROLS=b.comment("疫情开始后在红区随机派入带真实乘员的巡逻车辆，不需要基地或车库。已有基地车辆仍可巡逻和返库补给；不接管玩家命令。").define("vehiclePatrols",true);
         VEHICLE_PATROL_LIMIT=b.comment("每维度自动巡逻车辆总上限。未加载的红区巡逻车保留名额，防止跑图和重进刷出无限车队。").defineInRange("vehiclePatrolLimit",2,0,8);
         VEHICLE_PATROL_INTERVAL=b.comment("红区随机尝试派入一辆巡逻车的间隔刻数，一秒20刻；每次最多检查12个已加载落点。遵守刷怪规则、红区和驻军人数上限。").defineInRange("vehiclePatrolIntervalTicks",400,100,240000);
@@ -39,6 +39,6 @@ public final class MilitaryCampaignConfig {
     }
     public static int interval(){return ((INTERVAL.get()+19)/20)*20;}
     public static int reinforcementInterval(){return ((REINFORCEMENT_INTERVAL.get()+19)/20)*20;}
-    public static boolean naturalBases(){try{return NATURAL_BASES.get();}catch(IllegalStateException notLoaded){return true;}}
+    public static boolean naturalBases(){try{return NATURAL_BASES.get();}catch(IllegalStateException notLoaded){return false;}}
     private MilitaryCampaignConfig() {}
 }

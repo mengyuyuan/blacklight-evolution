@@ -595,73 +595,68 @@ public final class BattlefieldSkylineRenderer {
             }
         }
 
-        // 5) Organic Multi-Layer 180m Napalm Fire Wall + Guarded Scorched Ember Carpet + Billowing Black Oil Smoke!
+        // 5) Organic Clustered Multi-Pool Napalm Firestorm (East->West synced w/ strike jet!) + Warm Ground Firelight + Black Oil Smoke
         float jCycle = (time * 0.009F) % 1.0F;
         double napalmZ = wallZ - 106.0;
-        if (jCycle < 0.82F) {
-            float u = jCycle / 0.82F;
-            int emberCount = 12;
-            for (int ec = 0; ec < emberCount; ec++) {
-                float fPos = ec / (float) (emberCount - 1);
-                if (u < 0.14F + fPos * 0.50F) continue;
-                float age = Math.clamp((u - (0.14F + fPos * 0.50F)) * 2.0F, 0.0F, 1.0F);
+        if (jCycle < 0.85F) {
+            float u = jCycle / 0.85F;
+            for (int pi = 0; pi < NAPALM_POOL_X.length; pi++) {
+                float pStart = 0.08F + pi * 0.11F;
+                if (u < pStart) continue;
+                float age = Math.clamp((u - pStart) * 1.85F, 0.0F, 1.0F);
                 float burn = Mth.sin(age * Mth.PI);
                 if (burn <= 0.04F) continue;
-                double ex = (wallX + 96.0) - fPos * 192.0;
-                double ez = napalmZ + Mth.sin(ec * 2.1F) * 4.5;
-                var pg = projectIntoWorldDepth(ex, 64.35, ez, camX, camY, camZ, worldDepthFar);
-                if (clearsNearPlaneGround(pg.rx(), pg.ry(), pg.rz(), lookX, lookY, lookZ, 14.0F, 10.5F)) {
-                    atlasGroundQuad(buf, pg.rx(), pg.ry(), pg.rz(), 14.0F, 10.5F,
-                            3, 3, argb(0.72F * burn, 1.0F, 0.62F, 0.24F));
+                double px = wallX + NAPALM_POOL_X[pi];
+                double pz = napalmZ + NAPALM_POOL_Z[pi];
+                // Wide glowing ground firelight carpet illuminating surrounding terrain & horde feet
+                var pg = projectIntoWorldDepth(px, 64.35, pz, camX, camY, camZ, worldDepthFar);
+                if (clearsNearPlaneGround(pg.rx(), pg.ry(), pg.rz(), lookX, lookY, lookZ, 22.0F, 16.0F)) {
+                    atlasGroundQuad(buf, pg.rx(), pg.ry(), pg.rz(), 22.0F, 16.0F,
+                            3, 3, argb(0.84F * burn, 1.0F, 0.56F, 0.18F));
                     emitted++;
                 }
-            }
-            int smokeCols = 16;
-            for (int sc = 0; sc < smokeCols; sc++) {
-                float fPos = sc / (float) (smokeCols - 1);
-                if (u < 0.17F + fPos * 0.50F) continue;
-                float age = Math.clamp((u - (0.17F + fPos * 0.50F)) * 1.9F, 0.0F, 1.0F);
-                float burn = Mth.sin(age * Mth.PI);
-                if (burn <= 0.04F) continue;
-                double sx = (wallX + 94.0) - fPos * 188.0 + Mth.sin(sc * 3.7F) * 4.5 + age * 8.0;
-                double sz = napalmZ + Mth.cos(sc * 2.9F) * 5.5 + age * 4.0;
-                double sy = 71.0 + age * 26.0 + Mth.sin(time * 0.07F + sc) * 2.2;
-                var ps = projectIntoWorldDepth(sx, sy, sz, camX, camY, camZ, worldDepthFar);
-                float sr = (8.5F + age * 11.5F) * intensity;
-                if (clearsNearPlane(ps.rx(), ps.ry(), ps.rz(), lookX, lookY, lookZ, sr)) {
-                    float underGlow = Math.max(0.0F, 1.0F - age * 1.6F);
-                    atlasBillboard(buf, ps.rx(), ps.ry(), ps.rz(), rightX, rightZ, sr, sr * 0.92F,
-                            sc & 1, 2, (sc & 2) != 0,
-                            argb(0.58F * burn, 0.22F + underGlow * 0.32F, 0.18F + underGlow * 0.12F, 0.18F));
-                    emitted++;
+                // Rising thick black oil-smoke plumes per cluster (3 staggered puffs)
+                for (int s = 0; s < 3; s++) {
+                    double sx = px + Mth.sin(pi * 3.1F + s * 2.3F) * 9.0 + age * 10.0;
+                    double sz = pz + Mth.cos(pi * 2.7F + s * 1.9F) * 8.0 + age * 5.0;
+                    double sy = 70.0 + s * 7.5 + age * 28.0;
+                    var ps = projectIntoWorldDepth(sx, sy, sz, camX, camY, camZ, worldDepthFar);
+                    float sr = (9.5F + age * 13.0F + s * 2.4F) * intensity;
+                    if (clearsNearPlane(ps.rx(), ps.ry(), ps.rz(), lookX, lookY, lookZ, sr)) {
+                        float underGlow = Math.max(0.0F, 1.0F - age * 1.4F - s * 0.25F);
+                        atlasBillboard(buf, ps.rx(), ps.ry(), ps.rz(), rightX, rightZ, sr, sr * 0.94F,
+                                (pi + s) & 1, 2, ((pi ^ s) & 1) == 0,
+                                argb(0.68F * burn, 0.20F + underGlow * 0.42F, 0.16F + underGlow * 0.16F, 0.15F));
+                        emitted++;
+                    }
                 }
-            }
-            int fireCols = 28;
-            for (int fc = 0; fc < fireCols; fc++) {
-                float fPos = fc / (float) (fireCols - 1);
-                if (u < 0.15F + fPos * 0.50F) continue;
-                float age = Math.clamp((u - (0.15F + fPos * 0.50F)) * 2.1F, 0.0F, 1.0F);
-                float burn = Mth.sin(age * Mth.PI);
-                if (burn <= 0.05F) continue;
-                float hash = Mth.sin(fc * 12.9898F + 4.1414F);
-                float flicker = 0.80F + 0.26F * Mth.sin(time * 0.42F + fc * 1.9F);
-                double fx = (wallX + 98.0) - fPos * 196.0 + hash * 4.2;
-                double fz = napalmZ + Mth.cos(fc * 2.3F) * 6.5;
-                float fh = (5.2F + 7.2F * burn * flicker + Math.abs(hash) * 3.4F) * intensity;
-                float fw = (4.8F + Math.abs(hash) * 3.6F) * (0.85F + 0.25F * burn);
-                double fy = 64.2 + fh * 0.72;
-                var pf = projectIntoWorldDepth(fx, fy, fz, camX, camY, camZ, worldDepthFar);
-                if (clearsNearPlane(pf.rx(), pf.ry(), pf.rz(), lookX, lookY, lookZ, fh)) {
-                    int flameCell = (fc + ((int) (time * 0.25F))) & 1;
-                    boolean flip = ((fc ^ (int) (time * 0.15F)) & 1) == 1;
-                    atlasBillboard(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, fw, fh,
-                            flameCell, 1, flip, argb(0.94F * burn, 1.0F, 0.96F, 0.90F));
-                    emitted++;
+                // Irregular clustered flames (5-6 overlapping tongues of wildly varied height 0.55x..1.85x!)
+                for (int fc = 0; fc < 6; fc++) {
+                    float h1 = Mth.sin((pi * 7 + fc) * 12.9898F + 1.23F);
+                    float h2 = Mth.cos((pi * 11 + fc) * 7.1234F + 3.45F);
+                    float flicker = 0.78F + 0.30F * Mth.sin(time * 0.44F + pi * 2.1F + fc * 1.7F);
+                    double fx = px + h1 * 13.5;
+                    double fz = pz + h2 * 10.5;
+                    float heightScale = fc == 0 ? 1.65F : (0.60F + Math.abs(h1) * 1.05F);
+                    float fh = (4.6F + 7.4F * burn * flicker) * heightScale * intensity;
+                    float fw = (5.0F + Math.abs(h2) * 4.8F) * (0.85F + 0.30F * burn);
+                    double fy = 64.15 + fh * 0.70;
+                    var pf = projectIntoWorldDepth(fx, fy, fz, camX, camY, camZ, worldDepthFar);
+                    if (clearsNearPlane(pf.rx(), pf.ry(), pf.rz(), lookX, lookY, lookZ, fh)) {
+                        int flameCell = (pi + fc + ((int) (time * 0.28F))) & 1;
+                        boolean flip = ((fc ^ (int) (time * 0.16F)) & 1) == 1;
+                        atlasBillboard(buf, pf.rx(), pf.ry(), pf.rz(), rightX, rightZ, fw, fh,
+                                flameCell, 1, flip, argb(0.95F * burn, 1.0F, 0.92F, 0.82F));
+                        emitted++;
+                    }
                 }
             }
         }
         return emitted;
     }
+
+    private static final double[] NAPALM_POOL_X = {82.0, 46.0, 4.0, -36.0, -78.0};
+    private static final double[] NAPALM_POOL_Z = {-9.0, 14.0, -6.0, 9.0, -12.0};
 
     /** Emit a BLOCK-format vertex (POSITION, COLOR, UV0, UV2=FULL_BRIGHT, NORMAL=UP) for beacon_beam shader. */
     private static void vfxVertex(BufferBuilder b, float x, float y, float z, float u, float v, int argb) {

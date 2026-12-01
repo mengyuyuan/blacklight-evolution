@@ -72,7 +72,7 @@ final class JointBoard {
         return y+4;
     }
     private static int plan(GuiGraphics g,Font f,int x,int y,int w,boolean escort,int report,int mx,int my){
-        int sw=w-16,sh=Math.clamp(sw/4,28,65),start=x+8;
+        int sw=w-16,sh=Math.clamp(sw/5,28,46),start=x+8;
         int[] colors={0xff9cb0bc,0xff52d684,0xfff0aa3a,0xffe03c35};
         g.fill(x,y,x+w,y+sh+32,0xff173343);
         for(int i=0;i<4;i++){
@@ -89,7 +89,7 @@ final class JointBoard {
         return y+sh+37;
     }
     private static int airfieldPlan(GuiGraphics g,Font f,int x,int y,int w,List<TheaterView.Wing> wings){
-        int sw=w-16,sh=Math.clamp(sw/4,34,62),start=x+8;
+        int sw=w-16,sh=Math.clamp(sw/5,30,46),start=x+8;
         g.fill(x,y,x+w,y+sh+32,0xff1a2638);
         for(int gx=x+10;gx<x+w-6;gx+=18)g.vLine(gx,y+2,y+sh+2,0xff223249);
         for(int gy=y+8;gy<y+sh+2;gy+=12)g.hLine(x+4,x+w-4,gy,0xff223249);
@@ -111,7 +111,7 @@ final class JointBoard {
         }
         for(int i=0;i<4;i++){
             int px=start+12+i*(sw-48)/4,py=Math.max(y+4,rwY-padH-6);
-            int padColor=0xff4d647f;
+            int padColor=0xff8eb4d6;
             if(i<wings.size()){
                 String st=wings.get(i).status();
                 padColor="lost".equals(st)?0xffef8a79:("out".equals(st)||"launch".equals(st)||"home".equals(st)||"divert".equals(st))?0xffedbc74:0xff8dd2bf;
@@ -189,7 +189,8 @@ final class JointBoard {
                 top+=plate+5;
             }
             if(hull!=2){clipped(g,f,txt(navy?"carrier_air_group":s.service().equals("air")?"land_air_group":"attached_air",all.size()).getString(),x+8,top,w-16,dark);top+=14;
-                var grid=ManifestLayout.fit(w-8,all.size(),Math.max(48,h-(top+offset-y)-91));int k=0;for(var v:all){int xx=x+4+grid.left(k),yy=top+grid.top(k),cell=grid.right(k)-grid.left(k),ch=grid.height()-2;boolean on=v.id().equals(plane);var frame=Airframe.of(v.fighter(),v.fleet());int ink=on?INK:dark;
+                var grid=ManifestLayout.fit(w-8,all.size(),Math.max(44,h-(top+offset-y)-126));int k=0;for(var v:all){int xx=x+4+grid.left(k),yy=top+grid.top(k),cell=grid.right(k)-grid.left(k),ch=grid.height()-2;boolean on=v.id().equals(plane);var frame=Airframe.of(v.fighter(),v.fleet());int ink=on?INK:dark;
+                    String tailCode = (navy ? "CVW-" : s.service().equals("air") ? "AF-" : "AUX-") + String.format(java.util.Locale.ROOT, "%02d", k + 1);
                     g.fill(xx,yy,xx+cell,yy+ch,on?dark:style.panel);if(on)g.fill(xx,yy,xx+2,yy+ch,style.accent);
                     boolean wideCard = ch >= 46 && cell >= 92;
                     int drawW = wideCard ? cell * 2 / 5 : cell;
@@ -197,11 +198,11 @@ final class JointBoard {
                     if (wideCard) {
                         planeShape(g, frame, xx, yy, drawW, ch, ink);
                         clipped(g, f, frame.label, xx + drawW + 2, yy + 5, cell - drawW - 6, ink);
-                        clipped(g, f, "#" + serial(v.id()), xx + drawW + 2, yy + 19, cell - drawW - 6, ink);
+                        clipped(g, f, tailCode, xx + drawW + 2, yy + 19, cell - drawW - 6, ink);
                         clipped(g, f, txt("wing_" + v.status()).getString(), xx + drawW + 2, yy + ch - 13, cell - drawW - 6, ink);
                     } else {
                         planeShape(g, frame, xx, yy, drawW, drawH, ink);
-                        clipped(g, f, frame.label + " · " + serial(v.id()), xx + 4, yy + ch - 11, cell - 8, ink);
+                        clipped(g, f, frame.label + " · " + tailCode, xx + 4, yy + ch - 11, cell - 8, ink);
                     }
                     if (v.status().equals("lost")) {
                         // Bold Signal-Lost red X strictly over the airframe silhouette plate so serial # and status stay 100% crisp!
@@ -239,7 +240,7 @@ final class JointBoard {
                 }
             }
             maxOffset=Math.max(0,top+offset-y-h+2);offset=Math.min(offset,maxOffset);
-            if(maxOffset>0){int thumb=Math.max(8,h*h/(h+maxOffset)),sy=y+(h-thumb)*offset/maxOffset;g.fill(x+w-2,sy,x+w,sy+thumb,dark);}
+            if(maxOffset>0){g.fill(x+w-4,y+2,x+w-1,y+h-2,0x44000000);int thumb=Math.max(12,h*h/(h+maxOffset)),sy=y+(h-thumb)*offset/maxOffset;g.fill(x+w-4,sy,x+w-1,sy+thumb,style.accent);}
         }finally{g.disableScissor();}}
     void details(TheaterView view,BiConsumer<Component,Integer> row){var s=view.station(station);if(s==null)return;var v=selected(view);
         if(v!=null){var a=Airframe.of(v.fighter(),v.fleet());row.accept(Component.literal(a.label+"  #"+serial(v.id())),JADE);row.accept(txt("wing_"+v.status()),INK);row.accept(txt("wing_size",a.length,a.span,a.height),MUTED);
@@ -249,7 +250,8 @@ final class JointBoard {
             if(hull==1)for(var p:s.people())row.accept(FormationCanvas.personRole(p).copy().append(" #"+serial(p.id())),MUTED);}
         else row.accept(txt("inspect_silhouette"),JADE);
         row.accept(txt("roll_guide"),MUTED);
-        if(hull!=2&&s.service().equals("air")||style(view)==ServiceStyle.NAVY)row.accept(txt("bench_help"),MUTED);
+        if(hull!=2&&s.service().equals("air"))row.accept(txt("bench_help_air"),MUTED);
+        else if(style(view)==ServiceStyle.NAVY)row.accept(txt("bench_help"),MUTED);
         if(hull!=2&&s.signed()!=null){row.accept(txt(s.automatic()?"auto_air_receipt":"player_air_receipt",serial(s.signed()),serial(s.airframe())),AMBER);}
     }
 }

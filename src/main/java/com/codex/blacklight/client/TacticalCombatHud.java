@@ -108,7 +108,7 @@ public final class TacticalCombatHud {
     public static void render(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null
-                || mc.player.isSpectator() || ClientSwarmCommands.tactical()) return;
+                || mc.player.isSpectator() || ClientSwarmCommands.tactical() || TacticalCameraController.active()) return;
         SwarmStatePayload state = ClientSwarmCommands.lastState();
         boolean hasSwarm = state != null && state.active() && (!state.members().isEmpty() || state.tier() >= 1);
         boolean officer = CommandAccess.wearingOfficer(mc.player);

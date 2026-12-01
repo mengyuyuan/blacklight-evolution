@@ -86,13 +86,16 @@ public final class FutianLayout {
             this(seed,x,z,tile,false);
         }
         Column(long seed,int x,int z,FutianMap.Tile tile,boolean cityHubs){
+            this(seed,x,z,tile,cityHubs,true);
+        }
+        Column(long seed,int x,int z,FutianMap.Tile tile,boolean cityHubs,boolean allowFortress){
             den=GreeneHiveCave.at(seed,x,z);
             this.seed=seed;this.x=x;this.z=z;this.tile=tile;
             geometry=FutianCivicCentre.geometry(x,z);
             harbor=cityHubs&&HarborLayout.bounds(x,z);
             airport=cityHubs&&!harbor&&DualUseAirportLayout.bounds(x,z);
             stadium=columnUsesStadium(cityHubs,x,z);
-            fortress=cityHubs&&!harbor&&!airport&&!stadium&&FortressBastionLayout.bounds(x,z);
+            fortress=cityHubs&&allowFortress&&!harbor&&!airport&&!stadium&&FortressBastionLayout.bounds(x,z);
             int baseTop=Math.max(72,Math.max(tile==null?63:tile.top(x&15,z&15),
                 Math.max(geometry.inside()?geometry.cover()+2:63,FutianPublicSpace.top(x,z))));
             top=harbor?HarborLayout.DECK+40
@@ -146,7 +149,10 @@ public final class FutianLayout {
         return new Column(seed,x,z,FutianMap.inside(x,z)?FutianMap.tile(x>>4,z>>4):null,false);
     }
     static Column cityColumn(long seed,int x,int z){
-        return new Column(seed,x,z,FutianMap.inside(x,z)?FutianMap.tile(x>>4,z>>4):null,true);
+        return cityColumn(seed,x,z,true);
+    }
+    static Column cityColumn(long seed,int x,int z,boolean allowFortress){
+        return new Column(seed,x,z,FutianMap.inside(x,z)?FutianMap.tile(x>>4,z>>4):null,true,allowFortress);
     }
     private static List<Site> load(){
         try(var stream=FutianLayout.class.getResourceAsStream("/data/blacklight/city/futian/hives.json")){

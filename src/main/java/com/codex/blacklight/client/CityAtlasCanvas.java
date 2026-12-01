@@ -578,9 +578,10 @@ final class CityAtlasCanvas {
                     txt(stadOrd == 2 ? "hub_infected" : stadOrd == 1 ? "hub_contested" : "hub_military").getString(),
                     txt(fortOrd == 2 ? "hub_infected" : fortOrd == 1 ? "hub_contested" : "hub_military").getString()).getString();
             int cw = Math.min(vw - 8, f.width(hubChip) + 10);
-            g.fill(vx + 4, vy + 3, vx + 4 + cw, vy + 14, 0xd8122024);
-            g.fill(vx + 4, vy + 3, vx + 6, vy + 14, 0xff95e096);
-            clipped(g, f, hubChip, vx + 9, vy + 5, cw - 7, 0xffdaf7dc);
+            int chipY = vy + vh - 15;
+            g.fill(vx + 4, chipY, vx + 4 + cw, chipY + 11, 0xd8122024);
+            g.fill(vx + 4, chipY, vx + 6, chipY + 11, 0xff95e096);
+            clipped(g, f, hubChip, vx + 9, chipY + 2, cw - 7, 0xffdaf7dc);
         }
     }
 
@@ -600,7 +601,7 @@ final class CityAtlasCanvas {
         int bw = Math.min(Math.max(16, vw - 8), f.width(text) + 8);
         int bh = 12;
         int minX = vx + 2, maxX = Math.max(minX, vx + vw - bw - 2);
-        int minY = vy + 16, maxY = Math.max(minY, vy + vh - bh - 2);
+        int minY = vy + 16, maxY = Math.max(minY, vy + vh - bh - 18);
         int rightMarginX = Math.clamp(px(com.codex.blacklight.city.FutianMap.WIDTH) + 6, minX, maxX);
         int leftSafeX = floatingExclusion != null ? Math.clamp(floatingExclusion[2] + 4, minX, maxX) : minX;
 

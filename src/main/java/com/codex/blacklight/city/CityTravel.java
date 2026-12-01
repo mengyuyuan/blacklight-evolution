@@ -28,7 +28,7 @@ public final class CityTravel {
     }
     private static ServerLevel engineerLevel(net.minecraft.commands.CommandSourceStack source) {
         var cur = source.getLevel();
-        if (MilitaryCampaignSystem.supported(cur)) return cur;
+        if (MilitaryConstructionSystem.supportedDimension(cur)) return cur;
         return source.getServer().getLevel(CITY);
     }
     private static final String RETURN = "BlacklightCityReturn";
@@ -79,9 +79,9 @@ public final class CityTravel {
                     .then(Commands.argument("kind",com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c->{
                         var player=c.getSource().getPlayerOrException();
                         var level=player.serverLevel();
-                        if(!MilitaryCampaignSystem.supported(level)){c.getSource().sendFailure(Component.literal("Military Engineer Corps is not supported in this dimension."));return 0;}
+                        if(!MilitaryConstructionSystem.supportedDimension(level)){c.getSource().sendFailure(Component.literal("Military Engineer Corps is not supported in this dimension."));return 0;}
                         var kind=EngineerBlueprintCatalog.BlueprintKind.fromCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(c,"kind"));
-                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker"));return 0;}
+                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker, blackwatch"));return 0;}
                         var pos=player.blockPosition();
                         var origin=new BlockPos(pos.getX()-kind.widthX/2,pos.getY(),pos.getZ()-kind.depthZ/2);
                         var farCorner=origin.offset(kind.widthX-1,kind.heightY-1,kind.depthZ-1);
@@ -111,14 +111,25 @@ public final class CityTravel {
                 }))
                 .then(Commands.literal("crisis")
                     .then(Commands.argument("stage",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,5)).executes(c->{
-                        var city=c.getSource().getServer().getLevel(CITY);
-                        if(city==null||!CitySystem.futian(city)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
+                        var target=MilitaryConstructionSystem.isFutianTheater(c.getSource().getLevel())?c.getSource().getLevel():c.getSource().getServer().getLevel(CITY);
+                        if(target==null||!MilitaryConstructionSystem.isFutianTheater(target)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
                         int stage=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"stage");
-                        var sys=MilitaryConstructionSystem.get(city);
-                        int added=sys.autoPlanForCrisis(city,stage);
+                        var sys=MilitaryConstructionSystem.get(target);
+                        int added=sys.autoPlanForCrisis(target,stage);
                         c.getSource().sendSuccess(()->Component.literal("Military Engineer Corps mobilized for Crisis Stage "+stage+": +"+added+" new sites ("+sys.allSites().size()+" total)"),true);
                         return added;
-                    })))
+                    })
+                    .then(Commands.literal("prebuilt").executes(c->{
+                        var target=MilitaryConstructionSystem.isFutianTheater(c.getSource().getLevel())?c.getSource().getLevel():c.getSource().getServer().getLevel(CITY);
+                        if(target==null||!MilitaryConstructionSystem.isFutianTheater(target)){c.getSource().sendFailure(Component.literal("Futian city dimension is unavailable."));return 0;}
+                        int stage=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"stage");
+                        var sys=MilitaryConstructionSystem.get(target);
+                        BlockPos anchor=(c.getSource().getEntity()!=null&&c.getSource().getLevel()==target)
+                                ?c.getSource().getEntity().blockPosition():CivicStadiumLayout.HUB_CENTER;
+                        int deployed=sys.deployStagePreset(target,stage,anchor);
+                        c.getSource().sendSuccess(()->Component.literal("Stage "+stage+" differentiated military bases deployed ("+deployed+" sites scheduled/prebuilt, "+sys.allSites().size()+" total)"),true);
+                        return deployed;
+                    }))))
                 .then(Commands.literal("pace")
                     .then(Commands.literal("normal").executes(c->{
                         var target=engineerLevel(c.getSource());

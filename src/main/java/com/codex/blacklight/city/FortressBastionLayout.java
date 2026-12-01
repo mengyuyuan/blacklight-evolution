@@ -49,31 +49,56 @@ public final class FortressBastionLayout {
         if (!bounds(x, z) || y < GROUND || y > TOP) return null;
         int h = y - GROUND;
 
-        // 1) Ground pavement: reinforced military concrete pad inside bastion, compacted war earth outside
+        // 1) Ground pavement: clean dark reinforced concrete courtyard with subtle armor bays, war-scarred mud/crater kill-zone outside
         if (y == GROUND) {
             if (z >= 1564 && z <= 1648 && x >= 110 && x <= 210) {
-                return ((x + z) % 8 == 0) ? Blocks.POLISHED_ANDESITE : Blocks.GRAY_CONCRETE;
+                boolean bayLine = (z == 1594 || z == 1602) && (x >= 120 && x <= 200);
+                return bayLine ? Blocks.POLISHED_ANDESITE : Blocks.GRAY_CONCRETE;
             }
-            if (z >= 1546 && z < 1564 && (x % 6 == 0) && (z % 6 == 0)) {
-                return Blocks.REDSTONE_BLOCK; // buried anti-personnel mine markers
+            if (z >= 1544 && z < 1564) {
+                int h2 = (x * 734287 ^ z * 912931) & 15;
+                if (z >= 1546 && (x % 8 == 0) && (z % 6 == 0)) return Blocks.REDSTONE_BLOCK; // buried mine markers
+                if (h2 <= 2) return Blocks.BLACKSTONE; // charred blast scorch craters
+                if (h2 <= 6) return Blocks.GRAVEL;
+                if (h2 <= 10) return Blocks.PODZOL;
+                return Blocks.COARSE_DIRT;
             }
             return Blocks.COARSE_DIRT;
         }
 
-        // 2) Outer Minefield, Dragon's Teeth & Razor Wire Entanglements (z=1546..1560)
-        if (z >= 1546 && z <= 1560 && x >= 108 && x <= 212) {
-            // Staggered anti-tank concrete dragon's teeth (z=1548..1553)
-            if (z >= 1548 && z <= 1553 && (x % 8 == 2 || x % 8 == 3)) {
-                if (h == 1) return Blocks.POLISHED_ANDESITE;
-                if (h == 2 && (x % 8 == 2) && (z == 1550 || z == 1551)) return Blocks.SMOOTH_STONE;
-            }
-            // Triple concertina razor-wire fence line (z=1556..1559)
-            if ((z == 1556 || z == 1559) && h >= 1 && h <= 2) {
-                return (x % 6 == 0) ? Blocks.IRON_BLOCK : Blocks.IRON_BARS;
+        // 2) Four Heavy Tapered Dark-Steel Reinforced Bastion Watchtowers (evaluated before walls/wire so shafts stay 100% solid!)
+        for (int sx : SEARCHLIGHT_X) {
+            int dx = Math.abs(x - sx);
+            int dz = Math.abs(z - 1575);
+            if (dx <= 3 && dz <= 3 && h >= 1 && h <= 25) {
+                if (h <= 8 && dx <= 2 && dz <= 2) {
+                    if (dx == 2 && dz == 2) return Blocks.POLISHED_DEEPSLATE;
+                    if (h == 8 || dx == 2 || dz == 2) return (h % 3 == 0) ? Blocks.POLISHED_BLACKSTONE : Blocks.DEEPSLATE_BRICKS;
+                    return Blocks.AIR;
+                }
+                if (h >= 9 && h <= 17 && dx <= 2 && dz <= 2) {
+                    if (dx == 2 && dz == 2) return Blocks.POLISHED_BLACKSTONE;
+                    if (dx <= 1 && dz <= 1 && (dx == 1 || dz == 1)) return (h % 3 == 0) ? Blocks.POLISHED_DEEPSLATE : Blocks.DEEPSLATE_TILES;
+                    if (h % 3 == 0 && (dx == 2 || dz == 2)) return Blocks.IRON_BARS;
+                    return Blocks.AIR;
+                }
+                if (h == 18 || h == 22) return (dx == 3 || dz == 3) ? Blocks.POLISHED_BLACKSTONE : Blocks.POLISHED_DEEPSLATE;
+                if (h >= 19 && h <= 21) {
+                    if (dx == 3 && dz == 3) return Blocks.POLISHED_BLACKSTONE;
+                    if (dx == 3 || dz == 3) {
+                        if (h == 19) return Blocks.DEEPSLATE_TILES;
+                        if (h == 20) return (dx == 0 || dz == 0) ? Blocks.SEA_LANTERN : Blocks.GRAY_STAINED_GLASS;
+                        return Blocks.POLISHED_DEEPSLATE;
+                    }
+                    return Blocks.AIR;
+                }
+                if (h == 23 && dx <= 1 && dz <= 1) return Blocks.DEEPSLATE_BRICKS;
+                if (h == 24 && dx == 0 && dz == 0) return Blocks.IRON_BARS;
+                if (h == 25 && dx == 0 && dz == 0) return Blocks.RED_CONCRETE;
             }
         }
 
-        // 3) Four Projecting Heavy MG Concrete Bastions jutting north (z=1559..1568)
+        // 3) Four Projecting Heavy MG Concrete Bastions jutting north (z=1559..1568, evaluated BEFORE razor wire so z=1559 wall stays solid!)
         for (int bx : MG_BASTION_X) {
             int dx = Math.abs(x - bx);
             if (dx <= 5 && z >= 1559 && z <= 1568 && h >= 1 && h <= 11) {
@@ -83,7 +108,6 @@ public final class FortressBastionLayout {
                     boolean shell = (dx == 5 || z == 1559 || z == 1568 || h == 8);
                     return shell ? Blocks.POLISHED_DEEPSLATE : Blocks.AIR;
                 }
-                // Top gun parapet + heavy MG shield rim
                 if (h == 9 || h == 10) {
                     if (dx == 5 || z == 1559) return (h == 10 && dx % 2 == 0) ? Blocks.AIR : Blocks.GRAY_CONCRETE;
                 }
@@ -91,7 +115,19 @@ public final class FortressBastionLayout {
             }
         }
 
-        // 4) 96m-Wide 8m-High Crenellated Reinforced Concrete Curtain Wall (x=112..208, z=1564..1574)
+        // 4) Outer Minefield, Heavy Deepslate Dragon's Teeth & Concertina Razor Wire Entanglements (z=1546..1560)
+        if (z >= 1546 && z <= 1560 && x >= 108 && x <= 212) {
+            if (z >= 1548 && z <= 1553 && (x % 8 == 2 || x % 8 == 3)) {
+                if (h == 1) return Blocks.POLISHED_DEEPSLATE;
+                if (h == 2 && (x % 8 == 2) && (z == 1550 || z == 1551)) return Blocks.DEEPSLATE_BRICKS;
+            }
+            if ((z == 1556 || z == 1559) && h >= 1 && h <= 2) {
+                if (h == 2 && ((x + z) % 5 == 0)) return Blocks.COBWEB;
+                return (x % 6 == 0) ? Blocks.POLISHED_DEEPSLATE : Blocks.IRON_BARS;
+            }
+        }
+
+        // 5) 96m-Wide 8m-High Crenellated Reinforced Concrete Curtain Wall (x=112..208, z=1564..1574)
         if (x >= 112 && x <= 208 && z >= 1564 && z <= 1574) {
             // Sloped armored glacis base on north face
             if (h <= 3 && z == 1564) return Blocks.POLISHED_DEEPSLATE;
@@ -112,7 +148,7 @@ public final class FortressBastionLayout {
             }
         }
 
-        // 5) Flanking Side Return Walls & Rear Perimeter (enclosing fortress courtyard)
+        // 6) Flanking Side Return Walls & Rear Perimeter (enclosing fortress courtyard)
         boolean sideWall = ((x >= 112 && x <= 117) || (x >= 203 && x <= 208)) && z > 1574 && z <= 1646;
         boolean rearWall = z >= 1642 && z <= 1646 && x >= 112 && x <= 208 && Math.abs(x - CX) > 8;
         if ((sideWall || rearWall) && h >= 1 && h <= 9) {
@@ -120,35 +156,16 @@ public final class FortressBastionLayout {
             return Blocks.GRAY_CONCRETE;
         }
 
-        // 6) Four Towering 22m Steel Searchlight Towers (y=64..86)
-        for (int sx : SEARCHLIGHT_X) {
-            int dx = Math.abs(x - sx);
-            int dz = Math.abs(z - 1575);
-            if (dx <= 2 && dz <= 2 && h >= 1 && h <= 24) {
-                // Crows-nest searchlight platform at h=18..22
-                if (h == 18 || h == 22) return Blocks.POLISHED_ANDESITE;
-                if (h >= 19 && h <= 21) {
-                    if (dx <= 1 && dz <= 1 && h == 20) return Blocks.SEA_LANTERN;
-                    if (dx == 2 && dz == 2) return Blocks.IRON_BLOCK;
-                    return (h == 19 && (dx == 2 || dz == 2)) ? Blocks.IRON_BARS : Blocks.AIR;
-                }
-                if (h == 23 && dx == 0 && dz == 0) return Blocks.RED_CONCRETE;
-                if (h == 24 && dx == 0 && dz == 0) return Blocks.IRON_BARS;
-                // Lattice steel tower legs
-                if (dx == 2 && dz == 2) return Blocks.IRON_BLOCK;
-                if (h % 4 == 0 && (dx == 2 || dz == 2)) return Blocks.IRON_BARS;
-                return Blocks.AIR;
-            }
-        }
-
-        // 7) Three Inclined Concrete Armor Firing Ramps (z=1575..1590, rising from ground to hull-down deck)
+        // 7) Three Inclined Reinforced Concrete Armor Firing Ramps (weathered curb + subtle lip hazard marking only!)
         for (int rx : TANK_RAMP_X) {
             int dx = Math.abs(x - rx);
             if (dx <= 4 && z >= 1575 && z <= 1590) {
                 int rampH = Math.clamp(8 - (z - 1575) / 2, 1, 8);
                 if (h <= rampH) {
-                    if (dx == 4 && h == rampH) return Blocks.YELLOW_CONCRETE; // armored curb guide
-                    return Blocks.SMOOTH_STONE;
+                    if (dx == 4 && h == rampH) {
+                        return (z == 1575 || z == 1576) ? Blocks.YELLOW_CONCRETE : Blocks.POLISHED_DEEPSLATE;
+                    }
+                    return (h == rampH) ? Blocks.POLISHED_ANDESITE : Blocks.GRAY_CONCRETE;
                 }
             }
         }

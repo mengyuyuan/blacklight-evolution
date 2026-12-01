@@ -395,7 +395,9 @@ public final class ClientSwarmCommands {
         var layer = event.getName();
         if (layer.equals(VanillaGuiLayers.CROSSHAIR) || layer.equals(VanillaGuiLayers.HOTBAR)
                 || layer.equals(VanillaGuiLayers.EXPERIENCE_BAR) || layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
-                || layer.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) || layer.equals(VanillaGuiLayers.EFFECTS)) {
+                || layer.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) || layer.equals(VanillaGuiLayers.EFFECTS)
+                || layer.equals(VanillaGuiLayers.PLAYER_HEALTH) || layer.equals(VanillaGuiLayers.FOOD_LEVEL)
+                || layer.equals(VanillaGuiLayers.ARMOR_LEVEL)) {
             event.setCanceled(true);
         }
     }

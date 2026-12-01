@@ -95,6 +95,7 @@ public final class MilitaryCampaignSystem {
                 SwarmCampaignSystem.tick(level);
             }
             else if(CrisisDistrict.lab(level.dimension())){
+                MilitaryConstructionSystem.tick(level);
                 var d=get(level);d.survey.observe(level,d);StrategicHordeSystem.step(level,d);SwarmHostReserve.tick(level,d);
                 if(level.dimension()==CrisisDistrict.SANDBOX&&MilitaryCampaignConfig.ENABLED.get())for(var line:d.lines)if(line.headquarters){
                     for(var station:line.posts)if(level.isPositionEntityTicking(station.box)){TheaterCommand.prepare(level,d,line,station);station.company.maintain(level,station);}
