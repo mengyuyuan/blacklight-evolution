@@ -69,6 +69,12 @@ public final class MilitaryVehicle extends Entity {
     private long lastAiAimTick=Long.MIN_VALUE;
     private String selectedPrimary;
     private VehicleKinematics.StopReason stopReason = VehicleKinematics.StopReason.NONE;
+    private record SyncSignature(long primaryShot, long secondaryShot, float health, long hurtAt, int turretYawQ, int gunPitchQ,
+                                 String shotWeapon, long impactAt, float impactStrength, Vec3 impactPush, Vec3 impactLever, Vec3 impactPoint,
+                                 List<VehicleDeformation.Dent> dents, boolean engineRunning, int driveLoadQ, String selectedPrimary,
+                                 VehicleKinematics.StopReason stopReason, VehicleInventory.Snapshot inventory,
+                                 Map<String, UUID> seats, Map<UUID, UUID> leases) {}
+    private SyncSignature lastSyncSignature;
 
     public MilitaryVehicle(EntityType<? extends MilitaryVehicle> type, Level level, String chassis, MilitaryFaction faction) {
         super(type, level);
@@ -459,13 +465,38 @@ public final class MilitaryVehicle extends Entity {
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) { builder.define(STATE,new CompoundTag()); }
     public void syncVehicleState() {
         if (definition == null || level().isClientSide) return;
+        boolean running=engineRunning();
+        float curLoad=running?driveLoad():0F;
+        if (lastSyncSignature != null
+                && lastSyncSignature.primaryShot == primaryShot && lastSyncSignature.secondaryShot == secondaryShot
+                && Float.compare(lastSyncSignature.health, mechanicalHealth) == 0 && lastSyncSignature.hurtAt == lastHurt
+                && Math.abs(net.minecraft.util.Mth.wrapDegrees(turretYaw - lastSyncSignature.turretYawQ * 0.5F)) < 0.5F
+                && Math.abs(gunPitch - lastSyncSignature.gunPitchQ * 0.5F) < 0.5F
+                && Objects.equals(lastSyncSignature.shotWeapon, lastPrimaryWeapon)
+                && lastSyncSignature.impactAt == impactAt && Float.compare(lastSyncSignature.impactStrength, impactStrength) == 0
+                && lastSyncSignature.impactPush.equals(impactPush) && lastSyncSignature.impactLever.equals(impactLever)
+                && lastSyncSignature.impactPoint.equals(impactPoint) && lastSyncSignature.dents.equals(dents)
+                && lastSyncSignature.engineRunning == running
+                && (Math.abs(curLoad - lastSyncSignature.driveLoadQ * 0.05F) < 0.05F && !(curLoad == 0F && lastSyncSignature.driveLoadQ != 0))
+                && Objects.equals(lastSyncSignature.selectedPrimary, selectedPrimary)
+                && lastSyncSignature.stopReason == stopReason
+                && lastSyncSignature.seats.equals(seats.occupants())
+                && lastSyncSignature.leases.equals(leases)
+                && lastSyncSignature.inventory.equals(inventory.snapshot())) {
+            return;
+        }
+        var snap = inventory.snapshot();
+        lastSyncSignature = new SyncSignature(primaryShot, secondaryShot, mechanicalHealth, lastHurt,
+                Math.round(turretYaw * 2F), Math.round(gunPitch * 2F), lastPrimaryWeapon, impactAt, impactStrength,
+                impactPush, impactLever, impactPoint, List.copyOf(dents), running, Math.round(curLoad * 20F),
+                selectedPrimary, stopReason, snap, Map.copyOf(seats.occupants()), Map.copyOf(leases));
         var tag=new CompoundTag();tag.putLong("PrimaryShot",primaryShot);tag.putLong("SecondaryShot",secondaryShot);tag.putFloat("Health",mechanicalHealth);tag.putLong("HurtAt",lastHurt);tag.putFloat("TurretYaw",turretYaw);tag.putFloat("GunPitch",gunPitch);
         tag.putString("ShotWeapon",lastPrimaryWeapon);tag.putLong("ImpactAt",impactAt);tag.putFloat("ImpactStrength",impactStrength);
         tag.putFloat("ImpactX",(float)impactPush.x);tag.putFloat("ImpactY",(float)impactPush.y);tag.putFloat("ImpactZ",(float)impactPush.z);
         tag.putFloat("ImpactLeverX",(float)impactLever.x);tag.putFloat("ImpactLeverZ",(float)impactLever.z);
         tag.putDouble("ContactX",impactPoint.x);tag.putDouble("ContactY",impactPoint.y);tag.putDouble("ContactZ",impactPoint.z);
         tag.put("Dents",VehicleDeformation.write(dents));
-        tag.putBoolean("EngineRunning",engineRunning());tag.putFloat("DriveLoad",engineRunning()?driveLoad():0);
+        tag.putBoolean("EngineRunning",running);tag.putFloat("DriveLoad",curLoad);
         tag.putString("SelectedPrimary",selectedPrimary);tag.putString("StopReason",stopReason.name());tag.put("Inventory",writeInventory());
         var occupants=new CompoundTag();seats.occupants().forEach(occupants::putUUID);tag.put("Seats",occupants);
         var tokens=new CompoundTag();leases.forEach((id,token)->tokens.putUUID(id.toString(),token));tag.put("Leases",tokens);entityData.set(STATE,tag);

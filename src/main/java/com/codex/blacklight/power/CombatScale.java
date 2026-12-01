@@ -69,6 +69,7 @@ public final class CombatScale {
     }
     @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide||mob.isRemoved())return;
+        if(mob.tickCount%20!=0&&INFECTION_STATE.containsKey(mob))return;
         boolean infected=com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob);
         Boolean previous=INFECTION_STATE.get(mob);
         if(previous==null||previous!=infected||((units(mob)>1)!=(infected&&!com.codex.blacklight.infection.NativeInfection.preserve(mob)&&!com.codex.blacklight.compat.CultivationCompatibility.nativeHealthUnits(mob)&&!com.codex.blacklight.infection.InfectionStatScaling.nativeHealthUnits(mob))))synchronizeMob(mob);

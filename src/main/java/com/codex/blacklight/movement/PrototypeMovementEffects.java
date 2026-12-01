@@ -78,6 +78,7 @@ public final class PrototypeMovementEffects {
     }
 
     public static void tickAirDash(ServerPlayer player, Vec3 forward) {
+        if (player.tickCount % 2 != 0) return;
         ServerLevel level = player.serverLevel();
         Vec3 tail = player.position().add(0.0D, 0.95D, 0.0D).subtract(forward.scale(0.85D));
         level.sendParticles(BIOMASS_DARK, tail.x, tail.y, tail.z,
@@ -87,9 +88,9 @@ public final class PrototypeMovementEffects {
     }
 
     public static void tickWallRun(ServerPlayer player, Vec3 forward) {
-        if (player.tickCount % 2 != 0) return;
+        if (player.tickCount % 4 != 0) return;
         ServerLevel level = player.serverLevel();
-        double footHeight = ((player.tickCount / 2) & 1) == 0 ? 0.38D : 0.82D;
+        double footHeight = ((player.tickCount / 4) & 1) == 0 ? 0.38D : 0.82D;
         Vec3 contact = player.position().add(forward.scale(0.34D)).add(0.0D, footHeight, 0.0D);
         BlockPos wallPos = BlockPos.containing(contact);
         BlockState wallState = level.getBlockState(wallPos);
@@ -100,7 +101,7 @@ public final class PrototypeMovementEffects {
                 3, 0.18D, 0.20D, 0.18D, 0.035D);
         level.sendParticles(BIOMASS_RED, contact.x, contact.y, contact.z,
                 4, 0.16D, 0.24D, 0.16D, 0.035D);
-        if (player.tickCount % 4 == 0) {
+        if (player.tickCount % 8 == 0) {
             level.sendParticles(ModParticles.IMPACT_SMOKE.get(),
                     contact.x, contact.y, contact.z, 1,
                     0.05D, 0.10D, 0.05D, 0.01D);
@@ -154,7 +155,7 @@ public final class PrototypeMovementEffects {
     }
 
     public static void tickGlide(ServerPlayer player, Vec3 forward) {
-        if (player.tickCount % 2 != 0) return;
+        if (player.tickCount % 4 != 0) return;
         Vec3 side = new Vec3(-forward.z, 0, forward.x);
         for (int sign : new int[]{-1, 1}) {
             Vec3 tail = player.position().add(0, .82, 0)
@@ -193,7 +194,7 @@ public final class PrototypeMovementEffects {
         if (intensity > 0.22F && player.tickCount % 2 == 0) {
             pushSprintSlipstream(player, forward, intensity);
         }
-        int interval = intensity > 0.72F ? 2 : intensity > 0.34F ? 3 : 4;
+        int interval = intensity > 0.72F ? 4 : intensity > 0.34F ? 6 : 8;
         if (player.tickCount % interval != 0) return;
         Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
         double side = ((player.tickCount / interval) & 1) == 0 ? -0.18D : 0.18D;
@@ -236,14 +237,7 @@ public final class PrototypeMovementEffects {
             level.sendParticles(com.codex.blacklight.registry.ModParticles.CONTACT_DUST.get(), foot.x,
                     player.getY() + 0.06D, foot.z, 1,
                     0.08D, 0.02D, 0.08D, 0.012D);
-            level.sendParticles(ParticleTypes.SMALL_GUST, tail.x,
-                    player.getY() + 0.45D, tail.z, 1,
-                    0.18D, 0.28D, 0.18D, 0.0D);
-            level.sendParticles(ParticleTypes.WHITE_ASH,
-                    player.getX() + forward.x * 0.35D, player.getY() + 1.05D,
-                    player.getZ() + forward.z * 0.35D,
-                    3, 0.52D, 0.62D, 0.52D, 0.035D + intensity * 0.025D);
-            if (player.tickCount % 4 == 0) {
+            if (player.tickCount % 8 == 0) {
                 level.sendParticles(ModParticles.IMPACT_SMOKE.get(), foot.x,
                         player.getY() + 0.08D, foot.z, 1,
                         0.08D, 0.025D, 0.08D, 0.012D);
@@ -323,15 +317,15 @@ public final class PrototypeMovementEffects {
         double phase = Math.toRadians(player.getYRot())
                 + (player.level().getGameTime() & 7L) * 0.17D;
         int debrisTotal = 0;
-        int chunkBudget = switch (strength) {
+        int chunkBudget = Math.min(4, switch (strength) {
             case HEAVY -> 5;
             case DEVASTATING -> 9;
             default -> 0;
-        };
+        });
         for (int ring = 1; ring <= rings; ring++) {
             double ringRadius = radius * ring / rings;
-            int points = Math.min(24, 8 + ring * 5
-                    + (strength == LandingImpact.Strength.DEVASTATING ? 3 : 0));
+            int points = Math.min(12, 5 + ring * 2
+                    + (strength == LandingImpact.Strength.DEVASTATING ? 2 : 0));
             for (int point = 0; point < points; point++) {
                 double angle = phase + Math.PI * 2.0D * point / points
                         + (ring & 1) * Math.PI / points;

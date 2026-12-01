@@ -19,7 +19,17 @@ public final class CityData extends SavedData {
     public final boolean[] hiveSustained=new boolean[2];
     public long nextSpread;
     public boolean population=true,spread=true,facade=true,motherPlazaCharted;
-    public final java.util.Set<Long> editedBlocks=new java.util.HashSet<>();
+    public static final int MAX_EDITED_BLOCKS=65_536;
+    public final java.util.Set<Long> editedBlocks=new java.util.LinkedHashSet<>(){
+        @Override public boolean add(Long value){
+            if(value==null||contains(value))return false;
+            if(size()>=MAX_EDITED_BLOCKS){
+                var it=iterator();
+                if(it.hasNext()){it.next();it.remove();}
+            }
+            return super.add(value);
+        }
+    };
     public static CityData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(new Factory<>(CityData::new, CityData::load),"blacklight_city");
     }

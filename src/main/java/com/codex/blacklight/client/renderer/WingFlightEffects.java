@@ -164,6 +164,7 @@ public final class WingFlightEffects {
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         world();var mc=Minecraft.getInstance();if(mc.level==null)return;
+        if(TRACKS.isEmpty()&&PULSES.isEmpty())return;
         double now=mc.level.getGameTime()+event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();stack.pushPose();
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();
