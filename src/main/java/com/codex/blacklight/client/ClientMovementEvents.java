@@ -250,7 +250,7 @@ public final class ClientMovementEvents {
                 PacketDistributor.sendToServer(new MovementInputPayload(false, false, 0, 0, false, false, cameraYaw(minecraft)));
                 lastForwardInput = 0; lastSidewaysInput = 0; lastForwardHeld = false; lastMovingHeld = false; lastSprinting = false; lastDetach = false;
             }
-            DODGE_TAP.reset(); JUMP_INPUT.reset(); lastJumpHeld = false; clientChargeTicks = 0; resetClientWallRun(); return;
+            DODGE_TAP.reset(); JUMP_INPUT.reset(); lastJumpHeld = false; lastChargingAnimation = false; clientChargeTicks = 0; releaseFinalChargedJumpPose(minecraft); resetClientWallRun(); return;
         }
         if(minecraft.player!=null&&(com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)||com.codex.blacklight.power.BiomassSystem.active(minecraft.player))){DODGE_TAP.reset();JUMP_INPUT.reset();lastJumpHeld=false;clientChargeTicks=0;resetClientWallRun();return;}
         // Respawn can replace LocalPlayer without a tick in which player is null.

@@ -48,6 +48,12 @@ public final class VehicleControls {
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(NEXT_SEAT);event.register(NEXT_AMMO);}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){update();}
     public static void update(){
+        if (TacticalCameraController.ownsLiveInput()) {
+            while (NEXT_SEAT.consumeClick()) {}
+            while (NEXT_AMMO.consumeClick()) {}
+            HelicopterControls.clear();
+            return;
+        }
         var mc=Minecraft.getInstance();
         if(mc.player!=null&&mc.player.getVehicle() instanceof BlackwatchHelicopter craft){
             if(mc.screen!=null)return;

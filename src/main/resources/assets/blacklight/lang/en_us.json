@@ -3283,5 +3283,7 @@
   "screen.blacklight.military_rts.cat_aa": "AA ×%s",
   "screen.blacklight.military_rts.cat_recon": "Recon ×%s",
   "screen.blacklight.military_rts.cat_blackwatch": "Blackwatch ×%s",
-  "screen.blacklight.military_rts.cat_army": "Infantry ×%s"
+  "screen.blacklight.military_rts.cat_army": "Infantry ×%s",
+  "message.blacklight.rts.military_attack_move": "Attack-move order issued to %s units.",
+  "message.blacklight.rts.build_disabled": "Combat Engineer construction is disabled in this dimension or by mobGriefing."
 }

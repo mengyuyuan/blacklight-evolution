@@ -199,7 +199,7 @@ public final class TacticalCameraController {
 
     public static void enterDirectorDrone() {
         var mc = Minecraft.getInstance();
-        if (mc.level == null || mc.player == null) return;
+        if (mc.level == null || mc.player == null || mc.player.isPassenger()) return;
         if (!canDirectorClient(mc)) {
             mc.player.displayClientMessage(Component.translatable("message.blacklight.rts.director_auth_required"), true);
             return;

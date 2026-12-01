@@ -3283,5 +3283,7 @@
   "screen.blacklight.military_rts.cat_aa": "防空 ×%s",
   "screen.blacklight.military_rts.cat_recon": "机动 ×%s",
   "screen.blacklight.military_rts.cat_blackwatch": "黑守 ×%s",
-  "screen.blacklight.military_rts.cat_army": "步兵 ×%s"
+  "screen.blacklight.military_rts.cat_army": "步兵 ×%s",
+  "message.blacklight.rts.military_attack_move": "已向 %s 个军方单位下达进攻移动指令。",
+  "message.blacklight.rts.build_disabled": "当前维度不支持或已关闭生物破坏规则，无法部署战斗工兵筑堡。"
 }
