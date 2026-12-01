@@ -95,6 +95,7 @@ public final class HeavyBlow {
         // Knockback motion trail.
         if(speed>.25)level.sendParticles(ParticleTypes.CLOUD,mid.x,mid.y,mid.z,1,.08,.08,.08,.005);
         var attacker=level.getServer().getPlayerList().getPlayer(f.attacker);
+        if(attacker!=null&&attacker.level()!=level)attacker=null;
         if (!f.walled && speed > .35 && v.horizontalCollision) {
             var surface = ThrownBodyWall.find(level, v, f.before);
             if (surface != null) wall(level, v, f, attacker, surface);

@@ -1,14 +1,15 @@
 package com.codex.blacklight.mixin;
 
 import com.codex.blacklight.combat.CrossModCombat;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.damagesource.DamageSource;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
-import org.spongepowered.asm.mixin.injection.Constant;
-import org.spongepowered.asm.mixin.injection.ModifyConstant;
+import org.spongepowered.asm.mixin.injection.At;
 
 /** Optional TheTitansNeo 1.0.8 bridge: retain its own damage and death pipeline. */
 @Pseudo
@@ -24,8 +25,8 @@ public abstract class TheTitansNeoDiveMixin {
 
     // Both the comparison and assignment use 1000. No HP writes, repeated hits,
     // immunity cancellation or changes to other weapons are necessary.
-    @ModifyConstant(method="hurt",constant=@Constant(floatValue=1000F),require=0,expect=2)
-    private float blacklight$uncapDive(float limit,DamageSource source,float amount) {
+    @ModifyExpressionValue(method="hurt",at=@At(value="CONSTANT",args="floatValue=1000.0"),require=0,expect=2)
+    private float blacklight$uncapDive(float limit,@Local(argsOnly=true) DamageSource source,@Local(argsOnly=true) float amount) {
         return Float.isFinite(amount) && amount > 0 && com.codex.blacklight.combat.CrossModCombat.bypassTitanLimit(source)
                 ? Float.MAX_VALUE : limit;
     }

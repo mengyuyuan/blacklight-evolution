@@ -250,7 +250,7 @@ public final class BlackwatchHelicopter extends Entity {
         phaseAge++;if(phase()!=Phase.IDLE)missionAge++;
         entityData.set(ROTOR,Mth.clamp(rotor()+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1));
         deployment.tick();
-        if(pilot.tick()){deployment.tick();positionPassengers();return;}
+        if(pilot.tick()){positionPassengers();return;}
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
         if(phase()==Phase.CRASH){crash();return;}
         if(home==null||landing==null){phase(Phase.IDLE);setDeltaMovement(Vec3.ZERO);return;}

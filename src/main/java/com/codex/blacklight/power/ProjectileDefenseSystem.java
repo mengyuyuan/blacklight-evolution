@@ -91,7 +91,12 @@ public final class ProjectileDefenseSystem {
     }
     /** Blackwatch rifles are hitscan, so their existing ray calls the same defense policy explicitly. */
     public static boolean hitscan(ServerPlayer p,Vec3 origin,Vec3 point,float damage,double speed){
-        Vec3 incoming=point.subtract(origin).normalize();boolean shield=shield(p,incoming);
+        if(!Float.isFinite(damage)||damage<=0F||!Double.isFinite(speed)||speed<=0D
+                ||origin==null||point==null||!Double.isFinite(origin.x)||!Double.isFinite(origin.y)||!Double.isFinite(origin.z)
+                ||!Double.isFinite(point.x)||!Double.isFinite(point.y)||!Double.isFinite(point.z))return false;
+        Vec3 delta=point.subtract(origin);
+        if(delta.lengthSqr()<1.0E-8D)return false;
+        Vec3 incoming=delta.normalize();boolean shield=shield(p,incoming);
         if(!shield&&!UtilityPowerSystem.active(p,PowerForm.ARMOR))return false;
         double power=RicochetRules.power(damage,speed),capacity=RicochetRules.capacity(level(p),shield);
         boolean accepted=power<=capacity&&(!shield||RicochetRules.shieldCost(damage,CombatScale.units(p),level(p))<=p.getData(ModAttachments.UTILITY_STATE).shield());

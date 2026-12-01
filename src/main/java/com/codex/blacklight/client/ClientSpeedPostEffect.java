@@ -172,6 +172,7 @@ public final class ClientSpeedPostEffect {
             // A full-screen post pass clears its output depth. Preserve the scene
             // for later outlines/post effects and never leave hands on a swap FBO.
             if(copied&&savedDepth!=null)minecraft.getMainRenderTarget().copyDepthFrom(savedDepth);
+            RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
             minecraft.getMainRenderTarget().bindWrite(false);

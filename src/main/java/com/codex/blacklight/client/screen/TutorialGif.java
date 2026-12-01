@@ -37,7 +37,7 @@ final class TutorialGif implements AutoCloseable {
                 byte[] bytes=stream.readNBytes(16*1024*1024+1);
                 if(bytes.length>16*1024*1024)throw new IllegalArgumentException("Tutorial too large");
                 return decode(bytes,cancellation::get);
-            }catch(Exception e){return null;}
+            }catch(Throwable e){return null;}
         },DECODER);
     }
     static Frames decode(byte[] bytes,java.util.function.BooleanSupplier cancelled)throws Exception {
@@ -73,7 +73,8 @@ final class TutorialGif implements AutoCloseable {
     }
     boolean render(GuiGraphics g,int x,int y,int w,int h,long elapsedMillis) {
         if(frames==null&&loading!=null&&loading.isDone()){
-            frames=loading.join();loading=null;failed=frames==null;
+            try{frames=loading.join();}catch(Throwable e){frames=null;}
+            loading=null;failed=frames==null;
             if(frames!=null){texture=new DynamicTexture(frames.width,frames.height,true);textureId=Minecraft.getInstance().getTextureManager().register("blacklight_tutorial",texture);}
         }
         if(frames==null)return false;

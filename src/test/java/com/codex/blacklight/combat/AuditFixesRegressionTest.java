@@ -120,7 +120,7 @@ class AuditFixesRegressionTest {
             }
         }
         assertTrue(toml.contains("versionRange=\"[21.1.0,)\""), "NeoForge range must be relaxed to [21.1.0,)");
-        assertTrue(toml.contains("versionRange=\"[4.5,)\""), "GeckoLib range must be relaxed to [4.5,)");
+        assertTrue(toml.contains("versionRange=\"[4.5,5)\""), "GeckoLib range must be [4.5,5)");
         assertTrue(toml.contains("versionRange=\"[0,)\""), "Optional ParCool dependency must accept any version");
         assertFalse(toml.contains("21.1.244"), "Must not lock NeoForge to 21.1.244 in neoforge.mods.toml");
         assertFalse(toml.contains("4.9.2"), "Must not lock GeckoLib to 4.9.2 in neoforge.mods.toml");

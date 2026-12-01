@@ -116,6 +116,7 @@ public final class SpiderPainEffect {
     private static void apply(List<Pulse> pulses, Matrix4f view, Matrix4f proj, Vec3 camera, float partial) {
         var mc = Minecraft.getInstance();
         var main = mc.getMainRenderTarget();
+        if (GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING) != main.frameBufferId) return;
         var previousProjection = new Matrix4f(RenderSystem.getProjectionMatrix());
         var sorting = RenderSystem.getVertexSorting();
         boolean blend = GL11.glIsEnabled(GL11.GL_BLEND), test = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -138,6 +139,7 @@ public final class SpiderPainEffect {
             uniform("DepthA", proj.m22()); uniform("DepthB", proj.m32());
             if (pulses.isEmpty()) {
                 uniform("Strength", 0);
+                RenderSystem.resetTextureMatrix();
                 chain.process(partial);
                 main.copyDepthFrom(depth);
             }
@@ -160,6 +162,7 @@ public final class SpiderPainEffect {
                 uniform("Ax", start.x); uniform("Ay", start.y); uniform("Az", start.z);
                 uniform("Bx", end.x); uniform("By", end.y); uniform("Bz", end.z);
                 uniform("Radius", pulse.radius()); uniform("Strength", pulse.strength()); uniform("Age", pulse.age());
+                RenderSystem.resetTextureMatrix();
                 chain.process(partial);
                 main.copyDepthFrom(depth);
             }

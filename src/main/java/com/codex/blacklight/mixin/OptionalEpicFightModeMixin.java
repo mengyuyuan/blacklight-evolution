@@ -1,11 +1,12 @@
 package com.codex.blacklight.mixin;
 
 import com.codex.blacklight.compat.EpicFightBlacklightBridge;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * Optional Epic Fight integration: preserve the normal Epic Fight event
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 @Pseudo
 @Mixin(targets = "yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch", remap = false)
 public abstract class OptionalEpicFightModeMixin {
-    @Redirect(
+    @WrapOperation(
             method = "preTick()V",
             at = @At(
                     value = "INVOKE",
@@ -25,7 +26,7 @@ public abstract class OptionalEpicFightModeMixin {
             remap = false)
     @Coerce
     private Object blacklight$gateEpicFightModeEvent(
-            @Coerce Object hook, @Coerce Object event, @Coerce Object listener) {
-        return EpicFightBlacklightBridge.postEpicFightModeEvent(hook, event, listener);
+            @Coerce Object hook, @Coerce Object event, @Coerce Object listener, Operation<Object> original) {
+        return EpicFightBlacklightBridge.gatePostedModeEvent(event, original.call(hook, event, listener));
     }
 }

@@ -35,16 +35,23 @@ public final class InfectedWoundTextures {
         if(resource.isEmpty())return new Skin(source,null);
         try(var stream=resource.get().open();var original=NativeImage.read(stream)){
             int width=original.getWidth(),height=original.getHeight();
-            NativeImage image=new NativeImage(width,height,false);image.copyFrom(original);
+            NativeImage image=new NativeImage(width,height,false);
             NativeImage glow=new NativeImage(width,height,true);
-            boolean glowing=paint(original,image,glow,species,wounds,level,variant);
-            var tm=mc.getTextureManager();
-            var id=tm.register("blacklight/infected_wounds",new DynamicTexture(image));
-            ResourceLocation glowId=null;
-            if(glowing)glowId=tm.register("blacklight/infected_glow",new DynamicTexture(glow));else glow.close();
-            var skin=new Skin(id,glowId);CACHE.put(key,skin);
-            if(CACHE.size()>192){var first=CACHE.entrySet().iterator();var old=first.next().getValue();release(old);first.remove();}
-            return skin;
+            boolean ownsImage=true,ownsGlow=true;
+            try{
+                image.copyFrom(original);
+                boolean glowing=paint(original,image,glow,species,wounds,level,variant);
+                var tm=mc.getTextureManager();
+                var id=tm.register("blacklight/infected_wounds",new DynamicTexture(image));ownsImage=false;
+                ResourceLocation glowId=null;
+                if(glowing){glowId=tm.register("blacklight/infected_glow",new DynamicTexture(glow));ownsGlow=false;}
+                var skin=new Skin(id,glowId);CACHE.put(key,skin);
+                if(CACHE.size()>192){var first=CACHE.entrySet().iterator();var old=first.next().getValue();release(old);first.remove();}
+                return skin;
+            }finally{
+                if(ownsGlow)glow.close();
+                if(ownsImage)image.close();
+            }
         }catch(Exception e){BlacklightNeoMod.LOGGER.warn("Cannot prepare native wound texture {} for {}",source,species,e);return new Skin(source,null);}
     }
     private static void release(Skin skin){var tm=Minecraft.getInstance().getTextureManager();tm.release(skin.texture());if(skin.glow()!=null)tm.release(skin.glow());}

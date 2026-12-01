@@ -23,6 +23,8 @@ public final class DisguiseRenderer {
         final DisguiseIdentity identity;final Mob avatar;int tick=Integer.MIN_VALUE;
         Entry(DisguiseIdentity i,Mob m){identity=i;avatar=m;}
     }
+    @SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e){CACHE.clear();RENDERING.clear();}
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel().isClientSide()){CACHE.clear();RENDERING.clear();}}
     private DisguiseRenderer(){}
     private static Mob avatar(Player p){
         var identity=p.getData(ModAttachments.DISGUISE_IDENTITY);if(!identity.valid())return null;
@@ -74,6 +76,7 @@ public final class DisguiseRenderer {
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void render(RenderPlayerEvent.Pre e){
         Player p=e.getEntity();if(RENDERING.contains(p))return;
+        if(p.isRemoved()){CACHE.remove(p);return;}
         boolean disguised=DisguiseSystem.active(p);var morph=p.getData(ModAttachments.DISGUISE_MORPH);
         boolean transition=DisguiseSystem.morphing(p);
         if(!disguised&&!transition){CACHE.remove(p);return;}

@@ -16,6 +16,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /** Server authority for switching the player between vanilla and Prototype rules. */
 public final class PrototypeModeSystem {
+    private static final java.util.Map<ServerPlayer, Long> LAST_MODE_TOGGLE = new java.util.WeakHashMap<>();
+    private static final java.util.Map<ServerPlayer, Long> LAST_MODE_RESYNC = new java.util.WeakHashMap<>();
+
     private PrototypeModeSystem() {
     }
 
@@ -23,6 +26,7 @@ public final class PrototypeModeSystem {
         if(com.codex.blacklight.power.BiomassSystem.active(player)
                 ||com.codex.blacklight.combat.GoddessStruggle.controlling(player)
                 ||com.codex.blacklight.city.HydraTransport.active(player))return;
+        long now=player.level().getGameTime();
         BlacklightState state = player.getData(ModAttachments.PLAYER_STATE);
         if (!state.isInfected()) {
             FieldNotes.record(player, Component.translatable(
@@ -33,18 +37,24 @@ public final class PrototypeModeSystem {
         if (state.isPrototypeMode() == enabled) {
             // A client still displaying the old disguise can repeat its exit request.
             if (!enabled) {
-                player.syncData(ModAttachments.DISGUISE_MORPH);
-                player.syncData(ModAttachments.PLAYER_STATE);
+                Long lastResync=LAST_MODE_RESYNC.get(player);
+                if(lastResync==null||now-lastResync>=20){
+                    LAST_MODE_RESYNC.put(player,now);
+                    player.syncData(ModAttachments.DISGUISE_MORPH);
+                    player.syncData(ModAttachments.PLAYER_STATE);
+                }
             }
             return;
         }
+        Long lastToggle=LAST_MODE_TOGGLE.get(player);
+        if(lastToggle!=null&&now-lastToggle<10)return;
+        LAST_MODE_TOGGLE.put(player,now);
 
         com.codex.blacklight.combat.WeaponCombatSystem.cancel(player);
         PowerForm previous=state.getActivePower();
         state.setPrototypeMode(enabled);
         if(enabled && !ParasiteSystem.allows(player,state.getActivePower()))state.activate(PowerForm.CLAWS);
         player.setData(ModAttachments.PLAYER_STATE, state);
-        player.syncData(ModAttachments.PLAYER_STATE);
         player.getData(ModAttachments.MOVEMENT_STATE).resetForModeToggle();
         player.stopUsingItem();
         if (enabled) {

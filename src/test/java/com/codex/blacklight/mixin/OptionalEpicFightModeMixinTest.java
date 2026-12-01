@@ -10,15 +10,17 @@ import org.objectweb.asm.tree.MethodNode;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * CI runs without Epic Fight, so the {@code @Pseudo} mixin is never applied there. Check the redirect
- * handler against its target descriptor instead: Mixin rejects any handler type that differs from the
- * target without {@code @Coerce}, which fails mod loading as soon as Epic Fight is installed.
+ * CI runs without Epic Fight, so the {@code @Pseudo} mixin is never applied there. Check the
+ * {@code @WrapOperation} handler against its target descriptor instead: Mixin rejects any handler
+ * type that differs from the target without {@code @Coerce}, which fails mod loading as soon as
+ * Epic Fight is installed.
  */
 class OptionalEpicFightModeMixinTest {
-    private static final String REDIRECT = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
+    private static final String WRAP_OPERATION = "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
+    private static final String OPERATION = "Lcom/llamalad7/mixinextras/injector/wrapoperation/Operation;";
     private static final String COERCE = "Lorg/spongepowered/asm/mixin/injection/Coerce;";
 
-    @Test void redirectHandlerCoercesEveryTypeThatDiffersFromItsTarget() throws Exception {
+    @Test void wrapOperationHandlerCoercesEveryTypeThatDiffersFromItsTarget() throws Exception {
         ClassNode mixin = new ClassNode();
         try (var input = getClass().getResourceAsStream("/com/codex/blacklight/mixin/OptionalEpicFightModeMixin.class")) {
             assertNotNull(input);
@@ -26,11 +28,13 @@ class OptionalEpicFightModeMixinTest {
         }
         int handlers = 0;
         for (MethodNode handler : mixin.methods) {
-            AnnotationNode redirect = annotation(handler.visibleAnnotations, REDIRECT);
-            if (redirect == null) redirect = annotation(handler.invisibleAnnotations, REDIRECT);
-            if (redirect == null) continue;
+            AnnotationNode wrap = annotation(handler.visibleAnnotations, WRAP_OPERATION);
+            if (wrap == null) wrap = annotation(handler.invisibleAnnotations, WRAP_OPERATION);
+            if (wrap == null) continue;
             handlers++;
-            String target = (String) value((AnnotationNode) value(redirect, "at"), "target");
+            Object rawAt = value(wrap, "at");
+            AnnotationNode at = rawAt instanceof List<?> list ? (AnnotationNode) list.get(0) : (AnnotationNode) rawAt;
+            String target = (String) value(at, "target");
             int ownerEnd = target.indexOf(';') + 1;
             Type owner = Type.getType(target.substring(0, ownerEnd));
             Type invoked = Type.getMethodType(target.substring(target.indexOf('(')));
@@ -39,12 +43,13 @@ class OptionalEpicFightModeMixinTest {
             System.arraycopy(invoked.getArgumentTypes(), 0, expected, 1, invoked.getArgumentTypes().length);
 
             Type[] actual = Type.getArgumentTypes(handler.desc);
-            assertTrue(actual.length >= expected.length, handler.name + " parameters");
+            assertEquals(expected.length + 1, actual.length, handler.name + " parameters");
             for (int i = 0; i < expected.length; i++) {
                 if (actual[i].equals(expected[i])) continue;
                 assertTrue(coerced(handler.invisibleParameterAnnotations, i) || coerced(handler.visibleParameterAnnotations, i),
                         handler.name + " parameter " + i + " is " + actual[i] + " but the target passes " + expected[i]);
             }
+            assertEquals(Type.getType(OPERATION), actual[expected.length], handler.name + " final Operation parameter");
             Type returned = Type.getReturnType(handler.desc);
             if (!returned.equals(invoked.getReturnType())) {
                 assertTrue(annotation(handler.invisibleAnnotations, COERCE) != null || annotation(handler.visibleAnnotations, COERCE) != null,

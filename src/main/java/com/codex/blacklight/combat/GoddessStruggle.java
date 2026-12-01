@@ -169,9 +169,10 @@ public final class GoddessStruggle {
         if(q.shown<0){q.shown=q.now();q.pressed=-1;b.goddess.publish();}
         int edge=bits&~q.keys;q.keys=bits;
         if(q.step==Step.PUSH){
+            long before=q.pressed;
             if((bits&ATTACK)==0)q.pressed=-1;
             else if(q.pressed<0)q.pressed=q.now();
-            b.goddess.publish();
+            if(q.pressed!=before)b.goddess.publish();
         }else if(q.step==Step.JUMP && (edge&JUMP)!=0)q.escape(p);
         else if(q.hair){
             int desired=q.step==Step.LEFT?LEFT:q.step==Step.RIGHT?RIGHT:q.remainingKnot();

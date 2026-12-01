@@ -149,6 +149,7 @@ public final class CombatCinematics {
             failed=true;BlacklightNeoMod.LOGGER.error("Combat impact grade unavailable; reload resources to retry",exception);
         }finally{
             if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
+            RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
             main.bindWrite(false);

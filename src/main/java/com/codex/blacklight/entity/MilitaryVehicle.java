@@ -69,9 +69,9 @@ public final class MilitaryVehicle extends Entity {
     private long lastAiAimTick=Long.MIN_VALUE;
     private String selectedPrimary;
     private VehicleKinematics.StopReason stopReason = VehicleKinematics.StopReason.NONE;
-    private record SyncSignature(long primaryShot, long secondaryShot, float health, long hurtAt, int turretYawQ, int gunPitchQ,
+    private record SyncSignature(long primaryShot, long secondaryShot, float health, long hurtAt, float turretYaw, float gunPitch,
                                  String shotWeapon, long impactAt, float impactStrength, Vec3 impactPush, Vec3 impactLever, Vec3 impactPoint,
-                                 List<VehicleDeformation.Dent> dents, boolean engineRunning, int driveLoadQ, String selectedPrimary,
+                                 List<VehicleDeformation.Dent> dents, boolean engineRunning, float driveLoad, String selectedPrimary,
                                  VehicleKinematics.StopReason stopReason, VehicleInventory.Snapshot inventory,
                                  Map<String, UUID> seats, Map<UUID, UUID> leases) {}
     private SyncSignature lastSyncSignature;
@@ -269,11 +269,18 @@ public final class MilitaryVehicle extends Entity {
         if (!seats.switchSeat(player.getUUID(), seatId, actualPassengers())) return false;
         reconcileCrew(); positionRider(player); syncVehicleState(); return true;
     }
+    private final Map<UUID, Long> lastSeatSwitch = new HashMap<>();
     public boolean requestNextSeat(ServerPlayer player) {
         if (player == null || player.getVehicle() != this) return false;
+        long now = level().getGameTime();
+        Long last = lastSeatSwitch.get(player.getUUID());
+        if (last != null && now - last < 4) return false;
         String current = seatOf(player.getUUID()); int index = -1;
         for (int i = 0; i < definition.seats().size(); i++) if (definition.seats().get(i).id().equals(current)) index = i;
-        for (int n = 1; n <= definition.seats().size(); n++) if (switchSeat(player, definition.seats().get((index+n) % definition.seats().size()).id())) return true;
+        for (int n = 1; n <= definition.seats().size(); n++) if (switchSeat(player, definition.seats().get((index+n) % definition.seats().size()).id())) {
+            lastSeatSwitch.put(player.getUUID(), now);
+            return true;
+        }
         return false;
     }
     @Override protected boolean canAddPassenger(Entity passenger) { return !destroyed && !controlLocked() && getPassengers().size() < definition.seats().size() && passenger instanceof LivingEntity; }
@@ -467,28 +474,28 @@ public final class MilitaryVehicle extends Entity {
         if (definition == null || level().isClientSide) return;
         boolean running=engineRunning();
         float curLoad=running?driveLoad():0F;
+        var snap = inventory.snapshot();
         if (lastSyncSignature != null
                 && lastSyncSignature.primaryShot == primaryShot && lastSyncSignature.secondaryShot == secondaryShot
                 && Float.compare(lastSyncSignature.health, mechanicalHealth) == 0 && lastSyncSignature.hurtAt == lastHurt
-                && Math.abs(net.minecraft.util.Mth.wrapDegrees(turretYaw - lastSyncSignature.turretYawQ * 0.5F)) < 0.5F
-                && Math.abs(gunPitch - lastSyncSignature.gunPitchQ * 0.5F) < 0.5F
+                && Math.abs(net.minecraft.util.Mth.wrapDegrees(turretYaw - lastSyncSignature.turretYaw)) < 0.5F
+                && Math.abs(gunPitch - lastSyncSignature.gunPitch) < 0.5F
                 && Objects.equals(lastSyncSignature.shotWeapon, lastPrimaryWeapon)
                 && lastSyncSignature.impactAt == impactAt && Float.compare(lastSyncSignature.impactStrength, impactStrength) == 0
                 && lastSyncSignature.impactPush.equals(impactPush) && lastSyncSignature.impactLever.equals(impactLever)
                 && lastSyncSignature.impactPoint.equals(impactPoint) && lastSyncSignature.dents.equals(dents)
                 && lastSyncSignature.engineRunning == running
-                && (Math.abs(curLoad - lastSyncSignature.driveLoadQ * 0.05F) < 0.05F && !(curLoad == 0F && lastSyncSignature.driveLoadQ != 0))
+                && (Math.abs(curLoad - lastSyncSignature.driveLoad) < 0.05F && !(curLoad == 0F && lastSyncSignature.driveLoad != 0F))
                 && Objects.equals(lastSyncSignature.selectedPrimary, selectedPrimary)
                 && lastSyncSignature.stopReason == stopReason
                 && lastSyncSignature.seats.equals(seats.occupants())
                 && lastSyncSignature.leases.equals(leases)
-                && lastSyncSignature.inventory.equals(inventory.snapshot())) {
+                && lastSyncSignature.inventory.equals(snap)) {
             return;
         }
-        var snap = inventory.snapshot();
         lastSyncSignature = new SyncSignature(primaryShot, secondaryShot, mechanicalHealth, lastHurt,
-                Math.round(turretYaw * 2F), Math.round(gunPitch * 2F), lastPrimaryWeapon, impactAt, impactStrength,
-                impactPush, impactLever, impactPoint, List.copyOf(dents), running, Math.round(curLoad * 20F),
+                turretYaw, gunPitch, lastPrimaryWeapon, impactAt, impactStrength,
+                impactPush, impactLever, impactPoint, List.copyOf(dents), running, curLoad,
                 selectedPrimary, stopReason, snap, Map.copyOf(seats.occupants()), Map.copyOf(leases));
         var tag=new CompoundTag();tag.putLong("PrimaryShot",primaryShot);tag.putLong("SecondaryShot",secondaryShot);tag.putFloat("Health",mechanicalHealth);tag.putLong("HurtAt",lastHurt);tag.putFloat("TurretYaw",turretYaw);tag.putFloat("GunPitch",gunPitch);
         tag.putString("ShotWeapon",lastPrimaryWeapon);tag.putLong("ImpactAt",impactAt);tag.putFloat("ImpactStrength",impactStrength);
@@ -497,13 +504,14 @@ public final class MilitaryVehicle extends Entity {
         tag.putDouble("ContactX",impactPoint.x);tag.putDouble("ContactY",impactPoint.y);tag.putDouble("ContactZ",impactPoint.z);
         tag.put("Dents",VehicleDeformation.write(dents));
         tag.putBoolean("EngineRunning",running);tag.putFloat("DriveLoad",curLoad);
-        tag.putString("SelectedPrimary",selectedPrimary);tag.putString("StopReason",stopReason.name());tag.put("Inventory",writeInventory());
+        tag.putString("SelectedPrimary",selectedPrimary);tag.putString("StopReason",stopReason.name());tag.put("Inventory",writeInventory(snap));
         var occupants=new CompoundTag();seats.occupants().forEach(occupants::putUUID);tag.put("Seats",occupants);
         var tokens=new CompoundTag();leases.forEach((id,token)->tokens.putUUID(id.toString(),token));tag.put("Leases",tokens);entityData.set(STATE,tag);
     }
     private String defaultPrimary() { return definition.id().equals("tank") ? "tank_he" : definition.id().equals("apc") ? "autocannon" : ""; }
-    private CompoundTag writeInventory() {
-        var snapshot=inventory.snapshot();var tag=new CompoundTag();tag.putInt("SchemaVersion",snapshot.schemaVersion());tag.putString("VehicleId",snapshot.vehicleId());
+    private CompoundTag writeInventory() { return writeInventory(inventory.snapshot()); }
+    private CompoundTag writeInventory(VehicleInventory.Snapshot snapshot) {
+        var tag=new CompoundTag();tag.putInt("SchemaVersion",snapshot.schemaVersion());tag.putString("VehicleId",snapshot.vehicleId());
         tag.putBoolean("InitialLoadoutIssued",snapshot.initialLoadoutIssued());tag.putLong("FuelTicks",snapshot.fuelTicks());
         var ammo=new CompoundTag();snapshot.ammunition().forEach(ammo::putInt);tag.put("Ammunition",ammo);
         var cooldown=new CompoundTag();snapshot.cooldownUntil().forEach(cooldown::putLong);tag.put("CooldownUntil",cooldown);return tag;
@@ -529,7 +537,7 @@ public final class MilitaryVehicle extends Entity {
         // Vanilla supplies no owned vehicle fields for an ordinary new /summon.
         // Any partial vehicle record still takes the strict schema path below.
         if(tag.getAllKeys().stream().noneMatch(key->key.startsWith("Vehicle"))){
-            setNoGravity(true);setBoundingBox(makeBoundingBox());syncVehicleState();return;
+            lastSyncSignature=null;setNoGravity(true);setBoundingBox(makeBoundingBox());syncVehicleState();return;
         }
         boolean valid=tag.getInt("VehicleSchemaVersion")==1 && chassisId().equals(tag.getString("VehicleChassis")) && faction.id().equals(tag.getString("VehicleFaction"));
         float hp=tag.getFloat("VehicleHealth");mechanicalHealth=valid && Float.isFinite(hp)?net.minecraft.util.Mth.clamp(hp,0,maxHealth()):0;
@@ -545,6 +553,6 @@ public final class MilitaryVehicle extends Entity {
         playerOwner=tag.hasUUID("VehiclePlayerOwner")?tag.getUUID("VehiclePlayerOwner"):null;
         destroyed=valid&&tag.getBoolean("VehicleDestructionCommitted");
         if(destroyed)mechanicalHealth=0;
-        setNoGravity(true);setBoundingBox(makeBoundingBox());syncVehicleState();
+        lastSyncSignature=null;setNoGravity(true);setBoundingBox(makeBoundingBox());syncVehicleState();
     }
 }
