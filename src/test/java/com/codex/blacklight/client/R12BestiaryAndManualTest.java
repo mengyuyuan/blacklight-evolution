@@ -85,7 +85,7 @@ final class R12BestiaryAndManualTest {
                 "Launch Edition must keep Crisis Story & Sandbox UI entries grayed out until Full Release merge");
         var en = loadLang("/assets/blacklight/lang/en_us.json");
         var zh = loadLang("/assets/blacklight/lang/zh_cn.json");
-        for (String key : List.of(
+        for (String key : java.util.List.of(
                 "desk.blacklight.crisis_launch_locked",
                 "desk.blacklight.crisis_launch_locked_tip",
                 "crisisui.blacklight.locked_tip")) {
