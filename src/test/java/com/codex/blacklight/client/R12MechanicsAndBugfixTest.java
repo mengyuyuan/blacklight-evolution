@@ -179,9 +179,22 @@ class R12MechanicsAndBugfixTest {
         assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.65, 0.0F, 20));
         assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.25, 2.4F, 20));
         assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.20, 12.0F, 20));
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.canGrabHelicopterPhase(false, true, 5.5, false),
+                "Low-hovering IDLE helicopters (<10m) must be grabbable by hostile swarms");
+        assertFalse(com.codex.blacklight.city.BodyPileClimbSystem.canGrabHelicopterPhase(false, true, 14.0, false));
+        assertFalse(com.codex.blacklight.city.BodyPileClimbSystem.canGrabHelicopterPhase(true, false, 3.0, false));
+        assertFalse(com.codex.blacklight.city.BodyPileClimbSystem.canGrabHelicopterPhase(false, true, 3.0, true));
 
-        // Civilian & Emergency Vehicles + WWZ Traffic Disaster + Car Breach + PZ Building Raids invariants (100% headless-safe!)
+        // Civilian & Emergency Vehicles + WWZ Traffic Disaster + Car Breach + Evac Bus Shuttle + PZ Building Raids invariants
         assertEquals(0.0F, com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.15F, false), 1e-6F);
+        assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.18F, false) >= 4.0F,
+                "Snappy 0.18 speed launch must deal ram damage");
+        assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.shouldBusEvacuateToStadium(true, 2));
+        assertFalse(com.codex.blacklight.city.UrbanTrafficDisasterSystem.shouldBusEvacuateToStadium(true, 1));
+        assertFalse(com.codex.blacklight.city.UrbanTrafficDisasterSystem.shouldBusEvacuateToStadium(false, 5));
+        assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.isAtStadiumDropoff(
+                com.codex.blacklight.city.UrbanTrafficDisasterSystem.STADIUM_DROPOFF));
+        assertFalse(com.codex.blacklight.city.UrbanTrafficDisasterSystem.isAtStadiumDropoff(new net.minecraft.core.BlockPos(670, 64, 820)));
         assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.45F, true)
                 > com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.45F, false));
         assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeBreachStep(true, false)
@@ -227,6 +240,22 @@ class R12MechanicsAndBugfixTest {
                 java.util.UUID.randomUUID(), com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind.MG_BUNKER_TOWER,
                 net.minecraft.core.BlockPos.ZERO, true, true);
         assertEquals(0, bunkerSite.remainingAmbulanceSpawns, "Non-hospital fortifications have 0 ambulance budget");
+        var barracksSite = new com.codex.blacklight.city.MilitaryConstructionSystem.ConstructionSite(
+                java.util.UUID.randomUUID(), com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind.MILITARY_BARRACKS,
+                net.minecraft.core.BlockPos.ZERO, true, true);
+        assertEquals(16, barracksSite.remainingBarracksTroops, "Barracks starts with finite 16-troop muster budget");
+        assertEquals("HALTED", com.codex.blacklight.city.MilitaryConstructionSystem.planBarracksReinforcement(
+                false, 3, 4, 24, 16, 100).mode(), "Damaged (<65%) barracks must immediately halt reinforcements");
+        assertEquals("DEPLETED", com.codex.blacklight.city.MilitaryConstructionSystem.planBarracksReinforcement(
+                true, 2, 4, 24, 16, 0).mode(), "Depleted TheaterArmy reserve must halt barracks spawning");
+        var replPlan = com.codex.blacklight.city.MilitaryConstructionSystem.planBarracksReinforcement(
+                true, 3, 4, 24, 16, 50);
+        assertEquals("REPLENISH_GARRISON", replPlan.mode(), "Barracks must replenish missing base garrison slots first");
+        assertEquals(2, replPlan.count());
+        var patrolPlan = com.codex.blacklight.city.MilitaryConstructionSystem.planBarracksReinforcement(
+                true, 0, 4, 24, 16, 50);
+        assertEquals("MUSTER_PATROL", patrolPlan.mode(), "Full-strength garrisons trigger bounded 2-trooper patrol muster");
+        assertEquals(2, patrolPlan.count());
 
         assertEquals("blacklight:strike_plane", BestiaryLedger.canonicalId("blacklight:patrol_fighter"));
         assertEquals("blacklight:military_howitzer", BestiaryLedger.canonicalId("blacklight:military_field_gun"));

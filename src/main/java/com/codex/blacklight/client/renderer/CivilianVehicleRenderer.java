@@ -4,6 +4,7 @@ import com.codex.blacklight.entity.CivilianVehicle;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import java.util.WeakHashMap;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -12,26 +13,33 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 /**
- * Multi-variant 3D EntityRenderer for CivilianVehicle (Sedan, Taxi, Police Cruiser,
+ * Multi-variant sculpted 3D EntityRenderer for CivilianVehicle (Sedan, Taxi, Police Cruiser,
  * Civilian Ambulance, Fire Truck, Evacuation Bus).
- * Uses 100% standard RenderType.entityCutout + LightTexture.FULL_BRIGHT emissive lamps so
- * Sodium + Iris + Blacklight Warfront Shaderpack stay at 0 GL errors with crisp night strobes!
+ * Features pitched windshields & hoods, recessed dark wheel wells, 2-layer rotating & front-steering
+ * alloy wheels, side mirrors, chrome bumpers, police push-bar + whip antenna, fire engine metallic
+ * roll-up shutters + angled aerial ladder + deck water cannon, ambulance rear double doors, and bus
+ * glowing amber destination header. 100% RenderType.entityCutout + LightTexture.FULL_BRIGHT (0 GL errors
+ * under Sodium + Iris + Blacklight Warfront Shaderpack).
  */
 public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicle> {
     private static final ResourceLocation ATLAS =
             ResourceLocation.fromNamespaceAndPath("blacklight", "textures/entity/civilian_vehicles.png");
+    private static final float ATLAS_PX = 256.0F;
+    private static final float TILE_PX = 32.0F;
 
-    // 8x8 tile atlas coordinates (tx, ty) matching textures/entity/civilian_vehicles.png
+    // 8x8 tile atlas coordinates (tx, ty) matching 256x256 textures/entity/civilian_vehicles.png
+    private static final int T_WHITE_X = 4, T_WHITE_Y = 0;
     private static final int T_TAXI = 5, T_POLICE = 6, T_FIRE = 7;
     private static final int T_AMBULANCE_X = 0, T_AMBULANCE_Y = 1;
     private static final int T_BUS_X = 1, T_BUS_Y = 1;
     private static final int T_GLASS_X = 2, T_GLASS_Y = 1;
     private static final int T_CRACKED_X = 3, T_CRACKED_Y = 1;
     private static final int T_TIRE_X = 4, T_TIRE_Y = 1;
-    private static final int T_GRILLE_X = 5, T_GRILLE_Y = 1;
-    private static final int T_LADDER_X = 6, T_LADDER_Y = 1;
+    private static final int T_RIM_X = 5, T_RIM_Y = 1;
+    private static final int T_GRILLE_X = 6, T_GRILLE_Y = 1;
     private static final int T_CHARRED_X = 7, T_CHARRED_Y = 1;
     private static final int T_HEADLIGHT_X = 0, T_HEADLIGHT_Y = 2;
     private static final int T_TAILLIGHT_X = 1, T_TAILLIGHT_Y = 2;
@@ -41,10 +49,21 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
     private static final int T_HAZARD_X = 5, T_HAZARD_Y = 2;
     private static final int T_TAXI_SIGN_X = 6, T_TAXI_SIGN_Y = 2;
     private static final int T_TRIM_X = 7, T_TRIM_Y = 2;
+    private static final int T_FIRE_SHUTTER_X = 0, T_FIRE_SHUTTER_Y = 3;
+    private static final int T_LADDER_X = 1, T_LADDER_Y = 3;
+    private static final int T_AMB_REAR_X = 2, T_AMB_REAR_Y = 3;
+    private static final int T_BUS_LED_X = 3, T_BUS_LED_Y = 3;
+    private static final int T_CHROME_X = 4, T_CHROME_Y = 3;
+    private static final int T_POLICE_ROOF_X = 5, T_POLICE_ROOF_Y = 3;
+    private static final int T_AC_UNIT_X = 6, T_AC_UNIT_Y = 3;
+    private static final int T_WHITE_STROBE_X = 7, T_WHITE_STROBE_Y = 3;
+
+    private record Travel(Vec3 pos, double spinDist) {}
+    private final WeakHashMap<CivilianVehicle, Travel> travel = new WeakHashMap<>();
 
     public CivilianVehicleRenderer(EntityRendererProvider.Context context) {
         super(context);
-        this.shadowRadius = 1.35F;
+        this.shadowRadius = 1.45F;
     }
 
     @Override
@@ -55,11 +74,28 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
     @Override
     public void render(CivilianVehicle entity, float yaw, float partial, PoseStack stack,
                        MultiBufferSource buffers, int light) {
+        // Track smooth client wheel-rotation distance matching MilitaryVehicleRenderer
+        Vec3 curPos = entity.getPosition(partial);
+        Travel prev = travel.get(entity);
+        double spinDist = prev == null ? 0.0 : prev.spinDist;
+        if (prev != null && !entity.isWrecked()) {
+            double delta = curPos.subtract(prev.pos).horizontalDistance();
+            if (delta < 2.5) {
+                spinDist += (entity.forwardSpeed() >= -0.01F ? delta : -delta);
+            }
+        }
+        spinDist %= (Math.PI * 200.0);
+        travel.put(entity, new Travel(curPos, spinDist));
+
         var variant = entity.variant();
         boolean wrecked = entity.isWrecked();
         boolean cracked = wrecked || entity.breachProgress() >= 45;
         int glassTx = cracked ? T_CRACKED_X : T_GLASS_X;
         int glassTy = cracked ? T_CRACKED_Y : T_GLASS_Y;
+        int trimTx = wrecked ? T_CHARRED_X : T_TRIM_X;
+        int trimTy = wrecked ? T_CHARRED_Y : T_TRIM_Y;
+        int chromeTx = wrecked ? T_CHARRED_X : T_CHROME_X;
+        int chromeTy = wrecked ? T_CHARRED_Y : T_CHROME_Y;
 
         int bodyTx, bodyTy;
         if (wrecked) {
@@ -82,6 +118,10 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         float rollDeg = wrecked ? entity.wreckRoll() : breachShake;
         float halfW = variant.bodyWidth * 0.5F;
         float halfL = variant.bodyLength * 0.5F;
+        float wheelR = variant == CivilianVehicle.Variant.FIRE_TRUCK || variant == CivilianVehicle.Variant.EVAC_BUS ? 0.43F : 0.34F;
+        float wheelZ = halfL - (variant == CivilianVehicle.Variant.EVAC_BUS ? 1.05F : 0.86F);
+        float wheelSpinDeg = (float) Math.toDegrees(spinDist / Math.max(0.2F, wheelR));
+        float frontSteerDeg = wrecked ? 0.0F : entity.steerAngle() * 24.0F;
 
         var mc = net.minecraft.client.Minecraft.getInstance();
         boolean firstPersonRider = mc.player != null && mc.player.getVehicle() == entity
@@ -95,109 +135,51 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                 stack.mulPose(Axis.ZP.rotationDegrees(rollDeg));
             }
             if (wrecked) {
-                stack.translate(0.0, -0.08, 0.0);
+                stack.translate(0.0, -0.09, 0.0);
             }
 
             VertexConsumer vc = buffers.getBuffer(RenderType.entityCutout(ATLAS));
 
-            // 1. Lower dark frame / bumper skirt
-            drawBox(stack, vc, -halfW, 0.24F, -halfL, halfW, 0.44F, halfL, T_TRIM_X, T_TRIM_Y, light);
-            // Front chrome/dark grille
-            drawBox(stack, vc, -halfW * 0.72F, 0.36F, halfL - 0.02F, halfW * 0.72F, 0.76F, halfL + 0.04F,
-                    wrecked ? T_CHARRED_X : T_GRILLE_X, wrecked ? T_CHARRED_Y : T_GRILLE_Y, light);
+            // 1. Recessed Underbody Chassis Rail + Extruded Front/Rear Bumpers + Wheel Arch Housings
+            drawBox(stack, vc, -halfW * 0.86F, 0.22F, -halfL + 0.14F, halfW * 0.86F, 0.44F, halfL - 0.14F, trimTx, trimTy, light);
+            // Front bumper
+            int fBumpTx = (variant == CivilianVehicle.Variant.FIRE_TRUCK || variant == CivilianVehicle.Variant.AMBULANCE) ? chromeTx : trimTx;
+            int fBumpTy = (variant == CivilianVehicle.Variant.FIRE_TRUCK || variant == CivilianVehicle.Variant.AMBULANCE) ? chromeTy : trimTy;
+            drawBox(stack, vc, -halfW - 0.03F, 0.26F, halfL - 0.04F, halfW + 0.03F, 0.52F, halfL + 0.12F, fBumpTx, fBumpTy, light);
+            // Rear bumper (Ambulance gets wide rear step bumper)
+            float rearExt = variant == CivilianVehicle.Variant.AMBULANCE ? 0.18F : 0.10F;
+            drawBox(stack, vc, -halfW - 0.03F, 0.26F, -halfL - rearExt, halfW + 0.03F, 0.50F, -halfL + 0.04F, fBumpTx, fBumpTy, light);
 
-            // 2. Main Variant Body & Cabin (cull upper cabin/roof in local first-person so driver view is crystal-clear!)
-            switch (variant) {
-                case AMBULANCE -> {
-                    drawBox(stack, vc, -halfW, 0.42F, 0.65F, halfW, 1.05F, halfL, wrecked ? T_CHARRED_X : 4, wrecked ? T_CHARRED_Y : 0, light);
-                    if (!firstPersonRider) {
-                        drawBox(stack, vc, -halfW * 0.92F, 1.05F, 0.65F, halfW * 0.92F, 1.90F, 1.75F, glassTx, glassTy, light);
-                        drawBox(stack, vc, -halfW * 0.94F, 1.90F, 0.62F, halfW * 0.94F, 2.08F, 1.78F, wrecked ? T_CHARRED_X : 4, wrecked ? T_CHARRED_Y : 0, light);
-                        drawBox(stack, vc, -halfW, 0.44F, -halfL, halfW, 2.25F, 0.68F, bodyTx, bodyTy, light);
-                    } else {
-                        drawBox(stack, vc, -halfW, 0.44F, -halfL, halfW, 1.05F, 0.68F, bodyTx, bodyTy, light);
-                    }
-                }
-                case FIRE_TRUCK -> {
-                    drawBox(stack, vc, -halfW, 0.44F, -halfL, halfW, 1.38F, halfL, bodyTx, bodyTy, light);
-                    drawBox(stack, vc, -halfW, 1.38F, -halfL, halfW, 1.88F, 0.95F, bodyTx, bodyTy, light);
-                    if (!firstPersonRider) {
-                        drawBox(stack, vc, -halfW * 0.94F, 1.38F, 0.95F, halfW * 0.94F, 2.30F, halfL - 0.12F, glassTx, glassTy, light);
-                        drawBox(stack, vc, -halfW * 0.96F, 2.30F, 0.92F, halfW * 0.96F, 2.48F, halfL - 0.08F, bodyTx, bodyTy, light);
-                    }
-                    drawBox(stack, vc, -0.52F, 1.88F, -halfL + 0.15F, 0.52F, 2.38F, 0.92F,
-                            wrecked ? T_CHARRED_X : T_LADDER_X, wrecked ? T_CHARRED_Y : T_LADDER_Y, light);
-                }
-                case EVAC_BUS -> {
-                    drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, 1.22F, halfL, bodyTx, bodyTy, light);
-                    if (!firstPersonRider) {
-                        drawBox(stack, vc, -halfW * 0.97F, 1.22F, -halfL + 0.1F, halfW * 0.97F, 2.30F, halfL - 0.06F, glassTx, glassTy, light);
-                        drawBox(stack, vc, -halfW, 2.30F, -halfL, halfW, 2.56F, halfL, wrecked ? T_CHARRED_X : 4, wrecked ? T_CHARRED_Y : 0, light);
-                        drawBox(stack, vc, -0.68F, 2.56F, -1.6F, 0.68F, 2.74F, -0.2F, T_TRIM_X, T_TRIM_Y, light);
-                        drawBox(stack, vc, -0.68F, 2.56F, 0.6F, 0.68F, 2.74F, 1.8F, T_TRIM_X, T_TRIM_Y, light);
-                    }
-                }
-                default -> {
-                    drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, 0.98F, halfL, bodyTx, bodyTy, light);
-                    if (!firstPersonRider) {
-                        drawBox(stack, vc, -halfW * 0.88F, 0.98F, -1.05F, halfW * 0.88F, 1.60F, 0.88F, glassTx, glassTy, light);
-                        int roofTx = variant == CivilianVehicle.Variant.POLICE && !wrecked ? 4 : bodyTx;
-                        int roofTy = variant == CivilianVehicle.Variant.POLICE && !wrecked ? 0 : bodyTy;
-                        drawBox(stack, vc, -halfW * 0.86F, 1.60F, -0.98F, halfW * 0.86F, 1.72F, 0.78F, roofTx, roofTy, light);
-                    }
-                }
+            // Recessed dark wheel wells (carved dark housings around all 4 wheels)
+            float wellHalfZ = wheelR + 0.12F;
+            for (float wz : new float[]{wheelZ, -wheelZ}) {
+                drawBox(stack, vc, -halfW - 0.01F, 0.36F, wz - wellHalfZ, -halfW + 0.28F, 0.36F + wheelR + 0.14F, wz + wellHalfZ, trimTx, trimTy, light);
+                drawBox(stack, vc, halfW - 0.28F, 0.36F, wz - wellHalfZ, halfW + 0.01F, 0.36F + wheelR + 0.14F, wz + wellHalfZ, trimTx, trimTy, light);
             }
 
-            // 3. Four Wheels
-            float wheelZ = halfL - 0.85F;
-            float wheelR = variant == CivilianVehicle.Variant.FIRE_TRUCK || variant == CivilianVehicle.Variant.EVAC_BUS ? 0.42F : 0.34F;
-            drawWheel(stack, vc, -halfW - 0.04F, wheelR, wheelZ, wheelR, light);
-            drawWheel(stack, vc, halfW - 0.22F, wheelR, wheelZ, wheelR, light);
-            drawWheel(stack, vc, -halfW - 0.04F, wheelR, -wheelZ, wheelR, light);
-            drawWheel(stack, vc, halfW - 0.22F, wheelR, -wheelZ, wheelR, light);
+            // Front radiator honeycomb grille + license plate
+            float grilleTop = variant == CivilianVehicle.Variant.EVAC_BUS ? 0.92F
+                    : variant == CivilianVehicle.Variant.FIRE_TRUCK ? 1.06F : 0.82F;
+            drawBox(stack, vc, -halfW * 0.56F, 0.46F, halfL - 0.02F, halfW * 0.56F, grilleTop, halfL + 0.06F,
+                    wrecked ? T_CHARRED_X : T_GRILLE_X, wrecked ? T_CHARRED_Y : T_GRILLE_Y, light);
 
-            // 4. Emissive Lights, Headlights, Taillights, Hazard Flashers & Emergency Lightbars!
+            // 2. Sculpted Multi-Part Variant Bodies
+            switch (variant) {
+                case AMBULANCE -> renderAmbulance(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
+                case FIRE_TRUCK -> renderFireTruck(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
+                case EVAC_BUS -> renderEvacBus(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, wrecked, firstPersonRider, light);
+                default -> renderPassengerCar(stack, vc, variant, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
+            }
+
+            // 3. Four 2-Layer Rotating & Front-Steering Alloy Wheels
+            drawSculptedWheel(stack, vc, -halfW + 0.06F, wheelR, wheelZ, wheelR, 0.28F, wheelSpinDeg, frontSteerDeg, true, wrecked, light);
+            drawSculptedWheel(stack, vc, halfW - 0.06F, wheelR, wheelZ, wheelR, 0.28F, wheelSpinDeg, frontSteerDeg, false, wrecked, light);
+            drawSculptedWheel(stack, vc, -halfW + 0.06F, wheelR, -wheelZ, wheelR, 0.28F, wheelSpinDeg, 0.0F, true, wrecked, light);
+            drawSculptedWheel(stack, vc, halfW - 0.06F, wheelR, -wheelZ, wheelR, 0.28F, wheelSpinDeg, 0.0F, false, wrecked, light);
+
+            // 4. Emissive LED Headlights, Taillights, Hazard Flashers, TAXI Pod, Bus Destination & Strobe Lightbars
             if (!wrecked) {
-                int full = LightTexture.FULL_BRIGHT;
-                // Warm front headlights
-                drawBox(stack, vc, -halfW + 0.12F, 0.56F, halfL - 0.01F, -halfW + 0.48F, 0.78F, halfL + 0.05F,
-                        T_HEADLIGHT_X, T_HEADLIGHT_Y, full);
-                drawBox(stack, vc, halfW - 0.48F, 0.56F, halfL - 0.01F, halfW - 0.12F, 0.78F, halfL + 0.05F,
-                        T_HEADLIGHT_X, T_HEADLIGHT_Y, full);
-                // Red rear taillights
-                drawBox(stack, vc, -halfW + 0.12F, 0.56F, -halfL - 0.05F, -halfW + 0.48F, 0.78F, -halfL + 0.01F,
-                        T_TAILLIGHT_X, T_TAILLIGHT_Y, full);
-                drawBox(stack, vc, halfW - 0.48F, 0.56F, -halfL - 0.05F, halfW - 0.12F, 0.78F, -halfL + 0.01F,
-                        T_TAILLIGHT_X, T_TAILLIGHT_Y, full);
-
-                // Blinking amber hazard turn signals in PANIC / JAMMED / BREACHING states
-                if (entity.hazardState() >= CivilianVehicle.HAZARD_PANIC && ((entity.tickCount / 6) & 1) == 0) {
-                    drawBox(stack, vc, -halfW - 0.02F, 0.58F, halfL - 0.18F, -halfW + 0.12F, 0.76F, halfL + 0.04F,
-                            T_HAZARD_X, T_HAZARD_Y, full);
-                    drawBox(stack, vc, halfW - 0.12F, 0.58F, halfL - 0.18F, halfW + 0.02F, 0.76F, halfL + 0.04F,
-                            T_HAZARD_X, T_HAZARD_Y, full);
-                }
-
-                // Glowing yellow roof TAXI sign
-                if (!firstPersonRider && variant == CivilianVehicle.Variant.TAXI) {
-                    drawBox(stack, vc, -0.34F, 1.72F, -0.15F, 0.34F, 1.94F, 0.18F, T_TAXI_SIGN_X, T_TAXI_SIGN_Y, full);
-                }
-
-                // High-contrast alternating RED / BLUE emergency strobe lightbars!
-                if (!firstPersonRider && variant.emergency) {
-                    float barY = variant == CivilianVehicle.Variant.POLICE ? 1.72F
-                            : variant == CivilianVehicle.Variant.AMBULANCE ? 2.25F : 2.48F;
-                    float barZ = variant == CivilianVehicle.Variant.FIRE_TRUCK ? halfL - 0.85F : 0.15F;
-                    boolean phaseA = ((entity.tickCount / 4) & 1) == 0;
-                    boolean active = entity.sirenOn() || entity.hazardState() >= CivilianVehicle.HAZARD_PANIC;
-                    int leftTx = !active ? T_SIREN_OFF_X : (phaseA ? T_SIREN_RED_X : T_SIREN_OFF_X);
-                    int rightTx = !active ? T_SIREN_OFF_X
-                            : (!phaseA ? (variant == CivilianVehicle.Variant.POLICE ? T_SIREN_BLUE_X : T_SIREN_RED_X) : T_SIREN_OFF_X);
-                    int barLightL = active && phaseA ? full : light;
-                    int barLightR = active && !phaseA ? full : light;
-                    drawBox(stack, vc, -0.58F, barY, barZ - 0.16F, -0.05F, barY + 0.22F, barZ + 0.16F, leftTx, T_SIREN_RED_Y, barLightL);
-                    drawBox(stack, vc, 0.05F, barY, barZ - 0.16F, 0.58F, barY + 0.22F, barZ + 0.16F, rightTx, T_SIREN_RED_Y, barLightR);
-                }
+                renderEmissives(stack, vc, entity, variant, halfW, halfL, firstPersonRider, light);
             }
         } finally {
             stack.popPose();
@@ -205,18 +187,269 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         super.render(entity, yaw, partial, stack, buffers, light);
     }
 
-    private static void drawWheel(PoseStack stack, VertexConsumer vc, float x0, float r, float zc, float radius, int light) {
-        drawBox(stack, vc, x0, 0.02F, zc - radius, x0 + 0.26F, 0.02F + radius * 2.0F, zc + radius,
-                T_TIRE_X, T_TIRE_Y, light);
+    private static void renderPassengerCar(PoseStack stack, VertexConsumer vc, CivilianVehicle.Variant variant,
+                                           float halfW, float halfL, int bodyTx, int bodyTy,
+                                           int glassTx, int glassTy, int trimTx, int trimTy,
+                                           int chromeTx, int chromeTy, boolean wrecked,
+                                           boolean firstPersonRider, int light) {
+        // Lower side body sill (full length)
+        drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, 0.94F, halfL, bodyTx, bodyTy, light);
+        // Sculpted gently sloped hood (+6 deg forward taper)
+        drawAngledBox(stack, vc, 0.0F, 0.94F, 1.38F, 6.0F,
+                -halfW * 0.95F, -0.06F, -0.68F, halfW * 0.95F, 0.08F, 0.68F,
+                variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
+                variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
+        // Sculpted rear trunk deck
+        drawBox(stack, vc, -halfW * 0.94F, 0.92F, -halfL + 0.04F, halfW * 0.94F, 1.02F, -1.16F,
+                variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
+                variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
+
+        // Police heavy front push-bar / bullbar protruding ahead of bumper
+        if (variant == CivilianVehicle.Variant.POLICE) {
+            drawBox(stack, vc, -0.54F, 0.34F, halfL + 0.12F, -0.42F, 0.90F, halfL + 0.24F, trimTx, trimTy, light);
+            drawBox(stack, vc, 0.42F, 0.34F, halfL + 0.12F, 0.54F, 0.90F, halfL + 0.24F, trimTx, trimTy, light);
+            drawBox(stack, vc, -0.56F, 0.78F, halfL + 0.14F, 0.56F, 0.88F, halfL + 0.24F, chromeTx, chromeTy, light);
+            drawBox(stack, vc, -0.54F, 0.54F, halfL + 0.14F, 0.54F, 0.62F, halfL + 0.22F, chromeTx, chromeTy, light);
+        }
+
+        if (!firstPersonRider) {
+            // Side cabin glazing + vertical dark B-pillar mullions (set cleanly inside A/C sloped windshields)
+            drawBox(stack, vc, -halfW * 0.87F, 0.96F, -0.96F, halfW * 0.87F, 1.58F, 0.66F, glassTx, glassTy, light);
+            drawBox(stack, vc, -halfW * 0.89F, 0.96F, -0.18F, halfW * 0.89F, 1.60F, -0.04F, trimTx, trimTy, light);
+            // Sloped front windshield (+30 deg rake!) + A-pillar trim
+            drawAngledBox(stack, vc, 0.0F, 1.28F, 0.82F, -30.0F,
+                    -halfW * 0.86F, -0.34F, -0.05F, halfW * 0.86F, 0.34F, 0.05F, glassTx, glassTy, light);
+            // Sloped fastback rear glass (-28 deg rake!)
+            drawAngledBox(stack, vc, 0.0F, 1.28F, -1.10F, 28.0F,
+                    -halfW * 0.86F, -0.34F, -0.05F, halfW * 0.86F, 0.34F, 0.05F, glassTx, glassTy, light);
+            // Roof panel (Police Cruiser gets crisp tactical white roof with roof marking!)
+            int roofTx = variant == CivilianVehicle.Variant.POLICE && !wrecked ? T_POLICE_ROOF_X : bodyTx;
+            int roofTy = variant == CivilianVehicle.Variant.POLICE && !wrecked ? T_POLICE_ROOF_Y : bodyTy;
+            drawBox(stack, vc, -halfW * 0.85F, 1.58F, -0.98F, halfW * 0.85F, 1.71F, 0.68F, roofTx, roofTy, light);
+            // Protruding left & right side-view mirrors
+            drawSideMirrors(stack, vc, halfW, 1.02F, 0.62F, 0.16F, trimTx, trimTy, light);
+            // Police rear whip radio antenna
+            if (variant == CivilianVehicle.Variant.POLICE) {
+                drawBox(stack, vc, -halfW * 0.72F, 1.02F, -halfL + 0.32F, -halfW * 0.72F + 0.04F, 2.28F, -halfL + 0.36F, trimTx, trimTy, light);
+            }
+        }
+    }
+
+    private static void renderAmbulance(PoseStack stack, VertexConsumer vc, float halfW, float halfL,
+                                        int bodyTx, int bodyTy, int glassTx, int glassTy,
+                                        int trimTx, int trimTy, int chromeTx, int chromeTy,
+                                        boolean wrecked, boolean firstPersonRider, int light) {
+        int whiteTx = wrecked ? T_CHARRED_X : T_WHITE_X;
+        int whiteTy = wrecked ? T_CHARRED_Y : T_WHITE_Y;
+        // Forward van cab nose + gently sloped hood
+        drawBox(stack, vc, -halfW * 0.92F, 0.42F, 0.62F, halfW * 0.92F, 1.08F, halfL, whiteTx, whiteTy, light);
+        drawAngledBox(stack, vc, 0.0F, 1.08F, 1.92F, 10.0F,
+                -halfW * 0.88F, -0.05F, -0.45F, halfW * 0.88F, 0.06F, 0.45F, whiteTx, whiteTy, light);
+        // Tall modular medical patient box
+        float boxTop = firstPersonRider ? 1.08F : 2.28F;
+        drawBox(stack, vc, -halfW, 0.44F, -halfL, halfW, boxTop, 0.64F, bodyTx, bodyTy, light);
+        if (!firstPersonRider) {
+            // Forward cab glazing + 22 deg raked windshield + cab roof
+            drawBox(stack, vc, -halfW * 0.88F, 1.08F, 0.64F, halfW * 0.88F, 1.90F, 1.56F, glassTx, glassTy, light);
+            drawAngledBox(stack, vc, 0.0F, 1.50F, 1.68F, -22.0F,
+                    -halfW * 0.87F, -0.42F, -0.05F, halfW * 0.87F, 0.42F, 0.05F, glassTx, glassTy, light);
+            drawBox(stack, vc, -halfW * 0.90F, 1.90F, 0.62F, halfW * 0.90F, 2.08F, 1.62F, whiteTx, whiteTy, light);
+            // Bespoke Rear Double Medical Doors overlay panel
+            drawBox(stack, vc, -halfW * 0.90F, 0.54F, -halfL - 0.04F, halfW * 0.90F, 2.12F, -halfL + 0.02F,
+                    wrecked ? T_CHARRED_X : T_AMB_REAR_X, wrecked ? T_CHARRED_Y : T_AMB_REAR_Y, light);
+            // Rooftop medical HVAC unit
+            drawBox(stack, vc, -0.58F, 2.28F, -1.65F, 0.58F, 2.46F, -0.45F,
+                    wrecked ? T_CHARRED_X : T_AC_UNIT_X, wrecked ? T_CHARRED_Y : T_AC_UNIT_Y, light);
+            // Heavy truck side mirrors
+            drawSideMirrors(stack, vc, halfW * 0.94F, 1.38F, 1.48F, 0.22F, chromeTx, chromeTy, light);
+        }
+    }
+
+    private static void renderFireTruck(PoseStack stack, VertexConsumer vc, float halfW, float halfL,
+                                        int bodyTx, int bodyTy, int glassTx, int glassTy,
+                                        int trimTx, int trimTy, int chromeTx, int chromeTy,
+                                        boolean wrecked, boolean firstPersonRider, int light) {
+        // Lower apparatus body + rear hose bed
+        drawBox(stack, vc, -halfW, 0.44F, -halfL, halfW, 1.42F, halfL, bodyTx, bodyTy, light);
+        drawBox(stack, vc, -halfW, 1.42F, -halfL, halfW, 1.98F, 0.88F, bodyTx, bodyTy, light);
+        // Metallic Roll-Up Equipment Shutters recessed into BOTH apparatus flanks!
+        int shutTx = wrecked ? T_CHARRED_X : T_FIRE_SHUTTER_X;
+        int shutTy = wrecked ? T_CHARRED_Y : T_FIRE_SHUTTER_Y;
+        for (float sz : new float[]{-2.05F, -0.62F, 0.45F}) {
+            drawBox(stack, vc, -halfW - 0.03F, 0.62F, sz - 0.46F, -halfW + 0.04F, 1.76F, sz + 0.46F, shutTx, shutTy, light);
+            drawBox(stack, vc, halfW - 0.04F, 0.62F, sz - 0.46F, halfW + 0.03F, 1.76F, sz + 0.46F, shutTx, shutTy, light);
+        }
+        // Crew cab (cab-over-engine) with raked 12-deg windshield & roof
+        if (!firstPersonRider) {
+            drawBox(stack, vc, -halfW * 0.95F, 1.40F, 0.90F, halfW * 0.95F, 2.34F, halfL - 0.16F, glassTx, glassTy, light);
+            drawAngledBox(stack, vc, 0.0F, 1.88F, halfL - 0.08F, -12.0F,
+                    -halfW * 0.94F, -0.48F, -0.05F, halfW * 0.94F, 0.48F, 0.05F, glassTx, glassTy, light);
+            drawBox(stack, vc, -halfW * 0.97F, 2.34F, 0.86F, halfW * 0.97F, 2.54F, halfL - 0.06F, bodyTx, bodyTy, light);
+            drawSideMirrors(stack, vc, halfW, 1.62F, halfL - 0.25F, 0.24F, chromeTx, chromeTy, light);
+        }
+        // Turntable Pedestal + Angled Aluminum Aerial Extension Ladder + Rooftop Deck Water Cannon (zero clipping!)
+        drawBox(stack, vc, -0.64F, 1.98F, -halfL + 0.36F, 0.64F, 2.28F, -halfL + 1.48F, trimTx, trimTy, light);
+        drawAngledBox(stack, vc, 0.0F, 2.60F, -1.12F, -5.5F,
+                -0.46F, -0.17F, -1.62F, 0.46F, 0.17F, 1.42F,
+                wrecked ? T_CHARRED_X : T_LADDER_X, wrecked ? T_CHARRED_Y : T_LADDER_Y, light);
+        // Chrome rooftop deck water-cannon monitor turret positioned cleanly between ladder tip (+0.30) and cab rear (+0.86)
+        drawBox(stack, vc, -0.16F, 1.98F, 0.42F, 0.16F, 2.34F, 0.72F, chromeTx, chromeTy, light);
+        drawAngledBox(stack, vc, 0.0F, 2.38F, 0.56F, -18.0F,
+                -0.08F, -0.08F, -0.10F, 0.08F, 0.08F, 0.28F, chromeTx, chromeTy, light);
+    }
+
+    private static void renderEvacBus(PoseStack stack, VertexConsumer vc, float halfW, float halfL,
+                                      int bodyTx, int bodyTy, int glassTx, int glassTy,
+                                      int trimTx, int trimTy, boolean wrecked,
+                                      boolean firstPersonRider, int light) {
+        int whiteTx = wrecked ? T_CHARRED_X : T_WHITE_X;
+        int whiteTy = wrecked ? T_CHARRED_Y : T_WHITE_Y;
+        // Lower municipal coach body
+        drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, 1.24F, halfL, bodyTx, bodyTy, light);
+        if (!firstPersonRider) {
+            // Panoramic coach side glazing + vertical dark window mullions
+            drawBox(stack, vc, -halfW * 0.97F, 1.24F, -halfL + 0.12F, halfW * 0.97F, 2.32F, halfL - 0.16F, glassTx, glassTy, light);
+            for (float mz : new float[]{-2.0F, -0.65F, 0.70F, 2.05F}) {
+                drawBox(stack, vc, -halfW * 0.99F, 1.24F, mz - 0.07F, halfW * 0.99F, 2.32F, mz + 0.07F, trimTx, trimTy, light);
+            }
+            // Gently raked front coach windshield (-10 deg)
+            drawAngledBox(stack, vc, 0.0F, 1.78F, halfL - 0.08F, -10.0F,
+                    -halfW * 0.96F, -0.54F, -0.05F, halfW * 0.96F, 0.54F, 0.05F, glassTx, glassTy, light);
+            // Roof shell + twin HVAC shrouds
+            drawBox(stack, vc, -halfW, 2.32F, -halfL, halfW, 2.60F, halfL, whiteTx, whiteTy, light);
+            int acTx = wrecked ? T_CHARRED_X : T_AC_UNIT_X;
+            int acTy = wrecked ? T_CHARRED_Y : T_AC_UNIT_Y;
+            drawBox(stack, vc, -0.74F, 2.60F, -1.75F, 0.74F, 2.80F, -0.25F, acTx, acTy, light);
+            drawBox(stack, vc, -0.74F, 2.60F, 0.45F, 0.74F, 2.80F, 1.85F, acTx, acTy, light);
+            // Extended coach side mirrors
+            drawSideMirrors(stack, vc, halfW, 1.66F, halfL - 0.10F, 0.26F, trimTx, trimTy, light);
+        }
+    }
+
+    private static void drawSideMirrors(PoseStack stack, VertexConsumer vc, float halfW, float y, float z,
+                                        float reach, int tx, int ty, int light) {
+        // Left mirror stalk + head
+        drawBox(stack, vc, -halfW - reach, y, z - 0.04F, -halfW + 0.02F, y + 0.06F, z + 0.04F, tx, ty, light);
+        drawBox(stack, vc, -halfW - reach - 0.06F, y - 0.08F, z - 0.09F, -halfW - reach + 0.06F, y + 0.14F, z + 0.09F, tx, ty, light);
+        // Right mirror stalk + head
+        drawBox(stack, vc, halfW - 0.02F, y, z - 0.04F, halfW + reach, y + 0.06F, z + 0.04F, tx, ty, light);
+        drawBox(stack, vc, halfW + reach - 0.06F, y - 0.08F, z - 0.09F, halfW + reach + 0.06F, y + 0.14F, z + 0.09F, tx, ty, light);
+    }
+
+    private static void renderEmissives(PoseStack stack, VertexConsumer vc, CivilianVehicle entity,
+                                        CivilianVehicle.Variant variant, float halfW, float halfL,
+                                        boolean firstPersonRider, int light) {
+        int full = LightTexture.FULL_BRIGHT;
+        // Warm-white LED projector headlights
+        drawBox(stack, vc, -halfW + 0.10F, 0.56F, halfL - 0.01F, -halfW + 0.48F, 0.80F, halfL + 0.07F,
+                T_HEADLIGHT_X, T_HEADLIGHT_Y, full);
+        drawBox(stack, vc, halfW - 0.48F, 0.56F, halfL - 0.01F, halfW - 0.10F, 0.80F, halfL + 0.07F,
+                T_HEADLIGHT_X, T_HEADLIGHT_Y, full);
+        // Deep-red LED brake/taillight clusters
+        drawBox(stack, vc, -halfW + 0.10F, 0.56F, -halfL - 0.07F, -halfW + 0.48F, 0.80F, -halfL + 0.01F,
+                T_TAILLIGHT_X, T_TAILLIGHT_Y, full);
+        drawBox(stack, vc, halfW - 0.48F, 0.56F, -halfL - 0.07F, halfW - 0.10F, 0.80F, -halfL + 0.01F,
+                T_TAILLIGHT_X, T_TAILLIGHT_Y, full);
+
+        // Blinking amber hazard turn signals in PANIC / JAMMED / BREACHING states
+        if (entity.hazardState() >= CivilianVehicle.HAZARD_PANIC && ((entity.tickCount / 6) & 1) == 0) {
+            drawBox(stack, vc, -halfW - 0.03F, 0.58F, halfL - 0.20F, -halfW + 0.10F, 0.78F, halfL + 0.06F,
+                    T_HAZARD_X, T_HAZARD_Y, full);
+            drawBox(stack, vc, halfW - 0.10F, 0.58F, halfL - 0.20F, halfW + 0.03F, 0.78F, halfL + 0.06F,
+                    T_HAZARD_X, T_HAZARD_Y, full);
+        }
+
+        // Evacuation Bus glowing amber front LED destination display ("EVAC -> STADIUM")
+        if (!firstPersonRider && variant == CivilianVehicle.Variant.EVAC_BUS) {
+            drawBox(stack, vc, -halfW * 0.72F, 2.34F, halfL - 0.02F, halfW * 0.72F, 2.56F, halfL + 0.05F,
+                    T_BUS_LED_X, T_BUS_LED_Y, full);
+        }
+
+        // Illuminated roof TAXI pod on mounting plinth
+        if (!firstPersonRider && variant == CivilianVehicle.Variant.TAXI) {
+            drawBox(stack, vc, -0.38F, 1.70F, -0.18F, 0.38F, 1.75F, 0.20F, T_TRIM_X, T_TRIM_Y, light);
+            drawBox(stack, vc, -0.34F, 1.75F, -0.15F, 0.34F, 1.98F, 0.17F, T_TAXI_SIGN_X, T_TAXI_SIGN_Y, full);
+        }
+
+        // High-contrast alternating RED / BLUE emergency strobe lightbars + center takedown + ambulance perimeter flashers!
+        if (!firstPersonRider && variant.emergency) {
+            float barY = variant == CivilianVehicle.Variant.POLICE ? 1.74F
+                    : variant == CivilianVehicle.Variant.AMBULANCE ? 2.10F : 2.56F;
+            float barZ = variant == CivilianVehicle.Variant.FIRE_TRUCK ? halfL - 0.85F
+                    : variant == CivilianVehicle.Variant.AMBULANCE ? 1.15F : 0.02F;
+            // Mounting stanchion bar
+            drawBox(stack, vc, -0.62F, barY - 0.04F, barZ - 0.10F, 0.62F, barY + 0.02F, barZ + 0.10F, T_TRIM_X, T_TRIM_Y, light);
+            boolean phaseA = ((entity.tickCount / 4) & 1) == 0;
+            boolean active = entity.sirenOn() || entity.hazardState() >= CivilianVehicle.HAZARD_PANIC;
+            int leftTx = !active ? T_SIREN_OFF_X : (phaseA ? T_SIREN_RED_X : T_SIREN_OFF_X);
+            int rightTx = !active ? T_SIREN_OFF_X
+                    : (!phaseA ? (variant == CivilianVehicle.Variant.POLICE ? T_SIREN_BLUE_X : T_SIREN_RED_X) : T_SIREN_OFF_X);
+            int barLightL = active && phaseA ? full : light;
+            int barLightR = active && !phaseA ? full : light;
+            drawBox(stack, vc, -0.62F, barY, barZ - 0.16F, -0.14F, barY + 0.21F, barZ + 0.16F, leftTx, T_SIREN_RED_Y, barLightL);
+            drawBox(stack, vc, -0.14F, barY + 0.02F, barZ - 0.14F, 0.14F, barY + 0.19F, barZ + 0.14F,
+                    active ? T_WHITE_STROBE_X : T_SIREN_OFF_X, active ? T_WHITE_STROBE_Y : T_SIREN_OFF_Y, active ? full : light);
+            drawBox(stack, vc, 0.14F, barY, barZ - 0.16F, 0.62F, barY + 0.21F, barZ + 0.16F, rightTx, T_SIREN_RED_Y, barLightR);
+
+            // Ambulance rear box upper corner strobes
+            if (variant == CivilianVehicle.Variant.AMBULANCE && active) {
+                drawBox(stack, vc, -halfW + 0.08F, 2.08F, -halfL - 0.05F, -halfW + 0.34F, 2.24F, -halfL + 0.02F,
+                        phaseA ? T_SIREN_RED_X : T_SIREN_OFF_X, T_SIREN_RED_Y, phaseA ? full : light);
+                drawBox(stack, vc, halfW - 0.34F, 2.08F, -halfL - 0.05F, halfW - 0.08F, 2.24F, -halfL + 0.02F,
+                        !phaseA ? T_SIREN_RED_X : T_SIREN_OFF_X, T_SIREN_RED_Y, !phaseA ? full : light);
+            }
+        }
+    }
+
+    /** 2-layer rotating & front-steering wheel: outer rubber tread + slightly proud 5-spoke silver alloy rim! */
+    private static void drawSculptedWheel(PoseStack stack, VertexConsumer vc,
+                                          float cx, float cy, float cz, float radius, float width,
+                                          float spinDeg, float steerDeg, boolean leftSide, boolean wrecked, int light) {
+        stack.pushPose();
+        try {
+            stack.translate(cx, cy + 0.02F, cz);
+            if (Math.abs(steerDeg) > 0.2F) {
+                stack.mulPose(Axis.YP.rotationDegrees(steerDeg));
+            }
+            if (Math.abs(spinDeg) > 0.1F) {
+                stack.mulPose(Axis.XP.rotationDegrees(spinDeg));
+            }
+            float hw = width * 0.5F;
+            // Outer rubber tire box
+            drawBox(stack, vc, -hw, -radius, -radius, hw, radius, radius,
+                    wrecked ? T_CHARRED_X : T_TIRE_X, wrecked ? T_CHARRED_Y : T_TIRE_Y, light);
+            // Proud 5-spoke alloy rim disk on exterior wheel face
+            float rimR = radius * 0.72F;
+            float rx0 = leftSide ? -hw - 0.025F : hw - 0.02F;
+            float rx1 = leftSide ? -hw + 0.02F : hw + 0.025F;
+            drawBox(stack, vc, rx0, -rimR, -rimR, rx1, rimR, rimR,
+                    wrecked ? T_CHARRED_X : T_RIM_X, wrecked ? T_CHARRED_Y : T_RIM_Y, light);
+        } finally {
+            stack.popPose();
+        }
+    }
+
+    private static void drawAngledBox(PoseStack stack, VertexConsumer vc,
+                                      float pivotX, float pivotY, float pivotZ, float pitchDeg,
+                                      float x0, float y0, float z0, float x1, float y1, float z1,
+                                      int tx, int ty, int light) {
+        stack.pushPose();
+        try {
+            stack.translate(pivotX, pivotY, pivotZ);
+            stack.mulPose(Axis.XP.rotationDegrees(pitchDeg));
+            drawBox(stack, vc, x0, y0, z0, x1, y1, z1, tx, ty, light);
+        } finally {
+            stack.popPose();
+        }
     }
 
     private static void drawBox(PoseStack stack, VertexConsumer vc,
                                 float x0, float y0, float z0, float x1, float y1, float z1,
                                 int tx, int ty, int light) {
-        float u0 = (tx * 16.0F + 0.5F) / 128.0F;
-        float u1 = ((tx + 1) * 16.0F - 0.5F) / 128.0F;
-        float v0 = (ty * 16.0F + 0.5F) / 128.0F;
-        float v1 = ((ty + 1) * 16.0F - 0.5F) / 128.0F;
+        float u0 = (tx * TILE_PX + 0.75F) / ATLAS_PX;
+        float u1 = ((tx + 1) * TILE_PX - 0.75F) / ATLAS_PX;
+        float v0 = (ty * TILE_PX + 0.75F) / ATLAS_PX;
+        float v1 = ((ty + 1) * TILE_PX - 0.75F) / ATLAS_PX;
         PoseStack.Pose pose = stack.last();
         // Top (+Y)
         quad(pose, vc, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, u0, v0, u1, v1, 0, 1, 0, light);

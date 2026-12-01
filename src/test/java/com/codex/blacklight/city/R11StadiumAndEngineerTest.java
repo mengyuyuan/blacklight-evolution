@@ -109,8 +109,9 @@ final class R11StadiumAndEngineerTest {
         assertEquals(List.of(), MilitaryConstructionSystem.desiredKindsForCrisisStage(1));
         assertEquals(2, MilitaryConstructionSystem.desiredKindsForCrisisStage(2).size());
         assertEquals(3, MilitaryConstructionSystem.desiredKindsForCrisisStage(3).size());
-        assertEquals(4, MilitaryConstructionSystem.desiredKindsForCrisisStage(4).size());
-        assertEquals(5, MilitaryConstructionSystem.desiredKindsForCrisisStage(5).size());
+        assertEquals(5, MilitaryConstructionSystem.desiredKindsForCrisisStage(4).size());
+        assertEquals(6, MilitaryConstructionSystem.desiredKindsForCrisisStage(5).size());
+        assertTrue(MilitaryConstructionSystem.desiredKindsForCrisisStage(4).contains(BlueprintKind.MILITARY_BARRACKS));
         assertTrue(MilitaryConstructionSystem.desiredKindsForCrisisStage(5).contains(BlueprintKind.BLACKWATCH_OUTPOST));
 
         var sys = new MilitaryConstructionSystem();
@@ -118,18 +119,19 @@ final class R11StadiumAndEngineerTest {
         assertEquals(0, sys.allSites().size());
 
         int added = sys.autoPlanForCrisis(4);
-        assertEquals(5, added, "Stage 4 mobilizes Field Hospital + 2 Evac Camps + Checkpoint + MG Bunker");
+        assertEquals(6, added, "Stage 4 mobilizes Field Hospital + 2 Evac Camps + Checkpoint + MG Bunker + Forward Barracks");
         assertEquals(0, sys.autoPlanForCrisis(4), "Duplicate crisis auto-planning must be idempotent");
 
         // Verify all Stadium interior sites sit cleanly inside the enlarged open arena pitch!
         for (var site : sys.allSites()) {
-            if (site.kind == BlueprintKind.FIELD_HOSPITAL || site.kind == BlueprintKind.EVAC_TENT_CAMP) {
+            if (site.kind == BlueprintKind.FIELD_HOSPITAL || site.kind == BlueprintKind.EVAC_TENT_CAMP
+                    || site.kind == BlueprintKind.MILITARY_BARRACKS) {
                 assertTrue(CivicStadiumLayout.isOpenArenaPitch(site.center().getX(), site.center().getZ()),
                         site.kind + " must sit cleanly inside the enlarged stadium pitch");
             }
         }
 
-        // Verify ALL 5 blueprints obey strict structural survival & bounds invariants (zero floating ladders/lanterns/carpets!)
+        // Verify ALL 6 blueprints obey strict structural survival & bounds invariants (zero floating ladders/lanterns/carpets!)
         for (BlueprintKind kind : BlueprintKind.values()) {
             var steps = EngineerBlueprintCatalog.steps(kind);
             var placedByOffset = new java.util.HashMap<BlockPos, String>();
@@ -172,7 +174,7 @@ final class R11StadiumAndEngineerTest {
         CompoundTag saved = sys.save(new CompoundTag(), null);
         var loaded = MilitaryConstructionSystem.load(saved, null);
         assertEquals(8, loaded.blocksPerStep());
-        assertEquals(5, loaded.allSites().size());
+        assertEquals(6, loaded.allSites().size());
         var loadedFirst = loaded.allSites().getFirst();
         assertEquals(42, loadedFirst.placedCount);
         assertTrue(loadedFirst.everCompleted);
@@ -232,7 +234,7 @@ final class R11StadiumAndEngineerTest {
         assertEquals("iron_bars", cpBlocks.get(new BlockPos(14, 0, 4)));
         assertEquals("military_searchlight", cpBlocks.get(new BlockPos(14, 4, 4)));
 
-        // 4) Waiting garrison spawn slots across ALL 5 blueprints: 2.0m clear air (rel & rel.above) + solid floor below!
+        // 4) Waiting garrison spawn slots across ALL 6 blueprints: 2.0m clear air (rel & rel.above) + solid floor below!
         for (BlueprintKind kind : BlueprintKind.values()) {
             var voxelMap = new java.util.HashMap<BlockPos, String>();
             for (var st : EngineerBlueprintCatalog.steps(kind)) {
@@ -297,21 +299,23 @@ final class R11StadiumAndEngineerTest {
         assertEquals(40, s3.get(3).prebuiltPercent());
 
         var s4 = MilitaryConstructionSystem.stageHubSpecs(4);
-        assertEquals(5, s4.size());
+        assertEquals(6, s4.size());
+        assertTrue(s4.stream().anyMatch(sp -> sp.kind() == BlueprintKind.MILITARY_BARRACKS && sp.prebuiltPercent() == 100));
         assertTrue(s4.stream().allMatch(sp -> sp.prebuiltPercent() == 100));
         assertEquals(BlueprintKind.MG_BUNKER_TOWER, MilitaryConstructionSystem.localForwardKindForStage(4));
 
         var s5 = MilitaryConstructionSystem.stageHubSpecs(5);
-        assertEquals(6, s5.size());
+        assertEquals(7, s5.size());
+        assertTrue(s5.stream().anyMatch(sp -> sp.kind() == BlueprintKind.MILITARY_BARRACKS && sp.prebuiltPercent() == 100));
         assertTrue(s5.stream().anyMatch(sp -> sp.kind() == BlueprintKind.BLACKWATCH_OUTPOST && sp.prebuiltPercent() == 100 && sp.blackwatchSite()));
         assertEquals(BlueprintKind.BLACKWATCH_OUTPOST, MilitaryConstructionSystem.localForwardKindForStage(5));
 
         var stagedSys = new MilitaryConstructionSystem();
         assertEquals(0, stagedSys.deployStagePreset(null, 0, null));
         assertEquals(2, stagedSys.deployStagePreset(null, 2, null));
-        // Upgrading Stage 2 -> Stage 5 raises hospital prebuiltTargetPercent 35 -> 100 and adds the remaining 4 hub sites!
-        assertTrue(stagedSys.deployStagePreset(null, 5, null) >= 5);
-        assertEquals(6, stagedSys.allSites().size());
+        // Upgrading Stage 2 -> Stage 5 raises hospital prebuiltTargetPercent 35 -> 100 and adds the remaining 5 hub sites!
+        assertTrue(stagedSys.deployStagePreset(null, 5, null) >= 6);
+        assertEquals(7, stagedSys.allSites().size());
         assertEquals(0, stagedSys.deployStagePreset(null, 5, null), "Stage deployment must be idempotent");
         assertTrue(stagedSys.allSites().stream().allMatch(s -> s.prebuiltTargetPercent == 100 && s.prebuiltAppliedPercent == 0));
 
@@ -320,8 +324,8 @@ final class R11StadiumAndEngineerTest {
             var extra = stagedSys.scheduleSite(BlueprintKind.CHECKPOINT_LINE, new BlockPos(200 + i * 32, 64, 200), false, false);
             if (extra != null) extra.everCompleted = true;
         }
-        assertEquals(6, stagedSys.allSites().stream().filter(s -> s.crisisManaged).count(),
-                "All 6 crisisManaged hub sites must survive MAX_SITES eviction");
+        assertEquals(7, stagedSys.allSites().stream().filter(s -> s.crisisManaged).count(),
+                "All 7 crisisManaged hub sites must survive MAX_SITES eviction");
     }
 
     @Test

@@ -81,7 +81,7 @@ public final class CityTravel {
                         var level=player.serverLevel();
                         if(!MilitaryConstructionSystem.supportedDimension(level)){c.getSource().sendFailure(Component.literal("Military Engineer Corps is not supported in this dimension."));return 0;}
                         var kind=EngineerBlueprintCatalog.BlueprintKind.fromCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(c,"kind"));
-                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker, blackwatch"));return 0;}
+                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker, blackwatch, barracks"));return 0;}
                         var pos=player.blockPosition();
                         var origin=new BlockPos(pos.getX()-kind.widthX/2,pos.getY(),pos.getZ()-kind.depthZ/2);
                         var farCorner=origin.offset(kind.widthX-1,kind.heightY-1,kind.depthZ-1);

@@ -40,7 +40,7 @@ import org.lwjgl.glfw.GLFW;
  *  - Clickable Bottom-Left Tactical Minimap (M toggle): LMB jump camera / RMB dispatch reinforcement order
  *  - A+LMB Attack-Move, RMB move/focus/RMB-drag Combined-Arms Defense Line (Armor front / Infantry mid / SPG+AA rear)
  *    with animated expanding ground order rings and dashed unit march lines
- *  - Live RTS Combat Engineer Fortification Placement (4 blueprints) with 3D footprint preview + Right Fire Support Deck
+ *  - Live RTS Combat Engineer Fortification Placement (6 blueprints) with 3D footprint preview + Right Fire Support Deck
  */
 public final class MilitaryRtsScreen extends LiveCommandScreen {
     public static final int PAN_RADIUS = 128;
@@ -101,7 +101,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     private int lastGroupTap = -1;
     private long lastGroupTapMs;
 
-    // Armed mode: "", "attack_move", "build:0..4", "support_artillery" / "support_a10" / "support_f35" / "support_uav" / "support_naval"
+    // Armed mode: "", "attack_move", "build:0..5", "support_artillery" / "support_a10" / "support_f35" / "support_uav" / "support_naval"
     private String armedMode = "";
 
     public MilitaryRtsScreen(float initialYaw) {
@@ -239,7 +239,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             }).bounds(sX, sY + i * sGap, sW, sH).build());
         }
 
-        // Bottom bar (y = height - 44): Left unit actions + Right 5 Combat Engineer blueprints (dynamically sized, ZERO overlap!)
+        // Bottom bar (y = height - 44): Left unit actions + Right 6 Combat Engineer blueprints (dynamically sized, ZERO overlap!)
         int uY = height - 44;
         int uW = compact ? 38 : 48;
         int uX = 5;
@@ -261,9 +261,9 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
 
         BlueprintKind[] kinds = BlueprintKind.values();
         int gapB = compact ? 2 : 3;
-        int rightAvail = Math.max(120, (width - 5) - leftEnd);
-        int bW = Math.min(64, Math.max(32, (rightAvail - (kinds.length - 1) * gapB) / kinds.length));
-        int startBX = width - 5 - kinds.length * bW - (kinds.length - 1) * gapB;
+        int rightAvail = Math.max(80, (width - 5) - leftEnd);
+        int bW = Math.min(64, Math.max(14, (rightAvail - (kinds.length - 1) * gapB) / kinds.length));
+        int startBX = Math.max(leftEnd, width - 5 - kinds.length * bW - (kinds.length - 1) * gapB);
         for (int i = 0; i < kinds.length; i++) {
             int idx = i;
             String tag = "build:" + idx;

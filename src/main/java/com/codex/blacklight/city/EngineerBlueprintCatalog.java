@@ -35,6 +35,8 @@ import net.minecraft.world.level.block.state.BlockState;
  *                                               cantilevered blast eyebrow canopy, hazard stripes, razor wire & roof searchlight
  * 5) {@link BlueprintKind#BLACKWATCH_OUTPOST} — Blackwatch dark-obsidian & crimson high-security bio-containment outpost: chamfered armor,
  *                                               UV decon airlock, crimson-slit autocannon pillbox, drone/Switchblade pad & viral radar mast
+ * 6) {@link BlueprintKind#MILITARY_BARRACKS}  — Reinforced Army/Blackwatch forward modular barracks with solid tiled deck, bunk quarters,
+ *                                               armory crates, muster desk, sandbagged apron, roof parapet & comms mast (ties into TheaterArmy!)
  */
 public final class EngineerBlueprintCatalog {
 
@@ -43,7 +45,8 @@ public final class EngineerBlueprintCatalog {
         FIELD_HOSPITAL("hospital", 17, 13, 8),
         EVAC_TENT_CAMP("camp", 21, 15, 7),
         MG_BUNKER_TOWER("bunker", 11, 11, 12),
-        BLACKWATCH_OUTPOST("blackwatch", 15, 15, 11);
+        BLACKWATCH_OUTPOST("blackwatch", 15, 15, 11),
+        MILITARY_BARRACKS("barracks", 15, 13, 9);
 
         public final String commandId;
         public final int widthX;
@@ -87,6 +90,7 @@ public final class EngineerBlueprintCatalog {
         CATALOG.put(BlueprintKind.EVAC_TENT_CAMP, finalizeSteps(buildEvacTentCamp()));
         CATALOG.put(BlueprintKind.MG_BUNKER_TOWER, finalizeSteps(buildMgBunkerTower()));
         CATALOG.put(BlueprintKind.BLACKWATCH_OUTPOST, finalizeSteps(buildBlackwatchOutpost()));
+        CATALOG.put(BlueprintKind.MILITARY_BARRACKS, finalizeSteps(buildMilitaryBarracks()));
         for (var e : CATALOG.entrySet()) {
             var set = new HashSet<BlockPos>(e.getValue().size() * 2);
             for (var s : e.getValue()) set.add(s.offset());
@@ -809,6 +813,139 @@ public final class EngineerBlueprintCatalog {
                     () -> Blocks.IRON_BARS.defaultBlockState()));
         }
         list.add(vanilla(9, 10, 9, "redstone_block", () -> Blocks.REDSTONE_BLOCK.defaultBlockState()));
+        return list;
+    }
+
+    /**
+     * 6) Reinforced Army / Blackwatch Forward Modular Barracks (15 x 13 x 9):
+     *    Sandbagged muster porch (z=0, wide open center x=5..9), full concrete interior deck (zero grass bleed),
+     *    6 soldier bunk bays, armory weapon/ammo crates, duty sergeant muster terminal, armored tinted windows,
+     *    rooftop muster chevron deck, corner sandbag watch-nests, searchlights & comms spire.
+     */
+    private static List<BlockStep> buildMilitaryBarracks() {
+        var list = new ArrayList<BlockStep>();
+        int w = 15, d = 13;
+        int cx = 7, cz = 6;
+
+        // Front sandbagged muster apron on flanks (z=0, x=1..4 & x=10..13; leaves x=5..9 wide open for troop muster & guards!)
+        for (int x : new int[]{1, 2, 3, 4, 10, 11, 12, 13}) {
+            list.add(facility(x, 0, 0, "sandbag_cover", Direction.NORTH,
+                    () -> MilitaryFacilityBlocks.SANDBAG_COVER.get().defaultBlockState(),
+                    () -> Blocks.COBBLESTONE_WALL.defaultBlockState()));
+            if (x == 2 || x == 12) {
+                list.add(vanilla(x, 1, 0, "iron_bars", () -> Blocks.IRON_BARS.defaultBlockState()));
+            }
+        }
+        // Rear corner tactical bollards (z=12)
+        for (int x : new int[]{1, 2, 12, 13}) {
+            list.add(facility(x, 0, 12, "field_barrier", Direction.SOUTH,
+                    () -> MilitaryFacilityBlocks.FIELD_BARRIER.get().defaultBlockState(),
+                    () -> Blocks.POLISHED_DEEPSLATE_SLAB.defaultBlockState()));
+        }
+
+        // Solid tiled interior floor deck (x=2..12, z=2..10, y=0) — zero turf bleed!
+        for (int x = 2; x <= 12; x++) {
+            for (int z = 2; z <= 10; z++) {
+                boolean aisle = (Math.abs(x - cx) <= 1 || Math.abs(z - cz) <= 1);
+                list.add(vanilla(x, 0, z, aisle ? "polished_andesite" : "smooth_stone",
+                        () -> aisle ? Blocks.POLISHED_ANDESITE.defaultBlockState() : Blocks.SMOOTH_STONE.defaultBlockState()));
+            }
+        }
+
+        // Reinforced modular perimeter walls (x=1..13, z=1..11, y=0..4)
+        for (int x = 1; x <= 13; x++) {
+            for (int z = 1; z <= 11; z++) {
+                boolean border = (x == 1 || x == 13 || z == 1 || z == 11);
+                if (!border) continue;
+                boolean frontDoor = (z == 1 && x >= 6 && x <= 8);
+                boolean rearDoor = (z == 11 && x == 7);
+                boolean anyDoor = frontDoor || rearDoor;
+                boolean pilaster = ((x == 1 || x == 5 || x == 9 || x == 13) && (z == 1 || z == 11))
+                        || ((z == 1 || z == 6 || z == 11) && (x == 1 || x == 13));
+
+                for (int y = 0; y <= 4; y++) {
+                    if (anyDoor && y <= 3) {
+                        if (y == 0) {
+                            boolean haz = ((x + z) % 2 == 0);
+                            list.add(vanilla(x, 0, z, haz ? "yellow_concrete" : "gray_concrete",
+                                    () -> haz ? Blocks.YELLOW_CONCRETE.defaultBlockState() : Blocks.GRAY_CONCRETE.defaultBlockState()));
+                        }
+                        continue;
+                    }
+                    if (anyDoor && y == 4) {
+                        list.add(vanilla(x, 4, z, "yellow_concrete", () -> Blocks.YELLOW_CONCRETE.defaultBlockState()));
+                        continue;
+                    }
+                    if (y == 2 && !pilaster) {
+                        list.add(vanilla(x, 2, z, "gray_stained_glass", () -> Blocks.GRAY_STAINED_GLASS.defaultBlockState()));
+                    } else if (pilaster) {
+                        int yy = y;
+                        list.add(vanilla(x, yy, z, (yy == 0 || yy == 4) ? "polished_deepslate" : "gray_concrete",
+                                () -> (yy == 0 || yy == 4) ? Blocks.POLISHED_DEEPSLATE.defaultBlockState() : Blocks.GRAY_CONCRETE.defaultBlockState()));
+                    } else if (y == 0 || y == 4) {
+                        list.add(vanilla(x, y, z, "polished_deepslate", () -> Blocks.POLISHED_DEEPSLATE.defaultBlockState()));
+                    } else {
+                        list.add(vanilla(x, y, z, "green_terracotta", () -> Blocks.GREEN_TERRACOTTA.defaultBlockState()));
+                    }
+                }
+            }
+        }
+
+        // Interior barracks quarters: 6 soldier bunk beds along West (x=2..3) & East (x=11..12) walls at z=3, 6, 9
+        for (int bz : new int[]{3, 6, 9}) {
+            list.add(vanilla(2, 1, bz, "white_wool", () -> Blocks.WHITE_WOOL.defaultBlockState()));
+            list.add(vanilla(3, 1, bz, "green_wool", () -> Blocks.GREEN_WOOL.defaultBlockState()));
+            list.add(vanilla(12, 1, bz, "white_wool", () -> Blocks.WHITE_WOOL.defaultBlockState()));
+            list.add(vanilla(11, 1, bz, "green_wool", () -> Blocks.GREEN_WOOL.defaultBlockState()));
+        }
+        // Armory crates & platoon sergeant muster terminal (leaving center (7,1,6) clear for guard slot!)
+        for (int[] cr : new int[][]{{4, 2}, {10, 2}, {4, 10}, {10, 10}}) {
+            list.add(facility(cr[0], 1, cr[1], "military_crate", cr[1] == 2 ? Direction.SOUTH : Direction.NORTH,
+                    () -> MilitaryFacilityBlocks.MILITARY_CRATE.get().defaultBlockState(),
+                    () -> Blocks.SPRUCE_PLANKS.defaultBlockState()));
+        }
+        list.add(facility(cx, 1, 9, "command_terminal", Direction.NORTH,
+                () -> MilitaryFacilityBlocks.COMMAND_TERMINAL.get().defaultBlockState(),
+                () -> Blocks.POLISHED_DEEPSLATE.defaultBlockState()));
+
+        // Layer 5: Reinforced concrete roof deck with tactical green/yellow garrison chevron & 4 ceiling skylights
+        for (int x = 1; x <= 13; x++) {
+            for (int z = 1; z <= 11; z++) {
+                boolean skylight = (x == 4 || x == 10) && (z == 4 || z == 8);
+                boolean emblem = Math.abs(x - cx) <= 2 && Math.abs(z - cz) <= 2;
+                boolean inner = Math.abs(x - cx) <= 1 && Math.abs(z - cz) <= 1;
+                if (skylight) {
+                    list.add(vanilla(x, 5, z, "sea_lantern", () -> Blocks.SEA_LANTERN.defaultBlockState()));
+                } else if (inner) {
+                    list.add(vanilla(x, 5, z, "yellow_concrete", () -> Blocks.YELLOW_CONCRETE.defaultBlockState()));
+                } else if (emblem) {
+                    list.add(vanilla(x, 5, z, "green_concrete", () -> Blocks.GREEN_CONCRETE.defaultBlockState()));
+                } else {
+                    list.add(vanilla(x, 5, z, "polished_deepslate", () -> Blocks.POLISHED_DEEPSLATE.defaultBlockState()));
+                }
+            }
+        }
+
+        // Layer 6: Beveled parapet rim + rooftop corner sandbag fire positions + searchlights + comms mast (y=6..8)
+        for (int x = 1; x <= 13; x++) {
+            list.add(vanilla(x, 6, 1, "smooth_stone_slab", () -> Blocks.SMOOTH_STONE_SLAB.defaultBlockState()));
+            list.add(vanilla(x, 6, 11, "smooth_stone_slab", () -> Blocks.SMOOTH_STONE_SLAB.defaultBlockState()));
+        }
+        for (int z = 2; z <= 10; z++) {
+            list.add(vanilla(1, 6, z, "smooth_stone_slab", () -> Blocks.SMOOTH_STONE_SLAB.defaultBlockState()));
+            list.add(vanilla(13, 6, z, "smooth_stone_slab", () -> Blocks.SMOOTH_STONE_SLAB.defaultBlockState()));
+        }
+        list.add(facility(2, 6, 2, "military_searchlight", Direction.NORTH,
+                () -> MilitaryFacilityBlocks.MILITARY_SEARCHLIGHT.get().defaultBlockState(),
+                () -> Blocks.SEA_LANTERN.defaultBlockState()));
+        list.add(facility(12, 6, 2, "military_searchlight", Direction.NORTH,
+                () -> MilitaryFacilityBlocks.MILITARY_SEARCHLIGHT.get().defaultBlockState(),
+                () -> Blocks.SEA_LANTERN.defaultBlockState()));
+        for (int y = 6; y <= 8; y++) {
+            list.add(facility(12, y, 10, "communications_antenna", Direction.NORTH,
+                    () -> MilitaryFacilityBlocks.COMMUNICATIONS_ANTENNA.get().defaultBlockState(),
+                    () -> Blocks.IRON_BARS.defaultBlockState()));
+        }
         return list;
     }
 }

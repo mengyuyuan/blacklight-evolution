@@ -29,6 +29,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -154,6 +155,14 @@ public final class BodyPileClimbSystem {
     /** Pure headless-testable pyramid avalanche gate on explosive hits. */
     public static boolean shouldTriggerAvalanche(boolean isExplosion, boolean targetClimbing, float damage) {
         return isExplosion && targetClimbing && damage >= 3.0F;
+    }
+
+    /** Pure headless-testable helicopter grab phase/altitude eligibility (also allows low-hovering/grounded IDLE helicopters < 10m). */
+    public static boolean canGrabHelicopterPhase(boolean terminalPhase, boolean isIdle,
+                                                 double altitudeAboveGround, boolean creativePilot) {
+        if (terminalPhase || creativePilot) return false;
+        if (isIdle) return altitudeAboveGround < 10.0;
+        return true;
     }
 
     /** True when entity {@code mob} is physically clinging to {@code heli} (exempts it from helicopter self-collision). */
@@ -615,9 +624,15 @@ public final class BodyPileClimbSystem {
         for (var heli : helis) {
             if (heli.isRemoved() || heli.health() <= 0 || heli.isInvulnerable()) continue;
             var phase = heli.phase();
-            if (phase == BlackwatchHelicopter.Phase.CRASH || phase == BlackwatchHelicopter.Phase.IDLE
-                    || phase == BlackwatchHelicopter.Phase.RETURN || phase == BlackwatchHelicopter.Phase.HIJACK
-                    || phase == BlackwatchHelicopter.Phase.SPIN_UP) {
+            boolean terminalPhase = phase == BlackwatchHelicopter.Phase.CRASH
+                    || phase == BlackwatchHelicopter.Phase.RETURN
+                    || phase == BlackwatchHelicopter.Phase.HIJACK
+                    || phase == BlackwatchHelicopter.Phase.SPIN_UP;
+            boolean creativePilot = heli.getPassengers().stream()
+                    .anyMatch(e -> e instanceof Player p && (p.isCreative() || p.isSpectator()));
+            double altAboveGround = measureDownwardGroundClearance(level, heli.blockPosition());
+            if (!canGrabHelicopterPhase(terminalPhase, phase == BlackwatchHelicopter.Phase.IDLE,
+                    altAboveGround, creativePilot)) {
                 continue;
             }
             if (heli.getDeltaMovement().length() >= 0.52) continue;
@@ -726,6 +741,9 @@ public final class BodyPileClimbSystem {
                 double[] off = HELI_CLING_OFFSETS[slot.slotIndex % HELI_CLING_OFFSETS.length];
                 double wx = heli.getX() + off[0] * cos + off[2] * sin;
                 double wy = heli.getY() + off[1];
+                if (heli.onGround()) {
+                    wy = Math.max(wy, heli.getY());
+                }
                 double wz = heli.getZ() + off[2] * cos - off[0] * sin;
                 BlockPos targetPos = BlockPos.containing(wx, wy + 0.8, wz);
                 boolean wallScraped = !level.hasChunkAt(targetPos)
@@ -794,6 +812,19 @@ public final class BodyPileClimbSystem {
                 }
             }
         }
+    }
+
+    /** Downward solid-block clearance scan (safe under roofs, bridges, Stadium canopies & ceilinged dimensions!). */
+    private static double measureDownwardGroundClearance(ServerLevel level, BlockPos base) {
+        for (int dy = 1; dy <= 12; dy++) {
+            BlockPos p = base.below(dy);
+            if (p.getY() <= level.getMinBuildHeight()) return 12.0;
+            if (!level.hasChunkAt(p)) return 12.0;
+            if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()) {
+                return dy - 1.0;
+            }
+        }
+        return 12.0;
     }
 
     private static int findFreeSlot(List<ClingerSlot> occupied) {

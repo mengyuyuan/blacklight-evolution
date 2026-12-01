@@ -101,6 +101,7 @@ public final class CivilianVehicle extends Entity {
     private static final EntityDataAccessor<Integer> BREACH_PROGRESS = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> FORWARD_SPEED = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> WRECK_ROLL = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> STEER_ANGLE = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
 
     private static final DustParticleOptions CRIMSON_SPRAY =
             new DustParticleOptions(new Vector3f(0.68F, 0.06F, 0.08F), 1.35F);
@@ -136,6 +137,7 @@ public final class CivilianVehicle extends Entity {
         builder.define(BREACH_PROGRESS, 0);
         builder.define(FORWARD_SPEED, 0.0F);
         builder.define(WRECK_ROLL, 0.0F);
+        builder.define(STEER_ANGLE, 0.0F);
     }
 
     @Override
@@ -185,6 +187,7 @@ public final class CivilianVehicle extends Entity {
     public int breachProgress() { return entityData.get(BREACH_PROGRESS); }
     public float forwardSpeed() { return entityData.get(FORWARD_SPEED); }
     public float wreckRoll() { return entityData.get(WRECK_ROLL); }
+    public float steerAngle() { return entityData.get(STEER_ANGLE); }
     public boolean isWrecked() { return wreckCommitted || hazardState() == HAZARD_WRECKED || health() <= 0.0F; }
     public boolean isTrafficManaged() { return trafficManaged; }
     public void setTrafficManaged(boolean managed) { this.trafficManaged = managed; }
@@ -203,6 +206,7 @@ public final class CivilianVehicle extends Entity {
         entityData.set(HAZARD_STATE, HAZARD_NORMAL);
         entityData.set(BREACH_PROGRESS, 0);
         entityData.set(WRECK_ROLL, 0.0F);
+        entityData.set(STEER_ANGLE, 0.0F);
         wreckCommitted = false;
         refreshDimensions();
     }
@@ -351,6 +355,7 @@ public final class CivilianVehicle extends Entity {
         if (isWrecked()) {
             wreckAgeTicks++;
             entityData.set(FORWARD_SPEED, 0.0F);
+            entityData.set(STEER_ANGLE, 0.0F);
             Vec3 dm = getDeltaMovement();
             setDeltaMovement(dm.x * 0.72, onGround() ? 0.0 : Math.max(-0.5, dm.y - 0.05), dm.z * 0.72);
             move(MoverType.SELF, getDeltaMovement());
@@ -406,10 +411,18 @@ public final class CivilianVehicle extends Entity {
         }
 
         boolean hasDriver = !getPassengers().isEmpty();
+        float targetSteer = hasDriver ? inputSteer : 0.0F;
+        float curSteer = steerAngle();
+        float nextSteer = curSteer + (targetSteer - curSteer) * 0.35F;
+        if (Math.abs(nextSteer) < 0.02F && Math.abs(targetSteer) < 0.02F) nextSteer = 0.0F;
+        if (Math.abs(nextSteer - curSteer) >= 0.03F || (nextSteer == 0.0F && curSteer != 0.0F)) {
+            entityData.set(STEER_ANGLE, Mth.clamp(nextSteer, -1.0F, 1.0F));
+        }
+
         float speed = forwardSpeed();
         float maxSpd = variant().maxSpeed;
         if (hasDriver && Math.abs(inputForward) > 0.02F) {
-            float accel = inputForward > 0 ? 0.032F : 0.028F;
+            float accel = inputForward > 0 ? 0.048F : 0.036F;
             speed = Mth.clamp(speed + inputForward * accel, -maxSpd * 0.42F, maxSpd);
         } else {
             speed *= 0.86F;
@@ -447,14 +460,14 @@ public final class CivilianVehicle extends Entity {
         }
         entityData.set(FORWARD_SPEED, speed);
 
-        if (Math.abs(speed) >= 0.22F && tickCount % 2 == 0) {
+        if (Math.abs(speed) >= 0.16F && tickCount % 2 == 0) {
             ramEntitiesAhead(sl, speed);
         }
     }
 
     private void ramEntitiesAhead(ServerLevel sl, float speed) {
         Vec3 bumper = bumperPos(speed < 0.0F);
-        AABB hitBox = new AABB(bumper, bumper).inflate(variant().bodyWidth * 0.58, 1.15, variant().bodyWidth * 0.58);
+        AABB hitBox = new AABB(bumper, bumper).inflate(variant().bodyWidth * 0.62, 1.25, variant().bodyWidth * 0.62);
         boolean heavy = variant() == Variant.FIRE_TRUCK || variant() == Variant.EVAC_BUS || variant() == Variant.AMBULANCE;
         float dmg = UrbanTrafficDisasterSystem.computeRamDamage(speed, heavy);
         if (dmg <= 0.0F) return;
@@ -563,7 +576,7 @@ public final class CivilianVehicle extends Entity {
         sl.sendParticles(DARK_SOOT, getX(), getY() + 1.2, getZ(), 18, 1.4, 0.8, 1.4, 0.04);
     }
 
-    private Vec3 findSafeExitPos(ServerLevel sl, Vec3 preferredDir, double dist) {
+    public Vec3 findSafeExitPos(ServerLevel sl, Vec3 preferredDir, double dist) {
         Vec3[] dirs = {
                 preferredDir,
                 new Vec3(-preferredDir.z, 0, preferredDir.x),

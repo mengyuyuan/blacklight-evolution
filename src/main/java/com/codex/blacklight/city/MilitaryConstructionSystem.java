@@ -91,6 +91,8 @@ public final class MilitaryConstructionSystem extends SavedData {
         public int remainingEngineerSpawns;
         public long nextAmbulanceSpawnTick;
         public int remainingAmbulanceSpawns;
+        public long nextBarracksMusterTick;
+        public int remainingBarracksTroops;
         public int placedCount;
         public final int totalBlocks;
         public long lastStepTick;
@@ -110,6 +112,7 @@ public final class MilitaryConstructionSystem extends SavedData {
             this.remainingPlacements = this.totalBlocks + this.remainingRepairs;
             this.remainingEngineerSpawns = ENGINEERS_PER_SITE * 2;
             this.remainingAmbulanceSpawns = kind == BlueprintKind.FIELD_HOSPITAL ? 2 : 0;
+            this.remainingBarracksTroops = kind == BlueprintKind.MILITARY_BARRACKS ? 16 : 0;
         }
 
         public boolean isComplete() {
@@ -198,13 +201,13 @@ public final class MilitaryConstructionSystem extends SavedData {
                 || CrisisDistrict.lab(level.dimension()));
     }
 
-    /** Pure headless-testable crisis-stage auto-construction policy (Stage 1 = clean empty stadium; Stage 5 adds Blackwatch Bio-Outpost!). */
+    /** Pure headless-testable crisis-stage auto-construction policy (Stage 1 = clean empty stadium; Stage 4 adds Barracks; Stage 5 adds Blackwatch Bio-Outpost!). */
     public static List<BlueprintKind> desiredKindsForCrisisStage(int crisisStage) {
         if (crisisStage <= 1) return List.of();
         if (crisisStage == 2) return List.of(BlueprintKind.FIELD_HOSPITAL, BlueprintKind.CHECKPOINT_LINE);
         if (crisisStage == 3) return List.of(BlueprintKind.FIELD_HOSPITAL, BlueprintKind.EVAC_TENT_CAMP, BlueprintKind.CHECKPOINT_LINE);
-        if (crisisStage == 4) return List.of(BlueprintKind.FIELD_HOSPITAL, BlueprintKind.EVAC_TENT_CAMP, BlueprintKind.CHECKPOINT_LINE, BlueprintKind.MG_BUNKER_TOWER);
-        return List.of(BlueprintKind.FIELD_HOSPITAL, BlueprintKind.EVAC_TENT_CAMP, BlueprintKind.CHECKPOINT_LINE, BlueprintKind.MG_BUNKER_TOWER, BlueprintKind.BLACKWATCH_OUTPOST);
+        if (crisisStage == 4) return List.of(BlueprintKind.FIELD_HOSPITAL, BlueprintKind.EVAC_TENT_CAMP, BlueprintKind.CHECKPOINT_LINE, BlueprintKind.MG_BUNKER_TOWER, BlueprintKind.MILITARY_BARRACKS);
+        return List.of(BlueprintKind.FIELD_HOSPITAL, BlueprintKind.EVAC_TENT_CAMP, BlueprintKind.CHECKPOINT_LINE, BlueprintKind.MG_BUNKER_TOWER, BlueprintKind.MILITARY_BARRACKS, BlueprintKind.BLACKWATCH_OUTPOST);
     }
 
     /**
@@ -212,14 +215,15 @@ public final class MilitaryConstructionSystem extends SavedData {
      * - Stage 0 (calm) & Stage 1 (police): zero military bases — pure civilian Futian & clean Stadium pitch.
      * - Stage 2 (constabulary): South Gate S-curve Checkpoint 100% built & manned; Stadium Field Hospital 35% under live construction.
      * - Stage 3 (militia): Checkpoint + Field Hospital + West Evac Camp 100% built; East Evac Camp 40% actively expanding.
-     * - Stage 4 (army): All 4 above + Heavy Sloped-Armor MG Bunker Watchtower 100% built & garrisoned.
-     * - Stage 5 (outbreak): Full Army fortress line + Blackwatch Crimson Bio-Containment Outpost 100% built & garrisoned!
+     * - Stage 4 (army): All 4 above + Heavy Sloped-Armor MG Bunker Watchtower + Stadium Forward Barracks 100% built & garrisoned.
+     * - Stage 5 (outbreak): Full Army fortress + Barracks + Blackwatch Crimson Bio-Containment Outpost 100% built & garrisoned!
      */
     public static List<StageSiteSpec> stageHubSpecs(int stageIndex) {
         if (stageIndex <= 1) return List.of();
         BlockPos hospitalPos = new BlockPos(CivicStadiumLayout.CX - 8, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.CZ - 6);
         BlockPos campWestPos = new BlockPos(CivicStadiumLayout.CX - 38, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.CZ - 7);
         BlockPos campEastPos = new BlockPos(CivicStadiumLayout.CX + 18, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.CZ - 7);
+        BlockPos barracksPos = new BlockPos(CivicStadiumLayout.CX - 7, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.CZ + 18);
         BlockPos checkpointPos = new BlockPos(CivicStadiumLayout.CX - 7, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.SOUTH + 2);
         BlockPos bunkerPos = new BlockPos(CivicStadiumLayout.CX - 25, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.SOUTH + 2);
         BlockPos blackwatchPos = new BlockPos(CivicStadiumLayout.CX + 12, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.SOUTH + 2);
@@ -241,7 +245,8 @@ public final class MilitaryConstructionSystem extends SavedData {
                     new StageSiteSpec(BlueprintKind.FIELD_HOSPITAL, hospitalPos, 100, false),
                     new StageSiteSpec(BlueprintKind.EVAC_TENT_CAMP, campWestPos, 100, false),
                     new StageSiteSpec(BlueprintKind.EVAC_TENT_CAMP, campEastPos, 100, false),
-                    new StageSiteSpec(BlueprintKind.MG_BUNKER_TOWER, bunkerPos, 100, false));
+                    new StageSiteSpec(BlueprintKind.MG_BUNKER_TOWER, bunkerPos, 100, false),
+                    new StageSiteSpec(BlueprintKind.MILITARY_BARRACKS, barracksPos, 100, false));
         }
         return List.of(
                 new StageSiteSpec(BlueprintKind.CHECKPOINT_LINE, checkpointPos, 100, false),
@@ -249,6 +254,7 @@ public final class MilitaryConstructionSystem extends SavedData {
                 new StageSiteSpec(BlueprintKind.EVAC_TENT_CAMP, campWestPos, 100, false),
                 new StageSiteSpec(BlueprintKind.EVAC_TENT_CAMP, campEastPos, 100, false),
                 new StageSiteSpec(BlueprintKind.MG_BUNKER_TOWER, bunkerPos, 100, false),
+                new StageSiteSpec(BlueprintKind.MILITARY_BARRACKS, barracksPos, 100, false),
                 new StageSiteSpec(BlueprintKind.BLACKWATCH_OUTPOST, blackwatchPos, 100, true));
     }
 
@@ -491,7 +497,37 @@ public final class MilitaryConstructionSystem extends SavedData {
             case CHECKPOINT_LINE -> List.of(new BlockPos(2, 0, 3), new BlockPos(13, 0, 3));
             case FIELD_HOSPITAL -> List.of(new BlockPos(7, 1, 12), new BlockPos(9, 1, 12));
             case EVAC_TENT_CAMP -> List.of(new BlockPos(10, 1, 13), new BlockPos(10, 1, 1));
+            case MILITARY_BARRACKS -> List.of(new BlockPos(6, 0, 0), new BlockPos(8, 0, 0), new BlockPos(7, 1, 6));
         };
+    }
+
+    /** Pure headless-testable barracks reinforcement plan (replenish existing site vacancies first, then muster patrol; 0 if damaged <65% or depleted!). */
+    public record BarracksDispatchPlan(String mode, int count) {}
+
+    public static BarracksDispatchPlan planBarracksReinforcement(
+            boolean operational, int missingGarrisonSlots, int nearbyFriendly,
+            int maxFriendlyCap, int remainingBudget, int theaterReserve) {
+        if (!operational || remainingBudget <= 0 || nearbyFriendly >= maxFriendlyCap) {
+            return new BarracksDispatchPlan("HALTED", 0);
+        }
+        if (theaterReserve == 0) {
+            return new BarracksDispatchPlan("DEPLETED", 0);
+        }
+        int room = maxFriendlyCap - nearbyFriendly;
+        int avail = Math.min(remainingBudget, room);
+        if (theaterReserve > 0) {
+            avail = Math.min(avail, theaterReserve);
+        }
+        if (avail <= 0) {
+            return new BarracksDispatchPlan("HALTED", 0);
+        }
+        if (missingGarrisonSlots > 0) {
+            return new BarracksDispatchPlan("REPLENISH_GARRISON", Math.min(2, Math.min(missingGarrisonSlots, avail)));
+        }
+        if (avail >= 2) {
+            return new BarracksDispatchPlan("MUSTER_PATROL", 2);
+        }
+        return new BarracksDispatchPlan("HALTED", 0);
     }
 
     /** Spawns a bounded, one-time waiting Army or Blackwatch garrison at a completed stage-entry pre-built base. */
@@ -521,6 +557,7 @@ public final class MilitaryConstructionSystem extends SavedData {
                 case BLACKWATCH_OUTPOST -> i == 0 ? ModEntities.BLACKWATCH_TEAM_LEADER.get()
                         : (i == 1 ? ModEntities.BLACKWATCH_HEAVY.get() : ModEntities.BLACKWATCH_SOLDIER.get());
                 case MG_BUNKER_TOWER -> i == 0 ? ModEntities.MILITARY_HEAVY.get() : ModEntities.MILITARY_SOLDIER.get();
+                case MILITARY_BARRACKS -> i == 0 ? ModEntities.MILITARY_TEAM_LEADER.get() : ModEntities.MILITARY_SOLDIER.get();
                 default -> ModEntities.MILITARY_SOLDIER.get();
             };
             var soldier = guardType.create(level);
@@ -714,7 +751,15 @@ public final class MilitaryConstructionSystem extends SavedData {
                     true, true);
             if (sites.size() > before) added++;
         }
-        // 5) Blackwatch High-Security Dark-Red Bio-Containment Outpost deployed at Stage 5 Red Zone on South-East Plaza (z=1090..1105)
+        // 5) Forward Modular Military Barracks inside southern Stadium pitch backing the South Gate tunnel (z=1022..1034)
+        if (desired.contains(BlueprintKind.MILITARY_BARRACKS)) {
+            int before = sites.size();
+            scheduleSite(level, BlueprintKind.MILITARY_BARRACKS,
+                    new BlockPos(CivicStadiumLayout.CX - 7, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.CZ + 18),
+                    true, true);
+            if (sites.size() > before) added++;
+        }
+        // 6) Blackwatch High-Security Dark-Red Bio-Containment Outpost deployed at Stage 5 Red Zone on South-East Plaza (z=1090..1105)
         if (desired.contains(BlueprintKind.BLACKWATCH_OUTPOST)) {
             int before = sites.size();
             scheduleSite(level, BlueprintKind.BLACKWATCH_OUTPOST,
@@ -879,7 +924,124 @@ public final class MilitaryConstructionSystem extends SavedData {
                         c.heal(2.0F);
                     }
                 }
+                case MILITARY_BARRACKS -> tickBarracksReinforcement(level, site, now);
             }
+        }
+    }
+
+    /**
+     * Live Forward Barracks reinforcement loop (strictly gated on >=65% structural integrity, TheaterArmy reserve
+     * conservation `living + fallen == totalAuthorized`, and finite per-site troop budget):
+     * 1) Priority 1: Replenish missing garrison vacancies in nearby operational bases (Checkpoint/Bunker/Hospital/Outpost).
+     * 2) Priority 2: When existing garrisons are full strength, muster a fresh 2-trooper patrol fireteam out the porch.
+     */
+    private void tickBarracksReinforcement(ServerLevel level, ConstructionSite barracks, long now) {
+        if (now < barracks.nextBarracksMusterTick || barracks.remainingBarracksTroops <= 0) return;
+        if (level.getDifficulty() == Difficulty.PEACEFUL
+                || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
+            return;
+        }
+        barracks.nextBarracksMusterTick = now + 420L;
+
+        int maxLocal = Math.min(32, CityConfig.MILITARY_GARRISON_LIMIT.get());
+        BlockPos bCenter = barracks.center();
+        int nearbyFriendly = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(bCenter).inflate(96.0),
+                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+
+        var campaign = MilitaryCampaignData.get(level);
+        // Scan nearby operational bases for missing garrison slots first (tight 12m radius + faction match + skip depleted branch!)
+        ConstructionSite depletedSite = null;
+        int missingSlots = 0;
+        for (var other : sites.values()) {
+            if (other == barracks || other.kind == BlueprintKind.EVAC_TENT_CAMP || other.kind == BlueprintKind.MILITARY_BARRACKS) {
+                continue;
+            }
+            if (other.center().distSqr(bCenter) > 115.0 * 115.0 || !isSiteOperational(level, other)) continue;
+            boolean siteWatch = other.kind == BlueprintKind.BLACKWATCH_OUTPOST;
+            TheaterArmy branchTheater = campaign.theaters.get(siteWatch);
+            if (branchTheater != null && branchTheater.ready() <= 0) continue;
+            MilitaryFaction siteFaction = siteWatch ? MilitaryFaction.BLACKWATCH : MilitaryFaction.MILITARY;
+            int expected = guardSpawnOffsets(other.kind).size();
+            int present = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(other.center()).inflate(12.0),
+                    s -> s.isAlive() && s.faction() == siteFaction && !BlacklightInfectionSystem.isInfected(s)).size();
+            if (present < expected) {
+                depletedSite = other;
+                missingSlots = expected - present;
+                break;
+            }
+        }
+
+        boolean watchBranch = depletedSite != null && depletedSite.kind == BlueprintKind.BLACKWATCH_OUTPOST;
+        TheaterArmy theater = campaign.theaters.get(watchBranch);
+        int theaterReserve = theater != null ? theater.ready() : -1;
+
+        var plan = planBarracksReinforcement(true, missingSlots, nearbyFriendly, maxLocal,
+                barracks.remainingBarracksTroops, theaterReserve);
+        if (plan.count() <= 0) return;
+
+        int deployed = 0;
+        BlockPos porchBase = barracks.origin.offset(7, 0, 0);
+        for (int i = 0; i < plan.count(); i++) {
+            int poolIdx = -1;
+            if (theater != null) {
+                for (int p = 0; p < theater.reserve.length; p++) {
+                    if (theater.reserve[p] > 0) {
+                        poolIdx = p;
+                        break;
+                    }
+                }
+                if (poolIdx < 0) break;
+            }
+            BlockPos spawnPos = porchBase.offset((i % 2 == 0) ? -1 : 1, 0, 0);
+            if (level.isOutsideBuildHeight(spawnPos) || !level.getWorldBorder().isWithinBounds(spawnPos)
+                    || !level.hasChunkAt(spawnPos) || !level.isPositionEntityTicking(spawnPos)) {
+                continue;
+            }
+            EntityType<? extends MilitarySoldier> soldierType;
+            if (watchBranch) {
+                soldierType = ModEntities.BLACKWATCH_SOLDIER.get();
+            } else if ("MUSTER_PATROL".equals(plan.mode()) && i == 0) {
+                soldierType = ModEntities.MILITARY_TEAM_LEADER.get();
+            } else {
+                soldierType = ModEntities.MILITARY_SOLDIER.get();
+            }
+            var soldier = soldierType.create(level);
+            if (soldier == null) break;
+            soldier.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 180.0F, 0.0F);
+            if (!level.noCollision(soldier)) continue;
+            soldier.setPersistenceRequired();
+            soldier.initializeWeapon();
+            if (depletedSite != null) {
+                var guardOffsets = guardSpawnOffsets(depletedSite.kind);
+                BlockPos postPos = depletedSite.origin.offset(guardOffsets.get(i % guardOffsets.size()));
+                soldier.orderRtsSlot(postPos, 1, true, 600);
+            } else {
+                boolean inStadium = CivicStadiumLayout.bounds(bCenter.getX(), bCenter.getZ());
+                BlockPos rawRally = inStadium
+                        ? new BlockPos(CivicStadiumLayout.CX, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.SOUTH - 2)
+                        : barracks.origin.offset(7, 0, -14);
+                BlockPos rally = (level.hasChunkAt(rawRally) && level.getWorldBorder().isWithinBounds(rawRally))
+                        ? (inStadium ? rawRally
+                        : new BlockPos(rawRally.getX(), com.codex.blacklight.military.MilitaryRtsServer.resolveGroundY(level, rawRally), rawRally.getZ()))
+                        : porchBase;
+                soldier.orderRtsSlot(rally, 2, false, 600);
+            }
+            if (level.addFreshEntity(soldier)) {
+                if (theater != null && poolIdx >= 0) {
+                    theater.reserve[poolIdx]--;
+                    theater.field.put(soldier.getUUID(), poolIdx);
+                    theater.seated++;
+                    campaign.setDirty();
+                }
+                barracks.remainingBarracksTroops = Math.max(0, barracks.remainingBarracksTroops - 1);
+                deployed++;
+            }
+        }
+        if (deployed > 0) {
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, porchBase.getX() + 0.5, porchBase.getY() + 1.8,
+                    porchBase.getZ() + 0.5, 8, 0.8, 0.4, 0.8, 0.02);
+            level.playSound(null, porchBase, SoundEvents.BELL_BLOCK, SoundSource.BLOCKS, 0.75F, 1.15F);
+            setDirty();
         }
     }
 
@@ -1203,6 +1365,8 @@ public final class MilitaryConstructionSystem extends SavedData {
             st.putInt("RemainingEngSpawns", site.remainingEngineerSpawns);
             st.putLong("NextAmbSpawn", site.nextAmbulanceSpawnTick);
             st.putInt("RemainingAmbSpawns", site.remainingAmbulanceSpawns);
+            st.putLong("NextBarracksMuster", site.nextBarracksMusterTick);
+            st.putInt("RemainingBarracksTroops", site.remainingBarracksTroops);
             st.putInt("Placed", site.placedCount);
             st.putLong("LastStep", site.lastStepTick);
             if (!site.lockedPositions.isEmpty()) {
@@ -1282,6 +1446,10 @@ public final class MilitaryConstructionSystem extends SavedData {
             site.nextAmbulanceSpawnTick = st.getLong("NextAmbSpawn");
             if (st.contains("RemainingAmbSpawns")) {
                 site.remainingAmbulanceSpawns = Math.clamp(st.getInt("RemainingAmbSpawns"), 0, 4);
+            }
+            site.nextBarracksMusterTick = st.getLong("NextBarracksMuster");
+            if (st.contains("RemainingBarracksTroops")) {
+                site.remainingBarracksTroops = Math.clamp(st.getInt("RemainingBarracksTroops"), 0, 24);
             }
             site.lastStepTick = st.getLong("LastStep");
             if (st.contains("Locked", Tag.TAG_LONG_ARRAY)) {

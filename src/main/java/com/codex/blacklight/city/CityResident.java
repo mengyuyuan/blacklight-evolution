@@ -95,6 +95,9 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
                         away = away.normalize();
                         getNavigation().moveTo(getX() + away.x * 10.0, getY(), getZ() + away.z * 10.0, 1.24);
                     }
+                } else if (getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED)
+                        && blockPosition().distSqr(CivicStadiumLayout.HUB_CENTER) > 22 * 22) {
+                    getNavigation().moveTo(CivicStadiumLayout.CX + 0.5, 64.0, CivicStadiumLayout.CZ + 0.5, 1.0);
                 }
                 boolean panicState = alarmed(sl.getGameTime());
                 if (entityData.get(PANICKED) != panicState) entityData.set(PANICKED, panicState);

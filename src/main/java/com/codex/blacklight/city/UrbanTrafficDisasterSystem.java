@@ -11,15 +11,21 @@ import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.registry.ModEntities;
 import com.codex.blacklight.swarm.SwarmController;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
@@ -45,12 +51,19 @@ public final class UrbanTrafficDisasterSystem {
     public static final int MAX_CARS_PER_PLAYER = 10;
     public static final int MAX_CARS_PER_DIM = 22;
     public static final String TAG_TRAFFIC_CREW = "BlacklightTrafficResident";
+    public static final String TAG_STADIUM_EVACUEE = "BlacklightStadiumEvacuee";
+    public static final String TAG_STADIUM_SHELTERED = "BlacklightStadiumSheltered";
+    public static final BlockPos STADIUM_DROPOFF = new BlockPos(CivicStadiumLayout.CX, 64, CivicStadiumLayout.SOUTH + 12);
 
     private static final class RouteState {
         float targetYaw;
         int stuckTicks;
         long nextHornAt;
         long nextReplanAt;
+        long nextBoardCheckAt;
+        long nextStadiumRouteAt;
+        BlockPos cachedStadiumWaypoint;
+        boolean evacuatingToStadium;
 
         RouteState(float targetYaw) {
             this.targetYaw = targetYaw;
@@ -69,9 +82,19 @@ public final class UrbanTrafficDisasterSystem {
     /** Pure headless-testable speed-based ramming damage formula (zero Entity bootstrap dependency!). */
     public static float computeRamDamage(float speed, boolean heavyChassis) {
         float abs = Math.abs(speed);
-        if (abs < 0.22F) return 0.0F;
-        float base = (abs - 0.18F) * (heavyChassis ? 46.0F : 34.0F);
+        if (abs < 0.16F) return 0.0F;
+        float base = (abs - 0.12F) * (heavyChassis ? 46.0F : 34.0F);
         return Mth.clamp(base, 4.0F, heavyChassis ? 22.0F : 16.0F);
+    }
+
+    /** Pure headless-testable Evacuation Bus refugee shuttle trigger (Stage 3+ / Yellow-Red zones). */
+    public static boolean shouldBusEvacuateToStadium(boolean isEvacBus, int disasterTier) {
+        return isEvacBus && disasterTier >= 2;
+    }
+
+    /** Pure headless-testable arrival check at the Civic Stadium South Gate refugee camp drop-off apron. */
+    public static boolean isAtStadiumDropoff(BlockPos pos) {
+        return pos != null && pos.distSqr(STADIUM_DROPOFF) <= 26 * 26;
     }
 
     /** Pure headless-testable car breach progress step (Hunters rip doors 3x faster than common infected). */
@@ -94,18 +117,18 @@ public final class UrbanTrafficDisasterSystem {
             return "evac_bus";
         }
         if (crisisTier <= 2) {
-            if (r < 32) return "sedan";
-            if (r < 50) return "taxi";
-            if (r < 72) return "police";
-            if (r < 84) return "ambulance";
-            if (r < 93) return "fire_truck";
+            if (r < 30) return "sedan";
+            if (r < 46) return "taxi";
+            if (r < 68) return "police";
+            if (r < 79) return "ambulance";
+            if (r < 87) return "fire_truck";
             return "evac_bus";
         }
-        if (r < 28) return "sedan";
-        if (r < 44) return "taxi";
-        if (r < 62) return "police";
-        if (r < 76) return "ambulance";
-        if (r < 88) return "fire_truck";
+        if (r < 25) return "sedan";
+        if (r < 40) return "taxi";
+        if (r < 58) return "police";
+        if (r < 72) return "ambulance";
+        if (r < 84) return "fire_truck";
         return "evac_bus";
     }
 
@@ -174,13 +197,17 @@ public final class UrbanTrafficDisasterSystem {
                 continue;
             }
             if (car.isTrafficManaged() && !(car.driver() instanceof Player)
-                    && level.getNearestPlayer(car, 118.0) == null) {
-                for (Entity p : List.copyOf(car.getPassengers())) {
-                    if (p.getPersistentData().getBoolean(TAG_TRAFFIC_CREW)) p.discard();
+                    && level.getNearestPlayer(car, 132.0) == null) {
+                boolean hasNonCrewRider = car.getPassengers().stream()
+                        .anyMatch(p -> !p.getPersistentData().getBoolean(TAG_TRAFFIC_CREW));
+                if (!hasNonCrewRider) {
+                    for (Entity p : List.copyOf(car.getPassengers())) {
+                        if (p.getPersistentData().getBoolean(TAG_TRAFFIC_CREW)) p.discard();
+                    }
+                    routes.remove(car.getUUID());
+                    car.discard();
+                    continue;
                 }
-                routes.remove(car.getUUID());
-                car.discard();
-                continue;
             }
             if (car.driver() instanceof Player) continue;
             if (!(car.driver() instanceof CityResident driver) || !driver.isAlive()) {
@@ -188,6 +215,75 @@ public final class UrbanTrafficDisasterSystem {
             }
 
             var st = routes.computeIfAbsent(car.getUUID(), id -> new RouteState(car.getYRot()));
+            int tier = localDisasterTier(level, car.blockPosition());
+            boolean hasStadium = MilitaryConstructionSystem.isFutianTheater(level);
+            boolean evacShuttle = hasStadium && shouldBusEvacuateToStadium(car.variant() == Variant.EVAC_BUS, tier);
+
+            // Evacuation Bus -> Civic Stadium Refugee Camp pickup & drop-off loop (strictly traffic-evacuee isolated!)
+            if (hasStadium && car.variant() == Variant.EVAC_BUS) {
+                int evacueesAboard = 0;
+                for (Entity passenger : car.getPassengers()) {
+                    if (passenger instanceof CityResident r && r != driver
+                            && r.getPersistentData().getBoolean(TAG_STADIUM_EVACUEE)) {
+                        evacueesAboard++;
+                    }
+                }
+                // Always finish unloading boarded evacuees even when the Stadium drop-off zone is GREEN / tier < 2!
+                if (isAtStadiumDropoff(car.blockPosition()) && evacueesAboard > 0) {
+                    car.applyAiDrive(0.0F, car.getYRot(), false);
+                    double sideRad = Math.toRadians(car.getYRot() + 90.0F);
+                    Vec3 sideDir = new Vec3(-Math.sin(sideRad), 0.0, Math.cos(sideRad));
+                    int unloaded = 0;
+                    for (Entity passenger : List.copyOf(car.getPassengers())) {
+                        if (passenger instanceof CityResident refugee && refugee != driver
+                                && refugee.getPersistentData().getBoolean(TAG_STADIUM_EVACUEE)) {
+                            refugee.stopRiding();
+                            refugee.getPersistentData().remove(TAG_STADIUM_EVACUEE);
+                            refugee.getPersistentData().putBoolean(TAG_STADIUM_SHELTERED, true);
+                            Vec3 drop = car.findSafeExitPos(level, sideDir, 2.3);
+                            refugee.setPos(drop.x, drop.y, drop.z);
+                            refugee.getNavigation().moveTo(CivicStadiumLayout.CX + 0.5, 64.0, CivicStadiumLayout.CZ + 0.5, 1.05);
+                            unloaded++;
+                        }
+                    }
+                    if (unloaded > 0) {
+                        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, car.getX(), car.getY() + 2.4, car.getZ(),
+                                8, 0.9, 0.4, 0.9, 0.02);
+                        level.playSound(null, car.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP,
+                                SoundSource.NEUTRAL, 0.85F, 1.15F);
+                    }
+                    st.evacuatingToStadium = false;
+                    st.cachedStadiumWaypoint = null;
+                    st.nextBoardCheckAt = now + 120L;
+                    continue;
+                }
+                if (evacShuttle && !isAtStadiumDropoff(car.blockPosition())
+                        && car.getPassengers().size() < car.variant().seats
+                        && now >= st.nextBoardCheckAt) {
+                    st.nextBoardCheckAt = now + 40L;
+                    AABB pickupBox = car.getBoundingBox().inflate(11.0, 3.0, 11.0);
+                    // Only rescue stranded dismounted traffic civilians (never abduct persistent Ward/Household/Camp residents!)
+                    var waiting = level.getEntitiesOfClass(CityResident.class, pickupBox,
+                            r -> r.isAlive() && !r.isPassenger() && !r.isLeashed()
+                                    && r.isTrafficCrew()
+                                    && !r.getPersistentData().getBoolean(TAG_STADIUM_SHELTERED)
+                                    && !BlacklightInfectionSystem.isInfected(r)
+                                    && !CivicStadiumLayout.bounds(r.getBlockX(), r.getBlockZ())
+                                    && !CivicStadiumLayout.inSouthTacticalApron(r.getBlockX(), r.getBlockZ()));
+                    if (!waiting.isEmpty()) {
+                        CityResident refugee = waiting.getFirst();
+                        if (refugee.startRiding(car)) {
+                            refugee.getPersistentData().putBoolean(TAG_STADIUM_EVACUEE, true);
+                            car.soundHorn();
+                            evacueesAboard++;
+                        }
+                    }
+                }
+                st.evacuatingToStadium = evacueesAboard > 0;
+            } else {
+                st.evacuatingToStadium = false;
+            }
+
             AABB threatBox = car.getBoundingBox().inflate(24.0, 6.0, 24.0);
             Mob nearestThreat = null;
             double bestDistSq = Double.MAX_VALUE;
@@ -200,8 +296,7 @@ public final class UrbanTrafficDisasterSystem {
                     nearestThreat = m;
                 }
             }
-            boolean panic = nearestThreat != null || car.hazardState() >= CivilianVehicle.HAZARD_PANIC
-                    || localDisasterTier(level, car.blockPosition()) >= 4;
+            boolean panic = nearestThreat != null || car.hazardState() >= CivilianVehicle.HAZARD_PANIC || tier >= 4;
 
             if (panic && car.variant().emergency && !car.sirenOn()) {
                 car.setSirenOn(true);
@@ -226,7 +321,9 @@ public final class UrbanTrafficDisasterSystem {
                     st.nextHornAt = now + 28L + level.random.nextInt(32);
                 }
                 if (offRoadAhead || st.stuckTicks >= 20) {
-                    st.targetYaw = pickRoadHeading(car.blockPosition(), car.getYRot(), nearestThreat, panic);
+                    st.targetYaw = st.evacuatingToStadium
+                            ? pickStadiumBusHeading(car.blockPosition(), car.getYRot(), st, now)
+                            : pickRoadHeading(car.blockPosition(), car.getYRot(), nearestThreat, panic);
                     st.stuckTicks = Math.min(st.stuckTicks, 30);
                 }
                 if (vehicleAhead) {
@@ -241,10 +338,12 @@ public final class UrbanTrafficDisasterSystem {
             } else {
                 st.stuckTicks = Math.max(0, st.stuckTicks - 3);
                 if (now >= st.nextReplanAt) {
-                    st.targetYaw = pickRoadHeading(car.blockPosition(), car.getYRot(), nearestThreat, panic);
+                    st.targetYaw = st.evacuatingToStadium
+                            ? pickStadiumBusHeading(car.blockPosition(), car.getYRot(), st, now)
+                            : pickRoadHeading(car.blockPosition(), car.getYRot(), nearestThreat, panic);
                     st.nextReplanAt = now + (panic ? 30L : 70L);
                 }
-                float throttle = panic ? 0.92F : (car.variant().emergency && car.sirenOn() ? 0.72F : 0.44F);
+                float throttle = panic ? 0.92F : ((car.variant().emergency && car.sirenOn()) || st.evacuatingToStadium ? 0.72F : 0.44F);
                 car.applyAiDrive(throttle, st.targetYaw, panic);
                 if (panic && now >= st.nextHornAt && bestDistSq < 14.0 * 14.0) {
                     car.soundHorn();
@@ -328,22 +427,22 @@ public final class UrbanTrafficDisasterSystem {
             BlockPos pPos = player.blockPosition();
             if (!FutianMap.inside(pPos.getX(), pPos.getZ())) continue;
 
-            long nearCount = active.stream().filter(c -> c.distanceToSqr(player) <= 85.0 * 85.0).count();
+            long nearCount = active.stream().filter(c -> c.distanceToSqr(player) <= 104.0 * 104.0).count();
             int tier = localDisasterTier(level, pPos);
             int targetCount = tier >= 3 ? MAX_CARS_PER_PLAYER : Math.max(4, MAX_CARS_PER_PLAYER - 3);
             if (nearCount >= targetCount) continue;
 
-            int toSpawn = Math.min(2, targetCount - (int) nearCount);
-            for (int attempt = 0; attempt < 10 && toSpawn > 0 && active.size() < MAX_CARS_PER_DIM; attempt++) {
-                double angle = level.random.nextDouble() * Math.PI * 2.0;
-                double dist = 28.0 + level.random.nextDouble() * 42.0;
-                int rx = pPos.getX() + Mth.floor(Math.cos(angle) * dist);
-                int rz = pPos.getZ() + Mth.floor(Math.sin(angle) * dist);
-                BlockPos roadPos = new BlockPos(rx, 64, rz);
-                if (!FutianMap.inside(rx, rz) || !level.hasChunkAt(roadPos) || !level.isPositionEntityTicking(roadPos)) {
-                    continue;
-                }
-                if (!isRoadBlock(roadPos) || !CivilianVehicle.canSpawnAt(level, roadPos)) continue;
+            int toSpawn = Math.min(3, targetCount - (int) nearCount);
+            List<BlockPos> roadCandidates = collectNearbyRoadCandidates(level, pPos, 20, 92);
+            if (roadCandidates.isEmpty()) continue;
+            // Deterministic Fisher-Yates shuffle using level.random so plazas (e.g. Civic Centre 670,820) immediately hit real arteries!
+            for (int i = roadCandidates.size() - 1; i > 0; i--) {
+                int j = level.random.nextInt(i + 1);
+                Collections.swap(roadCandidates, i, j);
+            }
+            for (BlockPos roadPos : roadCandidates) {
+                if (toSpawn <= 0 || active.size() >= MAX_CARS_PER_DIM) break;
+                if (!CivilianVehicle.canSpawnAt(level, roadPos)) continue;
 
                 Variant variant = pickTrafficVariant(tier, level.random.nextInt(100));
                 boolean spawnWreck = tier >= 4 && level.random.nextFloat() < 0.18F && !variant.emergency;
@@ -358,16 +457,39 @@ public final class UrbanTrafficDisasterSystem {
         }
     }
 
+    /** Directly scans all 4 quadrants of baked ReliefRoads tiles in [minDist..maxDist] (stride 4) with zero directional bias. */
+    private static List<BlockPos> collectNearbyRoadCandidates(ServerLevel level, BlockPos center, int minDist, int maxDist) {
+        List<BlockPos> out = new ArrayList<>(64);
+        int minSq = minDist * minDist;
+        int maxSq = maxDist * maxDist;
+        int baseX = Math.floorDiv(center.getX(), 4) * 4 + 2;
+        int baseZ = Math.floorDiv(center.getZ(), 4) * 4 + 2;
+        for (int dx = -maxDist; dx <= maxDist; dx += 4) {
+            for (int dz = -maxDist; dz <= maxDist; dz += 4) {
+                int d2 = dx * dx + dz * dz;
+                if (d2 < minSq || d2 > maxSq) continue;
+                int rx = baseX + dx;
+                int rz = baseZ + dz;
+                if (!FutianMap.inside(rx, rz)) continue;
+                BlockPos p = new BlockPos(rx, 64, rz);
+                if (!isRoadBlock(p) || !level.hasChunkAt(p) || !level.isPositionEntityTicking(p)) continue;
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
     /**
      * Creative+OP instant WWZ Philadelphia Traffic Catastrophe director command (`/blacklightcity disaster`):
-     * strictly validates Futian road tiles, world bounds, clearance, and MAX_CARS_PER_DIM cap.
+     * widens arterial lookup to 96m and walks connected ReliefRoads tiles around bends/intersections, strictly
+     * respecting Futian road tiles, world bounds, clearance, and MAX_CARS_PER_DIM cap.
      */
     public static int stageInstantDisaster(ServerLevel level, ServerPlayer player) {
         BlockPos origin = player.blockPosition();
         if (!FutianMap.inside(origin.getX(), origin.getZ())) {
             return 0;
         }
-        BlockPos roadAnchor = findNearestRoad(level, origin, 36);
+        BlockPos roadAnchor = findNearestRoad(level, origin, 96);
         if (roadAnchor == null) {
             return 0;
         }
@@ -375,52 +497,91 @@ public final class UrbanTrafficDisasterSystem {
         int room = Math.max(0, MAX_CARS_PER_DIM - existing);
         if (room <= 0) return 0;
 
-        Direction.Axis axis = ReliefRoads.roadAxis(roadAnchor);
-        float baseYaw = axis == Direction.Axis.X ? -90.0F : 0.0F;
-        int dx = axis == Direction.Axis.X ? 1 : 0;
-        int dz = axis == Direction.Axis.X ? 0 : 1;
-        int sx = axis == Direction.Axis.X ? 0 : 1;
-        int sz = axis == Direction.Axis.X ? 1 : 0;
-
         Variant[] lineup = {
                 Variant.POLICE, Variant.SEDAN, Variant.TAXI,
                 Variant.AMBULANCE, Variant.EVAC_BUS, Variant.FIRE_TRUCK, Variant.SEDAN
         };
-        int spawned = 0;
-        for (int i = 0; i < lineup.length && spawned < room; i++) {
-            int along = 10 + i * 7;
-            int lane = (i % 2 == 0) ? -2 : 2;
-            BlockPos at = roadAnchor.offset(dx * along + sx * lane, 0, dz * along + sz * lane);
-            if (!FutianMap.inside(at.getX(), at.getZ()) || !isRoadBlock(at) || !level.hasChunkAt(at)) continue;
-            BlockPos spawnPos = new BlockPos(at.getX(), 64, at.getZ());
-            if (!CivilianVehicle.canSpawnAt(level, spawnPos)) continue;
-            float jitterYaw = baseYaw + ((i == 1 || i == 6) ? 24.0F : (i == 2 ? -18.0F : 0.0F));
+        List<BlockPos> roadSlots = walkRoadChain(level, roadAnchor, Math.min(lineup.length, room), 7.5);
+        List<CivilianVehicle> spawnedCars = new ArrayList<>();
+        for (int i = 0; i < roadSlots.size() && i < lineup.length; i++) {
+            BlockPos spawnPos = roadSlots.get(i);
+            float baseYaw = defaultRoadYaw(spawnPos, false);
+            float jitterYaw = baseYaw + ((i == 1 || i == 6) ? 22.0F : (i == 2 ? -18.0F : 0.0F));
             boolean wreck = (i == 6);
             var car = spawnVehicleWithCrew(level, spawnPos, lineup[i], jitterYaw, 5, wreck, true);
             if (car != null) {
                 if (!wreck) car.setHazardState(CivilianVehicle.HAZARD_JAMMED);
-                spawned++;
+                spawnedCars.add(car);
             }
         }
-        if (spawned == 0) return 0;
+        if (spawnedCars.isEmpty()) return 0;
 
-        for (int j = 0; j < 14; j++) {
-            int along = 4 + (j % 7) * 5;
-            int side = (j % 2 == 0 ? -4 : 4) + level.random.nextInt(3) - 1;
-            BlockPos mobAt = roadAnchor.offset(dx * along + sx * side, 0, dz * along + sz * side);
-            if (!FutianMap.inside(mobAt.getX(), mobAt.getZ()) || !isRoadBlock(mobAt)
-                    || !level.hasChunkAt(mobAt) || !level.getWorldBorder().isWithinBounds(mobAt)) {
+        // Spawn 14 pursuing infected + 2 Hunters right alongside the jammed vehicles so WWZ car-ripping triggers organically!
+        int hordeGoal = 14;
+        for (int j = 0; j < hordeGoal; j++) {
+            CivilianVehicle anchorCar = spawnedCars.get(j % spawnedCars.size());
+            double ang = (Math.PI * 2.0 * (j / (double) spawnedCars.size())) + (j % 2 == 0 ? 0.85 : -0.85);
+            double dist = 2.6 + (j % 3) * 0.9;
+            int mx = Mth.floor(anchorCar.getX() + Math.cos(ang) * dist);
+            int mz = Mth.floor(anchorCar.getZ() + Math.sin(ang) * dist);
+            BlockPos groundPos = new BlockPos(mx, 64, mz);
+            if (!FutianMap.inside(mx, mz) || !level.hasChunkAt(groundPos)
+                    || !level.getWorldBorder().isWithinBounds(groundPos) || level.isOutsideBuildHeight(groundPos)
+                    || level.getBlockState(groundPos.below()).getCollisionShape(level, groundPos.below()).isEmpty()) {
                 continue;
             }
-            BlockPos groundPos = new BlockPos(mobAt.getX(), 64, mobAt.getZ());
-            if (level.isOutsideBuildHeight(groundPos)) continue;
             Mob m = (j < 2 ? ModEntities.BLACKLIGHT_HUNTER.get() : ModEntities.COMMON_INFECTED.get()).create(level);
             if (m != null) {
-                m.moveTo(groundPos.getX() + 0.5, groundPos.getY(), groundPos.getZ() + 0.5, baseYaw, 0.0F);
+                m.moveTo(groundPos.getX() + 0.5, groundPos.getY(), groundPos.getZ() + 0.5, anchorCar.getYRot(), 0.0F);
                 if (level.noCollision(m)) level.addFreshEntity(m);
             }
         }
-        return spawned;
+        return spawnedCars.size();
+    }
+
+    /** Walks connected ReliefRoads tiles starting from {@code anchor}, returning well-spaced valid vehicle spawn slots. */
+    private static List<BlockPos> walkRoadChain(ServerLevel level, BlockPos anchor, int maxSlots, double minSpacing) {
+        List<BlockPos> slots = new ArrayList<>();
+        if (maxSlots <= 0) return slots;
+        int startRx = Math.floorDiv(anchor.getX(), 4);
+        int startRz = Math.floorDiv(anchor.getZ(), 4);
+        List<Integer> queue = new ArrayList<>();
+        Set<Integer> visited = new HashSet<>();
+        int startIdx = startRz * ReliefRoads.W + startRx;
+        queue.add(startIdx);
+        visited.add(startIdx);
+        int head = 0;
+        double minSq = minSpacing * minSpacing;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (head < queue.size() && slots.size() < maxSlots && visited.size() < 240) {
+            int cur = queue.get(head++);
+            int rx = cur % ReliefRoads.W;
+            int rz = cur / ReliefRoads.W;
+            BlockPos candidate = new BlockPos(rx * 4 + 2, 64, rz * 4 + 2);
+            if (FutianMap.inside(candidate.getX(), candidate.getZ()) && level.hasChunkAt(candidate)
+                    && level.isPositionEntityTicking(candidate)) {
+                boolean farEnough = true;
+                for (BlockPos chosen : slots) {
+                    if (chosen.distSqr(candidate) < minSq) {
+                        farEnough = false;
+                        break;
+                    }
+                }
+                if (farEnough && CivilianVehicle.canSpawnAt(level, candidate)) {
+                    slots.add(candidate);
+                }
+                for (int[] d : dirs) {
+                    int nx = rx + d[0];
+                    int nz = rz + d[1];
+                    if (nx < 0 || nz < 0 || nx >= ReliefRoads.W || nz >= ReliefRoads.H) continue;
+                    int nIdx = nz * ReliefRoads.W + nx;
+                    if (visited.contains(nIdx) || ReliefRoads.rawRoads()[nIdx] == 0) continue;
+                    visited.add(nIdx);
+                    queue.add(nIdx);
+                }
+            }
+        }
+        return slots;
     }
 
     public static CivilianVehicle spawnVehicleWithCrew(ServerLevel level, BlockPos pos, Variant variant,
@@ -441,11 +602,16 @@ public final class UrbanTrafficDisasterSystem {
         }
 
         int crewCount = variant == Variant.EVAC_BUS ? 4 : (variant == Variant.TAXI ? 2 : 1);
+        boolean markStadiumEvacuees = MilitaryConstructionSystem.isFutianTheater(level)
+                && shouldBusEvacuateToStadium(variant == Variant.EVAC_BUS, tier);
         for (int i = 0; i < crewCount; i++) {
             CityResident resident = ModEntities.CITY_RESIDENT.get().create(level);
             if (resident == null) break;
             resident.moveTo(car.getX(), car.getY(), car.getZ(), yaw, 0.0F);
             resident.getPersistentData().putBoolean(TAG_TRAFFIC_CREW, true);
+            if (markStadiumEvacuees && i > 0) {
+                resident.getPersistentData().putBoolean(TAG_STADIUM_EVACUEE, true);
+            }
             if (level.addFreshEntity(resident)) {
                 resident.startRiding(car, true);
             }
@@ -464,6 +630,38 @@ public final class UrbanTrafficDisasterSystem {
         Direction.Axis axis = ReliefRoads.roadAxis(pos);
         if (axis == Direction.Axis.X) return reverse ? 90.0F : -90.0F;
         return reverse ? 180.0F : 0.0F;
+    }
+
+    private static float pickStadiumBusHeading(BlockPos pos, float currentYaw, RouteState st, long now) {
+        if (st.cachedStadiumWaypoint == null || now >= st.nextStadiumRouteAt
+                || pos.distSqr(st.cachedStadiumWaypoint) <= 10 * 10) {
+            BlockPos step = ReliefRoads.nextStep(pos, STADIUM_DROPOFF, 28);
+            st.cachedStadiumWaypoint = step != null ? step : STADIUM_DROPOFF;
+            st.nextStadiumRouteAt = now + 100L;
+        }
+        BlockPos target = st.cachedStadiumWaypoint;
+        double dx = target.getX() - pos.getX();
+        double dz = target.getZ() - pos.getZ();
+        if (dx * dx + dz * dz < 4.0) return currentYaw;
+        float desiredYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float[] cardinals = {0.0F, 90.0F, 180.0F, -90.0F};
+        float bestYaw = desiredYaw;
+        double bestScore = -1e9;
+        for (float yaw : cardinals) {
+            double rad = Math.toRadians(yaw);
+            int nx = pos.getX() + Mth.floor(-Math.sin(rad) * 10.0);
+            int nz = pos.getZ() + Mth.floor(Math.cos(rad) * 10.0);
+            BlockPos probe = new BlockPos(nx, pos.getY(), nz);
+            if (!FutianMap.inside(nx, nz) || !isRoadBlock(probe)) continue;
+            double align = 180.0 - Math.abs(Mth.wrapDegrees(yaw - desiredYaw));
+            double turnPenalty = Math.abs(Mth.wrapDegrees(yaw - currentYaw)) * 0.15;
+            double score = align - turnPenalty;
+            if (score > bestScore) {
+                bestScore = score;
+                bestYaw = yaw;
+            }
+        }
+        return bestYaw;
     }
 
     private static float pickRoadHeading(BlockPos pos, float currentYaw, Mob threat, boolean panic) {
