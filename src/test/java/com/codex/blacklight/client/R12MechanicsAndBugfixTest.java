@@ -162,6 +162,56 @@ class R12MechanicsAndBugfixTest {
                 new net.minecraft.world.phys.Vec3(40.0, 64.0, 0.0), cEnd, -10.0);
         assertEquals(30.0, rearSlot.x, 1e-3);
 
+        // WWZ 2.0 density-tiered pyramid climb, blast avalanche, and helicopter cling drag/shake-off invariants
+        assertEquals(3, com.codex.blacklight.city.BodyPileClimbSystem.maxWallHeightForCluster(10));
+        assertEquals(6, com.codex.blacklight.city.BodyPileClimbSystem.maxWallHeightForCluster(15));
+        assertEquals(9, com.codex.blacklight.city.BodyPileClimbSystem.maxWallHeightForCluster(25));
+        assertEquals(12, com.codex.blacklight.city.BodyPileClimbSystem.maxWallHeightForCluster(40));
+        assertEquals(0.0, com.codex.blacklight.city.BodyPileClimbSystem.computeClimbBoost(10, true, 5, 1.0), 1e-6);
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.computeClimbBoost(16, true, 6, 4.0) > 0.30);
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.computeClimbBoost(40, true, 12, 11.0) > 0.30);
+        assertEquals(0.0, com.codex.blacklight.city.BodyPileClimbSystem.computeClimbBoost(80, true, 15, 10.0), 1e-6,
+                "Hard 12-block cap prevents scaling 20-story skyscrapers");
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldTriggerAvalanche(true, true, 12.0F));
+        assertFalse(com.codex.blacklight.city.BodyPileClimbSystem.shouldTriggerAvalanche(false, true, 12.0F));
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.computeClingerDrag(6) >= 0.10);
+        assertFalse(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.75, 0.0F, 8));
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.65, 0.0F, 20));
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.25, 2.4F, 20));
+        assertTrue(com.codex.blacklight.city.BodyPileClimbSystem.shouldShakeOffClinger(0.20, 12.0F, 20));
+
+        // Civilian & Emergency Vehicles + WWZ Traffic Disaster + Car Breach + PZ Building Raids invariants (100% headless-safe!)
+        assertEquals(0.0F, com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.15F, false), 1e-6F);
+        assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.45F, true)
+                > com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeRamDamage(0.45F, false));
+        assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeBreachStep(true, false)
+                > com.codex.blacklight.city.UrbanTrafficDisasterSystem.computeBreachStep(false, false));
+        assertTrue(com.codex.blacklight.city.UrbanTrafficDisasterSystem.shouldCommitWreckDetonation(0.0F, false, false),
+                "Detonation must fire when HP hits 0 before wreckCommitted is set");
+        assertFalse(com.codex.blacklight.city.UrbanTrafficDisasterSystem.shouldCommitWreckDetonation(0.0F, true, false));
+        assertFalse(com.codex.blacklight.city.UrbanTrafficDisasterSystem.shouldCommitWreckDetonation(0.0F, false, true));
+        assertEquals("sedan", com.codex.blacklight.city.UrbanTrafficDisasterSystem.pickTrafficVariantId(0, 10));
+        assertEquals("police", com.codex.blacklight.city.UrbanTrafficDisasterSystem.pickTrafficVariantId(2, 60));
+        assertEquals("fire_truck", com.codex.blacklight.city.UrbanTrafficDisasterSystem.pickTrafficVariantId(5, 80));
+        assertEquals(com.codex.blacklight.city.UrbanBuildingRaidSystem.RoomProfile.OFFICE,
+                com.codex.blacklight.city.UrbanBuildingRaidSystem.classifyRoom(
+                        com.codex.blacklight.city.FutianDistricts.Role.COMMERCIAL, false, true));
+        assertEquals(com.codex.blacklight.city.UrbanBuildingRaidSystem.RoomProfile.APARTMENT,
+                com.codex.blacklight.city.UrbanBuildingRaidSystem.classifyRoom(
+                        com.codex.blacklight.city.FutianDistricts.Role.RESIDENTIAL, true, false));
+        assertEquals(com.codex.blacklight.city.UrbanBuildingRaidSystem.RoomProfile.SECURITY,
+                com.codex.blacklight.city.UrbanBuildingRaidSystem.classifyRoom(
+                        com.codex.blacklight.city.FutianDistricts.Role.MILITARY_BASE, false, false));
+        assertTrue(com.codex.blacklight.city.UrbanBuildingRaidSystem.isProtectedLandmark(
+                com.codex.blacklight.city.CivicStadiumLayout.CX, com.codex.blacklight.city.CivicStadiumLayout.CZ));
+        assertTrue(com.codex.blacklight.city.UrbanBuildingRaidSystem.isProtectedLandmark(600, 620),
+                "FutianCivicCentre glass wing walls must be protected from raid breakage");
+        assertTrue(com.codex.blacklight.city.UrbanBuildingRaidSystem.isProtectedLandmark(450, 380),
+                "Shenzhen Library / Concert Hall glass curtain must be protected from raid breakage");
+        assertTrue(com.codex.blacklight.city.UrbanBuildingRaidSystem.shouldBreachComplete(true, 4));
+        assertFalse(com.codex.blacklight.city.UrbanBuildingRaidSystem.shouldBreachComplete(true, 3));
+        assertTrue(com.codex.blacklight.city.UrbanBuildingRaidSystem.shouldBreachComplete(false, 3));
+
         assertEquals(44, TacticalCameraController.droneBadgeTopY(640, true, 96, 150),
                 "Narrow / GUI-scale-3 viewports must shift Drone badges below BattleScoreboardHud (y=44)");
         assertEquals(24, TacticalCameraController.droneBadgeTopY(960, true, 96, 150),
@@ -206,7 +256,14 @@ class R12MechanicsAndBugfixTest {
                     "hud.blacklight.rts.strike_moab",
                     "screen.blacklight.military_rts.support_convoy",
                     "message.blacklight.convoy.extracted",
-                    "message.blacklight.rts.support_moab")),
+                    "message.blacklight.rts.support_moab",
+                    "message.blacklight.wwz.heli_clingers",
+                    "message.blacklight.wwz.car_breaching",
+                    "message.blacklight.pz.scavenged_office",
+                    "message.blacklight.pz.burglar_alarm",
+                    "entity.blacklight.civilian_vehicle",
+                    "message.blacklight.crisis_stage_op_only",
+                    "hud.blacklight.ctx.civilian_vehicle")),
                     "All new Ambush, MOAB, and Armored Convoy lang keys must exist in both lang files");
         }
     }

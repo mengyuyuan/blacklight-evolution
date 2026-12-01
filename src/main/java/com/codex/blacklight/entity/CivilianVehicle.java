@@ -1,0 +1,719 @@
+package com.codex.blacklight.entity;
+
+import com.codex.blacklight.city.CityResident;
+import com.codex.blacklight.city.UrbanTrafficDisasterSystem;
+import com.codex.blacklight.infection.BlacklightInfectionSystem;
+import com.codex.blacklight.swarm.SwarmController;
+import com.codex.blacklight.swarm.SwarmRoster;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+
+/**
+ * Interactive 3D Civilian & Municipal Emergency Vehicle (Sedan, Taxi, Police Cruiser,
+ * Civilian Ambulance, Fire Truck, Evacuation Bus).
+ * Returns null from getControllingPassenger() (matching MilitaryVehicle / BlackwatchHelicopter)
+ * so server physics via CivilianDrivePayload are authoritative without vanilla packet fighting.
+ */
+public final class CivilianVehicle extends Entity {
+    public enum Variant {
+        SEDAN(0, 72.0F, 0.48F, 4, 2.05F, 4.20F, 1.72F, false),
+        TAXI(1, 72.0F, 0.49F, 4, 2.05F, 4.20F, 1.72F, false),
+        POLICE(2, 96.0F, 0.56F, 4, 2.10F, 4.35F, 1.76F, true),
+        AMBULANCE(3, 110.0F, 0.50F, 4, 2.25F, 4.85F, 2.30F, true),
+        FIRE_TRUCK(4, 155.0F, 0.41F, 4, 2.40F, 5.80F, 2.55F, true),
+        EVAC_BUS(5, 135.0F, 0.39F, 6, 2.45F, 6.20F, 2.65F, false);
+
+        public final int id;
+        public final float maxHealth;
+        public final float maxSpeed;
+        public final int seats;
+        public final float bodyWidth;
+        public final float bodyLength;
+        public final float bodyHeight;
+        public final boolean emergency;
+
+        Variant(int id, float maxHealth, float maxSpeed, int seats,
+                float bodyWidth, float bodyLength, float bodyHeight, boolean emergency) {
+            this.id = id;
+            this.maxHealth = maxHealth;
+            this.maxSpeed = maxSpeed;
+            this.seats = seats;
+            this.bodyWidth = bodyWidth;
+            this.bodyLength = bodyLength;
+            this.bodyHeight = bodyHeight;
+            this.emergency = emergency;
+        }
+
+        public static Variant byId(int id) {
+            var vals = values();
+            return id >= 0 && id < vals.length ? vals[id] : SEDAN;
+        }
+
+        public String key() { return name().toLowerCase(Locale.ROOT); }
+    }
+
+    public static final int HAZARD_NORMAL = 0;
+    public static final int HAZARD_PANIC = 1;
+    public static final int HAZARD_JAMMED = 2;
+    public static final int HAZARD_BREACHING = 3;
+    public static final int HAZARD_WRECKED = 4;
+
+    private static final EntityDataAccessor<Integer> VARIANT = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> PAINT = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> HEALTH = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> HAZARD_STATE = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> SIREN_ON = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> BREACH_PROGRESS = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> FORWARD_SPEED = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> WRECK_ROLL = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
+
+    private static final DustParticleOptions CRIMSON_SPRAY =
+            new DustParticleOptions(new Vector3f(0.68F, 0.06F, 0.08F), 1.35F);
+    private static final DustParticleOptions DARK_SOOT =
+            new DustParticleOptions(new Vector3f(0.14F, 0.12F, 0.12F), 1.7F);
+
+    private static final Map<ServerLevel, Set<CivilianVehicle>> ACTIVE = new WeakHashMap<>();
+
+    private float inputForward;
+    private float inputSteer;
+    private int inputTimeout;
+    private int hornCooldown;
+    private int breachDecayTimer;
+    private int wreckAgeTicks;
+    private boolean wreckCommitted;
+    private boolean trafficManaged;
+    private int lerpSteps;
+    private double lerpX, lerpY, lerpZ;
+    private float lerpYaw;
+
+    public CivilianVehicle(EntityType<? extends CivilianVehicle> type, Level level) {
+        super(type, level);
+        this.blocksBuilding = true;
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        builder.define(VARIANT, Variant.SEDAN.id);
+        builder.define(PAINT, 0);
+        builder.define(HEALTH, Variant.SEDAN.maxHealth);
+        builder.define(HAZARD_STATE, HAZARD_NORMAL);
+        builder.define(SIREN_ON, false);
+        builder.define(BREACH_PROGRESS, 0);
+        builder.define(FORWARD_SPEED, 0.0F);
+        builder.define(WRECK_ROLL, 0.0F);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (VARIANT.equals(key)) {
+            refreshDimensions();
+        }
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        Variant v = variant();
+        float w = Math.max(v.bodyWidth, Math.min(3.4F, v.bodyLength * 0.62F));
+        return EntityDimensions.scalable(w, v.bodyHeight);
+    }
+
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        Variant v = variant();
+        double half = Math.max(v.bodyWidth, v.bodyLength) * 0.55;
+        return new AABB(getX() - half, getY() - 0.2, getZ() - half,
+                getX() + half, getY() + v.bodyHeight + 0.5, getZ() + half);
+    }
+
+    public static List<CivilianVehicle> activeIn(ServerLevel level) {
+        synchronized (ACTIVE) {
+            var set = ACTIVE.get(level);
+            if (set == null || set.isEmpty()) return List.of();
+            set.removeIf(v -> v == null || v.isRemoved() || !v.isAlive());
+            return set.isEmpty() ? List.of() : List.copyOf(set);
+        }
+    }
+
+    private void trackActive(ServerLevel level) {
+        synchronized (ACTIVE) {
+            ACTIVE.computeIfAbsent(level, k -> Collections.newSetFromMap(new WeakHashMap<>())).add(this);
+        }
+    }
+
+    public Variant variant() { return Variant.byId(entityData.get(VARIANT)); }
+    public int paint() { return entityData.get(PAINT); }
+    public float health() { return entityData.get(HEALTH); }
+    public float maxHealth() { return variant().maxHealth; }
+    public int hazardState() { return entityData.get(HAZARD_STATE); }
+    public boolean sirenOn() { return entityData.get(SIREN_ON); }
+    public int breachProgress() { return entityData.get(BREACH_PROGRESS); }
+    public float forwardSpeed() { return entityData.get(FORWARD_SPEED); }
+    public float wreckRoll() { return entityData.get(WRECK_ROLL); }
+    public boolean isWrecked() { return wreckCommitted || hazardState() == HAZARD_WRECKED || health() <= 0.0F; }
+    public boolean isTrafficManaged() { return trafficManaged; }
+    public void setTrafficManaged(boolean managed) { this.trafficManaged = managed; }
+
+    /** Internal driver accessor (seat 0); vanilla getControllingPassenger() intentionally returns null. */
+    public LivingEntity driver() {
+        return getFirstPassenger() instanceof LivingEntity living ? living : null;
+    }
+
+    public void configure(Variant variant, int paint, boolean siren) {
+        Variant v = variant == null ? Variant.SEDAN : variant;
+        entityData.set(VARIANT, v.id);
+        entityData.set(PAINT, Math.floorMod(paint, 5));
+        entityData.set(HEALTH, v.maxHealth);
+        entityData.set(SIREN_ON, siren && v.emergency);
+        entityData.set(HAZARD_STATE, HAZARD_NORMAL);
+        entityData.set(BREACH_PROGRESS, 0);
+        entityData.set(WRECK_ROLL, 0.0F);
+        wreckCommitted = false;
+        refreshDimensions();
+    }
+
+    public void setHazardState(int state) {
+        if (!level().isClientSide && !isWrecked()) {
+            entityData.set(HAZARD_STATE, Mth.clamp(state, HAZARD_NORMAL, HAZARD_BREACHING));
+        }
+    }
+
+    public void setSirenOn(boolean on) {
+        if (!level().isClientSide) {
+            entityData.set(SIREN_ON, on && variant().emergency && !isWrecked());
+        }
+    }
+
+    public void applyPlayerInput(ServerPlayer player, float forward, float steer, boolean horn) {
+        if (level().isClientSide || isWrecked() || driver() != player) return;
+        if (!Float.isFinite(forward) || !Float.isFinite(steer)) return;
+        this.inputForward = Mth.clamp(forward, -1.0F, 1.0F);
+        this.inputSteer = Mth.clamp(steer, -1.0F, 1.0F);
+        this.inputTimeout = 10;
+        if (horn && hornCooldown <= 0) {
+            if (variant().emergency) {
+                setSirenOn(!sirenOn());
+                playSound(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.2F, sirenOn() ? 1.4F : 0.7F);
+                hornCooldown = 12;
+            } else {
+                soundHorn();
+            }
+        }
+    }
+
+    /** Used by UrbanTrafficDisasterSystem to steer AI civilian/emergency drivers cleanly. */
+    public void applyAiDrive(float throttle, float targetYawDeg, boolean panic) {
+        if (level().isClientSide || isWrecked() || driver() instanceof Player) return;
+        float yawDiff = Mth.wrapDegrees(targetYawDeg - getYRot());
+        this.inputForward = Mth.clamp(throttle, -0.5F, panic ? 1.0F : 0.65F);
+        this.inputSteer = Mth.clamp(-yawDiff / 22.0F, -1.0F, 1.0F);
+        this.inputTimeout = 8;
+        if (panic && hazardState() == HAZARD_NORMAL) {
+            setHazardState(HAZARD_PANIC);
+        }
+    }
+
+    public void soundHorn() {
+        if (hornCooldown > 0 || isWrecked()) return;
+        hornCooldown = 18;
+        float pitch = variant() == Variant.EVAC_BUS || variant() == Variant.FIRE_TRUCK ? 0.56F : 0.88F;
+        level().playSound(null, blockPosition(), SoundEvents.NOTE_BLOCK_DIDGERIDOO.value(), SoundSource.NEUTRAL, 1.35F, pitch);
+    }
+
+    /**
+     * WWZ "Car Rip-Open (开盒车子搞人)": infected pound doors/windows until 100%, shattering glass
+     * and violently dragging trapped civilian drivers/passengers out onto the asphalt!
+     */
+    public boolean applyZombieBreach(Mob attacker) {
+        if (!(level() instanceof ServerLevel sl) || isRemoved() || isWrecked() || attacker == null || !attacker.isAlive()) {
+            return false;
+        }
+        if (Math.abs(forwardSpeed()) >= 0.24F) return false;
+        boolean isHunter = attacker instanceof BlacklightHunter;
+        boolean heavy = variant() == Variant.FIRE_TRUCK || variant() == Variant.AMBULANCE || variant() == Variant.EVAC_BUS;
+        int next = Math.min(100, breachProgress() + UrbanTrafficDisasterSystem.computeBreachStep(isHunter, heavy));
+        entityData.set(BREACH_PROGRESS, next);
+        entityData.set(HAZARD_STATE, HAZARD_BREACHING);
+        breachDecayTimer = 50;
+
+        sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.GLASS.defaultBlockState()),
+                getX(), getY() + 1.15, getZ(), isHunter ? 10 : 5, 0.75, 0.35, 0.75, 0.08);
+        sl.sendParticles(ParticleTypes.CRIT, getX(), getY() + 1.0, getZ(), 4, 0.65, 0.25, 0.65, 0.1);
+        sl.playSound(null, blockPosition(),
+                next >= 60 ? SoundEvents.GLASS_HIT : SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR,
+                SoundSource.HOSTILE, 1.1F, isHunter ? 0.68F : 0.88F);
+        hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 5.0F : 2.0F);
+        if (isWrecked()) return true;
+
+        if (!getPassengers().isEmpty() && driver() instanceof CityResident && hornCooldown <= 0) {
+            soundHorn();
+        }
+        for (Entity passenger : getPassengers()) {
+            if (passenger instanceof ServerPlayer sp && sp.connection != null) {
+                sp.displayClientMessage(Component.translatable("message.blacklight.wwz.car_breaching", next), true);
+            }
+        }
+
+        if (next >= 100) {
+            sl.playSound(null, blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 1.5F, 0.85F);
+            sl.playSound(null, blockPosition(), SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, SoundSource.HOSTILE, 1.35F, 0.72F);
+            sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.LIGHT_BLUE_STAINED_GLASS.defaultBlockState()),
+                    getX(), getY() + 1.25, getZ(), 24, 0.9, 0.45, 0.9, 0.14);
+            sl.sendParticles(CRIMSON_SPRAY, getX(), getY() + 1.1, getZ(), 18, 0.85, 0.45, 0.85, 0.06);
+
+            boolean draggedAny = false;
+            for (Entity passenger : List.copyOf(getPassengers())) {
+                if (passenger instanceof CityResident resident && resident.isAlive()) {
+                    resident.stopRiding();
+                    Vec3 pull = attacker.position().subtract(position()).multiply(1, 0, 1);
+                    if (pull.lengthSqr() < 0.01) pull = new Vec3(1, 0, 0);
+                    pull = pull.normalize();
+                    Vec3 dropPos = findSafeExitPos(sl, pull, 1.85);
+                    resident.setPos(dropPos.x, dropPos.y, dropPos.z);
+                    resident.setDeltaMovement(pull.x * 0.35, 0.18, pull.z * 0.35);
+                    resident.hurtMarked = true;
+                    resident.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 9.0F : 5.0F);
+                    if (resident.isAlive() && sl.random.nextFloat() < 0.65F) {
+                        BlacklightInfectionSystem.infectNaturally(resident, attacker);
+                    }
+                    attacker.setTarget(resident);
+                    draggedAny = true;
+                } else if (passenger instanceof ServerPlayer sp && sp.isAlive() && !sp.isCreative() && !sp.isSpectator()) {
+                    sp.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 7.0F : 4.0F);
+                    sp.displayClientMessage(Component.translatable("message.blacklight.wwz.car_breached"), true);
+                    if (isHunter || sl.random.nextFloat() < 0.45F) {
+                        sp.stopRiding();
+                    }
+                    draggedAny = true;
+                }
+            }
+            entityData.set(BREACH_PROGRESS, draggedAny ? 55 : 70);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (level().isClientSide) {
+            if (lerpSteps > 0) {
+                double nx = getX() + (lerpX - getX()) / lerpSteps;
+                double ny = getY() + (lerpY - getY()) / lerpSteps;
+                double nz = getZ() + (lerpZ - getZ()) / lerpSteps;
+                float nyaw = getYRot() + Mth.wrapDegrees(lerpYaw - getYRot()) / lerpSteps;
+                lerpSteps--;
+                setPos(nx, ny, nz);
+                setYRot(nyaw);
+            }
+            return;
+        }
+
+        ServerLevel sl = (ServerLevel) level();
+        trackActive(sl);
+        if (hornCooldown > 0) hornCooldown--;
+
+        if (isWrecked()) {
+            wreckAgeTicks++;
+            entityData.set(FORWARD_SPEED, 0.0F);
+            Vec3 dm = getDeltaMovement();
+            setDeltaMovement(dm.x * 0.72, onGround() ? 0.0 : Math.max(-0.5, dm.y - 0.05), dm.z * 0.72);
+            move(MoverType.SELF, getDeltaMovement());
+            if (tickCount % 6 == 0) {
+                sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.25, getZ(), 2, 0.45, 0.2, 0.45, 0.02);
+                sl.sendParticles(DARK_SOOT, getX(), getY() + 1.0, getZ(), 2, 0.55, 0.25, 0.55, 0.015);
+                if (wreckAgeTicks < 600 && tickCount % 12 == 0) {
+                    sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.05, getZ(), 2, 0.35, 0.15, 0.35, 0.02);
+                }
+            }
+            if (trafficManaged && wreckAgeTicks > 2400 && sl.getNearestPlayer(this, 28.0) == null) {
+                for (Entity p : List.copyOf(getPassengers())) {
+                    if (p.getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_TRAFFIC_CREW)) p.discard();
+                }
+                discard();
+            }
+            return;
+        }
+
+        if (breachProgress() > 0) {
+            if (Math.abs(forwardSpeed()) >= 0.24F) {
+                entityData.set(BREACH_PROGRESS, Math.max(0, breachProgress() - 4));
+            } else if (--breachDecayTimer <= 0) {
+                entityData.set(BREACH_PROGRESS, Math.max(0, breachProgress() - 2));
+                breachDecayTimer = 15;
+            }
+            if (breachProgress() == 0 && hazardState() == HAZARD_BREACHING) {
+                entityData.set(HAZARD_STATE, HAZARD_PANIC);
+            }
+        }
+
+        if (sirenOn() && tickCount % 22 == 0) {
+            boolean high = (tickCount / 22) % 2 == 0;
+            sl.playSound(null, blockPosition(), SoundEvents.NOTE_BLOCK_BIT.value(), SoundSource.NEUTRAL,
+                    0.95F, high ? 1.48F : 1.08F);
+        }
+
+        float hpRatio = health() / Math.max(1.0F, maxHealth());
+        if (hpRatio < 0.55F && tickCount % 8 == 0) {
+            Vec3 hood = bumperPos(false);
+            sl.sendParticles(hpRatio < 0.28F ? ParticleTypes.LARGE_SMOKE : ParticleTypes.CAMPFIRE_COSY_SMOKE,
+                    hood.x, hood.y + 0.9, hood.z, hpRatio < 0.28F ? 3 : 1, 0.25, 0.12, 0.25, 0.02);
+            if (hpRatio < 0.28F && tickCount % 16 == 0) {
+                sl.sendParticles(ParticleTypes.FLAME, hood.x, hood.y + 0.85, hood.z, 2, 0.2, 0.12, 0.2, 0.02);
+            }
+        }
+
+        if (inputTimeout > 0) {
+            inputTimeout--;
+        } else {
+            inputForward = 0.0F;
+            inputSteer = 0.0F;
+        }
+
+        boolean hasDriver = !getPassengers().isEmpty();
+        float speed = forwardSpeed();
+        float maxSpd = variant().maxSpeed;
+        if (hasDriver && Math.abs(inputForward) > 0.02F) {
+            float accel = inputForward > 0 ? 0.032F : 0.028F;
+            speed = Mth.clamp(speed + inputForward * accel, -maxSpd * 0.42F, maxSpd);
+        } else {
+            speed *= 0.86F;
+            if (Math.abs(speed) < 0.008F) speed = 0.0F;
+        }
+
+        if (hasDriver && Math.abs(speed) > 0.02F && Math.abs(inputSteer) > 0.02F) {
+            float turnRate = (variant() == Variant.EVAC_BUS || variant() == Variant.FIRE_TRUCK ? 3.2F : 4.8F)
+                    * Math.min(1.0F, Math.abs(speed) / 0.18F) * (speed >= 0 ? 1.0F : -1.0F);
+            setYRot(Mth.wrapDegrees(getYRot() - inputSteer * turnRate));
+        }
+
+        double yawRad = Math.toRadians(getYRot());
+        double vx = -Math.sin(yawRad) * speed;
+        double vz = Math.cos(yawRad) * speed;
+        double vy = onGround() ? -0.02 : Math.max(-0.55, getDeltaMovement().y - 0.055);
+        Vec3 prePos = position();
+        setDeltaMovement(vx, vy, vz);
+        move(MoverType.SELF, getDeltaMovement());
+        double actualHoriz = position().subtract(prePos).horizontalDistance();
+
+        if (horizontalCollision && Math.abs(speed) >= 0.26F) {
+            float impactDmg = Math.abs(speed) * 26.0F;
+            hurt(damageSources().flyIntoWall(), impactDmg);
+            sl.playSound(null, blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.NEUTRAL, 0.85F, 0.65F);
+            Vec3 hood = bumperPos(speed < 0.0F);
+            sl.sendParticles(ParticleTypes.CLOUD, hood.x, hood.y + 0.8, hood.z, 8, 0.4, 0.2, 0.4, 0.04);
+            sl.sendParticles(ParticleTypes.CRIT, hood.x, hood.y + 0.6, hood.z, 6, 0.4, 0.2, 0.4, 0.14);
+            speed *= -0.18F;
+            if (!isWrecked() && hazardState() == HAZARD_PANIC && breachProgress() == 0) {
+                setHazardState(HAZARD_JAMMED);
+            }
+        } else if (Math.abs(speed) > 0.08F && actualHoriz < Math.abs(speed) * 0.35) {
+            speed *= 0.5F;
+        }
+        entityData.set(FORWARD_SPEED, speed);
+
+        if (Math.abs(speed) >= 0.22F && tickCount % 2 == 0) {
+            ramEntitiesAhead(sl, speed);
+        }
+    }
+
+    private void ramEntitiesAhead(ServerLevel sl, float speed) {
+        Vec3 bumper = bumperPos(speed < 0.0F);
+        AABB hitBox = new AABB(bumper, bumper).inflate(variant().bodyWidth * 0.58, 1.15, variant().bodyWidth * 0.58);
+        boolean heavy = variant() == Variant.FIRE_TRUCK || variant() == Variant.EVAC_BUS || variant() == Variant.AMBULANCE;
+        float dmg = UrbanTrafficDisasterSystem.computeRamDamage(speed, heavy);
+        if (dmg <= 0.0F) return;
+        ServerPlayer spDriver = driver() instanceof ServerPlayer sp ? sp : null;
+        int hits = 0;
+        for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, hitBox,
+                e -> e.isAlive() && !hasPassenger(e) && !(e instanceof Player p && (p.isCreative() || p.isSpectator())))) {
+            if (!BlacklightInfectionSystem.isInfected(target)
+                    && !(target instanceof BlacklightCommonInfected)
+                    && !(target instanceof BlacklightHunter)) {
+                continue;
+            }
+            // Enforce PvP protection when ramming infected players
+            if (target instanceof ServerPlayer victimPlayer) {
+                if (spDriver == null || !sl.getServer().isPvpAllowed() || !spDriver.canHarmPlayer(victimPlayer)) {
+                    continue;
+                }
+            }
+            // Respect commander & non-PvP ally Swarm ownership (never shields enemy PvP swarm units!)
+            if (spDriver != null && target instanceof Mob targetMob && SwarmController.bound(targetMob)) {
+                UUID ownerId = SwarmRoster.get(sl).owner(targetMob.getUUID());
+                if (ownerId != null) {
+                    if (ownerId.equals(spDriver.getUUID())) continue;
+                    ServerPlayer ownerPlayer = sl.getServer().getPlayerList().getPlayer(ownerId);
+                    if (ownerPlayer != null && (!sl.getServer().isPvpAllowed() || !spDriver.canHarmPlayer(ownerPlayer))) {
+                        continue;
+                    }
+                }
+            }
+            Vec3 away = target.position().subtract(position()).multiply(1, 0, 1);
+            if (away.lengthSqr() < 0.01) away = Vec3.directionFromRotation(0, getYRot());
+            away = away.normalize();
+            DamageSource src = spDriver != null ? damageSources().playerAttack(spDriver) : damageSources().flyIntoWall();
+            if (target.hurt(src, dmg)) {
+                target.setDeltaMovement(away.x * (0.65 + Math.abs(speed)), 0.48, away.z * (0.65 + Math.abs(speed)));
+                target.hurtMarked = true;
+                sl.sendParticles(CRIMSON_SPRAY, target.getX(), target.getY() + 0.9, target.getZ(), 8, 0.35, 0.3, 0.35, 0.06);
+                sl.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + 0.8, target.getZ(), 5, 0.3, 0.25, 0.3, 0.14);
+                sl.playSound(null, target.blockPosition(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.NEUTRAL, 0.95F, 0.65F);
+                entityData.set(FORWARD_SPEED, speed * (heavy ? 0.92F : 0.84F));
+                hurt(damageSources().generic(), heavy ? 1.0F : 2.2F);
+                if (++hits >= 4 || isWrecked()) break;
+            }
+        }
+    }
+
+    public Vec3 bumperPos(boolean reverse) {
+        double rad = Math.toRadians(getYRot());
+        double dist = variant().bodyLength * (reverse ? -0.45 : 0.45);
+        return new Vec3(getX() - Math.sin(rad) * dist, getY(), getZ() + Math.cos(rad) * dist);
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        if (level().isClientSide || isRemoved() || isWrecked() || isInvulnerableTo(source)
+                || !Float.isFinite(amount) || amount <= 0.0F) {
+            return false;
+        }
+        ServerLevel sl = (ServerLevel) level();
+        // Protect Creative-driven vehicle from ambient mob attrition
+        if (driver() instanceof Player p && p.isCreative() && source.getEntity() instanceof Mob) {
+            return false;
+        }
+        // Protect player-occupied cars from non-PvP player griefing
+        if (source.getEntity() instanceof ServerPlayer attacker) {
+            for (Entity passenger : getPassengers()) {
+                if (passenger instanceof ServerPlayer rider && rider != attacker
+                        && (!sl.getServer().isPvpAllowed() || !attacker.canHarmPlayer(rider))) {
+                    return false;
+                }
+            }
+        }
+        float next = Math.max(0.0F, health() - amount);
+        entityData.set(HEALTH, next);
+        markHurt();
+        if (UrbanTrafficDisasterSystem.shouldCommitWreckDetonation(next, wreckCommitted, hazardState() == HAZARD_WRECKED)) {
+            detonateIntoWreck();
+        }
+        return true;
+    }
+
+    private void detonateIntoWreck() {
+        if (!(level() instanceof ServerLevel sl) || wreckCommitted || hazardState() == HAZARD_WRECKED) return;
+        wreckCommitted = true;
+        entityData.set(HEALTH, 0.0F);
+        entityData.set(HAZARD_STATE, HAZARD_WRECKED);
+        entityData.set(SIREN_ON, false);
+        entityData.set(BREACH_PROGRESS, 100);
+        entityData.set(FORWARD_SPEED, 0.0F);
+        entityData.set(WRECK_ROLL, (sl.random.nextBoolean() ? 1.0F : -1.0F) * (8.0F + sl.random.nextFloat() * 10.0F));
+        wreckAgeTicks = 0;
+
+        for (Entity passenger : List.copyOf(getPassengers())) {
+            passenger.stopRiding();
+            if (passenger instanceof LivingEntity living && !(living instanceof Player p && (p.isCreative() || p.isSpectator()))) {
+                living.hurt(damageSources().explosion(this, null), 10.0F);
+                living.igniteForSeconds(4);
+            }
+        }
+
+        // Zero-griefing fuel-tank detonation (ExplosionInteraction.NONE keeps Futian roads intact!)
+        sl.explode(this, getX(), getY() + 0.9, getZ(), 2.8F, false, Level.ExplosionInteraction.NONE);
+        sl.sendParticles(ParticleTypes.EXPLOSION_EMITTER, getX(), getY() + 1.2, getZ(), 1, 0.0, 0.0, 0.0, 0.0);
+        sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.1, getZ(), 26, 1.3, 0.8, 1.3, 0.14);
+        sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.8, getZ(), 20, 1.2, 0.9, 1.2, 0.05);
+        sl.sendParticles(DARK_SOOT, getX(), getY() + 1.2, getZ(), 18, 1.4, 0.8, 1.4, 0.04);
+    }
+
+    private Vec3 findSafeExitPos(ServerLevel sl, Vec3 preferredDir, double dist) {
+        Vec3[] dirs = {
+                preferredDir,
+                new Vec3(-preferredDir.z, 0, preferredDir.x),
+                new Vec3(preferredDir.z, 0, -preferredDir.x),
+                preferredDir.scale(-1.0)
+        };
+        for (Vec3 d : dirs) {
+            if (d.lengthSqr() < 1e-4) continue;
+            Vec3 n = d.normalize();
+            double tx = getX() + n.x * dist;
+            double ty = getY() + 0.12;
+            double tz = getZ() + n.z * dist;
+            BlockPos bp = BlockPos.containing(tx, ty, tz);
+            if (!sl.hasChunkAt(bp) || !sl.getWorldBorder().isWithinBounds(tx, tz)) continue;
+            AABB probe = new AABB(tx - 0.35, ty, tz - 0.35, tx + 0.35, ty + 1.85, tz + 0.35);
+            if (sl.noCollision(probe)) return new Vec3(tx, ty, tz);
+        }
+        return new Vec3(getX(), getY() + variant().bodyHeight + 0.1, getZ());
+    }
+
+    @Override
+    public InteractionResult interact(Player player, InteractionHand hand) {
+        if (hand != InteractionHand.MAIN_HAND || isWrecked() || player.isSpectator()
+                || !player.getMainHandItem().isEmpty()) {
+            return InteractionResult.PASS;
+        }
+        if (level().isClientSide) return InteractionResult.SUCCESS;
+        if (player.isPassengerOfSameVehicle(this)) return InteractionResult.PASS;
+        ServerLevel sl = (ServerLevel) level();
+
+        // Carjacking AI-driven car: safely eject all AI residents so player ALWAYS takes passenger index 0 (driver seat)!
+        if (driver() instanceof CityResident) {
+            double rad = Math.toRadians(getYRot() + 90.0F);
+            Vec3 sideDir = new Vec3(-Math.sin(rad), 0.0, Math.cos(rad));
+            for (Entity existing : List.copyOf(getPassengers())) {
+                if (existing instanceof CityResident aiRider) {
+                    aiRider.stopRiding();
+                    Vec3 safe = findSafeExitPos(sl, sideDir, 2.05);
+                    aiRider.setPos(safe.x, safe.y, safe.z);
+                }
+            }
+            if (getPassengers().isEmpty()) {
+                return player.startRiding(this, true) ? InteractionResult.CONSUME : InteractionResult.FAIL;
+            }
+        }
+        if (getPassengers().size() < variant().seats) {
+            return player.startRiding(this) ? InteractionResult.CONSUME : InteractionResult.FAIL;
+        }
+        return InteractionResult.FAIL;
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        return !isWrecked() && getPassengers().size() < variant().seats;
+    }
+
+    /** Intentionally returns null so vanilla ServerboundMoveVehiclePacket never fights server physics! */
+    @Override
+    public LivingEntity getControllingPassenger() {
+        return null;
+    }
+
+    @Override
+    protected void positionRider(Entity passenger, MoveFunction callback) {
+        int idx = getPassengers().indexOf(passenger);
+        if (idx < 0) return;
+        Variant v = variant();
+        double side = (idx % 2 == 0) ? 0.45 : -0.45;
+        double fwd;
+        double seatY;
+        switch (v) {
+            case AMBULANCE -> {
+                fwd = idx < 2 ? 1.15 : -0.85;
+                seatY = 0.55;
+            }
+            case FIRE_TRUCK -> {
+                fwd = idx < 2 ? 1.95 : 1.18;
+                seatY = 0.85;
+            }
+            case EVAC_BUS -> {
+                fwd = 1.85 - (idx / 2) * 1.35;
+                seatY = 0.65;
+            }
+            default -> {
+                fwd = idx < 2 ? 0.15 : -0.70;
+                seatY = 0.25;
+            }
+        }
+        double rad = Math.toRadians(getYRot());
+        double cos = Math.cos(rad), sin = Math.sin(rad);
+        double wx = getX() + side * cos - fwd * sin;
+        double wz = getZ() + side * sin + fwd * cos;
+        callback.accept(passenger, wx, getY() + seatY, wz);
+    }
+
+    @Override public float maxUpStep() { return 1.05F; }
+    @Override public boolean isPickable() { return !isRemoved(); }
+    @Override public boolean canBeCollidedWith() { return !isRemoved(); }
+    @Override public boolean canCollideWith(Entity other) { return !isPassengerOfSameVehicle(other) && other.canBeCollidedWith(); }
+    @Override public boolean isPushable() { return false; }
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yaw, float pitch, int steps) {
+        this.lerpX = x;
+        this.lerpY = y;
+        this.lerpZ = z;
+        this.lerpYaw = yaw;
+        this.lerpSteps = Math.max(1, steps);
+    }
+
+    @Override
+    protected void addAdditionalSaveData(CompoundTag tag) {
+        tag.putInt("Variant", variant().id);
+        tag.putInt("Paint", paint());
+        tag.putFloat("Health", health());
+        tag.putInt("HazardState", hazardState());
+        tag.putBoolean("SirenOn", sirenOn());
+        tag.putInt("BreachProgress", breachProgress());
+        tag.putFloat("WreckRoll", wreckRoll());
+        tag.putInt("WreckAge", wreckAgeTicks);
+        tag.putBoolean("WreckCommitted", wreckCommitted);
+        tag.putBoolean("TrafficManaged", trafficManaged);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(CompoundTag tag) {
+        Variant v = Variant.byId(tag.getInt("Variant"));
+        entityData.set(VARIANT, v.id);
+        entityData.set(PAINT, Math.floorMod(tag.getInt("Paint"), 5));
+        float hp = tag.contains("Health") ? tag.getFloat("Health") : v.maxHealth;
+        entityData.set(HEALTH, Float.isFinite(hp) ? Mth.clamp(hp, 0.0F, v.maxHealth) : v.maxHealth);
+        int hz = Mth.clamp(tag.getInt("HazardState"), HAZARD_NORMAL, HAZARD_WRECKED);
+        entityData.set(HAZARD_STATE, hz);
+        entityData.set(SIREN_ON, tag.getBoolean("SirenOn"));
+        entityData.set(BREACH_PROGRESS, Mth.clamp(tag.getInt("BreachProgress"), 0, 100));
+        entityData.set(WRECK_ROLL, Mth.clamp(tag.getFloat("WreckRoll"), -25.0F, 25.0F));
+        wreckAgeTicks = Math.max(0, tag.getInt("WreckAge"));
+        wreckCommitted = tag.getBoolean("WreckCommitted") || hz == HAZARD_WRECKED;
+        trafficManaged = tag.getBoolean("TrafficManaged");
+        refreshDimensions();
+    }
+
+    /** Convenience helper: safe flat road clearance test before spawning a civilian car. */
+    public static boolean canSpawnAt(ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
+        BlockPos below = pos.below();
+        if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()) return false;
+        AABB box = new AABB(pos.getX() - 1.2, pos.getY() + 0.05, pos.getZ() - 1.2,
+                pos.getX() + 2.2, pos.getY() + 2.5, pos.getZ() + 2.2);
+        return level.noCollision(box) && level.getEntitiesOfClass(CivilianVehicle.class, box.inflate(2.2)).isEmpty()
+                && level.getEntitiesOfClass(MilitaryVehicle.class, box.inflate(2.5)).isEmpty();
+    }
+}

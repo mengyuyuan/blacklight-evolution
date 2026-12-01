@@ -10,12 +10,12 @@ import org.lwjgl.glfw.GLFW;
 
 /** A playable incident board; the live city remains visible behind the overlay. */
 final class CrisisLaunchScreen extends CommandBoardScreen {
-    /** Launch Edition keeps original Blacklight survival storyline only; flip to false when merging Story/Sandbox in Full Release. */
-    static final boolean LAUNCH_EDITION_LOCKED = true;
+    /** Option 2 (aligned with 末者): Blacklight Story & 6-Stage Crisis Sandbox both open cleanly as separate selectable modes. */
+    static final boolean LAUNCH_EDITION_LOCKED = false;
     private static final List<String> PRESETS=List.of("calm","police","constabulary","militia","army","outbreak");
     private final Screen parent;
     private int left,top,panelWidth,panelHeight,cardWidth,cardHeight;
-    private String selected="calm";
+    private String selected="outbreak";
     private int actual=-1;
     private net.minecraft.core.BlockPos street;
     void current(int stage,net.minecraft.core.BlockPos at){actual=stage;street=at;}

@@ -195,7 +195,11 @@ public final class ModNetwork {
                 .playToClient(BestiarySyncPayload.TYPE,BestiarySyncPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->com.codex.blacklight.client.FieldBestiaryScreen.acceptSync(payload)))
                 .playToClient(C130FlyoverPayload.TYPE,C130FlyoverPayload.STREAM_CODEC,(payload,context)->
-                    context.enqueueWork(()->com.codex.blacklight.client.BattlefieldSkylineRenderer.acceptC130Flyover(payload)));
+                    context.enqueueWork(()->com.codex.blacklight.client.BattlefieldSkylineRenderer.acceptC130Flyover(payload)))
+                .playToServer(CivilianDrivePayload.TYPE,CivilianDrivePayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->{
+                        if(context.player() instanceof ServerPlayer p)payload.handle(p);
+                    }));
     }
 
     private static boolean canAct(ServerPlayer player) {

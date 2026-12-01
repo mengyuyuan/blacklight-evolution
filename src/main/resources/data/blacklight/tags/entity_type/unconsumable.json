@@ -10,6 +10,7 @@
     "blacklight:loiter_uav",
     "blacklight:strike_plane",
     "blacklight:patrol_fighter",
-    "blacklight:biomass_husk"
+    "blacklight:biomass_husk",
+    "blacklight:civilian_vehicle"
   ]
 }

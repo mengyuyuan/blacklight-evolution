@@ -76,11 +76,28 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         goalSelector.addGoal(5,new LookAtPlayerGoal(this, Player.class,6));
         goalSelector.addGoal(6,new RandomLookAroundGoal(this));
     }
+    public boolean isTrafficCrew() { return getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_TRAFFIC_CREW); }
     @Override protected void customServerAiStep() {
         super.customServerAiStep();
         if(Math.floorMod(tickCount+getId(),8)==0){
             if(isPassenger()||isLeashed()||BlacklightInfectionSystem.isInfected(this)){
                 if(entityData.get(PANICKED))entityData.set(PANICKED,false);
+            }else if (isTrafficCrew()) {
+                // Dismounted traffic crew flee locally without mutating CivicStreet cordons, UrbanSurvey, or StreetTrails
+                var sl = (ServerLevel) level();
+                var threat = sl.getEntitiesOfClass(Mob.class, getBoundingBox().inflate(16),
+                        m -> m.isAlive() && BlacklightInfectionSystem.isInfected(m))
+                        .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+                if (threat != null) {
+                    alarmUntil = Math.max(alarmUntil, sl.getGameTime() + 120);
+                    var away = position().subtract(threat.position()).multiply(1, 0, 1);
+                    if (away.lengthSqr() > 0.01) {
+                        away = away.normalize();
+                        getNavigation().moveTo(getX() + away.x * 10.0, getY(), getZ() + away.z * 10.0, 1.24);
+                    }
+                }
+                boolean panicState = alarmed(sl.getGameTime());
+                if (entityData.get(PANICKED) != panicState) entityData.set(PANICKED, panicState);
             }else{
                 panicReaction((ServerLevel)level());
                 boolean panicState=alarmed(level().getGameTime())||activity==Activity.EVACUATE;
@@ -89,6 +106,14 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         }
         if (Math.floorMod(tickCount + getId(),40) == 0 && !isPassenger() && !isLeashed()){
             var server=(ServerLevel)level();
+            if (isTrafficCrew()) {
+                // Traffic drivers/passengers do not inflate CityHouseholds/EvacuationRoll and despawn cleanly when orphaned far from players
+                if (server.getNearestPlayer(this, 64.0) == null) {
+                    parkedForJourney = true;
+                    discard();
+                }
+                return;
+            }
             var d=MilitaryCampaignData.get(server);if(!BlacklightInfectionSystem.isInfected(this)){day(server);if(!isRemoved()){account(d,camp==null?CityHouseholds.LOCAL:safeHouse!=null?CityHouseholds.CAMP:CityHouseholds.ROAD);d.evacuees.note(d,this,server.getGameTime(),obstruction==com.codex.blacklight.network.TheaterView.Phase.ROAD?EvacuationRoll.State.ROAD:camp==null?EvacuationRoll.State.WAIT:safeHouse!=null?EvacuationRoll.State.CAMP:EvacuationRoll.State.WALK);}}
             else {account(d,CityHouseholds.REMOVED);d.evacuees.note(d,this,server.getGameTime(),EvacuationRoll.State.LOST);if(camp!=null)leaveCamp(d);}
         }
@@ -325,7 +350,7 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
     private boolean currentCampMate(CityResident r){return camp!=null&&camp.equals(r.camp)&&r.safeHouse!=null;}
     private static int unreserved(ServerLevel level,DistrictCampaign.Post p,int count){var bin=DistrictOperations.box(level,p.box);return DistrictOperations.transfer(bin,Math.clamp(DistrictOperations.stock(bin)-p.promisedMeals(),0,count),false);}
     @Override public void remove(Entity.RemovalReason reason){
-        if(!parkedForJourney&&level() instanceof ServerLevel server&&(reason.shouldDestroy()||reason==Entity.RemovalReason.CHANGED_DIMENSION)){
+        if(!parkedForJourney&&!isTrafficCrew()&&level() instanceof ServerLevel server&&(reason.shouldDestroy()||reason==Entity.RemovalReason.CHANGED_DIMENSION)){
             var d=MilitaryCampaignData.get(server);account(d,CityHouseholds.REMOVED);d.evacuees.note(d,this,server.getGameTime(),EvacuationRoll.State.LOST);if(camp!=null)leaveCamp(d);
             var refuge=DistrictOperations.post(d,reception);if(refuge!=null&&refuge.campBeds.remove(getUUID())!=null)d.setDirty();}
         super.remove(reason);
@@ -342,7 +367,7 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
     }
     void walk(Activity next, BlockPos pos,double speed) {
         activity=next;
-        if(level() instanceof ServerLevel l&&CrisisDistrict.lab(l.dimension())){
+        if(!isTrafficCrew()&&level() instanceof ServerLevel l&&CrisisDistrict.lab(l.dimension())){
             var ward=CrisisDistrict.neighborhood(l,this);
             var gate=CrisisDistrict.get(l).crossing(position(),waypoint(pos).getBottomCenter());
             if(gate!=null)ward=gate;
@@ -354,7 +379,7 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         else getNavigation().moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,speed);
     }
     @Override public void move(net.minecraft.world.entity.MoverType type,net.minecraft.world.phys.Vec3 motion){
-        if(type==net.minecraft.world.entity.MoverType.SELF&&(motion.x!=0||motion.z!=0)&&level() instanceof ServerLevel l&&CrisisDistrict.lab(l.dimension())){
+        if(!isTrafficCrew()&&type==net.minecraft.world.entity.MoverType.SELF&&(motion.x!=0||motion.z!=0)&&level() instanceof ServerLevel l&&CrisisDistrict.lab(l.dimension())){
             var w=CrisisDistrict.get(l).crossing(position(),position().add(motion));
             if(w!=null&&!w.street.mayWalk(l,w,this)){
                 motion=w.street.cordonAxis()==net.minecraft.core.Direction.Axis.X

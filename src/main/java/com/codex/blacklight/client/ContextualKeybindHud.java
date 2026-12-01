@@ -43,6 +43,7 @@ public final class ContextualKeybindHud {
         NONE,
         HELICOPTER,
         MILITARY_VEHICLE,
+        CIVILIAN_VEHICLE,
         MILITARY_DRONE,
         FLYER_PROJECTION,
         DIRECTOR_DRONE,
@@ -154,6 +155,7 @@ public final class ContextualKeybindHud {
         var camMode = TacticalCameraController.mode();
         boolean ridingHeli = p.getVehicle() instanceof BlackwatchHelicopter;
         boolean ridingVeh = p.getVehicle() instanceof MilitaryVehicle;
+        boolean ridingCiv = p.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle;
         boolean holdingGun = !p.isPassenger() && (p.getMainHandItem().getItem() instanceof FirearmItem
                 || p.getOffhandItem().getItem() instanceof FirearmItem);
         var state = p.getData(ModAttachments.PLAYER_STATE);
@@ -175,6 +177,9 @@ public final class ContextualKeybindHud {
                 officer,
                 infected,
                 inCity);
+        if (ridingCiv && camMode == TacticalCameraController.Mode.NONE) {
+            ctx = ContextMode.CIVILIAN_VEHICLE;
+        }
         if (ctx == ContextMode.NONE) return;
 
         List<HintRow> rows = buildRows(mc, ctx, officer, infected, inCity);
@@ -276,6 +281,11 @@ public final class ContextualKeybindHud {
                 rows.add(row(shortKey(keyLabel("key.blacklight.vehicle_next_seat")), "hud.blacklight.ctx_act.veh_seat", 0xFFC0D4DC));
                 rows.add(row(shortKey(keyLabel("key.sneak")), "hud.blacklight.ctx_act.veh_exit", 0xFFFF9A8A));
             }
+            case CIVILIAN_VEHICLE -> {
+                rows.add(row("WASD", "hud.blacklight.ctx_act.veh_drive", 0xFF8BE8C8));
+                rows.add(row(shortKey(keyLabel("key.jump")), "hud.blacklight.ctx_act.civ_horn", 0xFFFFD882));
+                rows.add(row(shortKey(keyLabel("key.sneak")), "hud.blacklight.ctx_act.veh_exit", 0xFFFF9A8A));
+            }
             case MILITARY_DRONE -> {
                 rows.add(row("1-6", "hud.blacklight.ctx_act.drone_ordnance", 0xFF7AE8A8));
                 rows.add(row("LMB", "hud.blacklight.ctx_act.drone_laser", 0xFFFF8878));
@@ -352,7 +362,7 @@ public final class ContextualKeybindHud {
             case PROTOTYPE, PROTOTYPE_CARRYING, FLYER_PROJECTION -> 0xFFE8565E;
             case MILITARY_DRONE -> 0xFF68E8A2;
             case DIRECTOR_DRONE -> 0xFF7CCCE8;
-            case HELICOPTER, MILITARY_VEHICLE, OFFICER, FIREARM -> 0xFFF0C46C;
+            case HELICOPTER, MILITARY_VEHICLE, CIVILIAN_VEHICLE, OFFICER, FIREARM -> 0xFFF0C46C;
             default -> 0xFF82D6D8;
         };
     }

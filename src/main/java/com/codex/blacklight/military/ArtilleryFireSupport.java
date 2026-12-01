@@ -738,7 +738,8 @@ public final class ArtilleryFireSupport {
                     level.sendParticles(ParticleTypes.FLAME, cx, sy, cz, 3, 1.2, 0.9, 1.2, 0.05);
                 }
             }
-            // Rolling incandescent mushroom cap ring
+            // Rolling incandescent mushroom cap ring with Prototype Red-Zone dark-ash soot rim
+            var sootRim = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.16F, 0.05F, 0.04F), 2.6F);
             double capR = 3.5 + frac * 10.5;
             for (int k = 0; k < 10; k++) {
                 double a = (Math.PI * 2.0 * k) / 10.0 + age * 0.11;
@@ -747,7 +748,12 @@ public final class ArtilleryFireSupport {
                 level.sendParticles(ParticleTypes.LARGE_SMOKE, px, capY, pz, 2, 1.2, 0.9, 1.2, 0.02);
                 if (age <= 48) {
                     level.sendParticles(amberGlow, px, capY - 1.0, pz, 2, 1.0, 0.7, 1.0, 0.01);
+                } else {
+                    level.sendParticles(sootRim, px, capY + 0.6, pz, 2, 1.2, 0.8, 1.2, 0.01);
                 }
+            }
+            if (age >= 16) {
+                level.sendParticles(ParticleTypes.ASH, cx, cy + 4.0, cz, 14, 9.0, 3.0, 9.0, 0.02);
             }
         }
 

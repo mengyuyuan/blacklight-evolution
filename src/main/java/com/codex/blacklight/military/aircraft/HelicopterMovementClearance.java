@@ -22,7 +22,9 @@ public final class HelicopterMovementClearance {
             for(var box:shape.toAabbs())if(!permits(start,end,box))return false;
         // Ordinary living bodies do not all expose solid collision shapes.
         for(var entity:level.getEntities(craft,swept,e->e instanceof LivingEntity living&&living.isAlive()
-                &&!craft.hasPassenger(e)&&!(e instanceof MilitarySoldier soldier&&HelicopterRappel.belongs(soldier,craft))))
+                &&!craft.hasPassenger(e)
+                &&!com.codex.blacklight.city.BodyPileClimbSystem.isClingingTo(e,craft)
+                &&!(e instanceof MilitarySoldier soldier&&HelicopterRappel.belongs(soldier,craft))))
             if(!permits(start,end,entity.getBoundingBox()))return false;
         return true;
     }

@@ -87,14 +87,21 @@ public final class BlackwatchHelicopter extends Entity {
         if(rotor()<.99F){setDeltaMovement(Vec3.ZERO);return;}
         float yaw=getYRot()+(float)(steering*2.5);
         Vec3 desired=brake?Vec3.ZERO:HelicopterArmament.rotate(new Vec3(0,lift*.35,forward*.65),yaw,0);
+        int clingers=level() instanceof ServerLevel sl?com.codex.blacklight.city.BodyPileClimbSystem.clingerCount(sl,getUUID()):0;
+        if(clingers>0){
+            double drag=com.codex.blacklight.city.BodyPileClimbSystem.computeClingerDrag(clingers);
+            desired=desired.add(0,-drag*2.2,0);
+        }
         Vec3 change=desired.subtract(getDeltaMovement());if(change.length()>.035)change=change.normalize().scale(.035);
         Vec3 step=getDeltaMovement().add(change);
+        if(clingers>0&&step.y<-.34)step=new Vec3(step.x,-.34,step.z);
         if(!clearMove(Vec3.ZERO,yaw))yaw=getYRot();
         final float movementYaw=yaw;
         step=HelicopterFlight.slide(step,candidate->getY()+candidate.y<=level().getMaxBuildHeight()-6
                 &&clearMove(candidate,movementYaw));
         setYRot(yaw);setDeltaMovement(step);move(MoverType.SELF,step);fallDistance=0;
-        entityData.set(BANK,Mth.clamp((float)-steering*10,-10,10));
+        float wobble=clingers>0?Mth.sin(tickCount*.85F)*Math.min(10F,clingers*2.2F):0F;
+        entityData.set(BANK,Mth.clamp((float)-steering*10+wobble,-16,16));
     }
     /** An abandoned player aircraft brakes horizontally and descends until its
      * real hull meets solid ground. A sloped pad need not support all nine survey points. */
@@ -160,7 +167,11 @@ public final class BlackwatchHelicopter extends Entity {
         if(next==Phase.IDLE)forcedRtb=false;
         entityData.set(PHASE,next.ordinal());phaseAge=0;blockedTicks=0;navigation.reset();
     }}
-    @Override public void remove(RemovalReason reason){if(!level().isClientSide)combat.interrupted();super.remove(reason);}
+    @Override public void remove(RemovalReason reason){
+        if(level() instanceof ServerLevel sl)com.codex.blacklight.city.BodyPileClimbSystem.releaseClingers(sl,getUUID(),false);
+        if(!level().isClientSide)combat.interrupted();
+        super.remove(reason);
+    }
     public boolean deployTo(Vec3 destination){
         if(!(level() instanceof ServerLevel)||health()<=0||!HelicopterFlight.finite(destination)||!safeLanding(destination))return false;
         deployment.disable();home=position();landing=destination;missionAge=0;forcedRtb=false;
@@ -186,7 +197,9 @@ public final class BlackwatchHelicopter extends Entity {
     }
     @Override protected AABB makeBoundingBox(){return envelope(position(),getYRot(),false);}
     private boolean clear(AABB box){return VehicleKinematics.loaded(level(),box.inflate(1))&&level().getWorldBorder().isWithinBounds(box)&&level().noCollision(this,box.deflate(.001))
-            &&level().getEntities(this,box,e->e instanceof LivingEntity living&&living.isAlive()&&!hasPassenger(e)&&!(e instanceof MilitarySoldier soldier&&com.codex.blacklight.military.aircraft.HelicopterRappel.belongs(soldier,this))).isEmpty();}
+            &&level().getEntities(this,box,e->e instanceof LivingEntity living&&living.isAlive()&&!hasPassenger(e)
+                    &&!com.codex.blacklight.city.BodyPileClimbSystem.isClingingTo(e,this)
+                    &&!(e instanceof MilitarySoldier soldier&&com.codex.blacklight.military.aircraft.HelicopterRappel.belongs(soldier,this))).isEmpty();}
     public boolean clearAt(Vec3 at,float yaw){return clear(envelope(at,yaw,false))&&clear(envelope(at,yaw,true));}
     private boolean clearMove(Vec3 step,float yaw){
         // Preserve both yaw envelopes across the complete translation. An existing
@@ -220,11 +233,21 @@ public final class BlackwatchHelicopter extends Entity {
         Vec3 waypoint=avoid?navigation.guide(goal):goal;
         boolean holding=waypoint==null;
         Vec3 step=HelicopterFlight.velocity(getDeltaMovement(),position(),holding?position():waypoint,speed);
+        int clingers=level() instanceof ServerLevel sl?com.codex.blacklight.city.BodyPileClimbSystem.clingerCount(sl,getUUID()):0;
+        if(clingers>0){
+            double drag=com.codex.blacklight.city.BodyPileClimbSystem.computeClingerDrag(clingers);
+            step=new Vec3(step.x,Math.max(-.30,step.y-drag*.45),step.z);
+        }
         boolean landingFlight=!avoid&&phase()==Phase.DESCEND&&goal.equals(landing);
         // Final landing correction belongs to this same swept step. A second
         // unswept move after fly() could skip new rotor/body obstructions.
         if(landingFlight&&position().distanceTo(goal)<.06&&step.length()<.06)step=goal.subtract(position());
         float yaw=HelicopterFlight.heading(facing==null?step:facing.subtract(position()),getYRot());
+        if(clingers>0&&!clearMove(step,yaw)){
+            final float slideYaw=clearMove(Vec3.ZERO,yaw)?yaw:getYRot();
+            Vec3 slid=HelicopterFlight.slide(step,candidate->clearMove(candidate,slideYaw));
+            if(slid.lengthSqr()>1e-6){step=slid;yaw=slideYaw;}
+        }
         if(!clearMove(step,yaw)){
             if(!navigation.searching())blockedTicks++;step=Vec3.ZERO;
             if(avoid&&!holding){
@@ -237,7 +260,8 @@ public final class BlackwatchHelicopter extends Entity {
             }
         }else {blockedTicks=holding&&!navigation.searching()?blockedTicks+1:0;setYRot(yaw);}
         setDeltaMovement(step);move(MoverType.SELF,step);fallDistance=0;
-        entityData.set(BANK,Mth.clamp(Mth.wrapDegrees(getYRot()-yRotO)*-3,-14,14));
+        float wobble=clingers>0?Mth.sin(tickCount*.85F)*Math.min(10F,clingers*2.2F):0F;
+        entityData.set(BANK,Mth.clamp(Mth.wrapDegrees(getYRot()-yRotO)*-3+wobble,-18,18));
         return !holding&&position().distanceTo(goal)<(landingFlight?.000001:.22)&&step.length()<.06;
     }
     private static final java.util.Map<ServerLevel, java.util.Set<BlackwatchHelicopter>> ACTIVE_HELICOPTERS = new java.util.WeakHashMap<>();
@@ -323,6 +347,34 @@ public final class BlackwatchHelicopter extends Entity {
             }
         }
     }
+    /** Visceral WWZ hull-tearing damage from clinging infected: dents airframe, triggers abort or flaming crash at 0 HP! */
+    public void applyClingerDamage(LivingEntity clinger,float amount,Vec3 contactPoint){
+        if(!(level() instanceof ServerLevel sl)||isRemoved()||crashExploded||phase()==Phase.CRASH||health()<=0||isInvulnerable()||!Float.isFinite(amount)||amount<=0F)return;
+        if(clinger!=null&&com.codex.blacklight.military.vehicle.VehicleDamageBridge.protectedAircraft(clinger,this))return;
+        float next=Math.max(0F,health()-amount);
+        entityData.set(HEALTH,next);
+        if(contactPoint!=null&&HelicopterFlight.finite(contactPoint)){
+            Vec3 skin=HelicopterSkinContact.closestPoint(this,contactPoint);
+            Vec3 incoming=skin.subtract(contactPoint);
+            if(incoming.lengthSqr()<1e-6)incoming=new Vec3(0,1,0);
+            var dent=HelicopterSkinContact.dent(this,skin,incoming,amount*2.2F);
+            if(dent!=null)setDents(VehicleDeformation.add(dents(),dent));
+        }
+        int clingers=com.codex.blacklight.city.BodyPileClimbSystem.clingerCount(sl,getUUID());
+        if(next<=0F){
+            com.codex.blacklight.city.BodyPileClimbSystem.releaseClingers(sl,getUUID(),true);
+            phase(Phase.CRASH);
+            playSound(VehicleSounds.event("helicopter_alarm"),2.2F,1.0F);
+        }else if(!pilot.owned()&&(clingers>=3||next/MAX_HEALTH<0.45F)){
+            forcedRtb=true;
+            if(clingers>=4)playSound(VehicleSounds.event("helicopter_alarm"),1.4F,1.1F);
+            if(phase()==Phase.DESCEND||phase()==Phase.UNLOAD){
+                combat.finish();
+                phase(Phase.DEPART);
+            }
+        }
+    }
+
     private void applyLowHoverSwarmRisk() {
         if (!(level() instanceof ServerLevel server) || tickCount % 15 != 0 || health() <= 0 || pilot.owned()) return;
         Phase cur = phase();
@@ -439,7 +491,7 @@ public final class BlackwatchHelicopter extends Entity {
     @Override public LivingEntity getControllingPassenger(){return null;}
     @Override public boolean isPickable(){return !isRemoved();}
     @Override public boolean canBeCollidedWith(){return !isRemoved();}
-    @Override public boolean canCollideWith(Entity other){return !isPassengerOfSameVehicle(other)&&other.canBeCollidedWith();}
+    @Override public boolean canCollideWith(Entity other){return !isPassengerOfSameVehicle(other)&&!com.codex.blacklight.city.BodyPileClimbSystem.isClingingTo(other,this)&&other.canBeCollidedWith();}
     @Override public boolean isPushable(){return false;}
     @Override public void push(double x,double y,double z){/* Flight and crash movement use the airframe sweep, like other mechanical vehicles. */}
     @Override public boolean hurt(DamageSource source,float amount){return hurtAt(source,amount,null);}
@@ -481,6 +533,7 @@ public final class BlackwatchHelicopter extends Entity {
     }
     private void finishCrash(){
         if(crashExploded||isRemoved())return;
+        if(level() instanceof ServerLevel sl)com.codex.blacklight.city.BodyPileClimbSystem.releaseClingers(sl,getUUID(),true);
         crashExploded=true;long epoch=++destructionEpoch;entityData.set(HEALTH,0F);
         // Vanilla radius-three explosions inspect an approximately six-block
         // neighborhood. At an unloaded boundary retain authored wreck/FX/audio

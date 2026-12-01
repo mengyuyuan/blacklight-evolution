@@ -33,7 +33,7 @@ public final class VehicleControls {
     private static long sequence;
     private static boolean nextAmmo;
     private VehicleControls(){}
-    public static boolean riding(){var p=Minecraft.getInstance().player;return p!=null&&(p.getVehicle() instanceof MilitaryVehicle||p.getVehicle() instanceof BlackwatchHelicopter);}
+    public static boolean riding(){var p=Minecraft.getInstance().player;return p!=null&&(p.getVehicle() instanceof MilitaryVehicle||p.getVehicle() instanceof BlackwatchHelicopter||p.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle);}
     public static net.minecraft.network.chat.Component ammunitionKey(){return NEXT_AMMO.getTranslatedKeyMessage();}
     public static boolean ammunitionUnbound(){return NEXT_AMMO.isUnbound();}
     public static net.minecraft.network.chat.Component seatKey(){return NEXT_SEAT.getTranslatedKeyMessage();}
@@ -42,7 +42,7 @@ public final class VehicleControls {
         var mc=Minecraft.getInstance();
         return mc.player!=null&&mc.player.getMainHandItem().isEmpty()
                 &&mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit
-                &&(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(hit.getEntity())!=null||hit.getEntity() instanceof BlackwatchHelicopter);
+                &&(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(hit.getEntity())!=null||hit.getEntity() instanceof BlackwatchHelicopter||hit.getEntity() instanceof com.codex.blacklight.entity.CivilianVehicle);
     }
     public static boolean ownsInput(){return riding()||interacting()&&SkillBindings.down(Minecraft.getInstance().options.keyUse);}
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(NEXT_SEAT);event.register(NEXT_AMMO);}
@@ -62,6 +62,16 @@ public final class VehicleControls {
             HelicopterControls.update(craft);return;
         }
         HelicopterControls.clear();
+        if(mc.player!=null&&mc.player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle car){
+            while(NEXT_SEAT.consumeClick()){}
+            while(NEXT_AMMO.consumeClick()){}
+            if(mc.screen!=null||(mc.player.tickCount&1)!=0)return;
+            float fwd=(mc.options.keyUp.isDown()?1F:0F)-(mc.options.keyDown.isDown()?1F:0F);
+            float str=(mc.options.keyLeft.isDown()?1F:0F)-(mc.options.keyRight.isDown()?1F:0F);
+            boolean horn=mc.options.keyJump.isDown();
+            PacketDistributor.sendToServer(new com.codex.blacklight.network.CivilianDrivePayload(car.getId(),fwd,str,horn));
+            return;
+        }
         if(mc.player==null || mc.level==null || !(mc.player.getVehicle() instanceof MilitaryVehicle vehicle)) {
             vehicleId=null;leaseId=null;playerId=null;sequence=0;nextAmmo=false;
             while(NEXT_SEAT.consumeClick()){}while(NEXT_AMMO.consumeClick()){}return;
@@ -129,10 +139,10 @@ public final class VehicleControls {
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST) public static void interaction(InputEvent.InteractionKeyMappingTriggered event){
         var player=Minecraft.getInstance().player;
-        if(player!=null&&(player.getVehicle() instanceof MilitaryVehicle||player.getVehicle() instanceof BlackwatchHelicopter)){event.setCanceled(true);event.setSwingHand(false);}
+        if(player!=null&&(player.getVehicle() instanceof MilitaryVehicle||player.getVehicle() instanceof BlackwatchHelicopter||player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle)){event.setCanceled(true);event.setSwingHand(false);}
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST) public static void hands(RenderHandEvent event){
         var player=Minecraft.getInstance().player;
-        if(player!=null&&(player.getVehicle() instanceof MilitaryVehicle||player.getVehicle() instanceof BlackwatchHelicopter))event.setCanceled(true);
+        if(player!=null&&(player.getVehicle() instanceof MilitaryVehicle||player.getVehicle() instanceof BlackwatchHelicopter||player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle))event.setCanceled(true);
     }
 }

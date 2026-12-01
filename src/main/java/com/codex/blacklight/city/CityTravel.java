@@ -207,6 +207,7 @@ public final class CityTravel {
         root.then(CrisisDistrict.commands());
         root.then(skirmishCommand());
         root.then(convoyCommand());
+        root.then(disasterCommand());
         root.then(Commands.literal("interiors").requires(source->source.hasPermission(2)).executes(c->{
             var p=c.getSource().getPlayerOrException();
             int changed=HarborInteriors.refit(p.serverLevel(),p.blockPosition());
@@ -400,6 +401,25 @@ public final class CityTravel {
             }
         }
         return true;
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> disasterCommand() {
+        return Commands.literal("disaster")
+                .requires(source -> source.hasPermission(2))
+                .executes(c -> {
+                    var player = c.getSource().getPlayerOrException();
+                    if (!player.isCreative()) {
+                        player.displayClientMessage(Component.translatable("message.blacklight.skirmish_creative_only"), true);
+                        return 0;
+                    }
+                    int count = UrbanTrafficDisasterSystem.stageInstantDisaster(player.serverLevel(), player);
+                    if (count <= 0) {
+                        player.displayClientMessage(Component.translatable("message.blacklight.disaster_no_road"), true);
+                        return 0;
+                    }
+                    player.displayClientMessage(Component.translatable("message.blacklight.disaster_staged", count), true);
+                    return count;
+                });
     }
 
     private static boolean spawnSkirmishMob(ServerLevel level, net.minecraft.world.entity.EntityType<?> type, net.minecraft.world.phys.Vec3 pos, boolean airborne) {
@@ -640,7 +660,13 @@ public final class CityTravel {
             && !level.getBlockState(p.below()).is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK);
     }
     @SubscribeEvent public static void clonePlayer(PlayerEvent.Clone event) {
-        if(event.getOriginal().getPersistentData().contains(RETURN)) event.getEntity().getPersistentData().put(RETURN,event.getOriginal().getPersistentData().getCompound(RETURN).copy());
+        var oldData = event.getOriginal().getPersistentData();
+        var newData = event.getEntity().getPersistentData();
+        if(oldData.contains(RETURN)) newData.put(RETURN,oldData.getCompound(RETURN).copy());
+        if(oldData.contains("CivicSandboxStage")) newData.putInt("CivicSandboxStage",oldData.getInt("CivicSandboxStage"));
+        if(oldData.contains("CivicSandboxLastBlock")) newData.putLong("CivicSandboxLastBlock",oldData.getLong("CivicSandboxLastBlock"));
+        if(oldData.contains("CivicLastBlock")) newData.putLong("CivicLastBlock",oldData.getLong("CivicLastBlock"));
+        if(oldData.contains("CivicLegacy")) newData.putBoolean("CivicLegacy",oldData.getBoolean("CivicLegacy"));
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST)
     public static void transitDamage(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event){

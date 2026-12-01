@@ -136,7 +136,8 @@ public final class CrisisDistrict extends SavedData {
             p.sendSystemMessage(link("crisis.blacklight.story","story"));
             for(String name:PRESETS)p.sendSystemMessage(link("crisis.blacklight."+name,"sandbox "+name));
             return 1;});
-        root.then(Commands.literal("resume").requires(s->s.hasPermission(2)).executes(c->resume(c.getSource().getPlayerOrException())));
+        // Player-facing Story / 6-Stage Sandbox mode launcher commands (Option 2: separate Story & Sandbox modes)
+        root.then(Commands.literal("resume").executes(c->resume(c.getSource().getPlayerOrException())));
         var adjust=Commands.literal("stage").requires(s->s.hasPermission(2));
         for(int i=0;i<PRESETS.size();i++){int stage=i;adjust.then(Commands.literal(PRESETS.get(i)).executes(c->selectStage(c.getSource().getPlayerOrException(),stage)));}
         root.then(adjust);
@@ -152,8 +153,8 @@ public final class CrisisDistrict extends SavedData {
             var p=c.getSource().getPlayerOrException();if(p.level().dimension()!=SANDBOX)return 0;var d=get(p.serverLevel());
             boolean changed=d.freight.returnBill(com.mojang.brigadier.arguments.LongArgumentType.getLong(c,"id"),sector(p.blockPosition()));
             if(changed)d.setDirty();return changed?1:0;})));
-        root.then(Commands.literal("story").requires(s->s.hasPermission(2)).executes(c->enter(c.getSource().getPlayerOrException(),true,0)));
-        var sandbox=Commands.literal("sandbox").requires(s->s.hasPermission(2));
+        root.then(Commands.literal("story").executes(c->enter(c.getSource().getPlayerOrException(),true,0)));
+        var sandbox=Commands.literal("sandbox");
         for(int i=0;i<PRESETS.size();i++){int stage=i;sandbox.then(Commands.literal(PRESETS.get(i)).executes(c->enter(c.getSource().getPlayerOrException(),false,stage)));}
         root.then(sandbox);
         root.then(Commands.literal("status").executes(c->{var p=c.getSource().getPlayerOrException();if(!lab(p.level().dimension()))return 0;
@@ -191,16 +192,45 @@ public final class CrisisDistrict extends SavedData {
                         audit==null||audit.conservationOk()?"OK":"MISMATCH"));
             }
             return 1;}));
-        root.then(Commands.literal("leave").requires(s->s.hasPermission(2)).executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
+        root.then(Commands.literal("leave").executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
         return root;
     }
     static int enter(ServerPlayer p,boolean story,int stage){
         var key=story?STORY:SANDBOX;var l=p.server.getLevel(key);if(l==null)return 0;
-        if(!story&&lab(p.level().dimension()))return selectStage(p,stage);
-        var origin=STARTS[stage];int accepted=CityTravel.travel(p,key,origin,"crisis.blacklight.welcome");
+        boolean privileged=p.hasPermissions(2)||p.isCreative();
+        // Prevent Survival players in blacklight:world from using sandbox -> leave to bypass Hydra return rules
+        if(!privileged&&p.level().dimension().equals(CityTravel.WORLD)){
+            p.displayClientMessage(Component.translatable("message.blacklight.crisis_world_return_first"),true);
+            return 0;
+        }
+        if(!story){
+            var tag=p.getPersistentData();
+            if(!privileged&&tag.contains("CivicSandboxStage")&&tag.getInt("CivicSandboxStage")!=stage){
+                p.displayClientMessage(Component.translatable("message.blacklight.crisis_stage_op_only"),true);
+                return 0;
+            }
+            if(p.level().dimension()==SANDBOX){
+                if(!privileged){
+                    p.displayClientMessage(Component.translatable("message.blacklight.crisis_stage_op_only"),true);
+                    return 0;
+                }
+                return selectStage(p,stage);
+            }
+        }
+        var origin=STARTS[stage];
+        boolean reenteringSaved=!story&&!privileged&&p.getPersistentData().contains("CivicSandboxStage")&&p.getPersistentData().contains("CivicSandboxLastBlock");
+        BlockPos targetPos=reenteringSaved?BlockPos.of(p.getPersistentData().getLong("CivicSandboxLastBlock")):origin;
+        int accepted=CityTravel.travel(p,key,targetPos,"crisis.blacklight.welcome");
         if(accepted!=0){
-            var d=get(l);if(!story&&d.ward(origin).preset>=0){applyStage(d.ward(origin),stage);d.setDirty();}else d.start(origin,stage);
-            if(!story&&stage>=2){
+            if(!story){
+                p.getPersistentData().putInt("CivicSandboxStage",stage);
+                if(!reenteringSaved)p.getPersistentData().putLong("CivicSandboxLastBlock",origin.asLong());
+            }
+            var d=get(l);
+            if(!story&&d.ward(origin).preset>=0){
+                if(privileged){applyStage(d.ward(origin),stage);d.setDirty();}
+            }else d.start(origin,stage);
+            if(!story&&stage>=2&&(privileged||(!reenteringSaved&&d.ward(origin).elapsed<=40))){
                 int deployed=MilitaryConstructionSystem.get(l).deployStagePreset(l,stage,origin);
                 if(deployed>0)p.sendSystemMessage(Component.translatable("crisis.blacklight.stage_bases_ready",label(stage),CivicStadiumLayout.CX,CivicStadiumLayout.CZ));
             }
@@ -210,6 +240,10 @@ public final class CrisisDistrict extends SavedData {
     }
     static int resume(ServerPlayer p){
         if(lab(p.level().dimension()))return 1;
+        if(!p.hasPermissions(2)&&!p.isCreative()&&p.level().dimension().equals(CityTravel.WORLD)){
+            p.displayClientMessage(Component.translatable("message.blacklight.crisis_world_return_first"),true);
+            return 0;
+        }
         var tag=p.getPersistentData();
         if(!tag.contains("CivicLastBlock"))return enter(p,false,0);
         return CityTravel.travel(p,tag.getBoolean("CivicLegacy")?STORY:SANDBOX,BlockPos.of(tag.getLong("CivicLastBlock")),"crisis.blacklight.welcome");
@@ -242,6 +276,7 @@ public final class CrisisDistrict extends SavedData {
     }
     @SubscribeEvent public static void death(LivingDeathEvent e){
         if(e.getEntity().level() instanceof ServerLevel l&&lab(l.dimension())&&(e.getEntity() instanceof CityResident||e.getEntity() instanceof MilitarySoldier)){
+            if(e.getEntity() instanceof CityResident cr&&cr.isTrafficCrew())return;
             var d=get(l);var w=d.ward(e.getEntity().blockPosition());w.losses=Math.min(20,w.losses+1);
             var tag=e.getEntity().getPersistentData();if(tag.contains(HOME)){var origin=d.known(BlockPos.of(tag.getLong(HOME)));if(origin!=null){origin.street.loss(e.getEntity().getUUID());origin.houses.remove(e.getEntity().getUUID());}}
             d.setDirty();}
@@ -250,7 +285,7 @@ public final class CrisisDistrict extends SavedData {
         if(!(e.getLevel() instanceof ServerLevel l)||!lab(l.dimension())||l.getGameTime()%40!=0)return;
         var d=get(l);var active=new LinkedHashSet<Long>();
         for(var p:l.players())if(p.isAlive()){
-            if(!p.isSpectator()){d.ward(p.blockPosition());p.getPersistentData().putLong("CivicLastBlock",p.blockPosition().asLong());p.getPersistentData().putBoolean("CivicLegacy",l.dimension()==STORY);}
+            if(!p.isSpectator()){d.ward(p.blockPosition());p.getPersistentData().putLong("CivicLastBlock",p.blockPosition().asLong());p.getPersistentData().putBoolean("CivicLegacy",l.dimension()==STORY);if(l.dimension()==SANDBOX)p.getPersistentData().putLong("CivicSandboxLastBlock",p.blockPosition().asLong());}
             var at=p.blockPosition();
             for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
                 long cell=sector(at.offset(128*dx,0,128*dz));var w=d.known(cell);
@@ -283,7 +318,7 @@ public final class CrisisDistrict extends SavedData {
         int infected=0,injured=0,responding=0,residentsNear=0,alarmedNear=0;BlockPos incident=null;
         long nowTick=l.getGameTime();
         for(var m:near){if(com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(m)){infected++;}
-             else if(m instanceof CityResident r){residentsNear++;if(r.getHealth()<r.getMaxHealth())injured++;if(r.alarmed(nowTick))alarmedNear++;if(w.street.onCall(m))responding++;}
+             else if(m instanceof CityResident r){if(r.isTrafficCrew())continue;residentsNear++;if(r.getHealth()<r.getMaxHealth())injured++;if(r.alarmed(nowTick))alarmedNear++;if(w.street.onCall(m))responding++;}
              else if(m instanceof MilitarySoldier){if(m.getHealth()<m.getMaxHealth())injured++;if(w.street.onCall(m))responding++;}}
         if(l.dimension()==SANDBOX&&w.observedThreats==0&&infected>0)w.reopen("sighting");
         var contacts=new HashSet<UUID>();

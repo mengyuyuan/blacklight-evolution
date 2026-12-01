@@ -64,7 +64,7 @@ public final class StandalonePlayerRendering {
                 return;
             }
         }
-        if(player==null||!allowFirstPersonHands(player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle)||player.isScoping()||!player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())return;
+        if(player==null||!allowFirstPersonHands(player.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle||player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle)||player.isScoping()||!player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())return;
         if(com.codex.blacklight.power.BiomassSystem.active(player)){event.setCanceled(true);return;}
         if (com.codex.blacklight.item.GreeneTissueItem.isTissue(player.getItemInHand(event.getHand()))) return;
         var form=player.getData(ModAttachments.PLAYER_STATE).getActivePower();
