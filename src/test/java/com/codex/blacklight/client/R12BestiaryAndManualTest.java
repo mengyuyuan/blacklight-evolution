@@ -80,15 +80,15 @@ final class R12BestiaryAndManualTest {
     }
 
     @Test
-    void launchEditionLocksStoryAndSandboxEntries() throws Exception {
-        assertTrue(CrisisLaunchScreen.LAUNCH_EDITION_LOCKED,
-                "Launch Edition must keep Crisis Story & Sandbox UI entries grayed out until Full Release merge");
+    void launchEditionUnlocksOption2StoryAndSandboxEntries() throws Exception {
+        assertFalse(CrisisLaunchScreen.LAUNCH_EDITION_LOCKED,
+                "Option 2 (aligned with 末者): Crisis Story & 6-Stage Sandbox must open cleanly as separate selectable modes");
         var en = loadLang("/assets/blacklight/lang/en_us.json");
         var zh = loadLang("/assets/blacklight/lang/zh_cn.json");
         for (String key : java.util.List.of(
-                "desk.blacklight.crisis_launch_locked",
-                "desk.blacklight.crisis_launch_locked_tip",
-                "crisisui.blacklight.locked_tip")) {
+                "crisisui.blacklight.story",
+                "crisisui.blacklight.sandbox_start",
+                "message.blacklight.crisis_stage_op_only")) {
             assertTrue(en.has(key), "Missing en_us key: " + key);
             assertTrue(zh.has(key), "Missing zh_cn key: " + key);
         }
