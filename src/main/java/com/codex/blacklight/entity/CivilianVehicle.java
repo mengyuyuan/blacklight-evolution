@@ -172,6 +172,14 @@ public final class CivilianVehicle extends Entity {
         }
     }
 
+    @Override
+    public void onAddedToLevel() {
+        super.onAddedToLevel();
+        if (level() instanceof ServerLevel sl) {
+            trackActive(sl);
+        }
+    }
+
     private void trackActive(ServerLevel level) {
         synchronized (ACTIVE) {
             ACTIVE.computeIfAbsent(level, k -> Collections.newSetFromMap(new WeakHashMap<>())).add(this);
@@ -650,19 +658,19 @@ public final class CivilianVehicle extends Entity {
         switch (v) {
             case AMBULANCE -> {
                 fwd = idx < 2 ? 1.15 : -0.85;
-                seatY = 0.55;
+                seatY = 0.16;
             }
             case FIRE_TRUCK -> {
                 fwd = idx < 2 ? 1.95 : 1.18;
-                seatY = 0.85;
+                seatY = 0.52;
             }
             case EVAC_BUS -> {
                 fwd = 1.85 - (idx / 2) * 1.35;
-                seatY = 0.65;
+                seatY = 0.34;
             }
             default -> {
-                fwd = idx < 2 ? 0.15 : -0.70;
-                seatY = 0.25;
+                fwd = idx < 2 ? 0.12 : -0.68;
+                seatY = passenger instanceof CityResident ? -0.34 : -0.18;
             }
         }
         double rad = Math.toRadians(getYRot());

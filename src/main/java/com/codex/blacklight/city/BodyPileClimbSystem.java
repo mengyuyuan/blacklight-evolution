@@ -37,6 +37,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -76,20 +77,21 @@ public final class BodyPileClimbSystem {
     public static final int MAX_HELI_CLINGERS = 6;
     public static final String TAG_CLIMBING_UNTIL = "BlacklightWwzClimbUntil";
     public static final String TAG_CLING_HELI = "BlacklightWwzClingHeli";
+    private static final String TAG_CLING_NO_GRAVITY = "BlacklightWwzClingNoGrav";
 
     private static final DustParticleOptions CRIMSON_BIOMASS =
             new DustParticleOptions(new Vector3f(0.68F, 0.06F, 0.08F), 1.35F);
     private static final DustParticleOptions DARK_ICHOR =
             new DustParticleOptions(new Vector3f(0.18F, 0.03F, 0.04F), 1.65F);
 
-    // Exterior skid & lower-tail offsets kept outside cockpit melee reach so clingers claw the hull, not seated pilots
+    // Exterior skid & lower-tail offsets hugging the helicopter skids/hull outside cockpit melee reach
     private static final double[][] HELI_CLING_OFFSETS = {
-            {-1.85, -0.35,  0.65}, // port skid mid-fwd
-            { 1.85, -0.35,  0.65}, // starboard skid mid-fwd
-            {-1.85, -0.35, -1.05}, // port skid aft
-            { 1.85, -0.35, -1.05}, // starboard skid aft
-            { 0.00, -0.55, -2.10}, // belly-tail boom underside
-            { 0.00, -0.45, -3.45}  // rear tail boom
+            {-1.75,  0.22,  0.65}, // port skid mid-fwd
+            { 1.75,  0.22,  0.65}, // starboard skid mid-fwd
+            {-1.75,  0.22, -1.05}, // port skid aft
+            { 1.75,  0.22, -1.05}, // starboard skid aft
+            { 0.00,  0.25, -2.10}, // belly-tail boom underside
+            { 0.00,  0.58, -3.40}  // rear tail boom
     };
 
     private static final class ClingerSlot {
@@ -189,6 +191,17 @@ public final class BodyPileClimbSystem {
         return list == null ? 0 : list.size();
     }
 
+    private static void restoreClingerGravity(Entity entity) {
+        if (entity == null) return;
+        if (entity.getPersistentData().getBoolean(TAG_CLING_NO_GRAVITY)) {
+            if (!entity.getPersistentData().hasUUID("GreeneMoltOwner")) {
+                entity.setNoGravity(false);
+            }
+            entity.getPersistentData().remove(TAG_CLING_NO_GRAVITY);
+        }
+        entity.getPersistentData().remove(TAG_CLING_HELI);
+    }
+
     /** Cleanly releases all zombies clinging to a helicopter (e.g. on crash/removal), flinging them outward. */
     public static void releaseClingers(ServerLevel level, UUID heliId, boolean flingOutward) {
         if (level == null || heliId == null) return;
@@ -203,7 +216,7 @@ public final class BodyPileClimbSystem {
             if (rev != null) rev.remove(slot.mobId);
             Entity raw = level.getEntity(slot.mobId);
             if (raw != null) {
-                raw.getPersistentData().remove(TAG_CLING_HELI);
+                restoreClingerGravity(raw);
                 if (flingOutward && raw instanceof LivingEntity mob && mob.isAlive()) {
                     Vec3 out = center != null ? mob.position().subtract(center).multiply(1, 0, 1) : Vec3.ZERO;
                     if (out.lengthSqr() < 1e-3) out = new Vec3(1, 0, 0);
@@ -330,7 +343,25 @@ public final class BodyPileClimbSystem {
     }
 
     @SubscribeEvent
+    public static void onEntityJoin(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel)) return;
+        Entity e = event.getEntity();
+        if (e.getPersistentData().getBoolean(TAG_CLING_NO_GRAVITY) && !isClingingAny(e)) {
+            restoreClingerGravity(e);
+        }
+    }
+
+    @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
+        for (var entry : HELI_CLINGERS.entrySet()) {
+            ServerLevel sl = entry.getKey();
+            if (sl == null) continue;
+            for (var list : entry.getValue().values()) {
+                for (var slot : list) {
+                    restoreClingerGravity(sl.getEntity(slot.mobId));
+                }
+            }
+        }
         HELI_CLINGERS.clear();
         CLINGER_TO_HELI.clear();
         ACTIVE_CLIMBERS.clear();
@@ -670,6 +701,17 @@ public final class BodyPileClimbSystem {
                         mob.getNavigation().stop();
                         mob.setTarget(null);
                         mob.setAggressive(false);
+                        mob.setNoGravity(true);
+                        mob.getPersistentData().putBoolean(TAG_CLING_NO_GRAVITY, true);
+                        double yawRad = Math.toRadians(heli.getYRot());
+                        double[] off = HELI_CLING_OFFSETS[freeSlot % HELI_CLING_OFFSETS.length];
+                        double wx = heli.getX() + off[0] * Math.cos(yawRad) + off[2] * Math.sin(yawRad);
+                        double wy = heli.onGround() ? Math.max(heli.getY(), heli.getY() + off[1]) : heli.getY() + off[1];
+                        double wz = heli.getZ() + off[2] * Math.cos(yawRad) - off[0] * Math.sin(yawRad);
+                        mob.setPos(wx, wy, wz);
+                        mob.setDeltaMovement(heli.getDeltaMovement());
+                        mob.setOnGround(false);
+                        mob.hurtMarked = true;
                         mob.fallDistance = 0.0F;
                         heli.applyClingerDamage(mob, mob instanceof BlacklightHunter ? 6.0F : 3.0F, mob.position());
                         level.sendParticles(ParticleTypes.CRIT, mob.getX(), mob.getY() + 1.0, mob.getZ(), 8, 0.4, 0.3, 0.4, 0.16);
@@ -711,7 +753,10 @@ public final class BodyPileClimbSystem {
             Entity rawHeli = level.getEntity(heliId);
             if (!(rawHeli instanceof BlackwatchHelicopter heli) || heli.isRemoved() || heli.health() <= 0
                     || heli.phase() == BlackwatchHelicopter.Phase.CRASH || heli.phase() == BlackwatchHelicopter.Phase.HIJACK) {
-                for (var slot : list) rev.remove(slot.mobId);
+                for (var slot : list) {
+                    rev.remove(slot.mobId);
+                    restoreClingerGravity(level.getEntity(slot.mobId));
+                }
                 map.remove(heliId);
                 continue;
             }
@@ -731,6 +776,7 @@ public final class BodyPileClimbSystem {
                         || (mob instanceof BlacklightCommonInfected ci && ci.aggregateSlot() >= 0)
                         || (mob instanceof BlacklightHunter h && (h.parasiteLocked() || h.isBeingConsumed() || h.isConsumeRemains()))) {
                     rev.remove(slot.mobId);
+                    restoreClingerGravity(rawMob);
                     slotIt.remove();
                     continue;
                 }
@@ -754,6 +800,7 @@ public final class BodyPileClimbSystem {
                 if (mob.hurtTime > 0 || wallScraped || slot.whipTicks >= 10
                         || shouldShakeOffClinger(speed, yawRate, clingAge)) {
                     rev.remove(slot.mobId);
+                    restoreClingerGravity(mob);
                     double ox = off[0] * cos + off[2] * sin;
                     double oz = off[2] * cos - off[0] * sin;
                     double len = Math.max(0.5, Math.hypot(ox, oz));
@@ -764,9 +811,15 @@ public final class BodyPileClimbSystem {
                     continue;
                 }
 
-                // Pin mob cleanly to exterior airframe slot and suppress cockpit melee swipes
+                // Pin mob cleanly to exterior airframe slot with NoGravity (prevents client-side gravity sag!)
+                if (!mob.isNoGravity()) {
+                    mob.setNoGravity(true);
+                    mob.getPersistentData().putBoolean(TAG_CLING_NO_GRAVITY, true);
+                }
                 mob.setPos(wx, wy, wz);
                 mob.setDeltaMovement(heli.getDeltaMovement());
+                mob.setOnGround(false);
+                mob.hurtMarked = true;
                 mob.fallDistance = 0.0F;
                 float facingYaw = -heli.getYRot();
                 mob.setYRot(facingYaw);
