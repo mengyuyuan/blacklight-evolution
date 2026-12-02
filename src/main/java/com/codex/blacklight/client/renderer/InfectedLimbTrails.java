@@ -38,7 +38,7 @@ public final class InfectedLimbTrails {
         return mob.swinging;
     }
     public static void capture(Mob mob,int slot,PoseStack.Pose pose,Vec3 local){
-        if(!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
         float partial=mc.getFrameTime();double now=mob.level().getGameTime()+partial;
         if(STATES.size()>=128&&!STATES.containsKey(mob))return;
         var point=pose.pose().transformPosition(new Vector3f((float)local.x,(float)local.y,(float)local.z));var world=new Vec3(point.x,point.y,point.z).add(mc.gameRenderer.getMainCamera().getPosition());

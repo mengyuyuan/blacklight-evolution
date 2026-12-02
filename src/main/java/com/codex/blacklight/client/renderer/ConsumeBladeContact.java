@@ -39,7 +39,7 @@ public final class ConsumeBladeContact implements AutoCloseable {
     }
     public static ConsumeBladeContact begin(AbstractClientPlayer actor,PowerForm form,Object model,String joint,PoseStack stack,float partial){
         if(!ConsumeVisual.consumeStage(ModAttachments.getData(actor, ModAttachments.GRAB_STAGE))&&observer==null||StandalonePlayerRendering.nativeHandPass()
-                ||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.registry.ModAttachments.getData(actor, ModAttachments.PLAYER_STATE).getActivePower()!=form
+                ||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||com.codex.blacklight.registry.ModAttachments.getData(actor, ModAttachments.PLAYER_STATE).getActivePower()!=form
                 ||form!=PowerForm.CLAWS&&form!=PowerForm.BLADE&&form!=PowerForm.WHIPFIST
                 &&!(form==PowerForm.HAMMERFISTS&&joint.equals("Hand_R")))return null;
         return new ConsumeBladeContact(actor,form,model,joint,stack,partial);

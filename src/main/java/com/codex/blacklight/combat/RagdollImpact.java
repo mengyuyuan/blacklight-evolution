@@ -72,7 +72,7 @@ public final class RagdollImpact {
     }
 
     private static void send(LivingEntity victim,int motion,int ticks,boolean sharp,Vec3 velocity,WeaponCutContact.Report cut,boolean refinement,WeaponCutContact.Report woundContacts,int corpseFreeze){
-        if(victim.level().isClientSide || victim.isRemoved() || !supportedBody(victim) || victim instanceof Player
+        if(victim.level().isClientSide || victim.isRemoved() || !ModAttachments.available(victim) || !supportedBody(victim) || victim instanceof Player
                 || victim.isInvisible())return;
         var capture=com.codex.blacklight.registry.ModAttachments.getData(victim, ModAttachments.CONSUME_VISUAL);
         if(capture.active() && capture.stage()!=ConsumeVisual.FLIGHT)return;

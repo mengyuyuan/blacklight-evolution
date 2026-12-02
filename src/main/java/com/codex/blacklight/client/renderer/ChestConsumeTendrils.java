@@ -40,7 +40,7 @@ final class ChestConsumeTendrils {
     }
     // Receiver profiles are bounded to 20 seconds; keep posed sockets valid to the last moving tick.
     static void captureActor(LivingEntity actor,PoseStack stack,Matrix4f[] bones,float partial){
-        if(actor==null||actor.isRemoved()||StandalonePlayerRendering.nativeHandPass())return;
+        if(actor==null||actor.isRemoved()||StandalonePlayerRendering.nativeHandPass()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         long now=actor.level().getGameTime(),tail=ModAttachments.getData(actor,ModAttachments.MOBILE_CONSUME_START);
         if(ModAttachments.getData(actor,ModAttachments.GRAB_STAGE)!=ConsumeVisual.CONSUME&&(tail<0||now-tail>400))return;
         var rig=PlayerMotionController.skeleton();

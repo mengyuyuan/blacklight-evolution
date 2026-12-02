@@ -9,6 +9,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,6 +103,34 @@ class BlacklightAttachmentsTest {
         assertEquals(350, revived.orElseThrow(AssertionError::new).get(ModAttachments.PLAYER_STATE.get()).getBiomass());
         storage.remove(ModAttachments.PLAYER_STATE.get());
         assertFalse(storage.has(ModAttachments.PLAYER_STATE.get()));
+    }
+
+    @Test
+    void missingOrRemovedEntityAttachmentAccessDegradesSafely() {
+        assertEquals(0, ModAttachments.getData(null, ModAttachments.DISMEMBER));
+        assertEquals(0, ModAttachments.setData(null, ModAttachments.DISMEMBER, 7));
+        assertFalse(ModAttachments.hasData(null, ModAttachments.DISMEMBER));
+        assertDoesNotThrow(() -> ModAttachments.removeData(null, ModAttachments.DISMEMBER));
+        assertDoesNotThrow(() -> ModAttachments.syncData(null, ModAttachments.DISMEMBER));
+    }
+
+    @Test
+    void dismemberAndImpactCallSitesGuardRemovedAndUnavailableVictims() throws Exception {
+        String attachments = Files.readString(Path.of("src/main/java/com/codex/blacklight/registry/ModAttachments.java"));
+        assertTrue(attachments.contains("resolveStorage(Entity entity)"));
+        assertTrue(attachments.contains("var resolved = resolveStorage(entity);"));
+
+        String dismemberment = Files.readString(Path.of("src/main/java/com/codex/blacklight/combat/WeaponDismemberment.java"));
+        assertTrue(dismemberment.contains("victim.isRemoved()||!ModAttachments.available(victim)"));
+
+        String impact = Files.readString(Path.of("src/main/java/com/codex/blacklight/combat/WeaponImpact.java"));
+        assertTrue(impact.contains("!v.isRemoved()&&ModAttachments.available(v)"));
+
+        String heavyBlow = Files.readString(Path.of("src/main/java/com/codex/blacklight/combat/HeavyBlow.java"));
+        assertTrue(heavyBlow.contains("v.isRemoved()||!com.codex.blacklight.registry.ModAttachments.available(v)"));
+
+        String ragdoll = Files.readString(Path.of("src/main/java/com/codex/blacklight/combat/RagdollImpact.java"));
+        assertTrue(ragdoll.contains("victim.isRemoved() || !ModAttachments.available(victim)"));
     }
 
     private static BlacklightAttachments progressedPlayer() {

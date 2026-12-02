@@ -21,4 +21,16 @@ class ConsumeProgressionTest {
         int bits=0;for(var upgrade:GrowthUpgrade.values()){assertEquals(0,bits&upgrade.bit);bits|=upgrade.bit;}
         assertEquals(bits,GrowthUpgrade.knownMask());
     }
+
+    @Test
+    void humanAssimilationLinksBiomassRankWithoutBypassingBosses() {
+        assertFalse(ConsumeProgression.withinHumanAssimilation(19, 100, 0, false));
+        assertTrue(ConsumeProgression.withinHumanAssimilation(24, 100, 2, false));
+        assertFalse(ConsumeProgression.withinHumanAssimilation(25, 100, 2, false));
+        assertTrue(ConsumeProgression.withinHumanAssimilation(1300, 1300, 640, false));
+        assertFalse(ConsumeProgression.withinHumanAssimilation(1301, 1301, 640, false));
+        assertFalse(ConsumeProgression.withinHumanAssimilation(20, 100, 640, true));
+        assertFalse(ConsumeProgression.withinHumanAssimilation(Float.NaN, 100, 640, false));
+        assertFalse(ConsumeProgression.withinHumanAssimilation(0, 100, 640, false));
+    }
 }

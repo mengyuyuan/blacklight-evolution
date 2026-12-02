@@ -22,7 +22,7 @@ public final class EvolvedCombatFx {
     private static final Map<BlacklightInfectedHost,Arm[]> STATES=new WeakHashMap<>();
     private EvolvedCombatFx(){}
     static void capture(BlacklightInfectedHost host,float partial,PoseStack pose,int side,Vector3f inner,Vector3f tip){
-        if(host.isInvisible()||host.isMetamorphosing())return;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||host.isInvisible()||host.isMetamorphosing())return;
         var mc=Minecraft.getInstance();var camera=mc.gameRenderer.getMainCamera().getPosition();
         var a=pose.last().pose().transformPosition(new Vector3f(inner));var b=pose.last().pose().transformPosition(new Vector3f(tip));
         var state=STATES.computeIfAbsent(host,k->new Arm[]{new Arm(),new Arm()})[side];

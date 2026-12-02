@@ -462,6 +462,15 @@ public final class ConsumeSystem {
                 && boss.kind()==com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE;
     }
 
+    private static boolean withinBiomassAssimilation(net.minecraft.world.entity.player.Player consumer, LivingEntity target) {
+        if (consumer == null || target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved()) return false;
+        float units = com.codex.blacklight.power.CombatScale.units(target);
+        long rank = com.codex.blacklight.power.InfiniteEvolutionSystem.effectiveRank(consumer, com.codex.blacklight.power.EvolutionAttribute.BIOMASS_CONSUMPTION);
+        return com.codex.blacklight.power.ConsumeProgression.withinHumanAssimilation(
+                target.getHealth() / units, target.getMaxHealth() / units, rank,
+                com.codex.blacklight.power.BiomassSystem.isBoss(target));
+    }
+
     public static boolean healthReady(LivingEntity target) { return healthReady(null,target); }
     public static boolean healthReady(net.minecraft.world.entity.player.Player consumer,LivingEntity target) {
         if(isGreeneShell(target))return false;
@@ -472,6 +481,7 @@ public final class ConsumeSystem {
         float maximum=target.getMaxHealth();
         return target.isAlive() && Float.isFinite(maximum) && maximum>0
                 && (canGrabAtFullHealth(target)
+                    || withinBiomassAssimilation(consumer, target)
                     || target.getHealth()<=maximum*(consumer==null?HEALTH_LIMIT:com.codex.blacklight.power.ConsumeProgression.healthLimit(com.codex.blacklight.power.ConsumeProgression.progress(consumer))))
                 && com.codex.blacklight.power.AssimilationSystem.ready(target);
     }

@@ -127,7 +127,7 @@ public final class WeaponImpact {
         WeaponDismemberment.weapon(v,cut);
         boolean sharp=move.form==PowerForm.BLADE||move.form==PowerForm.CLAWS
                 ||move.form==PowerForm.WHIPFIST&&WeaponCutContact.contactKind(move)!=WeaponCutContact.Kind.BLUNT;
-        if(sharp&&v.isDeadOrDying()&&RagdollImpact.supportedBody(v)){
+        if(sharp&&v.isDeadOrDying()&&!v.isRemoved()&&ModAttachments.available(v)&&RagdollImpact.supportedBody(v)){
             // Capture connected skin once, including blade-back contacts before an edge crosses it.
             // This adapter flag does not sever anything; only confirmed planes may do that.
             com.codex.blacklight.registry.ModAttachments.setData(v, ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(v, ModAttachments.DISMEMBER)|WeaponDismemberment.MESH_CUT);com.codex.blacklight.registry.ModAttachments.syncData(v, ModAttachments.DISMEMBER);
