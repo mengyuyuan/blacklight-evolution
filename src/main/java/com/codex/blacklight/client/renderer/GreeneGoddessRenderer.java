@@ -26,11 +26,16 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     record Group(float[] transforms, float[] vertices, int[] colors, int skin, int carrier, int joint) {}
     private volatile Group[] groups;
     private Group[] jointOrder;
+    private float[][] coreShadowBoxes;
+    private static final int[] SHADOW_COLORS = new int[24];
+    static { java.util.Arrays.fill(SHADOW_COLORS, -1); }
     private GoddessJaw jaw;
     private final GoddessLimbFlow.Profile[] flows=new GoddessLimbFlow.Profile[3];
     private final GoddessLimbFlow.WetSurface liquidSheen=new GoddessLimbFlow.WetSurface();
     private final Quaternionf from=new Quaternionf(), to=new Quaternionf();
     private final org.joml.Matrix4f transform=new org.joml.Matrix4f();
+    private final org.joml.Matrix4f groupPose=new org.joml.Matrix4f();
+    private final org.joml.Matrix3f groupNormal=new org.joml.Matrix3f();
     private java.util.concurrent.CompletableFuture<Void> loading;
     private boolean failed;
     void warm(){
@@ -90,6 +95,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
                 parts[p]=new Group(transforms,vertices,colors,skinIndex,mesh.equals(COLONY)?GoddessRig.carrier(p):0,p);
             }
             jointOrder=parts.clone();
+            coreShadowBoxes=buildCoreShadowBoxes(jointOrder);
             if(mesh.equals(COLONY)){
                 jaw=new GoddessJaw(parts[0]);
                 parts=expandedColony(parts);
@@ -121,17 +127,85 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         }
         return expanded;
     }
-    private static void drawGroup(Group group,PoseStack.Pose pose,VertexConsumer out,int light,int overlay) {
-        var v=group.vertices();
-        for(int i=0;i<group.colors().length;i++) {
-            int k=i*8;
-            out.addVertex(pose,v[k],v[k+1],v[k+2]).setColor(group.colors()[i]).setUv(v[k+3],v[k+4])
-                    .setOverlay(overlay).setLight(light).setNormal(pose,v[k+5],v[k+6],v[k+7]);
+    private static float[][] buildCoreShadowBoxes(Group[] jointOrder) {
+        int coreCount = Math.min(35, jointOrder.length);
+        float[][] boxes = new float[coreCount][];
+        for (int j = 0; j < coreCount; j++) {
+            float[] v = jointOrder[j].vertices();
+            if (v.length < 8) continue;
+            float x0 = Float.POSITIVE_INFINITY, y0 = Float.POSITIVE_INFINITY, z0 = Float.POSITIVE_INFINITY;
+            float x1 = Float.NEGATIVE_INFINITY, y1 = Float.NEGATIVE_INFINITY, z1 = Float.NEGATIVE_INFINITY;
+            for (int k = 0; k < v.length; k += 8) {
+                float x = v[k], y = v[k + 1], z = v[k + 2];
+                if (x < x0) x0 = x; if (x > x1) x1 = x;
+                if (y < y0) y0 = y; if (y > y1) y1 = y;
+                if (z < z0) z0 = z; if (z > z1) z1 = z;
+            }
+            float[] box = new float[24 * 8];
+            int w = 0;
+            w = writeBoxFace(box, w, -1, 0, 0, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+            w = writeBoxFace(box, w,  1, 0, 0, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1);
+            w = writeBoxFace(box, w,  0,-1, 0, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+            w = writeBoxFace(box, w,  0, 1, 0, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0);
+            w = writeBoxFace(box, w,  0, 0,-1, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0);
+            writeBoxFace(box, w,  0, 0, 1, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+            boxes[j] = box;
+        }
+        return boxes;
+    }
+
+    private static int writeBoxFace(float[] dst, int w, float nx, float ny, float nz,
+                                    float x0, float y0, float z0, float x1, float y1, float z1,
+                                    float x2, float y2, float z2, float x3, float y3, float z3) {
+        w = writeBoxVert(dst, w, x0, y0, z0, nx, ny, nz);
+        w = writeBoxVert(dst, w, x1, y1, z1, nx, ny, nz);
+        w = writeBoxVert(dst, w, x2, y2, z2, nx, ny, nz);
+        return writeBoxVert(dst, w, x3, y3, z3, nx, ny, nz);
+    }
+
+    private static int writeBoxVert(float[] dst, int w, float x, float y, float z, float nx, float ny, float nz) {
+        dst[w++] = x; dst[w++] = y; dst[w++] = z;
+        dst[w++] = 0.5F; dst[w++] = 0.5F;
+        dst[w++] = nx; dst[w++] = ny; dst[w++] = nz;
+        return w;
+    }
+
+    private static void drawVertices(float[] v, int[] colors, Matrix4f pm, org.joml.Matrix3f nm, VertexConsumer out, int light, int overlay) {
+        float m00 = pm.m00(), m10 = pm.m10(), m20 = pm.m20(), m30 = pm.m30();
+        float m01 = pm.m01(), m11 = pm.m11(), m21 = pm.m21(), m31 = pm.m31();
+        float m02 = pm.m02(), m12 = pm.m12(), m22 = pm.m22(), m32 = pm.m32();
+        float n00 = nm.m00(), n10 = nm.m10(), n20 = nm.m20();
+        float n01 = nm.m01(), n11 = nm.m11(), n21 = nm.m21();
+        float n02 = nm.m02(), n12 = nm.m12(), n22 = nm.m22();
+        for (int i = 0; i < colors.length; i++) {
+            int k = i * 8;
+            float vx = v[k], vy = v[k + 1], vz = v[k + 2];
+            float vnx = v[k + 5], vny = v[k + 6], vnz = v[k + 7];
+            float px = Math.fma(m00, vx, Math.fma(m10, vy, Math.fma(m20, vz, m30)));
+            float py = Math.fma(m01, vx, Math.fma(m11, vy, Math.fma(m21, vz, m31)));
+            float pz = Math.fma(m02, vx, Math.fma(m12, vy, Math.fma(m22, vz, m32)));
+            float nx = Math.fma(n00, vnx, Math.fma(n10, vny, n20 * vnz));
+            float ny = Math.fma(n01, vnx, Math.fma(n11, vny, n21 * vnz));
+            float nz = Math.fma(n02, vnx, Math.fma(n12, vny, n22 * vnz));
+            out.addVertex(px, py, pz, colors[i], v[k + 3], v[k + 4], overlay, light, nx, ny, nz);
         }
     }
+
     // Shader packs receive the very same entity vertices and materials during emergence and combat.
     void drawMolt(float[] matrices,PoseStack stack,MultiBufferSource buffers,int light) {
         if(!ensureLoaded())return;
+        Matrix4f basePose = stack.last().pose();
+        if (com.codex.blacklight.client.ShaderPackCompat.shadowPass() && coreShadowBoxes != null) {
+            VertexConsumer out = buffers.getBuffer(RenderType.entityCutoutNoCull(bodySkin));
+            for (int j = 0; j < coreShadowBoxes.length; j++) {
+                float[] box = coreShadowBoxes[j];
+                if (box == null) continue;
+                groupPose.set(basePose).mul(transform.set(matrices, j * 16));
+                groupPose.normal(groupNormal);
+                drawVertices(box, SHADOW_COLORS, groupPose, groupNormal, out, light, OverlayTexture.NO_OVERLAY);
+            }
+            return;
+        }
         int skin=-2;
         VertexConsumer out=null;
         for(var group:groups){
@@ -139,11 +213,9 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
                 skin=group.skin();
                 out=buffers.getBuffer(RenderType.entityCutoutNoCull(skin<0?bodySkin:CommonInfectedRenderer.skin(skin)));
             }
-            stack.pushPose();
-            transform.set(matrices,group.joint()*16);
-            stack.mulPose(transform);
-            drawGroup(group,stack.last(),out,light,OverlayTexture.NO_OVERLAY);
-            stack.popPose();
+            groupPose.set(basePose).mul(transform.set(matrices,group.joint()*16));
+            groupPose.normal(groupNormal);
+            drawVertices(group.vertices(),group.colors(),groupPose,groupNormal,out,light,OverlayTexture.NO_OVERLAY);
         }
     }
     void writeJointMatrices(float ticks,float[] matrices) {
@@ -163,6 +235,35 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     }
     void draw(float ticks,PoseStack stack,MultiBufferSource buffers,int light,int overlay,Matrix4f[] offsets,com.codex.blacklight.entity.EncounterMob boss,float partial) {
         if(!ensureLoaded())return;
+        boolean shadow = com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        if (shadow && coreShadowBoxes != null) {
+            if (mesh.equals(COLONY) && boss != null)
+                offsets = com.codex.blacklight.combat.GoddessCrownColonies.expanded(boss.goddess.attacks.crown, offsets, ticks, partial);
+            float sample = (ticks * fps / 20F) % frames;
+            int frame = (int)sample, a = frame * 7, b = ((frame + 1) % frames) * 7;
+            float mix = sample - frame;
+            Matrix4f basePose = stack.last().pose();
+            VertexConsumer out = buffers.getBuffer(RenderType.entityCutoutNoCull(bodySkin));
+            var q = new Quaternionf();
+            var next = new Quaternionf();
+            for (int j = 0; j < coreShadowBoxes.length; j++) {
+                float[] box = coreShadowBoxes[j];
+                if (box == null) continue;
+                var group = jointOrder[j];
+                int skinSlot = com.codex.blacklight.combat.GoddessCrownColonies.offsetIndex(offsets, group.joint(), group.carrier());
+                if (offsets != null && offsets[skinSlot].m33() == 0) continue;
+                var t = group.transforms();
+                groupPose.set(basePose);
+                if (offsets != null) groupPose.mul(offsets[skinSlot]);
+                groupPose.translate(t[a] + mix * (t[b] - t[a]), t[a + 1] + mix * (t[b + 1] - t[a + 1]), t[a + 2] + mix * (t[b + 2] - t[a + 2]));
+                q.set(t[a + 3], t[a + 4], t[a + 5], t[a + 6]);
+                next.set(t[b + 3], t[b + 4], t[b + 5], t[b + 6]);
+                groupPose.rotate(q.slerp(next, mix));
+                groupPose.normal(groupNormal);
+                drawVertices(box, SHADOW_COLORS, groupPose, groupNormal, out, light, overlay);
+            }
+            return;
+        }
         var flow=GoddessLimbFlow.active(boss,partial,flows);
         if(flow!=null)liquidSheen.reset();
         float jawOpening=boss==null || boss.goddess.attacks.move()!=com.codex.blacklight.combat.GoddessAttacks.Move.SONIC_CRY?0:
@@ -179,7 +280,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
             }
             float radiance=boss==null?0:GreeneMoltRenderer.combatRadiance(boss,partial);
             if(com.codex.blacklight.client.ShaderPackCompat.active()){
-                if(boss!=null && !com.codex.blacklight.client.ShaderPackCompat.shadowPass())GreeneMoltRenderer.queueRadiance(boss,this,ticks,light,overlay,gpuOffsets,radiance);
+                if(boss!=null && !shadow)GreeneMoltRenderer.queueRadiance(boss,this,ticks,light,overlay,gpuOffsets,radiance);
             }else{
                 resident=GreeneMoltRenderer.drawColony(this,ticks,stack,light,overlay,gpuOffsets,radiance);
             }
@@ -190,6 +291,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         float mix=sample-frame;
         VertexConsumer out=null;int skinIndex=-2;
         var q=new Quaternionf(); var next=new Quaternionf();
+        Matrix4f basePose = stack.last().pose();
         for(var group:groups) {
             int skinSlot=com.codex.blacklight.combat.GoddessCrownColonies.offsetIndex(offsets,group.joint(),group.carrier());
             if(offsets!=null && offsets[skinSlot].m33()==0)continue;
@@ -206,14 +308,15 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
                 flow.draw(group,posed,stack.last(),out,light,overlay,liquidSheen);
                 continue;
             }
-            stack.pushPose();
-            if(offsets!=null)stack.mulPose(offsets[skinSlot]);
-            stack.translate(t[a]+mix*(t[b]-t[a]), t[a+1]+mix*(t[b+1]-t[a+1]), t[a+2]+mix*(t[b+2]-t[a+2]));
+            groupPose.set(basePose);
+            if(offsets!=null)groupPose.mul(offsets[skinSlot]);
+            groupPose.translate(t[a]+mix*(t[b]-t[a]), t[a+1]+mix*(t[b+1]-t[a+1]), t[a+2]+mix*(t[b+2]-t[a+2]));
             q.set(t[a+3],t[a+4],t[a+5],t[a+6]);
             next.set(t[b+3],t[b+4],t[b+5],t[b+6]);
-            stack.mulPose(q.slerp(next,mix));
-            drawGroup(speaking && group.joint()==0 ? jaw.pose(jawOpening):group,stack.last(),out,light,overlay);
-            stack.popPose();
+            groupPose.rotate(q.slerp(next,mix));
+            groupPose.normal(groupNormal);
+            var targetGroup = speaking && group.joint()==0 ? jaw.pose(jawOpening) : group;
+            drawVertices(targetGroup.vertices(),targetGroup.colors(),groupPose,groupNormal,out,light,overlay);
         }
         if(flow!=null)liquidSheen.draw(stack.last(),buffers);
     }

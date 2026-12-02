@@ -24,6 +24,7 @@ public final class BlacklightHydraRenderer extends GeoEntityRenderer<BlacklightH
             super.render(e,yaw,partial,pose,buffers,light);
         }
         pose.popPose();
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var food=e.level().getEntity(e.feedTarget());
         if(food!=null&&e.action()==1){
             var out=buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));

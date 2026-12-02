@@ -27,14 +27,31 @@ public final class PrecisionWingModel implements WingSurface {
     private float collarPin;
     private final Vector3f[][] tips=new Vector3f[2][4];
     private final Vector3f[][] edge=new Vector3f[2][];
+    private final float[][] shadowBoxes=new float[3][];
+    private final Matrix4f shadowPose=new Matrix4f();
+    private final Matrix3f shadowNormal=new Matrix3f();
 
     public PrecisionWingModel(){
+        float[] minX={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] minY={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] minZ={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] maxX={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        float[] maxY={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        float[] maxZ={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
         for(var mesh:meshes){
             prepared.add(new float[mesh.vertices.length/10*6]);
             var weights=new float[mesh.vertices.length/10];
-            for(int v=0;v<weights.length;v++)weights[v]=PrecisionWingPose.flightWeight(mesh.vertices[v*10],mesh.vertices[v*10+1],mesh.vertices[v*10+2]);
+            int p=mesh.part;
+            for(int v=0;v<weights.length;v++){
+                float x=mesh.vertices[v*10],y=mesh.vertices[v*10+1],z=mesh.vertices[v*10+2];
+                weights[v]=PrecisionWingPose.flightWeight(x,y,z);
+                if(x<minX[p])minX[p]=x; if(x>maxX[p])maxX[p]=x;
+                if(y<minY[p])minY[p]=y; if(y>maxY[p])maxY[p]=y;
+                if(z<minZ[p])minZ[p]=z; if(z>maxZ[p])maxZ[p]=z;
+            }
             flightWeights.add(weights);
         }
+        for(int p=0;p<3;p++)if(minX[p]<=maxX[p])shadowBoxes[p]=buildShadowBox(minX[p],minY[p],minZ[p],maxX[p],maxY[p],maxZ[p]);
         for(int side=0;side<2;side++){
             float sign=side==0?1:-1;
             // Traced on the actual front reference, then converted to this model's
@@ -79,7 +96,23 @@ public final class PrecisionWingModel implements WingSurface {
         float t=Float.isFinite(air)?Math.clamp(air,0,1):0;collarPin=t*t*(3-2*t);
         for(int i=0;i<parts.length;i++)parts[i].set(PrecisionWingPose.transform(i,motion,axis,deployment,air,order));
     }
+    private static float[] buildShadowBox(float x0,float y0,float z0,float x1,float y1,float z1){
+        float[] box=new float[24*6];int w=0;
+        w=shadowQuad(box,w,-1,0,0,x0,y0,z0,x0,y0,z1,x0,y1,z1,x0,y1,z0);
+        w=shadowQuad(box,w, 1,0,0,x1,y0,z1,x1,y0,z0,x1,y1,z0,x1,y1,z1);
+        w=shadowQuad(box,w, 0,-1,0,x0,y0,z0,x1,y0,z0,x1,y0,z1,x0,y0,z1);
+        w=shadowQuad(box,w, 0, 1,0,x0,y1,z1,x1,y1,z1,x1,y1,z0,x0,y1,z0);
+        w=shadowQuad(box,w, 0,0,-1,x1,y0,z0,x0,y0,z0,x0,y1,z0,x1,y1,z0);
+        shadowQuad(box,w, 0,0, 1,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1);
+        return box;
+    }
+    private static int shadowQuad(float[] dst,int w,float nx,float ny,float nz,float x0,float y0,float z0,float x1,float y1,float z1,float x2,float y2,float z2,float x3,float y3,float z3){
+        float[][] pts={{x0,y0,z0},{x1,y1,z1},{x2,y2,z2},{x3,y3,z3}};
+        for(var p:pts){dst[w++]=p[0];dst[w++]=p[1];dst[w++]=p[2];dst[w++]=nx;dst[w++]=ny;dst[w++]=nz;}
+        return w;
+    }
     @Override public void prepareRender(PoseStack stack){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var point=new Vector3f();var normal=new Vector3f();var matrix=new Matrix4f();var normals=new Matrix3f();
         var rotation=new Quaternionf();var blend=new Quaternionf();var bodyNormals=new Matrix3f();stack.last().pose().normal(bodyNormals);
         for(int s=0;s<meshes.size();s++){
@@ -103,6 +136,32 @@ public final class PrecisionWingModel implements WingSurface {
         }
     }
     @Override public void draw(PoseStack stack,MultiBufferSource buffers,int light){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
+            var output=buffers.getBuffer(RenderType.entityCutoutNoCull(meshes.get(0).color));
+            var base=stack.last().pose();
+            for(int p=0;p<shadowBoxes.length;p++){
+                float[] box=shadowBoxes[p];if(box==null)continue;
+                shadowPose.set(base).mul(parts[p]);shadowPose.normal(shadowNormal);
+                float m00=shadowPose.m00(),m10=shadowPose.m10(),m20=shadowPose.m20(),m30=shadowPose.m30();
+                float m01=shadowPose.m01(),m11=shadowPose.m11(),m21=shadowPose.m21(),m31=shadowPose.m31();
+                float m02=shadowPose.m02(),m12=shadowPose.m12(),m22=shadowPose.m22(),m32=shadowPose.m32();
+                float n00=shadowNormal.m00(),n10=shadowNormal.m10(),n20=shadowNormal.m20();
+                float n01=shadowNormal.m01(),n11=shadowNormal.m11(),n21=shadowNormal.m21();
+                float n02=shadowNormal.m02(),n12=shadowNormal.m12(),n22=shadowNormal.m22();
+                for(int k=0;k<box.length;k+=6){
+                    float vx=box[k],vy=box[k+1],vz=box[k+2],vnx=box[k+3],vny=box[k+4],vnz=box[k+5];
+                    output.addVertex(
+                            Math.fma(m00,vx,Math.fma(m10,vy,Math.fma(m20,vz,m30))),
+                            Math.fma(m01,vx,Math.fma(m11,vy,Math.fma(m21,vz,m31))),
+                            Math.fma(m02,vx,Math.fma(m12,vy,Math.fma(m22,vz,m32))),
+                            -1,0.5F,0.5F,OverlayTexture.NO_OVERLAY,light,
+                            Math.fma(n00,vnx,Math.fma(n10,vny,n20*vnz)),
+                            Math.fma(n01,vnx,Math.fma(n11,vny,n21*vnz)),
+                            Math.fma(n02,vnx,Math.fma(n12,vny,n22*vnz)));
+                }
+            }
+            return;
+        }
         for(int s=0;s<meshes.size();s++){
             var mesh=meshes.get(s);emit(s,false,buffers.getBuffer(RenderType.entityCutoutNoCull(mesh.color)),light);
             if(mesh.emission.length>0)emit(s,true,buffers.getBuffer(RenderType.eyes(mesh.glow)),LightTexture.FULL_BRIGHT);
