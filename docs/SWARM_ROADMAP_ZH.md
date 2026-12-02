@@ -2,6 +2,13 @@
 
 当前目标是**单人沙盒**。目击、响应、求援和复市是城市事件；剧情尚未讨论，战役不在本轮范围。下文各版的双端结果仅作为历史回归证据。
 
+### `.35` R14+ 纯模拟涌现与海陆空真实后勤（`feat/swarm35-r14-organic-logistics`）
+
+- **全军种去燃油与真实弹药/空军挂架闭环（M1 + M2）**：取消全部陆空载具与航空器燃油阻断与 `military_fuel_can` 配方（保留旧档 `FuelTicks` NBT 兼容），建立 16 类 `OrdnanceType` 全军种实弹账本 `TheaterOrdnanceLedger`（`blacklight_theater_ordnance`），补齐 8 种实体弹药道具/3D 模型/配方，接入福田 6 大核心据点、工兵野战 `HELIPAD`（13×13）与弹药库实时扣弹。固定翼战机、黑守直升机与察打无人机严格按真实挂架出击，耗尽（Winchester）自动返航挂弹，并在航母沉没或机场失守时执行五级 `AirDiversionPolicy`（备降机场/备用航母/野战起降坪/末次打击/脱离战区），消除原地死循环。
+- **地图外海陆空双向补给、智慧感染体有机截断、弹药殉爆与末世残骸永存（M3 + M4）**：落地 `TheaterLogisticsNetwork`（`blacklight_theater_logistics`），由陆路高速补给车队（`#4/#6/#7/#10`）、近岸港口/滚装登岸（`#9`）与近海航母 VERTREP 垂直补给组成双向补给与重装增援网络，支持危险度加权改道、护航升级与返程 CASEVAC 伤员后送；`LogisticsInterdictionAI` 仅调度既有智慧感染体与猎手群有机伏击车队与补给点（彻底移除脚本刷怪伏击）；`AmmoDepotCookoffSystem` 实现多阶段弹药库殉爆、径向破拆（零巨坑、不毁主干道/摩天楼）与断供前线收缩降级；`PersistentDisasterSiteLedger`（`blacklight_disaster_wrecks`）将最多 448 处前期连环车祸与烧毁军车残骸永久账本化，实现 76m 实体水合 / >96m 无损脱水（含路面标识与防刷铁拆解清理），兼顾末世现场感与帧率预算。
+- **城市有机末世模拟深化（M5）**：落地 `CityPowerGridSystem`（10 分区 `POWERED/BROWNOUT/BLACKOUT` 级联停电、低开销可逆路灯熄灯、44m 军方应急发电孤岛与天际线暗化联动）、`UrbanOutbreakDeepeningSystem`（市民 `2400..4800t` 潜伏期爆发、野战医院满载与检疫失效崩溃、避难所压力及高楼/地下入口立体清剿指令）与 `HordeHydrationBridge`（与 `WardSimLedger` 与远景 `CrowdProxySimulation` 对齐的大尸潮无损水合/脱水桥，严格保持 `reserve + hydrated + killed == totalSeeded` 守恒）。配套新增 `/blacklightcity logistics {convoys,wrecks,power,outbreak,horde_seed}` 运维/检视指令。
+- **验收边界**：离线单测、打包与边界校验、专服 GameTests（`r14_all` 16 项 + `swarm35_review` 16 项 + `campaign` 29 项 + `vehicles` 188 项 + `helicopter` 126 项）、福田隔离客户端原版与实景最坏工况 MSPT 压测、以及只读联测 Sodium+Iris+`Blacklight-Warfront-Shader-v4.2.0.zip`（零修改光影与音乐仓）均以 R14 交付目录 `交付说明.md` 与 `SHA256SUMS.txt` 为准；L4 真人自由试玩仍待玩家实机确认。
+
 ### `.35` R12-Close + R13 单人沙盒候选（`feat/swarm35-r12-perf-rts-rebalance-bestiary`）
 
 - **R12-Close 与视觉/操控收口**：修复斜角下车落位（B1）、`/blacklightcity disaster` 广域道路布阵与断头广场回退（B2）、Stage 1 冷静交通疏导（O1）；新增统一实尺载具缩放表 `VehicleDisplayScale`（坦克 `1.28×`、装甲车 `1.24×`、卡车 `1.22×`、黑守直升机 `1.42×`、固定翼喷气机 `1.22×`、察打无人机 `2.15×`、巡飞弹 `1.35×`、C-130 运输机 `1.55×`、民用车辆 `1.18×..1.38×`），同步校准乘员坐高、炮口、阴影、裁剪盒、残骸、1.42× 直升机外挂攀爬槽位、八边形滚动车轮与高架桥实尺净空。
