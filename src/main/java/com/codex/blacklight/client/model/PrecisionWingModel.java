@@ -16,14 +16,27 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** Accepted neutral mesh with rigid outer fans and a body-fixed soft collar.
- * IO is shared once; per-draw work never rebuilds geometry or allocates per vertex. */
+ * IO is shared once; per-draw work uses UV-safe LOD surfaces without per-vertex normalization. */
 public final class PrecisionWingModel implements WingSurface {
     private record Mesh(int part,ResourceLocation color,ResourceLocation glow,float[] vertices,int[] indices,int[] emission){}
-    private static final class Loaded { static final List<Mesh> MESHES=read(); }
+    private record LodMesh(int part,ResourceLocation color,ResourceLocation glow,float[] vertices,float[] weights,int[] indices,int[] emission){}
+    private record ClusterKey(int gx,int gy,int gz,int uvBucket){}
+    private static final float LOD_STANDARD_CELL = 0.05F;
+    private static final float LOD_SHADER_CELL = 0.07F;
+    private static final class Loaded {
+        static final List<Mesh> MESHES=read();
+        static final List<LodMesh> LOD_STANDARD=decimateAll(MESHES,LOD_STANDARD_CELL);
+        static final List<LodMesh> LOD_SHADER=decimateAll(MESHES,LOD_SHADER_CELL);
+    }
     private final List<Mesh> meshes=Loaded.MESHES;
     private final Matrix4f[] parts={new Matrix4f(),new Matrix4f(),new Matrix4f()};
     private final List<float[]> prepared=new ArrayList<>();
     private final List<float[]> flightWeights=new ArrayList<>();
+    private final List<float[]> lodStandardPrepared=new ArrayList<>();
+    private final List<float[]> lodShaderPrepared=new ArrayList<>();
+    private final Matrix4f lastBasePose=new Matrix4f();
+    private boolean fullPreparedDirty;
+    private boolean lastShaderActive;
     private float collarPin;
     private final Vector3f[][] tips=new Vector3f[2][4];
     private final Vector3f[][] edge=new Vector3f[2][];
@@ -51,6 +64,8 @@ public final class PrecisionWingModel implements WingSurface {
             }
             flightWeights.add(weights);
         }
+        for(var lod:Loaded.LOD_STANDARD)lodStandardPrepared.add(new float[lod.vertices.length/10*6]);
+        for(var lod:Loaded.LOD_SHADER)lodShaderPrepared.add(new float[lod.vertices.length/10*6]);
         for(int p=0;p<3;p++)if(minX[p]<=maxX[p])shadowBoxes[p]=buildShadowBox(minX[p],minY[p],minZ[p],maxX[p],maxY[p],maxZ[p]);
         for(int side=0;side<2;side++){
             float sign=side==0?1:-1;
@@ -84,6 +99,85 @@ public final class PrecisionWingModel implements WingSurface {
             }
         }catch(IOException|IllegalArgumentException ex){throw new IllegalStateException("Could not load precision wings",ex);}
     }
+    private static List<LodMesh> decimateAll(List<Mesh> source,float cellSize){
+        var out=new ArrayList<LodMesh>(source.size());
+        for(var m:source)out.add(decimateMesh(m,cellSize));
+        return List.copyOf(out);
+    }
+    private static LodMesh decimateMesh(Mesh m,float cellSize){
+        float inv=1F/cellSize;
+        boolean splitUv=m.emission.length==0;
+        int nv=m.vertices.length/10;
+        var map=new HashMap<ClusterKey,Integer>(nv/4);
+        int[] v2c=new int[nv];
+        float[] sums=new float[Math.max(64,nv/2)*10];
+        int[] counts=new int[Math.max(64,nv/2)];
+        int clusterCount=0;
+        for(int v=0;v<nv;v++){
+            int s=v*10;
+            float x=m.vertices[s],y=m.vertices[s+1],z=m.vertices[s+2];
+            float u=m.vertices[s+6];
+            int gx=(int)Math.floor(x*inv),gy=(int)Math.floor(y*inv),gz=(int)Math.floor(z*inv);
+            int uvBucket=splitUv?(int)Math.floor(u*2F):0;
+            var key=new ClusterKey(gx,gy,gz,uvBucket);
+            Integer existing=map.get(key);
+            int cid;
+            if(existing==null){
+                cid=clusterCount++;
+                map.put(key,cid);
+                if(cid>=counts.length){
+                    counts=Arrays.copyOf(counts,counts.length*2);
+                    sums=Arrays.copyOf(sums,sums.length*2);
+                }
+            }else{
+                cid=existing;
+            }
+            v2c[v]=cid;
+            counts[cid]++;
+            int dst=cid*10;
+            for(int k=0;k<10;k++)sums[dst+k]+=m.vertices[s+k];
+        }
+        float[] verts=new float[clusterCount*10];
+        float[] weights=new float[clusterCount];
+        for(int cid=0;cid<clusterCount;cid++){
+            int c=counts[cid];
+            float invC=1F/c;
+            int off=cid*10;
+            float ax=sums[off]*invC,ay=sums[off+1]*invC,az=sums[off+2]*invC;
+            float nx=sums[off+3],ny=sums[off+4],nz=sums[off+5];
+            float lenSq=nx*nx+ny*ny+nz*nz;
+            if(lenSq>1e-8F){
+                float invLen=(float)(1.0/Math.sqrt(lenSq));
+                nx*=invLen;ny*=invLen;nz*=invLen;
+            }else{
+                nx=0F;ny=0F;nz=1F;
+            }
+            verts[off]=ax;verts[off+1]=ay;verts[off+2]=az;
+            verts[off+3]=nx;verts[off+4]=ny;verts[off+5]=nz;
+            verts[off+6]=sums[off+6]*invC;verts[off+7]=sums[off+7]*invC;
+            verts[off+8]=sums[off+8]*invC;verts[off+9]=sums[off+9]*invC;
+            weights[cid]=PrecisionWingPose.flightWeight(ax,ay,az);
+        }
+        int[] indices=remapFaces(m.indices,v2c);
+        int[] emission=m.emission.length>0?remapFaces(m.emission,v2c):m.emission;
+        return new LodMesh(m.part,m.color,m.glow,verts,weights,indices,emission);
+    }
+    private static int[] remapFaces(int[] src,int[] v2c){
+        if(src.length==0)return src;
+        int[] tmp=new int[src.length];
+        var seen=new HashSet<Long>(src.length/3);
+        int w=0;
+        for(int i=0;i<src.length;i+=3){
+            int a=v2c[src[i]],b=v2c[src[i+1]],c=v2c[src[i+2]];
+            if(a==b||b==c||a==c)continue;
+            long key;
+            if(a<b&&a<c)key=((long)a<<40)|((long)b<<20)|c;
+            else if(b<a&&b<c)key=((long)b<<40)|((long)c<<20)|a;
+            else key=((long)c<<40)|((long)a<<20)|b;
+            if(seen.add(key)){tmp[w++]=a;tmp[w++]=b;tmp[w++]=c;}
+        }
+        return w==tmp.length?tmp:Arrays.copyOf(tmp,w);
+    }
     private static ResourceLocation texture(String value)throws IOException{
         var id=ResourceLocation.parse(value);
         if(!id.getNamespace().equals("blacklight")||!id.getPath().startsWith("textures/wings_precision/")||!id.getPath().endsWith(".png"))throw new IOException("Invalid precision wing material");return id;
@@ -113,25 +207,76 @@ public final class PrecisionWingModel implements WingSurface {
     }
     @Override public void prepareRender(PoseStack stack){
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
-        var point=new Vector3f();var normal=new Vector3f();var matrix=new Matrix4f();var normals=new Matrix3f();
-        var rotation=new Quaternionf();var blend=new Quaternionf();var bodyNormals=new Matrix3f();stack.last().pose().normal(bodyNormals);
+        lastBasePose.set(stack.last().pose());
+        fullPreparedDirty=true;
+        boolean shader=com.codex.blacklight.client.ShaderPackCompat.active();
+        lastShaderActive=shader;
+        var lods=shader?Loaded.LOD_SHADER:Loaded.LOD_STANDARD;
+        var dst=shader?lodShaderPrepared:lodStandardPrepared;
+        for(int s=0;s<lods.size();s++){
+            var lod=lods.get(s);
+            transformSurface(lastBasePose,lod.part,lod.vertices,lod.weights,dst.get(s));
+        }
+    }
+    private void computeFullPrepared(){
         for(int s=0;s<meshes.size();s++){
-            var mesh=meshes.get(s);var result=prepared.get(s);matrix.set(stack.last().pose()).mul(parts[mesh.part]);matrix.normal(normals);
-            var pivot=PrecisionWingPose.pivot(mesh.part);float size=parts[mesh.part].m00()*parts[mesh.part].m00()+parts[mesh.part].m01()*parts[mesh.part].m01()+parts[mesh.part].m02()*parts[mesh.part].m02();size=(float)Math.sqrt(size);
-            if(size>1e-6F)parts[mesh.part].getUnnormalizedRotation(rotation).normalize();else rotation.identity();
-            for(int v=0;v<mesh.vertices.length/10;v++){
-                int source=v*10,target=v*6;
-                float weight=1-collarPin*(1-flightWeights.get(s)[v]);
-                if(mesh.part!=0&&weight<1){
-                    blend.identity().nlerp(rotation,weight);
-                    point.set(mesh.vertices[source],mesh.vertices[source+1],mesh.vertices[source+2]).sub(pivot).mul(size).rotate(blend).add(pivot);
-                    stack.last().pose().transformPosition(point);
-                    normal.set(mesh.vertices[source+3],mesh.vertices[source+4],mesh.vertices[source+5]).rotate(blend);bodyNormals.transform(normal).normalize();
-                }else{
-                    matrix.transformPosition(mesh.vertices[source],mesh.vertices[source+1],mesh.vertices[source+2],point);
-                    normals.transform(mesh.vertices[source+3],mesh.vertices[source+4],mesh.vertices[source+5],normal).normalize();
-                }
-                result[target]=point.x;result[target+1]=point.y;result[target+2]=point.z;result[target+3]=normal.x;result[target+4]=normal.y;result[target+5]=normal.z;
+            var mesh=meshes.get(s);
+            transformSurface(lastBasePose,mesh.part,mesh.vertices,flightWeights.get(s),prepared.get(s));
+        }
+        fullPreparedDirty=false;
+    }
+    private void transformSurface(Matrix4f basePose,int part,float[] vertices,float[] weights,float[] result){
+        var matrix=new Matrix4f().set(basePose).mul(parts[part]);
+        var normals=new Matrix3f();matrix.normal(normals);
+        float nl=(float)Math.sqrt(normals.m00()*normals.m00()+normals.m01()*normals.m01()+normals.m02()*normals.m02());
+        if(nl>1e-6F)normals.scale(1F/nl);
+        float m00=matrix.m00(),m10=matrix.m10(),m20=matrix.m20(),m30=matrix.m30();
+        float m01=matrix.m01(),m11=matrix.m11(),m21=matrix.m21(),m31=matrix.m31();
+        float m02=matrix.m02(),m12=matrix.m12(),m22=matrix.m22(),m32=matrix.m32();
+        float n00=normals.m00(),n10=normals.m10(),n20=normals.m20();
+        float n01=normals.m01(),n11=normals.m11(),n21=normals.m21();
+        float n02=normals.m02(),n12=normals.m12(),n22=normals.m22();
+        int count=vertices.length/10;
+        if(part==0||collarPin<=1e-6F){
+            for(int v=0;v<count;v++){
+                int s=v*10,t=v*6;
+                float vx=vertices[s],vy=vertices[s+1],vz=vertices[s+2];
+                float vnx=vertices[s+3],vny=vertices[s+4],vnz=vertices[s+5];
+                result[t]  =Math.fma(m00,vx,Math.fma(m10,vy,Math.fma(m20,vz,m30)));
+                result[t+1]=Math.fma(m01,vx,Math.fma(m11,vy,Math.fma(m21,vz,m31)));
+                result[t+2]=Math.fma(m02,vx,Math.fma(m12,vy,Math.fma(m22,vz,m32)));
+                result[t+3]=Math.fma(n00,vnx,Math.fma(n10,vny,n20*vnz));
+                result[t+4]=Math.fma(n01,vnx,Math.fma(n11,vny,n21*vnz));
+                result[t+5]=Math.fma(n02,vnx,Math.fma(n12,vny,n22*vnz));
+            }
+            return;
+        }
+        var point=new Vector3f();var normal=new Vector3f();
+        var rotation=new Quaternionf();var blend=new Quaternionf();
+        var bodyNormals=new Matrix3f();basePose.normal(bodyNormals);
+        var pivot=PrecisionWingPose.pivot(part);
+        float size=(float)Math.sqrt(parts[part].m00()*parts[part].m00()+parts[part].m01()*parts[part].m01()+parts[part].m02()*parts[part].m02());
+        if(size>1e-6F)parts[part].getUnnormalizedRotation(rotation).normalize();else rotation.identity();
+        for(int v=0;v<count;v++){
+            int s=v*10,t=v*6;
+            float weight=1-collarPin*(1-weights[v]);
+            if(weight<1F){
+                blend.identity().nlerp(rotation,weight);
+                point.set(vertices[s],vertices[s+1],vertices[s+2]).sub(pivot).mul(size).rotate(blend).add(pivot);
+                basePose.transformPosition(point);
+                normal.set(vertices[s+3],vertices[s+4],vertices[s+5]).rotate(blend);
+                bodyNormals.transform(normal).normalize();
+                result[t]=point.x;result[t+1]=point.y;result[t+2]=point.z;
+                result[t+3]=normal.x;result[t+4]=normal.y;result[t+5]=normal.z;
+            }else{
+                float vx=vertices[s],vy=vertices[s+1],vz=vertices[s+2];
+                float vnx=vertices[s+3],vny=vertices[s+4],vnz=vertices[s+5];
+                result[t]  =Math.fma(m00,vx,Math.fma(m10,vy,Math.fma(m20,vz,m30)));
+                result[t+1]=Math.fma(m01,vx,Math.fma(m11,vy,Math.fma(m21,vz,m31)));
+                result[t+2]=Math.fma(m02,vx,Math.fma(m12,vy,Math.fma(m22,vz,m32)));
+                result[t+3]=Math.fma(n00,vnx,Math.fma(n10,vny,n20*vnz));
+                result[t+4]=Math.fma(n01,vnx,Math.fma(n11,vny,n21*vnz));
+                result[t+5]=Math.fma(n02,vnx,Math.fma(n12,vny,n22*vnz));
             }
         }
     }
@@ -162,12 +307,29 @@ public final class PrecisionWingModel implements WingSurface {
             }
             return;
         }
-        for(int s=0;s<meshes.size();s++){
-            var mesh=meshes.get(s);emit(s,false,buffers.getBuffer(RenderType.entityCutoutNoCull(mesh.color)),light);
-            if(mesh.emission.length>0)emit(s,true,buffers.getBuffer(RenderType.eyes(mesh.glow)),LightTexture.FULL_BRIGHT);
+        var lods=lastShaderActive?Loaded.LOD_SHADER:Loaded.LOD_STANDARD;
+        var xyzList=lastShaderActive?lodShaderPrepared:lodStandardPrepared;
+        for(int s=0;s<lods.size();s++){
+            var lod=lods.get(s);var xyz=xyzList.get(s);
+            emitLod(lod.vertices,xyz,lod.indices,false,buffers.getBuffer(RenderType.entityCutoutNoCull(lod.color)),light);
+            if(lod.emission.length>0)emitLod(lod.vertices,xyz,lod.emission,true,buffers.getBuffer(RenderType.eyes(lod.glow)),LightTexture.FULL_BRIGHT);
+        }
+    }
+    private static void emitLod(float[] verts,float[] xyz,int[] faces,boolean glow,VertexConsumer output,int light){
+        int tint=glow?0xFF381F1F:-1,uvOffset=glow?8:6;
+        for(int f=0;f<faces.length;f+=3){
+            int i0=faces[f],i1=faces[f+1],i2=faces[f+2];
+            int p0=i0*6,u0=i0*10+uvOffset;
+            output.addVertex(xyz[p0],xyz[p0+1],xyz[p0+2],tint,verts[u0],verts[u0+1],OverlayTexture.NO_OVERLAY,light,xyz[p0+3],xyz[p0+4],xyz[p0+5]);
+            int p1=i1*6,u1=i1*10+uvOffset;
+            output.addVertex(xyz[p1],xyz[p1+1],xyz[p1+2],tint,verts[u1],verts[u1+1],OverlayTexture.NO_OVERLAY,light,xyz[p1+3],xyz[p1+4],xyz[p1+5]);
+            int p2=i2*6,u2=i2*10+uvOffset;
+            output.addVertex(xyz[p2],xyz[p2+1],xyz[p2+2],tint,verts[u2],verts[u2+1],OverlayTexture.NO_OVERLAY,light,xyz[p2+3],xyz[p2+4],xyz[p2+5]);
+            output.addVertex(xyz[p2],xyz[p2+1],xyz[p2+2],tint,verts[u2],verts[u2+1],OverlayTexture.NO_OVERLAY,light,xyz[p2+3],xyz[p2+4],xyz[p2+5]);
         }
     }
     void emit(int surface,boolean glow,VertexConsumer output,int light){
+        if(fullPreparedDirty)computeFullPrepared();
         var mesh=meshes.get(surface);var xyz=prepared.get(surface);var faces=glow?mesh.emission:mesh.indices;
         int tint=glow?0xFF381F1F:-1,uvOffset=glow?8:6;
         for(int f=0;f<faces.length;f+=3)for(int corner=0;corner<4;corner++){
@@ -187,8 +349,9 @@ public final class PrecisionWingModel implements WingSurface {
     @Override public Vector3f[] leadingEdge(String side){int wing=side.equals("left")?0:1;return Arrays.stream(edge[wing]).map(p->surfacePoint(wing+1,p)).toArray(Vector3f[]::new);}
     int surfaceCount(){return meshes.size();}
     int triangles(){return meshes.stream().mapToInt(m->m.indices.length/3).sum();}
+    public int lodTriangles(boolean shader){return (shader?Loaded.LOD_SHADER:Loaded.LOD_STANDARD).stream().mapToInt(m->m.indices.length/3).sum();}
     int part(int surface){return meshes.get(surface).part;}
     int[] faceIndices(int surface){return meshes.get(surface).indices;}
     float[] restVertices(int surface){return meshes.get(surface).vertices;}
-    float[] drawnVertices(int surface){return prepared.get(surface);}
+    float[] drawnVertices(int surface){if(fullPreparedDirty)computeFullPrepared();return prepared.get(surface);}
 }

@@ -105,4 +105,22 @@ class ShaderPackShadowPassTest {
         assertTrue(Files.readString(Path.of("src/main/java/com/codex/blacklight/client/camera/ClientDevastatorPostEffect.java"))
                 .contains("!com.codex.blacklight.client.ShaderPackCompat.active()"));
     }
+
+    @Test
+    void precisionWingLodDecimatesBothMainTiersAndSpiderCurlsThinPlateEdges() {
+        var wing = new com.codex.blacklight.client.model.PrecisionWingModel();
+        int standardTris = wing.lodTriangles(false);
+        int shaderTris = wing.lodTriangles(true);
+        assertTrue(standardTris > 5000 && standardTris < 50000, "Unexpected standard LOD tris: " + standardTris);
+        assertTrue(shaderTris > 3000 && shaderTris < 25000, "Unexpected shader LOD tris: " + shaderTris);
+        assertTrue(shaderTris < standardTris);
+
+        assertTrue(com.codex.blacklight.client.renderer.SpiderBoneMesh.isThinPlate(3.36, 0.90, 0.02));
+        assertFalse(com.codex.blacklight.client.renderer.SpiderBoneMesh.isThinPlate(1.23, 0.02, 0.02));
+        assertFalse(com.codex.blacklight.client.renderer.SpiderBoneMesh.isThinPlate(1.0, 1.0, 1.0));
+        float broad = 3.36F * 0.90F;
+        float sliver = 3.36F * 0.02F;
+        assertTrue(com.codex.blacklight.client.renderer.SpiderBoneMesh.keepThinPlateQuad(broad * broad, broad * broad));
+        assertFalse(com.codex.blacklight.client.renderer.SpiderBoneMesh.keepThinPlateQuad(sliver * sliver, broad * broad));
+    }
 }

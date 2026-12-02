@@ -7,7 +7,7 @@ import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.util.RenderUtil;
 
 /** A spider cube is rigid within its animated bone. Bake its pivot and rotation only once. */
-final class SpiderBoneMesh {
+public final class SpiderBoneMesh {
     // A face contains a normal, the flat-cube normal correction, then four XYZ/UV vertices.
     private static final int FACE=24;
     private static final int SHADOW_GRID=4;
@@ -17,11 +17,20 @@ final class SpiderBoneMesh {
     SpiderBoneMesh(GeoBone bone){
         int count=0;
         for(var cube:bone.getCubes())for(var quad:cube.quads())if(quad!=null)count++;
-        faces=new float[count*FACE];
+        float[] tmp=new float[count*FACE];
         var stack=new PoseStack();
         var point=new Vector3f();
         int i=0;
         for(var cube:bone.getCubes()){
+            boolean thinPlate=isThinPlate(cube.size());
+            float maxAreaSq=0F;
+            if(thinPlate){
+                for(var quad:cube.quads()){
+                    if(quad==null)continue;
+                    float a=quadAreaSq(quad);
+                    if(a>maxAreaSq)maxAreaSq=a;
+                }
+            }
             stack.pushPose();
             RenderUtil.translateToPivotPoint(stack,cube);
             RenderUtil.rotateMatrixAroundCube(stack,cube);
@@ -31,17 +40,49 @@ final class SpiderBoneMesh {
             int flat=(size.y==0||size.z==0?1:0)|(size.x==0||size.z==0?2:0)|(size.x==0||size.y==0?4:0);
             for(var quad:cube.quads()){
                 if(quad==null)continue;
+                if(thinPlate&&!keepThinPlateQuad(quadAreaSq(quad),maxAreaSq))continue;
                 pose.normal().transform(quad.normal(),point);
-                faces[i++]=point.x;faces[i++]=point.y;faces[i++]=point.z;faces[i++]=flat;
+                tmp[i++]=point.x;tmp[i++]=point.y;tmp[i++]=point.z;tmp[i++]=flat;
                 for(var vertex:quad.vertices()){
                     pose.pose().transformPosition(vertex.position(),point);
-                    faces[i++]=point.x;faces[i++]=point.y;faces[i++]=point.z;
-                    faces[i++]=vertex.texU();faces[i++]=vertex.texV();
+                    tmp[i++]=point.x;tmp[i++]=point.y;tmp[i++]=point.z;
+                    tmp[i++]=vertex.texU();tmp[i++]=vertex.texV();
                 }
             }
             stack.popPose();
         }
+        faces=i==tmp.length?tmp:java.util.Arrays.copyOf(tmp,i);
         shadowFaces = bone.getCubes().size() > 24 ? buildShadowHull(faces) : null;
+    }
+
+    public static boolean isThinPlate(double sx, double sy, double sz) {
+        double a = Math.abs(sx), b = Math.abs(sy), c = Math.abs(sz);
+        if (a > b) { double t = a; a = b; b = t; }
+        if (b > c) { double t = b; b = c; c = t; }
+        if (a > b) { double t = a; a = b; b = t; }
+        return a <= 0.05 && b > 0.05;
+    }
+
+    public static boolean keepThinPlateQuad(float areaSq, float maxAreaSq) {
+        return areaSq >= maxAreaSq * 0.0225F;
+    }
+
+    private static boolean isThinPlate(net.minecraft.world.phys.Vec3 size) {
+        return isThinPlate(size.x, size.y, size.z);
+    }
+
+    private static float quadAreaSq(software.bernie.geckolib.cache.object.GeoQuad quad) {
+        var verts = quad.vertices();
+        if (verts.length < 3) return 0F;
+        var p0 = verts[0].position();
+        var p1 = verts[1].position();
+        var p2 = verts[2].position();
+        float e1x = p1.x() - p0.x(), e1y = p1.y() - p0.y(), e1z = p1.z() - p0.z();
+        float e2x = p2.x() - p0.x(), e2y = p2.y() - p0.y(), e2z = p2.z() - p0.z();
+        float cx = e1y * e2z - e1z * e2y;
+        float cy = e1z * e2x - e1x * e2z;
+        float cz = e1x * e2y - e1y * e2x;
+        return cx * cx + cy * cy + cz * cz;
     }
 
     private static float[] buildShadowHull(float[] faces) {
