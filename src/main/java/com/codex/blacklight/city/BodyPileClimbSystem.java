@@ -85,15 +85,27 @@ public final class BodyPileClimbSystem {
     private static final DustParticleOptions DARK_ICHOR =
             new DustParticleOptions(new Vector3f(0.18F, 0.03F, 0.04F), 1.65F);
 
-    // Exterior stub-wing, cabin-door rail & elevated tail-boom offsets matched to helicopter-model.json pixels!
+    // Exterior stub-wing, cabin-door rail & elevated tail-boom offsets matched to 1.42x VehicleDisplayScale.HELICOPTER!
     private static final double[][] HELI_CLING_OFFSETS = {
-            {-2.25,  0.10,  1.25}, // port rocket-pod / stub-wing hang (hands grip y=1.40 pod)
-            { 2.25,  0.10,  1.25}, // starboard rocket-pod / stub-wing hang
-            {-1.85,  0.15, -0.45}, // port cabin doorway rail grip (hands grip y=1.15 door sill)
-            { 1.85,  0.15, -0.45}, // starboard cabin doorway rail grip
-            {-0.68,  0.92, -4.10}, // mid tail-boom port flank (hands grip y=1.83..2.73 tail_boom_1/2!)
-            { 0.62,  1.22, -5.25}  // aft tail-boom / tailplane grip ahead of tail rotor (y=2.10..2.89!)
+            {-3.32,  0.34,  1.78}, // port rocket-pod / stub-wing hang (scaled 1.42x)
+            { 3.32,  0.34,  1.78}, // starboard rocket-pod / stub-wing hang
+            {-2.78,  0.24, -0.64}, // port cabin doorway rail grip
+            { 2.78,  0.24, -0.64}, // starboard cabin doorway rail grip
+            {-1.12,  1.42, -5.82}, // mid tail-boom port flank grip
+            { 1.06,  1.76, -7.46}  // aft tail-boom starboard grip ahead of tail rotor
     };
+
+    private static double[] clingerLocalOffset(int slotIndex, Mob mob) {
+        double[] base = HELI_CLING_OFFSETS[slotIndex % HELI_CLING_OFFSETS.length];
+        if (mob instanceof BlacklightHunter) {
+            return new double[]{
+                    base[0] + Math.signum(base[0]) * 0.28,
+                    base[1] - 0.22,
+                    base[2]
+            };
+        }
+        return base;
+    }
 
     private static final class ClingerSlot {
         final UUID mobId;
@@ -704,7 +716,7 @@ public final class BodyPileClimbSystem {
                         mob.setAggressive(false);
                         mob.setNoGravity(true);
                         mob.getPersistentData().putBoolean(TAG_CLING_NO_GRAVITY, true);
-                        double[] off = HELI_CLING_OFFSETS[freeSlot % HELI_CLING_OFFSETS.length];
+                        double[] off = clingerLocalOffset(freeSlot, mob);
                         Vec3 attachPos = heli.local(off[0], off[1], off[2]);
                         double wy = heli.onGround() ? Math.max(heli.getY(), attachPos.y) : attachPos.y;
                         if (level.getWorldBorder().isWithinBounds(attachPos.x, attachPos.z)) {
@@ -785,7 +797,7 @@ public final class BodyPileClimbSystem {
                 if (yawRate >= 1.85F) slot.whipTicks++;
                 else if (slot.whipTicks > 0) slot.whipTicks--;
 
-                double[] off = HELI_CLING_OFFSETS[slot.slotIndex % HELI_CLING_OFFSETS.length];
+                double[] off = clingerLocalOffset(slot.slotIndex, mob);
                 Vec3 worldOff = heli.local(off[0], off[1], off[2]);
                 double wx = worldOff.x;
                 double wy = heli.onGround() ? Math.max(heli.getY(), worldOff.y) : worldOff.y;

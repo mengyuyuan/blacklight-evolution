@@ -292,7 +292,7 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         int whiteTy = wrecked ? T_CHARRED_Y : T_WHITE_Y;
         // Forward van cab nose + gently sloped hood
         drawBox(stack, vc, -halfW * 0.92F, 0.42F, 0.62F, halfW * 0.92F, 1.08F, halfL, whiteTx, whiteTy, light);
-        drawAngledBox(stack, vc, 0.0F, 1.08F, 1.92F, 10.0F,
+        drawAngledBox(stack, vc, 0.0F, 1.10F, 1.92F, 10.0F,
                 -halfW * 0.88F, -0.05F, -0.45F, halfW * 0.88F, 0.06F, 0.45F, whiteTx, whiteTy, light);
         // Tall modular medical patient box
         float boxTop = firstPersonRider ? 1.08F : 2.28F;
@@ -471,13 +471,13 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         }
     }
 
-    /** 2-layer rotating & front-steering wheel: outer rubber tread + slightly proud 5-spoke silver alloy rim! */
+    /** 8-sided convex octagonal rotating & front-steering wheel + proud 5-spoke silver alloy rim (zero square-corner fender clip!). */
     private static void drawSculptedWheel(PoseStack stack, VertexConsumer vc,
                                           float cx, float cy, float cz, float radius, float width,
                                           float spinDeg, float steerDeg, boolean leftSide, boolean wrecked, int light) {
         stack.pushPose();
         try {
-            stack.translate(cx, cy + 0.02F, cz);
+            stack.translate(cx, cy + 0.01F, cz);
             if (Math.abs(steerDeg) > 0.2F) {
                 stack.mulPose(Axis.YP.rotationDegrees(steerDeg));
             }
@@ -485,13 +485,27 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                 stack.mulPose(Axis.XP.rotationDegrees(spinDeg));
             }
             float hw = width * 0.5F;
-            // Outer rubber tire box
-            drawBox(stack, vc, -hw, -radius, -radius, hw, radius, radius,
-                    wrecked ? T_CHARRED_X : T_TIRE_X, wrecked ? T_CHARRED_Y : T_TIRE_Y, light);
-            // Proud 5-spoke alloy rim disk on exterior wheel face
-            float rimR = radius * 0.72F;
-            float rx0 = leftSide ? -hw - 0.025F : hw - 0.02F;
-            float rx1 = leftSide ? -hw + 0.02F : hw + 0.025F;
+            int tireTx = wrecked ? T_CHARRED_X : T_TIRE_X;
+            int tireTy = wrecked ? T_CHARRED_Y : T_TIRE_Y;
+            // Exact convex regular octagon (4 strips at 0/45/90/135 deg): max vertex radius == 1.000 * radius at all spin angles!
+            float octH = radius * 0.9239F;
+            float octW = radius * 0.3827F;
+            for (int k = 0; k < 4; k++) {
+                float khw = hw - k * 0.0018F;
+                stack.pushPose();
+                try {
+                    if (k > 0) {
+                        stack.mulPose(Axis.XP.rotationDegrees(k * 45.0F));
+                    }
+                    drawBox(stack, vc, -khw, -octH, -octW, khw, octH, octW, tireTx, tireTy, light);
+                } finally {
+                    stack.popPose();
+                }
+            }
+            // Proud 5-spoke alloy rim disk on exterior wheel face (diagonal 0.58*sqrt(2)=0.82R < 0.924R, strictly inside octagonal tire!)
+            float rimR = radius * 0.58F;
+            float rx0 = leftSide ? -hw - 0.024F : hw - 0.018F;
+            float rx1 = leftSide ? -hw + 0.018F : hw + 0.024F;
             drawBox(stack, vc, rx0, -rimR, -rimR, rx1, rimR, rimR,
                     wrecked ? T_CHARRED_X : T_RIM_X, wrecked ? T_CHARRED_Y : T_RIM_Y, light);
         } finally {

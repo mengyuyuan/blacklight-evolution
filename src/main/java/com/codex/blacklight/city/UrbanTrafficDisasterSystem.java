@@ -1146,11 +1146,11 @@ public final class UrbanTrafficDisasterSystem {
         int room = Math.max(0, MAX_CARS_PER_DIM - existing);
         if (room <= 0) return 0;
 
-        Variant[] lineup = {
-                Variant.POLICE, Variant.SEDAN, Variant.TAXI,
-                Variant.AMBULANCE, Variant.EVAC_BUS, Variant.FIRE_TRUCK, Variant.SEDAN
+        Variant[] prioritized = {
+                Variant.EVAC_BUS, Variant.FIRE_TRUCK, Variant.AMBULANCE,
+                Variant.POLICE, Variant.TAXI, Variant.SEDAN, Variant.SEDAN
         };
-        int want = Math.min(lineup.length, room);
+        int want = Math.min(prioritized.length, room);
         List<BlockPos> roadSlots = walkRoadChain(level, roadAnchor, want, 7.2);
         if (roadSlots.size() < want) {
             List<BlockPos> tighter = walkRoadChain(level, roadAnchor, want, 5.6);
@@ -1180,12 +1180,23 @@ public final class UrbanTrafficDisasterSystem {
             }
         }
         List<CivilianVehicle> spawnedCars = new ArrayList<>();
-        for (int i = 0; i < roadSlots.size() && i < lineup.length; i++) {
-            BlockPos spawnPos = roadSlots.get(i);
+        // Prefer open-sky road slots for tall municipal vehicles (Evac Bus / Fire Truck / Ambulance)
+        // so they never clip underneath low stone-brick overpasses!
+        List<BlockPos> orderedSlots = new ArrayList<>(roadSlots);
+        orderedSlots.sort((a, b) -> Boolean.compare(level.canSeeSky(b.above(2)), level.canSeeSky(a.above(2))));
+        for (int i = 0; i < orderedSlots.size() && i < prioritized.length; i++) {
+            BlockPos spawnPos = orderedSlots.get(i);
+            Variant chosen = prioritized[i];
+            if (!CivilianVehicle.canSpawnAt(level, spawnPos, chosen)) {
+                chosen = (i % 2 == 0) ? Variant.SEDAN : Variant.TAXI;
+                if (!CivilianVehicle.canSpawnAt(level, spawnPos, chosen)) {
+                    continue;
+                }
+            }
             float baseYaw = defaultRoadYaw(spawnPos, false);
             float jitterYaw = baseYaw + ((i == 1 || i == 6) ? 22.0F : (i == 2 ? -18.0F : 0.0F));
-            boolean wreck = (i == 6);
-            var car = spawnVehicleWithCrew(level, spawnPos, lineup[i], jitterYaw, 5, wreck, true);
+            boolean wreck = (i == orderedSlots.size() - 1 || i == 6);
+            var car = spawnVehicleWithCrew(level, spawnPos, chosen, jitterYaw, 5, wreck, true);
             if (car != null) {
                 if (!wreck) car.setHazardState(CivilianVehicle.HAZARD_JAMMED);
                 spawnedCars.add(car);

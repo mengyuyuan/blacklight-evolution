@@ -845,19 +845,19 @@ public final class CivilianVehicle extends Entity {
         switch (v) {
             case AMBULANCE -> {
                 fwd = (idx < 2 ? 1.15 : -0.85) * ds;
-                seatY = 0.42;
+                seatY = 0.56;
             }
             case FIRE_TRUCK -> {
                 fwd = (idx < 2 ? 1.95 : 1.18) * ds;
-                seatY = 0.95;
+                seatY = 1.12;
             }
             case EVAC_BUS -> {
                 fwd = (1.85 - (idx / 2) * 1.35) * ds;
-                seatY = 0.85;
+                seatY = 1.05;
             }
             default -> {
                 fwd = (idx < 2 ? 0.12 : -0.68) * ds;
-                seatY = passenger instanceof CityResident ? -0.18 : -0.02;
+                seatY = passenger instanceof CityResident ? 0.34 : 0.24;
             }
         }
         double rad = Math.toRadians(getYRot());
@@ -942,7 +942,7 @@ public final class CivilianVehicle extends Entity {
         if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()) return false;
         double half = 1.22;
         double h = variant != null
-                ? Math.min(3.15, variant.bodyHeight * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant))
+                ? variant.bodyHeight * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) + 0.25
                 : 2.55;
         AABB box = new AABB(pos.getX() + 0.5 - half, pos.getY() + 0.08, pos.getZ() + 0.5 - half,
                 pos.getX() + 0.5 + half, pos.getY() + h, pos.getZ() + 0.5 + half);
