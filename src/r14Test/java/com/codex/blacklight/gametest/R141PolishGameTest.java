@@ -202,8 +202,11 @@ public final class R141PolishGameTest {
 
         UrbanOutbreakDeepeningSystem sys = UrbanOutbreakDeepeningSystem.get(level);
         BlockPos colonyOrigin = new BlockPos(at.getX(), y2, at.getZ());
-        // Run on a fresh tick past any 10-tick chunk-load BattlefieldBudget cooldown from prior batches
-        h.runAfterDelay(15, () -> {
+        // Wait deterministically until BattlefieldBudget settles post-startup (matches r14_c_4)
+        h.succeedWhen(() -> {
+            if (com.codex.blacklight.city.BattlefieldBudget.remaining(level.getServer()) < 2) {
+                h.fail("Waiting for BattlefieldBudget to settle post-startup");
+            }
             MilitarySoldier breacher = ModEntities.MILITARY_SOLDIER.get().create(level);
             try {
                 h.assertTrue(breacher != null, "Breacher soldier instantiated");
@@ -231,7 +234,6 @@ public final class R141PolishGameTest {
                     s.discard();
                 }
             }
-            h.succeed();
         });
     }
 
