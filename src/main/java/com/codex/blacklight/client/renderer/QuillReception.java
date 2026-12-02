@@ -60,7 +60,7 @@ public final class QuillReception {
     }
     public static void captureBack(AbstractClientPlayer p,com.mojang.blaze3d.vertex.PoseStack stack,Matrix4f[] bones){
         var e=PLAYERS.get(p);
-        if(e==null || e.trackUntil<p.tickCount || StandalonePlayerRendering.nativeHandPass())return;
+        if(e==null || e.trackUntil<p.tickCount || StandalonePlayerRendering.nativeHandPass() || com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var eye=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         e.chestWorld=new Matrix4f().translation((float)eye.x,(float)eye.y,(float)eye.z)
                 .mul(stack.last().pose()).mul(com.codex.blacklight.animation.ScapulaMount.chest(bones));

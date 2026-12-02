@@ -213,6 +213,11 @@ public final class ModAttachments {
                 .orElseThrow(() -> new IllegalStateException("Missing Blacklight entity capability"));
     }
 
+    private static java.util.Optional<BlacklightAttachments> resolveStorage(Entity entity) {
+        if (entity == null || entity.isRemoved()) return java.util.Optional.empty();
+        return entity.getCapability(BlacklightAttachments.CAPABILITY).resolve();
+    }
+
     /** Passive hooks must not create/sync state or revive missing/invalid capabilities. */
     public static <T> T peekData(Entity entity, Supplier<AttachmentType<T>> key) {
         AttachmentType<T> type = key.get();
@@ -235,11 +240,12 @@ public final class ModAttachments {
 
     public static <T> T getData(Entity entity, Supplier<AttachmentType<T>> key) {
         AttachmentType<T> type = key.get();
-        // Minecraft retains its removed LocalPlayer/camera until respawn or disconnect.
-        // Read-only presentation during that interval sees an empty snapshot, never a
-        // resurrected capability. Live client prediction and all server access stay strict.
-        if (entity.level().isClientSide && entity.isRemoved()) return type.createDefault();
-        BlacklightAttachments storage = storage(entity);
+        // Forge invalidates capabilities immediately on Entity#remove, and third-party entities
+        // may omit or override getCapability without exposing Blacklight's capability.
+        // Return a transient default instead of crashing the server tick thread.
+        var resolved = resolveStorage(entity);
+        if (resolved.isEmpty()) return type.createDefault();
+        BlacklightAttachments storage = resolved.get();
         boolean created = !storage.has(type);
         T value = storage.get(type);
         // NeoForge also synchronizes a sync-enabled attachment when its default is first created.
@@ -249,7 +255,9 @@ public final class ModAttachments {
 
     public static <T> T setData(Entity entity, Supplier<AttachmentType<T>> key, T value) {
         AttachmentType<T> type = key.get();
-        T previous = storage(entity).set(type, value);
+        var resolved = resolveStorage(entity);
+        if (resolved.isEmpty()) return type.createDefault();
+        T previous = resolved.get().set(type, value);
         // Preserve AttachmentHolder#setData: callers replacing a value need no explicit syncData call.
         if (!entity.level().isClientSide && !entity.isRemoved()
                 && (type != BIOMASS_FORM.get() || com.codex.blacklight.power.BiomassSync.shouldSync(entity))) publish(entity, type);
@@ -257,23 +265,25 @@ public final class ModAttachments {
     }
 
     public static boolean hasData(Entity entity, Supplier<? extends AttachmentType<?>> key) {
-        return storage(entity).has(key.get());
+        return resolveStorage(entity).map(storage -> storage.has(key.get())).orElse(false);
     }
 
     public static void removeData(Entity entity, Supplier<? extends AttachmentType<?>> key) {
         AttachmentType<?> type = key.get();
-        storage(entity).remove(type);
+        var resolved = resolveStorage(entity);
+        if (resolved.isEmpty()) return;
+        resolved.get().remove(type);
         // Observers must clear an old replicated value even though no default is stored on the server.
         if (!entity.level().isClientSide && type.syncCodec() != null && !entity.isRemoved())
             publish(entity, type);
     }
 
     public static void syncData(Entity entity, Supplier<? extends AttachmentType<?>> key) {
-        if (!entity.level().isClientSide && !entity.isRemoved()) publish(entity, key.get());
+        if (available(entity) && !entity.level().isClientSide) publish(entity, key.get());
     }
 
     private static void publish(Entity entity, AttachmentType<?> type) {
-        if (type.syncCodec() == null) return;
+        if (type.syncCodec() == null || !available(entity)) return;
         if (type == BIOMASS_FORM.get() && !com.codex.blacklight.power.BiomassSync.shouldSync(entity)) return;
         String name = ATTACHMENTS.types.entrySet().stream().filter(field -> field.getValue() == type)
                 .map(Map.Entry::getKey).findFirst().orElseThrow();
@@ -360,7 +370,10 @@ public final class ModAttachments {
     public static void clone(PlayerEvent.Clone event) {
         event.getOriginal().reviveCaps();
         try {
-            storage(event.getEntity()).copyPersistentFrom(storage(event.getOriginal()), event.isWasDeath());
+            var source = event.getOriginal().getCapability(BlacklightAttachments.CAPABILITY).resolve();
+            var target = event.getEntity().getCapability(BlacklightAttachments.CAPABILITY).resolve();
+            if (source.isPresent() && target.isPresent())
+                target.get().copyPersistentFrom(source.get(), event.isWasDeath());
         } finally {
             event.getOriginal().invalidateCaps();
         }

@@ -74,6 +74,7 @@ public final class ConsumeTrauma {
         return grip==null || owner.tickCount-grip.tick>1?Vec3.ZERO:grip.velocity[side];
     }
     public static void sampleActor(LivingEntity actor,PoseStack stack,Matrix4f[] bones,Matrix4f[] skin,float partial){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         ChestConsumeTendrils.captureActor(actor,stack,bones,partial);
         if(actor==null || !ConsumeVisual.consumeStage(ModAttachments.getData(actor, ModAttachments.GRAB_STAGE)))return;
         MountedBodyFit.capture(actor,stack);

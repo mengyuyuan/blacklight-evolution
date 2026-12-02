@@ -228,7 +228,7 @@ public final class HeavyBlow {
     /** Prototype's dismember: a heavy killing blow that does not burst the body tears off the struck limb.
      * Purely visual: the client hides the part on the corpse and throws it along the blow. */
     private static void dismember(ServerPlayer p,LivingEntity v,WeaponMove move,Vec3 direction){
-        if(!(v.level() instanceof ServerLevel level)||v instanceof Player||CombatTargeting.anchoredBody(v))return;
+        if(!(v.level() instanceof ServerLevel level)||v.isRemoved()||!com.codex.blacklight.registry.ModAttachments.available(v)||v instanceof Player||CombatTargeting.anchoredBody(v))return;
         if(v.getBbHeight()<1.3F||v.getBbHeight()>2.7F||v.getBbWidth()>1.1F)return; // humanoid-sized rigs only
         var flat=new Vec3(direction.x,0,direction.z);if(flat.lengthSqr()<1e-4)flat=Vec3.directionFromRotation(0,p.getYRot());flat=flat.normalize();
         // Full charge and finishers burst the body before this point, so this is a heavy blow

@@ -825,7 +825,7 @@
   "death.attack.blacklight.quill_volley": "%1$s was struck by a quill swarm",
   "death.attack.blacklight.quill_volley.item": "%1$s was struck by %2$s’s quill swarm using %3$s",
   "upgrade.blacklight.infinite_biomass_consumption": "Biomass Assimilation",
-  "upgrade.blacklight.infinite_biomass_consumption.desc": "Liquid biomass can consume prey with up to 20 health remaining. Each rank adds 2 health. Bosses must also be weakened.",
+  "upgrade.blacklight.infinite_biomass_consumption.desc": "Liquid biomass and upgraded human grabs can directly consume non-boss targets with up to 20 health remaining. Each rank adds 2 health. Bosses and evolved hosts must still be weakened.",
   "upgrade.blacklight.infinite_biomass_consumption.value": "+%s consumable health",
   "upgrade.blacklight.infinite_mobility": "Mobility",
   "upgrade.blacklight.infinite_mobility.desc": "Walking and ground sprint use the configured logarithmic coefficient. Animation and wing-beat speed are unchanged.",

@@ -10,7 +10,7 @@ public final class WeaponDismemberment {
     public static final int MESH_CUT=64;
     private WeaponDismemberment() {}
     public static void weapon(LivingEntity victim,WeaponCutContact.Report contact){
-        if(victim.level().isClientSide||!victim.isDeadOrDying()||victim.isInvisible()||!RagdollImpact.supportedBody(victim))return;
+        if(victim.level().isClientSide||victim.isRemoved()||!ModAttachments.available(victim)||!victim.isDeadOrDying()||victim.isInvisible()||!RagdollImpact.supportedBody(victim))return;
         int mask=contact.severMask();
         if(mask==0)return;
         com.codex.blacklight.registry.ModAttachments.setData(victim, ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(victim, ModAttachments.DISMEMBER)|mask|MESH_CUT);
