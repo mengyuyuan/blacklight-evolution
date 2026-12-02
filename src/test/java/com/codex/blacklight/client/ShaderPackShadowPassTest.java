@@ -96,7 +96,10 @@ class ShaderPackShadowPassTest {
                 "src/main/java/com/codex/blacklight/client/renderer/SupremeHunterRenderer.java",
                 "src/main/java/com/codex/blacklight/client/renderer/BlacklightCreatureRenderer.java",
                 "src/main/java/com/codex/blacklight/client/renderer/AnatomicalGeoRenderer.java",
-                "src/main/java/com/codex/blacklight/client/renderer/BlacklightHydraRenderer.java"
+                "src/main/java/com/codex/blacklight/client/renderer/BlacklightHydraRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/GreeneTendrilPodRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/GoddessEmplacementRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/NativeInfectionVisuals.java"
         );
         for (String rel : files) {
             String src = Files.readString(Path.of(rel));
@@ -124,5 +127,20 @@ class ShaderPackShadowPassTest {
         float sliver = 3.36F * 0.02F;
         assertTrue(com.codex.blacklight.client.renderer.SpiderBoneMesh.keepThinPlateQuad(broad * broad, broad * broad));
         assertFalse(com.codex.blacklight.client.renderer.SpiderBoneMesh.keepThinPlateQuad(sliver * sliver, broad * broad));
+
+        int totalFaces = 120;
+        float[] dense = new float[totalFaces * 24];
+        for (int f = 0; f < totalFaces; f++) {
+            int i = f * 24;
+            float offset = (f % 3) * 0.01F;
+            dense[i] = 0F; dense[i + 1] = 1F; dense[i + 2] = 0F; dense[i + 3] = 0F;
+            dense[i + 4] = offset; dense[i + 5] = 0F; dense[i + 6] = offset; dense[i + 7] = 0.1F; dense[i + 8] = 0.2F;
+            dense[i + 9] = offset + 0.04F; dense[i + 10] = 0F; dense[i + 11] = offset; dense[i + 12] = 0.2F; dense[i + 13] = 0.2F;
+            dense[i + 14] = offset + 0.04F; dense[i + 15] = 0F; dense[i + 16] = offset + 0.04F; dense[i + 17] = 0.2F; dense[i + 18] = 0.3F;
+            dense[i + 19] = offset; dense[i + 20] = 0F; dense[i + 21] = offset + 0.04F; dense[i + 22] = 0.1F; dense[i + 23] = 0.3F;
+        }
+        float[] lod = com.codex.blacklight.client.renderer.SpiderBoneMesh.buildShaderLod(dense);
+        assertTrue(lod != null && lod.length > 0 && lod.length < dense.length,
+                "Expected shader LOD to decimate overlapping dense micro-quads");
     }
 }
