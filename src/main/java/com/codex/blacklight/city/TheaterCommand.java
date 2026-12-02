@@ -168,7 +168,7 @@ public final class TheaterCommand {
             if(!army.covers(grade,f.leaf,f.leaf))continue;
             if(grade.ordinal()<2||army.officers.containsKey(army.appointment(f.leaf,grade)))continue;
             if(army.reserve[f.leaf/64]==0||BattlefieldBudget.remaining(l.getServer())==0)return;
-            int soldiers=0;for(var entity:l.getAllEntities())if(entity instanceof MilitarySoldier s&&s.isAlive())soldiers++;
+            int soldiers=0;for(var entity:l.getAllEntities())if(entity instanceof MilitarySoldier s&&s.isAlive()&&!s.isTrafficCrew())soldiers++;
             if(soldiers>=CityConfig.MILITARY_GARRISON_LIMIT.get())return;
             var s=(p.watch?ModEntities.BLACKWATCH_COMMANDER:ModEntities.MILITARY_COMMANDER).get().create(l);
             if(s==null)return;

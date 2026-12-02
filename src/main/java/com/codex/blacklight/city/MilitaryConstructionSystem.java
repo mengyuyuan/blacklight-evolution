@@ -540,7 +540,7 @@ public final class MilitaryConstructionSystem extends SavedData {
         }
         int maxLocal = Math.min(32, CityConfig.MILITARY_GARRISON_LIMIT.get());
         int nearbySoldiers = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(site.center()).inflate(96.0),
-                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+                s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)).size();
         if (nearbySoldiers >= maxLocal) {
             site.garrisonSpawned = true;
             setDirty();
@@ -946,7 +946,7 @@ public final class MilitaryConstructionSystem extends SavedData {
         int maxLocal = Math.min(32, CityConfig.MILITARY_GARRISON_LIMIT.get());
         BlockPos bCenter = barracks.center();
         int nearbyFriendly = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(bCenter).inflate(96.0),
-                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+                s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)).size();
 
         var campaign = MilitaryCampaignData.get(level);
         // Scan nearby operational bases for missing garrison slots first (tight 12m radius + faction match + skip depleted branch!)
@@ -963,7 +963,7 @@ public final class MilitaryConstructionSystem extends SavedData {
             MilitaryFaction siteFaction = siteWatch ? MilitaryFaction.BLACKWATCH : MilitaryFaction.MILITARY;
             int expected = guardSpawnOffsets(other.kind).size();
             int present = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(other.center()).inflate(12.0),
-                    s -> s.isAlive() && s.faction() == siteFaction && !BlacklightInfectionSystem.isInfected(s)).size();
+                    s -> s.isAlive() && !s.isTrafficCrew() && s.faction() == siteFaction && !BlacklightInfectionSystem.isInfected(s)).size();
             if (present < expected) {
                 depletedSite = other;
                 missingSlots = expected - present;
@@ -1255,6 +1255,7 @@ public final class MilitaryConstructionSystem extends SavedData {
         if (active.size() < ENGINEERS_PER_SITE && site.engineers.size() < ENGINEERS_PER_SITE) {
             var nearby = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(center).inflate(36.0),
                     s -> s.isAlive()
+                            && !s.isTrafficCrew()
                             && s.tacticsAvailable()
                             && s.faction() == wantedFaction
                             && !BlacklightInfectionSystem.isInfected(s)
@@ -1279,7 +1280,7 @@ public final class MilitaryConstructionSystem extends SavedData {
         int maxLocalGarrison = Math.min(32, CityConfig.MILITARY_GARRISON_LIMIT.get());
         int nearbyFriendly = active.size() < ENGINEERS_PER_SITE && site.engineers.size() < ENGINEERS_PER_SITE
                 ? level.getEntitiesOfClass(MilitarySoldier.class, new AABB(center).inflate(64.0),
-                        s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size()
+                        s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)).size()
                 : maxLocalGarrison;
         int attempts = 0;
         boolean spawnedAny = false;

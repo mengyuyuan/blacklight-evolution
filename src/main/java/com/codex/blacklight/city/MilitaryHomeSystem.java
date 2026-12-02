@@ -35,6 +35,7 @@ public final class MilitaryHomeSystem {
     private MilitaryHomeSystem(){}
     static void joined(MilitarySoldier soldier){
         if(!(soldier.level() instanceof ServerLevel level))return;
+        if(UrbanTrafficDisasterSystem.isTrafficSoldier(soldier))return;
         if(!MilitaryCampaignSystem.ambient(soldier))soldier.setPersistenceRequired(); // Existing garrisons retain their persistent identity.
         state(level).entries.putIfAbsent(soldier.getUUID(),new Entry(level.getGameTime(),soldier.blockPosition()));
         if(GOALS.put(soldier,Boolean.TRUE)==null)soldier.goalSelector.addGoal(5,new HomePatrolGoal(soldier));
@@ -46,7 +47,7 @@ public final class MilitaryHomeSystem {
     static void tick(ServerLevel level){
         var state=state(level);long now=level.getGameTime();
         var soldiers=new ArrayList<MilitarySoldier>();
-        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()&&!soldier.isRemoved()){
+        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()&&!soldier.isRemoved()&&!UrbanTrafficDisasterSystem.isTrafficSoldier(soldier)){
             state.entries.computeIfAbsent(soldier.getUUID(),ignored->new Entry(now,soldier.blockPosition()));soldiers.add(soldier);
         }
         // Oldest unserved deadline first. Budget rejection never advances that deadline.

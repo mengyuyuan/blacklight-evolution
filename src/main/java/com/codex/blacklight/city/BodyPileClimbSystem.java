@@ -557,8 +557,12 @@ public final class BodyPileClimbSystem {
             if (clusterSize < MIN_CLUSTER_SIZE) continue;
             int fullWallHeight = stat.fullWallHeight();
             double heightAboveBase = mob.getY() - stat.minBaseY();
+            boolean atTopLip = level.getBlockState(aheadPos).getCollisionShape(level, aheadPos).isEmpty()
+                    && !level.getBlockState(aheadPos.below()).getCollisionShape(level, aheadPos.below()).isEmpty()
+                    && heightAboveBase >= Math.max(0.8, fullWallHeight - 0.5);
             boolean blocked = fullWallHeight >= MIN_WALL_HEIGHT
-                    && (mob.horizontalCollision || !level.getBlockState(aheadPos).getCollisionShape(level, aheadPos).isEmpty());
+                    && (mob.horizontalCollision || atTopLip
+                    || !level.getBlockState(aheadPos).getCollisionShape(level, aheadPos).isEmpty());
             double boost = computeClimbBoost(clusterSize, blocked, fullWallHeight, heightAboveBase);
             if (boost > 0.0) {
                 boolean atCrest = heightAboveBase >= Math.max(0.8, fullWallHeight - 1.15);
@@ -745,10 +749,10 @@ public final class BodyPileClimbSystem {
                         && (mob.onGround() || mob.getPersistentData().getLong(TAG_CLIMBING_UNTIL) >= now)) {
                     Vec3 aim = bellyTarget.subtract(mob.position());
                     double hLen = Math.max(0.5, Math.hypot(aim.x, aim.z));
-                    double leapY = Mth.clamp(0.54 + Math.max(0.0, aim.y) * 0.055, 0.54, 0.98);
+                    double leapY = Mth.clamp(0.50 + Math.max(0.0, aim.y) * 0.048, 0.50, 0.84);
                     mob.setDeltaMovement((aim.x / hLen) * 0.44, leapY, (aim.z / hLen) * 0.44);
                     mob.hurtMarked = true;
-                    mob.fallDistance = 0.0F;
+                    mob.fallDistance = -3.0F; // Cushion missed helicopter leaps against instant suicide fall damage
                     level.sendParticles(CRIMSON_BIOMASS, mob.getX(), mob.getY() + 0.5, mob.getZ(), 4, 0.3, 0.2, 0.3, 0.04);
                     leaps++;
                 }
@@ -771,7 +775,9 @@ public final class BodyPileClimbSystem {
             if (list == null) continue;
             Entity rawHeli = level.getEntity(heliId);
             if (!(rawHeli instanceof BlackwatchHelicopter heli) || heli.isRemoved() || heli.health() <= 0
-                    || heli.phase() == BlackwatchHelicopter.Phase.CRASH || heli.phase() == BlackwatchHelicopter.Phase.HIJACK) {
+                    || heli.phase() == BlackwatchHelicopter.Phase.CRASH
+                    || heli.phase() == BlackwatchHelicopter.Phase.HIJACK
+                    || heli.phase() == BlackwatchHelicopter.Phase.RETURN) {
                 for (var slot : list) {
                     rev.remove(slot.mobId);
                     restoreClingerGravity(level.getEntity(slot.mobId));
@@ -913,8 +919,14 @@ public final class BodyPileClimbSystem {
     }
 
     private static int measureWallHeight(ServerLevel level, BlockPos base) {
+        int startOffset = 0;
+        if (level.getBlockState(base).getCollisionShape(level, base).isEmpty()
+                && !level.getBlockState(base.above()).getCollisionShape(level, base.above()).isEmpty()) {
+            // Tolerate a 1-block recessed curb/gutter overhang at ground level
+            startOffset = 1;
+        }
         int h = 0;
-        for (int dy = 0; dy <= WWZ_MAX_WALL_HEIGHT + 1; dy++) {
+        for (int dy = startOffset; dy <= WWZ_MAX_WALL_HEIGHT + 1; dy++) {
             BlockPos p = base.above(dy);
             if (level.isOutsideBuildHeight(p)) break;
             if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()) {
@@ -923,6 +935,6 @@ public final class BodyPileClimbSystem {
                 break;
             }
         }
-        return h;
+        return h > 0 ? startOffset + h : 0;
     }
 }

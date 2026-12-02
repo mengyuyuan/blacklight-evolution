@@ -76,13 +76,29 @@ public final class WardSimLedger extends SavedData {
 
     public WardState stateOf(BlockPos pos, long now) {
         long key = CrisisDistrict.sector(pos);
-        return sectors.computeIfAbsent(key, k -> {
-            if (sectors.size() >= MAX_SECTORS) {
-                return WardState.calmDefault(now);
-            }
-            setDirty();
-            return WardState.calmDefault(now);
-        });
+        WardState existing = sectors.get(key);
+        if (existing != null) return existing;
+        WardState fresh = WardState.calmDefault(now);
+        if (sectors.size() >= MAX_SECTORS) {
+            return fresh;
+        }
+        sectors.put(key, fresh);
+        setDirty();
+        return fresh;
+    }
+
+    public void recordShelteredArrival(BlockPos pos, int count, long now) {
+        if (pos == null || count <= 0) return;
+        long key = CrisisDistrict.sector(pos);
+        WardState cur = stateOf(pos, now);
+        int nextCiv = Math.max(cur.civilians(), cur.sheltered() + count);
+        int nextSheltered = Math.min(nextCiv, cur.sheltered() + count);
+        updateSector(key, new WardState(
+                cur.infection(), cur.hiveLevel(), cur.biomass(), nextCiv, nextSheltered,
+                cur.garrison(), cur.ammo(), cur.food(),
+                Math.min(100, cur.morale() + count * 2),
+                Math.min(100, cur.order() + count * 3),
+                cur.heat(), cur.power(), cur.lastSimTick()));
     }
 
     public WardState peek(long sectorKey) {
@@ -159,6 +175,9 @@ public final class WardSimLedger extends SavedData {
         if (!UrbanTrafficDisasterSystem.supportsTraffic(level)) return;
         var victim = event.getEntity();
         if (!FutianMap.inside(victim.getBlockX(), victim.getBlockZ())) return;
+        if (UrbanTrafficDisasterSystem.isTrafficSoldier(victim)) return;
+        if (victim instanceof CityResident r && r.isTrafficCrew()
+                && !r.getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED)) return;
         var attacker = event.getSource().getEntity();
         boolean victimHuman = (victim instanceof CityResident || victim instanceof MilitarySoldier)
                 && !BlacklightInfectionSystem.isInfected(victim);
@@ -175,11 +194,16 @@ public final class WardSimLedger extends SavedData {
             int nextInf = Math.min(1000, cur.infection() + 18);
             int nextMorale = victim instanceof MilitarySoldier ? Math.max(0, cur.morale() - 8) : cur.morale();
             int nextOrder = victim instanceof CityResident ? Math.max(0, cur.order() - 6) : cur.order();
-            int nextHive = Math.max(cur.hiveLevel(), WardSimRules.hiveLevelForBiomass(nextBio));
+            int nextCiv = victim instanceof CityResident ? Math.max(0, cur.civilians() - 1) : cur.civilians();
+            boolean wasSheltered = victim instanceof CityResident r
+                    && (r.sheltering() || r.getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED));
+            int nextSheltered = Math.min(nextCiv, wasSheltered ? Math.max(0, cur.sheltered() - 1) : cur.sheltered());
+            // Do NOT mint phantom hiveLevel >= 1 from street kills alone — only real colonies/hives elevate hiveLevel!
+            int nextHive = cur.hiveLevel() > 0 ? Math.max(cur.hiveLevel(), WardSimRules.hiveLevelForBiomass(nextBio)) : 0;
             ledger.updateSector(key, new WardState(
                     nextInf, nextHive, nextBio,
-                    victim instanceof CityResident ? Math.max(0, cur.civilians() - 1) : cur.civilians(),
-                    cur.sheltered(),
+                    nextCiv,
+                    nextSheltered,
                     victim instanceof MilitarySoldier ? Math.max(0, cur.garrison() - 1) : cur.garrison(),
                     cur.ammo(), cur.food(), nextMorale, nextOrder,
                     Math.min(100, cur.heat() + 6), cur.power(), cur.lastSimTick()));
@@ -197,14 +221,25 @@ public final class WardSimLedger extends SavedData {
         boolean night = WardSimRules.nightSpawnMultiplier(level.getDayTime()) > 1.0F;
         boolean raining = level.isRaining();
 
-        // 1. Reconcile loaded player sectors (deduplicated per sectorKey so multiple players never multiply deltas)
+        // 1. Reconcile ALL entity-ticking loaded sectors around players (3x3 neighborhood, deduplicated per sectorKey)
         Set<Long> reconciledSectors = new HashSet<>();
         for (ServerPlayer player : level.players()) {
             if (!player.isAlive() || player.isSpectator()) continue;
             BlockPos pPos = player.blockPosition();
             if (!FutianMap.inside(pPos.getX(), pPos.getZ())) continue;
-            if (reconciledSectors.add(CrisisDistrict.sector(pPos))) {
-                ledger.reconcileLoadedSector(level, pPos, now, night);
+            long baseKey = CrisisDistrict.sector(pPos);
+            int bsx = ChunkPos.getX(baseKey);
+            int bsz = ChunkPos.getZ(baseKey);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    long nbKey = ChunkPos.asLong(bsx + dx, bsz + dz);
+                    BlockPos nbCenter = sectorCenter(nbKey);
+                    if (!FutianMap.inside(nbCenter.getX(), nbCenter.getZ())) continue;
+                    if (!level.isPositionEntityTicking(nbCenter)) continue;
+                    if (reconciledSectors.add(nbKey)) {
+                        ledger.reconcileLoadedSector(level, nbCenter, now, night);
+                    }
+                }
             }
         }
 
@@ -243,24 +278,36 @@ public final class WardSimLedger extends SavedData {
         BlockPos center = sectorCenter(key);
         WardState cur = stateOf(nearPos, now);
 
-        AABB box = new AABB(center).inflate(68.0, 40.0, 68.0);
+        // Cover ground streets up to Futian skyscraper rooftops (Y = 56..244)
+        AABB box = new AABB(
+                center.getX() - 68.0, 56.0, center.getZ() - 68.0,
+                center.getX() + 68.0, 244.0, center.getZ() + 68.0);
         int infectedCount = 0;
+        int liveHives = 0;
         int civCount = 0;
         int shelteredCount = 0;
         int soldierCount = 0;
         for (Mob m : level.getEntitiesOfClass(Mob.class, box, Mob::isAlive)) {
-            if (m instanceof BlacklightCommonInfected || m instanceof BlacklightHunter || BlacklightInfectionSystem.isInfected(m)) {
+            if (m instanceof com.codex.blacklight.entity.BlacklightHive) {
+                liveHives++;
                 infectedCount++;
-            } else if (m instanceof CityResident r && !r.isTrafficCrew()) {
-                civCount++;
-                if (r.sheltering()) shelteredCount++;
-            } else if (m instanceof MilitarySoldier) {
+            } else if (m instanceof BlacklightCommonInfected || m instanceof BlacklightHunter || BlacklightInfectionSystem.isInfected(m)) {
+                infectedCount++;
+            } else if (m instanceof CityResident r) {
+                if (!r.isTrafficCrew()) {
+                    civCount++;
+                    if (r.sheltering()) shelteredCount++;
+                } else if (r.getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED)) {
+                    civCount++;
+                    shelteredCount++;
+                }
+            } else if (m instanceof MilitarySoldier && !UrbanTrafficDisasterSystem.isTrafficSoldier(m)) {
                 soldierCount++;
             }
         }
 
-        // Sync BuildingInfectionData active colonies & detect cleared hives without phantom resurrection!
-        int maxColonyStage = 0;
+        // Sync BuildingInfectionData active colonies & live BlacklightHive entities (never invent phantom hives!)
+        int maxColonyStage = liveHives > 0 ? 1 : 0;
         var bData = BuildingInfectionData.get(level);
         for (var col : bData.colonies) {
             if (CrisisDistrict.sector(col.origin) != key) continue;
@@ -273,8 +320,7 @@ public final class WardSimLedger extends SavedData {
             updateSector(key, WardSimRules.onHiveDestroyed(cur, now));
             return;
         }
-        int nextHive = maxColonyStage > 0 ? Math.max(cur.hiveLevel(), maxColonyStage)
-                : (infectedCount > 0 ? cur.hiveLevel() : 0);
+        int nextHive = maxColonyStage > 0 ? Math.max(cur.hiveLevel(), maxColonyStage) : 0;
 
         if (infectedCount > 0 && outbreakStartTick < 0L) {
             outbreakStartTick = now;
@@ -290,9 +336,12 @@ public final class WardSimLedger extends SavedData {
                 ? Math.min(1000, cur.biomass() + (night ? 4 : 2))
                 : Math.max(0, cur.biomass() - 2);
         int nextCiv = Math.max(civCount, cur.civilians() > 0 && civCount == 0 ? cur.civilians() : civCount);
+        int nextSheltered = shelteredCount > 0
+                ? Math.min(nextCiv, Math.max(shelteredCount, cur.sheltered() - 1))
+                : Math.min(nextCiv, Math.max(0, cur.sheltered() - 2));
         int nextGar = Math.max(soldierCount, 0);
         int nextHeat = infectedCount >= 6 ? Math.min(100, cur.heat() + 4) : Math.max(0, cur.heat() - 1);
-        int resolvedHive = (infectedCount > 0 || maxColonyStage > 0)
+        int resolvedHive = maxColonyStage > 0
                 ? Math.max(nextHive, WardSimRules.hiveLevelForBiomass(nextBio))
                 : 0;
 
@@ -301,7 +350,7 @@ public final class WardSimLedger extends SavedData {
                 resolvedHive,
                 nextBio,
                 nextCiv,
-                Math.min(nextCiv, Math.max(shelteredCount, cur.sheltered())),
+                nextSheltered,
                 nextGar,
                 cur.ammo(),
                 cur.food(),
@@ -387,8 +436,11 @@ public final class WardSimLedger extends SavedData {
 
     private static BlockPos findSolidSurface(ServerLevel level, int x, int z, int refY) {
         if (!FutianMap.inside(x, z)) return null;
-        for (int dy : new int[]{0, 1, -1, 2, -2, 3, 4}) {
-            BlockPos p = new BlockPos(x, refY + dy, z);
+        int[] probes = refY > 74
+                ? new int[]{refY, 64, 65, 63, 66, 62, refY + 1, refY - 1}
+                : new int[]{refY, refY + 1, refY - 1, refY + 2, refY - 2, refY + 3, refY + 4, 64, 63};
+        for (int y : probes) {
+            BlockPos p = new BlockPos(x, y, z);
             if (level.isOutsideBuildHeight(p) || !level.getWorldBorder().isWithinBounds(p)
                     || !level.isPositionEntityTicking(p)) {
                 continue;

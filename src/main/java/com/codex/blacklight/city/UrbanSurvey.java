@@ -113,10 +113,10 @@ public final class UrbanSurvey {
             if(!civic&&!unobstructed(level,eye,mob.getBoundingBox().getCenter(),pos))continue;
             sample.counted.add(mob.getUUID());
             if(BlacklightInfectionSystem.isInfected(mob)){if(!civic){sample.infected++;if(mob instanceof BlacklightHive)sample.hives++;}}
-            else if(mob instanceof CityResident r){sample.residents++;sample.activities[r.activity().ordinal()]++;if(r.sheltering())sample.shelters++;if(r.hungry())sample.hungry++;
+            else if(mob instanceof CityResident r){if(r.isTrafficCrew())continue;sample.residents++;sample.activities[r.activity().ordinal()]++;if(r.sheltering())sample.shelters++;if(r.hungry())sample.hungry++;
                 if(r.activity()==CityResident.Activity.DISPLACED)sample.displaced++;}
             else if(mob instanceof Villager)sample.residents++;
-            else if(mob instanceof MilitarySoldier s){sample.soldiers++;if(s.tacticsAvailable())sample.guards++;}
+            else if(mob instanceof MilitarySoldier s){if(s.isTrafficCrew())continue;sample.soldiers++;if(s.tacticsAvailable())sample.guards++;}
         }
     }
     static boolean sees(LivingEntity witness,BlockPos point){

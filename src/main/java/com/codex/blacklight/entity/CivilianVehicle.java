@@ -127,6 +127,8 @@ public final class CivilianVehicle extends Entity {
     private int breachDecayTimer;
     private int wreckAgeTicks;
     private int wreckFireRemaining;
+    private int wreckSalvageHits;
+    private long lastSalvageHitTick = -10L;
     private boolean wreckCommitted;
     private boolean trafficManaged;
     private int lerpSteps;
@@ -176,6 +178,12 @@ public final class CivilianVehicle extends Entity {
         double half = Math.max(v.bodyWidth, v.bodyLength) * ds * 0.60;
         return new AABB(getX() - half, getY() - 0.2, getZ() - half,
                 getX() + half, getY() + v.bodyHeight * ds + 0.6, getZ() + half);
+    }
+
+    @Override
+    public float getPickRadius() {
+        float extra = Math.max(0.0F, (variant().bodyLength * displayScale() - getBbWidth()) * 0.5F);
+        return Math.min(2.2F, extra);
     }
 
     public float displayScale() {
@@ -396,20 +404,21 @@ public final class CivilianVehicle extends Entity {
 
             boolean draggedAny = false;
             for (Entity passenger : List.copyOf(getPassengers())) {
-                if (passenger instanceof CityResident resident && resident.isAlive()) {
-                    resident.stopRiding();
+                if ((passenger instanceof CityResident || UrbanTrafficDisasterSystem.isTrafficSoldier(passenger))
+                        && passenger instanceof LivingEntity aiOccupant && aiOccupant.isAlive()) {
+                    aiOccupant.stopRiding();
                     Vec3 pull = attacker.position().subtract(position()).multiply(1, 0, 1);
                     if (pull.lengthSqr() < 0.01) pull = new Vec3(1, 0, 0);
                     pull = pull.normalize();
                     Vec3 dropPos = findSafeExitPos(sl, pull, 1.85);
-                    resident.setPos(dropPos.x, dropPos.y, dropPos.z);
-                    resident.setDeltaMovement(pull.x * 0.35, 0.18, pull.z * 0.35);
-                    resident.hurtMarked = true;
-                    resident.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 9.0F : 5.0F);
-                    if (resident.isAlive() && sl.random.nextFloat() < 0.65F) {
-                        BlacklightInfectionSystem.infectNaturally(resident, attacker);
+                    aiOccupant.setPos(dropPos.x, dropPos.y, dropPos.z);
+                    aiOccupant.setDeltaMovement(pull.x * 0.35, 0.18, pull.z * 0.35);
+                    aiOccupant.hurtMarked = true;
+                    aiOccupant.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 9.0F : 5.0F);
+                    if (aiOccupant instanceof CityResident && aiOccupant.isAlive() && sl.random.nextFloat() < 0.65F) {
+                        BlacklightInfectionSystem.infectNaturally(aiOccupant, attacker);
                     }
-                    attacker.setTarget(resident);
+                    attacker.setTarget(aiOccupant);
                     draggedAny = true;
                 } else if (passenger instanceof ServerPlayer sp && sp.isAlive() && !sp.isCreative() && !sp.isSpectator()) {
                     sp.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 7.0F : 4.0F);
@@ -586,8 +595,9 @@ public final class CivilianVehicle extends Entity {
             double rad = Math.toRadians(getYRot());
             double fx = -Math.sin(rad), fz = Math.cos(rad);
             double rx = -Math.cos(rad), rz = -Math.sin(rad);
-            double rearDist = -variant().bodyLength * 0.34;
-            double wheelHalf = variant().bodyWidth * 0.42;
+            double ds = displayScale();
+            double rearDist = -variant().bodyLength * ds * 0.34;
+            double wheelHalf = variant().bodyWidth * ds * 0.42;
             if (tickCount % 2 == 0) {
                 for (double side : new double[]{-wheelHalf, wheelHalf}) {
                     double wx = getX() + fx * rearDist + rx * side;
@@ -611,7 +621,8 @@ public final class CivilianVehicle extends Entity {
 
     private void ramEntitiesAhead(ServerLevel sl, float speed) {
         Vec3 bumper = bumperPos(speed < 0.0F);
-        AABB hitBox = new AABB(bumper, bumper).inflate(variant().bodyWidth * 0.62, 1.25, variant().bodyWidth * 0.62);
+        double halfSpan = variant().bodyWidth * displayScale() * 0.62;
+        AABB hitBox = new AABB(position(), bumper).inflate(halfSpan, 1.25, halfSpan);
         boolean heavy = variant() == Variant.FIRE_TRUCK || variant() == Variant.EVAC_BUS || variant() == Variant.AMBULANCE;
         float dmg = UrbanTrafficDisasterSystem.computeRamDamage(speed, heavy);
         if (dmg <= 0.0F) return;
@@ -668,11 +679,35 @@ public final class CivilianVehicle extends Entity {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (level().isClientSide || isRemoved() || isWrecked() || isInvulnerableTo(source)
+        if (level().isClientSide || isRemoved() || isInvulnerableTo(source)
                 || !Float.isFinite(amount) || amount <= 0.0F) {
             return false;
         }
         ServerLevel sl = (ServerLevel) level();
+        // Allow players to salvage/clear wrecked hulls (3 distinct hits with 6-tick i-frame breaks wreck & drops scrap iron)
+        if (isWrecked()) {
+            if (source.getEntity() instanceof ServerPlayer salvager && !salvager.isSpectator()
+                    && sl.mayInteract(salvager, blockPosition())) {
+                long now = sl.getGameTime();
+                if (!salvager.isCreative() && now < lastSalvageHitTick + 6L) {
+                    return false;
+                }
+                lastSalvageHitTick = now;
+                wreckSalvageHits++;
+                markHurt();
+                sl.playSound(null, blockPosition(), SoundEvents.IRON_GOLEM_HURT, SoundSource.NEUTRAL, 0.9F, 0.72F);
+                sl.sendParticles(ParticleTypes.CRIT, getX(), getY() + 0.8, getZ(), 8, 0.7, 0.4, 0.7, 0.12);
+                if (salvager.isCreative() || wreckSalvageHits >= 3) {
+                    if (!salvager.isCreative()) {
+                        spawnAtLocation(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2 + sl.random.nextInt(3)));
+                    }
+                    sl.playSound(null, blockPosition(), SoundEvents.ANVIL_BREAK, SoundSource.NEUTRAL, 0.85F, 0.8F);
+                    discard();
+                }
+                return true;
+            }
+            return false;
+        }
         // Protect Creative-driven vehicle from ambient mob attrition
         if (driver() instanceof Player p && p.isCreative() && source.getEntity() instanceof Mob) {
             return false;
@@ -776,13 +811,34 @@ public final class CivilianVehicle extends Entity {
                 }
             }
         }
-        return new Vec3(getX(), getY() + variant().bodyHeight * displayScale() + 0.1, getZ());
+        // Tunnel-safe roof fallback: verify roof clearance first, otherwise try outer 2.2m ground ring
+        double roofY = getY() + variant().bodyHeight * displayScale() + 0.1;
+        AABB roofProbe = new AABB(getX() - 0.32, roofY, getZ() - 0.32, getX() + 0.32, roofY + 1.82, getZ() + 0.32);
+        if (sl.noCollision(this, roofProbe)) {
+            return new Vec3(getX(), roofY, getZ());
+        }
+        for (Vec3 d : dirs) {
+            if (d.lengthSqr() < 1e-4) continue;
+            Vec3 n = d.normalize();
+            double dist = UrbanDrivingLogic.computeSafeExitDistance(bbW, n.x, n.z) + 2.1;
+            double tx = getX() + n.x * dist;
+            double ty = getY() + 0.12;
+            double tz = getZ() + n.z * dist;
+            BlockPos bp = BlockPos.containing(tx, ty, tz);
+            if (!sl.hasChunkAt(bp) || !sl.getWorldBorder().isWithinBounds(tx, tz)) continue;
+            AABB probe = new AABB(tx - 0.32, ty, tz - 0.32, tx + 0.32, ty + 1.82, tz + 0.32);
+            if (!getBoundingBox().intersects(probe) && sl.noCollision(this, probe)) {
+                return new Vec3(tx, ty, tz);
+            }
+        }
+        return new Vec3(getX(), roofY, getZ());
     }
 
     @Override
     public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
         int idx = getPassengers().indexOf(passenger);
-        double rad = Math.toRadians(getYRot() + (idx % 2 == 0 ? 90.0F : -90.0F));
+        int sideSlot = idx >= 0 ? idx : Math.floorMod(passenger.getId(), 2);
+        double rad = Math.toRadians(getYRot() + (sideSlot % 2 == 0 ? 90.0F : -90.0F));
         Vec3 sideDir = new Vec3(-Math.sin(rad), 0.0, Math.cos(rad));
         double exitDist = UrbanDrivingLogic.computeSafeExitDistance(getBbWidth(), sideDir.x, sideDir.z);
         if (level() instanceof ServerLevel sl) {
@@ -793,23 +849,48 @@ public final class CivilianVehicle extends Entity {
 
     @Override
     public InteractionResult interact(Player player, InteractionHand hand) {
-        if (hand != InteractionHand.MAIN_HAND || isWrecked() || player.isSpectator()
-                || !player.getMainHandItem().isEmpty()) {
+        if (hand != InteractionHand.MAIN_HAND || isWrecked() || player.isSpectator()) {
+            return InteractionResult.PASS;
+        }
+        var held = player.getMainHandItem();
+        if (!held.isEmpty()) {
+            // Field repair with vehicle_repair_parts or iron ingot!
+            var repairParts = com.codex.blacklight.military.vehicle.VehicleRegistry.item("vehicle_repair_parts");
+            boolean isRepairItem = held.is(repairParts) || held.is(net.minecraft.world.item.Items.IRON_INGOT);
+            if (isRepairItem && (health() < maxHealth() || dentMask() != 0)) {
+                if (level().isClientSide) return InteractionResult.SUCCESS;
+                boolean usedRepairParts = held.is(repairParts);
+                if (!player.isCreative()) held.shrink(1);
+                float healAmt = usedRepairParts ? maxHealth() * 0.55F : maxHealth() * 0.25F;
+                entityData.set(HEALTH, Math.min(maxHealth(), health() + healAmt));
+                entityData.set(DENT_MASK, 0);
+                entityData.set(BREACH_PROGRESS, 0);
+                if (hazardState() == HAZARD_BREACHING) entityData.set(HAZARD_STATE, HAZARD_NORMAL);
+                level().playSound(null, blockPosition(), SoundEvents.ANVIL_USE, SoundSource.NEUTRAL, 0.75F, 1.15F);
+                if (player instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(Component.translatable("message.blacklight.vehicle.repaired",
+                            Math.round(health()), Math.round(maxHealth())), true);
+                }
+                return InteractionResult.CONSUME;
+            }
+            if (!level().isClientSide && player instanceof ServerPlayer sp && !player.isShiftKeyDown()) {
+                sp.displayClientMessage(Component.translatable("message.blacklight.vehicle.empty_hand_to_board"), true);
+            }
             return InteractionResult.PASS;
         }
         if (level().isClientSide) return InteractionResult.SUCCESS;
         if (player.isPassengerOfSameVehicle(this)) return InteractionResult.PASS;
         ServerLevel sl = (ServerLevel) level();
 
-        // Carjacking AI-driven car: safely eject all AI residents so player ALWAYS takes passenger index 0 (driver seat)!
-        if (driver() instanceof CityResident) {
+        // Carjacking AI-driven car: safely eject all AI residents / traffic cops so player ALWAYS takes passenger index 0 (driver seat)!
+        if (driver() instanceof CityResident || UrbanTrafficDisasterSystem.isTrafficSoldier(driver())) {
             double rad = Math.toRadians(getYRot() + 90.0F);
             Vec3 sideDir = new Vec3(-Math.sin(rad), 0.0, Math.cos(rad));
             for (Entity existing : List.copyOf(getPassengers())) {
-                if (existing instanceof CityResident aiRider) {
-                    aiRider.stopRiding();
+                if (existing instanceof CityResident || UrbanTrafficDisasterSystem.isTrafficSoldier(existing)) {
+                    existing.stopRiding();
                     Vec3 safe = findSafeExitPos(sl, sideDir, 2.05);
-                    aiRider.setPos(safe.x, safe.y, safe.z);
+                    existing.setPos(safe.x, safe.y, safe.z);
                 }
             }
             if (getPassengers().isEmpty()) {
@@ -844,22 +925,26 @@ public final class CivilianVehicle extends Entity {
         double seatY;
         switch (v) {
             case AMBULANCE -> {
-                fwd = (idx < 2 ? 1.15 : -0.85) * ds;
-                seatY = 0.48;
+                fwd = (idx < 2 ? 1.05 : -0.85) * ds;
+                seatY = passenger instanceof Player ? 0.84 : 0.48;
             }
             case FIRE_TRUCK -> {
-                fwd = (idx < 2 ? 1.95 : 1.18) * ds;
-                seatY = 1.05;
+                fwd = (idx < 2 ? 1.12 : 0.28) * ds;
+                seatY = passenger instanceof Player ? 1.24 : 1.05;
             }
             case EVAC_BUS -> {
-                fwd = (1.85 - (idx / 2) * 1.35) * ds;
-                seatY = 0.95;
+                fwd = (1.02 - (idx / 2) * 1.15) * ds;
+                seatY = passenger instanceof Player ? 1.18 : 0.95;
             }
             default -> {
                 fwd = (idx < 2 ? 0.12 : -0.68) * ds;
-                seatY = passenger instanceof Player ? 0.08 : 0.02;
+                seatY = passenger instanceof Player ? 0.18 : 0.02;
             }
         }
+        // Keep seated hitbox strictly inside collision AABB half-width so nose-first wall bumps never suffocate the driver!
+        double maxInside = Math.max(0.42, getBbWidth() * 0.5 - 0.38);
+        fwd = Mth.clamp(fwd, -maxInside, maxInside);
+        side = Mth.clamp(side, -maxInside, maxInside);
         double rad = Math.toRadians(getYRot());
         double cos = Math.cos(rad), sin = Math.sin(rad);
         double wx = getX() + side * cos - fwd * sin;
@@ -940,7 +1025,9 @@ public final class CivilianVehicle extends Entity {
         if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
         BlockPos below = pos.below();
         if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()) return false;
-        double half = 1.22;
+        double half = variant != null
+                ? Math.min(1.62, variant.bodyWidth * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) * 0.48)
+                : 1.22;
         double h = variant != null
                 ? variant.bodyHeight * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) + 0.25
                 : 2.55;

@@ -49,6 +49,7 @@ public final class MilitaryAttackUavRenderer extends EntityRenderer<MilitaryAtta
             float s = loiter
                     ? com.codex.blacklight.military.vehicle.VehicleDisplayScale.LOITER_UAV
                     : com.codex.blacklight.military.vehicle.VehicleDisplayScale.STRIKE_UCAV;
+            shadowRadius = 1.6F * s;
             stack.scale(s, s, s);
 
             var consumer = buffers.getBuffer(RenderType.entityCutoutNoCull(SKIN));

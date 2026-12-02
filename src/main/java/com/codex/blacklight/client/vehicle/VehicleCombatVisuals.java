@@ -40,7 +40,8 @@ public final class VehicleCombatVisuals {
             if(entity instanceof MilitaryVehicle v){
                 fraction=v.health()/v.maxHealth();
                 if(fraction<=0||fraction>.6)continue;
-                engine=v.position().add(new Vec3(0,v.definition().height()*.65,-v.definition().length()*.28).yRot((float)Math.toRadians(v.getYRot())));
+                float ds=com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(v.chassisId());
+                engine=v.position().add(new Vec3(0,v.definition().height()*.65*ds,-v.definition().length()*.28*ds).yRot((float)Math.toRadians(v.getYRot())));
             }else if(entity instanceof BlackwatchHelicopter craft){
                 fraction=craft.health()/BlackwatchHelicopter.MAX_HEALTH;
                 if(fraction>.6)continue;

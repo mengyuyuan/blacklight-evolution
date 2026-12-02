@@ -28,7 +28,7 @@ public final class HelicopterDeployment {
     public Vec3 hover(Vec3 ground){return ground.add(0,HOVER_HEIGHT,0);}
     public List<MilitarySoldier> descending(){return craft.level().getEntitiesOfClass(MilitarySoldier.class,craft.getBoundingBox().inflate(40),s->HelicopterRappel.belongs(s,craft));}
     public void releaseAll(){for(var troop:descending())HelicopterRappel.release(troop,craft,false);}
-    private int population(){return craft.level().getEntitiesOfClass(MilitarySoldier.class,craft.getBoundingBox().inflate(64),LivingEntity::isAlive).size();}
+    private int population(){return craft.level().getEntitiesOfClass(MilitarySoldier.class,craft.getBoundingBox().inflate(64),s->s.isAlive()&&!s.isTrafficCrew()).size();}
     public boolean roomForWave(){return population()+6<=LOCAL_CAPACITY;}
     public Vec3 floor(Vec3 at,int side){
         Vec3 origin=at.add(new Vec3(side*3.6,1,-.5).yRot((float)Math.toRadians(craft.getYRot())));

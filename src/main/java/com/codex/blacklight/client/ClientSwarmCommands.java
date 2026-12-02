@@ -150,10 +150,13 @@ public final class ClientSwarmCommands {
         }
         while (DRONE_POD.consumeClick()) {
             if (mc.screen == null && canCommand(mc)) {
-                if (net.minecraft.client.gui.screens.Screen.hasShiftDown()) {
-                    if (TacticalCameraController.mode() == TacticalCameraController.Mode.DIRECTOR_DRONE) {
-                        TacticalCameraController.exitToFirstPerson();
-                    } else {
+                if (TacticalCameraController.mode() == TacticalCameraController.Mode.DIRECTOR_DRONE) {
+                    // Inside Director Drone, Shift is vertical descend; let G/Esc handle mode switch cleanly
+                    if (!net.minecraft.client.gui.screens.Screen.hasShiftDown()) {
+                        TacticalCameraController.requestMilitaryDronePod();
+                    }
+                } else if (net.minecraft.client.gui.screens.Screen.hasShiftDown()) {
+                    if (!mc.player.isPassenger()) {
                         TacticalCameraController.enterDirectorDrone();
                     }
                 } else {
@@ -226,12 +229,13 @@ public final class ClientSwarmCommands {
         }
         var locked = ClientTargetLock.target();
         int entityId = locked != null ? locked.getId() : captured.entity();
+        boolean livingTarget = entityId >= 0 && mc.level.getEntity(entityId) instanceof LivingEntity;
         if (officer && !swarmActive) {
             var pos = captured.ground() != null ? captured.ground() : mc.player.blockPosition();
-            SwarmCommandPayload.send("officer_mark", group, entityId, pos, List.of());
+            SwarmCommandPayload.send("officer_mark", group, livingTarget ? entityId : -1, pos, List.of());
             return;
         }
-        if (entityId >= 0) {
+        if (livingTarget) {
             requestedFocus = entityId;
             markedTarget = -1;
             responders = List.of();
@@ -323,6 +327,23 @@ public final class ClientSwarmCommands {
     static final int LAYER_ALL = 0, LAYER_STREET = 1, LAYER_ROOF = 2;
     static final int STREET_MAX_Y = 74;
 
+    static boolean isPickableTarget(net.minecraft.world.entity.Entity entity) {
+        if (entity == null || !entity.isAlive() || entity.isRemoved() || !entity.isPickable() || entity.isSpectator()) {
+            return false;
+        }
+        if (entity instanceof LivingEntity) return true;
+        if (entity instanceof com.codex.blacklight.entity.MilitaryVehicle mv) return mv.health() > 0;
+        if (entity instanceof com.codex.blacklight.entity.BlackwatchHelicopter heli) return heli.health() > 0;
+        if (entity instanceof com.codex.blacklight.entity.CivilianVehicle cv) return !cv.isWrecked();
+        return false;
+    }
+
+    private static Aim aimForHit(EntityHitResult hit) {
+        var e = hit.getEntity();
+        // Always supply blockPosition ground fallback for non-LivingEntity vehicles so ground orders & Drone Pod strikes never drop!
+        return new Aim(e.getId(), e instanceof LivingEntity ? null : e.blockPosition());
+    }
+
     static Aim aimLayer(Minecraft mc, Vec3 from, Vec3 direction, double range, int layer) {
         if (layer == LAYER_ALL) return aim(mc, from, direction, range);
         var end = from.add(direction.scale(range));
@@ -333,10 +354,9 @@ public final class ClientSwarmCommands {
                 var block = mc.level.clip(new ClipContext(cursor, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
                 var to = block.getLocation();
                 var hit = ProjectileUtil.getEntityHitResult(mc.player, cursor, to, new AABB(cursor, to).inflate(1),
-                        entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable()
-                                && !entity.isSpectator() && entity.getY() <= STREET_MAX_Y + 1.5,
+                        entity -> isPickableTarget(entity) && entity.getY() <= STREET_MAX_Y + 1.5,
                         cursor.distanceToSqr(to));
-                if (hit != null) return new Aim(hit.getEntity().getId(), null);
+                if (hit != null) return aimForHit(hit);
                 if (block.getType() != HitResult.Type.BLOCK) break;
                 var surface = block.getBlockPos().relative(block.getDirection());
                 if (surface.getY() <= STREET_MAX_Y) return new Aim(-1, surface);
@@ -347,10 +367,9 @@ public final class ClientSwarmCommands {
         var block = mc.level.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
         var to = block.getLocation();
         var hit = ProjectileUtil.getEntityHitResult(mc.player, from, to, new AABB(from, to).inflate(1),
-                entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable()
-                        && !entity.isSpectator() && entity.getY() >= STREET_MAX_Y + 0.5,
+                entity -> isPickableTarget(entity) && entity.getY() >= STREET_MAX_Y + 0.5,
                 from.distanceToSqr(to));
-        if (hit != null) return new Aim(hit.getEntity().getId(), null);
+        if (hit != null) return aimForHit(hit);
         if (block.getType() == HitResult.Type.BLOCK) {
             var surface = block.getBlockPos().relative(block.getDirection());
             if (surface.getY() >= STREET_MAX_Y + 1) return new Aim(-1, surface);
@@ -363,9 +382,9 @@ public final class ClientSwarmCommands {
         var block = mc.level.clip(new ClipContext(from, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
         var to = block.getLocation();
         var hit = ProjectileUtil.getEntityHitResult(mc.player, from, to, new AABB(from, to).inflate(1),
-                entity -> entity instanceof LivingEntity && entity.isAlive() && entity.isPickable() && !entity.isSpectator(),
+                ClientSwarmCommands::isPickableTarget,
                 from.distanceToSqr(to));
-        if (hit != null) return new Aim(hit.getEntity().getId(), null);
+        if (hit != null) return aimForHit(hit);
         return new Aim(-1, block.getType() == HitResult.Type.BLOCK ? block.getBlockPos().relative(block.getDirection()) : null);
     }
 

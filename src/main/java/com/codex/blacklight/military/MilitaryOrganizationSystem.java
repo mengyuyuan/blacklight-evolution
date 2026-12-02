@@ -86,7 +86,7 @@ public final class MilitaryOrganizationSystem {
             }
             soldier.setUnitId(null);
         }
-        if(!soldier.automaticUnitJoin()||soldier.isNoAi())return;
+        if(!soldier.automaticUnitJoin()||soldier.isNoAi()||com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(soldier))return;
         state.registration.add(soldier.getUUID());state.budget.enqueue(MilitaryWorkBudget.Kind.DISCOVERY,soldier.getUUID(),level.getGameTime());
         processRegistration(level,state);
     }

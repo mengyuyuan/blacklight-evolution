@@ -25,7 +25,11 @@ public final class VehicleAttackService {
         var definition=specification.weapon();var origin=new VehicleDefinition.Vec3(vehicle.getX(),vehicle.getY(),vehicle.getZ());
         var a=vehicle.definition().mountWorld(specification.breech(),origin,vehicle.getYRot(),vehicle.turretYaw(),vehicle.gunPitch());
         var b=vehicle.definition().mountWorld(specification.muzzle(),origin,vehicle.getYRot(),vehicle.turretYaw(),vehicle.gunPitch());
-        Vec3 breech=new Vec3(a.x(),a.y(),a.z()),muzzle=new Vec3(b.x(),b.y(),b.z()),direction=muzzle.subtract(breech).normalize();
+        float ds=VehicleDisplayScale.militaryChassis(vehicle.chassisId());
+        Vec3 base=vehicle.position();
+        Vec3 breech=base.add((a.x()-base.x)*ds,(a.y()-base.y)*ds,(a.z()-base.z)*ds);
+        Vec3 muzzle=base.add((b.x()-base.x)*ds,(b.y()-base.y)*ds,(b.z()-base.z)*ds);
+        Vec3 direction=muzzle.subtract(breech).normalize();
         if(direction.lengthSqr()<.99||!VehicleDamageBridge.loaded(level,breech,muzzle.add(direction.scale(.15)))
                 ||level.clip(new ClipContext(breech,muzzle.add(direction.scale(.15)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,actor)).getType()!=HitResult.Type.MISS)return false;
         var before=vehicle.inventory().snapshot();

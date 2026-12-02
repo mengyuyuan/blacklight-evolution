@@ -80,7 +80,7 @@ final class OutsideRelief {
             if(!seen&&n<road.size()-1){t.last=next;t.legs[i]++;return;}
             if(t.returning&&!seen&&n>=road.size()-1){t.state[i]=4;t.returned.putInt("cargo"+i,i<2?4:2);return;}
             if(!l.isPositionEntityTicking(next)||BattlefieldBudget.remaining(l.getServer())<=0){t.held=true;return;}
-            int live=0;for(var e:l.getAllEntities())if(e instanceof MilitarySoldier&&e.isAlive())live++;
+            int live=0;for(var e:l.getAllEntities())if(e instanceof MilitarySoldier s&&s.isAlive()&&!s.isTrafficCrew())live++;
             if(live>=CityConfig.MILITARY_GARRISON_LIMIT.get()){t.held=true;return;}
             var ground=l.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,next);
             if(Math.abs(ground.getY()-next.getY())>8){t.held=true;return;}

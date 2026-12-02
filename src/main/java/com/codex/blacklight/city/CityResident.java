@@ -133,8 +133,9 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         if (Math.floorMod(tickCount + getId(),40) == 0 && !isPassenger() && !isLeashed()){
             var server=(ServerLevel)level();
             if (isTrafficCrew()) {
-                // Traffic drivers/passengers do not inflate CityHouseholds/EvacuationRoll and despawn cleanly when orphaned far from players
-                if (server.getNearestPlayer(this, 64.0) == null) {
+                // Traffic drivers/passengers do not inflate CityHouseholds/EvacuationRoll; Stadium-sheltered refugees persist inside the refuge!
+                if (!getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED)
+                        && server.getNearestPlayer(this, 64.0) == null) {
                     parkedForJourney = true;
                     discard();
                 }

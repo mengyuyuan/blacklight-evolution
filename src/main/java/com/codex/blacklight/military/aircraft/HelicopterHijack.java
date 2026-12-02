@@ -23,12 +23,15 @@ public final class HelicopterHijack {
     public float pull(){return Math.max(0,Math.min(1,(ticks()-24)/30F));}
     public Vec3 actorPoint(){
         double enter=Math.max(0,Math.min(1,(ticks()-EXTRACT)/(double)(COMPLETE-EXTRACT)));
-        double rise=Math.min(1,ticks()/18.0);return craft.local(side()*2.0*(1-enter)-.65*enter,.15+.5*rise,2.1);
+        double rise=Math.min(1,ticks()/18.0);
+        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
+        return craft.local((side()*2.0*(1-enter)-.65*enter)*s,(.15+.5*rise)*s,2.1*s);
     }
     private List<UUID> manifest(){return craft.getPassengers().stream().filter(e->!actor(e.getUUID())).map(Entity::getUUID).sorted().toList();}
     private boolean clearContact(ServerPlayer player){
-        Vec3 port=craft.local(side*1.8,1.6,2.1);
-        return player.level()==craft.level()&&player.getEyePosition().distanceToSqr(port)<=3.5*3.5&&VehicleDamageBridge.loaded(player.serverLevel(),player.getEyePosition(),port)
+        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
+        Vec3 port=craft.local(side*1.8*s,1.6*s,2.1*s);
+        return player.level()==craft.level()&&player.getEyePosition().distanceToSqr(port)<=4.6*4.6&&VehicleDamageBridge.loaded(player.serverLevel(),player.getEyePosition(),port)
                 &&craft.level().clip(new ClipContext(player.getEyePosition(),port,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
     }
     public boolean request(ServerPlayer player){
@@ -36,7 +39,8 @@ public final class HelicopterHijack {
                 ||!VehicleHijackSystem.hijackEligible(player,false)||VehicleHijackSystem.active(player)||!level.mayInteract(player,craft.blockPosition()))return false;
         var members=craft.getPassengers();
         if(members.isEmpty()||members.stream().anyMatch(e->!(e instanceof MilitarySoldier s)||!s.isAlive()||com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(s)||com.codex.blacklight.combat.ConsumeControl.protectedEntity(s)))return false;
-        side=player.distanceToSqr(craft.local(-1.8,1.6,2.1))<=player.distanceToSqr(craft.local(1.8,1.6,2.1))?-1:1;
+        float hs=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
+        side=player.distanceToSqr(craft.local(-1.8*hs,1.6*hs,2.1*hs))<=player.distanceToSqr(craft.local(1.8*hs,1.6*hs,2.1*hs))?-1:1;
         if(!clearContact(player))return false;
         if(net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract(player,net.minecraft.world.InteractionHand.MAIN_HAND,craft)).isCanceled())return false;
         actor=player.getUUID();crew=manifest();ticks=0;extracted=false;resume=craft.phase();craft.setFlightPhase(BlackwatchHelicopter.Phase.HIJACK);craft.setDeltaMovement(Vec3.ZERO);

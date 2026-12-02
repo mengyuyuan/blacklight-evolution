@@ -138,7 +138,7 @@ final class CityAtlasCanvas {
         String[] titles = {txt("card_civic").getString(), txt("card_cordon").getString(), txt("card_supply").getString(), txt("card_alert").getString()};
         String zoneText = s.maxZone() < 0 ? "?" : txt("risk_short" + s.maxZone()).getString();
         String[] vals = {
-                s.observed() ? s.residents() + (s.hungry() > 0 ? " / !" + s.hungry() : "") : "—",
+                s.observed() ? s.residents() + (s.hungry() > 0 ? " (" + txt("card_hungry_short", s.hungry()).getString() + ")" : "") : "—",
                 s.observed() ? zoneText + ((s.wards() & 2) != 0 ? " · #" : "") : "—",
                 s.observed() ? String.valueOf(s.rations()) : "—",
                 s.observed() ? s.infected() + " · " + (s.freshestAgeSec() < 0 ? "?" : s.freshestAgeSec() + "s") : "—"
@@ -205,6 +205,7 @@ final class CityAtlasCanvas {
     private void clearSelection(){receiver=null;choosingFor=null;selectedTrace=null;inspectedPlace=null;street=null;}
     void back(){if(choosing()){locate(choosingFor);return;}clearSelection();depth=Math.max(0,depth-1);fit();}
     void reset(){depth=0;hoveredDistrictId=0;selectedDistrictId=0;clearSelection();fit();}
+    boolean isAtDeepestZoom(){return zoom>=24.0||(depth>=2&&zoom>=4.0);}
     void locate(net.minecraft.core.BlockPos at){clearSelection();hoveredDistrictId=0;street=at;var geo=com.codex.blacklight.city.FutianDistricts.at(at);selectedDistrictId=geo==null?0:geo.id();sectorX=Math.floorDiv(at.getX(),256);sectorZ=Math.floorDiv(at.getZ(),256);depth=2;fit();}
     net.minecraft.core.BlockPos sectorCenter(){return depth==2?new net.minecraft.core.BlockPos(sectorX*256+128,64,sectorZ*256+128):null;}
     boolean selectedSector(net.minecraft.core.BlockPos at){return depth==2&&sectorX==Math.floorDiv(at.getX(),256)&&sectorZ==Math.floorDiv(at.getZ(),256);}

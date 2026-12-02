@@ -84,8 +84,22 @@ final class R12RtsAndCameraTest {
     @Test
     void scoreboardShareAndPayloadCodecsRoundTripCleanly() {
         assertEquals(0.5F, BattleScoreboardHud.militaryShare(0, 0), 1e-6F);
+        assertEquals(1.0F, BattleScoreboardHud.militaryShare(10, 0), 1e-6F);
+        assertEquals(0.0F, BattleScoreboardHud.militaryShare(0, 10), 1e-6F);
         assertEquals(0.95F, BattleScoreboardHud.militaryShare(1000, 1), 1e-6F);
         assertEquals(0.05F, BattleScoreboardHud.militaryShare(1, 1000), 1e-6F);
+
+        // Fix Pack 2: CJK-safe keycap normalizer, dynamic Swarm pitch clamp (no dead-zone), Drone optical zoom
+        assertEquals("LShift", ContextualKeybindHud.shortKey("左Shift"));
+        assertEquals("LShift", ContextualKeybindHud.shortKey("Left Shift"));
+        assertEquals("LCtrl", ContextualKeybindHud.shortKey("左Ctrl"));
+        assertEquals("Spc", ContextualKeybindHud.shortKey("空格"));
+        assertEquals("LMB", ContextualKeybindHud.shortKey("鼠标左键"));
+        assertEquals(18.0F, 74.0F + SwarmCommandScreen.clampPitchOffsetForBase(-90.0F, 74.0F), 1e-4F);
+        assertEquals(82.0F, 56.0F + SwarmCommandScreen.clampPitchOffsetForBase(50.0F, 56.0F), 1e-4F);
+        assertEquals(1.0F, TacticalCameraController.droneZoomMultiplier(0), 1e-4F);
+        assertTrue(TacticalCameraController.droneZoomMultiplier(1) < 1.0F);
+        assertTrue(TacticalCameraController.droneZoomMultiplier(2) < TacticalCameraController.droneZoomMultiplier(1));
 
         var rts = new MilitaryRtsOrderPayload("build_site", new BlockPos(10, 64, 20), new BlockPos(30, 64, 20), -1, 3, List.of(7, 8, 9));
         var buf1 = new FriendlyByteBuf(Unpooled.buffer());

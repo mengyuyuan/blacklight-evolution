@@ -192,7 +192,7 @@ public final class FieldMedicalEvacSystem {
             BlockPos hospCenter = hospital.center();
             AABB scanBox = new AABB(hospCenter).inflate(CASEVAC_MAX_DIST, 32.0, CASEVAC_MAX_DIST);
             for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, scanBox,
-                    s -> s.isAlive() && !s.isRemoved() && !BlacklightInfectionSystem.isInfected(s)
+                    s -> s.isAlive() && !s.isRemoved() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)
                             && !s.isPassenger() && s.tacticsAvailable()
                             && !s.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG))) {
                 uniqueSoldiers.putIfAbsent(s.getUUID(), s);
@@ -358,7 +358,7 @@ public final class FieldMedicalEvacSystem {
                     v -> v.health() > 0 && !v.isRemoved() && v.fieldEquipment() == FieldEquipment.MEDICAL).isEmpty();
             if (hasMedicalNear) continue;
             int nearbyTroops = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(apron).inflate(64.0),
-                    s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+                    s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)).size();
             if (nearbyTroops >= maxLocal) continue;
 
             MilitaryVehicle truck = ModEntities.MILITARY_TRUCK.get().create(level);
@@ -521,7 +521,7 @@ public final class FieldMedicalEvacSystem {
                     if (now % 10L == 0L) {
                         int maxSeats = amb.definition().seats().size();
                         var nearbyWounded = level.getEntitiesOfClass(MilitarySoldier.class, amb.getBoundingBox().inflate(14.0),
-                                s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                                s -> s.isAlive() && !s.isTrafficCrew() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
                                         && s.faction() == amb.faction()
                                         && s.tacticsAvailable()
                                         && s.getTarget() == null

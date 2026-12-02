@@ -37,7 +37,7 @@ final class FieldReinforcementSystem {
                 ||!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)
                 ||data.operations.size()>=MilitaryCampaignConfig.ACTIVE.get())return false;
         int total=0,field=0;
-        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()){total++;if(ambient(soldier))field++;}
+        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()&&!UrbanTrafficDisasterSystem.isTrafficSoldier(soldier)){total++;if(ambient(soldier))field++;}
         int size=Math.min(MilitaryCampaignConfig.SQUAD.get(),Math.min(MilitaryCampaignConfig.FIELD_LIMIT.get()-field,CityConfig.MILITARY_GARRISON_LIMIT.get()-total));
         // One finite candidate list per dimension, not one unbounded spawn loop per player.
         var districts=new LinkedHashMap<CityEcologyData.Key,BlockPos>();

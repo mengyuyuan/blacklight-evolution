@@ -191,18 +191,25 @@ public final class ContextualKeybindHud {
         int guiH = g.guiHeight();
         boolean compact = guiW < 540 || guiH < 300;
         int maxRows = compact ? Math.min(4, rows.size()) : Math.min(6, rows.size());
+        if (compact && rows.size() > maxRows) {
+            // Preserve the final escape / dismount row when trimming in compact mode
+            var trimmed = new ArrayList<HintRow>(maxRows);
+            for (int i = 0; i < maxRows - 1; i++) trimmed.add(rows.get(i));
+            trimmed.add(rows.get(rows.size() - 1));
+            rows = trimmed;
+        }
 
         String header = Component.translatable("hud.blacklight.ctx." + ctx.name().toLowerCase(java.util.Locale.ROOT)).getString();
         String hideTag = "[" + shortKey(keyLabel("key.blacklight.keybind_hints")) + "]";
         int headerW = font.width(header) + font.width(hideTag) + 18;
-        int maxKeyW = 14;
+        int maxKeyW = 16;
         int maxActW = 24;
         for (int i = 0; i < maxRows; i++) {
             var r = rows.get(i);
             maxKeyW = Math.max(maxKeyW, font.width(r.keyCap()) + 6);
             maxActW = Math.max(maxActW, font.width(r.actionLabel()));
         }
-        int maxAllowedW = compact ? Math.min(138, guiW / 3) : Math.min(168, guiW / 3);
+        int maxAllowedW = compact ? Math.min(148, guiW / 2 - 12) : Math.min(176, guiW / 3);
         int panelW = Math.min(maxAllowedW, Math.max(headerW, maxKeyW + maxActW + 18));
         int rowH = 11;
         int panelH = 14 + maxRows * rowH + 3;
@@ -235,7 +242,7 @@ public final class ContextualKeybindHud {
         g.drawString(font, hideTag, x + w - tagW - 4, y + 3, 0x998DA4B0, false);
 
         int ry = y + 15;
-        int capColW = Math.min(maxKeyW, Math.max(18, w / 2 - 4));
+        int capColW = Math.min(maxKeyW + 2, Math.max(24, w * 3 / 7));
         int actMaxW = Math.max(18, w - capColW - 14);
         for (int i = 0; i < maxRows; i++) {
             var r = rows.get(i);
@@ -378,15 +385,24 @@ public final class ContextualKeybindHud {
         return SkillBindings.label(name).getString();
     }
 
-    private static String shortKey(String raw) {
+    /** Pure CJK- and English-safe keycap normalizer (never slices "左Shift" into "左Shif"). */
+    public static String shortKey(String raw) {
         if (raw == null || raw.isBlank()) return "?";
         String s = raw.trim();
-        if (s.equalsIgnoreCase("Left Shift")) return "Shift";
-        if (s.equalsIgnoreCase("Left Control")) return "Ctrl";
-        if (s.equalsIgnoreCase("Left Alt")) return "Alt";
-        if (s.equalsIgnoreCase("Right Alt")) return "RAlt";
-        if (s.equalsIgnoreCase("Space")) return "Spc";
-        if (s.length() > 5) return s.substring(0, 5);
+        if (s.equalsIgnoreCase("Left Shift") || s.equalsIgnoreCase("左Shift") || s.equalsIgnoreCase("左 Shift")) return "LShift";
+        if (s.equalsIgnoreCase("Right Shift") || s.equalsIgnoreCase("右Shift") || s.equalsIgnoreCase("右 Shift")) return "RShift";
+        if (s.equalsIgnoreCase("Left Control") || s.equalsIgnoreCase("左Ctrl") || s.equalsIgnoreCase("左 Control") || s.equalsIgnoreCase("左Control")) return "LCtrl";
+        if (s.equalsIgnoreCase("Right Control") || s.equalsIgnoreCase("右Ctrl") || s.equalsIgnoreCase("右 Control") || s.equalsIgnoreCase("右Control")) return "RCtrl";
+        if (s.equalsIgnoreCase("Left Alt") || s.equalsIgnoreCase("左Alt") || s.equalsIgnoreCase("左 Alt")) return "LAlt";
+        if (s.equalsIgnoreCase("Right Alt") || s.equalsIgnoreCase("右Alt") || s.equalsIgnoreCase("右 Alt")) return "RAlt";
+        if (s.equalsIgnoreCase("Space") || s.equals("空格") || s.equals("空格键")) return "Spc";
+        if (s.equalsIgnoreCase("Escape")) return "Esc";
+        if (s.equalsIgnoreCase("Back Space") || s.equalsIgnoreCase("Backspace") || s.equals("退格")) return "Bksp";
+        if (s.equalsIgnoreCase("Caps Lock")) return "Caps";
+        if (s.equalsIgnoreCase("Left Button") || s.equals("鼠标左键") || s.equals("左键")) return "LMB";
+        if (s.equalsIgnoreCase("Right Button") || s.equals("鼠标右键") || s.equals("右键")) return "RMB";
+        if (s.equalsIgnoreCase("Middle Button") || s.equals("鼠标中键") || s.equals("中键")) return "MMB";
+        if (s.length() > 6) return s.substring(0, 6);
         return s;
     }
 

@@ -54,6 +54,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     private BlockPos rDragStart;
     private int ticks, pickLayer, hurtAlertTicks, lastSelectUnitId = -1;
     private long lastSelectMillis;
+    private long altPanGraceUntilMs;
     private float lastPlayerHealth = -1F;
     private float distance = 22;
     private float orbitYawOffset, prevOrbitYawOffset;
@@ -417,7 +418,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         expedition.visible = expedition.active = tactical.active;
         cityBoard.visible=cityBoard.active=active;
         tactical.setMessage(label(field ? "body" : "tactical"));
-        boolean compactTop = width < 480;
+        boolean compactTop = width < 560;
         int topCell = compactTop ? 52 : Math.min(72, (width - 18) / 4);
         int afterActions = active ? belowBodyActions() : MARGIN;
         place(tactical, field ? width - MARGIN - topCell : MARGIN + 4,
@@ -461,10 +462,20 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     float orbitYaw(float baseYaw, float partial) {
         return net.minecraft.util.Mth.wrapDegrees(baseYaw + net.minecraft.util.Mth.rotLerp(partial, prevOrbitYawOffset, orbitYawOffset));
     }
-    float pitch(float partial) {
+    private float basePitch() {
         float zoomRatio = Math.clamp((distance - 8.0F) / 64.0F, 0.0F, 1.0F);
-        float basePitch = 56.0F + zoomRatio * 18.0F;
-        return MilitaryRtsScreen.clampPitch(basePitch + net.minecraft.util.Mth.lerp(partial, prevPitchOffset, pitchOffset));
+        return 56.0F + zoomRatio * 18.0F;
+    }
+    /** Pure dynamic clamp keeping effective pitch strictly inside [MIN_PITCH, MAX_PITCH] with zero dead-zone lockup. */
+    public static float clampPitchOffsetForBase(float offset, float basePitch) {
+        if (!Float.isFinite(offset)) return 0.0F;
+        return Math.clamp(offset, MilitaryRtsScreen.MIN_PITCH - basePitch, MilitaryRtsScreen.MAX_PITCH - basePitch);
+    }
+    private float clampPitchOffset(float offset) {
+        return clampPitchOffsetForBase(offset, basePitch());
+    }
+    float pitch(float partial) {
+        return MilitaryRtsScreen.clampPitch(basePitch() + net.minecraft.util.Mth.lerp(partial, prevPitchOffset, pitchOffset));
     }
     Vec3 pan(float partial) { return previousPan.lerp(pan, partial); }
 
@@ -491,8 +502,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         prevPitchOffset = pitchOffset;
         if (panKeys.contains(GLFW.GLFW_KEY_Q)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset - 3.6F);
         if (panKeys.contains(GLFW.GLFW_KEY_E)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + 3.6F);
-        if (panKeys.contains(GLFW.GLFW_KEY_R)) pitchOffset = Math.clamp(pitchOffset - 2.4F, -56.0F, 26.0F);
-        if (panKeys.contains(GLFW.GLFW_KEY_F)) pitchOffset = Math.clamp(pitchOffset + 2.4F, -56.0F, 26.0F);
+        if (panKeys.contains(GLFW.GLFW_KEY_R)) pitchOffset = clampPitchOffset(pitchOffset - 2.4F);
+        if (panKeys.contains(GLFW.GLFW_KEY_F)) pitchOffset = clampPitchOffset(pitchOffset + 2.4F);
         if (!canFocus(pan)) pan = previousPan = Vec3.ZERO;
         if (!minecraft.isWindowActive()) {
             panKeys.clear();
@@ -537,6 +548,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         attackMoveKeyDown = false;
         rDragStart = null;
         pan = previousPan = Vec3.ZERO;
+        orbitYawOffset = prevOrbitYawOffset = 0.0F;
+        pitchOffset = prevPitchOffset = 0.0F;
         panKeys.clear();
         inverse = null;
         lastView = null;
@@ -608,7 +621,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 lastSelectUnitId = bestId;
                 lastSelectMillis = nowMs;
                 var clickedUnit = minecraft.level.getEntity(bestId);
-                if (doubleClick && clickedUnit != null) {
+                if (!extendSelection && doubleClick && clickedUnit != null) {
                     var targetType = clickedUnit.getType();
                     for (var entry : points.entrySet()) {
                         var candidate = minecraft.level.getEntity(entry.getKey());
@@ -640,7 +653,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         if (reservePanel.isOpen()) return reservePanel.mapClick(x,y,button) || super.mouseClicked(x, y, button);
         if (mapShown() && mapBounds().containsPoint((int)x,(int)y)) {
             if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                var next = localMap.offset(x, y, mapBounds());
+                var next = localMap.offset(x, y, mapBounds(), panRadius() * 2);
                 int limit = panRadius();
                 if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
                 if (canFocus(next)) pan = previousPan = next;
@@ -656,14 +669,15 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 if (!armed.isEmpty()) {
                     aim = fieldAim(x, y);
                     String order = armed;
-                    if ("attack_move".equals(order) && aim.entity() >= 0 && !member(aim.entity())) {
+                    boolean livingAim = aim.entity() >= 0 && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity;
+                    if ("attack_move".equals(order) && livingAim && !member(aim.entity())) {
                         issue("attack");
                         armed = ""; more = false; refresh();
                         return true;
                     }
                     boolean valid = switch (order) {
                         case "move", "attack_move", "ambush", "stance_advance", "stance_defend", "stance_delegate" -> aim.ground() != null;
-                        case "attack", "recruit" -> aim.entity() >= 0 && !member(aim.entity());
+                        case "attack", "recruit" -> livingAim && !member(aim.entity());
                         default -> false;
                     };
                     if (valid) {
@@ -684,7 +698,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
                 aim = fieldAim(x, y);
                 armed = ""; choosingGroup = false;
                 refresh();
-                if (aim.entity() >= 0 && !member(aim.entity())) {
+                boolean livingAim = aim.entity() >= 0 && minecraft.level.getEntity(aim.entity()) instanceof LivingEntity;
+                if (livingAim && !member(aim.entity())) {
                     issue("attack");
                 } else if (aim.ground() != null) {
                     rightDragging = true;
@@ -772,7 +787,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             return true;
         }
         if (hasControlDown() && Math.abs(vertical) > 0.01) {
-            pitchOffset = Math.clamp(pitchOffset - (float) vertical * 6.0F, -56.0F, 26.0F);
+            pitchOffset = clampPitchOffset(pitchOffset - (float) vertical * 6.0F);
             return true;
         }
         float step = distance > 36.0F ? 4.5F : 2.8F;
@@ -810,7 +825,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             } else {
                 // Hold scroll wheel + drag: free 360° orbit yaw + pitch tilt!
                 orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + (float) dx * 0.45F);
-                pitchOffset = Math.clamp(pitchOffset + (float) dy * 0.35F, -56.0F, 26.0F);
+                pitchOffset = clampPitchOffset(pitchOffset + (float) dy * 0.35F);
             }
             return true;
         }
@@ -881,9 +896,11 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         }
         if (tactical() && hasAltDown() && (key == GLFW.GLFW_KEY_W || key == GLFW.GLFW_KEY_S || key == GLFW.GLFW_KEY_D)) {
             panKeys.add(key);
+            altPanGraceUntilMs = System.currentTimeMillis() + 220L;
             return true;
         }
-        if (tactical() && (key == GLFW.GLFW_KEY_H || (key == GLFW.GLFW_KEY_S && !hasAltDown()))) {
+        if (tactical() && (key == GLFW.GLFW_KEY_H || (key == GLFW.GLFW_KEY_S && !hasAltDown()
+                && !panKeys.contains(GLFW.GLFW_KEY_S) && System.currentTimeMillis() > altPanGraceUntilMs))) {
             armed = "";
             issue("hold");
             refresh();
@@ -919,6 +936,9 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     @Override public boolean keyReleased(int key, int scan, int mods) {
+        if (key == GLFW.GLFW_KEY_LEFT_ALT || key == GLFW.GLFW_KEY_RIGHT_ALT) {
+            altPanGraceUntilMs = System.currentTimeMillis() + 180L;
+        }
         boolean clearedA = false;
         if (key == GLFW.GLFW_KEY_A && attackMoveKeyDown) {
             attackMoveKeyDown = false;
@@ -1067,7 +1087,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 58, 0xFFFFC6A5);
         SwarmTierRibbon.drawCompactPips(g, font, MARGIN + headerWidth - 4, MARGIN + 2, state.tier(), state.active());
         line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);
-        if (mapShown()) localMap.render(g, minecraft, state, pan, mapBounds(), this::isSelected);
+        if (mapShown()) localMap.render(g, minecraft, state, pan, mapBounds(), this::isSelected,
+                panRadius() * 2, minecraft.player != null ? minecraft.player.getYRot() + orbitYawOffset : 0.0F);
         if (!armed.isEmpty() && battlefield(mouseX, mouseY)) {
             int color = ("attack".equals(armed) || "attack_move".equals(armed) || "ambush".equals(armed)) ? 0xFFE9807C : 0xFFB0E6CD;
             g.renderOutline(mouseX - 4, mouseY - 4, 9, 9, color);

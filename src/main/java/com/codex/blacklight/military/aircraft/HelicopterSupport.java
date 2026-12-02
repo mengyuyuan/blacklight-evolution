@@ -41,8 +41,8 @@ public final class HelicopterSupport {
         var troopBox=new net.minecraft.world.phys.AABB(reference,reference).inflate(64);
         if(!level.getEntitiesOfClass(BlackwatchHelicopter.class,caller.getBoundingBox().inflate(96)).isEmpty()
                 ||!level.getEntitiesOfClass(BlackwatchHelicopter.class,airBox).isEmpty()
-                ||level.getEntitiesOfClass(MilitarySoldier.class,caller.getBoundingBox().inflate(64)).size()>16
-                ||level.getEntitiesOfClass(MilitarySoldier.class,troopBox).size()>16)return false;
+                ||level.getEntitiesOfClass(MilitarySoldier.class,caller.getBoundingBox().inflate(64),s->!s.isTrafficCrew()).size()>16
+                ||level.getEntitiesOfClass(MilitarySoldier.class,troopBox,s->!s.isTrafficCrew()).size()>16)return false;
         var helicopter=ModEntities.BLACKWATCH_HELICOPTER.get().create(level);if(helicopter==null)return false;
         Vec3 landing=helicopter.deployment().findSite(reference);
         if(landing==null && observed!=null && caller instanceof MilitarySoldier)landing=helicopter.deployment().findSite(caller.position());

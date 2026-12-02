@@ -170,7 +170,12 @@ public final class MilitaryVehicle extends Entity {
                 ||actor==null||weaponOperator()!=actor||actor.getVehicle()!=this||!crewOperational(actor)
                 ||getPassengers().stream().anyMatch(Player.class::isInstance)||!actor.validTarget(target)||!definition.weapons().containsKey(weapon))return false;
         var origin=new VehicleDefinition.Vec3(getX(),getY(),getZ());
-        var anchor=definition.mountWorld(VehicleWeaponDefinition.require(weapon).breech(),origin,getYRot(),turretYaw,gunPitch);
+        var rawAnchor=definition.mountWorld(VehicleWeaponDefinition.require(weapon).breech(),origin,getYRot(),turretYaw,gunPitch);
+        float ds=com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(chassisId());
+        var anchor=new VehicleDefinition.Vec3(
+                getX()+(rawAnchor.x()-getX())*ds,
+                getY()+(rawAnchor.y()-getY())*ds,
+                getZ()+(rawAnchor.z()-getZ())*ds);
         var delta=target.getBoundingBox().getCenter().subtract(anchor.x(),anchor.y(),anchor.z());
         float desiredYaw=net.minecraft.util.Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(delta.x,delta.z))-getYRot());
         float desiredPitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.sqrt(delta.x*delta.x+delta.z*delta.z)));
@@ -338,8 +343,13 @@ public final class MilitaryVehicle extends Entity {
         String id = seatOf(passenger.getUUID());
         var seat = definition.seats().stream().filter(s -> s.id().equals(id)).findFirst().orElse(null);
         if (seat == null) { super.positionRider(passenger, callback); return; }
-        var point = definition.mountWorld(seat.anchorId(), new VehicleDefinition.Vec3(getX(), getY(), getZ()), getYRot(), turretYaw(), gunPitch());
-        callback.accept(passenger, point.x(), point.y(), point.z());
+        var origin = new VehicleDefinition.Vec3(getX(), getY(), getZ());
+        var point = definition.mountWorld(seat.anchorId(), origin, getYRot(), turretYaw(), gunPitch());
+        float ds = com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(chassisId());
+        double px = getX() + (point.x() - getX()) * ds;
+        double py = getY() + (point.y() - getY()) * ds;
+        double pz = getZ() + (point.z() - getZ()) * ds;
+        callback.accept(passenger, px, py, pz);
         if(passenger instanceof LivingEntity living){
             float heading=net.minecraft.util.Mth.wrapDegrees(-getYRot());
             living.setYBodyRot(heading);living.yBodyRotO=heading;
@@ -467,6 +477,7 @@ public final class MilitaryVehicle extends Entity {
     private void updateHullPart() {if(collisionParts!=null)collisionParts[0].followParent();}
     @Override public boolean canCollideWith(Entity other) {return !other.is(this)&&super.canCollideWith(other);}
 
+    @Override public float getPickRadius() { return 0.95F; }
     @Override public boolean isPickable() { return !isRemoved(); }
     @Override public boolean canBeCollidedWith() { return !isRemoved(); }
     @Override public boolean isPushable() { return false; }

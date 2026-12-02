@@ -42,17 +42,19 @@ public final class HelicopterAudio {
         Group(BlackwatchHelicopter craft){this.craft=craft;}
         void tick(){
             mix=state.tick(craft.audioRunning(),craft.rotor(),craft.audioVelocity(),craft.audioThrottle(),50);age++;
-            if(mix.cue()!=HelicopterAudioState.Cue.NONE){
+            var mc=Minecraft.getInstance();
+            boolean audible=mc.options.getSoundSourceVolume(SoundSource.MASTER)>0.001F&&mc.options.getSoundSourceVolume(SoundSource.HOSTILE)>0.001F;
+            if(mix.cue()!=HelicopterAudioState.Cue.NONE&&audible){
                 if(transition!=null)transition.finish();
                 boolean start=mix.cue()==HelicopterAudioState.Cue.STARTUP;
-                transition=new Voice(this,start?3:4);Minecraft.getInstance().getSoundManager().play(transition);
+                transition=new Voice(this,start?3:4);mc.getSoundManager().play(transition);
             }
-            var manager=Minecraft.getInstance().getSoundManager();
-            if(!state.silent()&&(loops.isEmpty()||age-loopAge>40&&loops.stream().anyMatch(v->v.isStopped()||!manager.isActive(v)))){
+            var manager=mc.getSoundManager();
+            if(!state.silent()&&audible&&(loops.isEmpty()||age-loopAge>40&&loops.stream().anyMatch(v->v.isStopped()||!manager.isActive(v)))){
                 loops.forEach(Voice::finish);loops=List.of(new Voice(this,0),new Voice(this,1),new Voice(this,2));
                 loopAge=age;loops.forEach(manager::play);
             }
-            if(state.silent()&&!loops.isEmpty()){loops.forEach(Voice::finish);loops=List.of();}
+            if((state.silent()||!audible)&&!loops.isEmpty()){loops.forEach(Voice::finish);loops=List.of();}
         }
         boolean finished(){return state.silent()&&(transition==null||transition.isStopped());}
         void finish(){loops.forEach(Voice::finish);if(transition!=null)transition.finish();}

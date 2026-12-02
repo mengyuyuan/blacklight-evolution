@@ -122,7 +122,10 @@ public final class BlackwatchHelicopter extends Entity {
     public float gunYaw(){return entityData.get(GUN_YAW);}public float gunPitch(){return entityData.get(GUN_PITCH);}
     public int airShots(){return entityData.get(AIR_SHOTS);}
     public void recordAirShot(){entityData.set(AIR_SHOTS,airShots()+1);}
-    public Vec3 weaponPoint(Vec3 local){return position().add(HelicopterArmament.rotate(local,getYRot(),bank()));}
+    public Vec3 weaponPoint(Vec3 local){
+        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
+        return position().add(HelicopterArmament.rotate(local.scale(s),getYRot(),bank()));
+    }
     public Vec3 aimPoint(){return weaponPoint(HelicopterArmament.GUN).add(HelicopterArmament.rotate(HelicopterArmament.direction(gunYaw(),gunPitch()),getYRot(),bank()).scale(entityData.get(GUN_RANGE)));}
     public HelicopterArmament.Aim podAim(int side){
         var aim=HelicopterArmament.aim(aimPoint().subtract(weaponPoint(HelicopterArmament.pod(side))),getYRot(),bank());
@@ -390,6 +393,7 @@ public final class BlackwatchHelicopter extends Entity {
             if ((e instanceof com.codex.blacklight.entity.BlacklightMutant
                     || e instanceof com.codex.blacklight.entity.BlacklightHunter
                     || e instanceof com.codex.blacklight.entity.HiveVariant)
+                    && !com.codex.blacklight.city.BodyPileClimbSystem.isClingingAny(e)
                     && (e.getDeltaMovement().y > 0.25 || !e.onGround())) {
                 hunterLeaping = true;
                 break;
@@ -478,8 +482,9 @@ public final class BlackwatchHelicopter extends Entity {
         if(!(player instanceof net.minecraft.server.level.ServerPlayer server)||!level().mayInteract(player,blockPosition()))return net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return pilot.hijack().request(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()==this)return pilot.switchSeat(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
-        Vec3 port=local(-1.8,1.6,2.1),other=local(1.8,1.6,2.1);if(player.getEyePosition().distanceToSqr(other)<player.getEyePosition().distanceToSqr(port))port=other;
-        if(player.getEyePosition().distanceToSqr(port)>3.5*3.5||level().clip(new net.minecraft.world.level.ClipContext(player.getEyePosition(),port,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return net.minecraft.world.InteractionResult.FAIL;
+        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
+        Vec3 port=local(-1.8*s,1.6*s,2.1*s),other=local(1.8*s,1.6*s,2.1*s);if(player.getEyePosition().distanceToSqr(other)<player.getEyePosition().distanceToSqr(port))port=other;
+        if(player.getEyePosition().distanceToSqr(port)>4.6*4.6||level().clip(new net.minecraft.world.level.ClipContext(player.getEyePosition(),port,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return net.minecraft.world.InteractionResult.FAIL;
         return player.startRiding(this)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
     }
     @Override protected void positionRider(Entity passenger,Entity.MoveFunction callback){
@@ -489,6 +494,7 @@ public final class BlackwatchHelicopter extends Entity {
         if(passenger instanceof LivingEntity living){living.setYBodyRot(-getYRot());living.yBodyRotO=-getYRot();}
     }
     @Override public LivingEntity getControllingPassenger(){return null;}
+    @Override public float getPickRadius(){return 1.65F;}
     @Override public boolean isPickable(){return !isRemoved();}
     @Override public boolean canBeCollidedWith(){return !isRemoved();}
     @Override public AABB getBoundingBoxForCulling(){return getBoundingBox().inflate(7.5);}

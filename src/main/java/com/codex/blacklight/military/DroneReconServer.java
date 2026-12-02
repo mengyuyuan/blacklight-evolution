@@ -194,10 +194,14 @@ public final class DroneReconServer {
         Vec3 podOrigin = drone.position().add(0.0, -0.4, 0.0);
         LivingEntity lockedLiving = null;
         Vec3 impact = null;
-        if (payload.targetEntityId() >= 0 && level.getEntity(payload.targetEntityId()) instanceof LivingEntity living
-                && MilitaryRtsServer.validHostileTarget(player, level, living)) {
-            lockedLiving = living;
-            impact = living.position();
+        if (payload.targetEntityId() >= 0) {
+            Entity aimedEntity = level.getEntity(payload.targetEntityId());
+            if (aimedEntity instanceof LivingEntity living && MilitaryRtsServer.validHostileTarget(player, level, living)) {
+                lockedLiving = living;
+                impact = living.position();
+            } else if (aimedEntity != null && aimedEntity.isAlive()) {
+                impact = aimedEntity.position();
+            }
         }
         if (impact == null && payload.targetPos() != null && !payload.targetPos().equals(BlockPos.ZERO)) {
             BlockPos bp = payload.targetPos();

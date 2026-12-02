@@ -34,7 +34,7 @@ public final class WingRenderer extends EntityRenderer<WingAircraft> {
                         boolean top=Math.abs(n.y)>=Math.max(Math.abs(n.x),Math.abs(n.z));double u=top||Math.abs(n.z)>Math.abs(n.x)?x:z;
                         uv[i*2]=(a.get(0).getAsInt()+(float)Math.clamp(u,.005,.995))/16;uv[i*2+1]=(float)Math.clamp(top?z:1-y,.005,.995);}faces.add(new Face(uv,v,n,group));}}out.put(frame,List.copyOf(faces));}
         }catch(java.io.IOException e){throw new IllegalStateException(e);}return out;}
-    public WingRenderer(EntityRendererProvider.Context ctx,boolean fighter){super(ctx);shadowRadius=5.0F;}
+    public WingRenderer(EntityRendererProvider.Context ctx,boolean fighter){super(ctx);shadowRadius=5.0F*com.codex.blacklight.military.vehicle.VehicleDisplayScale.WING_JET;}
     @Override public ResourceLocation getTextureLocation(WingAircraft plane){return SKIN;}
     @Override public void render(WingAircraft plane,float yaw,float partial,PoseStack ps,MultiBufferSource buffers,int light){
         float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.WING_JET;

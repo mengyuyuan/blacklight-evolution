@@ -241,7 +241,9 @@ public final class MilitaryRtsServer {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.isRemoved()) continue;
             if (e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()
+            if (e instanceof MilitarySoldier s && !s.isPassenger()
+                    && !com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                    && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()
                     && factionAllowed(reqFaction, s.faction())) {
                 infantryIds.add(id);
             } else if (e instanceof MilitaryVehicle v && v.health() > 0 && v.engineRunning() && !v.controlLocked() && v.playerOwner() == null
@@ -307,7 +309,9 @@ public final class MilitaryRtsServer {
         for (int id : new LinkedHashSet<>(payload.selectedUnits())) {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && factionAllowed(reqFaction, s.faction())) {
+            if (e instanceof MilitarySoldier s && !s.isPassenger()
+                    && !com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                    && !BlacklightInfectionSystem.isInfected(s) && factionAllowed(reqFaction, s.faction())) {
                 s.orderRtsSlot(s.blockPosition(), 1, true, 600);
                 s.getNavigation().stop();
                 count++;
@@ -345,7 +349,9 @@ public final class MilitaryRtsServer {
         for (int id : new LinkedHashSet<>(payload.selectedUnits())) {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()
+            if (e instanceof MilitarySoldier s
+                    && !com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                    && !BlacklightInfectionSystem.isInfected(s) && s.tacticsAvailable()
                     && factionAllowed(reqFaction, s.faction()) && s.validTarget(target)) {
                 s.setTarget(target);
                 count++;

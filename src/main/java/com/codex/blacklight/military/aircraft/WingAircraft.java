@@ -90,7 +90,11 @@ public final class WingAircraft extends PathfinderMob {
     @Override protected boolean canAddPassenger(Entity e){return getPassengers().isEmpty()&&e instanceof MilitarySoldier;}
     @Override public LivingEntity getControllingPassenger(){return null;}
     @Override public void travel(Vec3 input){setDeltaMovement(Vec3.ZERO);}
-    @Override protected void positionRider(Entity passenger,Entity.MoveFunction move){var frame=airframe();var offset=new Vec3(0,frame.height*.76-passenger.getBbHeight()-.15,frame.length*.232).yRot((float)Math.toRadians(-getYRot()));move.accept(passenger,getX()+offset.x,getY()+offset.y,getZ()+offset.z);}
+    @Override protected void positionRider(Entity passenger,Entity.MoveFunction move){
+        var frame=airframe();float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.WING_JET;
+        var offset=new Vec3(0,frame.height*s*.76-passenger.getBbHeight()-.15,frame.length*s*.232).yRot((float)Math.toRadians(-getYRot()));
+        move.accept(passenger,getX()+offset.x,getY()+offset.y,getZ()+offset.z);
+    }
     @Override protected net.minecraft.world.phys.AABB makeBoundingBox(){var frame=airframe();double a=Math.toRadians(getYRot()),c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));
         double w=(frame.span*c+frame.length*s)*.5,d=(frame.length*c+frame.span*s)*.5;return new net.minecraft.world.phys.AABB(getX()-w,getY(),getZ()-d,getX()+w,getY()+frame.height,getZ()+d);}
     @Override public net.minecraft.world.phys.AABB getBoundingBoxForCulling(){return getBoundingBox().inflate(4.5);}

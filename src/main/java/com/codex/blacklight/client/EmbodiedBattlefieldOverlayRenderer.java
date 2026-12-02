@@ -218,7 +218,7 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         float yawRad = event.getCamera().getYRot() * Mth.DEG_TO_RAD;
         float rightX = Mth.cos(yawRad), rightZ = Mth.sin(yawRad);
         var frustum = event.getFrustum();
-        boolean lowLight = mc.level.getSkyDarken(partial) < 0.78F;
+        boolean lowLight = mc.level.getSkyDarken(partial) < 0.62F || mc.level.isThundering();
 
         boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
@@ -264,12 +264,13 @@ public final class EmbodiedBattlefieldOverlayRenderer {
             // 2) Military Vehicles — emergency lightbars (Medical/Convoy), tactical beacons & dusk/night headlights
             for (var v : vehicles) {
                 if (!v.isAlive() || v.isRemoved() || v.health() <= 0) continue;
-                boolean emitHeadlight = lowLight && !v.emplacement();
+                boolean emitHeadlight = lowLight && !v.emplacement() && !v.getPassengers().isEmpty();
                 if (!frustum.isVisible(v.getBoundingBox().inflate(emitHeadlight ? 12.0 : 3.5))) continue;
                 float rx = (float) (Mth.lerp(partial, v.xo, v.getX()) - cam.x);
                 float ry = (float) (Mth.lerp(partial, v.yo, v.getY()) - cam.y);
                 float rz = (float) (Mth.lerp(partial, v.zo, v.getZ()) - cam.z);
-                float topY = ry + v.getBbHeight() + 0.25F;
+                float ds = com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(v.chassisId());
+                float topY = ry + v.getBbHeight() * ds + 0.25F;
                 var equip = v.fieldEquipment();
                 boolean flashA = ((int) (time * 0.45F + v.getId()) % 6) < 3;
                 if (equip == FieldEquipment.MEDICAL) {
@@ -297,14 +298,15 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                     float yaw = Mth.rotLerp(partial, v.yRotO, v.getYRot()) * Mth.DEG_TO_RAD;
                     float fx = Mth.sin(yaw), fz = Mth.cos(yaw);
                     float perpX = -fz, perpZ = fx;
-                    float sx = rx + fx * (v.getBbWidth() * 0.55F);
-                    float sz = rz + fz * (v.getBbWidth() * 0.55F);
-                    float ex = sx + fx * 11.0F;
-                    float ez = sz + fz * 11.0F;
+                    float sx = (float) (rx + fx * (v.definition().length() * ds * 0.48));
+                    float sz = (float) (rz + fz * (v.definition().length() * ds * 0.48));
+                    float beamY = ry + 1.48F * ds;
+                    float ex = sx + fx * 11.5F;
+                    float ez = sz + fz * 11.5F;
                     int beamCol = argb(0.20F, 1.0F, 0.94F, 0.74F);
                     // Horizontal spread along vehicle perpendicular + vertical cross plane so beam stays volumetric from every viewing angle!
-                    cone(buf, sx, ry + 1.05F, sz, ex, ry + 0.28F, ez, perpX, perpZ, 0.52F, 2.8F, beamCol);
-                    verticalCone(buf, sx, ry + 1.05F, sz, ex, ry + 0.55F, ez, 0.32F, 1.45F, argb(0.14F, 1.0F, 0.94F, 0.74F));
+                    cone(buf, sx, beamY, sz, ex, ry + 0.35F, ez, perpX, perpZ, 0.56F, 2.8F, beamCol);
+                    verticalCone(buf, sx, beamY, sz, ex, ry + 0.62F, ez, 0.32F, 1.45F, argb(0.14F, 1.0F, 0.94F, 0.74F));
                     emitted += 2;
                 }
             }

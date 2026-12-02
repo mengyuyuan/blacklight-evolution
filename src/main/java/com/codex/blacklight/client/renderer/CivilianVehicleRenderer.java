@@ -226,14 +226,26 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                                            int glassTx, int glassTy, int trimTx, int trimTy,
                                            int chromeTx, int chromeTy, boolean wrecked,
                                            boolean firstPersonRider, int light) {
-        // Lower side body sill (full length)
-        drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, 0.94F, halfL, bodyTx, bodyTy, light);
+        // Lower side body sill (lowered front cowl in 1st-person so scaled hood never blocks windshield road view!)
+        drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, firstPersonRider ? 0.74F : 0.94F, halfL, bodyTx, bodyTy, light);
         // Sculpted gently sloped hood (+6 deg forward taper; tilts cleanly above 0.94F lower sill even at frontDent=3!)
         float hoodDentPitch = 6.0F + entity.frontDent() * 1.4F;
-        drawAngledBox(stack, vc, 0.0F, 0.96F, 1.38F, hoodDentPitch,
-                -halfW * 0.95F, -0.02F, -0.68F, halfW * 0.95F, 0.14F, 0.68F,
-                variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
-                variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
+        if (!firstPersonRider) {
+            drawAngledBox(stack, vc, 0.0F, 0.96F, 1.38F, hoodDentPitch,
+                    -halfW * 0.95F, -0.02F, -0.68F, halfW * 0.95F, 0.14F, 0.68F,
+                    variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
+                    variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
+        } else {
+            // Crisp low-profile 1st-person dashboard, hood nose & steering wheel (panoramic open windshield view!)
+            drawBox(stack, vc, -halfW * 0.88F, 0.72F, 0.76F, halfW * 0.88F, 0.88F, 1.18F, trimTx, trimTy, light);
+            drawBox(stack, vc, -halfW * 0.92F, 0.72F, 1.18F, halfW * 0.92F, 0.84F, halfL - 0.04F,
+                    variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
+                    variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
+            // Left-hand steering wheel & twin A-pillar frames
+            drawBox(stack, vc, 0.24F, 0.86F, 0.64F, 0.64F, 0.96F, 0.74F, chromeTx, chromeTy, light);
+            drawBox(stack, vc, -halfW * 0.88F, 0.88F, 0.74F, -halfW * 0.81F, 1.56F, 0.84F, trimTx, trimTy, light);
+            drawBox(stack, vc, halfW * 0.81F, 0.88F, 0.74F, halfW * 0.88F, 1.56F, 0.84F, trimTx, trimTy, light);
+        }
         // Physical WWZ Car-Breach Ripped-Open Doors (persists visually on live breached cars via doorsRipped() or wrecked!)
         if (!firstPersonRider && (entity.doorsRipped() || entity.breachProgress() >= 100 || wrecked)) {
             for (int side : new int[]{-1, 1}) {
@@ -291,9 +303,13 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         int whiteTx = wrecked ? T_CHARRED_X : T_WHITE_X;
         int whiteTy = wrecked ? T_CHARRED_Y : T_WHITE_Y;
         // Forward van cab nose + gently sloped hood
-        drawBox(stack, vc, -halfW * 0.92F, 0.42F, 0.62F, halfW * 0.92F, 1.08F, halfL, whiteTx, whiteTy, light);
-        drawAngledBox(stack, vc, 0.0F, 1.10F, 1.92F, 10.0F,
-                -halfW * 0.88F, -0.05F, -0.45F, halfW * 0.88F, 0.06F, 0.45F, whiteTx, whiteTy, light);
+        drawBox(stack, vc, -halfW * 0.92F, 0.42F, 0.62F, halfW * 0.92F, firstPersonRider ? 0.92F : 1.08F, halfL, whiteTx, whiteTy, light);
+        if (!firstPersonRider) {
+            drawAngledBox(stack, vc, 0.0F, 1.10F, 1.92F, 10.0F,
+                    -halfW * 0.88F, -0.05F, -0.45F, halfW * 0.88F, 0.06F, 0.45F, whiteTx, whiteTy, light);
+        } else {
+            drawBox(stack, vc, -halfW * 0.86F, 0.88F, 1.48F, halfW * 0.86F, 1.02F, 1.78F, trimTx, trimTy, light);
+        }
         // Tall modular medical patient box
         float boxTop = firstPersonRider ? 1.08F : 2.28F;
         drawBox(stack, vc, -halfW, 0.44F, -halfL, halfW, boxTop, 0.64F, bodyTx, bodyTy, light);

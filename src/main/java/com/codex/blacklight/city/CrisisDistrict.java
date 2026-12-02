@@ -278,7 +278,7 @@ public final class CrisisDistrict extends SavedData {
     }
     @SubscribeEvent public static void death(LivingDeathEvent e){
         if(e.getEntity().level() instanceof ServerLevel l&&lab(l.dimension())&&(e.getEntity() instanceof CityResident||e.getEntity() instanceof MilitarySoldier)){
-            if(e.getEntity() instanceof CityResident cr&&cr.isTrafficCrew())return;
+            if((e.getEntity() instanceof CityResident cr&&cr.isTrafficCrew())||UrbanTrafficDisasterSystem.isTrafficSoldier(e.getEntity()))return;
             var d=get(l);var w=d.ward(e.getEntity().blockPosition());w.losses=Math.min(20,w.losses+1);
             var tag=e.getEntity().getPersistentData();if(tag.contains(HOME)){var origin=d.known(BlockPos.of(tag.getLong(HOME)));if(origin!=null){origin.street.loss(e.getEntity().getUUID());origin.houses.remove(e.getEntity().getUUID());}}
             d.setDirty();}
@@ -321,7 +321,7 @@ public final class CrisisDistrict extends SavedData {
         long nowTick=l.getGameTime();
         for(var m:near){if(com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(m)){infected++;}
              else if(m instanceof CityResident r){if(r.isTrafficCrew())continue;residentsNear++;if(r.getHealth()<r.getMaxHealth())injured++;if(r.alarmed(nowTick))alarmedNear++;if(w.street.onCall(m))responding++;}
-             else if(m instanceof MilitarySoldier){if(m.getHealth()<m.getMaxHealth())injured++;if(w.street.onCall(m))responding++;}}
+             else if(m instanceof MilitarySoldier){if(UrbanTrafficDisasterSystem.isTrafficSoldier(m))continue;if(m.getHealth()<m.getMaxHealth())injured++;if(w.street.onCall(m))responding++;}}
         if(l.dimension()==SANDBOX&&w.observedThreats==0&&infected>0)w.reopen("sighting");
         var contacts=new HashSet<UUID>();
         if(infected>0)for(var eye:near)if(eye instanceof MilitarySoldier&&w.street.localOfficer(eye)){

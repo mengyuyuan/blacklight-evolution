@@ -403,7 +403,7 @@ public final class ArtilleryFireSupport {
         }
         int cap = Math.min(32, com.codex.blacklight.city.CityConfig.MILITARY_GARRISON_LIMIT.get());
         int nearby = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(order.target, order.target).inflate(72.0),
-                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+                s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)).size();
         if (nearby >= cap) {
             order.droppedSlotMask |= (1 << slotIndex);
             return false;
@@ -624,7 +624,7 @@ public final class ArtilleryFireSupport {
         }
         int cap = Math.min(32, com.codex.blacklight.city.CityConfig.MILITARY_GARRISON_LIMIT.get());
         int nearby = level.getEntitiesOfClass(MilitarySoldier.class, new AABB(order.target, order.target).inflate(72.0),
-                s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)).size();
+                s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)).size();
         int[][] offsets = {{0, 0}, {2, 1}, {-2, -1}};
         for (int i = 0; i < offsets.length && nearby < cap; i++) {
             if (isParatrooperSlotDropped(order.droppedSlotMask, i)) continue;

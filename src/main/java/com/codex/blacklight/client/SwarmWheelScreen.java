@@ -52,11 +52,13 @@ public final class SwarmWheelScreen extends Screen {
 
     private final KeyMapping binding;
     private final ClientSwarmCommands.Aim capturedAim;
-    private final boolean officerAvailable;
+    private boolean officerAvailable;
     private boolean officerPage;
     private boolean scrollSelection;
+    private double scrollAnchorX = Double.NaN, scrollAnchorY = Double.NaN;
     private boolean submitted;
     private int selected = -1;
+    private Button swarmTabBtn, officerTabBtn;
 
     SwarmWheelScreen(KeyMapping binding, ClientSwarmCommands.Aim aim, boolean officerAvailable, boolean startOfficerPage) {
         super(Component.translatable("wheel.blacklight.rts.title"));
@@ -85,9 +87,9 @@ public final class SwarmWheelScreen extends Screen {
         float labelRadius = outer * 0.72F;
         int sectors = Math.max(3, count);
         float chordPx = (float) (2.0 * labelRadius * Math.sin(Math.PI / sectors));
-        float textScale = outer < 88.0F ? Math.clamp(outer / 88.0F, 0.68F, 1.0F) : 1.0F;
-        float maxScreenPx = Math.max(20.0F, chordPx - 8.0F);
-        int maxFontWidth = Math.max(24, (int) Math.floor(maxScreenPx / textScale));
+        float textScale = outer < 88.0F ? Math.clamp(outer / 88.0F, 0.72F, 1.0F) : 1.0F;
+        float maxScreenPx = Math.max(18.0F, chordPx - 8.0F);
+        int maxFontWidth = Math.max(20, (int) Math.floor(maxScreenPx / textScale));
         return new LabelLayout(labelRadius, textScale, maxFontWidth, chordPx);
     }
 
@@ -102,13 +104,14 @@ public final class SwarmWheelScreen extends Screen {
     }
 
     @Override protected void init() {
+        swarmTabBtn = officerTabBtn = null;
         if (officerAvailable) {
             int bw = Math.min(132, (width - 28) / 2);
-            addRenderableWidget(Button.builder(Component.translatable("wheel.blacklight.rts.tab_swarm"), b -> {
+            swarmTabBtn = addRenderableWidget(Button.builder(Component.translatable("wheel.blacklight.rts.tab_swarm"), b -> {
                 officerPage = false;
                 selected = -1;
             }).bounds(width / 2 - bw - 4, 8, bw, 18).build());
-            addRenderableWidget(Button.builder(Component.translatable("wheel.blacklight.rts.tab_officer"), b -> {
+            officerTabBtn = addRenderableWidget(Button.builder(Component.translatable("wheel.blacklight.rts.tab_officer"), b -> {
                 officerPage = true;
                 selected = -1;
             }).bounds(width / 2 + 4, 8, bw, 18).build());
@@ -123,9 +126,12 @@ public final class SwarmWheelScreen extends Screen {
             onClose();
             return;
         }
-        if (officerPage && !CommandAccess.wearingOfficer(minecraft.player)) {
+        if (officerAvailable && !CommandAccess.wearingOfficer(minecraft.player)) {
+            officerAvailable = false;
             officerPage = false;
             selected = -1;
+            if (swarmTabBtn != null) swarmTabBtn.visible = swarmTabBtn.active = false;
+            if (officerTabBtn != null) officerTabBtn.visible = officerTabBtn.active = false;
         }
     }
 
@@ -137,7 +143,11 @@ public final class SwarmWheelScreen extends Screen {
         float outer = Math.min(126, Math.min(width * 0.34F, height * 0.32F));
         float inner = outer * 0.40F;
         if (!scrollSelection) {
-            selected = sector(mouseX - cx, mouseY - cy, inner, outer + 18, count);
+            if (officerAvailable && mouseY <= 30) {
+                selected = -1;
+            } else {
+                selected = sector(mouseX - cx, mouseY - cy, inner, outer + 18, count);
+            }
         }
         g.fill(0, 0, width, height, 0x58060A0E);
         g.flush();
@@ -215,6 +225,7 @@ public final class SwarmWheelScreen extends Screen {
             g.fill(left, 26, left + bw, 28, officerPage ? 0xFF8BE0E6 : 0xFFE85A55);
         }
 
+        int hubMaxW = Math.max(24, (int) (inner * 1.72F));
         if (selected < 0) {
             var state = ClientSwarmCommands.lastState();
             int squad = Math.clamp(ClientSwarmCommands.group, 1, 4);
@@ -225,18 +236,35 @@ public final class SwarmWheelScreen extends Screen {
             String head = officerPage
                     ? Component.translatable("wheel.blacklight.rts.tab_officer").getString()
                     : Component.translatable("wheel.blacklight.rts.squad_badge", squad, live).getString();
-            g.drawCenteredString(font, head, cx, cy - 9, officerPage ? 0xFF9BE8CC : 0xFFFFC6A5);
-            g.drawCenteredString(font, Component.translatable("wheel.blacklight.rts.cancel"), cx, cy + 3, 0xFFAFA7A4);
+            String cancelTxt = Component.translatable("wheel.blacklight.rts.cancel").getString();
+            float headScale = font.width(head) > hubMaxW ? Math.clamp((float) hubMaxW / font.width(head), 0.56F, 1.0F) : 1.0F;
+            float cancelScale = font.width(cancelTxt) > hubMaxW ? Math.clamp((float) hubMaxW / font.width(cancelTxt), 0.56F, 1.0F) : 1.0F;
+            g.pose().pushPose();
+            g.pose().translate(cx, cy - 5, 0);
+            g.pose().scale(headScale, headScale, 1.0F);
+            g.drawCenteredString(font, head, 0, -4, officerPage ? 0xFF9BE8CC : 0xFFFFC6A5);
+            g.pose().popPose();
+            g.pose().pushPose();
+            g.pose().translate(cx, cy + 7, 0);
+            g.pose().scale(cancelScale, cancelScale, 1.0F);
+            g.drawCenteredString(font, cancelTxt, 0, -4, 0xFFAFA7A4);
+            g.pose().popPose();
         } else {
             var entry = slots.get(selected);
             var name = Component.translatable(entry.langKey());
-            var lines = font.split(name, Math.max(36, (int) (inner * 1.65)));
-            int y = cy - lines.size() * 5;
+            float hubScale = inner < 38.0F ? Math.clamp(inner / 38.0F, 0.68F, 1.0F) : 1.0F;
+            int wrapW = Math.max(30, (int) (hubMaxW / hubScale));
+            var lines = font.split(name, wrapW);
+            g.pose().pushPose();
+            g.pose().translate(cx, cy, 0);
+            g.pose().scale(hubScale, hubScale, 1.0F);
+            int y = -lines.size() * 5;
             for (var line : lines) {
-                g.drawCenteredString(font, line, cx, y, 0xFFFFF5EA);
+                g.drawCenteredString(font, line, 0, y, 0xFFFFF5EA);
                 y += 10;
             }
-            g.fill(cx - 14, y + 1, cx + 14, y + 2, entry.accent());
+            g.fill(-14, y + 1, 14, y + 2, entry.accent());
+            g.pose().popPose();
         }
 
         int descY = descriptionBannerY(cy, outer, height);
@@ -260,9 +288,10 @@ public final class SwarmWheelScreen extends Screen {
             }
         }
 
+        Component keyMsg = binding != null ? binding.getTranslatedKeyMessage() : Component.literal("V");
         var hint = officerAvailable
-                ? Component.translatable("wheel.blacklight.rts.hint_dual", binding.getTranslatedKeyMessage())
-                : Component.translatable("wheel.blacklight.rts.hint", binding.getTranslatedKeyMessage());
+                ? Component.translatable("wheel.blacklight.rts.hint_dual", keyMsg)
+                : Component.translatable("wheel.blacklight.rts.hint", keyMsg);
         int hintY = drewDesc ? descY + 19 : Math.min(height - 28, cy + (int) outer + 8);
         if (hintY + 9 <= height - 2) {
             g.drawCenteredString(font, hint, cx, hintY, 0xFFD0C7C2);
@@ -319,6 +348,7 @@ public final class SwarmWheelScreen extends Screen {
             }
             case "open_military_rts" -> {
                 TacticalCameraController.enterMilitaryRts();
+                if (minecraft.screen == this) onClose();
             }
             case "open_drone_pod" -> {
                 onClose();
@@ -356,7 +386,7 @@ public final class SwarmWheelScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(double mx, double my, int button) {
-        if (binding.matchesMouse(button)) {
+        if (binding != null && binding.matchesMouse(button)) {
             confirm();
             return true;
         }
@@ -366,13 +396,19 @@ public final class SwarmWheelScreen extends Screen {
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (vertical == 0) return false;
         scrollSelection = true;
+        scrollAnchorX = x;
+        scrollAnchorY = y;
         int n = activeSlots().size();
-        selected = Math.floorMod(selected + (vertical > 0 ? -1 : 1), n);
+        selected = selected < 0 ? (vertical > 0 ? n - 1 : 0) : Math.floorMod(selected + (vertical > 0 ? -1 : 1), n);
         return true;
     }
 
     @Override public void mouseMoved(double x, double y) {
-        scrollSelection = false;
+        if (scrollSelection) {
+            if (!Double.isFinite(scrollAnchorX) || Math.hypot(x - scrollAnchorX, y - scrollAnchorY) >= 6.0) {
+                scrollSelection = false;
+            }
+        }
         super.mouseMoved(x, y);
     }
 
@@ -390,7 +426,7 @@ public final class SwarmWheelScreen extends Screen {
     }
 
     @Override public boolean keyReleased(int key, int scan, int mods) {
-        if (binding.matches(key, scan)) {
+        if (binding != null && binding.matches(key, scan)) {
             confirm();
             return true;
         }

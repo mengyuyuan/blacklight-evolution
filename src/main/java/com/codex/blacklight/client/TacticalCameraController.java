@@ -30,6 +30,7 @@ import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import org.lwjgl.glfw.GLFW;
 
@@ -71,6 +72,9 @@ public final class TacticalCameraController {
     private static float droneGimbalYaw, droneGimbalPitch = 42.0F;
     private static int droneStrikeMode = DroneReconPayload.STRIKE_ARTILLERY;
     private static boolean droneFlirTint = true;
+    private static int droneZoomStep = 0; // 0 = 1x, 1 = 2x, 2 = 4x optical zoom
+    private static float droneZoomFovMul = 1.0F;
+    private static long droneZoomLastNanos;
     private static long droneImpactTick = -1L;
     private static long droneFlashUntilTick = -1L;
     private static int droneImpactMode = -1;
@@ -92,6 +96,8 @@ public final class TacticalCameraController {
     private static Vec3 smoothPos = null;
     private static float smoothYaw, smoothPitch;
     private static long lastFrameNanos;
+    private static Vec3 milSmoothPivot = null;
+    private static float milSmoothYaw, milSmoothPitch, milSmoothDist;
     private static Vec3 swarmSmoothPivot = null;
     private static float swarmSmoothYaw, swarmSmoothPitch, swarmSmoothDist;
     private static long swarmLastNanos;
@@ -122,6 +128,9 @@ public final class TacticalCameraController {
         droneImpactTick = -1L;
         droneFlashUntilTick = -1L;
         droneImpactMode = -1;
+        droneZoomStep = 0;
+        droneZoomFovMul = 1.0F;
+        droneZoomLastNanos = 0L;
         cachedDroneRange = 0;
         cachedDroneTarget = "";
         cachedDroneEntityLock = false;
@@ -191,6 +200,7 @@ public final class TacticalCameraController {
         mode = Mode.MILITARY_RTS;
         playerLookLocked = false;
         smoothPos = null;
+        milSmoothPivot = null;
         lastFrameNanos = 0L;
         mc.setScreen(new MilitaryRtsScreen(mc.player.getYRot()));
     }
@@ -267,6 +277,7 @@ public final class TacticalCameraController {
         playerLookLocked = false;
         resetDroneHudState();
         smoothPos = null;
+        milSmoothPivot = null;
         lastFrameNanos = 0L;
         lastMouseX = lastMouseY = Double.NaN;
         var mc = Minecraft.getInstance();
@@ -431,12 +442,26 @@ public final class TacticalCameraController {
         float desiredPitch;
 
         if (mode == Mode.MILITARY_RTS && mc.screen instanceof MilitaryRtsScreen rts) {
-            Vec3 pivot = rts.pivot(partial);
-            float dist = rts.distance();
+            Vec3 desiredPivot = rts.pivot(partial);
+            float desiredDist = rts.distance();
             desiredYaw = rts.orbitYaw(partial);
             desiredPitch = rts.pitch(partial);
-            Vec3 back = Vec3.directionFromRotation(desiredPitch, desiredYaw).scale(-dist);
-            desiredPos = pivot.add(back);
+            if (milSmoothPivot == null || milSmoothPivot.distanceToSqr(desiredPivot) > 120.0 * 120.0) {
+                milSmoothPivot = desiredPivot;
+                milSmoothYaw = desiredYaw;
+                milSmoothPitch = desiredPitch;
+                milSmoothDist = desiredDist;
+            } else {
+                milSmoothPivot = milSmoothPivot.lerp(desiredPivot, alpha);
+                milSmoothYaw = Mth.rotLerp(alpha, milSmoothYaw, desiredYaw);
+                milSmoothPitch = Mth.lerp(alpha, milSmoothPitch, desiredPitch);
+                milSmoothDist = Mth.lerp(alpha, milSmoothDist, desiredDist);
+            }
+            var access = (PrototypeCameraAccess) camera;
+            access.blacklight$setPosition(milSmoothPivot);
+            access.blacklight$setRotation(milSmoothYaw, milSmoothPitch, 0.0F);
+            access.blacklight$move(-access.blacklight$getMaxZoom(milSmoothDist), 0.0F, 0.0F);
+            return;
         } else if (mode == Mode.FLYER_PROJECTION) {
             Entity flyer = mc.level.getEntity(flyerEntityId);
             Vec3 hostPos = flyer != null && flyer.isAlive()
@@ -483,7 +508,9 @@ public final class TacticalCameraController {
         flyerEntityId = droneEntityId = -1;
         resetDroneHudState();
         smoothPos = null;
+        milSmoothPivot = null;
         resetSwarmCameraSmoothing();
+        MilitaryRtsScreen.clearPersistedState();
         lastLevel = lastPlayer = null;
         lastMouseX = lastMouseY = Double.NaN;
     }
@@ -594,6 +621,10 @@ public final class TacticalCameraController {
             resetSwarmCameraSmoothing();
         }
         if (lastLevel != mc.level || lastPlayer != mc.player) {
+            if (lastLevel != mc.level) {
+                MilitaryRtsScreen.clearPersistedState();
+                milSmoothPivot = null;
+            }
             if (mode != Mode.NONE || awaitingFlyerStart || awaitingDroneStart) {
                 if (mc.getConnection() != null) exitNonRtsServerSessions();
                 mode = Mode.NONE;
@@ -748,16 +779,43 @@ public final class TacticalCameraController {
         }
     }
 
+    public static float droneZoomMultiplier(int step) {
+        return switch (Math.clamp(step, 0, 2)) {
+            case 1 -> 0.56F;
+            case 2 -> 0.30F;
+            default -> 1.0F;
+        };
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouseScroll(InputEvent.MouseScrollingEvent event) {
         if (!ownsLiveInput()) return;
         var mc = Minecraft.getInstance();
         if (mc.screen != null) return;
+        double delta = event.getScrollDeltaY();
         if (mode == Mode.DIRECTOR_DRONE) {
-            directorSpeedMul = Mth.clamp(directorSpeedMul + (float) event.getScrollDeltaY() * 0.25F, 0.35F, 4.0F);
+            directorSpeedMul = Mth.clamp(directorSpeedMul + (float) delta * 0.25F, 0.35F, 4.0F);
+        } else if (mode == Mode.MILITARY_DRONE && Math.abs(delta) > 0.01) {
+            droneZoomStep = Math.clamp(droneZoomStep + (delta > 0 ? 1 : -1), 0, 2);
         }
         // Always cancel mouse wheel in screenless aerial modes so hotbar slot never rotates
         event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        if (!event.usedConfiguredFov()) return;
+        if (mode == Mode.MILITARY_DRONE && active()) {
+            long nowNanos = System.nanoTime();
+            double dt = droneZoomLastNanos == 0L ? 0.016 : (nowNanos - droneZoomLastNanos) * 1e-9;
+            droneZoomLastNanos = nowNanos;
+            float target = droneZoomMultiplier(droneZoomStep);
+            droneZoomFovMul = Mth.lerp(smoothFactor(dt, 14.0), droneZoomFovMul, target);
+            event.setFOV(event.getFOV() * droneZoomFovMul);
+        } else {
+            droneZoomFovMul = 1.0F;
+            droneZoomLastNanos = 0L;
+        }
     }
 
     @SubscribeEvent
@@ -769,9 +827,15 @@ public final class TacticalCameraController {
     public static void onHideVanillaHud(RenderGuiLayerEvent.Pre event) {
         var mc = Minecraft.getInstance();
         boolean modalUi = mc.screen instanceof FieldBestiaryScreen || mc.screen instanceof FieldDeskScreen;
+        boolean rtsOrWheel = mc.screen instanceof MilitaryRtsScreen || mc.screen instanceof SwarmWheelScreen;
         boolean fullUi = modalUi || mc.screen instanceof MilitaryRtsScreen;
-        if (!active() && !fullUi) return;
+        if (!active() && !fullUi && !rtsOrWheel) return;
         var layer = event.getName();
+        if (rtsOrWheel && layer.equals(VanillaGuiLayers.OVERLAY_MESSAGE)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (!active() && !fullUi) return;
         if (layer.equals(VanillaGuiLayers.HOTBAR)
                 || layer.equals(VanillaGuiLayers.EXPERIENCE_BAR)
                 || layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
@@ -870,7 +934,8 @@ public final class TacticalCameraController {
         g.hLine(w - pad - 34, w - pad, h - pad, lineCol); g.vLine(w - pad, h - pad - 34, h - pad, lineCol);
 
         // Optical sensor badge (top-left) + independent Drone callsign/ALT/MSL telemetry (top-right, zero overlap with BattleScoreboardHud!)
-        String opticsBadge = droneFlirTint ? "FLIR // IR-GREEN" : "EO // DAYLIGHT";
+        String zoomTag = droneZoomStep == 2 ? "4×" : (droneZoomStep == 1 ? "2×" : "1×");
+        String opticsBadge = (droneFlirTint ? "FLIR // IR " : "EO // DAY ") + zoomTag;
         int obW = font.width(opticsBadge) + 10;
 
         Vec3 camPos = mc.gameRenderer.getMainCamera().getPosition();

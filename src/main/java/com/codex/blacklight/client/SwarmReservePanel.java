@@ -954,7 +954,14 @@ final class SwarmReservePanel {
             scroll=Math.clamp(scroll-(int)Math.round(delta*18),0,scrollMax);return true;
         }
         if(tab!=Tab.CITY || !cityMap.inside(x,y))return false;
-        if(atlasPage()){if(!atlasCanvas.inPlot(x,y))return false;atlasCanvas.wheel(x,y,delta);return true;}
+        if(atlasPage()){
+            if(!atlasCanvas.inPlot(x,y))return false;
+            if(delta>0 && atlasCanvas.isAtDeepestZoom() && zoomBackToOverhead!=null){
+                zoomBackToOverhead.run();
+                return true;
+            }
+            atlasCanvas.wheel(x,y,delta);return true;
+        }
         if(sheet==Sheet.HQ){formation.wheel(delta);return true;}
         if(sheet==Sheet.WINGS){joint.wheel(delta);return true;}
         if(desk==Desk.HIVE && delta>0 && cityMap.scale()>=7.5 && zoomBackToOverhead!=null){

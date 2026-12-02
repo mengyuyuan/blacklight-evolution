@@ -47,8 +47,18 @@ public final class HelicopterControls {
         lines.add(Component.translatable("hud.blacklight.air_weapon_observer",weapon));
         if(craft.pilot().hijack().active())lines.add(Component.translatable("hud.blacklight.air_hijack",Math.min(100,craft.pilot().hijack().ticks()*100/76)));
         else if(slot==0 && craft.rotor()<.99F)lines.add(Component.translatable("hud.blacklight.air_starting",Math.round(craft.rotor()*100)));
-        int width=Math.min(260,graphics.guiWidth()-20),y=28;var rows=new java.util.ArrayList<net.minecraft.util.FormattedCharSequence>();for(var line:lines)rows.addAll(mc.font.split(line,width));
-        graphics.fill(4,y-4,12+width,y+rows.size()*10+4,0xCC10181E);for(var row:rows){graphics.drawString(mc.font,row,8,y,0xFFE8EDD9,false);y+=10;}
+        int maxW=Math.min(256,graphics.guiWidth()-20),y=28;
+        var rows=new java.util.ArrayList<net.minecraft.util.FormattedCharSequence>();
+        int contentW=120;
+        for(var line:lines){
+            for(var r:mc.font.split(line,maxW-12)){rows.add(r);contentW=Math.max(contentW,mc.font.width(r));}
+        }
+        int boxW=Math.min(maxW,contentW+16),boxH=rows.size()*10+10;
+        int bx=6,by=y-5;
+        graphics.fill(bx,by,bx+boxW,by+boxH,0xCC0D141A);
+        graphics.fill(bx,by,bx+2,by+boxH,0xFFF0C46C);
+        graphics.renderOutline(bx,by,boxW,boxH,0x883A4E58);
+        for(var row:rows){graphics.drawString(mc.font,row,bx+7,y,0xFFEBF2E4,false);y+=10;}
     }
     private HelicopterControls(){}
 }

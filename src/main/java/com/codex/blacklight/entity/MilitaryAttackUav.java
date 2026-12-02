@@ -350,7 +350,7 @@ public final class MilitaryAttackUav extends Monster {
     }
 
     private void launchMicroMissile(ServerLevel level, LivingEntity target) {
-        Vec3 start = position().add(0.0, -0.35, 0.0);
+        Vec3 start = position().add(0.0, -0.35 * com.codex.blacklight.military.vehicle.VehicleDisplayScale.STRIKE_UCAV, 0.0);
         Vec3 hitPos = target.getBoundingBox().getCenter();
         // Visible glowing missile trail connecting UCAV pylon to impact point
         int steps = Math.clamp((int) Math.ceil(start.distanceTo(hitPos) * 1.4), 6, 48);

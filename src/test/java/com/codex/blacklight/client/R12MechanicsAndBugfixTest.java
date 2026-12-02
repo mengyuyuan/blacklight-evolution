@@ -415,6 +415,21 @@ class R12MechanicsAndBugfixTest {
         assertTrue(com.codex.blacklight.city.SandboxMissionSystem.isMissionComplete(
                 com.codex.blacklight.city.SandboxMissionSystem.MissionKind.SUPPLY_RUN, true, false, 40, 120L));
         assertTrue(com.codex.blacklight.city.SandboxMissionSystem.COMPLETION_COOLDOWN_TICKS >= 1200L);
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("rotten_flesh"));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("spider_eye"));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("beef"));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("golden_apple"));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("enchanted_golden_apple"));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("honey_bottle"));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("mushroom_stew"));
+        assertTrue(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("cooked_beef"));
+        assertTrue(com.codex.blacklight.city.SandboxMissionSystem.isAcceptableRationPath("bread"));
+        var safeFb = com.codex.blacklight.city.SandboxMissionSystem.chooseSafehouseFallback(
+                com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, null, true);
+        assertEquals(com.codex.blacklight.city.UrbanTrafficDisasterSystem.STADIUM_DROPOFF, safeFb,
+                "Stadium safehouse fallback must land on open South Tactical Apron, never inside solid outer concrete bowl");
+        assertFalse(com.codex.blacklight.city.CivicStadiumLayout.bounds(safeFb.getX(), safeFb.getZ()),
+                "Fallback dropoff must be outside stadium outer bowl walls");
 
         // Real-world MC Display Scale invariants (tanks, APCs, helicopters, jets, UCAVs, civilian fleet)
         assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis("tank") > 1.20F);
@@ -510,7 +525,15 @@ class R12MechanicsAndBugfixTest {
                     "message.blacklight.sim.status",
                     "message.blacklight.pz.window_barricaded",
                     "message.blacklight.mission.assigned",
-                    "message.blacklight.mission.complete")),
+                    "message.blacklight.mission.complete",
+                    "message.blacklight.mission.expired",
+                    "message.blacklight.mission.need_rations",
+                    "message.blacklight.vehicle.repaired",
+                    "message.blacklight.vehicle.empty_hand_to_board",
+                    "desk.blacklight.card_hungry_short",
+                    "sim.blacklight.esc.patrol",
+                    "sim.blacklight.ord.calm",
+                    "sim.blacklight.dir.stable")),
                     "All R12 & R13 Driving, Audio, Checkpoint, Sim & Mission lang keys must exist in both lang files");
         }
     }

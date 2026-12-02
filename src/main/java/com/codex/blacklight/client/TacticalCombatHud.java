@@ -205,11 +205,11 @@ public final class TacticalCombatHud {
     }
 
     private static Chip makeChip(String keyCap, String action, int color) {
-        return new Chip(keyCap, action, "[" + keyCap + "]" + action, color, false);
+        return new Chip(keyCap, action, "[" + keyCap + "] " + action, color, false);
     }
 
     private static Chip makeAlertChip(String keyCap, String action, int color) {
-        return new Chip(keyCap, action, "[" + keyCap + "]" + action, color, true);
+        return new Chip(keyCap, action, "[" + keyCap + "] " + action, color, true);
     }
 
     private static String key(net.minecraft.client.KeyMapping mapping) {

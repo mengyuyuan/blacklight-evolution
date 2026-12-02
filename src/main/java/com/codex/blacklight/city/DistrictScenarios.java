@@ -94,7 +94,7 @@ final class DistrictScenarios {
                 .map(s->new Stop(pos,s.faction()==MilitaryFaction.BLACKWATCH)).orElse(null);
     }
     private static boolean available(MilitarySoldier s,Set<UUID> busy){
-        return s.isAlive()&&!s.isPassenger()&&!s.isVehicle()&&!busy.contains(s.getUUID())&&!MilitaryHomeSystem.ordered(s)&&!MilitaryCampaignSystem.active(s);
+        return s.isAlive()&&!s.isTrafficCrew()&&!s.isPassenger()&&!s.isVehicle()&&!busy.contains(s.getUUID())&&!MilitaryHomeSystem.ordered(s)&&!MilitaryCampaignSystem.active(s);
     }
     private static DistrictCampaign.Post surveyPost(ServerLevel level,Stop stop,Set<UUID> busy,boolean single){
         var at=stop.at;var post=new DistrictCampaign.Post(UUID.randomUUID(),at,stop.watch);var area=new AABB(at).inflate(19);

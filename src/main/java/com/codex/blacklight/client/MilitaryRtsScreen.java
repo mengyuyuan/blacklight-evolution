@@ -66,11 +66,27 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     private record OrderMarker(Vec3 pos, int color, long createdTick, boolean attack) {}
     private record TypeCardRect(UnitCategory category, int x0, int y0, int x1, int y1, int count) {}
 
+    private static Object persistedLevel;
+    @SuppressWarnings("unchecked")
+    private static final Set<Integer>[] persistedGroups = new Set[]{new HashSet<>(), new HashSet<>(), new HashSet<>(), new HashSet<>()};
+    private static boolean hasPersistedAngles;
+    private static float persistedYaw;
+    private static float persistedPitch = 56.0F;
+
+    public static void clearPersistedState() {
+        persistedLevel = null;
+        for (var g : persistedGroups) g.clear();
+        hasPersistedAngles = false;
+        persistedYaw = 0.0F;
+        persistedPitch = 56.0F;
+    }
+
     private final Set<Integer> selected = new LinkedHashSet<>();
     @SuppressWarnings("unchecked")
     private final Set<Integer>[] controlGroups = new Set[]{new HashSet<>(), new HashSet<>(), new HashSet<>(), new HashSet<>()};
     private final Set<Integer> heldKeys = new HashSet<>();
     private final Map<Integer, WorldHudProjection.Point> unitPoints = new HashMap<>();
+    private final Map<Integer, WorldHudProjection.Point> airPoints = new HashMap<>();
     private final List<OrderMarker> orderMarkers = new ArrayList<>();
     private final List<TypeCardRect> typeCards = new ArrayList<>();
 
@@ -106,7 +122,20 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
 
     public MilitaryRtsScreen(float initialYaw) {
         super(Component.translatable("screen.blacklight.military_rts.title"));
-        this.orbitYaw = this.prevOrbitYaw = initialYaw;
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc != null && mc.level != null && mc.level == persistedLevel) {
+            for (int i = 0; i < 4; i++) controlGroups[i].addAll(persistedGroups[i]);
+            if (hasPersistedAngles) {
+                this.orbitYaw = this.prevOrbitYaw = persistedYaw;
+                this.pitchAngle = this.prevPitchAngle = clampPitch(persistedPitch);
+            } else {
+                this.orbitYaw = this.prevOrbitYaw = initialYaw;
+            }
+        } else {
+            clearPersistedState();
+            if (mc != null) persistedLevel = mc.level;
+            this.orbitYaw = this.prevOrbitYaw = initialYaw;
+        }
     }
 
     /** Pure headless-testable pitch clamp [28° Total War vista .. 78° Warcraft top-down]. */
@@ -164,9 +193,22 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
 
     public Vec3 pivot(float partial) {
         if (minecraft == null || minecraft.player == null) return Vec3.ZERO;
-        return minecraft.player.getPosition(partial)
+        Vec3 base = minecraft.player.getPosition(partial)
                 .add(0.0, minecraft.player.getEyeHeight(), 0.0)
                 .add(prevPan.lerp(pan, partial));
+        if (minecraft.level != null) {
+            int wx = Mth.floor(base.x);
+            int wz = Mth.floor(base.z);
+            if (minecraft.level.hasChunkAt(new BlockPos(wx, Mth.floor(base.y), wz))) {
+                int surf = minecraft.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
+                // Pure render-frame target Y reaching skyscraper roofs cleanly; TacticalCameraController applies dt-based smoothing!
+                double targetY = surf > minecraft.level.getMinBuildHeight() + 2
+                        ? Mth.clamp(surf + 1.5, base.y - 16.0, minecraft.level.getMaxBuildHeight() - 8.0)
+                        : base.y;
+                return new Vec3(base.x, targetY, base.z);
+            }
+        }
+        return base;
     }
 
     public float distance() { return distance; }
@@ -213,15 +255,18 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                 b -> onClose()).bounds(rx - fpsW, topY, fpsW, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_atlas"), b -> {
             TacticalCameraController.exitToFirstPerson();
-            minecraft.setScreen(new FieldDeskScreen(ClientSwarmCommands.cityDesk(minecraft), null, null, null));
+            minecraft.setScreen(FieldDeskScreen.withZoomBack(
+                    ClientSwarmCommands.cityDesk(minecraft), null, null, null,
+                    TacticalCameraController::enterMilitaryRts));
         }).bounds(rx - fpsW - atlasW - 3, topY, atlasW, 18).build());
 
         // Right-hand Tactical Fire Support Deck — strictly below BattleScoreboardHud (y = 66+) so ZERO overlap!
-        int sW = compact ? 74 : 86;
-        int sX = width - sW - 5;
+        // Fold into 2x4 grid on short viewports (height < 260, e.g. 1280x720 @ guiScale=4) to clear bottom bar.
+        boolean twoColSupport = height < 260;
+        int sW = twoColSupport ? Math.min(64, Math.max(46, width / 7)) : (compact ? 74 : 86);
         int sY = 66;
-        int sH = height < 320 ? 14 : 15;
-        int sGap = height < 320 ? 15 : 17;
+        int sH = twoColSupport ? 14 : (height < 320 ? 14 : 15);
+        int sGap = twoColSupport ? 16 : (height < 320 ? 15 : 17);
         String[][] supports = {
                 {"support_artillery", "hud.blacklight.rts.strike_artillery"},
                 {"support_a10", "hud.blacklight.rts.strike_a10"},
@@ -234,9 +279,13 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         };
         for (int i = 0; i < supports.length; i++) {
             String action = supports[i][0];
+            int bx = twoColSupport
+                    ? (width - 5 - (2 - (i % 2)) * sW - (i % 2 == 0 ? 3 : 0))
+                    : (width - sW - 5);
+            int by = twoColSupport ? (sY + (i / 2) * sGap) : (sY + i * sGap);
             addRenderableWidget(Button.builder(Component.translatable(supports[i][1]), b -> {
                 armedMode = armedMode.equals(action) ? "" : action;
-            }).bounds(sX, sY + i * sGap, sW, sH).build());
+            }).bounds(bx, by, sW, sH).build());
         }
 
         // Bottom bar (y = height - 44): Left unit actions + Right 6 Combat Engineer blueprints (dynamically sized, ZERO overlap!)
@@ -277,6 +326,16 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     public void removed() {
         heldKeys.clear();
         leftDragging = rightDragging = middlePanning = false;
+        if (minecraft != null && minecraft.level != null) {
+            persistedLevel = minecraft.level;
+            for (int i = 0; i < 4; i++) {
+                persistedGroups[i].clear();
+                persistedGroups[i].addAll(controlGroups[i]);
+            }
+            persistedYaw = orbitYaw;
+            persistedPitch = pitchAngle;
+            hasPersistedAngles = true;
+        }
         super.removed();
     }
 
@@ -344,7 +403,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
 
     public static boolean isCommandableMilitary(Entity e) {
         if (e == null || e.isRemoved()) return false;
-        if (e instanceof MilitarySoldier s) return s.isAlive() && !BlacklightInfectionSystem.isInfected(s);
+        if (e instanceof MilitarySoldier s) return s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s);
         if (e instanceof MilitaryVehicle v) return v.health() > 0 && !v.controlLocked();
         return false;
     }
@@ -352,7 +411,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     @Override
     public void tick() {
         super.tick();
-        if (minecraft == null || !ClientSwarmCommands.canCommand(minecraft)) {
+        if (minecraft == null || !ClientSwarmCommands.canCommand(minecraft) || !TacticalCameraController.canMilitaryRtsClient(minecraft)) {
             onClose();
             return;
         }
@@ -423,13 +482,21 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
         lastProj = new Matrix4f(proj);
         inverse = new Matrix4f(proj).mul(view).invert();
         unitPoints.clear();
+        airPoints.clear();
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         for (Entity e : minecraft.level.entitiesForRendering()) {
-            if (!isCommandableMilitary(e)) continue;
-            Vec3 p = e.getPosition(partial).add(0.0, e.getBbHeight() * 0.65, 0.0);
-            var pt = WorldHudProjection.project(view, proj, eye.x, eye.y, eye.z, p.x, p.y, p.z, width, height);
-            if (pt.onScreen() && pt.y() > 28 && pt.y() < height - 48) {
-                unitPoints.put(e.getId(), pt);
+            if (isCommandableMilitary(e)) {
+                Vec3 p = e.getPosition(partial).add(0.0, e.getBbHeight() * 0.65, 0.0);
+                var pt = WorldHudProjection.project(view, proj, eye.x, eye.y, eye.z, p.x, p.y, p.z, width, height);
+                if (pt.onScreen() && pt.y() > 28 && pt.y() < height - 48) {
+                    unitPoints.put(e.getId(), pt);
+                }
+            } else if (e instanceof com.codex.blacklight.entity.BlackwatchHelicopter heli && heli.health() > 0) {
+                Vec3 p = e.getPosition(partial).add(0.0, e.getBbHeight() * 0.75, 0.0);
+                var pt = WorldHudProjection.project(view, proj, eye.x, eye.y, eye.z, p.x, p.y, p.z, width, height);
+                if (pt.onScreen() && pt.y() > 28 && pt.y() < height - 48) {
+                    airPoints.put(e.getId(), pt);
+                }
             }
         }
     }
@@ -550,6 +617,20 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             g.fill(x - barW / 2, y - half - 5, x - barW / 2 + fillW, y - half - 3, hp / maxHp > 0.4F ? 0xFF5EE896 : 0xFFFF665E);
         }
 
+        // Project friendly airborne BlackwatchHelicopter markers & HP bars
+        for (var entry : airPoints.entrySet()) {
+            Entity e = minecraft.level.getEntity(entry.getKey());
+            if (!(e instanceof com.codex.blacklight.entity.BlackwatchHelicopter heli) || heli.health() <= 0) continue;
+            var pt = entry.getValue();
+            int x = Math.round(pt.x()), y = Math.round(pt.y());
+            float ratio = Mth.clamp(heli.health() / 360.0F, 0.0F, 1.0F);
+            int barW = 24;
+            int fillW = Math.clamp(Math.round(barW * ratio), 1, barW);
+            g.fill(x - 10, y - 10, x + 10, y - 8, 0xFF7CE8FF);
+            g.fill(x - barW / 2, y - 15, x + barW / 2, y - 13, 0xBB101416);
+            g.fill(x - barW / 2, y - 15, x - barW / 2 + fillW, y - 13, ratio > 0.4F ? 0xFF66E8B8 : 0xFFFF665E);
+        }
+
         // LMB Box-select rectangle
         if (leftDragging) {
             int x0 = (int) Math.min(mouseX, dragX), y0 = (int) Math.min(mouseY, dragY);
@@ -660,10 +741,17 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                 g.fill(dotX, dotY, dotX + 1, dotY + 1, col);
             }
         }
-        // Camera viewport focus rectangle on minimap
-        int camX = Mth.clamp(cx + (int) Math.round(pan.x * invR), mx + 6, mx + size - 7);
-        int camY = Mth.clamp(cy + (int) Math.round(pan.z * invR), my + 6, my + size - 7);
-        int boxR = Math.clamp(Math.round(distance * 0.14F), 4, 12);
+        // Camera viewport focus rectangle + 360° camera heading cone strictly clamped inside minimap frame
+        int boxR = Math.clamp(Math.round(distance * 0.14F), 4, Math.min(12, size / 4));
+        int camX = Mth.clamp(cx + (int) Math.round(pan.x * invR), mx + 1 + boxR, mx + size - 2 - boxR);
+        int camY = Mth.clamp(cy + (int) Math.round(pan.z * invR), my + 1 + boxR, my + size - 2 - boxR);
+        double lookRad = Math.toRadians(orbitYaw);
+        double fx = -Math.sin(lookRad), fz = Math.cos(lookRad);
+        for (int step = 2; step <= boxR + 5; step += 2) {
+            int hx = Mth.clamp(camX + (int) Math.round(fx * step), mx + 2, mx + size - 3);
+            int hy = Mth.clamp(camY + (int) Math.round(fz * step), my + 2, my + size - 3);
+            g.fill(hx, hy, hx + 1, hy + 1, 0xCC7CE8FF);
+        }
         g.renderOutline(camX - boxR, camY - boxR, boxR * 2, boxR * 2, 0xEEFFF0A8);
     }
 
@@ -890,14 +978,16 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                         MilitaryRtsOrderPayload.send("build_site", aimGround, aimGround, -1, bIdx, List.of());
                         recordOrderVisual(aimGround.getCenter(), 0xFF5CE89C, false, -1);
                     } else if ("attack_move".equals(armedMode)) {
-                        Entity target = (aim.entity() >= 0 && minecraft != null && minecraft.level != null)
-                                ? minecraft.level.getEntity(aim.entity()) : null;
-                        if (target instanceof LivingEntity living && (BlacklightInfectionSystem.isInfected(living) || living instanceof BlacklightHive)) {
-                            MilitaryRtsOrderPayload.send("attack", living.blockPosition(), living.blockPosition(), living.getId(), 0, new ArrayList<>(selected));
-                            recordOrderVisual(living.position(), 0xFFFF6860, true, living.getId());
-                        } else if (aimGround != null) {
-                            MilitaryRtsOrderPayload.send("attack_move", aimGround, aimGround, aim.entity(), 0, new ArrayList<>(selected));
-                            recordOrderVisual(aimGround.getCenter(), 0xFFFF6860, true, -1);
+                        if (!selected.isEmpty()) {
+                            Entity target = (aim.entity() >= 0 && minecraft != null && minecraft.level != null)
+                                    ? minecraft.level.getEntity(aim.entity()) : null;
+                            if (target instanceof LivingEntity living && (BlacklightInfectionSystem.isInfected(living) || living instanceof BlacklightHive)) {
+                                MilitaryRtsOrderPayload.send("attack", living.blockPosition(), living.blockPosition(), living.getId(), 0, new ArrayList<>(selected));
+                                recordOrderVisual(living.position(), 0xFFFF6860, true, living.getId());
+                            } else if (aimGround != null) {
+                                MilitaryRtsOrderPayload.send("attack_move", aimGround, aimGround, aim.entity(), 0, new ArrayList<>(selected));
+                                recordOrderVisual(aimGround.getCenter(), 0xFFFF6860, true, -1);
+                            }
                         }
                     } else if (aimGround != null) {
                         MilitaryRtsOrderPayload.send(armedMode, aimGround, aimGround, aim.entity(), 0, List.of());
@@ -921,7 +1011,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                 return true;
             }
             var aim = rayAim(x, y);
-            if (aim.entity() >= 0 && minecraft != null && minecraft.level != null) {
+            if (!selected.isEmpty() && aim.entity() >= 0 && minecraft != null && minecraft.level != null) {
                 Entity target = minecraft.level.getEntity(aim.entity());
                 if (target instanceof LivingEntity living && (BlacklightInfectionSystem.isInfected(living) || living instanceof BlacklightHive)) {
                     MilitaryRtsOrderPayload.send("attack", living.blockPosition(), living.blockPosition(), living.getId(), 0, new ArrayList<>(selected));
@@ -994,7 +1084,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
                     lastClickUnitId = bestId;
                     lastClickMs = nowMs;
                     Entity clicked = minecraft != null && minecraft.level != null ? minecraft.level.getEntity(bestId) : null;
-                    if (doubleClick && clicked != null) {
+                    if (!hasShiftDown() && doubleClick && clicked != null) {
                         // Double-click unit -> select ALL visible friendly units of the same tactical category on screen!
                         UnitCategory targetCat = categorize(clicked);
                         for (int id : unitPoints.keySet()) {
@@ -1073,7 +1163,9 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             if (++zoomOutEdgeTicks >= 2) {
                 zoomOutEdgeTicks = 0;
                 TacticalCameraController.exitToFirstPerson();
-                minecraft.setScreen(new FieldDeskScreen(ClientSwarmCommands.cityDesk(minecraft), null, null, null));
+                minecraft.setScreen(FieldDeskScreen.withZoomBack(
+                        ClientSwarmCommands.cityDesk(minecraft), null, null, null,
+                        TacticalCameraController::enterMilitaryRts));
                 return true;
             }
         } else {

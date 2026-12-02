@@ -139,7 +139,8 @@ public final class UrbanCommandAndMartialLawSystem {
             if (!FutianMap.inside(c.getX(), c.getZ()) || !level.isPositionEntityTicking(c)) continue;
             AABB guardBox = new AABB(c).inflate(14.0, 5.0, 14.0);
             var guards = level.getEntitiesOfClass(MilitarySoldier.class, guardBox,
-                    s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s));
+                    s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)
+                            && !UrbanTrafficDisasterSystem.isTrafficSoldier(s));
             if (guards.isEmpty()) continue;
 
             AABB scanZone = new AABB(c).inflate(6.0, 3.0, 6.0);
@@ -194,10 +195,10 @@ public final class UrbanCommandAndMartialLawSystem {
         }
     }
 
-    /** R13-D/E: Supply trucks & Barracks top up sector ammo/food; ration shortages spark visible protest unrest. */
+    /** R13-D/E: Supply trucks & Barracks honestly consume finite service stock to replenish sector ammo/food. */
     private static void tickCivicOrderAndLogistics(ServerLevel level, long now) {
         var ledger = WardSimLedger.get(level);
-        // Supply vehicles & field kitchens replenish local ward ammo & food reserves!
+        var servicedTrucks = new java.util.HashSet<UUID>();
         for (ServerPlayer player : level.players()) {
             if (!player.isAlive() || player.isSpectator()) continue;
             BlockPos pPos = player.blockPosition();
@@ -206,9 +207,11 @@ public final class UrbanCommandAndMartialLawSystem {
             AABB box = new AABB(pPos).inflate(56.0, 24.0, 56.0);
             for (MilitaryVehicle mv : level.getEntitiesOfClass(MilitaryVehicle.class, box,
                     v -> v.isAlive() && v.health() > 0 && v.serviceStock() > 0)) {
-                if (mv.fieldEquipment() == FieldEquipment.WORKSHOP) {
+                if (!servicedTrucks.add(mv.getUUID())) continue;
+                WardState cur = ledger.stateOf(mv.blockPosition(), now);
+                if (mv.fieldEquipment() == FieldEquipment.WORKSHOP && cur.ammo() < 960 && mv.consumeServiceStock(1)) {
                     ledger.addAmmo(mv.blockPosition(), 35, now);
-                } else if (mv.fieldEquipment() == FieldEquipment.KITCHEN) {
+                } else if (mv.fieldEquipment() == FieldEquipment.KITCHEN && cur.food() < 960 && mv.consumeServiceStock(1)) {
                     ledger.addFood(mv.blockPosition(), 35, now);
                 }
             }
@@ -245,10 +248,11 @@ public final class UrbanCommandAndMartialLawSystem {
         }
     }
 
-    /** R13-D: Sector heat escalation broadcasts & morale withdrawal toward fortified fallback sites. */
+    /** R13-D: Sector heat escalation broadcasts, real QRF rally dispatches & morale withdrawal. */
     private static void tickMilitaryEscalationAndMorale(ServerLevel level, long now) {
         var ledger = WardSimLedger.get(level);
         var lastEsc = LAST_ESCALATION.computeIfAbsent(level, k -> new HashMap<>());
+        var handledSectors = new java.util.HashSet<Long>();
 
         for (ServerPlayer player : level.players()) {
             if (!player.isAlive() || player.isSpectator()) continue;
@@ -256,12 +260,32 @@ public final class UrbanCommandAndMartialLawSystem {
             if (!FutianMap.inside(pPos.getX(), pPos.getZ())) continue;
 
             long key = CrisisDistrict.sector(pPos);
+            if (!handledSectors.add(key)) continue;
+
             WardState st = ledger.stateOf(pPos, now);
             EscalationTier tier = WardSimRules.escalationForHeat(st.heat());
             EscalationTier prev = lastEsc.put(key, tier);
             if (prev != null && tier.ordinal() > prev.ordinal() && tier.ordinal() >= EscalationTier.ARMORED_QRF.ordinal()) {
-                player.displayClientMessage(Component.translatable(
-                        "message.blacklight.pa.escalation." + tier.name().toLowerCase(java.util.Locale.ROOT)), false);
+                Component alert = Component.translatable(
+                        "message.blacklight.pa.escalation." + tier.name().toLowerCase(java.util.Locale.ROOT));
+                for (ServerPlayer listener : level.players()) {
+                    if (listener.isAlive() && CrisisDistrict.sector(listener.blockPosition()) == key) {
+                        listener.displayClientMessage(alert, false);
+                    }
+                }
+                // Rally existing idle regional infantry/armor toward the escalated hot sector (conservation-safe!)
+                AABB qrfBox = new AABB(pPos).inflate(96.0, 28.0, 96.0);
+                int ralliedInf = 0;
+                for (MilitarySoldier qrf : level.getEntitiesOfClass(MilitarySoldier.class, qrfBox,
+                        s -> s.isAlive() && !s.isPassenger() && s.getTarget() == null
+                                && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                                && !MilitaryHomeSystem.ordered(s)
+                                && !BlacklightInfectionSystem.isInfected(s))) {
+                    if (qrf.blockPosition().distSqr(pPos) > 18 * 18) {
+                        qrf.getNavigation().moveTo(pPos.getX() + 0.5, pPos.getY(), pPos.getZ() + 0.5, 1.22);
+                        if (++ralliedInf >= (tier == EscalationTier.HEAVY_ASSAULT ? 8 : 5)) break;
+                    }
+                }
             }
 
             // Optional Blackwatch Stage-5 Extreme Purge protocol (opt-in via blackwatchPurgeEnabled config, default false, NO nukes):
@@ -271,7 +295,11 @@ public final class UrbanCommandAndMartialLawSystem {
                 var purgeCd = PURGE_PA_COOLDOWN.computeIfAbsent(level, k -> new HashMap<>());
                 if (now >= purgeCd.getOrDefault(key, 0L)) {
                     purgeCd.put(key, now + 2400L);
-                    player.displayClientMessage(Component.translatable("message.blacklight.pa.escalation.heavy_assault"), false);
+                    for (ServerPlayer listener : level.players()) {
+                        if (listener.isAlive() && CrisisDistrict.sector(listener.blockPosition()) == key) {
+                            listener.displayClientMessage(Component.translatable("message.blacklight.pa.escalation.heavy_assault"), false);
+                        }
+                    }
                     ledger.updateSector(key, new WardState(
                             st.infection(), st.hiveLevel(), st.biomass(), st.civilians(), st.sheltered(),
                             st.garrison(), st.ammo(), st.food(), st.morale(),
@@ -286,12 +314,18 @@ public final class UrbanCommandAndMartialLawSystem {
                 }
             }
 
-            // Active officer-down command disruption lowers nearby uncommanded trooper cohesion until deputy assumes command
+            // Active officer-down command disruption imposes real combat hesitation & cohesion drop on nearby troopers
             if (isCommandDisrupted(level, pPos)) {
                 int disrupted = 0;
                 for (MilitarySoldier soldier : level.getEntitiesOfClass(MilitarySoldier.class, area,
                         s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                                && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
                                 && s.commandRole() == MilitaryRole.TROOPER)) {
+                    soldier.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                            net.minecraft.world.effect.MobEffects.WEAKNESS, 130, 0, true, false));
+                    if (soldier.getTarget() == null) {
+                        soldier.getNavigation().stop();
+                    }
                     level.sendParticles(ParticleTypes.SMOKE, soldier.getX(), soldier.getY() + 2.1, soldier.getZ(),
                             1, 0.1, 0.05, 0.1, 0.01);
                     if (++disrupted >= 6) break;
@@ -307,7 +341,8 @@ public final class UrbanCommandAndMartialLawSystem {
                 if (fallback != null) {
                     int retreating = 0;
                     for (MilitarySoldier soldier : level.getEntitiesOfClass(MilitarySoldier.class, area,
-                            s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s))) {
+                            s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                                    && !UrbanTrafficDisasterSystem.isTrafficSoldier(s))) {
                         if (soldier.getHealth() < soldier.getMaxHealth() * 0.65F) {
                             soldier.getNavigation().moveTo(fallback.getX() + 0.5, fallback.getY(), fallback.getZ() + 0.5, 1.18);
                             if (++retreating >= 6) break;
@@ -350,12 +385,19 @@ public final class UrbanCommandAndMartialLawSystem {
                 }
             } else if (dir == TheaterDirective.REINFORCE_HOLD || dir == TheaterDirective.TACTICAL_WITHDRAW) {
                 objective = findFallbackBase(level, pPos);
+            } else if (dir == TheaterDirective.RELIEF_EVACUATE) {
+                objective = MilitaryConstructionSystem.isFutianTheater(level)
+                        ? UrbanTrafficDisasterSystem.STADIUM_DROPOFF
+                        : findFallbackBase(level, pPos);
             }
             if (objective == null) continue;
             AABB area = new AABB(pPos).inflate(48.0, 20.0, 48.0);
             int tasked = 0;
             for (MilitarySoldier soldier : level.getEntitiesOfClass(MilitarySoldier.class, area,
-                    s -> s.isAlive() && !s.isPassenger() && s.getTarget() == null && !BlacklightInfectionSystem.isInfected(s))) {
+                    s -> s.isAlive() && !s.isPassenger() && s.getTarget() == null
+                            && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                            && !MilitaryHomeSystem.ordered(s)
+                            && !BlacklightInfectionSystem.isInfected(s))) {
                 if (soldier.blockPosition().distSqr(objective) > 12 * 12) {
                     soldier.getNavigation().moveTo(objective.getX() + 0.5, objective.getY(), objective.getZ() + 0.5, 1.08);
                     if (++tasked >= 4) break;
@@ -412,9 +454,9 @@ public final class UrbanCommandAndMartialLawSystem {
                 st.ammo(),
                 st.food(),
                 st.power(),
-                esc.name(),
-                ord.name(),
-                dir.name()));
+                Component.translatable("sim.blacklight.esc." + esc.name().toLowerCase(java.util.Locale.ROOT)),
+                Component.translatable("sim.blacklight.ord." + ord.name().toLowerCase(java.util.Locale.ROOT)),
+                Component.translatable("sim.blacklight.dir." + dir.name().toLowerCase(java.util.Locale.ROOT))));
         return 1;
     }
 }

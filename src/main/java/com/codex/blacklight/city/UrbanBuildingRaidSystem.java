@@ -207,9 +207,9 @@ public final class UrbanBuildingRaidSystem {
         return state != null && state.getBlock() instanceof DoorBlock && state.is(BlockTags.WOODEN_DOORS);
     }
 
-    /** Pure headless-testable player-placed PZ window plank barricade predicate (matches open or closed trapdoor so closing never locks out zombies!). */
+    /** Pure headless-testable player-placed PZ window plank barricade predicate (matches any wooden trapdoor open or closed!). */
     public static boolean isWindowBarricade(BlockState state) {
-        return state != null && state.is(Blocks.OAK_TRAPDOOR);
+        return state != null && state.getBlock() instanceof TrapDoorBlock && state.is(BlockTags.WOODEN_TRAPDOORS);
     }
 
     /** Pure headless-testable hit threshold check. */
@@ -224,34 +224,63 @@ public final class UrbanBuildingRaidSystem {
      */
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!(event.getLevel() instanceof ServerLevel level)) return;
-        if (!(event.getEntity() instanceof ServerPlayer player) || player.isSpectator()) return;
-        if (!UrbanTrafficDisasterSystem.supportsTraffic(level)) return;
+        var player = event.getEntity();
+        if (player == null || player.isSpectator()) return;
         if (player.isShiftKeyDown() && !player.getMainHandItem().isEmpty()) return;
 
-        BlockPos pos = event.getPos();
-        if (!FutianMap.inside(pos.getX(), pos.getZ()) || pos.getY() < 63 || pos.getY() > 140) return;
-        if (isProtectedLandmark(pos.getX(), pos.getZ())) return;
-
-        // R13-G Project Zomboid Plank Window Barricading (Main Hand, mayBuild, 3 planks = exact vanilla trapdoor cost, zero dupe!)
-        ItemStack held = event.getItemStack();
-        BlockState clicked = level.getBlockState(pos);
-        if (event.getHand() == InteractionHand.MAIN_HAND && player.mayBuild()
-                && !held.isEmpty() && held.is(ItemTags.PLANKS) && (player.isCreative() || held.getCount() >= 3)
-                && (isBreachableWindow(clicked) || clicked.isAir())
-                && isBreachableWindow(FutianMap.state(pos.getX(), pos.getY(), pos.getZ()))) {
-            BlockState barricade = Blocks.OAK_TRAPDOOR.defaultBlockState()
-                    .setValue(TrapDoorBlock.FACING, player.getDirection().getOpposite())
-                    .setValue(TrapDoorBlock.OPEN, true);
-            if (level.setBlockAndUpdate(pos, barricade)) {
-                if (!player.isCreative()) held.shrink(3);
-                level.playSound(null, pos, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1.0F, 0.85F);
-                player.displayClientMessage(Component.translatable("message.blacklight.pz.window_barricaded"), true);
-                event.setCanceled(true);
-                event.setCancellationResult(InteractionResult.SUCCESS);
-            }
+        var rawLevel = event.getLevel();
+        if (rawLevel.dimension() != CityTravel.CITY
+                && !CrisisDistrict.lab(rawLevel.dimension())
+                && rawLevel.dimension() != CityTravel.WORLD) {
             return;
         }
+        BlockPos pos = event.getPos();
+        if (!FutianMap.inside(pos.getX(), pos.getZ()) || pos.getY() < 63 || pos.getY() > 160) return;
+        if (isProtectedLandmark(pos.getX(), pos.getZ())) return;
+
+        // R13-G Project Zomboid Plank Window Barricading:
+        // Supports BOTH clicking an intact baked window AND clicking a sill/frame adjacent to a shattered baked window!
+        // Cancels cleanly on client too so there is zero ghost-plank flicker.
+        ItemStack held = event.getItemStack();
+        if (event.getHand() == InteractionHand.MAIN_HAND && player.mayBuild()
+                && !held.isEmpty() && held.is(ItemTags.PLANKS) && (player.isCreative() || held.getCount() >= 3)) {
+            BlockPos targetPos = null;
+            BlockState clicked = rawLevel.getBlockState(pos);
+            if (isBreachableWindow(clicked) && isBreachableWindow(FutianMap.state(pos.getX(), pos.getY(), pos.getZ()))) {
+                targetPos = pos;
+            } else if (event.getFace() != null) {
+                BlockPos adj = pos.relative(event.getFace());
+                if (FutianMap.inside(adj.getX(), adj.getZ()) && adj.getY() >= 63 && adj.getY() <= 160
+                        && !isProtectedLandmark(adj.getX(), adj.getZ())
+                        && rawLevel.getBlockState(adj).isAir()
+                        && isBreachableWindow(FutianMap.state(adj.getX(), adj.getY(), adj.getZ()))) {
+                    targetPos = adj;
+                }
+            }
+            if (targetPos != null) {
+                if (!(rawLevel instanceof ServerLevel level)) {
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.SUCCESS);
+                    return;
+                }
+                if (!UrbanTrafficDisasterSystem.supportsTraffic(level)) return;
+                if (!level.mayInteract(player, targetPos)) return;
+                BlockState barricade = Blocks.OAK_TRAPDOOR.defaultBlockState()
+                        .setValue(TrapDoorBlock.FACING, player.getDirection().getOpposite())
+                        .setValue(TrapDoorBlock.OPEN, true);
+                if (level.setBlockAndUpdate(targetPos, barricade)) {
+                    if (!player.isCreative()) held.shrink(3);
+                    level.playSound(null, targetPos, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1.0F, 0.85F);
+                    player.displayClientMessage(Component.translatable("message.blacklight.pz.window_barricaded"), true);
+                    event.setCanceled(true);
+                    event.setCancellationResult(InteractionResult.SUCCESS);
+                }
+                return;
+            }
+        }
+
+        if (!(rawLevel instanceof ServerLevel level) || !(player instanceof ServerPlayer serverPlayer)) return;
+        if (!UrbanTrafficDisasterSystem.supportsTraffic(level)) return;
 
         BlockEntity be = level.getBlockEntity(pos);
         if (!(be instanceof BarrelBlockEntity || be instanceof ChestBlockEntity)) return;
@@ -294,7 +323,7 @@ public final class UrbanBuildingRaidSystem {
         RoomProfile profile = detectRoomProfile(level, pos);
         populatePzLoot(container, profile, level.random);
         container.setChanged();
-        player.displayClientMessage(Component.translatable("message.blacklight.pz.scavenged_" + profile.key), true);
+        serverPlayer.displayClientMessage(Component.translatable("message.blacklight.pz.scavenged_" + profile.key), true);
     }
 
     private static boolean near(BlockPos a, BlockPos b) {
@@ -462,7 +491,7 @@ public final class UrbanBuildingRaidSystem {
                 BlockPos probeHead = probeFoot.above();
                 if (!FutianMap.inside(probeFoot.getX(), probeFoot.getZ())
                         || isProtectedLandmark(probeFoot.getX(), probeFoot.getZ())
-                        || !level.hasChunkAt(probeFoot) || probeFoot.getY() < 64 || probeFoot.getY() > 96) {
+                        || !level.hasChunkAt(probeFoot) || probeFoot.getY() < 64 || probeFoot.getY() > 160) {
                     continue;
                 }
 
@@ -491,6 +520,10 @@ public final class UrbanBuildingRaidSystem {
 
                 BlockState hitState = level.getBlockState(hitPos);
                 if (isDoor && hitState.hasProperty(DoorBlock.OPEN) && hitState.getValue(DoorBlock.OPEN)) {
+                    continue;
+                }
+                if (!allowGrief && !(hitState.getBlock() instanceof DoorBlock)) {
+                    // With mobGriefing=false non-door windows/barricades cannot break: skip spammy particle/sound loop!
                     continue;
                 }
 
@@ -526,6 +559,21 @@ public final class UrbanBuildingRaidSystem {
                     pos.getX() + 0.5, pos.getY() + 0.6, pos.getZ() + 0.5, 18, 0.45, 0.55, 0.45, 0.1);
             if (allowGrief && (isHunter || isWindowBarricade(state))) {
                 level.destroyBlock(pos, false);
+                if (isWindowBarricade(state)) {
+                    // Clear paired upper/lower window tile so 2-block-tall zombies never softlock on a windowsill!
+                    BlockPos above = pos.above();
+                    BlockState sAbove = level.getBlockState(above);
+                    if ((isBreachableWindow(sAbove) || isWindowBarricade(sAbove))
+                            && isBreachableWindow(FutianMap.state(above.getX(), above.getY(), above.getZ()))) {
+                        level.destroyBlock(above, false);
+                    }
+                    BlockPos below = pos.below();
+                    BlockState sBelow = level.getBlockState(below);
+                    if (below.getY() >= 64 && (isBreachableWindow(sBelow) || isWindowBarricade(sBelow))
+                            && isBreachableWindow(FutianMap.state(below.getX(), below.getY(), below.getZ()))) {
+                        level.destroyBlock(below, false);
+                    }
+                }
             } else if (state.getBlock() instanceof DoorBlock door) {
                 door.setOpen(null, level, state, pos, true);
             }
@@ -541,10 +589,11 @@ public final class UrbanBuildingRaidSystem {
             level.destroyBlock(pos, false);
             BlockPos below = pos.below();
             BlockPos above = pos.above();
-            if (below.getY() >= 64 && isBreachableWindow(level.getBlockState(below))
+            if (below.getY() >= 64 && (isBreachableWindow(level.getBlockState(below)) || isWindowBarricade(level.getBlockState(below)))
                     && isBreachableWindow(FutianMap.state(below.getX(), below.getY(), below.getZ()))) {
                 level.destroyBlock(below, false);
-            } else if (isBreachableWindow(level.getBlockState(above))
+            }
+            if ((isBreachableWindow(level.getBlockState(above)) || isWindowBarricade(level.getBlockState(above)))
                     && isBreachableWindow(FutianMap.state(above.getX(), above.getY(), above.getZ()))) {
                 level.destroyBlock(above, false);
             }

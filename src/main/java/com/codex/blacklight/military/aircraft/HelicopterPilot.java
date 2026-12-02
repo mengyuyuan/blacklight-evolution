@@ -79,7 +79,8 @@ public final class HelicopterPilot {
         int slot=slot(passenger.getUUID());if(slot<0)slot=0;
         Vec3 point=new Vec3(slot%2==0?-.65:.65,.65,slot>=2?-.6-(slot/2)*.85:2.1);
         if(slot==(hijack.side()<0?0:1)&&hijack.active())point=point.lerp(new Vec3(hijack.side()*1.7,.75,2.1),hijack.pull());
-        return craft.local(point.x,point.y,point.z);
+        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
+        return craft.local(point.x*s,point.y*s,point.z*s);
     }
     public boolean tick(){
         reconcile();

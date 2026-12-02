@@ -32,16 +32,25 @@ final class SwarmTacticalMap {
     private long sampledAt;
 
     Vec3 offset(double mouseX, double mouseY, ScreenRectangle rect) {
-        double scale = pixelsPerBlock(rect);
+        return offset(mouseX, mouseY, rect, WORLD_SPAN);
+    }
+
+    Vec3 offset(double mouseX, double mouseY, ScreenRectangle rect, int worldSpan) {
+        double scale = pixelsPerBlock(rect, worldSpan);
         return new Vec3((mouseX - centerX(rect)) / scale, 0, (mouseY - centerY(rect)) / scale);
     }
 
     void render(GuiGraphics g, Minecraft minecraft, SwarmStatePayload state, Vec3 pan, ScreenRectangle rect) {
-        render(g, minecraft, state, pan, rect, member -> false);
+        render(g, minecraft, state, pan, rect, member -> false, WORLD_SPAN, Float.NaN);
     }
 
     void render(GuiGraphics g, Minecraft minecraft, SwarmStatePayload state, Vec3 pan, ScreenRectangle rect,
                 Predicate<SwarmStatePayload.Member> selected) {
+        render(g, minecraft, state, pan, rect, selected, WORLD_SPAN, Float.NaN);
+    }
+
+    void render(GuiGraphics g, Minecraft minecraft, SwarmStatePayload state, Vec3 pan, ScreenRectangle rect,
+                Predicate<SwarmStatePayload.Member> selected, int worldSpan, float cameraYaw) {
         if (minecraft.level == null || minecraft.player == null || rect.width() < 4 || rect.height() < 4) return;
         var level = minecraft.level;
         Vec3 player = minecraft.player.position();
@@ -70,7 +79,7 @@ final class SwarmTacticalMap {
         }
         if (dirty) uploadTerrain();
 
-        double scale = pixelsPerBlock(rect), cx = centerX(rect), cy = centerY(rect);
+        double scale = pixelsPerBlock(rect, worldSpan), cx = centerX(rect), cy = centerY(rect);
         g.fill(rect.left(), rect.top(), rect.right(), rect.bottom(), UNKNOWN);
         g.enableScissor(rect.left() + 1, rect.top() + 1, rect.right() - 1, rect.bottom() - 1);
         try {
@@ -113,7 +122,17 @@ final class SwarmTacticalMap {
                 g.fill(px - 1, py - 2, px + 2, py + 3, 0xFF261E24);
                 g.fill(px - 1, py, px + 2, py + 1, 0xFFFFF4DF);
                 g.fill(px, py - 1, px + 1, py + 2, 0xFFFFF4DF);
-                int fx = pixel(cx + pan.x * scale), fy = pixel(cy + pan.z * scale);
+                int fx = Mth.clamp(pixel(cx + pan.x * scale), rect.left() + 5, rect.right() - 6);
+                int fy = Mth.clamp(pixel(cy + pan.z * scale), rect.top() + 5, rect.bottom() - 6);
+                if (Float.isFinite(cameraYaw)) {
+                    double rad = Math.toRadians(cameraYaw);
+                    double dx = -Math.sin(rad), dz = Math.cos(rad);
+                    for (int step = 2; step <= 10; step += 2) {
+                        int hx = Mth.clamp(fx + (int) Math.round(dx * step), rect.left() + 2, rect.right() - 3);
+                        int hy = Mth.clamp(fy + (int) Math.round(dz * step), rect.top() + 2, rect.bottom() - 3);
+                        g.fill(hx, hy, hx + 1, hy + 1, 0xCCFF9684);
+                    }
+                }
                 g.renderOutline(fx - 4, fy - 4, 9, 9, 0xFFFFD594);
             });
             if (rect.width() >= 44 && rect.height() >= 34)
@@ -177,8 +196,8 @@ final class SwarmTacticalMap {
         return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
-    private static double pixelsPerBlock(ScreenRectangle rect) {
-        return Math.max(1, Math.max(rect.width(), rect.height()) - 2) / (double) WORLD_SPAN;
+    private static double pixelsPerBlock(ScreenRectangle rect, int worldSpan) {
+        return Math.max(1, Math.max(rect.width(), rect.height()) - 2) / (double) Math.max(WORLD_SPAN, worldSpan);
     }
 
     private static double centerX(ScreenRectangle rect) { return rect.left() + rect.width() / 2.0; }

@@ -165,7 +165,7 @@ final class CivicStreet {
                 for(var civ:near)if(civ instanceof CityResident r&&healthy(r)&&r.distanceToSqr(m)<=16*16&&m.hasLineOfSight(r)&&(r.alarmed(l.getGameTime())||w.stage>=2)){
                     r.getPersistentData().putLong("CivicEscortUntil",l.getGameTime()+200);
                 }
-                if(lastCall!=null)for(var ally:near)if(ally instanceof MilitarySoldier s&&s!=m&&healthy(s)&&s.equipped()&&s.getTarget()==null&&s.distanceToSqr(m)<=24*24&&m.hasLineOfSight(s)){
+                if(lastCall!=null)for(var ally:near)if(ally instanceof MilitarySoldier s&&s!=m&&!s.isPassenger()&&!s.isTrafficCrew()&&healthy(s)&&s.equipped()&&s.getTarget()==null&&s.distanceToSqr(m)<=24*24&&m.hasLineOfSight(s)){
                     s.holdDistrictSlot(lastCall,false);
                 }
                 if(w.stage>=2&&w.shelter!=null){post=w.shelter;task="guide";}

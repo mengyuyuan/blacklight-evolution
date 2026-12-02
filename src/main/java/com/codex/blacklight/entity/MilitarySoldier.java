@@ -88,8 +88,11 @@ public abstract class MilitarySoldier extends Monster {
     private static final EntityDataAccessor<Boolean> CANOPY=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.BOOLEAN);
     public boolean underCanopy(){return entityData.get(CANOPY);}
     private static final EntityDataAccessor<Integer> CIVIC_UNIFORM=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Boolean> TRAFFIC_CREW=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.BOOLEAN);
     public int civicUniform(){return entityData.get(CIVIC_UNIFORM);}
     public void setCivicUniform(int duty){entityData.set(CIVIC_UNIFORM,Math.clamp(duty,0,3));}
+    public boolean isTrafficCrew(){return entityData.get(TRAFFIC_CREW)||getPersistentData().getBoolean("BlacklightTrafficResident");}
+    public void setTrafficCrew(boolean traffic){entityData.set(TRAFFIC_CREW,traffic);if(traffic)getPersistentData().putBoolean("BlacklightTrafficResident",true);else getPersistentData().remove("BlacklightTrafficResident");}
     public void openCanopy(){entityData.set(CANOPY,true);fallDistance=0;suspendTactics();}
     public boolean issueCrewKit(String assignment){
         return initializeLoadout(MilitaryLoadoutProfile.forDuty(MilitaryLoadoutProfile.Duty.CARBINE),assignment);
@@ -290,7 +293,7 @@ public abstract class MilitarySoldier extends Monster {
     public int phase(){return entityData.get(PHASE);}
     /** Separate bank sampling permits deterministic actor fixtures without bypassing geometry. */
     protected double firingPostureSample(){return getRandom().nextDouble();}
-    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(PHASE,0);builder.define(GUN_AIM_YAW,Float.NaN);builder.define(MELEE_STARTED,-1L);builder.define(RADIO_STARTED,-1L);builder.define(HIT_STARTED,-1L);builder.define(RANK,0);builder.define(EQUIPPED,true);builder.define(COMMAND_ROLE,0);builder.define(CANOPY,false);builder.define(CIVIC_UNIFORM,0);}
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder){super.defineSynchedData(builder);builder.define(PHASE,0);builder.define(GUN_AIM_YAW,Float.NaN);builder.define(MELEE_STARTED,-1L);builder.define(RADIO_STARTED,-1L);builder.define(HIT_STARTED,-1L);builder.define(RANK,0);builder.define(EQUIPPED,true);builder.define(COMMAND_ROLE,0);builder.define(CANOPY,false);builder.define(CIVIC_UNIFORM,0);builder.define(TRAFFIC_CREW,false);}
     public static AttributeSupplier.Builder attributes(boolean heavy){return attributes(MilitaryFaction.BLACKWATCH,heavy);}
     public static AttributeSupplier.Builder attributes(MilitaryFaction faction,boolean heavy){
         var p=MilitaryCombatProfile.of(faction,heavy);
@@ -361,6 +364,7 @@ public abstract class MilitarySoldier extends Monster {
         super.addAdditionalSaveData(tag);
         if(underCanopy())tag.putBoolean("PilotCanopy",true);
         if(civicUniform()>0)tag.putInt("CivicUniform",civicUniform());
+        if(isTrafficCrew())tag.putBoolean("TrafficCrew",true);
         tag.putBoolean("MilitaryEquipped",equipped());tag.putBoolean("MilitaryWeaponInitialized",weaponInitialized);
         tag.putInt("MilitaryAmmoReserve",reserveAmmo());
         tag.put("MilitaryLoadout",saveLoadout());
@@ -380,6 +384,7 @@ public abstract class MilitarySoldier extends Monster {
         super.readAdditionalSaveData(tag);
         entityData.set(CANOPY,tag.getBoolean("PilotCanopy"));
         setCivicUniform(tag.getInt("CivicUniform"));
+        entityData.set(TRAFFIC_CREW,tag.getBoolean("TrafficCrew")||getPersistentData().getBoolean("BlacklightTrafficResident"));
         temper=tag.contains("MilitaryTemper",10)?SoldierTemper.load(tag.getCompound("MilitaryTemper")):null;
         // Vanilla bare /summon calls load before finalizeSpawn; only persisted equipment closes new issue.
         if(!tag.contains("HandItems")&&tag.getAllKeys().stream().noneMatch(key->key.startsWith("Military")||key.startsWith("Blackwatch")))return;

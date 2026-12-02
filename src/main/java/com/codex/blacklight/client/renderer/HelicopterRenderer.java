@@ -11,7 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 
 public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopter> {
     private final HelicopterModel model=new HelicopterModel();
-    public HelicopterRenderer(EntityRendererProvider.Context context){super(context);shadowRadius=3.6F;}
+    public HelicopterRenderer(EntityRendererProvider.Context context){super(context);shadowRadius=3.6F*com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;}
     @Override public ResourceLocation getTextureLocation(BlackwatchHelicopter entity){return ResourceLocation.fromNamespaceAndPath("blacklight","textures/entity/blackwatch_helicopter.png");}
     @Override public void render(BlackwatchHelicopter entity,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
         float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;

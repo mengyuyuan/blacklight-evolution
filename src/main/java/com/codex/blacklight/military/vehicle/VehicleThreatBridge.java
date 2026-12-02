@@ -156,7 +156,8 @@ public final class VehicleThreatBridge {
             if(weapon.radius()>0&&!clearSplash(vehicle,target,weapon.radius()))continue;
             if(!vehicle.aimAiWeapon(actor,target,id))return false;
             var origin=new VehicleDefinition.Vec3(vehicle.getX(),vehicle.getY(),vehicle.getZ());var mount=vehicle.definition().mountWorld(spec.muzzle(),origin,vehicle.getYRot(),vehicle.turretYaw(),vehicle.gunPitch());
-            var muzzle=new Vec3(mount.x(),mount.y(),mount.z());
+            float ds=VehicleDisplayScale.militaryChassis(vehicle.chassisId());
+            var muzzle=vehicle.position().add((mount.x()-vehicle.getX())*ds,(mount.y()-vehicle.getY())*ds,(mount.z()-vehicle.getZ())*ds);
             if(!VehicleKinematics.loaded(vehicle.level(),new AABB(muzzle,end).inflate(1))||vehicle.level().clip(new ClipContext(muzzle,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,actor)).getType()!=HitResult.Type.MISS)return false;
             var hull=VehicleDamageBridge.nearest(serverLevel,actor,vehicle,muzzle,end);
             if(hull!=null&&(hull.vehicle()!=target.getVehicle()||VehicleDamageBridge.protectedHull(actor,hull.vehicle())))return false;

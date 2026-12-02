@@ -70,8 +70,9 @@ public final class VehicleDestructionVisuals {
     private static void particles(Scene s,int age){
         var p=s.data;var random=s.random;var at=s.origin;var kind=VehicleDestruction.Chassis.values()[p.chassis()];float flame=VehicleDestruction.flame(kind,age);
         boolean wet=p.submerged()||!world.getFluidState(BlockPos.containing(at.add(0,1,0))).isEmpty();
-        float radius=VehicleDestruction.Chassis.values()[p.chassis()].radius;
-        float height=VehicleDestruction.Chassis.values()[p.chassis()].height*.82F;
+        float ds=s.uav!=null?1.0F:(s.ground==null?com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER:com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(kind.id));
+        float radius=VehicleDestruction.Chassis.values()[p.chassis()].radius*ds;
+        float height=VehicleDestruction.Chassis.values()[p.chassis()].height*.82F*ds;
         if(!s.burst){s.burst=true;
             for(int i=0;i<24;i++){
                 double a=random.nextDouble()*Math.PI*2,speed=.15+random.nextDouble()*.45;
@@ -99,7 +100,7 @@ public final class VehicleDestructionVisuals {
             var kind=VehicleDestruction.Chassis.values()[s.data.chassis()];float age=world.getGameTime()-s.start+partial,fade=VehicleDestruction.fade(kind,age);if(fade<=0||s.origin.distanceToSqr(camera)>128*128)continue;
             var p=s.data;int light=LevelRenderer.getLightColor(world,BlockPos.containing(s.origin.add(0,1,0)));
             stack.pushPose();stack.translate(s.origin.x-camera.x,s.origin.y-camera.y,s.origin.z-camera.z);stack.mulPose(Axis.YP.rotationDegrees(s.uav!=null?180-p.yaw():p.yaw()));
-            float ds=s.uav!=null?com.codex.blacklight.military.vehicle.VehicleDisplayScale.LOITER_UAV:(s.ground==null?com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER:com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(kind.id));
+            float ds=s.uav!=null?1.0F:(s.ground==null?com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER:com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(kind.id));
             stack.scale(ds,ds,ds);
             var root=s.uav!=null?s.uav.wreckPose(age,p.seed()):s.ground==null?s.helicopter.wreckPose(age,p.seed()):s.ground.wreckPose(age,p.turret(),p.pitch(),p.seed());
             int tint=((int)(fade*255)<<24)|0x65574b;

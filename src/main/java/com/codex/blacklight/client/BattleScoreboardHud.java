@@ -47,11 +47,15 @@ public final class BattleScoreboardHud {
     public static int militaryTotal() { return armyInfantry + blackwatchInfantry; }
     public static int infectedTotal() { return infectedAlive; }
 
-    /** Pure headless-testable tug-of-war military share ratio in [0.05, 0.95]. */
+    /** Pure headless-testable tug-of-war military share ratio (0 when zero military, 1 when zero infected, [0.05..0.95] when both sides active). */
     public static float militaryShare(int militaryPower, int infectedPower) {
-        int total = Math.max(0, militaryPower) + Math.max(0, infectedPower);
+        int mil = Math.max(0, militaryPower);
+        int inf = Math.max(0, infectedPower);
+        int total = mil + inf;
         if (total == 0) return 0.5F;
-        return Math.clamp((float) militaryPower / (float) total, 0.05F, 0.95F);
+        if (inf == 0) return 1.0F;
+        if (mil == 0) return 0.0F;
+        return Math.clamp((float) mil / (float) total, 0.05F, 0.95F);
     }
 
     public static void refreshIfNeeded(Minecraft mc) {
@@ -70,7 +74,7 @@ public final class BattleScoreboardHud {
         int army = 0, watch = 0, veh = 0, air = 0, inf = 0, hives = 0;
         for (Entity e : mc.level.entitiesForRendering()) {
             if (e == null || e.isRemoved()) continue;
-            if (e instanceof MilitarySoldier s && s.isAlive()) {
+            if (e instanceof MilitarySoldier s && s.isAlive() && !s.isTrafficCrew()) {
                 if (BlacklightInfectionSystem.isInfected(s)) {
                     inf++;
                 } else if (s.faction() == MilitaryFaction.BLACKWATCH) {
@@ -149,9 +153,15 @@ public final class BattleScoreboardHud {
         int meterX = x0 + 6;
         int meterY = topY + 18;
         int meterW = barW - 12;
-        int split = Math.clamp(Math.round(meterW * share), 4, meterW - 4);
-        g.fill(meterX, meterY, meterX + split, meterY + 6, 0xFF3DA68B);
-        g.fill(meterX + split, meterY, meterX + meterW, meterY + 6, 0xFFC83E46);
-        g.fill(meterX + split - 1, meterY - 1, meterX + split + 1, meterY + 7, 0xFFF2E9D0);
+        if (share >= 0.999F) {
+            g.fill(meterX, meterY, meterX + meterW, meterY + 6, 0xFF3DA68B);
+        } else if (share <= 0.001F) {
+            g.fill(meterX, meterY, meterX + meterW, meterY + 6, 0xFFC83E46);
+        } else {
+            int split = Math.clamp(Math.round(meterW * share), 4, meterW - 4);
+            g.fill(meterX, meterY, meterX + split, meterY + 6, 0xFF3DA68B);
+            g.fill(meterX + split, meterY, meterX + meterW, meterY + 6, 0xFFC83E46);
+            g.fill(meterX + split - 1, meterY - 1, meterX + split + 1, meterY + 7, 0xFFF2E9D0);
+        }
     }
 }
