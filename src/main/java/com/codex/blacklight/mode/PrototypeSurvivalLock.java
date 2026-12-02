@@ -130,7 +130,7 @@ public final class PrototypeSurvivalLock {
             event.setCanceled(true);
             return;
         }
-        if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter)return;
+        if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter||event.getTarget() instanceof com.codex.blacklight.entity.CivilianVehicle)return;
         if(event.getItemStack().getItem() instanceof com.codex.blacklight.item.ParasiteSyringeItem)return;
         if (!isLocked(event.getEntity())) return;
         event.setCancellationResult(InteractionResult.FAIL);
@@ -145,7 +145,7 @@ public final class PrototypeSurvivalLock {
             event.setCanceled(true);
             return;
         }
-        if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter)return;
+        if(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(event.getTarget())!=null||event.getTarget() instanceof com.codex.blacklight.entity.BlackwatchHelicopter||event.getTarget() instanceof com.codex.blacklight.entity.CivilianVehicle)return;
         if(event.getItemStack().getItem() instanceof com.codex.blacklight.item.ParasiteSyringeItem)return;
         if (!isLocked(event.getEntity())) return;
         event.setCancellationResult(InteractionResult.FAIL);

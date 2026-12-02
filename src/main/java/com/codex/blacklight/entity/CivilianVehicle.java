@@ -1,6 +1,7 @@
 package com.codex.blacklight.entity;
 
 import com.codex.blacklight.city.CityResident;
+import com.codex.blacklight.city.UrbanDrivingLogic;
 import com.codex.blacklight.city.UrbanTrafficDisasterSystem;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.swarm.SwarmController;
@@ -51,12 +52,12 @@ import org.joml.Vector3f;
  */
 public final class CivilianVehicle extends Entity {
     public enum Variant {
-        SEDAN(0, 72.0F, 0.48F, 4, 2.05F, 4.20F, 1.72F, false),
-        TAXI(1, 72.0F, 0.49F, 4, 2.05F, 4.20F, 1.72F, false),
-        POLICE(2, 96.0F, 0.56F, 4, 2.10F, 4.35F, 1.76F, true),
-        AMBULANCE(3, 110.0F, 0.50F, 4, 2.25F, 4.85F, 2.30F, true),
-        FIRE_TRUCK(4, 155.0F, 0.41F, 4, 2.40F, 5.80F, 2.55F, true),
-        EVAC_BUS(5, 135.0F, 0.39F, 6, 2.45F, 6.20F, 2.65F, false);
+        SEDAN(0, 72.0F, 0.56F, 4, 2.05F, 4.20F, 1.72F, false),
+        TAXI(1, 72.0F, 0.58F, 4, 2.05F, 4.20F, 1.72F, false),
+        POLICE(2, 96.0F, 0.66F, 4, 2.10F, 4.35F, 1.76F, true),
+        AMBULANCE(3, 110.0F, 0.54F, 4, 2.25F, 4.85F, 2.30F, true),
+        FIRE_TRUCK(4, 155.0F, 0.45F, 4, 2.40F, 5.80F, 2.55F, true),
+        EVAC_BUS(5, 135.0F, 0.43F, 6, 2.45F, 6.20F, 2.65F, false);
 
         public final int id;
         public final float maxHealth;
@@ -102,20 +103,29 @@ public final class CivilianVehicle extends Entity {
     private static final EntityDataAccessor<Float> FORWARD_SPEED = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> WRECK_ROLL = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> STEER_ANGLE = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> DRIVE_FLAGS = SynchedEntityData.defineId(CivilianVehicle.class, EntityDataSerializers.INT);
 
     private static final DustParticleOptions CRIMSON_SPRAY =
             new DustParticleOptions(new Vector3f(0.68F, 0.06F, 0.08F), 1.35F);
     private static final DustParticleOptions DARK_SOOT =
             new DustParticleOptions(new Vector3f(0.14F, 0.12F, 0.12F), 1.7F);
+    private static final DustParticleOptions TIRE_SMOKE =
+            new DustParticleOptions(new Vector3f(0.76F, 0.78F, 0.80F), 1.15F);
 
     private static final Map<ServerLevel, Set<CivilianVehicle>> ACTIVE = new WeakHashMap<>();
 
     private float inputForward;
     private float inputSteer;
+    private boolean inputHandbrake;
     private int inputTimeout;
+    private int reverseHoldTicks;
+    private double chassisVx;
+    private double chassisVz;
     private int hornCooldown;
+    private int skidSoundCooldown;
     private int breachDecayTimer;
     private int wreckAgeTicks;
+    private int wreckFireRemaining;
     private boolean wreckCommitted;
     private boolean trafficManaged;
     private int lerpSteps;
@@ -138,6 +148,7 @@ public final class CivilianVehicle extends Entity {
         builder.define(FORWARD_SPEED, 0.0F);
         builder.define(WRECK_ROLL, 0.0F);
         builder.define(STEER_ANGLE, 0.0F);
+        builder.define(DRIVE_FLAGS, 0);
     }
 
     @Override
@@ -196,6 +207,24 @@ public final class CivilianVehicle extends Entity {
     public float forwardSpeed() { return entityData.get(FORWARD_SPEED); }
     public float wreckRoll() { return entityData.get(WRECK_ROLL); }
     public float steerAngle() { return entityData.get(STEER_ANGLE); }
+    public int driveFlags() { return entityData.get(DRIVE_FLAGS); }
+    public boolean isBraking() { return (driveFlags() & UrbanDrivingLogic.FLAG_BRAKING) != 0; }
+    public boolean isReversing() { return (driveFlags() & UrbanDrivingLogic.FLAG_REVERSING) != 0; }
+    public boolean isDrifting() { return (driveFlags() & UrbanDrivingLogic.FLAG_DRIFTING) != 0; }
+    public boolean isHandbraking() { return (driveFlags() & UrbanDrivingLogic.FLAG_HANDBRAKE) != 0; }
+    public boolean isBurningWreck() { return isWrecked() && wreckFireRemaining > 0; }
+    public void coolWreckFire(int ticks) {
+        if (!level().isClientSide && isWrecked() && ticks > 0) {
+            wreckFireRemaining = Math.max(0, wreckFireRemaining - ticks);
+        }
+    }
+    public boolean engineRunning() { return !isRemoved() && !isWrecked() && !getPassengers().isEmpty(); }
+    public float driveLoad() {
+        float max = Math.max(0.1F, variant().maxSpeed);
+        float speedLoad = Mth.clamp(Math.abs(forwardSpeed()) / max, 0.0F, 1.0F);
+        return Mth.clamp(speedLoad + (isDrifting() ? 0.25F : 0.0F), 0.0F, 1.0F);
+    }
+    public int speedKmh() { return Math.round(Math.abs(forwardSpeed()) * 135.0F); }
     public boolean isWrecked() { return wreckCommitted || hazardState() == HAZARD_WRECKED || health() <= 0.0F; }
     public boolean isTrafficManaged() { return trafficManaged; }
     public void setTrafficManaged(boolean managed) { this.trafficManaged = managed; }
@@ -215,6 +244,11 @@ public final class CivilianVehicle extends Entity {
         entityData.set(BREACH_PROGRESS, 0);
         entityData.set(WRECK_ROLL, 0.0F);
         entityData.set(STEER_ANGLE, 0.0F);
+        entityData.set(DRIVE_FLAGS, 0);
+        chassisVx = 0.0;
+        chassisVz = 0.0;
+        reverseHoldTicks = 0;
+        wreckFireRemaining = 0;
         wreckCommitted = false;
         refreshDimensions();
     }
@@ -231,11 +265,12 @@ public final class CivilianVehicle extends Entity {
         }
     }
 
-    public void applyPlayerInput(ServerPlayer player, float forward, float steer, boolean horn) {
+    public void applyPlayerInput(ServerPlayer player, float forward, float steer, boolean handbrake, boolean horn) {
         if (level().isClientSide || isWrecked() || driver() != player) return;
         if (!Float.isFinite(forward) || !Float.isFinite(steer)) return;
         this.inputForward = Mth.clamp(forward, -1.0F, 1.0F);
         this.inputSteer = Mth.clamp(steer, -1.0F, 1.0F);
+        this.inputHandbrake = handbrake;
         this.inputTimeout = 10;
         if (horn && hornCooldown <= 0) {
             if (variant().emergency) {
@@ -250,10 +285,16 @@ public final class CivilianVehicle extends Entity {
 
     /** Used by UrbanTrafficDisasterSystem to steer AI civilian/emergency drivers cleanly. */
     public void applyAiDrive(float throttle, float targetYawDeg, boolean panic) {
+        applyAiDrive(throttle, targetYawDeg, panic, false);
+    }
+
+    /** AI driving control with explicit brake-hold support (lights brake lamps neatly at red lights & checkpoints). */
+    public void applyAiDrive(float throttle, float targetYawDeg, boolean panic, boolean brakeHold) {
         if (level().isClientSide || isWrecked() || driver() instanceof Player) return;
         float yawDiff = Mth.wrapDegrees(targetYawDeg - getYRot());
-        this.inputForward = Mth.clamp(throttle, -0.5F, panic ? 1.0F : 0.65F);
-        this.inputSteer = Mth.clamp(-yawDiff / 22.0F, -1.0F, 1.0F);
+        this.inputForward = brakeHold ? 0.0F : Mth.clamp(throttle, -0.55F, panic ? 1.0F : 0.78F);
+        this.inputSteer = brakeHold ? 0.0F : Mth.clamp(-yawDiff / 20.0F, -1.0F, 1.0F);
+        this.inputHandbrake = brakeHold;
         this.inputTimeout = 8;
         if (panic && hazardState() == HAZARD_NORMAL) {
             setHazardState(HAZARD_PANIC);
@@ -265,6 +306,21 @@ public final class CivilianVehicle extends Entity {
         hornCooldown = 18;
         float pitch = variant() == Variant.EVAC_BUS || variant() == Variant.FIRE_TRUCK ? 0.56F : 0.88F;
         level().playSound(null, blockPosition(), SoundEvents.NOTE_BLOCK_DIDGERIDOO.value(), SoundSource.NEUTRAL, 1.35F, pitch);
+        // Startle calm pedestrians standing directly in the vehicle's lane so they briskly step onto the sidewalk!
+        if (level() instanceof ServerLevel sl) {
+            double rad = Math.toRadians(getYRot());
+            double fx = -Math.sin(rad), fz = Math.cos(rad);
+            double rx = -Math.cos(rad), rz = -Math.sin(rad);
+            Vec3 ahead = position().add(fx * 7.0, 0.5, fz * 7.0);
+            AABB hornBox = new AABB(ahead, ahead).inflate(5.5, 2.0, 5.5);
+            for (CityResident ped : sl.getEntitiesOfClass(CityResident.class, hornBox,
+                    r -> r.isAlive() && !r.isPassenger() && !BlacklightInfectionSystem.isInfected(r))) {
+                double relX = ped.getX() - getX();
+                double relZ = ped.getZ() - getZ();
+                double side = relX * rx + relZ * rz >= 0.0 ? 1.0 : -1.0;
+                ped.getNavigation().moveTo(ped.getX() + rx * side * 3.8, ped.getY(), ped.getZ() + rz * side * 3.8, 1.22);
+            }
+        }
     }
 
     /**
@@ -359,19 +415,26 @@ public final class CivilianVehicle extends Entity {
         ServerLevel sl = (ServerLevel) level();
         trackActive(sl);
         if (hornCooldown > 0) hornCooldown--;
+        if (skidSoundCooldown > 0) skidSoundCooldown--;
 
         if (isWrecked()) {
             wreckAgeTicks++;
+            if (wreckFireRemaining > 0) wreckFireRemaining--;
+            chassisVx = 0.0;
+            chassisVz = 0.0;
             entityData.set(FORWARD_SPEED, 0.0F);
             entityData.set(STEER_ANGLE, 0.0F);
+            entityData.set(DRIVE_FLAGS, 0);
             Vec3 dm = getDeltaMovement();
             setDeltaMovement(dm.x * 0.72, onGround() ? 0.0 : Math.max(-0.5, dm.y - 0.05), dm.z * 0.72);
             move(MoverType.SELF, getDeltaMovement());
             if (tickCount % 6 == 0) {
-                sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.25, getZ(), 2, 0.45, 0.2, 0.45, 0.02);
-                sl.sendParticles(DARK_SOOT, getX(), getY() + 1.0, getZ(), 2, 0.55, 0.25, 0.55, 0.015);
-                if (wreckAgeTicks < 600 && tickCount % 12 == 0) {
-                    sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.05, getZ(), 2, 0.35, 0.15, 0.35, 0.02);
+                sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.25, getZ(), wreckFireRemaining > 0 ? 2 : 1, 0.45, 0.2, 0.45, 0.02);
+                if (wreckFireRemaining > 0) {
+                    sl.sendParticles(DARK_SOOT, getX(), getY() + 1.0, getZ(), 2, 0.55, 0.25, 0.55, 0.015);
+                    if (tickCount % 12 == 0) {
+                        sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.05, getZ(), 2, 0.35, 0.15, 0.35, 0.02);
+                    }
                 }
             }
             if (trafficManaged && wreckAgeTicks > 2400 && sl.getNearestPlayer(this, 28.0) == null) {
@@ -416,57 +479,103 @@ public final class CivilianVehicle extends Entity {
         } else {
             inputForward = 0.0F;
             inputSteer = 0.0F;
+            inputHandbrake = false;
         }
 
         boolean hasDriver = !getPassengers().isEmpty();
         float targetSteer = hasDriver ? inputSteer : 0.0F;
         float curSteer = steerAngle();
-        float nextSteer = curSteer + (targetSteer - curSteer) * 0.35F;
+        float nextSteer = curSteer + (targetSteer - curSteer) * 0.42F;
         if (Math.abs(nextSteer) < 0.02F && Math.abs(targetSteer) < 0.02F) nextSteer = 0.0F;
-        if (Math.abs(nextSteer - curSteer) >= 0.03F || (nextSteer == 0.0F && curSteer != 0.0F)) {
+        if (Math.abs(nextSteer - curSteer) >= 0.025F || (nextSteer == 0.0F && curSteer != 0.0F)) {
             entityData.set(STEER_ANGLE, Mth.clamp(nextSteer, -1.0F, 1.0F));
         }
 
-        float speed = forwardSpeed();
-        float maxSpd = variant().maxSpeed;
-        if (hasDriver && Math.abs(inputForward) > 0.02F) {
-            float accel = inputForward > 0 ? 0.048F : 0.036F;
-            speed = Mth.clamp(speed + inputForward * accel, -maxSpd * 0.42F, maxSpd);
-        } else {
-            speed *= 0.86F;
-            if (Math.abs(speed) < 0.008F) speed = 0.0F;
-        }
-
-        if (hasDriver && Math.abs(speed) > 0.02F && Math.abs(inputSteer) > 0.02F) {
-            float turnRate = (variant() == Variant.EVAC_BUS || variant() == Variant.FIRE_TRUCK ? 3.2F : 4.8F)
-                    * Math.min(1.0F, Math.abs(speed) / 0.18F) * (speed >= 0 ? 1.0F : -1.0F);
-            setYRot(Mth.wrapDegrees(getYRot() - inputSteer * turnRate));
-        }
-
-        double yawRad = Math.toRadians(getYRot());
-        double vx = -Math.sin(yawRad) * speed;
-        double vz = Math.cos(yawRad) * speed;
+        var profile = UrbanDrivingLogic.profileForVariant(variant().id);
+        boolean wetRoad = sl.isRainingAt(blockPosition());
+        var step = UrbanDrivingLogic.stepChassis(
+                profile, getYRot(), chassisVx, chassisVz,
+                inputForward, inputSteer, inputHandbrake,
+                hasDriver, reverseHoldTicks, wetRoad);
+        setYRot(step.nextYawDeg());
+        reverseHoldTicks = step.nextReverseHold();
+        double vx = step.nextVx();
+        double vz = step.nextVz();
+        float speed = step.forwardSpeed();
         double vy = onGround() ? -0.02 : Math.max(-0.55, getDeltaMovement().y - 0.055);
+
         Vec3 prePos = position();
         setDeltaMovement(vx, vy, vz);
         move(MoverType.SELF, getDeltaMovement());
-        double actualHoriz = position().subtract(prePos).horizontalDistance();
+        Vec3 actualDelta = position().subtract(prePos);
+        double actualHoriz = actualDelta.horizontalDistance();
+        double intendedHoriz = Math.hypot(vx, vz);
 
-        if (horizontalCollision && Math.abs(speed) >= 0.26F) {
-            float impactDmg = Math.abs(speed) * 26.0F;
+        if (horizontalCollision && intendedHoriz >= 0.28 && actualHoriz < intendedHoriz * 0.58) {
+            // Head-on or heavy oblique crash: recoil, sparks, dust & hull damage
+            float impactSpeed = (float) Math.max(Math.abs(speed), intendedHoriz);
+            float impactDmg = impactSpeed * 22.0F;
             hurt(damageSources().flyIntoWall(), impactDmg);
             sl.playSound(null, blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.NEUTRAL, 0.85F, 0.65F);
             Vec3 hood = bumperPos(speed < 0.0F);
             sl.sendParticles(ParticleTypes.CLOUD, hood.x, hood.y + 0.8, hood.z, 8, 0.4, 0.2, 0.4, 0.04);
             sl.sendParticles(ParticleTypes.CRIT, hood.x, hood.y + 0.6, hood.z, 6, 0.4, 0.2, 0.4, 0.14);
-            speed *= -0.18F;
+            vx = -vx * 0.16;
+            vz = -vz * 0.16;
+            speed *= -0.16F;
             if (!isWrecked() && hazardState() == HAZARD_PANIC && breachProgress() == 0) {
                 setHazardState(HAZARD_JAMMED);
             }
-        } else if (Math.abs(speed) > 0.08F && actualHoriz < Math.abs(speed) * 0.35) {
-            speed *= 0.5F;
+        } else if (horizontalCollision && intendedHoriz > 0.06) {
+            // Glancing wall / curb scrape: slide smoothly along actual motion instead of dead-stopping
+            vx = actualDelta.x * 0.78;
+            vz = actualDelta.z * 0.78;
+            double nRad = Math.toRadians(getYRot());
+            speed = (float) (vx * (-Math.sin(nRad)) + vz * Math.cos(nRad));
+        } else if (intendedHoriz > 0.08 && actualHoriz < intendedHoriz * 0.35) {
+            vx *= 0.45;
+            vz *= 0.45;
+            speed *= 0.45F;
         }
+        chassisVx = vx;
+        chassisVz = vz;
         entityData.set(FORWARD_SPEED, speed);
+
+        int nextFlags = UrbanDrivingLogic.packDriveFlags(
+                step.braking() || (inputHandbrake && Math.abs(speed) < 0.05F && hasDriver),
+                step.reversing(),
+                step.drifting(),
+                inputHandbrake && hasDriver);
+        if (nextFlags != driveFlags()) {
+            entityData.set(DRIVE_FLAGS, nextFlags);
+        }
+
+        // Tire smoke & subtle skid feedback during GTA handbrake power-slides or hard braking!
+        if ((step.drifting() || (step.braking() && Math.abs(speed) >= 0.24F)) && onGround()) {
+            double rad = Math.toRadians(getYRot());
+            double fx = -Math.sin(rad), fz = Math.cos(rad);
+            double rx = -Math.cos(rad), rz = -Math.sin(rad);
+            double rearDist = -variant().bodyLength * 0.34;
+            double wheelHalf = variant().bodyWidth * 0.42;
+            if (tickCount % 2 == 0) {
+                for (double side : new double[]{-wheelHalf, wheelHalf}) {
+                    double wx = getX() + fx * rearDist + rx * side;
+                    double wz = getZ() + fz * rearDist + rz * side;
+                    sl.sendParticles(TIRE_SMOKE, wx, getY() + 0.18, wz, 2, 0.12, 0.05, 0.12, 0.015);
+                    if (step.drifting()) {
+                        sl.sendParticles(ParticleTypes.SMOKE, wx, getY() + 0.14, wz, 1, 0.08, 0.04, 0.08, 0.01);
+                    }
+                }
+            }
+            if (skidSoundCooldown <= 0 && step.drifting()) {
+                sl.playSound(null, blockPosition(), SoundEvents.GRINDSTONE_USE, SoundSource.NEUTRAL, 0.32F, 1.75F);
+                skidSoundCooldown = 10;
+            }
+        } else if (hasDriver && Math.abs(speed) > 0.34F && tickCount % 8 == 0 && onGround()) {
+            // Subtle tailpipe exhaust puff under heavy throttle
+            Vec3 tail = bumperPos(true);
+            sl.sendParticles(ParticleTypes.SMOKE, tail.x, tail.y + 0.32, tail.z, 1, 0.08, 0.04, 0.08, 0.01);
+        }
 
         if (Math.abs(speed) >= 0.16F && tickCount % 2 == 0) {
             ramEntitiesAhead(sl, speed);
@@ -516,6 +625,8 @@ public final class CivilianVehicle extends Entity {
                 sl.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + 0.8, target.getZ(), 5, 0.3, 0.25, 0.3, 0.14);
                 sl.playSound(null, target.blockPosition(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.NEUTRAL, 0.95F, 0.65F);
                 entityData.set(FORWARD_SPEED, speed * (heavy ? 0.92F : 0.84F));
+                chassisVx *= (heavy ? 0.92 : 0.84);
+                chassisVz *= (heavy ? 0.92 : 0.84);
                 hurt(damageSources().generic(), heavy ? 1.0F : 2.2F);
                 if (++hits >= 4 || isWrecked()) break;
             }
@@ -566,7 +677,11 @@ public final class CivilianVehicle extends Entity {
         entityData.set(BREACH_PROGRESS, 100);
         entityData.set(FORWARD_SPEED, 0.0F);
         entityData.set(WRECK_ROLL, (sl.random.nextBoolean() ? 1.0F : -1.0F) * (8.0F + sl.random.nextFloat() * 10.0F));
+        entityData.set(DRIVE_FLAGS, 0);
+        chassisVx = 0.0;
+        chassisVz = 0.0;
         wreckAgeTicks = 0;
+        wreckFireRemaining = 600;
 
         for (Entity passenger : List.copyOf(getPassengers())) {
             passenger.stopRiding();
@@ -603,6 +718,18 @@ public final class CivilianVehicle extends Entity {
             if (sl.noCollision(probe)) return new Vec3(tx, ty, tz);
         }
         return new Vec3(getX(), getY() + variant().bodyHeight + 0.1, getZ());
+    }
+
+    @Override
+    public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        int idx = getPassengers().indexOf(passenger);
+        double rad = Math.toRadians(getYRot() + (idx % 2 == 0 ? 90.0F : -90.0F));
+        Vec3 sideDir = new Vec3(-Math.sin(rad), 0.0, Math.cos(rad));
+        double exitDist = variant().bodyWidth * 0.5 + 0.95;
+        if (level() instanceof ServerLevel sl) {
+            return findSafeExitPos(sl, sideDir, exitDist);
+        }
+        return new Vec3(getX() + sideDir.x * exitDist, getY() + 0.12, getZ() + sideDir.z * exitDist);
     }
 
     @Override
@@ -705,6 +832,7 @@ public final class CivilianVehicle extends Entity {
         tag.putInt("BreachProgress", breachProgress());
         tag.putFloat("WreckRoll", wreckRoll());
         tag.putInt("WreckAge", wreckAgeTicks);
+        tag.putInt("WreckFire", wreckFireRemaining);
         tag.putBoolean("WreckCommitted", wreckCommitted);
         tag.putBoolean("TrafficManaged", trafficManaged);
     }
@@ -722,6 +850,7 @@ public final class CivilianVehicle extends Entity {
         entityData.set(BREACH_PROGRESS, Mth.clamp(tag.getInt("BreachProgress"), 0, 100));
         entityData.set(WRECK_ROLL, Mth.clamp(tag.getFloat("WreckRoll"), -25.0F, 25.0F));
         wreckAgeTicks = Math.max(0, tag.getInt("WreckAge"));
+        wreckFireRemaining = tag.contains("WreckFire") ? Math.max(0, tag.getInt("WreckFire")) : (hz == HAZARD_WRECKED && wreckAgeTicks < 600 ? 600 - wreckAgeTicks : 0);
         wreckCommitted = tag.getBoolean("WreckCommitted") || hz == HAZARD_WRECKED;
         trafficManaged = tag.getBoolean("TrafficManaged");
         refreshDimensions();

@@ -8,6 +8,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import com.codex.blacklight.entity.CivilianVehicle;
 import com.codex.blacklight.entity.MilitaryVehicle;
 import java.util.function.BiFunction;
 
@@ -60,7 +61,11 @@ public final class VehicleCamera {
     public static boolean apply(Camera camera,float partial) {
         if(HelicopterView.apply(camera,partial))return true;
         var mc=Minecraft.getInstance();var player=mc.player;
-        if(player==null||mc.level==null||camera.getEntity()!=player||!(player.getVehicle() instanceof MilitaryVehicle vehicle))return false;
+        if(player==null||mc.level==null||camera.getEntity()!=player)return false;
+        if(player.getVehicle() instanceof CivilianVehicle car){
+            return applyCivilian(camera,mc,player,car,partial);
+        }
+        if(!(player.getVehicle() instanceof MilitaryVehicle vehicle))return false;
         var seat=vehicle.seatOf(player.getUUID());
         if(seat==null)return true; // Wait for synchronized seating instead of letting an action camera claim this frame.
         var type=mc.options.getCameraType();
@@ -74,6 +79,37 @@ public final class VehicleCamera {
         var position=view.enclosed()||type.isFirstPerson()?pivot:clear(pivot,view.position(),hit);
         place(camera,new View(view.eye(),pivot,position,view.yaw(),view.pitch(),view.enclosed()));
         VehicleCombatVisuals.camera(camera,vehicle,partial);
+        return true;
+    }
+    private static boolean applyCivilian(Camera camera,Minecraft mc,net.minecraft.client.player.LocalPlayer player,CivilianVehicle car,float partial) {
+        var type=mc.options.getCameraType();
+        var origin=car.getPosition(partial);
+        var variant=car.variant();
+        var eye=player.getEyePosition(partial);
+        BiFunction<Vec3,Vec3,Vec3> hit=(from,to)->{
+            var result=mc.level.clip(new ClipContext(from,to,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
+            return result.getType()==HitResult.Type.MISS?null:result.getLocation();
+        };
+        if(type.isFirstPerson()) {
+            double hoodClearY=variant==CivilianVehicle.Variant.EVAC_BUS||variant==CivilianVehicle.Variant.FIRE_TRUCK
+                    ?origin.y+variant.bodyHeight-0.55:origin.y+1.36;
+            Vec3 cockpitEye=new Vec3(eye.x,Math.max(eye.y,hoodClearY),eye.z);
+            Vec3 clearEye=clear(origin.add(0,1.0,0),cockpitEye,hit);
+            place(camera,new View(eye,clearEye,clearEye,player.getViewYRot(partial),Mth.clamp(player.getViewXRot(partial),-40F,45F),false));
+            return true;
+        }
+        float speedFrac=Mth.clamp(Math.abs(car.forwardSpeed())/Math.max(0.1F,variant.maxSpeed),0.0F,1.0F);
+        float viewYaw=Mth.wrapDegrees(player.getViewYRot(partial)+(type.isMirrored()?180F:0F));
+        float userPitch=Mth.clamp(player.getViewXRot(partial),6F,68F);
+        double pivotY=variant.bodyHeight+0.48;
+        double baseDist=Math.hypot(variant.bodyWidth,variant.bodyLength)*0.56+2.35;
+        double speedPullback=speedFrac*1.25+(car.isDrifting()?0.35:0.0);
+        Vec3 pivot=clear(origin.add(0,variant.bodyHeight*0.55,0),origin.add(0,pivotY,0),hit);
+        Vec3 desired=pivot.subtract(Vec3.directionFromRotation(userPitch,viewYaw).scale(baseDist+speedPullback));
+        Vec3 position=clear(pivot,desired,hit);
+        Vec3 lookTarget=origin.add(0,variant.bodyHeight*0.58,0);
+        float viewPitch=(float)Math.toDegrees(Math.atan2(position.y-lookTarget.y,position.subtract(lookTarget).horizontalDistance()));
+        place(camera,new View(eye,pivot,position,viewYaw,viewPitch,false));
         return true;
     }
     public static void place(Camera camera,View view) {

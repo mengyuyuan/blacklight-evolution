@@ -29,15 +29,20 @@ public final class VehicleControls {
     private static final String CATEGORY="key.categories.blacklight_vehicles";
     private static final KeyMapping NEXT_SEAT=new KeyMapping("key.blacklight.vehicle_next_seat",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_M,CATEGORY);
     private static final KeyMapping NEXT_AMMO=new KeyMapping("key.blacklight.vehicle_next_ammo",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_N,CATEGORY);
+    private static final KeyMapping VEHICLE_HORN=new KeyMapping("key.blacklight.vehicle_horn",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_H,CATEGORY);
     private static UUID vehicleId,leaseId,playerId;
     private static long sequence;
     private static boolean nextAmmo;
+    private static float lastCivFwd,lastCivStr;
+    private static boolean lastCivBrake,lastCivHorn,prevCivHornDown;
+    private static int lastCivId=-1;
     private VehicleControls(){}
     public static boolean riding(){var p=Minecraft.getInstance().player;return p!=null&&(p.getVehicle() instanceof MilitaryVehicle||p.getVehicle() instanceof BlackwatchHelicopter||p.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle);}
     public static net.minecraft.network.chat.Component ammunitionKey(){return NEXT_AMMO.getTranslatedKeyMessage();}
     public static boolean ammunitionUnbound(){return NEXT_AMMO.isUnbound();}
     public static net.minecraft.network.chat.Component seatKey(){return NEXT_SEAT.getTranslatedKeyMessage();}
     public static boolean seatUnbound(){return NEXT_SEAT.isUnbound();}
+    public static net.minecraft.network.chat.Component hornKey(){return VEHICLE_HORN.getTranslatedKeyMessage();}
     static boolean interacting(){
         var mc=Minecraft.getInstance();
         return mc.player!=null&&mc.player.getMainHandItem().isEmpty()
@@ -45,17 +50,21 @@ public final class VehicleControls {
                 &&(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(hit.getEntity())!=null||hit.getEntity() instanceof BlackwatchHelicopter||hit.getEntity() instanceof com.codex.blacklight.entity.CivilianVehicle);
     }
     public static boolean ownsInput(){return riding()||interacting()&&SkillBindings.down(Minecraft.getInstance().options.keyUse);}
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(NEXT_SEAT);event.register(NEXT_AMMO);}
+    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(NEXT_SEAT);event.register(NEXT_AMMO);event.register(VEHICLE_HORN);}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){update();}
     public static void update(){
         if (TacticalCameraController.ownsLiveInput()) {
             while (NEXT_SEAT.consumeClick()) {}
             while (NEXT_AMMO.consumeClick()) {}
+            while (VEHICLE_HORN.consumeClick()) {}
+            lastCivId=-1;lastCivFwd=0F;lastCivStr=0F;lastCivBrake=false;lastCivHorn=false;prevCivHornDown=false;
             HelicopterControls.clear();
             return;
         }
         var mc=Minecraft.getInstance();
         if(mc.player!=null&&mc.player.getVehicle() instanceof BlackwatchHelicopter craft){
+            while(VEHICLE_HORN.consumeClick()){}
+            lastCivId=-1;prevCivHornDown=false;
             if(mc.screen!=null)return;
             while(NEXT_SEAT.consumeClick())PacketDistributor.sendToServer(new VehicleSeatPayload(craft.getUUID()));
             while(NEXT_AMMO.consumeClick())HelicopterControls.requestWeaponSwitch();
@@ -65,13 +74,32 @@ public final class VehicleControls {
         if(mc.player!=null&&mc.player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle car){
             while(NEXT_SEAT.consumeClick()){}
             while(NEXT_AMMO.consumeClick()){}
-            if(mc.screen!=null||(mc.player.tickCount&1)!=0)return;
+            if(mc.screen!=null){
+                while(VEHICLE_HORN.consumeClick()){}
+                prevCivHornDown=false;
+                if(lastCivId==car.getId()&&(lastCivFwd!=0F||lastCivStr!=0F||lastCivBrake||lastCivHorn)){
+                    PacketDistributor.sendToServer(new com.codex.blacklight.network.CivilianDrivePayload(car.getId(),0F,0F,false,false));
+                    lastCivFwd=0F;lastCivStr=0F;lastCivBrake=false;lastCivHorn=false;
+                }
+                return;
+            }
             float fwd=(mc.options.keyUp.isDown()?1F:0F)-(mc.options.keyDown.isDown()?1F:0F);
             float str=(mc.options.keyLeft.isDown()?1F:0F)-(mc.options.keyRight.isDown()?1F:0F);
-            boolean horn=mc.options.keyJump.isDown();
-            PacketDistributor.sendToServer(new com.codex.blacklight.network.CivilianDrivePayload(car.getId(),fwd,str,horn));
+            boolean handbrake=mc.options.keyJump.isDown();
+            boolean hornClicked=false;
+            while(VEHICLE_HORN.consumeClick())hornClicked=true;
+            boolean hornDown=VEHICLE_HORN.isDown()||mc.options.keyAttack.isDown();
+            // Emergency vehicles toggle siren once per press edge (zero hold-oscillation); civilian cars allow hold-honk
+            boolean horn=car.variant().emergency?(hornClicked||(hornDown&&!prevCivHornDown)):(hornClicked||hornDown);
+            prevCivHornDown=hornDown;
+            boolean changed=car.getId()!=lastCivId||fwd!=lastCivFwd||str!=lastCivStr||handbrake!=lastCivBrake||horn!=lastCivHorn;
+            if(!changed&&(mc.player.tickCount&1)!=0)return;
+            lastCivId=car.getId();lastCivFwd=fwd;lastCivStr=str;lastCivBrake=handbrake;lastCivHorn=horn;
+            PacketDistributor.sendToServer(new com.codex.blacklight.network.CivilianDrivePayload(car.getId(),fwd,str,handbrake,horn));
             return;
         }
+        while(VEHICLE_HORN.consumeClick()){}
+        lastCivId=-1;prevCivHornDown=false;
         if(mc.player==null || mc.level==null || !(mc.player.getVehicle() instanceof MilitaryVehicle vehicle)) {
             vehicleId=null;leaseId=null;playerId=null;sequence=0;nextAmmo=false;
             while(NEXT_SEAT.consumeClick()){}while(NEXT_AMMO.consumeClick()){}return;

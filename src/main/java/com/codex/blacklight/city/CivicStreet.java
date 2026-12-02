@@ -404,8 +404,20 @@ final class CivicStreet {
             int restockTarget=geo!=null&&geo.supplyHub()?14:10;
             if(depot.closerToCenterThan(r.position(),3.5)&&DistrictOperations.stock(DistrictOperations.box(l,depot))<restockTarget)DistrictOperations.bake(l,depot);
         }else if(r.hungry()){r.walk(CityResident.Activity.QUEUE,w.market.south(2),1);}
+        else if(UrbanDrivingLogic.shouldSeekRainShelter(l.isRaining(),alarm,w.stage)){
+            // Non-essential citizens (slot >= 3) hurry toward home or covered market awning when it rains
+            BlockPos cover=r.residence().distSqr(r.blockPosition())<=w.market.distSqr(r.blockPosition())?r.residence():w.market.south();
+            r.walk(CityResident.Activity.HOME,cover,1.12);
+        }
         else if(Math.floorMod(l.getDayTime(),24000L)<9500){r.walk(CityResident.Activity.WORK,(slot%2==0&&depot!=null?depot:w.market).offset(slot%3-1,0,3),.95);}
-        else r.walk(CityResident.Activity.MEET,w.market.south(3),.9);
+        else{
+            r.walk(CityResident.Activity.MEET,w.market.south(3),.9);
+            // Plaza social interaction: nearby calm residents face each other naturally during daytime/evening meetups
+            for(var peer:l.getEntitiesOfClass(CityResident.class,r.getBoundingBox().inflate(4.5),p->p!=r&&healthy(p)&&!p.alarmed(l.getGameTime()))){
+                r.getLookControl().setLookAt(peer,18.0F,18.0F);
+                break;
+            }
+        }
         if(r.hungry()&&isOpen(l,w)&&w.market.closerToCenterThan(r.position(),3.5)&&DistrictOperations.transfer(DistrictOperations.box(l,w.market),1,false)==1)r.feed();
         return true;
     }

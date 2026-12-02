@@ -58,7 +58,7 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
     private static final int T_AC_UNIT_X = 6, T_AC_UNIT_Y = 3;
     private static final int T_WHITE_STROBE_X = 7, T_WHITE_STROBE_Y = 3;
 
-    private record Travel(Vec3 pos, double spinDist) {}
+    private record Travel(Vec3 pos, double spinDist, int lastTick, float lastTickSpeed, float targetPitch, float smoothPitch, float smoothRoll, long lastNanos) {}
     private final WeakHashMap<CivilianVehicle, Travel> travel = new WeakHashMap<>();
 
     public CivilianVehicleRenderer(EntityRendererProvider.Context context) {
@@ -74,18 +74,44 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
     @Override
     public void render(CivilianVehicle entity, float yaw, float partial, PoseStack stack,
                        MultiBufferSource buffers, int light) {
-        // Track smooth client wheel-rotation distance matching MilitaryVehicleRenderer
+        // Track smooth framerate-independent wheel-rotation & suspension pitch/roll
         Vec3 curPos = entity.getPosition(partial);
+        long nowNanos = System.nanoTime();
         Travel prev = travel.get(entity);
         double spinDist = prev == null ? 0.0 : prev.spinDist;
+        float curSpd = entity.forwardSpeed();
+        int curTick = entity.tickCount;
+        float lastTickSpeed = prev == null ? curSpd : prev.lastTickSpeed;
+        float targetPitch = prev == null ? 0.0F : prev.targetPitch;
+        float smoothPitch = prev == null ? 0.0F : prev.smoothPitch;
+        float smoothRoll = prev == null ? 0.0F : prev.smoothRoll;
+        int lastTick = prev == null ? curTick : prev.lastTick;
         if (prev != null && !entity.isWrecked()) {
             double delta = curPos.subtract(prev.pos).horizontalDistance();
             if (delta < 2.5) {
-                spinDist += (entity.forwardSpeed() >= -0.01F ? delta : -delta);
+                spinDist += (curSpd >= -0.01F ? delta : -delta);
             }
+            var profile = com.codex.blacklight.city.UrbanDrivingLogic.profileForVariant(entity.variant().id);
+            if (curTick != prev.lastTick) {
+                float accelDelta = curSpd - prev.lastTickSpeed;
+                float brakeBias = entity.isBraking() && Math.abs(curSpd) > 0.06F ? 3.2F : 0.0F;
+                targetPitch = Mth.clamp((-accelDelta * 28.0F + brakeBias) * profile.pitchScale(), -3.6F, 4.8F);
+                lastTickSpeed = curSpd;
+                lastTick = curTick;
+            }
+            float dtSec = Mth.clamp((nowNanos - prev.lastNanos) * 1.0e-9F, 0.001F, 0.1F);
+            float alpha = 1.0F - (float) Math.exp(-dtSec * 11.0F);
+            float driftBonus = entity.isDrifting() ? 1.55F : 1.0F;
+            float targetRoll = Mth.clamp(entity.steerAngle() * curSpd * 10.5F * driftBonus * profile.rollScale(), -6.8F, 6.8F);
+            smoothPitch += (targetPitch - smoothPitch) * alpha;
+            smoothRoll += (targetRoll - smoothRoll) * alpha;
+        } else if (entity.isWrecked()) {
+            targetPitch = 0.0F;
+            smoothPitch = 0.0F;
+            smoothRoll = 0.0F;
         }
         spinDist %= (Math.PI * 200.0);
-        travel.put(entity, new Travel(curPos, spinDist));
+        travel.put(entity, new Travel(curPos, spinDist, lastTick, lastTickSpeed, targetPitch, smoothPitch, smoothRoll, nowNanos));
 
         var variant = entity.variant();
         boolean wrecked = entity.isWrecked();
@@ -115,13 +141,14 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         float time = entity.tickCount + partial;
         float breachShake = (!wrecked && (entity.breachProgress() > 0 || entity.hazardState() == CivilianVehicle.HAZARD_BREACHING))
                 ? Mth.sin(time * 1.9F) * Math.min(5.5F, 1.8F + entity.breachProgress() * 0.04F) : 0.0F;
-        float rollDeg = wrecked ? entity.wreckRoll() : breachShake;
+        float rollDeg = wrecked ? entity.wreckRoll() : (breachShake + smoothRoll);
+        float pitchDeg = wrecked ? 0.0F : smoothPitch;
         float halfW = variant.bodyWidth * 0.5F;
         float halfL = variant.bodyLength * 0.5F;
         float wheelR = variant == CivilianVehicle.Variant.FIRE_TRUCK || variant == CivilianVehicle.Variant.EVAC_BUS ? 0.43F : 0.34F;
         float wheelZ = halfL - (variant == CivilianVehicle.Variant.EVAC_BUS ? 1.05F : 0.86F);
         float wheelSpinDeg = (float) Math.toDegrees(spinDist / Math.max(0.2F, wheelR));
-        float frontSteerDeg = wrecked ? 0.0F : entity.steerAngle() * 24.0F;
+        float frontSteerDeg = wrecked ? 0.0F : entity.steerAngle() * 26.0F;
 
         var mc = net.minecraft.client.Minecraft.getInstance();
         boolean firstPersonRider = mc.player != null && mc.player.getVehicle() == entity
@@ -131,6 +158,9 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         try {
             // Entity yaw convention matches standard LivingEntity (-sin(yaw), +cos(yaw) forward)
             stack.mulPose(Axis.YP.rotationDegrees(-yaw));
+            if (Math.abs(pitchDeg) > 0.05F) {
+                stack.mulPose(Axis.XP.rotationDegrees(pitchDeg));
+            }
             if (Math.abs(rollDeg) > 0.05F) {
                 stack.mulPose(Axis.ZP.rotationDegrees(rollDeg));
             }
@@ -345,11 +375,32 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                 T_HEADLIGHT_X, T_HEADLIGHT_Y, full);
         drawBox(stack, vc, halfW - 0.48F, 0.56F, halfL - 0.01F, halfW - 0.10F, 0.80F, halfL + 0.07F,
                 T_HEADLIGHT_X, T_HEADLIGHT_Y, full);
-        // Deep-red LED brake/taillight clusters
+        // Deep-red LED brake/taillight clusters (bright crimson flare + center high-mount stop lamp when braking!)
+        boolean braking = entity.isBraking();
+        boolean reversing = entity.isReversing();
+        int tailTx = braking ? T_SIREN_RED_X : T_TAILLIGHT_X;
+        int tailTy = braking ? T_SIREN_RED_Y : T_TAILLIGHT_Y;
         drawBox(stack, vc, -halfW + 0.10F, 0.56F, -halfL - 0.07F, -halfW + 0.48F, 0.80F, -halfL + 0.01F,
-                T_TAILLIGHT_X, T_TAILLIGHT_Y, full);
+                tailTx, tailTy, full);
         drawBox(stack, vc, halfW - 0.48F, 0.56F, -halfL - 0.07F, halfW - 0.10F, 0.80F, -halfL + 0.01F,
-                T_TAILLIGHT_X, T_TAILLIGHT_Y, full);
+                tailTx, tailTy, full);
+        if (braking && !firstPersonRider) {
+            // High-mount third brake light strip
+            float thirdY = variant == CivilianVehicle.Variant.EVAC_BUS ? 2.26F
+                    : variant == CivilianVehicle.Variant.AMBULANCE ? 2.16F
+                    : variant == CivilianVehicle.Variant.FIRE_TRUCK ? 1.92F : 1.54F;
+            float thirdZ = variant == CivilianVehicle.Variant.SEDAN || variant == CivilianVehicle.Variant.TAXI
+                    || variant == CivilianVehicle.Variant.POLICE ? -1.04F : -halfL - 0.05F;
+            drawBox(stack, vc, -0.32F, thirdY, thirdZ - 0.03F, 0.32F, thirdY + 0.08F, thirdZ + 0.03F,
+                    T_SIREN_RED_X, T_SIREN_RED_Y, full);
+        }
+        if (reversing) {
+            // Crisp white reverse backup lamps
+            drawBox(stack, vc, -halfW + 0.50F, 0.58F, -halfL - 0.07F, -halfW + 0.70F, 0.74F, -halfL + 0.01F,
+                    T_WHITE_STROBE_X, T_WHITE_STROBE_Y, full);
+            drawBox(stack, vc, halfW - 0.70F, 0.58F, -halfL - 0.07F, halfW - 0.50F, 0.74F, -halfL + 0.01F,
+                    T_WHITE_STROBE_X, T_WHITE_STROBE_Y, full);
+        }
 
         // Blinking amber hazard turn signals in PANIC / JAMMED / BREACHING states
         if (entity.hazardState() >= CivilianVehicle.HAZARD_PANIC && ((entity.tickCount / 6) & 1) == 0) {

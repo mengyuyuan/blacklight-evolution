@@ -60,6 +60,10 @@ public final class VehicleHud {
         if(mc.player!=null&&mc.player.getVehicle() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft){
             com.codex.blacklight.client.vehicle.HelicopterControls.hud(event.getGuiGraphics(),craft);return;
         }
+        if(mc.player!=null&&mc.player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle car){
+            if(!mc.options.hideGui&&!TacticalCameraController.active())renderCivilianDashboard(event.getGuiGraphics(),mc,car);
+            return;
+        }
         if(mc.player==null||!(mc.player.getVehicle() instanceof MilitaryVehicle vehicle))return;
         var g=event.getGuiGraphics();
         if(mc.options.hideGui)return;
@@ -103,5 +107,41 @@ public final class VehicleHud {
             g.pose().translate(layout.x(),layout.y(),0);g.pose().scale(layout.scale(),layout.scale(),1);
             for(int line=0;line<rows.size();line++)g.drawString(mc.font,rows.get(line).text(),0,line*10,rows.get(line).color(),false);
         }finally{g.pose().popPose();}
+    }
+
+    private static void renderCivilianDashboard(net.minecraft.client.gui.GuiGraphics g,Minecraft mc,com.codex.blacklight.entity.CivilianVehicle car){
+        int w=148,x=g.guiWidth()-w-8,y=g.guiHeight()-100;
+        int accent=car.breachProgress()>0?0xFFE84848:(car.sirenOn()?0xFF56B8FF:BlacklightUi.GOLD);
+        BlacklightUi.hud(g,x-5,y-4,x+w+4,y+44,accent);
+        String name=Component.translatable("hud.blacklight.civ.variant."+car.variant().key()).getString();
+        String kmh=car.speedKmh()+" km/h";
+        int kmhW=mc.font.width(kmh);
+        g.drawString(mc.font,mc.font.plainSubstrByWidth(name,Math.max(24,w-kmhW-6)),x,y,0xFFE8F0F4,false);
+        g.drawString(mc.font,kmh,x+w-kmhW,y,car.isDrifting()?0xFFFFB258:0xFF8BE8C8,false);
+        // RPM / speed strip
+        float spdFrac=Math.clamp(Math.abs(car.forwardSpeed())/Math.max(0.1F,car.variant().maxSpeed),0F,1F);
+        g.fill(x,y+11,x+w,y+14,0xFF222A32);
+        g.fill(x,y+11,x+(int)(w*spdFrac),y+14,car.isDrifting()?0xFFFF9A42:(car.isBraking()?0xFFE85252:0xFF66D8B8));
+        // Gear + Siren / Breach status line
+        String gearKey=car.isDrifting()?"hud.blacklight.civ.gear_drift"
+                :car.isReversing()?"hud.blacklight.civ.gear_reverse"
+                :car.isBraking()?"hud.blacklight.civ.gear_brake":"hud.blacklight.civ.gear_drive";
+        String gear=Component.translatable(gearKey).getString();
+        int gearCol=car.isDrifting()?0xFFFFB860:car.isBraking()?0xFFFF7A72:0xFFB8D4DC;
+        g.drawString(mc.font,gear,x,y+18,gearCol,false);
+        if(car.breachProgress()>0){
+            String br=Component.translatable("hud.blacklight.civ.breach_alert",car.breachProgress()).getString();
+            g.drawString(mc.font,br,x+w-mc.font.width(br),y+18,0xFFFF5252,false);
+        }else if(car.sirenOn()){
+            String sr=Component.translatable("hud.blacklight.civ.siren_active").getString();
+            int srCol=((car.tickCount/5)&1)==0?0xFFFF5C5C:0xFF5CB8FF;
+            g.drawString(mc.font,sr,x+w-mc.font.width(sr),y+18,srCol,false);
+        }
+        // Hull HP bar
+        float hpFrac=Math.clamp(car.health()/Math.max(1F,car.maxHealth()),0F,1F);
+        g.drawString(mc.font,Math.round(car.health())+"/"+Math.round(car.maxHealth())+" HP",x,y+30,0xFFD0DCE2,false);
+        int barX=x+62,barW=w-62;
+        g.fill(barX,y+33,barX+barW,y+37,0xFF303840);
+        g.fill(barX,y+33,barX+(int)(barW*hpFrac),y+37,hpFrac<0.35F?0xFFE25048:0xFF78C882);
     }
 }

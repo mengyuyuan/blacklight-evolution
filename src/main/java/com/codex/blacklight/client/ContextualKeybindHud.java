@@ -210,9 +210,10 @@ public final class ContextualKeybindHud {
         boolean zoneVisible = DistrictZoneHud.currentZone() >= 0 && PassiveHudConfig.SPEC.isLoaded()
                 && PassiveHudConfig.SHOW_ZONE.get() && !TacticalCameraController.active();
         boolean firearmVisible = holdingGun && !TacticalCameraController.active();
-        boolean compactVehVisible = ridingVeh && GunplayClientConfig.SPEC.isLoaded()
+        boolean compactVehVisible = (ridingVeh && GunplayClientConfig.SPEC.isLoaded()
                 && GunplayClientConfig.COMPACT_VEHICLE_HUD.get()
-                && !ClientClawEvents.targetInfoKey().isDown();
+                && !ClientClawEvents.targetInfoKey().isDown())
+                || ridingCiv;
         boolean aerial = camMode == TacticalCameraController.Mode.MILITARY_DRONE
                 || camMode == TacticalCameraController.Mode.FLYER_PROJECTION
                 || camMode == TacticalCameraController.Mode.DIRECTOR_DRONE;
@@ -282,8 +283,14 @@ public final class ContextualKeybindHud {
                 rows.add(row(shortKey(keyLabel("key.sneak")), "hud.blacklight.ctx_act.veh_exit", 0xFFFF9A8A));
             }
             case CIVILIAN_VEHICLE -> {
-                rows.add(row("WASD", "hud.blacklight.ctx_act.veh_drive", 0xFF8BE8C8));
-                rows.add(row(shortKey(keyLabel("key.jump")), "hud.blacklight.ctx_act.civ_horn", 0xFFFFD882));
+                boolean civDriver = mc.player != null
+                        && mc.player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle cv
+                        && cv.driver() == mc.player;
+                if (civDriver) {
+                    rows.add(row("WASD", "hud.blacklight.ctx_act.veh_drive", 0xFF8BE8C8));
+                    rows.add(row(shortKey(keyLabel("key.jump")), "hud.blacklight.ctx_act.civ_drift", 0xFF9ED8E8));
+                    rows.add(row(shortKey(keyLabel("key.blacklight.vehicle_horn")) + "/LMB", "hud.blacklight.ctx_act.civ_horn", 0xFFFFD882));
+                }
                 rows.add(row(shortKey(keyLabel("key.sneak")), "hud.blacklight.ctx_act.veh_exit", 0xFFFF9A8A));
             }
             case MILITARY_DRONE -> {

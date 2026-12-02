@@ -225,6 +225,98 @@ class R12MechanicsAndBugfixTest {
         assertFalse(com.codex.blacklight.city.UrbanBuildingRaidSystem.shouldBreachComplete(true, 3));
         assertTrue(com.codex.blacklight.city.UrbanBuildingRaidSystem.shouldBreachComplete(false, 3));
 
+        // Player Civilian Driving 2D Chassis Physics (Handling, Brake-vs-Reverse, Handbrake Drift, Wet Grip)
+        var sedanP = com.codex.blacklight.city.UrbanDrivingLogic.profileForVariant(0);
+        var policeP = com.codex.blacklight.city.UrbanDrivingLogic.profileForVariant(2);
+        var busP = com.codex.blacklight.city.UrbanDrivingLogic.profileForVariant(5);
+        assertTrue(policeP.maxSpeed() > sedanP.maxSpeed() && sedanP.maxSpeed() > busP.maxSpeed(),
+                "Police interceptor must outpace sedan and heavy evac bus");
+        var brakeStep = com.codex.blacklight.city.UrbanDrivingLogic.stepChassis(
+                sedanP, 0.0F, 0.0, 0.35, -1.0F, 0.0F, false, true, 0, false);
+        assertTrue(brakeStep.braking() && !brakeStep.reversing() && brakeStep.forwardSpeed() > 0.0F,
+                "Pressing S at speed must engage service brakes first, not instant reverse");
+        var holdStep = com.codex.blacklight.city.UrbanDrivingLogic.stepChassis(
+                sedanP, 0.0F, 0.0, 0.02, -1.0F, 0.0F, false, true, 2, false);
+        assertTrue(holdStep.braking() && !holdStep.reversing() && holdStep.forwardSpeed() == 0.0F,
+                "Brief brake-to-reverse pause prevents accidental backward jerks");
+        var revStep = com.codex.blacklight.city.UrbanDrivingLogic.stepChassis(
+                sedanP, 0.0F, 0.0, 0.0, -1.0F, 0.0F, false, true, 0, false);
+        assertTrue(revStep.reversing() && revStep.forwardSpeed() < 0.0F,
+                "Holding S after stop must smoothly engage Reverse gear");
+        var normalTurn = com.codex.blacklight.city.UrbanDrivingLogic.stepChassis(
+                sedanP, 0.0F, 0.0, 0.42, 1.0F, 1.0F, false, true, 0, false);
+        var driftTurn = com.codex.blacklight.city.UrbanDrivingLogic.stepChassis(
+                sedanP, 0.0F, 0.0, 0.42, 1.0F, 1.0F, true, true, 0, false);
+        assertTrue(driftTurn.drifting(), "Handbrake + steering at speed must enter controllable drift");
+        assertTrue(Math.abs(driftTurn.lateralSpeed()) > Math.abs(normalTurn.lateralSpeed()),
+                "Handbrake drift must carry higher lateral slip than normal street grip");
+        assertTrue(Math.abs(driftTurn.nextYawDeg()) > Math.abs(normalTurn.nextYawDeg()),
+                "Handbrake drift must boost corner turn-in yaw rate");
+
+        // Multi-Regime Urban Traffic AI, Right-Hand Lanes, Traffic Lights, Military Checkpoints & Urban Rhythm
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.PRE_OUTBREAK_CALM,
+                com.codex.blacklight.city.UrbanDrivingLogic.resolveTrafficRegime(0, true, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.SAFE_ZONE_REGULATED,
+                com.codex.blacklight.city.UrbanDrivingLogic.resolveTrafficRegime(2, true, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.ALERT_CONTAINMENT,
+                com.codex.blacklight.city.UrbanDrivingLogic.resolveTrafficRegime(3, false, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.OUTBREAK_PANIC,
+                com.codex.blacklight.city.UrbanDrivingLogic.resolveTrafficRegime(5, false, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.OUTBREAK_PANIC,
+                com.codex.blacklight.city.UrbanDrivingLogic.resolveTrafficRegime(0, true, true));
+
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.computeRightLaneOffset(1, 1) > 2.5,
+                "3-tile grand avenue places vehicles cleanly on right-hand lane");
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.computeRightLaneOffset(0, 0) > 0.5,
+                "1-tile street biases vehicles gently toward right curb");
+
+        var inter = new net.minecraft.core.BlockPos(640, 64, 640);
+        // Verify orthogonal traffic light axes NEVER show simultaneous green even across 64-block boundaries
+        for (long t : new long[]{0L, 155L, 175L, 195L, 345L, 365L}) {
+            boolean ewA = com.codex.blacklight.city.UrbanDrivingLogic.isGreenLight(new net.minecraft.core.BlockPos(63, 64, 63), net.minecraft.core.Direction.Axis.X, t);
+            boolean nsB = com.codex.blacklight.city.UrbanDrivingLogic.isGreenLight(new net.minecraft.core.BlockPos(65, 64, 65), net.minecraft.core.Direction.Axis.Z, t);
+            assertFalse(ewA && nsB, "Orthogonal traffic light axes must NEVER both be green simultaneously at t=" + t);
+        }
+        var nanSafe = com.codex.blacklight.city.UrbanDrivingLogic.stepChassis(
+                sedanP, Float.NaN, Double.NaN, Double.POSITIVE_INFINITY, Float.NaN, Float.NaN, false, true, 0, false);
+        assertTrue(Float.isFinite(nanSafe.nextYawDeg()) && Double.isFinite(nanSafe.nextVx()) && Double.isFinite(nanSafe.nextVz()));
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.shouldStopForRedLight(
+                com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.PRE_OUTBREAK_CALM, false, true, false, false));
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.shouldStopForRedLight(
+                com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.PRE_OUTBREAK_CALM, true, true, false, false),
+                "Active emergency sirens proceed safely through red lights");
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.shouldStopForRedLight(
+                com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.PRE_OUTBREAK_CALM, false, true, true, false),
+                "Vehicles already inside intersection box must finish clearing");
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.shouldStopForRedLight(
+                com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.OUTBREAK_PANIC, false, true, false, false),
+                "Traffic lights break down during outbreak panic");
+
+        // Military / Police Checkpoint Screening Decisions
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.CheckpointDecision.PRIORITY_PASS,
+                com.codex.blacklight.city.UrbanDrivingLogic.evaluateCheckpoint(true, false, false, 4, true, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.CheckpointDecision.PRIORITY_PASS,
+                com.codex.blacklight.city.UrbanDrivingLogic.evaluateCheckpoint(false, false, false, 3, true, true));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.CheckpointDecision.INSPECT_AND_PASS,
+                com.codex.blacklight.city.UrbanDrivingLogic.evaluateCheckpoint(false, false, false, 2, false, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.CheckpointDecision.TURN_BACK,
+                com.codex.blacklight.city.UrbanDrivingLogic.evaluateCheckpoint(false, false, false, 3, false, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.CheckpointDecision.TURN_BACK,
+                com.codex.blacklight.city.UrbanDrivingLogic.evaluateCheckpoint(false, false, false, 2, true, false));
+        assertEquals(com.codex.blacklight.city.UrbanDrivingLogic.CheckpointDecision.BREACH_ALARM,
+                com.codex.blacklight.city.UrbanDrivingLogic.evaluateCheckpoint(true, true, false, 2, false, true));
+
+        // Time-of-day rush hour, rain shelter & siren yielding
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.targetTrafficCount(1200L, false, 0, 10)
+                > com.codex.blacklight.city.UrbanDrivingLogic.targetTrafficCount(18000L, false, 0, 10),
+                "Morning rush hour must have higher calm traffic than late night");
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.shouldSeekRainShelter(true, false, 1));
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.shouldSeekRainShelter(true, true, 1));
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.shouldYieldToSiren(
+                false, com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.PRE_OUTBREAK_CALM, 12.0 * 12.0, 0.85));
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.shouldYieldToSiren(
+                false, com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.OUTBREAK_PANIC, 12.0 * 12.0, 0.85));
+
         assertEquals(44, TacticalCameraController.droneBadgeTopY(640, true, 96, 150),
                 "Narrow / GUI-scale-3 viewports must shift Drone badges below BattleScoreboardHud (y=44)");
         assertEquals(24, TacticalCameraController.droneBadgeTopY(960, true, 96, 150),
@@ -292,8 +384,15 @@ class R12MechanicsAndBugfixTest {
                     "message.blacklight.pz.burglar_alarm",
                     "entity.blacklight.civilian_vehicle",
                     "message.blacklight.crisis_stage_op_only",
-                    "hud.blacklight.ctx.civilian_vehicle")),
-                    "All new Ambush, MOAB, and Armored Convoy lang keys must exist in both lang files");
+                    "hud.blacklight.ctx.civilian_vehicle",
+                    "key.blacklight.vehicle_horn",
+                    "hud.blacklight.ctx_act.civ_drift",
+                    "hud.blacklight.civ.gear_drift",
+                    "message.blacklight.checkpoint.inspecting",
+                    "message.blacklight.checkpoint.cleared",
+                    "message.blacklight.checkpoint.turn_back",
+                    "message.blacklight.checkpoint.run_warning")),
+                    "All new Ambush, MOAB, Armored Convoy, Driving & Checkpoint lang keys must exist in both lang files");
         }
     }
 }

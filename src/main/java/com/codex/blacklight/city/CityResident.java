@@ -1,14 +1,18 @@
 package com.codex.blacklight.city;
 
+import com.codex.blacklight.entity.CivilianVehicle;
+import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.military.vehicle.FieldEquipment;
-import com.codex.blacklight.entity.MilitaryVehicle;
 import java.util.Comparator;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.*;
@@ -41,7 +45,7 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
     void parkForJourney(){parkedForJourney=true;discard();}
     private long nextBake;
     private int bread;
-    private long nextMeal, alarmUntil;
+    private long nextMeal, alarmUntil, lastGaspAt;
     private Activity activity = Activity.HOME;
     private com.codex.blacklight.network.TheaterView.Phase obstruction;
     com.codex.blacklight.network.TheaterView.Phase obstruction(){return obstruction;}
@@ -89,21 +93,40 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
                         m -> m.isAlive() && BlacklightInfectionSystem.isInfected(m))
                         .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
                 if (threat != null) {
-                    alarmUntil = Math.max(alarmUntil, sl.getGameTime() + 120);
+                    boolean newlyAlarmed = !alarmed(sl.getGameTime());
+                    alarmUntil = Math.max(alarmUntil, sl.getGameTime() + 140);
+                    if (newlyAlarmed && sl.getGameTime() >= lastGaspAt) {
+                        lastGaspAt = sl.getGameTime() + 200L;
+                        UrbanTrafficDisasterSystem.reportCivicIncident(sl, threat.blockPosition());
+                        sl.playSound(null, blockPosition(), SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 0.45F, 1.25F);
+                    }
                     var away = position().subtract(threat.position()).multiply(1, 0, 1);
                     if (away.lengthSqr() > 0.01) {
                         away = away.normalize();
-                        getNavigation().moveTo(getX() + away.x * 10.0, getY(), getZ() + away.z * 10.0, 1.24);
+                        getNavigation().moveTo(getX() + away.x * 11.0, getY(), getZ() + away.z * 11.0, 1.26);
                     }
-                } else if (getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED)
-                        && blockPosition().distSqr(CivicStadiumLayout.HUB_CENTER) > 22 * 22) {
-                    getNavigation().moveTo(CivicStadiumLayout.CX + 0.5, 64.0, CivicStadiumLayout.CZ + 0.5, 1.0);
+                } else {
+                    avoidOncomingVehicle(sl);
+                    if (getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED)) {
+                        if (blockPosition().distSqr(CivicStadiumLayout.HUB_CENTER) > 22 * 22) {
+                            getNavigation().moveTo(CivicStadiumLayout.CX + 0.5, 64.0, CivicStadiumLayout.CZ + 0.5, 1.0);
+                        } else if (getHealth() < getMaxHealth() && Math.floorMod(tickCount + getId(), 40) == 0) {
+                            tryStadiumHospitalCare(sl);
+                        }
+                    }
                 }
                 boolean panicState = alarmed(sl.getGameTime());
                 if (entityData.get(PANICKED) != panicState) entityData.set(PANICKED, panicState);
             }else{
-                panicReaction((ServerLevel)level());
-                boolean panicState=alarmed(level().getGameTime())||activity==Activity.EVACUATE;
+                var sl = (ServerLevel) level();
+                panicReaction(sl);
+                if (!alarmed(sl.getGameTime())) {
+                    avoidOncomingVehicle(sl);
+                }
+                if (getHealth() < getMaxHealth() && Math.floorMod(tickCount + getId(), 40) == 0) {
+                    tryStadiumHospitalCare(sl);
+                }
+                boolean panicState=alarmed(sl.getGameTime())||activity==Activity.EVACUATE;
                 if(entityData.get(PANICKED)!=panicState)entityData.set(PANICKED,panicState);
             }
         }
@@ -127,8 +150,15 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
                 .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
         if(threat==null)return;
         long now=level.getGameTime();
+        boolean newlyAlarmed=!alarmed(now);
         alarmUntil=Math.max(alarmUntil,now+180);
-        var nearbyResidents=level.getEntitiesOfClass(CityResident.class,getBoundingBox().inflate(12),
+        if(newlyAlarmed&&now>=lastGaspAt){
+            lastGaspAt=now+200L;
+            UrbanTrafficDisasterSystem.reportCivicIncident(level,threat.blockPosition());
+            level.playSound(null,blockPosition(),SoundEvents.VILLAGER_NO,SoundSource.NEUTRAL,0.45F,1.25F);
+            level.sendParticles(ParticleTypes.ANGRY_VILLAGER,getX(),getY()+2.05,getZ(),1,0.15,0.1,0.15,0.0);
+        }
+        var nearbyResidents=level.getEntitiesOfClass(CityResident.class,getBoundingBox().inflate(14),
                 r->r!=this&&r.isAlive()&&!BlacklightInfectionSystem.isInfected(r)&&hasLineOfSight(r));
         var fleeingHeadings=new java.util.ArrayList<EmbodiedTactics.Point2D>();
         for(var other:nearbyResidents){
@@ -159,6 +189,21 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         if(station!=null&&!data.occupied(station.box)&&station.living(station.guards)>0){
             primaryRefuges.add(new EmbodiedTactics.Point2D(station.box.getX()+0.5,station.box.getZ()+0.5));
         }
+        // Funnel panicked civilians toward nearby operational Military Checkpoints & Stadium Safe Zone!
+        var mcs=MilitaryConstructionSystem.getIfPresent(level);
+        if(mcs!=null){
+            for(var site:mcs.allSites()){
+                if((site.kind==EngineerBlueprintCatalog.BlueprintKind.CHECKPOINT_LINE
+                        ||site.kind==EngineerBlueprintCatalog.BlueprintKind.FIELD_HOSPITAL
+                        ||site.kind==EngineerBlueprintCatalog.BlueprintKind.EVAC_TENT_CAMP)
+                        &&site.percentComplete()>=65){
+                    BlockPos sc=site.center();
+                    if(sc.distSqr(blockPosition())<=96*96&&sc.distToCenterSqr(threat.getX(),threat.getY(),threat.getZ())>selfThreatDistSq){
+                        primaryRefuges.add(new EmbodiedTactics.Point2D(sc.getX()+0.5,sc.getZ()+0.5));
+                    }
+                }
+            }
+        }
         if(selfThreatDistSq<=18*18){
             boolean eastWest=ReliefRoads.roadAxis(blockPosition())==net.minecraft.core.Direction.Axis.X;
             var evac=EmbodiedTactics.selectCivilianEvacuationVector(
@@ -166,6 +211,41 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
             var targetPos=BlockPos.containing(evac.x(),getY(),evac.z());
             double sprint=selfThreatDistSq<=12*12?1.28:1.18;
             walk(Activity.EVACUATE,targetPos,sprint);
+        }
+    }
+
+    /** Calm pedestrians step smoothly out of an oncoming moving vehicle's lane onto the curb. */
+    private void avoidOncomingVehicle(ServerLevel level) {
+        if (isPassenger() || !isAlive()) return;
+        for (CivilianVehicle car : level.getEntitiesOfClass(CivilianVehicle.class, getBoundingBox().inflate(8.5, 2.0, 8.5),
+                c -> c.isAlive() && !c.isWrecked() && Math.abs(c.forwardSpeed()) >= 0.12F)) {
+            double rad = Math.toRadians(car.getYRot());
+            double sign = car.forwardSpeed() >= 0.0F ? 1.0 : -1.0;
+            double fx = -Math.sin(rad) * sign, fz = Math.cos(rad) * sign;
+            double rx = -Math.cos(rad), rz = -Math.sin(rad);
+            double relX = getX() - car.getX();
+            double relZ = getZ() - car.getZ();
+            double ahead = relX * fx + relZ * fz;
+            double lateral = relX * rx + relZ * rz;
+            if (ahead > 1.2 && ahead < 8.5 && Math.abs(lateral) < 2.2) {
+                double side = lateral >= 0.0 ? 1.0 : -1.0;
+                getNavigation().moveTo(getX() + rx * side * 3.2, getY(), getZ() + rz * side * 3.2, 1.18);
+                return;
+            }
+        }
+    }
+
+    /** Injured uninfected citizens sheltering near a completed Field Hospital receive gentle medical stabilization. */
+    private void tryStadiumHospitalCare(ServerLevel level) {
+        var mcs = MilitaryConstructionSystem.getIfPresent(level);
+        if (mcs == null) return;
+        for (var site : mcs.allSites()) {
+            if (site.kind == EngineerBlueprintCatalog.BlueprintKind.FIELD_HOSPITAL && site.percentComplete() >= 65
+                    && site.center().distSqr(blockPosition()) <= 15 * 15) {
+                heal(1.5F);
+                level.sendParticles(ParticleTypes.HEART, getX(), getY() + 1.85, getZ(), 2, 0.2, 0.15, 0.2, 0.02);
+                return;
+            }
         }
     }
     private void day(ServerLevel level) {
