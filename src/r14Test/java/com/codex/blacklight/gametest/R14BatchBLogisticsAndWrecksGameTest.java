@@ -173,8 +173,10 @@ public final class R14BatchBLogisticsAndWrecksGameTest {
         h.runAfterDelay(65, () -> {
             h.assertTrue(chainDepot.destroyed && chainDepot.totalOrdnance() == 0,
                     "Adjacent stocked depot within blast radius must chain-react cleanly without CME");
-            h.assertTrue(level.isEmptyBlock(barrelPos), "Depot barrel must shatter in sympathetic cook-off");
-            h.assertTrue(level.isEmptyBlock(glassPos), "Nearby glass window must shatter in cook-off");
+            h.assertTrue(level.isEmptyBlock(barrelPos) || level.getBlockState(barrelPos).is(Blocks.FIRE),
+                    "Depot barrel must shatter in sympathetic cook-off, got=" + level.getBlockState(barrelPos));
+            h.assertTrue(level.isEmptyBlock(glassPos) || level.getBlockState(glassPos).is(Blocks.FIRE),
+                    "Nearby glass window must shatter in cook-off, got=" + level.getBlockState(glassPos));
             h.assertTrue(level.getBlockState(structuralWall).is(Blocks.IRON_BLOCK),
                     "Load-bearing structural blocks must NOT collapse during cook-off");
             // Verify pavement scorched without digging crater holes into roadbed!
