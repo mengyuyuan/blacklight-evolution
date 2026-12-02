@@ -24,12 +24,15 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
     @Override public ResourceLocation getTextureLocation(BlacklightInfectedHost entity){return ConsumedMobVisuals.WHITE;}
     @Override @SuppressWarnings({"rawtypes","unchecked"})
     public void render(BlacklightInfectedHost entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light){
-        DevourerFeedingFx.render(entity,partial,stack,buffers,light);
-        TissueCompetitionFx.render(entity,partial,stack,buffers,light);
-        TissueVascularFx.render(entity,partial,stack,buffers,light);
-        EvolvedBodyRenderer.cocoon(entity,partial,stack,buffers,light);
-        InfectionCombatVisuals.host(entity,partial,stack,buffers,light);
-        if(entity.cannibalPrey()&&TissueCompetitionFx.active(entity))buffers=new CannibalCoverBuffers(buffers,entity,stack,partial);
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        if(!shadow){
+            DevourerFeedingFx.render(entity,partial,stack,buffers,light);
+            TissueCompetitionFx.render(entity,partial,stack,buffers,light);
+            TissueVascularFx.render(entity,partial,stack,buffers,light);
+            EvolvedBodyRenderer.cocoon(entity,partial,stack,buffers,light);
+            InfectionCombatVisuals.host(entity,partial,stack,buffers,light);
+            if(entity.cannibalPrey()&&TissueCompetitionFx.active(entity))buffers=new CannibalCoverBuffers(buffers,entity,stack,partial);
+        }
         if(entity.isEvolved()){EvolvedBodyRenderer.render(entity,partial,stack,buffers,light);super.render(entity,yaw,partial,stack,buffers,light);return;}
         var mesh=authoredMesh(entity);
         if(mesh!=null){renderAuthored(entity,mesh,yaw,partial,stack,buffers,light);return;}
@@ -45,7 +48,7 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
         proxy.attackAnim=entity.attackAnim;proxy.oAttackAnim=entity.oAttackAnim;
         proxy.swinging=entity.swinging;proxy.setInvisible(entity.isInvisible());
         // Do not advance animation per render frame: interpolation is sampled from the host.
-        entity.advanceAppearanceAnimation();
+        if(!shadow)entity.advanceAppearanceAnimation();
         // Native tick advances old positions/rotations too. Restore the host interpolation
         // after that tick so legs and wings cannot snap against a smoothly moving body.
         proxy.xo=entity.xo;proxy.yo=entity.yo;proxy.zo=entity.zo;
@@ -139,7 +142,7 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
                 placement=com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(entity,partial);
                 stack.translate(placement.x,placement.y,placement.z);
             }
-            ConsumeFracture fracture=consuming&&ConsumeFracture.visible(entity,partial)
+            ConsumeFracture fracture=!com.codex.blacklight.client.ShaderPackCompat.shadowPass()&&consuming&&ConsumeFracture.visible(entity,partial)
                     ?new ConsumeFracture(entity,partial,stack,buffers,ConsumeAbsorptionFx.destination(entity,partial,placement)):null;
             if(consuming)ConsumeVictimPose.body(entity,stack,partial);else HitBodyPose.apply(entity,stack,partial);
             stack.mulPose(Axis.YP.rotationDegrees(180-bodyYaw));

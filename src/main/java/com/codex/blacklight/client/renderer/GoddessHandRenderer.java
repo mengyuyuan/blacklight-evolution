@@ -53,10 +53,11 @@ final class GoddessHandRenderer {
     void draw(EncounterMob boss,float partial,PoseStack poses,MultiBufferSource buffers){
         var hand=boss.goddess.attacks.hand;
         var shape=hand.pose(partial);if(shape==null)return;
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
         var origin=boss.getPosition(partial);
         var skin=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumeTendrilSegmentMesh.TEXTURE));
         boolean conducting=boss.goddess.attacks.move()==com.codex.blacklight.combat.GoddessAttacks.Move.HAND;
-        if(conducting)controlLines(boss,partial,origin,shape,poses,skin,false);
+        if(conducting && !shadow)controlLines(boss,partial,origin,shape,poses,skin,false);
         for(var link:shape.links()){
             var a=link.base().subtract(origin);var b=link.end().subtract(origin);
             var center=link.middle().subtract(origin);
@@ -64,6 +65,7 @@ final class GoddessHandRenderer {
             ConsumeTendrilSegmentMesh.draw(poses,skin,jointLight(boss,link.middle()),new Vec3[]{a,center,b},
                     new double[]{girth*.60,girth*.85,girth*.53},link.right(),0xffaa8790);
         }
+        if(shadow)return;
         if(conducting){
             var glow=buffers.getBuffer(RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE));
             controlLines(boss,partial,origin,shape,poses,glow,true);

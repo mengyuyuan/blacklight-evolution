@@ -127,17 +127,20 @@ public final class CombatCinematics {
         var main=mc.getMainRenderTarget();
         // Shader packs may own another output here; never sample or rebind over it.
         if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
+        boolean preserveDepth=!ShaderPackCompat.active();
         boolean copied=false,wasBlend=GL11.glIsEnabled(GL11.GL_BLEND),wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         try{
             if(chain==null){chain=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,EFFECT);width=height=-1;}
-            if(width!=main.width||height!=main.height||savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()){
+            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))){
                 width=main.width;height=main.height;chain.resize(width,height);
-                if(savedDepth!=null)savedDepth.destroyBuffers();
-                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                if(main.isStencilEnabled())savedDepth.enableStencil();
+                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+                if(preserveDepth){
+                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                    if(main.isStencilEnabled())savedDepth.enableStencil();
+                }
             }
             mc.renderBuffers().bufferSource().endBatch();
-            savedDepth.copyDepthFrom(main);copied=true;
+            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
             float partial=event.getPartialTick();
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"Pulse",strength);
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"Heavy",(float)heavy);
