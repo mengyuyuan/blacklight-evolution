@@ -18,8 +18,9 @@ public final class HydraContact {
     public record Region(String bone,List<Box> boxes,AABB bounds) {}
     private record Projection(Vec3 axis,double radius) {}
     public static final class Box {
+        private static final Vec3[] WORLD_AXES={new Vec3(1,0,0),new Vec3(0,1,0),new Vec3(0,0,1)};
         public final Vec3 center;public final AABB bounds;public final List<Vec3> points;
-        private final Vec3[] axes,dual,normals;private final Vec3 half;private final List<Projection> projections;
+        private final Vec3[] axes,dual,normals;private final Vec3 half;private Projection[] projections;
         private Box(Vec3 center,Vec3 half,Vec3[] axes){
             this(center,half,axes,false);
         }
@@ -27,16 +28,42 @@ public final class HydraContact {
             this.center=center;this.half=half;this.axes=axes;
             if(affine){double det=axes[0].dot(axes[1].cross(axes[2]));if(Math.abs(det)<1e-12)throw new IllegalArgumentException("Singular receiving surface");dual=new Vec3[]{axes[1].cross(axes[2]).scale(1/det),axes[2].cross(axes[0]).scale(1/det),axes[0].cross(axes[1]).scale(1/det)};}else dual=null;
             normals=dual==null?axes:dual;
-            var world=List.of(new Vec3(1,0,0),new Vec3(0,1,0),new Vec3(0,0,1));
-            var all=new ArrayList<Vec3>(world);all.addAll(Arrays.asList(normals));for(var a:world)for(var b:axes)all.add(a.cross(b));
-            projections=all.stream().filter(a->a.lengthSqr()>1e-14).map(a->new Projection(a,half.x*Math.abs(a.dot(axes[0]))+half.y*Math.abs(a.dot(axes[1]))+half.z*Math.abs(a.dot(axes[2])))).toList();
-            var p=new ArrayList<Vec3>(27);for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++)p.add(center.add(axes[0].scale(x*half.x)).add(axes[1].scale(y*half.y)).add(axes[2].scale(z*half.z)));
-            points=List.copyOf(p);AABB box=new AABB(center,center);for(var q:p)box=box.minmax(new AABB(q,q));bounds=box;
+            double ex=Math.abs(axes[0].x)*half.x+Math.abs(axes[1].x)*half.y+Math.abs(axes[2].x)*half.z;
+            double ey=Math.abs(axes[0].y)*half.x+Math.abs(axes[1].y)*half.y+Math.abs(axes[2].y)*half.z;
+            double ez=Math.abs(axes[0].z)*half.x+Math.abs(axes[1].z)*half.y+Math.abs(axes[2].z)*half.z;
+            bounds=new AABB(center.x-ex,center.y-ey,center.z-ez,center.x+ex,center.y+ey,center.z+ez);
+            points=new AbstractList<>() {
+                private Vec3[] materialized;
+                private Vec3[] ensure() {
+                    if(materialized==null){
+                        Vec3[] arr=new Vec3[27];int idx=0;
+                        for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++)
+                            arr[idx++]=center.add(axes[0].scale(x*half.x)).add(axes[1].scale(y*half.y)).add(axes[2].scale(z*half.z));
+                        materialized=arr;
+                    }
+                    return materialized;
+                }
+                @Override public Vec3 get(int index){return ensure()[index];}
+                @Override public int size(){return 27;}
+            };
+        }
+        private Projection[] projections(){
+            if(projections!=null)return projections;
+            Projection[] tmp=new Projection[15];int n=0;
+            for(int i=0;i<3;i++)n=addProjection(tmp,n,WORLD_AXES[i]);
+            for(int i=0;i<3;i++)n=addProjection(tmp,n,normals[i]);
+            for(int i=0;i<3;i++)for(int j=0;j<3;j++)n=addProjection(tmp,n,WORLD_AXES[i].cross(axes[j]));
+            return projections=n==tmp.length?tmp:Arrays.copyOf(tmp,n);
+        }
+        private int addProjection(Projection[] dst,int n,Vec3 axis){
+            if(axis.lengthSqr()<=1e-14)return n;
+            dst[n++]=new Projection(axis,half.x*Math.abs(axis.dot(axes[0]))+half.y*Math.abs(axis.dot(axes[1]))+half.z*Math.abs(axis.dot(axes[2])));
+            return n;
         }
         public boolean touches(AABB target){
             if(!bounds.inflate(.00001).intersects(target))return false;
             var delta=target.getCenter().subtract(center);double x=target.getXsize()/2,y=target.getYsize()/2,z=target.getZsize()/2;
-            for(var p:projections)if(Math.abs(delta.dot(p.axis))>p.radius+x*Math.abs(p.axis.x)+y*Math.abs(p.axis.y)+z*Math.abs(p.axis.z)+1e-6)return false;
+            for(var p:projections())if(Math.abs(delta.dot(p.axis))>p.radius+x*Math.abs(p.axis.x)+y*Math.abs(p.axis.y)+z*Math.abs(p.axis.z)+1e-6)return false;
             return true;
         }
         /** Continuous SAT for translating world-aligned cargo against this
@@ -47,7 +74,7 @@ public final class HydraContact {
                 throw new IllegalArgumentException("Finite cargo sweep and nonnegative half extents required");
             var delta=from.subtract(center);var travel=to.subtract(from);
             double enter=0,exit=1,penetration=Double.POSITIVE_INFINITY;Vec3 normal=null,insideNormal=null;
-            for(var projection:projections){
+            for(var projection:projections()){
                 double length=projection.axis.length();var axis=projection.axis.scale(1/length);
                 double radius=projection.radius/length+cargoHalf.x*Math.abs(axis.x)+cargoHalf.y*Math.abs(axis.y)+cargoHalf.z*Math.abs(axis.z);
                 double offset=delta.dot(axis),speed=travel.dot(axis);
@@ -125,7 +152,7 @@ public final class HydraContact {
         public Vec3 separation(AABB target){
             if(!bounds.intersects(target))return null;
             var delta=center.subtract(target.getCenter());double x=target.getXsize()/2,y=target.getYsize()/2,z=target.getZsize()/2,best=Double.POSITIVE_INFINITY;Vec3 normal=null;
-            for(var p:projections){double length=p.axis.length();
+            for(var p:projections()){double length=p.axis.length();
                 double overlap=(p.radius+x*Math.abs(p.axis.x)+y*Math.abs(p.axis.y)+z*Math.abs(p.axis.z)-Math.abs(delta.dot(p.axis)))/length;
                 if(overlap<=1e-7)return null;
                 if(overlap<best){best=overlap;normal=p.axis.scale((delta.dot(p.axis)<0?-1:1)/length);}
@@ -163,7 +190,8 @@ public final class HydraContact {
         private static double clamp(double n,double h){return Math.max(-h,Math.min(h,n));}
     }
     private static final Map<String,List<Cube>> CUBES=load();
-    public static List<String> regionBones(){return Arrays.stream(HydraMotion.INSTANCE.bones).filter(b->!CUBES.getOrDefault(b,List.of()).isEmpty()).toList();}
+    private static final List<String> REGION_BONES=Arrays.stream(HydraMotion.INSTANCE.bones).filter(b->!CUBES.getOrDefault(b,List.of()).isEmpty()).toList();
+    public static List<String> regionBones(){return REGION_BONES;}
     public static List<Region> regions(float[][] pose,Vec3 origin,float yaw,float size){
         var result=new ArrayList<Region>();var matrices=HydraMotion.INSTANCE.transforms(pose);
         for(String bone:regionBones()){

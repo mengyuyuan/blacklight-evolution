@@ -75,7 +75,7 @@ public final class HeavyBlow {
     }
 
     @SubscribeEvent public static void before(ForgeEntityTickEvent.Pre e){
-        if(!(e.getEntity() instanceof LivingEntity v)||v.level().isClientSide)return;
+        if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||v.level().isClientSide)return;
         var f = FLYING.get(v);
         if (f != null && !HitStop.held(v)) {
             f.before = v.getDeltaMovement();
@@ -84,7 +84,7 @@ public final class HeavyBlow {
         }
     }
     @SubscribeEvent public static void after(ForgeEntityTickEvent.Post e){
-        if(!(e.getEntity() instanceof LivingEntity v)||!(v.level() instanceof ServerLevel level))return;
+        if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||!(v.level() instanceof ServerLevel level))return;
         var f=FLYING.get(v);if(f==null)return;
         long age=level.getGameTime()-f.started;
         if(!v.isAlive()||v.isRemoved()||age>45){FLYING.remove(v);return;}

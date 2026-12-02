@@ -14,9 +14,15 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         if(type.isOutline()||name.contains("eyes")||name.contains("glint")||name.contains("shadow")||name.contains("infected_morphology"))return delegate.getBuffer(type);
         // Asking for another render type can flush BufferSource's current builder.
         // Never cache a consumer that may have been ended by a copied model layer.
-        return new Skin(delegate.getBuffer(InfectedMorphology.skinType(type)),InfectedMorphology.glowSink(type));
+        var out=delegate.getBuffer(InfectedMorphology.skinType(type));
+        var glow=InfectedMorphology.glowSink(type);
+        return glow==null?out:new Skin(out,glow);
     }
     private record Skin(VertexConsumer out,VertexConsumer glow) implements VertexConsumer,ConsumeAnatomy.Consumer {
+        @Override public void vertex(float x,float y,float z,float r,float g,float b,float a,float u,float v,int overlay,int light,float nx,float ny,float nz){
+            out.vertex(x,y,z,r,g,b,a,u,v,overlay,light,nx,ny,nz);
+            if(glow!=null)glow.vertex(x,y,z,r,g,b,a,u,v,overlay,light,nx,ny,nz);
+        }
         public void endVertex(){if(out!=null)out.endVertex();if(glow!=null)glow.endVertex();}
         public void defaultColor(int r,int g,int b,int a){if(out!=null)out.defaultColor(r,g,b,a);}
         public void unsetDefaultColor(){if(out!=null)out.unsetDefaultColor();}

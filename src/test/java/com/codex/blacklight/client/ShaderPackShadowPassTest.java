@@ -89,6 +89,8 @@ class ShaderPackShadowPassTest {
                 "src/main/java/com/codex/blacklight/client/renderer/GreeneEncounterRenderer.java",
                 "src/main/java/com/codex/blacklight/client/renderer/GoddessHandRenderer.java",
                 "src/main/java/com/codex/blacklight/client/model/PrecisionWingModel.java",
+                "src/main/java/com/codex/blacklight/client/model/SovereignWingModel.java",
+                "src/main/java/com/codex/blacklight/client/model/MercerPlayerMesh.java",
                 "src/main/java/com/codex/blacklight/client/renderer/layer/SovereignWingLayer.java",
                 "src/main/java/com/codex/blacklight/client/renderer/InfectedHostRenderer.java",
                 "src/main/java/com/codex/blacklight/client/renderer/SupremeHunterRenderer.java",

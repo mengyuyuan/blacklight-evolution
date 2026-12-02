@@ -29,6 +29,7 @@ public final class AuthoredDevastatorMesh {
     private static final List<RigidDraw> RIGID_DRAWS=new ArrayList<>();
     private static final class Loaded {
         static final Map<String,Mesh> ALL=read();
+        static final List<ResourceLocation> DISTINCT_TEXTURES=ALL.values().stream().map(Mesh::texture).distinct().toList();
     }
     private static Map<String,Mesh> read(){
         var result=new HashMap<String,Mesh>();
@@ -60,7 +61,7 @@ public final class AuthoredDevastatorMesh {
     public static void finish(MultiBufferSource.BufferSource buffers){
         // Flush the dynamic tissue consumer before changing VAO/shader. The
         // caller has finished its complete effect pass; no consumer survives it.
-        for(var texture:Loaded.ALL.values().stream().map(Mesh::texture).distinct().toList()) {
+        for(var texture:Loaded.DISTINCT_TEXTURES) {
             buffers.endBatch(LiquidBiomassMaterial.mesh(texture));
             buffers.endBatch(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(texture));
         }
@@ -92,6 +93,7 @@ public final class AuthoredDevastatorMesh {
         if (growth>0) drawSpikeFaces(stack,buffers,light,mesh(id),Vec3.ZERO,yaw,growth,1,255);
     }
     public static boolean available(){return !Loaded.ALL.isEmpty();}
+    static boolean has(String id){return Loaded.ALL.containsKey(id);}
     public static int vertices(String id){return RigidBiomassMaterial.ready()?mesh(id).indices.length:mesh(id).indices.length/3*4;}
     public static int spike(PoseStack stack,MultiBufferSource buffers,int light,String id,Vec3 base,
                             float yaw,double growth,double size,int alpha){
@@ -114,6 +116,15 @@ public final class AuthoredDevastatorMesh {
         // Source GroundSpikeClusterDescendTrack translates whole cuboids back
         // underground. Their dimensions/normals stay intact during emergence.
         double underground=(1-com.codex.blacklight.util.MathCompat.clamp(growth,0,1))*m.max[1]*scale;
+        var pose=stack.last();
+        var pm=pose.pose();var nm=pose.normal();
+        float m00=pm.m00(),m10=pm.m10(),m20=pm.m20(),m30=pm.m30();
+        float m01=pm.m01(),m11=pm.m11(),m21=pm.m21(),m31=pm.m31();
+        float m02=pm.m02(),m12=pm.m12(),m22=pm.m22(),m32=pm.m32();
+        float n00=nm.m00(),n10=nm.m10(),n20=nm.m20();
+        float n01=nm.m01(),n11=nm.m11(),n21=nm.m21();
+        float n02=nm.m02(),n12=nm.m12(),n22=nm.m22();
+        float ca=alpha/255F;
         for(int face=0;face<m.indices.length;face+=3)for(int corner=0;corner<4;corner++){
             // Corner 3 closes the triangle at the midpoint of its third edge, never on a
             // repeated vertex: shader packs derive quad normals/tangents, which a
@@ -123,10 +134,20 @@ public final class AuthoredDevastatorMesh {
             double x=(m.p[p]+(m.p[far]-m.p[p])*mix)*scale,z=(m.p[p+2]+(m.p[far+2]-m.p[p+2])*mix)*scale;
             double y=(m.p[p+1]+(m.p[far+1]-m.p[p+1])*mix)*scale-underground;
             double nx=m.n[p]+(m.n[far]-m.n[p])*mix,ny=m.n[p+1]+(m.n[far+1]-m.n[p+1])*mix,nz=m.n[p+2]+(m.n[far+2]-m.n[p+2])*mix;
-            double len=Math.sqrt(nx*nx+ny*ny+nz*nz);
-            out.vertex(stack.last().pose(),(float)(base.x+x*cosine-z*sine),(float)(base.y+y),(float)(base.z+x*sine+z*cosine))
-                    .color((alpha<<24)|(m.colors[index]&0xFFFFFF)).uv(m.uv[u]+(m.uv[last*2]-m.uv[u])*mix,m.uv[u+1]+(m.uv[last*2+1]-m.uv[u+1])*mix).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light)
-                    .normal(stack.last().normal(),(float)((nx*cosine-nz*sine)/len),(float)(ny/len),(float)((nx*sine+nz*cosine)/len)).endVertex();
+            double invLen=1.0/Math.sqrt(nx*nx+ny*ny+nz*nz);
+            float lx=(float)(base.x+x*cosine-z*sine),ly=(float)(base.y+y),lz=(float)(base.z+x*sine+z*cosine);
+            float lnx=(float)((nx*cosine-nz*sine)*invLen),lny=(float)(ny*invLen),lnz=(float)((nx*sine+nz*cosine)*invLen);
+            int rgb=m.colors[index];
+            out.vertex(
+                    Math.fma(m00,lx,Math.fma(m10,ly,Math.fma(m20,lz,m30))),
+                    Math.fma(m01,lx,Math.fma(m11,ly,Math.fma(m21,lz,m31))),
+                    Math.fma(m02,lx,Math.fma(m12,ly,Math.fma(m22,lz,m32))),
+                    ((rgb>>16)&255)/255F,((rgb>>8)&255)/255F,(rgb&255)/255F,ca,
+                    m.uv[u]+(m.uv[last*2]-m.uv[u])*mix,m.uv[u+1]+(m.uv[last*2+1]-m.uv[u+1])*mix,
+                    OverlayTexture.NO_OVERLAY,light,
+                    Math.fma(n00,lnx,Math.fma(n10,lny,n20*lnz)),
+                    Math.fma(n01,lnx,Math.fma(n11,lny,n21*lnz)),
+                    Math.fma(n02,lnx,Math.fma(n12,lny,n22*lnz)));
         }
         return m.indices.length/3*4;
     }
