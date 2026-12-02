@@ -1150,9 +1150,34 @@ public final class UrbanTrafficDisasterSystem {
                 Variant.POLICE, Variant.SEDAN, Variant.TAXI,
                 Variant.AMBULANCE, Variant.EVAC_BUS, Variant.FIRE_TRUCK, Variant.SEDAN
         };
-        List<BlockPos> roadSlots = walkRoadChain(level, roadAnchor, Math.min(lineup.length, room), 7.2);
-        if (roadSlots.size() < Math.min(5, room)) {
-            roadSlots = walkRoadChain(level, roadAnchor, Math.min(lineup.length, room), 5.6);
+        int want = Math.min(lineup.length, room);
+        List<BlockPos> roadSlots = walkRoadChain(level, roadAnchor, want, 7.2);
+        if (roadSlots.size() < want) {
+            List<BlockPos> tighter = walkRoadChain(level, roadAnchor, want, 5.6);
+            if (tighter.size() > roadSlots.size()) {
+                roadSlots = tighter;
+            }
+        }
+        // Fallback for cul-de-sacs / plaza turnarounds disconnected from main avenue in 4-neighbor ReliefRoads BFS:
+        if (roadSlots.size() < want) {
+            List<BlockPos> nearby = collectNearbyRoadCandidates(level, origin, 4, 68);
+            nearby.sort(Comparator.comparingDouble(p -> p.distSqr(origin)));
+            double minSq = 5.6 * 5.6;
+            for (BlockPos cand : nearby) {
+                if (roadSlots.size() >= want) break;
+                BlockPos surface = CivilianVehicle.findSpawnSurface(level, cand.getX(), cand.getZ(), 64);
+                if (surface == null) continue;
+                boolean farEnough = true;
+                for (BlockPos chosen : roadSlots) {
+                    if (chosen.distSqr(surface) < minSq) {
+                        farEnough = false;
+                        break;
+                    }
+                }
+                if (farEnough) {
+                    roadSlots.add(surface);
+                }
+            }
         }
         List<CivilianVehicle> spawnedCars = new ArrayList<>();
         for (int i = 0; i < roadSlots.size() && i < lineup.length; i++) {
