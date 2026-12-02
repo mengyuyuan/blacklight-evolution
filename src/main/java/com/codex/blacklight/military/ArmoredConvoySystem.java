@@ -1,6 +1,5 @@
 package com.codex.blacklight.military;
 
-import com.codex.blacklight.city.CityConfig;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
@@ -50,8 +49,6 @@ public final class ArmoredConvoySystem {
 
     private static final DustParticleOptions VIP_GOLD_BEACON =
             new DustParticleOptions(new Vector3f(1.00F, 0.82F, 0.24F), 1.65F);
-    private static final DustParticleOptions AMBUSH_RED_FLARE =
-            new DustParticleOptions(new Vector3f(0.96F, 0.20F, 0.24F), 1.80F);
 
     public enum ConvoyState {
         ROLLING,
@@ -308,12 +305,19 @@ public final class ArmoredConvoySystem {
             return;
         }
 
-        // Dynamic ambush waves at 35% & 70% progress!
+        // Organic ambush radar checkpoints at 35% & 70% progress: rallies REAL existing nearby infected (zero scripted spawns!)
         double progress = computeConvoyProgress(mission.start, mission.destination, vip.position());
         if (shouldTriggerAmbush(progress, mission.ambushesTriggered)) {
             mission.ambushesTriggered++;
-            mission.state = ConvoyState.AMBUSH_ENGAGED;
-            spawnConvoyAmbush(level, mission, vip);
+            com.codex.blacklight.city.UrbanTrafficDisasterSystem.reportNoiseAttraction(level, vip.blockPosition(), 48.0);
+            int rallied = com.codex.blacklight.military.logistics.LogisticsInterdictionAI
+                    .alertOrganicAmbush(level, vip.position(), mission.destination, 76.0);
+            if (rallied > 0) {
+                mission.state = ConvoyState.AMBUSH_ENGAGED;
+                notifyCommander(level, mission.commanderId, "message.blacklight.convoy.ambush");
+                var net = com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.getIfPresent(level);
+                if (net != null) net.recordAmbushDanger(null, vip.blockPosition(), 16);
+            }
         }
 
         // Drive the 3-vehicle armored column in tight staggered echelon!
@@ -365,59 +369,6 @@ public final class ArmoredConvoySystem {
         return v.position().distanceToSqr(before) >= 1e-4;
     }
 
-    private static void spawnConvoyAmbush(ServerLevel level, ConvoyMission mission, MilitaryVehicle vip) {
-        if (level.getDifficulty() == Difficulty.PEACEFUL
-                || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
-            return;
-        }
-        int cap = Math.min(40, CityConfig.MILITARY_GARRISON_LIMIT.get() + 12);
-        int existingInfected = level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
-                vip.getBoundingBox().inflate(48.0),
-                e -> e.isAlive() && BlacklightInfectionSystem.isInfected(e)).size();
-        if (existingInfected >= cap) return;
-
-        Vec3 dir = mission.destination.subtract(vip.position());
-        double len = Math.max(1.0, Math.hypot(dir.x, dir.z));
-        Vec3 fwd = new Vec3(dir.x / len, 0.0, dir.z / len);
-        Vec3 right = new Vec3(-fwd.z, 0.0, fwd.x);
-        Vec3 ambushCenter = vip.position().add(fwd.scale(18.0));
-
-        BlockPos centerBp = BlockPos.containing(ambushCenter);
-        if (level.hasChunkAt(centerBp)) {
-            level.sendParticles(AMBUSH_RED_FLARE, ambushCenter.x, vip.getY() + 1.5, ambushCenter.z, 20, 1.4, 1.2, 1.4, 0.04);
-            level.playSound(null, centerBp, SoundEvents.ZOMBIE_VILLAGER_CURE, SoundSource.HOSTILE, 1.5F, 0.65F);
-        }
-
-        int spawned = 0;
-        for (int i = 0; i < 6 && existingInfected + spawned < cap; i++) {
-            double side = ((i % 2 == 0) ? 1.0 : -1.0) * (5.0 + (i / 2) * 3.0);
-            Vec3 pt = ambushCenter.add(right.scale(side)).add(fwd.scale((i % 3) * 2.0));
-            if (spawnAmbushMob(level, ModEntities.COMMON_INFECTED.get(), pt)) spawned++;
-        }
-        if (existingInfected + spawned < cap) {
-            if (spawnAmbushMob(level, ModEntities.BLACKLIGHT_HUNTER.get(), ambushCenter.add(fwd.scale(4.0)))) spawned++;
-        }
-        if (spawned > 0) {
-            notifyCommander(level, mission.commanderId, "message.blacklight.convoy.ambush");
-        }
-    }
-
-    private static boolean spawnAmbushMob(ServerLevel level, net.minecraft.world.entity.EntityType<?> type, Vec3 pt) {
-        BlockPos bp = BlockPos.containing(pt);
-        if (!level.hasChunkAt(bp) || !level.isPositionEntityTicking(bp)
-                || !level.getWorldBorder().isWithinBounds(bp)) {
-            return false;
-        }
-        int gy = MilitaryRtsServer.resolveGroundY(level, bp);
-        Entity e = type.create(level);
-        if (e == null) return false;
-        e.moveTo(pt.x, gy, pt.z, 0.0F, 0.0F);
-        if (!level.noCollision(e)) return false;
-        e.getPersistentData().putBoolean(TAG_CONVOY_AMBUSH, true);
-        e.getPersistentData().putBoolean("BlacklightAssimilationSettled", true);
-        return level.addFreshEntity(e);
-    }
-
     private static void completeExtraction(ServerLevel level, ConvoyMission mission, MilitaryVehicle vip) {
         BlockPos destBp = BlockPos.containing(mission.destination);
         if (level.hasChunkAt(destBp)) {
@@ -428,6 +379,22 @@ public final class ArmoredConvoySystem {
                     22, 1.8, 1.5, 1.8, 0.04);
             level.playSound(null, destBp, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.4F, 1.0F);
         }
+        // Deposit real ground ordnance delivery into the nearest operational ground depot within 220m
+        var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+        if (ledger != null && ledger.hasNodes()) {
+            var nearest = ledger.allNodes().values().stream()
+                    .filter(n -> n.operational && !n.destroyed
+                            && n.kind != com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NodeKind.CARRIER_DECK
+                            && n.kind != com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NodeKind.NAVAL_ESCORT
+                            && n.pos.distSqr(destBp) <= 220.0 * 220.0)
+                    .min(java.util.Comparator.comparingDouble(n -> n.pos.distSqr(destBp))).orElse(null);
+            if (nearest != null) {
+                ledger.resupplyNode(nearest.id, com.codex.blacklight.military.logistics.OrdnanceType.INFANTRY_AMMO, 240);
+                ledger.resupplyNode(nearest.id, com.codex.blacklight.military.logistics.OrdnanceType.AUTOCANNON_ROUND, 120);
+                ledger.resupplyNode(nearest.id, com.codex.blacklight.military.logistics.OrdnanceType.TANK_HE, 12);
+                ledger.resupplyNode(nearest.id, com.codex.blacklight.military.logistics.OrdnanceType.ARTILLERY_HE, 12);
+            }
+        }
         AABB rewardBox = new AABB(mission.destination, mission.destination).inflate(24.0);
         for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, rewardBox,
                 e -> e.isAlive() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e)
@@ -435,7 +402,7 @@ public final class ArmoredConvoySystem {
             s.heal(10.0F);
             if (s.ammoDeficit() > 0) s.receiveAmmo(Math.min(60, s.ammoDeficit()));
         }
-        // Keep surviving vehicles on station cleanly with reloaded supply stock
+        // Keep surviving vehicles on station cleanly with reloaded supply stock (on-foot troops already healed above)
         if (vip.serviceStock() < FieldEquipment.CAPACITY) {
             vip.loadServiceStock(FieldEquipment.CAPACITY - vip.serviceStock());
         }

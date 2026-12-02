@@ -3492,5 +3492,10 @@
   "message.blacklight.logistics.ddg_lost": "【舰炮支援】支援中断 — DDG-79 护航驱逐舰已被击沉！",
   "message.blacklight.logistics.no_naval_ammo": "【舰炮支援】火力请求被拒 — DDG-79 舰载 127mm 主炮弹药已耗尽！",
   "message.blacklight.logistics.no_air_ordnance": "【空中支援】打击请求被拒 — 当前运转的机场/航母均已耗尽对应弹药或全部失守！",
-  "message.blacklight.logistics.no_ledger": "【战区后勤】当前维度尚未建立战区弹药后勤账本。"
+  "message.blacklight.logistics.no_ledger": "【战区后勤】当前维度尚未建立战区弹药后勤账本。",
+  "message.blacklight.logistics.depot_cookoff": "【殉爆警报】弹药枢纽 %1$s 正在殉爆，立即撤离爆炸范围！",
+  "message.blacklight.logistics.convoy_destroyed": "【战区后勤】驶向 %1$s 的弹药补给车队遭伏击损毁！",
+  "message.blacklight.logistics.convoys_header": "【战区后勤】陆海空在途补给：%1$s 支 | 已送达=%2$s | 遭袭损毁=%3$s | 返程后送伤员=%4$s",
+  "message.blacklight.logistics.wrecks_status": "【末世残骸】永久留存车祸残骸：%1$s 处（加载实体=%2$s | 归档路障=%3$s | 燃烧中=%4$s | 已清理=%5$s）",
+  "message.blacklight.vehicle.wreck_cleared": "已拆解清理该永久车祸残骸。"
 }

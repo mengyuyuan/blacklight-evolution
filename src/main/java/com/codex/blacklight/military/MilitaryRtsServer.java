@@ -251,6 +251,7 @@ public final class MilitaryRtsServer {
             } else if (e instanceof MilitaryVehicle v && v.health() > 0 && v.engineRunning() && !v.controlLocked() && v.playerOwner() == null
                     && v.getPassengers().stream().noneMatch(Player.class::isInstance)
                     && !ArmoredConvoySystem.isConvoyVehicle(level, v.getUUID())
+                    && !v.getPersistentData().hasUUID(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_SHIPMENT)
                     && factionAllowed(reqFaction, v.faction())) {
                 var eq = v.fieldEquipment();
                 if (eq == FieldEquipment.HOWITZER || eq == FieldEquipment.AIR_DEFENCE || v.chassisId().equals("truck")) {

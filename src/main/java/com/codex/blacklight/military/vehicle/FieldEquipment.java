@@ -84,6 +84,7 @@ public enum FieldEquipment {
             if(vehicle.fixedEquipment()
                     || vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)
                     || vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
+                    || vehicle.getPersistentData().hasUUID(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_SHIPMENT)
                     || !module.armed()&&vehicle.serviceStock()!=0)return InteractionResult.FAIL;
             var removed=VehicleRegistry.item(module.id()+"_module").getDefaultInstance();
             vehicle.fitEquipment(NONE);

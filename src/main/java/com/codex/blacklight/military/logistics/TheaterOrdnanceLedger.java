@@ -548,6 +548,30 @@ public final class TheaterOrdnanceLedger extends SavedData {
         return total;
     }
 
+    /** Draws ordnance from the nearest stocked operational node within maxRadius and returns its node ID for honest refunding. */
+    public int drawNearestInRadius(BlockPos near, double maxRadius, MilitaryFaction preferredFaction,
+                                   OrdnanceType type, int amount, String[] outNodeId) {
+        if (type == null || amount <= 0 || near == null || maxRadius <= 0.0) return 0;
+        double maxR2 = maxRadius * maxRadius;
+        List<LogisticsNode> sorted = new ArrayList<>(nodes.values());
+        sorted.sort((a, b) -> {
+            int fa = (preferredFaction != null && a.faction == preferredFaction) ? 0 : 1;
+            int fb = (preferredFaction != null && b.faction == preferredFaction) ? 0 : 1;
+            if (fa != fb) return Integer.compare(fa, fb);
+            return Double.compare(a.pos.distSqr(near), b.pos.distSqr(near));
+        });
+        for (LogisticsNode n : sorted) {
+            if (!n.operational || n.destroyed || n.pos.distSqr(near) > maxR2) continue;
+            int got = n.draw(type, amount);
+            if (got > 0) {
+                if (outNodeId != null && outNodeId.length > 0) outNodeId[0] = n.id;
+                setDirty();
+                return got;
+            }
+        }
+        return 0;
+    }
+
     /** Draws ordnance from the nearest operational node matching faction (or any operational node as allied fallback). */
     public int drawNearest(BlockPos near, MilitaryFaction preferredFaction, OrdnanceType type, int amount) {
         return drawNearestWithOrigin(near, preferredFaction, type, amount, null);

@@ -94,6 +94,7 @@ public final class BestiaryLedger {
         if (pdata.getBoolean("BlacklightAirdropQrf")) return;
         if (pdata.getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)) return;
         if (pdata.getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)) return;
+        if (pdata.hasUUID(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_SHIPMENT)) return;
         if (victim instanceof com.codex.blacklight.city.CityResident) return;
         if (com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(victim)) return;
         if (pdata.getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_AMBUSH)) return;

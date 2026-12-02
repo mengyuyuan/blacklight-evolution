@@ -58,7 +58,8 @@ public final class VehicleHijackSystem {
     public static boolean request(ServerPlayer player,MilitaryVehicle vehicle){
         if(player==null||vehicle==null||!ready(player)||active(player)||!contact(player,vehicle)||claimed(vehicle))return false;
         if(vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
-                || vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE))return false;
+                || vehicle.getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)
+                || vehicle.getPersistentData().hasUUID(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_SHIPMENT))return false;
         var level=player.serverLevel();var crew=crew(vehicle);var sessions=ACTIVE.computeIfAbsent(level,ignored->new HashMap<>());
         if(crew.isEmpty()||sessions.size()>=64||!level.mayInteract(player,vehicle.blockPosition()))return false;
         var victim=(MilitarySoldier)vehicle.getPassengers().get(0);

@@ -913,7 +913,19 @@ public final class MilitaryConstructionSystem extends SavedData {
                         s.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                                 net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 100, 0, true, false));
                         if (s.ammoDeficit() > 0 && s.reserveAmmo() < 30) {
-                            int granted = s.receiveAmmo(Math.min(24, s.ammoDeficit()));
+                            int want = Math.min(24, s.ammoDeficit());
+                            var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+                            String[] sourceNode = new String[1];
+                            int authorized = (ledger != null && ledger.hasNodes())
+                                    ? ledger.drawNearestInRadius(center, 260.0, s.faction(),
+                                            com.codex.blacklight.military.logistics.OrdnanceType.INFANTRY_AMMO, want, sourceNode)
+                                    : want;
+                            int granted = authorized > 0 ? s.receiveAmmo(authorized) : 0;
+                            if (ledger != null && sourceNode[0] != null && granted < authorized) {
+                                ledger.refundToNode(sourceNode[0],
+                                        com.codex.blacklight.military.logistics.OrdnanceType.INFANTRY_AMMO,
+                                        authorized - granted);
+                            }
                             if (granted > 0) {
                                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER, s.getX(), s.getY() + 1.5, s.getZ(), 2, 0.2, 0.2, 0.2, 0.01);
                             }

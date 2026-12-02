@@ -4,8 +4,8 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 
 /** Multi-source road distance starts only at connected city-edge streets. No chunk tickets. */
-final class ReliefRoads {
-    static final int W=FutianMap.WIDTH/4,H=FutianMap.DEPTH/4;
+public final class ReliefRoads {
+    public static final int W=FutianMap.WIDTH/4,H=FutianMap.DEPTH/4;
     private static final byte[] bakedRoads=loadRawRoads();
     private static final int[] parent=build();
     static byte[] rawRoads(){return bakedRoads;}
@@ -99,6 +99,38 @@ final class ReliefRoads {
             prev[n]=p;queue.addLast(n);
         }}if(prev[end]<0)return List.of();var path=new ArrayList<BlockPos>();
         for(int i=end;;i=prev[i]){path.add(tile(i));if(i==start)break;}Collections.reverse(path);return List.copyOf(path);
+    }
+    /** Danger-weighted Dijkstra pathing along connected Futian roads so logistics convoys reroute around ambush zones. */
+    public static List<BlockPos> weightedBetween(BlockPos from,BlockPos to,java.util.function.IntUnaryOperator extraCost){
+        if(from==null||to==null)return List.of();
+        int start=nearest(from),end=nearest(to);if(start<0||end<0)return List.of();
+        if(start==end)return List.of(tile(start));
+        int nTiles=parent.length;
+        int[] dist=new int[nTiles];int[] prev=new int[nTiles];
+        Arrays.fill(dist,Integer.MAX_VALUE);Arrays.fill(prev,-1);
+        dist[start]=0;prev[start]=start;
+        PriorityQueue<long[]> pq=new PriorityQueue<>(Comparator.comparingLong(a->a[0]));
+        pq.add(new long[]{0L,start});
+        int expanded=0;
+        while(!pq.isEmpty()&&expanded<120000){
+            long[] cur=pq.poll();int u=(int)cur[1];int d=(int)cur[0];
+            if(d>dist[u])continue;
+            expanded++;
+            if(u==end)break;
+            int ux=u%W;
+            for(int dir=0;dir<4;dir++){
+                int v=dir==0?u-1:dir==1?u+1:dir==2?u-W:u+W;
+                if(v<0||v>=nTiles||Math.abs(ux-v%W)>1||parent[v]<0)continue;
+                int extra=extraCost!=null?Math.max(0,Math.min(4096,extraCost.applyAsInt(v))):0;
+                int step=1+extra;
+                int nd=d>Integer.MAX_VALUE-step?Integer.MAX_VALUE:d+step;
+                if(nd<dist[v]){dist[v]=nd;prev[v]=u;pq.add(new long[]{nd,v});}
+            }
+        }
+        if(prev[end]<0)return between(from,to);
+        var path=new ArrayList<BlockPos>();
+        for(int i=end;;i=prev[i]){path.add(tile(i));if(i==start)break;}
+        Collections.reverse(path);return List.copyOf(path);
     }
     static List<BlockPos> bypass(BlockPos from,BlockPos to,BlockPos blocked,MilitaryCampaignData d){int tile=(blocked.getZ()/4)*W+blocked.getX()/4;
         return between(from,to,i->i!=tile&&!d.occupied(tile(i)));}

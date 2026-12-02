@@ -251,6 +251,36 @@ public final class CityTravel {
             node.then(Commands.literal(sub).executes(c -> com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(
                     c.getSource().getPlayerOrException(), sub)));
         }
+        node.then(Commands.literal("convoys").executes(c -> com.codex.blacklight.military.logistics.TheaterLogisticsNetwork
+                .reportConvoysToPlayer(c.getSource().getPlayerOrException())));
+        node.then(Commands.literal("wrecks").executes(c -> PersistentDisasterSiteLedger
+                .reportWrecksToPlayer(c.getSource().getPlayerOrException())));
+        node.then(Commands.literal("dispatch").requires(s -> s.hasPermission(2))
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .executes(c -> dispatchLogisticsCmd(c.getSource(),
+                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId"), null))
+                        .then(Commands.argument("mode", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .executes(c -> dispatchLogisticsCmd(c.getSource(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId"),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "mode"))))));
+        node.then(Commands.literal("cookoff").requires(s -> s.hasPermission(2))
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                    var player = c.getSource().getPlayerOrException();
+                    var level = player.serverLevel();
+                    String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
+                    if (level.dimension().equals(CITY) && CitySystem.futian(level)) {
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(level);
+                    }
+                    boolean ok = com.codex.blacklight.military.logistics.AmmoDepotCookoffSystem
+                            .triggerNodeCookoff(level, nodeId);
+                    c.getSource().sendSuccess(() -> Component.literal(ok ? "Ammo cook-off ignited: " + nodeId : "Cook-off refused (unknown/empty/active): " + nodeId), true);
+                    return ok ? 1 : 0;
+                })));
+        node.then(Commands.literal("clear_wrecks").requires(s -> s.hasPermission(2))
+                .executes(c -> clearWrecksCmd(c.getSource(), 64))
+                .then(Commands.argument("radius", com.mojang.brigadier.arguments.IntegerArgumentType.integer(4, 512))
+                        .executes(c -> clearWrecksCmd(c.getSource(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "radius")))));
         node.then(Commands.literal("destroy_node").requires(s -> s.hasPermission(2))
                 .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
@@ -270,6 +300,40 @@ public final class CityTravel {
                     return ok ? 1 : 0;
                 })));
         return node;
+    }
+
+    private static int dispatchLogisticsCmd(net.minecraft.commands.CommandSourceStack src, String nodeId, String mode) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        if (mode != null && !"land".equalsIgnoreCase(mode) && !"sea".equalsIgnoreCase(mode) && !"air".equalsIgnoreCase(mode)) {
+            src.sendFailure(Component.literal("Invalid logistics mode: " + mode + " (expected land|sea|air)"));
+            return 0;
+        }
+        var player = src.getPlayerOrException();
+        var level = player.serverLevel();
+        boolean futian = level.dimension().equals(CITY) && CitySystem.futian(level);
+        var ledger = futian
+                ? com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(level)
+                : com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+        if (ledger == null || ledger.node(nodeId) == null) {
+            src.sendFailure(Component.literal("Unknown logistics node in current dimension: " + nodeId));
+            return 0;
+        }
+        var net = com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.get(level);
+        var ship = net.dispatchShipment(level, nodeId, mode);
+        if (ship == null) {
+            src.sendFailure(Component.literal("Unable to dispatch shipment to " + nodeId + " (mode=" + mode + ")"));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal("Dispatched " + ship.corridor.id + " -> " + ship.targetNodeId
+                + " (Escort=" + ship.escortTier.name() + ", Cargo=" + ship.totalCargoCount() + ")"), true);
+        return 1;
+    }
+
+    private static int clearWrecksCmd(net.minecraft.commands.CommandSourceStack src, int radius) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var player = src.getPlayerOrException();
+        var ledger = PersistentDisasterSiteLedger.getIfPresent(player.serverLevel());
+        int cleared = ledger == null ? 0 : ledger.clearWrecksInRadius(player.serverLevel(), player.blockPosition(), radius);
+        src.sendSuccess(() -> Component.literal("Cleared " + cleared + " persistent disaster wreck(s) within " + radius + "m"), true);
+        return cleared;
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> convoyCommand() {

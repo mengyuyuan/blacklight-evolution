@@ -62,7 +62,7 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 public final class UrbanTrafficDisasterSystem {
     public static final int MAX_CARS_PER_PLAYER = 10;
     public static final int MAX_CARS_PER_DIM = 22;
-    public static final int MAX_WRECKS_PER_DIM = 14;
+    public static final int MAX_WRECKS_PER_DIM = PersistentDisasterSiteLedger.MAX_HYDRATED_WRECKS;
     public static final String TAG_TRAFFIC_CREW = "BlacklightTrafficResident";
 
     public static boolean isTrafficSoldier(Entity entity) {
@@ -1143,16 +1143,12 @@ public final class UrbanTrafficDisasterSystem {
         if (orphanedCops != null) {
             orphanedCops.forEach(net.minecraft.world.entity.Entity::discard);
         }
-        // Cap ambient traffic wrecks strictly so street fights never cause unbounded entity buildup!
+        // R14 M4: Archive & dehydrate excess hydrated wrecks via PersistentDisasterSiteLedger — NEVER delete disaster records!
         if (wreckCount > MAX_WRECKS_PER_DIM) {
-            for (var car : active) {
-                if (wreckCount <= MAX_WRECKS_PER_DIM) break;
-                if (car.isWrecked() && car.isTrafficManaged() && car.getPassengers().isEmpty()
-                        && level.getNearestPlayer(car, 40.0) == null) {
-                    car.discard();
-                    wreckCount--;
-                }
-            }
+            PersistentDisasterSiteLedger.get(level).dehydrateExcessWrecks(level);
+            active = CivilianVehicle.activeIn(level);
+            liveDimCount = (int) active.stream().filter(c -> !c.isWrecked()).count();
+            wreckCount = active.size() - liveDimCount;
         }
         if (liveDimCount >= MAX_CARS_PER_DIM) return;
         boolean raining = level.isRaining();

@@ -2,7 +2,7 @@ package com.codex.blacklight.city;
 import net.neoforged.neoforge.common.ModConfigSpec;
 public final class CityConfig {
     public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.BooleanValue SPAWNS,SPREAD,DESTRUCTION,WARMUP,BLACKWATCH_PURGE_ENABLED;
+    public static final ModConfigSpec.BooleanValue SPAWNS,SPREAD,DESTRUCTION,WARMUP,BLACKWATCH_PURGE_ENABLED,AMMO_COOKOFF_BLOCK_DAMAGE;
     public static final ModConfigSpec.IntValue MOB_LIMIT,MILITARY_GARRISON_LIMIT,SPREAD_SECONDS,TILE_CACHE,PREGEN_INTERVAL,TRAVEL_TIMEOUT;
     public static final ModConfigSpec.IntValue POPULATION_INTERVAL,HIVE_BROOD_INTERVAL,OFFSCREEN_SIM_SECTORS;
     public static final ModConfigSpec.DoubleValue HYDRA_CHANCE,WILD_HYDRA_CHANCE,TRAFFIC_DENSITY_SCALE;
@@ -24,10 +24,12 @@ public final class CityConfig {
         TRAFFIC_DENSITY_SCALE=b.comment("Urban civilian & emergency vehicle density multiplier (0.25..2.0). Lower for low-spec hosts.").defineInRange("trafficDensityScale",1.0D,0.25D,2.0D);
         OFFSCREEN_SIM_SECTORS=b.comment("Unloaded 128x128 urban sectors advanced per 40-tick offscreen simulation pulse (0 disables offscreen ledger advancement).").defineInRange("offscreenSimSectorsPerPulse",4,0,16);
         BLACKWATCH_PURGE_ENABLED=b.comment("Optional dark-lore Blackwatch Stage-5 extreme purge protocol in heat>=90 red zones (default false).").define("blackwatchPurgeEnabled",false);
+        AMMO_COOKOFF_BLOCK_DAMAGE=b.comment("Allow multi-stage ammo depot cook-offs to shatter crates/sandbags/glass and scorch road surfaces without cratering or collapsing skyscrapers (default true).").define("ammoCookoffBlockDamage",true);
         SPEC=b.build();
     }
     public static int populationIntervalTicks(){return ((POPULATION_INTERVAL.get()+19)/20)*20;}
     public static double trafficDensityScale(){return SPEC.isLoaded()?TRAFFIC_DENSITY_SCALE.get():1.0D;}
     public static int offscreenSimBudget(){return SPEC.isLoaded()?OFFSCREEN_SIM_SECTORS.get():4;}
     public static boolean blackwatchPurgeEnabled(){return SPEC.isLoaded()&&BLACKWATCH_PURGE_ENABLED.get();}
+    public static boolean ammoCookoffBlockDamage(){return !SPEC.isLoaded()||AMMO_COOKOFF_BLOCK_DAMAGE.get();}
 }

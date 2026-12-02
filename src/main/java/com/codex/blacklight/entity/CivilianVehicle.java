@@ -1,6 +1,7 @@
 package com.codex.blacklight.entity;
 
 import com.codex.blacklight.city.CityResident;
+import com.codex.blacklight.city.PersistentDisasterSiteLedger;
 import com.codex.blacklight.city.UrbanDrivingLogic;
 import com.codex.blacklight.city.UrbanTrafficDisasterSystem;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
@@ -242,6 +243,7 @@ public final class CivilianVehicle extends Entity {
     public boolean isDrifting() { return (driveFlags() & UrbanDrivingLogic.FLAG_DRIFTING) != 0; }
     public boolean isHandbraking() { return (driveFlags() & UrbanDrivingLogic.FLAG_HANDBRAKE) != 0; }
     public boolean isBurningWreck() { return isWrecked() && wreckFireRemaining > 0; }
+    public int wreckFireRemaining() { return wreckFireRemaining; }
     public void coolWreckFire(int ticks) {
         if (!level().isClientSide && isWrecked() && ticks > 0) {
             wreckFireRemaining = Math.max(0, wreckFireRemaining - ticks);
@@ -479,12 +481,7 @@ public final class CivilianVehicle extends Entity {
                     }
                 }
             }
-            if (trafficManaged && wreckAgeTicks > 2400 && sl.getNearestPlayer(this, 28.0) == null) {
-                for (Entity p : List.copyOf(getPassengers())) {
-                    if (p.getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_TRAFFIC_CREW)) p.discard();
-                }
-                discard();
-            }
+            // R14 M4: Early-outbreak wrecks NEVER vanish on a 2400-tick timer — PersistentDisasterSiteLedger handles dual-layer archival!
             return;
         }
 
@@ -690,10 +687,11 @@ public final class CivilianVehicle extends Entity {
             return false;
         }
         ServerLevel sl = (ServerLevel) level();
-        // Allow players to salvage/clear wrecked hulls (3 distinct hits with 6-tick i-frame breaks wreck & drops scrap iron)
+        // Allow players to salvage/clear wrecked hulls (3 distinct hits with 6-tick i-frame breaks wreck & clears persistent record!)
         if (isWrecked()) {
             if (source.getEntity() instanceof ServerPlayer salvager && !salvager.isSpectator()
-                    && sl.mayInteract(salvager, blockPosition())) {
+                    && sl.mayInteract(salvager, blockPosition())
+                    && (salvager.isCreative() || salvager.mayBuild())) {
                 long now = sl.getGameTime();
                 if (!salvager.isCreative() && now < lastSalvageHitTick + 6L) {
                     return false;
@@ -704,11 +702,18 @@ public final class CivilianVehicle extends Entity {
                 sl.playSound(null, blockPosition(), SoundEvents.IRON_GOLEM_HURT, SoundSource.NEUTRAL, 0.9F, 0.72F);
                 sl.sendParticles(ParticleTypes.CRIT, getX(), getY() + 0.8, getZ(), 8, 0.7, 0.4, 0.7, 0.12);
                 if (salvager.isCreative() || wreckSalvageHits >= 3) {
-                    if (!salvager.isCreative()) {
+                    var ledger = PersistentDisasterSiteLedger.getIfPresent(sl);
+                    var pd = getPersistentData();
+                    if (ledger != null && pd.hasUUID(PersistentDisasterSiteLedger.TAG_PERSISTENT_WRECK_ID)) {
+                        ledger.clearWreck(sl, pd.getUUID(PersistentDisasterSiteLedger.TAG_PERSISTENT_WRECK_ID));
+                    }
+                    if (!isRemoved()) {
+                        discard();
+                    }
+                    if (!salvager.isCreative() && isRemoved()) {
                         spawnAtLocation(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2 + sl.random.nextInt(3)));
                     }
                     sl.playSound(null, blockPosition(), SoundEvents.ANVIL_BREAK, SoundSource.NEUTRAL, 0.85F, 0.8F);
-                    discard();
                 }
                 return true;
             }
@@ -765,6 +770,9 @@ public final class CivilianVehicle extends Entity {
         sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.1, getZ(), 26, 1.3, 0.8, 1.3, 0.14);
         sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.8, getZ(), 20, 1.2, 0.9, 1.2, 0.05);
         sl.sendParticles(DARK_SOOT, getX(), getY() + 1.2, getZ(), 18, 1.4, 0.8, 1.4, 0.04);
+        if (UrbanTrafficDisasterSystem.supportsTraffic(sl) || PersistentDisasterSiteLedger.getIfPresent(sl) != null) {
+            PersistentDisasterSiteLedger.get(sl).registerCivilianWreck(sl, this);
+        }
     }
 
     /** Initialize a pre-existing burned-out ambient wreck silently without triggering a live spawn explosion. */
@@ -782,6 +790,27 @@ public final class CivilianVehicle extends Entity {
         chassisVz = 0.0;
         wreckAgeTicks = 0;
         wreckFireRemaining = 600;
+        if (level() instanceof ServerLevel sl
+                && (UrbanTrafficDisasterSystem.supportsTraffic(sl) || PersistentDisasterSiteLedger.getIfPresent(sl) != null)) {
+            PersistentDisasterSiteLedger.get(sl).registerCivilianWreck(sl, this);
+        }
+    }
+
+    /** Hydrates a permanent disaster wreck from PersistentDisasterSiteLedger with exact pose, variant, paint & fire/cooled state. */
+    public void restorePersistentWreck(Variant variant, int paint, float roll, int fireRemaining) {
+        configure(variant, paint, false);
+        wreckCommitted = true;
+        entityData.set(HEALTH, 0.0F);
+        entityData.set(HAZARD_STATE, HAZARD_WRECKED);
+        entityData.set(SIREN_ON, false);
+        entityData.set(BREACH_PROGRESS, 100);
+        entityData.set(FORWARD_SPEED, 0.0F);
+        entityData.set(WRECK_ROLL, Float.isFinite(roll) ? Mth.clamp(roll, -25.0F, 25.0F) : 10.0F);
+        entityData.set(DRIVE_FLAGS, 0);
+        chassisVx = 0.0;
+        chassisVz = 0.0;
+        wreckAgeTicks = fireRemaining <= 0 ? 1200 : 0;
+        wreckFireRemaining = Math.max(0, fireRemaining);
     }
 
     public Vec3 findSafeExitPos(ServerLevel sl, Vec3 preferredDir, double minDist) {
@@ -872,10 +901,39 @@ public final class CivilianVehicle extends Entity {
 
     @Override
     public InteractionResult interact(Player player, InteractionHand hand) {
-        if (hand != InteractionHand.MAIN_HAND || isWrecked() || player.isSpectator()) {
+        if (hand != InteractionHand.MAIN_HAND || player.isSpectator()) {
             return InteractionResult.PASS;
         }
         var held = player.getMainHandItem();
+        // Explicit player salvage of a permanent disaster wreck (Sneak + Pickaxe): clears record & drops scrap iron!
+        if (isWrecked()) {
+            if (isRemoved()) return InteractionResult.PASS;
+            if (player.isShiftKeyDown() && held.is(net.minecraft.tags.ItemTags.PICKAXES)) {
+                if (level().isClientSide) return InteractionResult.SUCCESS;
+                ServerLevel sl = (ServerLevel) level();
+                if (!player.isCreative() && (!sl.mayInteract(player, blockPosition()) || !player.mayBuild())) {
+                    return InteractionResult.FAIL;
+                }
+                var ledger = PersistentDisasterSiteLedger.getIfPresent(sl);
+                var pd = getPersistentData();
+                if (ledger != null && pd.hasUUID(PersistentDisasterSiteLedger.TAG_PERSISTENT_WRECK_ID)) {
+                    ledger.clearWreck(sl, pd.getUUID(PersistentDisasterSiteLedger.TAG_PERSISTENT_WRECK_ID));
+                }
+                if (!isRemoved()) {
+                    discard();
+                }
+                if (!player.isCreative() && isRemoved()) {
+                    spawnAtLocation(net.minecraft.world.item.Items.IRON_INGOT, 1);
+                    held.hurtAndBreak(1, player, net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+                }
+                sl.playSound(null, blockPosition(), SoundEvents.ANVIL_BREAK, SoundSource.BLOCKS, 0.85F, 1.05F);
+                if (player instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(Component.translatable("message.blacklight.vehicle.wreck_cleared"), true);
+                }
+                return InteractionResult.CONSUME;
+            }
+            return InteractionResult.PASS;
+        }
         if (!held.isEmpty()) {
             // Field repair with vehicle_repair_parts or iron ingot!
             var repairParts = com.codex.blacklight.military.vehicle.VehicleRegistry.item("vehicle_repair_parts");

@@ -361,7 +361,8 @@ public final class MilitaryVehicle extends Entity {
         if(player instanceof ServerPlayer server && player.isShiftKeyDown() && player.getMainHandItem().isEmpty()) return VehicleHijackSystem.request(server,this)?InteractionResult.CONSUME:InteractionResult.FAIL;
         if (player.getVehicle() == this) return player instanceof ServerPlayer server && requestNextSeat(server) ? InteractionResult.CONSUME : InteractionResult.PASS;
         if (!player.isCreative() && (getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
-                || getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE))) return InteractionResult.FAIL;
+                || getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)
+                || getPersistentData().hasUUID(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_SHIPMENT))) return InteractionResult.FAIL;
         return player.startRiding(this) ? InteractionResult.CONSUME : InteractionResult.PASS;
     }
     /** Trusted server movement primitive used by actual AI and terrain QA; never accepts a client position. */
@@ -476,7 +477,8 @@ public final class MilitaryVehicle extends Entity {
         if (mechanicalHealth == 0) {
             if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer killer
                     && !getPersistentData().getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)
-                    && !getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)) {
+                    && !getPersistentData().getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)
+                    && !getPersistentData().hasUUID(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_SHIPMENT)) {
                 var key = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType());
                 if (key != null) com.codex.blacklight.world.BestiaryLedger.recordKill(killer, key.toString());
             }
@@ -525,7 +527,15 @@ public final class MilitaryVehicle extends Entity {
                 com.codex.blacklight.military.vehicle.VehicleDestruction.Chassis.ground(chassisId()),
                 faction().id().equals("blackwatch"),turretYaw(),gunPitch(),false);
         if(!currentDestruction(epoch))return;
-        if(level() instanceof net.minecraft.server.level.ServerLevel server)VehicleGarageService.onDestroyed(server,this);
+        if(level() instanceof net.minecraft.server.level.ServerLevel server){
+            VehicleGarageService.onDestroyed(server,this);
+            if(getPersistentData().getBoolean(com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.TAG_LOGISTICS_TRUCK)){
+                com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.onLogisticsTruckDestroyed(server,this);
+            }
+            if(com.codex.blacklight.city.UrbanTrafficDisasterSystem.supportsTraffic(server)){
+                com.codex.blacklight.city.PersistentDisasterSiteLedger.get(server).registerMilitaryWreck(server,this);
+            }
+        }
         if(!currentDestruction(epoch))return;
         if (authority != null) authority.revokeAll(); leases.clear(); previousActions.clear();
         var passengers=List.copyOf(getPassengers());
