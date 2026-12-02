@@ -14,16 +14,26 @@ import java.util.*;
 
 /** Cached skinned surfaces; file IO and vertex construction never occur in the render loop. */
 public final class SovereignWingModel implements WingSurface {
-    private record Vertex(float x,float y,float z,float u,float v,float nx,float ny,float nz,Bone a,Bone b,float blend){}
+    private static final net.minecraft.resources.ResourceLocation COLOR_TEX=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/sovereign_wings.png");
+    private static final net.minecraft.resources.ResourceLocation GLOW_TEX=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/sovereign_wings_emissive.png");
+    private record Vertex(float x,float y,float z,float u,float v,float nx,float ny,float nz,Bone a,Bone b,float blend,byte rootSide){}
     private static final class Bone {
         final Quaternionf[] folded={new Quaternionf(),new Quaternionf()};
         String name;Vector3f pivot;Bone parent;List<Vector3f> path=new ArrayList<>();
         final Matrix4f frame=new Matrix4f(),skin=new Matrix4f();
+        byte rootGroup;
     }
+    private static final Vector3f ZERO_VEC=new Vector3f();
     private final Map<String,Bone> bones=new LinkedHashMap<>();
     private final Map<String,List<Vector3f>> roots=new HashMap<>();
     private final List<Vertex> mesh=new ArrayList<>();
     private float[] prepared, viewPrepared;
+    private Vector3f leftRootBase, rightRootBase;
+    private Bone mountBone, leftRootBone, rightRootBone;
+    private final float[][] shadowBoxes=new float[3][];
+    private final Matrix4f tmpMat=new Matrix4f();
+    private final org.joml.Matrix3f tmpNorm=new org.joml.Matrix3f();
+    private final Vector3f scratchP=new Vector3f(), scratchOther=new Vector3f(), scratchN=new Vector3f();
     private static final int[][] FACES={{0,3,2,1},{4,5,6,7},{0,4,7,3},{1,2,6,5},{0,1,5,4},{3,7,6,2}};
     private static final String[] DIRECTIONS={"north","south","west","east","down","up"};
     public SovereignWingModel(){
@@ -33,6 +43,7 @@ public final class SovereignWingModel implements WingSurface {
             for(var item:data.getAsJsonArray("bones")){
                 var json=item.getAsJsonObject();var b=new Bone();b.name=json.get("name").getAsString();b.pivot=vec(json.getAsJsonArray("pivot"));
                 b.pivot.div(16);
+                b.rootGroup=b.name.equals("wing_mount")?(byte)0:(byte)(b.name.startsWith("left")?1:2);
                 if(!json.get("parent").isJsonNull())b.parent=bones.get(json.get("parent").getAsString());
                 for(int order=0;order<2;order++){
                     var q=data.getAsJsonObject("fold_poses").getAsJsonObject(order==0?"left_over":"right_over").getAsJsonArray(b.name);
@@ -40,6 +51,13 @@ public final class SovereignWingModel implements WingSurface {
                 }
                 bones.put(b.name,b);
             }
+            mountBone=bones.get("wing_mount");
+            for(var b:bones.values()){
+                if(leftRootBone==null&&b.name.startsWith("left"))leftRootBone=b;
+                else if(rightRootBone==null&&b.name.startsWith("right"))rightRootBone=b;
+            }
+            if(leftRootBone==null)leftRootBone=mountBone;
+            if(rightRootBone==null)rightRootBone=mountBone;
             if(data.has("skin_paths"))for(var entry:data.getAsJsonObject("skin_paths").entrySet())
                 for(var point:entry.getValue().getAsJsonArray())bones.get(entry.getKey()).path.add(vec(point.getAsJsonArray()).div(16));
             if(data.has("root_paths"))for(var entry:data.getAsJsonObject("root_paths").entrySet()){
@@ -47,6 +65,8 @@ public final class SovereignWingModel implements WingSurface {
                 for(var point:entry.getValue().getAsJsonArray())path.add(vec(point.getAsJsonArray()).div(16));
                 roots.put(entry.getKey(),path);
             }
+            leftRootBase=roots.containsKey("left_root")&&!roots.get("left_root").isEmpty()?roots.get("left_root").get(0):ZERO_VEC;
+            rightRootBase=roots.containsKey("right_root")&&!roots.get("right_root").isEmpty()?roots.get("right_root").get(0):ZERO_VEC;
             for(var item:data.getAsJsonArray("elements")){
                 var e=item.getAsJsonObject();var bone=bones.get(e.get("_parent").getAsString());
                 if(e.has("type")&&e.get("type").getAsString().equals("mesh")){addSurface(e);continue;}
@@ -85,11 +105,42 @@ public final class SovereignWingModel implements WingSurface {
                             }
                             blend=near+next>.00001F?near/(near+next):.5F;
                         }
-                        mesh.add(new Vertex(point.x,point.y,point.z,(u0+(u1-u0)*fu)/256,(v1-(v1-v0)*fv)/256,n.x,n.y,n.z,first,second,blend));}
+                        byte sideRoot=(first.name.equals("wing_mount")&&second.name.endsWith("_root"))?(byte)(second.name.startsWith("left")?1:2):0;
+                        mesh.add(new Vertex(point.x,point.y,point.z,(u0+(u1-u0)*fu)/256,(v1-(v1-v0)*fv)/256,n.x,n.y,n.z,first,second,blend,sideRoot));}
                 }
             }
             prepared=new float[mesh.size()*6];viewPrepared=new float[prepared.length];
+            buildShadowBoxes();
         }catch(Exception ex){throw new IllegalStateException("Could not load Sovereign Wings",ex);}
+    }
+    private void buildShadowBoxes(){
+        float[] minX={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] minY={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] minZ={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] maxX={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        float[] maxY={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        float[] maxZ={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        for(var v:mesh){
+            int g=v.a.rootGroup;
+            if(v.x<minX[g])minX[g]=v.x; if(v.x>maxX[g])maxX[g]=v.x;
+            if(v.y<minY[g])minY[g]=v.y; if(v.y>maxY[g])maxY[g]=v.y;
+            if(v.z<minZ[g])minZ[g]=v.z; if(v.z>maxZ[g])maxZ[g]=v.z;
+        }
+        for(int g=0;g<3;g++)if(minX[g]<=maxX[g]){
+            float[] box=new float[24*6];int w=0;
+            w=sq(box,w,-1,0,0,minX[g],minY[g],minZ[g],minX[g],minY[g],maxZ[g],minX[g],maxY[g],maxZ[g],minX[g],maxY[g],minZ[g]);
+            w=sq(box,w, 1,0,0,maxX[g],minY[g],maxZ[g],maxX[g],minY[g],minZ[g],maxX[g],maxY[g],minZ[g],maxX[g],maxY[g],maxZ[g]);
+            w=sq(box,w, 0,-1,0,minX[g],minY[g],minZ[g],maxX[g],minY[g],minZ[g],maxX[g],minY[g],maxZ[g],minX[g],minY[g],maxZ[g]);
+            w=sq(box,w, 0, 1,0,minX[g],maxY[g],maxZ[g],maxX[g],maxY[g],maxZ[g],maxX[g],maxY[g],minZ[g],minX[g],maxY[g],minZ[g]);
+            w=sq(box,w, 0,0,-1,maxX[g],minY[g],minZ[g],minX[g],minY[g],minZ[g],minX[g],maxY[g],minZ[g],maxX[g],maxY[g],minZ[g]);
+            sq(box,w, 0,0, 1,minX[g],minY[g],maxZ[g],maxX[g],minY[g],maxZ[g],maxX[g],maxY[g],maxZ[g],minX[g],maxY[g],maxZ[g]);
+            shadowBoxes[g]=box;
+        }
+    }
+    private static int sq(float[] dst,int w,float nx,float ny,float nz,float x0,float y0,float z0,float x1,float y1,float z1,float x2,float y2,float z2,float x3,float y3,float z3){
+        float[][] pts={{x0,y0,z0},{x1,y1,z1},{x2,y2,z2},{x3,y3,z3}};
+        for(var p:pts){dst[w++]=p[0];dst[w++]=p[1];dst[w++]=p[2];dst[w++]=nx;dst[w++]=ny;dst[w++]=nz;}
+        return w;
     }
     private void addSurface(JsonObject element){
         var points=element.getAsJsonObject("vertices");var weights=element.getAsJsonObject("_weights");
@@ -110,8 +161,9 @@ public final class SovereignWingModel implements WingSurface {
                 var weight=weights.getAsJsonArray(key);var first=bones.get(weight.get(0).getAsString());var second=bones.get(weight.get(1).getAsString());
                 float blend=weight.get(2).getAsFloat();
                 if(first==null||second==null||!Float.isFinite(blend)||blend<0||blend>1)throw new IllegalArgumentException("Invalid wing skin weights");
+                byte sideRoot=(first.name.equals("wing_mount")&&second.name.endsWith("_root"))?(byte)(second.name.startsWith("left")?1:2):0;
                 mesh.add(new Vertex(point.x,point.y,point.z,uv.get(0).getAsFloat()/256,uv.get(1).getAsFloat()/256,
-                        normal.x,normal.y,normal.z,first,second,blend));
+                        normal.x,normal.y,normal.z,first,second,blend,sideRoot));
             }
         }
     }
@@ -128,30 +180,31 @@ public final class SovereignWingModel implements WingSurface {
     /** Evaluate once per actor, reuse the same deformed surface for colour and emission. */
     public void prepare(SovereignWingMotion.Pose motion,Vector3f strokeAxis,float deployment,float air,int foldVariant){
         for(var bone:bones.values()){
-            var parent=bone.parent==null?new Vector3f():bone.parent.pivot;
+            var parent=bone.parent==null?ZERO_VEC:bone.parent.pivot;
             if(bone.parent==null)bone.frame.identity();else bone.frame.set(bone.parent.frame);
             bone.frame.translate(bone.pivot.x-parent.x,bone.pivot.y-parent.y,bone.pivot.z-parent.z);
             bone.frame.rotate(SovereignWingMotion.articulation(bone.name,motion,strokeAxis,air,bone.folded[foldVariant&1]));
             bone.skin.set(bone.frame).translate(-bone.pivot.x,-bone.pivot.y,-bone.pivot.z);
-            if(!bone.name.equals("wing_mount")){
-                var base=roots.get(bone.name.startsWith("left")?"left_root":"right_root").get(0);
+            if(bone.rootGroup!=0){
+                var base=bone.rootGroup==1?leftRootBase:rightRootBase;
                 // Each wing emerges from its own embedded tissue root. Scaling the
                 // whole accessory about the spine would pull both roots off the skin.
                 float growth=com.codex.blacklight.animation.WingMorphTimeline.growth(bone.name,deployment);
-                bone.skin.set(new Matrix4f().translation(base).scale(growth)
-                        .translate(-base.x,-base.y,-base.z).mul(bone.skin));
+                tmpMat.translation(base).scale(growth).translate(-base.x,-base.y,-base.z).mul(bone.skin,bone.skin);
             }
         }
-        var p=new Vector3f();var other=new Vector3f();var n=new Vector3f();int at=0;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        var p=scratchP;var other=scratchOther;var n=scratchN;int at=0;
+        float capScale=Math.min(1,deployment*4);
         for(var v:mesh){
-            v.a.skin.transformPosition(p.set(v.x,v.y,v.z));
-            if(v.a.name.equals("wing_mount")&&v.b.name.endsWith("_root")){
-                var base=roots.get(v.b.name.startsWith("left")?"left_root":"right_root").get(0);
-                p.sub(base).mul(Math.min(1,deployment*4)).add(base);
+            v.a.skin.transformPosition(v.x,v.y,v.z,p);
+            if(v.rootSide!=0){
+                var base=v.rootSide==1?leftRootBase:rightRootBase;
+                p.sub(base).mul(capScale).add(base);
             }
-            if(v.blend>0)p.lerp(v.b.skin.transformPosition(other.set(v.x,v.y,v.z)),v.blend);
-            v.a.skin.transformDirection(n.set(v.nx,v.ny,v.nz));
-            if(v.blend>0)n.lerp(v.b.skin.transformDirection(other.set(v.nx,v.ny,v.nz)),v.blend);
+            if(v.blend>0){v.b.skin.transformPosition(v.x,v.y,v.z,other);p.lerp(other,v.blend);}
+            v.a.skin.transformDirection(v.nx,v.ny,v.nz,n);
+            if(v.blend>0){v.b.skin.transformDirection(v.nx,v.ny,v.nz,other);n.lerp(other,v.blend);}
             n.normalize();prepared[at++]=p.x;prepared[at++]=p.y;prepared[at++]=p.z;
             prepared[at++]=n.x;prepared[at++]=n.y;prepared[at++]=n.z;
         }
@@ -172,7 +225,8 @@ public final class SovereignWingModel implements WingSurface {
     }
     /** Same camera-space surface for both passes; do not allocate vectors per emitted vertex. */
     public void prepareRender(PoseStack stack){
-        var pose=stack.last();var p=new Vector3f();var n=new Vector3f();
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        var pose=stack.last();var p=scratchP;var n=scratchN;
         for(int at=0;at<prepared.length;at+=6){
             pose.pose().transformPosition(prepared[at],prepared[at+1],prepared[at+2],p);
             pose.transformNormal(prepared[at+3],prepared[at+4],prepared[at+5],n);
@@ -188,9 +242,35 @@ public final class SovereignWingModel implements WingSurface {
         }
     }
     @Override public void draw(PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light){
-        var color=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/sovereign_wings.png");
-        var glow=net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","textures/sovereign_wings_emissive.png");
-        render(stack,buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(color)),light);
-        render(stack,buffers.getBuffer(net.minecraft.client.renderer.RenderType.eyes(glow)),net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
+            var out=buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(COLOR_TEX));
+            var base=stack.last().pose();
+            Bone[] groupBones={mountBone,leftRootBone,rightRootBone};
+            for(int g=0;g<3;g++){
+                float[] box=shadowBoxes[g];Bone b=groupBones[g];
+                if(box==null||b==null)continue;
+                tmpMat.set(base).mul(b.skin);tmpMat.normal(tmpNorm);
+                float m00=tmpMat.m00(),m10=tmpMat.m10(),m20=tmpMat.m20(),m30=tmpMat.m30();
+                float m01=tmpMat.m01(),m11=tmpMat.m11(),m21=tmpMat.m21(),m31=tmpMat.m31();
+                float m02=tmpMat.m02(),m12=tmpMat.m12(),m22=tmpMat.m22(),m32=tmpMat.m32();
+                float n00=tmpNorm.m00(),n10=tmpNorm.m10(),n20=tmpNorm.m20();
+                float n01=tmpNorm.m01(),n11=tmpNorm.m11(),n21=tmpNorm.m21();
+                float n02=tmpNorm.m02(),n12=tmpNorm.m12(),n22=tmpNorm.m22();
+                for(int k=0;k<box.length;k+=6){
+                    float vx=box[k],vy=box[k+1],vz=box[k+2],vnx=box[k+3],vny=box[k+4],vnz=box[k+5];
+                    out.addVertex(
+                            Math.fma(m00,vx,Math.fma(m10,vy,Math.fma(m20,vz,m30))),
+                            Math.fma(m01,vx,Math.fma(m11,vy,Math.fma(m21,vz,m31))),
+                            Math.fma(m02,vx,Math.fma(m12,vy,Math.fma(m22,vz,m32))),
+                            -1,0.5F,0.5F,OverlayTexture.NO_OVERLAY,light,
+                            Math.fma(n00,vnx,Math.fma(n10,vny,n20*vnz)),
+                            Math.fma(n01,vnx,Math.fma(n11,vny,n21*vnz)),
+                            Math.fma(n02,vnx,Math.fma(n12,vny,n22*vnz)));
+                }
+            }
+            return;
+        }
+        render(stack,buffers.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(COLOR_TEX)),light);
+        render(stack,buffers.getBuffer(net.minecraft.client.renderer.RenderType.eyes(GLOW_TEX)),net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
     }
 }

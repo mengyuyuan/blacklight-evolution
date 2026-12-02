@@ -14,9 +14,15 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         if(type.isOutline()||name.contains("eyes")||name.contains("glint")||name.contains("shadow")||name.contains("infected_morphology"))return delegate.getBuffer(type);
         // Asking for another render type can flush BufferSource's current builder.
         // Never cache a consumer that may have been ended by a copied model layer.
-        return new Skin(delegate.getBuffer(InfectedMorphology.skinType(type)),InfectedMorphology.glowSink(type));
+        var out=delegate.getBuffer(InfectedMorphology.skinType(type));
+        var glow=InfectedMorphology.glowSink(type);
+        return glow==null?out:new Skin(out,glow);
     }
     private record Skin(VertexConsumer out,VertexConsumer glow) implements VertexConsumer,ConsumeAnatomy.Consumer {
+        @Override public void addVertex(float x,float y,float z,int color,float u,float v,int overlay,int light,float nx,float ny,float nz){
+            out.addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);
+            if(glow!=null)glow.addVertex(x,y,z,color,u,v,overlay,light,nx,ny,nz);
+        }
         @Override public VertexConsumer addVertex(float x,float y,float z){out.addVertex(x,y,z);if(glow!=null)glow.addVertex(x,y,z);return this;}
         // Decay is local geometry, not an opaque dark-red coat over every species.
         // Keep sheep colours, cow spots, fish variants and village clothing readable.
