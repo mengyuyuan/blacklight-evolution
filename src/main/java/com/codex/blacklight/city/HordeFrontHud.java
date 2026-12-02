@@ -30,6 +30,16 @@ public final class HordeFrontHud {
             target = StrategicHordeSystem.destination(data,army);
         }
         if (target == null || player.distanceToSqr(target.getCenter()) > 144 * 144) {
+            // Fall back to organic R14 Macro-Horde Proxy front (56..140m CrowdProxySimulation vista!)
+            var macroFront = HordeHydrationBridge.nearestActiveMacroFront(level, player.position());
+            if (macroFront != null && !(player instanceof net.neoforged.neoforge.common.util.FakePlayer)) {
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
+                        new com.codex.blacklight.network.HordeVistaPayload(
+                                level.dimension().location(), macroFront.anchor, macroFront.sectorKey,
+                                macroFront.hydrated, macroFront.reserve));
+                ACTIVE.add(player.getUUID());
+                return;
+            }
             hide(player);
             return;
         }

@@ -50,6 +50,9 @@ public final class BuildingInfectionData extends SavedData {
     public static BuildingInfectionData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(new Factory<>(BuildingInfectionData::new, BuildingInfectionData::load), "blacklight_building_infection");
     }
+    public static BuildingInfectionData getIfPresent(ServerLevel level) {
+        return level.getDataStorage().get(new Factory<>(BuildingInfectionData::new, BuildingInfectionData::load), "blacklight_building_infection");
+    }
     public static BuildingInfectionData load(CompoundTag tag, HolderLookup.Provider registry) {
         var data = new BuildingInfectionData();
         for (long origin : tag.getLongArray("clearedSites")) {

@@ -3497,5 +3497,8 @@
   "message.blacklight.logistics.convoy_destroyed": "【战区后勤】驶向 %1$s 的弹药补给车队遭伏击损毁！",
   "message.blacklight.logistics.convoys_header": "【战区后勤】陆海空在途补给：%1$s 支 | 已送达=%2$s | 遭袭损毁=%3$s | 返程后送伤员=%4$s",
   "message.blacklight.logistics.wrecks_status": "【末世残骸】永久留存车祸残骸：%1$s 处（加载实体=%2$s | 归档路障=%3$s | 燃烧中=%4$s | 已清理=%5$s）",
-  "message.blacklight.vehicle.wreck_cleared": "已拆解清理该永久车祸残骸。"
+  "message.blacklight.vehicle.wreck_cleared": "已拆解清理该永久车祸残骸。",
+  "message.blacklight.logistics.power_header": "【城市电网】正常供电=%1$s区 | 降压限电=%2$s区 | 全面停电=%3$s区 | 熄灭灯具=%4$s | 军方应急发电岛=%5$s",
+  "message.blacklight.logistics.hospital_collapse": "【医疗危情】野战医院床位爆满导致筛查失灵 — 潜伏感染者在院内突发失控！",
+  "message.blacklight.logistics.outbreak_header": "【城市疫情】潜伏携带=%1$s | 医院=%2$s（崩盘=%3$s）| 避难所压力=%4$s | 立体清剿=%5$s | 远景大尸潮=%6$s（储备=%7$s，水化实体=%8$s）"
 }

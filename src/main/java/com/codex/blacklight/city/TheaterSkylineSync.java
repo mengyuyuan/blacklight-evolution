@@ -200,12 +200,16 @@ public final class TheaterSkylineSync {
             if (fallenDistricts >= 3) crisisStage = Math.max(crisisStage, 3);
             if (fallenDistricts >= 6) crisisStage = Math.max(crisisStage, 4);
             if (fallenDistricts >= 9) crisisStage = Math.max(crisisStage, 5);
-            // Blackout adjacent districts when crisis >= 4 and severe stress hits civic/utilities
-            if (crisisStage >= 4) {
-                for (int i = 0; i < 10; i++) {
-                    if (states[i] == TheaterSkylinePayload.DISTRICT_YELLOW) {
+            // Infrastructure power blackout check on Futian (preserve DISTRICT_RED crimson glow & honor manual POWERED overrides!)
+            var powerGrid = CityPowerGridSystem.getIfPresent(level);
+            for (int i = 0; i < 10; i++) {
+                boolean hasManual = powerGrid != null && powerGrid.hasManualOverride(i);
+                if (powerGrid != null && powerGrid.districtState(i) == UrbanApocalypseRules.PowerState.BLACKOUT) {
+                    if (states[i] < TheaterSkylinePayload.DISTRICT_RED) {
                         states[i] = TheaterSkylinePayload.DISTRICT_BLACKOUT;
                     }
+                } else if (!hasManual && crisisStage >= 4 && states[i] == TheaterSkylinePayload.DISTRICT_YELLOW) {
+                    states[i] = TheaterSkylinePayload.DISTRICT_BLACKOUT;
                 }
             }
         }

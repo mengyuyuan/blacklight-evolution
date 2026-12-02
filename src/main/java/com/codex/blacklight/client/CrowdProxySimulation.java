@@ -344,8 +344,8 @@ public final class CrowdProxySimulation {
 
     public static List<FrontSpec> collectFronts(TheaterSkylinePayload skyline, HordeVistaPayload vista) {
         var fronts = new ArrayList<FrontSpec>(MAX_ACTIVE_FRONTS);
-        if (vista != null && vista.approaching() >= 32) {
-            int intensity = Math.clamp(35 + vista.approaching() / 20, 35, 100);
+        if (vista != null && vista.approaching() >= 8 && !net.minecraft.core.BlockPos.ZERO.equals(vista.center())) {
+            int intensity = Math.clamp(35 + vista.approaching() / 12, 35, 100);
             fronts.add(new FrontSpec(vista.center().getX() + 0.5, vista.center().getY(), vista.center().getZ() + 0.5,
                     0.0, -1.0, intensity, false, (int) (vista.seed() & 0x7FFFFFFF)));
         }

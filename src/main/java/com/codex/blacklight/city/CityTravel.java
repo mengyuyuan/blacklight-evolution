@@ -299,7 +299,81 @@ public final class CityTravel {
                     c.getSource().sendSuccess(() -> Component.literal(ok ? "Node restored: " + nodeId : "Unknown logistics node: " + nodeId), true);
                     return ok ? 1 : 0;
                 })));
+        node.then(Commands.literal("power")
+                .executes(c -> CityPowerGridSystem.reportPowerToPlayer(c.getSource().getPlayerOrException()))
+                .then(Commands.literal("blackout").requires(s -> s.hasPermission(2))
+                        .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .executes(c -> powerOverrideCmd(c.getSource(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "target"),
+                                        UrbanApocalypseRules.PowerState.BLACKOUT))))
+                .then(Commands.literal("restore").requires(s -> s.hasPermission(2))
+                        .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .executes(c -> powerOverrideCmd(c.getSource(),
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "target"),
+                                        UrbanApocalypseRules.PowerState.POWERED)))));
+        node.then(Commands.literal("outbreak").executes(c -> UrbanOutbreakDeepeningSystem
+                .reportOutbreakToPlayer(c.getSource().getPlayerOrException())));
+        node.then(Commands.literal("horde_seed").requires(s -> s.hasPermission(2))
+                .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(4, 48))
+                        .executes(c -> {
+                            var player = c.getSource().getPlayerOrException();
+                            var level = player.serverLevel();
+                            int count = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "count");
+                            int gy = com.codex.blacklight.military.MilitaryRtsServer.resolveGroundY(level, player.blockPosition());
+                            BlockPos anchor = new BlockPos(player.blockPosition().getX(), gy, player.blockPosition().getZ());
+                            var bridge = HordeHydrationBridge.get(level);
+                            var existing = bridge.pool(CrisisDistrict.sector(anchor));
+                            int before = existing == null ? 0 : existing.totalSeeded;
+                            var pool = bridge.seedMacroFront(anchor, count, 780);
+                            if (pool == null || pool.totalSeeded <= before) {
+                                c.getSource().sendFailure(Component.literal("Unable to seed additional macro-horde reserve (sector/pool cap reached)"));
+                                return 0;
+                            }
+                            int added = pool.totalSeeded - before;
+                            c.getSource().sendSuccess(() -> Component.literal("Seeded +" + added + " macro-horde at "
+                                    + pool.anchor.toShortString() + " (Reserve=" + pool.reserve + ", Hydrated=" + pool.hydrated + ")"), true);
+                            return 1;
+                        })));
         return node;
+    }
+
+    private static int powerOverrideCmd(net.minecraft.commands.CommandSourceStack src, String target,
+                                        UrbanApocalypseRules.PowerState state) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var player = src.getPlayerOrException();
+        var level = player.serverLevel();
+        if (!level.dimension().equals(CITY) || !CitySystem.futian(level)) {
+            src.sendFailure(Component.literal("City power grid control is only active inside the Futian City dimension"));
+            return 0;
+        }
+        var grid = CityPowerGridSystem.get(level);
+        if ("all".equalsIgnoreCase(target)) {
+            grid.setManualOverride(0, state);
+            TheaterSkylineSync.invalidate(level);
+            src.sendSuccess(() -> Component.literal("City power grid set to " + state.name() + " across all 10 districts"), true);
+            return 1;
+        }
+        if ("auto".equalsIgnoreCase(target)) {
+            grid.setManualOverride(0, null);
+            grid.syncOrganicGridStates(level);
+            TheaterSkylineSync.invalidate(level);
+            src.sendSuccess(() -> Component.literal("City power grid returned to automatic organic simulation"), true);
+            return 1;
+        }
+        int id;
+        try {
+            id = Integer.parseInt(target);
+        } catch (NumberFormatException ex) {
+            src.sendFailure(Component.literal("Expected district 1..10, 'all', or 'auto', got: " + target));
+            return 0;
+        }
+        if (id < 1 || id > CityPowerGridSystem.DISTRICT_COUNT) {
+            src.sendFailure(Component.literal("District ID must be between 1 and " + CityPowerGridSystem.DISTRICT_COUNT));
+            return 0;
+        }
+        grid.setManualOverride(id, state);
+        TheaterSkylineSync.invalidate(level);
+        src.sendSuccess(() -> Component.literal("District #" + id + " power grid set to " + state.name()), true);
+        return 1;
     }
 
     private static int dispatchLogisticsCmd(net.minecraft.commands.CommandSourceStack src, String nodeId, String mode) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
