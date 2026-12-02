@@ -142,4 +142,59 @@ public final class LogisticsConvoyRules {
         long elapsed = Math.min(Integer.MAX_VALUE, nowTick - lastSimTick);
         return (int) Math.max(0L, fireRemainingTicks - elapsed);
     }
+
+    /**
+     * Places a compact map label pill near (anchorX, anchorY) inside [minX..maxX, minY..maxY]
+     * while avoiding overlaps with existing hub pins, ammo bars, summary chips, and sibling pills.
+     * Returns {@code {x1, y1, x2, y2}}.
+     */
+    public static int[] placeCompactMapLabel(int anchorX, int anchorY, int w, int h,
+                                             int minX, int minY, int maxX, int maxY,
+                                             List<int[]> occupied) {
+        int safeMaxX = Math.max(minX, maxX - w);
+        int safeMaxY = Math.max(minY, maxY - h);
+        int[][] candidates = {
+                {anchorX + 7, anchorY - h / 2},
+                {anchorX - w - 7, anchorY - h / 2},
+                {anchorX - w / 2, anchorY - h - 7},
+                {anchorX - w / 2, anchorY + 8},
+                {anchorX + 7, anchorY - h - 5},
+                {anchorX - w - 7, anchorY - h - 5},
+                {anchorX + 7, anchorY + 7},
+                {anchorX - w - 7, anchorY + 7},
+                {anchorX + 16, anchorY - h / 2},
+                {anchorX - w - 16, anchorY - h / 2},
+                {anchorX - w / 2, anchorY - h - 18},
+                {anchorX - w / 2, anchorY + 18},
+                {anchorX + 18, anchorY - h - 14},
+                {anchorX - w - 18, anchorY + 14}
+        };
+        int bestX = Math.max(minX, Math.min(safeMaxX, anchorX + 7));
+        int bestY = Math.max(minY, Math.min(safeMaxY, anchorY - h / 2));
+        long bestPenalty = Long.MAX_VALUE;
+        for (int[] c : candidates) {
+            int cx = Math.max(minX, Math.min(safeMaxX, c[0]));
+            int cy = Math.max(minY, Math.min(safeMaxY, c[1]));
+            long penalty = 0L;
+            if (occupied != null) {
+                for (int[] box : occupied) {
+                    if (box == null || box.length < 4) continue;
+                    int ow = Math.min(cx + w + 2, box[2]) - Math.max(cx - 2, box[0]);
+                    int oh = Math.min(cy + h + 2, box[3]) - Math.max(cy - 2, box[1]);
+                    if (ow > 0 && oh > 0) {
+                        penalty += 100_000L + (long) ow * oh * 200L;
+                    }
+                }
+            }
+            int dist = Math.abs((cx + w / 2) - anchorX) + Math.abs((cy + h / 2) - anchorY);
+            penalty += dist;
+            if (penalty < bestPenalty) {
+                bestPenalty = penalty;
+                bestX = cx;
+                bestY = cy;
+                if (penalty < 40L) break;
+            }
+        }
+        return new int[]{bestX, bestY, bestX + w, bestY + h};
+    }
 }

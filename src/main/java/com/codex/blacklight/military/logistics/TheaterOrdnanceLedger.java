@@ -59,6 +59,30 @@ public final class TheaterOrdnanceLedger extends SavedData {
     public static final String NODE_STADIUM_HQ = "stadium_hq_depot";
     public static final String NODE_FORTRESS_BASTION = "fortress_bastion_depot";
 
+    /** Returns a clean localized player-facing name for any theater logistics node (never exposes raw snake_case IDs in alerts). */
+    public static Component nodeDisplayName(String nodeId) {
+        if (nodeId == null || nodeId.isBlank()) {
+            return Component.translatable("node.blacklight.unknown");
+        }
+        return switch (nodeId) {
+            case NODE_AIRPORT_MAIN -> Component.translatable("node.blacklight.futian_airport_main");
+            case NODE_HARBOR_AIRFIELD -> Component.translatable("node.blacklight.harbor_airfield");
+            case NODE_CVN78_CARRIER -> Component.translatable("node.blacklight.cvn78_carrier");
+            case NODE_DDG79_DESTROYER -> Component.translatable("node.blacklight.ddg79_destroyer");
+            case NODE_STADIUM_HQ -> Component.translatable("node.blacklight.stadium_hq_depot");
+            case NODE_FORTRESS_BASTION -> Component.translatable("node.blacklight.fortress_bastion_depot");
+            default -> {
+                if (nodeId.startsWith("eng_helipad_")) {
+                    yield Component.translatable("node.blacklight.forward_helipad");
+                }
+                if (nodeId.startsWith("eng_depot_")) {
+                    yield Component.translatable("node.blacklight.forward_depot");
+                }
+                yield Component.literal(nodeId);
+            }
+        };
+    }
+
     public enum NodeKind {
         MAIN_AIRPORT,
         RELIEF_AIRFIELD,
@@ -180,6 +204,7 @@ public final class TheaterOrdnanceLedger extends SavedData {
     private boolean initializedFutian;
     private int totalExfiltratedAircraft;
     private int totalRearmCycles;
+    private transient long lastStrategicSyncTick = Long.MIN_VALUE;
 
     public TheaterOrdnanceLedger() {}
 
@@ -322,6 +347,7 @@ public final class TheaterOrdnanceLedger extends SavedData {
     /** Updates operational state of strategic nodes from StrategicHubSystem, HarborCondition & Engineer sites. */
     public void syncStrategicStates(ServerLevel level) {
         long now = level.getGameTime();
+        lastStrategicSyncTick = now;
         boolean dirty = false;
         boolean futian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
         if (futian) {
@@ -856,7 +882,10 @@ public final class TheaterOrdnanceLedger extends SavedData {
             player.sendSystemMessage(Component.translatable("message.blacklight.logistics.no_ledger"));
             return 0;
         }
-        ledger.syncStrategicStates(level);
+        long now = level.getGameTime();
+        if (ledger.lastStrategicSyncTick == Long.MIN_VALUE || now < ledger.lastStrategicSyncTick || now - ledger.lastStrategicSyncTick >= 40L) {
+            ledger.syncStrategicStates(level);
+        }
         String mode = sub == null ? "status" : sub.toLowerCase(java.util.Locale.ROOT);
         if ("ammo".equals(mode)) {
             player.sendSystemMessage(Component.translatable("message.blacklight.logistics.ammo_header"));

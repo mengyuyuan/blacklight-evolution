@@ -2,6 +2,7 @@ package com.codex.blacklight.military.logistics;
 
 import com.codex.blacklight.city.CitySystem;
 import com.codex.blacklight.city.CityTravel;
+import com.codex.blacklight.city.CivicStadiumLayout;
 import com.codex.blacklight.city.FutianMap;
 import com.codex.blacklight.city.HarborCondition;
 import com.codex.blacklight.city.MilitaryConstructionSystem;
@@ -258,7 +259,8 @@ public final class TheaterLogisticsNetwork extends SavedData {
             AmmoDepotCookoffSystem.triggerVehicleCargoCookoff(level, truck.blockPosition(), s.cargoCookoffEnergy());
             for (ServerPlayer sp : level.players()) {
                 if (sp.blockPosition().distSqr(truck.blockPosition()) <= 160.0 * 160.0) {
-                    sp.displayClientMessage(Component.translatable("message.blacklight.logistics.convoy_destroyed", s.targetNodeId), true);
+                    sp.displayClientMessage(Component.translatable("message.blacklight.logistics.convoy_destroyed",
+                            TheaterOrdnanceLedger.nodeDisplayName(s.targetNodeId)), true);
                 }
             }
         }
@@ -285,10 +287,15 @@ public final class TheaterLogisticsNetwork extends SavedData {
         if (!s.returning && s.totalCargoCount() > 0) {
             net.totalLostShipments++;
             net.recordAmbushDanger(s.corridor, barge.blockPosition(), 38);
+            com.codex.blacklight.network.LogisticsMapOverlayPayload snap = null;
             for (ServerPlayer sp : level.players()) {
                 if (sp.blockPosition().distSqr(barge.blockPosition()) <= 240.0 * 240.0) {
-                    sp.displayClientMessage(Component.translatable("message.blacklight.logistics.barge_sunk", s.targetNodeId), true);
-                    TheaterLogisticsSync.syncPlayerNow(sp);
+                    sp.displayClientMessage(Component.translatable("message.blacklight.logistics.barge_sunk",
+                            TheaterOrdnanceLedger.nodeDisplayName(s.targetNodeId)), true);
+                    if (!(sp instanceof net.neoforged.neoforge.common.util.FakePlayer) && sp.connection != null) {
+                        if (snap == null) snap = TheaterLogisticsSync.buildSnapshot(level);
+                        TheaterLogisticsSync.sendSnapshotToPlayer(sp, snap);
+                    }
                 }
             }
         }
@@ -468,7 +475,7 @@ public final class TheaterLogisticsNetwork extends SavedData {
             buildFutianMaritimeRoute(shipment, target, false);
         } else if (chosen != SupplyCorridor.AIR_VERTREP && isFutian
                 && FutianMap.inside(startPos.getX(), startPos.getZ()) && FutianMap.inside(target.pos.getX(), target.pos.getZ())) {
-            appendFutianRoadLeg(shipment, startPos, target.pos);
+            appendFutianDepotLeg(shipment, startPos, target);
         }
         if (shipment.waypoints.isEmpty()) {
             buildInterpolatedWaypoints(startPos, target.pos, shipment.waypoints);
@@ -508,18 +515,33 @@ public final class TheaterLogisticsNetwork extends SavedData {
         // Onshore Ro-Ro pier landing -> ReliefRoads weighted highway onward to target depot!
         shipment.waypoints.add(FUTIAN_RORO_PIER_LANDING);
         if (FutianMap.inside(target.pos.getX(), target.pos.getZ())) {
-            appendFutianRoadLeg(shipment, FUTIAN_RORO_PIER_LANDING, target.pos);
+            appendFutianDepotLeg(shipment, FUTIAN_RORO_PIER_LANDING, target);
         } else {
             shipment.waypoints.add(target.pos.immutable());
         }
+    }
+
+    /** Routes ground convoys to the open south boulevard staging zone clear of north-side skyscrapers, Checkpoint gantries & stadium roof canopies. */
+    private void appendFutianDepotLeg(Shipment shipment, BlockPos from, LogisticsNode target) {
+        if (TheaterOrdnanceLedger.NODE_STADIUM_HQ.equals(target.id)) {
+            // Open E-W boulevard south of Stage 2+ CHECKPOINT_LINE (z=1090..1096); north gate abuts an existing tower at z=900..919.
+            BlockPos southStaging = new BlockPos(CivicStadiumLayout.CX, 64, CivicStadiumLayout.SOUTH + 24);
+            appendFutianRoadLeg(shipment, from, southStaging);
+            if (shipment.waypoints.isEmpty() || !shipment.waypoints.getLast().equals(southStaging)) {
+                shipment.waypoints.add(southStaging);
+            }
+            return;
+        }
+        appendFutianRoadLeg(shipment, from, target.pos);
     }
 
     private void appendFutianRoadLeg(Shipment shipment, BlockPos from, BlockPos to) {
         List<BlockPos> road = ReliefRoads.weightedBetween(from, to, tileIdx -> {
             int wx = (tileIdx % ReliefRoads.W) * 4 + 2;
             int wz = (tileIdx / ReliefRoads.W) * 4 + 2;
+            int penalty = CivicStadiumLayout.bounds(wx, wz) ? 4096 : 0;
             int d = sectorDangerAtCoords(wx, wz);
-            return d > 0 ? d / 4 : 0;
+            return penalty + (d > 0 ? d / 4 : 0);
         });
         if (!road.isEmpty()) {
             for (int i = 0; i < road.size(); i += 6) {
@@ -879,7 +901,8 @@ public final class TheaterLogisticsNetwork extends SavedData {
                     AmmoDepotCookoffSystem.triggerVehicleCargoCookoff(level, s.currentPos, s.cargoCookoffEnergy());
                     for (ServerPlayer sp : level.players()) {
                         if (sp.blockPosition().distSqr(s.currentPos) <= 160.0 * 160.0) {
-                            sp.displayClientMessage(Component.translatable("message.blacklight.logistics.convoy_destroyed", s.targetNodeId), true);
+                            sp.displayClientMessage(Component.translatable("message.blacklight.logistics.convoy_destroyed",
+                                    TheaterOrdnanceLedger.nodeDisplayName(s.targetNodeId)), true);
                         }
                     }
                 }
@@ -1091,25 +1114,40 @@ public final class TheaterLogisticsNetwork extends SavedData {
         return true;
     }
 
+    private static final int[][] STREET_SCAN_OFFSETS = {
+            {0, 0}, {6, 0}, {-6, 0}, {0, 6}, {0, -6}, {6, 6}, {-6, 6}, {6, -6}, {-6, -6},
+            {12, 0}, {-12, 0}, {0, 12}, {0, -12}
+    };
+
     private static MilitaryVehicle spawnLogisticsVehicle(ServerLevel level,
                                                          net.minecraft.world.entity.EntityType<MilitaryVehicle> type,
                                                          BlockPos approx, float yaw, FieldEquipment equip,
                                                          boolean watch, UUID shipmentId, boolean isCargoTruck) {
-        if (!level.hasChunkAt(approx) || !level.isPositionEntityTicking(approx)
-                || !level.getWorldBorder().isWithinBounds(approx)) {
-            return null;
+        MilitaryVehicle trial = type.create(level);
+        if (trial == null) return null;
+        MilitaryVehicle v = null;
+        for (int[] off : STREET_SCAN_OFFSETS) {
+            BlockPos cand = approx.offset(off[0], 0, off[1]);
+            if (!level.hasChunkAt(cand) || !level.isPositionEntityTicking(cand)
+                    || !level.getWorldBorder().isWithinBounds(cand)) {
+                continue;
+            }
+            int gy = MilitaryRtsServer.resolveStreetVehicleGroundY(level, cand);
+            if (gy == Integer.MIN_VALUE) {
+                continue;
+            }
+            BlockPos groundBelow = new BlockPos(cand.getX(), gy - 1, cand.getZ());
+            BlockPos spawnCell = new BlockPos(cand.getX(), gy, cand.getZ());
+            // Never hydrate ground cargo trucks or armor onto open water/ocean or high rooftops!
+            if (!level.getFluidState(groundBelow).isEmpty() || !level.getFluidState(spawnCell).isEmpty()) {
+                continue;
+            }
+            trial.moveTo(cand.getX() + 0.5, gy, cand.getZ() + 0.5, yaw, 0.0F);
+            if (!level.noCollision(trial)) continue;
+            v = trial;
+            break;
         }
-        int gy = MilitaryRtsServer.resolveGroundY(level, approx);
-        BlockPos groundBelow = new BlockPos(approx.getX(), gy - 1, approx.getZ());
-        BlockPos spawnCell = new BlockPos(approx.getX(), gy, approx.getZ());
-        // Never hydrate ground cargo trucks or armor onto open water/ocean!
-        if (!level.getFluidState(groundBelow).isEmpty() || !level.getFluidState(spawnCell).isEmpty()) {
-            return null;
-        }
-        MilitaryVehicle v = type.create(level);
         if (v == null) return null;
-        v.moveTo(approx.getX() + 0.5, gy, approx.getZ() + 0.5, yaw, 0.0F);
-        if (!level.noCollision(v)) return null;
         if (equip != null) {
             v.fitEquipment(equip);
             v.loadServiceStock(FieldEquipment.CAPACITY);
@@ -1222,10 +1260,20 @@ public final class TheaterLogisticsNetwork extends SavedData {
             level.playSound(null, destPos, SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.2F, 1.15F);
         }
         // Armor Reinforcement: when a hydrated heavy/sea convoy delivers to an under-strength base, detach 1 escort APC on garrison duty!
-        if (hydratedTruck != null && !s.escortVehicleUuids.isEmpty() && level.isPositionEntityTicking(destPos)) {
-            int localArmor = level.getEntitiesOfClass(MilitaryVehicle.class, new AABB(destPos).inflate(48.0, 14.0, 48.0),
-                    v -> !v.isRemoved() && v.health() > 0 && !"truck".equals(v.chassisId())
-                            && !v.getPersistentData().hasUUID(TAG_LOGISTICS_SHIPMENT)).size();
+        BlockPos unloadPos = hydratedTruck != null ? hydratedTruck.blockPosition() : destPos;
+        if (hydratedTruck != null && !s.escortVehicleUuids.isEmpty()
+                && (level.isPositionEntityTicking(destPos) || level.isPositionEntityTicking(unloadPos))) {
+            int aroundDest = level.isPositionEntityTicking(destPos)
+                    ? level.getEntitiesOfClass(MilitaryVehicle.class, new AABB(destPos).inflate(48.0, 14.0, 48.0),
+                            v -> !v.isRemoved() && v.health() > 0 && !"truck".equals(v.chassisId())
+                                    && !v.getPersistentData().hasUUID(TAG_LOGISTICS_SHIPMENT)).size()
+                    : 0;
+            int aroundUnload = unloadPos.distSqr(destPos) > 16.0 * 16.0
+                    ? level.getEntitiesOfClass(MilitaryVehicle.class, new AABB(unloadPos).inflate(48.0, 14.0, 48.0),
+                            v -> !v.isRemoved() && v.health() > 0 && !"truck".equals(v.chassisId())
+                                    && !v.getPersistentData().hasUUID(TAG_LOGISTICS_SHIPMENT)).size()
+                    : aroundDest;
+            int localArmor = Math.max(aroundDest, aroundUnload);
             if (localArmor < 2) {
                 Iterator<UUID> eit = s.escortVehicleUuids.iterator();
                 while (eit.hasNext()) {

@@ -159,6 +159,8 @@ public final class CityPowerGridSystem extends SavedData {
     private int scanCursor;
     private int restoreCursor;
     private int verticalBandPhase;
+    private transient int cachedEmergencyIslandCount;
+    private transient long lastIslandScanTick = Long.MIN_VALUE;
 
     public CityPowerGridSystem() {
         for (int i = 0; i < DISTRICT_COUNT; i++) {
@@ -587,7 +589,12 @@ public final class CityPowerGridSystem extends SavedData {
             if (s == PowerState.BLACKOUT) blackoutCount++;
             else if (s == PowerState.BROWNOUT) brownoutCount++;
         }
-        int islands = collectEmergencyPowerIslands(level).size();
+        long now = level.getGameTime();
+        if (grid.lastIslandScanTick == Long.MIN_VALUE || now < grid.lastIslandScanTick || now - grid.lastIslandScanTick >= 40L) {
+            grid.cachedEmergencyIslandCount = collectEmergencyPowerIslands(level).size();
+            grid.lastIslandScanTick = now;
+        }
+        int islands = grid.cachedEmergencyIslandCount;
         player.sendSystemMessage(Component.translatable("message.blacklight.logistics.power_header",
                 DISTRICT_COUNT - blackoutCount - brownoutCount, brownoutCount, blackoutCount,
                 grid.extinguishedLamps.size(), islands));

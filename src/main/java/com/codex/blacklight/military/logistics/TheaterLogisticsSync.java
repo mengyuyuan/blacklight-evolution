@@ -66,6 +66,16 @@ public final class TheaterLogisticsSync {
         PacketDistributor.sendToPlayer(player, buildSnapshot(level));
     }
 
+    /** Sends a prebuilt snapshot to a single live non-fake player without rebuilding per recipient. */
+    public static void sendSnapshotToPlayer(ServerPlayer player, LogisticsMapOverlayPayload payload) {
+        if (player == null || payload == null
+                || player instanceof net.neoforged.neoforge.common.util.FakePlayer
+                || player.connection == null) {
+            return;
+        }
+        PacketDistributor.sendToPlayer(player, payload);
+    }
+
     /** Builds an authoritative read-only snapshot without creating empty SavedData on non-Futian levels. */
     public static LogisticsMapOverlayPayload buildSnapshot(ServerLevel level) {
         boolean futian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);

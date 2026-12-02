@@ -401,8 +401,12 @@ public final class FieldMedicalEvacSystem {
                 || !level.getWorldBorder().isWithinBounds(raw)) {
             return null;
         }
-        int gy = MilitaryRtsServer.resolveGroundY(level, raw);
-        return new BlockPos(raw.getX(), gy, raw.getZ());
+        int gy = MilitaryRtsServer.resolveStreetVehicleGroundY(level, raw);
+        if (gy == Integer.MIN_VALUE) return null;
+        BlockPos below = new BlockPos(raw.getX(), gy - 1, raw.getZ());
+        BlockPos cell = new BlockPos(raw.getX(), gy, raw.getZ());
+        if (!level.getFluidState(below).isEmpty() || !level.getFluidState(cell).isEmpty()) return null;
+        return cell;
     }
 
     private static List<MilitaryVehicle> findIdleAmbulances(ServerLevel level, List<ConstructionSite> hospitals) {

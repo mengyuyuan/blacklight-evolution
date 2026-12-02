@@ -173,11 +173,17 @@ public final class ArmoredConvoySystem {
         Vec3 leadOrigin = playerPos.add(ux * 25.0, 0.0, uz * 25.0);
         Vec3 rearOrigin = playerPos.add(ux * 7.0, 0.0, uz * 7.0);
 
-        int destY = MilitaryRtsServer.resolveGroundY(level, destinationPos);
+        int destY = MilitaryRtsServer.resolvePlayerConvoyGroundY(level, destinationPos, playerPos.y);
+        if (destY == Integer.MIN_VALUE
+                || !level.getFluidState(new BlockPos(destinationPos.getX(), destY - 1, destinationPos.getZ())).isEmpty()
+                || !level.getFluidState(new BlockPos(destinationPos.getX(), destY, destinationPos.getZ())).isEmpty()) {
+            commander.displayClientMessage(Component.translatable("message.blacklight.convoy.blocked"), true);
+            return false;
+        }
         Vec3 dest = new Vec3(destinationPos.getX() + 0.5, destY + 0.1, destinationPos.getZ() + 0.5);
 
         var truckType = blackwatch ? ModEntities.BLACKWATCH_TRUCK.get() : ModEntities.MILITARY_TRUCK.get();
-        MilitaryVehicle vipTruck = spawnConvoyVehicle(level, truckType, vipOrigin, headingYaw,
+        MilitaryVehicle vipTruck = spawnConvoyVehicle(level, truckType, vipOrigin, playerPos.y, headingYaw,
                 FieldEquipment.WORKSHOP, blackwatch, true);
         if (vipTruck == null) {
             commander.displayClientMessage(Component.translatable("message.blacklight.convoy.blocked"), true);
@@ -187,8 +193,8 @@ public final class ArmoredConvoySystem {
         discardPriorUnclaimedConvoyAssets(level, vipTruck.getUUID());
         var apcType = blackwatch ? ModEntities.BLACKWATCH_APC.get() : ModEntities.MILITARY_APC.get();
         var tankType = blackwatch ? ModEntities.BLACKWATCH_TANK.get() : ModEntities.MILITARY_TANK.get();
-        MilitaryVehicle leadApc = spawnConvoyVehicle(level, apcType, leadOrigin, headingYaw, null, blackwatch, false);
-        MilitaryVehicle rearTank = spawnConvoyVehicle(level, tankType, rearOrigin, headingYaw, null, blackwatch, false);
+        MilitaryVehicle leadApc = spawnConvoyVehicle(level, apcType, leadOrigin, playerPos.y, headingYaw, null, blackwatch, false);
+        MilitaryVehicle rearTank = spawnConvoyVehicle(level, tankType, rearOrigin, playerPos.y, headingYaw, null, blackwatch, false);
 
         ConvoyMission mission = new ConvoyMission(
                 commander.getUUID(),
@@ -212,6 +218,7 @@ public final class ArmoredConvoySystem {
             ServerLevel level,
             net.minecraft.world.entity.EntityType<MilitaryVehicle> type,
             Vec3 approxPos,
+            double commanderY,
             float yaw,
             FieldEquipment equip,
             boolean blackwatch,
@@ -221,7 +228,15 @@ public final class ArmoredConvoySystem {
                 || !level.getWorldBorder().isWithinBounds(bp)) {
             return null;
         }
-        int gy = MilitaryRtsServer.resolveGroundY(level, bp);
+        int gy = MilitaryRtsServer.resolvePlayerConvoyGroundY(level, bp, commanderY);
+        if (gy == Integer.MIN_VALUE) {
+            return null;
+        }
+        BlockPos below = new BlockPos(bp.getX(), gy - 1, bp.getZ());
+        BlockPos cell = new BlockPos(bp.getX(), gy, bp.getZ());
+        if (!level.getFluidState(below).isEmpty() || !level.getFluidState(cell).isEmpty()) {
+            return null;
+        }
         MilitaryVehicle v = type.create(level);
         if (v == null) return null;
         v.moveTo(approxPos.x, gy, approxPos.z, yaw, 0.0F);

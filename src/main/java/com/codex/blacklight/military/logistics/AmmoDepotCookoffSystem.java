@@ -116,7 +116,8 @@ public final class AmmoDepotCookoffSystem {
         }
         for (ServerPlayer sp : level.players()) {
             if (sp.blockPosition().distSqr(node.pos) <= 180.0 * 180.0) {
-                sp.displayClientMessage(Component.translatable("message.blacklight.logistics.depot_cookoff", nodeId), true);
+                sp.displayClientMessage(Component.translatable("message.blacklight.logistics.depot_cookoff",
+                        TheaterOrdnanceLedger.nodeDisplayName(nodeId)), true);
             }
         }
         return true;

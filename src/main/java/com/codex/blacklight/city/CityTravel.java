@@ -32,6 +32,19 @@ public final class CityTravel {
         return source.getServer().getLevel(CITY);
     }
     private static final String RETURN = "BlacklightCityReturn";
+    private static final java.util.Map<ServerPlayer, Long> LOGISTICS_QUERY_COOLDOWN = new java.util.WeakHashMap<>();
+
+    private static boolean allowLogisticsQuery(ServerPlayer player) {
+        if (player == null) return false;
+        if (player.hasPermissions(2)) return true;
+        long now = player.serverLevel().getGameTime();
+        Long last = LOGISTICS_QUERY_COOLDOWN.get(player);
+        if (last != null && now - last < 40L && now >= last) {
+            return false;
+        }
+        LOGISTICS_QUERY_COOLDOWN.put(player, now);
+        return true;
+    }
     static int visitWing(ServerPlayer player,boolean fleet){return travel(player,CITY,HarborLayout.post(fleet).south(4),fleet?"desk.blacklight.arrive_harbor":"desk.blacklight.arrive_airport");}
 
     @SubscribeEvent public static void commands(RegisterCommandsEvent event) {
@@ -245,16 +258,28 @@ public final class CityTravel {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> logisticsCommand() {
         var node = Commands.literal("logistics");
-        node.executes(c -> com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(
-                c.getSource().getPlayerOrException(), "status"));
+        node.executes(c -> {
+            var p = c.getSource().getPlayerOrException();
+            if (!allowLogisticsQuery(p)) return 0;
+            return com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(p, "status");
+        });
         for (String sub : java.util.List.of("status", "ammo", "bases", "air")) {
-            node.then(Commands.literal(sub).executes(c -> com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(
-                    c.getSource().getPlayerOrException(), sub)));
+            node.then(Commands.literal(sub).executes(c -> {
+                var p = c.getSource().getPlayerOrException();
+                if (!allowLogisticsQuery(p)) return 0;
+                return com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(p, sub);
+            }));
         }
-        node.then(Commands.literal("convoys").executes(c -> com.codex.blacklight.military.logistics.TheaterLogisticsNetwork
-                .reportConvoysToPlayer(c.getSource().getPlayerOrException())));
-        node.then(Commands.literal("wrecks").executes(c -> PersistentDisasterSiteLedger
-                .reportWrecksToPlayer(c.getSource().getPlayerOrException())));
+        node.then(Commands.literal("convoys").executes(c -> {
+            var p = c.getSource().getPlayerOrException();
+            if (!allowLogisticsQuery(p)) return 0;
+            return com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.reportConvoysToPlayer(p);
+        }));
+        node.then(Commands.literal("wrecks").executes(c -> {
+            var p = c.getSource().getPlayerOrException();
+            if (!allowLogisticsQuery(p)) return 0;
+            return PersistentDisasterSiteLedger.reportWrecksToPlayer(p);
+        }));
         node.then(Commands.literal("dispatch").requires(s -> s.hasPermission(2))
                 .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word())
                         .executes(c -> dispatchLogisticsCmd(c.getSource(),
@@ -290,9 +315,17 @@ public final class CityTravel {
         node.then(Commands.literal("destroy_node").requires(s -> s.hasPermission(2))
                 .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
+                    var level = player.serverLevel();
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
-                    var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(player.serverLevel());
-                    boolean ok = ledger.markNodeDestroyed(nodeId, player.serverLevel().getGameTime());
+                    boolean futian = level.dimension().equals(CITY) && CitySystem.futian(level);
+                    var ledger = futian
+                            ? com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(level)
+                            : com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+                    if (ledger == null) {
+                        c.getSource().sendFailure(Component.translatable("message.blacklight.logistics.no_ledger"));
+                        return 0;
+                    }
+                    boolean ok = ledger.markNodeDestroyed(nodeId, level.getGameTime());
                     if (ok) com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
                     c.getSource().sendSuccess(() -> Component.literal(ok ? "Node destroyed: " + nodeId : "Unknown or already destroyed node: " + nodeId), true);
                     return ok ? 1 : 0;
@@ -300,15 +333,29 @@ public final class CityTravel {
         node.then(Commands.literal("restore_node").requires(s -> s.hasPermission(2))
                 .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
+                    var level = player.serverLevel();
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
-                    var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(player.serverLevel());
-                    boolean ok = ledger.setNodeOperational(nodeId, true, player.serverLevel().getGameTime());
+                    boolean futian = level.dimension().equals(CITY) && CitySystem.futian(level);
+                    var ledger = futian
+                            ? com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(level)
+                            : com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+                    if (ledger == null) {
+                        c.getSource().sendFailure(Component.translatable("message.blacklight.logistics.no_ledger"));
+                        return 0;
+                    }
+                    boolean ok = ledger.setNodeOperational(nodeId, true, level.getGameTime());
                     if (ok) com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
                     c.getSource().sendSuccess(() -> Component.literal(ok ? "Node restored: " + nodeId : "Unknown logistics node: " + nodeId), true);
                     return ok ? 1 : 0;
                 })));
         node.then(Commands.literal("power")
-                .executes(c -> CityPowerGridSystem.reportPowerToPlayer(c.getSource().getPlayerOrException()))
+                .executes(c -> {
+                    var p = c.getSource().getPlayerOrException();
+                    if (!allowLogisticsQuery(p)) return 0;
+                    return CityPowerGridSystem.reportPowerToPlayer(p);
+                })
+                .then(Commands.literal("auto").requires(s -> s.hasPermission(2))
+                        .executes(c -> powerOverrideCmd(c.getSource(), "auto", null)))
                 .then(Commands.literal("blackout").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word())
                                 .executes(c -> powerOverrideCmd(c.getSource(),
@@ -319,8 +366,11 @@ public final class CityTravel {
                                 .executes(c -> powerOverrideCmd(c.getSource(),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "target"),
                                         UrbanApocalypseRules.PowerState.POWERED)))));
-        node.then(Commands.literal("outbreak").executes(c -> UrbanOutbreakDeepeningSystem
-                .reportOutbreakToPlayer(c.getSource().getPlayerOrException())));
+        node.then(Commands.literal("outbreak").executes(c -> {
+            var p = c.getSource().getPlayerOrException();
+            if (!allowLogisticsQuery(p)) return 0;
+            return UrbanOutbreakDeepeningSystem.reportOutbreakToPlayer(p);
+        }));
         node.then(Commands.literal("horde_seed").requires(s -> s.hasPermission(2))
                 .then(Commands.argument("count", com.mojang.brigadier.arguments.IntegerArgumentType.integer(4, 48))
                         .executes(c -> {
@@ -382,6 +432,10 @@ public final class CityTravel {
             return 1;
         }
         if ("auto".equalsIgnoreCase(target)) {
+            if (state == UrbanApocalypseRules.PowerState.BLACKOUT) {
+                src.sendFailure(Component.literal("Use 'power auto' or 'power restore auto' to return to automatic simulation"));
+                return 0;
+            }
             grid.setManualOverride(0, null);
             grid.syncOrganicGridStates(level);
             TheaterSkylineSync.invalidate(level);
@@ -389,6 +443,10 @@ public final class CityTravel {
             com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
             src.sendSuccess(() -> Component.literal("City power grid returned to automatic organic simulation"), true);
             return 1;
+        }
+        if (state == null) {
+            src.sendFailure(Component.literal("Expected 'auto'"));
+            return 0;
         }
         int id;
         try {

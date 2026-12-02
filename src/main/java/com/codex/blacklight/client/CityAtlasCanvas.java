@@ -660,6 +660,24 @@ final class CityAtlasCanvas {
                 route(g, corridors[ci][0], corridors[ci][1], col);
             }
 
+            // Pre-compute top summary chip bounds so horde pills never collide with it or bottom-left district cards
+            int activeShips = logi == null ? 0 : logi.shipments().size();
+            int blackouts = logi == null ? 0 : logi.blackoutDistrictCount();
+            int wrecks = logi == null ? 0 : logi.totalWrecks();
+            int hordeLiving = logi == null ? 0 : logi.totalMacroLiving();
+            int casevac = logi == null ? 0 : logi.totalCasevac();
+            String logiChip = txt("logistics_map_summary", activeShips, blackouts, wrecks, hordeLiving, casevac).getString();
+            int[] chip = hubSummaryChipBounds(vx, vy, vw, f.width(logiChip));
+
+            List<int[]> occupied = new ArrayList<>();
+            if (placed != null) {
+                occupied.addAll(placed);
+            }
+            occupied.add(chip);
+            if (floatingExclusion != null) {
+                occupied.add(floatingExclusion);
+            }
+
             // 3) Military Emergency Power Islands (44m lit zones) + Ordnance Hub Ammo Gauges
             if (logi != null) {
                 int islandR = Math.max(4, (int) Math.round(44.0 * scale));
@@ -685,6 +703,12 @@ final class CityAtlasCanvas {
                         int fillW = Math.max(1, (int) Math.round(18.0 * node.stockPct() / 100.0));
                         g.fill(bx + 1, by + 1, bx + 1 + fillW, by + 3, accent);
                     }
+                    occupied.add(new int[]{
+                            Math.min(nx - 5, bx - 1),
+                            Math.min(nz - 5, by - 1),
+                            Math.max(nx + 6, bx + 21),
+                            Math.max(nz + 5, by + 5)
+                    });
                 }
 
                 // 4) Live In-Transit Land Convoys, Sea Barges, Air VERTREP & CASEVAC Returns
@@ -709,32 +733,43 @@ final class CityAtlasCanvas {
                         g.hLine(sx + 4, sx + 8, sz, 0xff58f098);
                         g.vLine(sx + 6, sz - 2, sz + 2, 0xff58f098);
                     }
+                    occupied.add(new int[]{sx - 5, sz - 5, sx + (sh.casevacCount() > 0 ? 10 : 5), sz + 5});
                 }
 
-                // 5) Approaching Macro-Horde Fronts
+                // 5) Approaching Macro-Horde Fronts (2-pass: register all anchor icons first, then place non-overlapping pills!)
+                List<int[]> hordeAnchors = new ArrayList<>();
                 for (var hf : logi.macroHordes()) {
                     int hx = px(hf.anchor().getX()), hz = pz(hf.anchor().getZ());
                     if (!inPlot(hx, hz)) continue;
                     int r = blink ? 6 : 5;
                     g.renderOutline(hx - r, hz - r, r * 2 + 1, r * 2 + 1, 0xfff24878);
                     g.fill(hx - 2, hz - 2, hx + 3, hz + 3, 0xffd82858);
-                    String lbl = String.valueOf(hf.living());
+                    occupied.add(new int[]{hx - 6, hz - 6, hx + 7, hz + 7});
+                    hordeAnchors.add(new int[]{hx, hz, hf.living()});
+                }
+                for (int[] ha : hordeAnchors) {
+                    int hx = ha[0], hz = ha[1];
+                    String lbl = String.valueOf(ha[2]);
                     int lw = f.width(lbl) + 4;
-                    int lx = Math.clamp(hx + 6, vx + 2, Math.max(vx + 2, vx + vw - lw - 2));
-                    int ly = Math.clamp(hz - 4, vy + 16, Math.max(vy + 16, vy + vh - 12));
-                    g.fill(lx, ly, lx + lw, ly + 10, 0xd8280e18);
-                    g.drawString(f, lbl, lx + 2, ly + 1, 0xffffb8cc, false);
+                    int[] pill = com.codex.blacklight.military.logistics.LogisticsConvoyRules.placeCompactMapLabel(
+                            hx, hz, lw, 10, vx + 2, vy + 16, vx + vw - 2, vy + vh - 2, occupied);
+                    int lx = pill[0], ly = pill[1];
+                    int edgeDx = Math.max(0, Math.max(lx - hx, hx - (lx + lw)));
+                    int edgeDy = Math.max(0, Math.max(ly - hz, hz - (ly + 10)));
+                    if (edgeDx + edgeDy > 9) {
+                        int tx = Math.clamp(hx, lx, lx + lw);
+                        int ty = Math.clamp(hz, ly, ly + 10);
+                        g.hLine(Math.min(hx, tx), Math.max(hx, tx), hz, 0xaaee5888);
+                        g.vLine(tx, Math.min(hz, ty), Math.max(hz, ty), 0xaaee5888);
+                    }
+                    g.fill(lx, ly, lx + lw, ly + 10, 0xe0280e18);
+                    g.renderOutline(lx, ly, lw, 10, 0xaaee5888);
+                    g.drawString(f, lbl, lx + 2, ly + 1, 0xffffc4d4, false);
+                    occupied.add(pill);
                 }
             }
 
-            // 6) Top Logistics Summary Chip
-            int activeShips = logi == null ? 0 : logi.shipments().size();
-            int blackouts = logi == null ? 0 : logi.blackoutDistrictCount();
-            int wrecks = logi == null ? 0 : logi.totalWrecks();
-            int hordeLiving = logi == null ? 0 : logi.totalMacroLiving();
-            int casevac = logi == null ? 0 : logi.totalCasevac();
-            String logiChip = txt("logistics_map_summary", activeShips, blackouts, wrecks, hordeLiving, casevac).getString();
-            int[] chip = hubSummaryChipBounds(vx, vy, vw, f.width(logiChip));
+            // 6) Top Logistics Summary Chip (drawn last so it stays crisp on top)
             int cw = chip[2] - chip[0];
             g.fill(chip[0], chip[1], chip[2], chip[3], 0xd8122024);
             g.fill(chip[0], chip[1], chip[0] + 2, chip[3], 0xfff5a25d);

@@ -1,5 +1,8 @@
 package com.codex.blacklight.military;
 
+import com.codex.blacklight.city.CitySystem;
+import com.codex.blacklight.city.CityTravel;
+import com.codex.blacklight.city.CivicStadiumLayout;
 import com.codex.blacklight.city.CommandAccess;
 import com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind;
 import com.codex.blacklight.city.MilitaryCampaignSystem;
@@ -103,6 +106,97 @@ public final class MilitaryRtsServer {
             cursor.move(0, -1, 0);
         }
         return startY;
+    }
+
+    /**
+     * Street-safe ground Y resolver for heavy ground vehicles (trucks, APCs, tanks, ambulances).
+     * On Futian urban maps, resolves actual Y=64..66 tunnel/pitch floor under roofed Civic Stadium gates
+     * (instead of top-down roof canopy Y=97), refuses walled stadium exterior corners, Checkpoint
+     * gantries (Y=71), and building rooftops so ground vehicles never perch on elevated structures.
+     */
+    public static int resolveStreetVehicleGroundY(ServerLevel level, BlockPos approx) {
+        if (level == null || approx == null) return Integer.MIN_VALUE;
+        boolean isFutian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        if (!isFutian) {
+            return resolveGroundY(level, approx);
+        }
+        int x = approx.getX();
+        int z = approx.getZ();
+        if (CivicStadiumLayout.bounds(x, z)) {
+            if (!isInsideStadiumDriveableFloor(x, z)) {
+                return Integer.MIN_VALUE;
+            }
+            return resolveClearFloorInBand(level, x, z, CivicStadiumLayout.GROUND + 1, CivicStadiumLayout.GROUND + 3);
+        }
+        int gy = resolveGroundY(level, approx);
+        if (!isSafeFutianStreetY(x, gy, z)) {
+            return Integer.MIN_VALUE;
+        }
+        return gy;
+    }
+
+    /**
+     * Player-initiated convoy ground Y resolver: allows launching on elevated bridges, Fortress plazas,
+     * or carrier decks within +/-4m of the commander's own deck elevation, while still rejecting
+     * stadium roof canopies and overhead building rooftops.
+     */
+    public static int resolvePlayerConvoyGroundY(ServerLevel level, BlockPos approx, double commanderY) {
+        if (level == null || approx == null) return Integer.MIN_VALUE;
+        boolean isFutian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        if (!isFutian) {
+            return resolveGroundY(level, approx);
+        }
+        if (CivicStadiumLayout.bounds(approx.getX(), approx.getZ())) {
+            return resolveStreetVehicleGroundY(level, approx);
+        }
+        int gy = resolveGroundY(level, approx);
+        if (isSafeFutianStreetY(approx.getX(), gy, approx.getZ())) {
+            return gy;
+        }
+        if (Math.abs(gy - commanderY) <= 4.0) {
+            return gy;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    /** Scans a narrow street/tunnel floor band for solid ground with >=4m clear headroom (3.56m truck clearance). */
+    private static int resolveClearFloorInBand(ServerLevel level, int x, int z, int minY, int maxY) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos(x, minY, z);
+        for (int y = minY; y <= maxY; y++) {
+            cursor.set(x, y, z);
+            if (!level.getBlockState(cursor.below()).blocksMotion()) continue;
+            boolean clear = true;
+            for (int dy = 0; dy < 4; dy++) {
+                cursor.set(x, y + dy, z);
+                if (level.getBlockState(cursor).blocksMotion() || !level.getFluidState(cursor).isEmpty()) {
+                    clear = false;
+                    break;
+                }
+            }
+            if (clear) return y;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    /** True only inside the open Civic Stadium pitch/track (r < 0.65) or the wide N/S vehicle gate tunnels (excludes tiered seating, canopy & walled corner plazas). */
+    public static boolean isInsideStadiumDriveableFloor(int x, int z) {
+        if (!CivicStadiumLayout.bounds(x, z)) return false;
+        double dx = (x - CivicStadiumLayout.CX) / (double) CivicStadiumLayout.RX;
+        double dz = (z - CivicStadiumLayout.CZ) / (double) CivicStadiumLayout.RZ;
+        double r = Math.hypot(dx, dz);
+        if (r < 0.64) return true;
+        return Math.abs(x - CivicStadiumLayout.CX) <= 5
+                && (z <= CivicStadiumLayout.NORTH + CivicStadiumLayout.TUNNEL_REACH
+                || z >= CivicStadiumLayout.SOUTH - CivicStadiumLayout.TUNNEL_REACH);
+    }
+
+    /** Pure geometry guard: Futian street avenues/plazas sit at Y=63..67 (rejects Checkpoint gantries at Y=71, low-rise roofs Y=68+, and stadium canopies Y=95+). */
+    public static boolean isSafeFutianStreetY(int x, int gy, int z) {
+        if (CivicStadiumLayout.bounds(x, z)) {
+            return isInsideStadiumDriveableFloor(x, z)
+                    && gy >= CivicStadiumLayout.GROUND && gy <= CivicStadiumLayout.GROUND + 3;
+        }
+        return gy >= 63 && gy <= 67;
     }
 
     public enum Echelon { ARMOR_FRONT, INFANTRY_MID, SUPPORT_REAR }
