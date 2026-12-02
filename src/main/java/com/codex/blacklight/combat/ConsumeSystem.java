@@ -1167,13 +1167,20 @@ public final class ConsumeSystem {
         }
     }
     /** Keep a confirmed scene intact. The actor still takes damage and can die. */
+    private static boolean isActiveVictim(Entity target, boolean committedOnly) {
+        if (ACTIVE.isEmpty()) return false;
+        for (var s : ACTIVE.values()) {
+            if (s.victim == target && (!committedOnly || s.committed())) return true;
+        }
+        return false;
+    }
     @SubscribeEvent public static void protectReceiver(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if(ConsumeContactDamage.owns(event.getEntity(), event.getSource())) return;
-        if(ABSORBING.containsKey(event.getEntity())||ACTIVE.values().stream().anyMatch(s->s.committed()&&s.victim==event.getEntity()))event.setCanceled(true);
+        if(ABSORBING.containsKey(event.getEntity())||isActiveVictim(event.getEntity(),true))event.setCanceled(true);
     }
     @SubscribeEvent public static void knockback(net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent event) {
         if(ABSORBING.containsKey(event.getEntity())||grappleProtected(event.getEntity())
-                ||ACTIVE.values().stream().anyMatch(s->s.victim==event.getEntity()))event.setCanceled(true);
+                ||isActiveVictim(event.getEntity(),false))event.setCanceled(true);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
@@ -1183,7 +1190,7 @@ public final class ConsumeSystem {
         var visual = ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
         if(visual.stage()==ConsumeVisual.FLIGHT) return;
         if (!visual.active()) return;
-        boolean claimed = ABSORBING.containsKey(mob)||ACTIVE.values().stream().anyMatch(session -> session.victim() == mob);
+        boolean claimed = ABSORBING.containsKey(mob)||isActiveVictim(mob,false);
         if (claimed) event.setCanceled(true);
         else {
             mob.setData(ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY); mob.syncData(ModAttachments.CONSUME_VISUAL);

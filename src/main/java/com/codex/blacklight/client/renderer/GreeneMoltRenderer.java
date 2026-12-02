@@ -472,7 +472,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             var path=spider.rootPath(slot,partial);
             if(path.size()<2 || path.get(0).distanceToSqr(path.get(path.size()-1))<.0004)continue;
             float width=needle?.24F:lash?.43F:slot==0?.40F:.31F;
-            if(scene==null){
+            if(scene==null||ShaderPackCompat.active()){
                 var points=new net.minecraft.world.phys.Vec3[path.size()];
                 var widths=new double[path.size()];
                 for(int i=0;i<points.length;i++){

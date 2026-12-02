@@ -241,7 +241,7 @@ public final class SpiderActions {
         float speed=4.8F-.27F*Integer.bitCount(boss.spider.brokenMask());
         float previous=boss.skinYaw(1);
         float yaw=Mth.approachDegrees(previous,facing,speed);
-        if(!data().contains("Facing") || Math.abs(Mth.wrapDegrees(yaw-previous))>.001F){
+        if(!data().contains("Facing") || Math.abs(Mth.wrapDegrees(yaw-previous))>.25F){
             var st=data().copy();st.putFloat("FaceFrom",previous);st.putFloat("Facing",yaw);
             st.putLong("FaceTick",now());boss.spiderData(st);
         }

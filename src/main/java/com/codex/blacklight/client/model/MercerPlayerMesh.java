@@ -42,6 +42,10 @@ public final class MercerPlayerMesh {
     }
     private final MercerRig rig;
     private final float restHeight;
+    private final float[][] regionShadowBoxes=new float[6][];
+    private final int[] regionShadowBone=new int[6];
+    private final Matrix4f shadowPose=new Matrix4f();
+    private final Matrix3f shadowNormal=new Matrix3f();
     private static MercerPlayerMesh instance;
     private static boolean attempted;
     private MercerPlayerMesh() throws java.io.IOException {
@@ -63,7 +67,45 @@ public final class MercerPlayerMesh {
                 }
                 parts.add(new Part(part.get("region").getAsInt(),part.get("shoulder").getAsBoolean(),vertices));
             }
+            buildShadowBoxes();
         }
+    }
+    private void buildShadowBoxes(){
+        float[] minX={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] minY={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] minZ={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY};
+        float[] maxX={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        float[] maxY={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        float[] maxZ={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        int[][] boneCounts=new int[6][32];
+        for(var part:parts){
+            int r=part.region;
+            if(r<0||r>=6)continue;
+            for(var v:part.vertices){
+                if(v.a>=0&&v.a<32)boneCounts[r][v.a]++;
+                if(v.p.x<minX[r])minX[r]=v.p.x; if(v.p.x>maxX[r])maxX[r]=v.p.x;
+                if(v.p.y<minY[r])minY[r]=v.p.y; if(v.p.y>maxY[r])maxY[r]=v.p.y;
+                if(v.p.z<minZ[r])minZ[r]=v.p.z; if(v.p.z>maxZ[r])maxZ[r]=v.p.z;
+            }
+        }
+        for(int r=0;r<6;r++)if(minX[r]<=maxX[r]){
+            int bestBone=0,bestCount=-1;
+            for(int b=0;b<32;b++)if(boneCounts[r][b]>bestCount){bestCount=boneCounts[r][b];bestBone=b;}
+            regionShadowBone[r]=bestBone;
+            float[] box=new float[24*6];int w=0;
+            w=sq(box,w,-1,0,0,minX[r],minY[r],minZ[r],minX[r],minY[r],maxZ[r],minX[r],maxY[r],maxZ[r],minX[r],maxY[r],minZ[r]);
+            w=sq(box,w, 1,0,0,maxX[r],minY[r],maxZ[r],maxX[r],minY[r],minZ[r],maxX[r],maxY[r],minZ[r],maxX[r],maxY[r],maxZ[r]);
+            w=sq(box,w, 0,-1,0,minX[r],minY[r],minZ[r],maxX[r],minY[r],minZ[r],maxX[r],minY[r],maxZ[r],minX[r],minY[r],maxZ[r]);
+            w=sq(box,w, 0, 1,0,minX[r],maxY[r],maxZ[r],maxX[r],maxY[r],maxZ[r],maxX[r],maxY[r],minZ[r],minX[r],maxY[r],minZ[r]);
+            w=sq(box,w, 0,0,-1,maxX[r],minY[r],minZ[r],minX[r],minY[r],minZ[r],minX[r],maxY[r],minZ[r],maxX[r],maxY[r],minZ[r]);
+            sq(box,w, 0,0, 1,minX[r],minY[r],maxZ[r],maxX[r],minY[r],maxZ[r],maxX[r],maxY[r],maxZ[r],minX[r],maxY[r],maxZ[r]);
+            regionShadowBoxes[r]=box;
+        }
+    }
+    private static int sq(float[] dst,int w,float nx,float ny,float nz,float x0,float y0,float z0,float x1,float y1,float z1,float x2,float y2,float z2,float x3,float y3,float z3){
+        float[][] pts={{x0,y0,z0},{x1,y1,z1},{x2,y2,z2},{x3,y3,z3}};
+        for(var p:pts){dst[w++]=p[0];dst[w++]=p[1];dst[w++]=p[2];dst[w++]=nx;dst[w++]=ny;dst[w++]=nz;}
+        return w;
     }
     private static Vector3f vector(JsonObject o,String key) {
         var a=o.getAsJsonArray(key);return new Vector3f(a.get(0).getAsFloat(),a.get(1).getAsFloat(),a.get(2).getAsFloat());
@@ -106,9 +148,46 @@ public final class MercerPlayerMesh {
     }
     public void render(BlacklightPlayerModel model,AbstractClientPlayer player,float partial,PoseStack stack,VertexConsumer out,
                        int light,int overlay,int color,Matrix4f[] skin,Matrix3f[] normals,boolean rightBiological,boolean leftBiological) {
+        if(!(out instanceof ConsumeAnatomy.Consumer)&&com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
+            var basePose=stack.last().pose();
+            boolean[] vis={model.body.visible,model.head.visible,model.rightArm.visible||rightBiological,model.leftArm.visible||leftBiological,model.rightLeg.visible,model.leftLeg.visible};
+            for(int r=0;r<6;r++){
+                float[] box=regionShadowBoxes[r];
+                if(!vis[r]||box==null)continue;
+                int bone=regionShadowBone[r];
+                if(bone>=skin.length)continue;
+                shadowPose.set(basePose).mul(skin[bone]);shadowPose.normal(shadowNormal);
+                float m00=shadowPose.m00(),m10=shadowPose.m10(),m20=shadowPose.m20(),m30=shadowPose.m30();
+                float m01=shadowPose.m01(),m11=shadowPose.m11(),m21=shadowPose.m21(),m31=shadowPose.m31();
+                float m02=shadowPose.m02(),m12=shadowPose.m12(),m22=shadowPose.m22(),m32=shadowPose.m32();
+                float n00=shadowNormal.m00(),n10=shadowNormal.m10(),n20=shadowNormal.m20();
+                float n01=shadowNormal.m01(),n11=shadowNormal.m11(),n21=shadowNormal.m21();
+                float n02=shadowNormal.m02(),n12=shadowNormal.m12(),n22=shadowNormal.m22();
+                for(int k=0;k<box.length;k+=6){
+                    float vx=box[k],vy=box[k+1],vz=box[k+2],vnx=box[k+3],vny=box[k+4],vnz=box[k+5];
+                    out.addVertex(
+                            Math.fma(m00,vx,Math.fma(m10,vy,Math.fma(m20,vz,m30))),
+                            Math.fma(m01,vx,Math.fma(m11,vy,Math.fma(m21,vz,m31))),
+                            Math.fma(m02,vx,Math.fma(m12,vy,Math.fma(m22,vz,m32))),
+                            color,0.5F,0.5F,overlay,light,
+                            Math.fma(n00,vnx,Math.fma(n10,vny,n20*vnz)),
+                            Math.fma(n01,vnx,Math.fma(n11,vny,n21*vnz)),
+                            Math.fma(n02,vnx,Math.fma(n12,vny,n22*vnz)));
+                }
+            }
+            return;
+        }
         // Tick time (including partial) keeps eyelids independent of frame rate, pause and death/rejoin caches.
         float phase=(player.tickCount+partial+Math.floorMod(player.getUUID().hashCode(),71))%83F;
         float blink=phase>79?Math.max(0,1-Math.abs(phase-81)/2):0;
+        var pose=stack.last();
+        var pm=pose.pose();var nm=pose.normal();
+        float m00=pm.m00(),m10=pm.m10(),m20=pm.m20(),m30=pm.m30();
+        float m01=pm.m01(),m11=pm.m11(),m21=pm.m21(),m31=pm.m31();
+        float m02=pm.m02(),m12=pm.m12(),m22=pm.m22(),m32=pm.m32();
+        float n00=nm.m00(),n10=nm.m10(),n20=nm.m20();
+        float n01=nm.m01(),n11=nm.m11(),n21=nm.m21();
+        float n02=nm.m02(),n12=nm.m12(),n22=nm.m22();
         var p=new Vector3f();var q=new Vector3f();var base=new Vector3f();var n=new Vector3f();var n2=new Vector3f();
         for(var part:parts) {
             boolean visible=switch(part.region) {
@@ -122,7 +201,14 @@ public final class MercerPlayerMesh {
                 skin[v.a].transformPosition(base,p);skin[v.b].transformPosition(base,q);p.lerp(q,v.weight);
                 normals[v.a].transform(v.n,n);normals[v.b].transform(v.n,n2);n.lerp(n2,v.weight);
                 if(n.lengthSquared()<1e-8F)n.set(v.n);n.normalize();
-                out.addVertex(stack.last(),p.x,p.y,p.z).setColor(color).setUv(v.u,v.v).setOverlay(overlay).setLight(light).setNormal(stack.last(),n.x,n.y,n.z);
+                out.addVertex(
+                        Math.fma(m00,p.x,Math.fma(m10,p.y,Math.fma(m20,p.z,m30))),
+                        Math.fma(m01,p.x,Math.fma(m11,p.y,Math.fma(m21,p.z,m31))),
+                        Math.fma(m02,p.x,Math.fma(m12,p.y,Math.fma(m22,p.z,m32))),
+                        color,v.u,v.v,overlay,light,
+                        Math.fma(n00,n.x,Math.fma(n10,n.y,n20*n.z)),
+                        Math.fma(n01,n.x,Math.fma(n11,n.y,n21*n.z)),
+                        Math.fma(n02,n.x,Math.fma(n12,n.y,n22*n.z)));
             }
         }
     }
