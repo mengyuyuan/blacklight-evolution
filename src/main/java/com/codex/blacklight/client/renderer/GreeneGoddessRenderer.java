@@ -36,6 +36,9 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     private final org.joml.Matrix4f transform=new org.joml.Matrix4f();
     private final org.joml.Matrix4f groupPose=new org.joml.Matrix4f();
     private final org.joml.Matrix3f groupNormal=new org.joml.Matrix3f();
+    private final org.joml.Matrix3f tmpNormal=new org.joml.Matrix3f();
+    private org.joml.Matrix3f[] offsetNormals=new org.joml.Matrix3f[0];
+    private boolean[] offsetNormalValid=new boolean[0];
     private java.util.concurrent.CompletableFuture<Void> loading;
     private boolean failed;
     void warm(){
@@ -209,13 +212,14 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         }
         int skin=-2;
         VertexConsumer out=null;
+        org.joml.Matrix3f baseNormal=stack.last().normal();
         for(var group:groups){
             if(group.skin()!=skin){
                 skin=group.skin();
                 out=buffers.getBuffer(RenderType.entityCutoutNoCull(skin<0?bodySkin:CommonInfectedRenderer.skin(skin)));
             }
             groupPose.set(basePose).mul(transform.set(matrices,group.joint()*16));
-            groupPose.normal(groupNormal);
+            groupNormal.set(baseNormal).mul(transform.get3x3(tmpNormal));
             drawVertices(group.vertices(),group.colors(),groupPose,groupNormal,out,light,OverlayTexture.NO_OVERLAY);
         }
     }
@@ -293,10 +297,22 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         VertexConsumer out=null;int skinIndex=-2;
         var q=new Quaternionf(); var next=new Quaternionf();
         Matrix4f basePose = stack.last().pose();
+        org.joml.Matrix3f baseNormal = stack.last().normal();
+        boolean shaderActive = com.codex.blacklight.client.ShaderPackCompat.active();
+        if (offsets != null) {
+            if (offsetNormals.length < offsets.length) {
+                int oldLen = offsetNormals.length;
+                offsetNormals = java.util.Arrays.copyOf(offsetNormals, offsets.length);
+                offsetNormalValid = new boolean[offsets.length];
+                for (int i = oldLen; i < offsets.length; i++) offsetNormals[i] = new org.joml.Matrix3f();
+            }
+            java.util.Arrays.fill(offsetNormalValid, 0, offsets.length, false);
+        }
         for(var group:groups) {
             int skinSlot=com.codex.blacklight.combat.GoddessCrownColonies.offsetIndex(offsets,group.joint(),group.carrier());
             if(offsets!=null && offsets[skinSlot].m33()==0)continue;
             boolean fluid=flow!=null && flow.receives(group.carrier());
+            if(shaderActive && !fluid && group.joint()>=GreeneColonies.NATIVE && (((group.joint()-GreeneColonies.NATIVE)/12)&1)==1)continue;
             if(resident && !fluid && !(speaking && skinSlot==0))continue;
             if(skinIndex!=group.skin()){
                 skinIndex=group.skin();out=buffers.getBuffer(RenderType.entityCutoutNoCull(skinIndex<0?bodySkin:CommonInfectedRenderer.skin(skinIndex)));
@@ -315,7 +331,16 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
             q.set(t[a+3],t[a+4],t[a+5],t[a+6]);
             next.set(t[b+3],t[b+4],t[b+5],t[b+6]);
             groupPose.rotate(q.slerp(next,mix));
-            groupPose.normal(groupNormal);
+            if(offsets==null){
+                groupNormal.set(baseNormal).rotate(q);
+            }else{
+                if(!offsetNormalValid[skinSlot]){
+                    offsets[skinSlot].normal(tmpNormal);
+                    baseNormal.mul(tmpNormal,offsetNormals[skinSlot]);
+                    offsetNormalValid[skinSlot]=true;
+                }
+                groupNormal.set(offsetNormals[skinSlot]).rotate(q);
+            }
             var targetGroup = speaking && group.joint()==0 ? jaw.pose(jawOpening) : group;
             drawVertices(targetGroup.vertices(),targetGroup.colors(),groupPose,groupNormal,out,light,overlay);
         }
