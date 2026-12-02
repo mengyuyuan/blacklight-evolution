@@ -16,11 +16,14 @@ import java.util.*;
 public final class SpiderPhase {
     public static final String TUMOR="blacklight.greene_tumor";
     private final EncounterMob boss;
-    private long cachedTick=Long.MIN_VALUE;
-    private float cachedPartial, cachedYaw;
-    private Vec3 cachedOrigin;
-    private CompoundTag cachedState;
-    private List<HydraContact.Region> cachedSkin;
+    private static final class SkinCache {
+        long tick=Long.MIN_VALUE;
+        float partial,yaw;
+        Vec3 origin;
+        CompoundTag state;
+        List<HydraContact.Region> skin;
+    }
+    private final SkinCache[] skinCaches={new SkinCache(),new SkinCache()};
     public final SpiderActions actions;
     public final SpiderFooting footing;
     private SpiderBellySupport belly;
@@ -108,11 +111,14 @@ public final class SpiderPhase {
     }
     public List<HydraContact.Region> skin(Vec3 origin,float partial){
         float yaw=boss.skinYaw(partial);
-        if(cachedTick!=now() || cachedPartial!=partial || cachedYaw!=yaw || !origin.equals(cachedOrigin) || cachedState!=data()){
-            cachedSkin=SpiderAnatomy.regions(boss,origin,partial);
-            cachedTick=now();cachedPartial=partial;cachedYaw=yaw;cachedOrigin=origin;cachedState=data();
+        long t=now();
+        CompoundTag st=data();
+        SkinCache c=skinCaches[partial==0F?0:1];
+        if(c.tick!=t || c.partial!=partial || c.yaw!=yaw || !origin.equals(c.origin) || c.state!=st){
+            c.skin=SpiderAnatomy.regions(boss,origin,partial);
+            c.tick=t;c.partial=partial;c.yaw=yaw;c.origin=origin;c.state=st;
         }
-        return cachedSkin;
+        return c.skin;
     }
     public float fold(String joint,float partial){
         int limb=SpiderAnatomy.leg(joint);

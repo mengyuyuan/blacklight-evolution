@@ -18,18 +18,20 @@ public final class FirearmReloadSystem {
     }
     @SubscribeEvent public static void tick(com.codex.blacklight.combat.ForgeEntityTickEvent.Post event){
         if(!(event.getEntity() instanceof LivingEntity actor)||actor.level().isClientSide||!actor.isAlive())return;
-        for(var hand:net.minecraft.world.InteractionHand.values()){
-            var stack=actor.getItemInHand(hand);if(!(stack.getItem() instanceof FirearmItem gun))continue;
-            if(!stack.hasTag())continue;
-            var raw=stack.getTag();if(raw==null||!raw.contains(START))continue;
-            var tag=raw.copy();
-            long start=tag.getLong(START),now=actor.level().getGameTime(),end=tag.getLong("WeaponReadyAt");
-            if(now<start||now>=end||end-start!=gun.definition().reloadTicks())continue;
-            double p=(double)(now-start)/(end-start);int mask=tag.getInt(CUES),next=mask;
-            double[] cues={.16,.68,.84};
-            for(int i=0;i<cues.length;i++)if(p>=cues[i]&&(next&(1<<i))==0){next|=1<<i;if(p-cues[i]<.12)GunplaySounds.reload(actor,i);}
-            if(next!=mask){tag.putInt(CUES,next);stack.setTag(tag);}
-        }
+        tickHand(actor,net.minecraft.world.InteractionHand.MAIN_HAND);
+        tickHand(actor,net.minecraft.world.InteractionHand.OFF_HAND);
+    }
+    private static void tickHand(LivingEntity actor,net.minecraft.world.InteractionHand hand){
+        var stack=actor.getItemInHand(hand);if(!(stack.getItem() instanceof FirearmItem gun))return;
+        if(!stack.hasTag())return;
+        var raw=stack.getTag();if(raw==null||!raw.contains(START))return;
+        var tag=raw.copy();
+        long start=tag.getLong(START),now=actor.level().getGameTime(),end=tag.getLong("WeaponReadyAt");
+        if(now<start||now>=end||end-start!=gun.definition().reloadTicks())return;
+        double p=(double)(now-start)/(end-start);int mask=tag.getInt(CUES),next=mask;
+        double[] cues={.16,.68,.84};
+        for(int i=0;i<cues.length;i++)if(p>=cues[i]&&(next&(1<<i))==0){next|=1<<i;if(p-cues[i]<.12)GunplaySounds.reload(actor,i);}
+        if(next!=mask){tag.putInt(CUES,next);stack.setTag(tag);}
     }
     private FirearmReloadSystem(){}
 }

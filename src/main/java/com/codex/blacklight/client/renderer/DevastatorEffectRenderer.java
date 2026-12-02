@@ -344,9 +344,19 @@ public final class DevastatorEffectRenderer {
             if(extent>.97)nativeStrand(stack,light,AuthoredDevastatorMesh.skillModel(owner,"tendril_spike"),tip.subtract(tipDirection.scale(.7)),tip.subtract(tipDirection.scale(.35)),tip.add(tipDirection.scale(.3)),2.8,255,0);
         }
     }
+    private static long graveyardCacheSession=Long.MIN_VALUE;
+    private static int graveyardCacheOwner=Integer.MIN_VALUE;
+    private static final Vec3[] graveyardCache=new Vec3[64];
+    private static final boolean[] graveyardCacheDone=new boolean[64];
+
     private static void graveyard(PoseStack stack,VertexConsumer ignored,LivingEntity owner,Frame frame,
                                   int light,double unused,int alpha) {
         var level=owner.level();double radius=frame.radius(),elapsed=frame.elapsedSeconds()-frame.effectStartSeconds();
+        if(graveyardCacheSession!=frame.session()||graveyardCacheOwner!=owner.getId()){
+            graveyardCacheSession=frame.session();graveyardCacheOwner=owner.getId();
+            java.util.Arrays.fill(graveyardCacheDone,false);
+            java.util.Arrays.fill(graveyardCache,null);
+        }
         int targetCount=Math.min(64,frame.contacts().size());
         for(int spike=0;spike<Math.max(54,targetCount);spike++) {
             double angle=spike*2.3999632297+frame.session()*.017;
@@ -356,11 +366,15 @@ public final class DevastatorEffectRenderer {
             if(contact!=null){
                 base=contact.groundAnchor();
                 if(base==null||!Float.isFinite(contact.at()))continue;
+            }else if(spike<graveyardCache.length&&graveyardCacheDone[spike]){
+                base=graveyardCache[spike];
+                if(base==null)continue;
             }else{
                 Vec3 at=frame.origin().add(Math.cos(angle)*radius*fraction,0,Math.sin(angle)*radius*fraction);
                 var surface=level.clip(new ClipContext(at.add(0,3,0),at.add(0,-8,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
-                if(surface.getType()!=HitResult.Type.BLOCK||surface.getDirection()!=net.minecraft.core.Direction.UP)continue;
-                base=surface.getLocation();
+                base=(surface.getType()==HitResult.Type.BLOCK&&surface.getDirection()==net.minecraft.core.Direction.UP)?surface.getLocation():null;
+                if(spike<graveyardCache.length){graveyardCacheDone[spike]=true;graveyardCache[spike]=base;}
+                if(base==null)continue;
             }
             double delay=noise(spike+12,frame.session())*.25;
             double end=frame.effectEndSeconds()-frame.effectStartSeconds();
@@ -405,7 +419,8 @@ public final class DevastatorEffectRenderer {
         return new Arrival(launch,Math.max(sourceSpeed,distance/available));
     }
     private static void nativeSpike(PoseStack stack,int light,String id,Vec3 base,float yaw,double growth,double size,int alpha){
-        if(!id.startsWith("skill_") && base.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())>12*12)id+="_lod";
+        if(!id.endsWith("_lod")&&((!id.startsWith("skill_")&&base.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())>12*12)
+                ||(com.codex.blacklight.client.ShaderPackCompat.active()&&AuthoredDevastatorMesh.has(id+"_lod"))))id+="_lod";
         if(renderedVertices+AuthoredDevastatorMesh.vertices(id)>MAX_VERTICES_PER_FRAME)return;
         int count=AuthoredDevastatorMesh.spike(stack,com.codex.blacklight.client.ShaderPackCompat.buffers(),light,id,base,yaw,growth,size,alpha);
         if(count>0){renderedBranches++;renderedVertices+=count;renderedQuads+=count/4;flushPacked(count);}

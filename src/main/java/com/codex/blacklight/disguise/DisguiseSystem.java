@@ -167,9 +167,9 @@ public final class DisguiseSystem {
         return mob instanceof com.codex.blacklight.entity.MilitarySoldier || mob instanceof Monster&&BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("minecraft");
     }
     private static boolean sees(Mob mob,ServerPlayer p){
-        if(!mob.isAlive()||mob.isNoAi()||!recognizer(mob)||!mob.hasLineOfSight(p))return false;
+        if(!mob.isAlive()||mob.isNoAi()||!recognizer(mob))return false;
         Vec3 direction=p.getEyePosition().subtract(mob.getEyePosition());
-        return tracking(mob,p)||direction.lengthSqr()<4||mob.getViewVector(1).dot(direction.normalize())>=.25;
+        return (tracking(mob,p)||direction.lengthSqr()<4||mob.getViewVector(1).dot(direction.normalize())>=.25)&&mob.hasLineOfSight(p);
     }
     private static List<Mob> witnesses(ServerPlayer p){
         return p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(24),m->m.distanceToSqr(p)<=24*24&&sees(m,p));
@@ -281,7 +281,7 @@ public final class DisguiseSystem {
         if(m.started()>=0){
             if(s.getActivePower()!=PowerForm.NONE||(ModAttachments.getData(p,ModAttachments.UTILITY_POWERS)&UtilityPowerSystem.DEFENSE)!=0){visiblePower(p);return;}
             var awareness=DisguiseAwareness.data(p);
-            if(!witnesses(p).isEmpty())awareness.putBoolean("MorphSeen",true);
+            if(!awareness.getBoolean("MorphSeen")&&(p.tickCount%3==0||now-m.started()>=DisguiseMorph.CONTACT-1)&&!witnesses(p).isEmpty())awareness.putBoolean("MorphSeen",true);
             boolean seen=awareness.getBoolean("MorphSeen");
             if(now-m.started()>=DisguiseMorph.CONTACT&&s.isDisguised()!=m.entering()){
                 s.setDisguised(m.entering());DisguiseAwareness.advanceEpoch(p);
