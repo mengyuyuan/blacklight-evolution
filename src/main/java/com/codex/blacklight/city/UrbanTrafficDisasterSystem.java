@@ -1161,7 +1161,7 @@ public final class UrbanTrafficDisasterSystem {
         // Fallback for cul-de-sacs / plaza turnarounds disconnected from main avenue in 4-neighbor ReliefRoads BFS:
         if (roadSlots.size() < want) {
             List<BlockPos> nearby = collectNearbyRoadCandidates(level, origin, 4, 68);
-            nearby.sort(Comparator.comparingDouble(p -> p.distSqr(origin)));
+            nearby.sort(java.util.Comparator.comparingDouble(p -> p.distSqr(origin)));
             double minSq = 5.6 * 5.6;
             for (BlockPos cand : nearby) {
                 if (roadSlots.size() >= want) break;
