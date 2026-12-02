@@ -51,7 +51,7 @@ public final class SupremeHunterRenderer extends EntityRenderer<BlacklightSuprem
         var visual=e.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL);
         float consumeT=visual.active()?visual.progress(e.level().getGameTime(),partial):0;
         if(consumeT<.995F){
-            if(visual.stage()==com.codex.blacklight.combat.ConsumeVisual.MOUNT_CONSUME){
+            if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass() && visual.stage()==com.codex.blacklight.combat.ConsumeVisual.MOUNT_CONSUME){
                 var skin=new ConsumeFracture(e,partial,stack,buffers,Vec3.ZERO);
                 draw(e,partial,stack,skin,light);
                 skin.finishMountedSurface();
@@ -122,7 +122,7 @@ public final class SupremeHunterRenderer extends EntityRenderer<BlacklightSuprem
                 out.addVertex(pose,v.x,v.y,v.z).setColor(color).setUv(q.uv()[k*2],q.uv()[k*2+1]).setOverlay(overlay).setLight(light).setNormal(pose,normal.x,normal.y,normal.z);}
         }
         stack.popPose();
-        if(e.move()==SupremeHunterMove.DEVASTATOR){
+        if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass() && e.move()==SupremeHunterMove.DEVASTATOR){
             // Launch roots for the Thousand Tendrils barrage, in world space.
             var turn=new Quaternionf().rotationY((float)Math.toRadians(180-bodyYaw));
             java.util.function.IntFunction<Vec3> world=i->{var w=turn.transform(new Vector3f(at[i]).mul(BlacklightSupremeHunter.SIZE/16F));return pos.add(w.x,w.y,w.z);};
