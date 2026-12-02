@@ -845,19 +845,19 @@ public final class CivilianVehicle extends Entity {
         switch (v) {
             case AMBULANCE -> {
                 fwd = (idx < 2 ? 1.15 : -0.85) * ds;
-                seatY = 0.56;
+                seatY = 0.48;
             }
             case FIRE_TRUCK -> {
                 fwd = (idx < 2 ? 1.95 : 1.18) * ds;
-                seatY = 1.12;
+                seatY = 1.05;
             }
             case EVAC_BUS -> {
                 fwd = (1.85 - (idx / 2) * 1.35) * ds;
-                seatY = 1.05;
+                seatY = 0.95;
             }
             default -> {
                 fwd = (idx < 2 ? 0.12 : -0.68) * ds;
-                seatY = passenger instanceof CityResident ? 0.34 : 0.24;
+                seatY = passenger instanceof Player ? 0.08 : 0.02;
             }
         }
         double rad = Math.toRadians(getYRot());

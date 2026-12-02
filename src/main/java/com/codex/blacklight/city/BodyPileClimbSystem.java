@@ -98,10 +98,16 @@ public final class BodyPileClimbSystem {
     private static double[] clingerLocalOffset(int slotIndex, Mob mob) {
         double[] base = HELI_CLING_OFFSETS[slotIndex % HELI_CLING_OFFSETS.length];
         if (mob instanceof BlacklightHunter) {
+            // Bulky ~2.4m-tall Hunters hang cleanly OUTBOARD and BELOW stub-wings/door rails/tail-boom
+            // so raised claws grip undersides without embedding their torso inside weapon pods or hull!
+            int s = slotIndex % HELI_CLING_OFFSETS.length;
+            double extraX = (s <= 1) ? 0.95 : (s <= 3 ? 0.72 : 0.62);
+            double dropY = (s <= 1) ? -0.92 : (s <= 3 ? -0.88 : -0.95);
+            double zShift = (s <= 1) ? -0.35 : 0.0;
             return new double[]{
-                    base[0] + Math.signum(base[0]) * 0.28,
-                    base[1] - 0.22,
-                    base[2]
+                    base[0] + Math.signum(base[0]) * extraX,
+                    base[1] + dropY,
+                    base[2] + zShift
             };
         }
         return base;
@@ -707,7 +713,7 @@ public final class BodyPileClimbSystem {
                 }
                 double distSq = mob.position().distanceToSqr(bellyTarget);
                 if (distSq <= 4.0 * 4.0) {
-                    int freeSlot = findFreeSlot(list);
+                    int freeSlot = findFreeSlot(list, mob);
                     if (freeSlot >= 0) {
                         list.add(new ClingerSlot(mob.getUUID(), freeSlot, now));
                         rev.put(mob.getUUID(), heli.getUUID());
@@ -895,10 +901,13 @@ public final class BodyPileClimbSystem {
         return 12.0;
     }
 
-    private static int findFreeSlot(List<ClingerSlot> occupied) {
-        for (int i = 0; i < HELI_CLING_OFFSETS.length; i++) {
-            int idx = i;
-            if (occupied.stream().noneMatch(s -> s.slotIndex == idx)) return i;
+    private static int findFreeSlot(List<ClingerSlot> occupied, Mob mob) {
+        // Assign bulky Hunters to wide outboard stub-wing / aft tail-boom slots first!
+        int[] order = (mob instanceof BlacklightHunter)
+                ? new int[]{0, 1, 4, 5, 2, 3}
+                : new int[]{2, 3, 4, 5, 0, 1};
+        for (int idx : order) {
+            if (occupied.stream().noneMatch(s -> s.slotIndex == idx)) return idx;
         }
         return -1;
     }
