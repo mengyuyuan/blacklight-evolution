@@ -201,35 +201,38 @@ public final class R141PolishGameTest {
         spawnRule.set(true, level.getServer());
 
         UrbanOutbreakDeepeningSystem sys = UrbanOutbreakDeepeningSystem.get(level);
-        MilitarySoldier breacher = ModEntities.MILITARY_SOLDIER.get().create(level);
-        try {
-            h.assertTrue(breacher != null, "Breacher soldier instantiated");
-            breacher.moveTo(at.getX() + 0.5, y1, at.getZ() + 0.5, 0.0F, 0.0F);
-            breacher.initializeWeapon();
-            level.addFreshEntity(breacher);
+        BlockPos colonyOrigin = new BlockPos(at.getX(), y2, at.getZ());
+        // Run on a fresh tick past any 10-tick chunk-load BattlefieldBudget cooldown from prior batches
+        h.runAfterDelay(15, () -> {
+            MilitarySoldier breacher = ModEntities.MILITARY_SOLDIER.get().create(level);
+            try {
+                h.assertTrue(breacher != null, "Breacher soldier instantiated");
+                breacher.moveTo(at.getX() + 0.5, y1, at.getZ() + 0.5, 0.0F, 0.0F);
+                breacher.initializeWeapon();
+                level.addFreshEntity(breacher);
 
-            // 1) Rooftop fast-rope insertion onto real rooftop pad above colony origin (y2)
-            BlockPos colonyOrigin = new BlockPos(at.getX(), y2, at.getZ());
-            int inserted = sys.insertRooftopAssaultTeam(level, colonyOrigin, 2);
-            h.assertTrue(inserted >= 1, "Rooftop fast-rope assault team must spawn onto walkable roof pad, inserted=" + inserted);
+                // 1) Rooftop fast-rope insertion onto real rooftop pad above colony origin (y2)
+                int inserted = sys.insertRooftopAssaultTeam(level, colonyOrigin, 2);
+                h.assertTrue(inserted >= 1, "Rooftop fast-rope assault team must spawn onto walkable roof pad, inserted=" + inserted);
 
-            // 2) Pulse 1: kicks open closed oak door & shatters glass pane (stallCount -> 1)
-            sys.assistVerticalBreacher(level, breacher, colonyOrigin);
-            h.assertTrue(level.getBlockState(doorPos).getValue(DoorBlock.OPEN), "Vertical breacher must kick open closed oak door");
-            h.assertTrue(level.getBlockState(panePos).isAir(), "Vertical breacher must shatter blocking interior glass pane");
+                // 2) Pulse 1: kicks open closed oak door & shatters glass pane (stallCount -> 1)
+                sys.assistVerticalBreacher(level, breacher, colonyOrigin);
+                h.assertTrue(level.getBlockState(doorPos).getValue(DoorBlock.OPEN), "Vertical breacher must kick open closed oak door");
+                h.assertTrue(level.getBlockState(panePos).isAir(), "Vertical breacher must shatter blocking interior glass pane");
 
-            // 3) Pulse 2: still vertically stalled with |targetY - y| >= 4 -> grapples cleanly up to Y2 floor!
-            sys.assistVerticalBreacher(level, breacher, colonyOrigin);
-            h.assertTrue(breacher.getBlockY() >= y2 - 1,
-                    "Stalled vertical breacher must grapple up onto next walkable floor landing (expected ~"
-                            + y2 + ", actual=" + breacher.getBlockY() + ")");
-        } finally {
-            spawnRule.set(prevSpawn, level.getServer());
-            for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, new AABB(at).inflate(16.0, 24.0, 16.0))) {
-                s.discard();
+                // 3) Pulse 2: still vertically stalled with |targetY - y| >= 4 -> grapples cleanly up to Y2 floor!
+                sys.assistVerticalBreacher(level, breacher, colonyOrigin);
+                h.assertTrue(breacher.getBlockY() >= y2 - 1,
+                        "Stalled vertical breacher must grapple up onto next walkable floor landing (expected ~"
+                                + y2 + ", actual=" + breacher.getBlockY() + ")");
+            } finally {
+                spawnRule.set(prevSpawn, level.getServer());
+                for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, new AABB(at).inflate(16.0, 24.0, 16.0))) {
+                    s.discard();
+                }
             }
-        }
-        h.succeed();
+            h.succeed();
+        });
     }
 
     @GameTest(template = "blackwatch_arena", batch = "r14_d_4", timeoutTicks = 280)
@@ -254,6 +257,7 @@ public final class R141PolishGameTest {
             level.setBlockAndUpdate(p[5], Blocks.VERDANT_FROGLIGHT.defaultBlockState());
             level.setBlockAndUpdate(p[6], Blocks.SHROOMLIGHT.defaultBlockState());
             level.setBlockAndUpdate(p[7], Blocks.END_ROD.defaultBlockState().setValue(EndRodBlock.FACING, Direction.EAST));
+            level.setBlockAndUpdate(p[8].below(), Blocks.STONE.defaultBlockState());
             level.setBlockAndUpdate(p[8], Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false));
             level.setBlockAndUpdate(p[9].above(), Blocks.STONE.defaultBlockState());
             level.setBlockAndUpdate(p[9], Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
@@ -308,6 +312,7 @@ public final class R141PolishGameTest {
         } finally {
             grid.setManualOverride(0, PowerState.POWERED);
             for (BlockPos bp : p) level.removeBlock(bp, false);
+            level.removeBlock(p[8].below(), false);
             level.removeBlock(p[9].above(), false);
             level.removeBlock(antiDupePos, false);
         }
