@@ -66,19 +66,21 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
         for(var slot:EquipmentSlot.values())proxy.setItemSlot(slot,entity.getItemBySlot(slot));
         proxy.setCustomName(null);
         EntityRenderer renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(proxy);
-        var skin=new InfectedSkinBuffers(buffers);
-        var worldRelativePose=new org.joml.Matrix4f(stack.last().pose());
         stack.pushPose();DevourerFeedingFx.applyVictim(entity,partial,stack);
         TissueCompetitionFx.apply(entity,partial,stack);
         stack.translate(0,entity.tissueStanceOffset(),0);
         float developedScale=1.12F*entity.tissueBodyScale();var frame=entity.tissueFrame();stack.scale(developedScale*frame.x,developedScale*frame.y,developedScale*frame.z);
         if(entity.isMetamorphosing()){float reclaim=com.codex.blacklight.infection.EvolvedForm.oldBody(entity.evolvedProgress(partial));stack.scale(reclaim,reclaim,reclaim);}
         try{
-            if(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer living){
+            if(shadow){
+                renderer.render(proxy,yaw,partial,stack,buffers,light);
+            }else if(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer living){
+                var skin=new InfectedSkinBuffers(buffers);
+                var worldRelativePose=new org.joml.Matrix4f(stack.last().pose());
                 try(var morphology=new InfectedMorphology(entity,proxy,living.getModel(),renderer.getTextureLocation(proxy),stack.last(),partial,worldRelativePose)){
                     renderer.render(proxy,yaw,partial,stack,skin,light);
                 }
-            }else renderer.render(proxy,yaw,partial,stack,skin,light);
+            }else renderer.render(proxy,yaw,partial,stack,new InfectedSkinBuffers(buffers),light);
         }finally{stack.popPose();}
         super.render(entity,yaw,partial,stack,buffers,light);
     }

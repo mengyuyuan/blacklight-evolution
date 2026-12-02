@@ -59,10 +59,12 @@ final class GoddessHandRenderer {
         boolean conducting=boss.goddess.attacks.move()==com.codex.blacklight.combat.GoddessAttacks.Move.HAND;
         if(conducting && !shadow)controlLines(boss,partial,origin,shape,poses,skin,false);
         for(var link:shape.links()){
+            if(shadow && link.slot()>=14)continue;
             var a=link.base().subtract(origin);var b=link.end().subtract(origin);
             var center=link.middle().subtract(origin);
             double girth=link.width();
-            ConsumeTendrilSegmentMesh.draw(poses,skin,jointLight(boss,link.middle()),new Vec3[]{a,center,b},
+            int lit=shadow?net.minecraft.client.renderer.LightTexture.FULL_BRIGHT:jointLight(boss,link.middle());
+            ConsumeTendrilSegmentMesh.draw(poses,skin,lit,new Vec3[]{a,center,b},
                     new double[]{girth*.60,girth*.85,girth*.53},link.right(),0xffaa8790);
         }
         if(shadow)return;
