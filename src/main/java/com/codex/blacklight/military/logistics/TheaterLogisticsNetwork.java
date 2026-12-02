@@ -9,6 +9,7 @@ import com.codex.blacklight.city.ReliefRoads;
 import com.codex.blacklight.city.WardSimLedger;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.entity.MilitaryVehicle;
+import com.codex.blacklight.entity.NavalSupplyBarge;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.military.CasualtyRescueSystem;
 import com.codex.blacklight.military.FieldMedicalEvacSystem;
@@ -66,8 +67,19 @@ public final class TheaterLogisticsNetwork extends SavedData {
     private static final String DATA_NAME = "blacklight_theater_logistics";
     public static final String TAG_LOGISTICS_SHIPMENT = "BlacklightLogisticsShipment";
     public static final String TAG_LOGISTICS_TRUCK = "BlacklightLogisticsCargoTruck";
+    public static final String TAG_LOGISTICS_BARGE = "BlacklightLogisticsNavalBarge";
     private static final int MAX_ACTIVE_SHIPMENTS = 8;
     private static final int MAX_HYDRATED_SHIPMENTS = 3;
+
+    /** Open-water shipping lane through Futian Harbor (strictly clear of CVN-78 X=384..462 and DDG-79 X=530..550). */
+    private static final List<BlockPos> FUTIAN_HARBOR_CHANNEL = List.of(
+            new BlockPos(500, 63, 1772),
+            new BlockPos(500, 63, 1660),
+            new BlockPos(500, 63, 1545),
+            new BlockPos(500, 63, 1425),
+            new BlockPos(504, 63, 1312)
+    );
+    private static final BlockPos FUTIAN_RORO_PIER_LANDING = new BlockPos(644, 64, 1212);
 
     public static final class Shipment {
         public final UUID id;
@@ -81,7 +93,9 @@ public final class TheaterLogisticsNetwork extends SavedData {
         public BlockPos currentPos;
         public boolean returning;
         public boolean hydrated;
+        public int seaLegEndIndex = -1;
         public UUID cargoTruckUuid;
+        public UUID bargeUuid;
         public final List<UUID> escortVehicleUuids = new ArrayList<>();
         public final List<UUID> crewUuids = new ArrayList<>();
         public int backhaulCasualties;
@@ -89,6 +103,19 @@ public final class TheaterLogisticsNetwork extends SavedData {
         public long createdTick;
         public boolean airCoverRequested;
         public transient long rehydrateCooldownUntil;
+        public transient int pierUnloadTicks;
+
+        public boolean isOnSeaLeg() {
+            return !returning && seaLegEndIndex >= 0 && waypointIndex <= seaLegEndIndex;
+        }
+
+        /** Onshore returning CASEVAC trucks stop at the Ro-Ro pier landing instead of driving back into open harbor water! */
+        public int returnEndIndex() {
+            if (seaLegEndIndex >= 0 && !waypoints.isEmpty()) {
+                return Math.min(waypoints.size() - 1, seaLegEndIndex + 1);
+            }
+            return 0;
+        }
 
         public Shipment(UUID id, SupplyCorridor corridor, String targetNodeId,
                         MilitaryFaction faction, EscortTier escortTier, BlockPos startPos, long createdTick) {
@@ -180,6 +207,16 @@ public final class TheaterLogisticsNetwork extends SavedData {
         TheaterLogisticsNetwork net = getIfPresent(sl);
         UUID sid = tag.getUUID(TAG_LOGISTICS_SHIPMENT);
         Shipment s = net == null ? null : net.shipments.get(sid);
+        if (e instanceof NavalSupplyBarge barge) {
+            if (s == null || !s.hydrated || !s.isOnSeaLeg()) {
+                e.discard();
+                event.setCanceled(true);
+                return;
+            }
+            if (s.bargeUuid == null) s.bargeUuid = barge.getUUID();
+            else if (!s.bargeUuid.equals(barge.getUUID())) { e.discard(); event.setCanceled(true); }
+            return;
+        }
         if (s == null || !s.hydrated) {
             if (e instanceof MilitaryVehicle mv) {
                 for (Entity rider : List.copyOf(mv.getPassengers())) {
@@ -233,6 +270,99 @@ public final class TheaterLogisticsNetwork extends SavedData {
         }
         net.releaseOrCleanupEscorts(level, s, false);
         net.setDirty();
+    }
+
+    /** Called directly from NavalSupplyBarge.beginSinking() when combat fire sinks an active sea-lane supply barge! */
+    public static void onNavalBargeSunk(ServerLevel level, NavalSupplyBarge barge) {
+        if (level == null || barge == null) return;
+        var tag = barge.getPersistentData();
+        if (!tag.hasUUID(TAG_LOGISTICS_SHIPMENT)) return;
+        TheaterLogisticsNetwork net = getIfPresent(level);
+        if (net == null) return;
+        UUID sid = tag.getUUID(TAG_LOGISTICS_SHIPMENT);
+        Shipment s = net.shipments.remove(sid);
+        if (s == null) return;
+        if (!s.returning && s.totalCargoCount() > 0) {
+            net.totalLostShipments++;
+            net.recordAmbushDanger(s.corridor, barge.blockPosition(), 38);
+            for (ServerPlayer sp : level.players()) {
+                if (sp.blockPosition().distSqr(barge.blockPosition()) <= 240.0 * 240.0) {
+                    sp.displayClientMessage(Component.translatable("message.blacklight.logistics.barge_sunk", s.targetNodeId), true);
+                    TheaterLogisticsSync.syncPlayerNow(sp);
+                }
+            }
+        }
+        net.releaseOrCleanupEscorts(level, s, false);
+        net.setDirty();
+    }
+
+    /** Spawns & immediately hydrates a physical NavalSupplyBarge in Futian Harbor (or along a custom water lane for tests). */
+    public NavalSupplyBarge spawnHarborBarge(ServerLevel level, String targetNodeId) {
+        if (level == null || shipments.size() >= MAX_ACTIVE_SHIPMENTS) return null;
+        String resolvedTarget = (targetNodeId == null || targetNodeId.isBlank())
+                ? TheaterOrdnanceLedger.NODE_STADIUM_HQ : targetNodeId;
+        boolean futian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        var ledger = futian ? TheaterOrdnanceLedger.get(level) : TheaterOrdnanceLedger.getIfPresent(level);
+        LogisticsNode target = ledger == null ? null : ledger.node(resolvedTarget);
+        if (target == null || target.destroyed || !target.operational) return null;
+
+        // If an active inbound shipment already targets this node, return its live barge if hydrated or hydrate it.
+        for (Shipment existing : shipments.values()) {
+            if (!existing.returning && resolvedTarget.equals(existing.targetNodeId) && existing.isOnSeaLeg()) {
+                if (!existing.hydrated) hydrateShipment(level, existing);
+                if (existing.bargeUuid != null && level.getEntity(existing.bargeUuid) instanceof NavalSupplyBarge b
+                        && !b.isRemoved() && !b.isSinking()) {
+                    return b;
+                }
+            }
+        }
+
+        BlockPos midChannel = new BlockPos(500, 63, 1545);
+        Shipment shipment = new Shipment(UUID.randomUUID(), SupplyCorridor.SEA_HARBOR_RORO, target.id, target.faction,
+                LogisticsConvoyRules.computeEscortTier(corridorDanger(SupplyCorridor.SEA_HARBOR_RORO), true),
+                midChannel, level.getGameTime());
+        populateManifest(shipment, target);
+        if (shipment.cargo.isEmpty()) return null;
+
+        if (futian) {
+            buildFutianMaritimeRoute(shipment, target, true);
+        } else {
+            shipment.waypoints.add(target.pos);
+            shipment.seaLegEndIndex = 0;
+        }
+        shipment.currentPos = shipment.waypoints.getFirst().immutable();
+        shipments.put(shipment.id, shipment);
+        if (!hydrateShipment(level, shipment)) {
+            shipments.remove(shipment.id);
+            return null;
+        }
+        setDirty();
+        return shipment.bargeUuid != null && level.getEntity(shipment.bargeUuid) instanceof NavalSupplyBarge b
+                && !b.isRemoved() && !b.isSinking() ? b : null;
+    }
+
+    /** Deterministic water-lane barge spawner for isolated flat/harbor GameTests. */
+    public NavalSupplyBarge spawnBargeOnWaterLane(ServerLevel level, BlockPos waterStart, BlockPos waterEnd, String targetNodeId) {
+        if (level == null || waterStart == null || waterEnd == null || shipments.size() >= MAX_ACTIVE_SHIPMENTS) return null;
+        var ledger = TheaterOrdnanceLedger.getIfPresent(level);
+        LogisticsNode target = ledger == null ? null : ledger.node(targetNodeId);
+        if (target == null || target.destroyed || !target.operational) return null;
+        Shipment shipment = new Shipment(UUID.randomUUID(), SupplyCorridor.SEA_HARBOR_RORO, target.id, target.faction,
+                EscortTier.NONE, waterStart, level.getGameTime());
+        populateManifest(shipment, target);
+        if (shipment.cargo.isEmpty()) return null;
+        shipment.waypoints.add(waterStart.immutable());
+        shipment.waypoints.add(waterEnd.immutable());
+        shipment.seaLegEndIndex = 1;
+        shipment.currentPos = waterStart.immutable();
+        shipments.put(shipment.id, shipment);
+        if (!hydrateShipment(level, shipment)) {
+            shipments.remove(shipment.id);
+            return null;
+        }
+        setDirty();
+        return shipment.bargeUuid != null && level.getEntity(shipment.bargeUuid) instanceof NavalSupplyBarge b
+                && !b.isRemoved() && !b.isSinking() ? b : null;
     }
 
     public boolean hasInboundShipment(String nodeId) {
@@ -332,24 +462,13 @@ public final class TheaterLogisticsNetwork extends SavedData {
         populateManifest(shipment, target);
         if (shipment.cargo.isEmpty()) return null;
 
-        // Build danger-weighted road path in Futian (or direct flight/approach waypoints for VERTREP/non-Futian)
-        if (chosen != SupplyCorridor.AIR_VERTREP
-                && level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level)
+        // Build danger-weighted road path in Futian (or Harbor open-water NavalSupplyBarge channel + shore handoff!)
+        boolean isFutian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        if (!chosen.land && chosen != SupplyCorridor.AIR_VERTREP && isFutian) {
+            buildFutianMaritimeRoute(shipment, target, false);
+        } else if (chosen != SupplyCorridor.AIR_VERTREP && isFutian
                 && FutianMap.inside(startPos.getX(), startPos.getZ()) && FutianMap.inside(target.pos.getX(), target.pos.getZ())) {
-            List<BlockPos> road = ReliefRoads.weightedBetween(startPos, target.pos, tileIdx -> {
-                int wx = (tileIdx % ReliefRoads.W) * 4 + 2;
-                int wz = (tileIdx / ReliefRoads.W) * 4 + 2;
-                int d = sectorDangerAtCoords(wx, wz);
-                return d > 0 ? d / 4 : 0;
-            });
-            if (!road.isEmpty()) {
-                for (int i = 0; i < road.size(); i += 6) {
-                    shipment.waypoints.add(road.get(i));
-                }
-                if (!shipment.waypoints.getLast().equals(road.getLast())) {
-                    shipment.waypoints.add(road.getLast());
-                }
-            }
+            appendFutianRoadLeg(shipment, startPos, target.pos);
         }
         if (shipment.waypoints.isEmpty()) {
             buildInterpolatedWaypoints(startPos, target.pos, shipment.waypoints);
@@ -358,6 +477,61 @@ public final class TheaterLogisticsNetwork extends SavedData {
         shipments.put(shipment.id, shipment);
         setDirty();
         return shipment;
+    }
+
+    private void buildFutianMaritimeRoute(Shipment shipment, LogisticsNode target, boolean startMidChannel) {
+        if (TheaterOrdnanceLedger.NODE_CVN78_CARRIER.equals(target.id)) {
+            if (!startMidChannel) {
+                shipment.waypoints.add(FUTIAN_HARBOR_CHANNEL.get(0));
+                shipment.waypoints.add(FUTIAN_HARBOR_CHANNEL.get(1));
+            }
+            shipment.waypoints.add(new BlockPos(500, 63, 1545));
+            shipment.waypoints.add(new BlockPos(482, 63, 1545));
+            shipment.seaLegEndIndex = shipment.waypoints.size() - 1;
+            return;
+        }
+        if (TheaterOrdnanceLedger.NODE_DDG79_DESTROYER.equals(target.id)) {
+            if (!startMidChannel) {
+                shipment.waypoints.add(FUTIAN_HARBOR_CHANNEL.get(0));
+                shipment.waypoints.add(FUTIAN_HARBOR_CHANNEL.get(1));
+            }
+            shipment.waypoints.add(new BlockPos(500, 63, 1558));
+            shipment.waypoints.add(new BlockPos(514, 63, 1558));
+            shipment.seaLegEndIndex = shipment.waypoints.size() - 1;
+            return;
+        }
+        int startIdx = startMidChannel ? 2 : 0;
+        for (int i = startIdx; i < FUTIAN_HARBOR_CHANNEL.size(); i++) {
+            shipment.waypoints.add(FUTIAN_HARBOR_CHANNEL.get(i));
+        }
+        shipment.seaLegEndIndex = shipment.waypoints.size() - 1;
+        // Onshore Ro-Ro pier landing -> ReliefRoads weighted highway onward to target depot!
+        shipment.waypoints.add(FUTIAN_RORO_PIER_LANDING);
+        if (FutianMap.inside(target.pos.getX(), target.pos.getZ())) {
+            appendFutianRoadLeg(shipment, FUTIAN_RORO_PIER_LANDING, target.pos);
+        } else {
+            shipment.waypoints.add(target.pos.immutable());
+        }
+    }
+
+    private void appendFutianRoadLeg(Shipment shipment, BlockPos from, BlockPos to) {
+        List<BlockPos> road = ReliefRoads.weightedBetween(from, to, tileIdx -> {
+            int wx = (tileIdx % ReliefRoads.W) * 4 + 2;
+            int wz = (tileIdx / ReliefRoads.W) * 4 + 2;
+            int d = sectorDangerAtCoords(wx, wz);
+            return d > 0 ? d / 4 : 0;
+        });
+        if (!road.isEmpty()) {
+            for (int i = 0; i < road.size(); i += 6) {
+                BlockPos wp = road.get(i);
+                if (shipment.waypoints.isEmpty() || !shipment.waypoints.getLast().equals(wp)) {
+                    shipment.waypoints.add(wp);
+                }
+            }
+            if (!shipment.waypoints.getLast().equals(road.getLast())) {
+                shipment.waypoints.add(road.getLast());
+            }
+        }
     }
 
     private static void buildInterpolatedWaypoints(BlockPos from, BlockPos to, List<BlockPos> out) {
@@ -541,9 +715,10 @@ public final class TheaterLogisticsNetwork extends SavedData {
                     dirty = true;
                 }
             } else {
-                s.waypointIndex = Math.max(0, s.waypointIndex - stepCount);
+                int returnEnd = s.returnEndIndex();
+                s.waypointIndex = Math.max(returnEnd, s.waypointIndex - stepCount);
                 if (!s.waypoints.isEmpty()) s.currentPos = s.waypoints.get(s.waypointIndex);
-                if (s.waypointIndex <= 0) {
+                if (s.waypointIndex <= returnEnd) {
                     completeReturnBackhaul(level, s, null);
                     it.remove();
                     dirty = true;
@@ -562,6 +737,114 @@ public final class TheaterLogisticsNetwork extends SavedData {
         while (it.hasNext()) {
             Shipment s = it.next().getValue();
             if (!s.hydrated) continue;
+
+            // Sea-lane hydrated NavalSupplyBarge steering, bow Ro-Ro ramp drop, and pier-to-shore handoff!
+            if (s.bargeUuid != null) {
+                Entity rawBarge = level.getEntity(s.bargeUuid);
+                if (rawBarge == null) {
+                    if (!level.hasChunkAt(s.currentPos) || !level.isPositionEntityTicking(s.currentPos)) {
+                        s.hydrated = false;
+                        s.bargeUuid = null;
+                        dirty = true;
+                        continue;
+                    }
+                    if (!s.returning && s.totalCargoCount() > 0) {
+                        totalLostShipments++;
+                        recordAmbushDanger(s.corridor, s.currentPos, 38);
+                        AmmoDepotCookoffSystem.triggerVehicleCargoCookoff(level, s.currentPos, s.cargoCookoffEnergy());
+                    }
+                    it.remove();
+                    dirty = true;
+                    continue;
+                }
+                if (!(rawBarge instanceof NavalSupplyBarge barge) || barge.isRemoved()) {
+                    it.remove();
+                    dirty = true;
+                    continue;
+                }
+                if (barge.isSinking()) {
+                    // beginSinking already triggered cook-off and onNavalBargeSunk; remove cleanly if still present
+                    it.remove();
+                    dirty = true;
+                    continue;
+                }
+                s.currentPos = barge.blockPosition();
+                BlockPos goalWp = s.waypoints.isEmpty() ? s.currentPos
+                        : s.waypoints.get(Mth.clamp(s.waypointIndex, 0, s.waypoints.size() - 1));
+                double gx = goalWp.getX() + 0.5;
+                double gz = goalWp.getZ() + 0.5;
+                double hdx = gx - barge.getX();
+                double hdz = gz - barge.getZ();
+                double horizDistSq = hdx * hdx + hdz * hdz;
+                Vec3 goalVec = new Vec3(gx, barge.getY(), gz);
+                if (s.waypointIndex >= s.seaLegEndIndex && horizDistSq <= 22.0 * 22.0 && !barge.isRampDown()) {
+                    barge.setRampDown(true);
+                }
+                if (horizDistSq <= 10.0 * 10.0) {
+                    s.stuckTicks = 0;
+                    if (s.waypointIndex >= s.waypoints.size() - 1) {
+                        // Direct naval delivery to CVN-78 / DDG-79 alongside mooring (visible 30t ramp-down offload)!
+                        if (s.pierUnloadTicks == 0) {
+                            barge.setRampDown(true);
+                            barge.setCargoLoad(35);
+                            level.playSound(null, barge.blockPosition(), SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 1.5F, 0.72F);
+                        }
+                        if (++s.pierUnloadTicks < 30) {
+                            continue;
+                        }
+                        barge.setCargoLoad(0);
+                        completeDelivery(level, s, null);
+                        barge.discard();
+                        s.bargeUuid = null;
+                        s.hydrated = false;
+                        it.remove();
+                        dirty = true;
+                        continue;
+                    }
+                    if (s.waypointIndex >= s.seaLegEndIndex) {
+                        // Pier-to-Shore Ro-Ro Handoff: drop ramp visibly for 40t, offload deck cargo, then hydrate shore truck!
+                        if (s.pierUnloadTicks == 0) {
+                            barge.setRampDown(true);
+                            barge.setCargoLoad(35);
+                            level.playSound(null, barge.blockPosition(), SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 1.5F, 0.72F);
+                            level.sendParticles(ParticleTypes.CLOUD, barge.getX(), barge.getY() + 1.5, barge.getZ(), 14, 1.8, 0.5, 1.8, 0.04);
+                        }
+                        if (++s.pierUnloadTicks < 40) {
+                            if (s.pierUnloadTicks == 20) barge.setCargoLoad(0);
+                            continue;
+                        }
+                        barge.discard();
+                        s.bargeUuid = null;
+                        s.hydrated = false;
+                        s.pierUnloadTicks = 0;
+                        s.waypointIndex = Math.min(s.waypoints.size() - 1, s.seaLegEndIndex + 1);
+                        s.currentPos = s.waypoints.get(s.waypointIndex);
+                        if (level.isPositionEntityTicking(s.currentPos)) {
+                            hydrateShipment(level, s);
+                        }
+                        dirty = true;
+                        continue;
+                    }
+                    s.waypointIndex++;
+                    dirty = true;
+                } else {
+                    barge.steerToward(goalVec, 0.28);
+                    if (barge.lastActualMoveSq() >= 1.0E-4) {
+                        s.stuckTicks = 0;
+                    } else if (++s.stuckTicks > 160) {
+                        dehydrateShipment(level, s);
+                        if (!s.waypoints.isEmpty()) {
+                            s.waypointIndex = Math.min(s.waypoints.size() - 1, s.waypointIndex + 1);
+                            s.currentPos = s.waypoints.get(s.waypointIndex);
+                        }
+                        s.rehydrateCooldownUntil = now + 120L;
+                        s.stuckTicks = 0;
+                        dirty = true;
+                    }
+                }
+                continue;
+            }
+
             Entity rawTruck = s.cargoTruckUuid == null ? null : level.getEntity(s.cargoTruckUuid);
             if (rawTruck == null) {
                 // Chunk unloaded while player departed: discard still-loaded adjacent escorts cleanly & abort returning CASEVAC without false combat loss!
@@ -639,9 +922,9 @@ public final class TheaterLogisticsNetwork extends SavedData {
                     if (s.waypointIndex >= s.waypoints.size() - 1) {
                         completeDelivery(level, s, truck);
                         if (s.backhaulCasualties > 0) {
-                            // Turn around with CASEVAC casualties back toward rear hospital/gate!
+                            // Turn around with CASEVAC casualties back toward rear hospital/gate (never below returnEndIndex into water)!
                             s.returning = true;
-                            s.waypointIndex = Math.max(0, s.waypoints.size() - 2);
+                            s.waypointIndex = Math.max(s.returnEndIndex(), s.waypoints.size() - 2);
                         } else {
                             dehydrateShipment(level, s);
                             it.remove();
@@ -651,7 +934,8 @@ public final class TheaterLogisticsNetwork extends SavedData {
                     }
                     s.waypointIndex++;
                 } else {
-                    if (s.waypointIndex <= 0) {
+                    int returnEnd = s.returnEndIndex();
+                    if (s.waypointIndex <= returnEnd) {
                         completeReturnBackhaul(level, s, truck);
                         dehydrateShipment(level, s);
                         it.remove();
@@ -672,7 +956,8 @@ public final class TheaterLogisticsNetwork extends SavedData {
                         } else {
                             if (!s.waypoints.isEmpty()) {
                                 int step = s.returning ? -1 : 1;
-                                s.waypointIndex = Mth.clamp(s.waypointIndex + step, 0, s.waypoints.size() - 1);
+                                int minWp = s.returning ? s.returnEndIndex() : 0;
+                                s.waypointIndex = Mth.clamp(s.waypointIndex + step, minWp, s.waypoints.size() - 1);
                                 s.currentPos = s.waypoints.get(s.waypointIndex);
                             }
                             s.rehydrateCooldownUntil = now + 120L;
@@ -708,6 +993,31 @@ public final class TheaterLogisticsNetwork extends SavedData {
         if (!level.hasChunkAt(bp) || !level.isPositionEntityTicking(bp)
                 || !level.getWorldBorder().isWithinBounds(bp)) {
             return false;
+        }
+        // Maritime sea-lane leg: hydrate physical attackable & sinkable NavalSupplyBarge (LCU)!
+        if (s.isOnSeaLeg()) {
+            AABB scan = new AABB(bp).inflate(48.0, 16.0, 48.0);
+            for (NavalSupplyBarge existing : level.getEntitiesOfClass(NavalSupplyBarge.class, scan,
+                    b -> !b.isRemoved() && !b.isSinking()
+                            && b.getPersistentData().hasUUID(TAG_LOGISTICS_SHIPMENT)
+                            && s.id.equals(b.getPersistentData().getUUID(TAG_LOGISTICS_SHIPMENT)))) {
+                s.bargeUuid = existing.getUUID();
+                s.hydrated = true;
+                return true;
+            }
+            NavalSupplyBarge barge = ModEntities.NAVAL_SUPPLY_BARGE.get().create(level);
+            if (barge == null) return false;
+            BlockPos nextWp = s.waypoints.isEmpty() ? bp.north(8)
+                    : s.waypoints.get(Mth.clamp(s.waypointIndex + 1, 0, s.waypoints.size() - 1));
+            float yaw = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-(nextWp.getX() - bp.getX()), nextWp.getZ() - bp.getZ())));
+            double spawnY = resolveWaterSurfaceY(level, bp);
+            barge.moveTo(bp.getX() + 0.5, spawnY, bp.getZ() + 0.5, yaw, 0.0F);
+            barge.configure(s.id, s.targetNodeId, s.faction == MilitaryFaction.BLACKWATCH, 100, Math.max(60.0F, s.cargoCookoffEnergy()));
+            if (!level.addFreshEntity(barge)) return false;
+            s.bargeUuid = barge.getUUID();
+            s.cargoTruckUuid = null;
+            s.hydrated = true;
+            return true;
         }
         // Reconcile any previously saved truck AND escorts with matching shipment UUID to prevent duplicates/orphans!
         AABB scan = new AABB(bp).inflate(48.0, 16.0, 48.0);
@@ -829,6 +1139,11 @@ public final class TheaterLogisticsNetwork extends SavedData {
 
     private void dehydrateShipment(ServerLevel level, Shipment s) {
         if (!s.hydrated) return;
+        if (s.bargeUuid != null && level.getEntity(s.bargeUuid) instanceof NavalSupplyBarge barge && !barge.isRemoved() && !barge.isSinking()) {
+            barge.discard();
+        }
+        s.bargeUuid = null;
+        s.pierUnloadTicks = 0;
         releaseOrCleanupEscorts(level, s, true);
         s.hydrated = false;
         s.cargoTruckUuid = null;
@@ -1002,6 +1317,16 @@ public final class TheaterLogisticsNetwork extends SavedData {
         return v.position().distanceToSqr(before) >= 1e-4;
     }
 
+    private static double resolveWaterSurfaceY(ServerLevel level, BlockPos bp) {
+        for (int dy = 2; dy >= -2; dy--) {
+            BlockPos p = bp.offset(0, dy, 0);
+            if (level.getFluidState(p).is(net.minecraft.tags.FluidTags.WATER) && level.getFluidState(p.above()).isEmpty()) {
+                return p.getY() + 0.05;
+            }
+        }
+        return bp.getY() + 0.05;
+    }
+
     private static List<Vec3> collectViewerAnchors(ServerLevel level) {
         List<Vec3> anchors = new ArrayList<>();
         for (ServerPlayer p : level.players()) {
@@ -1079,6 +1404,7 @@ public final class TheaterLogisticsNetwork extends SavedData {
             st.putString("Escort", s.escortTier.name());
             st.putLong("Pos", s.currentPos.asLong());
             st.putInt("WpIdx", s.waypointIndex);
+            st.putInt("SeaLegEnd", s.seaLegEndIndex);
             st.putBoolean("Ret", s.returning);
             st.putInt("Casevac", s.backhaulCasualties);
             st.putLong("Created", s.createdTick);
@@ -1132,6 +1458,7 @@ public final class TheaterLogisticsNetwork extends SavedData {
             int maxWps = Math.min(128, wpsArr.length);
             for (int w = 0; w < maxWps; w++) s.waypoints.add(BlockPos.of(wpsArr[w]));
             s.waypointIndex = Mth.clamp(st.getInt("WpIdx"), 0, s.waypoints.size() - 1);
+            s.seaLegEndIndex = st.contains("SeaLegEnd") ? Mth.clamp(st.getInt("SeaLegEnd"), -1, s.waypoints.size() - 1) : -1;
             s.returning = st.getBoolean("Ret");
             s.backhaulCasualties = Mth.clamp(st.getInt("Casevac"), 0, 4);
             s.airCoverRequested = st.getBoolean("AirCover");

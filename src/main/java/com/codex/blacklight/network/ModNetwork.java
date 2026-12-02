@@ -196,6 +196,8 @@ public final class ModNetwork {
                     context.enqueueWork(()->com.codex.blacklight.client.FieldBestiaryScreen.acceptSync(payload)))
                 .playToClient(C130FlyoverPayload.TYPE,C130FlyoverPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->com.codex.blacklight.client.BattlefieldSkylineRenderer.acceptC130Flyover(payload)))
+                .playToClient(LogisticsMapOverlayPayload.TYPE,LogisticsMapOverlayPayload.CODEC,(payload,context)->
+                    context.enqueueWork(()->com.codex.blacklight.client.ClientLogisticsOverlay.accept(payload)))
                 .playToServer(CivilianDrivePayload.TYPE,CivilianDrivePayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer p)payload.handle(p);
@@ -241,6 +243,7 @@ public final class ModNetwork {
 
     private static void synchronizePersistentState(ServerPlayer player) {
         com.codex.blacklight.city.CityEcology.synchronize(player);
+        com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
         com.codex.blacklight.animation.NativePlayerActionBackend.clear(player);
         com.codex.blacklight.power.GrowthSystem.updateHealth(player);
         // Copy-on-death restores server data; explicitly publish it for the new client

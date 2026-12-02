@@ -117,6 +117,7 @@ public final class ClientClawEvents {
         event.registerEntityRenderer(ModEntities.BLACKWATCH_APC.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"apc"));
         event.registerEntityRenderer(ModEntities.BLACKWATCH_TANK.get(),context->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(context,"tank"));
         event.registerEntityRenderer(ModEntities.CIVILIAN_VEHICLE.get(),com.codex.blacklight.client.renderer.CivilianVehicleRenderer::new);
+        event.registerEntityRenderer(ModEntities.NAVAL_SUPPLY_BARGE.get(),com.codex.blacklight.client.renderer.NavalSupplyBargeRenderer::new);
         for(var type:java.util.List.of(ModEntities.MILITARY_AA,ModEntities.WATCH_AA,ModEntities.MILITARY_FLAK,ModEntities.WATCH_FLAK,ModEntities.MILITARY_HUMVEE,ModEntities.WATCH_HUMVEE))event.registerEntityRenderer(type.get(),c->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(c,"apc"));
         for(var type:java.util.List.of(ModEntities.MILITARY_SPG,ModEntities.WATCH_SPG,ModEntities.MILITARY_FIELD_GUN,ModEntities.WATCH_FIELD_GUN))event.registerEntityRenderer(type.get(),c->new com.codex.blacklight.client.renderer.MilitaryVehicleRenderer(c,"tank"));
         event.registerEntityRenderer(ModEntities.BLACKWATCH_SOLDIER.get(),context->new com.codex.blacklight.client.renderer.BlackwatchRenderer(context,false));

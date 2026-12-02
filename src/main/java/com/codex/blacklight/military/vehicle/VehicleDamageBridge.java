@@ -165,6 +165,16 @@ public final class VehicleDamageBridge {
             if(level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,projectile)).getType()!=HitResult.Type.MISS)continue;
             if(craft.hurtAt(actor.damageSources().explosion(projectile,actor),definition.damage()*(float)Math.max(.2,1-distance/radius),surface))hits++;
         }
+        for(var barge:level.getEntitiesOfClass(com.codex.blacklight.entity.NavalSupplyBarge.class,new AABB(center,center).inflate(radius+3.5),b->b!=direct&&!b.isRemoved()&&!b.isSinking())){
+            AABB bb=barge.getBoundingBox();
+            Vec3 surface=new Vec3(net.minecraft.util.Mth.clamp(center.x,bb.minX,bb.maxX),
+                    net.minecraft.util.Mth.clamp(center.y,bb.minY,bb.maxY),
+                    net.minecraft.util.Mth.clamp(center.z,bb.minZ,bb.maxZ));
+            double distance=surface.distanceTo(center);
+            if(distance>radius||!loaded(level,center,surface))continue;
+            if(level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,projectile)).getType()!=HitResult.Type.MISS)continue;
+            if(barge.hurt(actor.damageSources().explosion(projectile,actor),definition.damage()*(float)Math.max(.25,1-distance/radius)))hits++;
+        }
         return hits;
     }
     /** Adds a nearer real mechanical hull to the existing ordinary bullet path without replacing living-target policy. */

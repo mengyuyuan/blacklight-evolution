@@ -72,6 +72,14 @@ public final class HellfireBlastEntity extends Entity {
             Vec3 surface=com.codex.blacklight.military.aircraft.HelicopterSkinContact.closestPoint(hull,position());
             if(exposed(level,surface,radius)&&wave.contact(hull.getUUID()))hull.hurtAt(damageSources().explosion(this,owner),damage,surface);
         }
+        for(var barge:level.getEntitiesOfClass(com.codex.blacklight.entity.NavalSupplyBarge.class,area.inflate(4),b->!b.isRemoved()&&!b.isSinking())){
+            if(wave.contacted(barge.getUUID()))continue;
+            AABB bb=barge.getBoundingBox();
+            Vec3 surface=new Vec3(net.minecraft.util.Mth.clamp(position().x,bb.minX,bb.maxX),
+                    net.minecraft.util.Mth.clamp(position().y,bb.minY,bb.maxY),
+                    net.minecraft.util.Mth.clamp(position().z,bb.minZ,bb.maxZ));
+            if(exposed(level,surface,radius)&&wave.contact(barge.getUUID()))barge.hurt(damageSources().explosion(this,owner),damage);
+        }
         for(var target:CombatTargeting.candidates(this,area,LivingEntity::isAlive)){
             if(wave.contacted(target.getUUID())||!VehicleOrdnanceProjectile.allowedLiving(level,owner,target))continue;
             var surface=OrdnanceBodyContact.nearest(target,position(),point->exposed(level,point,radius));if(surface==null)continue;

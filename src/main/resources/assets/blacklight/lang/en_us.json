@@ -2946,6 +2946,13 @@
   "desk.blacklight.layer_risk": "Risk Map",
   "desk.blacklight.layer_recon": "Recon Radar",
   "desk.blacklight.layer_hubs": "Strategic Hubs",
+  "desk.blacklight.layer_logistics": "Logistics & Grid",
+  "desk.blacklight.logistics_map_summary": "Logistics · Convoys %s · Blackouts %s/10 · Wrecks %s · Hordes %s · CASEVAC %s",
+  "desk.blacklight.power_ok_tag": "GRID OK",
+  "desk.blacklight.power_brownout_tag": "BROWNOUT",
+  "desk.blacklight.power_blackout_tag": "BLACKOUT",
+  "desk.blacklight.hub_ammo_pct": "Ammo %s%%",
+  "desk.blacklight.hub_ammo_destroyed": "DEPOT LOST",
   "desk.blacklight.hub_airport": "Futian Dual-Use Airport",
   "desk.blacklight.hub_stadium": "Futian Civic Stadium",
   "desk.blacklight.hub_fortress": "South Fortress Bastion",
@@ -3377,6 +3384,7 @@
   "message.blacklight.pz.scavenged_security": "Scavenged security checkpoint supply box.",
   "message.blacklight.pz.burglar_alarm": "BUILDING ALARM TRIPPED! Nearby infected horde swarming toward the breach!",
   "entity.blacklight.civilian_vehicle": "Civilian & Emergency Vehicle",
+  "entity.blacklight.naval_supply_barge": "Amphibious Naval Supply Barge (LCU)",
   "message.blacklight.crisis_stage_op_only": "Switching sandbox stage mid-session requires Creative mode or Operator permission.",
   "message.blacklight.crisis_world_return_first": "Return from Blacklight World before switching into Crisis Sandbox.",
   "hud.blacklight.ctx.civilian_vehicle": "URBAN VEHICLE",
@@ -3500,5 +3508,7 @@
   "message.blacklight.vehicle.wreck_cleared": "Salvaged permanent vehicle wreck.",
   "message.blacklight.logistics.power_header": "[POWER GRID] Powered=%1$s | Brownout=%2$s | Blackout=%3$s | Darkened Lamps=%4$s | Military Generator Islands=%5$s",
   "message.blacklight.logistics.hospital_collapse": "[MEDICAL ALERT] Overloaded Field Hospital triage failed — internal latent outbreak breach!",
-  "message.blacklight.logistics.outbreak_header": "[URBAN OUTBREAK] Latent=%1$s | Hospitals=%2$s (Collapsed=%3$s) | Shelter=%4$s | 3D Clear Squads=%5$s | Macro-Hordes=%6$s (Reserve=%7$s, Active=%8$s)"
+  "message.blacklight.logistics.outbreak_header": "[URBAN OUTBREAK] Latent=%1$s | Hospitals=%2$s (Collapsed=%3$s) | Shelter=%4$s | 3D Clear Squads=%5$s | Macro-Hordes=%6$s (Reserve=%7$s, Active=%8$s)",
+  "message.blacklight.logistics.barge_sunk": "[NAVAL LOGISTICS] Sea-lane supply barge bound for %1$s was sunk in harbor — deck ordnance cooking off!",
+  "message.blacklight.logistics.rooftop_breach": "[3D ASSAULT] Blackwatch fast-rope assault team inserted onto infected high-rise roof (%1$s, %2$s, %3$s)!"
 }

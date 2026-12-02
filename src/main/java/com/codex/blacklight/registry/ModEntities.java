@@ -145,6 +145,7 @@ public final class ModEntities {
 
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.BlackwatchHelicopter>> BLACKWATCH_HELICOPTER=ENTITIES.register("blackwatch_helicopter",()->EntityType.Builder.<com.codex.blacklight.entity.BlackwatchHelicopter>of(com.codex.blacklight.entity.BlackwatchHelicopter::new,MobCategory.MISC).sized(3.3F,3.75F).clientTrackingRange(16).updateInterval(1).build("blackwatch_helicopter"));
     public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.CivilianVehicle>> CIVILIAN_VEHICLE=ENTITIES.register("civilian_vehicle",()->EntityType.Builder.<com.codex.blacklight.entity.CivilianVehicle>of(com.codex.blacklight.entity.CivilianVehicle::new,MobCategory.MISC).sized(2.25F,1.95F).clientTrackingRange(14).updateInterval(1).build("civilian_vehicle"));
+    public static final DeferredHolder<EntityType<?>,EntityType<com.codex.blacklight.entity.NavalSupplyBarge>> NAVAL_SUPPLY_BARGE=ENTITIES.register("naval_supply_barge",()->EntityType.Builder.<com.codex.blacklight.entity.NavalSupplyBarge>of(com.codex.blacklight.entity.NavalSupplyBarge::new,MobCategory.MISC).sized(5.2F,2.8F).clientTrackingRange(20).updateInterval(1).build("naval_supply_barge"));
 
     private ModEntities() {
     }

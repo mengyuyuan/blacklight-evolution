@@ -2946,6 +2946,13 @@
   "desk.blacklight.layer_risk": "危区态势",
   "desk.blacklight.layer_recon": "侦察雷达",
   "desk.blacklight.layer_hubs": "战略枢纽",
+  "desk.blacklight.layer_logistics": "后勤与电网",
+  "desk.blacklight.logistics_map_summary": "战区后勤 · 在途补给 %s · 停电区 %s/10 · 残骸 %s · 尸潮 %s · 后送 %s",
+  "desk.blacklight.power_ok_tag": "供电正常",
+  "desk.blacklight.power_brownout_tag": "降压限电",
+  "desk.blacklight.power_blackout_tag": "全区停电",
+  "desk.blacklight.hub_ammo_pct": "弹药 %s%%",
+  "desk.blacklight.hub_ammo_destroyed": "弹药库损毁",
   "desk.blacklight.hub_airport": "福田军民国际机场",
   "desk.blacklight.hub_stadium": "福田市民体育馆",
   "desk.blacklight.hub_fortress": "南岸钢铁要塞防线",
@@ -3377,6 +3384,7 @@
   "message.blacklight.pz.scavenged_security": "搜查了治安检查站应急备品箱。",
   "message.blacklight.pz.burglar_alarm": "大楼防盗警报响起！附近尸潮正从四面八方蜂拥灌入建筑！",
   "entity.blacklight.civilian_vehicle": "市政与民用车辆",
+  "entity.blacklight.naval_supply_barge": "两栖海军弹药补给驳船 (LCU)",
   "message.blacklight.crisis_stage_op_only": "在沙盒内中途切换阶段需要创造模式或管理员权限。",
   "message.blacklight.crisis_world_return_first": "请先从黑光世界返回主世界，再切换进入独立危机沙盒。",
   "hud.blacklight.ctx.civilian_vehicle": "民用与应急载具",
@@ -3500,5 +3508,7 @@
   "message.blacklight.vehicle.wreck_cleared": "已拆解清理该永久车祸残骸。",
   "message.blacklight.logistics.power_header": "【城市电网】正常供电=%1$s区 | 降压限电=%2$s区 | 全面停电=%3$s区 | 熄灭灯具=%4$s | 军方应急发电岛=%5$s",
   "message.blacklight.logistics.hospital_collapse": "【医疗危情】野战医院床位爆满导致筛查失灵 — 潜伏感染者在院内突发失控！",
-  "message.blacklight.logistics.outbreak_header": "【城市疫情】潜伏携带=%1$s | 医院=%2$s（崩盘=%3$s）| 避难所压力=%4$s | 立体清剿=%5$s | 远景大尸潮=%6$s（储备=%7$s，水化实体=%8$s）"
+  "message.blacklight.logistics.outbreak_header": "【城市疫情】潜伏携带=%1$s | 医院=%2$s（崩盘=%3$s）| 避难所压力=%4$s | 立体清剿=%5$s | 远景大尸潮=%6$s（储备=%7$s，水化实体=%8$s）",
+  "message.blacklight.logistics.barge_sunk": "【海运后勤】驶向 %1$s 的两栖补给驳船在港内遭击沉，甲板弹药正在殉爆！",
+  "message.blacklight.logistics.rooftop_breach": "【立体突击】黑色守望机降突击队已空降高楼感染区顶层（%1$s, %2$s, %3$s）展开自上而下清剿！"
 }

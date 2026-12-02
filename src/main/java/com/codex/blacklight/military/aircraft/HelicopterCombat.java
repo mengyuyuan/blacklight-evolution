@@ -317,6 +317,9 @@ public final class HelicopterCombat {
                 if(hit.getEntity() instanceof BlackwatchHelicopter helicopter){
                     impact=3;
                     helicopter.hurtAt(player.damageSources().mobProjectile(craft,player),definition.damage(),end);
+                }else if(hit.getEntity() instanceof com.codex.blacklight.entity.NavalSupplyBarge barge){
+                    impact=3;
+                    barge.hurt(player.damageSources().mobProjectile(craft,player),definition.damage()*0.85F);
                 }
                 else if(target!=null&&!FirearmsCombat.protectedTarget(player,target)
                         &&(!(target instanceof net.minecraft.world.entity.player.Player other)||level.getServer().isPvpAllowed()&&player.canHarmPlayer(other)))

@@ -263,6 +263,11 @@ public final class CityTravel {
                                 .executes(c -> dispatchLogisticsCmd(c.getSource(),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId"),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "mode"))))));
+        node.then(Commands.literal("barge").requires(s -> s.hasPermission(2))
+                .executes(c -> spawnBargeCmd(c.getSource(), com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_STADIUM_HQ))
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .executes(c -> spawnBargeCmd(c.getSource(),
+                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId")))));
         node.then(Commands.literal("cookoff").requires(s -> s.hasPermission(2))
                 .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
@@ -273,6 +278,7 @@ public final class CityTravel {
                     }
                     boolean ok = com.codex.blacklight.military.logistics.AmmoDepotCookoffSystem
                             .triggerNodeCookoff(level, nodeId);
+                    if (ok) com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
                     c.getSource().sendSuccess(() -> Component.literal(ok ? "Ammo cook-off ignited: " + nodeId : "Cook-off refused (unknown/empty/active): " + nodeId), true);
                     return ok ? 1 : 0;
                 })));
@@ -287,6 +293,7 @@ public final class CityTravel {
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
                     var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(player.serverLevel());
                     boolean ok = ledger.markNodeDestroyed(nodeId, player.serverLevel().getGameTime());
+                    if (ok) com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
                     c.getSource().sendSuccess(() -> Component.literal(ok ? "Node destroyed: " + nodeId : "Unknown or already destroyed node: " + nodeId), true);
                     return ok ? 1 : 0;
                 })));
@@ -296,6 +303,7 @@ public final class CityTravel {
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
                     var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(player.serverLevel());
                     boolean ok = ledger.setNodeOperational(nodeId, true, player.serverLevel().getGameTime());
+                    if (ok) com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
                     c.getSource().sendSuccess(() -> Component.literal(ok ? "Node restored: " + nodeId : "Unknown logistics node: " + nodeId), true);
                     return ok ? 1 : 0;
                 })));
@@ -330,11 +338,30 @@ public final class CityTravel {
                                 return 0;
                             }
                             int added = pool.totalSeeded - before;
+                            com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
                             c.getSource().sendSuccess(() -> Component.literal("Seeded +" + added + " macro-horde at "
                                     + pool.anchor.toShortString() + " (Reserve=" + pool.reserve + ", Hydrated=" + pool.hydrated + ")"), true);
                             return 1;
                         })));
         return node;
+    }
+
+    private static int spawnBargeCmd(net.minecraft.commands.CommandSourceStack src, String nodeId) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var player = src.getPlayerOrException();
+        var level = player.serverLevel();
+        boolean futian = level.dimension().equals(CITY) && CitySystem.futian(level);
+        var net = futian
+                ? com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.get(level)
+                : com.codex.blacklight.military.logistics.TheaterLogisticsNetwork.getIfPresent(level);
+        var barge = net == null ? null : net.spawnHarborBarge(level, nodeId);
+        if (barge == null) {
+            src.sendFailure(Component.literal("Unable to launch naval supply barge toward " + nodeId + " (harbor chunk unloaded or shipment cap reached)"));
+            return 0;
+        }
+        com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
+        src.sendSuccess(() -> Component.literal("Launched Naval Supply Barge at " + barge.blockPosition().toShortString()
+                + " -> " + barge.targetNodeId() + " (HP=" + (int) barge.health() + ")"), true);
+        return 1;
     }
 
     private static int powerOverrideCmd(net.minecraft.commands.CommandSourceStack src, String target,
@@ -349,6 +376,8 @@ public final class CityTravel {
         if ("all".equalsIgnoreCase(target)) {
             grid.setManualOverride(0, state);
             TheaterSkylineSync.invalidate(level);
+            TheaterSkylineSync.syncLevel(level);
+            com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
             src.sendSuccess(() -> Component.literal("City power grid set to " + state.name() + " across all 10 districts"), true);
             return 1;
         }
@@ -356,6 +385,8 @@ public final class CityTravel {
             grid.setManualOverride(0, null);
             grid.syncOrganicGridStates(level);
             TheaterSkylineSync.invalidate(level);
+            TheaterSkylineSync.syncLevel(level);
+            com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
             src.sendSuccess(() -> Component.literal("City power grid returned to automatic organic simulation"), true);
             return 1;
         }
@@ -372,6 +403,8 @@ public final class CityTravel {
         }
         grid.setManualOverride(id, state);
         TheaterSkylineSync.invalidate(level);
+        TheaterSkylineSync.syncLevel(level);
+        com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
         src.sendSuccess(() -> Component.literal("District #" + id + " power grid set to " + state.name()), true);
         return 1;
     }
@@ -397,6 +430,7 @@ public final class CityTravel {
             src.sendFailure(Component.literal("Unable to dispatch shipment to " + nodeId + " (mode=" + mode + ")"));
             return 0;
         }
+        com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
         src.sendSuccess(() -> Component.literal("Dispatched " + ship.corridor.id + " -> " + ship.targetNodeId
                 + " (Escort=" + ship.escortTier.name() + ", Cargo=" + ship.totalCargoCount() + ")"), true);
         return 1;
@@ -406,6 +440,7 @@ public final class CityTravel {
         var player = src.getPlayerOrException();
         var ledger = PersistentDisasterSiteLedger.getIfPresent(player.serverLevel());
         int cleared = ledger == null ? 0 : ledger.clearWrecksInRadius(player.serverLevel(), player.blockPosition(), radius);
+        com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
         src.sendSuccess(() -> Component.literal("Cleared " + cleared + " persistent disaster wreck(s) within " + radius + "m"), true);
         return cleared;
     }

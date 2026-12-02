@@ -13,6 +13,7 @@ import com.codex.blacklight.military.CasualtyRescueSystem;
 import com.codex.blacklight.military.logistics.OrdnanceType;
 import com.codex.blacklight.military.logistics.TheaterLogisticsNetwork;
 import com.codex.blacklight.military.logistics.TheaterOrdnanceLedger;
+import com.codex.blacklight.registry.ModEntities;
 import com.codex.blacklight.world.GreeneHiveCave;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -37,8 +39,14 @@ import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
@@ -61,11 +69,22 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
     public static final String TAG_LATENT_TICKS = "BlacklightLatentTicks";
     public static final String TAG_TRIAGE_IMMUNITY_UNTIL = "BlacklightTriageImmunityUntil";
     public static final String TAG_NEXT_SCREEN_TICK = "BlacklightHospitalNextScreen";
+    public static final String TAG_VERT_TARGET_X = "BlacklightVertTargetX";
+    public static final String TAG_VERT_TARGET_Y = "BlacklightVertTargetY";
+    public static final String TAG_VERT_TARGET_Z = "BlacklightVertTargetZ";
+    public static final String TAG_VERT_GATE_X = "BlacklightVertGateX";
+    public static final String TAG_VERT_GATE_Z = "BlacklightVertGateZ";
+    public static final String TAG_VERT_STALL = "BlacklightVertStall";
+    public static final String TAG_VERT_LAST_Y = "BlacklightVertLastY";
+    public static final String TAG_VERT_UNTIL = "BlacklightVertUntil";
     public static final int DEFAULT_HOSPITAL_BEDS = 12;
     private static final int MAX_HOSPITALS = 32;
+    private static final long ROOFTOP_COOLDOWN_TICKS = 1200L;
 
     private static final DustParticleOptions BIO_ALARM_CRIMSON =
             new DustParticleOptions(new Vector3f(0.95F, 0.12F, 0.16F), 1.55F);
+    private static final DustParticleOptions SUB_FLARE_AMBER =
+            new DustParticleOptions(new Vector3f(1.0F, 0.52F, 0.14F), 1.75F);
 
     public static final class HospitalRecord {
         public final BlockPos pos;
@@ -83,11 +102,14 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
     }
 
     private final Map<Long, HospitalRecord> hospitals = new LinkedHashMap<>();
+    private final Map<Long, Long> rooftopInsertCooldown = new LinkedHashMap<>();
     private ShelterPressure stadiumPressure = ShelterPressure.STABLE;
     private int activeLatentObserved;
     private int activeVerticalClearOrders;
     private int totalLatentEruptions;
     private int totalHospitalCollapses;
+    private int totalRooftopInsertions;
+    private int totalVerticalBreaches;
 
     public UrbanOutbreakDeepeningSystem() {}
 
@@ -109,6 +131,14 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
     public int activeVerticalClearOrders() { return activeVerticalClearOrders; }
     public int totalLatentEruptions() { return totalLatentEruptions; }
     public int totalHospitalCollapses() { return totalHospitalCollapses; }
+    public int totalRooftopInsertions() { return totalRooftopInsertions; }
+    public int totalVerticalBreaches() { return totalVerticalBreaches; }
+
+    public int collapsedHospitalCount() {
+        int c = 0;
+        for (HospitalRecord r : hospitals.values()) if (r.collapsed) c++;
+        return c;
+    }
 
     /** Marks a non-infected civilian resident with a latent incubation timer (visually normal until screened or erupted). */
     public static boolean exposeResidentLatent(CityResident resident, int incubationTicks) {
@@ -153,6 +183,7 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         if (tickLatentIncubation(level, 40)) dirty = true;
         if (tickHospitalsAndScreening(level, now)) dirty = true;
         if (tickShelterPressure(level, now)) dirty = true;
+        if (tickActiveVerticalBreachers(level, now) > 0) dirty = true;
         if (now % 80L == 29L || level.players().isEmpty()) {
             tickVerticalClearingSquads(level);
         }
@@ -391,17 +422,40 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         return false;
     }
 
-    /** Issues sustained 3D vertical high-rise & subterranean cave clearing orders to idle tactical military squads! */
+    /** Issues sustained 3D vertical high-rise (ground + rooftop fast-rope) & subterranean cave clearing orders! */
     public int tickVerticalClearingSquads(ServerLevel level) {
         int ordered = 0;
+        long now = level.getGameTime();
         Set<UUID> dispatched = new HashSet<>();
         var bData = BuildingInfectionData.getIfPresent(level);
-        // 1) High-rise interior colonies (Y >= 70)
+        // 1) High-rise interior colonies (Y >= 70) + rooftop fast-rope insertion on tall towers (Y >= 80)
         if (bData != null) {
             for (var col : bData.colonies) {
                 if (col.dead || col.origin.getY() < 70 || ordered >= 6) continue;
                 if (!level.isPositionEntityTicking(col.origin)) continue;
                 ordered += dispatchVerticalFireteam(level, col.origin, col.origin, 6 - ordered, dispatched);
+                if (col.origin.getY() >= 80 && ordered < 6
+                        && level.getDifficulty() != Difficulty.PEACEFUL
+                        && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
+                    long key = col.origin.asLong();
+                    long nextAllowed = rooftopInsertCooldown.getOrDefault(key, 0L);
+                    if (now >= nextAllowed) {
+                        int existingNearby = level.getEntitiesOfClass(MilitarySoldier.class,
+                                new AABB(col.origin).inflate(28.0, 24.0, 28.0),
+                                e -> e.isAlive() && !e.isRemoved() && !BlacklightInfectionSystem.isInfected(e)
+                                        && e.getPersistentData().getLong(TAG_VERT_UNTIL) >= now).size();
+                        if (existingNearby < 2) {
+                            int inserted = insertRooftopAssaultTeam(level, col.origin, Math.min(2, 6 - ordered));
+                            if (inserted > 0) {
+                                ordered += inserted;
+                                if (rooftopInsertCooldown.size() >= 64) {
+                                    rooftopInsertCooldown.clear();
+                                }
+                                rooftopInsertCooldown.put(key, now + ROOFTOP_COOLDOWN_TICKS);
+                            }
+                        }
+                    }
+                }
             }
         }
         // 2) Subterranean GreeneHiveCave chambers (Y <= 48) in Futian: scan surface entrance & stage down tunnel!
@@ -420,8 +474,277 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
                 }
             }
         }
-        activeVerticalClearOrders = ordered;
+        // Also count active live vertical assault soldiers currently breaching/in combat so UI telemetry stays honest!
+        Set<UUID> liveVert = new HashSet<>(dispatched);
+        for (ServerPlayer player : level.players()) {
+            if (!player.isAlive() || player.isSpectator()) continue;
+            for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class,
+                    player.getBoundingBox().inflate(76.0, 48.0, 76.0),
+                    e -> e.isAlive() && !e.isRemoved() && !BlacklightInfectionSystem.isInfected(e)
+                            && e.getPersistentData().getLong(TAG_VERT_UNTIL) >= now)) {
+                liveVert.add(s.getUUID());
+            }
+        }
+        activeVerticalClearOrders = Math.max(ordered, liveVert.size());
         return ordered;
+    }
+
+    /** Inserts a rooftop fast-rope Blackwatch assault team onto a real walkable upper terrace/roof to clear high-rises top-down. */
+    public int insertRooftopAssaultTeam(ServerLevel level, BlockPos colonyOrigin, int maxSoldiers) {
+        if (level == null || colonyOrigin == null || maxSoldiers <= 0) return 0;
+        if (level.getDifficulty() == Difficulty.PEACEFUL || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
+            return 0;
+        }
+        if (!level.hasChunkAt(colonyOrigin) || !level.isPositionEntityTicking(colonyOrigin)) return 0;
+        BlockPos pad = findSafeRooftopPad(level, colonyOrigin);
+        if (pad == null) return 0;
+
+        long now = level.getGameTime();
+        int spawned = 0;
+        int want = Math.min(3, maxSoldiers);
+        for (int i = 0; i < want; i++) {
+            BlockPos slot = i == 0 ? pad : findNearbyPadOffset(level, pad, i);
+            if (slot == null) continue;
+            MilitarySoldier breacher = ModEntities.BLACKWATCH_SOLDIER.get().create(level);
+            if (breacher == null) continue;
+            breacher.moveTo(slot.getX() + 0.5, slot.getY(), slot.getZ() + 0.5, level.random.nextFloat() * 360.0F, 0.0F);
+            if (!level.noCollision(breacher)) continue;
+            // Consume BattlefieldBudget slot ONLY after placement & collision are validated!
+            if (level.getServer() != null && !BattlefieldBudget.take(level.getServer(), 1)) break;
+            breacher.initializeWeapon();
+            breacher.getPersistentData().putBoolean("BlacklightAssimilationSettled", true);
+            tagVerticalAssault(breacher, colonyOrigin, colonyOrigin, now + 900L);
+            if (level.addFreshEntity(breacher)) {
+                breacher.marchForDistrict(colonyOrigin, 3, 180);
+                spawned++;
+            }
+        }
+        if (spawned > 0) {
+            totalRooftopInsertions += spawned;
+            level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, pad.getX() + 0.5, pad.getY() + 1.0, pad.getZ() + 0.5,
+                    18, 1.4, 0.9, 1.4, 0.03);
+            level.sendParticles(ParticleTypes.FIREWORK, pad.getX() + 0.5, pad.getY() + 3.0, pad.getZ() + 0.5,
+                    10, 0.8, 1.2, 0.8, 0.05);
+            level.playSound(null, pad, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.NEUTRAL, 2.0F, 0.72F);
+            for (ServerPlayer sp : level.players()) {
+                if (sp.blockPosition().distSqr(pad) <= 140.0 * 140.0) {
+                    sp.displayClientMessage(Component.translatable("message.blacklight.logistics.rooftop_breach",
+                            pad.getX(), pad.getY(), pad.getZ()), true);
+                }
+            }
+            setDirty();
+        }
+        return spawned;
+    }
+
+    /** Finds a genuine walkable rooftop / upper terrace near an infected high-rise colony. */
+    public static BlockPos findSafeRooftopPad(ServerLevel level, BlockPos origin) {
+        int maxY = Math.min(level.getMaxBuildHeight() - 3, origin.getY() + 28);
+        int minY = Math.max(level.getMinBuildHeight() + 2, origin.getY() - 2);
+        for (int r = 0; r <= 10; r += 2) {
+            for (int dx = -r; dx <= r; dx += (r == 0 ? 1 : 2)) {
+                for (int dz = -r; dz <= r; dz += (r == 0 ? 1 : 2)) {
+                    if (r > 0 && Math.abs(dx) < r && Math.abs(dz) < r) continue;
+                    int wx = origin.getX() + dx;
+                    int wz = origin.getZ() + dz;
+                    BlockPos check = new BlockPos(wx, origin.getY(), wz);
+                    if (!level.hasChunkAt(check) || !level.getWorldBorder().isWithinBounds(check)) continue;
+                    for (int y = maxY; y >= minY; y--) {
+                        BlockPos stand = new BlockPos(wx, y, wz);
+                        if (isWalkableBreachLanding(level, stand)) return stand;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static BlockPos findNearbyPadOffset(ServerLevel level, BlockPos pad, int idx) {
+        int[][] offs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}};
+        for (int i = 0; i < offs.length; i++) {
+            int[] o = offs[(idx + i) % offs.length];
+            BlockPos cand = pad.offset(o[0], 0, o[1]);
+            if (!level.hasChunkAt(cand) || !level.getWorldBorder().isWithinBounds(cand)) continue;
+            if (isWalkableBreachLanding(level, cand)) return cand;
+        }
+        return null;
+    }
+
+    private static boolean isWalkableBreachLanding(ServerLevel level, BlockPos stand) {
+        if (stand.getY() <= level.getMinBuildHeight() + 1 || stand.getY() >= level.getMaxBuildHeight() - 2) return false;
+        BlockPos below = stand.below();
+        BlockState floor = level.getBlockState(below);
+        if (!floor.isFaceSturdy(level, below, Direction.UP) || !floor.getFluidState().isEmpty()
+                || floor.is(Blocks.MAGMA_BLOCK) || floor.is(Blocks.CAMPFIRE) || floor.is(Blocks.SOUL_CAMPFIRE)) {
+            return false;
+        }
+        BlockState feet = level.getBlockState(stand);
+        BlockState head = level.getBlockState(stand.above());
+        if (!feet.getFluidState().isEmpty() || !head.getFluidState().isEmpty()) return false;
+        if (feet.is(Blocks.FIRE) || feet.is(Blocks.SOUL_FIRE) || feet.is(Blocks.CAMPFIRE) || feet.is(Blocks.SOUL_CAMPFIRE)
+                || head.is(Blocks.FIRE) || head.is(Blocks.SOUL_FIRE)) {
+            return false;
+        }
+        return feet.getCollisionShape(level, stand).isEmpty() && head.getCollisionShape(level, stand.above()).isEmpty();
+    }
+
+    private static void tagVerticalAssault(MilitarySoldier s, BlockPos gateAnchor, BlockPos target, long untilTick) {
+        var pd = s.getPersistentData();
+        pd.putInt(TAG_VERT_TARGET_X, target.getX());
+        pd.putInt(TAG_VERT_TARGET_Y, target.getY());
+        pd.putInt(TAG_VERT_TARGET_Z, target.getZ());
+        pd.putInt(TAG_VERT_GATE_X, gateAnchor.getX());
+        pd.putInt(TAG_VERT_GATE_Z, gateAnchor.getZ());
+        pd.putLong(TAG_VERT_UNTIL, untilTick);
+        if (!pd.contains(TAG_VERT_LAST_Y)) {
+            pd.putInt(TAG_VERT_LAST_Y, s.getBlockY());
+            pd.putInt(TAG_VERT_STALL, 0);
+        }
+    }
+
+    /** Assists active 3D vertical squads with door/glass breaching, anti-stall floor grapple steps, and subterranean flares. */
+    private int tickActiveVerticalBreachers(ServerLevel level, long now) {
+        int actions = 0;
+        Set<UUID> visited = new HashSet<>();
+        for (ServerPlayer player : level.players()) {
+            if (!player.isAlive() || player.isSpectator()) continue;
+            AABB scan = player.getBoundingBox().inflate(76.0, 48.0, 76.0);
+            for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, scan,
+                    e -> e.isAlive() && !e.isRemoved() && !e.isPassenger() && !e.isNoAi()
+                            && !CasualtyRescueSystem.isDowned(e) && !BlacklightInfectionSystem.isInfected(e)
+                            && e.getPersistentData().getLong(TAG_VERT_UNTIL) >= now)) {
+                if (!visited.add(s.getUUID())) continue;
+                var pd = s.getPersistentData();
+                BlockPos target = new BlockPos(pd.getInt(TAG_VERT_TARGET_X), pd.getInt(TAG_VERT_TARGET_Y), pd.getInt(TAG_VERT_TARGET_Z));
+                actions += assistVerticalBreacher(level, s, target);
+            }
+        }
+        return actions;
+    }
+
+    /**
+     * Executes one 3D vertical tactical breach pulse for a soldier:
+     * 1) Breaches blocking unlocked doors & interior glass panes (never structural concrete/iron/bedrock);
+     * 2) If vertically stalled for >=2 pulses with |targetY - y| >= 4, grapples/steps to the next real walkable floor landing;
+     * 3) Emits glowing subterranean crimson/amber tactical flares when operating below Y < 56.
+     */
+    public int assistVerticalBreacher(ServerLevel level, MilitarySoldier soldier, BlockPos target) {
+        if (level == null || soldier == null || !soldier.isAlive() || soldier.isRemoved() || target == null) return 0;
+        int stateMutations = 0;
+        BlockPos cur = soldier.blockPosition();
+        boolean canGriefGlass = level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
+
+        // 1) Breach blocking hand-openable doors (validating paired DoubleBlockHalf!) & interior glass panes
+        int breached = 0;
+        for (int dy = 0; dy <= 1 && breached < 2; dy++) {
+            for (int dx = -1; dx <= 1 && breached < 2; dx++) {
+                for (int dz = -1; dz <= 1 && breached < 2; dz++) {
+                    if (dx == 0 && dz == 0 && dy == 0) continue;
+                    BlockPos p = cur.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(p) || !level.getWorldBorder().isWithinBounds(p)) continue;
+                    BlockState st = level.getBlockState(p);
+                    if (st.getBlock() instanceof DoorBlock door && door.type().canOpenByHand()
+                            && st.hasProperty(DoorBlock.OPEN) && !st.getValue(DoorBlock.OPEN)
+                            && st.hasProperty(DoorBlock.HALF)) {
+                        BlockPos otherHalf = st.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER ? p.above() : p.below();
+                        if (level.getBlockState(otherHalf).getBlock() instanceof DoorBlock) {
+                            door.setOpen(soldier, level, st, p, true);
+                            level.playSound(null, p, SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, SoundSource.BLOCKS, 0.9F, 1.1F);
+                            level.sendParticles(ParticleTypes.CRIT, p.getX() + 0.5, p.getY() + 0.7, p.getZ() + 0.5, 6, 0.25, 0.35, 0.25, 0.06);
+                            breached++;
+                            stateMutations++;
+                            totalVerticalBreaches++;
+                        }
+                    } else if (canGriefGlass && (st.is(Blocks.GLASS_PANE) || st.getBlock() instanceof StainedGlassPaneBlock)) {
+                        level.destroyBlock(p, false);
+                        breached++;
+                        stateMutations++;
+                        totalVerticalBreaches++;
+                    }
+                }
+            }
+        }
+
+        // 2) Anti-stall vertical stairwell grapple / floor-climb assist ONLY when horizontally near vertical shaft/target!
+        var pd = soldier.getPersistentData();
+        int dyGap = target.getY() - cur.getY();
+        int gateX = pd.contains(TAG_VERT_GATE_X) ? pd.getInt(TAG_VERT_GATE_X) : target.getX();
+        int gateZ = pd.contains(TAG_VERT_GATE_Z) ? pd.getInt(TAG_VERT_GATE_Z) : target.getZ();
+        double targetHorizSq = (double) (target.getX() - cur.getX()) * (target.getX() - cur.getX())
+                + (double) (target.getZ() - cur.getZ()) * (target.getZ() - cur.getZ());
+        double gateHorizSq = (double) (gateX - cur.getX()) * (gateX - cur.getX())
+                + (double) (gateZ - cur.getZ()) * (gateZ - cur.getZ());
+        boolean inVerticalZone = target.getY() < 48
+                ? (cur.getY() <= 56 || gateHorizSq <= 14.0 * 14.0)
+                : (targetHorizSq <= 16.0 * 16.0);
+
+        if (inVerticalZone && Math.abs(dyGap) >= 4) {
+            int lastY = pd.contains(TAG_VERT_LAST_Y) ? pd.getInt(TAG_VERT_LAST_Y) : cur.getY();
+            int stall = Math.abs(cur.getY() - lastY) <= 1 ? pd.getInt(TAG_VERT_STALL) + 1 : 0;
+            pd.putInt(TAG_VERT_LAST_Y, cur.getY());
+            pd.putInt(TAG_VERT_STALL, stall);
+            if (stall >= 2) {
+                int dirY = dyGap > 0 ? 1 : -1;
+                BlockPos landing = findVerticalStepLanding(level, cur, target, dirY);
+                if (landing != null) {
+                    Vec3 from = soldier.position().add(0.0, 1.0, 0.0);
+                    Vec3 to = Vec3.atBottomCenterOf(landing).add(0.0, 1.0, 0.0);
+                    for (int s = 0; s <= 5; s++) {
+                        double t = s / 5.0;
+                        level.sendParticles(ParticleTypes.CLOUD,
+                                Mth.lerp(t, from.x, to.x), Mth.lerp(t, from.y, to.y), Mth.lerp(t, from.z, to.z),
+                                2, 0.12, 0.12, 0.12, 0.01);
+                    }
+                    level.playSound(null, cur, SoundEvents.CHAIN_PLACE, SoundSource.NEUTRAL, 1.0F, 1.25F);
+                    soldier.teleportTo(landing.getX() + 0.5, landing.getY(), landing.getZ() + 0.5);
+                    soldier.marchForDistrict(target, 3, 140);
+                    pd.putInt(TAG_VERT_LAST_Y, landing.getY());
+                    pd.putInt(TAG_VERT_STALL, 0);
+                    stateMutations++;
+                    totalVerticalBreaches++;
+                }
+            }
+        } else {
+            pd.putInt(TAG_VERT_LAST_Y, cur.getY());
+            pd.putInt(TAG_VERT_STALL, 0);
+        }
+
+        // 3) Subterranean tactical flares when breaching below ground (Y < 56, e.g. GreeneHiveCave) — visual only, never dirties SavedData!
+        if (soldier.getBlockY() < 56) {
+            level.sendParticles(SUB_FLARE_AMBER, soldier.getX(), soldier.getY() + 1.6, soldier.getZ(), 8, 0.6, 0.4, 0.6, 0.02);
+            level.sendParticles(ParticleTypes.FLAME, soldier.getX(), soldier.getY() + 1.3, soldier.getZ(), 4, 0.35, 0.25, 0.35, 0.01);
+            level.playSound(null, soldier.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.NEUTRAL, 0.45F, 1.5F);
+        }
+        return stateMutations;
+    }
+
+    /** Pure vertical step bounds helper (also unit-testable headless). */
+    public static int computeNextVerticalStepY(int currentY, int targetY) {
+        int gap = targetY - currentY;
+        if (Math.abs(gap) < 4) return currentY;
+        int dir = gap > 0 ? 1 : -1;
+        int step = Math.min(5, Math.max(3, Math.abs(gap)));
+        return currentY + dir * step;
+    }
+
+    private static BlockPos findVerticalStepLanding(ServerLevel level, BlockPos from, BlockPos target, int dirY) {
+        int biasX = Integer.compare(target.getX(), from.getX());
+        int biasZ = Integer.compare(target.getZ(), from.getZ());
+        for (int stepY = 3; stepY <= 6; stepY++) {
+            int candY = from.getY() + dirY * stepY;
+            if ((dirY > 0 && candY > target.getY() + 2) || (dirY < 0 && candY < target.getY() - 2)) continue;
+            for (int r = 0; r <= 4; r++) {
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (r > 0 && Math.abs(dx) < r && Math.abs(dz) < r) continue;
+                        BlockPos cand = new BlockPos(from.getX() + dx + biasX, candY, from.getZ() + dz + biasZ);
+                        if (!level.hasChunkAt(cand) || !level.getWorldBorder().isWithinBounds(cand)) continue;
+                        if (isWalkableBreachLanding(level, cand)) return cand;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static int dispatchVerticalFireteam(ServerLevel level, BlockPos scanAnchor, BlockPos finalTarget3D,
@@ -429,6 +752,7 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         if (maxSoldiers <= 0) return 0;
         AABB scan = new AABB(scanAnchor).inflate(56.0, 36.0, 56.0);
         int sent = 0;
+        long now = level.getGameTime();
         for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, scan,
                 e -> e.isAlive() && !e.isRemoved() && !e.isTrafficCrew() && !e.isPassenger() && !e.isNoAi()
                         && e.tacticsAvailable() && e.getTarget() == null && !e.hasActiveRtsOrder()
@@ -442,7 +766,8 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
                     ? scanAnchor
                     : finalTarget3D;
             if (s.blockPosition().distSqr(dest) <= 9.0) continue;
-            // Issue sustained 120-tick district march lease so PatrolGoal honors the 3D clearing order!
+            // Issue sustained 120-tick district march lease + vertical breacher tracking so PatrolGoal honors 3D clearing!
+            tagVerticalAssault(s, scanAnchor, finalTarget3D, now + 480L);
             s.marchForDistrict(dest, 3, 120);
             sent++;
         }
@@ -459,10 +784,7 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
             return 0;
         }
         int hospCount = sys == null ? 0 : sys.hospitals.size();
-        int collapsed = 0;
-        if (sys != null) {
-            for (HospitalRecord r : sys.hospitals.values()) if (r.collapsed) collapsed++;
-        }
+        int collapsed = sys == null ? 0 : sys.collapsedHospitalCount();
         int macroPools = horde == null ? 0 : horde.poolCount();
         int macroReserve = horde == null ? 0 : horde.totalMacroReserve();
         int macroHydrated = horde == null ? 0 : horde.totalHydratedCount();
@@ -480,6 +802,22 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         tag.putString("StadiumPressure", stadiumPressure.name());
         tag.putInt("Eruptions", totalLatentEruptions);
         tag.putInt("Collapses", totalHospitalCollapses);
+        tag.putInt("RooftopInsertions", totalRooftopInsertions);
+        tag.putInt("VerticalBreaches", totalVerticalBreaches);
+        if (!rooftopInsertCooldown.isEmpty()) {
+            int n = Math.min(64, rooftopInsertCooldown.size());
+            long[] keys = new long[n];
+            long[] vals = new long[n];
+            int idx = 0;
+            for (var e : rooftopInsertCooldown.entrySet()) {
+                if (idx >= n) break;
+                keys[idx] = e.getKey();
+                vals[idx] = e.getValue();
+                idx++;
+            }
+            tag.putLongArray("RooftopCdKeys", keys);
+            tag.putLongArray("RooftopCdVals", vals);
+        }
         ListTag hList = new ListTag();
         for (HospitalRecord r : hospitals.values()) {
             CompoundTag ht = new CompoundTag();
@@ -504,6 +842,13 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         } catch (IllegalArgumentException ignored) {}
         sys.totalLatentEruptions = Math.max(0, tag.getInt("Eruptions"));
         sys.totalHospitalCollapses = Math.max(0, tag.getInt("Collapses"));
+        sys.totalRooftopInsertions = Math.max(0, tag.getInt("RooftopInsertions"));
+        sys.totalVerticalBreaches = Math.max(0, tag.getInt("VerticalBreaches"));
+        long[] cdKeys = tag.getLongArray("RooftopCdKeys");
+        long[] cdVals = tag.getLongArray("RooftopCdVals");
+        for (int i = 0; i < Math.min(64, Math.min(cdKeys.length, cdVals.length)); i++) {
+            if (cdVals[i] > 0L) sys.rooftopInsertCooldown.put(cdKeys[i], cdVals[i]);
+        }
         ListTag hList = tag.getList("Hospitals", Tag.TAG_COMPOUND);
         for (int i = 0; i < Math.min(MAX_HOSPITALS, hList.size()); i++) {
             CompoundTag ht = hList.getCompound(i);

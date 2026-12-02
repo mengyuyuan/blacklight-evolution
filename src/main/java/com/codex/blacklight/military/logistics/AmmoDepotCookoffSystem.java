@@ -269,6 +269,14 @@ public final class AmmoDepotCookoffSystem {
             float falloff = (float) Mth.clamp(1.0 - (d / radius) * 0.65, 0.30, 1.0);
             cv.hurt(level.damageSources().explosion(null, null), maxDamage * 1.4F * falloff);
         }
+        for (com.codex.blacklight.entity.NavalSupplyBarge barge : level.getEntitiesOfClass(
+                com.codex.blacklight.entity.NavalSupplyBarge.class, box.inflate(3.0),
+                b -> !b.isRemoved() && !b.isSinking())) {
+            double d = Math.max(0.0, Math.sqrt(barge.distanceToSqr(cx, cy, cz)) - 2.6);
+            if (d > radius) continue;
+            float falloff = (float) Mth.clamp(1.0 - (d / radius) * 0.65, 0.30, 1.0);
+            barge.hurt(level.damageSources().explosion(null, null), maxDamage * 0.9F * falloff);
+        }
 
         // Sympathetic chain reaction to any adjacent operational depot within blast radius (safe under snapshot iteration!)
         var ledger = TheaterOrdnanceLedger.getIfPresent(level);

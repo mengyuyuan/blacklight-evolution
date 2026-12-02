@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EndRodBlock;
+import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.EventPriority;
@@ -40,11 +44,99 @@ public final class CityPowerGridSystem extends SavedData {
     private static final String DATA_NAME = "blacklight_city_power_grid";
     public static final int DISTRICT_COUNT = 10;
     public static final double MILITARY_ISLAND_RADIUS = 44.0;
-    private static final int MAX_TRACKED_LAMPS = 4096;
-    private static final int MAX_BLOCK_EDITS_PER_PULSE = 16;
+    private static final int MAX_TRACKED_LAMPS = 8192;
+    private static final int MAX_BLOCK_EDITS_PER_PULSE = 32;
 
-    private static final int SCAN_RADIUS = 26;
+    public static final int LAMP_SEA_LANTERN = 0;
+    public static final int LAMP_GLOWSTONE = 1;
+    public static final int LAMP_REDSTONE_LAMP = 2;
+    public static final int LAMP_OCHRE_FROGLIGHT = 3;
+    public static final int LAMP_PEARLESCENT_FROGLIGHT = 4;
+    public static final int LAMP_VERDANT_FROGLIGHT = 5;
+    public static final int LAMP_SHROOMLIGHT = 6;
+    public static final int LAMP_END_ROD = 7;
+    public static final int LAMP_LANTERN_STANDING = 8;
+    public static final int LAMP_LANTERN_HANGING = 9;
+    public static final int LAMP_KIND_COUNT = 10;
+
+    private static final int SCAN_RADIUS = 28;
     private static final int[][] RADIAL_OFFSETS = buildRadialOffsets(SCAN_RADIUS);
+
+    /** Pure headless-testable lamp code packer (low 4 bits = kind 0..9, upper bits = metadata e.g. EndRod facing). */
+    public static int encodeLampCode(int kind, int meta) {
+        return (kind & 0xF) | ((meta & 0xF) << 4);
+    }
+
+    public static int decodeLampKind(int code) {
+        return code & 0xF;
+    }
+
+    public static int decodeLampMeta(int code) {
+        return (code >>> 4) & 0xF;
+    }
+
+    /** Encodes any of Futian's 10 municipal/skyscraper light block states into a reversible lamp code, or -1 if not a city light. */
+    public static int encodeLampState(BlockState st) {
+        if (st == null || st.isAir()) return -1;
+        if (st.is(Blocks.SEA_LANTERN)) return encodeLampCode(LAMP_SEA_LANTERN, 0);
+        if (st.is(Blocks.GLOWSTONE)) return encodeLampCode(LAMP_GLOWSTONE, 0);
+        if (st.is(Blocks.REDSTONE_LAMP)) {
+            return (st.hasProperty(RedstoneLampBlock.LIT) && st.getValue(RedstoneLampBlock.LIT))
+                    ? encodeLampCode(LAMP_REDSTONE_LAMP, 0) : -1;
+        }
+        if (st.is(Blocks.OCHRE_FROGLIGHT)) return encodeLampCode(LAMP_OCHRE_FROGLIGHT, 0);
+        if (st.is(Blocks.PEARLESCENT_FROGLIGHT)) return encodeLampCode(LAMP_PEARLESCENT_FROGLIGHT, 0);
+        if (st.is(Blocks.VERDANT_FROGLIGHT)) return encodeLampCode(LAMP_VERDANT_FROGLIGHT, 0);
+        if (st.is(Blocks.SHROOMLIGHT)) return encodeLampCode(LAMP_SHROOMLIGHT, 0);
+        if (st.is(Blocks.END_ROD)) {
+            int facing = st.hasProperty(EndRodBlock.FACING) ? st.getValue(EndRodBlock.FACING).get3DDataValue() : Direction.UP.get3DDataValue();
+            return encodeLampCode(LAMP_END_ROD, facing);
+        }
+        if (st.is(Blocks.LANTERN)) {
+            if (st.hasProperty(LanternBlock.WATERLOGGED) && st.getValue(LanternBlock.WATERLOGGED)) return -1;
+            boolean hanging = st.hasProperty(LanternBlock.HANGING) && st.getValue(LanternBlock.HANGING);
+            return encodeLampCode(hanging ? LAMP_LANTERN_HANGING : LAMP_LANTERN_STANDING, 0);
+        }
+        return -1;
+    }
+
+    /** Returns the unlit physical replacement block for an extinguished city light code. */
+    public static BlockState replacementForCode(int code) {
+        return switch (decodeLampKind(code)) {
+            case LAMP_REDSTONE_LAMP -> Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, false);
+            case LAMP_END_ROD -> Blocks.IRON_BARS.defaultBlockState();
+            case LAMP_LANTERN_STANDING, LAMP_LANTERN_HANGING -> Blocks.CHAIN.defaultBlockState();
+            default -> Blocks.GRAY_STAINED_GLASS.defaultBlockState();
+        };
+    }
+
+    /** Anti-dupe guard: confirms the world block still matches the exact unlit replacement we placed. */
+    public static boolean matchesReplacement(int code, BlockState cur) {
+        if (cur == null) return false;
+        return switch (decodeLampKind(code)) {
+            case LAMP_REDSTONE_LAMP -> cur.is(Blocks.REDSTONE_LAMP);
+            case LAMP_END_ROD -> cur.is(Blocks.IRON_BARS);
+            case LAMP_LANTERN_STANDING, LAMP_LANTERN_HANGING -> cur.is(Blocks.CHAIN);
+            default -> cur.is(Blocks.GRAY_STAINED_GLASS);
+        };
+    }
+
+    /** Decodes an extinguished lamp code back to its exact original lit BlockState (preserving EndRod facing & Lantern hanging). */
+    public static BlockState restoreStateForCode(int code) {
+        return switch (decodeLampKind(code)) {
+            case LAMP_GLOWSTONE -> Blocks.GLOWSTONE.defaultBlockState();
+            case LAMP_REDSTONE_LAMP -> Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, true);
+            case LAMP_OCHRE_FROGLIGHT -> Blocks.OCHRE_FROGLIGHT.defaultBlockState();
+            case LAMP_PEARLESCENT_FROGLIGHT -> Blocks.PEARLESCENT_FROGLIGHT.defaultBlockState();
+            case LAMP_VERDANT_FROGLIGHT -> Blocks.VERDANT_FROGLIGHT.defaultBlockState();
+            case LAMP_SHROOMLIGHT -> Blocks.SHROOMLIGHT.defaultBlockState();
+            case LAMP_END_ROD -> Blocks.END_ROD.defaultBlockState()
+                    .setValue(EndRodBlock.FACING, Direction.from3DDataValue(Mth.clamp(decodeLampMeta(code), 0, 5)));
+            case LAMP_LANTERN_STANDING -> Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false);
+            case LAMP_LANTERN_HANGING -> Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
+            default -> Blocks.SEA_LANTERN.defaultBlockState();
+        };
+    }
 
     private static int[][] buildRadialOffsets(int radius) {
         List<int[]> list = new ArrayList<>((2 * radius + 1) * (2 * radius + 1));
@@ -62,9 +154,11 @@ public final class CityPowerGridSystem extends SavedData {
     private final int[] substationIntegrity = new int[DISTRICT_COUNT];
     private final PowerState[] districtPower = new PowerState[DISTRICT_COUNT];
     private final PowerState[] manualOverrides = new PowerState[DISTRICT_COUNT];
-    /** Reversible ledger of extinguished municipal lamps: BlockPos.asLong() -> lampKind (0 = SEA_LANTERN). */
+    /** Reversible ledger of extinguished municipal & skyscraper lights: BlockPos.asLong() -> encoded lamp code. */
     private final Map<Long, Integer> extinguishedLamps = new LinkedHashMap<>();
     private int scanCursor;
+    private int restoreCursor;
+    private int verticalBandPhase;
 
     public CityPowerGridSystem() {
         for (int i = 0; i < DISTRICT_COUNT; i++) {
@@ -150,6 +244,17 @@ public final class CityPowerGridSystem extends SavedData {
         }
     }
 
+    /** Purges tracked entry whenever a player/entity places a block over a cook-off/bullet-shattered blackout lamp slot (anti-dupe!). */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
+        if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel sl)) return;
+        CityPowerGridSystem grid = getIfPresent(sl);
+        if (grid == null || grid.extinguishedLamps.isEmpty()) return;
+        if (grid.extinguishedLamps.remove(event.getPos().asLong()) != null) {
+            grid.setDirty();
+        }
+    }
+
     /** Purges lamps destroyed by explosions so players cannot place cheap glass and get free SEA_LANTERN on restore. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
@@ -163,20 +268,53 @@ public final class CityPowerGridSystem extends SavedData {
         if (changed) grid.setDirty();
     }
 
-    /** Purges lamps pushed/pulled by pistons so displaced glass never turns into duplicated SEA_LANTERN. */
+    /** Purges lamps pushed/pulled by pistons (both extend and sticky retract, source & destination) to prevent block duping. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPistonPre(PistonEvent.Pre event) {
         if (event.isCanceled() || !(event.getLevel() instanceof ServerLevel sl)) return;
         CityPowerGridSystem grid = getIfPresent(sl);
         if (grid == null || grid.extinguishedLamps.isEmpty()) return;
-        var helper = event.getStructureHelper();
-        if (helper == null || !helper.resolve()) return;
         boolean changed = false;
-        for (BlockPos p : helper.getToPush()) {
-            if (grid.extinguishedLamps.remove(p.asLong()) != null) changed = true;
-        }
-        for (BlockPos p : helper.getToDestroy()) {
-            if (grid.extinguishedLamps.remove(p.asLong()) != null) changed = true;
+        BlockPos pistonPos = event.getPos();
+        Direction facing = event.getDirection();
+        if (grid.extinguishedLamps.remove(pistonPos.relative(facing).asLong()) != null) changed = true;
+
+        var helper = event.getStructureHelper();
+        if (helper != null && helper.resolve()) {
+            Direction moveDir = helper.getPushDirection();
+            for (BlockPos p : helper.getToPush()) {
+                if (grid.extinguishedLamps.remove(p.asLong()) != null) changed = true;
+                if (grid.extinguishedLamps.remove(p.relative(moveDir).asLong()) != null) changed = true;
+            }
+            for (BlockPos p : helper.getToDestroy()) {
+                if (grid.extinguishedLamps.remove(p.asLong()) != null) changed = true;
+            }
+        } else if (event.getPistonMoveType() == PistonEvent.PistonMoveType.RETRACT) {
+            // NeoForge fires PistonEvent.Pre before PISTON_HEAD is removed on retract, causing helper.resolve() to return false;
+            // trace the pulled block (and any sticky slime/honey cluster up to vanilla's 12-block piston limit) in facing.getOpposite().
+            Direction pullDir = facing.getOpposite();
+            BlockPos pulledStart = pistonPos.relative(facing, 2);
+            java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
+            java.util.HashSet<BlockPos> visited = new java.util.HashSet<>();
+            if (sl.hasChunkAt(pulledStart) && !sl.getBlockState(pulledStart).isAir()) {
+                queue.add(pulledStart);
+                visited.add(pulledStart);
+            }
+            while (!queue.isEmpty() && visited.size() <= 16) {
+                BlockPos cur = queue.poll();
+                if (grid.extinguishedLamps.remove(cur.asLong()) != null) changed = true;
+                if (grid.extinguishedLamps.remove(cur.relative(pullDir).asLong()) != null) changed = true;
+                BlockState curState = sl.getBlockState(cur);
+                if (curState.isStickyBlock()) {
+                    for (Direction d : Direction.values()) {
+                        BlockPos next = cur.relative(d);
+                        if (visited.size() >= 16 || next.equals(pistonPos) || next.equals(pistonPos.relative(facing))) continue;
+                        if (sl.hasChunkAt(next) && !sl.getBlockState(next).isAir() && visited.add(next)) {
+                            queue.add(next);
+                        }
+                    }
+                }
+            }
         }
         if (changed) grid.setDirty();
     }
@@ -238,34 +376,50 @@ public final class CityPowerGridSystem extends SavedData {
         if (dirty) setDirty();
     }
 
-    /** Public budgeted lamp pass callable from both live ticks and GameTests (strictly <=16 block edits/call!). */
+    /** Public budgeted lamp pass callable from both live ticks and GameTests (strictly <=32 block edits/call!). */
     public int tickLocalLamps(ServerLevel level, List<BlockPos> anchors) {
         if (level == null || anchors == null || anchors.isEmpty()) return 0;
         List<BlockPos> islands = collectEmergencyPowerIslands(level);
         int edits = 0;
         boolean dirty = false;
 
-        // Pass 1: Restore tracked extinguished lamps that are now in POWERED districts OR inside an active military power island!
+        // Pass 1: Rotating bounded restoration window (512 entries/pulse) so unloaded districts never starve loaded chunks!
         if (!extinguishedLamps.isEmpty()) {
+            int total = extinguishedLamps.size();
+            int start = total <= 512 ? 0 : Math.floorMod(restoreCursor, total);
             Iterator<Map.Entry<Long, Integer>> it = extinguishedLamps.entrySet().iterator();
-            while (it.hasNext() && edits < MAX_BLOCK_EDITS_PER_PULSE) {
+            int skipped = 0;
+            while (skipped < start && it.hasNext()) {
+                it.next();
+                skipped++;
+            }
+            int checked = 0;
+            while (it.hasNext() && edits < MAX_BLOCK_EDITS_PER_PULSE && checked < 512) {
                 var entry = it.next();
+                checked++;
                 BlockPos lp = BlockPos.of(entry.getKey());
                 if (!level.hasChunkAt(lp) || !level.isPositionEntityTicking(lp)) continue;
                 if (isCoveredByIsland(lp, islands) || !shouldExtinguishAt(level, lp)) {
+                    int code = entry.getValue();
                     BlockState cur = level.getBlockState(lp);
-                    if (cur.is(Blocks.GRAY_STAINED_GLASS)) {
-                        level.setBlock(lp, Blocks.SEA_LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        edits++;
+                    if (matchesReplacement(code, cur)) {
+                        BlockState restored = restoreStateForCode(code);
+                        int kind = decodeLampKind(code);
+                        if ((kind != LAMP_LANTERN_STANDING && kind != LAMP_LANTERN_HANGING) || restored.canSurvive(level, lp)) {
+                            level.setBlock(lp, restored, Block.UPDATE_CLIENTS);
+                            edits++;
+                        }
                     }
                     it.remove();
                     dirty = true;
                 }
             }
+            restoreCursor = extinguishedLamps.isEmpty() ? 0 : Math.floorMod(start + checked, extinguishedLamps.size());
         }
 
-        // Pass 2: Budgeted sweep around viewer anchors to extinguish streetlamps (Y=69) & low interior ceiling lamps in BLACKOUT districts!
+        // Pass 2: Budgeted sweep around viewer anchors to extinguish ALL 10 city light types across streetlamps, facades & skyscrapers!
         boolean futian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
+        int bandPhase = verticalBandPhase++;
         for (BlockPos anchor : anchors) {
             if (edits >= MAX_BLOCK_EDITS_PER_PULSE) break;
             if (futian) {
@@ -279,8 +433,7 @@ public final class CityPowerGridSystem extends SavedData {
             int ax = anchor.getX();
             int az = anchor.getZ();
             int baseY = Mth.clamp(anchor.getY(), -58, 160);
-            // Scan radially outward around the viewer anchor (closest streetlamps dim first; bounded <=192 cols/pulse!)
-            int samples = Math.min(192, RADIAL_OFFSETS.length);
+            int samples = Math.min(160, RADIAL_OFFSETS.length);
             for (int s = 0; s < samples && edits < MAX_BLOCK_EDITS_PER_PULSE; s++) {
                 int[] off = RADIAL_OFFSETS[Math.floorMod(scanCursor++, RADIAL_OFFSETS.length)];
                 int wx = ax + off[0];
@@ -292,14 +445,16 @@ public final class CityPowerGridSystem extends SavedData {
                 }
                 if (isCoveredByIsland(colBase, islands)) continue;
                 if (!shouldExtinguishAt(level, colBase)) continue;
-                // Check Futian streetlamp height (Y=69) + nearby building ceiling rows (including upper skyscraper floors!)
+                // Sweep Futian streetlamps (Y=69), lobbies (66..73), Civic Centre facade froglights/end-rods (72..96), and skyscrapers up to Y=144!
                 int[] yCandidates;
                 if (futian) {
-                    if (baseY > 80) {
+                    if (baseY > 82) {
                         int floorBase = 64 + ((baseY - 64) / 5) * 5;
-                        yCandidates = new int[]{69, floorBase - 1, floorBase + 4, floorBase + 9, floorBase - 6};
+                        yCandidates = new int[]{69, floorBase - 6, floorBase - 1, floorBase, floorBase + 4, floorBase + 9, floorBase + 14};
+                    } else if ((bandPhase & 1) == 0) {
+                        yCandidates = new int[]{64, 65, 66, 68, 69, 71, 72, 73, 76, 78, 80, 83, 88, 93, 96};
                     } else {
-                        yCandidates = new int[]{69, 68, 73, 78, 83};
+                        yCandidates = new int[]{69, 74, 84, 90, 98, 103, 108, 113, 118, 123, 128, 133, 138, 143};
                     }
                 } else {
                     yCandidates = new int[]{baseY - 1, baseY, baseY + 1, baseY + 2, baseY + 3, baseY + 4};
@@ -309,9 +464,14 @@ public final class CityPowerGridSystem extends SavedData {
                     if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) continue;
                     BlockPos lp = new BlockPos(wx, y, wz);
                     if (extinguishedLamps.size() >= MAX_TRACKED_LAMPS) break;
-                    if (level.getBlockState(lp).is(Blocks.SEA_LANTERN)) {
-                        level.setBlock(lp, Blocks.GRAY_STAINED_GLASS.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        extinguishedLamps.put(lp.asLong(), 0);
+                    long lkey = lp.asLong();
+                    if (extinguishedLamps.containsKey(lkey)) continue;
+                    int code = encodeLampState(level.getBlockState(lp));
+                    if (code >= 0) {
+                        // Skip actively redstone-powered lamps so they don't flicker-relight against neighbor signals!
+                        if (decodeLampKind(code) == LAMP_REDSTONE_LAMP && level.hasNeighborSignal(lp)) continue;
+                        level.setBlock(lp, replacementForCode(code), Block.UPDATE_CLIENTS);
+                        extinguishedLamps.put(lkey, code);
                         edits++;
                         dirty = true;
                     }
@@ -456,12 +616,16 @@ public final class CityPowerGridSystem extends SavedData {
         if (!extinguishedLamps.isEmpty()) {
             int n = Math.min(MAX_TRACKED_LAMPS, extinguishedLamps.size());
             long[] posArr = new long[n];
+            int[] kindArr = new int[n];
             int idx = 0;
-            for (Long p : extinguishedLamps.keySet()) {
+            for (var e : extinguishedLamps.entrySet()) {
                 if (idx >= n) break;
-                posArr[idx++] = p;
+                posArr[idx] = e.getKey();
+                kindArr[idx] = e.getValue();
+                idx++;
             }
             tag.putLongArray("ExtinguishedLamps", posArr);
+            tag.putIntArray("ExtinguishedLampKinds", kindArr);
         }
         return tag;
     }
@@ -477,9 +641,14 @@ public final class CityPowerGridSystem extends SavedData {
             if (i < states.length) grid.districtPower[i] = vals[Mth.clamp(states[i], 0, vals.length - 1)];
             if (i < ov.length && ov[i] >= 0 && ov[i] < vals.length) grid.manualOverrides[i] = vals[ov[i]];
         }
-        for (long lp : tag.getLongArray("ExtinguishedLamps")) {
+        long[] posArr = tag.getLongArray("ExtinguishedLamps");
+        int[] kindArr = tag.getIntArray("ExtinguishedLampKinds");
+        for (int i = 0; i < posArr.length; i++) {
             if (grid.extinguishedLamps.size() >= MAX_TRACKED_LAMPS) break;
-            grid.extinguishedLamps.put(lp, 0);
+            int code = i < kindArr.length ? kindArr[i] : LAMP_SEA_LANTERN;
+            int kind = decodeLampKind(code);
+            if (kind < 0 || kind >= LAMP_KIND_COUNT) code = LAMP_SEA_LANTERN;
+            grid.extinguishedLamps.put(posArr[i], code);
         }
         return grid;
     }

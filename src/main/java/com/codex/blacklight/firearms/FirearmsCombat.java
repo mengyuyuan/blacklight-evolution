@@ -11,6 +11,7 @@ public final class FirearmsCombat {
     public static boolean bulletCandidate(LivingEntity owner,Entity entity){
         if(entity==owner||entity.isRemoved()||!entity.isPickable())return false;
         if(entity instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)return craft.health()>0;
+        if(entity instanceof com.codex.blacklight.entity.NavalSupplyBarge barge)return !barge.isSinking()&&barge.health()>0;
         var target=com.codex.blacklight.combat.CombatTargeting.resolveTarget(entity);
         return target!=null&&target!=owner&&target.isAlive()&&!target.isRemoved()
                 &&(entity!=target||com.codex.blacklight.combat.AnimatedHurtBody.of(target)==null
@@ -61,6 +62,8 @@ public final class FirearmsCombat {
                 if(hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft
                         &&!com.codex.blacklight.military.vehicle.VehicleDamageBridge.protectedAircraft(owner,craft))
                     craft.hurtAt(owner.damageSources().mobProjectile(owner,owner),definition.damage()*scale,end);
+                else if(hit.getEntity() instanceof com.codex.blacklight.entity.NavalSupplyBarge barge)
+                    barge.hurt(owner.damageSources().mobProjectile(owner,owner),definition.damage()*scale*0.65F);
                 var target=com.codex.blacklight.combat.CombatTargeting.resolveTarget(hit.getEntity());
                 if(target!=null&&!protectedTarget(owner,target)
                         &&(!(owner instanceof Player attacker)||!(target instanceof Player playerTarget)
@@ -96,7 +99,8 @@ public final class FirearmsCombat {
             }
             if(hit==null&&wall.getType()==HitResult.Type.BLOCK)FirearmBlockDamage.bullet(owner,definition,wall);
             visualEnd=end;
-            if(hit!=null)impact=hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter?3:2;
+            if(hit!=null)impact=(hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter
+                    ||hit.getEntity() instanceof com.codex.blacklight.entity.NavalSupplyBarge)?3:2;
             else if(wall.getType()==HitResult.Type.BLOCK)impact=1;
             if(impact==1)normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());
         }

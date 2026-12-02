@@ -598,7 +598,8 @@ public final class CityMassingRenderer {
                 boolean parkish = !water && isFutianGrid && grid.heightOffset(idx) <= 2
                         && (districtId == 1 || districtId == 4 || districtId == 7) && (((gx * 13 + gz * 7) & 3) != 0);
 
-                float lightScale = night ? (darkZone ? 0.20F : 0.34F) : (darkZone ? 0.70F : 0.94F);
+                boolean blackout = dState == TheaterSkylinePayload.DISTRICT_BLACKOUT;
+                float lightScale = night ? (blackout ? 0.10F : darkZone ? 0.20F : 0.34F) : (darkZone ? 0.70F : 0.94F);
                 float gr, gg, gb;
                 if (water) {
                     gr = 0.14F * lightScale;
@@ -687,7 +688,8 @@ public final class CityMassingRenderer {
                     || dState == TheaterSkylinePayload.DISTRICT_CONTESTED;
 
             float baseShade = grid.shade(idx) / 255.0F;
-            float lightScale = night ? (darkZone ? 0.18F : 0.34F) : (darkZone ? 0.64F : 0.94F);
+            boolean blackout = dState == TheaterSkylinePayload.DISTRICT_BLACKOUT;
+            float lightScale = night ? (blackout ? 0.09F : darkZone ? 0.18F : 0.34F) : (darkZone ? 0.64F : 0.94F);
             float r = baseShade * lightScale;
             float g = baseShade * lightScale * (grid.isNaval(idx) ? 1.02F : 1.00F);
             float b = baseShade * lightScale * (grid.isNaval(idx) ? 1.08F : 1.05F);
@@ -764,7 +766,7 @@ public final class CityMassingRenderer {
                     quad(builder, x1 + 0.05F, bandY, z1 + 0.05F, x0 - 0.05F, bandY, z1 + 0.05F,
                             x0 - 0.05F, bandY + bandH, z1 + 0.05F, x1 + 0.05F, bandY + bandH, z1 + 0.05F, winCol);
                     quads += 2;
-                } else if (darkZone && hOff >= 18 && (hash & 7) == 0) {
+                } else if (darkZone && hOff >= 18 && ((blackout ? (hash & 15) : (hash & 7)) == 0)) {
                     // Fire floors or crimson biomass glow inside blackout / red districts
                     boolean bio = dState == TheaterSkylinePayload.DISTRICT_RED;
                     int fireCol = argb(alpha * 0.90F, bio ? 0.92F : 1.0F, bio ? 0.18F : 0.46F, bio ? 0.22F : 0.10F);
