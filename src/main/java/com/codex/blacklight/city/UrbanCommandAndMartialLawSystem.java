@@ -76,7 +76,7 @@ public final class UrbanCommandAndMartialLawSystem {
     /** Officer KIA command-chain disruption (60s cohesion dip until deputy assumes command). */
     @SubscribeEvent
     public static void onOfficerDeath(LivingDeathEvent event) {
-        if (!(event.getEntity() instanceof MilitarySoldier soldier)) return;
+        if (!(event.getEntity() instanceof MilitarySoldier soldier) || soldier.isTrafficCrew()) return;
         if (!(soldier.level() instanceof ServerLevel level) || !UrbanTrafficDisasterSystem.supportsTraffic(level)) return;
         if (!FutianMap.inside(soldier.getBlockX(), soldier.getBlockZ())) return;
         var posting = soldier.getPersistentData().getCompound(TheaterCommand.POSTING);
@@ -139,7 +139,7 @@ public final class UrbanCommandAndMartialLawSystem {
             if (!FutianMap.inside(c.getX(), c.getZ()) || !level.isPositionEntityTicking(c)) continue;
             AABB guardBox = new AABB(c).inflate(14.0, 5.0, 14.0);
             var guards = level.getEntitiesOfClass(MilitarySoldier.class, guardBox,
-                    s -> s.isAlive() && !BlacklightInfectionSystem.isInfected(s)
+                    s -> s.isAlive() && s.tacticsAvailable() && !BlacklightInfectionSystem.isInfected(s)
                             && !UrbanTrafficDisasterSystem.isTrafficSoldier(s));
             if (guards.isEmpty()) continue;
 
@@ -277,12 +277,15 @@ public final class UrbanCommandAndMartialLawSystem {
                 AABB qrfBox = new AABB(pPos).inflate(96.0, 28.0, 96.0);
                 int ralliedInf = 0;
                 for (MilitarySoldier qrf : level.getEntitiesOfClass(MilitarySoldier.class, qrfBox,
-                        s -> s.isAlive() && !s.isPassenger() && s.getTarget() == null
+                        s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger() && s.getTarget() == null
+                                && !s.hasActiveRtsOrder()
+                                && !s.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG)
+                                && s.getPersistentData().getLong(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_AWAITING_CASEVAC_SINCE) <= 0L
                                 && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
                                 && !MilitaryHomeSystem.ordered(s)
                                 && !BlacklightInfectionSystem.isInfected(s))) {
                     if (qrf.blockPosition().distSqr(pPos) > 18 * 18) {
-                        qrf.getNavigation().moveTo(pPos.getX() + 0.5, pPos.getY(), pPos.getZ() + 0.5, 1.22);
+                        qrf.marchForDistrict(pPos, 6, 360);
                         if (++ralliedInf >= (tier == EscalationTier.HEAVY_ASSAULT ? 8 : 5)) break;
                     }
                 }
@@ -306,9 +309,14 @@ public final class UrbanCommandAndMartialLawSystem {
                             Math.max(0, st.order() - 10), 100, st.power(), st.lastSimTick()));
                     int rallied = 0;
                     for (MilitarySoldier bw : level.getEntitiesOfClass(MilitarySoldier.class, area,
-                            s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                            s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                                    && !s.hasActiveRtsOrder()
+                                    && !s.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG)
+                                    && s.getPersistentData().getLong(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_AWAITING_CASEVAC_SINCE) <= 0L
+                                    && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                                    && !MilitaryHomeSystem.ordered(s)
                                     && s.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH)) {
-                        bw.getNavigation().moveTo(pPos.getX() + 0.5, pPos.getY(), pPos.getZ() + 0.5, 1.24);
+                        bw.marchForDistrict(pPos, 6, 360);
                         if (++rallied >= 6) break;
                     }
                 }
@@ -318,12 +326,15 @@ public final class UrbanCommandAndMartialLawSystem {
             if (isCommandDisrupted(level, pPos)) {
                 int disrupted = 0;
                 for (MilitarySoldier soldier : level.getEntitiesOfClass(MilitarySoldier.class, area,
-                        s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                        s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
                                 && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
                                 && s.commandRole() == MilitaryRole.TROOPER)) {
                     soldier.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                             net.minecraft.world.effect.MobEffects.WEAKNESS, 130, 0, true, false));
-                    if (soldier.getTarget() == null) {
+                    if (soldier.getTarget() == null && !MilitaryHomeSystem.ordered(soldier)
+                            && !soldier.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG)) {
+                        soldier.clearRtsOrder();
+                        soldier.holdDistrictSlot(soldier.blockPosition(), false);
                         soldier.getNavigation().stop();
                     }
                     level.sendParticles(ParticleTypes.SMOKE, soldier.getX(), soldier.getY() + 2.1, soldier.getZ(),
@@ -341,10 +352,14 @@ public final class UrbanCommandAndMartialLawSystem {
                 if (fallback != null) {
                     int retreating = 0;
                     for (MilitarySoldier soldier : level.getEntitiesOfClass(MilitarySoldier.class, area,
-                            s -> s.isAlive() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
-                                    && !UrbanTrafficDisasterSystem.isTrafficSoldier(s))) {
+                            s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger() && !BlacklightInfectionSystem.isInfected(s)
+                                    && !s.hasActiveRtsOrder()
+                                    && !s.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG)
+                                    && s.getPersistentData().getLong(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_AWAITING_CASEVAC_SINCE) <= 0L
+                                    && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
+                                    && !MilitaryHomeSystem.ordered(s))) {
                         if (soldier.getHealth() < soldier.getMaxHealth() * 0.65F) {
-                            soldier.getNavigation().moveTo(fallback.getX() + 0.5, fallback.getY(), fallback.getZ() + 0.5, 1.18);
+                            soldier.withdrawForDistrict(fallback, 140);
                             if (++retreating >= 6) break;
                         }
                     }
@@ -394,12 +409,19 @@ public final class UrbanCommandAndMartialLawSystem {
             AABB area = new AABB(pPos).inflate(48.0, 20.0, 48.0);
             int tasked = 0;
             for (MilitarySoldier soldier : level.getEntitiesOfClass(MilitarySoldier.class, area,
-                    s -> s.isAlive() && !s.isPassenger() && s.getTarget() == null
+                    s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger() && s.getTarget() == null
+                            && !s.hasActiveRtsOrder()
+                            && !s.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG)
+                            && s.getPersistentData().getLong(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_AWAITING_CASEVAC_SINCE) <= 0L
                             && !UrbanTrafficDisasterSystem.isTrafficSoldier(s)
                             && !MilitaryHomeSystem.ordered(s)
                             && !BlacklightInfectionSystem.isInfected(s))) {
                 if (soldier.blockPosition().distSqr(objective) > 12 * 12) {
-                    soldier.getNavigation().moveTo(objective.getX() + 0.5, objective.getY(), objective.getZ() + 0.5, 1.08);
+                    if (dir == TheaterDirective.TACTICAL_WITHDRAW) {
+                        soldier.withdrawForDistrict(objective, 300);
+                    } else {
+                        soldier.marchForDistrict(objective, 6, 300);
+                    }
                     if (++tasked >= 4) break;
                 }
             }

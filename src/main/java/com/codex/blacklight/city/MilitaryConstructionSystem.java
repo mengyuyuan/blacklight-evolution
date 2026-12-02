@@ -860,7 +860,9 @@ public final class MilitaryConstructionSystem extends SavedData {
                 case FIELD_HOSPITAL -> {
                     AABB ward = new AABB(center).inflate(18.0, 8.0, 18.0);
                     for (var s : level.getEntitiesOfClass(MilitarySoldier.class, ward,
-                            e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e) && e.getHealth() < e.getMaxHealth())) {
+                            e -> e.isAlive() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e)
+                                    && !com.codex.blacklight.military.CasualtyRescueSystem.isDowned(e)
+                                    && e.getHealth() < e.getMaxHealth())) {
                         float before = s.getHealth();
                         s.heal(3.0F);
                         if (s.getHealth() > before + 0.1F) {
@@ -904,7 +906,8 @@ public final class MilitaryConstructionSystem extends SavedData {
                     if (now % 80L != 0L) continue;
                     AABB postBox = new AABB(center).inflate(14.0, 8.0, 14.0);
                     for (var s : level.getEntitiesOfClass(MilitarySoldier.class, postBox,
-                            e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e))) {
+                            e -> e.isAlive() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e)
+                                    && !com.codex.blacklight.military.CasualtyRescueSystem.isDowned(e))) {
                         // Fortified sandbag/bunker cover cohesion
                         s.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                                 net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 100, 0, true, false));
@@ -1288,7 +1291,8 @@ public final class MilitaryConstructionSystem extends SavedData {
                 && site.remainingEngineerSpawns > 0 && now >= site.nextEngineerSpawnTick
                 && nearbyFriendly < maxLocalGarrison && attempts < ENGINEERS_PER_SITE) {
             attempts++;
-            if (!neighborhoodLoaded || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) break;
+            if (!neighborhoodLoaded || level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL
+                    || !level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) break;
             BlockPos spawnPos = new BlockPos(site.origin.getX() - 1 + (attempts * 3), site.origin.getY(), site.origin.getZ() - 2);
             if (level.isOutsideBuildHeight(spawnPos) || !level.getWorldBorder().isWithinBounds(spawnPos) || !level.hasChunkAt(spawnPos)) {
                 continue;

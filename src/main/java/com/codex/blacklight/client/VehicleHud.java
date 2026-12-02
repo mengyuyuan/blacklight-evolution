@@ -47,7 +47,7 @@ public final class VehicleHud {
     }
     @SubscribeEvent public static void viewport(RenderGuiEvent.Pre event){
         var mc=Minecraft.getInstance();
-        if(mc.player==null||!(mc.player.getVehicle() instanceof MilitaryVehicle vehicle))return;
+        if(mc.player==null||mc.options.hideGui||mc.screen!=null||TacticalCameraController.active()||!(mc.player.getVehicle() instanceof MilitaryVehicle vehicle))return;
         var g=event.getGuiGraphics();
         if(mc.options.getCameraType().isFirstPerson()&&!vehicle.chassisId().equals("truck")) {
             int w=g.guiWidth(),h=g.guiHeight(),side=w/10,top=h/7;
@@ -61,17 +61,19 @@ public final class VehicleHud {
             com.codex.blacklight.client.vehicle.HelicopterControls.hud(event.getGuiGraphics(),craft);return;
         }
         if(mc.player!=null&&mc.player.getVehicle() instanceof com.codex.blacklight.entity.CivilianVehicle car){
-            if(!mc.options.hideGui&&!TacticalCameraController.active())renderCivilianDashboard(event.getGuiGraphics(),mc,car);
+            if(!mc.options.hideGui&&mc.screen==null&&!TacticalCameraController.active())renderCivilianDashboard(event.getGuiGraphics(),mc,car);
             return;
         }
         if(mc.player==null||!(mc.player.getVehicle() instanceof MilitaryVehicle vehicle))return;
         var g=event.getGuiGraphics();
-        if(mc.options.hideGui)return;
+        if(mc.options.hideGui||mc.screen!=null||TacticalCameraController.active())return;
         String seat=vehicle.seatOf(mc.player.getUUID());
         var seatName=Component.translatable("seat.blacklight."+(seat==null?"passenger":seat));
-        if(com.codex.blacklight.config.GunplayClientConfig.COMPACT_VEHICLE_HUD.get()&&!ClientClawEvents.targetInfoKey().isDown()){
+        boolean compactHud=!com.codex.blacklight.config.GunplayClientConfig.SPEC.isLoaded()||com.codex.blacklight.config.GunplayClientConfig.COMPACT_VEHICLE_HUD.get();
+        if(compactHud&&!ClientClawEvents.targetInfoKey().isDown()){
             int w=146,x=g.guiWidth()-w-8,y=g.guiHeight()-100;
             var seatStatus=seatName.getString();
+            PrototypeHealthHud.reserve(x-5,y-4,x+w+4,y+42);
             BlacklightUi.hud(g,x-5,y-4,x+w+4,y+42,BlacklightUi.GOLD);
             g.drawString(mc.font,mc.font.plainSubstrByWidth(seatStatus,w),x,y,0xFFD6D6D6,false);
             y+=12;
@@ -101,10 +103,17 @@ public final class VehicleHud {
             }
         }
         var layout=layout(g.guiWidth(),g.guiHeight(),rows.size());
-        g.fill(layout.x()-4,layout.y()-4,(int)Math.ceil(layout.x()+layout.width()*layout.scale())+4,(int)Math.ceil(layout.bottom(rows.size()))+4,0xE0121819);
+        int drawY=Math.max(layout.y(),UtilityPowerControls.hudBottom()+4);
+        int availH=g.guiHeight()-56-drawY-4;
+        if(availH<12)return;
+        float scale=Math.min(layout.scale(),Math.min(1.0F,availH/(float)Math.max(1,rows.size()*10)));
+        int boxH=Math.min(availH,(int)Math.ceil(rows.size()*10*scale));
+        int left=layout.x()-4,top=drawY-4,right=(int)Math.ceil(layout.x()+layout.width()*scale)+4,bottom=drawY+boxH+4;
+        PrototypeHealthHud.reserve(left,top,right,bottom);
+        g.fill(left,top,right,bottom,0xE0121819);
         g.pose().pushPose();
         try {
-            g.pose().translate(layout.x(),layout.y(),0);g.pose().scale(layout.scale(),layout.scale(),1);
+            g.pose().translate(layout.x(),drawY,0);g.pose().scale(scale,scale,1);
             for(int line=0;line<rows.size();line++)g.drawString(mc.font,rows.get(line).text(),0,line*10,rows.get(line).color(),false);
         }finally{g.pose().popPose();}
     }
@@ -112,6 +121,7 @@ public final class VehicleHud {
     private static void renderCivilianDashboard(net.minecraft.client.gui.GuiGraphics g,Minecraft mc,com.codex.blacklight.entity.CivilianVehicle car){
         int w=148,x=g.guiWidth()-w-8,y=g.guiHeight()-100;
         int accent=car.breachProgress()>0?0xFFE84848:(car.sirenOn()?0xFF56B8FF:BlacklightUi.GOLD);
+        PrototypeHealthHud.reserve(x-5,y-4,x+w+4,y+44);
         BlacklightUi.hud(g,x-5,y-4,x+w+4,y+44,accent);
         String name=Component.translatable("hud.blacklight.civ.variant."+car.variant().key()).getString();
         String kmh=car.speedKmh()+" km/h";

@@ -315,12 +315,16 @@ public final class WardSimLedger extends SavedData {
                 maxColonyStage = Math.max(maxColonyStage, col.stage + 1);
             }
         }
-        if (cur.hiveLevel() > 0 && maxColonyStage == 0 && infectedCount == 0) {
+        boolean fullSectorLoaded = level.isPositionEntityTicking(center.offset(-60, 0, -60))
+                && level.isPositionEntityTicking(center.offset(60, 0, -60))
+                && level.isPositionEntityTicking(center.offset(-60, 0, 60))
+                && level.isPositionEntityTicking(center.offset(60, 0, 60));
+        if (cur.hiveLevel() > 0 && maxColonyStage == 0 && fullSectorLoaded) {
             // Hive was destroyed in this sector! Trigger one-shot regional downgrade (biomass capped <40, lastSimTick=now)
             updateSector(key, WardSimRules.onHiveDestroyed(cur, now));
             return;
         }
-        int nextHive = maxColonyStage > 0 ? Math.max(cur.hiveLevel(), maxColonyStage) : 0;
+        int nextHive = maxColonyStage > 0 ? Math.max(cur.hiveLevel(), maxColonyStage) : (fullSectorLoaded ? 0 : cur.hiveLevel());
 
         if (infectedCount > 0 && outbreakStartTick < 0L) {
             outbreakStartTick = now;
@@ -335,7 +339,7 @@ public final class WardSimLedger extends SavedData {
         int nextBio = infectedCount > 0
                 ? Math.min(1000, cur.biomass() + (night ? 4 : 2))
                 : Math.max(0, cur.biomass() - 2);
-        int nextCiv = Math.max(civCount, cur.civilians() > 0 && civCount == 0 ? cur.civilians() : civCount);
+        int nextCiv = Math.max(civCount, cur.civilians());
         int nextSheltered = shelteredCount > 0
                 ? Math.min(nextCiv, Math.max(shelteredCount, cur.sheltered() - 1))
                 : Math.min(nextCiv, Math.max(0, cur.sheltered() - 2));
@@ -343,7 +347,7 @@ public final class WardSimLedger extends SavedData {
         int nextHeat = infectedCount >= 6 ? Math.min(100, cur.heat() + 4) : Math.max(0, cur.heat() - 1);
         int resolvedHive = maxColonyStage > 0
                 ? Math.max(nextHive, WardSimRules.hiveLevelForBiomass(nextBio))
-                : 0;
+                : nextHive;
 
         WardState updated = new WardState(
                 blendedInf,

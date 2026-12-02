@@ -98,8 +98,8 @@ public final class TacticalCombatHud {
             int y = guiHeight - height - 8;
             return new Bounds(6, y, w, height, false);
         }
-        // Compact viewports dock top-left below centered boss bars (y=0..26) and clear of top-right zone HUD.
-        int topRoom = Math.max(48, guiWidth - 150);
+        // Compact viewports dock top-left below centered boss bars (y=0..26) and clear of top-right zone/keybind HUD.
+        int topRoom = Math.max(48, guiWidth - 164);
         int w = Math.min(desired, topRoom);
         return new Bounds(6, 28, w, twoRow ? 26 : 16, true);
     }
@@ -108,7 +108,7 @@ public final class TacticalCombatHud {
     public static void render(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.options.hideGui || mc.screen != null
-                || mc.player.isSpectator() || ClientSwarmCommands.tactical() || TacticalCameraController.active()) return;
+                || mc.player.isSpectator() || mc.player.isPassenger() || ClientSwarmCommands.tactical() || TacticalCameraController.active()) return;
         SwarmStatePayload state = ClientSwarmCommands.lastState();
         boolean hasSwarm = state != null && state.active() && (!state.members().isEmpty() || state.tier() >= 1);
         boolean officer = CommandAccess.wearingOfficer(mc.player);
@@ -120,7 +120,7 @@ public final class TacticalCombatHud {
         var g = event.getGuiGraphics();
         var font = mc.font;
         int leftDockRoom = g.guiWidth() / 2 - 130;
-        int availWidth = (leftDockRoom >= 124 && g.guiHeight() >= 150) ? leftDockRoom : Math.max(48, g.guiWidth() - 150);
+        int availWidth = (leftDockRoom >= 124 && g.guiHeight() >= 150) ? leftDockRoom : Math.max(48, g.guiWidth() - 164);
 
         String badge = null;
         var swarmChips = new java.util.ArrayList<Chip>();
@@ -174,6 +174,14 @@ public final class TacticalCombatHud {
         int contentWidth = pad + Math.max(split.row1Width(), split.row2Width());
         var box = layout(g.guiWidth(), g.guiHeight(), hasSwarm, officer, hasAlert, contentWidth, twoRow);
         int x = box.x(), y = box.y(), w = box.w(), h = box.h();
+        if (box.topAnchor() && PrototypeHealthHud.active()) {
+            int belowUtil = UtilityPowerControls.hudBottom() + 4;
+            if (belowUtil + h <= g.guiHeight() - 46) {
+                y = Math.max(y, belowUtil);
+            } else {
+                return;
+            }
+        }
         PrototypeHealthHud.reserve(x - 2, y - 2, x + w + 2, y + h + 2);
 
         int accent = officer && !hasSwarm ? 0xFFEBC074 : hasSwarm ? SwarmHudVisuals.groupColor(ClientSwarmCommands.group) : 0xFF7FD5CE;

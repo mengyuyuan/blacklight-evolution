@@ -25,7 +25,8 @@ public final class UtilityPowerControls {
     @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(DEFENSE); e.register(SENSE); }
     @SubscribeEvent public static void tick(ClientTickEvent.Post e) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || TacticalCameraController.ownsLiveInput() || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) {
+        if (mc.player == null || mc.screen != null || TacticalCameraController.ownsLiveInput()
+                || VehicleControls.riding() || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) {
             while (DEFENSE.consumeClick()) { } while (SENSE.consumeClick()) { }
             senseHeld=0;senseConsumed=false;return;
         }
@@ -53,6 +54,16 @@ public final class UtilityPowerControls {
         var state = mc.player.getData(ModAttachments.PLAYER_STATE);
         PowerForm selected = state.hasUnlocked(wanted) ? wanted : state.hasUnlocked(fallback) ? fallback : wanted;
         PacketDistributor.sendToServer(new PowerSelectPayload(selected.ordinal()));
+    }
+    public static int hudBottom() {
+        int y = PrototypeHealthHud.utilityTop();
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) return y;
+        if (UtilityPowerSystem.active(mc.player, PowerForm.SHIELD)) y += 23;
+        else if (UtilityPowerSystem.active(mc.player, PowerForm.ARMOR)) y += 14;
+        if (UtilityPowerSystem.active(mc.player, PowerForm.INFECTED_VISION)
+                || UtilityPowerSystem.active(mc.player, PowerForm.THERMAL_VISION)) y += 14;
+        return y;
     }
     @SubscribeEvent public static void hud(RenderGuiEvent.Post e) {
         var mc = Minecraft.getInstance();

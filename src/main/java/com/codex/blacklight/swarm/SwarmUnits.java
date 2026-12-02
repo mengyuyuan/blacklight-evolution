@@ -219,6 +219,13 @@ public final class SwarmUnits {
                 ||!com.codex.blacklight.city.StrategicHordeSystem.allowedTarget(mob,candidate))) event.setCanceled(true);
     }
 
+    @SubscribeEvent
+    public static void onPlayerLogout(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp) {
+            SwarmController.pruneExpiredSkillCooldowns(sp.getUUID(), sp.serverLevel().getGameTime());
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void damage(LivingIncomingDamageEvent event) {
         if(event.getSource().getEntity() instanceof Player player && ownEscort(player,event.getEntity())){event.setCanceled(true);return;}

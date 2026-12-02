@@ -200,7 +200,7 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
             switch (variant) {
                 case AMBULANCE -> renderAmbulance(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
                 case FIRE_TRUCK -> renderFireTruck(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
-                case EVAC_BUS -> renderEvacBus(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, wrecked, firstPersonRider, light);
+                case EVAC_BUS -> renderEvacBus(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
                 default -> renderPassengerCar(stack, vc, entity, variant, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
             }
 
@@ -237,25 +237,12 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
         } else {
             // Crisp 1st-person passenger cockpit: framed twin A-pillars + top windshield header + rearview mirror + dashboard + hollow steering wheel!
-            drawBox(stack, vc, -halfW * 0.90F, 0.72F, 0.86F, halfW * 0.90F, 1.18F, 1.30F, trimTx, trimTy, light);
-            // Instrument binnacle cluster directly ahead of left-hand driver (+X side in model space)
-            drawBox(stack, vc, 0.22F, 1.18F, 0.96F, 0.66F, 1.25F, 1.18F, chromeTx, chromeTy, light);
+            renderFirstPersonCockpit(stack, vc, halfW, 0.72F, 1.18F, 0.86F, 1.30F, 0.72F, 1.27F, 1.20F, 2.08F,
+                    trimTx, trimTy, chromeTx, chromeTy, light);
             // Sloped visible exterior hood nose ahead of windshield
             drawBox(stack, vc, -halfW * 0.92F, 0.72F, 1.30F, halfW * 0.92F, 0.94F, halfL - 0.04F,
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
-            // 4-bar hollow steering wheel rim + hub directly centered ahead of driver seat (x = +0.45)
-            float swX = 0.45F, swZ = 0.72F;
-            drawBox(stack, vc, swX - 0.20F, 1.35F, swZ, swX + 0.20F, 1.40F, swZ + 0.04F, trimTx, trimTy, light); // top rim
-            drawBox(stack, vc, swX - 0.20F, 1.14F, swZ, swX + 0.20F, 1.19F, swZ + 0.04F, trimTx, trimTy, light); // bottom rim
-            drawBox(stack, vc, swX - 0.20F, 1.19F, swZ, swX - 0.15F, 1.35F, swZ + 0.04F, trimTx, trimTy, light); // right rim
-            drawBox(stack, vc, swX + 0.15F, 1.19F, swZ, swX + 0.20F, 1.35F, swZ + 0.04F, trimTx, trimTy, light); // left rim
-            drawBox(stack, vc, swX - 0.15F, 1.24F, swZ + 0.01F, swX + 0.15F, 1.29F, swZ + 0.04F, chromeTx, chromeTy, light); // center spoke/hub
-            // Slim symmetrical twin A-pillars rising above eye level (y=1.64 -> 2.08) + top windshield header + center rearview mirror
-            drawBox(stack, vc, -halfW * 0.90F, 1.16F, 1.20F, -halfW * 0.84F, 2.08F, 1.28F, trimTx, trimTy, light);
-            drawBox(stack, vc, halfW * 0.84F, 1.16F, 1.20F, halfW * 0.90F, 2.08F, 1.28F, trimTx, trimTy, light);
-            drawBox(stack, vc, -halfW * 0.90F, 2.00F, 1.14F, halfW * 0.90F, 2.10F, 1.28F, trimTx, trimTy, light);
-            drawBox(stack, vc, -0.10F, 1.88F, 1.14F, 0.12F, 1.97F, 1.19F, trimTx, trimTy, light);
         }
         // Physical WWZ Car-Breach Ripped-Open Doors (persists visually on live breached cars via doorsRipped() or wrecked!)
         if (!firstPersonRider && (entity.doorsRipped() || entity.breachProgress() >= 100 || wrecked)) {
@@ -319,7 +306,9 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
             drawAngledBox(stack, vc, 0.0F, 1.10F, 1.92F, 10.0F,
                     -halfW * 0.88F, -0.05F, -0.45F, halfW * 0.88F, 0.06F, 0.45F, whiteTx, whiteTy, light);
         } else {
-            drawBox(stack, vc, -halfW * 0.86F, 0.88F, 1.48F, halfW * 0.86F, 1.02F, 1.78F, trimTx, trimTy, light);
+            renderFirstPersonCockpit(stack, vc, halfW, 1.02F, 1.56F, 1.46F, 1.88F, 1.38F, 1.66F, 1.76F, 2.46F,
+                    trimTx, trimTy, chromeTx, chromeTy, light);
+            drawBox(stack, vc, -halfW * 0.90F, 0.92F, 1.88F, halfW * 0.90F, 1.14F, halfL - 0.04F, whiteTx, whiteTy, light);
         }
         // Tall modular medical patient box
         float boxTop = firstPersonRider ? 1.08F : 2.28F;
@@ -362,21 +351,24 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                     -halfW * 0.94F, -0.48F, -0.05F, halfW * 0.94F, 0.48F, 0.05F, glassTx, glassTy, light);
             drawBox(stack, vc, -halfW * 0.97F, 2.34F, 0.86F, halfW * 0.97F, 2.54F, halfL - 0.06F, bodyTx, bodyTy, light);
             drawSideMirrors(stack, vc, halfW, 1.62F, halfL - 0.25F, 0.24F, chromeTx, chromeTy, light);
+            // Turntable Pedestal + Angled Aluminum Aerial Extension Ladder + Rooftop Deck Water Cannon (zero clipping!)
+            drawBox(stack, vc, -0.64F, 1.98F, -halfL + 0.36F, 0.64F, 2.28F, -halfL + 1.48F, trimTx, trimTy, light);
+            drawAngledBox(stack, vc, 0.0F, 2.60F, -1.12F, -5.5F,
+                    -0.46F, -0.17F, -1.62F, 0.46F, 0.17F, 1.42F,
+                    wrecked ? T_CHARRED_X : T_LADDER_X, wrecked ? T_CHARRED_Y : T_LADDER_Y, light);
+            // Chrome rooftop deck water-cannon monitor turret positioned cleanly between ladder tip (+0.30) and cab rear (+0.86)
+            drawBox(stack, vc, -0.16F, 1.98F, 0.42F, 0.16F, 2.34F, 0.72F, chromeTx, chromeTy, light);
+            drawAngledBox(stack, vc, 0.0F, 2.38F, 0.56F, -18.0F,
+                    -0.08F, -0.08F, -0.10F, 0.08F, 0.08F, 0.28F, chromeTx, chromeTy, light);
+        } else {
+            renderFirstPersonCockpit(stack, vc, halfW, 1.40F, 1.80F, 1.88F, halfL - 0.14F, 1.72F, 1.90F, halfL - 0.20F, 2.68F,
+                    trimTx, trimTy, chromeTx, chromeTy, light);
         }
-        // Turntable Pedestal + Angled Aluminum Aerial Extension Ladder + Rooftop Deck Water Cannon (zero clipping!)
-        drawBox(stack, vc, -0.64F, 1.98F, -halfL + 0.36F, 0.64F, 2.28F, -halfL + 1.48F, trimTx, trimTy, light);
-        drawAngledBox(stack, vc, 0.0F, 2.60F, -1.12F, -5.5F,
-                -0.46F, -0.17F, -1.62F, 0.46F, 0.17F, 1.42F,
-                wrecked ? T_CHARRED_X : T_LADDER_X, wrecked ? T_CHARRED_Y : T_LADDER_Y, light);
-        // Chrome rooftop deck water-cannon monitor turret positioned cleanly between ladder tip (+0.30) and cab rear (+0.86)
-        drawBox(stack, vc, -0.16F, 1.98F, 0.42F, 0.16F, 2.34F, 0.72F, chromeTx, chromeTy, light);
-        drawAngledBox(stack, vc, 0.0F, 2.38F, 0.56F, -18.0F,
-                -0.08F, -0.08F, -0.10F, 0.08F, 0.08F, 0.28F, chromeTx, chromeTy, light);
     }
 
     private static void renderEvacBus(PoseStack stack, VertexConsumer vc, float halfW, float halfL,
                                       int bodyTx, int bodyTy, int glassTx, int glassTy,
-                                      int trimTx, int trimTy, boolean wrecked,
+                                      int trimTx, int trimTy, int chromeTx, int chromeTy, boolean wrecked,
                                       boolean firstPersonRider, int light) {
         int whiteTx = wrecked ? T_CHARRED_X : T_WHITE_X;
         int whiteTy = wrecked ? T_CHARRED_Y : T_WHITE_Y;
@@ -399,7 +391,32 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
             drawBox(stack, vc, -0.74F, 2.60F, 0.45F, 0.74F, 2.80F, 1.85F, acTx, acTy, light);
             // Extended coach side mirrors
             drawSideMirrors(stack, vc, halfW, 1.66F, halfL - 0.10F, 0.26F, trimTx, trimTy, light);
+        } else {
+            renderFirstPersonCockpit(stack, vc, halfW, 1.24F, 1.72F, 1.82F, halfL - 0.12F, 1.66F, 1.82F, halfL - 0.18F, 2.60F,
+                    trimTx, trimTy, chromeTx, chromeTy, light);
         }
+    }
+
+    private static void renderFirstPersonCockpit(PoseStack stack, VertexConsumer vc, float halfW,
+                                                 float dashBottom, float dashTop, float dashBackZ, float dashFrontZ,
+                                                 float swZ, float swCenterY, float pillarZ, float headerTop,
+                                                 int trimTx, int trimTy, int chromeTx, int chromeTy, int light) {
+        drawBox(stack, vc, -halfW * 0.90F, dashBottom, dashBackZ, halfW * 0.90F, dashTop, dashFrontZ, trimTx, trimTy, light);
+        // Instrument binnacle cluster directly ahead of left-hand driver (+X side in model space)
+        float binnacleFront = Math.min(dashFrontZ - 0.04F, dashBackZ + 0.32F);
+        drawBox(stack, vc, 0.22F, dashTop, dashBackZ + 0.10F, 0.66F, dashTop + 0.07F, binnacleFront, chromeTx, chromeTy, light);
+        // 4-bar hollow steering wheel rim + hub directly centered ahead of driver seat (x = +0.45)
+        float swX = 0.45F;
+        drawBox(stack, vc, swX - 0.20F, swCenterY + 0.08F, swZ, swX + 0.20F, swCenterY + 0.13F, swZ + 0.04F, trimTx, trimTy, light);
+        drawBox(stack, vc, swX - 0.20F, swCenterY - 0.13F, swZ, swX + 0.20F, swCenterY - 0.08F, swZ + 0.04F, trimTx, trimTy, light);
+        drawBox(stack, vc, swX - 0.20F, swCenterY - 0.08F, swZ, swX - 0.15F, swCenterY + 0.08F, swZ + 0.04F, trimTx, trimTy, light);
+        drawBox(stack, vc, swX + 0.15F, swCenterY - 0.08F, swZ, swX + 0.20F, swCenterY + 0.08F, swZ + 0.04F, trimTx, trimTy, light);
+        drawBox(stack, vc, swX - 0.15F, swCenterY - 0.03F, swZ + 0.01F, swX + 0.15F, swCenterY + 0.02F, swZ + 0.04F, chromeTx, chromeTy, light);
+        // Slim symmetrical twin A-pillars rising above eye level + top windshield header + center rearview mirror
+        drawBox(stack, vc, -halfW * 0.90F, dashTop - 0.02F, pillarZ, -halfW * 0.84F, headerTop, pillarZ + 0.08F, trimTx, trimTy, light);
+        drawBox(stack, vc, halfW * 0.84F, dashTop - 0.02F, pillarZ, halfW * 0.90F, headerTop, pillarZ + 0.08F, trimTx, trimTy, light);
+        drawBox(stack, vc, -halfW * 0.90F, headerTop - 0.08F, pillarZ - 0.06F, halfW * 0.90F, headerTop + 0.02F, pillarZ + 0.08F, trimTx, trimTy, light);
+        drawBox(stack, vc, -0.10F, headerTop - 0.20F, pillarZ - 0.06F, 0.12F, headerTop - 0.11F, pillarZ - 0.01F, trimTx, trimTy, light);
     }
 
     private static void drawSideMirrors(PoseStack stack, VertexConsumer vc, float halfW, float y, float z,

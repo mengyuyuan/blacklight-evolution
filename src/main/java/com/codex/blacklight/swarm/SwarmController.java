@@ -414,6 +414,15 @@ public final class SwarmController {
         SKILL_COOLDOWNS.clear();
     }
 
+    /** Prunes only expired Swarm RTS skill cooldowns on logout (prevents relog cooldown-bypass exploits). */
+    public static void pruneExpiredSkillCooldowns(java.util.UUID playerId, long now) {
+        if (playerId == null) return;
+        var map = SKILL_COOLDOWNS.get(playerId);
+        if (map == null) return;
+        map.values().removeIf(readyAt -> readyAt == null || readyAt <= now);
+        if (map.isEmpty()) SKILL_COOLDOWNS.remove(playerId);
+    }
+
     private static int remainingSkillCdSec(ServerPlayer player, String key, long now) {
         var map = SKILL_COOLDOWNS.get(player.getUUID());
         if (map == null) return 0;

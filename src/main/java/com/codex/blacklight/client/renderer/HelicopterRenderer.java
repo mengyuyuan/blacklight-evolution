@@ -16,7 +16,13 @@ public final class HelicopterRenderer extends EntityRenderer<BlackwatchHelicopte
     @Override public void render(BlackwatchHelicopter entity,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
         float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
         pose.pushPose();pose.mulPose(Axis.YP.rotationDegrees(yaw));pose.mulPose(Axis.ZP.rotationDegrees(entity.bank()));pose.scale(s,s,s);
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        boolean localFirstPerson=mc.options.getCameraType().isFirstPerson()
+                &&mc.player!=null&&mc.getCameraEntity()==mc.player
+                &&mc.player.getVehicle()==entity
+                &&!entity.pilot().hijack().actor(mc.player.getUUID());
         model.pose(entity,partial);
+        model.openCockpitGlass(localFirstPerson);
         model.render(pose,buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity))),light,OverlayTexture.NO_OVERLAY,entity.dents());
         pose.popPose();ropes(entity,partial,pose,buffers);super.render(entity,yaw,partial,pose,buffers,light);
     }

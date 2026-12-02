@@ -136,8 +136,7 @@ public final class VehicleControls {
         var definition=vehicle.definition();
         if(!definition.anchors().containsKey("breech_primary"))return fallback;
         var p=definition.mountWorld("breech_primary",new VehicleDefinition.Vec3(vehicle.getX(),vehicle.getY(),vehicle.getZ()),vehicle.getYRot(),vehicle.turretYaw(),vehicle.gunPitch());
-        float ds=com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(vehicle.chassisId());
-        return vehicle.position().add((p.x()-vehicle.getX())*ds,(p.y()-vehicle.getY())*ds,(p.z()-vehicle.getZ())*ds);
+        return new Vec3(p.x(),p.y(),p.z());
     }
     private static Vec3 crosshairPoint(Minecraft mc,MilitaryVehicle vehicle){
         var camera=mc.gameRenderer.getMainCamera();Vec3 from=camera.getPosition();

@@ -179,9 +179,6 @@ public final class ArmoredConvoySystem {
         int destY = MilitaryRtsServer.resolveGroundY(level, destinationPos);
         Vec3 dest = new Vec3(destinationPos.getX() + 0.5, destY + 0.1, destinationPos.getZ() + 0.5);
 
-        // Enforce strict anti-accumulation cap: discard unclaimed assets from prior completed convoys before staging a new column
-        discardPriorUnclaimedConvoyAssets(level);
-
         var truckType = blackwatch ? ModEntities.BLACKWATCH_TRUCK.get() : ModEntities.MILITARY_TRUCK.get();
         MilitaryVehicle vipTruck = spawnConvoyVehicle(level, truckType, vipOrigin, headingYaw,
                 FieldEquipment.WORKSHOP, blackwatch, true);
@@ -189,6 +186,8 @@ public final class ArmoredConvoySystem {
             commander.displayClientMessage(Component.translatable("message.blacklight.convoy.blocked"), true);
             return false;
         }
+        // Enforce strict anti-accumulation cap only after the new VIP vehicle spawn succeeds
+        discardPriorUnclaimedConvoyAssets(level, vipTruck.getUUID());
         var apcType = blackwatch ? ModEntities.BLACKWATCH_APC.get() : ModEntities.MILITARY_APC.get();
         var tankType = blackwatch ? ModEntities.BLACKWATCH_TANK.get() : ModEntities.MILITARY_TANK.get();
         MilitaryVehicle leadApc = spawnConvoyVehicle(level, apcType, leadOrigin, headingYaw, null, blackwatch, false);
@@ -431,7 +430,8 @@ public final class ArmoredConvoySystem {
         }
         AABB rewardBox = new AABB(mission.destination, mission.destination).inflate(24.0);
         for (MilitarySoldier s : level.getEntitiesOfClass(MilitarySoldier.class, rewardBox,
-                e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e))) {
+                e -> e.isAlive() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e)
+                        && !CasualtyRescueSystem.isDowned(e))) {
             s.heal(10.0F);
             if (s.ammoDeficit() > 0) s.receiveAmmo(Math.min(60, s.ammoDeficit()));
         }
@@ -442,10 +442,12 @@ public final class ArmoredConvoySystem {
         notifyCommander(level, mission.commanderId, "message.blacklight.convoy.extracted");
     }
 
-    private static void discardPriorUnclaimedConvoyAssets(ServerLevel level) {
+    private static void discardPriorUnclaimedConvoyAssets(ServerLevel level, UUID excludeVehicleId) {
         List<Entity> toDiscard = new ArrayList<>();
         for (Entity e : level.getAllEntities()) {
             if (e instanceof MilitaryVehicle v && !v.isRemoved()
+                    && !v.getUUID().equals(excludeVehicleId)
+                    && v.playerOwner() == null
                     && v.getPersistentData().getBoolean(TAG_CONVOY_ASSET)
                     && v.getPassengers().stream().noneMatch(Player.class::isInstance)) {
                 for (Entity p : List.copyOf(v.getPassengers())) {

@@ -601,7 +601,7 @@ public final class BodyPileClimbSystem {
                         int alerted = 0;
                         UUID spotterId = null;
                         for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, defenseBox,
-                                s -> s.isAlive() && s.tacticsAvailable() && !s.isPassenger())) {
+                                s -> s.isAlive() && !s.isTrafficCrew() && s.tacticsAvailable() && !s.isPassenger())) {
                             if (soldier.validTarget(mob) && soldier.hasLineOfSight(mob)) {
                                 soldier.setTarget(mob);
                                 if (spotterId == null) spotterId = soldier.getUUID();
@@ -657,15 +657,39 @@ public final class BodyPileClimbSystem {
                 || h.getPersistentData().hasUUID("GreeneMoltOwner"))) {
             return false;
         }
-        // Respect SwarmController player-owned allegiance: never let a commander's own swarm tear down their helicopter!
-        if (SwarmController.bound(m)) {
-            for (Entity passenger : heli.getPassengers()) {
-                if (passenger instanceof ServerPlayer pilotPlayer && !SwarmController.permits(m, pilotPlayer)) {
-                    return false;
+        return swarmPermitsHelicopter(m, heli);
+    }
+
+    /** Respects SwarmController player-owned allegiance, PvP settings, and active HOLD/FOLLOW orders. */
+    private static boolean swarmPermitsHelicopter(Mob m, BlackwatchHelicopter heli) {
+        if (!SwarmController.bound(m)) return true;
+        UUID heliOwnerId = heli.pilot().owner();
+        if (heliOwnerId != null) {
+            var order = SwarmController.order(m);
+            UUID swarmOwnerId = order.hasUUID("Owner") ? order.getUUID("Owner")
+                    : (m.level() instanceof ServerLevel sl ? com.codex.blacklight.swarm.SwarmRoster.get(sl).owner(m.getUUID()) : null);
+            if (swarmOwnerId != null) {
+                if (swarmOwnerId.equals(heliOwnerId)) return false;
+                if (m.level() instanceof ServerLevel sl) {
+                    if (!sl.getServer().isPvpAllowed()) return false;
+                    ServerPlayer swarmOwner = sl.getServer().getPlayerList().getPlayer(swarmOwnerId);
+                    ServerPlayer heliOwner = sl.getServer().getPlayerList().getPlayer(heliOwnerId);
+                    if (swarmOwner == null || (heliOwner != null && !swarmOwner.canHarmPlayer(heliOwner))) {
+                        return false;
+                    }
                 }
             }
         }
-        return true;
+        boolean permittedPassenger = false;
+        for (Entity passenger : heli.getPassengers()) {
+            if (passenger instanceof ServerPlayer pilotPlayer && !SwarmController.permits(m, pilotPlayer)) {
+                return false;
+            }
+            if (passenger instanceof LivingEntity living && SwarmController.permits(m, living)) {
+                permittedPassenger = true;
+            }
+        }
+        return permittedPassenger;
     }
 
     /** Scans low-hovering BlackwatchHelicopters for ground/pyramid-crest zombies leaping to grab the skids! */
@@ -775,9 +799,11 @@ public final class BodyPileClimbSystem {
             if (list == null) continue;
             Entity rawHeli = level.getEntity(heliId);
             if (!(rawHeli instanceof BlackwatchHelicopter heli) || heli.isRemoved() || heli.health() <= 0
+                    || heli.isInvulnerable()
                     || heli.phase() == BlackwatchHelicopter.Phase.CRASH
                     || heli.phase() == BlackwatchHelicopter.Phase.HIJACK
-                    || heli.phase() == BlackwatchHelicopter.Phase.RETURN) {
+                    || heli.phase() == BlackwatchHelicopter.Phase.RETURN
+                    || heli.getPassengers().stream().anyMatch(p -> p instanceof Player pl && (pl.isCreative() || pl.isSpectator()))) {
                 for (var slot : list) {
                     rev.remove(slot.mobId);
                     restoreClingerGravity(level.getEntity(slot.mobId));
@@ -799,7 +825,9 @@ public final class BodyPileClimbSystem {
                 if (!(rawMob instanceof Mob mob) || !mob.isAlive() || mob.isRemoved() || mob.isPassenger() || mob.isNoAi()
                         || ConsumeControl.ownsMotion(mob) || ImpactControl.stunned(mob)
                         || (mob instanceof BlacklightCommonInfected ci && ci.aggregateSlot() >= 0)
-                        || (mob instanceof BlacklightHunter h && (h.parasiteLocked() || h.isBeingConsumed() || h.isConsumeRemains()))) {
+                        || (mob instanceof BlacklightHunter h && (h.parasiteLocked() || h.isBeingConsumed() || h.isConsumeRemains()
+                                || h.getPersistentData().hasUUID("GreeneMoltOwner")))
+                        || !swarmPermitsHelicopter(mob, heli)) {
                     rev.remove(slot.mobId);
                     restoreClingerGravity(rawMob);
                     slotIt.remove();

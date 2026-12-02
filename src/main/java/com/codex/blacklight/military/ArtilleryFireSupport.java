@@ -147,6 +147,15 @@ public final class ArtilleryFireSupport {
         if (attacker != null && (attacker.isAlliedTo(target) || target.isAlliedTo(attacker))) return true;
         if (target instanceof MilitarySoldier && !BlacklightInfectionSystem.isInfected(target)) return true;
         if (target instanceof com.codex.blacklight.city.CityResident && !BlacklightInfectionSystem.isInfected(target)) return true;
+        if (target instanceof net.minecraft.world.entity.Mob mob && com.codex.blacklight.swarm.SwarmController.bound(mob)) {
+            var order = com.codex.blacklight.swarm.SwarmController.order(mob);
+            if (order.hasUUID("Owner") && attacker instanceof ServerPlayer sp) {
+                UUID ownerId = order.getUUID("Owner");
+                if (ownerId.equals(sp.getUUID())) return true;
+                var owner = level.getServer().getPlayerList().getPlayer(ownerId);
+                if (!level.getServer().isPvpAllowed() || (owner != null && !sp.canHarmPlayer(owner))) return true;
+            }
+        }
         if (target instanceof Player p) {
             if (p.isCreative() || p.isSpectator() || !BlacklightInfectionSystem.isInfected(p)) return true;
             if (DisguiseSystem.active(p) && p.getData(ModAttachments.PLAYER_STATE).getAlert() == 0) return true;
@@ -155,6 +164,14 @@ public final class ArtilleryFireSupport {
             }
         }
         return !BlacklightInfectionSystem.isInfected(target) && !(target instanceof BlacklightHive);
+    }
+
+    private static boolean isProtectedOfflinePlayerCaller(ServerLevel level, StrikeOrder order,
+                                                          LivingEntity attacker, LivingEntity target) {
+        if (!order.playerCaller || attacker != null) return false;
+        if (target instanceof Player) return true;
+        return target instanceof net.minecraft.world.entity.Mob mob
+                && com.codex.blacklight.swarm.SwarmController.bound(mob);
     }
 
     private static boolean loadedInBounds(ServerLevel level, int x, int y, int z) {
@@ -579,8 +596,8 @@ public final class ArtilleryFireSupport {
         MILITARY_ORDNANCE_CONTEXT.set(Boolean.TRUE);
         try {
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, blastBox, LivingEntity::isAlive)) {
-                if (order.playerCaller && target instanceof Player
-                        && (attacker == null || !level.getServer().isPvpAllowed())) {
+                if (isProtectedOfflinePlayerCaller(level, order, attacker, target)) continue;
+                if (order.playerCaller && target instanceof Player && !level.getServer().isPvpAllowed()) {
                     continue;
                 }
                 if (isProtectedFromStrike(level, attacker, target)) continue;
@@ -611,7 +628,8 @@ public final class ArtilleryFireSupport {
 
         AABB supplyBox = new AABB(order.target, order.target).inflate(16.0);
         for (var s : level.getEntitiesOfClass(MilitarySoldier.class, supplyBox,
-                e -> e.isAlive() && !BlacklightInfectionSystem.isInfected(e))) {
+                e -> e.isAlive() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e)
+                        && !CasualtyRescueSystem.isDowned(e))) {
             s.heal(8.0F);
             if (s.ammoDeficit() > 0) s.receiveAmmo(Math.min(45, s.ammoDeficit()));
             level.sendParticles(ParticleTypes.HEART, s.getX(), s.getY() + 1.8, s.getZ(), 2, 0.2, 0.2, 0.2, 0.01);
@@ -671,8 +689,8 @@ public final class ArtilleryFireSupport {
         MILITARY_ORDNANCE_CONTEXT.set(Boolean.TRUE);
         try {
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, blastBox, LivingEntity::isAlive)) {
-                if (order.playerCaller && target instanceof Player
-                        && (attacker == null || !level.getServer().isPvpAllowed())) {
+                if (isProtectedOfflinePlayerCaller(level, order, attacker, target)) continue;
+                if (order.playerCaller && target instanceof Player && !level.getServer().isPvpAllowed()) {
                     continue;
                 }
                 if (isProtectedFromStrike(level, attacker, target)) continue;
@@ -768,7 +786,8 @@ public final class ArtilleryFireSupport {
             LivingEntity attacker = callerEntity instanceof LivingEntity living ? living : null;
             var fireBox = new AABB(order.target, order.target).inflate(order.radius);
             for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, fireBox, LivingEntity::isAlive)) {
-                if (target instanceof Player || isProtectedFromStrike(level, attacker, target)) continue;
+                if (target instanceof Player || isProtectedOfflinePlayerCaller(level, order, attacker, target)
+                        || isProtectedFromStrike(level, attacker, target)) continue;
                 if (!BlacklightInfectionSystem.isInfected(target) && !(target instanceof BlacklightHive)) continue;
                 target.igniteForSeconds(6);
                 target.hurt(level.damageSources().onFire(), order.damage);

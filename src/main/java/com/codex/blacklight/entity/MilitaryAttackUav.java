@@ -191,22 +191,37 @@ public final class MilitaryAttackUav extends Monster {
             return false;
         }
         if (isAlliedTo(target)) return false;
+        UUID oid = owner != null ? owner
+                : (getPersistentData().hasUUID("BlacklightStrikeUavOwner")
+                        ? getPersistentData().getUUID("BlacklightStrikeUavOwner")
+                        : (getPersistentData().hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)
+                                ? getPersistentData().getUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG) : null));
         if (target instanceof Player p) {
             if (p.isCreative() || p.isSpectator()
                     || com.codex.blacklight.disguise.DisguiseSystem.fooled(this, p)) {
                 return false;
             }
-            UUID oid = owner != null ? owner
-                    : (getPersistentData().hasUUID("BlacklightStrikeUavOwner")
-                            ? getPersistentData().getUUID("BlacklightStrikeUavOwner")
-                            : (getPersistentData().hasUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG)
-                                    ? getPersistentData().getUUID(com.codex.blacklight.military.DroneReconServer.POD_OWNER_TAG) : null));
             if (oid != null) {
                 if (p.getUUID().equals(oid)) return false;
                 if (level() instanceof ServerLevel sl) {
                     if (!sl.getServer().isPvpAllowed()) return false;
                     net.minecraft.server.level.ServerPlayer op = sl.getServer().getPlayerList().getPlayer(oid);
                     if (op == null || (p instanceof net.minecraft.server.level.ServerPlayer tp && !op.canHarmPlayer(tp))) {
+                        return false;
+                    }
+                }
+            }
+        } else if (oid != null && target instanceof net.minecraft.world.entity.Mob mob && com.codex.blacklight.swarm.SwarmController.bound(mob)) {
+            var swarmOrder = com.codex.blacklight.swarm.SwarmController.order(mob);
+            UUID swarmOwnerId = swarmOrder.hasUUID("Owner") ? swarmOrder.getUUID("Owner")
+                    : (level() instanceof ServerLevel sl ? com.codex.blacklight.swarm.SwarmRoster.get(sl).owner(mob.getUUID()) : null);
+            if (swarmOwnerId != null) {
+                if (swarmOwnerId.equals(oid)) return false;
+                if (level() instanceof ServerLevel sl) {
+                    if (!sl.getServer().isPvpAllowed()) return false;
+                    net.minecraft.server.level.ServerPlayer op = sl.getServer().getPlayerList().getPlayer(oid);
+                    net.minecraft.server.level.ServerPlayer swOwner = sl.getServer().getPlayerList().getPlayer(swarmOwnerId);
+                    if (op == null || (swOwner != null && !op.canHarmPlayer(swOwner))) {
                         return false;
                     }
                 }
@@ -350,7 +365,7 @@ public final class MilitaryAttackUav extends Monster {
     }
 
     private void launchMicroMissile(ServerLevel level, LivingEntity target) {
-        Vec3 start = position().add(0.0, -0.35 * com.codex.blacklight.military.vehicle.VehicleDisplayScale.STRIKE_UCAV, 0.0);
+        Vec3 start = position().add(0.0, -0.35, 0.0);
         Vec3 hitPos = target.getBoundingBox().getCenter();
         // Visible glowing missile trail connecting UCAV pylon to impact point
         int steps = Math.clamp((int) Math.ceil(start.distanceTo(hitPos) * 1.4), 6, 48);

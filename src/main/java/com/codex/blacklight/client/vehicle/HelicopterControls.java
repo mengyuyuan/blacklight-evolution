@@ -38,7 +38,7 @@ public final class HelicopterControls {
         switchWeapon=false;
     }
     public static void hud(net.minecraft.client.gui.GuiGraphics graphics,BlackwatchHelicopter craft){
-        var mc=Minecraft.getInstance();if(mc.options.hideGui||mc.player==null)return;
+        var mc=Minecraft.getInstance();if(mc.options.hideGui||mc.screen!=null||mc.player==null||com.codex.blacklight.client.TacticalCameraController.active())return;
         var lines=new java.util.ArrayList<Component>();int slot=craft.pilot().slot(mc.player.getUUID());
         lines.add(Component.translatable("hud.blacklight.air_status",Math.round(craft.health()),360,Component.translatable("seat.blacklight."+(slot==0?"pilot":slot==1?"copilot":"passenger"))));
         lines.add(Component.translatable("hud.blacklight.air_ammo",craft.controlData().getInt("Rounds"),craft.controlData().getInt("Rockets")));
@@ -47,7 +47,7 @@ public final class HelicopterControls {
         lines.add(Component.translatable("hud.blacklight.air_weapon_observer",weapon));
         if(craft.pilot().hijack().active())lines.add(Component.translatable("hud.blacklight.air_hijack",Math.min(100,craft.pilot().hijack().ticks()*100/76)));
         else if(slot==0 && craft.rotor()<.99F)lines.add(Component.translatable("hud.blacklight.air_starting",Math.round(craft.rotor()*100)));
-        int maxW=Math.min(256,graphics.guiWidth()-20),y=28;
+        int maxW=Math.min(256,graphics.guiWidth()<420?graphics.guiWidth()/2-12:graphics.guiWidth()-20),y=Math.max(28,com.codex.blacklight.client.UtilityPowerControls.hudBottom()+6);
         var rows=new java.util.ArrayList<net.minecraft.util.FormattedCharSequence>();
         int contentW=120;
         for(var line:lines){
@@ -55,10 +55,21 @@ public final class HelicopterControls {
         }
         int boxW=Math.min(maxW,contentW+16),boxH=rows.size()*10+10;
         int bx=6,by=y-5;
-        graphics.fill(bx,by,bx+boxW,by+boxH,0xCC0D141A);
-        graphics.fill(bx,by,bx+2,by+boxH,0xFFF0C46C);
-        graphics.renderOutline(bx,by,boxW,boxH,0x883A4E58);
-        for(var row:rows){graphics.drawString(mc.font,row,bx+7,y,0xFFEBF2E4,false);y+=10;}
+        int availH=graphics.guiHeight()-46-by;
+        if(availH<12)return;
+        float scale=(boxH>availH)?(availH/(float)Math.max(1,boxH)):1.0F;
+        int scaledH=Math.min(availH,(int)Math.ceil(boxH*scale));
+        com.codex.blacklight.client.PrototypeHealthHud.reserve(bx,by,bx+(int)Math.ceil(boxW*scale),by+scaledH);
+        graphics.pose().pushPose();
+        try {
+            if(scale<1.0F){graphics.pose().translate(bx,by,0);graphics.pose().scale(scale,scale,1F);graphics.pose().translate(-bx,-by,0);}
+            graphics.fill(bx,by,bx+boxW,by+boxH,0xCC0D141A);
+            graphics.fill(bx,by,bx+2,by+boxH,0xFFF0C46C);
+            graphics.renderOutline(bx,by,boxW,boxH,0x883A4E58);
+            for(var row:rows){graphics.drawString(mc.font,row,bx+7,y,0xFFEBF2E4,false);y+=10;}
+        } finally {
+            graphics.pose().popPose();
+        }
     }
     private HelicopterControls(){}
 }

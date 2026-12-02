@@ -654,7 +654,7 @@ final class SwarmReservePanel {
                 CommandDesk.clipped(g,font,CommandDesk.txt("return_hint",ClientSwarmCommands.RETURN_TO_BODY.getTranslatedKeyMessage()).getString(),x,top+height-17,inner,CommandDesk.MUTED);
                 return;
             }
-            CommandDesk.shell(g,font,left,top,width,height,sidebar,desk,cityMap.board(),branch);
+            CommandDesk.shell(g,font,left,top,width,height,wideAtlas&&sheet==Sheet.ATLAS?0:sidebar,desk,cityMap.board(),branch);
             var h=state==null?SwarmCampaignStatePayload.Horde.EMPTY:state.horde();
             var view=cityMap.board();
             if(sheet==Sheet.HQ)formation.draw(g,font,x,top+51,inner-sidebar-8,height-81,mouseX,mouseY,view.theater(),id->{cityMap.selectPost(id);sheet=Sheet.WINGS;joint.bind(id);scroll=0;refresh.run();});

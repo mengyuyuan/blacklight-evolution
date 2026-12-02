@@ -127,7 +127,8 @@ public final class UrbanTrafficDisasterSystem {
         int drawn = 0;
         for (Mob m : level.getEntitiesOfClass(Mob.class, box,
                 e -> (e instanceof BlacklightCommonInfected || e instanceof BlacklightHunter)
-                        && e.isAlive() && !e.isNoAi() && e.getTarget() == null && !e.isPassenger())) {
+                        && e.isAlive() && !e.isNoAi() && e.getTarget() == null && !e.isPassenger()
+                        && !SwarmController.bound(e) && !BodyPileClimbSystem.isClingingAny(e))) {
             m.getNavigation().moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 1.18);
             if (++drawn >= 6) break;
         }
@@ -723,6 +724,7 @@ public final class UrbanTrafficDisasterSystem {
                     for (LivingEntity wounded : level.getEntitiesOfClass(LivingEntity.class, emsBox,
                             e -> (e instanceof CityResident || e instanceof MilitarySoldier)
                                     && e.isAlive() && !BlacklightInfectionSystem.isInfected(e)
+                                    && !(e instanceof MilitarySoldier ms && com.codex.blacklight.military.CasualtyRescueSystem.isDowned(ms))
                                     && e.getHealth() < e.getMaxHealth())) {
                         wounded.heal(2.0F);
                         level.sendParticles(ParticleTypes.HEART, wounded.getX(), wounded.getY() + 1.8, wounded.getZ(),
@@ -909,7 +911,7 @@ public final class UrbanTrafficDisasterSystem {
 
         AABB guardBox = new AABB(bestCenter).inflate(15.0, 5.0, 15.0);
         var guards = level.getEntitiesOfClass(MilitarySoldier.class, guardBox,
-                s -> s.isAlive() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s));
+                s -> s.isAlive() && s.tacticsAvailable() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s));
         if (guards.isEmpty()) return null;
         return new CheckpointContact(bestCenter, guards, bestSq);
     }
@@ -954,6 +956,7 @@ public final class UrbanTrafficDisasterSystem {
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box,
                 m -> (m instanceof CityResident || m instanceof MilitarySoldier)
                         && m.isAlive() && !m.isPassenger() && !BlacklightInfectionSystem.isInfected(m)
+                        && !(m instanceof MilitarySoldier ms && com.codex.blacklight.military.CasualtyRescueSystem.isDowned(ms))
                         && m.getHealth() < m.getMaxHealth() - 0.5F)) {
             double d2 = e.distanceToSqr(self);
             if (d2 < bestSq) {
@@ -1088,14 +1091,18 @@ public final class UrbanTrafficDisasterSystem {
             for (var mob : attackers) {
                 if (car.isWrecked() || car.getPassengers().isEmpty()) break;
                 if (SwarmController.bound(mob)) {
-                    boolean blockedByOwner = false;
+                    boolean permittedPassenger = false;
+                    boolean protectedPlayer = false;
                     for (Entity rider : car.getPassengers()) {
                         if (rider instanceof ServerPlayer sp && !SwarmController.permits(mob, sp)) {
-                            blockedByOwner = true;
+                            protectedPlayer = true;
                             break;
                         }
+                        if (rider instanceof LivingEntity living && SwarmController.permits(mob, living)) {
+                            permittedPassenger = true;
+                        }
                     }
-                    if (blockedByOwner) continue;
+                    if (protectedPlayer || !permittedPassenger) continue;
                 }
                 double reach = Math.max(3.4, car.variant().bodyLength * car.displayScale() * 0.56);
                 double distSq = mob.distanceToSqr(car);
@@ -1410,7 +1417,7 @@ public final class UrbanTrafficDisasterSystem {
         if (!level.addFreshEntity(car)) return null;
 
         if (asWreck) {
-            car.hurt(car.damageSources().genericKill(), car.maxHealth() + 10.0F);
+            car.initializeAsWreck(level.random);
             return car;
         }
         if (tier >= 3 && !isSafeZone(level, pos, tier)) {
@@ -1523,7 +1530,7 @@ public final class UrbanTrafficDisasterSystem {
         return bestYaw;
     }
 
-    private static BlockPos findNearestRoad(ServerLevel level, BlockPos origin, int radius) {
+    public static BlockPos findNearestRoad(ServerLevel level, BlockPos origin, int radius) {
         BlockPos best = null;
         double bestSq = Double.MAX_VALUE;
         int baseX = Math.floorDiv(origin.getX(), 4) * 4 + 2;

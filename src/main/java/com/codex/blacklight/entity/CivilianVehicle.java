@@ -405,7 +405,8 @@ public final class CivilianVehicle extends Entity {
             boolean draggedAny = false;
             for (Entity passenger : List.copyOf(getPassengers())) {
                 if ((passenger instanceof CityResident || UrbanTrafficDisasterSystem.isTrafficSoldier(passenger))
-                        && passenger instanceof LivingEntity aiOccupant && aiOccupant.isAlive()) {
+                        && passenger instanceof LivingEntity aiOccupant && aiOccupant.isAlive()
+                        && (!SwarmController.bound(attacker) || SwarmController.permits(attacker, aiOccupant))) {
                     aiOccupant.stopRiding();
                     Vec3 pull = attacker.position().subtract(position()).multiply(1, 0, 1);
                     if (pull.lengthSqr() < 0.01) pull = new Vec3(1, 0, 0);
@@ -414,13 +415,15 @@ public final class CivilianVehicle extends Entity {
                     aiOccupant.setPos(dropPos.x, dropPos.y, dropPos.z);
                     aiOccupant.setDeltaMovement(pull.x * 0.35, 0.18, pull.z * 0.35);
                     aiOccupant.hurtMarked = true;
-                    aiOccupant.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 9.0F : 5.0F);
-                    if (aiOccupant instanceof CityResident && aiOccupant.isAlive() && sl.random.nextFloat() < 0.65F) {
+                    boolean hurt = aiOccupant.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 9.0F : 5.0F);
+                    if (hurt && aiOccupant instanceof CityResident && aiOccupant.isAlive() && sl.random.nextFloat() < 0.65F) {
                         BlacklightInfectionSystem.infectNaturally(aiOccupant, attacker);
                     }
                     attacker.setTarget(aiOccupant);
                     draggedAny = true;
-                } else if (passenger instanceof ServerPlayer sp && sp.isAlive() && !sp.isCreative() && !sp.isSpectator()) {
+                } else if (passenger instanceof ServerPlayer sp && sp.isAlive() && !sp.isCreative() && !sp.isSpectator()
+                        && (!com.codex.blacklight.swarm.SwarmController.bound(attacker)
+                        || com.codex.blacklight.swarm.SwarmController.permits(attacker, sp))) {
                     sp.hurt(attacker.damageSources().mobAttack(attacker), isHunter ? 7.0F : 4.0F);
                     sp.displayClientMessage(Component.translatable("message.blacklight.wwz.car_breached"), true);
                     if (isHunter || sl.random.nextFloat() < 0.45F) {
@@ -643,11 +646,14 @@ public final class CivilianVehicle extends Entity {
             }
             // Respect commander & non-PvP ally Swarm ownership (never shields enemy PvP swarm units!)
             if (spDriver != null && target instanceof Mob targetMob && SwarmController.bound(targetMob)) {
-                UUID ownerId = SwarmRoster.get(sl).owner(targetMob.getUUID());
+                var swarmOrder = SwarmController.order(targetMob);
+                UUID ownerId = swarmOrder.hasUUID("Owner")
+                        ? swarmOrder.getUUID("Owner")
+                        : SwarmRoster.get(sl).owner(targetMob.getUUID());
                 if (ownerId != null) {
                     if (ownerId.equals(spDriver.getUUID())) continue;
                     ServerPlayer ownerPlayer = sl.getServer().getPlayerList().getPlayer(ownerId);
-                    if (ownerPlayer != null && (!sl.getServer().isPvpAllowed() || !spDriver.canHarmPlayer(ownerPlayer))) {
+                    if (!sl.getServer().isPvpAllowed() || (ownerPlayer != null && !spDriver.canHarmPlayer(ownerPlayer))) {
                         continue;
                     }
                 }
@@ -759,6 +765,23 @@ public final class CivilianVehicle extends Entity {
         sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.1, getZ(), 26, 1.3, 0.8, 1.3, 0.14);
         sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.8, getZ(), 20, 1.2, 0.9, 1.2, 0.05);
         sl.sendParticles(DARK_SOOT, getX(), getY() + 1.2, getZ(), 18, 1.4, 0.8, 1.4, 0.04);
+    }
+
+    /** Initialize a pre-existing burned-out ambient wreck silently without triggering a live spawn explosion. */
+    public void initializeAsWreck(net.minecraft.util.RandomSource random) {
+        if (wreckCommitted) return;
+        wreckCommitted = true;
+        entityData.set(HEALTH, 0.0F);
+        entityData.set(HAZARD_STATE, HAZARD_WRECKED);
+        entityData.set(SIREN_ON, false);
+        entityData.set(BREACH_PROGRESS, 100);
+        entityData.set(FORWARD_SPEED, 0.0F);
+        entityData.set(WRECK_ROLL, (random.nextBoolean() ? 1.0F : -1.0F) * (8.0F + random.nextFloat() * 10.0F));
+        entityData.set(DRIVE_FLAGS, 0);
+        chassisVx = 0.0;
+        chassisVz = 0.0;
+        wreckAgeTicks = 0;
+        wreckFireRemaining = 600;
     }
 
     public Vec3 findSafeExitPos(ServerLevel sl, Vec3 preferredDir, double minDist) {
@@ -1025,12 +1048,16 @@ public final class CivilianVehicle extends Entity {
         if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
         BlockPos below = pos.below();
         if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()) return false;
-        double half = variant != null
-                ? Math.min(1.62, variant.bodyWidth * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) * 0.48)
-                : 1.22;
-        double h = variant != null
-                ? variant.bodyHeight * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) + 0.25
-                : 2.55;
+        double half;
+        double h;
+        if (variant != null) {
+            float ds = com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant);
+            half = Math.min(3.55, Math.max(variant.bodyWidth * ds, variant.bodyLength * ds * 0.52)) * 0.5;
+            h = variant.bodyHeight * ds + 0.25;
+        } else {
+            half = 1.30;
+            h = 2.55;
+        }
         AABB box = new AABB(pos.getX() + 0.5 - half, pos.getY() + 0.08, pos.getZ() + 0.5 - half,
                 pos.getX() + 0.5 + half, pos.getY() + h, pos.getZ() + 0.5 + half);
         return level.noCollision(box) && level.getEntitiesOfClass(CivilianVehicle.class, box.inflate(0.85)).isEmpty()

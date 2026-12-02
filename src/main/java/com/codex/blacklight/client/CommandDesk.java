@@ -60,14 +60,18 @@ final class CommandDesk {
             var total=army?txt("station_count",board.theater().posts().size()):hive?txt("operation_count",board.forces().size()):txt("survey_count",board.theater().atlas().cells().size());
             clipped(g,f,total.getString(),hx+8,y+11,x+w-hx-84,MUTED);
         }
-        g.fill(x+7,y+37,right-5,y+h-26,staff?0xcc1b2a24:red?0xcc33161e:0xcc1a3039);
-        g.fill(right-2,y+37,x+w-7,y+h-26,service!=null?service.ink:staff?0xef1b2a25:red?0xef321620:0xef192f38);
-        g.fill(right-5,y+37,right-2,y+h-26,accent);
+        if(sidebar<=0){
+            g.fill(x+7,y+37,x+w-7,y+h-26,staff?0xcc1b2a24:red?0xcc33161e:0xcc1a3039);
+        }else{
+            g.fill(x+7,y+37,right-5,y+h-26,staff?0xcc1b2a24:red?0xcc33161e:0xcc1a3039);
+            g.fill(right-2,y+37,x+w-7,y+h-26,service!=null?service.ink:staff?0xef1b2a25:red?0xef321620:0xef192f38);
+            g.fill(right-5,y+37,right-2,y+h-26,accent);
+            g.fill(right+4,y+40,right+6,y+50,accent);
+            g.fill(right+4,y+58,right+6,y+63,0xffe8c07a);
+        }
         int locatorX=x+10,locatorY=y+h-14;
         g.fill(locatorX,locatorY,locatorX+12,locatorY+2,accent);
         g.fill(locatorX+5,locatorY-2,locatorX+7,locatorY+4,accent);
-        g.fill(right+4,y+40,right+6,y+50,accent);
-        g.fill(right+4,y+58,right+6,y+63,0xffe8c07a);
     }
     static void meter(GuiGraphics g,int x,int y,int w,int hp,int max,int ink){
         g.fill(x,y,x+w,y+4,0xff4a4241);

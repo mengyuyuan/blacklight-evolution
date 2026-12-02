@@ -140,9 +140,10 @@ public final class BestiaryCatalog {
         list.add(entry("army_truck", Faction.REGULAR_MILITARY, "logistics", "blacklight:military_truck", VARIANT_DEFAULT,
                 truckHp, 6, 0, 20, 5.6, 16F, 0.25F));
         list.add(entry("usaf_a10_f35", Faction.REGULAR_MILITARY, "airforce", "blacklight:strike_plane", VARIANT_DEFAULT,
-                80, 14, 64, 160, 14.4, 13F, 0.35F));
+                80, 0, 64, 160, 14.4, 13F, 0.35F));
         list.add(entry("mq9_reaper", Faction.REGULAR_MILITARY, "airforce", "blacklight:strike_uav", VARIANT_DEFAULT,
-                45, 6, 28, 120, 7.2, 26F, 0.45F));
+                45, 0, com.codex.blacklight.entity.MilitaryAttackUav.Ballistics.computeDirectDamage(
+                        com.codex.blacklight.entity.MilitaryAttackUav.Mode.STRIKE_UCAV), 120, 7.2, 26F, 0.45F));
         list.add(entry("usn_cvn78_ddg79", Faction.REGULAR_MILITARY, "navy", "blacklight:naval_task_force", VARIANT_NAVAL_SCHEMATIC,
                 2400, 30, 54, 180, 2.0, 18F, 0F));
 
@@ -156,9 +157,10 @@ public final class BestiaryCatalog {
         list.add(entry("bw_super_soldier", Faction.BLACKWATCH, "blackwatch", "blacklight:super_soldier", VARIANT_DEFAULT,
                 EncounterKind.SUPER_SOLDIER.health, 16, EncounterKind.SUPER_SOLDIER.damage, 6, EncounterKind.SUPER_SOLDIER.speed * 20, 36F, 0F));
         list.add(entry("bw_switchblade", Faction.BLACKWATCH, "blackwatch", "blacklight:loiter_uav", VARIANT_DEFAULT,
-                24, 4, 28, 120, 9.6, 36F, 0.45F));
+                24, 0, com.codex.blacklight.entity.MilitaryAttackUav.Ballistics.computeDirectDamage(
+                        com.codex.blacklight.entity.MilitaryAttackUav.Mode.LOITER_MUNITION), 120, 9.6, 36F, 0.45F));
         list.add(entry("bw_apache", Faction.BLACKWATCH, "blackwatch", "blacklight:blackwatch_helicopter", VARIANT_DEFAULT,
-                220, 18, 42, 96, 10.5, 13F, 0.35F));
+                com.codex.blacklight.entity.BlackwatchHelicopter.MAX_HEALTH, 18, 42, 96, 10.5, 13F, 0.35F));
         list.add(entry("bw_tank", Faction.BLACKWATCH, "blackwatch", "blacklight:blackwatch_tank", VARIANT_DEFAULT,
                 tankHp, 26, 36, 64, 3.2, 16F, 0.25F));
         list.add(entry("bw_apc", Faction.BLACKWATCH, "blackwatch", "blacklight:blackwatch_apc", VARIANT_DEFAULT,
@@ -170,43 +172,45 @@ public final class BestiaryCatalog {
 
         // ===== 3. INFECTED SWARM / EVOLVED / APEX BOSSES =====
         list.add(entry("inf_common", Faction.INFECTED_SWARM, "horde", "blacklight:common_infected", VARIANT_DEFAULT,
-                22, 1, 4, 2.2, 5.4, 44F, 0F));
+                com.codex.blacklight.city.BlacklightCommonHealth.BASE, 0, 2, 2.2, 0.21 * 20, 44F, 0F));
         list.add(entry("inf_host", Faction.INFECTED_SWARM, "horde", "blacklight:infected_host", VARIANT_DEFAULT,
-                36, 3, 6, 3.0, 5.8, 42F, 0F));
+                30, 0, 5, 3.0, 0.30 * 20, 42F, 0F));
         list.add(entry("inf_stalker", Faction.INFECTED_SWARM, "mutant", "blacklight:blacklight_stalker", VARIANT_DEFAULT,
-                38, 2, 7, 4.0, 7.6, 46F, 0F));
+                24, 0, 5, 4.0, 0.34 * 20, 46F, 0F));
         list.add(entry("inf_spitter", Faction.INFECTED_SWARM, "mutant", "blacklight:blacklight_spitter", VARIANT_DEFAULT,
-                34, 2, 8, 24.0, 5.2, 42F, 0F));
+                28, 0, 5, 24.0, 0.24 * 20, 42F, 0F));
         list.add(entry("inf_brute", Faction.INFECTED_SWARM, "mutant", "blacklight:blacklight_brute", VARIANT_DEFAULT,
-                110, 10, 12, 3.2, 4.8, 34F, 0F));
+                80, 0, 10, 3.2, 0.24 * 20, 34F, 0F));
         list.add(entry("inf_hunter", Faction.INFECTED_SWARM, "mutant", "blacklight:blacklight_hunter", VARIANT_DEFAULT,
-                100, 8, 9, 4.5, 6.4, 34F, 0F));
+                com.codex.blacklight.combat.HunterBalance.HEALTH, com.codex.blacklight.combat.HunterBalance.ARMOR,
+                com.codex.blacklight.combat.HunterBalance.DAMAGE, 4.5, com.codex.blacklight.combat.HunterBalance.SPEED * 20, 34F, 0F));
         list.add(entry("inf_flyer", Faction.INFECTED_SWARM, "air_swarm", "blacklight:flyer", VARIANT_DEFAULT,
-                EncounterKind.FLYER.health, 4, EncounterKind.FLYER.damage, 32, EncounterKind.FLYER.speed * 20, 36F, 0.45F));
+                EncounterKind.FLYER.health, 0, EncounterKind.FLYER.damage, 32, EncounterKind.FLYER.speed * 20, 36F, 0.45F));
         list.add(entry("inf_spine_beast", Faction.INFECTED_SWARM, "mutant", "blacklight:spine_beast", VARIANT_DEFAULT,
-                72, 6, 9, 26.0, 5.6, 38F, 0F));
+                34, 0, 6, 26.0, 0.26 * 20, 38F, 0F));
         list.add(entry("inf_reclaimer", Faction.INFECTED_SWARM, "mutant", "blacklight:reclaimer", VARIANT_DEFAULT,
-                88, 6, 9, 4.0, 5.4, 38F, 0F));
+                50, 0, 5, 4.0, 0.24 * 20, 38F, 0F));
         list.add(entry("inf_lurker", Faction.INFECTED_SWARM, "mutant", "blacklight:lurker", VARIANT_DEFAULT,
-                44, 3, 7, 16.0, 6.8, 48F, 0F));
+                23, 0, 6, 16.0, 0.33 * 20, 48F, 0F));
         list.add(entry("inf_relay_host", Faction.INFECTED_SWARM, "evolved", "blacklight:relay_host", VARIANT_DEFAULT,
-                96, 6, 8, 48.0, 5.2, 36F, 0F));
+                56, 0, 5, 48.0, 0.22 * 20, 36F, 0F));
         list.add(entry("inf_choir_arbiter", Faction.INFECTED_SWARM, "evolved", "blacklight:choir_arbiter", VARIANT_DEFAULT,
-                135, 10, 11, 56.0, 5.6, 35F, 0F));
+                68, 0, 5, 56.0, 0.24 * 20, 35F, 0F));
         list.add(entry("inf_trail_seer", Faction.INFECTED_SWARM, "evolved", "blacklight:trail_seer", VARIANT_DEFAULT,
-                68, 4, 7, 48.0, 6.2, 42F, 0F));
+                36, 0, 4, 48.0, 0.30 * 20, 42F, 0F));
         list.add(entry("inf_juggernaut", Faction.INFECTED_SWARM, "apex", "blacklight:juggernaut", VARIANT_DEFAULT,
                 EncounterKind.JUGGERNAUT.health, 18, EncounterKind.JUGGERNAUT.damage, 5.5, EncounterKind.JUGGERNAUT.speed * 20, 24F, 0F));
         list.add(entry("inf_goliath", Faction.INFECTED_SWARM, "boss", "blacklight:goliath", VARIANT_DEFAULT,
                 EncounterKind.GOLIATH.health, 22, EncounterKind.GOLIATH.damage, 12.0, EncounterKind.GOLIATH.speed * 20, 12F, 0F));
         list.add(entry("inf_hydra", Faction.INFECTED_SWARM, "boss", "blacklight:blacklight_hydra", VARIANT_DEFAULT,
-                320, 14, 16, 22.0, 0.0, 17F, 0F));
+                180, 0, 14, 18.0, 0.0, 17F, 0F));
         list.add(entry("inf_hive", Faction.INFECTED_SWARM, "hive", "blacklight:blacklight_hive", VARIANT_DEFAULT,
-                160, 20, 0, 48.0, 0.0, 20F, 0F));
+                160, 0, 0, 48.0, 0.0, 20F, 0F));
         list.add(entry("inf_greene", Faction.INFECTED_SWARM, "boss", "blacklight:elizabeth_greene", VARIANT_DEFAULT,
                 EncounterKind.ELIZABETH_GREENE.health, 20, EncounterKind.ELIZABETH_GREENE.damage, 40.0, 0.0, 10F, 0F));
         list.add(entry("inf_supreme_hunter", Faction.INFECTED_SWARM, "boss", "blacklight:supreme_hunter", VARIANT_DEFAULT,
-                680, 18, 18, 10.0, 7.2, 17F, 0F));
+                com.codex.blacklight.combat.SupremeHunterBalance.HEALTH, com.codex.blacklight.combat.SupremeHunterBalance.ARMOR,
+                com.codex.blacklight.combat.SupremeHunterBalance.DAMAGE, 10.0, com.codex.blacklight.combat.SupremeHunterBalance.SPEED * 20, 17F, 0F));
 
         return List.copyOf(list);
     }

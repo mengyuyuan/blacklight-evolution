@@ -124,10 +124,10 @@ public final class FieldBestiaryScreen extends Screen {
     @Override
     protected void init() {
         int topY = 8;
-        int doneW = 44;
-        int searchW = Math.min(116, Math.max(64, width / 5));
-        int tabsRoom = Math.max(120, width - 24 - searchW - doneW - 14);
-        int tabW = Math.min(118, Math.max(40, (tabsRoom - 8) / 3));
+        int doneW = width < 360 ? 38 : 44;
+        int searchW = Math.min(116, Math.max(width < 360 ? 52 : 64, width / 5));
+        int tabsRoom = Math.max(66, width - 24 - searchW - doneW - 14);
+        int tabW = Math.min(118, Math.max(20, (tabsRoom - 8) / 3));
         int tabX = 12;
         for (int i = 0; i < Faction.values().length; i++) {
             Faction f = Faction.values()[i];
@@ -138,7 +138,7 @@ public final class FieldBestiaryScreen extends Screen {
         }
 
         int searchX = Math.max(tabX + 3 * (tabW + 4) + 2, width - searchW - doneW - 16);
-        int actualSearchW = Math.max(48, (width - doneW - 16) - searchX);
+        int actualSearchW = Math.max(24, (width - doneW - 16) - searchX);
         searchBox = new EditBox(font, searchX, topY + 1, actualSearchW, 16,
                 Component.translatable("screen.blacklight.bestiary.search"));
         searchBox.setHint(Component.translatable("screen.blacklight.bestiary.search"));
@@ -158,22 +158,24 @@ public final class FieldBestiaryScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(width - doneW - 12, topY, doneW, 18).build());
 
-        // Bottom viewport spin, pose (Idle/March) & reset buttons fitted strictly inside [stageLeft + 6 .. detailLeft - 14]
+        // Bottom viewport spin, pose (Idle/March) & reset buttons fitted strictly inside [stageLeft + 2 .. detailLeft - 10]
         int stageLeft = listRight() + 8;
-        int stageW = Math.max(64, detailLeft() - stageLeft - 8);
+        int stageW = Math.max(36, detailLeft() - stageLeft - 8);
         int gap = 3;
-        int btnW = Math.min(72, Math.max(18, (stageW - 12 - gap * 2) / 3));
+        int btnW = Math.min(72, Math.max(10, (stageW - 12 - gap * 2) / 3));
+        int totalBtnW = btnW * 3 + gap * 2;
+        int btnStartX = stageLeft + Math.max(2, (stageW - totalBtnW) / 2);
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.spin"), b -> autoSpin = !autoSpin)
-                .bounds(stageLeft + 6, height - 28, btnW, 16).build());
+                .bounds(btnStartX, height - 28, btnW, 16).build());
         poseButton = addRenderableWidget(Button.builder(poseLabel(), b -> {
             marchingPose = !marchingPose;
             b.setMessage(poseLabel());
-        }).bounds(stageLeft + 6 + btnW + gap, height - 28, btnW, 16).build());
+        }).bounds(btnStartX + btnW + gap, height - 28, btnW, 16).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.bestiary.reset_view"), b -> {
             modelYaw = 212.0F;
             modelPitch = -14.0F;
             modelZoom = 1.0F;
-        }).bounds(stageLeft + 6 + (btnW + gap) * 2, height - 28, btnW, 16).build());
+        }).bounds(btnStartX + (btnW + gap) * 2, height - 28, btnW, 16).build());
 
         rebuildList();
     }
@@ -209,8 +211,8 @@ public final class FieldBestiaryScreen extends Screen {
     }
 
     private int listLeft() { return 12; }
-    private int listRight() { return Math.min(204, Math.max(114, (int) (width * 0.265F))); }
-    private int detailLeft() { return width - Math.min(248, Math.max(150, (int) (width * 0.36F))) - 12; }
+    private int listRight() { return Math.min(204, Math.max(84, (int) (width * 0.255F))); }
+    private int detailLeft() { return width - Math.min(248, Math.max(114, (int) (width * 0.355F))) - 12; }
     private int contentTop() { return 34; }
     private int contentBottom() { return height - 10; }
 

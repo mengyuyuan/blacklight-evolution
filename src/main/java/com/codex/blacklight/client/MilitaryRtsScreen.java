@@ -231,26 +231,28 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     protected void init() {
         int topY = 5;
         boolean compact = width < 520;
+        boolean ultraCompact = width < 380;
+        int gap = ultraCompact ? 2 : 3;
         int lx = 5;
-        int b1 = compact ? 52 : 66;
-        int b2 = compact ? 52 : 66;
-        int b3 = compact ? 44 : 58;
-        int b4 = compact ? 40 : 48;
+        int b1 = ultraCompact ? 46 : (compact ? 52 : 66);
+        int b2 = ultraCompact ? 46 : (compact ? 52 : 66);
+        int b3 = ultraCompact ? 40 : (compact ? 44 : 58);
+        int b4 = ultraCompact ? 36 : (compact ? 40 : 48);
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_drone"),
                 b -> TacticalCameraController.requestMilitaryDronePod()).bounds(lx, topY, b1, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_director"),
-                b -> TacticalCameraController.enterDirectorDrone()).bounds(lx + b1 + 3, topY, b2, 18).build());
+                b -> TacticalCameraController.enterDirectorDrone()).bounds(lx + b1 + gap, topY, b2, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_scoreboard"),
-                b -> BattleScoreboardHud.toggle()).bounds(lx + b1 + b2 + 6, topY, b3, 18).build());
+                b -> BattleScoreboardHud.toggle()).bounds(lx + b1 + b2 + gap * 2, topY, b3, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_bestiary"), b -> {
             TacticalCameraController.exitToFirstPerson();
             minecraft.setScreen(new FieldBestiaryScreen());
-        }).bounds(lx + b1 + b2 + b3 + 9, topY, b4, 18).build());
+        }).bounds(lx + b1 + b2 + b3 + gap * 3, topY, b4, 18).build());
 
         // Top-right exit & Atlas buttons
         int rx = width - 5;
-        int fpsW = compact ? 62 : 76;
-        int atlasW = compact ? 50 : 62;
+        int fpsW = ultraCompact ? 56 : (compact ? 62 : 76);
+        int atlasW = ultraCompact ? 44 : (compact ? 50 : 62);
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_fps"),
                 b -> onClose()).bounds(rx - fpsW, topY, fpsW, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.military_rts.btn_atlas"), b -> {
@@ -258,7 +260,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             minecraft.setScreen(FieldDeskScreen.withZoomBack(
                     ClientSwarmCommands.cityDesk(minecraft), null, null, null,
                     TacticalCameraController::enterMilitaryRts));
-        }).bounds(rx - fpsW - atlasW - 3, topY, atlasW, 18).build());
+        }).bounds(rx - fpsW - atlasW - gap, topY, atlasW, 18).build());
 
         // Right-hand Tactical Fire Support Deck — strictly below BattleScoreboardHud (y = 66+) so ZERO overlap!
         // Fold into 2x4 grid on short viewports (height < 260, e.g. 1280x720 @ guiScale=4) to clear bottom bar.
@@ -781,7 +783,10 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
             if (e != null) counts.merge(categorize(e), 1, Integer::sum);
         }
         int cx = gx + 6;
-        int maxX = width - 98;
+        int supportLeft = (height < 260 && 66 + 3 * 16 + 14 > barY)
+                ? (width - 8 - 2 * Math.min(64, Math.max(46, width / 7)))
+                : (width - 98);
+        int maxX = supportLeft - 4;
         for (var entry : counts.entrySet()) {
             UnitCategory cat = entry.getKey();
             String label = Component.translatable("screen.blacklight.military_rts.cat_" + cat.id, entry.getValue()).getString();

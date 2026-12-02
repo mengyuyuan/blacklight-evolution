@@ -170,12 +170,7 @@ public final class MilitaryVehicle extends Entity {
                 ||actor==null||weaponOperator()!=actor||actor.getVehicle()!=this||!crewOperational(actor)
                 ||getPassengers().stream().anyMatch(Player.class::isInstance)||!actor.validTarget(target)||!definition.weapons().containsKey(weapon))return false;
         var origin=new VehicleDefinition.Vec3(getX(),getY(),getZ());
-        var rawAnchor=definition.mountWorld(VehicleWeaponDefinition.require(weapon).breech(),origin,getYRot(),turretYaw,gunPitch);
-        float ds=com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(chassisId());
-        var anchor=new VehicleDefinition.Vec3(
-                getX()+(rawAnchor.x()-getX())*ds,
-                getY()+(rawAnchor.y()-getY())*ds,
-                getZ()+(rawAnchor.z()-getZ())*ds);
+        var anchor=definition.mountWorld(VehicleWeaponDefinition.require(weapon).breech(),origin,getYRot(),turretYaw,gunPitch);
         var delta=target.getBoundingBox().getCenter().subtract(anchor.x(),anchor.y(),anchor.z());
         float desiredYaw=net.minecraft.util.Mth.wrapDegrees((float)Math.toDegrees(Math.atan2(delta.x,delta.z))-getYRot());
         float desiredPitch=(float)-Math.toDegrees(Math.atan2(delta.y,Math.sqrt(delta.x*delta.x+delta.z*delta.z)));
@@ -345,11 +340,7 @@ public final class MilitaryVehicle extends Entity {
         if (seat == null) { super.positionRider(passenger, callback); return; }
         var origin = new VehicleDefinition.Vec3(getX(), getY(), getZ());
         var point = definition.mountWorld(seat.anchorId(), origin, getYRot(), turretYaw(), gunPitch());
-        float ds = com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(chassisId());
-        double px = getX() + (point.x() - getX()) * ds;
-        double py = getY() + (point.y() - getY()) * ds;
-        double pz = getZ() + (point.z() - getZ()) * ds;
-        callback.accept(passenger, px, py, pz);
+        callback.accept(passenger, point.x(), point.y(), point.z());
         if(passenger instanceof LivingEntity living){
             float heading=net.minecraft.util.Mth.wrapDegrees(-getYRot());
             living.setYBodyRot(heading);living.yBodyRotO=heading;
@@ -421,20 +412,6 @@ public final class MilitaryVehicle extends Entity {
             if ((tickCount + getId()) % scanCadence == 0) {
                 VehicleThreatBridge.find(this).ifPresent(t->VehicleThreatBridge.engage(this,t));
             }
-            if (tickCount % 200 == 0 && inventory.snapshot().initialLoadoutIssued()
-                    && !getPersistentData().getBoolean("BlacklightPlayerFired")) {
-                int usedResupplies = getPersistentData().getInt("BlacklightAiResupplyUsed");
-                if (usedResupplies < 4) {
-                    boolean refilled = false;
-                    for (var entry : definition.ammunitionCapacities().entrySet()) {
-                        if (inventory.ammunition(entry.getKey()) <= 2) {
-                            inventory.addAmmunition(entry.getKey(), Math.max(4, entry.getValue() / 2));
-                            refilled = true;
-                        }
-                    }
-                    if (refilled) getPersistentData().putInt("BlacklightAiResupplyUsed", usedResupplies + 1);
-                }
-            }
         }
         if (operator instanceof ServerPlayer player && crewOperational(player) && !definition.weapons().isEmpty()) {
             var input = controlState(player);
@@ -449,11 +426,9 @@ public final class MilitaryVehicle extends Entity {
                 if (clear) { turretYaw = net.minecraft.util.Mth.wrapDegrees(nextYaw); gunPitch = nextPitch; setBoundingBox(makeBoundingBox()); updateHullPart(); }
             }
             if(input.primaryFire()&&!selectedPrimary.isEmpty()){
-                if(!player.isCreative())getPersistentData().putBoolean("BlacklightPlayerFired",true);
                 VehicleAttackService.fire(this,player,selectedPrimary);
             }
             if(input.secondaryFire()&&!secondaryWeapon().isEmpty()){
-                if(!player.isCreative())getPersistentData().putBoolean("BlacklightPlayerFired",true);
                 VehicleAttackService.fire(this,player,secondaryWeapon());
             }
         }

@@ -122,10 +122,7 @@ public final class BlackwatchHelicopter extends Entity {
     public float gunYaw(){return entityData.get(GUN_YAW);}public float gunPitch(){return entityData.get(GUN_PITCH);}
     public int airShots(){return entityData.get(AIR_SHOTS);}
     public void recordAirShot(){entityData.set(AIR_SHOTS,airShots()+1);}
-    public Vec3 weaponPoint(Vec3 local){
-        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
-        return position().add(HelicopterArmament.rotate(local.scale(s),getYRot(),bank()));
-    }
+    public Vec3 weaponPoint(Vec3 local){return position().add(HelicopterArmament.rotate(local,getYRot(),bank()));}
     public Vec3 aimPoint(){return weaponPoint(HelicopterArmament.GUN).add(HelicopterArmament.rotate(HelicopterArmament.direction(gunYaw(),gunPitch()),getYRot(),bank()).scale(entityData.get(GUN_RANGE)));}
     public HelicopterArmament.Aim podAim(int side){
         var aim=HelicopterArmament.aim(aimPoint().subtract(weaponPoint(HelicopterArmament.pod(side))),getYRot(),bank());
@@ -300,7 +297,7 @@ public final class BlackwatchHelicopter extends Entity {
         float curRotor=rotor(),nextRotor=Mth.clamp(curRotor+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1);
         if(Math.abs(nextRotor-curRotor)>1e-4F)entityData.set(ROTOR,nextRotor);
         deployment.tick();
-        if(pilot.tick()){deployment.tick();positionPassengers();return;}
+        if(pilot.tick()){positionPassengers();return;}
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
         if(phase()==Phase.CRASH){crash();return;}
         if(home==null||landing==null){phase(Phase.IDLE);setDeltaMovement(Vec3.ZERO);return;}
@@ -482,9 +479,8 @@ public final class BlackwatchHelicopter extends Entity {
         if(!(player instanceof net.minecraft.server.level.ServerPlayer server)||!level().mayInteract(player,blockPosition()))return net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()!=this&&getPassengers().stream().anyMatch(MilitarySoldier.class::isInstance))return pilot.hijack().request(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
         if(player.getVehicle()==this)return pilot.switchSeat(server)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
-        float s=com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER;
-        Vec3 port=local(-1.8*s,1.6*s,2.1*s),other=local(1.8*s,1.6*s,2.1*s);if(player.getEyePosition().distanceToSqr(other)<player.getEyePosition().distanceToSqr(port))port=other;
-        if(player.getEyePosition().distanceToSqr(port)>4.6*4.6||level().clip(new net.minecraft.world.level.ClipContext(player.getEyePosition(),port,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return net.minecraft.world.InteractionResult.FAIL;
+        Vec3 port=local(-1.8,1.6,2.1),other=local(1.8,1.6,2.1);if(player.getEyePosition().distanceToSqr(other)<player.getEyePosition().distanceToSqr(port))port=other;
+        if(player.getEyePosition().distanceToSqr(port)>3.5*3.5||level().clip(new net.minecraft.world.level.ClipContext(player.getEyePosition(),port,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()!=HitResult.Type.MISS)return net.minecraft.world.InteractionResult.FAIL;
         return player.startRiding(this)?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
     }
     @Override protected void positionRider(Entity passenger,Entity.MoveFunction callback){

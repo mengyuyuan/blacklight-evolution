@@ -73,7 +73,9 @@ public final class FrontlineLogisticsSystem {
         // 2) MEDICAL truck 16m field triage for wounded soldiers (consumes 1 medical kit only if patient heals)
         if (equip == com.codex.blacklight.military.vehicle.FieldEquipment.MEDICAL && truck.serviceStock() > 0) {
             for (var patient : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
-                    s -> s.isAlive() && s.faction() == truck.faction() && s.getHealth() < s.getMaxHealth() * 0.85F)) {
+                    s -> s.isAlive() && !s.isTrafficCrew() && !com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(s)
+                            && !CasualtyRescueSystem.isDowned(s)
+                            && s.faction() == truck.faction() && s.getHealth() < s.getMaxHealth() * 0.85F)) {
                 float before = patient.getHealth();
                 patient.heal(6.0F);
                 if (patient.getHealth() > before + 0.1F) {
@@ -90,7 +92,9 @@ public final class FrontlineLogisticsSystem {
             MilitaryFaction ammoFaction = ammoTheater == 1 ? MilitaryFaction.BLACKWATCH
                     : ammoTheater == 0 ? MilitaryFaction.MILITARY : truck.faction();
             for (var soldier : level.getEntitiesOfClass(MilitarySoldier.class, truck.getBoundingBox().inflate(SUPPLY_RADIUS),
-                    s -> s.isAlive() && s.faction() == ammoFaction && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
+                    s -> s.isAlive() && !s.isTrafficCrew() && !com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(s)
+                            && !CasualtyRescueSystem.isDowned(s)
+                            && s.faction() == ammoFaction && !s.isPassenger() && s.ammoDeficit() > 0 && s.reserveAmmo() < 30)) {
                 int want = Math.min(30, soldier.ammoDeficit());
                 int granted = com.codex.blacklight.city.MilitaryCampaignData.spendConvoyAmmo(level, truck.getUUID(), want);
                 if (granted > 0) {

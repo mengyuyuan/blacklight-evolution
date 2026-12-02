@@ -199,8 +199,6 @@ public final class DroneReconServer {
             if (aimedEntity instanceof LivingEntity living && MilitaryRtsServer.validHostileTarget(player, level, living)) {
                 lockedLiving = living;
                 impact = living.position();
-            } else if (aimedEntity != null && aimedEntity.isAlive()) {
-                impact = aimedEntity.position();
             }
         }
         if (impact == null && payload.targetPos() != null && !payload.targetPos().equals(BlockPos.ZERO)) {

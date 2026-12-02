@@ -249,7 +249,7 @@ public final class StrategicHubSystem extends SavedData {
         int military = 0;
         int infected = 0;
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
-            if (e instanceof MilitarySoldier && !BlacklightInfectionSystem.isInfected(e)) {
+            if (e instanceof MilitarySoldier ms && !ms.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e)) {
                 military++;
             } else if (BlacklightInfectionSystem.isInfected(e) && !(e instanceof net.minecraft.world.entity.player.Player)) {
                 infected++;

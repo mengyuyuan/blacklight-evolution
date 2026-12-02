@@ -63,6 +63,7 @@ public final class FieldMedicalEvacSystem {
     public static final float CRITICAL_ROTATE_HP = 0.25F;
     public static final float POST_BATTLE_TRIAGE_HP = 0.85F;
     public static final float FULL_RECOVERY_HP = 0.98F;
+    public static final String TAG_CASEVAC_PASSENGER = "BlacklightCasevacPassenger";
     public static final int MAX_CASUALTIES_PER_TRIP = 3;
     public static final int MAX_HOSPITAL_AMBULANCES_PER_DIM = 2;
 
@@ -195,6 +196,9 @@ public final class FieldMedicalEvacSystem {
                     s -> s.isAlive() && !s.isRemoved() && !s.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(s)
                             && !s.isPassenger() && s.tacticsAvailable()
                             && !s.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG))) {
+                if (s.getPersistentData().getBoolean(TAG_CASEVAC_PASSENGER)) {
+                    s.getPersistentData().remove(TAG_CASEVAC_PASSENGER);
+                }
                 uniqueSoldiers.putIfAbsent(s.getUUID(), s);
             }
             for (LivingEntity th : level.getEntitiesOfClass(LivingEntity.class, scanBox.inflate(24.0),
@@ -410,7 +414,6 @@ public final class FieldMedicalEvacSystem {
                     veh -> veh.health() > 0 && !veh.isRemoved()
                             && "truck".equals(veh.chassisId())
                             && veh.fieldEquipment() == FieldEquipment.MEDICAL
-                            && veh.engineRunning()
                             && veh.playerOwner() == null
                             && !veh.controlLocked()
                             && !veh.emplacement()
@@ -419,11 +422,16 @@ public final class FieldMedicalEvacSystem {
                             && !ArmoredConvoySystem.isConvoyVehicle(level, veh.getUUID())
                             && (map == null || !map.containsKey(veh.getUUID())))) {
                 if (seen.add(v.getUUID())) {
-                    // World-reload recovery: if an idle hospital ambulance still holds non-driver wounded soldiers, gently unload them
-                    if (v.getPersistentData().getBoolean(TAG_HOSPITAL_AMBULANCE) && v.getPassengers().size() > 1) {
+                    // World-reload recovery: unload stranded non-driver wounded passengers from hospital or CASEVAC medical trucks
+                    boolean hasCasevacPassenger = v.getPassengers().stream()
+                            .anyMatch(p -> !(p instanceof Player) && p.getPersistentData().getBoolean(TAG_CASEVAC_PASSENGER));
+                    if ((v.getPersistentData().getBoolean(TAG_HOSPITAL_AMBULANCE) && v.getPassengers().size() > 1)
+                            || hasCasevacPassenger) {
                         dismountWoundedPassengers(v);
                     }
-                    out.add(v);
+                    if (v.engineRunning()) {
+                        out.add(v);
+                    }
                 }
             }
         }
@@ -534,12 +542,13 @@ public final class FieldMedicalEvacSystem {
                             if (mission.boardedCount >= MAX_CASUALTIES_PER_TRIP || amb.getPassengers().size() >= maxSeats) break;
                             if (w.distanceToSqr(amb) <= 4.5 * 4.5) {
                                 if (w.startRiding(amb, false)) {
+                                    w.getPersistentData().putBoolean(TAG_CASEVAC_PASSENGER, true);
                                     mission.boardedCount++;
                                     w.heal(2.0F); // Immediate en-route trauma stabilization
                                     level.sendParticles(ParticleTypes.HEART, w.getX(), w.getY() + 1.5, w.getZ(), 2, 0.2, 0.2, 0.2, 0.01);
                                 }
                             } else {
-                                w.getNavigation().moveTo(amb, 1.15);
+                                w.marchForCasevac(amb.blockPosition(), 2);
                             }
                         }
                     }
@@ -575,6 +584,7 @@ public final class FieldMedicalEvacSystem {
                         p.stopRiding();
                         if (p instanceof MilitarySoldier s && s.isAlive()) {
                             s.getPersistentData().remove(TAG_AWAITING_CASEVAC_SINCE);
+                            s.getPersistentData().remove(TAG_CASEVAC_PASSENGER);
                             s.orderRtsSlot(mission.hospitalApron, 4, true, 220);
                             level.sendParticles(ParticleTypes.HEART, s.getX(), s.getY() + 1.8, s.getZ(), 3, 0.25, 0.25, 0.25, 0.02);
                         }
@@ -614,7 +624,10 @@ public final class FieldMedicalEvacSystem {
     private static void dismountWoundedPassengers(MilitaryVehicle amb) {
         Entity driver = amb.occupant(VehicleDefinition.Job.DRIVER);
         for (Entity p : List.copyOf(amb.getPassengers())) {
-            if (p != driver && !(p instanceof Player)) {
+            if (p instanceof Player) continue;
+            boolean tagged = p.getPersistentData().getBoolean(TAG_CASEVAC_PASSENGER);
+            if (p != driver || tagged) {
+                p.getPersistentData().remove(TAG_CASEVAC_PASSENGER);
                 p.stopRiding();
             }
         }

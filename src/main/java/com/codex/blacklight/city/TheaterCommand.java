@@ -566,7 +566,7 @@ public final class TheaterCommand {
         }
         int alerted = 0;
         for (var soldier : l.getEntitiesOfClass(MilitarySoldier.class, new AABB(signer.blockPosition()).inflate(48),
-                s -> s.isAlive() && s.tacticsAvailable() && (s.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH) == office.watch())) {
+                s -> s.isAlive() && s.tacticsAvailable() && !s.isTrafficCrew() && (s.faction() == com.codex.blacklight.military.MilitaryFaction.BLACKWATCH) == office.watch())) {
             if (markTarget != null && soldier.validTarget(markTarget)) {
                 soldier.setTarget(markTarget);
                 alerted++;

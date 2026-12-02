@@ -519,7 +519,7 @@ public final class UrbanBuildingRaidSystem {
                 if (hitPos == null) continue;
 
                 BlockState hitState = level.getBlockState(hitPos);
-                if (isDoor && hitState.hasProperty(DoorBlock.OPEN) && hitState.getValue(DoorBlock.OPEN)) {
+                if (hitState.getBlock() instanceof DoorBlock && hitState.getValue(DoorBlock.OPEN)) {
                     continue;
                 }
                 if (!allowGrief && !(hitState.getBlock() instanceof DoorBlock)) {

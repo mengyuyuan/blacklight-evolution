@@ -20,6 +20,21 @@ import net.neoforged.neoforge.network.PacketDistributor;
 @EventBusSubscriber(modid = "blacklight")
 public final class BestiaryLedger {
     private static final String TAG_KEY = "BlacklightBestiaryKills";
+    private static final java.util.Set<String> CATALOG_IDS = java.util.Set.of(
+            "blacklight:military_soldier", "blacklight:military_heavy", "blacklight:military_officer",
+            "blacklight:military_tank", "blacklight:military_apc", "blacklight:military_humvee",
+            "blacklight:military_howitzer", "blacklight:military_air_defence", "blacklight:military_truck",
+            "blacklight:strike_plane", "blacklight:strike_uav",
+            "blacklight:blackwatch_soldier", "blacklight:blackwatch_heavy", "blacklight:blackwatch_commander",
+            "blacklight:super_soldier", "blacklight:loiter_uav", "blacklight:blackwatch_helicopter",
+            "blacklight:blackwatch_tank", "blacklight:blackwatch_apc", "blacklight:blackwatch_howitzer",
+            "blacklight:blackwatch_air_defence",
+            "blacklight:common_infected", "blacklight:infected_host", "blacklight:blacklight_stalker",
+            "blacklight:blacklight_spitter", "blacklight:blacklight_brute", "blacklight:blacklight_hunter",
+            "blacklight:flyer", "blacklight:spine_beast", "blacklight:reclaimer", "blacklight:lurker",
+            "blacklight:relay_host", "blacklight:choir_arbiter", "blacklight:trail_seer",
+            "blacklight:juggernaut", "blacklight:goliath", "blacklight:blacklight_hydra",
+            "blacklight:blacklight_hive", "blacklight:elizabeth_greene", "blacklight:supreme_hunter");
 
     private BestiaryLedger() {}
 
@@ -32,7 +47,9 @@ public final class BestiaryLedger {
         Map<String, Integer> out = new LinkedHashMap<>();
         CompoundTag root = player.getPersistentData().getCompound(TAG_KEY);
         for (String key : root.getAllKeys()) {
-            out.put(key, Math.max(0, root.getInt(key)));
+            if (CATALOG_IDS.contains(key)) {
+                out.put(key, Math.max(0, root.getInt(key)));
+            }
         }
         return out;
     }
@@ -56,7 +73,7 @@ public final class BestiaryLedger {
 
     public static void recordKill(ServerPlayer player, String entityId) {
         String id = canonicalId(entityId);
-        if (player == null || !id.startsWith("blacklight:")) return;
+        if (player == null || !CATALOG_IDS.contains(id)) return;
         CompoundTag root = player.getPersistentData().getCompound(TAG_KEY);
         int next = Math.min(99999, root.getInt(id) + 1);
         root.putInt(id, next);
@@ -77,6 +94,8 @@ public final class BestiaryLedger {
         if (pdata.getBoolean("BlacklightAirdropQrf")) return;
         if (pdata.getBoolean(com.codex.blacklight.military.FieldMedicalEvacSystem.TAG_HOSPITAL_AMBULANCE)) return;
         if (pdata.getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_ASSET)) return;
+        if (victim instanceof com.codex.blacklight.city.CityResident) return;
+        if (com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(victim)) return;
         if (pdata.getBoolean(com.codex.blacklight.military.ArmoredConvoySystem.TAG_CONVOY_AMBUSH)) return;
         var key = BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType());
         if (key == null || !"blacklight".equals(key.getNamespace())) return;

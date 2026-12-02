@@ -71,8 +71,12 @@ public final class MilitaryUav extends Monster implements GeoEntity {
             Vec3 orbit=anchorPos.add(Math.sin(tickCount*.018)*8,0,Math.cos(tickCount*.018)*8);
             Vec3 delta=orbit.subtract(position());
             Vec3 step=delta.lengthSqr()>0.04?delta.normalize().scale(Math.min(0.45,delta.length())):Vec3.ZERO;
+            if(step.lengthSqr()>0.0 && (!com.codex.blacklight.military.vehicle.VehicleKinematics.loaded(level,getBoundingBox().move(step))
+                    || !level.getWorldBorder().isWithinBounds(net.minecraft.core.BlockPos.containing(position().add(step))))){
+                step=Vec3.ZERO;
+            }
             setDeltaMovement(step);
-            move(net.minecraft.world.entity.MoverType.SELF,step);
+            if(step.lengthSqr()>0.0)move(net.minecraft.world.entity.MoverType.SELF,step);
             return;
         }
         var captain=owner==null?null:level.getEntity(owner);if(captain instanceof MilitarySoldier soldier&&soldier.isAlive()&&position().distanceToSqr(soldier.position())<48*48)home=soldier.position();
@@ -192,7 +196,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     private void resetScan(){scanTarget=null;reconPoint=null;reconAnchor=null;atReconPoint=false;recon.interrupt();syncRecon();entityData.set(TARGET,-1);}
     private void report(LivingEntity target){
         if(target instanceof ServerPlayer player)com.codex.blacklight.disguise.DisguiseSystem.detectedByScanner(player);
-        for(var soldier:level().getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(32),MilitarySoldier::tacticsAvailable))if(soldier.validTarget(target)&&BlackwatchSquadSystem.withinTerritory(soldier,target.position())){
+        for(var soldier:level().getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(32),s->s.tacticsAvailable()&&!s.isTrafficCrew()))if(soldier.validTarget(target)&&BlackwatchSquadSystem.withinTerritory(soldier,target.position())){
             BlackwatchSquadSystem.squad(soldier).observe(new BlackwatchSquad.Contact(soldier.getUUID(),target.getUUID(),BlackwatchSquadSystem.position(target.position()),BlackwatchSquadSystem.position(position()),level().getGameTime(),false));soldier.setTarget(target);
         }
     }

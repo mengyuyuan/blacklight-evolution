@@ -16,6 +16,7 @@ import net.minecraft.client.model.geom.builders.*;
 public final class HelicopterModel {
     private final ModelPart root;
     private final Map<String,ModelPart> bones=new LinkedHashMap<>();
+    private final List<ModelPart> glassParts=new ArrayList<>();
     public HelicopterModel(){
         JsonObject data;
         try(var input=HelicopterModel.class.getResourceAsStream("/assets/blacklight/military/helicopter-model.json")){
@@ -23,6 +24,7 @@ public final class HelicopterModel {
             data=JsonParser.parseReader(new InputStreamReader(input,StandardCharsets.UTF_8)).getAsJsonObject();
         }catch(java.io.IOException e){throw new IllegalStateException(e);}
         var mesh=new MeshDefinition();var bones=new HashMap<String,PartDefinition>();
+        var glassSpecs=new ArrayList<String[]>();
         for(var entry:data.getAsJsonObject("bones").entrySet()){
             var v=entry.getValue().getAsJsonArray();bones.put(entry.getKey(),mesh.getRoot().addOrReplaceChild(entry.getKey(),CubeListBuilder.create(),PartPose.offset(v.get(0).getAsFloat()*16,v.get(1).getAsFloat()*16,v.get(2).getAsFloat()*16)));
         }
@@ -37,14 +39,27 @@ public final class HelicopterModel {
                     pose=PartPose.offsetAndRotation(x,y,z,axis.equals("x")?angle:0,axis.equals("y")?angle:0,axis.equals("z")?angle:0);
                 }
             }
-            bones.get(p.get("parent").getAsString()).addOrReplaceChild(p.get("name").getAsString(),CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
+            String parentName=p.get("parent").getAsString();
+            String partName=p.get("name").getAsString();
+            bones.get(parentName).addOrReplaceChild(partName,CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
                     .addBox(b.get(0).getAsFloat(),b.get(1).getAsFloat(),b.get(2).getAsFloat(),b.get(3).getAsFloat(),b.get(4).getAsFloat(),b.get(5).getAsFloat()),pose);
+            if(p.has("material")&&"glass".equals(p.get("material").getAsString())){
+                glassSpecs.add(new String[]{parentName,partName});
+            }
         }
         root=LayerDefinition.create(mesh,data.get("textureWidth").getAsInt(),data.get("textureHeight").getAsInt()).bakeRoot();
         for(String name:data.getAsJsonObject("bones").keySet())this.bones.put(name,root.getChild(name));
+        for(var spec:glassSpecs){
+            var parentBone=this.bones.get(spec[0]);
+            if(parentBone!=null&&parentBone.hasChild(spec[1]))this.glassParts.add(parentBone.getChild(spec[1]));
+        }
+    }
+    public void openCockpitGlass(boolean localFirstPerson){
+        for(var part:glassParts)part.visible=!localFirstPerson;
     }
     public ModelPart pose(BlackwatchHelicopter entity,float partial){
         root.getAllParts().forEach(ModelPart::resetPose);
+        for(var part:glassParts)part.visible=true;
         float angle=entity.rotorAngle(partial);
         root.getChild("rotor").yRot=angle;root.getChild("tail_rotor").xRot=-angle*2.1F;
         if(entity.doorsOpen()){root.getChild("door_left").z-=31;root.getChild("door_right").z-=31;}

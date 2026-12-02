@@ -214,6 +214,17 @@ public final class SandboxMissionSystem {
         MissionKind kind = recommendMission(st, hivePos != null, cpPos != null);
         boolean hasStadium = MilitaryConstructionSystem.isFutianTheater(level);
         BlockPos safehouseTarget = chooseSafehouseFallback(player.blockPosition(), cpPos, hasStadium);
+        if (!hasStadium && cpPos == null && safehouseTarget != null) {
+            BlockPos roadSafe = UrbanTrafficDisasterSystem.findNearestRoad(level, safehouseTarget, 48);
+            if (roadSafe != null) {
+                safehouseTarget = roadSafe;
+            } else if (level.hasChunkAt(safehouseTarget) && level.getWorldBorder().isWithinBounds(safehouseTarget)) {
+                int gy = com.codex.blacklight.military.MilitaryRtsServer.resolveGroundY(level, safehouseTarget);
+                safehouseTarget = new BlockPos(safehouseTarget.getX(), gy, safehouseTarget.getZ());
+            } else {
+                safehouseTarget = player.blockPosition();
+            }
+        }
         BlockPos supplyTarget = findSupplyDropoff(level, player.blockPosition(), cpPos, safehouseTarget);
         BlockPos target = switch (kind) {
             case DESTROY_HIVE -> hivePos;
@@ -322,13 +333,19 @@ public final class SandboxMissionSystem {
                 }
             }
         }
-        // Pick a clear open-road delivery point inside the starving sector (never inside Stadium walls or building interiors)
+        // Pick a validated open-road delivery point inside the starving sector (never inside buildings or hub structures)
         int sx = (playerPos.getX() & ~127) + 64;
         int sz = (playerPos.getZ() & ~127) + 64;
         BlockPos sectorMid = new BlockPos(sx, 64, sz);
-        if (FutianMap.inside(sx, sz) && !CivicStadiumLayout.bounds(sx, sz)
-                && playerPos.distSqr(sectorMid) >= 24 * 24) {
-            return sectorMid;
+        BlockPos road = UrbanTrafficDisasterSystem.findNearestRoad(level, sectorMid, 48);
+        if (road != null
+                && CrisisDistrict.sector(road) == starvingSector
+                && !CivicStadiumLayout.bounds(road.getX(), road.getZ())
+                && !DualUseAirportLayout.bounds(road.getX(), road.getZ())
+                && !HarborLayout.bounds(road.getX(), road.getZ())
+                && !FortressBastionLayout.bounds(road.getX(), road.getZ())
+                && playerPos.distSqr(road) >= 24 * 24) {
+            return road;
         }
         return safehouseTarget;
     }

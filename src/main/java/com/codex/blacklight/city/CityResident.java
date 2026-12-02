@@ -175,7 +175,7 @@ public final class CityResident extends PathfinderMob implements net.minecraft.w
         if(ward!=null&&ward.shelter!=null)primaryRefuges.add(new EmbodiedTactics.Point2D(ward.shelter.getX()+0.5,ward.shelter.getZ()+0.5));
         double selfThreatDistSq=distanceToSqr(threat);
         for(var officer:level.getEntitiesOfClass(com.codex.blacklight.entity.MilitarySoldier.class,getBoundingBox().inflate(28),
-                s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.tacticsAvailable())){
+                s->s.isAlive()&&!s.isTrafficCrew()&&!BlacklightInfectionSystem.isInfected(s)&&s.tacticsAvailable())){
             boolean visibleOfficer=hasLineOfSight(officer);
             if(distanceToSqr(officer)<=256.0&&visibleOfficer){
                 if(officer.getTarget()==null)officer.holdDistrictSlot(threat.blockPosition(),false);

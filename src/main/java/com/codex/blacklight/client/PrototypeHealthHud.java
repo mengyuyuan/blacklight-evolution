@@ -18,7 +18,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 public final class PrototypeHealthHud {
     private static final java.util.List<HealthHudLayout.Bounds> occupied = new java.util.ArrayList<>();
     private static boolean collecting;
-    static void reserve(int left,int top,int right,int bottom) {
+    public static void reserve(int left,int top,int right,int bottom) {
         if(collecting)occupied.add(new HealthHudLayout.Bounds(left,top,right,bottom));
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST)
@@ -59,7 +59,7 @@ public final class PrototypeHealthHud {
     public static int utilityTop(){
         var p=Minecraft.getInstance().player;
         if(!active())return 10;
-        if(com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get()>0||com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get()>0)return 10;
+        if(com.codex.blacklight.config.PassiveHudConfig.SPEC.isLoaded()&&(com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get()>0||com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get()>0))return 10;
         return Minecraft.getInstance().level!=null&&p.getData(ModAttachments.ADRENALINE).active(Minecraft.getInstance().level.getGameTime())?48+BIOMASS_HEIGHT:40+BIOMASS_HEIGHT;
     }
     @SubscribeEvent public static void hideHearts(RenderGuiLayerEvent.Pre event){
@@ -72,6 +72,7 @@ public final class PrototypeHealthHud {
         if(mc.options.hideGui
                 || TacticalCameraController.active()
                 || mc.screen instanceof SwarmCommandScreen
+                || mc.screen instanceof SwarmWheelScreen
                 || mc.screen instanceof MilitaryRtsScreen
                 || mc.screen instanceof FieldBestiaryScreen
                 || mc.screen instanceof FieldDeskScreen
@@ -87,9 +88,11 @@ public final class PrototypeHealthHud {
         else if(now>holdUntil)trail=Math.max(health,(float)(trail-maximum*dt*.65));
         lastHealth=health;lastMaximum=maximum;lastTime=now;
         int w=HealthHudLayout.meterWidth(mc.getWindow().getGuiScaledWidth());
+        boolean cfgLoaded=com.codex.blacklight.config.PassiveHudConfig.SPEC.isLoaded();
+        double healthX=cfgLoaded?com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get():0D;
+        double healthY=cfgLoaded?com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get():0D;
         var placement=HealthHudLayout.position(mc.getWindow().getGuiScaledWidth(),mc.getWindow().getGuiScaledHeight(),
-                Math.min(mc.getWindow().getGuiScaledWidth()-20,w*2),com.codex.blacklight.config.PassiveHudConfig.HEALTH_X.get(),
-                com.codex.blacklight.config.PassiveHudConfig.HEALTH_Y.get());
+                Math.min(mc.getWindow().getGuiScaledWidth()-20,w*2),healthX,healthY);
         int drawnWidth=p.getData(ModAttachments.CRITICAL_MASS).reserve()>0 ? Math.min(g.guiWidth()-placement.x()-10,2*w) : w;
         int drawnHeight=BIOMASS_HEIGHT + (p.getData(ModAttachments.ADRENALINE).active(mc.level.getGameTime()) ? 24+mc.font.lineHeight : 24);
         placement=HealthHudLayout.avoid(placement,drawnWidth,drawnHeight,g.guiHeight(),occupied);

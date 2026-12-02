@@ -132,7 +132,9 @@ public final class MilitaryRtsServer {
     }
 
     public static boolean isBlackwatchCommander(ServerPlayer player) {
-        return commandedFaction(player) == MilitaryFaction.BLACKWATCH;
+        if (player == null || !com.codex.blacklight.disguise.DisguiseSystem.active(player)) return false;
+        var id = player.getData(ModAttachments.DISGUISE_IDENTITY);
+        return id != null && MilitaryFaction.BLACKWATCH.id().equals(id.family());
     }
 
     /** Unified cooldown check shared by MilitaryRtsServer and DroneReconServer (no double-tap bypass). */
@@ -309,7 +311,7 @@ public final class MilitaryRtsServer {
         for (int id : new LinkedHashSet<>(payload.selectedUnits())) {
             Entity e = level.getEntity(id);
             if (e == null || !e.isAlive() || e.distanceToSqr(player) > MAX_ORDER_RANGE * MAX_ORDER_RANGE) continue;
-            if (e instanceof MilitarySoldier s && !s.isPassenger()
+            if (e instanceof MilitarySoldier s && s.tacticsAvailable() && !s.isPassenger()
                     && !com.codex.blacklight.city.UrbanTrafficDisasterSystem.isTrafficSoldier(s)
                     && !BlacklightInfectionSystem.isInfected(s) && factionAllowed(reqFaction, s.faction())) {
                 s.orderRtsSlot(s.blockPosition(), 1, true, 600);

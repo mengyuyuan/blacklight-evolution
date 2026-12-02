@@ -125,7 +125,6 @@ public final class ContextualKeybindHud {
             boolean compactVehicleHudVisible,
             boolean aerialMode) {
         int clampedW = Math.min(Math.max(40, panelW), Math.max(40, guiW - 12));
-        int clampedH = Math.min(Math.max(16, panelH), Math.max(16, guiH - 54));
         int x = Math.max(6, guiW - clampedW - 6);
         int bottomLimit = guiH - 6;
         if (aerialMode) {
@@ -140,7 +139,10 @@ public final class ContextualKeybindHud {
                 bottomLimit = Math.min(bottomLimit, guiH - 48);
             }
         }
-        int y = Math.max(40, bottomLimit - clampedH);
+        int topMin = guiH < 210 ? 24 : 40;
+        int maxAvailH = Math.max(16, bottomLimit - topMin);
+        int clampedH = Math.min(Math.max(16, panelH), Math.min(Math.max(16, guiH - 54), maxAvailH));
+        int y = Math.max(topMin, bottomLimit - clampedH);
         return new Bounds(x, y, clampedW, clampedH);
     }
 
@@ -189,10 +191,29 @@ public final class ContextualKeybindHud {
         var font = mc.font;
         int guiW = g.guiWidth();
         int guiH = g.guiHeight();
+        // Short MILITARY_DRONE viewports (guiH < 234) already print controls in the bottom bar; skip right card to clear center reticle range box.
+        if (camMode == TacticalCameraController.Mode.MILITARY_DRONE && guiH < 234) return;
+
+        boolean zoneVisible = DistrictZoneHud.currentZone() >= 0 && PassiveHudConfig.SPEC.isLoaded()
+                && PassiveHudConfig.SHOW_ZONE.get() && !TacticalCameraController.active();
+        boolean firearmVisible = holdingGun && !TacticalCameraController.active();
+        boolean compactVehVisible = (ridingVeh && (!GunplayClientConfig.SPEC.isLoaded()
+                || GunplayClientConfig.COMPACT_VEHICLE_HUD.get())
+                && !ClientClawEvents.targetInfoKey().isDown())
+                || ridingCiv;
+        boolean aerial = camMode == TacticalCameraController.Mode.MILITARY_DRONE
+                || camMode == TacticalCameraController.Mode.FLYER_PROJECTION
+                || camMode == TacticalCameraController.Mode.DIRECTOR_DRONE;
+
         boolean compact = guiW < 540 || guiH < 300;
+        int rowH = 11;
         int maxRows = compact ? Math.min(4, rows.size()) : Math.min(6, rows.size());
-        if (compact && rows.size() > maxRows) {
-            // Preserve the final escape / dismount row when trimming in compact mode
+        Bounds probe = layout(guiW, guiH, 120, 14 + maxRows * rowH + 3, zoneVisible, firearmVisible, compactVehVisible, aerial);
+        int fitRows = Math.min(maxRows, (probe.h() - 17) / rowH);
+        if (fitRows < 1) return;
+        maxRows = fitRows;
+        if (rows.size() > maxRows) {
+            // Preserve the final escape / dismount row when trimming
             var trimmed = new ArrayList<HintRow>(maxRows);
             for (int i = 0; i < maxRows - 1; i++) trimmed.add(rows.get(i));
             trimmed.add(rows.get(rows.size() - 1));
@@ -211,19 +232,7 @@ public final class ContextualKeybindHud {
         }
         int maxAllowedW = compact ? Math.min(148, guiW / 2 - 12) : Math.min(176, guiW / 3);
         int panelW = Math.min(maxAllowedW, Math.max(headerW, maxKeyW + maxActW + 18));
-        int rowH = 11;
         int panelH = 14 + maxRows * rowH + 3;
-
-        boolean zoneVisible = DistrictZoneHud.currentZone() >= 0 && PassiveHudConfig.SPEC.isLoaded()
-                && PassiveHudConfig.SHOW_ZONE.get() && !TacticalCameraController.active();
-        boolean firearmVisible = holdingGun && !TacticalCameraController.active();
-        boolean compactVehVisible = (ridingVeh && GunplayClientConfig.SPEC.isLoaded()
-                && GunplayClientConfig.COMPACT_VEHICLE_HUD.get()
-                && !ClientClawEvents.targetInfoKey().isDown())
-                || ridingCiv;
-        boolean aerial = camMode == TacticalCameraController.Mode.MILITARY_DRONE
-                || camMode == TacticalCameraController.Mode.FLYER_PROJECTION
-                || camMode == TacticalCameraController.Mode.DIRECTOR_DRONE;
 
         Bounds box = layout(guiW, guiH, panelW, panelH, zoneVisible, firearmVisible, compactVehVisible, aerial);
         int x = box.x(), y = box.y(), w = box.w(), h = box.h();

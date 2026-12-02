@@ -321,8 +321,9 @@ public final class EmbodiedBattlefieldOverlayRenderer {
             // 2b) Civilian & Emergency Vehicles — volumetric dusk/night twin headlight beams & emergency strobe lightbar halos
             for (var cv : civVehicles) {
                 if (!cv.isAlive() || cv.isRemoved() || cv.isWrecked()) continue;
+                boolean localFirstPerson = mc.options.getCameraType().isFirstPerson() && mc.player.getVehicle() == cv;
                 boolean emitHeadlight = lowLight && !cv.getPassengers().isEmpty();
-                boolean emitSiren = cv.sirenOn() || (cv.variant().emergency && cv.hazardState() >= CivilianVehicle.HAZARD_PANIC);
+                boolean emitSiren = !localFirstPerson && (cv.sirenOn() || (cv.variant().emergency && cv.hazardState() >= CivilianVehicle.HAZARD_PANIC));
                 if (!emitHeadlight && !emitSiren) continue;
                 if (!frustum.isVisible(cv.getBoundingBox().inflate(emitHeadlight ? 14.0 : 4.0))) continue;
                 float rx = (float) (Mth.lerp(partial, cv.xo, cv.getX()) - cam.x);
@@ -333,9 +334,16 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                 float fx = -Mth.sin(yaw), fz = Mth.cos(yaw);
                 float sideX = -fz, sideZ = fx;
                 if (emitSiren) {
-                    float topY = ry + cv.variant().bodyHeight * ds + 0.22F;
+                    var variant = cv.variant();
+                    float barY = variant == CivilianVehicle.Variant.POLICE ? 1.86F
+                            : variant == CivilianVehicle.Variant.AMBULANCE ? 2.22F : 2.68F;
+                    float barZ = variant == CivilianVehicle.Variant.FIRE_TRUCK ? variant.bodyLength * 0.5F - 0.85F
+                            : variant == CivilianVehicle.Variant.AMBULANCE ? 1.15F : 0.02F;
+                    float topY = ry + barY * ds + 0.14F;
+                    float bx = rx + fx * barZ * ds;
+                    float bz = rz + fz * barZ * ds;
                     boolean flashA = ((int) (time * 0.55F + cv.getId()) % 6) < 3;
-                    boolean police = cv.variant() == CivilianVehicle.Variant.POLICE;
+                    boolean police = variant == CivilianVehicle.Variant.POLICE;
                     int cL = police
                             ? (flashA ? argb(0.76F, 1.0F, 0.18F, 0.16F) : argb(0.76F, 0.18F, 0.56F, 1.0F))
                             : (flashA ? argb(0.74F, 1.0F, 0.20F, 0.18F) : argb(0.60F, 1.0F, 0.92F, 0.78F));
@@ -343,8 +351,8 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                             ? (flashA ? argb(0.76F, 0.18F, 0.56F, 1.0F) : argb(0.76F, 1.0F, 0.18F, 0.16F))
                             : (flashA ? argb(0.60F, 1.0F, 0.92F, 0.78F) : argb(0.74F, 1.0F, 0.20F, 0.18F));
                     float barOff = 0.42F * ds;
-                    diamond(buf, rx - rightX * barOff, topY, rz - rightZ * barOff, rightX, rightZ, 0.62F, 0.48F, cL);
-                    diamond(buf, rx + rightX * barOff, topY, rz + rightZ * barOff, rightX, rightZ, 0.62F, 0.48F, cR);
+                    diamond(buf, bx - rightX * barOff, topY, bz - rightZ * barOff, rightX, rightZ, 0.62F, 0.48F, cL);
+                    diamond(buf, bx + rightX * barOff, topY, bz + rightZ * barOff, rightX, rightZ, 0.62F, 0.48F, cR);
                     emitted += 2;
                 }
                 if (emitHeadlight) {

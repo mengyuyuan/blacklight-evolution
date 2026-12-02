@@ -259,7 +259,7 @@ final class DistrictScenarios {
             if(com.codex.blacklight.infection.WorldOutbreakSystem.cityPopulationSlots(level,false)<soldiers)return 0;
             int infected=(int)people.stream().filter(m->!(m instanceof MilitarySoldier)).count();
             for(var entity:level.getAllEntities())if(entity.isAlive()){
-                if(entity instanceof MilitarySoldier)soldiers++;
+                if(entity instanceof MilitarySoldier ms && !ms.isTrafficCrew())soldiers++;
                 if(entity instanceof Mob mob && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob))infected++;
             }
             if(soldiers>Math.min(CityConfig.MOB_LIMIT.get(),CityConfig.MILITARY_GARRISON_LIMIT.get())

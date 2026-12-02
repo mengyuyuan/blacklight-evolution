@@ -323,6 +323,7 @@ public abstract class MilitarySoldier extends Monster {
     }
     public boolean tacticsAvailable() {
         return isAlive() && !isRemoved() && !isNoAi() && !isPassenger() && !underCanopy()
+                && !com.codex.blacklight.military.CasualtyRescueSystem.isDowned(this)
                 && !com.codex.blacklight.combat.ImpactControl.stunned(this)
                 && !BlacklightInfectionSystem.isInfected(this)
                 && !ModAttachments.peekData(this, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
@@ -442,12 +443,13 @@ public abstract class MilitarySoldier extends Monster {
         super.tick();
     }
     private void tickOfficerAndMedicSupport(ServerLevel server){
+        if(isTrafficCrew())return;
         long now=server.getGameTime();
         // Officer rank aura (Sergeant+): steadies morale & reduces suppression for allies within 16-24m
         if(rank().ordinal()>=MilitaryRank.SERGEANT.ordinal()){
             double radius=commandRole()==MilitaryRole.COMMANDER?24.0:commandRole()==MilitaryRole.OFFICER?20.0:16.0;
             for(var ally:server.getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(radius),
-                    s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&s.faction()==faction())){
+                    s->s.isAlive()&&!s.isTrafficCrew()&&!BlacklightInfectionSystem.isInfected(s)&&s.faction()==faction())){
                 ally.grantOfficerAura(now+30L);
             }
         }
@@ -456,7 +458,7 @@ public abstract class MilitarySoldier extends Monster {
             MilitarySoldier patient=null;
             float worstRatio=0.92F;
             for(var ally:server.getEntitiesOfClass(MilitarySoldier.class,getBoundingBox().inflate(10.0),
-                    s->s.isAlive()&&!BlacklightInfectionSystem.isInfected(s)&&!CasualtyRescueSystem.isDowned(s)
+                    s->s.isAlive()&&!s.isTrafficCrew()&&!BlacklightInfectionSystem.isInfected(s)&&!CasualtyRescueSystem.isDowned(s)
                             &&s.faction()==faction()&&s.getHealth()<s.getMaxHealth())){
                 float r=ally.getHealth()/Math.max(1.0F,ally.getMaxHealth());
                 if(r<worstRatio){worstRatio=r;patient=ally;}
@@ -484,6 +486,7 @@ public abstract class MilitarySoldier extends Monster {
     private long districtRetreat;
     private long formationLease=-1;
     private long rtsOrderUntil;
+    private long casevacBoardUntil;
     public void holdDistrictSlot(BlockPos destination,boolean withdrawing){
         marchForDistrict(destination,2);formationLease=districtLease;districtRetreat=withdrawing?districtLease:0;
     }
@@ -505,6 +508,34 @@ public abstract class MilitarySoldier extends Monster {
         marchForDistrict(destination,5);
         districtRetreat=level().getGameTime()+30;
     }
+    public void withdrawForDistrict(BlockPos destination,int durationTicks){
+        if(destination==null)return;
+        long until=level().getGameTime()+Math.clamp(durationTicks,30,1200);
+        formationLease=-1;
+        districtDestination=destination.immutable();
+        districtRadius=5;
+        districtLease=until;
+        districtRetreat=until;
+    }
+    /** Non-RTS sustained district march (does not clobber player RTS orders or block CASEVAC boarding). */
+    public void marchForDistrict(BlockPos destination,int radius,int durationTicks){
+        if(destination==null)return;
+        formationLease=-1;
+        districtDestination=destination.immutable();
+        districtRadius=Math.max(1,radius);
+        districtLease=level().getGameTime()+Math.clamp(durationTicks,30,1200);
+        districtRetreat=0;
+    }
+    public void marchForCasevac(BlockPos destination,int radius){
+        if(destination==null)return;
+        long until=level().getGameTime()+40;
+        formationLease=-1;
+        districtDestination=destination.immutable();
+        districtRadius=Math.max(1,radius);
+        districtLease=until;
+        districtRetreat=0;
+        casevacBoardUntil=until;
+    }
     public boolean retreatingForDistrict(){
         return districtRetreat>level().getGameTime() && districtDestination!=null
                 && !districtDestination.closerToCenterThan(position(),5)
@@ -513,7 +544,7 @@ public abstract class MilitarySoldier extends Monster {
     /** The saved campaign renews this local order. It owns MOVE ahead of idle/home patrol, but yields to combat. */
     public void marchForDistrict(BlockPos destination,int radius){
         formationLease=-1;
-        districtDestination=destination.immutable();districtRadius=radius;districtLease=level().getGameTime()+30;
+        districtDestination=destination.immutable();districtRadius=radius;districtLease=level().getGameTime()+30;districtRetreat=0;
     }
     /** Work requires standing at the actual bench or block, not the formation's two-block standoff. */
     public void walkToWork(BlockPos stand){marchForDistrict(stand,1);formationLease=districtLease;districtRetreat=0;}
@@ -522,7 +553,7 @@ public abstract class MilitarySoldier extends Monster {
         DistrictMarchGoal(){setFlags(EnumSet.of(Flag.MOVE));}
         @Override public boolean canUse(){return districtDestination!=null && level().getGameTime()<=districtLease
                 && tacticsAvailable() && getTarget()==null
-                && (hasActiveRtsOrder() || !com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this));}
+                && (hasActiveRtsOrder() || level().getGameTime()<=casevacBoardUntil || !com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this));}
         @Override public boolean canContinueToUse(){return canUse();}
         @Override public boolean requiresUpdateEveryTick(){return true;}
         @Override public void start(){countdown=0;}
@@ -538,7 +569,13 @@ public abstract class MilitarySoldier extends Monster {
     }
     private final class PatrolGoal extends Goal {
         PatrolGoal() { setFlags(EnumSet.of(Flag.MOVE)); }
-        @Override public boolean canUse() { return tacticsAvailable() && getTarget() == null && !hasActiveRtsOrder(); }
+        @Override public boolean canUse() {
+            long now = level().getGameTime();
+            return tacticsAvailable() && getTarget() == null && !hasActiveRtsOrder()
+                    && now > casevacBoardUntil
+                    && ((districtDestination == null || (now > districtLease && now > districtRetreat))
+                    || com.codex.blacklight.city.MilitaryHomeSystem.ordered(MilitarySoldier.this));
+        }
         @Override public boolean requiresUpdateEveryTick() { return true; }
         @Override public void tick() { BlackwatchSquadSystem.patrol(MilitarySoldier.this); }
         @Override public void stop() { getNavigation().stop(); }

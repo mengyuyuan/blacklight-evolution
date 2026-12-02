@@ -34,11 +34,12 @@ public enum FieldEquipment {
     public boolean service(ServerLevel level,MilitaryVehicle vehicle) {
         var area=vehicle.getBoundingBox().inflate(5);
         return switch(this) {
-            case KITCHEN -> level.getEntitiesOfClass(CityResident.class,area,r->r.isAlive()&&r.hungry()&&!BlacklightInfectionSystem.isInfected(r))
+            case KITCHEN -> level.getEntitiesOfClass(CityResident.class,area,r->r.isAlive()&&!r.isTrafficCrew()&&r.hungry()&&!BlacklightInfectionSystem.isInfected(r))
                     .stream().min(Comparator.comparingDouble(vehicle::distanceToSqr)).map(CityResident::feed).orElse(false);
             case MEDICAL -> {
                 var patient=level.getEntitiesOfClass(LivingEntity.class,area,e->e.isAlive()&&e.getHealth()<e.getMaxHealth()
-                        && (e instanceof CityResident || e instanceof MilitarySoldier s && s.faction()==vehicle.faction())
+                        && (e instanceof CityResident r && !r.isTrafficCrew()
+                            || e instanceof MilitarySoldier s && !s.isTrafficCrew() && !com.codex.blacklight.military.CasualtyRescueSystem.isDowned(s) && s.faction()==vehicle.faction())
                         && !BlacklightInfectionSystem.isInfected(e))
                         .stream().min(Comparator.comparingDouble(e->e.getHealth()/e.getMaxHealth())).orElse(null);
                 if(patient==null)yield false;

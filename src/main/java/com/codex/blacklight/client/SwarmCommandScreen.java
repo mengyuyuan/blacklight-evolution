@@ -419,29 +419,31 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         cityBoard.visible=cityBoard.active=active;
         tactical.setMessage(label(field ? "body" : "tactical"));
         boolean compactTop = width < 560;
-        int topCell = compactTop ? 52 : Math.min(72, (width - 18) / 4);
+        boolean ultraCompact = width < 440;
+        int topGap = ultraCompact ? 2 : 3;
+        int topCell = ultraCompact ? 40 : (compactTop ? 52 : Math.min(72, (width - 18) / 4));
         int afterActions = active ? belowBodyActions() : MARGIN;
         place(tactical, field ? width - MARGIN - topCell : MARGIN + 4,
                 field ? MARGIN : afterActions, field ? topCell : compactCell - 2, 18);
-        place(expedition, field ? width - MARGIN - 2 * topCell - 3 : MARGIN + 4 + compactCell,
+        place(expedition, field ? width - MARGIN - 2 * topCell - topGap : MARGIN + 4 + compactCell,
                 field ? MARGIN : afterActions, field ? topCell : compactCell - 2, 18);
         mapToggle.visible = mapToggle.active = field;
-        int mapWidth = compactTop ? 36 : Math.max(33, topCell * 2 / 3);
-        place(mapToggle, expedition.getX() - mapWidth - 3, MARGIN, mapWidth, 18);
+        int mapWidth = ultraCompact ? 30 : (compactTop ? 36 : Math.max(33, topCell * 2 / 3));
+        place(mapToggle, expedition.getX() - mapWidth - topGap, MARGIN, mapWidth, 18);
         SwarmHudVisuals.style(mapToggle, mapShown(), null, 0, -1);
         lockToggle.visible = lockToggle.active = field;
-        int lockWidth = compactTop ? 38 : Math.min(48, Math.max(36, topCell * 2 / 3));
-        place(lockToggle, mapToggle.getX() - lockWidth - 3, MARGIN, lockWidth, 18);
+        int lockWidth = ultraCompact ? 32 : (compactTop ? 38 : Math.min(48, Math.max(36, topCell * 2 / 3)));
+        place(lockToggle, mapToggle.getX() - lockWidth - topGap, MARGIN, lockWidth, 18);
         lockToggle.setMessage(label(lockOverhead ? "lock_view_on" : "lock_view"));
         SwarmHudVisuals.style(lockToggle, lockOverhead, null, 0, -1);
         layerToggle.visible = layerToggle.active = field;
-        int layerWidth = compactTop ? 42 : Math.min(54, Math.max(40, topCell * 3 / 4));
-        place(layerToggle, lockToggle.getX() - layerWidth - 3, MARGIN, layerWidth, 18);
+        int layerWidth = ultraCompact ? 34 : (compactTop ? 42 : Math.min(54, Math.max(40, topCell * 3 / 4)));
+        place(layerToggle, lockToggle.getX() - layerWidth - topGap, MARGIN, layerWidth, 18);
         layerToggle.setMessage(label("layer_" + pickLayer));
         SwarmHudVisuals.style(layerToggle, pickLayer != 0, null, 0, -1);
         flyerProjButton.visible = flyerProjButton.active = field;
-        int fpW = compactTop ? 52 : Math.min(68, Math.max(48, topCell));
-        place(flyerProjButton, layerToggle.getX() - fpW - 3, MARGIN, fpW, 18);
+        int fpW = ultraCompact ? 38 : (compactTop ? 52 : Math.min(68, Math.max(48, topCell)));
+        place(flyerProjButton, layerToggle.getX() - fpW - topGap, MARGIN, fpW, 18);
         place(cityBoard,field ? MARGIN : MARGIN+compactWidth()+4,field ? TOP+2 : MARGIN,77,18);
         int tabX = field ? deckLeft() + 4 : MARGIN + 4;
         int tabY = field ? deckTop() + 27 : active ? bodyTabY() : MARGIN;
@@ -458,6 +460,7 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
 
     boolean tactical() { return overhead && state != null && state.active() && state.tactical(); }
+    boolean reserveOpen() { return reservePanel.isOpen(); }
     float distance() { return distance; }
     float orbitYaw(float baseYaw, float partial) {
         return net.minecraft.util.Mth.wrapDegrees(baseYaw + net.minecraft.util.Mth.rotLerp(partial, prevOrbitYawOffset, orbitYawOffset));
@@ -1082,11 +1085,16 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
             g.fill(0, TOP, 3, top, pulse);
             g.fill(width - 3, TOP, width, top, pulse);
         }
-        int headerWidth = Math.min(182, Math.max(80, flyerProjButton.getX() - MARGIN - 3));
-        SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + headerWidth, TOP - 2);
-        line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, headerWidth - 58, 0xFFFFC6A5);
-        SwarmTierRibbon.drawCompactPips(g, font, MARGIN + headerWidth - 4, MARGIN + 2, state.tier(), state.active());
-        line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);
+        int headerWidth = Math.min(182, Math.max(0, flyerProjButton.getX() - MARGIN - 3));
+        if (headerWidth >= 52) {
+            SwarmHudVisuals.panel(g, MARGIN, MARGIN, MARGIN + headerWidth, TOP - 2);
+            boolean showPips = headerWidth >= 96;
+            line(g, label("tier_2").getString(), MARGIN + 5, MARGIN + 3, showPips ? headerWidth - 58 : headerWidth - 9, 0xFFFFC6A5);
+            if (showPips) {
+                SwarmTierRibbon.drawCompactPips(g, font, MARGIN + headerWidth - 4, MARGIN + 2, state.tier(), state.active());
+            }
+            line(g, capacityText(headerWidth - 9), MARGIN + 5, MARGIN + 13, headerWidth - 9, 0xFFDBCFC9);
+        }
         if (mapShown()) localMap.render(g, minecraft, state, pan, mapBounds(), this::isSelected,
                 panRadius() * 2, minecraft.player != null ? minecraft.player.getYRot() + orbitYawOffset : 0.0F);
         if (!armed.isEmpty() && battlefield(mouseX, mouseY)) {

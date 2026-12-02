@@ -827,11 +827,24 @@ public final class TacticalCameraController {
     public static void onHideVanillaHud(RenderGuiLayerEvent.Pre event) {
         var mc = Minecraft.getInstance();
         boolean modalUi = mc.screen instanceof FieldBestiaryScreen || mc.screen instanceof FieldDeskScreen;
-        boolean rtsOrWheel = mc.screen instanceof MilitaryRtsScreen || mc.screen instanceof SwarmWheelScreen;
+        boolean wheelUi = mc.screen instanceof SwarmWheelScreen;
+        boolean rtsOrWheel = mc.screen instanceof MilitaryRtsScreen || wheelUi;
         boolean fullUi = modalUi || mc.screen instanceof MilitaryRtsScreen;
         if (!active() && !fullUi && !rtsOrWheel) return;
         var layer = event.getName();
         if (rtsOrWheel && layer.equals(VanillaGuiLayers.OVERLAY_MESSAGE)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (wheelUi && (layer.equals(VanillaGuiLayers.HOTBAR)
+                || layer.equals(VanillaGuiLayers.EXPERIENCE_BAR)
+                || layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
+                || layer.equals(VanillaGuiLayers.SELECTED_ITEM_NAME)
+                || layer.equals(VanillaGuiLayers.PLAYER_HEALTH)
+                || layer.equals(VanillaGuiLayers.FOOD_LEVEL)
+                || layer.equals(VanillaGuiLayers.ARMOR_LEVEL)
+                || layer.equals(VanillaGuiLayers.VEHICLE_HEALTH)
+                || layer.equals(VanillaGuiLayers.AIR_LEVEL))) {
             event.setCanceled(true);
             return;
         }
@@ -1037,7 +1050,7 @@ public final class TacticalCameraController {
         int by = h - 42;
         g.fill(bx, by, bx + bw, by + 32, 0xCC0A1814);
         g.renderOutline(bx, by, bw, 32, lineCol);
-        int slotW = Math.max(36, bw / 6);
+        int slotW = Math.max(16, bw / 6);
         for (int i = 0; i < 6; i++) {
             int sx = bx + i * slotW;
             boolean sel = i == droneStrikeMode;

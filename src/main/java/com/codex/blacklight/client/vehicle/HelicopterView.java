@@ -17,7 +17,7 @@ public final class HelicopterView {
             position=origin.add(new Vec3(craft.pilot().hijack().side()*6*s,3.3*s,5*s).yRot((float)Math.toRadians(body)));var look=pivot.subtract(position);
             yaw=(float)Math.toDegrees(Math.atan2(-look.x,look.z));pitch=(float)-Math.toDegrees(Math.atan2(look.y,look.horizontalDistance()));
         }else if(type.isFirstPerson()){
-            int slot=craft.pilot().slot(mc.player.getUUID());position=origin.add(new Vec3((slot%2==0?-.65:.65)*s,2.3*s,3.2*s).yRot((float)Math.toRadians(body)));
+            int slot=Math.max(0,craft.pilot().slot(mc.player.getUUID()));position=origin.add(new Vec3((slot%2==0?-.65:.65)*s,2.26*s,2.05*s).yRot((float)Math.toRadians(body)));
             yaw=-body+Mth.clamp(Mth.wrapDegrees(mc.player.getViewYRot(partial)+body),-70,70);pitch=Mth.clamp(mc.player.getViewXRot(partial),-35,50);pivot=position;
         }else{
             position=pivot.subtract(Vec3.directionFromRotation(pitch,yaw).scale(12*s));

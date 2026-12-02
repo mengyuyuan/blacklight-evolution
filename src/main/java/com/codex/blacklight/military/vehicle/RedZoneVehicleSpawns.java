@@ -80,7 +80,7 @@ final class RedZoneVehicleSpawns {
         vehicle.setPos(pos.getX()+.5,pos.getY(),pos.getZ()+.5);vehicle.setYRot(yaw);
         if(!VehicleKinematics.placementReady(vehicle)||!level.getEntities(vehicle,vehicle.getBoundingBox().inflate(1)).isEmpty())return Optional.empty();
         var target=destination(level,vehicle);if(target.isEmpty())return Optional.empty();
-        int personnel=0;for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive())personnel++;
+        int personnel=0;for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()&&!soldier.isTrafficCrew())personnel++;
         if(personnel+vehicle.definition().seats().size()>CityConfig.MILITARY_GARRISON_LIMIT.get())return Optional.empty();
         var soldiers=new ArrayList<MilitarySoldier>();
         for(var seat:vehicle.definition().seats()){

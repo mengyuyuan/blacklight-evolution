@@ -55,7 +55,7 @@ public final class VehicleDestructionVisuals {
     @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){if(event.getLevel()==world)clear();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var mc=Minecraft.getInstance();if(mc.level!=world){clear();world=mc.level;}
-        if(world==null||mc.isPaused())return;
+        if(world==null||mc.player==null||mc.isPaused())return;
         long now=world.getGameTime();SEEN.values().removeIf(t->now<t||now-t>VehicleDestruction.wreckTicks(VehicleDestruction.Chassis.UAV)+40);
         SCENES.removeIf(s->now<s.start||now-s.start>=VehicleDestruction.wreckTicks(VehicleDestruction.Chassis.values()[s.data.chassis()]));
         for(var scene:SCENES){int age=(int)(now-scene.start);if(scene.lastTick==age)continue;scene.lastTick=age;

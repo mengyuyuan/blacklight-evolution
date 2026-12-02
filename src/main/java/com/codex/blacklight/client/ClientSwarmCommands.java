@@ -418,13 +418,15 @@ public final class ClientSwarmCommands {
     }
 
     @SubscribeEvent public static void fieldHud(RenderGuiLayerEvent.Pre event) {
-        if (!tactical()) return;
+        var mc = Minecraft.getInstance();
+        boolean reserve = mc.screen instanceof SwarmCommandScreen swarm && swarm.reserveOpen();
+        if (!tactical() && !reserve) return;
         var layer = event.getName();
         if (layer.equals(VanillaGuiLayers.CROSSHAIR) || layer.equals(VanillaGuiLayers.HOTBAR)
                 || layer.equals(VanillaGuiLayers.EXPERIENCE_BAR) || layer.equals(VanillaGuiLayers.EXPERIENCE_LEVEL)
                 || layer.equals(VanillaGuiLayers.SELECTED_ITEM_NAME) || layer.equals(VanillaGuiLayers.EFFECTS)
                 || layer.equals(VanillaGuiLayers.PLAYER_HEALTH) || layer.equals(VanillaGuiLayers.FOOD_LEVEL)
-                || layer.equals(VanillaGuiLayers.ARMOR_LEVEL)) {
+                || layer.equals(VanillaGuiLayers.ARMOR_LEVEL) || layer.equals(VanillaGuiLayers.OVERLAY_MESSAGE)) {
             event.setCanceled(true);
         }
     }

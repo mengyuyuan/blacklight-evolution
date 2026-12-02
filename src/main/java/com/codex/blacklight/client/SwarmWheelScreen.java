@@ -84,7 +84,7 @@ public final class SwarmWheelScreen extends Screen {
 
     /** Pure radial label layout guaranteeing non-overlapping adjacent sector labels across GUI scales (including guiScale=4). */
     public static LabelLayout labelLayout(float outer, int count) {
-        float labelRadius = outer * 0.72F;
+        float labelRadius = outer * 0.74F;
         int sectors = Math.max(3, count);
         float chordPx = (float) (2.0 * labelRadius * Math.sin(Math.PI / sectors));
         float textScale = outer < 88.0F ? Math.clamp(outer / 88.0F, 0.72F, 1.0F) : 1.0F;
@@ -201,6 +201,8 @@ public final class SwarmWheelScreen extends Screen {
 
         var layout = labelLayout(outer, count);
         float maxSectorPx = Math.max(18.0F, layout.chordPx() - 6.0F);
+        float wedgeInnerR = Math.max(inner + 4.0F, layout.labelRadius() - 5.0F);
+        float verticalSpanPx = (float) (2.0 * wedgeInnerR * Math.sin(Math.max(0.12, Math.PI / count - 0.032))) - 6.0F;
         for (int slot = 0; slot < count; slot++) {
             var entry = slots.get(slot);
             double angle = -Math.PI / 2.0 + slot * Math.PI * 2.0 / count;
@@ -208,10 +210,12 @@ public final class SwarmWheelScreen extends Screen {
             int sy = cy + Math.round((float) Math.sin(angle) * layout.labelRadius());
             String text = Component.translatable(entry.langKey()).getString();
             int rawW = Math.max(1, font.width(text));
-            float drawScale = rawW * layout.textScale() <= maxSectorPx
+            boolean verticalWedge = slot == 0 || (count % 2 == 0 && slot == count / 2);
+            float slotMaxPx = verticalWedge ? Math.max(18.0F, Math.min(maxSectorPx, verticalSpanPx)) : maxSectorPx;
+            float drawScale = rawW * layout.textScale() <= slotMaxPx
                     ? layout.textScale()
-                    : Math.clamp(maxSectorPx / rawW, 0.54F, layout.textScale());
-            int effectiveLimit = Math.max(16, (int) Math.floor(maxSectorPx / drawScale + 1e-3F));
+                    : Math.clamp(slotMaxPx / rawW, 0.54F, layout.textScale());
+            int effectiveLimit = Math.max(16, (int) Math.floor(slotMaxPx / drawScale + 1e-3F));
             String fitted = rawW <= effectiveLimit ? text : font.plainSubstrByWidth(text, Math.max(8, effectiveLimit - font.width("…"))) + "…";
             int color = slot == selected ? 0xFFFFF8EE : 0xFFD9D0CC;
             g.pose().pushPose();

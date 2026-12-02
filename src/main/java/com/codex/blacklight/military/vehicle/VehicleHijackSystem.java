@@ -46,10 +46,8 @@ public final class VehicleHijackSystem {
         var driver=v.definition().seats().stream().filter(s->s.job()==VehicleDefinition.Job.DRIVER).findFirst().orElse(null);
         if(driver==null)return false;
         var point=v.definition().mountWorld(driver.anchorId(),new VehicleDefinition.Vec3(v.getX(),v.getY(),v.getZ()),v.getYRot(),v.turretYaw(),v.gunPitch());
-        float ds=VehicleDisplayScale.militaryChassis(v.chassisId());
-        var at=v.position().add((point.x()-v.getX())*ds,(point.y()-v.getY()+.8)*ds,(point.z()-v.getZ())*ds);
-        double reach=3.5*ds;
-        return p.getEyePosition().distanceToSqr(at)<=reach*reach&&VehicleKinematics.loaded(v.level(),new AABB(p.getEyePosition(),at).inflate(1))
+        var at=new Vec3(point.x(),point.y()+.8,point.z());
+        return p.getEyePosition().distanceToSqr(at)<=3.5*3.5&&VehicleKinematics.loaded(v.level(),new AABB(p.getEyePosition(),at).inflate(1))
                 &&p.level().clip(new ClipContext(p.getEyePosition(),at,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p)).getType()==HitResult.Type.MISS;
     }
     private static List<UUID> crew(MilitaryVehicle v){
