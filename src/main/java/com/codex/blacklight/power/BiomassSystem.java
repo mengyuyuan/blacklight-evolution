@@ -25,6 +25,9 @@ public final class BiomassSystem {
     private BiomassSystem(){}
     private static final net.minecraft.tags.TagKey<net.minecraft.world.entity.EntityType<?>> BOSSES=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("c","bosses"));
     private static final net.minecraft.tags.TagKey<net.minecraft.world.entity.EntityType<?>> FORGE_BOSSES=net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("forge","bosses"));
+    public static boolean isBoss(LivingEntity target) {
+        return ConsumeSequence.boss(target) || target.getType().is(BOSSES) || target.getType().is(FORGE_BOSSES);
+    }
 
     private record RejectedPrey(java.util.UUID target,long until){}
     private static final java.util.Map<ServerPlayer,RejectedPrey> REJECTED=new java.util.WeakHashMap<>();
@@ -157,7 +160,7 @@ public final class BiomassSystem {
         float units=CombatScale.units(victim);
         long rank=InfiniteEvolutionSystem.effectiveRank(player,EvolutionAttribute.BIOMASS_CONSUMPTION);
         return ConsumeProgression.withinBiomassLimit(victim.getHealth()/units, victim.getMaxHealth()/units, rank,
-                ConsumeSequence.boss(victim) || victim.getType().is(BOSSES) || victim.getType().is(FORGE_BOSSES),
+                isBoss(victim),
                 ConsumeProgression.healthLimit(ConsumeProgression.progress(player)));
     }
     private static boolean inContact(Player player,LivingEntity victim){
