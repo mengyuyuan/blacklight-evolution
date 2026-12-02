@@ -2,6 +2,7 @@ package com.codex.blacklight.client;
 
 import com.codex.blacklight.config.BattlefieldVisualConfig;
 import com.codex.blacklight.entity.ChoirMind;
+import com.codex.blacklight.entity.CivilianVehicle;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.entity.RelayHost;
@@ -53,6 +54,7 @@ public final class EmbodiedBattlefieldOverlayRenderer {
     private static final List<BeaconPos> CACHED_BEACONS = new ArrayList<>(MAX_BEACONS);
     private static final List<BeaconPos> STAGING_BEACONS = new ArrayList<>(MAX_BEACONS);
     private static final List<MilitaryVehicle> CACHED_VEHICLES = new ArrayList<>(16);
+    private static final List<CivilianVehicle> CACHED_CIV_VEHICLES = new ArrayList<>(16);
     private static final List<MilitarySoldier> CACHED_OFFICERS = new ArrayList<>(24);
     private static final List<ChoirMind> CACHED_ARBITERS = new ArrayList<>(8);
     private static final List<RelayHost> CACHED_RELAYS = new ArrayList<>(8);
@@ -75,6 +77,7 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         CACHED_BEACONS.clear();
         STAGING_BEACONS.clear();
         CACHED_VEHICLES.clear();
+        CACHED_CIV_VEHICLES.clear();
         CACHED_OFFICERS.clear();
         CACHED_ARBITERS.clear();
         CACHED_RELAYS.clear();
@@ -104,8 +107,8 @@ public final class EmbodiedBattlefieldOverlayRenderer {
     public static void tick(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || !isActiveNow()) {
-            if (!CACHED_BEACONS.isEmpty() || !CACHED_VEHICLES.isEmpty() || !CACHED_OFFICERS.isEmpty()
-                    || !CACHED_ARBITERS.isEmpty() || !CACHED_RELAYS.isEmpty()) {
+            if (!CACHED_BEACONS.isEmpty() || !CACHED_VEHICLES.isEmpty() || !CACHED_CIV_VEHICLES.isEmpty()
+                    || !CACHED_OFFICERS.isEmpty() || !CACHED_ARBITERS.isEmpty() || !CACHED_RELAYS.isEmpty()) {
                 clearCaches();
             }
             return;
@@ -119,6 +122,7 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         if (lastEntityCacheTick == Long.MIN_VALUE || now - lastEntityCacheTick >= 4L) {
             lastEntityCacheTick = now;
             CACHED_VEHICLES.clear();
+            CACHED_CIV_VEHICLES.clear();
             CACHED_OFFICERS.clear();
             CACHED_ARBITERS.clear();
             CACHED_RELAYS.clear();
@@ -129,6 +133,8 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                 if (dx * dx + dz * dz > ENTITY_RANGE_SQ || dy < -28.0 || dy > 36.0) continue;
                 if (e instanceof MilitaryVehicle v && v.health() > 0) {
                     CACHED_VEHICLES.add(v);
+                } else if (e instanceof CivilianVehicle cv && !cv.isWrecked()) {
+                    CACHED_CIV_VEHICLES.add(cv);
                 } else if (e instanceof MilitarySoldier s
                         && (s.radioStarted() >= 0 || s.commandRole() == MilitaryRole.OFFICER || s.commandRole() == MilitaryRole.COMMANDER)) {
                     CACHED_OFFICERS.add(s);
@@ -204,11 +210,12 @@ public final class EmbodiedBattlefieldOverlayRenderer {
         }
 
         var vehicles = CACHED_VEHICLES;
+        var civVehicles = CACHED_CIV_VEHICLES;
         var soldiers = CACHED_OFFICERS;
         var arbiters = CACHED_ARBITERS;
         var relays = CACHED_RELAYS;
 
-        if (vehicles.isEmpty() && soldiers.isEmpty() && arbiters.isEmpty() && relays.isEmpty() && CACHED_BEACONS.isEmpty()) {
+        if (vehicles.isEmpty() && civVehicles.isEmpty() && soldiers.isEmpty() && arbiters.isEmpty() && relays.isEmpty() && CACHED_BEACONS.isEmpty()) {
             return;
         }
 
@@ -308,6 +315,52 @@ public final class EmbodiedBattlefieldOverlayRenderer {
                     cone(buf, sx, beamY, sz, ex, ry + 0.35F, ez, perpX, perpZ, 0.56F, 2.8F, beamCol);
                     verticalCone(buf, sx, beamY, sz, ex, ry + 0.62F, ez, 0.32F, 1.45F, argb(0.14F, 1.0F, 0.94F, 0.74F));
                     emitted += 2;
+                }
+            }
+
+            // 2b) Civilian & Emergency Vehicles — volumetric dusk/night twin headlight beams & emergency strobe lightbar halos
+            for (var cv : civVehicles) {
+                if (!cv.isAlive() || cv.isRemoved() || cv.isWrecked()) continue;
+                boolean emitHeadlight = lowLight && !cv.getPassengers().isEmpty();
+                boolean emitSiren = cv.sirenOn() || (cv.variant().emergency && cv.hazardState() >= CivilianVehicle.HAZARD_PANIC);
+                if (!emitHeadlight && !emitSiren) continue;
+                if (!frustum.isVisible(cv.getBoundingBox().inflate(emitHeadlight ? 14.0 : 4.0))) continue;
+                float rx = (float) (Mth.lerp(partial, cv.xo, cv.getX()) - cam.x);
+                float ry = (float) (Mth.lerp(partial, cv.yo, cv.getY()) - cam.y);
+                float rz = (float) (Mth.lerp(partial, cv.zo, cv.getZ()) - cam.z);
+                float ds = cv.displayScale();
+                float yaw = Mth.rotLerp(partial, cv.yRotO, cv.getYRot()) * Mth.DEG_TO_RAD;
+                float fx = -Mth.sin(yaw), fz = Mth.cos(yaw);
+                float sideX = -fz, sideZ = fx;
+                if (emitSiren) {
+                    float topY = ry + cv.variant().bodyHeight * ds + 0.22F;
+                    boolean flashA = ((int) (time * 0.55F + cv.getId()) % 6) < 3;
+                    boolean police = cv.variant() == CivilianVehicle.Variant.POLICE;
+                    int cL = police
+                            ? (flashA ? argb(0.76F, 1.0F, 0.18F, 0.16F) : argb(0.76F, 0.18F, 0.56F, 1.0F))
+                            : (flashA ? argb(0.74F, 1.0F, 0.20F, 0.18F) : argb(0.60F, 1.0F, 0.92F, 0.78F));
+                    int cR = police
+                            ? (flashA ? argb(0.76F, 0.18F, 0.56F, 1.0F) : argb(0.76F, 1.0F, 0.18F, 0.16F))
+                            : (flashA ? argb(0.60F, 1.0F, 0.92F, 0.78F) : argb(0.74F, 1.0F, 0.20F, 0.18F));
+                    float barOff = 0.42F * ds;
+                    diamond(buf, rx - rightX * barOff, topY, rz - rightZ * barOff, rightX, rightZ, 0.62F, 0.48F, cL);
+                    diamond(buf, rx + rightX * barOff, topY, rz + rightZ * barOff, rightX, rightZ, 0.62F, 0.48F, cR);
+                    emitted += 2;
+                }
+                if (emitHeadlight) {
+                    float halfL = cv.variant().bodyLength * 0.5F * ds;
+                    float lampSpread = cv.variant().bodyWidth * 0.34F * ds;
+                    float lampY = ry + (cv.variant() == CivilianVehicle.Variant.EVAC_BUS ? 0.92F : 0.72F) * ds;
+                    float beamLen = 12.5F;
+                    for (int s : new int[]{-1, 1}) {
+                        float sx = rx + fx * halfL + sideX * (lampSpread * s);
+                        float sz = rz + fz * halfL + sideZ * (lampSpread * s);
+                        float ex = sx + fx * beamLen + sideX * (0.45F * s);
+                        float ez = sz + fz * beamLen + sideZ * (0.45F * s);
+                        cone(buf, sx, lampY, sz, ex, ry + 0.16F, ez, sideX, sideZ, 0.28F, 1.95F, argb(0.26F, 1.0F, 0.95F, 0.78F));
+                        verticalCone(buf, sx, lampY, sz, ex, ry + 0.42F, ez, 0.22F, 1.05F, argb(0.16F, 1.0F, 0.95F, 0.78F));
+                        emitted += 2;
+                    }
                 }
             }
 

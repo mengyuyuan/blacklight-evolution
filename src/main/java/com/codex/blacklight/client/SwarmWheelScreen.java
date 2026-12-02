@@ -200,18 +200,23 @@ public final class SwarmWheelScreen extends Screen {
         RenderSystem.disableBlend();
 
         var layout = labelLayout(outer, count);
+        float maxSectorPx = Math.max(18.0F, layout.chordPx() - 6.0F);
         for (int slot = 0; slot < count; slot++) {
             var entry = slots.get(slot);
             double angle = -Math.PI / 2.0 + slot * Math.PI * 2.0 / count;
             int sx = cx + Math.round((float) Math.cos(angle) * layout.labelRadius());
             int sy = cy + Math.round((float) Math.sin(angle) * layout.labelRadius());
             String text = Component.translatable(entry.langKey()).getString();
-            int limit = layout.maxFontWidth();
-            String fitted = font.width(text) <= limit ? text : font.plainSubstrByWidth(text, Math.max(8, limit - font.width("…"))) + "…";
+            int rawW = Math.max(1, font.width(text));
+            float drawScale = rawW * layout.textScale() <= maxSectorPx
+                    ? layout.textScale()
+                    : Math.clamp(maxSectorPx / rawW, 0.54F, layout.textScale());
+            int effectiveLimit = Math.max(16, (int) Math.floor(maxSectorPx / drawScale + 1e-3F));
+            String fitted = rawW <= effectiveLimit ? text : font.plainSubstrByWidth(text, Math.max(8, effectiveLimit - font.width("…"))) + "…";
             int color = slot == selected ? 0xFFFFF8EE : 0xFFD9D0CC;
             g.pose().pushPose();
             g.pose().translate(sx, sy, 0);
-            g.pose().scale(layout.textScale(), layout.textScale(), 1.0F);
+            g.pose().scale(drawScale, drawScale, 1.0F);
             g.drawCenteredString(font, fitted, 0, -4, color);
             g.pose().popPose();
             if (slot == selected) {
@@ -225,7 +230,7 @@ public final class SwarmWheelScreen extends Screen {
             g.fill(left, 26, left + bw, 28, officerPage ? 0xFF8BE0E6 : 0xFFE85A55);
         }
 
-        int hubMaxW = Math.max(24, (int) (inner * 1.72F));
+        int hubMaxW = Math.max(20, (int) (inner * 1.42F));
         if (selected < 0) {
             var state = ClientSwarmCommands.lastState();
             int squad = Math.clamp(ClientSwarmCommands.group, 1, 4);
@@ -237,8 +242,8 @@ public final class SwarmWheelScreen extends Screen {
                     ? Component.translatable("wheel.blacklight.rts.tab_officer").getString()
                     : Component.translatable("wheel.blacklight.rts.squad_badge", squad, live).getString();
             String cancelTxt = Component.translatable("wheel.blacklight.rts.cancel").getString();
-            float headScale = font.width(head) > hubMaxW ? Math.clamp((float) hubMaxW / font.width(head), 0.56F, 1.0F) : 1.0F;
-            float cancelScale = font.width(cancelTxt) > hubMaxW ? Math.clamp((float) hubMaxW / font.width(cancelTxt), 0.56F, 1.0F) : 1.0F;
+            float headScale = font.width(head) > hubMaxW ? Math.clamp((float) hubMaxW / font.width(head), 0.48F, 1.0F) : 1.0F;
+            float cancelScale = font.width(cancelTxt) > hubMaxW ? Math.clamp((float) hubMaxW / font.width(cancelTxt), 0.48F, 1.0F) : 1.0F;
             g.pose().pushPose();
             g.pose().translate(cx, cy - 5, 0);
             g.pose().scale(headScale, headScale, 1.0F);

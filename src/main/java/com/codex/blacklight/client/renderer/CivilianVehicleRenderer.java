@@ -236,15 +236,26 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
         } else {
-            // Crisp low-profile 1st-person dashboard, hood nose & steering wheel (panoramic open windshield view!)
-            drawBox(stack, vc, -halfW * 0.88F, 0.72F, 0.76F, halfW * 0.88F, 0.88F, 1.18F, trimTx, trimTy, light);
-            drawBox(stack, vc, -halfW * 0.92F, 0.72F, 1.18F, halfW * 0.92F, 0.84F, halfL - 0.04F,
+            // Crisp 1st-person passenger cockpit: framed twin A-pillars + top windshield header + rearview mirror + dashboard + hollow steering wheel!
+            drawBox(stack, vc, -halfW * 0.90F, 0.72F, 0.86F, halfW * 0.90F, 1.18F, 1.30F, trimTx, trimTy, light);
+            // Instrument binnacle cluster directly ahead of left-hand driver (+X side in model space)
+            drawBox(stack, vc, 0.22F, 1.18F, 0.96F, 0.66F, 1.25F, 1.18F, chromeTx, chromeTy, light);
+            // Sloped visible exterior hood nose ahead of windshield
+            drawBox(stack, vc, -halfW * 0.92F, 0.72F, 1.30F, halfW * 0.92F, 0.94F, halfL - 0.04F,
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
                     variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
-            // Left-hand steering wheel & twin A-pillar frames
-            drawBox(stack, vc, 0.24F, 0.86F, 0.64F, 0.64F, 0.96F, 0.74F, chromeTx, chromeTy, light);
-            drawBox(stack, vc, -halfW * 0.88F, 0.88F, 0.74F, -halfW * 0.81F, 1.56F, 0.84F, trimTx, trimTy, light);
-            drawBox(stack, vc, halfW * 0.81F, 0.88F, 0.74F, halfW * 0.88F, 1.56F, 0.84F, trimTx, trimTy, light);
+            // 4-bar hollow steering wheel rim + hub directly centered ahead of driver seat (x = +0.45)
+            float swX = 0.45F, swZ = 0.72F;
+            drawBox(stack, vc, swX - 0.20F, 1.35F, swZ, swX + 0.20F, 1.40F, swZ + 0.04F, trimTx, trimTy, light); // top rim
+            drawBox(stack, vc, swX - 0.20F, 1.14F, swZ, swX + 0.20F, 1.19F, swZ + 0.04F, trimTx, trimTy, light); // bottom rim
+            drawBox(stack, vc, swX - 0.20F, 1.19F, swZ, swX - 0.15F, 1.35F, swZ + 0.04F, trimTx, trimTy, light); // right rim
+            drawBox(stack, vc, swX + 0.15F, 1.19F, swZ, swX + 0.20F, 1.35F, swZ + 0.04F, trimTx, trimTy, light); // left rim
+            drawBox(stack, vc, swX - 0.15F, 1.24F, swZ + 0.01F, swX + 0.15F, 1.29F, swZ + 0.04F, chromeTx, chromeTy, light); // center spoke/hub
+            // Slim symmetrical twin A-pillars rising above eye level (y=1.64 -> 2.08) + top windshield header + center rearview mirror
+            drawBox(stack, vc, -halfW * 0.90F, 1.16F, 1.20F, -halfW * 0.84F, 2.08F, 1.28F, trimTx, trimTy, light);
+            drawBox(stack, vc, halfW * 0.84F, 1.16F, 1.20F, halfW * 0.90F, 2.08F, 1.28F, trimTx, trimTy, light);
+            drawBox(stack, vc, -halfW * 0.90F, 2.00F, 1.14F, halfW * 0.90F, 2.10F, 1.28F, trimTx, trimTy, light);
+            drawBox(stack, vc, -0.10F, 1.88F, 1.14F, 0.12F, 1.97F, 1.19F, trimTx, trimTy, light);
         }
         // Physical WWZ Car-Breach Ripped-Open Doors (persists visually on live breached cars via doorsRipped() or wrecked!)
         if (!firstPersonRider && (entity.doorsRipped() || entity.breachProgress() >= 100 || wrecked)) {
