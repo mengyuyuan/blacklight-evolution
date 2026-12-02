@@ -257,13 +257,14 @@ public final class R141PolishGameTest {
             level.setBlockAndUpdate(p[8], Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, false));
             level.setBlockAndUpdate(p[9].above(), Blocks.STONE.defaultBlockState());
             level.setBlockAndUpdate(p[9], Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true));
+            level.setBlockAndUpdate(antiDupePos, Blocks.SEA_LANTERN.defaultBlockState());
 
             grid.setManualOverride(0, PowerState.BLACKOUT);
             int edited = 0;
-            for (int step = 0; step < 8 && grid.extinguishedLampCount() < 10; step++) {
+            for (int step = 0; step < 8 && grid.extinguishedLampCount() < 11; step++) {
                 edited += grid.tickLocalLamps(level, List.of(at));
             }
-            h.assertTrue(edited >= 10, "Blackout must extinguish all 10 city light types, edited=" + edited);
+            h.assertTrue(edited >= 11, "Blackout must extinguish all 10 city light types + anti-dupe slot, edited=" + edited);
             h.assertTrue(level.getBlockState(p[0]).is(Blocks.GRAY_STAINED_GLASS), "SEA_LANTERN -> GRAY_STAINED_GLASS");
             h.assertTrue(level.getBlockState(p[1]).is(Blocks.GRAY_STAINED_GLASS), "GLOWSTONE -> GRAY_STAINED_GLASS");
             h.assertTrue(level.getBlockState(p[2]).is(Blocks.REDSTONE_LAMP) && !level.getBlockState(p[2]).getValue(RedstoneLampBlock.LIT),
@@ -275,6 +276,7 @@ public final class R141PolishGameTest {
             h.assertTrue(level.getBlockState(p[7]).is(Blocks.IRON_BARS), "END_ROD -> IRON_BARS");
             h.assertTrue(level.getBlockState(p[8]).is(Blocks.CHAIN), "LANTERN[standing] -> CHAIN");
             h.assertTrue(level.getBlockState(p[9]).is(Blocks.CHAIN), "LANTERN[hanging] -> CHAIN");
+            h.assertTrue(level.getBlockState(antiDupePos).is(Blocks.GRAY_STAINED_GLASS), "Anti-dupe test lamp must extinguish first");
 
             // Verify NBT persistence of multi-light kinds & EndRod direction metadata
             CompoundTag nbt = grid.save(new CompoundTag(), level.registryAccess());
@@ -282,12 +284,7 @@ public final class R141PolishGameTest {
             h.assertTrue(reloaded.extinguishedLampCount() == grid.extinguishedLampCount(),
                     "NBT reload must preserve all tracked multi-light entries");
 
-            // Anti-dupe check: add an 11th lamp, extinguish it, overwrite its replacement with COBBLESTONE, while keeping all 10 lamps (including END_ROD[EAST]) intact for full restore!
-            level.setBlockAndUpdate(antiDupePos, Blocks.SEA_LANTERN.defaultBlockState());
-            for (int step = 0; step < 6 && !level.getBlockState(antiDupePos).is(Blocks.GRAY_STAINED_GLASS); step++) {
-                grid.tickLocalLamps(level, List.of(antiDupePos));
-            }
-            h.assertTrue(level.getBlockState(antiDupePos).is(Blocks.GRAY_STAINED_GLASS), "Anti-dupe test lamp must extinguish first");
+            // Anti-dupe check: overwrite the extinguished 11th slot with COBBLESTONE while keeping all 10 lamps (including END_ROD[EAST]) intact!
             level.setBlockAndUpdate(antiDupePos, Blocks.COBBLESTONE.defaultBlockState());
 
             // Restore power -> verify ALL 10 exact original blocks & properties (including END_ROD facing=EAST!) return, while COBBLESTONE stays untouched!
