@@ -18,14 +18,14 @@ public final class GoddessCrownColonies {
     private static final int NATIVE=791;
     private static final int frames,rate;
     private static final short[][] mouths;
-    private static InputStream resource(String name) throws IOException {
-        var input=GoddessCrownColonies.class.getResourceAsStream("/assets/blacklight/models/"+name);
-        if(input==null)throw new FileNotFoundException(name);
+    private static InputStream resource(String path) throws IOException {
+        var input=GoddessCrownColonies.class.getResourceAsStream(path);
+        if(input==null)throw new FileNotFoundException(path);
         return input;
     }
     static {
-        try(var reader=new InputStreamReader(resource("greene_colonies.json"),StandardCharsets.UTF_8);
-            var data=new DataInputStream(new BufferedInputStream(new GZIPInputStream(resource("greene_goddess_mouths.bin.gz"))))){
+        try(var reader=new InputStreamReader(resource("/assets/blacklight/greene/greene_colonies.json"),StandardCharsets.UTF_8);
+            var data=new DataInputStream(new BufferedInputStream(new GZIPInputStream(resource("/assets/blacklight/models/greene_goddess_mouths.bin.gz"))))){
             if(data.readInt()!=0x474d5431)throw new IOException("Invalid goddess mouth clips");
             mouths=new short[data.readInt()][];frames=data.readInt();rate=data.readInt();
             for(int actor=0;actor<mouths.length;actor++){

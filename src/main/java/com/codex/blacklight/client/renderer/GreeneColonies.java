@@ -12,7 +12,7 @@ final class GreeneColonies {
 
     private static List<Attachment> load(){
         var list=new ArrayList<Attachment>();
-        try(var stream=GreeneColonies.class.getResourceAsStream("/assets/blacklight/models/greene_colonies.json");
+        try(var stream=GreeneColonies.class.getResourceAsStream("/assets/blacklight/greene/greene_colonies.json");
             var reader=new InputStreamReader(Objects.requireNonNull(stream),StandardCharsets.UTF_8)){
             for(var value:JsonParser.parseReader(reader).getAsJsonArray()){
                 var o=value.getAsJsonObject();var p=o.getAsJsonArray("point");

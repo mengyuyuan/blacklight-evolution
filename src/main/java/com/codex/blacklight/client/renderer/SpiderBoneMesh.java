@@ -11,7 +11,9 @@ public final class SpiderBoneMesh {
     // A face contains a normal, the flat-cube normal correction, then four XYZ/UV vertices.
     private static final int FACE=24;
     private static final int SHADOW_GRID=4;
+    private static final float SHADER_LOD_CELL=0.085F;
     private final float[] faces;
+    private final float[] shaderFaces;
     private final float[] shadowFaces;
 
     SpiderBoneMesh(GeoBone bone){
@@ -52,7 +54,60 @@ public final class SpiderBoneMesh {
             stack.popPose();
         }
         faces=i==tmp.length?tmp:java.util.Arrays.copyOf(tmp,i);
+        shaderFaces = bone.getCubes().size() > 48 ? buildShaderLod(faces) : null;
         shadowFaces = bone.getCubes().size() > 24 ? buildShadowHull(faces) : null;
+    }
+
+    public static float[] buildShaderLod(float[] faces) {
+        int faceCount = faces.length / FACE;
+        if (faceCount <= 48) return null;
+        final float inv = 1F / SHADER_LOD_CELL;
+        var map = new java.util.HashMap<Long, Integer>(faceCount);
+        float[] bestArea = new float[faceCount];
+        int[] kept = new int[faceCount];
+        int keptCount = 0;
+        for (int f = 0; f < faceCount; f++) {
+            int i = f * FACE;
+            float ax = faces[i + 4], ay = faces[i + 5], az = faces[i + 6];
+            float bx = faces[i + 9], by = faces[i + 10], bz = faces[i + 11];
+            float cx = faces[i + 14], cy = faces[i + 15], cz = faces[i + 16];
+            float dx = faces[i + 19], dy = faces[i + 20], dz = faces[i + 21];
+            float mx = (ax + bx + cx + dx) * 0.25F;
+            float my = (ay + by + cy + dy) * 0.25F;
+            float mz = (az + bz + cz + dz) * 0.25F;
+            float e1x = cx - ax, e1y = cy - ay, e1z = cz - az;
+            float e2x = dx - bx, e2y = dy - by, e2z = dz - bz;
+            float px = e1y * e2z - e1z * e2y;
+            float py = e1z * e2x - e1x * e2z;
+            float pz = e1x * e2y - e1y * e2x;
+            float areaSq = px * px + py * py + pz * pz;
+            float anx = Math.abs(faces[i]), any = Math.abs(faces[i + 1]), anz = Math.abs(faces[i + 2]);
+            int dir = anx >= any && anx >= anz ? (faces[i] >= 0 ? 0 : 1)
+                    : (any >= anz ? (faces[i + 1] >= 0 ? 2 : 3) : (faces[i + 2] >= 0 ? 4 : 5));
+            long gx = Math.max(0L, Math.min(1023L, (long) Math.floor(mx * inv) + 512L));
+            long gy = Math.max(0L, Math.min(1023L, (long) Math.floor(my * inv) + 512L));
+            long gz = Math.max(0L, Math.min(1023L, (long) Math.floor(mz * inv) + 512L));
+            long key = (((((gx << 10) | gy) << 10) | gz) << 3) | dir;
+            Integer slotObj = map.get(key);
+            if (slotObj == null) {
+                int slot = keptCount++;
+                map.put(key, slot);
+                kept[slot] = i;
+                bestArea[slot] = areaSq;
+            } else {
+                int slot = slotObj;
+                if (areaSq > bestArea[slot]) {
+                    kept[slot] = i;
+                    bestArea[slot] = areaSq;
+                }
+            }
+        }
+        if (keptCount >= faceCount * 0.90F) return null;
+        float[] out = new float[keptCount * FACE];
+        for (int s = 0; s < keptCount; s++) {
+            System.arraycopy(faces, kept[s], out, s * FACE, FACE);
+        }
+        return out;
     }
 
     public static boolean isThinPlate(double sx, double sy, double sz) {
@@ -169,7 +224,8 @@ public final class SpiderBoneMesh {
     }
 
     void draw(PoseStack.Pose pose,VertexConsumer out,int light,int overlay,float red,float green,float blue,float alpha){
-        float[] src = shadowFaces != null && com.codex.blacklight.client.ShaderPackCompat.shadowPass() ? shadowFaces : faces;
+        float[] src = shadowFaces != null && com.codex.blacklight.client.ShaderPackCompat.shadowPass() ? shadowFaces
+                : (shaderFaces != null && com.codex.blacklight.client.ShaderPackCompat.active() ? shaderFaces : faces);
         var pm = pose.pose();
         var nm = pose.normal();
         float m00 = pm.m00(), m10 = pm.m10(), m20 = pm.m20(), m30 = pm.m30();
