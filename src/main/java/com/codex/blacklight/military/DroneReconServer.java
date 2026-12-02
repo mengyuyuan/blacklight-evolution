@@ -214,8 +214,8 @@ public final class DroneReconServer {
 
         boolean watch = MilitaryRtsServer.isBlackwatchCommander(player);
         boolean ok = switch (payload.strikeMode()) {
-            case DroneReconPayload.STRIKE_A10 -> ArtilleryFireSupport.scheduleA10Strafe(level, impact, player.getLookAngle(), watch, player) > 0;
-            case DroneReconPayload.STRIKE_F35 -> ArtilleryFireSupport.scheduleF35Jdam(level, impact, watch, player);
+            case DroneReconPayload.STRIKE_A10 -> ArtilleryFireSupport.scheduleTheaterA10Strafe(level, impact, player.getLookAngle(), watch, player) > 0;
+            case DroneReconPayload.STRIKE_F35 -> ArtilleryFireSupport.scheduleTheaterF35Jdam(level, impact, watch, player);
             case DroneReconPayload.STRIKE_NAVAL -> ArtilleryFireSupport.scheduleNavalSalvo(level, impact, watch, player) > 0;
             case DroneReconPayload.STRIKE_AIRDROP -> ArtilleryFireSupport.scheduleTacticalAirdrop(level, impact, watch, player);
             case DroneReconPayload.STRIKE_THERMOBARIC -> ArtilleryFireSupport.scheduleThermobaricMoab(level, impact, watch, player);

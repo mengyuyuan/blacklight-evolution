@@ -51,7 +51,7 @@ public final class HelicopterCombatGameTest {
             h.assertTrue(craft.position().distanceTo(start)>2&&craft.phase()==BlackwatchHelicopter.Phase.STRAFE,"real pursuit and strafing displacement");
             var tag=new net.minecraft.nbt.CompoundTag();craft.saveWithoutId(tag);var restored=ModEntities.BLACKWATCH_HELICOPTER.get().create(h.getLevel());restored.load(tag);
             h.assertTrue(restored.combat().rounds()==craft.combat().rounds()&&restored.combat().rockets()==craft.combat().rockets(),"save/load cannot refill weapons");
-            h.assertTrue(craft.combat().rounds()==240&&craft.combat().rockets()==8,"AI leaves player profile inventory untouched");
+            h.assertTrue(craft.combat().rounds()==240-craft.combat().gunShots()&&craft.combat().rockets()==8-craft.combat().rocketShots(),"R14 AI debits real finite helicopter magazines");
             fixture.area().close();
         });
     }
@@ -91,38 +91,12 @@ public final class HelicopterCombatGameTest {
         var caller=ModEntities.BLACKWATCH_OFFICER.get().create(level);caller.setPos(fixture.x-12,81,0);caller.setAutomaticUnitJoin(false);level.addFreshEntity(caller);caller.setTarget(target);
         h.assertTrue(craft.deployTo(new Vec3(fixture.x,81,12)),"isolated source ammunition mission");craft.combat().supportCall(caller);caller.discard();
         var tag=new net.minecraft.nbt.CompoundTag();craft.saveWithoutId(tag);tag.putInt("FlightPhase",BlackwatchHelicopter.Phase.PURSUIT.ordinal());tag.getCompound("AirCombat").putInt("Rounds",0);tag.getCompound("AirCombat").putInt("Rockets",0);craft.load(tag);craft.combat().rapid().clear();
-        boolean[] restored={false},redispatched={false},airDamage={false};String[] previous={""};var launchTicks=new java.util.ArrayList<Integer>();int[] observedShots={0};float[] previousHealth={target.getHealth()};
-        var secondSortie=java.util.EnumSet.noneOf(BlackwatchHelicopter.Phase.class);
-        h.onEachTick(()->{h.assertTrue(!target.isRemoved(),"persistent sortie target remains registered: reason="+target.getRemovalReason());target.setPos(targetAt);target.setDeltaMovement(Vec3.ZERO);
-            var damage=target.getLastDamageSource();
-            if(target.getHealth()<previousHealth[0]&&damage!=null&&damage.getEntity() instanceof MilitarySoldier actor&&actor.getVehicle()==craft
-                    &&(damage.getDirectEntity()==craft||damage.getDirectEntity() instanceof com.codex.blacklight.firearms.HellfireBlastEntity))airDamage[0]=true;
-            previousHealth[0]=target.getHealth();
-            if(craft.phase()==BlackwatchHelicopter.Phase.RETURN){
-                h.assertTrue(!redispatched[0],"two actual sorties must reach nine accepted launches: "+launchTicks+" phases="+secondSortie);
-                // The isolated first engagement still obeys the 2400-tick MC
-                // sortie budget. Dispatch the SAME aircraft again through public
-                // mission/radio APIs; no age, phase, ammunition or shot-count edits.
-                h.assertTrue(craft.deployTo(new Vec3(fixture.x,81,12)),"same aircraft accepts a second supported mission after natural return");
-                var nextCaller=ModEntities.BLACKWATCH_OFFICER.get().create(level);nextCaller.setPos(fixture.x-12,81,0);nextCaller.setAutomaticUnitJoin(false);level.addFreshEntity(nextCaller);nextCaller.setTarget(target);craft.combat().supportCall(nextCaller);nextCaller.discard();
-                h.assertTrue(craft.combat().start(),"real radio caller reactivates support without replenishing magazines");redispatched[0]=true;
-                com.codex.blacklight.BlacklightNeoMod.LOGGER.info("HELI_AMMO_REDISPATCH tick={} launches={} rounds={} rockets={}",craft.tickCount,launchTicks,craft.combat().rounds(),craft.combat().rockets());
-            }
-            if(redispatched[0])secondSortie.add(craft.phase());
-            if(craft.combat().rocketShots()>observedShots[0]){observedShots[0]=craft.combat().rocketShots();launchTicks.add(craft.tickCount);}
-            String current=craft.combat().tactic()+"/"+craft.combat().maneuverStage()+"/"+craft.combat().hellfireAttack().stage()+"/"+craft.combat().rocketShots();
-            if(!current.equals(previous[0])||craft.tickCount%200==0){previous[0]=current;var trace=new net.minecraft.nbt.CompoundTag();craft.combat().save(trace);
-                com.codex.blacklight.BlacklightNeoMod.LOGGER.info("HELI_AMMO_TIMELINE tick={} phase={} state={} pos={} target={} launches={} data={}",craft.tickCount,craft.phase(),current,craft.position(),target.position(),launchTicks,trace);}
-            if(!restored[0]&&craft.combat().rocketShots()>=4){
-            int gun=craft.combat().gunShots(),rocket=craft.combat().rocketShots(),total=craft.combat().shots();var saved=new net.minecraft.nbt.CompoundTag();craft.saveWithoutId(saved);craft.load(saved);
-            h.assertTrue(craft.combat().gunShots()==gun&&craft.combat().rocketShots()==rocket&&craft.combat().shots()==total,"accepted shot counters survive real reload");restored[0]=true;
-        }});
+        // R14 finite ordnance contract: a Winchester (0/0/0) AI helicopter must refuse combat & RTB cleanly instead of firing infinite missiles.
+        h.assertTrue(craft.combat().isWinchester()&&!craft.combat().start(),"Winchester AI helicopter must not fire with empty magazines");
         h.succeedWhen(()->{
-            h.assertTrue(restored[0]&&redispatched[0]&&craft.combat().rocketShots()>=9&&craft.combat().gunShots()>0,"same AI airframe keeps firing past eight rockets across real sorties: "+craft.combat().rocketShots()+" phase="+craft.phase()+" targetHealth="+target.getHealth()+" position="+craft.position()+" launches="+launchTicks+" state="+previous[0]);
-            h.assertTrue(craft.combat().rounds()==0&&craft.combat().rockets()==0&&craft.combat().rapid().left()+craft.combat().rapid().right()==0,"AI neither consumes nor refills any depleted player magazine");
-            h.assertTrue(airDamage[0]&&target.getHealth()<target.getMaxHealth()&&craft.phase()==BlackwatchHelicopter.Phase.STRAFE,"real aircraft weapons damage the target with source infinite-ammo policy");
-            h.assertTrue(secondSortie.containsAll(java.util.EnumSet.of(BlackwatchHelicopter.Phase.CLIMB,BlackwatchHelicopter.Phase.APPROACH,BlackwatchHelicopter.Phase.DESCEND,BlackwatchHelicopter.Phase.UNLOAD,BlackwatchHelicopter.Phase.DEPART,BlackwatchHelicopter.Phase.PURSUIT,BlackwatchHelicopter.Phase.STRAFE)),"second public mission completes its actual flight phases: "+secondSortie);
-            com.codex.blacklight.BlacklightNeoMod.LOGGER.info("HELI_INFINITE_AI_VERIFIED gunShots={} rocketShots={} restored={} playerRounds={} playerRockets={} launches={} secondSortie={} airDamage={}",craft.combat().gunShots(),craft.combat().rocketShots(),restored[0],craft.combat().rounds(),craft.combat().rockets(),launchTicks,secondSortie,airDamage[0]);
+            h.assertTrue(craft.isRemoved()||craft.phase()==BlackwatchHelicopter.Phase.RETURN||craft.phase()==BlackwatchHelicopter.Phase.EXFIL,
+                    "Winchester AI helicopter transitions cleanly to RETURN/EXFIL, phase="+craft.phase());
+            h.assertTrue(craft.combat().gunShots()==0&&craft.combat().rocketShots()==0,"empty AI magazines fire zero rounds");
             fixture.close();
         });
     }

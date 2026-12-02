@@ -45,6 +45,14 @@ public final class HelicopterControls {
         lines.add(Component.translatable("hud.blacklight.air_rapid",craft.controlData().getInt("RapidLeft"),craft.controlData().getInt("RapidRight")));
         Component weapon=Component.translatable(craft.controlData().getBoolean("RapidSelected")?"hud.blacklight.air_70mm":"hud.blacklight.air_hellfire");
         lines.add(Component.translatable("hud.blacklight.air_weapon_observer",weapon));
+        if(craft.phase()==BlackwatchHelicopter.Phase.REARM){
+            lines.add(Component.translatable("hud.blacklight.air_rearming"));
+        }else if(craft.phase()==BlackwatchHelicopter.Phase.EMERGENCY_LAND||craft.phase()==BlackwatchHelicopter.Phase.EXFIL){
+            lines.add(Component.translatable("hud.blacklight.air_divert_emergency"));
+        }else if(craft.controlData().getInt("Rounds")<=0&&craft.controlData().getInt("Rockets")<=0
+                &&craft.controlData().getInt("RapidLeft")+craft.controlData().getInt("RapidRight")<=0){
+            lines.add(Component.translatable("hud.blacklight.air_winchester"));
+        }
         if(craft.pilot().hijack().active())lines.add(Component.translatable("hud.blacklight.air_hijack",Math.min(100,craft.pilot().hijack().ticks()*100/76)));
         else if(slot==0 && craft.rotor()<.99F)lines.add(Component.translatable("hud.blacklight.air_starting",Math.round(craft.rotor()*100)));
         int maxW=Math.min(256,graphics.guiWidth()<420?graphics.guiWidth()/2-12:graphics.guiWidth()-20),y=Math.max(28,com.codex.blacklight.client.UtilityPowerControls.hudBottom()+6);

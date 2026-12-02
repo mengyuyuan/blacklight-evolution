@@ -81,7 +81,7 @@ public final class CityTravel {
                         var level=player.serverLevel();
                         if(!MilitaryConstructionSystem.supportedDimension(level)){c.getSource().sendFailure(Component.literal("Military Engineer Corps is not supported in this dimension."));return 0;}
                         var kind=EngineerBlueprintCatalog.BlueprintKind.fromCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(c,"kind"));
-                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker, blackwatch, barracks"));return 0;}
+                        if(kind==null){c.getSource().sendFailure(Component.literal("Unknown blueprint. Use: checkpoint, hospital, camp, bunker, blackwatch, barracks, helipad"));return 0;}
                         var pos=player.blockPosition();
                         var origin=new BlockPos(pos.getX()-kind.widthX/2,pos.getY(),pos.getZ()-kind.depthZ/2);
                         var farCorner=origin.offset(kind.widthX-1,kind.heightY-1,kind.depthZ-1);
@@ -208,6 +208,7 @@ public final class CityTravel {
         root.then(skirmishCommand());
         root.then(convoyCommand());
         root.then(disasterCommand());
+        root.then(logisticsCommand());
         root.then(Commands.literal("interiors").requires(source->source.hasPermission(2)).executes(c->{
             var p=c.getSource().getPlayerOrException();
             int changed=HarborInteriors.refit(p.serverLevel(),p.blockPosition());
@@ -240,6 +241,35 @@ public final class CityTravel {
             p.displayClientMessage(Component.translatable(ok?"desk.blacklight.duty_ended":"desk.blacklight.no_bench"),true);return ok?1:0;
         }))));
         event.getDispatcher().register(root);
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> logisticsCommand() {
+        var node = Commands.literal("logistics");
+        node.executes(c -> com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(
+                c.getSource().getPlayerOrException(), "status"));
+        for (String sub : java.util.List.of("status", "ammo", "bases", "air")) {
+            node.then(Commands.literal(sub).executes(c -> com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.reportToPlayer(
+                    c.getSource().getPlayerOrException(), sub)));
+        }
+        node.then(Commands.literal("destroy_node").requires(s -> s.hasPermission(2))
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                    var player = c.getSource().getPlayerOrException();
+                    String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
+                    var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(player.serverLevel());
+                    boolean ok = ledger.markNodeDestroyed(nodeId, player.serverLevel().getGameTime());
+                    c.getSource().sendSuccess(() -> Component.literal(ok ? "Node destroyed: " + nodeId : "Unknown or already destroyed node: " + nodeId), true);
+                    return ok ? 1 : 0;
+                })));
+        node.then(Commands.literal("restore_node").requires(s -> s.hasPermission(2))
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                    var player = c.getSource().getPlayerOrException();
+                    String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
+                    var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(player.serverLevel());
+                    boolean ok = ledger.setNodeOperational(nodeId, true, player.serverLevel().getGameTime());
+                    c.getSource().sendSuccess(() -> Component.literal(ok ? "Node restored: " + nodeId : "Unknown logistics node: " + nodeId), true);
+                    return ok ? 1 : 0;
+                })));
+        return node;
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> convoyCommand() {

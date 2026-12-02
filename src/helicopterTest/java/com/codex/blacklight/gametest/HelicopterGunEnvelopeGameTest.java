@@ -66,7 +66,7 @@ public final class HelicopterGunEnvelopeGameTest {
                     }
                 }else if(craft.combat().gunShots()>0){
                     h.assertTrue(target.getHealth()<target.getMaxHealth(),"the actual mounted gun damages the target after entering the permitted envelope");
-                    h.assertTrue(craft.combat().rounds()==240&&craft.combat().rockets()==8,"AI does not debit player stores");
+                    h.assertTrue(craft.combat().rounds()==240-craft.combat().gunShots()&&craft.combat().rockets()==8-craft.combat().rocketShots(),"R14 AI debits real finite magazines");
                     accepted[0]=craft.combat().gunShots();lostAt[0]=age;target.discard();return;
                 }
                 // Controlled geometry isolates the fire gate while the entity's

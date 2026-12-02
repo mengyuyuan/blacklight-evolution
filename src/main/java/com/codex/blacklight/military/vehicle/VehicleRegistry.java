@@ -36,7 +36,7 @@ public final class VehicleRegistry {
         // Existing items migrate in place; only the modern IDs are offered in the tab and recipes.
         ITEMS.register("aegis_module",()->new FieldEquipment.Kit(FieldEquipment.AIR_DEFENCE));
         ITEMS.register("stasis_module",()->new FieldEquipment.Kit(FieldEquipment.HOWITZER));
-        for(String id:new String[]{"autocannon_round","tank_he_shell","tank_ap_shell","military_fuel_can","vehicle_repair_parts","helicopter_cannon_round","helicopter_hellfire_missile","helicopter_70mm_rocket"})
+        for(String id:new String[]{"autocannon_round","tank_he_shell","tank_ap_shell","artillery_he_shell","aa_flak_shell","naval_127mm_shell","military_fuel_can","vehicle_repair_parts","helicopter_cannon_round","helicopter_hellfire_missile","helicopter_70mm_rocket","gau8_30mm_belt","jdam_bomb","agm_missile","aam_missile","infantry_ammo_crate"})
             ALL.put(id,ITEMS.register(id,()->new SupplyItem(new Item.Properties(),id)));
         TABS.register("military_vehicles",()->CreativeModeTab.builder().title(Component.translatable("itemGroup.blacklight.military_vehicles"))
                 .icon(()->item("military_tank_chassis").getDefaultInstance()).displayItems((parameters,output)->ALL.forEach((id,value)->{if(!id.equals("military_fuel_can"))output.accept(value.get());})).build());
@@ -73,7 +73,10 @@ public final class VehicleRegistry {
         if(!id.getNamespace().equals("blacklight"))return InteractionResult.PASS;
         String name=id.getPath();if(name.equals("military_fuel_can"))return InteractionResult.FAIL;
         boolean repair=name.equals("vehicle_repair_parts");
-        boolean ammunition=java.util.Set.of("autocannon_round","tank_he_shell","tank_ap_shell","machine_gun_round","rocket_round").contains(name);
+        String mappedAmmo=name;
+        if(name.equals("artillery_he_shell")&&vehicle.fieldEquipment()==FieldEquipment.HOWITZER)mappedAmmo="tank_he_shell";
+        else if(name.equals("aa_flak_shell")&&vehicle.fieldEquipment()==FieldEquipment.AIR_DEFENCE)mappedAmmo="autocannon_round";
+        boolean ammunition=java.util.Set.of("autocannon_round","tank_he_shell","tank_ap_shell","machine_gun_round","rocket_round").contains(mappedAmmo);
         if(!ammunition&&!repair)return InteractionResult.PASS;
         if(stack.isEmpty()||stack.getCount()<=0)return InteractionResult.FAIL;
         if(vehicle.level().isClientSide)return InteractionResult.SUCCESS;
@@ -83,7 +86,7 @@ public final class VehicleRegistry {
                 ||!Double.isFinite(speed)||speed>.0004)return InteractionResult.FAIL;
         int taken;
         if(repair)taken=vehicle.repair(20)>0?1:0;
-        else if(vehicle.definition().ammunitionCapacities().containsKey(name))taken=vehicle.inventory().addAmmunition(name,stack.getCount());
+        else if(vehicle.definition().ammunitionCapacities().containsKey(mappedAmmo))taken=vehicle.inventory().addAmmunition(mappedAmmo,stack.getCount());
         else return InteractionResult.FAIL;
         if(taken==0)return InteractionResult.FAIL;
         if(player.getAbilities().instabuild){

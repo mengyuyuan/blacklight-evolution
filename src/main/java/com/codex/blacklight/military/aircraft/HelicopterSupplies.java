@@ -12,7 +12,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Finite MC item-to-magazine transfer; it never changes the original AI infinite-ammo policy. */
+/** Finite item-to-magazine transfer for helicopter 30mm cannon, Hellfire missiles, and 70mm Hydra rockets. */
 public final class HelicopterSupplies {
     public static final String CANNON="helicopter_cannon_round",HELLFIRE="helicopter_hellfire_missile",RAPID="helicopter_70mm_rocket";
     public static boolean ammunition(String id){return id.equals(CANNON)||id.equals(HELLFIRE)||id.equals(RAPID);}

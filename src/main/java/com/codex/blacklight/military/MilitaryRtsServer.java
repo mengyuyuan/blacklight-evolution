@@ -480,8 +480,8 @@ public final class MilitaryRtsServer {
         boolean watch = isBlackwatchCommander(player);
         boolean ok = switch (key) {
             case "artillery" -> ArtilleryFireSupport.scheduleArtilleryBarrage(level, strikePos, watch, player, 3) > 0;
-            case "a10" -> ArtilleryFireSupport.scheduleA10Strafe(level, strikePos, player.getLookAngle(), watch, player) > 0;
-            case "f35" -> ArtilleryFireSupport.scheduleF35Jdam(level, strikePos, watch, player);
+            case "a10" -> ArtilleryFireSupport.scheduleTheaterA10Strafe(level, strikePos, player.getLookAngle(), watch, player) > 0;
+            case "f35" -> ArtilleryFireSupport.scheduleTheaterF35Jdam(level, strikePos, watch, player);
             case "naval" -> ArtilleryFireSupport.scheduleNavalSalvo(level, strikePos, watch, player) > 0;
             case "airdrop" -> ArtilleryFireSupport.scheduleTacticalAirdrop(level, strikePos, watch, player);
             case "moab" -> ArtilleryFireSupport.scheduleThermobaricMoab(level, strikePos, watch, player);

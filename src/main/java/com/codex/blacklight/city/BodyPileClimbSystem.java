@@ -704,6 +704,9 @@ public final class BodyPileClimbSystem {
             var phase = heli.phase();
             boolean terminalPhase = phase == BlackwatchHelicopter.Phase.CRASH
                     || phase == BlackwatchHelicopter.Phase.RETURN
+                    || phase == BlackwatchHelicopter.Phase.REARM
+                    || phase == BlackwatchHelicopter.Phase.EMERGENCY_LAND
+                    || phase == BlackwatchHelicopter.Phase.EXFIL
                     || phase == BlackwatchHelicopter.Phase.HIJACK
                     || phase == BlackwatchHelicopter.Phase.SPIN_UP;
             boolean creativePilot = heli.getPassengers().stream()
@@ -803,6 +806,9 @@ public final class BodyPileClimbSystem {
                     || heli.phase() == BlackwatchHelicopter.Phase.CRASH
                     || heli.phase() == BlackwatchHelicopter.Phase.HIJACK
                     || heli.phase() == BlackwatchHelicopter.Phase.RETURN
+                    || heli.phase() == BlackwatchHelicopter.Phase.REARM
+                    || heli.phase() == BlackwatchHelicopter.Phase.EMERGENCY_LAND
+                    || heli.phase() == BlackwatchHelicopter.Phase.EXFIL
                     || heli.getPassengers().stream().anyMatch(p -> p instanceof Player pl && (pl.isCreative() || pl.isSpectator()))) {
                 for (var slot : list) {
                     rev.remove(slot.mobId);

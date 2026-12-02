@@ -30,12 +30,23 @@ final class WingStation {
         DistrictOperations.box(l,depot).setItem(0,new ItemStack(Items.BREAD,16));line.depotStock=16;DistrictOperations.box(l,post).setItem(0,new ItemStack(Items.BREAD,8));station.stock=8;
         for(int i=0;i<2;i++){
             var pad=HarborLayout.pad(fleet,i);l.setBlockAndUpdate(pad.east(),Blocks.BARREL.defaultBlockState());
-            DistrictOperations.box(l,pad.east()).setItem(0,new ItemStack(Items.FIREWORK_ROCKET,4));
+            var bin=DistrictOperations.box(l,pad.east());
+            bin.setItem(0,new ItemStack(Items.FIREWORK_ROCKET,4));
+            if(i==0){
+                bin.setItem(1,new ItemStack(com.codex.blacklight.military.vehicle.VehicleRegistry.item("jdam_bomb"),6));
+                bin.setItem(2,new ItemStack(com.codex.blacklight.military.vehicle.VehicleRegistry.item("aam_missile"),6));
+                bin.setItem(3,new ItemStack(com.codex.blacklight.military.vehicle.VehicleRegistry.item("helicopter_cannon_round"),64));
+            }else{
+                bin.setItem(1,new ItemStack(com.codex.blacklight.military.vehicle.VehicleRegistry.item("gau8_30mm_belt"),12));
+                bin.setItem(2,new ItemStack(com.codex.blacklight.military.vehicle.VehicleRegistry.item("agm_missile"),8));
+                bin.setItem(3,new ItemStack(com.codex.blacklight.military.vehicle.VehicleRegistry.item("helicopter_70mm_rocket"),28));
+            }
             var craft=(i==0?ModEntities.PATROL_FIGHTER:ModEntities.STRIKE_PLANE).get().create(l);craft.setPos(pad.above().getBottomCenter());l.addFreshEntity(craft);
             var pilot=crew(l,pad.above(),true);if(pilot.startRiding(craft,true)){station.pilots.put(craft.getUUID(),pilot.getUUID());station.company.assign(pilot.getUUID(),ServiceCompany.Duty.FLIGHT);}
             station.aircraft.put(craft.getUUID(),pad);
             var tech=crew(l,pad.east(10).above());station.company.assign(tech.getUUID(),ServiceCompany.Duty.LINE);
         }
+        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(l).syncStrategicStates(l);
         if(fleet)registerEscort(l,data,depot);else reserveStand(l,data,depot);return 1;
     }
     private static void reserveStand(ServerLevel l,MilitaryCampaignData data,BlockPos depot){

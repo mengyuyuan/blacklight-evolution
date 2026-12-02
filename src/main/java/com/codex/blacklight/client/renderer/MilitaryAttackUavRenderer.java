@@ -107,8 +107,9 @@ public final class MilitaryAttackUavRenderer extends EntityRenderer<MilitaryAtta
             box(stack, out, px - 0.03F, -0.185F, 0.42F, 0.06F, 0.06F, 0.08F, 0xffd9483b, LightTexture.FULL_BRIGHT);
         }
 
-        // Emissive status beacon (emerald orbit / amber weapons-free engagement)
-        int beacon = phase == MilitaryAttackUav.PHASE_ENGAGE ? 0xffffa62b : 0xff45e082;
+        // Emissive status beacon (emerald orbit / amber weapons-free engagement / sky-cyan RTB rearm)
+        int beacon = phase == MilitaryAttackUav.PHASE_ENGAGE ? 0xffffa62b
+                : phase == MilitaryAttackUav.PHASE_RTB_REARM ? 0xff38c4ff : 0xff45e082;
         box(stack, out, -0.06F, -0.24F, 1.00F, 0.12F, 0.10F, 0.08F, beacon, LightTexture.FULL_BRIGHT);
     }
 

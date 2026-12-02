@@ -52,7 +52,7 @@ public final class ArtilleryFireSupport {
     private static final Map<ServerLevel, List<StrikeOrder>> PENDING = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> MILITARY_ORDNANCE_CONTEXT = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
-    private enum StrikeKind { HOWITZER_ARC, A10_STRAFE_SHOT, F35_JDAM, NAVAL_SHELL, TACTICAL_AIRDROP, MOAB_THERMOBARIC, MOAB_AFTERMATH }
+    private enum StrikeKind { HOWITZER_ARC, A10_STRAFE_SHOT, A10_AGM_MISSILE, A10_ROCKET_SALVO, F35_JDAM, NAVAL_SHELL, TACTICAL_AIRDROP, MOAB_THERMOBARIC, MOAB_AFTERMATH }
 
     private static final class StrikeOrder {
         final StrikeKind kind;
@@ -207,25 +207,32 @@ public final class ArtilleryFireSupport {
         return true;
     }
 
-    /** Schedule an off-map or battery-linked 3-shell curved artillery barrage onto a target area (chunk-load safe). */
+    private static boolean finiteVec(Vec3 v) {
+        return v != null && Double.isFinite(v.x) && Double.isFinite(v.y) && Double.isFinite(v.z);
+    }
+
+    private static com.codex.blacklight.military.logistics.TheaterOrdnanceLedger resolveLedger(ServerLevel level) {
+        boolean futian = level.dimension().equals(com.codex.blacklight.city.CityTravel.CITY)
+                && com.codex.blacklight.city.CitySystem.futian(level);
+        return futian
+                ? com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(level)
+                : com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+    }
+
+    /**
+     * Schedule a real battery-linked curved artillery barrage onto a target area (chunk-load safe).
+     * Pre-validates loaded impact points BEFORE debiting real ammunition from crewed Howitzer vehicles
+     * or TheaterOrdnanceLedger ARTILLERY_HE depots — zero breech cooldown pollution, zero wasted shells!
+     */
     public static int scheduleArtilleryBarrage(ServerLevel level, Vec3 targetCenter, boolean blackwatch,
                                                LivingEntity caller, int shells) {
-        if (level == null || targetCenter == null) return 0;
+        if (level == null || !finiteVec(targetCenter)) return 0;
         int count = Mth.clamp(shells, 1, 5);
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         if (list.size() + count > MAX_PENDING_PER_LEVEL) return 0;
-        Vec3 origin = null;
-        var vehicles = level.getEntitiesOfClass(MilitaryVehicle.class,
-                new AABB(targetCenter, targetCenter).inflate(HOWITZER_MAX_RANGE),
-                v -> v.health() > 0 && !v.isRemoved()
-                        && v.fieldEquipment() == com.codex.blacklight.military.vehicle.FieldEquipment.HOWITZER);
-        if (!vehicles.isEmpty()) {
-            origin = vehicles.getFirst().position().add(0.0, 2.8, 0.0);
-        }
-        if (origin == null) {
-            origin = targetCenter.add(-78.0, 34.0, -54.0);
-        }
-        int scheduled = 0;
+
+        // 1) Pre-compute valid loaded in-bounds impact points BEFORE debiting a single shell!
+        List<Vec3> validImpacts = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             double angle = i * 2.15;
             double spread = i == 0 ? 0.0 : 3.2 + i * 1.1;
@@ -234,7 +241,56 @@ public final class ArtilleryFireSupport {
             int bx = Mth.floor(tx), bz = Mth.floor(tz);
             if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
             int ty = MilitaryRtsServer.resolveGroundY(level, new BlockPos(bx, Mth.floor(targetCenter.y), bz));
-            Vec3 impact = new Vec3(tx, ty + 0.1, tz);
+            validImpacts.add(new Vec3(tx, ty + 0.1, tz));
+        }
+        if (validImpacts.isEmpty()) return 0;
+        int needed = validImpacts.size();
+
+        Vec3 origin = null;
+        int authorizedShells = 0;
+        var vehicles = level.getEntitiesOfClass(MilitaryVehicle.class,
+                new AABB(targetCenter, targetCenter).inflate(HOWITZER_MAX_RANGE),
+                v -> v.health() > 0 && !v.isRemoved() && !v.controlLocked()
+                        && v.weaponOperator() != null && MilitaryVehicle.crewOperational(v.weaponOperator())
+                        && (v.playerOwner() == null || (caller != null && caller.getUUID().equals(v.playerOwner())))
+                        && v.fieldEquipment() == com.codex.blacklight.military.vehicle.FieldEquipment.HOWITZER
+                        && v.inventory().ammunition("tank_he_shell") > 0);
+        if (!vehicles.isEmpty()) {
+            MilitaryVehicle gun = vehicles.getFirst();
+            origin = gun.position().add(0.0, 2.8, 0.0);
+            int spend = gun.inventory().consumeAmmunition("tank_he_shell", needed);
+            if (spend > 0) {
+                authorizedShells += spend;
+                gun.syncVehicleState();
+            }
+        }
+        if (authorizedShells < needed) {
+            var ledger = resolveLedger(level);
+            if (ledger != null && ledger.hasNodes()) {
+                ledger.syncStrategicStates(level);
+                BlockPos[] firedFrom = new BlockPos[1];
+                int drawn = ledger.drawNearestWithOrigin(BlockPos.containing(targetCenter),
+                        blackwatch ? MilitaryFaction.BLACKWATCH : MilitaryFaction.MILITARY,
+                        com.codex.blacklight.military.logistics.OrdnanceType.ARTILLERY_HE,
+                        needed - authorizedShells, firedFrom);
+                authorizedShells += drawn;
+                if (origin == null && firedFrom[0] != null) {
+                    origin = Vec3.atBottomCenterOf(firedFrom[0]).add(0.0, 4.0, 0.0);
+                }
+            }
+        }
+        if (authorizedShells <= 0) {
+            if (caller instanceof ServerPlayer sp) {
+                sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.no_artillery_ammo"), true);
+            }
+            return 0;
+        }
+        if (origin == null) {
+            origin = targetCenter.add(-78.0, 34.0, -54.0);
+        }
+        int scheduled = 0;
+        for (int i = 0; i < Math.min(authorizedShells, validImpacts.size()); i++) {
+            Vec3 impact = validImpacts.get(i);
             double horiz = Math.hypot(impact.x - origin.x, impact.z - origin.z);
             int flight = flightTicks(horiz);
             double apexY = Math.max(origin.y, impact.y) + Mth.clamp(horiz * 0.35, 22.0, 56.0);
@@ -250,14 +306,64 @@ public final class ArtilleryFireSupport {
         return scheduled;
     }
 
+    /** Theater-billed A-10C strafe request (RTS / Drone): requires an operational airbase/carrier with GAU-8 30mm belts. */
+    public static int scheduleTheaterA10Strafe(ServerLevel level, Vec3 targetCenter, Vec3 runDir,
+                                               boolean blackwatch, LivingEntity caller) {
+        if (level == null || !finiteVec(targetCenter)) return 0;
+        BlockPos bp = BlockPos.containing(targetCenter);
+        if (!loadedInBounds(level, bp.getX(), bp.getY(), bp.getZ())) return 0;
+        var ledger = resolveLedger(level);
+        if (ledger != null && ledger.hasNodes()) {
+            ledger.syncStrategicStates(level);
+            var base = ledger.drawAirSupportOrdnance(bp, com.codex.blacklight.military.logistics.OrdnanceType.GAU8_30MM, 1);
+            if (base == null) {
+                if (caller instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.no_air_ordnance"), true);
+                }
+                return 0;
+            }
+            int sent = scheduleA10Strafe(level, targetCenter, runDir, blackwatch, caller);
+            if (sent <= 0) {
+                ledger.refundToNode(base.id, com.codex.blacklight.military.logistics.OrdnanceType.GAU8_30MM, 1);
+            }
+            return sent;
+        }
+        return scheduleA10Strafe(level, targetCenter, runDir, blackwatch, caller);
+    }
+
+    /** Theater-billed F-35 JDAM request (RTS / Drone): requires an operational airbase/carrier with JDAM bombs. */
+    public static boolean scheduleTheaterF35Jdam(ServerLevel level, Vec3 targetCenter,
+                                                 boolean blackwatch, LivingEntity caller) {
+        if (level == null || !finiteVec(targetCenter)) return false;
+        BlockPos bp = BlockPos.containing(targetCenter);
+        if (!loadedInBounds(level, bp.getX(), bp.getY(), bp.getZ())) return false;
+        var ledger = resolveLedger(level);
+        if (ledger != null && ledger.hasNodes()) {
+            ledger.syncStrategicStates(level);
+            var base = ledger.drawAirSupportOrdnance(bp, com.codex.blacklight.military.logistics.OrdnanceType.JDAM_BOMB, 1);
+            if (base == null) {
+                if (caller instanceof ServerPlayer sp) {
+                    sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.no_air_ordnance"), true);
+                }
+                return false;
+            }
+            boolean ok = scheduleF35Jdam(level, targetCenter, blackwatch, caller);
+            if (!ok) {
+                ledger.refundToNode(base.id, com.codex.blacklight.military.logistics.OrdnanceType.JDAM_BOMB, 1);
+            }
+            return ok;
+        }
+        return scheduleF35Jdam(level, targetCenter, blackwatch, caller);
+    }
+
     /** Schedule an A-10C Warthog GAU-8 30mm explosive strafing corridor across targetCenter (chunk-load safe). */
     public static int scheduleA10Strafe(ServerLevel level, Vec3 targetCenter, Vec3 runDir,
                                         boolean blackwatch, LivingEntity caller) {
-        if (level == null || targetCenter == null) return 0;
+        if (level == null || !finiteVec(targetCenter)) return 0;
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         int bursts = 9;
         if (list.size() + bursts > MAX_PENDING_PER_LEVEL) return 0;
-        Vec3 dir = (runDir == null || runDir.horizontalDistanceSqr() < 1e-4)
+        Vec3 dir = (!finiteVec(runDir) || runDir.horizontalDistanceSqr() < 1e-4)
                 ? new Vec3(1.0, 0.0, 0.35).normalize()
                 : new Vec3(runDir.x, 0.0, runDir.z).normalize();
         Vec3 gunOrigin = targetCenter.subtract(dir.scale(34.0)).add(0.0, 38.0, 0.0);
@@ -282,10 +388,10 @@ public final class ArtilleryFireSupport {
         return scheduled;
     }
 
-    /** Schedule an F-35A/C precision JDAM strike (64 dmg, 8m blast) + auto anti-air sweep vs Flyers. */
+    /** Schedule an F-35A/C precision JDAM strike (64 dmg, 8m blast). Anti-air sweeps use dedicated AAM pylons! */
     public static boolean scheduleF35Jdam(ServerLevel level, Vec3 targetCenter,
                                           boolean blackwatch, LivingEntity caller) {
-        if (level == null || targetCenter == null) return false;
+        if (level == null || !finiteVec(targetCenter)) return false;
         BlockPos bp = BlockPos.containing(targetCenter);
         if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
@@ -295,35 +401,123 @@ public final class ArtilleryFireSupport {
                 0, 20, 64.0F, 8.0,
                 caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
         level.playSound(null, bp, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 2.4F, 0.55F);
-
-        var flyers = level.getEntitiesOfClass(EncounterMob.class,
-                new AABB(targetCenter, targetCenter).inflate(48.0),
-                m -> m.isAlive() && m.kind() == EncounterKind.FLYER && !isProtectedFromStrike(level, caller, m));
-        int intercepts = 0;
-        for (var flyer : flyers) {
-            if (++intercepts > 2) break;
-            flyer.invulnerableTime = 0;
-            flyer.hurt(level.damageSources().explosion(null, caller), 72.0F);
-            level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, flyer.getX(), flyer.getY() + 0.6, flyer.getZ(), 1, 0.3, 0.3, 0.3, 0.0);
-            level.sendParticles(ParticleTypes.FLAME, flyer.getX(), flyer.getY() + 0.6, flyer.getZ(), 18, 0.8, 0.8, 0.8, 0.12);
-        }
         return true;
     }
 
-    /** Schedule a 3-round DDG-79 127mm naval gunfire salvo onto targetCenter (chunk-load safe). */
+    /** Schedule a precision AGM-65 Maverick air-to-ground missile from an A-10C pylon (56 dmg, 6.2m armor-piercing blast). */
+    public static boolean scheduleA10AgmStrike(ServerLevel level, Vec3 launchPos, Vec3 targetCenter,
+                                               boolean blackwatch, LivingEntity caller) {
+        if (level == null || !finiteVec(targetCenter)) return false;
+        BlockPos bp = BlockPos.containing(targetCenter);
+        if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return false;
+        var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
+        if (list.size() >= MAX_PENDING_PER_LEVEL) return false;
+        Vec3 origin = finiteVec(launchPos) ? launchPos : targetCenter.add(-24.0, 38.0, -16.0);
+        list.add(new StrikeOrder(StrikeKind.A10_AGM_MISSILE, origin, targetCenter, origin.y,
+                0, 14, 56.0F, 6.2,
+                caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
+        level.playSound(null, bp, SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 2.2F, 0.72F);
+        return true;
+    }
+
+    /** Schedule a 70mm Hydra aerial rocket salvo from an A-10C pod onto targetCenter. */
+    public static int scheduleA10RocketBarrage(ServerLevel level, Vec3 launchPos, Vec3 targetCenter,
+                                               int rockets, boolean blackwatch, LivingEntity caller) {
+        if (level == null || !finiteVec(targetCenter) || rockets <= 0) return 0;
+        int count = Mth.clamp(rockets, 1, 7);
+        var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
+        if (list.size() + count > MAX_PENDING_PER_LEVEL) return 0;
+        Vec3 origin = finiteVec(launchPos) ? launchPos : targetCenter.add(-28.0, 34.0, -14.0);
+        int scheduled = 0;
+        for (int i = 0; i < count; i++) {
+            double ang = i * 1.9;
+            double spread = 1.6 + (i % 3) * 1.8;
+            double tx = targetCenter.x + Math.cos(ang) * spread;
+            double tz = targetCenter.z + Math.sin(ang) * spread;
+            int bx = Mth.floor(tx), bz = Mth.floor(tz);
+            if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
+            int ty = MilitaryRtsServer.resolveGroundY(level, new BlockPos(bx, Mth.floor(targetCenter.y), bz));
+            Vec3 hit = new Vec3(tx, ty + 0.1, tz);
+            list.add(new StrikeOrder(StrikeKind.A10_ROCKET_SALVO, origin, hit, origin.y,
+                    i * 2, 10, 26.0F, 4.4,
+                    caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
+            scheduled++;
+        }
+        if (scheduled > 0 && loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
+            level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 2.0F, 1.08F);
+        }
+        return scheduled;
+    }
+
+    /** Dedicated F-35 AIM-120 anti-air intercept consuming real AAM pylons against hostile Flyers. */
+    public static int scheduleF35AirIntercept(ServerLevel level, Vec3 fighterPos, Vec3 targetCenter,
+                                              int maxMissiles, LivingEntity caller) {
+        if (level == null || !finiteVec(targetCenter) || maxMissiles <= 0) return 0;
+        var flyers = level.getEntitiesOfClass(EncounterMob.class,
+                new AABB(targetCenter, targetCenter).inflate(56.0),
+                m -> m.isAlive() && m.kind() == EncounterKind.FLYER && !isProtectedFromStrike(level, caller, m));
+        int fired = 0;
+        for (var flyer : flyers) {
+            if (fired >= maxMissiles) break;
+            fired++;
+            Vec3 start = finiteVec(fighterPos) ? fighterPos : flyer.position().add(-18.0, 14.0, -18.0);
+            Vec3 end = flyer.getBoundingBox().getCenter();
+            int steps = Mth.clamp((int) Math.ceil(start.distanceTo(end) * 0.9), 6, 36);
+            for (int i = 0; i <= steps; i++) {
+                double t = (double) i / steps;
+                level.sendParticles(i % 2 == 0 ? ParticleTypes.CLOUD : ParticleTypes.FLAME,
+                        Mth.lerp(t, start.x, end.x), Mth.lerp(t, start.y, end.y), Mth.lerp(t, start.z, end.z),
+                        1, 0.04, 0.04, 0.04, 0.0);
+            }
+            flyer.invulnerableTime = 0;
+            flyer.hurt(level.damageSources().explosion(null, caller), 78.0F);
+            level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, flyer.getX(), flyer.getY() + 0.6, flyer.getZ(), 1, 0.3, 0.3, 0.3, 0.0);
+            level.sendParticles(ParticleTypes.FLAME, flyer.getX(), flyer.getY() + 0.6, flyer.getZ(), 18, 0.8, 0.8, 0.8, 0.12);
+            level.playSound(null, flyer.blockPosition(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.HOSTILE, 2.0F, 1.25F);
+        }
+        return fired;
+    }
+
+    /** Schedule a 3-round DDG-79 127mm naval gunfire salvo onto targetCenter, strictly gated on DDG-79 hull & magazine stock. */
     public static int scheduleNavalSalvo(ServerLevel level, Vec3 targetCenter, boolean blackwatch, LivingEntity caller) {
-        if (level == null || targetCenter == null) return 0;
+        if (level == null || !finiteVec(targetCenter)) return 0;
         var list = PENDING.computeIfAbsent(level, k -> new ArrayList<>());
         if (list.size() + 3 > MAX_PENDING_PER_LEVEL) return 0;
-        Vec3 shipOrigin = targetCenter.add(0.0, 48.0, 120.0);
-        int scheduled = 0;
+
+        // 1) Pre-compute valid loaded impact points BEFORE debiting naval magazine!
+        List<Vec3> validImpacts = new ArrayList<>(3);
         for (int i = 0; i < 3; i++) {
             double tx = targetCenter.x + (i - 1) * 4.5;
             double tz = targetCenter.z + ((i % 2 == 0) ? -2.5 : 3.0);
             int bx = Mth.floor(tx), bz = Mth.floor(tz);
             if (!loadedInBounds(level, bx, Mth.floor(targetCenter.y), bz)) continue;
             int ty = MilitaryRtsServer.resolveGroundY(level, new BlockPos(bx, Mth.floor(targetCenter.y), bz));
-            Vec3 hit = new Vec3(tx, ty + 0.1, tz);
+            validImpacts.add(new Vec3(tx, ty + 0.1, tz));
+        }
+        if (validImpacts.isEmpty()) return 0;
+
+        var ledger = resolveLedger(level);
+        var ddg = ledger == null ? null : ledger.node(com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_DDG79_DESTROYER);
+        if (ddg == null) {
+            if (caller instanceof ServerPlayer sp) {
+                sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.ddg_lost"), true);
+            }
+            return 0;
+        }
+        int rounds = ledger.drawNavalGunfire(level, validImpacts.size());
+        if (rounds <= 0) {
+            if (caller instanceof ServerPlayer sp) {
+                sp.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                        ddg.destroyed || !ddg.operational
+                                ? "message.blacklight.logistics.ddg_lost"
+                                : "message.blacklight.logistics.no_naval_ammo"), true);
+            }
+            return 0;
+        }
+        Vec3 shipOrigin = Vec3.atBottomCenterOf(ddg.pos).add(0.0, 14.0, 0.0);
+        int scheduled = 0;
+        for (int i = 0; i < Math.min(rounds, validImpacts.size()); i++) {
+            Vec3 hit = validImpacts.get(i);
             list.add(new StrikeOrder(StrikeKind.NAVAL_SHELL, shipOrigin, hit, shipOrigin.y + 30.0,
                     i * 12, 28, 54.0F, 7.2,
                     caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
@@ -479,7 +673,8 @@ public final class ArtilleryFireSupport {
                 if (flightAge >= order.totalFlightTicks) it.remove();
                 continue;
             }
-            Vec3 pos = order.kind == StrikeKind.A10_STRAFE_SHOT || order.kind == StrikeKind.F35_JDAM
+            Vec3 pos = order.kind == StrikeKind.A10_STRAFE_SHOT || order.kind == StrikeKind.A10_AGM_MISSILE
+                    || order.kind == StrikeKind.A10_ROCKET_SALVO || order.kind == StrikeKind.F35_JDAM
                     || order.kind == StrikeKind.TACTICAL_AIRDROP || order.kind == StrikeKind.MOAB_THERMOBARIC
                     ? order.origin.lerp(order.target, Mth.clamp(t, 0.0, 1.0))
                     : parabolicPoint(order.origin, order.target, order.apexY, t);

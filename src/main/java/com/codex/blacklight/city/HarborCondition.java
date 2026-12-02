@@ -144,6 +144,8 @@ public final class HarborCondition extends SavedData {
         }
     }
     static boolean unavailable(ServerLevel l,boolean escort){return harbor(l)&&get(l).wreck[escort?1:0];}
+    /** Public cross-package query for aircraft carrier (escort=false) / DDG-79 destroyer (escort=true) loss. */
+    public static boolean isShipLost(ServerLevel l,boolean escort){return l!=null&&unavailable(l,escort);}
     public static boolean deckClosed(ServerLevel l,BlockPos pad){
         if(pad==null||!harbor(l)||!pad.equals(HarborLayout.pad(true,0))&&!pad.equals(HarborLayout.pad(true,1)))return false;
         var data=get(l);return data.wreck[0]||data.section(0,(pad.getZ()-HarborLayout.NORTH)*4/HarborLayout.LENGTH)==3;

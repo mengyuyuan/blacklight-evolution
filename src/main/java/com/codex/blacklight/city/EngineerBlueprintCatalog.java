@@ -46,7 +46,8 @@ public final class EngineerBlueprintCatalog {
         EVAC_TENT_CAMP("camp", 21, 15, 7),
         MG_BUNKER_TOWER("bunker", 11, 11, 12),
         BLACKWATCH_OUTPOST("blackwatch", 15, 15, 11),
-        MILITARY_BARRACKS("barracks", 15, 13, 9);
+        MILITARY_BARRACKS("barracks", 15, 13, 9),
+        HELIPAD("helipad", 13, 13, 5);
 
         public final String commandId;
         public final int widthX;
@@ -91,6 +92,7 @@ public final class EngineerBlueprintCatalog {
         CATALOG.put(BlueprintKind.MG_BUNKER_TOWER, finalizeSteps(buildMgBunkerTower()));
         CATALOG.put(BlueprintKind.BLACKWATCH_OUTPOST, finalizeSteps(buildBlackwatchOutpost()));
         CATALOG.put(BlueprintKind.MILITARY_BARRACKS, finalizeSteps(buildMilitaryBarracks()));
+        CATALOG.put(BlueprintKind.HELIPAD, finalizeSteps(buildHelipad()));
         for (var e : CATALOG.entrySet()) {
             var set = new HashSet<BlockPos>(e.getValue().size() * 2);
             for (var s : e.getValue()) set.add(s.offset());
@@ -946,6 +948,46 @@ public final class EngineerBlueprintCatalog {
                     () -> MilitaryFacilityBlocks.COMMUNICATIONS_ANTENNA.get().defaultBlockState(),
                     () -> Blocks.IRON_BARS.defaultBlockState()));
         }
+        return list;
+    }
+
+    /** 7) Forward Combat Helipad & Air-Ordnance Rearm Pad (13x13x5): reinforced apron, bold yellow 'H', corner beacons & ammo crates. */
+    private static List<BlockStep> buildHelipad() {
+        List<BlockStep> list = new ArrayList<>(220);
+        // Layer 0: Full 13x13 reinforced concrete landing pad with yellow 'H' and outer caution ring
+        for (int x = 0; x < 13; x++) {
+            for (int z = 0; z < 13; z++) {
+                boolean rim = x == 0 || x == 12 || z == 0 || z == 12;
+                boolean innerRing = (x == 2 || x == 10) && z >= 2 && z <= 10
+                        || (z == 2 || z == 10) && x >= 2 && x <= 10;
+                boolean letterH = ((x == 4 || x == 8) && z >= 4 && z <= 8)
+                        || (z == 6 && x >= 4 && x <= 8);
+                if (letterH) {
+                    list.add(vanilla(x, 0, z, "yellow_concrete", () -> Blocks.YELLOW_CONCRETE.defaultBlockState()));
+                } else if (innerRing) {
+                    list.add(vanilla(x, 0, z, "white_concrete", () -> Blocks.WHITE_CONCRETE.defaultBlockState()));
+                } else if (rim) {
+                    boolean haz = ((x + z) & 1) == 0;
+                    list.add(vanilla(x, 0, z, haz ? "polished_deepslate" : "gray_concrete",
+                            () -> haz ? Blocks.POLISHED_DEEPSLATE.defaultBlockState() : Blocks.GRAY_CONCRETE.defaultBlockState()));
+                } else {
+                    list.add(vanilla(x, 0, z, "gray_concrete", () -> Blocks.GRAY_CONCRETE.defaultBlockState()));
+                }
+            }
+        }
+        // Layer 1: Four corner approach beacons (sea_lantern) + corner-flanking ordnance crates & low wind markers
+        // Strictly clear of both the 14x14 rotor envelope (y>=2.3 above deck) and all 4 cardinal fuselage landings!
+        for (int[] corner : new int[][]{{0, 0}, {12, 0}, {0, 12}, {12, 12}}) {
+            list.add(vanilla(corner[0], 1, corner[1], "sea_lantern", () -> Blocks.SEA_LANTERN.defaultBlockState()));
+        }
+        for (int cx : new int[]{1, 2, 10, 11}) {
+            list.add(facility(cx, 1, 12, "military_crate", Direction.NORTH,
+                    () -> MilitaryFacilityBlocks.MILITARY_CRATE.get().defaultBlockState(),
+                    () -> Blocks.BARREL.defaultBlockState()));
+        }
+        // Low-profile high-visibility approach wind-cone beacons on East corners (y=1 only, zero rotor intrusion)
+        list.add(vanilla(12, 1, 1, "orange_concrete", () -> Blocks.ORANGE_CONCRETE.defaultBlockState()));
+        list.add(vanilla(12, 1, 11, "orange_concrete", () -> Blocks.ORANGE_CONCRETE.defaultBlockState()));
         return list;
     }
 }

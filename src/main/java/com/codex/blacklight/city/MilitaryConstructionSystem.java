@@ -498,6 +498,7 @@ public final class MilitaryConstructionSystem extends SavedData {
             case FIELD_HOSPITAL -> List.of(new BlockPos(7, 1, 12), new BlockPos(9, 1, 12));
             case EVAC_TENT_CAMP -> List.of(new BlockPos(10, 1, 13), new BlockPos(10, 1, 1));
             case MILITARY_BARRACKS -> List.of(new BlockPos(6, 0, 0), new BlockPos(8, 0, 0), new BlockPos(7, 1, 6));
+            case HELIPAD -> List.of(new BlockPos(1, 1, 1), new BlockPos(11, 1, 1));
         };
     }
 
@@ -928,6 +929,21 @@ public final class MilitaryConstructionSystem extends SavedData {
                     }
                 }
                 case MILITARY_BARRACKS -> tickBarracksReinforcement(level, site, now);
+                case HELIPAD -> {
+                    var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(level);
+                    String padId = "eng_helipad_" + site.origin.getX() + "_" + site.origin.getZ();
+                    AABB padBox = new AABB(center).inflate(10.0, 5.0, 10.0);
+                    for (var heli : level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class, padBox,
+                            h -> h.isAlive() && h.health() > 0 && h.getDeltaMovement().horizontalDistanceSqr() < 0.01)) {
+                        if (heli.combat().needsRearm()) {
+                            int loaded = heli.combat().rearmFromLedger(ledger, padId);
+                            if (loaded > 0) {
+                                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, heli.getX(), heli.getY() + 1.8, heli.getZ(),
+                                        6, 0.9, 0.4, 0.9, 0.02);
+                            }
+                        }
+                    }
+                }
             }
         }
     }

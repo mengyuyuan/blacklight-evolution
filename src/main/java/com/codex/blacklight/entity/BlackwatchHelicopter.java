@@ -21,7 +21,7 @@ import net.minecraft.world.phys.*;
 
 /** Mechanical air transport, with real riding troops and a collision-checked landing/unload mission. */
 public final class BlackwatchHelicopter extends Entity {
-    public enum Phase { IDLE,SPIN_UP,CLIMB,APPROACH,DESCEND,UNLOAD,DEPART,RETURN,CRASH,PURSUIT,STRAFE,MANUAL,HIJACK }
+    public enum Phase { IDLE,SPIN_UP,CLIMB,APPROACH,DESCEND,UNLOAD,DEPART,RETURN,CRASH,PURSUIT,STRAFE,MANUAL,HIJACK,REARM,EMERGENCY_LAND,EXFIL }
     private static final EntityDataAccessor<Integer> PHASE=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Float> HEALTH=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.FLOAT),ROTOR=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.FLOAT),BANK=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Float> GUN_YAW=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.FLOAT),GUN_PITCH=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.FLOAT),GUN_RANGE=SynchedEntityData.defineId(BlackwatchHelicopter.class,EntityDataSerializers.FLOAT);
@@ -49,6 +49,10 @@ public final class BlackwatchHelicopter extends Entity {
         var tag=new CompoundTag();tag.put("Dents",VehicleDeformation.write(value));entityData.set(HULL_DAMAGE,tag);
     }
     private Vec3 home,landing;
+    private String homeBaseId="";
+    private Vec3 exfilDir;
+    private int rearmTicks;
+    private boolean lastStandCommitted;
     private int phaseAge,blockedTicks,missionAge;
     private boolean forcedRtb;
     private int lerpSteps;private double lerpX,lerpY,lerpZ;private float lerpYaw;
@@ -64,6 +68,19 @@ public final class BlackwatchHelicopter extends Entity {
     public boolean forcedRtb(){return forcedRtb;}
     public float rotorAngle(float partial){return Mth.lerp(partial,previousRotorAngle,rotorAngle);}
     public Vec3 landing(){return landing;}
+    public String homeBaseId(){return homeBaseId;}
+    public void assignHomeBase(String baseId,Vec3 padPos){
+        if(level().isClientSide)return;
+        homeBaseId=baseId==null?"":baseId;
+        if(padPos!=null&&HelicopterFlight.finite(padPos))home=padPos;
+    }
+    /** Triggered when finite AI helicopter stores are Winchester (empty) to return to base/helipad for rearming. */
+    public void beginRearmRtb(){
+        if(level().isClientSide||pilot.owned()||phase()==Phase.CRASH||phase()==Phase.EXFIL)return;
+        forcedRtb=true;
+        combat.finish();
+        phase(Phase.RETURN);
+    }
     public HelicopterCombat combat(){return combat;}
     public com.codex.blacklight.military.aircraft.HelicopterDeployment deployment(){return deployment;}
     public CompoundTag deploymentData(){return entityData.get(DEPLOYMENT);}
@@ -71,8 +88,9 @@ public final class BlackwatchHelicopter extends Entity {
     /** Source support transport uses an air destination; deployTo retains explicit legacy ground missions. */
     public boolean deployRappellingTo(Vec3 ground){
         if(!(level() instanceof ServerLevel)||health()<=0||pilot.owned()||!deployment.safeSite(ground))return false;
-        home=position();landing=ground;missionAge=0;forcedRtb=false;deployment.enable();
-        boolean grounded=safeLanding(home);entityData.set(ROTOR,grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
+        if(homeBaseId.isEmpty()||home==null)home=position();
+        landing=ground;missionAge=0;forcedRtb=false;deployment.enable();
+        boolean grounded=safeLanding(position());entityData.set(ROTOR,grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
     }
     public boolean redirectRappel(Vec3 ground){
         if(level().isClientSide||!deployment.enabled()||pilot.owned()||!deployment.safeSite(ground))return false;
@@ -300,8 +318,9 @@ public final class BlackwatchHelicopter extends Entity {
         if(pilot.tick()){positionPassengers();return;}
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
         if(phase()==Phase.CRASH){crash();return;}
-        if(home==null||landing==null){phase(Phase.IDLE);setDeltaMovement(Vec3.ZERO);return;}
-        double cruise=Math.min(level().getMaxBuildHeight()-10,Math.max(home.y,landing.y+16));
+        boolean recoveryPhase=phase()==Phase.RETURN||phase()==Phase.REARM||phase()==Phase.EMERGENCY_LAND||phase()==Phase.EXFIL;
+        if(home==null||(landing==null&&!recoveryPhase)){phase(Phase.IDLE);setDeltaMovement(Vec3.ZERO);return;}
+        double cruise=Math.min(level().getMaxBuildHeight()-10,Math.max(home.y,(landing!=null?landing.y:home.y)+16));
         switch(phase()){
             case IDLE -> setDeltaMovement(Vec3.ZERO);
             case SPIN_UP -> {setDeltaMovement(Vec3.ZERO);if(rotor()>=.99F)phase(Phase.CLIMB);}
@@ -325,15 +344,141 @@ public final class BlackwatchHelicopter extends Entity {
             case DEPART -> {if(fly(new Vec3(getX(),cruise,getZ()),.4,true))phase(!forcedRtb&&combat.start()?Phase.PURSUIT:Phase.RETURN);}
             case PURSUIT,STRAFE -> {if(!deployment.repeat())combat.tick();}
             case RETURN -> {
-                if(fly(new Vec3(home.x,cruise,home.z),HelicopterFlight.MAX_SPEED,true)&&phaseAge>80){
+                if(phaseAge%20==1){
+                    if(evaluateAirbaseDiversion((ServerLevel)level()))break;
+                }
+                Vec3 rtbGoal=new Vec3(home.x,cruise,home.z);
+                boolean goalRotorLoaded=VehicleKinematics.loaded(level(),envelope(rtbGoal,getYRot(),true).inflate(2));
+                if(!goalRotorLoaded){
+                    // Smooth offscreen transit back to airbase/carrier when outside loaded chunks (never stall on chunk border!)
+                    Vec3 toward=rtbGoal.subtract(position());
+                    double dist=toward.horizontalDistance();
+                    Vec3 step=dist>1.0?toward.multiply(1,0,1).normalize().scale(HelicopterFlight.MAX_SPEED):Vec3.ZERO;
+                    Vec3 next=position().add(step);
+                    boolean nextRotorLoaded=VehicleKinematics.loaded(level(),envelope(next,getYRot(),true).inflate(2));
+                    if(dist<=24.0||!nextRotorLoaded||blockedTicks>40){
+                        if(!homeBaseId.isEmpty()&&level() instanceof ServerLevel sl){
+                            int eta=Mth.clamp((int)Math.ceil(dist/HelicopterFlight.MAX_SPEED)+120,120,1200);
+                            com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.get(sl)
+                                    .recordOffscreenAir(getUUID(),
+                                            com.codex.blacklight.military.aircraft.AirDiversionPolicy.AirframeClass.HELICOPTER,
+                                            com.codex.blacklight.military.MilitaryFaction.BLACKWATCH,
+                                            homeBaseId,false,eta);
+                        }
+                        for(var crew:List.copyOf(getPassengers()))crew.discard();
+                        discard();
+                        break;
+                    }
+                    fly(next,HelicopterFlight.MAX_SPEED,true);
+                    break;
+                }
+                if(blockedTicks>100){
+                    if(!evaluateAirbaseDiversion((ServerLevel)level())){
+                        phase(Phase.EXFIL);
+                    }
+                    break;
+                }
+                if(fly(rtbGoal,HelicopterFlight.MAX_SPEED,true)&&phaseAge>60){
+                    if(!homeBaseId.isEmpty()&&level() instanceof ServerLevel sl){
+                        var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(sl);
+                        var node=ledger==null?null:ledger.node(homeBaseId);
+                        if(node!=null&&node.operational&&!node.destroyed){
+                            rearmTicks=0;
+                            phase(Phase.REARM);
+                            break;
+                        }
+                    }
                     // The dispatched machine and its remaining crew leave together; delivered troops remain real entities.
                     for(var crew:List.copyOf(getPassengers()))crew.discard();discard();
                 }
             }
+            case REARM -> {
+                if(phaseAge%20==1&&level() instanceof ServerLevel sl){
+                    if(evaluateAirbaseDiversion(sl))break;
+                }
+                if(blockedTicks>100||phaseAge>600){
+                    if(level() instanceof ServerLevel sl&&!evaluateAirbaseDiversion(sl)){
+                        phase(Phase.EXFIL);
+                    }
+                    break;
+                }
+                Vec3 padHover=new Vec3(home.x,home.y+0.5,home.z);
+                if(position().distanceToSqr(padHover)>3.2*3.2&&!groundContact()){
+                    fly(padHover,.35,true);
+                    break;
+                }
+                setDeltaMovement(Vec3.ZERO);
+                rearmTicks++;
+                if(rearmTicks==60&&!homeBaseId.isEmpty()&&level() instanceof ServerLevel sl){
+                    var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(sl);
+                    int loaded=ledger==null?0:combat.rearmFromLedger(ledger,homeBaseId);
+                    if(health()<MAX_HEALTH)entityData.set(HEALTH,Math.min(MAX_HEALTH,health()+60F));
+                    if(loaded>0){
+                        sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,getX(),getY()+1.8,getZ(),8,1.0,0.4,1.0,0.02);
+                    }
+                    forcedRtb=false;
+                }
+                if(rearmTicks>=100){
+                    // AI support sorties stand down cleanly into base hangar turnaround so they never leak crew or lock out 96m air support!
+                    if(!pilot.owned()&&deployment.enabled()){
+                        for(var crew:List.copyOf(getPassengers()))crew.discard();
+                        discard();
+                    }else{
+                        phase(Phase.IDLE);
+                    }
+                }
+            }
+            case EMERGENCY_LAND -> {
+                if(groundContact()){
+                    setDeltaMovement(Vec3.ZERO);
+                    // Emergency ditch: crew dismounts to fight on foot as infantry defenders; airframe rests grounded
+                    for(var passenger:List.copyOf(getPassengers())){
+                        if(passenger instanceof MilitarySoldier soldier){
+                            passenger.stopRiding();
+                            soldier.adoptFieldPost();
+                            soldier.setAutomaticUnitJoin(true);
+                        }
+                    }
+                    phase(Phase.IDLE);
+                    break;
+                }
+                Vec3 goal=new Vec3(home.x,home.y,home.z);
+                if(position().subtract(goal).horizontalDistanceSqr()>9.0){
+                    fly(new Vec3(goal.x,Math.max(goal.y+6.0,getY()-0.25),goal.z),HelicopterFlight.MAX_SPEED*0.8,true);
+                }else{
+                    fly(new Vec3(getX(),getY()-0.35,getZ()),.32,false);
+                }
+                if(phaseAge>360){
+                    phase(Phase.EXFIL);
+                }
+            }
+            case EXFIL -> {
+                if(exfilDir==null||exfilDir.horizontalDistanceSqr()<1e-4){
+                    double rad=Math.toRadians(getYRot());
+                    exfilDir=new Vec3(-Math.sin(rad),0,Math.cos(rad)).normalize();
+                }
+                Vec3 next=position().add(exfilDir.scale(HelicopterFlight.MAX_SPEED)).add(0,getY()<cruise+12?0.22:0.0,0);
+                BlockPos nextBp=BlockPos.containing(next);
+                boolean outOfTicking=level() instanceof ServerLevel slCheck && !slCheck.isPositionEntityTicking(nextBp);
+                if(phaseAge>260||outOfTicking||!level().getWorldBorder().isWithinBounds(nextBp)){
+                    if(level() instanceof ServerLevel sl){
+                        var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(sl);
+                        if(ledger!=null){
+                            ledger.recordOffscreenAir(getUUID(),
+                                    com.codex.blacklight.military.aircraft.AirDiversionPolicy.AirframeClass.HELICOPTER,
+                                    com.codex.blacklight.military.MilitaryFaction.BLACKWATCH,"",true,0);
+                        }
+                    }
+                    for(var crew:List.copyOf(getPassengers()))crew.discard();
+                    discard();
+                    break;
+                }
+                fly(next,HelicopterFlight.MAX_SPEED,false);
+            }
             default -> {}
         }
-        if(blockedTicks>80&&phase()!=Phase.RETURN){if(phase()==Phase.PURSUIT||phase()==Phase.STRAFE)endCombat();else phase(Phase.DEPART);}
-        if(!deployment.enabled()&&missionAge>2400&&phase()!=Phase.RETURN&&phase()!=Phase.DEPART)phase(Phase.DEPART);
+        if(blockedTicks>80&&phase()!=Phase.RETURN&&phase()!=Phase.EXFIL&&phase()!=Phase.REARM&&phase()!=Phase.EMERGENCY_LAND){if(phase()==Phase.PURSUIT||phase()==Phase.STRAFE)endCombat();else phase(Phase.DEPART);}
+        if(!deployment.enabled()&&!lastStandCommitted&&missionAge>2400&&phase()!=Phase.RETURN&&phase()!=Phase.DEPART&&phase()!=Phase.REARM&&phase()!=Phase.EMERGENCY_LAND&&phase()!=Phase.EXFIL)phase(Phase.DEPART);
         applyLowHoverSwarmRisk();
         positionPassengers();
         }finally{
@@ -569,6 +714,67 @@ public final class BlackwatchHelicopter extends Entity {
         tag.put("AirframeDents",VehicleDeformation.write(dents()));tag.putFloat("MechanicalHealth",health());tag.putInt("FlightPhase",phase().ordinal());tag.putInt("PhaseAge",phaseAge);tag.putInt("MissionAge",missionAge);
         if(home!=null){tag.putDouble("HomeX",home.x);tag.putDouble("HomeY",home.y);tag.putDouble("HomeZ",home.z);}
         if(landing!=null){tag.putDouble("LandingX",landing.x);tag.putDouble("LandingY",landing.y);tag.putDouble("LandingZ",landing.z);}
+        if(!homeBaseId.isEmpty())tag.putString("HomeBaseId",homeBaseId);
+        tag.putInt("RearmTicks",rearmTicks);
+        if(lastStandCommitted)tag.putBoolean("LastStandCommitted",true);
+    }
+
+    /** Evaluates 5-tier AirDiversionPolicy when a helicopter's home carrier/airfield/helipad is lost or destroyed. */
+    private boolean evaluateAirbaseDiversion(ServerLevel level){
+        if(homeBaseId.isEmpty())return false;
+        var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+        if(ledger==null)return false;
+        ledger.syncStrategicStates(level);
+        var homeNode=ledger.node(homeBaseId);
+        boolean homeOk=homeNode!=null&&homeNode.operational&&!homeNode.destroyed;
+        if(homeOk)return false;
+        var candidates=ledger.airbaseCandidates(position(),homeBaseId);
+        LivingEntity highThreat=level.getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(96.0),
+                        e->e.isAlive()&&(combat.hostile(e)||e instanceof com.codex.blacklight.entity.BlacklightHive))
+                .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+        var decision=com.codex.blacklight.military.aircraft.AirDiversionPolicy.evaluate(
+                com.codex.blacklight.military.aircraft.AirDiversionPolicy.AirframeClass.HELICOPTER,
+                false,combat.hasOffensiveOrdnance()&&!lastStandCommitted,highThreat!=null,candidates);
+        switch(decision.action()){
+            case DIVERT_AIRBASE -> {
+                var t=decision.targetBase();
+                homeBaseId=t.baseId();
+                home=new Vec3(t.x()+0.5,t.y()+2.0,t.z()+0.5);
+                blockedTicks=0;
+                navigation.reset();
+                if(phase()==Phase.REARM){
+                    rearmTicks=0;
+                    phase(Phase.RETURN);
+                }
+                return true;
+            }
+            case EMERGENCY_LAND -> {
+                var t=decision.targetBase();
+                homeBaseId="";
+                home=new Vec3(t.x()+0.5,t.y()+1.0,t.z()+0.5);
+                phase(Phase.EMERGENCY_LAND);
+                return true;
+            }
+            case LAST_STAND_STRIKE -> {
+                lastStandCommitted=true;
+                forcedRtb=false;
+                if(highThreat!=null){
+                    landing=highThreat.position();
+                    combat.supportCommand(highThreat);
+                    phase(Phase.PURSUIT);
+                    return true;
+                }
+                phase(Phase.EXFIL);
+                return true;
+            }
+            case EXFIL_OFFMAP -> {
+                exfilDir=position().multiply(1,0,1).lengthSqr()>1.0
+                        ?position().multiply(1,0,1).normalize():new Vec3(1,0,0);
+                phase(Phase.EXFIL);
+                return true;
+            }
+            default -> {return false;}
+        }
     }
     @Override protected void readAdditionalSaveData(CompoundTag tag){
         destructionEpoch++;
@@ -577,10 +783,14 @@ public final class BlackwatchHelicopter extends Entity {
         float health=tag.contains("MechanicalHealth")?tag.getFloat("MechanicalHealth"):MAX_HEALTH;entityData.set(HEALTH,Float.isFinite(health)?Mth.clamp(health,0,MAX_HEALTH):MAX_HEALTH);
         crashExploded=tag.getBoolean("CrashExplosionCommitted");if(crashExploded)entityData.set(HEALTH,0F);
         forcedRtb=tag.getBoolean("ForcedRtb");
+        homeBaseId=tag.getString("HomeBaseId");
+        rearmTicks=Math.max(0,tag.getInt("RearmTicks"));
+        lastStandCommitted=tag.getBoolean("LastStandCommitted");
         home=readPoint(tag,"Home");landing=readPoint(tag,"Landing");
         int phase=tag.getInt("FlightPhase");entityData.set(PHASE,phase>=0&&phase<Phase.values().length?phase:0);
         phaseAge=Mth.clamp(tag.getInt("PhaseAge"),0,2400);missionAge=Mth.clamp(tag.getInt("MissionAge"),0,2400);
-        if(health()<=0||phase()==Phase.CRASH)phase(Phase.CRASH);else if(phase()==Phase.HIJACK)phase(pilot.owned()?Phase.MANUAL:home!=null&&landing!=null?Phase.DEPART:Phase.IDLE);else if(!pilot.owned()&&(home==null||landing==null))phase(Phase.IDLE);
+        boolean savedRecovery=phase()==Phase.RETURN||phase()==Phase.REARM||phase()==Phase.EMERGENCY_LAND||phase()==Phase.EXFIL;
+        if(health()<=0||phase()==Phase.CRASH)phase(Phase.CRASH);else if(phase()==Phase.HIJACK)phase(pilot.owned()?Phase.MANUAL:home!=null&&landing!=null?Phase.DEPART:Phase.IDLE);else if(!pilot.owned()&&(home==null||(landing==null&&!savedRecovery)))phase(Phase.IDLE);
         // Migrate only dispatched legacy support, never player-owned or explicit bare deployTo missions.
         if(!tag.contains("AirDeployment")&&tag.getCompound("AirCombat").getBoolean("Enabled")&&!pilot.owned()&&health()>0){
             deployment.enable();if(phase()==Phase.DESCEND||phase()==Phase.UNLOAD)phase(Phase.APPROACH);

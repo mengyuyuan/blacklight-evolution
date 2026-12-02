@@ -51,7 +51,7 @@ public final class HelicopterCircleGameTest {
                 if(tick==190){
                     h.assertTrue(restored[0]&&samples[0]>=100&&craft.position().distanceTo(first[0])>12,"native orbit continues through reload");
                     h.assertTrue(craft.phase()==BlackwatchHelicopter.Phase.STRAFE&&craft.combat().rocketShots()==0,"circle before source Hellfire avoidance completes");
-                    h.assertTrue(craft.combat().rounds()==240&&craft.combat().rockets()==8,"AI circle preserves player stores");
+                    h.assertTrue(craft.combat().rounds()==240-craft.combat().gunShots()&&craft.combat().rockets()==8-craft.combat().rocketShots(),"R14 AI circle debits real finite magazines");
                     if(!raised)h.assertTrue(craft.combat().gunShots()>0,"source circle fires real chin gun against ordinary and multipart targets");
                     if(hydra){var body=(BlacklightHydra)enemy[0];h.assertTrue(java.util.Arrays.stream(body.getParts()).allMatch(p->p.isAlive()&&p.isPickable()),"native multipart proxies remain alive");h.assertTrue(body.getHealth()<body.getMaxHealth()&&body.incomingEffects()>0,"actual animated hydra receives accepted gun contact");}
                     com.codex.blacklight.BlacklightNeoMod.LOGGER.info("HELI_CIRCLE_VERIFIED hydra={} raised={} samples={} height={}/{} speed={} gunShots={} travel={} health={} max={} contacts={}",hydra,raised,samples[0],low[0],high[0],speed[0],craft.combat().gunShots(),craft.position().distanceTo(first[0]),enemy[0].getHealth(),enemy[0].getMaxHealth(),hydra?((BlacklightHydra)enemy[0]).incomingEffects():0);

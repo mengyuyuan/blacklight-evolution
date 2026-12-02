@@ -41,7 +41,7 @@ public final class HelicopterHoverGameTest {
     }
     @GameTest(template="helicopter_arena",batch="hoverSequence",timeoutTicks=650)
     public static void realSourceHoverBrakesWaitsFiresOnceAndReturnsToGun(GameTestHelper h){run(h,0,f->{
-        observe(f);if(f.firstShot>=0&&!f.attack().hovering()&&f.craft.combat().gunShots()>f.gunAtEntry){h.assertTrue(f.hit&&f.craft.combat().rocketShots()==1,"one actual guided missile hit, then chin gun resumes");h.assertTrue(f.craft.combat().rounds()==240&&f.craft.combat().rockets()==8,"source AI leaves player stores untouched");f.pass("hover-brake-wait-fire-resume");}
+        observe(f);if(f.firstShot>=0&&!f.attack().hovering()&&f.craft.combat().gunShots()>f.gunAtEntry){h.assertTrue(f.hit&&f.craft.combat().rocketShots()==1,"one actual guided missile hit, then chin gun resumes");h.assertTrue(f.craft.combat().rounds()==240-f.craft.combat().gunShots()&&f.craft.combat().rockets()==7,"R14 AI debits real finite magazines");f.pass("hover-brake-wait-fire-resume");}
     });}
     @GameTest(template="helicopter_arena",batch="hoverReload",timeoutTicks=650)
     public static void realReloadDuringPreparationAndAcceptedPulseCannotSkipOrDuplicateTheShot(GameTestHelper h){run(h,1,f->{

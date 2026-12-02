@@ -9,7 +9,7 @@ public final class HarborLayout {
     static final int WEST=384,NORTH=1376,LENGTH=337,BEAM=78,SEA=63,DECK=83;
     static final BlockPos FORD=new BlockPos(WEST,DECK,NORTH),AIRPORT=new BlockPos(640,63,1440);
     static BlockPos post(boolean fleet){return fleet?FORD.offset(53,1,192):AIRPORT.offset(36,1,48);}
-    static BlockPos pad(boolean fleet,int bay){return (fleet?FORD:AIRPORT).offset(fleet?49:12,0,(fleet?150:25)+bay*(fleet?66:46));}
+    public static BlockPos pad(boolean fleet,int bay){return (fleet?FORD:AIRPORT).offset(fleet?49:12,0,(fleet?150:25)+bay*(fleet?66:46));}
     public static boolean bounds(int x,int z){return x>=320&&x<728&&z>=1280&&z<1810;}
     // Hand-authored planform stations (bow to stern), not a ship plan or an interior model.
     private static final int[][] RIM={{0,32,54},{7,28,60},{27,26,63},{57,24,64},{78,15,64},{98,2,66},{116,0,70},{147,0,73},{164,0,77},{203,7,77},{221,9,75},{251,12,75},{267,17,72},{294,18,69},{326,18,68},{336,22,64}};

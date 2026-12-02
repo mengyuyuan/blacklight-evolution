@@ -12,7 +12,7 @@ import net.minecraft.world.entity.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
-/** Escort sortie with original AI infinite-ammo policy and separate finite player stores. */
+/** Escort & close-air-support combat controller with real finite ammunition for both AI & player crews. */
 public final class HelicopterCombat {
     private static final double WEAPON_RANGE=Math.max(VehicleWeaponDefinition.require("helicopter_30mm").weapon().range(),
             Math.max(VehicleWeaponDefinition.require("helicopter_hellfire").weapon().range(),VehicleWeaponDefinition.require("helicopter_70mm").weapon().range()));
@@ -38,7 +38,37 @@ public final class HelicopterCombat {
     public String maneuverStage(){return tactics.stage();}
     public Vec3 combatDestination(){return tactics.destination();}
     public int rounds(){return rounds;}public int rockets(){return rockets;}public int shots(){return shots;}
-    /** MC logistics only; AI keeps its source infinite-ammo firing policy. */
+    public boolean hasOffensiveOrdnance(){return rounds>0||rockets>0||rapid.left()+rapid.right()>0;}
+    public boolean isWinchester(){return !hasOffensiveOrdnance();}
+    public boolean needsRearm(){return rounds<180||rockets<6||rapid.left()+rapid.right()<HelicopterRapidMagazine.CAPACITY;}
+    public String ordnanceSummary(){return "30mm:"+rounds+"/240 HF:"+rockets+"/8 70mm:"+(rapid.left()+rapid.right())+"/"+(HelicopterRapidMagazine.CAPACITY*2);}
+    /** Rearm finite helicopter stores honestly from an operational TheaterOrdnanceLedger airbase/helipad. */
+    public int rearmFromLedger(com.codex.blacklight.military.logistics.TheaterOrdnanceLedger ledger,String baseId){
+        if(craft.level().isClientSide||craft.isRemoved()||craft.health()<=0||ledger==null||baseId==null)return 0;
+        int needCannon=Math.max(0,240-rounds);
+        int needHellfire=Math.max(0,8-rockets);
+        int needRapid=Math.max(0,HelicopterRapidMagazine.CAPACITY*2-rapid.left()-rapid.right());
+        if(needCannon==0&&needHellfire==0&&needRapid==0)return 0;
+        int[] granted=new int[3];
+        int total=ledger.rearmHelicopterFromNode(baseId,needCannon,needHellfire,needRapid,granted);
+        if(total>0){
+            rounds=Math.min(240,rounds+granted[0]);
+            rockets=Math.min(8,rockets+granted[1]);
+            if(granted[2]>0)rapid.add(granted[2]);
+            craft.pilot().sync();
+        }
+        return total;
+    }
+    /** Sets exact finite starting ordnance allocated from an operational airbase ledger on dispatch. */
+    public void setFiniteStores(int cannon,int hellfires,int rapidRockets){
+        if(craft.level().isClientSide)return;
+        rounds=clamp(cannon,240);
+        rockets=clamp(hellfires,8);
+        rapid.clear();
+        if(rapidRockets>0)rapid.add(rapidRockets);
+        craft.pilot().sync();
+    }
+    /** Finite magazine replenishment for both AI and player crews. */
     public int addPlayerAmmunition(String id,int offered){
         if(craft.level().isClientSide||craft.isRemoved()||craft.health()<=0||offered<=0)return 0;
         if(id.equals(HelicopterSupplies.CANNON)){int taken=Math.min(offered,240-rounds);rounds+=taken;return taken;}
@@ -75,7 +105,7 @@ public final class HelicopterCombat {
         beginSupport();designated=target!=null&&operator().validTarget(target)?target.getUUID():null;return true;
     }
     private void beginSupport(){if(!enabled){age=unseen=0;targetId=null;lastSeen=hoverPoint=lastBase=null;tactics.reset();circle.reset();hellfireAttack.reset();gunCycle.reset();}enabled=true;}
-    public boolean start(){return enabled&&!craft.forcedRtb()&&operator()!=null&&craft.health()>120;}
+    public boolean start(){return enabled&&!craft.forcedRtb()&&hasOffensiveOrdnance()&&operator()!=null&&craft.health()>120;}
     public void finish(){enabled=false;targetId=null;interrupted();circle.reset();hellfireAttack.reset();}
     /** Phase exit, hijack, death and unload release world-owned coordination. */
     public void interrupted(){tactics.reset();hoverPoint=null;hellfireAttack.abort();gunCycle.reset();}
@@ -119,7 +149,11 @@ public final class HelicopterCombat {
     public void tick(){
         if(!(craft.level() instanceof ServerLevel level))return;
         cooldown();gunCycle.tick();age++;
-        if(!start()||age>2400&&!craft.deployment().enabled()){craft.endCombat();return;}
+        if(!start()||age>2400&&!craft.deployment().enabled()){
+            if(isWinchester())craft.beginRearmRtb();
+            else craft.endCombat();
+            return;
+        }
         LivingEntity target=targetId!=null&&level.getEntity(targetId) instanceof LivingEntity living?living:null;
         if(target!=null&&(!hostile(target)||target.distanceToSqr(craft)>OBSERVATION_RANGE*OBSERVATION_RANGE||craft.landing()==null||target.position().distanceToSqr(craft.landing())>OBSERVATION_RANGE*OBSERVATION_RANGE)){target=null;targetId=null;lastSeen=lastBase=null;interrupted();}
         if(target==null&&age%10==1){
@@ -141,15 +175,29 @@ public final class HelicopterCombat {
         // MC splash protection can make a native hover opportunity impossible
         // (notably beside troops just delivered by this aircraft). Keep the gun
         // maneuver instead of knowingly spending the whole hover without a shot.
-        boolean hoverEligible=seen&&rocketWait==0&&(!hellfireAttack.ready()||missileOpportunity(target));
+        boolean hoverEligible=seen&&rockets>0&&rocketWait==0&&(!hellfireAttack.ready()||missileOpportunity(target));
         boolean gunAllowed=tactics.tick(level,lastBase,lastSeen,seen,targetHydra,targetHelicopter,targetTank,hoverEligible);
         if(hellfireAttack.hovering()){if(hoverPoint==null)hoverPoint=craft.position();}else hoverPoint=null;
         craft.aimWeapon(lastSeen);
         if(seen&&craft.phase()==BlackwatchHelicopter.Phase.STRAFE){
-            // startup_tod: heli_gunship_*_user_ai.infiniteAmmo=true. AI firing does not
-            // consume/replenish player stores, including after a save/load or hijack.
-            if(hellfireAttack.wantsShot()&&rocketWait==0&&fire(target,true)){rocketWait=20;recordShot(true);hellfireAttack.shot();}
-            if(gunAllowed&&!hellfireAttack.hovering()&&gunWait==0&&gunCycle.ready()&&fire(target,false)){recordShot(false);gunCycle.shot();gunWait=4;}
+            // Real finite AI ordnance: Hellfire missiles, 70mm Hydra rocket pods, and 30mm chin cannon.
+            if(rockets>0&&hellfireAttack.wantsShot()&&rocketWait==0&&fire(target,true)){
+                rockets--;rocketWait=20;recordShot(true);hellfireAttack.shot();craft.pilot().sync();
+            }
+            if(gunAllowed&&!hellfireAttack.hovering()){
+                if(rounds>0){
+                    if(gunWait==0&&gunCycle.ready()&&fire(target,false)){
+                        rounds--;recordShot(false);gunCycle.shot();gunWait=4;
+                        if(rounds%10==0||rounds==0)craft.pilot().sync();
+                    }
+                }else if(rapid.readySide()!=0&&gunWait==0&&gunCycle.ready()&&target.distanceToSqr(craft)>=14*14&&aiRapidFire(level,target)){
+                    gunWait=8;
+                    if((rapid.left()+rapid.right())%6==0||isWinchester())craft.pilot().sync();
+                }
+            }
+            if(isWinchester()){
+                craft.beginRearmRtb();
+            }
         }
     }
     public void cooldown(){if(gunWait>0)gunWait--;if(rocketWait>0)rocketWait--;rapid.tick();}
@@ -172,6 +220,45 @@ public final class HelicopterCombat {
             else if(rockets>0&&rocketWait==0&&manualFire(player,true,lock,aim.point())){rockets--;rocketWait=60;recordShot(true);}
         }
     }
+    private boolean aiRapidFire(ServerLevel level,LivingEntity target){
+        int side=rapid.readySide();
+        if(side==0||!hostile(target)||craft.rotor()<.9F||craft.health()<=120)return false;
+        var actor=operator();if(actor==null)return false;
+        var body=targetBody(target);
+        if(!HelicopterGunEnvelope.permits(tactics.gunEnvelope(),craft.position(),body.position(),craft.getYRot(),craft.bank(),body instanceof BlackwatchHelicopter))return false;
+        Vec3 pivot=HelicopterHellfireRack.rapidPod(side),breech=craft.weaponPoint(pivot);
+        Vec3 muzzle=craft.weaponPoint(pivot.add(0,0,.748163));
+        Vec3 aimPoint=targetPoint(target);
+        Vec3 delta=aimPoint.subtract(muzzle);
+        double dist=delta.length();
+        var def=VehicleWeaponDefinition.require("helicopter_70mm").weapon();
+        if(dist<14||dist>def.range())return false;
+        Vec3 dir=delta.scale(1.0/dist);
+        Vec3 forward=HelicopterArmament.direction(craft.getYRot(),0);
+        if(forward.dot(new Vec3(dir.x,0,dir.z).normalize())<0.85)return false;
+        if(!safeExplosiveImpact(level,aimPoint)||!VehicleDamageBridge.loaded(level,breech,muzzle)
+                ||!HelicopterShotPath.loaded(level,breech,aimPoint)
+                ||level.clip(new ClipContext(breech,aimPoint,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,craft)).getType()!=HitResult.Type.MISS)return false;
+        // Raycast full trajectory for intervening friendly units or protected hulls before launching an unguided rocket!
+        var mechanical=VehicleDamageBridge.nearest(level,craft,null,muzzle,aimPoint);
+        var hit=FirearmsCombat.firstSurface(level,craft,muzzle,aimPoint,e->!craft.hasPassenger(e)&&e.isPickable()&&e.isAlive()
+                &&VehicleDamageBridge.vehicle(e)==null&&(!(e instanceof LivingEntity living)||targetBody(living)==living));
+        boolean groundFirst=mechanical!=null&&(hit==null||mechanical.distance()<=muzzle.distanceTo(hit.getLocation()));
+        Entity first=groundFirst?mechanical.vehicle():hit==null?null:hit.getEntity();
+        if(first!=null){
+            boolean hullHit=first instanceof MilitaryVehicle||first instanceof BlackwatchHelicopter;
+            LivingEntity victim=CombatTargeting.resolveTarget(first);
+            if(hullHit){if(first!=body||!hostileHull(first))return false;}
+            else if(victim==null||!hostile(victim))return false;
+        }
+        var projectile=new VehicleOrdnanceProjectile(level,actor,craft,"helicopter_70mm");
+        projectile.setPos(muzzle);projectile.launchRapid(dir,craft.getDeltaMovement());
+        if(!level.addFreshEntity(projectile))return false;
+        rapid.fired(side);
+        GunplayEffects.shot(actor,craft,def,muzzle,muzzle.add(dir.scale(12)),0,dir.scale(-1));
+        craft.recordAirShot();if(shots<Integer.MAX_VALUE)shots++;return true;
+    }
+
     private boolean manualRapid(net.minecraft.server.level.ServerPlayer player,HelicopterManualAim.Solution solution,int side){
         var level=player.serverLevel();Vec3 pivot=HelicopterHellfireRack.rapidPod(side),breech=craft.weaponPoint(pivot);
         Vec3 muzzle=craft.weaponPoint(pivot.add(0,0,.748163));

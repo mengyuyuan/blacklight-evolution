@@ -50,6 +50,7 @@ public final class MilitaryAttackUav extends Monster {
     public static final int PHASE_ORBIT = 0;
     public static final int PHASE_ENGAGE = 1;
     public static final int PHASE_DIVING = 2;
+    public static final int PHASE_RTB_REARM = 3;
 
     public static final int STRIKE_MAX_AMMO = 4;
     public static final int STRIKE_FIRE_COOLDOWN = 50;
@@ -73,6 +74,8 @@ public final class MilitaryAttackUav extends Monster {
     private int fireCooldown;
     private int ammo;
     private int phase = PHASE_ORBIT;
+    private int rearmTicks;
+    private String homeBaseId = "";
     private long lastSurveyTick = Long.MIN_VALUE;
     private boolean deathBurst;
 
@@ -276,11 +279,26 @@ public final class MilitaryAttackUav extends Monster {
             return;
         }
         if (home == null) home = position();
-        if (--battery <= 0) {
-            discard();
-            return;
+        // Fuel/battery-free Strike UCAVs stay airborne on station and RTB to rearm when missiles run dry;
+        // single-use Loitering Munitions still enforce a finite loiter ceiling so abandoned darts never leak.
+        if (isLoiterMunition()) {
+            if (--battery <= 0) {
+                discard();
+                return;
+            }
         }
         if (fireCooldown > 0) fireCooldown--;
+
+        // Skip target acquisition while flying back to rearm (Winchester RTB)
+        if (!isLoiterMunition() && ammo <= 0) {
+            lockedTarget = null;
+            entityData.set(TARGET_ID, -1);
+            phase = PHASE_RTB_REARM;
+            tickUcavRearmRtb(level);
+            entityData.set(AMMO, ammo);
+            entityData.set(PHASE, phase);
+            return;
+        }
 
         // Resolve or refresh target
         LivingEntity target = lockedTarget == null ? null
@@ -305,6 +323,12 @@ public final class MilitaryAttackUav extends Monster {
     }
 
     private void tickStrikeUcav(ServerLevel level, LivingEntity target) {
+        // Real ordnance RTB loop: once all 4 micro-missiles are expended, fly back to airbase/helipad to rearm!
+        if (ammo <= 0) {
+            phase = PHASE_RTB_REARM;
+            tickUcavRearmRtb(level);
+            return;
+        }
         Vec3 anchor = target != null ? target.position() : home;
         double orbitRadius = target != null ? 24.0 : 20.0;
         double orbitSpeed = target != null ? 0.032 : 0.022;
@@ -321,16 +345,107 @@ public final class MilitaryAttackUav extends Monster {
         faceMotion(step, 0.0F);
         moveSafely(level, step);
 
-        if (target != null && ammo > 0) {
+        if (target != null) {
             phase = PHASE_ENGAGE;
             if (fireCooldown <= 0 && distanceToSqr(target) <= 84.0 * 84.0 && hasLineOfSight(level, target)) {
                 launchMicroMissile(level, target);
                 ammo--;
                 fireCooldown = STRIKE_FIRE_COOLDOWN;
+                if (ammo <= 0) {
+                    phase = PHASE_RTB_REARM;
+                    rearmTicks = 0;
+                }
             }
         } else {
             phase = PHASE_ORBIT;
         }
+    }
+
+    private int rtbAge;
+    private Vec3 cachedRtbGoal;
+
+    private void tickUcavRearmRtb(ServerLevel level) {
+        if (++rtbAge > 560) {
+            discard();
+            return;
+        }
+        var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+        if (ledger == null || !ledger.hasNodes()) {
+            // Standalone non-ledger world: stand down cleanly instead of hovering forever
+            if (home == null || position().distanceToSqr(home) <= 12.0 * 12.0 || rtbAge > 200) {
+                discard();
+                return;
+            }
+            cachedRtbGoal = home;
+        } else if (cachedRtbGoal == null || homeBaseId.isEmpty() || rtbAge % 40 == 1) {
+            var base = ledger.findDispatchAirbaseForUav(blockPosition(), true);
+            if (base == null) {
+                // No airbase with AGM/70mm ordnance left -> exfiltrate cleanly off-map
+                discard();
+                return;
+            }
+            homeBaseId = base.id;
+            cachedRtbGoal = Vec3.atBottomCenterOf(base.pos.above(4));
+        }
+        Vec3 rtbGoal = cachedRtbGoal;
+        if (rtbGoal == null) {
+            discard();
+            return;
+        }
+        double horizSq = (rtbGoal.x - getX()) * (rtbGoal.x - getX()) + (rtbGoal.z - getZ()) * (rtbGoal.z - getZ());
+        if (position().distanceToSqr(rtbGoal) <= 10.0 * 10.0) {
+            rearmTicks++;
+            if (rearmTicks >= 80) {
+                if (ledger != null && !homeBaseId.isEmpty()) {
+                    int drawn = ledger.drawFromNode(homeBaseId, com.codex.blacklight.military.logistics.OrdnanceType.AGM_MISSILE, STRIKE_MAX_AMMO);
+                    if (drawn == 0) {
+                        drawn = ledger.drawFromNode(homeBaseId, com.codex.blacklight.military.logistics.OrdnanceType.HELI_70MM, STRIKE_MAX_AMMO);
+                    }
+                    if (drawn > 0) {
+                        ammo = Math.min(STRIKE_MAX_AMMO, drawn);
+                        phase = PHASE_ORBIT;
+                        rearmTicks = 0;
+                        rtbAge = 0;
+                        cachedRtbGoal = null;
+                        level.sendParticles(ParticleTypes.HAPPY_VILLAGER, getX(), getY(), getZ(), 6, 0.5, 0.3, 0.5, 0.02);
+                    } else {
+                        // Base ran out of AGM/70mm before we landed -> reset timer and look for another base or stand down
+                        rearmTicks = 0;
+                        cachedRtbGoal = null;
+                        homeBaseId = "";
+                        if (ledger.findDispatchAirbaseForUav(blockPosition(), true) == null) {
+                            discard();
+                        }
+                    }
+                } else {
+                    discard();
+                }
+            }
+            return;
+        }
+        // Fly at safe transit altitude over city rooftops until horizontally above the landing pad!
+        double transitY = horizSq > 16.0 * 16.0
+                ? Math.max(getY(), Math.max(rtbGoal.y + 26.0, home != null ? home.y : rtbGoal.y + 26.0))
+                : rtbGoal.y;
+        Vec3 waypoint = new Vec3(rtbGoal.x, transitY, rtbGoal.z);
+        Vec3 step = computeDiveStep(position(), waypoint, Mode.STRIKE_UCAV);
+        Vec3 next = position().add(step);
+        BlockPos nextBp = BlockPos.containing(next);
+        if (!level.hasChunkAt(nextBp) || !level.getWorldBorder().isWithinBounds(nextBp)) {
+            if (ledger != null && !homeBaseId.isEmpty()) {
+                ledger.recordOffscreenAir(getUUID(),
+                        com.codex.blacklight.military.aircraft.AirDiversionPolicy.AirframeClass.STRIKE_UCAV,
+                        faction(), homeBaseId, false, 160);
+            }
+            discard();
+            return;
+        }
+        if (!level.noCollision(this, getBoundingBox().move(step))) {
+            // Climb vertically over skyscrapers instead of stalling against a wall
+            step = new Vec3(0.0, 0.45, 0.0);
+        }
+        faceMotion(step, 0.0F);
+        moveSafely(level, step);
     }
 
     private void tickLoiterMunition(ServerLevel level, LivingEntity target) {
@@ -439,6 +554,8 @@ public final class MilitaryAttackUav extends Monster {
         tag.putInt("UavBattery", battery);
         tag.putInt("UavAmmo", ammo);
         tag.putInt("UavPhase", phase);
+        if (!homeBaseId.isEmpty()) tag.putString("UavHomeBase", homeBaseId);
+        tag.putInt("UavRearmTicks", rearmTicks);
         if (owner != null) tag.putUUID("UavOwner", owner);
         if (home != null) {
             tag.putDouble("UavHomeX", home.x);
@@ -453,7 +570,9 @@ public final class MilitaryAttackUav extends Monster {
         int maxBat = mode == Mode.STRIKE_UCAV ? 7200 : 4800;
         battery = tag.contains("UavBattery") ? Math.clamp(tag.getInt("UavBattery"), 0, maxBat) : maxBat;
         ammo = tag.contains("UavAmmo") ? Math.clamp(tag.getInt("UavAmmo"), 0, mode == Mode.STRIKE_UCAV ? STRIKE_MAX_AMMO : 1) : (mode == Mode.STRIKE_UCAV ? STRIKE_MAX_AMMO : 1);
-        phase = tag.contains("UavPhase") ? Math.clamp(tag.getInt("UavPhase"), PHASE_ORBIT, PHASE_DIVING) : PHASE_ORBIT;
+        phase = tag.contains("UavPhase") ? Math.clamp(tag.getInt("UavPhase"), PHASE_ORBIT, PHASE_RTB_REARM) : PHASE_ORBIT;
+        homeBaseId = tag.getString("UavHomeBase");
+        rearmTicks = Math.max(0, tag.getInt("UavRearmTicks"));
         owner = tag.hasUUID("UavOwner") ? tag.getUUID("UavOwner") : null;
         home = tag.contains("UavHomeX") && tag.contains("UavHomeY") && tag.contains("UavHomeZ")
                 ? new Vec3(tag.getDouble("UavHomeX"), tag.getDouble("UavHomeY"), tag.getDouble("UavHomeZ")) : null;

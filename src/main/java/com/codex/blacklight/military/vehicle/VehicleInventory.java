@@ -73,6 +73,15 @@ public final class VehicleInventory {
         for(var other:definition.weapons().values()) if(other.cooldownGroup().equals(weapon.cooldownGroup())) cooldownUntil.put(other.id(),tick+weapon.cooldownTicks());
         return true;
     }
+    /** Directly consumes stored ammunition for indirect fire missions without mutating future breech cooldowns. */
+    public int consumeAmmunition(String ammunitionId, int requested) {
+        if (ammunitionId == null || requested <= 0) return 0;
+        Integer current = ammunition.get(ammunitionId);
+        if (current == null || current <= 0) return 0;
+        int taken = Math.min(current, requested);
+        ammunition.put(ammunitionId, current - taken);
+        return taken;
+    }
     public int ammunition(String ammunitionId) { return ammunition.getOrDefault(ammunitionId,0); }
     public long fuelTicks() { return fuelTicks; }
     public long cooldownUntil(String weaponId) { return cooldownUntil.getOrDefault(weaponId,0L); }
