@@ -84,11 +84,25 @@ class ShaderPackShadowPassTest {
                 "src/main/java/com/codex/blacklight/client/model/BlackwatchModel.java",
                 "src/main/java/com/codex/blacklight/client/renderer/ConsumeFracture.java",
                 "src/main/java/com/codex/blacklight/client/renderer/GreeneMoltRenderer.java",
-                "src/main/java/com/codex/blacklight/client/renderer/GreeneGoddessRenderer.java"
+                "src/main/java/com/codex/blacklight/client/renderer/GreeneGoddessRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/SpiderBoneMesh.java",
+                "src/main/java/com/codex/blacklight/client/renderer/GreeneEncounterRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/GoddessHandRenderer.java",
+                "src/main/java/com/codex/blacklight/client/model/PrecisionWingModel.java",
+                "src/main/java/com/codex/blacklight/client/renderer/layer/SovereignWingLayer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/InfectedHostRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/SupremeHunterRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/BlacklightCreatureRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/AnatomicalGeoRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/BlacklightHydraRenderer.java"
         );
         for (String rel : files) {
             String src = Files.readString(Path.of(rel));
             assertTrue(src.contains("ShaderPackCompat.shadowPass()"), "Missing shadowPass guard in " + rel);
         }
+        assertTrue(Files.readString(Path.of("src/main/java/com/codex/blacklight/client/CombatCinematics.java"))
+                .contains("!ShaderPackCompat.active()"));
+        assertTrue(Files.readString(Path.of("src/main/java/com/codex/blacklight/client/camera/ClientDevastatorPostEffect.java"))
+                .contains("!com.codex.blacklight.client.ShaderPackCompat.active()"));
     }
 }

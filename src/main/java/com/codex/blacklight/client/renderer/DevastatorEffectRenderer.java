@@ -158,7 +158,8 @@ public final class DevastatorEffectRenderer {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if(event.getStage()!=com.codex.blacklight.client.ShaderPackCompat.effectStage())return;
+        if(event.getStage()!=com.codex.blacklight.client.ShaderPackCompat.effectStage()
+                ||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         float partial=event.getPartialTick();
         for(var entity:mc.level.entitiesForRendering()) {

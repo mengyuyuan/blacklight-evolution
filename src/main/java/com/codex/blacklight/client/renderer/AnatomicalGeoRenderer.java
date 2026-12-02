@@ -11,7 +11,8 @@ public abstract class AnatomicalGeoRenderer<T extends LivingEntity & GeoEntity> 
     protected AnatomicalGeoRenderer(EntityRendererProvider.Context context,GeoModel<T> model){super(context,model);}
     @Override public void renderCubesOfBone(PoseStack stack,GeoBone bone,VertexConsumer out,int light,int overlay,float red,float green,float blue,float alpha){
         var actor=getAnimatable();var name=bone.getName().toLowerCase(java.util.Locale.ROOT);
-        if(actor instanceof net.minecraft.world.entity.Mob mob&&com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob)
+        if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()
+                && actor instanceof net.minecraft.world.entity.Mob mob&&com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob)
                 &&(name.endsWith("forearm")||name.endsWith("hand")||name.endsWith("claw")))
             InfectedLimbTrails.capture(mob,name.hashCode(),stack.last(),new net.minecraft.world.phys.Vec3(0,-.18,0));
         if(out instanceof ConsumeAnatomy.Consumer consumer){

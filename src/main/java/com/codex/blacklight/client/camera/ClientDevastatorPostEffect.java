@@ -93,6 +93,7 @@ public final class ClientDevastatorPostEffect {
         if(failed)return;
         var main=mc.getMainRenderTarget();
         if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
+        boolean preserveDepth=!com.codex.blacklight.client.ShaderPackCompat.active();
         boolean copied=false;
         boolean wasBlend=GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -103,11 +104,13 @@ public final class ClientDevastatorPostEffect {
                         new ResourceLocation("blacklight","shaders/post/devastator_lens.json"));
                 width=height=-1;
             }
-            if(width!=main.width||height!=main.height||savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()){
+            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))){
                 width=main.width;height=main.height;effect.resize(width,height);
-                if(savedDepth!=null)savedDepth.destroyBuffers();
-                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                if(main.isStencilEnabled())savedDepth.enableStencil();
+                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+                if(preserveDepth){
+                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                    if(main.isStencilEnabled())savedDepth.enableStencil();
+                }
             }
             float centreX=.5F,centreY=.5F;
             if(!mc.options.getCameraType().isFirstPerson()){
@@ -121,7 +124,7 @@ public final class ClientDevastatorPostEffect {
                     centreY=com.codex.blacklight.util.MathCompat.clamp(projected.y/projected.w*.5F+.5F,.05F,.95F);
                 }
             }
-            savedDepth.copyDepthFrom(main);copied=true;
+            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
             lastBurst=(float)lens.burst();lastRetract=(float)lens.retract();lastFlight=(float)lens.flight();
             lastFlowX=lastFlowY=0;lastFlightAxis=1;
             if(flight!=null){

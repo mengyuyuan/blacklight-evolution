@@ -460,6 +460,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
     }
     static void drawCombatTendrils(EncounterMob boss,float partial,PoseStack stack,
                                   net.minecraft.client.renderer.MultiBufferSource buffers,int light){
+        if(ShaderPackCompat.shadowPass())return;
         var spider=boss.spider;
         var move=spider.actions.move();
         boolean lash=move==com.codex.blacklight.combat.SpiderActions.Move.ORAL_SCISSORS;
