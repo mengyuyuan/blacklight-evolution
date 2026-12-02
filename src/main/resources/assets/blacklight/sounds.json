@@ -3276,5 +3276,17 @@
         "attenuation_distance": 80
       }
     ]
-  }
+  },
+  "vehicle.civ_engine_sedan": { "subtitle": "subtitle.blacklight.vehicle.civ_engine_sedan", "sounds": [{"name": "blacklight:vehicles/civ_engine_sedan", "attenuation_distance": 32}] },
+  "vehicle.civ_engine_police": { "subtitle": "subtitle.blacklight.vehicle.civ_engine_police", "sounds": [{"name": "blacklight:vehicles/civ_engine_police", "attenuation_distance": 36}] },
+  "vehicle.civ_engine_heavy": { "subtitle": "subtitle.blacklight.vehicle.civ_engine_heavy", "sounds": [{"name": "blacklight:vehicles/civ_engine_heavy", "attenuation_distance": 42}] },
+  "vehicle.civ_tire_skid": { "subtitle": "subtitle.blacklight.vehicle.civ_tire_skid", "sounds": [{"name": "blacklight:vehicles/civ_tire_skid", "attenuation_distance": 36}] },
+  "vehicle.civ_horn_car": { "subtitle": "subtitle.blacklight.vehicle.civ_horn_car", "sounds": [{"name": "blacklight:vehicles/civ_horn_car", "attenuation_distance": 44}] },
+  "vehicle.civ_horn_heavy": { "subtitle": "subtitle.blacklight.vehicle.civ_horn_heavy", "sounds": [{"name": "blacklight:vehicles/civ_horn_heavy", "attenuation_distance": 56}] },
+  "vehicle.civ_siren_wail": { "subtitle": "subtitle.blacklight.vehicle.civ_siren_wail", "sounds": [{"name": "blacklight:vehicles/civ_siren_wail", "attenuation_distance": 64}] },
+  "vehicle.civ_siren_yelp": { "subtitle": "subtitle.blacklight.vehicle.civ_siren_yelp", "sounds": [{"name": "blacklight:vehicles/civ_siren_yelp", "attenuation_distance": 64}] },
+  "vehicle.civ_siren_hilo": { "subtitle": "subtitle.blacklight.vehicle.civ_siren_hilo", "sounds": [{"name": "blacklight:vehicles/civ_siren_hilo", "attenuation_distance": 64}] },
+  "vehicle.civ_water_cannon": { "subtitle": "subtitle.blacklight.vehicle.civ_water_cannon", "sounds": [{"name": "blacklight:vehicles/civ_water_cannon", "attenuation_distance": 40}] },
+  "vehicle.checkpoint_alarm": { "subtitle": "subtitle.blacklight.vehicle.checkpoint_alarm", "sounds": [{"name": "blacklight:vehicles/checkpoint_alarm", "attenuation_distance": 56}] },
+  "vehicle.checkpoint_clear": { "subtitle": "subtitle.blacklight.vehicle.checkpoint_clear", "sounds": [{"name": "blacklight:vehicles/checkpoint_clear", "attenuation_distance": 32}] }
 }

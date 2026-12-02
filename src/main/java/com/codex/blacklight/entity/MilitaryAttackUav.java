@@ -90,6 +90,11 @@ public final class MilitaryAttackUav extends Monster {
         }
     }
 
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        return getBoundingBox().inflate(4.5);
+    }
+
     public static AttributeSupplier.Builder attributes(Mode mode) {
         return Monster.createMonsterAttributes()
                 .add(Attributes.MAX_HEALTH, mode == Mode.STRIKE_UCAV ? 45.0 : 24.0)

@@ -317,6 +317,116 @@ class R12MechanicsAndBugfixTest {
         assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.shouldYieldToSiren(
                 false, com.codex.blacklight.city.UrbanDrivingLogic.TrafficRegime.OUTBREAK_PANIC, 12.0 * 12.0, 0.85));
 
+        // B1 Regression: Diagonal rotated-yaw dismount MUST strictly clear non-rotating vehicle AABB at 0/45/48/90/135 deg
+        for (float bbW : new float[]{2.60F, 2.70F, 3.00F, 3.40F}) {
+            double halfBox = bbW * 0.5;
+            for (double deg : new double[]{0.0, 45.0, 48.4, 90.0, 135.0}) {
+                double rad = Math.toRadians(deg);
+                double nx = -Math.sin(rad), nz = Math.cos(rad);
+                double d = com.codex.blacklight.city.UrbanDrivingLogic.computeSafeExitDistance(bbW, nx, nz);
+                double ex = nx * d, ez = nz * d;
+                boolean overlapsX = (ex - 0.32) < halfBox && (ex + 0.32) > -halfBox;
+                boolean overlapsZ = (ez - 0.32) < halfBox && (ez + 0.32) > -halfBox;
+                assertFalse(overlapsX && overlapsZ,
+                        "Exit pos at deg=" + deg + " bbW=" + bbW + " must NOT overlap vehicle AABB!");
+            }
+        }
+        // At MC yaw=45 deg, forward is (-0.707, +0.707), right is (-0.707, -0.707)
+        assertTrue(com.codex.blacklight.city.UrbanDrivingLogic.orientedOverlap(0, 0, 45.0F, 1.0, 2.2, -1.0, 1.0, 0.2),
+                "Point (-1, 1) lies 1.414m along the nose of a yaw=45 vehicle (halfL+margin=2.4)");
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.orientedOverlap(0, 0, 45.0F, 1.0, 2.2, 1.0, 1.0, 0.2),
+                "Point (1, 1) lies 1.414m sideways from a yaw=45 vehicle (halfW+margin=1.2)");
+        assertFalse(com.codex.blacklight.city.UrbanDrivingLogic.orientedOverlap(0, 0, 0.0F, 1.0, 2.2, 2.5, 0.0, 0.1));
+
+        // R13-A: Verify all 12 new synthesized civilian/emergency OGG audio assets exist & match sounds.json
+        String[] civAudioFiles = {
+                "civ_engine_sedan", "civ_engine_police", "civ_engine_heavy", "civ_tire_skid",
+                "civ_horn_car", "civ_horn_heavy", "civ_siren_wail", "civ_siren_yelp",
+                "civ_siren_hilo", "civ_water_cannon", "checkpoint_alarm", "checkpoint_clear"
+        };
+        try (var sJson = getClass().getResourceAsStream("/assets/blacklight/sounds.json")) {
+            assertNotNull(sJson);
+            var root = JsonParser.parseReader(new InputStreamReader(sJson, StandardCharsets.UTF_8)).getAsJsonObject();
+            for (String cue : civAudioFiles) {
+                assertTrue(root.has("vehicle." + cue), "Missing sounds.json entry vehicle." + cue);
+                try (var ogg = getClass().getResourceAsStream("/assets/blacklight/sounds/vehicles/" + cue + ".ogg")) {
+                    assertNotNull(ogg, "Missing synthesized OGG file: " + cue + ".ogg");
+                    assertTrue(ogg.readAllBytes().length > 1000, "OGG asset too small: " + cue + ".ogg");
+                }
+            }
+        }
+
+        // R13-B & R13-C: Offscreen WardSimRules substep consistency, hive lifecycle, downgrade & ecology
+        var startWard = new com.codex.blacklight.city.WardSimRules.WardState(
+                300, 1, 90, 20, 4, 3, 120, 100, 80, 75, 20, 95, 0L);
+        var oneShot = com.codex.blacklight.city.WardSimRules.advance(startWard, 700, 2000L, true, false);
+        var stepped = startWard;
+        for (int i = 0; i < 10; i++) {
+            stepped = com.codex.blacklight.city.WardSimRules.advance(stepped, 700, 200L, true, false);
+        }
+        assertEquals(oneShot, stepped, "1x2000t and 10x200t offscreen advancement must be bit-identical!");
+        assertTrue(oneShot.infection() > startWard.infection(), "Active hive + red neighbor at night must raise infection");
+        var clearedWard = com.codex.blacklight.city.WardSimRules.onHiveDestroyed(oneShot, 5000L);
+        assertEquals(0, clearedWard.hiveLevel(), "Destroying hive must reset hiveLevel to 0");
+        assertTrue(clearedWard.infection() < oneShot.infection(), "Destroying hive must slash sector infection");
+        assertTrue(clearedWard.biomass() < 40 && com.codex.blacklight.city.WardSimRules.hiveLevelForBiomass(clearedWard.biomass()) == 0,
+                "Cleared hive biomass must stay strictly below L1 threshold so it never phantom-resurrects!");
+        assertEquals(5000L, clearedWard.lastSimTick(), "Hive clear must update lastSimTick cleanly");
+        assertEquals(4, com.codex.blacklight.city.WardSimRules.hiveLevelForBiomass(500));
+        assertTrue(com.codex.blacklight.city.WardSimRules.shouldEvolveLeaderHunter(120, 0, true));
+        assertFalse(com.codex.blacklight.city.WardSimRules.shouldEvolveLeaderHunter(120, 0, false));
+        assertFalse(com.codex.blacklight.city.WardSimRules.shouldEvolveLeaderHunter(500, 4, true));
+        assertEquals(1.5F, com.codex.blacklight.city.WardSimRules.nightSpawnMultiplier(16000L), 1e-4F);
+        assertTrue(com.codex.blacklight.city.WardSimRules.militarySightMultiplier(true, true) < 0.70F);
+        assertEquals(3, com.codex.blacklight.city.WardSimRules.outbreakDayNumber(50000L));
+
+        // R13-D/E/F: Military escalation tiers, morale withdrawal, civic order & AI Theater Commander directives
+        assertEquals(com.codex.blacklight.city.WardSimRules.EscalationTier.PATROL,
+                com.codex.blacklight.city.WardSimRules.escalationForHeat(10));
+        assertEquals(com.codex.blacklight.city.WardSimRules.EscalationTier.ARMORED_QRF,
+                com.codex.blacklight.city.WardSimRules.escalationForHeat(55));
+        assertEquals(com.codex.blacklight.city.WardSimRules.EscalationTier.HEAVY_ASSAULT,
+                com.codex.blacklight.city.WardSimRules.escalationForHeat(92));
+        assertTrue(com.codex.blacklight.city.WardSimRules.shouldGarrisonWithdraw(12, 100, 0));
+        assertTrue(com.codex.blacklight.city.WardSimRules.shouldGarrisonWithdraw(26, 50, 5));
+        assertFalse(com.codex.blacklight.city.WardSimRules.shouldGarrisonWithdraw(75, 100, 5));
+        assertEquals(com.codex.blacklight.city.WardSimRules.CivicOrderState.RIOT_LOCKDOWN,
+                com.codex.blacklight.city.WardSimRules.civicOrderState(15, 0));
+        assertEquals(com.codex.blacklight.city.WardSimRules.CivicOrderState.HOARDING_PROTEST,
+                com.codex.blacklight.city.WardSimRules.civicOrderState(45, 0));
+        assertEquals(com.codex.blacklight.city.WardSimRules.TheaterDirective.COUNTERATTACK_CLEAR,
+                com.codex.blacklight.city.WardSimRules.evaluateTheaterDirective(
+                        new com.codex.blacklight.city.WardSimRules.WardState(720, 3, 300, 10, 4, 4, 100, 100, 70, 60, 50, 80, 0L), 16));
+        assertEquals(com.codex.blacklight.city.WardSimRules.TheaterDirective.TACTICAL_WITHDRAW,
+                com.codex.blacklight.city.WardSimRules.evaluateTheaterDirective(
+                        new com.codex.blacklight.city.WardSimRules.WardState(700, 2, 200, 0, 0, 4, 0, 0, 20, 20, 70, 40, 0L), 16));
+
+        // R13-H: Sandbox Mission Chain selector & completion
+        assertEquals(com.codex.blacklight.city.SandboxMissionSystem.MissionKind.DESTROY_HIVE,
+                com.codex.blacklight.city.SandboxMissionSystem.recommendMission(startWard, true, true));
+        assertEquals(com.codex.blacklight.city.SandboxMissionSystem.MissionKind.SUPPLY_RUN,
+                com.codex.blacklight.city.SandboxMissionSystem.recommendMission(
+                        new com.codex.blacklight.city.WardSimRules.WardState(100, 0, 0, 16, 0, 2, 100, 20, 80, 40, 10, 90, 0L), false, true));
+        assertTrue(com.codex.blacklight.city.SandboxMissionSystem.isMissionComplete(
+                com.codex.blacklight.city.SandboxMissionSystem.MissionKind.DESTROY_HIVE, false, true, 0, 10L));
+        assertFalse(com.codex.blacklight.city.SandboxMissionSystem.isMissionComplete(
+                com.codex.blacklight.city.SandboxMissionSystem.MissionKind.SUPPLY_RUN, true, false, 40, 20L),
+                "Supply run must enforce minimum elapsed time to block instant farming");
+        assertTrue(com.codex.blacklight.city.SandboxMissionSystem.isMissionComplete(
+                com.codex.blacklight.city.SandboxMissionSystem.MissionKind.SUPPLY_RUN, true, false, 40, 120L));
+        assertTrue(com.codex.blacklight.city.SandboxMissionSystem.COMPLETION_COOLDOWN_TICKS >= 1200L);
+
+        // Real-world MC Display Scale invariants (tanks, APCs, helicopters, jets, UCAVs, civilian fleet)
+        assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis("tank") > 1.20F);
+        assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis("apc") > 1.15F);
+        assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER >= 1.35F);
+        assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.STRIKE_UCAV >= 2.0F);
+        assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.C130_TRANSPORT >= 1.5F);
+        assertTrue(com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(
+                com.codex.blacklight.entity.CivilianVehicle.Variant.EVAC_BUS)
+                > com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(
+                        com.codex.blacklight.entity.CivilianVehicle.Variant.SEDAN));
+
         assertEquals(44, TacticalCameraController.droneBadgeTopY(640, true, 96, 150),
                 "Narrow / GUI-scale-3 viewports must shift Drone badges below BattleScoreboardHud (y=44)");
         assertEquals(24, TacticalCameraController.droneBadgeTopY(960, true, 96, 150),
@@ -391,8 +501,17 @@ class R12MechanicsAndBugfixTest {
                     "message.blacklight.checkpoint.inspecting",
                     "message.blacklight.checkpoint.cleared",
                     "message.blacklight.checkpoint.turn_back",
-                    "message.blacklight.checkpoint.run_warning")),
-                    "All new Ambush, MOAB, Armored Convoy, Driving & Checkpoint lang keys must exist in both lang files");
+                    "message.blacklight.checkpoint.run_warning",
+                    "subtitle.blacklight.vehicle.civ_engine_sedan",
+                    "subtitle.blacklight.vehicle.civ_siren_yelp",
+                    "entity.blacklight.leader_hunter",
+                    "message.blacklight.command.officer_down",
+                    "message.blacklight.pa.curfew",
+                    "message.blacklight.sim.status",
+                    "message.blacklight.pz.window_barricaded",
+                    "message.blacklight.mission.assigned",
+                    "message.blacklight.mission.complete")),
+                    "All R12 & R13 Driving, Audio, Checkpoint, Sim & Mission lang keys must exist in both lang files");
         }
     }
 }

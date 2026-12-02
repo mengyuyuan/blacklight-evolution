@@ -12,6 +12,7 @@ import com.codex.blacklight.entity.CivilianVehicle.Variant;
 import com.codex.blacklight.entity.MilitarySoldier;
 import com.codex.blacklight.entity.MilitaryVehicle;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
+import com.codex.blacklight.military.vehicle.VehicleSounds;
 import com.codex.blacklight.registry.ModEntities;
 import com.codex.blacklight.swarm.SwarmController;
 import java.util.ArrayDeque;
@@ -95,6 +96,7 @@ public final class UrbanTrafficDisasterSystem {
 
     private static final Map<ServerLevel, Map<UUID, RouteState>> ROUTES = new WeakHashMap<>();
     private static final Map<ServerLevel, Deque<CivicIncident>> INCIDENTS = new WeakHashMap<>();
+    private static final Map<ServerLevel, Deque<CivicIncident>> NOISES = new WeakHashMap<>();
 
     private UrbanTrafficDisasterSystem() {}
 
@@ -102,6 +104,27 @@ public final class UrbanTrafficDisasterSystem {
     public static void onServerStopping(ServerStoppingEvent event) {
         ROUTES.clear();
         INCIDENTS.clear();
+        NOISES.clear();
+    }
+
+    /** Records a loud urban noise (horn, siren, alarm, gunfire) that draws nearby infected to investigate. */
+    public static void reportNoiseAttraction(ServerLevel level, BlockPos pos, double radius) {
+        if (level == null || pos == null || !supportsTraffic(level)) return;
+        long now = level.getGameTime();
+        var deque = NOISES.computeIfAbsent(level, k -> new ArrayDeque<>(12));
+        deque.removeIf(n -> now >= n.expiresAt() || n.pos().distSqr(pos) <= 10 * 10);
+        while (deque.size() >= 12) deque.pollFirst();
+        deque.addLast(new CivicIncident(pos.immutable(), now + 180L));
+        // Immediately nudge up to 6 idle nearby infected toward the noise source (zero lag cap!)
+        double r = Mth.clamp(radius, 12.0, 38.0);
+        AABB box = new AABB(pos).inflate(r, 8.0, r);
+        int drawn = 0;
+        for (Mob m : level.getEntitiesOfClass(Mob.class, box,
+                e -> (e instanceof BlacklightCommonInfected || e instanceof BlacklightHunter)
+                        && e.isAlive() && !e.isNoAi() && e.getTarget() == null && !e.isPassenger())) {
+            m.getNavigation().moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 1.18);
+            if (++drawn >= 6) break;
+        }
     }
 
     /** Records a local civic sighting/alarm so patrolling Police Cruisers actively dispatch to the scene. */
@@ -206,7 +229,7 @@ public final class UrbanTrafficDisasterSystem {
 
     /** True in Futian-mapped city dimensions where baked ReliefRoads exist. */
     public static boolean supportsTraffic(ServerLevel level) {
-        return level != null && (level.dimension() == CityTravel.CITY
+        return level != null && ((level.dimension() == CityTravel.CITY && CitySystem.futian(level))
                 || CrisisDistrict.lab(level.dimension())
                 || level.dimension() == CityTravel.WORLD);
     }
@@ -433,7 +456,7 @@ public final class UrbanTrafficDisasterSystem {
                     if (decision == CheckpointDecision.BREACH_ALARM) {
                         car.applyAiDrive(0.0F, car.getYRot(), true, true);
                         if (now >= st.nextHornAt) {
-                            level.playSound(null, cp.center(), SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.HOSTILE, 1.1F, 1.65F);
+                            level.playSound(null, cp.center(), VehicleSounds.event("checkpoint_alarm"), SoundSource.HOSTILE, 1.05F, 1.0F);
                             st.nextHornAt = now + 40L;
                         }
                         continue;
@@ -443,11 +466,13 @@ public final class UrbanTrafficDisasterSystem {
                         st.checkpointClearedUntil = now + 260L;
                         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, cp.center().getX() + 0.5, cp.center().getY() + 2.2,
                                 cp.center().getZ() + 0.5, 5, 0.6, 0.3, 0.6, 0.02);
+                        level.playSound(null, cp.center(), VehicleSounds.event("checkpoint_clear"), SoundSource.NEUTRAL, 0.65F, 1.12F);
                     } else if (decision == CheckpointDecision.INSPECT_AND_PASS && waited >= 50L) {
                         st.checkpointQueueStart = -1L;
                         st.checkpointClearedUntil = now + 260L;
                         level.sendParticles(ParticleTypes.HAPPY_VILLAGER, cp.center().getX() + 0.5, cp.center().getY() + 2.2,
                                 cp.center().getZ() + 0.5, 4, 0.5, 0.3, 0.5, 0.02);
+                        level.playSound(null, cp.center(), VehicleSounds.event("checkpoint_clear"), SoundSource.NEUTRAL, 0.65F, 1.0F);
                     } else if (decision == CheckpointDecision.TURN_BACK && waited >= 30L) {
                         st.checkpointQueueStart = -1L;
                         st.checkpointTurnBackUntil = now + 200L;
@@ -502,16 +527,25 @@ public final class UrbanTrafficDisasterSystem {
                 continue;
             }
 
-            // 8. Speed-scaled following gap, crosswalk pedestrian yielding, and road-edge sensing
+            // 8. Speed-scaled following gap, lane-corridor crosswalk yielding, and road-edge sensing
             double lookAhead = 5.4 + Math.abs(car.forwardSpeed()) * 8.5;
             Vec3 probe = car.position().add(fx * lookAhead, 0.5, fz * lookAhead);
             AABB frontBox = new AABB(probe, probe).inflate(2.15, 1.3, 2.15);
             boolean vehicleAhead = !level.getEntitiesOfClass(CivilianVehicle.class, frontBox, c -> c != car && c.isAlive()).isEmpty()
                     || !level.getEntitiesOfClass(MilitaryVehicle.class, frontBox, v -> v.isAlive()).isEmpty();
-            Vec3 pedProbe = car.position().add(fx * 6.2, 0.5, fz * 6.2);
-            AABB pedBox = new AABB(pedProbe, pedProbe).inflate(2.5, 1.4, 2.5);
-            boolean pedestrianAhead = !panic && !level.getEntitiesOfClass(CityResident.class, pedBox,
-                    r -> r.isAlive() && !car.hasPassenger(r) && !BlacklightInfectionSystem.isInfected(r)).isEmpty();
+            // Strictly yield ONLY to pedestrians standing inside our active road lane corridor (never sidewalk strollers!)
+            double rxVec = -Math.cos(yawRad), rzVec = -Math.sin(yawRad);
+            Vec3 pedProbe = car.position().add(fx * 5.2, 0.5, fz * 5.2);
+            AABB pedBox = new AABB(pedProbe, pedProbe).inflate(2.8, 1.4, 2.8);
+            boolean pedestrianAhead = !panic && !level.getEntitiesOfClass(CityResident.class, pedBox, r -> {
+                if (!r.isAlive() || car.hasPassenger(r) || BlacklightInfectionSystem.isInfected(r)) return false;
+                if (!isRoadBlock(r.blockPosition())) return false;
+                double relX = r.getX() - car.getX();
+                double relZ = r.getZ() - car.getZ();
+                double fwdProj = relX * fx + relZ * fz;
+                double latProj = Math.abs(relX * rxVec + relZ * rzVec);
+                return fwdProj > 1.0 && fwdProj < 7.5 && latProj < 1.55;
+            }).isEmpty();
 
             BlockPos aheadRoad = BlockPos.containing(car.getX() + fx * 8.5, car.getY(), car.getZ() + fz * 8.5);
             boolean offRoadAhead = !FutianMap.inside(aheadRoad.getX(), aheadRoad.getZ()) || !isRoadBlock(aheadRoad);
@@ -539,8 +573,10 @@ public final class UrbanTrafficDisasterSystem {
                             ? pickStadiumBusHeading(car.blockPosition(), car.getYRot(), st, now)
                             : pickRoadHeading(car.blockPosition(), car.getYRot(), nearestThreat, panic, emergencyTarget);
                 }
-                // Non-panicked cars execute a smooth 3-point reverse recovery if stuck for 25+ ticks
-                if (!panic && st.stuckTicks >= 25) {
+                // Only reverse-recover quickly when physically off-road or colliding with a curb/wall;
+                // vehicles politely queued behind red lights/checkpoints wait up to 160 ticks (8s) before reversing!
+                int reverseThreshold = (offRoadAhead || car.horizontalCollision) ? 25 : 160;
+                if (!panic && st.stuckTicks >= reverseThreshold) {
                     st.reverseTicks = 15;
                     st.reverseSteerSign = level.random.nextBoolean() ? 1.0F : -1.0F;
                     st.stuckTicks = 0;
@@ -621,8 +657,8 @@ public final class UrbanTrafficDisasterSystem {
                 }
                 level.sendParticles(ParticleTypes.CLOUD, target.x, target.y + 0.35, target.z, 4, 0.45, 0.25, 0.45, 0.02);
                 if (now >= st.nextEmergencyActionAt) {
-                    level.playSound(null, car.blockPosition(), SoundEvents.GENERIC_SPLASH, SoundSource.NEUTRAL, 0.65F, 1.15F);
-                    st.nextEmergencyActionAt = now + 20L;
+                    level.playSound(null, car.blockPosition(), VehicleSounds.event("civ_water_cannon"), SoundSource.NEUTRAL, 0.85F, 1.0F);
+                    st.nextEmergencyActionAt = now + 18L;
                 }
                 wreck.coolWreckFire(45);
                 if (!wreck.isBurningWreck()) {
@@ -714,7 +750,7 @@ public final class UrbanTrafficDisasterSystem {
                 st.checkpointClearedUntil = now + 120L;
                 if (now >= st.lastCheckpointMsgAt + 40L) {
                     sp.displayClientMessage(Component.translatable("message.blacklight.checkpoint.run_warning"), true);
-                    level.playSound(null, cp.center(), SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.HOSTILE, 1.25F, 1.55F);
+                    level.playSound(null, cp.center(), VehicleSounds.event("checkpoint_alarm"), SoundSource.HOSTILE, 1.15F, 1.0F);
                     reportCivicIncident(level, cp.center());
                     st.lastCheckpointMsgAt = now;
                 }
@@ -735,18 +771,18 @@ public final class UrbanTrafficDisasterSystem {
             if (decision == CheckpointDecision.TURN_BACK) {
                 st.checkpointClearedUntil = now + 80L;
                 sp.displayClientMessage(Component.translatable("message.blacklight.checkpoint.turn_back"), true);
-                level.playSound(null, cp.center(), SoundEvents.NOTE_BLOCK_DIDGERIDOO.value(), SoundSource.NEUTRAL, 1.0F, 0.72F);
+                level.playSound(null, cp.center(), VehicleSounds.event("civ_horn_car"), SoundSource.NEUTRAL, 0.9F, 0.85F);
             } else if (decision == CheckpointDecision.BREACH_ALARM) {
                 st.checkpointClearedUntil = now + 80L;
                 sp.displayClientMessage(Component.translatable("message.blacklight.checkpoint.run_warning"), true);
-                level.playSound(null, cp.center(), SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.HOSTILE, 1.25F, 1.65F);
+                level.playSound(null, cp.center(), VehicleSounds.event("checkpoint_alarm"), SoundSource.HOSTILE, 1.15F, 1.05F);
                 reportCivicIncident(level, cp.center());
             } else {
                 st.checkpointClearedUntil = now + 260L;
                 sp.displayClientMessage(Component.translatable("message.blacklight.checkpoint.cleared"), true);
                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER, cp.center().getX() + 0.5, cp.center().getY() + 2.2,
                         cp.center().getZ() + 0.5, 6, 0.6, 0.3, 0.6, 0.02);
-                level.playSound(null, cp.center(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.NEUTRAL, 0.7F, 1.25F);
+                level.playSound(null, cp.center(), VehicleSounds.event("checkpoint_clear"), SoundSource.NEUTRAL, 0.85F, 1.0F);
             }
             st.lastCheckpointMsgAt = now;
         }
@@ -1016,7 +1052,8 @@ public final class UrbanTrafficDisasterSystem {
 
             long nearCount = active.stream().filter(c -> c.distanceToSqr(player) <= 104.0 * 104.0).count();
             int tier = localDisasterTier(level, pPos);
-            int targetCount = UrbanDrivingLogic.targetTrafficCount(level.getDayTime(), raining, tier, MAX_CARS_PER_PLAYER);
+            int baseTarget = UrbanDrivingLogic.targetTrafficCount(level.getDayTime(), raining, tier, MAX_CARS_PER_PLAYER);
+            int targetCount = Mth.clamp((int) Math.round(baseTarget * CityConfig.trafficDensityScale()), 2, MAX_CARS_PER_DIM);
             if (nearCount >= targetCount) continue;
 
             int toSpawn = Math.min(3, targetCount - (int) nearCount);
@@ -1030,14 +1067,15 @@ public final class UrbanTrafficDisasterSystem {
                 if (toSpawn <= 0 || active.size() >= MAX_CARS_PER_DIM) break;
                 float yaw = defaultRoadYaw(roadPos, level.random.nextBoolean());
                 BlockPos lanePos = shiftSpawnToRightLane(roadPos, yaw);
-                if (!CivilianVehicle.canSpawnAt(level, lanePos)) {
-                    lanePos = roadPos;
-                    if (!CivilianVehicle.canSpawnAt(level, lanePos)) continue;
+                BlockPos spawnSurface = CivilianVehicle.findSpawnSurface(level, lanePos.getX(), lanePos.getZ(), lanePos.getY());
+                if (spawnSurface == null) {
+                    spawnSurface = CivilianVehicle.findSpawnSurface(level, roadPos.getX(), roadPos.getZ(), roadPos.getY());
+                    if (spawnSurface == null) continue;
                 }
 
                 Variant variant = pickTrafficVariant(tier, level.random.nextInt(100));
                 boolean spawnWreck = tier >= 4 && level.random.nextFloat() < 0.18F && !variant.emergency;
-                var car = spawnVehicleWithCrew(level, lanePos, variant, yaw, tier, spawnWreck, true);
+                var car = spawnVehicleWithCrew(level, spawnSurface, variant, yaw, tier, spawnWreck, true);
                 if (car != null) {
                     active = new ArrayList<>(active);
                     active.add(car);
@@ -1112,7 +1150,10 @@ public final class UrbanTrafficDisasterSystem {
                 Variant.POLICE, Variant.SEDAN, Variant.TAXI,
                 Variant.AMBULANCE, Variant.EVAC_BUS, Variant.FIRE_TRUCK, Variant.SEDAN
         };
-        List<BlockPos> roadSlots = walkRoadChain(level, roadAnchor, Math.min(lineup.length, room), 7.5);
+        List<BlockPos> roadSlots = walkRoadChain(level, roadAnchor, Math.min(lineup.length, room), 7.2);
+        if (roadSlots.size() < Math.min(5, room)) {
+            roadSlots = walkRoadChain(level, roadAnchor, Math.min(lineup.length, room), 5.6);
+        }
         List<CivilianVehicle> spawnedCars = new ArrayList<>();
         for (int i = 0; i < roadSlots.size() && i < lineup.length; i++) {
             BlockPos spawnPos = roadSlots.get(i);
@@ -1134,12 +1175,19 @@ public final class UrbanTrafficDisasterSystem {
             double dist = 2.6 + (j % 3) * 0.9;
             int mx = Mth.floor(anchorCar.getX() + Math.cos(ang) * dist);
             int mz = Mth.floor(anchorCar.getZ() + Math.sin(ang) * dist);
-            BlockPos groundPos = new BlockPos(mx, 64, mz);
-            if (!FutianMap.inside(mx, mz) || !level.hasChunkAt(groundPos)
-                    || !level.getWorldBorder().isWithinBounds(groundPos) || level.isOutsideBuildHeight(groundPos)
-                    || level.getBlockState(groundPos.below()).getCollisionShape(level, groundPos.below()).isEmpty()) {
-                continue;
+            BlockPos groundPos = null;
+            int refY = anchorCar.getBlockY();
+            for (int dy : new int[]{0, 1, -1}) {
+                BlockPos cand = new BlockPos(mx, refY + dy, mz);
+                if (FutianMap.inside(mx, mz) && level.hasChunkAt(cand)
+                        && level.getWorldBorder().isWithinBounds(cand) && !level.isOutsideBuildHeight(cand)
+                        && !level.getBlockState(cand.below()).getCollisionShape(level, cand.below()).isEmpty()
+                        && level.getBlockState(cand).getCollisionShape(level, cand).isEmpty()) {
+                    groundPos = cand;
+                    break;
+                }
             }
+            if (groundPos == null) continue;
             Mob m = (j < 2 ? ModEntities.BLACKLIGHT_HUNTER.get() : ModEntities.COMMON_INFECTED.get()).create(level);
             if (m != null) {
                 m.moveTo(groundPos.getX() + 0.5, groundPos.getY(), groundPos.getZ() + 0.5, anchorCar.getYRot(), 0.0F);
@@ -1149,7 +1197,7 @@ public final class UrbanTrafficDisasterSystem {
         return spawnedCars.size();
     }
 
-    /** Walks connected ReliefRoads tiles starting from {@code anchor}, returning well-spaced valid vehicle spawn slots. */
+    /** Walks connected ReliefRoads tiles starting from {@code anchor}, probing surface Y=63..67 and curb nudges. */
     private static List<BlockPos> walkRoadChain(ServerLevel level, BlockPos anchor, int maxSlots, double minSpacing) {
         List<BlockPos> slots = new ArrayList<>();
         if (maxSlots <= 0) return slots;
@@ -1163,32 +1211,40 @@ public final class UrbanTrafficDisasterSystem {
         int head = 0;
         double minSq = minSpacing * minSpacing;
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        while (head < queue.size() && slots.size() < maxSlots && visited.size() < 240) {
+        int[][] nudges = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (head < queue.size() && slots.size() < maxSlots && visited.size() < 480) {
             int cur = queue.get(head++);
             int rx = cur % ReliefRoads.W;
             int rz = cur / ReliefRoads.W;
-            BlockPos candidate = new BlockPos(rx * 4 + 2, 64, rz * 4 + 2);
-            if (FutianMap.inside(candidate.getX(), candidate.getZ()) && level.hasChunkAt(candidate)
-                    && level.isPositionEntityTicking(candidate)) {
-                boolean farEnough = true;
-                for (BlockPos chosen : slots) {
-                    if (chosen.distSqr(candidate) < minSq) {
-                        farEnough = false;
+            int cx = rx * 4 + 2;
+            int cz = rz * 4 + 2;
+            BlockPos probeBase = new BlockPos(cx, 64, cz);
+            if (!FutianMap.inside(cx, cz) || !level.hasChunkAt(probeBase)) continue;
+            if (level.isPositionEntityTicking(probeBase)) {
+                for (int[] nudge : nudges) {
+                    BlockPos surface = CivilianVehicle.findSpawnSurface(level, cx + nudge[0], cz + nudge[1], 64);
+                    if (surface == null) continue;
+                    boolean farEnough = true;
+                    for (BlockPos chosen : slots) {
+                        if (chosen.distSqr(surface) < minSq) {
+                            farEnough = false;
+                            break;
+                        }
+                    }
+                    if (farEnough) {
+                        slots.add(surface);
                         break;
                     }
                 }
-                if (farEnough && CivilianVehicle.canSpawnAt(level, candidate)) {
-                    slots.add(candidate);
-                }
-                for (int[] d : dirs) {
-                    int nx = rx + d[0];
-                    int nz = rz + d[1];
-                    if (nx < 0 || nz < 0 || nx >= ReliefRoads.W || nz >= ReliefRoads.H) continue;
-                    int nIdx = nz * ReliefRoads.W + nx;
-                    if (visited.contains(nIdx) || ReliefRoads.rawRoads()[nIdx] == 0) continue;
-                    visited.add(nIdx);
-                    queue.add(nIdx);
-                }
+            }
+            for (int[] d : dirs) {
+                int nx = rx + d[0];
+                int nz = rz + d[1];
+                if (nx < 0 || nz < 0 || nx >= ReliefRoads.W || nz >= ReliefRoads.H) continue;
+                int nIdx = nz * ReliefRoads.W + nx;
+                if (visited.contains(nIdx) || ReliefRoads.rawRoads()[nIdx] == 0) continue;
+                visited.add(nIdx);
+                queue.add(nIdx);
             }
         }
         return slots;
@@ -1196,6 +1252,7 @@ public final class UrbanTrafficDisasterSystem {
 
     public static CivilianVehicle spawnVehicleWithCrew(ServerLevel level, BlockPos pos, Variant variant,
                                                        float yaw, int tier, boolean asWreck, boolean managed) {
+        if (!CivilianVehicle.canSpawnAt(level, pos, variant)) return null;
         var car = ModEntities.CIVILIAN_VEHICLE.get().create(level);
         if (car == null) return null;
         car.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, yaw, 0.0F);
@@ -1307,10 +1364,12 @@ public final class UrbanTrafficDisasterSystem {
     private static BlockPos findNearestRoad(ServerLevel level, BlockPos origin, int radius) {
         BlockPos best = null;
         double bestSq = Double.MAX_VALUE;
+        int baseX = Math.floorDiv(origin.getX(), 4) * 4 + 2;
+        int baseZ = Math.floorDiv(origin.getZ(), 4) * 4 + 2;
         for (int dx = -radius; dx <= radius; dx += 4) {
             for (int dz = -radius; dz <= radius; dz += 4) {
-                int x = origin.getX() + dx;
-                int z = origin.getZ() + dz;
+                int x = baseX + dx;
+                int z = baseZ + dz;
                 if (!FutianMap.inside(x, z)) continue;
                 BlockPos p = new BlockPos(x, 64, z);
                 if (!isRoadBlock(p) || !level.hasChunkAt(p)) continue;

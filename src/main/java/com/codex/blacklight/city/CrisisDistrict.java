@@ -192,6 +192,8 @@ public final class CrisisDistrict extends SavedData {
                         audit==null||audit.conservationOk()?"OK":"MISMATCH"));
             }
             return 1;}));
+        root.then(Commands.literal("sim").executes(c->UrbanCommandAndMartialLawSystem.reportSimulationStatus(c.getSource().getPlayerOrException())));
+        root.then(Commands.literal("mission").executes(c->SandboxMissionSystem.requestOrReportMission(c.getSource().getPlayerOrException())));
         root.then(Commands.literal("leave").executes(c->{var p=c.getSource().getPlayerOrException();return lab(p.level().dimension())?CityTravel.travel(p):0;}));
         return root;
     }

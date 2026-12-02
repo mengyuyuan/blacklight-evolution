@@ -56,14 +56,20 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
         model.scan((entity.tickCount+partial)*2);
         model.feedback(entity.feedback(partial));
         model.deformation(entity.dents());
+        float displayScale = com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(entity.chassisId());
+        shadowRadius = 1.5F * displayScale;
         for(String id:entity.definition().weapons().keySet()){
             var weapon=com.codex.blacklight.military.vehicle.VehicleWeaponDefinition.require(id);
-            GunplayVisuals.vehicleMuzzle(entity,weapon.weapon(),model.anchorWorld(weapon.muzzle(),at,yaw));
+            Vec3 localMuzzle=model.anchorWorld(weapon.muzzle(),Vec3.ZERO,yaw).scale(displayScale);
+            GunplayVisuals.vehicleMuzzle(entity,weapon.weapon(),at.add(localMuzzle));
         }
         stack.pushPose();
         try {
             stack.mulPose(Axis.YP.rotationDegrees(yaw));
+            stack.scale(displayScale,displayScale,displayScale);
             String seat=local?entity.seatOf(mc.player.getUUID()):null;
+            // VehicleOpticClipper inverts stack.last().pose() (which includes displayScale) back into unscaled model space,
+            // so interior.render MUST receive unscaled VehicleCamera.view coordinates!
             var view=seat==null?null:com.codex.blacklight.client.vehicle.VehicleCamera.view(entity.definition(),seat,Vec3.ZERO,0,entity.turretYaw(),entity.gunPitch(),
                     mc.player.getViewYRot(partial)+yaw,mc.player.getViewXRot(partial),true,false);
             var buffer=buffers.getBuffer(RenderType.entityCutout(getTextureLocation(entity)));

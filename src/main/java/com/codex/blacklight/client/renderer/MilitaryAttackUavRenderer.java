@@ -25,7 +25,7 @@ public final class MilitaryAttackUavRenderer extends EntityRenderer<MilitaryAtta
 
     public MilitaryAttackUavRenderer(EntityRendererProvider.Context ctx) {
         super(ctx);
-        shadowRadius = 0.85F;
+        shadowRadius = 1.6F;
     }
 
     @Override
@@ -46,6 +46,10 @@ public final class MilitaryAttackUavRenderer extends EntityRenderer<MilitaryAtta
             stack.translate(0.0, 0.45, 0.0);
             stack.mulPose(Axis.YP.rotationDegrees(-yaw));
             stack.mulPose(Axis.XP.rotationDegrees(Mth.lerp(partial, entity.xRotO, entity.getXRot())));
+            float s = loiter
+                    ? com.codex.blacklight.military.vehicle.VehicleDisplayScale.LOITER_UAV
+                    : com.codex.blacklight.military.vehicle.VehicleDisplayScale.STRIKE_UCAV;
+            stack.scale(s, s, s);
 
             var consumer = buffers.getBuffer(RenderType.entityCutoutNoCull(SKIN));
             if (loiter) {

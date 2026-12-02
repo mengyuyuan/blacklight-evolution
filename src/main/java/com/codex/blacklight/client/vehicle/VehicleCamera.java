@@ -69,8 +69,15 @@ public final class VehicleCamera {
         var seat=vehicle.seatOf(player.getUUID());
         if(seat==null)return true; // Wait for synchronized seating instead of letting an action camera claim this frame.
         var type=mc.options.getCameraType();
-        var view=view(vehicle.definition(),seat,vehicle.getPosition(partial),Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot()),
+        var origin=vehicle.getPosition(partial);
+        var rawView=view(vehicle.definition(),seat,origin,Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot()),
                 vehicle.turretYaw(),vehicle.gunPitch(),player.getViewYRot(partial),player.getViewXRot(partial),type.isFirstPerson(),type.isMirrored());
+        float ds=com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(vehicle.chassisId());
+        var view=new View(
+                origin.add(rawView.eye().subtract(origin).scale(ds)),
+                origin.add(rawView.pivot().subtract(origin).scale(ds)),
+                origin.add(rawView.position().subtract(origin).scale(ds)),
+                rawView.yaw(),rawView.pitch(),rawView.enclosed());
         BiFunction<Vec3,Vec3,Vec3> hit=(from,to)->{
             var result=mc.level.clip(new ClipContext(from,to,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
             return result.getType()==HitResult.Type.MISS?null:result.getLocation();
@@ -85,6 +92,7 @@ public final class VehicleCamera {
         var type=mc.options.getCameraType();
         var origin=car.getPosition(partial);
         var variant=car.variant();
+        float ds=car.displayScale();
         var eye=player.getEyePosition(partial);
         BiFunction<Vec3,Vec3,Vec3> hit=(from,to)->{
             var result=mc.level.clip(new ClipContext(from,to,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
@@ -92,22 +100,22 @@ public final class VehicleCamera {
         };
         if(type.isFirstPerson()) {
             double hoodClearY=variant==CivilianVehicle.Variant.EVAC_BUS||variant==CivilianVehicle.Variant.FIRE_TRUCK
-                    ?origin.y+variant.bodyHeight-0.55:origin.y+1.36;
+                    ?origin.y+variant.bodyHeight*ds-0.65:origin.y+1.36*ds;
             Vec3 cockpitEye=new Vec3(eye.x,Math.max(eye.y,hoodClearY),eye.z);
-            Vec3 clearEye=clear(origin.add(0,1.0,0),cockpitEye,hit);
+            Vec3 clearEye=clear(origin.add(0,1.0*ds,0),cockpitEye,hit);
             place(camera,new View(eye,clearEye,clearEye,player.getViewYRot(partial),Mth.clamp(player.getViewXRot(partial),-40F,45F),false));
             return true;
         }
         float speedFrac=Mth.clamp(Math.abs(car.forwardSpeed())/Math.max(0.1F,variant.maxSpeed),0.0F,1.0F);
         float viewYaw=Mth.wrapDegrees(player.getViewYRot(partial)+(type.isMirrored()?180F:0F));
         float userPitch=Mth.clamp(player.getViewXRot(partial),6F,68F);
-        double pivotY=variant.bodyHeight+0.48;
-        double baseDist=Math.hypot(variant.bodyWidth,variant.bodyLength)*0.56+2.35;
+        double pivotY=variant.bodyHeight*ds+0.52;
+        double baseDist=Math.hypot(variant.bodyWidth*ds,variant.bodyLength*ds)*0.58+2.45;
         double speedPullback=speedFrac*1.25+(car.isDrifting()?0.35:0.0);
-        Vec3 pivot=clear(origin.add(0,variant.bodyHeight*0.55,0),origin.add(0,pivotY,0),hit);
+        Vec3 pivot=clear(origin.add(0,variant.bodyHeight*ds*0.55,0),origin.add(0,pivotY,0),hit);
         Vec3 desired=pivot.subtract(Vec3.directionFromRotation(userPitch,viewYaw).scale(baseDist+speedPullback));
         Vec3 position=clear(pivot,desired,hit);
-        Vec3 lookTarget=origin.add(0,variant.bodyHeight*0.58,0);
+        Vec3 lookTarget=origin.add(0,variant.bodyHeight*ds*0.58,0);
         float viewPitch=(float)Math.toDegrees(Math.atan2(position.y-lookTarget.y,position.subtract(lookTarget).horizontalDistance()));
         place(camera,new View(eye,pivot,position,viewYaw,viewPitch,false));
         return true;

@@ -2,10 +2,10 @@ package com.codex.blacklight.city;
 import net.neoforged.neoforge.common.ModConfigSpec;
 public final class CityConfig {
     public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.BooleanValue SPAWNS,SPREAD,DESTRUCTION,WARMUP;
+    public static final ModConfigSpec.BooleanValue SPAWNS,SPREAD,DESTRUCTION,WARMUP,BLACKWATCH_PURGE_ENABLED;
     public static final ModConfigSpec.IntValue MOB_LIMIT,MILITARY_GARRISON_LIMIT,SPREAD_SECONDS,TILE_CACHE,PREGEN_INTERVAL,TRAVEL_TIMEOUT;
-    public static final ModConfigSpec.IntValue POPULATION_INTERVAL,HIVE_BROOD_INTERVAL;
-    public static final ModConfigSpec.DoubleValue HYDRA_CHANCE,WILD_HYDRA_CHANCE;
+    public static final ModConfigSpec.IntValue POPULATION_INTERVAL,HIVE_BROOD_INTERVAL,OFFSCREEN_SIM_SECTORS;
+    public static final ModConfigSpec.DoubleValue HYDRA_CHANCE,WILD_HYDRA_CHANCE,TRAFFIC_DENSITY_SCALE;
     static {var b=new ModConfigSpec.Builder();
         SPAWNS=b.comment("City residents, infected and military population. Server authoritative.").define("population",true);
         SPREAD=b.comment("Slow spread across generated city blocks only; sanctuary remains intact.").define("infectionSpread",true);
@@ -21,7 +21,13 @@ public final class CityConfig {
         HIVE_BROOD_INTERVAL=b.comment("已有城市母巢的繁殖等待刻数；需实际供能、区域阶段和人口预算。普通建筑菌落使用gameplay配置中的broodIntervalTicks。").defineInRange("hiveBroodIntervalTicks",200,20,240000);
         HYDRA_CHANCE=b.comment("旧选项：母巢改生九头蛇的概率。原版九头蛇是从地下钻出的独立感染体，不由母巢孵化，默认0。").defineInRange("hiveHydraChance",0D,0,1);
         WILD_HYDRA_CHANCE=b.comment("每次感染刷怪批次（默认40刻）的九头蛇出现概率。只在后期（感染阶段≥3）的红区生效，主世界和城市维度都会刷，从玩家20–40格外的地下钻出。附近96格已有九头蛇时不生成。").defineInRange("wildHydraChance",.02D,0,1);
+        TRAFFIC_DENSITY_SCALE=b.comment("Urban civilian & emergency vehicle density multiplier (0.25..2.0). Lower for low-spec hosts.").defineInRange("trafficDensityScale",1.0D,0.25D,2.0D);
+        OFFSCREEN_SIM_SECTORS=b.comment("Unloaded 128x128 urban sectors advanced per 40-tick offscreen simulation pulse (0 disables offscreen ledger advancement).").defineInRange("offscreenSimSectorsPerPulse",4,0,16);
+        BLACKWATCH_PURGE_ENABLED=b.comment("Optional dark-lore Blackwatch Stage-5 extreme purge protocol in heat>=90 red zones (default false).").define("blackwatchPurgeEnabled",false);
         SPEC=b.build();
     }
     public static int populationIntervalTicks(){return ((POPULATION_INTERVAL.get()+19)/20)*20;}
+    public static double trafficDensityScale(){return SPEC.isLoaded()?TRAFFIC_DENSITY_SCALE.get():1.0D;}
+    public static int offscreenSimBudget(){return SPEC.isLoaded()?OFFSCREEN_SIM_SECTORS.get():4;}
+    public static boolean blackwatchPurgeEnabled(){return SPEC.isLoaded()&&BLACKWATCH_PURGE_ENABLED.get();}
 }

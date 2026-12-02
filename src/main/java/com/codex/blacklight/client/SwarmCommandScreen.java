@@ -491,8 +491,8 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
         prevPitchOffset = pitchOffset;
         if (panKeys.contains(GLFW.GLFW_KEY_Q)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset - 3.6F);
         if (panKeys.contains(GLFW.GLFW_KEY_E)) orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + 3.6F);
-        if (panKeys.contains(GLFW.GLFW_KEY_R)) pitchOffset = Math.clamp(pitchOffset - 2.4F, -32.0F, 22.0F);
-        if (panKeys.contains(GLFW.GLFW_KEY_F)) pitchOffset = Math.clamp(pitchOffset + 2.4F, -32.0F, 22.0F);
+        if (panKeys.contains(GLFW.GLFW_KEY_R)) pitchOffset = Math.clamp(pitchOffset - 2.4F, -56.0F, 26.0F);
+        if (panKeys.contains(GLFW.GLFW_KEY_F)) pitchOffset = Math.clamp(pitchOffset + 2.4F, -56.0F, 26.0F);
         if (!canFocus(pan)) pan = previousPan = Vec3.ZERO;
         if (!minecraft.isWindowActive()) {
             panKeys.clear();
@@ -763,7 +763,19 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if(reservePanel.mapScroll(x,y,vertical))return true;
         if (!battlefield(x,y)) return super.mouseScrolled(x, y, horizontal, vertical);
-        float step = distance > 36.0F ? 4.0F : 2.5F;
+        if (Math.abs(horizontal) > 0.01) {
+            orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + (float) horizontal * 14.0F);
+            if (Math.abs(vertical) <= 0.01) return true;
+        }
+        if (hasAltDown() && Math.abs(vertical) > 0.01) {
+            orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset - (float) vertical * 14.0F);
+            return true;
+        }
+        if (hasControlDown() && Math.abs(vertical) > 0.01) {
+            pitchOffset = Math.clamp(pitchOffset - (float) vertical * 6.0F, -56.0F, 26.0F);
+            return true;
+        }
+        float step = distance > 36.0F ? 4.5F : 2.8F;
         if (vertical < 0 && distance >= MAX_OVERHEAD_DISTANCE - 0.5F) {
             if (++zoomOutEdgeNotches >= 2) {
                 zoomOutEdgeNotches = 0;
@@ -784,16 +796,22 @@ public final class SwarmCommandScreen extends LiveCommandScreen {
     }
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy) {
         if (middlePanning && tactical() && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
-            double yaw = Math.toRadians(minecraft.player.getYRot() + orbitYawOffset);
-            double scale = Math.max(0.14, distance * 0.0085);
-            double right = -dx * scale;
-            double forward = dy * scale;
-            var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
-                    -Math.sin(yaw) * right + Math.cos(yaw) * forward);
-            var next = pan.add(delta);
-            int limit = panRadius();
-            if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
-            if (canFocus(next)) pan = next;
+            if (hasShiftDown()) {
+                double yaw = Math.toRadians(minecraft.player.getYRot() + orbitYawOffset);
+                double scale = Math.max(0.14, distance * 0.0085);
+                double right = -dx * scale;
+                double forward = dy * scale;
+                var delta = new Vec3(-Math.cos(yaw) * right - Math.sin(yaw) * forward, 0,
+                        -Math.sin(yaw) * right + Math.cos(yaw) * forward);
+                var next = pan.add(delta);
+                int limit = panRadius();
+                if (next.lengthSqr() > limit * limit) next = next.normalize().scale(limit);
+                if (canFocus(next)) pan = next;
+            } else {
+                // Hold scroll wheel + drag: free 360° orbit yaw + pitch tilt!
+                orbitYawOffset = net.minecraft.util.Mth.wrapDegrees(orbitYawOffset + (float) dx * 0.45F);
+                pitchOffset = Math.clamp(pitchOffset + (float) dy * 0.35F, -56.0F, 26.0F);
+            }
             return true;
         }
         return reservePanel.mapDrag(x,y,button,dx,dy)||super.mouseDragged(x,y,button,dx,dy);

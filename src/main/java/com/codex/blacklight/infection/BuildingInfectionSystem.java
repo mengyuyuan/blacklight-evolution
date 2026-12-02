@@ -63,6 +63,7 @@ public final class BuildingInfectionSystem {
         for (var c : data.colonies) if (c.origin.equals(pos) && !c.dead) {
             c.dead = true; c.frontier.clear(); data.rememberCleared(c); data.setDirty();
             CityEcology.cleared(level,pos);
+            com.codex.blacklight.city.WardSimLedger.onHiveDestroyedIfPresent(level, pos);
         }
     }
     public static void considerNaturalCore(ServerLevel level, BlockPos tissue, RandomSource random) {

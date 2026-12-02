@@ -13,7 +13,7 @@ public final class VehicleSounds {
     private static final class Registered {
     private static final DeferredRegister<SoundEvent> REGISTRY=DeferredRegister.create(Registries.SOUND_EVENT,"blacklight");
     private static final Map<String,Supplier<SoundEvent>> EVENTS=new LinkedHashMap<>();
-    static {for(String cue:List.of("uav_rotor","uav_scan","uav_seeing","uav_alert","uav_transmit","uav_confirm","uav_break","helicopter_rotor","helicopter_turbine","helicopter_jet","helicopter_startup","helicopter_winddown","helicopter_door","helicopter_alarm","truck_engine","apc_engine","tank_engine","wheels","tracks","autocannon","coaxial","cannon","rocket")){
+    static {for(String cue:List.of("uav_rotor","uav_scan","uav_seeing","uav_alert","uav_transmit","uav_confirm","uav_break","helicopter_rotor","helicopter_turbine","helicopter_jet","helicopter_startup","helicopter_winddown","helicopter_door","helicopter_alarm","truck_engine","apc_engine","tank_engine","wheels","tracks","autocannon","coaxial","cannon","rocket","civ_engine_sedan","civ_engine_police","civ_engine_heavy","civ_tire_skid","civ_horn_car","civ_horn_heavy","civ_siren_wail","civ_siren_yelp","civ_siren_hilo","civ_water_cannon","checkpoint_alarm","checkpoint_clear")){
         String id="vehicle."+cue;EVENTS.put(cue,REGISTRY.register(id,()->SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("blacklight",id))));
     }}
     }

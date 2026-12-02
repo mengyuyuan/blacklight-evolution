@@ -28,7 +28,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -44,6 +47,7 @@ import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.StainedGlassBlock;
 import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.TransparentBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
@@ -203,25 +207,51 @@ public final class UrbanBuildingRaidSystem {
         return state != null && state.getBlock() instanceof DoorBlock && state.is(BlockTags.WOODEN_DOORS);
     }
 
+    /** Pure headless-testable player-placed PZ window plank barricade predicate (matches open or closed trapdoor so closing never locks out zombies!). */
+    public static boolean isWindowBarricade(BlockState state) {
+        return state != null && state.is(Blocks.OAK_TRAPDOOR);
+    }
+
     /** Pure headless-testable hit threshold check. */
     public static boolean shouldBreachComplete(boolean isDoor, int accumulatedHits) {
         return accumulatedHits >= (isDoor ? DOOR_BREAK_HITS : WINDOW_BREAK_HITS);
     }
 
     /**
-     * Lazy Project Zomboid district-loot populator: runs ONCE per genuine baked FutianMap container coordinate
-     * (persisted in PzScavengeData), preventing break/replace farming and skipping military/crisis/player boxes.
+     * Lazy Project Zomboid district-loot populator AND player plank window-barricade placement:
+     * - Holding >=3 wood planks in Main Hand (non-shift, mayBuild) + right-clicking a baked Futian window bolts a zombie-breakable plank barricade.
+     * - Opening a genuine baked FutianMap container yields one-time supplies (persisted in PzScavengeData).
      */
     @SubscribeEvent
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (!(event.getEntity() instanceof ServerPlayer player) || player.isSpectator()) return;
-        if (player.isShiftKeyDown() && !player.getMainHandItem().isEmpty()) return;
         if (!UrbanTrafficDisasterSystem.supportsTraffic(level)) return;
+        if (player.isShiftKeyDown() && !player.getMainHandItem().isEmpty()) return;
 
         BlockPos pos = event.getPos();
         if (!FutianMap.inside(pos.getX(), pos.getZ()) || pos.getY() < 63 || pos.getY() > 140) return;
         if (isProtectedLandmark(pos.getX(), pos.getZ())) return;
+
+        // R13-G Project Zomboid Plank Window Barricading (Main Hand, mayBuild, 3 planks = exact vanilla trapdoor cost, zero dupe!)
+        ItemStack held = event.getItemStack();
+        BlockState clicked = level.getBlockState(pos);
+        if (event.getHand() == InteractionHand.MAIN_HAND && player.mayBuild()
+                && !held.isEmpty() && held.is(ItemTags.PLANKS) && (player.isCreative() || held.getCount() >= 3)
+                && (isBreachableWindow(clicked) || clicked.isAir())
+                && isBreachableWindow(FutianMap.state(pos.getX(), pos.getY(), pos.getZ()))) {
+            BlockState barricade = Blocks.OAK_TRAPDOOR.defaultBlockState()
+                    .setValue(TrapDoorBlock.FACING, player.getDirection().getOpposite())
+                    .setValue(TrapDoorBlock.OPEN, true);
+            if (level.setBlockAndUpdate(pos, barricade)) {
+                if (!player.isCreative()) held.shrink(3);
+                level.playSound(null, pos, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 1.0F, 0.85F);
+                player.displayClientMessage(Component.translatable("message.blacklight.pz.window_barricaded"), true);
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            }
+            return;
+        }
 
         BlockEntity be = level.getBlockEntity(pos);
         if (!(be instanceof BarrelBlockEntity || be instanceof ChestBlockEntity)) return;
@@ -450,6 +480,12 @@ public final class UrbanBuildingRaidSystem {
                     hitPos = probeHead;
                 } else if (isBreachableWindow(sFoot) && isBreachableWindow(FutianMap.state(probeFoot.getX(), probeFoot.getY(), probeFoot.getZ()))) {
                     hitPos = probeFoot;
+                } else if (isWindowBarricade(sHead) && isBreachableWindow(FutianMap.state(probeHead.getX(), probeHead.getY(), probeHead.getZ()))) {
+                    hitPos = probeHead;
+                    isDoor = true; // Barricaded window takes heavier wood-door bash effort!
+                } else if (isWindowBarricade(sFoot) && isBreachableWindow(FutianMap.state(probeFoot.getX(), probeFoot.getY(), probeFoot.getZ()))) {
+                    hitPos = probeFoot;
+                    isDoor = true;
                 }
                 if (hitPos == null) continue;
 
@@ -488,7 +524,7 @@ public final class UrbanBuildingRaidSystem {
             level.playSound(null, pos, SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, SoundSource.HOSTILE, 1.35F, 0.85F);
             level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
                     pos.getX() + 0.5, pos.getY() + 0.6, pos.getZ() + 0.5, 18, 0.45, 0.55, 0.45, 0.1);
-            if (allowGrief && isHunter) {
+            if (allowGrief && (isHunter || isWindowBarricade(state))) {
                 level.destroyBlock(pos, false);
             } else if (state.getBlock() instanceof DoorBlock door) {
                 door.setOpen(null, level, state, pos, true);
@@ -513,6 +549,8 @@ public final class UrbanBuildingRaidSystem {
                 level.destroyBlock(above, false);
             }
             maybeTriggerBurglarAlarm(level, pos, now);
+            UrbanTrafficDisasterSystem.reportNoiseAttraction(level, pos, 34.0);
+            UrbanTrafficDisasterSystem.reportCivicIncident(level, pos);
         }
 
         for (CityResident res : level.getEntitiesOfClass(CityResident.class, new AABB(pos).inflate(16.0),

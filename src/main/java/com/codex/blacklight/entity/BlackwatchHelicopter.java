@@ -491,6 +491,7 @@ public final class BlackwatchHelicopter extends Entity {
     @Override public LivingEntity getControllingPassenger(){return null;}
     @Override public boolean isPickable(){return !isRemoved();}
     @Override public boolean canBeCollidedWith(){return !isRemoved();}
+    @Override public AABB getBoundingBoxForCulling(){return getBoundingBox().inflate(7.5);}
     @Override public boolean canCollideWith(Entity other){return !isPassengerOfSameVehicle(other)&&!com.codex.blacklight.city.BodyPileClimbSystem.isClingingTo(other,this)&&other.canBeCollidedWith();}
     @Override public boolean isPushable(){return false;}
     @Override public void push(double x,double y,double z){/* Flight and crash movement use the airframe sweep, like other mechanical vehicles. */}

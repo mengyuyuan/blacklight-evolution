@@ -244,16 +244,45 @@ public final class UrbanDrivingLogic {
     }
 
     /**
+     * Computes exact minimum exit distance along horizontal unit direction (nx, nz) so a dismounting
+     * 0.7m-wide passenger AABB strictly clears the vehicle's non-rotating axis-aligned bounding box
+     * at ANY heading (including 45°/48° drifted stops where diagonal AABB distance is sqrt(2) * halfBox).
+     */
+    public static double computeSafeExitDistance(float vehicleBbWidth, double dirX, double dirZ) {
+        double len = Math.hypot(dirX, dirZ);
+        if (!Double.isFinite(len) || len < 1e-4) return Math.max(1.8, vehicleBbWidth * 0.5 + 0.65);
+        double nx = Math.abs(dirX / len);
+        double nz = Math.abs(dirZ / len);
+        double halfBox = Math.max(0.8, vehicleBbWidth * 0.5);
+        // Distance to box edge along (nx, nz) is halfBox / max(nx, nz), plus passenger half-width (0.35) + clearance (0.20)
+        return (halfBox / Math.max(0.5, Math.max(nx, nz))) + 0.55;
+    }
+
+    /** Oriented vehicle-footprint containment check in the vehicle's rotated local XZ frame. */
+    public static boolean orientedOverlap(
+            double carX, double carZ, float carYawDeg,
+            double halfW, double halfL, double targetX, double targetZ, double margin) {
+        double rad = Math.toRadians(Float.isFinite(carYawDeg) ? carYawDeg : 0.0F);
+        double fx = -Math.sin(rad), fz = Math.cos(rad);
+        double rx = -Math.cos(rad), rz = -Math.sin(rad);
+        double dx = targetX - carX;
+        double dz = targetZ - carZ;
+        double localFwd = dx * fx + dz * fz;
+        double localLat = dx * rx + dz * rz;
+        return Math.abs(localFwd) <= (halfL + margin) && Math.abs(localLat) <= (halfW + margin);
+    }
+
+    /**
      * Deterministic synchronized city-wide intersection traffic light phase (zero SavedData overhead).
-     * 380-tick cycle: 160t EW green -> 30t all-red clearance -> 160t NS green -> 30t all-red clearance.
+     * 260-tick cycle (13s): 110t EW green -> 20t all-red clearance -> 110t NS green -> 20t all-red clearance.
      * Unified timing guarantees orthogonal approaches NEVER see simultaneous green across any coordinate boundary.
      */
     public static boolean isGreenLight(BlockPos intersection, Direction.Axis travelAxis, long gameTime) {
-        long t = Math.floorMod(gameTime, 380L);
+        long t = Math.floorMod(gameTime, 260L);
         if (travelAxis == Direction.Axis.X) {
-            return t < 160L;
+            return t < 110L;
         }
-        return t >= 190L && t < 350L;
+        return t >= 130L && t < 240L;
     }
 
     /** Whether an AI driver should smoothly halt before an intersection stop line. */

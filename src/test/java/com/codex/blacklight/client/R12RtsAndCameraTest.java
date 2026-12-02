@@ -51,9 +51,9 @@ final class R12RtsAndCameraTest {
 
     @Test
     void m35SurpassingRtsPitchEdgeScrollMinimapCentroidAndKeybindsHold() {
-        // Total War 28..78 degree pitch tilt clamp + NaN safety
-        assertEquals(28.0F, MilitaryRtsScreen.clampPitch(5.0F), 1e-5F);
-        assertEquals(78.0F, MilitaryRtsScreen.clampPitch(95.0F), 1e-5F);
+        // Total War 18..82 degree pitch tilt clamp (street-level action .. overhead tactical) + NaN safety
+        assertEquals(18.0F, MilitaryRtsScreen.clampPitch(5.0F), 1e-5F);
+        assertEquals(82.0F, MilitaryRtsScreen.clampPitch(95.0F), 1e-5F);
         assertEquals(56.0F, MilitaryRtsScreen.clampPitch(Float.NaN), 1e-5F);
 
         // Screen-edge scrolling detection

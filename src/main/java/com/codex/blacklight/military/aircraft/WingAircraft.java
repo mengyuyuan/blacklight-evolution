@@ -93,6 +93,7 @@ public final class WingAircraft extends PathfinderMob {
     @Override protected void positionRider(Entity passenger,Entity.MoveFunction move){var frame=airframe();var offset=new Vec3(0,frame.height*.76-passenger.getBbHeight()-.15,frame.length*.232).yRot((float)Math.toRadians(-getYRot()));move.accept(passenger,getX()+offset.x,getY()+offset.y,getZ()+offset.z);}
     @Override protected net.minecraft.world.phys.AABB makeBoundingBox(){var frame=airframe();double a=Math.toRadians(getYRot()),c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));
         double w=(frame.span*c+frame.length*s)*.5,d=(frame.length*c+frame.span*s)*.5;return new net.minecraft.world.phys.AABB(getX()-w,getY(),getZ()-d,getX()+w,getY()+frame.height,getZ()+d);}
+    @Override public net.minecraft.world.phys.AABB getBoundingBoxForCulling(){return getBoundingBox().inflate(4.5);}
     @Override public boolean isPushable(){return false;}
     public boolean issue(ServerLevel l,BlockPos destination){
         if(leg!=Leg.BERTH||pilot()==null||berth==null||destination==null||!l.isPositionEntityTicking(destination))return false;

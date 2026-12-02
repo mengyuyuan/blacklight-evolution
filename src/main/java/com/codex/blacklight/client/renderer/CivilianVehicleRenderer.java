@@ -158,6 +158,9 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         try {
             // Entity yaw convention matches standard LivingEntity (-sin(yaw), +cos(yaw) forward)
             stack.mulPose(Axis.YP.rotationDegrees(-yaw));
+            float ds = entity.displayScale();
+            shadowRadius = 1.45F * ds;
+            stack.scale(ds, ds, ds);
             if (Math.abs(pitchDeg) > 0.05F) {
                 stack.mulPose(Axis.XP.rotationDegrees(pitchDeg));
             }
@@ -193,12 +196,12 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
             drawBox(stack, vc, -halfW * 0.56F, 0.46F, halfL - 0.02F, halfW * 0.56F, grilleTop, halfL + 0.06F,
                     wrecked ? T_CHARRED_X : T_GRILLE_X, wrecked ? T_CHARRED_Y : T_GRILLE_Y, light);
 
-            // 2. Sculpted Multi-Part Variant Bodies
+            // 2. Sculpted Multi-Part Variant Bodies (+ physical impact dents & ripped-open car doors!)
             switch (variant) {
                 case AMBULANCE -> renderAmbulance(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
                 case FIRE_TRUCK -> renderFireTruck(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
                 case EVAC_BUS -> renderEvacBus(stack, vc, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, wrecked, firstPersonRider, light);
-                default -> renderPassengerCar(stack, vc, variant, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
+                default -> renderPassengerCar(stack, vc, entity, variant, halfW, halfL, bodyTx, bodyTy, glassTx, glassTy, trimTx, trimTy, chromeTx, chromeTy, wrecked, firstPersonRider, light);
             }
 
             // 3. Four 2-Layer Rotating & Front-Steering Alloy Wheels
@@ -217,18 +220,34 @@ public final class CivilianVehicleRenderer extends EntityRenderer<CivilianVehicl
         super.render(entity, yaw, partial, stack, buffers, light);
     }
 
-    private static void renderPassengerCar(PoseStack stack, VertexConsumer vc, CivilianVehicle.Variant variant,
+    private static void renderPassengerCar(PoseStack stack, VertexConsumer vc, CivilianVehicle entity,
+                                           CivilianVehicle.Variant variant,
                                            float halfW, float halfL, int bodyTx, int bodyTy,
                                            int glassTx, int glassTy, int trimTx, int trimTy,
                                            int chromeTx, int chromeTy, boolean wrecked,
                                            boolean firstPersonRider, int light) {
         // Lower side body sill (full length)
         drawBox(stack, vc, -halfW, 0.42F, -halfL, halfW, 0.94F, halfL, bodyTx, bodyTy, light);
-        // Sculpted gently sloped hood (+6 deg forward taper)
-        drawAngledBox(stack, vc, 0.0F, 0.94F, 1.38F, 6.0F,
-                -halfW * 0.95F, -0.06F, -0.68F, halfW * 0.95F, 0.08F, 0.68F,
+        // Sculpted gently sloped hood (+6 deg forward taper; tilts cleanly above 0.94F lower sill even at frontDent=3!)
+        float hoodDentPitch = 6.0F + entity.frontDent() * 1.4F;
+        drawAngledBox(stack, vc, 0.0F, 0.96F, 1.38F, hoodDentPitch,
+                -halfW * 0.95F, -0.02F, -0.68F, halfW * 0.95F, 0.14F, 0.68F,
                 variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,
                 variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTy : bodyTy, light);
+        // Physical WWZ Car-Breach Ripped-Open Doors (persists visually on live breached cars via doorsRipped() or wrecked!)
+        if (!firstPersonRider && (entity.doorsRipped() || entity.breachProgress() >= 100 || wrecked)) {
+            for (int side : new int[]{-1, 1}) {
+                stack.pushPose();
+                try {
+                    stack.translate(side * (halfW - 0.02F), 0.72F, 0.56F);
+                    stack.mulPose(Axis.YP.rotationDegrees(side * -68.0F));
+                    drawBox(stack, vc, -0.04F, -0.28F, -0.78F, 0.04F, 0.24F, 0.0F, bodyTx, bodyTy, light);
+                    drawBox(stack, vc, -0.03F, 0.24F, -0.72F, 0.03F, 0.72F, -0.04F, glassTx, glassTy, light);
+                } finally {
+                    stack.popPose();
+                }
+            }
+        }
         // Sculpted rear trunk deck
         drawBox(stack, vc, -halfW * 0.94F, 0.92F, -halfL + 0.04F, halfW * 0.94F, 1.02F, -1.16F,
                 variant == CivilianVehicle.Variant.POLICE && !wrecked ? trimTx : bodyTx,

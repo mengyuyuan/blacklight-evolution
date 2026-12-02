@@ -99,6 +99,8 @@ public final class VehicleDestructionVisuals {
             var kind=VehicleDestruction.Chassis.values()[s.data.chassis()];float age=world.getGameTime()-s.start+partial,fade=VehicleDestruction.fade(kind,age);if(fade<=0||s.origin.distanceToSqr(camera)>128*128)continue;
             var p=s.data;int light=LevelRenderer.getLightColor(world,BlockPos.containing(s.origin.add(0,1,0)));
             stack.pushPose();stack.translate(s.origin.x-camera.x,s.origin.y-camera.y,s.origin.z-camera.z);stack.mulPose(Axis.YP.rotationDegrees(s.uav!=null?180-p.yaw():p.yaw()));
+            float ds=s.uav!=null?com.codex.blacklight.military.vehicle.VehicleDisplayScale.LOITER_UAV:(s.ground==null?com.codex.blacklight.military.vehicle.VehicleDisplayScale.HELICOPTER:com.codex.blacklight.military.vehicle.VehicleDisplayScale.militaryChassis(kind.id));
+            stack.scale(ds,ds,ds);
             var root=s.uav!=null?s.uav.wreckPose(age,p.seed()):s.ground==null?s.helicopter.wreckPose(age,p.seed()):s.ground.wreckPose(age,p.turret(),p.pitch(),p.seed());
             int tint=((int)(fade*255)<<24)|0x65574b;
             var type=RenderType.entityTranslucent(s.texture);root.render(stack,buffers.getBuffer(type),light,OverlayTexture.NO_OVERLAY,tint);buffers.endBatch(type);

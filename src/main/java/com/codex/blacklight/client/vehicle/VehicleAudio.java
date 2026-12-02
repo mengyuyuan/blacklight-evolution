@@ -21,8 +21,13 @@ public final class VehicleAudio {
     private record Pair(Loop engine,Loop rolling,long started) {
         void stop(){engine.finish();rolling.finish();}
     }
-    private record CivPair(CivLoop engine,CivLoop rolling,long started) {
-        void stop(){engine.finish();rolling.finish();}
+    private record CivPair(CivLoop engine,CivLoop rolling,CivSkidLoop skid,CivSirenLoop siren,long started) {
+        void stop(){engine.finish();rolling.finish();skid.finish();if(siren!=null)siren.finish();}
+        boolean allStopped(){return engine.isStopped()&&rolling.isStopped()&&skid.isStopped()&&(siren==null||siren.isStopped());}
+        boolean anyInactive(net.minecraft.client.sounds.SoundManager m){
+            return !m.isActive(engine)||!m.isActive(rolling)||!m.isActive(skid)||(siren!=null&&!m.isActive(siren));
+        }
+        void release(){engine.released=true;rolling.released=true;skid.released=true;if(siren!=null)siren.released=true;}
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var mc=Minecraft.getInstance();
@@ -36,7 +41,7 @@ public final class VehicleAudio {
         var civCandidates=new ArrayList<CivilianVehicle>();
         for(var e:mc.level.entitiesForRendering()){
             if(e instanceof MilitaryVehicle v&&!v.isRemoved()&&!v.isSilent()&&v.engineRunning()&&v.distanceToSqr(mc.player)<64*64)candidates.add(v);
-            else if(e instanceof CivilianVehicle cv&&!cv.isRemoved()&&!cv.isSilent()&&cv.engineRunning()&&cv.distanceToSqr(mc.player)<42*42)civCandidates.add(cv);
+            else if(e instanceof CivilianVehicle cv&&!cv.isRemoved()&&!cv.isWrecked()&&!cv.isSilent()&&(cv.engineRunning()||(cv.variant().emergency&&cv.sirenOn()))&&cv.distanceToSqr(mc.player)<56*56)civCandidates.add(cv);
         }
         candidates.sort(Comparator.comparingDouble(v->v.distanceToSqr(mc.player)));
         var wanted=Collections.newSetFromMap(new IdentityHashMap<MilitaryVehicle,Boolean>());
@@ -56,11 +61,15 @@ public final class VehicleAudio {
         var civWanted=Collections.newSetFromMap(new IdentityHashMap<CivilianVehicle,Boolean>());
         civWanted.addAll(civCandidates.subList(0,Math.min(6,civCandidates.size())));
         for(var it=CIV_LOOPS.entrySet().iterator();it.hasNext();){var entry=it.next();var pair=entry.getValue();
-            if(!civWanted.contains(entry.getKey())){pair.engine.released=true;pair.rolling.released=true;}
-            if(pair.engine.isStopped()&&pair.rolling.isStopped()||now-pair.started>40&&(!manager.isActive(pair.engine)||!manager.isActive(pair.rolling))){pair.stop();it.remove();}
+            if(!civWanted.contains(entry.getKey())){pair.release();}
+            if(pair.allStopped()||now-pair.started>40&&pair.anyInactive(manager)){pair.stop();it.remove();}
         }
         for(var cv:civWanted)if(!CIV_LOOPS.containsKey(cv)){
-            var pair=new CivPair(new CivLoop(cv,false),new CivLoop(cv,true),now);CIV_LOOPS.put(cv,pair);manager.play(pair.engine);manager.play(pair.rolling);
+            var siren=cv.variant().emergency?new CivSirenLoop(cv):null;
+            var pair=new CivPair(new CivLoop(cv,false),new CivLoop(cv,true),new CivSkidLoop(cv),siren,now);
+            CIV_LOOPS.put(cv,pair);
+            manager.play(pair.engine);manager.play(pair.rolling);manager.play(pair.skid);
+            if(pair.siren!=null)manager.play(pair.siren);
         }
     }
     private static final class Loop extends AbstractTickableSoundInstance {
@@ -86,8 +95,15 @@ public final class VehicleAudio {
     private static final class CivLoop extends AbstractTickableSoundInstance {
         final CivilianVehicle car;final boolean rolling;boolean released;
         CivLoop(CivilianVehicle car,boolean rolling){
-            super(VehicleSounds.event(rolling?"wheels":"truck_engine"),SoundSource.NEUTRAL,SoundInstance.createUnseededRandom());
+            super(VehicleSounds.event(rolling?"wheels":engineCue(car.variant())),SoundSource.NEUTRAL,SoundInstance.createUnseededRandom());
             this.car=car;this.rolling=rolling;looping=true;delay=0;volume=0;position();
+        }
+        private static String engineCue(CivilianVehicle.Variant v){
+            return switch(v){
+                case POLICE -> "civ_engine_police";
+                case FIRE_TRUCK, EVAC_BUS -> "civ_engine_heavy";
+                default -> "civ_engine_sedan";
+            };
         }
         void position(){x=car.getX();y=car.getY()+car.variant().bodyHeight*.45;z=car.getZ();}
         void finish(){stop();Minecraft.getInstance().getSoundManager().stop(this);}
@@ -97,20 +113,70 @@ public final class VehicleAudio {
             var mc=Minecraft.getInstance();
             if(car.isRemoved()||car.isWrecked()||car.level()!=mc.level||car.isSilent()){finish();return;}
             position();boolean running=!released&&car.engineRunning();
+            boolean keepAlive=!released&&(car.engineRunning()||(car.variant().emergency&&car.sirenOn()));
             boolean playerDriven=mc.player!=null&&mc.player.getVehicle()==car;
             float load=car.driveLoad();
             float basePitch=switch(car.variant()){
-                case POLICE -> 1.18F;
-                case SEDAN, TAXI -> 1.26F;
-                case AMBULANCE -> 1.02F;
-                case FIRE_TRUCK, EVAC_BUS -> 0.78F;
+                case POLICE -> 1.02F;
+                case SEDAN, TAXI -> 1.04F;
+                case AMBULANCE -> 0.94F;
+                case FIRE_TRUCK, EVAC_BUS -> 0.92F;
             };
-            float gain=playerDriven?1.0F:0.48F;
-            float targetVol=running?(rolling?(load>0.03F?0.36F*load*gain:0F):((0.11F+load*0.24F)*gain)):0F;
-            float targetPitch=rolling?(0.72F+load*0.88F+(car.isDrifting()?0.32F:0F)):(basePitch+load*0.56F);
+            float gain=playerDriven?1.0F:0.46F;
+            float targetVol=running?(rolling?(load>0.03F?0.32F*load*gain:0F):((0.12F+load*0.28F)*gain)):0F;
+            float targetPitch=rolling?(0.74F+load*0.86F):(basePitch+load*0.62F);
             volume=VehicleAudioState.approach(volume,targetVol);
             pitch=VehicleAudioState.approach(pitch,targetPitch);
-            if(!running&&volume<=.003F)finish();
+            if(!keepAlive&&volume<=.003F)finish();
+        }
+    }
+    private static final class CivSkidLoop extends AbstractTickableSoundInstance {
+        final CivilianVehicle car;boolean released;
+        CivSkidLoop(CivilianVehicle car){
+            super(VehicleSounds.event("civ_tire_skid"),SoundSource.NEUTRAL,SoundInstance.createUnseededRandom());
+            this.car=car;looping=true;delay=0;volume=0;position();
+        }
+        void position(){x=car.getX();y=car.getY()+0.25;z=car.getZ();}
+        void finish(){stop();Minecraft.getInstance().getSoundManager().stop(this);}
+        @Override public boolean canStartSilent(){return true;}
+        @Override public boolean canPlaySound(){return !car.isSilent();}
+        @Override public void tick(){
+            var mc=Minecraft.getInstance();
+            if(car.isRemoved()||car.isWrecked()||car.level()!=mc.level||car.isSilent()){finish();return;}
+            position();boolean active=!released&&car.engineRunning()&&car.onGround()
+                    &&(car.isDrifting()||(car.isBraking()&&Math.abs(car.forwardSpeed())>=0.24F));
+            boolean playerDriven=mc.player!=null&&mc.player.getVehicle()==car;
+            float targetVol=active?(car.isDrifting()?0.42F:0.24F)*(playerDriven?1.0F:0.5F):0.0F;
+            volume=VehicleAudioState.approach(volume,targetVol);
+            pitch=VehicleAudioState.approach(pitch,car.isDrifting()?1.06F:0.94F);
+            if(released&&volume<=.003F)finish();
+        }
+    }
+    private static final class CivSirenLoop extends AbstractTickableSoundInstance {
+        final CivilianVehicle car;boolean released;
+        CivSirenLoop(CivilianVehicle car){
+            super(VehicleSounds.event(sirenCue(car.variant())),SoundSource.NEUTRAL,SoundInstance.createUnseededRandom());
+            this.car=car;looping=true;delay=0;volume=0;position();
+        }
+        private static String sirenCue(CivilianVehicle.Variant v){
+            return switch(v){
+                case AMBULANCE -> "civ_siren_hilo";
+                case FIRE_TRUCK -> "civ_siren_wail";
+                default -> "civ_siren_yelp";
+            };
+        }
+        void position(){x=car.getX();y=car.getY()+car.variant().bodyHeight;z=car.getZ();}
+        void finish(){stop();Minecraft.getInstance().getSoundManager().stop(this);}
+        @Override public boolean canStartSilent(){return true;}
+        @Override public boolean canPlaySound(){return !car.isSilent();}
+        @Override public void tick(){
+            var mc=Minecraft.getInstance();
+            if(car.isRemoved()||car.isWrecked()||car.level()!=mc.level||car.isSilent()){finish();return;}
+            position();boolean active=!released&&car.variant().emergency&&car.sirenOn();
+            float targetVol=active?0.58F:0.0F;
+            volume=VehicleAudioState.approach(volume,targetVol);
+            pitch=VehicleAudioState.approach(pitch,car.hazardState()>=CivilianVehicle.HAZARD_PANIC?1.08F:0.98F);
+            if(released&&volume<=.003F)finish();
         }
     }
     private VehicleAudio(){}

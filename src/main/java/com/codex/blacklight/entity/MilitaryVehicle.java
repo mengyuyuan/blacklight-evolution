@@ -470,6 +470,7 @@ public final class MilitaryVehicle extends Entity {
     @Override public boolean isPickable() { return !isRemoved(); }
     @Override public boolean canBeCollidedWith() { return !isRemoved(); }
     @Override public boolean isPushable() { return false; }
+    @Override public AABB getBoundingBoxForCulling() { return getBoundingBox().inflate(3.0); }
     @Override public void push(double x, double y, double z) { /* Mechanical movement goes through the terrain sweep. */ }
     @Override public boolean hurt(DamageSource source, float amount) {
         var kind=source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION)?VehicleFeedbackMotion.Impact.EXPLOSIVE

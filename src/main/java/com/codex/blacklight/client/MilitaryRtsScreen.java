@@ -45,9 +45,9 @@ import org.lwjgl.glfw.GLFW;
 public final class MilitaryRtsScreen extends LiveCommandScreen {
     public static final int PAN_RADIUS = 128;
     public static final float MIN_DIST = 10.0F;
-    public static final float MAX_DIST = 92.0F;
-    public static final float MIN_PITCH = 28.0F;
-    public static final float MAX_PITCH = 78.0F;
+    public static final float MAX_DIST = 105.0F;
+    public static final float MIN_PITCH = 18.0F;
+    public static final float MAX_PITCH = 82.0F;
     public static final int EDGE_SCROLL_MARGIN = 10;
 
     public enum UnitCategory {
@@ -173,7 +173,7 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     public float orbitYaw(float partial) { return Mth.rotLerp(partial, prevOrbitYaw, orbitYaw); }
     public float pitch(float partial) { return Mth.lerp(partial, prevPitchAngle, pitchAngle); }
 
-    private int minimapSize() { return width >= 800 && height >= 420 ? 104 : (width >= 540 && height >= 310 ? 84 : 68); }
+    private int minimapSize() { return width >= 1000 && height >= 520 ? 116 : (width >= 800 && height >= 420 ? 104 : (width >= 540 && height >= 310 ? 84 : 68)); }
     private int minimapX() { return 6; }
     private int minimapY() { return height - 48 - minimapSize() - 22; }
     private boolean showMinimapNow() { return minimapVisible && width >= 390 && height >= 236; }
@@ -1033,13 +1033,20 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (middlePanning && button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
-            double rad = Math.toRadians(orbitYaw);
-            double scale = Math.max(0.16, distance * 0.009);
-            double right = -dx * scale;
-            double fwd = dy * scale;
-            Vec3 delta = new Vec3(-Math.cos(rad) * right - Math.sin(rad) * fwd, 0.0,
-                    -Math.sin(rad) * right + Math.cos(rad) * fwd);
-            applyPanClamped(pan.add(delta));
+            if (hasShiftDown()) {
+                // Shift + Middle-Drag: smooth tactical map pan
+                double rad = Math.toRadians(orbitYaw);
+                double scale = Math.max(0.16, distance * 0.009);
+                double right = -dx * scale;
+                double fwd = dy * scale;
+                Vec3 delta = new Vec3(-Math.cos(rad) * right - Math.sin(rad) * fwd, 0.0,
+                        -Math.sin(rad) * right + Math.cos(rad) * fwd);
+                applyPanClamped(pan.add(delta));
+            } else {
+                // Plain Middle-Drag (hold scroll wheel + drag): smooth Total War 360° orbit yaw + pitch tilt!
+                orbitYaw = Mth.wrapDegrees(orbitYaw + (float) dx * 0.45F);
+                pitchAngle = clampPitch(pitchAngle + (float) dy * 0.35F);
+            }
             return true;
         }
         return super.mouseDragged(x, y, button, dx, dy);
@@ -1047,7 +1054,21 @@ public final class MilitaryRtsScreen extends LiveCommandScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double horiz, double vert) {
-        float step = distance > 42.0F ? 5.0F : 3.0F;
+        // Horizontal scroll wheel (trackpad / tilt wheel) or Alt + Scroll: 360° orbit rotation!
+        if (Math.abs(horiz) > 0.01) {
+            orbitYaw = Mth.wrapDegrees(orbitYaw + (float) horiz * 14.0F);
+            if (Math.abs(vert) <= 0.01) return true;
+        }
+        if (hasAltDown() && Math.abs(vert) > 0.01) {
+            orbitYaw = Mth.wrapDegrees(orbitYaw - (float) vert * 14.0F);
+            return true;
+        }
+        // Ctrl + Scroll: smooth camera pitch tilt (18° street-level action .. 82° overhead tactical)
+        if (hasControlDown() && Math.abs(vert) > 0.01) {
+            pitchAngle = clampPitch(pitchAngle - (float) vert * 6.0F);
+            return true;
+        }
+        float step = distance > 42.0F ? 5.5F : 3.2F;
         if (vert < 0 && distance >= MAX_DIST - 0.5F) {
             if (++zoomOutEdgeTicks >= 2) {
                 zoomOutEdgeTicks = 0;

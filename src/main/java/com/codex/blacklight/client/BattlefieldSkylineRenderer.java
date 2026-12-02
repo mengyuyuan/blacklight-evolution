@@ -434,10 +434,11 @@ public final class BattlefieldSkylineRenderer {
                         float alpha = (float) Math.min(1.0, Math.min(frac * 8.0, (1.0 - frac) * 8.0));
                         geoEmitted += emitC130Hercules3D(geoBuf, pc.rx(), pc.ry(), pc.rz(), fx, fz, time, alpha, fly.blackwatch);
                         float wx = -fz, wz = fx;
+                        float cScale = com.codex.blacklight.military.vehicle.VehicleDisplayScale.C130_TRANSPORT;
                         for (float side : new float[]{-1.0F, 1.0F}) {
-                            var pTip = projectIntoWorldDepth(px - fx * 1.5 + wx * side * 12.2, py + 1.1, pz - fz * 1.5 + wz * side * 12.2,
+                            var pTip = projectIntoWorldDepth(px - fx * 1.5 * cScale + wx * side * 12.2 * cScale, py + 1.1 * cScale, pz - fz * 1.5 * cScale + wz * side * 12.2 * cScale,
                                     cam.x, cam.y, cam.z, worldDepthFar);
-                            var pTail = projectIntoWorldDepth(px - fx * 34.0 + wx * side * 13.0, py + 1.5, pz - fz * 34.0 + wz * side * 13.0,
+                            var pTail = projectIntoWorldDepth(px - fx * 42.0 + wx * side * 13.0 * cScale, py + 1.8, pz - fz * 42.0 + wz * side * 13.0 * cScale,
                                     cam.x, cam.y, cam.z, worldDepthFar);
                             if (clearsNearPlane(pTip.rx(), pTip.ry(), pTip.rz(), look.x, look.y, look.z, 1.2F)
                                     && clearsNearPlane(pTail.rx(), pTail.ry(), pTail.rz(), look.x, look.y, look.z, 1.6F)) {
@@ -467,7 +468,7 @@ public final class BattlefieldSkylineRenderer {
                         float tanX = -Mth.sin(ang), tanZ = Mth.cos(ang);
                         float facingSign = (tanX * rightX + tanZ * rightZ) >= 0.0F ? 1.0F : -1.0F;
                         var ph = projectIntoWorldDepth(hx, hy, hz, cam.x, cam.y, cam.z, worldDepthFar);
-                        float gunshipScale = 0.90F + 0.30F * intensity;
+                        float gunshipScale = 1.30F + 0.38F * intensity;
                         if (clearsNearPlane(ph.rx(), ph.ry(), ph.rz(), look.x, look.y, look.z, 4.0F * gunshipScale)) {
                             geoEmitted += emitGunshipSilhouette(geoBuf, ph.rx(), ph.ry(), ph.rz(),
                                     rightX * facingSign, rightZ * facingSign, gunshipScale, time + idx * 13.0F, approach);
@@ -486,7 +487,7 @@ public final class BattlefieldSkylineRenderer {
                                 var pj = projectIntoWorldDepth(jx, jy, jz, cam.x, cam.y, cam.z, worldDepthFar);
                                 if (clearsNearPlane(pj.rx(), pj.ry(), pj.rz(), look.x, look.y, look.z, 3.5F)) {
                                     geoEmitted += emitStrikeJetSilhouette(geoBuf, pj.rx(), pj.ry(), pj.rz(),
-                                            rightX * jetFaceSign, rightZ * jetFaceSign, 1.05F, approach);
+                                            rightX * jetFaceSign, rightZ * jetFaceSign, 1.40F, approach);
                                     float wingPerpX = -trackZ, wingPerpZ = trackX;
                                     for (float wingSign : new float[]{-1.0F, 1.0F}) {
                                         var pTip = projectIntoWorldDepth(jx - trackX * 4.5 + wingPerpX * wingSign * 2.2, jy - 0.2,
@@ -895,10 +896,11 @@ public final class BattlefieldSkylineRenderer {
                                float f1, float y1, float w1,
                                float f2, float y2, float w2,
                                float f3, float y3, float w3, int argb) {
-        b.addVertex(cx + fx * f0 + wx * w0, cy + y0, cz + fz * f0 + wz * w0).setColor(argb);
-        b.addVertex(cx + fx * f1 + wx * w1, cy + y1, cz + fz * f1 + wz * w1).setColor(argb);
-        b.addVertex(cx + fx * f2 + wx * w2, cy + y2, cz + fz * f2 + wz * w2).setColor(argb);
-        b.addVertex(cx + fx * f3 + wx * w3, cy + y3, cz + fz * f3 + wz * w3).setColor(argb);
+        float s = com.codex.blacklight.military.vehicle.VehicleDisplayScale.C130_TRANSPORT;
+        b.addVertex(cx + (fx * f0 + wx * w0) * s, cy + y0 * s, cz + (fz * f0 + wz * w0) * s).setColor(argb);
+        b.addVertex(cx + (fx * f1 + wx * w1) * s, cy + y1 * s, cz + (fz * f1 + wz * w1) * s).setColor(argb);
+        b.addVertex(cx + (fx * f2 + wx * w2) * s, cy + y2 * s, cz + (fz * f2 + wz * w2) * s).setColor(argb);
+        b.addVertex(cx + (fx * f3 + wx * w3) * s, cy + y3 * s, cz + (fz * f3 + wz * w3) * s).setColor(argb);
     }
 
     private static void profileQuad(BufferBuilder b, float cx, float cy, float cz, float fx, float fz,

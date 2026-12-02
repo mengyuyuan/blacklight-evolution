@@ -80,13 +80,13 @@ public final class SwarmWheelScreen extends Screen {
 
     public record LabelLayout(float labelRadius, float textScale, int maxFontWidth, float chordPx) {}
 
-    /** Pure radial label layout guaranteeing non-overlapping adjacent sector labels across GUI scales. */
+    /** Pure radial label layout guaranteeing non-overlapping adjacent sector labels across GUI scales (including guiScale=4). */
     public static LabelLayout labelLayout(float outer, int count) {
         float labelRadius = outer * 0.72F;
         int sectors = Math.max(3, count);
         float chordPx = (float) (2.0 * labelRadius * Math.sin(Math.PI / sectors));
-        float textScale = outer < 76.0F ? Math.clamp(outer / 76.0F, 0.72F, 1.0F) : 1.0F;
-        float maxScreenPx = Math.max(20.0F, chordPx - 5.0F);
+        float textScale = outer < 88.0F ? Math.clamp(outer / 88.0F, 0.68F, 1.0F) : 1.0F;
+        float maxScreenPx = Math.max(20.0F, chordPx - 8.0F);
         int maxFontWidth = Math.max(24, (int) Math.floor(maxScreenPx / textScale));
         return new LabelLayout(labelRadius, textScale, maxFontWidth, chordPx);
     }
