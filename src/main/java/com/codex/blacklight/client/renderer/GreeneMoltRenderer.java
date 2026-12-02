@@ -557,7 +557,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             stack.popPose();
         }
         if(ShaderPackCompat.active()){
-            packedScenes.put(boss,light);
+            if(!ShaderPackCompat.shadowPass())packedScenes.put(boss,light);
             return;
         }
         var camera=new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix()).mul(stack.last().pose());

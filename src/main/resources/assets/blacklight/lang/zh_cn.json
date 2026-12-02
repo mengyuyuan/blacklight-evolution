@@ -826,7 +826,7 @@
   "death.attack.blacklight.quill_volley": "%1$s 被骨刺群击中",
   "death.attack.blacklight.quill_volley.item": "%2$s 的骨刺群借助 %3$s 击中了 %1$s",
   "upgrade.blacklight.infinite_biomass_consumption": "病毒同化",
-  "upgrade.blacklight.infinite_biomass_consumption.desc": "病毒形态可直接吸收剩余生命不超过 20 点的目标，每级增加 2 点。首领还需进入低血量窗口。",
+  "upgrade.blacklight.infinite_biomass_consumption.desc": "病毒形态及强化后的人形抓取均可直接吸收剩余生命不超过 20 点的非首领目标，每级增加 2 点。首领与进化体仍需进入低血量窗口。",
   "upgrade.blacklight.infinite_biomass_consumption.value": "+%s 点吞噬生命上限",
   "upgrade.blacklight.infinite_mobility": "移动强化",
   "upgrade.blacklight.infinite_mobility.desc": "行走与地面疾跑按服务端配置的对数系数强化；不加快动作帧或翅膀振动。",

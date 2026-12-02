@@ -162,9 +162,11 @@ public final class ConsumeFracture implements MultiBufferSource {
         for(var layer:streams.values())layer.flush();
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,receiver.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
-        MountedConsumeWound.apply(receiver,receiver.getData(ModAttachments.CONSUME_VISUAL),renderPartial,streams,v->{
-            var p=surfacePoint(new Vector3f(v.p));return camera.add(p.x,p.y,p.z);
-        });
+        if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+            MountedConsumeWound.apply(receiver,receiver.getData(ModAttachments.CONSUME_VISUAL),renderPartial,streams,v->{
+                var p=surfacePoint(new Vector3f(v.p));return camera.add(p.x,p.y,p.z);
+            });
+        }
         for(var entry:streams.entrySet()){
             var out=target.getBuffer(entry.getKey());
             for(var v:entry.getValue().vertices){
@@ -185,10 +187,12 @@ public final class ConsumeFracture implements MultiBufferSource {
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         var paired=receiver.getData(ModAttachments.CONSUME_VISUAL);
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,receiver.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
-        MountedConsumeWound.apply(receiver,paired,renderPartial,streams,v->{
-            var p=displaced(v.p,MountedConsumeWound.anatomy(v)*divisions);
-            return camera.add(p.x,p.y,p.z);
-        });
+        if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+            MountedConsumeWound.apply(receiver,paired,renderPartial,streams,v->{
+                var p=displaced(v.p,MountedConsumeWound.anatomy(v)*divisions);
+                return camera.add(p.x,p.y,p.z);
+            });
+        }
         cutCenter.set(centers[ConsumeAnatomy.BODY]);
         if(bisect)preparePieces();
         for(var entry:streams.entrySet()){

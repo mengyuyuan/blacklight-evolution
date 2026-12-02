@@ -1,0 +1,94 @@
+package com.codex.blacklight.client;
+
+import org.junit.jupiter.api.Test;
+
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ShaderPackShadowPassTest {
+
+    @Test
+    void shadowPassReturnsFalseWhenApiAbsent() {
+        assertFalse(ShaderPackCompat.shadowPass());
+    }
+
+    @Test
+    void shadowPassTracksLiveToggleWithoutCaching() throws Exception {
+        Field apiField = ShaderPackCompat.class.getDeclaredField("api");
+        Field shadowField = ShaderPackCompat.class.getDeclaredField("shadowPassHandle");
+        Field checkedField = ShaderPackCompat.class.getDeclaredField("checked");
+        Field checkedAtField = ShaderPackCompat.class.getDeclaredField("checkedAt");
+        Field cachedField = ShaderPackCompat.class.getDeclaredField("cached");
+        for (Field f : List.of(apiField, shadowField, checkedField, checkedAtField, cachedField)) {
+            f.setAccessible(true);
+        }
+
+        Object prevApi = apiField.get(null);
+        Object prevShadow = shadowField.get(null);
+        boolean prevChecked = checkedField.getBoolean(null);
+        long prevCheckedAt = checkedAtField.getLong(null);
+        boolean prevCached = cachedField.getBoolean(null);
+        try {
+            AtomicBoolean flag = new AtomicBoolean(false);
+            MethodHandle handle = MethodHandles.publicLookup()
+                    .findVirtual(AtomicBoolean.class, "get", MethodType.methodType(boolean.class))
+                    .asType(MethodType.methodType(boolean.class, Object.class));
+
+            apiField.set(null, flag);
+            shadowField.set(null, handle);
+            checkedField.setBoolean(null, true);
+            checkedAtField.setLong(null, System.nanoTime());
+            cachedField.setBoolean(null, true);
+
+            assertFalse(ShaderPackCompat.shadowPass());
+            flag.set(true);
+            assertTrue(ShaderPackCompat.shadowPass());
+            flag.set(false);
+            assertFalse(ShaderPackCompat.shadowPass());
+            flag.set(true);
+            assertTrue(ShaderPackCompat.shadowPass());
+        } finally {
+            apiField.set(null, prevApi);
+            shadowField.set(null, prevShadow);
+            checkedField.setBoolean(null, prevChecked);
+            checkedAtField.setLong(null, prevCheckedAt);
+            cachedField.setBoolean(null, prevCached);
+        }
+    }
+
+    @Test
+    void allWorldCaptureSitesGuardAgainstShadowPass() throws Exception {
+        List<String> files = List.of(
+                "src/main/java/com/codex/blacklight/client/renderer/WeaponTrailRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/WhipTetherRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/DevastatorEffectRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/InfectedLimbTrails.java",
+                "src/main/java/com/codex/blacklight/client/renderer/EvolvedCombatFx.java",
+                "src/main/java/com/codex/blacklight/client/renderer/EvolvedVariantFx.java",
+                "src/main/java/com/codex/blacklight/client/renderer/ConsumeBladeContact.java",
+                "src/main/java/com/codex/blacklight/client/renderer/ConsumeTrauma.java",
+                "src/main/java/com/codex/blacklight/client/renderer/ChestConsumeTendrils.java",
+                "src/main/java/com/codex/blacklight/client/renderer/ConsumeExteriorWrap.java",
+                "src/main/java/com/codex/blacklight/client/renderer/QuillReception.java",
+                "src/main/java/com/codex/blacklight/client/renderer/ShieldShardEffects.java",
+                "src/main/java/com/codex/blacklight/client/model/BlockShieldModel.java",
+                "src/main/java/com/codex/blacklight/client/renderer/WingFlightEffects.java",
+                "src/main/java/com/codex/blacklight/client/model/BlackwatchModel.java",
+                "src/main/java/com/codex/blacklight/client/renderer/ConsumeFracture.java",
+                "src/main/java/com/codex/blacklight/client/renderer/GreeneMoltRenderer.java",
+                "src/main/java/com/codex/blacklight/client/renderer/GreeneGoddessRenderer.java"
+        );
+        for (String rel : files) {
+            String src = Files.readString(Path.of(rel));
+            assertTrue(src.contains("ShaderPackCompat.shadowPass()"), "Missing shadowPass guard in " + rel);
+        }
+    }
+}

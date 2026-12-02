@@ -84,7 +84,7 @@ public final class BlockShieldModel {
         float step=(float)Math.max(0,now-state.start)*(enabled?7F/20:3F/20);
         state.strength=enabled?Math.min(1,state.from+step):Math.max(0,state.from-step);
         int stage=utility.damageStage();
-        if(!VisionPowerRenderer.drawingSilhouettes() && utility.hitAt()!=state.hit) {
+        if(!VisionPowerRenderer.drawingSilhouettes() && !com.codex.blacklight.client.ShaderPackCompat.shadowPass() && utility.hitAt()!=state.hit) {
             if(now-utility.hitAt()>=0&&now-utility.hitAt()<3&&utility.shield()<state.hp) {
                 int emitted=0;
                 for(Part p:parts) {

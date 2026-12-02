@@ -37,7 +37,7 @@ public final class ConsumeExteriorWrap {
                 &&(actor!=mc.getCameraEntity()||!mc.options.getCameraType().isFirstPerson());
     }
     private static boolean wanted(AbstractClientPlayer actor){
-        if(!capturing||StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||!visible(actor))return false;
+        if(!capturing||StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!visible(actor))return false;
         return actor.getData(ModAttachments.CONSUME_BODY_VISUAL).active()||actor.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).active()
                 ||ConsumeVisual.consumeStage(actor.getData(ModAttachments.GRAB_STAGE))
                 ||actor.getData(ModAttachments.MOBILE_CONSUME_START)>=actor.level().getGameTime()-120 &&actor.getData(ModAttachments.MOBILE_CONSUME_START)>=0;

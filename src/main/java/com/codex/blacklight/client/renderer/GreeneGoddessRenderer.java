@@ -179,7 +179,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
             }
             float radiance=boss==null?0:GreeneMoltRenderer.combatRadiance(boss,partial);
             if(com.codex.blacklight.client.ShaderPackCompat.active()){
-                if(boss!=null)GreeneMoltRenderer.queueRadiance(boss,this,ticks,light,overlay,gpuOffsets,radiance);
+                if(boss!=null && !com.codex.blacklight.client.ShaderPackCompat.shadowPass())GreeneMoltRenderer.queueRadiance(boss,this,ticks,light,overlay,gpuOffsets,radiance);
             }else{
                 resident=GreeneMoltRenderer.drawColony(this,ticks,stack,light,overlay,gpuOffsets,radiance);
             }

@@ -28,6 +28,7 @@ public final class WeaponTrailRenderer {
     private static final Map<Player,List<ArrayDeque<Sample>>> TRAILS=new WeakHashMap<>();
     private static final Map<Player,Freeze> FROZEN_AT=new WeakHashMap<>();
     public static void capture(AbstractClientPlayer p,PoseStack stack,boolean left,com.codex.blacklight.client.model.ClawArmModel model){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         if(form!=PowerForm.BLADE){capture(p,stack,left);return;}
         for(int i=0;i<2;i++){
@@ -38,6 +39,7 @@ public final class WeaponTrailRenderer {
         }
     }
     public static void capture(AbstractClientPlayer p,PoseStack stack,boolean left){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         if(form==PowerForm.WHIPFIST)return;
         if(form==PowerForm.BLADE){
@@ -70,6 +72,7 @@ public final class WeaponTrailRenderer {
         captureWorld(p,slot,a,b);
     }
     public static void captureLocal(AbstractClientPlayer p,PoseStack stack,int slot,float inner,float tip){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         var a=BlacklightBoneRendering.worldPoint(stack,slot<2?grown(p,new Vector3f(0,inner,0),slot==1):new Vector3f(0,inner,0));
         var b=BlacklightBoneRendering.worldPoint(stack,slot<2?grown(p,new Vector3f(form==PowerForm.BLADE?-.08F:0,tip,form==PowerForm.BLADE?-.08F:.1F),slot==1):new Vector3f(form==PowerForm.BLADE?-.08F:0,tip,form==PowerForm.BLADE?-.08F:.1F));

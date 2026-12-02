@@ -17,5 +17,8 @@ public final class ConsumeProgression {
         if(boss)threshold=Math.min(threshold,maximum*(double)bossFraction);
         return remaining<=threshold;
     }
+    public static boolean withinHumanAssimilation(float remaining, float maximum, long rank, boolean boss) {
+        return rank > 0 && !boss && withinBiomassLimit(remaining, maximum, rank, false, 0F);
+    }
     private ConsumeProgression(){}
 }

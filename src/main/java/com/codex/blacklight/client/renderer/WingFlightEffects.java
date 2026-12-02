@@ -44,7 +44,7 @@ public final class WingFlightEffects {
                     new com.codex.blacklight.animation.BlacklightPose(),com.codex.blacklight.animation.BlacklightSkeleton.get().head)).invert();
     public static void captureHead(Player player,PoseStack stack,org.joml.Matrix4f[] bones,float partial){
         world();var mc=Minecraft.getInstance();
-        if(player.isInvisible()||VisionPowerRenderer.drawingSilhouettes()
+        if(player.isInvisible()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()
                 ||player.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition())>64*64)return;
         if(!TRACKS.containsKey(player)&&TRACKS.size()>=32)return;
         var skeleton=com.codex.blacklight.animation.BlacklightSkeleton.get();
@@ -60,7 +60,7 @@ public final class WingFlightEffects {
     }
     public static void capture(Player player,PoseStack stack,com.codex.blacklight.client.model.WingSurface model,float partial){
         world();var mc=Minecraft.getInstance();
-        if(mc.level==null||player.isInvisible()||VisionPowerRenderer.drawingSilhouettes()
+        if(mc.level==null||player.isInvisible()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()
                 ||player.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition())>64*64)return;
         var visual=WingFlightVisuals.sample(player,partial);
         if(visual.flow()<.025F)return;

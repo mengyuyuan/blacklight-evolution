@@ -27,6 +27,7 @@ import org.joml.Matrix4f;
 public final class ShaderPackCompat {
     private static final List<Runnable> DEFERRED=new ArrayList<>();
     private static java.lang.reflect.Method inUse;
+    private static java.lang.invoke.MethodHandle shadowPassHandle;
     private static Object api;
     private static boolean missing,reported;
     private static long checkedAt;
@@ -47,8 +48,17 @@ public final class ShaderPackCompat {
         if(missing)return cached;
         try{
             if(api==null){
-                var type=Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+                Class<?> type;
+                try{type=Class.forName("net.irisshaders.iris.api.v0.IrisApi");}
+                catch(ClassNotFoundException legacy){type=Class.forName("net.coderbot.iris.api.v0.IrisApi");}
                 inUse=type.getMethod("isShaderPackInUse");
+                try{
+                    var m=type.getMethod("isRenderingShadowPass");
+                    shadowPassHandle=java.lang.invoke.MethodHandles.publicLookup().unreflect(m)
+                            .asType(java.lang.invoke.MethodType.methodType(boolean.class,Object.class));
+                }catch(NoSuchMethodException|IllegalAccessException ignored){
+                    shadowPassHandle=null;
+                }
                 api=type.getMethod("getInstance").invoke(null);
             }
             cached=Boolean.TRUE.equals(inUse.invoke(api));
@@ -61,6 +71,16 @@ public final class ShaderPackCompat {
             if(!reported){reported=true;com.mojang.logging.LogUtils.getLogger().info("Shader pack probe not ready yet: {}",early.toString());}
         }
         return cached;
+    }
+
+    /** True only while an Iris/Oculus shadow pass renders entities in sun-camera space. Never cached across calls. */
+    public static boolean shadowPass(){
+        if(!active()||api==null||shadowPassHandle==null)return false;
+        try{
+            return (boolean)shadowPassHandle.invokeExact(api);
+        }catch(Throwable ignored){
+            return false;
+        }
     }
 
     /** World effect stage. A shader pack drops geometry drawn after translucent terrain,

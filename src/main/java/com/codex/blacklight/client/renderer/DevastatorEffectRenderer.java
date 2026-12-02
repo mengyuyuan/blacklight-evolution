@@ -79,7 +79,7 @@ public final class DevastatorEffectRenderer {
     }
     /** Hook after a hand has its native third-person joint transform. No transform is modified. */
     public static void captureHand(AbstractClientPlayer player,PoseStack hand,boolean left) {
-        if(StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes())return;
+        if(StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         // The supplied joint is Tool_R/L (the wrist), not the elbow. A .30m
         // offset moved the launch back up the forearm in the low source pose.
         var point=BlacklightBoneRendering.worldPoint(hand,new Vector3f(0,-.03F,0));
@@ -88,7 +88,7 @@ public final class DevastatorEffectRenderer {
     /** Capture the same complete pose/frame that skins and clothing actually use.
      * First-person and sensory offscreen passes may not replace world anchors. */
     public static void captureBody(AbstractClientPlayer player,PoseStack skeletonFrame,Matrix4f[] poses){
-        if(StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes())return;
+        if(StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         BODIES.put(player.getId(),bodyRoots(poses,skeletonFrame.last().pose(),
                 Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()));
         BulletFlightVisualRenderer.capture(player,skeletonFrame.last().pose(),poses,
