@@ -920,9 +920,13 @@ public final class CivilianVehicle extends Entity {
 
     /** Finds a valid road surface Y in [refY-1 .. refY+3] that clears the vehicle footprint cleanly. */
     public static BlockPos findSpawnSurface(ServerLevel level, int x, int z, int refY) {
+        return findSpawnSurface(level, x, z, refY, null);
+    }
+
+    public static BlockPos findSpawnSurface(ServerLevel level, int x, int z, int refY, Variant variant) {
         for (int dy : new int[]{0, 1, -1, 2, 3}) {
             BlockPos p = new BlockPos(x, refY + dy, z);
-            if (canSpawnAt(level, p)) return p;
+            if (canSpawnAt(level, p, variant)) return p;
         }
         return null;
     }
@@ -936,15 +940,13 @@ public final class CivilianVehicle extends Entity {
         if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
         BlockPos below = pos.below();
         if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()) return false;
-        double half = variant != null
-                ? Math.min(1.75, Math.max(1.35, variant.bodyWidth * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) * 0.5))
-                : 1.45;
+        double half = 1.22;
         double h = variant != null
-                ? variant.bodyHeight * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant) + 0.15
-                : 2.85;
+                ? Math.min(3.15, variant.bodyHeight * com.codex.blacklight.military.vehicle.VehicleDisplayScale.civilianVariant(variant))
+                : 2.55;
         AABB box = new AABB(pos.getX() + 0.5 - half, pos.getY() + 0.08, pos.getZ() + 0.5 - half,
                 pos.getX() + 0.5 + half, pos.getY() + h, pos.getZ() + 0.5 + half);
-        return level.noCollision(box) && level.getEntitiesOfClass(CivilianVehicle.class, box.inflate(1.8)).isEmpty()
-                && level.getEntitiesOfClass(MilitaryVehicle.class, box.inflate(2.2)).isEmpty();
+        return level.noCollision(box) && level.getEntitiesOfClass(CivilianVehicle.class, box.inflate(0.85)).isEmpty()
+                && level.getEntitiesOfClass(MilitaryVehicle.class, box.inflate(1.2)).isEmpty();
     }
 }

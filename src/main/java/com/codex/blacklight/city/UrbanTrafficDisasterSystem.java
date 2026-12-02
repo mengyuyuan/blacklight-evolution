@@ -1065,15 +1065,15 @@ public final class UrbanTrafficDisasterSystem {
             }
             for (BlockPos roadPos : roadCandidates) {
                 if (toSpawn <= 0 || active.size() >= MAX_CARS_PER_DIM) break;
+                Variant variant = pickTrafficVariant(tier, level.random.nextInt(100));
                 float yaw = defaultRoadYaw(roadPos, level.random.nextBoolean());
                 BlockPos lanePos = shiftSpawnToRightLane(roadPos, yaw);
-                BlockPos spawnSurface = CivilianVehicle.findSpawnSurface(level, lanePos.getX(), lanePos.getZ(), lanePos.getY());
+                BlockPos spawnSurface = CivilianVehicle.findSpawnSurface(level, lanePos.getX(), lanePos.getZ(), lanePos.getY(), variant);
                 if (spawnSurface == null) {
-                    spawnSurface = CivilianVehicle.findSpawnSurface(level, roadPos.getX(), roadPos.getZ(), roadPos.getY());
+                    spawnSurface = CivilianVehicle.findSpawnSurface(level, roadPos.getX(), roadPos.getZ(), roadPos.getY(), variant);
                     if (spawnSurface == null) continue;
                 }
 
-                Variant variant = pickTrafficVariant(tier, level.random.nextInt(100));
                 boolean spawnWreck = tier >= 4 && level.random.nextFloat() < 0.18F && !variant.emergency;
                 var car = spawnVehicleWithCrew(level, spawnSurface, variant, yaw, tier, spawnWreck, true);
                 if (car != null) {
@@ -1252,7 +1252,7 @@ public final class UrbanTrafficDisasterSystem {
 
     public static CivilianVehicle spawnVehicleWithCrew(ServerLevel level, BlockPos pos, Variant variant,
                                                        float yaw, int tier, boolean asWreck, boolean managed) {
-        if (!CivilianVehicle.canSpawnAt(level, pos, variant)) return null;
+        if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return null;
         var car = ModEntities.CIVILIAN_VEHICLE.get().create(level);
         if (car == null) return null;
         car.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, yaw, 0.0F);
