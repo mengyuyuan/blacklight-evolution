@@ -26,6 +26,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -84,14 +85,14 @@ public final class BodyPileClimbSystem {
     private static final DustParticleOptions DARK_ICHOR =
             new DustParticleOptions(new Vector3f(0.18F, 0.03F, 0.04F), 1.65F);
 
-    // Exterior stub-wing, cabin-door rail & tail-boom offsets aligned to helicopter-model.json (clear silhouette, outside cockpit reach!)
+    // Exterior stub-wing, cabin-door rail & elevated tail-boom offsets matched to helicopter-model.json pixels!
     private static final double[][] HELI_CLING_OFFSETS = {
-            {-2.25, -0.05,  1.25}, // port rocket-pod / stub-wing hang
-            { 2.25, -0.05,  1.25}, // starboard rocket-pod / stub-wing hang
-            {-1.95, -0.10, -0.55}, // port cabin doorway rail grip
-            { 1.95, -0.10, -0.55}, // starboard cabin doorway rail grip
-            {-0.55,  0.35, -3.55}, // mid tail-boom port flank cling
-            { 0.55,  0.65, -4.95}  // aft tail-boom starboard cling ahead of tail rotor
+            {-2.25,  0.10,  1.25}, // port rocket-pod / stub-wing hang (hands grip y=1.40 pod)
+            { 2.25,  0.10,  1.25}, // starboard rocket-pod / stub-wing hang
+            {-1.85,  0.15, -0.45}, // port cabin doorway rail grip (hands grip y=1.15 door sill)
+            { 1.85,  0.15, -0.45}, // starboard cabin doorway rail grip
+            {-0.68,  0.92, -4.10}, // mid tail-boom port flank (hands grip y=1.83..2.73 tail_boom_1/2!)
+            { 0.62,  1.22, -5.25}  // aft tail-boom / tailplane grip ahead of tail rotor (y=2.10..2.89!)
     };
 
     private static final class ClingerSlot {
@@ -819,9 +820,12 @@ public final class BodyPileClimbSystem {
                 mob.setOnGround(false);
                 mob.hurtMarked = true;
                 mob.fallDistance = 0.0F;
-                float facingYaw = -heli.getYRot();
-                mob.setYRot(facingYaw);
-                mob.setYBodyRot(facingYaw);
+                // Face directly INWARD toward the helicopter hull/tail-boom centerline while clawing!
+                Vec3 hullAxis = heli.local(0.0, off[1], off[2]);
+                float inwardYaw = (float) Math.toDegrees(Math.atan2(-(hullAxis.x - wx), hullAxis.z - wz));
+                mob.setYRot(inwardYaw);
+                mob.setYBodyRot(inwardYaw);
+                mob.setYHeadRot(inwardYaw);
                 mob.setTarget(null);
                 mob.setAggressive(false);
                 mob.getNavigation().stop();
@@ -829,6 +833,7 @@ public final class BodyPileClimbSystem {
                 boolean firstAlive = (activeIdx == 0);
                 activeIdx++;
                 if ((now + slot.slotIndex * 3L) % 20L == 0L) {
+                    mob.swing(InteractionHand.MAIN_HAND, true);
                     float tearDmg = mob instanceof BlacklightHunter ? 5.5F : 2.5F;
                     heli.applyClingerDamage(mob, tearDmg, mob.position());
                     level.sendParticles(ParticleTypes.LAVA, wx, wy + 0.9, wz, 2, 0.25, 0.2, 0.25, 0.05);
