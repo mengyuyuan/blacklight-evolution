@@ -770,10 +770,10 @@ final class CityAtlasCanvas {
                         g.renderOutline(sx - 4, sz - 3, 9, 7, 0xff162024);
                     }
                     if (sh.casevacCount() > 0) {
-                        // White-on-crimson medical badge (distinct from green-cross protected posts!)
-                        g.fill(sx + 4, sz - 3, sx + 10, sz + 3, 0xffe83848);
-                        g.hLine(sx + 5, sx + 8, sz, 0xffffffff);
-                        g.vLine(sx + 7, sz - 2, sz + 1, 0xffffffff);
+                        // Centered 5x5 white cross on 7x7 crimson badge (distinct from green-cross protected posts!)
+                        g.fill(sx + 4, sz - 3, sx + 11, sz + 4, 0xffe83848);
+                        g.hLine(sx + 5, sx + 9, sz, 0xffffffff);
+                        g.vLine(sx + 7, sz - 2, sz + 2, 0xffffffff);
                     }
                     occupied.add(new int[]{sx - 5, sz - 5, sx + (sh.casevacCount() > 0 ? 11 : 5), sz + 5});
                     String kindLbl = txt(sh.returning() ? "logistics_kind_casevac"

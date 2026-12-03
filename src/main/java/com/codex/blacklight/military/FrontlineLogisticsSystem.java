@@ -52,6 +52,7 @@ public final class FrontlineLogisticsSystem {
                         && v.faction() == vehicle.faction()).isEmpty();
         double maxDepotDist = nearSupportTruck ? 280.0 : 72.0;
         var inv = vehicle.inventory();
+        boolean rearmedAny = false;
         for (var entry : vehicle.definition().ammunitionCapacities().entrySet()) {
             String ammoId = entry.getKey();
             int cap = entry.getValue();
@@ -63,10 +64,12 @@ public final class FrontlineLogisticsSystem {
             int drawn = ledger.drawNearestOrdnance(vehicle.blockPosition(), vehicle.faction(), ordType, want, maxDepotDist);
             if (drawn > 0) {
                 inv.addAmmunition(ammoId, drawn);
-                vehicle.syncVehicleState();
-                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, vehicle.getX(), vehicle.getY() + 1.8, vehicle.getZ(), 2, 0.4, 0.2, 0.4, 0.01);
-                return;
+                rearmedAny = true;
             }
+        }
+        if (rearmedAny) {
+            vehicle.syncVehicleState();
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, vehicle.getX(), vehicle.getY() + 1.8, vehicle.getZ(), 2, 0.4, 0.2, 0.4, 0.01);
         }
     }
 
