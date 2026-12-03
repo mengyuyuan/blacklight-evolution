@@ -188,13 +188,26 @@ public final class VehicleKinematics {
         if (!loaded(vehicle.level(),box)) return StopReason.UNKNOWN_CHUNK;
         var view=new LoadedView((ServerLevel)vehicle.level());
         var context=net.minecraft.world.phys.shapes.CollisionContext.of(vehicle);
-        for (int x=net.minecraft.util.Mth.floor(box.minX)-1;x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))+1;x++)
-            for(int y=net.minecraft.util.Mth.floor(box.minY)-1;y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))+1;y++)
-                for(int z=net.minecraft.util.Mth.floor(box.minZ)-1;z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))+1;z++){
-                    var pos=new BlockPos(x,y,z);var state=view.getBlockState(pos);
+        var pos=new BlockPos.MutableBlockPos();
+        int minBx=net.minecraft.util.Mth.floor(box.minX)-1,maxBx=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))+1;
+        int minBy=net.minecraft.util.Mth.floor(box.minY)-1,maxBy=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))+1;
+        int minBz=net.minecraft.util.Mth.floor(box.minZ)-1,maxBz=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))+1;
+        for (int x=minBx;x<=maxBx;x++)
+            for(int z=minBz;z<=maxBz;z++)
+                for(int y=minBy;y<=maxBy;y++){
+                    pos.set(x,y,z);var state=view.getBlockState(pos);
+                    if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
+                    if(state.isAir())continue;
                     var collisions=state.getCollisionShape(view,pos,context);
                     if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
-                    for(var collision:collisions.toAabbs()){var world=collision.move(x,y,z);if(!world.intersects(box))continue;for(var shape:shapes)if(shape.terrain()&&shape.intersects(world))return StopReason.BLOCKED;}
+                    if(collisions==net.minecraft.world.phys.shapes.Shapes.block()){
+                        if(x<box.maxX&&x+1>box.minX&&y<box.maxY&&y+1>box.minY&&z<box.maxZ&&z+1>box.minZ){
+                            var world=new AABB(x,y,z,x+1,y+1,z+1);
+                            for(var shape:shapes)if(shape.terrain()&&shape.intersects(world))return StopReason.BLOCKED;
+                        }
+                    }else if(!collisions.isEmpty()){
+                        for(var collision:collisions.toAabbs()){var world=collision.move(x,y,z);if(!world.intersects(box))continue;for(var shape:shapes)if(shape.terrain()&&shape.intersects(world))return StopReason.BLOCKED;}
+                    }
                     if(!state.getFluidState().isEmpty()){var cell=new AABB(x,y,z,x+1,y+1,z+1);for(var shape:shapes)if(shape.terrain()&&shape.intersects(cell))return StopReason.WATER;}
                 }
         }
@@ -237,16 +250,24 @@ public final class VehicleKinematics {
         // for a pending full chunk. Every terrain read stays on getChunkNow instead.
         var view=new LoadedView((ServerLevel)vehicle.level());
         var context=net.minecraft.world.phys.shapes.CollisionContext.of(vehicle);
-        for (int x=net.minecraft.util.Mth.floor(box.minX)-1;x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))+1;x++)
-            for(int y=net.minecraft.util.Mth.floor(box.minY)-1;y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))+1;y++)
-                for(int z=net.minecraft.util.Mth.floor(box.minZ)-1;z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))+1;z++){
-                    var pos=new BlockPos(x,y,z);var state=view.getBlockState(pos);
+        var pos=new BlockPos.MutableBlockPos();
+        int inMinX=net.minecraft.util.Mth.floor(box.minX),inMaxX=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX));
+        int inMinY=net.minecraft.util.Mth.floor(box.minY),inMaxY=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY));
+        int inMinZ=net.minecraft.util.Mth.floor(box.minZ),inMaxZ=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ));
+        for (int x=inMinX-1;x<=inMaxX+1;x++)
+            for(int z=inMinZ-1;z<=inMaxZ+1;z++)
+                for(int y=inMinY-1;y<=inMaxY+1;y++){
+                    pos.set(x,y,z);var state=view.getBlockState(pos);
+                    if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
+                    if(state.isAir())continue;
                     var shape=state.getCollisionShape(view,pos,context);
                     if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
-                    for(var collision:shape.toAabbs())if(collision.move(x,y,z).intersects(box))return StopReason.BLOCKED;
-                    if(x>=net.minecraft.util.Mth.floor(box.minX)&&x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))
-                            &&y>=net.minecraft.util.Mth.floor(box.minY)&&y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))
-                            &&z>=net.minecraft.util.Mth.floor(box.minZ)&&z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))
+                    if(shape==net.minecraft.world.phys.shapes.Shapes.block()){
+                        if(x<box.maxX&&x+1>box.minX&&y<box.maxY&&y+1>box.minY&&z<box.maxZ&&z+1>box.minZ)return StopReason.BLOCKED;
+                    }else if(!shape.isEmpty()){
+                        for(var collision:shape.toAabbs())if(collision.move(x,y,z).intersects(box))return StopReason.BLOCKED;
+                    }
+                    if(x>=inMinX&&x<=inMaxX&&y>=inMinY&&y<=inMaxY&&z>=inMinZ&&z<=inMaxZ
                             &&!state.getFluidState().isEmpty())return StopReason.WATER;
                 }
         if (!vehicle.level().getEntityCollisions(vehicle,box).isEmpty())return StopReason.BLOCKED;
@@ -325,16 +346,23 @@ public final class VehicleKinematics {
     }
     private static final class LoadedView implements net.minecraft.world.level.BlockGetter {
         private final ServerLevel level;boolean unknownRead;
+        private int lastCx=Integer.MIN_VALUE,lastCz=Integer.MIN_VALUE;
+        private net.minecraft.world.level.chunk.LevelChunk lastChunk;
         LoadedView(ServerLevel level){this.level=level;}
+        private net.minecraft.world.level.chunk.LevelChunk chunkAt(int cx,int cz){
+            if(cx==lastCx&&cz==lastCz)return lastChunk;
+            lastCx=cx;lastCz=cz;lastChunk=level.getChunkSource().getChunkNow(cx,cz);
+            return lastChunk;
+        }
         @Override public net.minecraft.world.level.block.state.BlockState getBlockState(BlockPos pos){
             if(level.isOutsideBuildHeight(pos))return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
-            var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+            var chunk=chunkAt(pos.getX()>>4,pos.getZ()>>4);
             if(chunk==null){unknownRead=true;return net.minecraft.world.level.block.Blocks.BARRIER.defaultBlockState();}
             return chunk.getBlockState(pos);
         }
         @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos pos){return getBlockState(pos).getFluidState();}
         @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos pos){
-            var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+            var chunk=chunkAt(pos.getX()>>4,pos.getZ()>>4);
             if(chunk==null){unknownRead=true;return null;}
             return chunk.getBlockEntity(pos,net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.CHECK);
         }

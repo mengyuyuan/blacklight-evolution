@@ -405,7 +405,10 @@ public final class VehicleFleetSystem {
         var best=new HashMap<Cell,Double>();int heading=Math.floorMod(Math.round(vehicle.getYRot()/45),8);
         var first=new Node(0,0,Mth.floor(start.y*2),heading,0,start.distanceTo(goal),null,start);queue.add(first);best.put(new Cell(0,0,first.y,heading),0D);
         int visited=0;var shape=VehicleHullShape.from(vehicle.definition(),vehicle.turretYaw(),vehicle.gunPitch());
+        // Hard 45ms wall-clock safety cap after first 32 nodes so unreachable island/harbor vehicles never freeze the server tick!
+        long deadlineNanos=System.nanoTime()+45_000_000L;
         while(!queue.isEmpty()&&visited<VehicleWorkBudget.MAX_NODES){
+            if(visited>=32&&(visited&7)==0&&System.nanoTime()>deadlineNanos)break;
             var node=queue.poll();var cell=new Cell(node.x,node.z,node.y,node.heading);if(node.cost>best.getOrDefault(cell,Double.POSITIVE_INFINITY))continue;visited++;
             if(node.position.distanceToSqr(goal)<=16){
                 Vec3 tail=node.position.distanceToSqr(goal)<=1e-8?node.position:edge(vehicle,shape,node.position,goal,node.parent==null?vehicle.getYRot():node.heading*45);
@@ -463,10 +466,13 @@ public final class VehicleFleetSystem {
     }
     private static final class RoadView implements net.minecraft.world.level.BlockGetter {
         private final ServerLevel level;boolean unknownRead;
+        private int lastCx=Integer.MIN_VALUE,lastCz=Integer.MIN_VALUE;
+        private net.minecraft.world.level.chunk.LevelChunk lastChunk;
         RoadView(ServerLevel level){this.level=level;}
         @Override public net.minecraft.world.level.block.state.BlockState getBlockState(BlockPos position){
             if(level.isOutsideBuildHeight(position))return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
-            var chunk=level.getChunkSource().getChunkNow(position.getX()>>4,position.getZ()>>4);
+            int cx=position.getX()>>4,cz=position.getZ()>>4;
+            var chunk=(cx==lastCx&&cz==lastCz)?lastChunk:(lastChunk=level.getChunkSource().getChunkNow(lastCx=cx,lastCz=cz));
             if(chunk==null){unknownRead=true;return net.minecraft.world.level.block.Blocks.BARRIER.defaultBlockState();}return chunk.getBlockState(position);
         }
         @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos position){return getBlockState(position).getFluidState();}

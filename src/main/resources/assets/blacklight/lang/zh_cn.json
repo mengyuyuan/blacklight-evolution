@@ -3575,5 +3575,13 @@
   "bestiary.blacklight.entry.usn_supply_barge.name": "两栖补给驳船 (LCU)",
   "bestiary.blacklight.entry.usn_supply_barge.armament": "非武装重型海上运输舰（240 HP），满载全军种弹药集装箱与可放倒舰首跳板。",
   "bestiary.blacklight.entry.usn_supply_barge.counter": "枪械、炮兵、地狱火与空袭均可击沉并引爆甲板弹药殉爆，迫使军方改走高危陆路。",
-  "bestiary.blacklight.entry.usn_supply_barge.lore": "往返福田南港外海与滚装码头的海上生命线，维持机场与体育馆重火力不断供。"
+  "bestiary.blacklight.entry.usn_supply_barge.lore": "往返福田南港外海与滚装码头的海上生命线，维持机场与体育馆重火力不断供。",
+  "message.blacklight.logistics.power_only_futian": "城市电网控制仅在福田城维度中生效。",
+  "message.blacklight.logistics.power_override_all": "已将全城 10 个行政区电网切换为：%1$s",
+  "message.blacklight.logistics.power_use_auto": "请使用 power auto 或 power restore auto 恢复自然电网模拟。",
+  "message.blacklight.logistics.power_auto": "城市电网已恢复为全自动有机模拟状态。",
+  "message.blacklight.logistics.power_expected_auto": "此处仅支持参数 auto。",
+  "message.blacklight.logistics.power_expected_target": "参数无效：%1$s（请输入 1..10、all 或 auto）",
+  "message.blacklight.logistics.power_id_range": "行政区编号必须在 1 至 %1$s 之间。",
+  "message.blacklight.logistics.power_override_district": "已将 #%1$s 行政区电网切换为：%2$s"
 }

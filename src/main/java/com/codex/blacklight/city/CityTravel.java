@@ -432,7 +432,7 @@ public final class CityTravel {
         var player = src.getPlayerOrException();
         var level = player.serverLevel();
         if (!level.dimension().equals(CITY) || !CitySystem.futian(level)) {
-            src.sendFailure(Component.literal("City power grid control is only active inside the Futian City dimension"));
+            src.sendFailure(Component.translatable("message.blacklight.logistics.power_only_futian"));
             return 0;
         }
         var grid = CityPowerGridSystem.get(level);
@@ -441,12 +441,17 @@ public final class CityTravel {
             TheaterSkylineSync.invalidate(level);
             TheaterSkylineSync.syncLevel(level);
             com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
-            src.sendSuccess(() -> Component.literal("City power grid set to " + state.name() + " across all 10 districts"), true);
+            Component stateLbl = Component.translatable(state == UrbanApocalypseRules.PowerState.BLACKOUT
+                    ? "desk.blacklight.power_blackout_tag"
+                    : state == UrbanApocalypseRules.PowerState.BROWNOUT
+                            ? "desk.blacklight.power_brownout_tag"
+                            : "desk.blacklight.power_ok_tag");
+            src.sendSuccess(() -> Component.translatable("message.blacklight.logistics.power_override_all", stateLbl), true);
             return 1;
         }
         if ("auto".equalsIgnoreCase(target)) {
             if (state == UrbanApocalypseRules.PowerState.BLACKOUT) {
-                src.sendFailure(Component.literal("Use 'power auto' or 'power restore auto' to return to automatic simulation"));
+                src.sendFailure(Component.translatable("message.blacklight.logistics.power_use_auto"));
                 return 0;
             }
             grid.setManualOverride(0, null);
@@ -454,29 +459,34 @@ public final class CityTravel {
             TheaterSkylineSync.invalidate(level);
             TheaterSkylineSync.syncLevel(level);
             com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
-            src.sendSuccess(() -> Component.literal("City power grid returned to automatic organic simulation"), true);
+            src.sendSuccess(() -> Component.translatable("message.blacklight.logistics.power_auto"), true);
             return 1;
         }
         if (state == null) {
-            src.sendFailure(Component.literal("Expected 'auto'"));
+            src.sendFailure(Component.translatable("message.blacklight.logistics.power_expected_auto"));
             return 0;
         }
         int id;
         try {
             id = Integer.parseInt(target);
         } catch (NumberFormatException ex) {
-            src.sendFailure(Component.literal("Expected district 1..10, 'all', or 'auto', got: " + target));
+            src.sendFailure(Component.translatable("message.blacklight.logistics.power_expected_target", target));
             return 0;
         }
         if (id < 1 || id > CityPowerGridSystem.DISTRICT_COUNT) {
-            src.sendFailure(Component.literal("District ID must be between 1 and " + CityPowerGridSystem.DISTRICT_COUNT));
+            src.sendFailure(Component.translatable("message.blacklight.logistics.power_id_range", CityPowerGridSystem.DISTRICT_COUNT));
             return 0;
         }
         grid.setManualOverride(id, state);
         TheaterSkylineSync.invalidate(level);
         TheaterSkylineSync.syncLevel(level);
         com.codex.blacklight.military.logistics.TheaterLogisticsSync.syncPlayerNow(player);
-        src.sendSuccess(() -> Component.literal("District #" + id + " power grid set to " + state.name()), true);
+        Component stateLbl = Component.translatable(state == UrbanApocalypseRules.PowerState.BLACKOUT
+                ? "desk.blacklight.power_blackout_tag"
+                : state == UrbanApocalypseRules.PowerState.BROWNOUT
+                        ? "desk.blacklight.power_brownout_tag"
+                        : "desk.blacklight.power_ok_tag");
+        src.sendSuccess(() -> Component.translatable("message.blacklight.logistics.power_override_district", id, stateLbl), true);
         return 1;
     }
 

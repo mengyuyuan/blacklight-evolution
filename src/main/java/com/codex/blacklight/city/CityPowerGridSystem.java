@@ -477,20 +477,26 @@ public final class CityPowerGridSystem extends SavedData {
                 }
                 if (isCoveredByIsland(colBase, islands)) continue;
                 if (!shouldExtinguishAt(level, colBase)) continue;
-                // Complete 3-phase rolling sweep across streetlamps, lobbies & skyscrapers (Y=64..144) with zero skipped Y bands!
+                // Complete rolling sweep across streetlamps, lobbies & skyscrapers (Y=64..144) with zero skipped Y bands!
                 int[] yCandidates;
                 if (futian) {
                     if (baseY > 82) {
-                        int floorBase = 64 + ((baseY - 64) / 5) * 5;
-                        yCandidates = new int[]{69, floorBase - 6, floorBase - 3, floorBase - 1, floorBase, floorBase + 2, floorBase + 4, floorBase + 9, floorBase + 14};
-                    } else {
                         int phase3 = Math.floorMod(bandPhase, 3);
-                        if (phase3 == 0) {
+                        yCandidates = new int[15];
+                        yCandidates[0] = 69;
+                        for (int k = 0; k < 14; k++) {
+                            yCandidates[k + 1] = baseY - 12 + phase3 + k * 3;
+                        }
+                    } else {
+                        int phase4 = Math.floorMod(bandPhase, 4);
+                        if (phase4 == 0) {
                             yCandidates = new int[]{64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79};
-                        } else if (phase3 == 1) {
-                            yCandidates = new int[]{69, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 96};
+                        } else if (phase4 == 1) {
+                            yCandidates = new int[]{69, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95};
+                        } else if (phase4 == 2) {
+                            yCandidates = new int[]{69, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111};
                         } else {
-                            yCandidates = new int[]{69, 94, 95, 98, 100, 103, 108, 113, 118, 123, 128, 133, 138, 143};
+                            yCandidates = new int[]{69, 112, 114, 116, 118, 120, 122, 124, 126, 128, 130, 132, 134, 136, 138, 140, 142, 144};
                         }
                     }
                 } else {

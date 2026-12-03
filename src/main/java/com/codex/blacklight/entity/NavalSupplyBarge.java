@@ -219,8 +219,9 @@ public final class NavalSupplyBarge extends Entity {
         entityData.set(HEALTH, 0.0F);
         level.playSound(null, blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 3.0F, 0.62F);
         level.playSound(null, blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 2.0F, 0.55F);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, getX(), getY() + 1.8, getZ(), 2, 1.5, 0.8, 1.5, 0.0);
-        level.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.6, getZ(), 28, 2.0, 0.8, 2.0, 0.12);
+        sendLongRangeParticles(level, ParticleTypes.EXPLOSION_EMITTER, getX(), getY() + 1.8, getZ(), 2, 1.5, 0.8, 1.5, 0.0);
+        sendLongRangeParticles(level, ParticleTypes.FLAME, getX(), getY() + 1.6, getZ(), 32, 2.2, 0.9, 2.2, 0.14);
+        sendLongRangeParticles(level, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, getX(), getY() + 2.4, getZ(), 14, 1.8, 1.2, 1.8, 0.05);
         if (!sinkReported) {
             sinkReported = true;
             AmmoDepotCookoffSystem.triggerVehicleCargoCookoff(level, blockPosition().above(), cargoCookoffEnergy);
@@ -315,10 +316,10 @@ public final class NavalSupplyBarge extends Entity {
                 setDeltaMovement(getDeltaMovement().scale(0.85).x, -0.065, getDeltaMovement().scale(0.85).z);
                 move(MoverType.SELF, getDeltaMovement());
                 if (st % 3 == 0) {
-                    sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.8, getZ(), 6, 1.8, 0.6, 1.8, 0.04);
-                    sl.sendParticles(ParticleTypes.SPLASH, getX(), Math.max(getY() + 0.6, findWaterSurfaceY()), getZ(), 12, 2.2, 0.3, 2.2, 0.12);
+                    sendLongRangeParticles(sl, ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.8, getZ(), 6, 1.8, 0.6, 1.8, 0.04);
+                    sendLongRangeParticles(sl, ParticleTypes.SPLASH, getX(), Math.max(getY() + 0.6, findWaterSurfaceY()), getZ(), 12, 2.2, 0.3, 2.2, 0.12);
                     if (st < 48) {
-                        sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.5, getZ(), 5, 1.5, 0.5, 1.5, 0.05);
+                        sendLongRangeParticles(sl, ParticleTypes.FLAME, getX(), getY() + 1.5, getZ(), 6, 1.5, 0.5, 1.5, 0.05);
                     }
                 }
                 if (st >= MAX_SINKING_TICKS) {
@@ -380,6 +381,15 @@ public final class NavalSupplyBarge extends Entity {
             }
             if (tickCount % 40 == 0) {
                 UrbanTrafficDisasterSystem.reportNoiseAttraction(sl, blockPosition(), 48.0);
+            }
+        }
+    }
+
+    private static void sendLongRangeParticles(ServerLevel level, net.minecraft.core.particles.ParticleOptions particle,
+                                               double x, double y, double z, int count, double dx, double dy, double dz, double speed) {
+        for (net.minecraft.server.level.ServerPlayer sp : level.players()) {
+            if (sp.distanceToSqr(x, y, z) <= 160.0 * 160.0) {
+                level.sendParticles(sp, particle, true, x, y, z, count, dx, dy, dz, speed);
             }
         }
     }

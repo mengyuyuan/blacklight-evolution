@@ -3575,5 +3575,13 @@
   "bestiary.blacklight.entry.usn_supply_barge.name": "Amphibious Supply Barge (LCU)",
   "bestiary.blacklight.entry.usn_supply_barge.armament": "Unarmed armored landing craft (240 HP) carrying full theater ordnance containers and a hinged bow Ro-Ro ramp.",
   "bestiary.blacklight.entry.usn_supply_barge.counter": "Sinkable via firearms, artillery, Hellfires, and airstrikes — detonating deck cargo forces convoys onto ambushed highways.",
-  "bestiary.blacklight.entry.usn_supply_barge.lore": "Harbor lifeline linking offshore task forces to Futian's seawall Ro-Ro pier to keep airport and stadium magazines fed."
+  "bestiary.blacklight.entry.usn_supply_barge.lore": "Harbor lifeline linking offshore task forces to Futian's seawall Ro-Ro pier to keep airport and stadium magazines fed.",
+  "message.blacklight.logistics.power_only_futian": "City power grid control is only active inside the Futian City dimension.",
+  "message.blacklight.logistics.power_override_all": "City power grid set to %1$s across all 10 districts.",
+  "message.blacklight.logistics.power_use_auto": "Use 'power auto' or 'power restore auto' to return to automatic simulation.",
+  "message.blacklight.logistics.power_auto": "City power grid returned to automatic organic simulation.",
+  "message.blacklight.logistics.power_expected_auto": "Expected 'auto'.",
+  "message.blacklight.logistics.power_expected_target": "Invalid target '%1$s' (expected 1..10, 'all', or 'auto').",
+  "message.blacklight.logistics.power_id_range": "District ID must be between 1 and %1$s.",
+  "message.blacklight.logistics.power_override_district": "District #%1$s power grid set to %2$s."
 }

@@ -167,7 +167,19 @@ public final class LogisticsConvoyRules {
                 {anchorX - w / 2, anchorY - h - 18},
                 {anchorX - w / 2, anchorY + 18},
                 {anchorX + 18, anchorY - h - 14},
-                {anchorX - w - 18, anchorY + 14}
+                {anchorX - w - 18, anchorY + 14},
+                {anchorX + 28, anchorY - h / 2},
+                {anchorX - w - 28, anchorY - h / 2},
+                {anchorX - w / 2, anchorY - h - 26},
+                {anchorX - w / 2, anchorY + 26},
+                {anchorX + 26, anchorY - h - 22},
+                {anchorX - w - 26, anchorY - h - 22},
+                {anchorX + 26, anchorY + 22},
+                {anchorX - w - 26, anchorY + 22},
+                {anchorX + 36, anchorY - h / 2},
+                {anchorX - w - 36, anchorY - h / 2},
+                {anchorX - w / 2, anchorY - h - 36},
+                {anchorX - w / 2, anchorY + 36}
         };
         int bestX = Math.max(minX, Math.min(safeMaxX, anchorX + 7));
         int bestY = Math.max(minY, Math.min(safeMaxY, anchorY - h / 2));
