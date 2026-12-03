@@ -959,6 +959,12 @@ public final class FieldBestiaryScreen extends Screen {
                         formatNum(e.speed()), e.speed(), (float) Math.min(1.0, e.speed() / 14.0), 0xFFB898F8);
             }
 
+            var temper = BestiaryCatalog.temperRangeFor(e);
+            if (temper != null) {
+                cy += 2;
+                cy = drawTemperRangeBlock(g, x0 + pad, cy, w - 4, temper);
+            }
+
             cy += 6;
             String armHeadingKey = bpKind != null
                     ? "screen.blacklight.bestiary.sec_fort_arch"
@@ -991,6 +997,42 @@ public final class FieldBestiaryScreen extends Screen {
             g.fill(x, barY, x + fill, barY + 4, color);
         }
         return y + 18;
+    }
+
+    private int drawTemperRangeBlock(GuiGraphics g, int x, int y, int w, BestiaryCatalog.TemperRange t) {
+        int boxStart = y;
+        String heading = Component.translatable("screen.blacklight.bestiary.temper_heading").getString();
+        String note = Component.translatable("screen.blacklight.bestiary.temper_note", t.minShake(), t.maxShake()).getString();
+        List<String> noteLines = wrapCjkAware(note, Math.max(36, w - 10));
+        int boxH = 14 + 17 + 17 + noteLines.size() * 10 + 6;
+        g.fill(x, boxStart, x + w, boxStart + boxH, 0xCC101E26);
+        g.fill(x, boxStart, x + 2, boxStart + boxH, 0xFF66D8C8);
+        int ix = x + 6, iw = Math.max(28, w - 10);
+        int cy = boxStart + 4;
+        g.drawString(font, fitText(heading, iw), ix, cy, 0xFF8BE8DC, false);
+        cy += 11;
+        cy = drawRangeBar(g, ix, cy, iw,
+                Component.translatable("screen.blacklight.bestiary.temper_training").getString(),
+                t.minTrain() + "–" + t.maxTrain(), t.minTrain() / 100.0F, t.maxTrain() / 100.0F, 0xFF6CC8F2);
+        cy = drawRangeBar(g, ix, cy, iw,
+                Component.translatable("screen.blacklight.bestiary.temper_composure").getString(),
+                t.minComp() + "–" + t.maxComp(), t.minComp() / 100.0F, t.maxComp() / 100.0F, 0xFF5CE8B0);
+        for (String line : noteLines) {
+            g.drawString(font, line, ix, cy, 0xFFAEC4CE, false);
+            cy += 10;
+        }
+        return boxStart + boxH + 4;
+    }
+
+    private int drawRangeBar(GuiGraphics g, int x, int y, int w, String label, String rangeText, float lo, float hi, int color) {
+        g.drawString(font, fitText(label, Math.max(20, w - font.width(rangeText) - 6)), x, y, 0xFFAABBC6, false);
+        g.drawString(font, rangeText, x + w - font.width(rangeText), y, 0xFFFFFFFF, false);
+        int barY = y + 10;
+        g.fill(x, barY, x + w, barY + 4, 0xFF1A242D);
+        int x0 = Math.clamp(Math.round(w * lo), 0, w - 2);
+        int x1 = Math.clamp(Math.round(w * hi), x0 + 2, w);
+        g.fill(x + x0, barY, x + x1, barY + 4, color);
+        return y + 17;
     }
 
     private int drawSection(GuiGraphics g, int x, int y, int w, String heading, String body, int headColor) {

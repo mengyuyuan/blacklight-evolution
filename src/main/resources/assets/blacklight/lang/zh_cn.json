@@ -3735,5 +3735,10 @@
   "desk.blacklight.menu_exposed_step2": "• 切回隐蔽伪装等待警报归零",
   "desk.blacklight.menu_exposed_step3": "• 警报解除后自动恢复签令权",
   "desk.blacklight.menu_officer_ready_switch": "已收录军官 · 切换伪装即解锁",
-  "desk.blacklight.menu_step_switch": "→ 打开伪装轮盘换上任职军官制服"
+  "desk.blacklight.menu_step_switch": "→ 打开伪装轮盘换上任职军官制服",
+  "desk.blacklight.inspect_airframe": "点击飞机剪影，查看该编号的值勤档案。",
+  "screen.blacklight.bestiary.temper_heading": "单兵心理与训练素质区间（按人独立随机）",
+  "screen.blacklight.bestiary.temper_training": "个体训练度 (Training)",
+  "screen.blacklight.bestiary.temper_composure": "个体镇定度 (Composure)",
+  "screen.blacklight.bestiary.temper_note": "动摇阈值 %1$s–%2$s；高压破阈值后撤脱战，战友与军官在旁可显著减压（右击单兵看实时档案）。"
 }

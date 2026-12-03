@@ -248,7 +248,7 @@ final class JointBoard {
         }else if(plane!=null)row.accept(txt("wing_unknown"),MUTED);
         else if(hull!=0){row.accept(Component.literal(hull==1?"USS Gerald R. Ford · CVN-78":"USS Oscar Austin · DDG-79"),JADE);row.accept(txt(hull==1?"ford_detail":"escort_detail"),INK);row.accept(txt(hull==1&&s.hullReport()>=0&&(s.hullReport()&512)!=0?"fleet_report":"anchored_exterior"),MUTED);
             if(hull==1)for(var p:s.people())row.accept(FormationCanvas.personRole(p).copy().append(" #"+serial(p.id())),MUTED);}
-        else row.accept(txt("inspect_silhouette"),JADE);
+        else row.accept(txt(s.service().equals("air")?"inspect_airframe":"inspect_silhouette"),JADE);
         row.accept(txt("roll_guide"),MUTED);
         if(hull!=2&&s.service().equals("air"))row.accept(txt("bench_help_air"),MUTED);
         else if(style(view)==ServiceStyle.NAVY)row.accept(txt("bench_help"),MUTED);

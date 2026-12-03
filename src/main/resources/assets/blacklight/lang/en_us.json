@@ -3735,5 +3735,10 @@
   "desk.blacklight.menu_exposed_step2": "• Re-disguise & wait for alert to clear",
   "desk.blacklight.menu_exposed_step3": "• Command clearance restores at 0 alert",
   "desk.blacklight.menu_officer_ready_switch": "Officer Stored · Switch Disguise",
-  "desk.blacklight.menu_step_switch": "→ Equip posted officer via Disguise Wheel"
+  "desk.blacklight.menu_step_switch": "→ Equip posted officer via Disguise Wheel",
+  "desk.blacklight.inspect_airframe": "Click an aircraft silhouette to inspect that tail's duty record.",
+  "screen.blacklight.bestiary.temper_heading": "Individual Training & Composure Range",
+  "screen.blacklight.bestiary.temper_training": "Training (Individual)",
+  "screen.blacklight.bestiary.temper_composure": "Composure (Individual)",
+  "screen.blacklight.bestiary.temper_note": "Shaken threshold %1$s–%2$s; high stress triggers fallback while squadmates & officers steady nerves (right-click soldier for live file)."
 }

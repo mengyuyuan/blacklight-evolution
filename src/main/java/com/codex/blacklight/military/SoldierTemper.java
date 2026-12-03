@@ -21,10 +21,21 @@ public final class SoldierTemper {
     private String decision="ready";
     private final ArrayList<Mob> sample=new ArrayList<>(12);
     private SoldierTemper(int training,int composure){this.training=training;this.composure=composure;}
+    public static final int REGULAR_TRAIN_MIN = 32, REGULAR_TRAIN_SPAN = 54;
+    public static final int REGULAR_COMP_MIN = 25, REGULAR_COMP_SPAN = 59;
+    public static final int WATCH_TRAIN_MIN = 65, WATCH_TRAIN_SPAN = 31;
+    public static final int WATCH_COMP_MIN = 57, WATCH_COMP_SPAN = 40;
+
     public static SoldierTemper issue(UUID id,MilitaryFaction faction){
         boolean watch=faction==MilitaryFaction.BLACKWATCH;
         int a=Mth.murmurHash3Mixer(id.hashCode()),b=Mth.murmurHash3Mixer(a+0x2997);
-        return new SoldierTemper((watch?65:32)+Math.floorMod(a,watch?31:54),(watch?57:25)+Math.floorMod(b,watch?40:59));
+        return new SoldierTemper(
+                (watch?WATCH_TRAIN_MIN:REGULAR_TRAIN_MIN)+Math.floorMod(a,watch?WATCH_TRAIN_SPAN:REGULAR_TRAIN_SPAN),
+                (watch?WATCH_COMP_MIN:REGULAR_COMP_MIN)+Math.floorMod(b,watch?WATCH_COMP_SPAN:REGULAR_COMP_SPAN));
+    }
+
+    public static int shakeThreshold(int composure) {
+        return 34 + composure / 2;
     }
     public int pressure(){return pressure;}
     public boolean shaken(){return shaken;}

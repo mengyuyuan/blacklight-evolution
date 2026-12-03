@@ -50,6 +50,23 @@ final class R12BestiaryAndManualTest {
             assertTrue(all.stream().anyMatch(e -> BestiaryCatalog.civilianVehicleVariantFor(e.variantFlag()) == cv),
                     "Missing civilian vehicle variant in bestiary: " + cv);
         }
+        // Verify soldier TemperRange matches SoldierTemper live bounds for Regular vs Blackwatch
+        var marineEntry = all.stream().filter(e -> e.id().equals("usmc_marine")).findFirst().orElseThrow();
+        var bwEntry = all.stream().filter(e -> e.id().equals("bw_trooper")).findFirst().orElseThrow();
+        var tankEntry = all.stream().filter(e -> e.id().equals("army_tank")).findFirst().orElseThrow();
+        var mRange = BestiaryCatalog.temperRangeFor(marineEntry);
+        var bwRange = BestiaryCatalog.temperRangeFor(bwEntry);
+        assertNotNull(mRange);
+        assertNotNull(bwRange);
+        assertNull(BestiaryCatalog.temperRangeFor(tankEntry));
+        assertEquals(32, mRange.minTrain());
+        assertEquals(85, mRange.maxTrain());
+        assertEquals(25, mRange.minComp());
+        assertEquals(83, mRange.maxComp());
+        assertEquals(65, bwRange.minTrain());
+        assertEquals(95, bwRange.maxTrain());
+        assertEquals(57, bwRange.minComp());
+        assertEquals(96, bwRange.maxComp());
         for (var e : all) {
             assertTrue(e.hp() > 0, "HP must be positive for " + e.id());
             assertTrue(e.previewScale() > 0, "3D scale must be positive for " + e.id());

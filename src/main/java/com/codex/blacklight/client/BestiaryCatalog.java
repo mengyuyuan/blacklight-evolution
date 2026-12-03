@@ -56,6 +56,28 @@ public final class BestiaryCatalog {
     public static final int VARIANT_BLDG_BARRACKS = 25;
     public static final int VARIANT_BLDG_HELIPAD = 26;
 
+    public record TemperRange(int minTrain, int maxTrain, int minComp, int maxComp, int minShake, int maxShake) {}
+
+    /** Returns live SoldierTemper individual roll range for infantry entries backed by MilitarySoldier, else null. */
+    public static TemperRange temperRangeFor(Entry e) {
+        if (e == null) return null;
+        String eid = e.entityId();
+        boolean watchSoldier = eid.equals("blacklight:blackwatch_soldier")
+                || eid.equals("blacklight:blackwatch_heavy")
+                || eid.equals("blacklight:blackwatch_commander");
+        boolean regularSoldier = eid.equals("blacklight:military_soldier")
+                || eid.equals("blacklight:military_heavy")
+                || eid.equals("blacklight:military_officer");
+        if (!watchSoldier && !regularSoldier) return null;
+        int tMin = watchSoldier ? com.codex.blacklight.military.SoldierTemper.WATCH_TRAIN_MIN : com.codex.blacklight.military.SoldierTemper.REGULAR_TRAIN_MIN;
+        int tMax = tMin + (watchSoldier ? com.codex.blacklight.military.SoldierTemper.WATCH_TRAIN_SPAN : com.codex.blacklight.military.SoldierTemper.REGULAR_TRAIN_SPAN) - 1;
+        int cMin = watchSoldier ? com.codex.blacklight.military.SoldierTemper.WATCH_COMP_MIN : com.codex.blacklight.military.SoldierTemper.REGULAR_COMP_MIN;
+        int cMax = cMin + (watchSoldier ? com.codex.blacklight.military.SoldierTemper.WATCH_COMP_SPAN : com.codex.blacklight.military.SoldierTemper.REGULAR_COMP_SPAN) - 1;
+        return new TemperRange(tMin, tMax, cMin, cMax,
+                com.codex.blacklight.military.SoldierTemper.shakeThreshold(cMin),
+                com.codex.blacklight.military.SoldierTemper.shakeThreshold(cMax));
+    }
+
     public static com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind blueprintKindFor(int variantFlag) {
         return switch (variantFlag) {
             case VARIANT_BLDG_CHECKPOINT -> com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind.CHECKPOINT_LINE;
