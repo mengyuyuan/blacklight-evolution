@@ -80,7 +80,16 @@ public final class VehicleHud {
             g.drawString(mc.font,Component.literal(Math.round(vehicle.health())+" / "+Math.round(vehicle.maxHealth())+" HP"),x,y,0xFFE8EDD9,false);
             g.fill(x,y+12,x+w,y+15,0xFF333A42);g.fill(x,y+12,x+(int)(w*Math.clamp(vehicle.health()/vehicle.maxHealth(),0,1)),y+15,0xFFCA7B65);
             String selected=vehicle.selectedPrimaryWeapon();var def=vehicle.definition().weapons().get(selected);
-            if(def!=null){var text=Component.translatable("weapon.blacklight."+selected).getString()+"  "+vehicle.inventory().ammunition(def.ammunitionId());g.drawString(mc.font,mc.font.plainSubstrByWidth(text,w),x,y+20,0xFFF7D699,false);}
+            if(def!=null){
+                int cnt=vehicle.inventory().ammunition(def.ammunitionId());
+                var text=Component.translatable("weapon.blacklight."+selected).getString()+"  "+cnt;
+                if(vehicle.chassisId().equals("tank")&&!vehicle.emplacement()
+                        &&vehicle.fieldEquipment()!=com.codex.blacklight.military.vehicle.FieldEquipment.HOWITZER){
+                    String altId=selected.equals("tank_he")?"tank_ap_shell":"tank_he_shell";
+                    text+=" | "+(selected.equals("tank_he")?"AP ":"HE ")+vehicle.inventory().ammunition(altId);
+                }
+                g.drawString(mc.font,mc.font.plainSubstrByWidth(text,w),x,y+20,cnt<=0?0xFFFF5E57:0xFFF7D699,false);
+            }
             return;
         }
         int width=layout(g.guiWidth(),g.guiHeight(),0).width();var rows=new ArrayList<Row>();
@@ -94,8 +103,10 @@ public final class VehicleHud {
                 var inventory=vehicle.inventory();
                 var primary=Component.translatableWithFallback("hud.blacklight.vehicle_primary","Primary: %s",Component.translatable("hud.blacklight.vehicle_ammo",
                         Component.translatable("weapon.blacklight."+weapon),inventory.ammunition(definition.ammunitionId())));
-                if(vehicle.chassisId().equals("tank"))primary.append(Component.literal("  |  ")).append(Component.translatable("item.blacklight."+(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")))
-                        .append(Component.literal(": "+inventory.ammunition(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")));
+                if(vehicle.chassisId().equals("tank")&&!vehicle.emplacement()
+                        &&vehicle.fieldEquipment()!=com.codex.blacklight.military.vehicle.FieldEquipment.HOWITZER)
+                    primary.append(Component.literal("  |  ")).append(Component.translatable("item.blacklight."+(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")))
+                            .append(Component.literal(": "+inventory.ammunition(weapon.equals("tank_he")?"tank_ap_shell":"tank_he_shell")));
                 add(rows,mc.font,primary,width,0xFFF7D699);
                 var secondary=vehicle.definition().weapons().get(vehicle.secondaryWeapon());
                 if(secondary!=null)add(rows,mc.font,Component.translatableWithFallback("hud.blacklight.vehicle_secondary","Secondary: %s",

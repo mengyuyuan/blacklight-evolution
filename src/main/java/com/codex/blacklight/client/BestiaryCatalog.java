@@ -146,6 +146,8 @@ public final class BestiaryCatalog {
                         com.codex.blacklight.entity.MilitaryAttackUav.Mode.STRIKE_UCAV), 120, 7.2, 26F, 0.45F));
         list.add(entry("usn_cvn78_ddg79", Faction.REGULAR_MILITARY, "navy", "blacklight:naval_task_force", VARIANT_NAVAL_SCHEMATIC,
                 2400, 30, 54, 180, 2.0, 18F, 0F));
+        list.add(entry("usn_supply_barge", Faction.REGULAR_MILITARY, "navy", "blacklight:naval_supply_barge", VARIANT_DEFAULT,
+                (int) com.codex.blacklight.entity.NavalSupplyBarge.MAX_HEALTH, 12, 0, 0, 5.6, 15F, 0F));
 
         // ===== 2. BLACKWATCH SPECIAL OPERATIONS =====
         list.add(entry("bw_trooper", Faction.BLACKWATCH, "blackwatch", "blacklight:blackwatch_soldier", VARIANT_DEFAULT,

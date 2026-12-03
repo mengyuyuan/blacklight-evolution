@@ -40,6 +40,7 @@ public final class CityTravel {
         long now = player.serverLevel().getGameTime();
         Long last = LOGISTICS_QUERY_COOLDOWN.get(player);
         if (last != null && now - last < 40L && now >= last) {
+            player.displayClientMessage(Component.translatable("message.blacklight.logistics.rate_limited"), true);
             return false;
         }
         LOGISTICS_QUERY_COOLDOWN.put(player, now);
@@ -280,21 +281,33 @@ public final class CityTravel {
             if (!allowLogisticsQuery(p)) return 0;
             return PersistentDisasterSiteLedger.reportWrecksToPlayer(p);
         }));
+        com.mojang.brigadier.suggestion.SuggestionProvider<net.minecraft.commands.CommandSourceStack> suggestNodes = (ctx, builder) ->
+                net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of(
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_STADIUM_HQ,
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_AIRPORT_MAIN,
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_FORTRESS_BASTION,
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_CVN78_CARRIER,
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_DDG79_DESTROYER,
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_HARBOR_AIRFIELD), builder);
+        com.mojang.brigadier.suggestion.SuggestionProvider<net.minecraft.commands.CommandSourceStack> suggestModes = (ctx, builder) ->
+                net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("land", "sea", "air"), builder);
+        com.mojang.brigadier.suggestion.SuggestionProvider<net.minecraft.commands.CommandSourceStack> suggestPower = (ctx, builder) ->
+                net.minecraft.commands.SharedSuggestionProvider.suggest(java.util.List.of("all", "auto", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"), builder);
         node.then(Commands.literal("dispatch").requires(s -> s.hasPermission(2))
-                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word())
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestNodes)
                         .executes(c -> dispatchLogisticsCmd(c.getSource(),
                                 com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId"), null))
-                        .then(Commands.argument("mode", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("mode", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestModes)
                                 .executes(c -> dispatchLogisticsCmd(c.getSource(),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId"),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "mode"))))));
         node.then(Commands.literal("barge").requires(s -> s.hasPermission(2))
                 .executes(c -> spawnBargeCmd(c.getSource(), com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_STADIUM_HQ))
-                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word())
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestNodes)
                         .executes(c -> spawnBargeCmd(c.getSource(),
                                 com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId")))));
         node.then(Commands.literal("cookoff").requires(s -> s.hasPermission(2))
-                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestNodes).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
                     var level = player.serverLevel();
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
@@ -313,7 +326,7 @@ public final class CityTravel {
                         .executes(c -> clearWrecksCmd(c.getSource(),
                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "radius")))));
         node.then(Commands.literal("destroy_node").requires(s -> s.hasPermission(2))
-                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestNodes).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
                     var level = player.serverLevel();
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
@@ -331,7 +344,7 @@ public final class CityTravel {
                     return ok ? 1 : 0;
                 })));
         node.then(Commands.literal("restore_node").requires(s -> s.hasPermission(2))
-                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> {
+                .then(Commands.argument("nodeId", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestNodes).executes(c -> {
                     var player = c.getSource().getPlayerOrException();
                     var level = player.serverLevel();
                     String nodeId = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "nodeId");
@@ -357,12 +370,12 @@ public final class CityTravel {
                 .then(Commands.literal("auto").requires(s -> s.hasPermission(2))
                         .executes(c -> powerOverrideCmd(c.getSource(), "auto", null)))
                 .then(Commands.literal("blackout").requires(s -> s.hasPermission(2))
-                        .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestPower)
                                 .executes(c -> powerOverrideCmd(c.getSource(),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "target"),
                                         UrbanApocalypseRules.PowerState.BLACKOUT))))
                 .then(Commands.literal("restore").requires(s -> s.hasPermission(2))
-                        .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word())
+                        .then(Commands.argument("target", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(suggestPower)
                                 .executes(c -> powerOverrideCmd(c.getSource(),
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(c, "target"),
                                         UrbanApocalypseRules.PowerState.POWERED)))));

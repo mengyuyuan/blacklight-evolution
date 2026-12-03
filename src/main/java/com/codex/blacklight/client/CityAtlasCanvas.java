@@ -55,6 +55,8 @@ final class CityAtlasCanvas {
     private TheaterView.Trace selectedTrace;
     private record Pin(CityFrontView.Marker mark,PlaceSign sign,int x,int y,int size){}
     private final List<Pin> pins=new ArrayList<>();
+    private record HoverTip(int x1, int y1, int x2, int y2, String label) {}
+    private final List<HoverTip> overlayTips = new ArrayList<>();
     private CityFrontView.Marker inspectedPlace;
     private BlockPos street;
     private int hoveredDistrictId;
@@ -158,12 +160,12 @@ final class CityAtlasCanvas {
             g.fill(x, y, x + w, y + 11, 0xff20343a);
             g.fill(x, y, x + 2, y + 11, d.tint());
             int titleW = w - 8;
-            if (pTag != null && w >= 120) {
-                int pw = Math.min(46, f.width(pTag) + 4);
+            if (pTag != null && w >= 96) {
+                int pw = Math.min(44, f.width(pTag) + 4);
                 int pxTag = x + w - pw - 2;
                 g.fill(pxTag, y + 1, pxTag + pw, y + 10, 0xd0101820);
                 clipped(g, f, pTag, pxTag + 2, y + 1, pw - 3, pTagCol);
-                titleW = Math.max(24, pxTag - (x + 5) - 3);
+                titleW = Math.max(20, pxTag - (x + 5) - 3);
             }
             clipped(g, f, header, x + 5, y + 1, titleW, INK);
             y += 11;
@@ -493,6 +495,7 @@ final class CityAtlasCanvas {
             int ax=px(assignment.goal().getX()),ay=pz(assignment.goal().getZ());
             g.renderOutline(ax-5,ay-5,11,11,AMBER);g.fill(ax-1,ay-1,ax+2,ay+2,AMBER);
         }
+        overlayTips.clear();
         if(atlas.futian()){
             drawLayerOverlay(g,f,board,placed,floatingExclusion);
         }
@@ -504,7 +507,25 @@ final class CityAtlasCanvas {
             for (int i = 0; i < layerTabRects.length; i++) layerTabRects[i][2] = 0;
         }
         var hoveredPost=postAt(board,mouseX,mouseY);
-        if(hoveredPost==null&&inPlot(mouseX,mouseY))for(var pin:pins)if(Math.abs(mouseX-pin.x)<=pin.size/2+1&&Math.abs(mouseY-pin.y)<=pin.size/2+1){String s=pin.sign.label();int xx=Math.clamp(mouseX+8,x+3,Math.max(x+3,x+w-3-f.width(s)));g.fill(xx-2,mouseY-13,xx+f.width(s)+2,mouseY-2,GRAPHITE);g.drawString(f,s,xx,mouseY-12,INK,false);break;}
+        String activeHoverTip = null;
+        if (hoveredPost == null) {
+            for (var tip : overlayTips) {
+                if (mouseX >= tip.x1() && mouseX <= tip.x2() && mouseY >= tip.y1() && mouseY <= tip.y2()) {
+                    activeHoverTip = tip.label();
+                    break;
+                }
+            }
+        }
+        if (activeHoverTip != null) {
+            int maxTipW = Math.max(60, w - 10);
+            String shownTip = f.plainSubstrByWidth(activeHoverTip, maxTipW);
+            int tw = f.width(shownTip);
+            int xx = Math.clamp(mouseX + 8, x + 3, Math.max(x + 3, x + w - 4 - tw));
+            int yy = Math.clamp(mouseY - 14, y + 14, Math.max(y + 14, y + h - 14));
+            g.fill(xx - 2, yy - 1, xx + tw + 2, yy + 10, 0xf2101b20);
+            g.renderOutline(xx - 2, yy - 1, tw + 4, 11, 0xaa64b8c8);
+            g.drawString(f, shownTip, xx, yy, INK, false);
+        } else if(hoveredPost==null&&inPlot(mouseX,mouseY))for(var pin:pins)if(Math.abs(mouseX-pin.x)<=pin.size/2+1&&Math.abs(mouseY-pin.y)<=pin.size/2+1){String s=pin.sign.label();int xx=Math.clamp(mouseX+8,x+3,Math.max(x+3,x+w-3-f.width(s)));g.fill(xx-2,mouseY-13,xx+f.width(s)+2,mouseY-2,GRAPHITE);g.drawString(f,s,xx,mouseY-12,INK,false);break;}
         if(inspectedPlace!=null){var old=inspectedPlace;var live=board.markers().stream().filter(m->m.kind()==old.kind()&&(old.id()!=null?old.id().equals(m.id()):old.pos().equals(m.pos()))).findFirst().orElse(null);if(live==null)inspectedPlace=null;else{var sign=PlaceSign.of(board,live);String caption=sign.label()+"   "+live.pos().getX()+" : "+live.pos().getZ();var fbox=wideOverview&&atlas.futian()&&activeDistrictId()>0?floatingCardLayout(vx,vy,vw,vh,px(0),true):null;int xx=vx+4,yy=fbox!=null?Math.max(vy+2,fbox.y()-21):vy+vh-18;g.fill(xx,yy,xx+Math.min(vw-7,22+f.width(caption)),yy+16,0xf01a2a2a);sign.draw(g,xx+2,yy+1,14);clipped(g,f,caption,xx+19,yy+4,vw-30,INK);}}
         if(hoveredPost!=null){
             var p=board.theater().posts().stream().filter(v->v.id().equals(hoveredPost.id())).findFirst().orElse(null);
@@ -526,7 +547,7 @@ final class CityAtlasCanvas {
         int[] accents = {0xff7cc8c4, 0xffe9b866, 0xff5ce0e6, 0xff95e096, 0xfff5a25d};
         int minLeft = x + 46;
         int avail = Math.max(0, (x + w - 4) - minLeft);
-        int perTabCap = Math.clamp((avail - (keys.length - 1) * 2) / Math.max(1, keys.length), 24, 54);
+        int perTabCap = Math.clamp((avail - (keys.length - 1) * 2) / Math.max(1, keys.length), 24, 88);
         int rightEdge = x + w - 4;
         int leftmost = rightEdge;
         for (int i = keys.length - 1; i >= 0; i--) {
@@ -541,6 +562,7 @@ final class CityAtlasCanvas {
                 g.fill(tx, ty, tx + 2, ty + 11, accents[i]);
                 if (sel) g.renderOutline(tx, ty, tw, 11, accents[i]);
                 clipped(g, f, label, tx + 4, ty + 2, tw - 5, sel ? 0xffffffff : MUTED);
+                overlayTips.add(new HoverTip(tx, ty, tx + tw, ty + 11, label));
                 leftmost = tx;
             } else {
                 layerTabRects[i][2] = 0;
@@ -551,6 +573,7 @@ final class CityAtlasCanvas {
     }
 
     private void drawLayerOverlay(GuiGraphics g, Font f, CityFrontView board, List<int[]> placed, int[] floatingExclusion) {
+        overlayTips.clear();
         var mc = Minecraft.getInstance();
         if (activeLayer == MapLayer.RECON && mc != null && mc.level != null && mc.player != null) {
             var scanBox = mc.player.getBoundingBox().inflate(256.0);
@@ -602,9 +625,17 @@ final class CityAtlasCanvas {
             // Supply & logistics lifelines linking Airport/Harbor -> Civic Core & Fortress
             route(g, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, new BlockPos(670, 64, 560), airOrd == 2 ? 0xffc84a42 : 0xff62d49a);
             route(g, new BlockPos(430, 64, 1540), com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, 0xff6cb4d9);
+            int harborOrd = 0;
+            if (mc != null && mc.level != null) {
+                var logiH = ClientLogisticsOverlay.current(mc.level.dimension().location());
+                var cvn = logiH == null ? null : logiH.findNode(com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NODE_CVN78_CARRIER);
+                if (cvn != null) {
+                    harborOrd = cvn.destroyed() ? 2 : (!cvn.operational() ? 1 : 0);
+                }
+            }
             drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placed, floatingExclusion, 1);
             drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placed, floatingExclusion, 1);
-            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", 0, placed, floatingExclusion, 0);
+            drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", harborOrd, placed, floatingExclusion, 0);
             drawHubBadge(g, f, com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER, "hub_fortress", fortOrd, placed, floatingExclusion, -1);
             String hubChip = txt("hub_summary",
                     txt(airOrd == 2 ? "hub_infected" : airOrd == 1 ? "hub_contested" : "hub_military").getString(),
@@ -678,13 +709,14 @@ final class CityAtlasCanvas {
                 occupied.add(floatingExclusion);
             }
 
-            // 3) Military Emergency Power Islands (44m lit zones) + Ordnance Hub Ammo Gauges
+            // 3) Military Emergency Power Islands (44m lit zones) + Non-overlapping Ordnance Hub Ammo Gauges & Tooltips
             if (logi != null) {
                 int islandR = Math.max(4, (int) Math.round(44.0 * scale));
+                // Pass 3a: reserve & draw all hub pins first so sibling ammo bars never overlap Harbor pins (CVN-78 / DDG-79 / Airfield)!
+                List<Object[]> visibleNodes = new ArrayList<>();
                 for (var node : logi.nodes()) {
                     int nx = px(node.pos().getX()), nz = pz(node.pos().getZ());
                     if (!inPlot(nx, nz)) continue;
-                    // Draw 44m emergency power island outline on real shore/carrier islands (exclude offshore DDG-79 kindOrd==3)
                     if (node.operational() && !node.destroyed() && node.kindOrd() != 3) {
                         g.renderOutline(nx - islandR, nz - islandR, islandR * 2, islandR * 2, 0x885ce6c8);
                     }
@@ -693,9 +725,16 @@ final class CityAtlasCanvas {
                             : node.stockPct() < 55 ? 0xfff0b848 : 0xff58e090;
                     g.fill(nx - 3, nz - 3, nx + 4, nz + 4, accent);
                     g.renderOutline(nx - 4, nz - 4, 9, 9, 0xe010181c);
-                    // Compact 20x4 ammo bar right below node pin
-                    int bx = Math.clamp(nx - 10, vx + 2, Math.max(vx + 2, vx + vw - 22));
-                    int by = Math.clamp(nz + 6, vy + 16, Math.max(vy + 16, vy + vh - 8));
+                    occupied.add(new int[]{nx - 5, nz - 5, nx + 5, nz + 5});
+                    visibleNodes.add(new Object[]{node, nx, nz, accent});
+                }
+                // Pass 3b: place compact 20x4 ammo bars via collision-free placer & register hover tooltips!
+                for (Object[] vn : visibleNodes) {
+                    var node = (com.codex.blacklight.network.LogisticsMapOverlayPayload.NodeSnap) vn[0];
+                    int nx = (int) vn[1], nz = (int) vn[2], accent = (int) vn[3];
+                    int[] barBox = com.codex.blacklight.military.logistics.LogisticsConvoyRules.placeCompactMapLabel(
+                            nx, nz, 20, 4, vx + 2, vy + 16, vx + vw - 2, vy + vh - 4, occupied);
+                    int bx = barBox[0], by = barBox[1];
                     g.fill(bx, by, bx + 20, by + 4, 0xe810181c);
                     if (node.destroyed()) {
                         g.fill(bx + 1, by + 1, bx + 19, by + 3, 0xff8a2020);
@@ -703,22 +742,23 @@ final class CityAtlasCanvas {
                         int fillW = Math.max(1, (int) Math.round(18.0 * node.stockPct() / 100.0));
                         g.fill(bx + 1, by + 1, bx + 1 + fillW, by + 3, accent);
                     }
-                    occupied.add(new int[]{
-                            Math.min(nx - 5, bx - 1),
-                            Math.min(nz - 5, by - 1),
-                            Math.max(nx + 6, bx + 21),
-                            Math.max(nz + 5, by + 5)
-                    });
+                    occupied.add(barBox);
+                    String hubName = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.nodeDisplayName(node.id()).getString();
+                    String tip = node.destroyed()
+                            ? txt("logistics_tip_node_destroyed", hubName).getString()
+                            : txt("logistics_tip_node", hubName, node.stockPct(), node.totalOrdnance(), node.integrity()).getString();
+                    overlayTips.add(new HoverTip(
+                            Math.min(nx - 6, bx - 1), Math.min(nz - 6, by - 1),
+                            Math.max(nx + 6, bx + 21), Math.max(nz + 6, by + 5), tip));
                 }
 
                 // 4) Live In-Transit Land Convoys, Sea Barges, Air VERTREP & CASEVAC Returns
                 for (var sh : logi.shipments()) {
-                    int lineCol = sh.returning() ? 0xff5ae0a0 : sh.sea() ? 0xff3ce8ff : sh.air() ? 0xffeef6ff : 0xfff5b942;
+                    int lineCol = sh.returning() ? 0xffe85868 : sh.sea() ? 0xff3ce8ff : sh.air() ? 0xffeef6ff : 0xfff5b942;
                     route(g, sh.currentPos(), sh.targetPos(), lineCol);
                     int sx = px(sh.currentPos().getX()), sz = pz(sh.currentPos().getZ());
                     if (!inPlot(sx, sz)) continue;
                     if (sh.sea()) {
-                        // Diamond marker for Naval Supply Barge
                         g.fill(sx - 3, sz - 1, sx + 4, sz + 2, 0xff3ce8ff);
                         g.fill(sx - 1, sz - 3, sx + 2, sz + 4, 0xff3ce8ff);
                         g.fill(sx - 1, sz - 1, sx + 2, sz + 2, 0xffffffff);
@@ -730,10 +770,20 @@ final class CityAtlasCanvas {
                         g.renderOutline(sx - 4, sz - 3, 9, 7, 0xff162024);
                     }
                     if (sh.casevacCount() > 0) {
-                        g.hLine(sx + 4, sx + 8, sz, 0xff58f098);
-                        g.vLine(sx + 6, sz - 2, sz + 2, 0xff58f098);
+                        // White-on-crimson medical badge (distinct from green-cross protected posts!)
+                        g.fill(sx + 4, sz - 3, sx + 10, sz + 3, 0xffe83848);
+                        g.hLine(sx + 5, sx + 8, sz, 0xffffffff);
+                        g.vLine(sx + 7, sz - 2, sz + 1, 0xffffffff);
                     }
-                    occupied.add(new int[]{sx - 5, sz - 5, sx + (sh.casevacCount() > 0 ? 10 : 5), sz + 5});
+                    occupied.add(new int[]{sx - 5, sz - 5, sx + (sh.casevacCount() > 0 ? 11 : 5), sz + 5});
+                    String kindLbl = txt(sh.returning() ? "logistics_kind_casevac"
+                            : sh.sea() ? "logistics_kind_barge"
+                            : sh.air() ? "logistics_kind_air" : "logistics_kind_convoy").getString();
+                    String destLbl = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.nodeDisplayName(sh.targetNodeId()).getString();
+                    String shTip = sh.casevacCount() > 0
+                            ? txt("logistics_tip_casevac", destLbl, sh.casevacCount()).getString()
+                            : txt("logistics_tip_shipment", kindLbl, destLbl, sh.cargoCount()).getString();
+                    overlayTips.add(new HoverTip(sx - 6, sz - 6, sx + 11, sz + 6, shTip));
                 }
 
                 // 5) Approaching Macro-Horde Fronts (2-pass: register all anchor icons first, then place non-overlapping pills!)
@@ -745,7 +795,7 @@ final class CityAtlasCanvas {
                     g.renderOutline(hx - r, hz - r, r * 2 + 1, r * 2 + 1, 0xfff24878);
                     g.fill(hx - 2, hz - 2, hx + 3, hz + 3, 0xffd82858);
                     occupied.add(new int[]{hx - 6, hz - 6, hx + 7, hz + 7});
-                    hordeAnchors.add(new int[]{hx, hz, hf.living()});
+                    hordeAnchors.add(new int[]{hx, hz, hf.living(), hf.reserve(), hf.hydrated()});
                 }
                 for (int[] ha : hordeAnchors) {
                     int hx = ha[0], hz = ha[1];
@@ -766,6 +816,9 @@ final class CityAtlasCanvas {
                     g.renderOutline(lx, ly, lw, 10, 0xaaee5888);
                     g.drawString(f, lbl, lx + 2, ly + 1, 0xffffc4d4, false);
                     occupied.add(pill);
+                    String hTip = txt("logistics_tip_horde", ha[2], ha[3], ha[4]).getString();
+                    overlayTips.add(new HoverTip(Math.min(hx - 7, lx), Math.min(hz - 7, ly),
+                            Math.max(hx + 7, lx + lw), Math.max(hz + 7, ly + 10), hTip));
                 }
             }
 
@@ -1021,6 +1074,13 @@ final class CityAtlasCanvas {
         row.accept(txt("fixed_legend"),JADE);row.accept(txt("ward_legend"),INK);row.accept(txt("cordon_legend"),AMBER);
         row.accept(txt("occupation_legend"),0xffe39eba);row.accept(txt("sweep_legend"),AMBER);
         row.accept(txt("unknown_legend"),MUTED);
+        // R14 Logistics & Power Grid Layer Legend
+        row.accept(txt("logistics_legend_barge"), 0xff3ce8ff);
+        row.accept(txt("logistics_legend_convoy"), 0xfff5b942);
+        row.accept(txt("logistics_legend_air"), 0xffeef6ff);
+        row.accept(txt("logistics_legend_casevac"), 0xffe85868);
+        row.accept(txt("logistics_legend_horde"), 0xfff24878);
+        row.accept(txt("logistics_legend_power"), 0xff5ce6c8);
     }
     @FunctionalInterface interface RangePlot {void draw(boolean infected,int counted,int lower,int upper,int scale);}
     void details(CityFrontView board,BiConsumer<Component,Integer> row,RangePlot plot,SurveyDisplay visual){

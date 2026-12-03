@@ -44,7 +44,7 @@ public final class CityPowerGridSystem extends SavedData {
     private static final String DATA_NAME = "blacklight_city_power_grid";
     public static final int DISTRICT_COUNT = 10;
     public static final double MILITARY_ISLAND_RADIUS = 44.0;
-    private static final int MAX_TRACKED_LAMPS = 8192;
+    private static final int MAX_TRACKED_LAMPS = 32768;
     private static final int MAX_BLOCK_EDITS_PER_PULSE = 32;
 
     public static final int LAMP_SEA_LANTERN = 0;
@@ -337,19 +337,35 @@ public final class CityPowerGridSystem extends SavedData {
         var wardSim = WardSimLedger.getIfPresent(level);
         var districts = FutianDistricts.all();
         int[] infByDistrict = new int[DISTRICT_COUNT];
+        int[] minPowerByDistrict = new int[DISTRICT_COUNT];
+        boolean[] hasSectorData = new boolean[DISTRICT_COUNT];
+        java.util.Arrays.fill(minPowerByDistrict, 100);
+
+        // Aggregate across ALL WardSimLedger sectors belonging to each Futian district (not just 1 hub sector!)
+        if (wardSim != null) {
+            for (var entry : wardSim.allSectors().entrySet()) {
+                BlockPos center = WardSimLedger.sectorCenter(entry.getKey());
+                var d = FutianDistricts.at(center.getX(), center.getZ());
+                if (d == null) continue;
+                int idx = d.id() - 1;
+                if (idx < 0 || idx >= DISTRICT_COUNT) continue;
+                var ws = entry.getValue();
+                hasSectorData[idx] = true;
+                minPowerByDistrict[idx] = Math.min(minPowerByDistrict[idx], ws.power());
+                infByDistrict[idx] = Math.max(infByDistrict[idx], ws.infection());
+            }
+        }
 
         for (int i = 0; i < Math.min(DISTRICT_COUNT, districts.size()); i++) {
             var d = districts.get(i);
-            int targetIntegrity = 100;
-            int inf = 0;
-            if (wardSim != null) {
+            int targetIntegrity = hasSectorData[i] ? minPowerByDistrict[i] : 100;
+            if (!hasSectorData[i] && wardSim != null) {
                 var ws = wardSim.peek(CrisisDistrict.sector(new BlockPos(d.hubX(), 64, d.hubZ())));
                 if (ws != null) {
                     targetIntegrity = ws.power();
-                    inf = ws.infection();
+                    infByDistrict[i] = ws.infection();
                 }
             }
-            infByDistrict[i] = inf;
             if (manualOverrides[i] == null && substationIntegrity[i] != targetIntegrity) {
                 substationIntegrity[i] = Mth.clamp(targetIntegrity, 0, 100);
                 dirty = true;
@@ -370,9 +386,23 @@ public final class CityPowerGridSystem extends SavedData {
             PowerState next = UrbanApocalypseRules.evaluateDistrictPower(
                     substationIntegrity[i], infByDistrict[i], adjOutages, manualOverrides[i]);
             if (districtPower[i] != next) {
+                PowerState before = districtPower[i];
                 if (next != PowerState.POWERED) scanCursor = 0;
                 districtPower[i] = next;
                 dirty = true;
+                // Transformer power-down acoustic & actionbar feedback for players inside the blacking-out district!
+                if (next == PowerState.BLACKOUT && before != PowerState.BLACKOUT && manualOverrides[i] == null) {
+                    for (ServerPlayer sp : level.players()) {
+                        var pd = FutianDistricts.at(sp.getBlockX(), sp.getBlockZ());
+                        if (pd != null && pd.id() == di.id()) {
+                            level.playSound(null, sp.blockPosition(),
+                                    net.minecraft.sounds.SoundEvents.BEACON_DEACTIVATE,
+                                    net.minecraft.sounds.SoundSource.AMBIENT, 1.35F, 0.55F);
+                            sp.displayClientMessage(Component.translatable(
+                                    "message.blacklight.power.district_blackout", FutianDistricts.name(di)), true);
+                        }
+                    }
+                }
             }
         }
         if (dirty) setDirty();
@@ -447,16 +477,21 @@ public final class CityPowerGridSystem extends SavedData {
                 }
                 if (isCoveredByIsland(colBase, islands)) continue;
                 if (!shouldExtinguishAt(level, colBase)) continue;
-                // Sweep Futian streetlamps (Y=69), lobbies (66..73), Civic Centre facade froglights/end-rods (72..96), and skyscrapers up to Y=144!
+                // Complete 3-phase rolling sweep across streetlamps, lobbies & skyscrapers (Y=64..144) with zero skipped Y bands!
                 int[] yCandidates;
                 if (futian) {
                     if (baseY > 82) {
                         int floorBase = 64 + ((baseY - 64) / 5) * 5;
-                        yCandidates = new int[]{69, floorBase - 6, floorBase - 1, floorBase, floorBase + 4, floorBase + 9, floorBase + 14};
-                    } else if ((bandPhase & 1) == 0) {
-                        yCandidates = new int[]{64, 65, 66, 68, 69, 71, 72, 73, 76, 78, 80, 83, 88, 93, 96};
+                        yCandidates = new int[]{69, floorBase - 6, floorBase - 3, floorBase - 1, floorBase, floorBase + 2, floorBase + 4, floorBase + 9, floorBase + 14};
                     } else {
-                        yCandidates = new int[]{69, 74, 84, 90, 98, 103, 108, 113, 118, 123, 128, 133, 138, 143};
+                        int phase3 = Math.floorMod(bandPhase, 3);
+                        if (phase3 == 0) {
+                            yCandidates = new int[]{64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79};
+                        } else if (phase3 == 1) {
+                            yCandidates = new int[]{69, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 96};
+                        } else {
+                            yCandidates = new int[]{69, 94, 95, 98, 100, 103, 108, 113, 118, 123, 128, 133, 138, 143};
+                        }
                     }
                 } else {
                     yCandidates = new int[]{baseY - 1, baseY, baseY + 1, baseY + 2, baseY + 3, baseY + 4};
@@ -599,14 +634,36 @@ public final class CityPowerGridSystem extends SavedData {
                 DISTRICT_COUNT - blackoutCount - brownoutCount, brownoutCount, blackoutCount,
                 grid.extinguishedLamps.size(), islands));
         var districts = FutianDistricts.all();
-        for (int i = 0; i < Math.min(DISTRICT_COUNT, districts.size()); i++) {
-            var d = districts.get(i);
-            player.sendSystemMessage(Component.literal(String.format(java.util.Locale.ROOT,
-                    "  #%d %s: %s (Integrity=%d%%)%s",
-                    d.id(), d.key(), grid.districtPower[i].name(), grid.substationIntegrity[i],
-                    grid.manualOverrides[i] != null ? " [OVERRIDE]" : "")));
+        int count = Math.min(DISTRICT_COUNT, districts.size());
+        for (int i = 0; i < count; i += 2) {
+            net.minecraft.network.chat.MutableComponent row = formatDistrictPowerCell(districts.get(i), grid.districtPower[i],
+                    grid.substationIntegrity[i], grid.manualOverrides[i] != null);
+            if (i + 1 < count) {
+                row.append(Component.literal("  |  "))
+                        .append(formatDistrictPowerCell(districts.get(i + 1), grid.districtPower[i + 1],
+                                grid.substationIntegrity[i + 1], grid.manualOverrides[i + 1] != null));
+            }
+            player.sendSystemMessage(row);
         }
         return DISTRICT_COUNT;
+    }
+
+    private static net.minecraft.network.chat.MutableComponent formatDistrictPowerCell(
+            FutianDistricts.District d, PowerState state, int integrity, boolean override) {
+        String stateKey = switch (state) {
+            case BLACKOUT -> "desk.blacklight.power_blackout_tag";
+            case BROWNOUT -> "desk.blacklight.power_brownout_tag";
+            default -> "desk.blacklight.power_ok_tag";
+        };
+        net.minecraft.network.chat.MutableComponent c = Component.literal("  #" + d.id() + " ")
+                .append(FutianDistricts.name(d))
+                .append(Component.literal(": "))
+                .append(Component.translatable(stateKey))
+                .append(Component.literal(" (" + integrity + "%)"));
+        if (override) {
+            c.append(Component.literal(" ")).append(Component.translatable("message.blacklight.logistics.power_override_tag"));
+        }
+        return c;
     }
 
     @Override

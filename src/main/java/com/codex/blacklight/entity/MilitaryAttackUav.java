@@ -380,8 +380,15 @@ public final class MilitaryAttackUav extends Monster {
         } else if (cachedRtbGoal == null || homeBaseId.isEmpty() || rtbAge % 40 == 1) {
             var base = ledger.findDispatchAirbaseForUav(blockPosition(), true);
             if (base == null) {
-                // No airbase with AGM/70mm ordnance left -> exfiltrate cleanly off-map
-                discard();
+                // Smooth high-altitude climb-out exfil instead of jarring mid-air pop-out over the battlefield!
+                double ceilY = Math.min(level.getMaxBuildHeight() - 12.0, Math.max(getY() + 1.0, (home != null ? home.y : 88.0) + 42.0));
+                if (getY() >= ceilY - 2.0 || rtbAge > 160) {
+                    discard();
+                    return;
+                }
+                Vec3 climb = new Vec3(0.18, 0.45, 0.18);
+                setDeltaMovement(climb);
+                move(net.minecraft.world.entity.MoverType.SELF, climb);
                 return;
             }
             homeBaseId = base.id;

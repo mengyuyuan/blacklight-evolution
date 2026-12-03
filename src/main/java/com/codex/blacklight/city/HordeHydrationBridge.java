@@ -250,6 +250,11 @@ public final class HordeHydrationBridge extends SavedData {
         if (event.getLevel().isClientSide() || !event.loadedFromDisk() || !(event.getLevel() instanceof ServerLevel sl)) return;
         Entity e = event.getEntity();
         if (e == null || !e.getPersistentData().contains(TAG_MACRO_SECTOR, Tag.TAG_LONG)) return;
+        // Never delete a SwarmController-bound minion on chunk reload — cleanly detach its macro tag instead!
+        if (e instanceof Mob m && SwarmController.bound(m)) {
+            e.getPersistentData().remove(TAG_MACRO_SECTOR);
+            return;
+        }
         HordeHydrationBridge bridge = getIfPresent(sl);
         long key = e.getPersistentData().getLong(TAG_MACRO_SECTOR);
         MacroPool pool = bridge == null ? null : bridge.pools.get(key);
@@ -311,13 +316,35 @@ public final class HordeHydrationBridge extends SavedData {
             int wx = sx * 128 + 64;
             int wz = sz * 128 + 64;
             if (!FutianMap.inside(wx, wz)) continue;
-            BlockPos anchor = new BlockPos(wx, 65, wz);
-            if (!pools.containsKey(wardKey) && pools.size() < MAX_POOLS) {
-                int seeded = Mth.clamp((ws.infection() - 400) / 14, 8, MAX_SEEDED_PER_SECTOR);
-                pools.put(wardKey, new MacroPool(wardKey, anchor, seeded, ws.infection()));
-                dirty = true;
-            } else if (pools.containsKey(wardKey)) {
-                pools.get(wardKey).infectionLevel = ws.infection();
+            // Snap anchor onto nearest real ReliefRoads street tile instead of blind skyscraper core!
+            BlockPos anchor = ReliefRoads.nearestRoadPos(new BlockPos(wx, 65, wz));
+            int targetSeeded = Mth.clamp((ws.infection() - 400) / 14, 8, MAX_SEEDED_PER_SECTOR);
+            if (!pools.containsKey(wardKey)) {
+                // If at MAX_POOLS, evict any depleted pool immediately so active frontline sectors are never starved!
+                if (pools.size() >= MAX_POOLS) {
+                    Long depletedKey = null;
+                    for (var pe : pools.entrySet()) {
+                        if (pe.getValue().livingTotal() <= 0) {
+                            depletedKey = pe.getKey();
+                            break;
+                        }
+                    }
+                    if (depletedKey != null) pools.remove(depletedKey);
+                }
+                if (pools.size() < MAX_POOLS) {
+                    pools.put(wardKey, new MacroPool(wardKey, anchor, targetSeeded, ws.infection()));
+                    dirty = true;
+                }
+            } else {
+                MacroPool existing = pools.get(wardKey);
+                existing.infectionLevel = ws.infection();
+                // Organically scale pool reserve upward as sector infection escalates toward 1000 (preserving conservation!)
+                if (targetSeeded > existing.totalSeeded && existing.livingTotal() > 0) {
+                    int add = targetSeeded - existing.totalSeeded;
+                    existing.totalSeeded += add;
+                    existing.reserve += add;
+                    dirty = true;
+                }
             }
         }
         if (dirty) setDirty();
@@ -360,8 +387,13 @@ public final class HordeHydrationBridge extends SavedData {
                 double d2 = nearestHorizDistSq(anchors, mob.getX(), mob.getZ());
                 if (d2 > DEHYDRATE_RANGE * DEHYDRATE_RANGE
                         && !mob.isPassenger() && !mob.isLeashed() && !SwarmController.bound(mob)) {
-                    selfDehydratingIds.add(mob.getUUID());
-                    mob.discard();
+                    UUID mid = mob.getUUID();
+                    selfDehydratingIds.add(mid);
+                    try {
+                        mob.discard();
+                    } finally {
+                        selfDehydratingIds.remove(mid);
+                    }
                     it.remove();
                     if (pool.hydrated > 0) {
                         pool.hydrated--;

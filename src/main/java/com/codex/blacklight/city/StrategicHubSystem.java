@@ -46,6 +46,7 @@ public final class StrategicHubSystem extends SavedData {
     private final Map<Hub, ControlState> states = new EnumMap<>(Hub.class);
     private int stadiumBreachTicks;
     private long lastStadiumBreachTick = Long.MIN_VALUE;
+    private transient long lastStadiumSecuredBroadcastTick = Long.MIN_VALUE;
     private int fortressSiegeIntensity;
     private boolean forcedFortressSiege;
 
@@ -147,8 +148,10 @@ public final class StrategicHubSystem extends SavedData {
                 if (remaining <= 0) break;
             }
         }
-        if (totalAdded > 0) data.setDirty();
-        broadcast(level, Component.translatable("message.blacklight.hub_stadium_breach", totalAdded));
+        if (totalAdded > 0) {
+            data.setDirty();
+            broadcast(level, Component.translatable("message.blacklight.hub_stadium_breach", totalAdded));
+        }
         setDirty();
         return totalAdded;
     }
@@ -196,8 +199,12 @@ public final class StrategicHubSystem extends SavedData {
                     hubData.setDirty();
                 }
                 if (next != prev) {
+                    boolean hadActiveCrisis = prev == ControlState.INFECTED || hubData.stadiumBreachTicks > 0;
                     hubData.setControl(Hub.STADIUM, next);
-                    if (next == ControlState.MILITARY) {
+                    if (next == ControlState.MILITARY && hadActiveCrisis
+                            && (hubData.lastStadiumSecuredBroadcastTick == Long.MIN_VALUE
+                                    || now - hubData.lastStadiumSecuredBroadcastTick >= 2400L)) {
+                        hubData.lastStadiumSecuredBroadcastTick = now;
                         broadcast(level, Component.translatable("message.blacklight.hub_stadium_secured"));
                     }
                 }

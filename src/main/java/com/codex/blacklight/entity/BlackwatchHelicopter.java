@@ -69,6 +69,8 @@ public final class BlackwatchHelicopter extends Entity {
     public float rotorAngle(float partial){return Mth.lerp(partial,previousRotorAngle,rotorAngle);}
     public Vec3 landing(){return landing;}
     public String homeBaseId(){return homeBaseId;}
+    public boolean isGroundContact(){return groundContact();}
+    private transient long lastBaseDryToastTick = Long.MIN_VALUE;
     public void assignHomeBase(String baseId,Vec3 padPos){
         if(level().isClientSide)return;
         homeBaseId=baseId==null?"":baseId;
@@ -135,7 +137,10 @@ public final class BlackwatchHelicopter extends Entity {
         var body=envelope(position(),getYRot(),false);
         var sole=new AABB(body.minX+.001,body.minY-.002,body.minZ+.001,
                 body.maxX-.001,body.minY+.001,body.maxZ-.001);
-        return VehicleKinematics.loaded(level(),sole)&&level().getBlockCollisions(this,sole).iterator().hasNext();
+        if(!VehicleKinematics.loaded(level(),sole))return false;
+        if(level().getBlockCollisions(this,sole).iterator().hasNext())return true;
+        // Buoyant water-surface contact prevents abandoned player helicopters from sinking to the harbor seabed (never lava)!
+        return level().getFluidState(net.minecraft.core.BlockPos.containing(getX(),body.minY-0.12,getZ())).is(net.minecraft.tags.FluidTags.WATER);
     }
     public float gunYaw(){return entityData.get(GUN_YAW);}public float gunPitch(){return entityData.get(GUN_PITCH);}
     public int airShots(){return entityData.get(AIR_SHOTS);}
@@ -315,7 +320,13 @@ public final class BlackwatchHelicopter extends Entity {
         float curRotor=rotor(),nextRotor=Mth.clamp(curRotor+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1);
         if(Math.abs(nextRotor-curRotor)>1e-4F)entityData.set(ROTOR,nextRotor);
         deployment.tick();
-        if(pilot.tick()){positionPassengers();return;}
+        if(pilot.tick()){
+            positionPassengers();
+            if(pilot.owned()&&level() instanceof ServerLevel sl&&tickCount%40==0&&groundContact()&&combat.needsRearm()){
+                tickOwnedAirbaseRearm(sl);
+            }
+            return;
+        }
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
         if(phase()==Phase.CRASH){crash();return;}
         boolean recoveryPhase=phase()==Phase.RETURN||phase()==Phase.REARM||phase()==Phase.EMERGENCY_LAND||phase()==Phase.EXFIL;
@@ -396,31 +407,43 @@ public final class BlackwatchHelicopter extends Entity {
                 if(phaseAge%20==1&&level() instanceof ServerLevel sl){
                     if(evaluateAirbaseDiversion(sl))break;
                 }
-                if(blockedTicks>100||phaseAge>600){
+                boolean homeHealthy=false;
+                if(!homeBaseId.isEmpty()&&level() instanceof ServerLevel sl){
+                    var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(sl);
+                    var homeNode=ledger==null?null:ledger.node(homeBaseId);
+                    homeHealthy=homeNode!=null&&homeNode.operational&&!homeNode.destroyed;
+                }
+                if((blockedTicks>100&&!homeHealthy)||phaseAge>600){
                     if(level() instanceof ServerLevel sl&&!evaluateAirbaseDiversion(sl)){
                         phase(Phase.EXFIL);
                     }
                     break;
                 }
-                Vec3 padHover=new Vec3(home.x,home.y+0.5,home.z);
-                if(position().distanceToSqr(padHover)>3.2*3.2&&!groundContact()){
+                // Hover +3m above apron so nearby ground soldiers or parked jets never trigger endless dodge hopping!
+                Vec3 padHover=new Vec3(home.x,home.y+(blockedTicks>40?5.0:3.0),home.z);
+                if(position().distanceToSqr(padHover)>4.2*4.2&&!groundContact()&&blockedTicks<=80){
                     fly(padHover,.35,true);
                     break;
                 }
                 setDeltaMovement(Vec3.ZERO);
                 rearmTicks++;
+                boolean supportStandDown=!pilot.owned()&&deployment.enabled();
                 if(rearmTicks==60&&!homeBaseId.isEmpty()&&level() instanceof ServerLevel sl){
                     var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(sl);
-                    int loaded=ledger==null?0:combat.rearmFromLedger(ledger,homeBaseId);
-                    if(health()<MAX_HEALTH)entityData.set(HEALTH,Math.min(MAX_HEALTH,health()+60F));
-                    if(loaded>0){
-                        sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,getX(),getY()+1.8,getZ(),8,1.0,0.4,1.0,0.02);
+                    if(supportStandDown){
+                        // Refund unused onboard stores back to the depot instead of double-debiting before hangar stand-down!
+                        if(ledger!=null)combat.refundUnusedToLedger(ledger,homeBaseId);
+                    }else{
+                        int loaded=ledger==null?0:combat.rearmFromLedger(ledger,homeBaseId);
+                        if(health()<MAX_HEALTH)entityData.set(HEALTH,Math.min(MAX_HEALTH,health()+60F));
+                        if(loaded>0){
+                            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,getX(),getY()+1.8,getZ(),8,1.0,0.4,1.0,0.02);
+                        }
                     }
                     forcedRtb=false;
                 }
                 if(rearmTicks>=100){
-                    // AI support sorties stand down cleanly into base hangar turnaround so they never leak crew or lock out 96m air support!
-                    if(!pilot.owned()&&deployment.enabled()){
+                    if(supportStandDown){
                         for(var crew:List.copyOf(getPassengers()))crew.discard();
                         discard();
                     }else{
@@ -717,6 +740,46 @@ public final class BlackwatchHelicopter extends Entity {
         if(!homeBaseId.isEmpty())tag.putString("HomeBaseId",homeBaseId);
         tag.putInt("RearmTicks",rearmTicks);
         if(lastStandCommitted)tag.putBoolean("LastStandCommitted",true);
+    }
+
+    /** Allows player-owned helicopters landed on an operational Airport / Carrier / Harbor Airfield / Helipad / HQ to rearm honestly from TheaterOrdnanceLedger! */
+    private void tickOwnedAirbaseRearm(ServerLevel sl){
+        var ledger=com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(sl);
+        if(ledger==null||!ledger.hasNodes())return;
+        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.LogisticsNode best=null;
+        double bestSq=Double.MAX_VALUE;
+        for(var n:ledger.allNodes().values()){
+            if(!n.operational||n.destroyed)continue;
+            boolean heliCapable=n.toAirbaseType()!=null||n.berthCapacity>0;
+            if(!heliCapable)continue;
+            double maxR=(n.kind==com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NodeKind.MAIN_AIRPORT
+                    ||n.kind==com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NodeKind.CARRIER_DECK
+                    ||n.kind==com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.NodeKind.RELIEF_AIRFIELD)?80.0:36.0;
+            double d2=position().distanceToSqr(n.pos.getX()+0.5,n.pos.getY()+0.5,n.pos.getZ()+0.5);
+            if(d2<=maxR*maxR&&d2<bestSq){bestSq=d2;best=n;}
+        }
+        if(best==null)return;
+        int loaded=combat.rearmFromLedger(ledger,best.id);
+        if(loaded>0){
+            if(health()<MAX_HEALTH)entityData.set(HEALTH,Math.min(MAX_HEALTH,health()+40F));
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,getX(),getY()+1.8,getZ(),10,1.2,0.5,1.2,0.03);
+            sl.playSound(null,blockPosition(),net.minecraft.sounds.SoundEvents.IRON_DOOR_CLOSE,net.minecraft.sounds.SoundSource.BLOCKS,1.1F,1.25F);
+            var msg=net.minecraft.network.chat.Component.translatable("message.blacklight.air.rearmed_at_base",
+                    com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.nodeDisplayName(best.id),loaded);
+            for(var p:getPassengers()){
+                if(p instanceof net.minecraft.server.level.ServerPlayer sp)sp.displayClientMessage(msg,true);
+            }
+        }else if(combat.isWinchester()){
+            long now=sl.getGameTime();
+            if(lastBaseDryToastTick==Long.MIN_VALUE||now-lastBaseDryToastTick>=200L){
+                lastBaseDryToastTick=now;
+                var msg=net.minecraft.network.chat.Component.translatable("message.blacklight.air.base_dry",
+                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.nodeDisplayName(best.id));
+                for(var p:getPassengers()){
+                    if(p instanceof net.minecraft.server.level.ServerPlayer sp)sp.displayClientMessage(msg,true);
+                }
+            }
+        }
     }
 
     /** Evaluates 5-tier AirDiversionPolicy when a helicopter's home carrier/airfield/helipad is lost or destroyed. */

@@ -69,7 +69,9 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
             if(actor instanceof net.minecraft.world.entity.player.Player a&&living instanceof net.minecraft.world.entity.player.Player b&&(!level.getServer().isPvpAllowed()||!a.canHarmPlayer(b)))return false;
             return true;
         }
-        return target instanceof MilitaryVehicle||target instanceof com.codex.blacklight.entity.BlackwatchHelicopter;
+        return target instanceof MilitaryVehicle
+                || target instanceof com.codex.blacklight.entity.BlackwatchHelicopter
+                || (target instanceof com.codex.blacklight.entity.NavalSupplyBarge barge && !barge.isSinking());
     }
     private static Entity guidanceBody(Entity target){var body=target.getRootVehicle();return body instanceof MilitaryVehicle||body instanceof com.codex.blacklight.entity.BlackwatchHelicopter?body:target;}
     private static Vec3 guidancePoint(Entity body){return body instanceof MilitaryVehicle hull?hull.position().add(0,hull.definition().height()*.45,0):body.getBoundingBox().getCenter();}
@@ -213,6 +215,8 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
         Entity directAircraft=result instanceof EntityHitResult aircraftHit&&aircraftHit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter?aircraftHit.getEntity():null;
         if(directAircraft instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)
             craft.hurtAt(actor.damageSources().thrown(this,actor),definition.damage(),center);
+        if(result instanceof EntityHitResult bargeHit&&bargeHit.getEntity() instanceof com.codex.blacklight.entity.NavalSupplyBarge barge)
+            barge.hurtAt(actor.damageSources().thrown(this,actor),definition.damage(),center);
         MilitaryVehicle direct=result instanceof EntityHitResult hit?VehicleDamageBridge.vehicle(hit.getEntity()):null;
         if(direct!=null)VehicleDamageBridge.hurt(actor,direct,definition,definition.damage(),this,center);
         boolean aaFlak = isAaFlak(level);

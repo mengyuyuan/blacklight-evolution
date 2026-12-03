@@ -44,8 +44,14 @@ public final class LogisticsInterdictionAI {
 
     private static final DustParticleOptions INTERDICT_CRIMSON =
             new DustParticleOptions(new Vector3f(0.88F, 0.14F, 0.18F), 1.55F);
+    private static final java.util.Map<ServerLevel, java.util.Map<UUID, Long>> SHRIEK_COOLDOWN = new java.util.WeakHashMap<>();
 
     private LogisticsInterdictionAI() {}
+
+    @SubscribeEvent
+    public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        SHRIEK_COOLDOWN.clear();
+    }
 
     @SubscribeEvent
     public static void onLevelTick(LevelTickEvent.Post event) {
@@ -62,6 +68,11 @@ public final class LogisticsInterdictionAI {
      * NEVER spawns scripted zombies — rallies ONLY real existing intelligent & nearby infected!
      */
     public static int alertOrganicAmbush(ServerLevel level, Vec3 convoyPos, Vec3 destination, double detectRadius) {
+        return alertOrganicAmbush(level, convoyPos, destination, detectRadius, null, null);
+    }
+
+    public static int alertOrganicAmbush(ServerLevel level, Vec3 convoyPos, Vec3 destination, double detectRadius,
+                                         UUID shipmentKey, net.minecraft.world.entity.LivingEntity primaryTarget) {
         if (level == null || convoyPos == null || level.getDifficulty() == Difficulty.PEACEFUL) return 0;
         BlockPos bp = BlockPos.containing(convoyPos);
         if (!level.hasChunkAt(bp)) return 0;
@@ -85,6 +96,9 @@ public final class LogisticsInterdictionAI {
             } else {
                 boss.getNavigation().moveTo(intercept.x, intercept.y, intercept.z, 1.28);
             }
+            if (primaryTarget != null && primaryTarget.isAlive() && boss.getTarget() == null) {
+                boss.setTarget(primaryTarget);
+            }
             level.sendParticles(INTERDICT_CRIMSON, boss.getX(), boss.getY() + 2.0, boss.getZ(), 6, 0.4, 0.3, 0.4, 0.02);
             rallied++;
         }
@@ -98,11 +112,22 @@ public final class LogisticsInterdictionAI {
                         && !coordinators.contains(e)
                         && e.isAlive() && !e.isNoAi() && !e.isPassenger() && !SwarmController.bound(e))) {
             m.getNavigation().moveTo(intercept.x, intercept.y, intercept.z, 1.26);
+            if (primaryTarget != null && primaryTarget.isAlive() && m.getTarget() == null) {
+                m.setTarget(primaryTarget);
+            }
             if (++pack >= MAX_RALLIED_PER_PULSE) break;
         }
 
         if (rallied > 0) {
-            level.playSound(null, bp, SoundEvents.ZOMBIE_VILLAGER_CURE, SoundSource.HOSTILE, 1.1F, 0.72F);
+            // 18-second (360t) per-shipment/area shriek cooldown so 60-180m sieges never spam ZOMBIE_VILLAGER_CURE every 2s!
+            long now = level.getGameTime();
+            var cdMap = SHRIEK_COOLDOWN.computeIfAbsent(level, ignored -> new java.util.HashMap<>());
+            if (cdMap.size() > 64) cdMap.values().removeIf(t -> t <= now);
+            UUID cdKey = shipmentKey != null ? shipmentKey : lead.getUUID();
+            if (now >= cdMap.getOrDefault(cdKey, 0L)) {
+                cdMap.put(cdKey, now + 360L);
+                level.playSound(null, bp, SoundEvents.ZOMBIE_VILLAGER_CURE, SoundSource.HOSTILE, 0.95F, 0.72F);
+            }
             // Publish lead smart interdictor once (priority 88 is shared theater-wide across factions!)
             ReconFireNet.publish(level, lead, false, UUID.randomUUID(), 88);
         }
@@ -113,14 +138,33 @@ public final class LogisticsInterdictionAI {
         var net = TheaterLogisticsNetwork.getIfPresent(level);
         if (net == null) return;
         for (var shipment : net.activeShipments().values()) {
-            if (!shipment.hydrated || shipment.cargoTruckUuid == null) continue;
+            if (!shipment.hydrated) continue;
+            if (shipment.bargeUuid != null && level.getEntity(shipment.bargeUuid) instanceof com.codex.blacklight.entity.NavalSupplyBarge barge
+                    && !barge.isRemoved() && !barge.isSinking()) {
+                BlockPos nextWp = shipment.waypoints.isEmpty() ? barge.blockPosition()
+                        : shipment.waypoints.get(Math.min(shipment.waypoints.size() - 1, shipment.waypointIndex));
+                int engaged = alertOrganicAmbush(level, barge.position(), Vec3.atBottomCenterOf(nextWp), CONVOY_DETECT_RANGE, shipment.id, null);
+                if (engaged > 0) {
+                    net.recordAmbushDanger(shipment.corridor, barge.blockPosition(), 6);
+                }
+                continue;
+            }
+            if (shipment.cargoTruckUuid == null) continue;
             if (!(level.getEntity(shipment.cargoTruckUuid) instanceof MilitaryVehicle truck)
                     || truck.isRemoved() || truck.health() <= 0) {
                 continue;
             }
+            net.minecraft.world.entity.LivingEntity driverTarget = null;
+            for (var p : truck.getPassengers()) {
+                if (p instanceof net.minecraft.world.entity.LivingEntity le && le.isAlive()
+                        && !(le instanceof net.minecraft.world.entity.player.Player pl && (pl.isCreative() || pl.isSpectator()))) {
+                    driverTarget = le;
+                    break;
+                }
+            }
             BlockPos nextWp = shipment.waypoints.isEmpty() ? truck.blockPosition()
                     : shipment.waypoints.get(Math.min(shipment.waypoints.size() - 1, shipment.waypointIndex));
-            int engaged = alertOrganicAmbush(level, truck.position(), Vec3.atBottomCenterOf(nextWp), CONVOY_DETECT_RANGE);
+            int engaged = alertOrganicAmbush(level, truck.position(), Vec3.atBottomCenterOf(nextWp), CONVOY_DETECT_RANGE, shipment.id, driverTarget);
             if (engaged > 0) {
                 net.recordAmbushDanger(shipment.corridor, truck.blockPosition(), 6);
             }

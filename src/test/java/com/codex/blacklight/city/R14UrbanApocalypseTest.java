@@ -50,9 +50,15 @@ final class R14UrbanApocalypseTest {
         assertTrue(collapsed.collapseTriggered());
         assertTrue(collapsed.screeningAccuracy() <= 0.25);
 
-        // Sufficient military security (>=3 guards) prevents hospital collapse even at full beds!
+        // Sufficient military security (>=3 guards) prevents moderate hospital collapse at full beds,
+        // while severe >=1.5x overcrowding with guards outnumbered (< pts/4) still collapses!
         HospitalEval secured = UrbanApocalypseRules.evaluateHospital(14, 12, 3, 4);
         assertFalse(secured.collapseTriggered());
+        HospitalEval heldAtExactRatio = UrbanApocalypseRules.evaluateHospital(18, 12, 2, 4);
+        assertFalse(heldAtExactRatio.collapseTriggered());
+        HospitalEval severeSwamp = UrbanApocalypseRules.evaluateHospital(20, 12, 2, 4);
+        assertTrue(severeSwamp.overloaded());
+        assertTrue(severeSwamp.collapseTriggered());
     }
 
     @Test

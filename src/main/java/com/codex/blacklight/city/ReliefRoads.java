@@ -10,6 +10,13 @@ public final class ReliefRoads {
     private static final int[] parent=build();
     static byte[] rawRoads(){return bakedRoads;}
     static boolean connectedRoad(int idx){return idx>=0&&idx<parent.length&&parent[idx]>=0;}
+    /** Snaps any inside-Futian coordinate to its nearest connected ReliefRoads street tile (Y=65). */
+    static BlockPos nearestRoadPos(BlockPos near){
+        if(near==null)return null;
+        int idx=nearest(near);
+        if(idx<0)return near;
+        return new BlockPos((idx%W)*4+2,65,(idx/W)*4+2);
+    }
     private static byte[] loadRawRoads(){
         try(var in=ReliefRoads.class.getResourceAsStream("/data/blacklight/city/relief_roads.bin")){
             if(in==null)throw new IllegalStateException("Missing Futian road map");

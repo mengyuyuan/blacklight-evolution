@@ -146,6 +146,53 @@ public final class TheaterOrdnanceLedger extends SavedData {
                     || get(OrdnanceType.HELI_70MM) >= 8;
         }
 
+        /** Active category-specific stock weight (excluding unspendable cross-category ballast). */
+        public int primaryStockWeight() {
+            return switch (kind) {
+                case MAIN_AIRPORT, RELIEF_AIRFIELD, CARRIER_DECK ->
+                        get(OrdnanceType.JDAM_BOMB) * 20 + get(OrdnanceType.AAM_MISSILE) * 15
+                                + get(OrdnanceType.GAU8_30MM) * 6 + get(OrdnanceType.AGM_MISSILE) * 12
+                                + get(OrdnanceType.HELI_30MM) / 2 + get(OrdnanceType.HELI_70MM) * 3
+                                + get(OrdnanceType.HELI_HELLFIRE) * 20;
+                case FORWARD_HELIPAD ->
+                        get(OrdnanceType.HELI_30MM) + get(OrdnanceType.HELI_70MM) * 4
+                                + get(OrdnanceType.HELI_HELLFIRE) * 25;
+                case NAVAL_ESCORT -> get(OrdnanceType.NAVAL_127MM) * 4;
+                default -> get(OrdnanceType.INFANTRY_AMMO) + get(OrdnanceType.MG_ROUND) / 4
+                        + get(OrdnanceType.AUTOCANNON_ROUND) / 2 + get(OrdnanceType.VEHICLE_ROCKET) * 4
+                        + get(OrdnanceType.TANK_HE) * 8 + get(OrdnanceType.TANK_AP) * 6
+                        + get(OrdnanceType.ARTILLERY_HE) * 10;
+            };
+        }
+
+        /** Nominal full-stock baseline for this node's primary mission role. */
+        public int primaryNominalWeight() {
+            return switch (kind) {
+                case MAIN_AIRPORT, CARRIER_DECK -> 2200;
+                case RELIEF_AIRFIELD -> 1100;
+                case FORWARD_HELIPAD -> 520;
+                case NAVAL_ESCORT -> 720;
+                default -> (NODE_STADIUM_HQ.equals(id) || NODE_FORTRESS_BASTION.equals(id)) ? 2200 : 480;
+            };
+        }
+
+        /** Normalized [0..1] readiness ratio for primary ordnance (bottlenecked by infantry ammo on major ground depots). */
+        public double primaryStockRatio() {
+            if (destroyed || !operational) return 0.0;
+            double ratio = (double) primaryStockWeight() / Math.max(1, primaryNominalWeight());
+            if (kind == NodeKind.ARMY_DEPOT) {
+                int infNom = (NODE_STADIUM_HQ.equals(id) || NODE_FORTRESS_BASTION.equals(id)) ? 600 : 180;
+                double infRatio = (double) get(OrdnanceType.INFANTRY_AMMO) / Math.max(1, infNom);
+                ratio = Math.min(ratio, infRatio);
+            }
+            return Mth.clamp(ratio, 0.0, 1.0);
+        }
+
+        /** True when this operational hub is below 25% of its active category stock and must conserve munitions. */
+        public boolean isConservingAmmo() {
+            return operational && !destroyed && primaryStockRatio() < 0.25;
+        }
+
         public int add(OrdnanceType type, int amount) {
             if (type == null || amount <= 0 || destroyed) return 0;
             int cur = stock.getOrDefault(type, 0);
@@ -183,6 +230,7 @@ public final class TheaterOrdnanceLedger extends SavedData {
         public final boolean exfiltrated;
         public final boolean fighter;
         public int remainingTicks;
+        public int waitingTicks;
         public boolean rearmed;
         public CompoundTag airframeNbt;
         public CompoundTag pilotNbt;
@@ -491,10 +539,27 @@ public final class TheaterOrdnanceLedger extends SavedData {
                 }
             }
         }
-        // Refresh live occupiedBerths counts for loaded airbases without force-loading chunks
+        // Refresh live occupiedBerths counts for loaded airbases (using node-accurate apron radii) & decay stale unloaded counts
         for (LogisticsNode n : nodes.values()) {
-            if (n.berthCapacity <= 0 || !level.isPositionEntityTicking(n.pos)) continue;
-            net.minecraft.world.phys.AABB padArea = new net.minecraft.world.phys.AABB(n.pos).inflate(26.0, 14.0, 26.0);
+            if (n.berthCapacity <= 0) continue;
+            if (!level.isPositionEntityTicking(n.pos)) {
+                int offscreenAtNode = 0;
+                for (OffscreenAirRecord rec : offscreenAir.values()) {
+                    if (n.id.equals(rec.targetBaseId) && rec.airframeNbt != null) offscreenAtNode++;
+                }
+                int maxStale = Math.max(offscreenAtNode, Math.min(n.occupiedBerths, Math.max(0, n.berthCapacity - 1)));
+                if (n.occupiedBerths > maxStale) {
+                    n.occupiedBerths = maxStale;
+                    dirty = true;
+                }
+                continue;
+            }
+            double radius = switch (n.kind) {
+                case MAIN_AIRPORT, RELIEF_AIRFIELD -> 144.0;
+                case CARRIER_DECK -> 84.0;
+                default -> 34.0;
+            };
+            net.minecraft.world.phys.AABB padArea = new net.minecraft.world.phys.AABB(n.pos).inflate(radius, 20.0, radius);
             int parkedWings = level.getEntitiesOfClass(
                     com.codex.blacklight.military.aircraft.WingAircraft.class, padArea,
                     w -> w.isAlive() && (w.leg() == com.codex.blacklight.military.aircraft.WingAircraft.Leg.BERTH
@@ -504,7 +569,7 @@ public final class TheaterOrdnanceLedger extends SavedData {
                     h -> h.isAlive() && h.health() > 0
                             && (h.phase() == com.codex.blacklight.entity.BlackwatchHelicopter.Phase.IDLE
                                     || h.phase() == com.codex.blacklight.entity.BlackwatchHelicopter.Phase.REARM)).size();
-            int occ = parkedWings + parkedHelis;
+            int occ = Math.min(n.berthCapacity, parkedWings + parkedHelis);
             if (n.occupiedBerths != occ) {
                 n.occupiedBerths = occ;
                 dirty = true;
@@ -687,13 +752,40 @@ public final class TheaterOrdnanceLedger extends SavedData {
         return drawn;
     }
 
-    /** Finds the closest operational airbase suitable for dispatching a helicopter. */
+    /** Draws up to {@code maxAmount} of an ordnance type from the nearest operational depot within {@code maxDist} blocks. */
+    public int drawNearestOrdnance(BlockPos near, MilitaryFaction preferredFaction, OrdnanceType type, int maxAmount, double maxDist) {
+        if (near == null || type == null || maxAmount <= 0 || maxDist <= 0.0) return 0;
+        double maxSq = maxDist * maxDist;
+        LogisticsNode best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (LogisticsNode n : nodes.values()) {
+            if (!n.operational || n.destroyed || n.get(type) <= 0) continue;
+            double d2 = n.pos.distSqr(near);
+            if (d2 > maxSq) continue;
+            double score = d2 + (preferredFaction != null && n.faction != preferredFaction ? 1600.0 : 0.0);
+            if (score < bestScore) {
+                bestScore = score;
+                best = n;
+            }
+        }
+        if (best == null) return 0;
+        int drawn = best.draw(type, maxAmount);
+        if (drawn > 0) setDirty();
+        return drawn;
+    }
+
+    /** Finds the closest operational airbase suitable for dispatching a helicopter (including Stadium/Fortress heli pads). */
     public LogisticsNode findDispatchAirbase(BlockPos target, AirframeClass airframe, boolean requireAmmo) {
         LogisticsNode best = null;
         double bestSq = Double.MAX_VALUE;
         for (LogisticsNode n : nodes.values()) {
+            if (!n.operational || n.destroyed) continue;
             BaseType bt = n.toAirbaseType();
-            if (bt == null || !n.operational || n.destroyed) continue;
+            if (bt == null && airframe == AirframeClass.HELICOPTER
+                    && n.kind == NodeKind.ARMY_DEPOT && n.berthCapacity > 0) {
+                bt = BaseType.FORWARD_HELIPAD;
+            }
+            if (bt == null) continue;
             if (!AirDiversionPolicy.compatible(airframe, bt)) continue;
             if (requireAmmo) {
                 boolean stocked = switch (airframe) {
@@ -805,11 +897,25 @@ public final class TheaterOrdnanceLedger extends SavedData {
                 if (base != null && base.operational && !base.destroyed) {
                     if (!rec.rearmed) {
                         if (rec.airframeClass == AirframeClass.HELICOPTER) {
-                            rearmHelicopterFromNode(base.id, 120, 4, 28, null);
+                            // Only draw rearm stock for persistent serialized airframes; stand-down support craft do not vaporize depot stock!
+                            if (rec.airframeNbt != null) {
+                                int[] got = new int[3];
+                                rearmHelicopterFromNode(base.id, 120, 4, 28, got);
+                                if (got[0] > 0 || got[1] > 0 || got[2] > 0) rec.rearmed = true;
+                            } else {
+                                rec.rearmed = true;
+                            }
                         } else if (rec.airframeClass == AirframeClass.STRIKE_UCAV) {
-                            int got = drawFromNode(base.id, OrdnanceType.AGM_MISSILE, 4);
-                            if (got == 0) got = drawFromNode(base.id, OrdnanceType.HELI_70MM, 4);
-                            if (got > 0) totalRearmCycles++;
+                            if (rec.airframeNbt != null) {
+                                int got = drawFromNode(base.id, OrdnanceType.AGM_MISSILE, 4);
+                                if (got == 0) got = drawFromNode(base.id, OrdnanceType.HELI_70MM, 4);
+                                if (got > 0) {
+                                    totalRearmCycles++;
+                                    rec.rearmed = true;
+                                }
+                            } else {
+                                rec.rearmed = true;
+                            }
                         } else if (rec.airframeClass == AirframeClass.FIXED_WING_CARRIER
                                 || rec.airframeClass == AirframeClass.FIXED_WING_LAND) {
                             WingOrdnanceLoadout loadout = new WingOrdnanceLoadout(rec.fighter);
@@ -822,16 +928,31 @@ public final class TheaterOrdnanceLedger extends SavedData {
                                     rec.airframeNbt.putIntArray("WingOrdnance", loadout.toIntArray());
                                 }
                             }
+                            // Only latch rearmed when aircraft actually attained sortie-ready ordnance (retry after future resupply if base was dry!)
+                            if (loadout.readyForSortie()) {
+                                rec.rearmed = true;
+                            }
+                        } else {
+                            rec.rearmed = true;
                         }
-                        rec.rearmed = true;
                         changed = true;
                     }
-                    // If this was a unique serialized campaign aircraft, wait until destination base chunk loads to rehydrate it losslessly!
+                    // If this was a unique serialized campaign aircraft, wait until its exact spawn pad loads (with 15-min anti-strand release)
                     if (rec.airframeNbt != null) {
-                        if (level.isPositionEntityTicking(base.pos)) {
-                            rehydrateOffscreenWing(level, base, rec);
-                            it.remove();
-                            changed = true;
+                        BlockPos spawnPad = resolveOffscreenSpawnPad(base, rec);
+                        if (level.isPositionEntityTicking(spawnPad)) {
+                            if (rehydrateOffscreenWing(level, base, rec, spawnPad)) {
+                                it.remove();
+                                changed = true;
+                            }
+                        } else {
+                            rec.waitingTicks += 40;
+                            if (rec.waitingTicks >= 18000) {
+                                // Prevent permanent 32-slot stranding over 2-3h downtown play when airbase chunk stays unloaded
+                                totalExfiltratedAircraft++;
+                                it.remove();
+                                changed = true;
+                            }
                         }
                         continue;
                     }
@@ -845,32 +966,47 @@ public final class TheaterOrdnanceLedger extends SavedData {
         if (changed) setDirty();
     }
 
-    private static void rehydrateOffscreenWing(ServerLevel level, LogisticsNode base, OffscreenAirRecord rec) {
-        if (rec.airframeNbt == null || level.getEntity(rec.airframeId) != null) return;
+    private static BlockPos resolveOffscreenSpawnPad(LogisticsNode base, OffscreenAirRecord rec) {
+        if (rec.airframeNbt == null) return base.pos;
+        boolean diverted = !rec.airframeNbt.getString("WingDivertNode").isEmpty();
+        if (!diverted && rec.airframeNbt.contains("WingBerth")) {
+            return BlockPos.of(rec.airframeNbt.getLong("WingBerth"));
+        }
+        // Offset diverted jets cleanly across apron slots so multiple airframes never stack on the same block!
+        int slot = Math.floorMod(rec.airframeId.hashCode(), 4);
+        int dx = (slot == 0 || slot == 2) ? -8 : 8;
+        int dz = (slot < 2) ? -6 : 6;
+        return base.pos.offset(dx, 0, dz);
+    }
+
+    private static boolean rehydrateOffscreenWing(ServerLevel level, LogisticsNode base, OffscreenAirRecord rec, BlockPos spawnPad) {
+        if (rec.airframeNbt == null || level.getEntity(rec.airframeId) != null) return true;
         CompoundTag tag = rec.airframeNbt.copy();
         tag.putString("WingLeg", "BERTH");
         tag.remove("WingGoal");
         boolean diverted = !tag.getString("WingDivertNode").isEmpty();
-        BlockPos spawnPad;
+        double spawnY;
         if (diverted || !tag.contains("WingBerth")) {
-            spawnPad = base.pos;
-            tag.putLong("WingBerth", base.pos.asLong());
+            tag.putLong("WingBerth", spawnPad.asLong());
             tag.putBoolean("WingDeck", base.kind == NodeKind.CARRIER_DECK);
             tag.remove("WingHull");
             tag.remove("WingSlot");
             tag.remove("WingAlternate");
+            // Ground-level apron pad: stand flush on pavement if spawnPad is air above solid block, else +1 above lodestone pad!
+            spawnY = level.getBlockState(spawnPad).isAir() ? spawnPad.getY() : spawnPad.getY() + 1.0;
         } else {
-            // Preserve the jet's exact original LODESTONE berth (e.g. bay 0 or bay 1 on carrier/airfield)
-            spawnPad = BlockPos.of(tag.getLong("WingBerth"));
+            spawnY = spawnPad.getY() + 1.0;
         }
         net.minecraft.world.entity.Entity restored = net.minecraft.world.entity.EntityType.loadEntityRecursive(
                 tag, level, e -> {
-                    e.setPos(spawnPad.getX() + 0.5, spawnPad.getY() + 1.0, spawnPad.getZ() + 0.5);
+                    e.setPos(spawnPad.getX() + 0.5, spawnY, spawnPad.getZ() + 0.5);
                     return e;
                 });
         if (restored != null) {
             level.addFreshEntityWithPassengers(restored);
+            return !restored.isRemoved();
         }
+        return false;
     }
 
     /** Formats a live theater logistics report for `/blacklightcity logistics ...`. */
@@ -889,30 +1025,40 @@ public final class TheaterOrdnanceLedger extends SavedData {
         String mode = sub == null ? "status" : sub.toLowerCase(java.util.Locale.ROOT);
         if ("ammo".equals(mode)) {
             player.sendSystemMessage(Component.translatable("message.blacklight.logistics.ammo_header"));
-            StringBuilder line = new StringBuilder();
+            net.minecraft.network.chat.MutableComponent row = Component.literal("  ");
+            int inRow = 0;
             for (OrdnanceType t : OrdnanceType.values()) {
                 int total = ledger.totalStock(t);
-                if (line.length() > 0) line.append(" | ");
-                line.append(t.name()).append("=").append(total);
-                if (line.length() >= 84) {
-                    player.sendSystemMessage(Component.literal("  " + line));
-                    line.setLength(0);
+                if (inRow > 0) row.append(Component.literal(" | "));
+                row.append(Component.translatable("item.blacklight." + t.itemId()))
+                        .append(Component.literal("=" + total));
+                if (++inRow >= 3) {
+                    player.sendSystemMessage(row);
+                    row = Component.literal("  ");
+                    inRow = 0;
                 }
             }
-            if (line.length() > 0) player.sendSystemMessage(Component.literal("  " + line));
+            if (inRow > 0) player.sendSystemMessage(row);
             return 1;
         }
         if ("bases".equals(mode) || "air".equals(mode)) {
             player.sendSystemMessage(Component.translatable("message.blacklight.logistics.bases_header",
                     ledger.nodes.size(), ledger.totalRearmCycles, ledger.totalExfiltratedAircraft));
             for (LogisticsNode n : ledger.nodes.values()) {
-                String st = n.destroyed ? "DESTROYED" : (n.operational ? "OP" : "LOST");
-                player.sendSystemMessage(Component.literal(String.format(java.util.Locale.ROOT,
-                        "  [%s] %s (%s @ %s) | Total=%d | JDAM=%d GAU8=%d AGM=%d H30=%d HF=%d 155mm=%d 127mm=%d",
-                        st, n.id, n.kind.name(), n.pos.toShortString(), n.totalOrdnance(),
-                        n.get(OrdnanceType.JDAM_BOMB), n.get(OrdnanceType.GAU8_30MM), n.get(OrdnanceType.AGM_MISSILE),
-                        n.get(OrdnanceType.HELI_30MM), n.get(OrdnanceType.HELI_HELLFIRE),
-                        n.get(OrdnanceType.ARTILLERY_HE), n.get(OrdnanceType.NAVAL_127MM))));
+                Component st = n.destroyed
+                        ? Component.translatable("message.blacklight.logistics.node_state_destroyed")
+                        : (n.operational
+                                ? Component.translatable("message.blacklight.logistics.node_state_op")
+                                : Component.translatable("message.blacklight.logistics.node_state_lost"));
+                int pct = (int) Math.round(n.primaryStockRatio() * 100.0);
+                player.sendSystemMessage(Component.translatable("message.blacklight.logistics.base_row",
+                        st, nodeDisplayName(n.id), pct, n.depotIntegrity, n.totalOrdnance(),
+                        n.get(OrdnanceType.JDAM_BOMB), n.get(OrdnanceType.HELI_HELLFIRE),
+                        n.get(OrdnanceType.ARTILLERY_HE), n.get(OrdnanceType.NAVAL_127MM)));
+            }
+            if ("air".equals(mode) && !ledger.offscreenAir.isEmpty()) {
+                player.sendSystemMessage(Component.translatable("message.blacklight.logistics.air_offscreen_summary",
+                        ledger.offscreenAir.size()));
             }
             return ledger.nodes.size();
         }

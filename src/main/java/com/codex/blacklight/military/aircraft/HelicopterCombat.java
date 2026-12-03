@@ -26,7 +26,7 @@ public final class HelicopterCombat {
     private Vec3 lastSeen,hoverPoint,lastBase;
     private boolean targetHydra,targetHelicopter,targetTank;
     private final HelicopterTactics tactics;
-    private int rounds=240,rockets=8,gunWait,rocketWait,unseen,age,shots,gunShots,rocketShots;
+    private int rounds=240,rockets=8,gunWait,rocketWait,unseen,age,shots,gunShots,rocketShots,dryFireWait;
     private final HelicopterGunCycle gunCycle=new HelicopterGunCycle();
     private final HelicopterHellfireAttack hellfireAttack=new HelicopterHellfireAttack();
     private final HelicopterRapidMagazine rapid=new HelicopterRapidMagazine();
@@ -58,6 +58,17 @@ public final class HelicopterCombat {
             craft.pilot().sync();
         }
         return total;
+    }
+    /** Refunds remaining unused onboard ordnance back into the airbase ledger when a support helicopter stands down. */
+    public int refundUnusedToLedger(com.codex.blacklight.military.logistics.TheaterOrdnanceLedger ledger,String baseId){
+        if(craft.level().isClientSide||ledger==null||baseId==null||baseId.isEmpty())return 0;
+        int refunded=0;
+        if(rounds>0)refunded+=ledger.refundToNode(baseId,com.codex.blacklight.military.logistics.OrdnanceType.HELI_30MM,rounds);
+        if(rockets>0)refunded+=ledger.refundToNode(baseId,com.codex.blacklight.military.logistics.OrdnanceType.HELI_HELLFIRE,rockets);
+        int rem70=rapid.left()+rapid.right();
+        if(rem70>0)refunded+=ledger.refundToNode(baseId,com.codex.blacklight.military.logistics.OrdnanceType.HELI_70MM,rem70);
+        emptyPlayerStores();
+        return refunded;
     }
     /** Sets exact finite starting ordnance allocated from an operational airbase ledger on dispatch. */
     public void setFiniteStores(int cannon,int hellfires,int rapidRockets){
@@ -200,24 +211,53 @@ public final class HelicopterCombat {
             }
         }
     }
-    public void cooldown(){if(gunWait>0)gunWait--;if(rocketWait>0)rocketWait--;rapid.tick();}
+    public void cooldown(){if(gunWait>0)gunWait--;if(rocketWait>0)rocketWait--;if(dryFireWait>0)dryFireWait--;rapid.tick();}
     public void manual(net.minecraft.server.level.ServerPlayer player,VehicleControlAuthority.State input){
         cooldown();
         if(craft.level().isClientSide||player==null||player.getVehicle()!=craft||craft.pilot().weaponOperator()!=player||!MilitaryVehicle.crewOperational(player)
                 ||craft.phase()!=BlackwatchHelicopter.Phase.MANUAL||craft.rotor()<.9F||craft.health()<=0)return;
         boolean switching=(input.actions()&VehicleControlAuthority.NEXT_AMMUNITION)!=0;
         if(!player.getUUID().equals(manualOperator)){manualOperator=player.getUUID();switchHeld=false;}
-        if(switching&&!switchHeld)rapidSelected=!rapidSelected;switchHeld=switching;
+        if(switching&&!switchHeld){
+            rapidSelected=!rapidSelected;
+            player.level().playSound(null,craft.blockPosition(),net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK.value(),
+                    net.minecraft.sounds.SoundSource.PLAYERS,0.65F,rapidSelected?1.25F:0.95F);
+            player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    rapidSelected?"message.blacklight.air.weapon_selected_70mm":"message.blacklight.air.weapon_selected_hellfire"),true);
+        }
+        switchHeld=switching;
         var pivot=craft.weaponPoint(HelicopterArmament.GUN);
         var freeAim=pivot.add(Vec3.directionFromRotation((float)input.aimPitch(),(float)input.aimYaw()).scale(weaponRange()));
         var selection=input.brake()?null:CombatTargeting.lockedSelection(player);
         var aim=HelicopterManualAim.resolve(player,craft,selection,freeAim,weaponRange());
         if(!input.brake())craft.aimWeapon(aim.point(),true);
         var lock=aim.locked()?selection:null;
-        if(input.primaryFire()&&rounds>0&&gunWait==0&&manualFire(player,false,lock,aim.point())){rounds--;gunWait=4;recordShot(false);}
+        if(input.primaryFire()){
+            if(rounds>0&&gunWait==0&&manualFire(player,false,lock,aim.point())){rounds--;gunWait=4;recordShot(false);}
+            else if(rounds<=0&&dryFireWait==0){
+                dryFireWait=16;
+                player.level().playSound(null,craft.blockPosition(),net.minecraft.sounds.SoundEvents.DISPENSER_FAIL,
+                        net.minecraft.sounds.SoundSource.PLAYERS,0.75F,1.5F);
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.air.winchester_dry"),true);
+            }
+        }
         if(input.secondaryFire()){
-            if(rapidSelected){int side=rapid.readySide();if(side!=0&&manualRapid(player,aim,side))rapid.fired(side);}
-            else if(rockets>0&&rocketWait==0&&manualFire(player,true,lock,aim.point())){rockets--;rocketWait=60;recordShot(true);}
+            if(rapidSelected){
+                int side=rapid.readySide();
+                if(side!=0&&manualRapid(player,aim,side))rapid.fired(side);
+                else if(rapid.left()+rapid.right()<=0&&dryFireWait==0){
+                    dryFireWait=16;
+                    player.level().playSound(null,craft.blockPosition(),net.minecraft.sounds.SoundEvents.DISPENSER_FAIL,
+                            net.minecraft.sounds.SoundSource.PLAYERS,0.75F,1.4F);
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.air.winchester_dry"),true);
+                }
+            }else if(rockets>0&&rocketWait==0&&manualFire(player,true,lock,aim.point())){rockets--;rocketWait=60;recordShot(true);}
+            else if(rockets<=0&&dryFireWait==0){
+                dryFireWait=16;
+                player.level().playSound(null,craft.blockPosition(),net.minecraft.sounds.SoundEvents.DISPENSER_FAIL,
+                        net.minecraft.sounds.SoundSource.PLAYERS,0.75F,1.35F);
+                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.air.winchester_dry"),true);
+            }
         }
     }
     private boolean aiRapidFire(ServerLevel level,LivingEntity target){

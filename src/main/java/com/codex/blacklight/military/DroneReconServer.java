@@ -210,7 +210,11 @@ public final class DroneReconServer {
         if (impact == null) return;
         // Target MUST be within range of BOTH the airborne pod AND the player (no cross-map remote strikes!)
         if (impact.distanceToSqr(podOrigin) > MAX_LASER_RANGE * MAX_LASER_RANGE
-                || impact.distanceToSqr(player.position()) > MAX_LASER_RANGE * MAX_LASER_RANGE) return;
+                || impact.distanceToSqr(player.position()) > MAX_LASER_RANGE * MAX_LASER_RANGE) {
+            player.displayClientMessage(Component.translatable("message.blacklight.rts.support_denied_range"), true);
+            level.playSound(null, player.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
+            return;
+        }
 
         boolean watch = MilitaryRtsServer.isBlackwatchCommander(player);
         boolean ok = switch (payload.strikeMode()) {
@@ -221,7 +225,14 @@ public final class DroneReconServer {
             case DroneReconPayload.STRIKE_THERMOBARIC -> ArtilleryFireSupport.scheduleThermobaricMoab(level, impact, watch, player);
             default -> ArtilleryFireSupport.scheduleArtilleryBarrage(level, impact, watch, player, 3) > 0;
         };
-        if (!ok) return;
+        if (!ok) {
+            if (payload.strikeMode() == DroneReconPayload.STRIKE_AIRDROP
+                    || payload.strikeMode() == DroneReconPayload.STRIKE_THERMOBARIC) {
+                player.displayClientMessage(Component.translatable("message.blacklight.rts.support_denied_busy"), true);
+                level.playSound(null, player.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
+            }
+            return;
+        }
 
         MilitaryRtsServer.markSupportCooldown(player, cdKey, now, survivalCd);
         if (lockedLiving != null) {

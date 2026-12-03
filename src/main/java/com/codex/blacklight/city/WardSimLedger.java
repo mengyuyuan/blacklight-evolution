@@ -54,6 +54,7 @@ public final class WardSimLedger extends SavedData {
     private long outbreakStartTick = -1L;
     private int roundRobinCursor;
     private long lastLeaderSpawnTick;
+    private boolean futianDistrictsSeeded;
 
     public WardSimLedger() {}
 
@@ -218,6 +219,12 @@ public final class WardSimLedger extends SavedData {
         if (now % 40L != 13L) return;
 
         var ledger = get(level);
+        // Pre-seed all 10 inside-Futian urban district hub sectors once outbreak activates (persisted flag so peacetime visits never skip!)
+        if (!ledger.futianDistrictsSeeded
+                && WorldOutbreakSystem.active(level)
+                && level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level)) {
+            ledger.seedFutianDistrictSectors(now);
+        }
         boolean night = WardSimRules.nightSpawnMultiplier(level.getDayTime()) > 1.0F;
         boolean raining = level.isRaining();
 
@@ -349,6 +356,22 @@ public final class WardSimLedger extends SavedData {
                 ? Math.max(nextHive, WardSimRules.hiveLevelForBiomass(nextBio))
                 : nextHive;
 
+        // Apply loaded-sector electrical grid & order strain every 200t (matching WardSimRules.SUBSTEP_TICKS) so active warzones organically brownout/blackout!
+        int nextPower = cur.power();
+        int nextOrder = cur.order();
+        if (now % 200L == 13L) {
+            if (blendedInf >= 600 || cur.order() < 20) {
+                nextPower = Math.max(0, cur.power() - 5);
+                nextOrder = Math.max(0, cur.order() - 4);
+            } else if (blendedInf >= 420) {
+                nextPower = Math.max(0, cur.power() - 3);
+                nextOrder = Math.max(0, cur.order() - 2);
+            } else if (blendedInf < 160 && soldierCount >= 2) {
+                nextPower = Math.min(100, cur.power() + 2);
+                nextOrder = Math.min(100, cur.order() + 2);
+            }
+        }
+
         WardState updated = new WardState(
                 blendedInf,
                 resolvedHive,
@@ -359,9 +382,9 @@ public final class WardSimLedger extends SavedData {
                 cur.ammo(),
                 cur.food(),
                 cur.morale(),
-                cur.order(),
+                nextOrder,
                 nextHeat,
-                cur.power(),
+                nextPower,
                 now
         );
         if (!updated.equals(cur)) {
@@ -490,13 +513,30 @@ public final class WardSimLedger extends SavedData {
         return best;
     }
 
-    private static BlockPos sectorCenter(long key) {
+    /** Pre-seeds all 10 inside-Futian urban district hub sectors so offscreen spread, blackouts & macro-hordes run citywide. */
+    public void seedFutianDistrictSectors(long now) {
+        boolean changed = !futianDistrictsSeeded;
+        futianDistrictsSeeded = true;
+        for (var d : FutianDistricts.all()) {
+            if (sectors.size() >= MAX_SECTORS) break;
+            if (!FutianMap.inside(d.hubX(), d.hubZ())) continue;
+            long key = CrisisDistrict.sector(new BlockPos(d.hubX(), 64, d.hubZ()));
+            if (!sectors.containsKey(key)) {
+                sectors.put(key, WardState.calmDefault(now));
+                changed = true;
+            }
+        }
+        if (changed) setDirty();
+    }
+
+    public static BlockPos sectorCenter(long key) {
         return new BlockPos(ChunkPos.getX(key) * 128 + 64, 64, ChunkPos.getZ(key) * 128 + 64);
     }
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLong("OutbreakStartTick", outbreakStartTick);
+        if (futianDistrictsSeeded) tag.putBoolean("FutianDistrictsSeeded", true);
         ListTag list = new ListTag();
         for (var entry : sectors.entrySet()) {
             WardState s = entry.getValue();
@@ -516,6 +556,7 @@ public final class WardSimLedger extends SavedData {
     public static WardSimLedger load(CompoundTag tag, HolderLookup.Provider registries) {
         WardSimLedger ledger = new WardSimLedger();
         ledger.outbreakStartTick = tag.contains("OutbreakStartTick") ? tag.getLong("OutbreakStartTick") : -1L;
+        ledger.futianDistrictsSeeded = tag.getBoolean("FutianDistrictsSeeded");
         ListTag list = tag.getList("Sectors", Tag.TAG_COMPOUND);
         for (int i = 0; i < Math.min(MAX_SECTORS, list.size()); i++) {
             CompoundTag n = list.getCompound(i);

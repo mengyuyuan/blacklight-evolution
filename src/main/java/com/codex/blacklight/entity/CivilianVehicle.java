@@ -472,14 +472,18 @@ public final class CivilianVehicle extends Entity {
             Vec3 dm = getDeltaMovement();
             setDeltaMovement(dm.x * 0.72, onGround() ? 0.0 : Math.max(-0.5, dm.y - 0.05), dm.z * 0.72);
             move(MoverType.SELF, getDeltaMovement());
-            if (tickCount % 6 == 0) {
-                sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.25, getZ(), wreckFireRemaining > 0 ? 2 : 1, 0.45, 0.2, 0.45, 0.02);
-                if (wreckFireRemaining > 0) {
+            // Throttle cooled-wreck smoke to sparse wisps (every 36t) so 24 wrecks never flood 80+ particle packets/sec!
+            int phaseTick = tickCount + getId();
+            if (wreckFireRemaining > 0) {
+                if (phaseTick % 10 == 0) {
+                    sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.25, getZ(), 2, 0.45, 0.2, 0.45, 0.02);
                     sl.sendParticles(DARK_SOOT, getX(), getY() + 1.0, getZ(), 2, 0.55, 0.25, 0.55, 0.015);
-                    if (tickCount % 12 == 0) {
+                    if (phaseTick % 20 == 0) {
                         sl.sendParticles(ParticleTypes.FLAME, getX(), getY() + 1.05, getZ(), 2, 0.35, 0.15, 0.35, 0.02);
                     }
                 }
+            } else if (phaseTick % 36 == 0) {
+                sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 1.25, getZ(), 1, 0.40, 0.18, 0.40, 0.015);
             }
             // R14 M4: Early-outbreak wrecks NEVER vanish on a 2400-tick timer — PersistentDisasterSiteLedger handles dual-layer archival!
             return;
@@ -702,6 +706,7 @@ public final class CivilianVehicle extends Entity {
                 sl.playSound(null, blockPosition(), SoundEvents.IRON_GOLEM_HURT, SoundSource.NEUTRAL, 0.9F, 0.72F);
                 sl.sendParticles(ParticleTypes.CRIT, getX(), getY() + 0.8, getZ(), 8, 0.7, 0.4, 0.7, 0.12);
                 if (salvager.isCreative() || wreckSalvageHits >= 3) {
+                    boolean usedPickaxe = salvager.getMainHandItem().is(net.minecraft.tags.ItemTags.PICKAXES);
                     var ledger = PersistentDisasterSiteLedger.getIfPresent(sl);
                     var pd = getPersistentData();
                     if (ledger != null && pd.hasUUID(PersistentDisasterSiteLedger.TAG_PERSISTENT_WRECK_ID)) {
@@ -711,9 +716,19 @@ public final class CivilianVehicle extends Entity {
                         discard();
                     }
                     if (!salvager.isCreative() && isRemoved()) {
-                        spawnAtLocation(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2 + sl.random.nextInt(3)));
+                        if (usedPickaxe) {
+                            spawnAtLocation(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2 + sl.random.nextInt(3)));
+                            salvager.getMainHandItem().hurtAndBreak(1, salvager, net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+                        } else {
+                            // Bare-hand demolition clears road obstacles with minimal scrap (rewarding proper pickaxe salvage!)
+                            spawnAtLocation(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_NUGGET, 1 + sl.random.nextInt(2)));
+                        }
                     }
                     sl.playSound(null, blockPosition(), SoundEvents.ANVIL_BREAK, SoundSource.NEUTRAL, 0.85F, 0.8F);
+                    salvager.displayClientMessage(Component.translatable("message.blacklight.vehicle.wreck_cleared"), true);
+                } else {
+                    salvager.displayClientMessage(Component.translatable("message.blacklight.vehicle.wreck_salvage_progress",
+                            wreckSalvageHits, 3), true);
                 }
                 return true;
             }
@@ -923,14 +938,19 @@ public final class CivilianVehicle extends Entity {
                     discard();
                 }
                 if (!player.isCreative() && isRemoved()) {
-                    spawnAtLocation(net.minecraft.world.item.Items.IRON_INGOT, 1);
+                    spawnAtLocation(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2 + sl.random.nextInt(3)));
                     held.hurtAndBreak(1, player, net.minecraft.world.entity.EquipmentSlot.MAINHAND);
                 }
+                sl.sendParticles(ParticleTypes.CRIT, getX(), getY() + 0.9, getZ(), 12, 0.7, 0.4, 0.7, 0.10);
+                sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, getX(), getY() + 1.0, getZ(), 5, 0.4, 0.3, 0.4, 0.02);
                 sl.playSound(null, blockPosition(), SoundEvents.ANVIL_BREAK, SoundSource.BLOCKS, 0.85F, 1.05F);
                 if (player instanceof ServerPlayer sp) {
                     sp.displayClientMessage(Component.translatable("message.blacklight.vehicle.wreck_cleared"), true);
                 }
                 return InteractionResult.CONSUME;
+            }
+            if (!level().isClientSide && player instanceof ServerPlayer sp) {
+                sp.displayClientMessage(Component.translatable("message.blacklight.vehicle.wreck_salvage_hint"), true);
             }
             return InteractionResult.PASS;
         }

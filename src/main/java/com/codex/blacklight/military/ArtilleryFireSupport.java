@@ -282,6 +282,7 @@ public final class ArtilleryFireSupport {
         if (authorizedShells <= 0) {
             if (caller instanceof ServerPlayer sp) {
                 sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.no_artillery_ammo"), true);
+                level.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
             }
             return 0;
         }
@@ -298,6 +299,10 @@ public final class ArtilleryFireSupport {
                     i * 9, flight, HOWITZER_DAMAGE, HOWITZER_RADIUS,
                     caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
             scheduled++;
+        }
+        if (scheduled > 0 && scheduled < validImpacts.size() && caller instanceof ServerPlayer sp) {
+            sp.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                    "message.blacklight.logistics.partial_salvo", scheduled, validImpacts.size()), true);
         }
         if (scheduled > 0 && loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
             level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.EXPERIENCE_ORB_PICKUP,
@@ -319,6 +324,7 @@ public final class ArtilleryFireSupport {
             if (base == null) {
                 if (caller instanceof ServerPlayer sp) {
                     sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.no_air_ordnance"), true);
+                    level.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
                 }
                 return 0;
             }
@@ -344,6 +350,7 @@ public final class ArtilleryFireSupport {
             if (base == null) {
                 if (caller instanceof ServerPlayer sp) {
                     sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.no_air_ordnance"), true);
+                    level.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
                 }
                 return false;
             }
@@ -501,16 +508,19 @@ public final class ArtilleryFireSupport {
         if (ddg == null) {
             if (caller instanceof ServerPlayer sp) {
                 sp.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.logistics.ddg_lost"), true);
+                level.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
             }
             return 0;
         }
-        int rounds = ledger.drawNavalGunfire(level, validImpacts.size());
+        int requested = ddg.isConservingAmmo() ? Math.min(2, validImpacts.size()) : validImpacts.size();
+        int rounds = ledger.drawNavalGunfire(level, requested);
         if (rounds <= 0) {
             if (caller instanceof ServerPlayer sp) {
                 sp.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                         ddg.destroyed || !ddg.operational
                                 ? "message.blacklight.logistics.ddg_lost"
                                 : "message.blacklight.logistics.no_naval_ammo"), true);
+                level.playSound(null, sp.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
             }
             return 0;
         }
@@ -522,6 +532,18 @@ public final class ArtilleryFireSupport {
                     i * 12, 28, 54.0F, 7.2,
                     caller != null ? caller.getUUID() : null, caller instanceof Player, blackwatch));
             scheduled++;
+        }
+        if (scheduled > 0) {
+            if (loadedInBounds(level, Mth.floor(targetCenter.x), Mth.floor(targetCenter.y), Mth.floor(targetCenter.z))) {
+                level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.GENERIC_EXPLODE.value(),
+                        SoundSource.PLAYERS, 1.25F, 0.52F);
+                level.playSound(null, BlockPos.containing(targetCenter), SoundEvents.EXPERIENCE_ORB_PICKUP,
+                        SoundSource.PLAYERS, 0.85F, 1.15F);
+            }
+            if (scheduled < validImpacts.size() && caller instanceof ServerPlayer sp) {
+                sp.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                        "message.blacklight.logistics.partial_salvo", scheduled, validImpacts.size()), true);
+            }
         }
         return scheduled;
     }
@@ -810,6 +832,16 @@ public final class ArtilleryFireSupport {
                     target.hurtMarked = true;
                 }
             }
+            // NavalSupplyBarge extends Entity (not LivingEntity): apply full splash damage from artillery/A-10/F-35/DDG-79 strikes!
+            for (com.codex.blacklight.entity.NavalSupplyBarge barge : level.getEntitiesOfClass(
+                    com.codex.blacklight.entity.NavalSupplyBarge.class, blastBox.inflate(2.5),
+                    b -> !b.isRemoved() && !b.isSinking())) {
+                double dist = Math.max(0.0, barge.getBoundingBox().getCenter().distanceTo(order.target) - 2.2);
+                float dmg = splashDamage(order.damage, dist, order.radius + 2.5);
+                if (dmg > 0.0F) {
+                    barge.hurtAt(dmgSource, dmg, order.target);
+                }
+            }
         } finally {
             MILITARY_ORDNANCE_CONTEXT.set(Boolean.FALSE);
         }
@@ -906,6 +938,15 @@ public final class ArtilleryFireSupport {
                     }
                 }
             }
+            for (com.codex.blacklight.entity.NavalSupplyBarge barge : level.getEntitiesOfClass(
+                    com.codex.blacklight.entity.NavalSupplyBarge.class, blastBox.inflate(3.0),
+                    b -> !b.isRemoved() && !b.isSinking())) {
+                double dist = Math.max(0.0, barge.getBoundingBox().getCenter().distanceTo(order.target) - 2.5);
+                float dmg = splashDamage(order.damage, dist, order.radius + 3.0);
+                if (dmg > 0.0F) {
+                    barge.hurtAt(dmgSource, dmg, order.target);
+                }
+            }
         } finally {
             MILITARY_ORDNANCE_CONTEXT.set(Boolean.FALSE);
         }
@@ -923,16 +964,16 @@ public final class ArtilleryFireSupport {
         if (!level.hasChunkAt(bp)) return;
         double cx = order.target.x, cy = order.target.y, cz = order.target.z;
 
-        // Stage 1 (0..24t): Expanding Mach condensation shockwave ring at ground level (2m -> 22m)
+        // Stage 1 (0..24t): Expanding Mach condensation shockwave ring at ground level (2m -> 22m, throttled packet density!)
         if (age <= 24 && age % 2 == 0) {
             double ringR = 2.0 + (age / 24.0) * 20.0;
-            for (int i = 0; i < 24; i++) {
-                double a = (Math.PI * 2.0 * i) / 24.0;
+            for (int i = 0; i < 12; i++) {
+                double a = (Math.PI * 2.0 * i) / 12.0;
                 double px = cx + Math.cos(a) * ringR;
                 double pz = cz + Math.sin(a) * ringR;
-                level.sendParticles(ParticleTypes.CLOUD, px, cy + 0.9, pz, 1, 0.2, 0.25, 0.2, 0.03);
-                if (i % 3 == 0 && age <= 16) {
-                    level.sendParticles(ParticleTypes.FLAME, px, cy + 0.6, pz, 1, 0.15, 0.15, 0.15, 0.04);
+                level.sendParticles(ParticleTypes.CLOUD, px, cy + 0.9, pz, 2, 0.45, 0.25, 0.45, 0.03);
+                if (i % 2 == 0 && age <= 16) {
+                    level.sendParticles(ParticleTypes.FLAME, px, cy + 0.6, pz, 1, 0.25, 0.15, 0.25, 0.04);
                 }
             }
         }
@@ -954,19 +995,19 @@ public final class ArtilleryFireSupport {
             // Rolling incandescent mushroom cap ring with Prototype Red-Zone dark-ash soot rim
             var sootRim = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.16F, 0.05F, 0.04F), 2.6F);
             double capR = 3.5 + frac * 10.5;
-            for (int k = 0; k < 10; k++) {
-                double a = (Math.PI * 2.0 * k) / 10.0 + age * 0.11;
+            for (int k = 0; k < 6; k++) {
+                double a = (Math.PI * 2.0 * k) / 6.0 + age * 0.11;
                 double px = cx + Math.cos(a) * capR;
                 double pz = cz + Math.sin(a) * capR;
-                level.sendParticles(ParticleTypes.LARGE_SMOKE, px, capY, pz, 2, 1.2, 0.9, 1.2, 0.02);
+                level.sendParticles(ParticleTypes.LARGE_SMOKE, px, capY, pz, 3, 1.6, 0.9, 1.6, 0.02);
                 if (age <= 48) {
-                    level.sendParticles(amberGlow, px, capY - 1.0, pz, 2, 1.0, 0.7, 1.0, 0.01);
+                    level.sendParticles(amberGlow, px, capY - 1.0, pz, 2, 1.4, 0.7, 1.4, 0.01);
                 } else {
-                    level.sendParticles(sootRim, px, capY + 0.6, pz, 2, 1.2, 0.8, 1.2, 0.01);
+                    level.sendParticles(sootRim, px, capY + 0.6, pz, 2, 1.6, 0.8, 1.6, 0.01);
                 }
             }
             if (age >= 16) {
-                level.sendParticles(ParticleTypes.ASH, cx, cy + 4.0, cz, 14, 9.0, 3.0, 9.0, 0.02);
+                level.sendParticles(ParticleTypes.ASH, cx, cy + 4.0, cz, 12, 9.0, 3.0, 9.0, 0.02);
             }
         }
 

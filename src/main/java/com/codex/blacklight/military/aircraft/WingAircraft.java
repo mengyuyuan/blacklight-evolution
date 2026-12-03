@@ -633,6 +633,9 @@ public final class WingAircraft extends PathfinderMob {
             yBodyRot = yHeadRot = getYRot();
         }
         move(MoverType.SELF, step);
+        if (tickCount % 4 == 0) {
+            l.sendParticles(net.minecraft.core.particles.ParticleTypes.CLOUD, getX(), getY() + 0.4, getZ(), 1, 0.15, 0.1, 0.15, 0.01);
+        }
     }
 
     /** Executes disciplined, ordnance-backed attack passes over the target zone, then RTBs to rearm when done/Winchester. */
@@ -730,9 +733,26 @@ public final class WingAircraft extends PathfinderMob {
             discard();
             return;
         }
-        setYRot((float) Math.toDegrees(Math.atan2(-step.x, step.z)));
-        yBodyRot = yHeadRot = getYRot();
+        // Skyscraper obstacle avoidance during off-map exfil (try angled climb, then pure vertical climb over sheer walls!)
+        if (!l.noCollision(this, getBoundingBox().move(step))) {
+            Vec3 climb = new Vec3(step.x * 0.25, 0.65, step.z * 0.25);
+            if (l.noCollision(this, getBoundingBox().move(climb))) {
+                step = climb;
+            } else {
+                Vec3 pureUp = new Vec3(0.0, 0.65, 0.0);
+                if (l.noCollision(this, getBoundingBox().move(pureUp))) {
+                    step = pureUp;
+                }
+            }
+        }
+        if (step.horizontalDistanceSqr() > 1e-4) {
+            setYRot((float) Math.toDegrees(Math.atan2(-step.x, step.z)));
+            yBodyRot = yHeadRot = getYRot();
+        }
         move(MoverType.SELF, step);
+        if (tickCount % 4 == 0) {
+            l.sendParticles(net.minecraft.core.particles.ParticleTypes.CLOUD, getX(), getY() + 0.4, getZ(), 1, 0.15, 0.1, 0.15, 0.01);
+        }
     }
 
     private void beginExfil() {

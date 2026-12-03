@@ -234,16 +234,43 @@ public final class PersistentDisasterSiteLedger extends SavedData {
         return id;
     }
 
-    private boolean evictOldestDehydratedSite(ServerLevel level, long now) {
-        UUID victimId = null;
-        // Prefer oldest cooled dehydrated wreck; fallback to oldest dehydrated wreck
+    /** Counts registered persistent wrecks within {@code radius} blocks horizontally (prevents Red-Zone ambient saturation). */
+    public int countSitesNear(double x, double z, double radius) {
+        double r2 = radius * radius;
+        int n = 0;
         for (WreckSite s : sites.values()) {
-            if (!s.hydrated) {
-                long effFire = Math.max(0L, s.fireRemainingTicks - Math.max(0L, now - s.lastSimTick));
-                if (effFire == 0L) { victimId = s.id; break; }
-                if (victimId == null) victimId = s.id;
+            double dx = s.x - x, dz = s.z - z;
+            if (dx * dx + dz * dz <= r2) n++;
+        }
+        return n;
+    }
+
+    private boolean evictOldestDehydratedSite(ServerLevel level, long now) {
+        // Evict the FARTHEST cooled dehydrated wreck from all live players (protecting nearby / early-outbreak landmarks!)
+        List<Vec3> anchors = new ArrayList<>();
+        for (ServerPlayer p : level.players()) {
+            if (p.isAlive() && !p.isSpectator()) anchors.add(p.position());
+        }
+        UUID bestCooled = null;
+        double bestCooledDist = -1.0;
+        UUID bestAny = null;
+        double bestAnyDist = -1.0;
+        for (WreckSite s : sites.values()) {
+            if (s.hydrated) continue;
+            double distSq = anchors.isEmpty() ? 0.0 : nearestAnchorDistSq(anchors, new Vec3(s.x, s.y, s.z));
+            long effFire = Math.max(0L, s.fireRemainingTicks - Math.max(0L, now - s.lastSimTick));
+            if (effFire == 0L) {
+                if (bestCooled == null || distSq > bestCooledDist) {
+                    bestCooled = s.id;
+                    bestCooledDist = distSq;
+                }
+            }
+            if (bestAny == null || distSq > bestAnyDist) {
+                bestAny = s.id;
+                bestAnyDist = distSq;
             }
         }
+        UUID victimId = bestCooled != null ? bestCooled : bestAny;
         if (victimId == null) return false;
         WreckSite evicted = sites.remove(victimId);
         if (evicted != null) {
@@ -339,9 +366,49 @@ public final class PersistentDisasterSiteLedger extends SavedData {
             if (s.militaryHusk && pos.equals(s.staticMarkerPos)) {
                 s.staticMarkerPos = null;
                 ledger.clearWreck(sl, s.id);
+                if (event.getPlayer() instanceof ServerPlayer sp && !sp.isCreative()) {
+                    net.minecraft.world.level.block.Block.popResource(sl, pos,
+                            new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2 + sl.random.nextInt(2)));
+                    sp.displayClientMessage(Component.translatable("message.blacklight.vehicle.wreck_cleared"), true);
+                }
+                sl.sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,
+                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 10, 0.4, 0.3, 0.4, 0.08);
+                sl.playSound(null, pos, net.minecraft.sounds.SoundEvents.ANVIL_BREAK,
+                        net.minecraft.sounds.SoundSource.BLOCKS, 0.75F, 1.0F);
                 break;
             }
         }
+    }
+
+    /** Flushes pending evicted static markers on server main tick after LevelChunk load (never mutates world inside ChunkEvent.Load!). */
+    @SubscribeEvent
+    public static void onChunkLoad(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel sl)) return;
+        if (!(event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk)) return;
+        PersistentDisasterSiteLedger ledger = getIfPresent(sl);
+        if (ledger == null || ledger.pendingMarkerRemovals.isEmpty()) return;
+        var cp = event.getChunk().getPos();
+        List<BlockPos> matches = null;
+        for (BlockPos mp : ledger.pendingMarkerRemovals) {
+            if ((mp.getX() >> 4) == cp.x && (mp.getZ() >> 4) == cp.z) {
+                if (matches == null) matches = new ArrayList<>();
+                matches.add(mp);
+            }
+        }
+        if (matches == null || matches.isEmpty()) return;
+        List<BlockPos> deferred = matches;
+        sl.getServer().execute(() -> {
+            boolean changed = false;
+            for (BlockPos mp : deferred) {
+                if (sl.hasChunkAt(mp) && ledger.pendingMarkerRemovals.remove(mp)) {
+                    if (sl.getBlockState(mp).is(Blocks.POLISHED_BLACKSTONE_SLAB)) {
+                        sl.removeBlock(mp, false);
+                    }
+                    changed = true;
+                }
+            }
+            if (changed) ledger.setDirty();
+        });
     }
 
     @SubscribeEvent
@@ -517,9 +584,15 @@ public final class PersistentDisasterSiteLedger extends SavedData {
             removeStaticMarker(level, site);
         }
         if (!level.hasChunkAt(bp) || !level.getWorldBorder().isWithinBounds(bp)) return;
-        if (level.isEmptyBlock(bp) && !level.getBlockState(bp.below()).getCollisionShape(level, bp.below()).isEmpty()) {
-            level.setBlockAndUpdate(bp, Blocks.POLISHED_BLACKSTONE_SLAB.defaultBlockState());
-            site.staticMarkerPos = bp.immutable();
+        for (int dy : new int[]{0, -1, 1}) {
+            BlockPos cand = bp.offset(0, dy, 0);
+            var st = level.getBlockState(cand);
+            boolean replaceable = st.isAir() || st.is(Blocks.FIRE) || st.is(Blocks.SNOW);
+            if (replaceable && !level.getBlockState(cand.below()).getCollisionShape(level, cand.below()).isEmpty()) {
+                level.setBlockAndUpdate(cand, Blocks.POLISHED_BLACKSTONE_SLAB.defaultBlockState());
+                site.staticMarkerPos = cand.immutable();
+                return;
+            }
         }
     }
 

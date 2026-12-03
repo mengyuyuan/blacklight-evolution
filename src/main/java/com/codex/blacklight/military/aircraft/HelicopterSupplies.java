@@ -38,6 +38,12 @@ public final class HelicopterSupplies {
         if(player.getAbilities().instabuild){var remainder=stack.copy();remainder.shrink(taken);player.setItemInHand(hand,remainder);}
         else stack.shrink(taken);
         player.getInventory().setChanged();if(player instanceof ServerPlayer server)server.containerMenu.broadcastChanges();
+        if(craft.level() instanceof net.minecraft.server.level.ServerLevel sl){
+            sl.playSound(null,craft.blockPosition(),net.minecraft.sounds.SoundEvents.IRON_DOOR_CLOSE,
+                    net.minecraft.sounds.SoundSource.PLAYERS,0.9F,1.3F);
+            sl.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                    craft.getX(),craft.getY()+1.6,craft.getZ(),6,0.8,0.4,0.8,0.02);
+        }
         craft.pilot().sync();return InteractionResult.CONSUME;
     }
     /** Service access needs ground support, not a completely empty rotor/body

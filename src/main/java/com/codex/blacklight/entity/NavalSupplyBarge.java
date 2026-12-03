@@ -56,10 +56,15 @@ public final class NavalSupplyBarge extends Entity {
     private double lastSpeed;
     private double lastActualMoveSq;
 
-    // Client interpolation state for smooth >20 FPS harbor sailing
+    // Client interpolation & smooth visual animation state
     private int lerpSteps;
     private double lerpX, lerpY, lerpZ;
     private double lerpYRot;
+    private float lastClientHealth = MAX_HEALTH;
+    private boolean clientHealthInitialized;
+    private int clientHurtFlashTicks;
+    private float clientRampProgress;
+    private float prevClientRampProgress;
 
     public NavalSupplyBarge(EntityType<? extends NavalSupplyBarge> type, Level level) {
         super(type, level);
@@ -86,10 +91,42 @@ public final class NavalSupplyBarge extends Entity {
     public String targetNodeId() { return targetNodeId; }
     public float cargoCookoffEnergy() { return cargoCookoffEnergy; }
     public double lastActualMoveSq() { return lastActualMoveSq; }
+    public int clientHurtFlashTicks() { return clientHurtFlashTicks; }
+    public float rampProgress(float partial) { return Mth.lerp(partial, prevClientRampProgress, clientRampProgress); }
+
+    /** Yaw-aligned full LCU hull AABB covering bow, cargo well, stern wheelhouse & extended bow ramp! */
+    @Override
+    protected AABB makeBoundingBox() {
+        double rad = Math.toRadians(getYRot());
+        double cos = Math.cos(rad);
+        double sin = Math.sin(rad);
+        double bowZ = isRampDown() ? 6.4 : 5.2;
+        double minX = Double.POSITIVE_INFINITY, minZ = Double.POSITIVE_INFINITY;
+        double maxX = Double.NEGATIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (double lx : new double[]{-2.55, 2.55}) {
+            for (double lz : new double[]{-5.35, bowZ}) {
+                double wx = lx * cos - lz * sin;
+                double wz = lx * sin + lz * cos;
+                minX = Math.min(minX, wx);
+                maxX = Math.max(maxX, wx);
+                minZ = Math.min(minZ, wz);
+                maxZ = Math.max(maxZ, wz);
+            }
+        }
+        return new AABB(getX() + minX, getY(), getZ() + minZ, getX() + maxX, getY() + 2.25, getZ() + maxZ);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (RAMP_DOWN.equals(key)) {
+            refreshDimensions();
+        }
+    }
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        return getBoundingBox().inflate(4.5, 2.5, 4.5);
+        return getBoundingBox().inflate(4.5, 3.0, 4.5);
     }
 
     @Override
@@ -119,6 +156,7 @@ public final class NavalSupplyBarge extends Entity {
 
     public void setRampDown(boolean down) {
         entityData.set(RAMP_DOWN, down);
+        refreshDimensions();
     }
 
     public void setCargoLoad(int pct) {
@@ -132,6 +170,11 @@ public final class NavalSupplyBarge extends Entity {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        return hurtAt(source, amount, null);
+    }
+
+    /** Applies hull damage with impact-point sparks & attacking-player HP actionbar feedback. */
+    public boolean hurtAt(DamageSource source, float amount, Vec3 impactPos) {
         if (isRemoved() || isInvulnerableTo(source) || !Float.isFinite(amount) || amount <= 0.0F) return false;
         if (level().isClientSide()) return true;
         // Friendly non-infected military fire must never accidentally sink its own naval supply barge!
@@ -143,8 +186,14 @@ public final class NavalSupplyBarge extends Entity {
         entityData.set(HEALTH, next);
         markHurt();
         if (level() instanceof ServerLevel sl) {
-            sl.sendParticles(ParticleTypes.CRIT, getX(), getY() + 1.5, getZ(), 8, 1.4, 0.6, 1.4, 0.12);
+            Vec3 fx = impactPos != null ? impactPos : new Vec3(getX(), getY() + 1.5, getZ());
+            sl.sendParticles(ParticleTypes.CRIT, fx.x, fx.y, fx.z, 10, 0.7, 0.4, 0.7, 0.14);
+            sl.sendParticles(ParticleTypes.LAVA, fx.x, fx.y, fx.z, 3, 0.35, 0.25, 0.35, 0.05);
             sl.playSound(null, blockPosition(), SoundEvents.IRON_GOLEM_HURT, SoundSource.NEUTRAL, 1.4F, 0.72F);
+            if (attacker instanceof net.minecraft.server.level.ServerPlayer sp) {
+                sp.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                        "message.blacklight.barge.hp_status", Math.round(next), Math.round(MAX_HEALTH)), true);
+            }
             if (next <= 0.0F) {
                 beginSinking(sl);
             }
@@ -222,7 +271,21 @@ public final class NavalSupplyBarge extends Entity {
     public void tick() {
         super.tick();
         if (level().isClientSide()) {
+            prevClientRampProgress = clientRampProgress;
+            float targetRamp = isRampDown() ? 1.0F : 0.0F;
+            clientRampProgress = Mth.approach(clientRampProgress, targetRamp, 0.06F);
+            float curHp = health();
+            if (!clientHealthInitialized) {
+                clientHealthInitialized = true;
+                lastClientHealth = curHp;
+            } else if (curHp < lastClientHealth - 0.1F) {
+                clientHurtFlashTicks = 6;
+            } else if (clientHurtFlashTicks > 0) {
+                clientHurtFlashTicks--;
+            }
+            lastClientHealth = curHp;
             if (lerpSteps > 0) {
+                double bx = getX(), bz = getZ();
                 double nx = getX() + (lerpX - getX()) / lerpSteps;
                 double ny = getY() + (lerpY - getY()) / lerpSteps;
                 double nz = getZ() + (lerpZ - getZ()) / lerpSteps;
@@ -230,6 +293,17 @@ public final class NavalSupplyBarge extends Entity {
                 setYRot(getYRot() + (float) (dYaw / lerpSteps));
                 setYHeadRot(getYRot());
                 setPos(nx, ny, nz);
+                setBoundingBox(makeBoundingBox());
+                double cdx = nx - bx, cdz = nz - bz;
+                if (cdx * cdx + cdz * cdz > 1.0E-6) {
+                    AABB bb = getBoundingBox();
+                    AABB deck = new AABB(bb.minX + 0.1, bb.maxY - 0.25, bb.minZ + 0.1,
+                            bb.maxX - 0.1, bb.maxY + 0.65, bb.maxZ - 0.1);
+                    for (Player pl : level().getEntitiesOfClass(Player.class, deck,
+                            p -> !p.isRemoved() && !p.isPassenger() && p.onGround() && p.getY() >= bb.maxY - 0.3)) {
+                        pl.move(MoverType.SELF, new Vec3(cdx, 0.0, cdz));
+                    }
+                }
                 lerpSteps--;
             }
             return;
@@ -261,14 +335,14 @@ public final class NavalSupplyBarge extends Entity {
                 double adx = getX() - bx;
                 double adz = getZ() - bz;
                 lastActualMoveSq = adx * adx + adz * adz;
+                setBoundingBox(makeBoundingBox());
                 if (lastActualMoveSq > 1.0E-6) {
                     AABB bb = getBoundingBox();
-                    AABB deck = new AABB(bb.minX + 0.15, bb.maxY - 0.15, bb.minZ + 0.15,
-                            bb.maxX - 0.15, bb.maxY + 0.55, bb.maxZ - 0.15);
+                    AABB deck = new AABB(bb.minX + 0.15, bb.maxY - 0.25, bb.minZ + 0.15,
+                            bb.maxX - 0.15, bb.maxY + 0.60, bb.maxZ - 0.15);
                     for (Entity rider : sl.getEntities(this, deck,
                             e -> !e.isRemoved() && !e.isPassenger() && e.onGround()
-                                    && e.getY() >= bb.maxY - 0.25
-                                    && !(e instanceof Player)
+                                    && e.getY() >= bb.maxY - 0.30
                                     && !(e instanceof NavalSupplyBarge)
                                     && !(e instanceof MilitaryVehicle))) {
                         rider.move(MoverType.SELF, new Vec3(adx, 0.0, adz));
@@ -280,7 +354,7 @@ public final class NavalSupplyBarge extends Entity {
                 lastActualMoveSq = 0.0;
             }
 
-            // Wake spray, diesel exhaust & damage smoke
+            // Wake spray, diesel engine acoustics & early damage feedback smoke
             if (tickCount % 3 == 0 && lastSpeed > 0.06) {
                 double rad = Math.toRadians(getYRot());
                 double fwdX = -Math.sin(rad);
@@ -289,9 +363,15 @@ public final class NavalSupplyBarge extends Entity {
                 sl.sendParticles(ParticleTypes.SPLASH, getX() + fwdX * 4.5, getY() + 0.35, getZ() + fwdZ * 4.5, 5, 0.8, 0.1, 0.8, 0.06);
                 sl.sendParticles(ParticleTypes.CLOUD, getX() - fwdX * 5.0, getY() + 0.3, getZ() - fwdZ * 5.0, 2, 0.7, 0.05, 0.7, 0.02);
             }
+            if (tickCount % 28 == 0 && lastSpeed > 0.06) {
+                sl.playSound(null, blockPosition(), SoundEvents.BOAT_PADDLE_WATER, SoundSource.NEUTRAL, 0.65F, 0.62F);
+            }
             if (tickCount % 12 == 0) {
                 float hpRatio = health() / MAX_HEALTH;
-                if (hpRatio < 0.65F) {
+                if (hpRatio < 0.85F) {
+                    sl.sendParticles(ParticleTypes.SMOKE, getX(), getY() + 2.2, getZ(), hpRatio < 0.55F ? 5 : 2, 1.1, 0.4, 1.1, 0.025);
+                }
+                if (hpRatio < 0.55F) {
                     sl.sendParticles(ParticleTypes.LARGE_SMOKE, getX(), getY() + 2.2, getZ(), 4, 1.3, 0.5, 1.3, 0.03);
                 }
                 if (hpRatio < 0.35F) {

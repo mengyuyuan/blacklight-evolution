@@ -109,11 +109,19 @@ public final class R14BatchALogisticsGameTest {
         ddg.stock.clear();
         ddg.operational = true;
         ddg.destroyed = false;
-        ddg.add(OrdnanceType.NAVAL_127MM, 4);
+        ddg.add(OrdnanceType.NAVAL_127MM, 60);
 
-        int naval1 = ArtilleryFireSupport.scheduleNavalSalvo(level, Vec3.atBottomCenterOf(at), false, null);
-        h.assertTrue(naval1 == 3 && ddg.get(OrdnanceType.NAVAL_127MM) == 1,
-                "operational DDG-79 must fire 3 shells and leave 1, naval1=" + naval1);
+        int navalFull = ArtilleryFireSupport.scheduleNavalSalvo(level, Vec3.atBottomCenterOf(at), false, null);
+        h.assertTrue(navalFull == 3 && ddg.get(OrdnanceType.NAVAL_127MM) == 57,
+                "stocked DDG-79 must fire full 3-shell salvo and leave 57, navalFull=" + navalFull);
+
+        // Conserve-ammo throttle when DDG-79 magazine drops below 25% (<45 shells)
+        ddg.stock.clear();
+        ddg.add(OrdnanceType.NAVAL_127MM, 4);
+        int navalConserve = ArtilleryFireSupport.scheduleNavalSalvo(level, Vec3.atBottomCenterOf(at), false, null);
+        h.assertTrue(navalConserve == 2 && ddg.get(OrdnanceType.NAVAL_127MM) == 2,
+                "low-magazine DDG-79 under CONSERVE_AMMO must throttle salvo to 2 shells, navalConserve=" + navalConserve);
+
         ledger.markNodeDestroyed(TheaterOrdnanceLedger.NODE_DDG79_DESTROYER, level.getGameTime());
         int navalDestroyed = ArtilleryFireSupport.scheduleNavalSalvo(level, Vec3.atBottomCenterOf(at), false, null);
         h.assertTrue(navalDestroyed == 0, "destroyed DDG-79 must refuse naval salvo");

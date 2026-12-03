@@ -870,12 +870,16 @@ public final class MilitaryConstructionSystem extends SavedData {
                             level.sendParticles(ParticleTypes.HEART, s.getX(), s.getY() + 1.9, s.getZ(), 2, 0.22, 0.18, 0.22, 0.01);
                         }
                     }
+                    boolean alarmPlayed = false;
                     for (var c : level.getEntitiesOfClass(CityResident.class, ward, CityResident::isAlive)) {
                         if (BlacklightInfectionSystem.isInfected(c)) {
                             // Cepheus Protocol bio-screening alarm: flag latent-infected intruder onto ReconFireNet!
                             com.codex.blacklight.military.ReconFireNet.publish(level, c, true, site.id, 92);
                             level.sendParticles(ParticleTypes.FLAME, c.getX(), c.getY() + 2.0, c.getZ(), 4, 0.25, 0.2, 0.25, 0.02);
-                            level.playSound(null, c.blockPosition(), SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.7F, 0.65F);
+                            if (!alarmPlayed) {
+                                alarmPlayed = true;
+                                level.playSound(null, c.blockPosition(), SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 0.7F, 0.65F);
+                            }
                         } else if (c.getHealth() < c.getMaxHealth()) {
                             c.heal(2.5F);
                             level.sendParticles(ParticleTypes.HEART, c.getX(), c.getY() + 1.7, c.getZ(), 1, 0.2, 0.15, 0.2, 0.01);
@@ -952,6 +956,12 @@ public final class MilitaryConstructionSystem extends SavedData {
                             if (loaded > 0) {
                                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER, heli.getX(), heli.getY() + 1.8, heli.getZ(),
                                         6, 0.9, 0.4, 0.9, 0.02);
+                                level.playSound(null, heli.blockPosition(), SoundEvents.IRON_DOOR_CLOSE, SoundSource.BLOCKS, 1.0F, 1.25F);
+                                var msg = net.minecraft.network.chat.Component.translatable("message.blacklight.air.rearmed_at_base",
+                                        com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.nodeDisplayName(padId), loaded);
+                                for (var p : heli.getPassengers()) {
+                                    if (p instanceof net.minecraft.server.level.ServerPlayer sp) sp.displayClientMessage(msg, true);
+                                }
                             }
                         }
                     }

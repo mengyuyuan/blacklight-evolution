@@ -587,6 +587,9 @@ public final class MilitaryRtsServer {
         if (ok) {
             markSupportCooldown(player, key, now, survivalCooldown);
             player.displayClientMessage(Component.translatable("message.blacklight.rts.support_" + key), true);
+        } else if ("airdrop".equals(key) || "moab".equals(key) || "convoy".equals(key) || "uav".equals(key)) {
+            player.displayClientMessage(Component.translatable("message.blacklight.rts.support_denied_busy"), true);
+            level.playSound(null, player.blockPosition(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.7F, 0.75F);
         }
     }
 

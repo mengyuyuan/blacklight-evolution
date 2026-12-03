@@ -79,25 +79,28 @@ public final class NavalSupplyBargeRenderer extends EntityRenderer<NavalSupplyBa
 
         VertexConsumer vc = buffers.getBuffer(RenderType.entityCutoutNoCull(ATLAS));
         boolean damaged = entity.health() < entity.maxHealth() * 0.35F || sinkFrac > 0.0F;
+        boolean hitFlash = entity.clientHurtFlashTicks() > 0;
         boolean watch = entity.isBlackwatch();
         int hullTx = damaged ? T_CHARRED_X : (watch ? T_STEEL_X : T_LIGHT_STEEL_X);
         int hullTy = damaged ? T_CHARRED_Y : (watch ? T_STEEL_Y : T_LIGHT_STEEL_Y);
+        float hr = hitFlash ? 1.0F : (watch ? 0.34F : 0.54F);
+        float hg = hitFlash ? 0.45F : (watch ? 0.37F : 0.58F);
+        float hb = hitFlash ? 0.38F : (watch ? 0.42F : 0.62F);
 
         // 1) Red anti-fouling lower waterline keel (10.6m long x 4.8m wide)
         box(stack, vc, -2.4F, -0.35F, -5.3F, 2.4F, 0.28F, 5.3F, T_BOOT_RED_X, T_BOOT_RED_Y, light, 0.72F, 0.25F, 0.22F);
 
         // 2) Main armored steel hull & flat cargo well deck
-        box(stack, vc, -2.55F, 0.28F, -5.5F, 2.55F, 1.05F, 5.1F, hullTx, hullTy, light,
-                watch ? 0.34F : 0.54F, watch ? 0.37F : 0.58F, watch ? 0.42F : 0.62F);
+        box(stack, vc, -2.55F, 0.28F, -5.5F, 2.55F, 1.05F, 5.1F, hullTx, hullTy, light, hr, hg, hb);
 
         // 3) Port & starboard steel gunwales / side bulwarks protecting well deck
         box(stack, vc, -2.55F, 1.05F, -4.8F, -2.15F, 1.95F, 4.9F, T_STEEL_X, T_STEEL_Y, light, 0.42F, 0.46F, 0.50F);
         box(stack, vc, 2.15F, 1.05F, -4.8F, 2.55F, 1.95F, 4.9F, T_STEEL_X, T_STEEL_Y, light, 0.42F, 0.46F, 0.50F);
 
-        // 4) Hinged Bow Ro-Ro Landing Ramp (at +Z bow)
+        // 4) Hinged Bow Ro-Ro Landing Ramp (at +Z bow, smoothly interpolated 16° <-> 78°!)
         stack.pushPose();
         stack.translate(0.0F, 0.95F, 5.05F);
-        float rampAngle = entity.isRampDown() ? 78.0F : 16.0F;
+        float rampAngle = Mth.lerp(entity.rampProgress(partial), 16.0F, 78.0F);
         stack.mulPose(Axis.XP.rotationDegrees(rampAngle));
         box(stack, vc, -2.10F, 0.0F, -0.18F, 2.10F, 2.15F, 0.18F, T_STEEL_X, T_STEEL_Y, light, 0.38F, 0.41F, 0.44F);
         stack.popPose();

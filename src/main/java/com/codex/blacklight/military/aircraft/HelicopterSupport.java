@@ -87,8 +87,14 @@ public final class HelicopterSupport {
         // Atomically debit sortie ordnance ONLY AFTER all flight/rappel/ingress preconditions pass!
         int[] granted = new int[3];
         boolean debitedLedger = false;
+        boolean conserving = false;
         if (ledger != null && !homeBaseId.isEmpty()) {
-            ledger.rearmHelicopterFromNode(homeBaseId, 240, 8, 150, granted);
+            var baseNode = ledger.node(homeBaseId);
+            conserving = baseNode != null && baseNode.isConservingAmmo();
+            int req30 = conserving ? 120 : 240;
+            int reqHf = conserving ? 4 : 8;
+            int req70 = conserving ? 70 : 150;
+            ledger.rearmHelicopterFromNode(homeBaseId, req30, reqHf, req70, granted);
             if (granted[0] < 30 && granted[1] < 1 && granted[2] < 8) {
                 refundGranted(ledger, homeBaseId, granted);
                 tag.putString("AirSupportLastResult", "no_air_ordnance");
@@ -127,7 +133,7 @@ public final class HelicopterSupport {
         }else if(!helicopter.combat().supportCommand(observed)){
             rollback(helicopter,created,debitedLedger?ledger:null,homeBaseId,granted);return false;
         }
-        tag.putUUID("AirSupportCraft",helicopter.getUUID());tag.putLong("AirSupportReady",now+3600);tag.putString("AirSupportLastResult","dispatched");return true;
+        tag.putUUID("AirSupportCraft",helicopter.getUUID());tag.putLong("AirSupportReady",now+(conserving?5400:3600));tag.putString("AirSupportLastResult","dispatched");return true;
     }
     private static void refundGranted(com.codex.blacklight.military.logistics.TheaterOrdnanceLedger ledger,String baseId,int[] granted){
         if(ledger==null||baseId==null||baseId.isEmpty()||granted==null)return;

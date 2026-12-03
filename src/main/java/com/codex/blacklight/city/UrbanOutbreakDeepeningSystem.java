@@ -110,6 +110,13 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
     private int totalHospitalCollapses;
     private int totalRooftopInsertions;
     private int totalVerticalBreaches;
+    private transient long lastSubFlareSoundTick = Long.MIN_VALUE;
+
+    /** True for regular civilians AND Civic Stadium evac-bus refugees (who retain TAG_TRAFFIC_CREW). */
+    public static boolean isEligibleShelterCivilian(CityResident e) {
+        if (e == null || !e.isAlive() || e.isRemoved() || BlacklightInfectionSystem.isInfected(e)) return false;
+        return !e.isTrafficCrew() || e.getPersistentData().getBoolean(UrbanTrafficDisasterSystem.TAG_STADIUM_SHELTERED);
+    }
 
     public UrbanOutbreakDeepeningSystem() {}
 
@@ -214,8 +221,7 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         int erupted = 0;
         long now = level.getGameTime();
         for (CityResident r : level.getEntitiesOfClass(CityResident.class, scan,
-                e -> e.isAlive() && !e.isRemoved() && !e.isTrafficCrew()
-                        && !BlacklightInfectionSystem.isInfected(e))) {
+                UrbanOutbreakDeepeningSystem::isEligibleShelterCivilian)) {
             if (!visited.add(r.getUUID())) continue;
             var pd = r.getPersistentData();
             int rem = pd.getInt(TAG_LATENT_TICKS);
@@ -280,7 +286,7 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
 
         AABB hospBox = new AABB(center).inflate(18.0, 8.0, 18.0);
         List<CityResident> civilians = level.getEntitiesOfClass(CityResident.class, hospBox,
-                e -> e.isAlive() && !e.isRemoved() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e));
+                UrbanOutbreakDeepeningSystem::isEligibleShelterCivilian);
         List<MilitarySoldier> allSoldiers = level.getEntitiesOfClass(MilitarySoldier.class, hospBox,
                 e -> e.isAlive() && !e.isRemoved() && !e.isTrafficCrew() && !BlacklightInfectionSystem.isInfected(e));
         int standingGuards = 0;
@@ -396,11 +402,18 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         int sheltered = 0;
         int gar = 0;
         if (wardSim != null) {
-            var ws = wardSim.peek(CrisisDistrict.sector(hq));
-            if (ws != null) {
-                inf = ws.infection();
-                sheltered = ws.sheltered();
-                gar = ws.garrison();
+            var wsCenter = wardSim.peek(CrisisDistrict.sector(hq));
+            var wsSouthGate = wardSim.peek(CrisisDistrict.sector(
+                    new BlockPos(CivicStadiumLayout.CX, 64, CivicStadiumLayout.SOUTH + 12)));
+            if (wsCenter != null) {
+                inf = wsCenter.infection();
+                sheltered = wsCenter.sheltered();
+                gar = wsCenter.garrison();
+            }
+            if (wsSouthGate != null) {
+                inf = Math.max(inf, wsSouthGate.infection());
+                sheltered = Math.max(sheltered, wsSouthGate.sheltered());
+                gar = Math.max(gar, wsSouthGate.garrison());
             }
         }
         var ledger = TheaterOrdnanceLedger.getIfPresent(level);
@@ -428,28 +441,34 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         long now = level.getGameTime();
         Set<UUID> dispatched = new HashSet<>();
         var bData = BuildingInfectionData.getIfPresent(level);
-        // 1) High-rise interior colonies (Y >= 70) + rooftop fast-rope insertion on tall towers (Y >= 80)
+        // 1) High-rise interior colonies (highest infected surface Y >= 70) + rooftop fast-rope insertion (Y >= 80)
         if (bData != null) {
             for (var col : bData.colonies) {
-                if (col.dead || col.origin.getY() < 70 || ordered >= 6) continue;
-                if (!level.isPositionEntityTicking(col.origin)) continue;
-                ordered += dispatchVerticalFireteam(level, col.origin, col.origin, 6 - ordered, dispatched);
-                if (col.origin.getY() >= 80 && ordered < 6
+                if (col.dead || ordered >= 6) continue;
+                BlockPos highPos = resolveHighestColonyPos(col);
+                if (highPos.getY() < 70) continue;
+                if (!level.isPositionEntityTicking(highPos)) continue;
+                ordered += dispatchVerticalFireteam(level, highPos, highPos, 6 - ordered, dispatched);
+                if (highPos.getY() >= 80 && ordered < 6
                         && level.getDifficulty() != Difficulty.PEACEFUL
                         && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING)) {
                     long key = col.origin.asLong();
                     long nextAllowed = rooftopInsertCooldown.getOrDefault(key, 0L);
                     if (now >= nextAllowed) {
                         int existingNearby = level.getEntitiesOfClass(MilitarySoldier.class,
-                                new AABB(col.origin).inflate(28.0, 24.0, 28.0),
+                                new AABB(highPos).inflate(28.0, 24.0, 28.0),
                                 e -> e.isAlive() && !e.isRemoved() && !BlacklightInfectionSystem.isInfected(e)
                                         && e.getPersistentData().getLong(TAG_VERT_UNTIL) >= now).size();
                         if (existingNearby < 2) {
-                            int inserted = insertRooftopAssaultTeam(level, col.origin, Math.min(2, 6 - ordered));
+                            int inserted = insertRooftopAssaultTeam(level, highPos, Math.min(2, 6 - ordered));
                             if (inserted > 0) {
                                 ordered += inserted;
                                 if (rooftopInsertCooldown.size() >= 64) {
-                                    rooftopInsertCooldown.clear();
+                                    rooftopInsertCooldown.values().removeIf(until -> until <= now);
+                                    if (rooftopInsertCooldown.size() >= 64) {
+                                        var oldest = rooftopInsertCooldown.keySet().iterator();
+                                        if (oldest.hasNext()) { oldest.next(); oldest.remove(); }
+                                    }
                                 }
                                 rooftopInsertCooldown.put(key, now + ROOFTOP_COOLDOWN_TICKS);
                             }
@@ -489,6 +508,25 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         return ordered;
     }
 
+    /** Resolves the highest active infected surface BlockPos on a colony so ground-seeded skyscraper colonies trigger 3D breach. */
+    private static BlockPos resolveHighestColonyPos(BuildingInfectionData.Colony col) {
+        BlockPos best = col.origin;
+        int bestY = best.getY();
+        int n = col.surfaces.size();
+        if (n > 0) {
+            int stride = Math.max(1, n / 128);
+            for (int i = 0; i < n; i += stride) {
+                long packed = col.surfaces.get(i);
+                int y = BlockPos.getY(packed);
+                if (y > bestY) {
+                    bestY = y;
+                    best = BlockPos.of(packed);
+                }
+            }
+        }
+        return best;
+    }
+
     /** Inserts a rooftop fast-rope Blackwatch assault team onto a real walkable upper terrace/roof to clear high-rises top-down. */
     public int insertRooftopAssaultTeam(ServerLevel level, BlockPos colonyOrigin, int maxSoldiers) {
         if (level == null || colonyOrigin == null || maxSoldiers <= 0) return 0;
@@ -496,6 +534,12 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
             return 0;
         }
         if (!level.hasChunkAt(colonyOrigin) || !level.isPositionEntityTicking(colonyOrigin)) return 0;
+        // Enforce bounded global soldier population cap so repeated rooftop drops never bloat entities over 1-3h!
+        int garrisonLimit = Math.max(12, CityConfig.MILITARY_GARRISON_LIMIT.get());
+        int localSoldiers = level.getEntitiesOfClass(MilitarySoldier.class,
+                new AABB(colonyOrigin).inflate(96.0, 80.0, 96.0),
+                e -> e.isAlive() && !e.isRemoved() && !e.isTrafficCrew()).size();
+        if (localSoldiers >= garrisonLimit) return 0;
         BlockPos pad = findSafeRooftopPad(level, colonyOrigin);
         if (pad == null) return 0;
 
@@ -709,11 +753,15 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
             pd.putInt(TAG_VERT_STALL, 0);
         }
 
-        // 3) Subterranean tactical flares when breaching below ground (Y < 56, e.g. GreeneHiveCave) — visual only, never dirties SavedData!
+        // 3) Subterranean tactical flares when breaching below ground (Y < 56, e.g. GreeneHiveCave) — squad-deduped hiss audio!
         if (soldier.getBlockY() < 56) {
-            level.sendParticles(SUB_FLARE_AMBER, soldier.getX(), soldier.getY() + 1.6, soldier.getZ(), 8, 0.6, 0.4, 0.6, 0.02);
-            level.sendParticles(ParticleTypes.FLAME, soldier.getX(), soldier.getY() + 1.3, soldier.getZ(), 4, 0.35, 0.25, 0.35, 0.01);
-            level.playSound(null, soldier.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.NEUTRAL, 0.45F, 1.5F);
+            level.sendParticles(SUB_FLARE_AMBER, soldier.getX(), soldier.getY() + 1.6, soldier.getZ(), 6, 0.5, 0.4, 0.5, 0.02);
+            level.sendParticles(ParticleTypes.FLAME, soldier.getX(), soldier.getY() + 1.3, soldier.getZ(), 3, 0.3, 0.2, 0.3, 0.01);
+            long now = level.getGameTime();
+            if (lastSubFlareSoundTick == Long.MIN_VALUE || now - lastSubFlareSoundTick >= 80L) {
+                lastSubFlareSoundTick = now;
+                level.playSound(null, soldier.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.NEUTRAL, 0.40F, 1.5F);
+            }
         }
         return stateMutations;
     }
@@ -788,10 +836,13 @@ public final class UrbanOutbreakDeepeningSystem extends SavedData {
         int macroPools = horde == null ? 0 : horde.poolCount();
         int macroReserve = horde == null ? 0 : horde.totalMacroReserve();
         int macroHydrated = horde == null ? 0 : horde.totalHydratedCount();
+        ShelterPressure pressure = sys == null ? ShelterPressure.STABLE : sys.stadiumPressure;
+        Component pressureLabel = Component.translatable("message.blacklight.logistics.pressure_"
+                + pressure.name().toLowerCase(java.util.Locale.ROOT));
         player.sendSystemMessage(Component.translatable("message.blacklight.logistics.outbreak_header",
                 sys == null ? 0 : sys.activeLatentObserved,
                 hospCount, collapsed,
-                sys == null ? "STABLE" : sys.stadiumPressure.name(),
+                pressureLabel,
                 sys == null ? 0 : sys.activeVerticalClearOrders,
                 macroPools, macroReserve, macroHydrated));
         return 1;

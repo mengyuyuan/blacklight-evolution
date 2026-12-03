@@ -34,9 +34,52 @@ public final class FrontlineLogisticsSystem {
         } else if ("apc".equals(vehicle.chassisId())) {
             tickApcDismountOverwatch(level, vehicle);
             assistArmoredReconFire(level, vehicle);
+            tickVehicleTheaterOrdnanceRearm(level, vehicle);
         } else if ("tank".equals(vehicle.chassisId()) || vehicle.emplacement()) {
             assistArmoredReconFire(level, vehicle);
+            tickVehicleTheaterOrdnanceRearm(level, vehicle);
         }
+    }
+
+    /** Organic ground-armor & emplacement ledger consumer: rearms low-ammo vehicles from operational theater depots or nearby WORKSHOP trucks. */
+    private static void tickVehicleTheaterOrdnanceRearm(ServerLevel level, MilitaryVehicle vehicle) {
+        if ((vehicle.tickCount + vehicle.getId()) % 160 != 0) return;
+        var ledger = com.codex.blacklight.military.logistics.TheaterOrdnanceLedger.getIfPresent(level);
+        if (ledger == null || !ledger.hasNodes()) return;
+        // Require either proximity to an operational depot (<=72m) or a friendly WORKSHOP supply truck (<=18m)
+        boolean nearSupportTruck = !level.getEntitiesOfClass(MilitaryVehicle.class, vehicle.getBoundingBox().inflate(18.0),
+                v -> v != vehicle && !v.isRemoved() && v.health() > 0 && "truck".equals(v.chassisId())
+                        && v.faction() == vehicle.faction()).isEmpty();
+        double maxDepotDist = nearSupportTruck ? 280.0 : 72.0;
+        var inv = vehicle.inventory();
+        for (var entry : vehicle.definition().ammunitionCapacities().entrySet()) {
+            String ammoId = entry.getKey();
+            int cap = entry.getValue();
+            int cur = inv.ammunition(ammoId);
+            if (cap <= 0 || cur * 4 >= cap * 3) continue; // only draw when below 75%
+            var ordType = mapVehicleAmmoToOrdnance(vehicle, ammoId);
+            if (ordType == null) continue;
+            int want = Math.min(cap - cur, Math.max(2, cap / 4));
+            int drawn = ledger.drawNearestOrdnance(vehicle.blockPosition(), vehicle.faction(), ordType, want, maxDepotDist);
+            if (drawn > 0) {
+                inv.addAmmunition(ammoId, drawn);
+                vehicle.syncVehicleState();
+                level.sendParticles(ParticleTypes.HAPPY_VILLAGER, vehicle.getX(), vehicle.getY() + 1.8, vehicle.getZ(), 2, 0.4, 0.2, 0.4, 0.01);
+                return;
+            }
+        }
+    }
+
+    private static com.codex.blacklight.military.logistics.OrdnanceType mapVehicleAmmoToOrdnance(
+            MilitaryVehicle vehicle, String ammoId) {
+        var equip = vehicle.fieldEquipment();
+        if (equip == com.codex.blacklight.military.vehicle.FieldEquipment.HOWITZER && "tank_he_shell".equals(ammoId)) {
+            return com.codex.blacklight.military.logistics.OrdnanceType.ARTILLERY_HE;
+        }
+        if (equip == com.codex.blacklight.military.vehicle.FieldEquipment.AIR_DEFENCE && "autocannon_round".equals(ammoId)) {
+            return com.codex.blacklight.military.logistics.OrdnanceType.AA_FLAK;
+        }
+        return com.codex.blacklight.military.logistics.OrdnanceType.byId(ammoId);
     }
 
     /** Wargame recon-to-armor fire link: assign active ReconFireNet priority target to idle tank/APC/gunner crews within 56 blocks. */

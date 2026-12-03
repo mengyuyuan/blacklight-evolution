@@ -90,9 +90,8 @@ public final class TheaterLogisticsSync {
         if (ord != null) {
             for (var n : ord.allNodes().values()) {
                 if (nodes.size() >= LogisticsMapOverlayPayload.MAX_NODES) break;
-                int nominal = nominalStockFor(n.kind);
                 int tot = n.totalOrdnance();
-                int pct = n.destroyed ? 0 : Mth.clamp((int) Math.round(tot * 100.0 / Math.max(1, nominal)), 0, 100);
+                int pct = n.destroyed ? 0 : Mth.clamp((int) Math.round(n.primaryStockRatio() * 100.0), 0, 100);
                 nodes.add(new NodeSnap(n.id, n.pos, n.kind.ordinal(), n.operational, n.destroyed, pct, tot, n.depotIntegrity));
             }
         }
@@ -157,15 +156,5 @@ public final class TheaterLogisticsSync {
                 nodes, shipments, danger, power, integ, hordes,
                 totalWrecks, hydratedWrecks, collapsedHosp, activeLatent, vertOrders,
                 delivered, lost, casevac);
-    }
-
-    private static int nominalStockFor(TheaterOrdnanceLedger.NodeKind kind) {
-        return switch (kind) {
-            case MAIN_AIRPORT, CARRIER_DECK -> 2200;
-            case RELIEF_AIRFIELD -> 1400;
-            case NAVAL_ESCORT -> 600;
-            case FORWARD_HELIPAD -> 900;
-            case ARMY_DEPOT, PORT_TERMINAL -> 1800;
-        };
     }
 }

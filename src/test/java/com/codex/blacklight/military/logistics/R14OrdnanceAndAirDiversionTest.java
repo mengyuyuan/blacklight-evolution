@@ -33,6 +33,44 @@ class R14OrdnanceAndAirDiversionTest {
     }
 
     @Test
+    void primaryStockRatioBottlenecksInfantryAmmoAndIgnoresUnspendableBallast() {
+        var depot = new TheaterOrdnanceLedger.LogisticsNode(
+                TheaterOrdnanceLedger.NODE_STADIUM_HQ,
+                TheaterOrdnanceLedger.NodeKind.ARMY_DEPOT,
+                com.codex.blacklight.military.MilitaryFaction.MILITARY,
+                new BlockPos(680, 64, 560));
+        // Unspendable naval/air ordnance on an ARMY_DEPOT must NOT inflate readiness!
+        depot.add(OrdnanceType.NAVAL_127MM, 120);
+        depot.add(OrdnanceType.JDAM_BOMB, 30);
+        assertEquals(0.0, depot.primaryStockRatio(), 1e-6);
+        assertTrue(depot.isConservingAmmo());
+
+        // Heavy tank/artillery stock without infantry ammo is still bottlenecked by infantry deficit!
+        depot.add(OrdnanceType.ARTILLERY_HE, 120);
+        depot.add(OrdnanceType.TANK_HE, 120);
+        assertEquals(0.0, depot.primaryStockRatio(), 1e-6);
+        assertTrue(depot.isConservingAmmo());
+
+        // Adding sufficient infantry ammo lifts readiness out of CONSERVE_AMMO
+        depot.add(OrdnanceType.INFANTRY_AMMO, 600);
+        assertTrue(depot.primaryStockRatio() >= 0.90);
+        assertFalse(depot.isConservingAmmo());
+
+        // Naval escort tracks only NAVAL_127MM
+        var ddg = new TheaterOrdnanceLedger.LogisticsNode(
+                TheaterOrdnanceLedger.NODE_DDG79_DESTROYER,
+                TheaterOrdnanceLedger.NodeKind.NAVAL_ESCORT,
+                com.codex.blacklight.military.MilitaryFaction.MILITARY,
+                new BlockPos(540, 64, 1560));
+        ddg.add(OrdnanceType.INFANTRY_AMMO, 1200);
+        assertEquals(0.0, ddg.primaryStockRatio(), 1e-6);
+        ddg.add(OrdnanceType.NAVAL_127MM, 10);
+        assertTrue(ddg.isConservingAmmo());
+        ddg.add(OrdnanceType.NAVAL_127MM, 50);
+        assertFalse(ddg.isConservingAmmo());
+    }
+
+    @Test
     void fixedWingLoadoutTracksRealPylonsWinchesterAndRearmDeficits() {
         WingOrdnanceLoadout f35 = WingOrdnanceLoadout.standardFull(true);
         assertTrue(f35.readyForSortie());

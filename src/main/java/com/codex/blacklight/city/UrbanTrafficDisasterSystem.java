@@ -692,16 +692,18 @@ public final class UrbanTrafficDisasterSystem {
             if (wreck != null) {
                 car.setSirenOn(true);
                 car.applyAiDrive(0.0F, car.getYRot(), false, true);
-                // Spray visible water-cannon jet from roof monitor onto burning wreck!
+                // Spray visible water-cannon jet from roof monitor onto burning wreck (throttled packet density!)
                 Vec3 turret = car.position().add(0.0, 2.45, 0.0);
                 Vec3 target = wreck.position().add(0.0, 1.05, 0.0);
-                for (int i = 1; i <= 7; i++) {
-                    double t = i / 7.0;
-                    double arcY = Math.sin(t * Math.PI) * 0.85;
-                    Vec3 p = turret.lerp(target, t).add(0.0, arcY, 0.0);
-                    level.sendParticles(ParticleTypes.SPLASH, p.x, p.y, p.z, 3, 0.16, 0.12, 0.16, 0.04);
+                if ((now + car.getId()) % 10L < 5L) {
+                    for (int i = 1; i <= 4; i++) {
+                        double t = i / 4.0;
+                        double arcY = Math.sin(t * Math.PI) * 0.85;
+                        Vec3 p = turret.lerp(target, t).add(0.0, arcY, 0.0);
+                        level.sendParticles(ParticleTypes.SPLASH, p.x, p.y, p.z, 3, 0.20, 0.14, 0.20, 0.04);
+                    }
+                    level.sendParticles(ParticleTypes.CLOUD, target.x, target.y + 0.35, target.z, 3, 0.45, 0.25, 0.45, 0.02);
                 }
-                level.sendParticles(ParticleTypes.CLOUD, target.x, target.y + 0.35, target.z, 4, 0.45, 0.25, 0.45, 0.02);
                 if (now >= st.nextEmergencyActionAt) {
                     level.playSound(null, car.blockPosition(), VehicleSounds.event("civ_water_cannon"), SoundSource.NEUTRAL, 0.85F, 1.0F);
                     st.nextEmergencyActionAt = now + 18L;
@@ -1185,7 +1187,10 @@ public final class UrbanTrafficDisasterSystem {
                     if (spawnSurface == null) continue;
                 }
 
-                boolean spawnWreck = wreckCount < MAX_WRECKS_PER_DIM && tier >= 4 && level.random.nextFloat() < 0.18F && !variant.emergency;
+                var wreckLedger = PersistentDisasterSiteLedger.getIfPresent(level);
+                boolean roomForAmbientWreck = wreckLedger == null
+                        || (wreckLedger.totalSites() < 360 && wreckLedger.countSitesNear(spawnSurface.getX(), spawnSurface.getZ(), 48.0) < 2);
+                boolean spawnWreck = roomForAmbientWreck && wreckCount < MAX_WRECKS_PER_DIM && tier >= 4 && level.random.nextFloat() < 0.18F && !variant.emergency;
                 var car = spawnVehicleWithCrew(level, spawnSurface, variant, yaw, tier, spawnWreck, true);
                 if (car != null) {
                     active = new ArrayList<>(active);

@@ -319,6 +319,9 @@ if (project.hasProperty('r14Test')) {
     sourceSets.main.java.srcDir('src/r14Test/java')
     sourceSets.main.resources.srcDir('src/blackwatchTest/resources')
     sourceSets.main.resources.srcDir('src/campaignTest/resources')
+    tasks.named('processResources') {
+        filesMatching('data/blacklight/structure/blackwatch_arena.nbt') { duplicatesStrategy = DuplicatesStrategy.EXCLUDE }
+    }
 }
 tasks.named('jar', Jar).configure {
     exclude 'com/codex/blacklight/client/GunplaySmoke*.class'

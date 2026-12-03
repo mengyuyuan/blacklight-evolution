@@ -56,7 +56,7 @@ public final class VehicleHullAttackGoal extends Goal {
         }
         if(target instanceof Player player)return !player.isCreative()&&!player.isSpectator();
         if(actor.getLastHurtByMob()==target)return true;
-        return actor instanceof BlacklightHunter&&(target instanceof Animal||target instanceof AbstractVillager)
+        return actor instanceof BlacklightHunter&&(target instanceof Animal||target instanceof AbstractVillager||target instanceof MilitarySoldier)
                 &&!BlacklightInfectionSystem.isInfected(target);
     }
     private static MilitaryVehicle hull(Mob actor){

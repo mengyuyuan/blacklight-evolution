@@ -84,7 +84,9 @@ public final class UrbanApocalypseRules {
         } else {
             accuracy = 0.22;
         }
-        boolean collapse = pts >= cap && lat >= 2 && sec < 3;
+        // Collapse when full with >=2 latent carriers and weak security (<3), OR severely swamped (>=1.5x beds) with guards outnumbered (< pts/4)!
+        boolean severeSwamp = pts >= (cap * 3 + 1) / 2 && lat >= 2 && sec < Math.max(3, pts / 4);
+        boolean collapse = (pts >= cap && lat >= 2 && sec < 3) || severeSwamp;
         return new HospitalEval(ratio, overloaded, accuracy, collapse);
     }
 

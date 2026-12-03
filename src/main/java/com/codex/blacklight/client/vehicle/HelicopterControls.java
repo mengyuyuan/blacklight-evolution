@@ -39,27 +39,51 @@ public final class HelicopterControls {
     }
     public static void hud(net.minecraft.client.gui.GuiGraphics graphics,BlackwatchHelicopter craft){
         var mc=Minecraft.getInstance();if(mc.options.hideGui||mc.screen!=null||mc.player==null||com.codex.blacklight.client.TacticalCameraController.active())return;
-        var lines=new java.util.ArrayList<Component>();int slot=craft.pilot().slot(mc.player.getUUID());
+        var lines=new java.util.ArrayList<Component>();
+        var colors=new java.util.ArrayList<Integer>();
+        int slot=craft.pilot().slot(mc.player.getUUID());
+        int rounds=craft.controlData().getInt("Rounds"),rockets=craft.controlData().getInt("Rockets");
+        int rl=craft.controlData().getInt("RapidLeft"),rr=craft.controlData().getInt("RapidRight");
         lines.add(Component.translatable("hud.blacklight.air_status",Math.round(craft.health()),360,Component.translatable("seat.blacklight."+(slot==0?"pilot":slot==1?"copilot":"passenger"))));
-        lines.add(Component.translatable("hud.blacklight.air_ammo",craft.controlData().getInt("Rounds"),craft.controlData().getInt("Rockets")));
-        lines.add(Component.translatable("hud.blacklight.air_rapid",craft.controlData().getInt("RapidLeft"),craft.controlData().getInt("RapidRight")));
+        colors.add(0xFFEBF2E4);
+        lines.add(Component.translatable("hud.blacklight.air_ammo",rounds,rockets));
+        colors.add((rounds<=0||rockets<=0)?0xFFFFB84D:0xFFEBF2E4);
+        lines.add(Component.translatable("hud.blacklight.air_rapid",rl,rr));
+        colors.add((rl+rr<=0)?0xFFFFB84D:0xFFEBF2E4);
         Component weapon=Component.translatable(craft.controlData().getBoolean("RapidSelected")?"hud.blacklight.air_70mm":"hud.blacklight.air_hellfire");
-        lines.add(Component.translatable("hud.blacklight.air_weapon_observer",weapon));
+        boolean weaponOp=slot==1||(slot==0&&craft.pilot().occupant(1)==null);
+        if(weaponOp){
+            Component switchKey=Component.translatable("tutorial.blacklight.unbound");
+            for(var km:mc.options.keyMappings){
+                if("key.blacklight.vehicle_next_ammo".equals(km.getName())&&!km.isUnbound()){
+                    switchKey=km.getTranslatedKeyMessage();
+                    break;
+                }
+            }
+            lines.add(Component.translatable("hud.blacklight.air_weapon",weapon,switchKey));
+        }else{
+            lines.add(Component.translatable("hud.blacklight.air_weapon_observer",weapon));
+        }
+        colors.add(0xFFEBF2E4);
         if(craft.phase()==BlackwatchHelicopter.Phase.REARM){
             lines.add(Component.translatable("hud.blacklight.air_rearming"));
+            colors.add(0xFF7BE88C);
         }else if(craft.phase()==BlackwatchHelicopter.Phase.EMERGENCY_LAND||craft.phase()==BlackwatchHelicopter.Phase.EXFIL){
             lines.add(Component.translatable("hud.blacklight.air_divert_emergency"));
-        }else if(craft.controlData().getInt("Rounds")<=0&&craft.controlData().getInt("Rockets")<=0
-                &&craft.controlData().getInt("RapidLeft")+craft.controlData().getInt("RapidRight")<=0){
+            colors.add(0xFFFFB84D);
+        }else if(rounds<=0&&rockets<=0&&rl+rr<=0){
             lines.add(Component.translatable("hud.blacklight.air_winchester"));
+            colors.add(0xFFFF5E57);
         }
-        if(craft.pilot().hijack().active())lines.add(Component.translatable("hud.blacklight.air_hijack",Math.min(100,craft.pilot().hijack().ticks()*100/76)));
-        else if(slot==0 && craft.rotor()<.99F)lines.add(Component.translatable("hud.blacklight.air_starting",Math.round(craft.rotor()*100)));
+        if(craft.pilot().hijack().active()){lines.add(Component.translatable("hud.blacklight.air_hijack",Math.min(100,craft.pilot().hijack().ticks()*100/76)));colors.add(0xFFFFB84D);}
+        else if(slot==0 && craft.rotor()<.99F){lines.add(Component.translatable("hud.blacklight.air_starting",Math.round(craft.rotor()*100)));colors.add(0xFF9AD8FF);}
         int maxW=Math.min(256,graphics.guiWidth()<420?graphics.guiWidth()/2-12:graphics.guiWidth()-20),y=Math.max(28,com.codex.blacklight.client.UtilityPowerControls.hudBottom()+6);
         var rows=new java.util.ArrayList<net.minecraft.util.FormattedCharSequence>();
+        var rowColors=new java.util.ArrayList<Integer>();
         int contentW=120;
-        for(var line:lines){
-            for(var r:mc.font.split(line,maxW-12)){rows.add(r);contentW=Math.max(contentW,mc.font.width(r));}
+        for(int li=0;li<lines.size();li++){
+            int col=colors.get(li);
+            for(var r:mc.font.split(lines.get(li),maxW-12)){rows.add(r);rowColors.add(col);contentW=Math.max(contentW,mc.font.width(r));}
         }
         int boxW=Math.min(maxW,contentW+16),boxH=rows.size()*10+10;
         int bx=6,by=y-5;
@@ -72,9 +96,9 @@ public final class HelicopterControls {
         try {
             if(scale<1.0F){graphics.pose().translate(bx,by,0);graphics.pose().scale(scale,scale,1F);graphics.pose().translate(-bx,-by,0);}
             graphics.fill(bx,by,bx+boxW,by+boxH,0xCC0D141A);
-            graphics.fill(bx,by,bx+2,by+boxH,0xFFF0C46C);
+            graphics.fill(bx,by,bx+2,by+boxH,(rounds<=0&&rockets<=0&&rl+rr<=0)?0xFFFF5E57:0xFFF0C46C);
             graphics.renderOutline(bx,by,boxW,boxH,0x883A4E58);
-            for(var row:rows){graphics.drawString(mc.font,row,bx+7,y,0xFFEBF2E4,false);y+=10;}
+            for(int ri=0;ri<rows.size();ri++){graphics.drawString(mc.font,rows.get(ri),bx+7,y,rowColors.get(ri),false);y+=10;}
         } finally {
             graphics.pose().popPose();
         }

@@ -91,15 +91,25 @@ public final class HelicopterPilot {
             var input=authority().state(session((ServerPlayer)driver),craft.level().getGameTime());
             int actions=input.actions();double lift=((actions&VehicleControlAuthority.ASCEND)!=0?1:0)-((actions&VehicleControlAuthority.DESCEND)!=0?1:0);
             craft.manualFlight(input.throttle(),input.steering(),lift,input.brake());
+        }else if(weaponOperator() instanceof ServerPlayer copilot&&MilitaryVehicle.crewOperational(copilot)&&craft.rotor()>=0.9F){
+            // Auto-hover stabilization when a solo player switches to Copilot seat (M) to operate weapons!
+            craft.setFlightPhase(BlackwatchHelicopter.Phase.MANUAL);
+            craft.manualFlight(0,0,0,true);
         }else craft.landWithoutPilot();
         if(weaponOperator() instanceof ServerPlayer gunner&&MilitaryVehicle.crewOperational(gunner))craft.combat().manual(gunner,authority().state(session(gunner),craft.level().getGameTime()));
         else craft.combat().cooldown();
         sync();return true;
     }
     private void claim(ServerPlayer player){
-        // One loadout per airframe. Dismounts, seat changes, another player and
-        // reloads must not turn finite player weapons into infinite magazines.
-        if(!initialStoresIssued){initialStoresIssued=true;craft.combat().fillPlayerStores();}
+        // One loadout per fresh airframe. Hijacking a Winchester/RTB AI gunship preserves its true finite remaining stores!
+        if(!initialStoresIssued){
+            initialStoresIssued=true;
+            boolean aiReturning=craft.forcedRtb()||craft.phase()==BlackwatchHelicopter.Phase.RETURN
+                    ||craft.phase()==BlackwatchHelicopter.Phase.REARM||craft.phase()==BlackwatchHelicopter.Phase.EXFIL;
+            if(!aiReturning){
+                craft.combat().fillPlayerStores();
+            }
+        }
         owner=player.getUUID();
     }
     public void captured(ServerPlayer player){claim(player);craft.combat().finish();reconcile();craft.setFlightPhase(BlackwatchHelicopter.Phase.MANUAL);sync();}

@@ -82,7 +82,7 @@ public final class TargetLockHud {
     @SubscribeEvent public static void render(RenderGuiEvent.Post event) {
         var mc=Minecraft.getInstance();var g=event.getGuiGraphics();
         readyCount=0;
-        if(mc.player==null||mc.level==null||mc.options.hideGui)return;
+        if(mc.player==null||mc.level==null||mc.options.hideGui||mc.screen!=null)return;
         drawGreeneSignal(g,mc);
         consumeMarkers(g,mc);
         squadMarks(g,mc);
@@ -96,7 +96,9 @@ public final class TargetLockHud {
         if(!ClientTargetLock.active())return;
         var target=ClientTargetLock.entityTarget();
         if(target==null)return;
-        String name=(ClientTargetLock.pending()?"锁定中 · ":"锁定 · ")+ClientTargetLock.selection(target).label();
+        String name=net.minecraft.network.chat.Component.translatable(
+                ClientTargetLock.pending()?"hud.blacklight.lock_pending":"hud.blacklight.lock_active").getString()
+                +ClientTargetLock.selection(target).label();
         var captured=world;
         if(captured!=null&&captured.level==mc.level&&captured.frame==frame) {
             var focus=ClientTargetLock.renderedFocus(target,captured.partial);
@@ -110,7 +112,7 @@ public final class TargetLockHud {
             }
         }
         String status=name+"  "+Math.round(Math.sqrt(ClientTargetLock.selection(target).distanceSquared(mc.player)))+"m"
-                +(marker==null||!marker.onScreen()?" · 目标在视野外":"");
+                +(marker==null||!marker.onScreen()?net.minecraft.network.chat.Component.translatable("hud.blacklight.lock_offscreen").getString():"");
         var shown=mc.font.plainSubstrByWidth(status,182);int statusY=g.guiHeight()-108;
         BlacklightUi.hud(g,4,statusY-4,12+Math.min(182,mc.font.width(shown)),statusY+12,BlacklightUi.RED);
         g.drawString(mc.font,shown,8,statusY,0xFFE8DDD6,false);
@@ -118,6 +120,10 @@ public final class TargetLockHud {
             int w=72,x=8,y=statusY+13;
             g.fill(x,y,x+w,y+3,0xB0202020);g.fill(x,y,x+(int)(w*Math.clamp(vehicle.health()/vehicle.maxHealth(),0,1)),y+3,0xFFFF6B64);
             g.drawString(mc.font,String.format(java.util.Locale.ROOT,"%.1f / %.0f",vehicle.health(),vehicle.maxHealth()),x+w+5,y-3,0xFFBFAEA8,false);
+        } else if(target instanceof com.codex.blacklight.entity.NavalSupplyBarge barge){
+            int w=72,x=8,y=statusY+13;
+            g.fill(x,y,x+w,y+3,0xB0202020);g.fill(x,y,x+(int)(w*Math.clamp(barge.health()/barge.maxHealth(),0,1)),y+3,0xFF4CC6FF);
+            g.drawString(mc.font,String.format(java.util.Locale.ROOT,"%.0f / %.0f",barge.health(),barge.maxHealth()),x+w+5,y-3,0xFFBFAEA8,false);
         }
         if(ClientClawEvents.targetInfoKey().isDown()&&mc.screen==null&&target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&com.codex.blacklight.power.AssimilationSystem.tissue(host)){
             var core=host.nativeTissueCore();

@@ -29,11 +29,13 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -53,8 +55,9 @@ import org.joml.Vector3f;
  */
 @EventBusSubscriber(modid = "blacklight")
 public final class AmmoDepotCookoffSystem {
-    private static final int WARNING_TICKS = 40;
+    private static final int WARNING_TICKS = 52;
     private static final int MAX_ACTIVE_COOKOFFS = 8;
+    private static final int MAX_BLAST_SOUNDS_PER_TICK = 2;
 
     private static final DustParticleOptions COOKOFF_GOLD_PLUME =
             new DustParticleOptions(new Vector3f(1.0F, 0.78F, 0.22F), 1.9F);
@@ -148,6 +151,12 @@ public final class AmmoDepotCookoffSystem {
         if (!Float.isFinite(radius) || radius < 1.5F) return;
         var ledger = TheaterOrdnanceLedger.getIfPresent(level);
         if (ledger == null || !ledger.hasNodes()) return;
+        // Ignore friendly military / civilian-car blasts so stray accidents never silently wear down allied magazines!
+        var directSrc = event.getExplosion().getDirectSourceEntity();
+        var indirectSrc = event.getExplosion().getIndirectSourceEntity();
+        if (directSrc instanceof CivilianVehicle) return;
+        if (indirectSrc instanceof MilitarySoldier ms && !BlacklightInfectionSystem.isInfected(ms)) return;
+        if (directSrc instanceof MilitaryVehicle mv && mv.playerOwner() == null) return;
         Vec3 center = event.getExplosion().center();
         if (!Double.isFinite(center.x) || !Double.isFinite(center.y) || !Double.isFinite(center.z)) return;
         int dmg = Mth.clamp(Math.round(radius * 14.0F), 10, 65);
@@ -185,6 +194,7 @@ public final class AmmoDepotCookoffSystem {
         // Iterate snapshot so chain-reaction cook-offs or truck cargo cook-offs triggered during executeBlast NEVER throw CME!
         List<ActiveCookoff> snapshot = List.copyOf(list);
         List<ActiveCookoff> finished = new ArrayList<>();
+        int[] tickBlastSounds = new int[]{0};
         for (ActiveCookoff c : snapshot) {
             c.age++;
             boolean loaded = level.hasChunkAt(c.center) && level.isPositionEntityTicking(c.center);
@@ -194,15 +204,18 @@ public final class AmmoDepotCookoffSystem {
                     level.sendParticles(COOKOFF_WHITE_HOT, cx, cy, cz, 8, 1.1, 0.7, 1.1, 0.06);
                     level.sendParticles(ParticleTypes.LAVA, cx, cy + 0.3, cz, 4, 0.8, 0.5, 0.8, 0.08);
                     level.sendParticles(ParticleTypes.LARGE_SMOKE, cx, cy + 1.4, cz, 6, 0.9, 0.8, 0.9, 0.04);
-                    if (c.age % 8 == 0) {
-                        level.playSound(null, c.center, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.BLOCKS, 1.6F, 0.75F + level.random.nextFloat() * 0.5F);
+                    if (c.age % 12 == 0 && tickBlastSounds[0] < MAX_BLAST_SOUNDS_PER_TICK) {
+                        tickBlastSounds[0]++;
+                        level.playSound(null, c.center, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.BLOCKS, 1.4F, 0.75F + level.random.nextFloat() * 0.5F);
                     }
                 }
                 if (c.age >= WARNING_TICKS) {
                     c.mainDetonated = true;
                     c.nextSecondaryTick = now + 8L;
                     if (loaded) {
-                        executeBlast(level, c.center, c.yield.blastRadius(), c.yield.primaryDamage(), true, c.yield.scorchRadius());
+                        boolean playAudio = tickBlastSounds[0] < MAX_BLAST_SOUNDS_PER_TICK;
+                        if (playAudio) tickBlastSounds[0]++;
+                        executeBlast(level, c.center, c.yield.blastRadius(), c.yield.primaryDamage(), true, c.yield.scorchRadius(), playAudio);
                     }
                 }
             } else {
@@ -212,7 +225,7 @@ public final class AmmoDepotCookoffSystem {
                 }
                 if (now >= c.nextSecondaryTick) {
                     c.secondariesDone++;
-                    c.nextSecondaryTick = now + 7L + level.random.nextInt(6);
+                    c.nextSecondaryTick = now + 8L + level.random.nextInt(6);
                     if (loaded) {
                         double ang = level.random.nextDouble() * Math.PI * 2.0;
                         double dist = 1.5 + level.random.nextDouble() * Math.min(5.0, c.yield.blastRadius() * 0.45);
@@ -221,8 +234,10 @@ public final class AmmoDepotCookoffSystem {
                                 c.center.getY() + 0.5,
                                 c.center.getZ() + 0.5 + Math.sin(ang) * dist);
                         if (level.hasChunkAt(secPos)) {
+                            boolean playAudio = tickBlastSounds[0] < MAX_BLAST_SOUNDS_PER_TICK;
+                            if (playAudio) tickBlastSounds[0]++;
                             executeBlast(level, secPos, Math.max(4.0, c.yield.blastRadius() * 0.55),
-                                    c.yield.primaryDamage() * 0.45F, false, Math.max(2, c.yield.scorchRadius() / 2));
+                                    c.yield.primaryDamage() * 0.45F, false, Math.max(2, c.yield.scorchRadius() / 2), playAudio);
                         }
                     }
                 }
@@ -235,28 +250,42 @@ public final class AmmoDepotCookoffSystem {
     }
 
     private static void executeBlast(ServerLevel level, BlockPos center, double radius, float maxDamage,
-                                     boolean primary, int scorchRadius) {
+                                     boolean primary, int scorchRadius, boolean playAudio) {
         double cx = center.getX() + 0.5, cy = center.getY() + 1.0, cz = center.getZ() + 0.5;
+        Vec3 blastOrigin = new Vec3(cx, cy + 0.4, cz);
         // Direct shockwave particles & acoustic impact (no vanilla level.explode double-damage or ExplosionEvent recursion)
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, cx, cy + 0.5, cz, primary ? 3 : 1, 1.6, 1.0, 1.6, 0.0);
-        level.sendParticles(ParticleTypes.FLAME, cx, cy + 0.8, cz, primary ? 48 : 20, radius * 0.25, 1.2, radius * 0.25, 0.16);
-        level.sendParticles(ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, cx, cy + 2.2, cz, primary ? 26 : 10, radius * 0.22, 1.6, radius * 0.22, 0.05);
-        level.sendParticles(COOKOFF_GOLD_PLUME, cx, cy + 1.2, cz, primary ? 24 : 10, radius * 0.28, 1.0, radius * 0.28, 0.06);
-        level.playSound(null, center, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, primary ? 3.5F : 2.2F, primary ? 0.62F : 0.85F);
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, cx, cy + 0.5, cz, primary ? 2 : 1, 1.6, 1.0, 1.6, 0.0);
+        level.sendParticles(ParticleTypes.FLAME, cx, cy + 0.8, cz, primary ? 36 : 14, radius * 0.25, 1.2, radius * 0.25, 0.16);
+        level.sendParticles(ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, cx, cy + 2.2, cz, primary ? 20 : 8, radius * 0.22, 1.6, radius * 0.22, 0.05);
+        level.sendParticles(COOKOFF_GOLD_PLUME, cx, cy + 1.2, cz, primary ? 18 : 8, radius * 0.28, 1.0, radius * 0.28, 0.06);
+        if (playAudio) {
+            level.playSound(null, center, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, primary ? 3.2F : 2.0F, primary ? 0.62F : 0.85F);
+        }
 
-        // Radial entity blast damage (respects Creative/Spectator invulnerability; single clean pass on MilitaryVehicle)
+        // Radial entity blast damage with solid-wall LOS occlusion & physical shockwave knockback
         AABB box = new AABB(cx - radius, cy - 4.0, cz - radius, cx + radius, cy + 6.0, cz + radius);
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
             if (target instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
             double d = Math.sqrt(target.distanceToSqr(cx, cy, cz));
             if (d > radius) continue;
-            float falloff = (float) Mth.clamp(1.0 - (d / radius) * 0.65, 0.30, 1.0);
-            float dmg = maxDamage * falloff;
+            float falloff = (float) Mth.clamp(1.0 - (d / radius) * 0.72, 0.22, 1.0);
+            // Concrete/wall cover reduces blast damage by 70% so survival players taking hard cover aren't unfairly wall-banged!
+            boolean occluded = d > 2.5 && level.clip(new ClipContext(
+                    blastOrigin, target.getEyePosition(), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, target))
+                    .getType() != HitResult.Type.MISS;
+            float dmg = maxDamage * falloff * (occluded ? 0.30F : 1.0F);
             if (target instanceof BlacklightHive) {
                 dmg = Math.min(60.0F, dmg * 0.6F);
             }
             target.hurt(level.damageSources().explosion(null, null), dmg);
-            target.igniteForSeconds(primary ? 5 : 3);
+            if (!occluded) {
+                target.igniteForSeconds(primary ? 5 : 3);
+                Vec3 push = target.position().subtract(blastOrigin);
+                double len = Math.max(0.5, push.horizontalDistance());
+                double mag = (primary ? 0.85 : 0.45) * falloff;
+                target.push((push.x / len) * mag, 0.28 * falloff, (push.z / len) * mag);
+                target.hurtMarked = true;
+            }
         }
         for (MilitaryVehicle v : level.getEntitiesOfClass(MilitaryVehicle.class, box, vh -> !vh.isRemoved() && vh.health() > 0)) {
             double d = Math.sqrt(v.distanceToSqr(cx, cy, cz));
@@ -396,47 +425,41 @@ public final class AmmoDepotCookoffSystem {
         boolean canDispatch = level.getDifficulty() != Difficulty.PEACEFUL
                 && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
 
+        long now = level.getGameTime();
         for (LogisticsNode node : ledger.allNodes().values()) {
             if (node.destroyed || !node.operational) continue;
             if (!level.isPositionEntityTicking(node.pos)) continue;
-            // Major anchor hubs hold to the last; evaluate each node honestly against its OWN kind's ordnance!
-            if (TheaterOrdnanceLedger.NODE_STADIUM_HQ.equals(node.id)
-                    || TheaterOrdnanceLedger.NODE_FORTRESS_BASTION.equals(node.id)
-                    || TheaterOrdnanceLedger.NODE_AIRPORT_MAIN.equals(node.id)) {
-                continue;
+            // Slowly repair minor depot integrity damage (+2/min) when operational & clear of infected attackers
+            if (node.depotIntegrity < 100 && now % 1200L < 60L) {
+                boolean underAttack = !level.getEntitiesOfClass(LivingEntity.class,
+                        new AABB(node.pos).inflate(18.0, 8.0, 18.0),
+                        e -> !(e instanceof Player) && e.isAlive() && BlacklightInfectionSystem.isInfected(e)).isEmpty();
+                if (!underAttack) {
+                    node.depotIntegrity = Math.min(100, node.depotIntegrity + 2);
+                    ledger.setDirty();
+                }
             }
-            int localAmmo;
-            int nominalStock;
-            switch (node.kind) {
-                case CARRIER_DECK, RELIEF_AIRFIELD, MAIN_AIRPORT -> {
-                    localAmmo = node.get(OrdnanceType.JDAM_BOMB) * 20 + node.get(OrdnanceType.AAM_MISSILE) * 15
-                            + node.get(OrdnanceType.GAU8_30MM) * 6 + node.get(OrdnanceType.AGM_MISSILE) * 12
-                            + node.get(OrdnanceType.HELI_30MM) / 2 + node.get(OrdnanceType.HELI_70MM) * 3;
-                    nominalStock = 600;
-                }
-                case FORWARD_HELIPAD -> {
-                    localAmmo = node.get(OrdnanceType.HELI_30MM) + node.get(OrdnanceType.HELI_70MM) * 4
-                            + node.get(OrdnanceType.HELI_HELLFIRE) * 25;
-                    nominalStock = 400;
-                }
-                case NAVAL_ESCORT -> {
-                    localAmmo = node.get(OrdnanceType.NAVAL_127MM) * 4 + node.get(OrdnanceType.AA_FLAK);
-                    nominalStock = 400;
-                }
-                default -> {
-                    localAmmo = node.get(OrdnanceType.INFANTRY_AMMO) + node.get(OrdnanceType.AUTOCANNON_ROUND)
-                            + node.get(OrdnanceType.TANK_HE) * 10 + node.get(OrdnanceType.ARTILLERY_HE) * 10;
-                    nominalStock = 360;
-                }
+            boolean majorAnchor = TheaterOrdnanceLedger.NODE_STADIUM_HQ.equals(node.id)
+                    || TheaterOrdnanceLedger.NODE_FORTRESS_BASTION.equals(node.id)
+                    || TheaterOrdnanceLedger.NODE_AIRPORT_MAIN.equals(node.id);
+            int localAmmo = node.primaryStockWeight();
+            int nominalStock = node.primaryNominalWeight();
+            // On forward army depots, running out of INFANTRY_AMMO immediately counts as conserving even if heavy shells remain
+            if (!majorAnchor && node.kind == TheaterOrdnanceLedger.NodeKind.ARMY_DEPOT && node.get(OrdnanceType.INFANTRY_AMMO) == 0) {
+                localAmmo = Math.min(localAmmo, Math.max(0, nominalStock / 6));
             }
             boolean inbound = network != null && network.hasInboundShipment(node.id);
             SupplyPosture posture = LogisticsConvoyRules.evaluatePosture(localAmmo, nominalStock, inbound);
+            // Major hubs also request urgent resupply on CONSERVE_AMMO / DEPLETED_FALLBACK (they just never abandon anchor HQ!)
             if ((posture == SupplyPosture.CONSERVE_AMMO || posture == SupplyPosture.DEPLETED_FALLBACK)
                     && canDispatch && network != null && !inbound) {
                 network.requestUrgentResupply(level, node.id);
             }
-            // Only forward ground depots/helipads contract ground infantry when genuinely depleted
-            if (posture == SupplyPosture.DEPLETED_FALLBACK
+            if (majorAnchor) continue;
+            // Forward ground depots/helipads sustain tactical contraction while dry until supplies actually arrive!
+            boolean genuinelyDry = localAmmo <= 0 || (node.kind == TheaterOrdnanceLedger.NodeKind.ARMY_DEPOT
+                    && node.get(OrdnanceType.INFANTRY_AMMO) == 0 && node.get(OrdnanceType.ARTILLERY_HE) == 0);
+            if ((posture == SupplyPosture.DEPLETED_FALLBACK || genuinelyDry)
                     && (node.kind == TheaterOrdnanceLedger.NodeKind.ARMY_DEPOT
                             || node.kind == TheaterOrdnanceLedger.NodeKind.FORWARD_HELIPAD)) {
                 BlockPos fallbackHub = findNearestStockedRearHub(ledger, node.pos);
@@ -448,11 +471,7 @@ public final class AmmoDepotCookoffSystem {
                                 && !CasualtyRescueSystem.isDowned(e)
                                 && !e.getPersistentData().hasUUID(MilitaryConstructionSystem.ENGINEER_TAG)
                                 && !BlacklightInfectionSystem.isInfected(e) && e.reserveAmmo() < 20)) {
-                    Vec3 step = Vec3.atBottomCenterOf(fallbackHub).subtract(s.position()).multiply(1, 0, 1);
-                    if (step.lengthSqr() > 16.0) {
-                        Vec3 retreatPt = s.position().add(step.normalize().scale(16.0));
-                        s.getNavigation().moveTo(retreatPt.x, s.getY(), retreatPt.z, 1.15);
-                    }
+                    s.marchForDistrict(fallbackHub, 6, 240);
                 }
             }
         }
