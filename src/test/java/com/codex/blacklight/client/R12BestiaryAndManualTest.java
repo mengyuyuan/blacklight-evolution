@@ -17,13 +17,39 @@ final class R12BestiaryAndManualTest {
     @Test
     void catalogCoversAllThreeFactionsWithLiveStatsAndZeroMissingBilingualKeys() throws Exception {
         var all = BestiaryCatalog.all();
-        assertTrue(all.size() >= 40, "Bestiary should have 40+ comprehensive entries: " + all.size());
-        assertTrue(BestiaryCatalog.byFaction(Faction.REGULAR_MILITARY).size() >= 14);
+        assertTrue(all.size() >= 60, "Bestiary should have 60+ comprehensive entries (military + BW + swarm + civic/vehicles/fortifications): " + all.size());
+        assertTrue(BestiaryCatalog.byFaction(Faction.REGULAR_MILITARY).size() >= 16);
         assertTrue(BestiaryCatalog.byFaction(Faction.BLACKWATCH).size() >= 10);
         assertTrue(BestiaryCatalog.byFaction(Faction.INFECTED_SWARM).size() >= 18);
+        assertEquals(17, BestiaryCatalog.byFaction(Faction.CIVILIAN_AND_WORKS).size(),
+                "Civic & Works should cover 4 civic forces + 6 civilian vehicles + 7 preset military engineer fortifications");
 
         var en = loadLang("/assets/blacklight/lang/en_us.json");
         var zh = loadLang("/assets/blacklight/lang/zh_cn.json");
+        for (var f : Faction.values()) {
+            String fk = "bestiary.blacklight.faction." + f.id;
+            assertTrue(en.has(fk) && zh.has(fk), "Missing faction key: " + fk);
+            var subFilters = BestiaryCatalog.subFiltersFor(f);
+            int subSum = 0;
+            for (var sf : subFilters) {
+                assertTrue(en.has(sf.langKey()) && zh.has(sf.langKey()), "Missing subfilter key: " + sf.langKey());
+                if (sf != BestiaryCatalog.SubFilter.ALL) {
+                    subSum += BestiaryCatalog.filter(f, sf, "", BestiaryCatalog.Entry::id).size();
+                }
+            }
+            assertEquals(BestiaryCatalog.byFaction(f).size(), subSum,
+                    "SubFilters must cleanly partition 100% of entries for faction " + f);
+        }
+        // Verify all 7 EngineerBlueprintCatalog preset kinds are present in BestiaryCatalog
+        for (var bp : com.codex.blacklight.city.EngineerBlueprintCatalog.BlueprintKind.values()) {
+            assertTrue(all.stream().anyMatch(e -> BestiaryCatalog.blueprintKindFor(e.variantFlag()) == bp),
+                    "Missing preset fortification blueprint in bestiary: " + bp);
+        }
+        // Verify all 6 CivilianVehicle variants are present in BestiaryCatalog
+        for (var cv : com.codex.blacklight.entity.CivilianVehicle.Variant.values()) {
+            assertTrue(all.stream().anyMatch(e -> BestiaryCatalog.civilianVehicleVariantFor(e.variantFlag()) == cv),
+                    "Missing civilian vehicle variant in bestiary: " + cv);
+        }
         for (var e : all) {
             assertTrue(e.hp() > 0, "HP must be positive for " + e.id());
             assertTrue(e.previewScale() > 0, "3D scale must be positive for " + e.id());

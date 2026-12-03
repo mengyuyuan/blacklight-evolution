@@ -212,8 +212,9 @@ final class CityOperationsMap {
                 }
             }
             g.fill(x,y,x+w,y+13,0xe51c2521);
-            g.drawString(font,"N",x+4,y+3,INK,false);
-            int legendX=x+15;
+            String northTag=CommandDesk.txt("compass_north").getString();
+            g.drawString(font,northTag,x+4,y+3,INK,false);
+            int legendX=x+8+font.width(northTag);
             for(var entry:new String[]{"army","watch","horde","convoy"}){
                 var label=text("city_key_"+entry); int len=font.width(label);
                 if(legendX+len+7>x+w-3)break;

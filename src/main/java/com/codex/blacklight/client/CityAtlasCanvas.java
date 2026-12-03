@@ -390,6 +390,13 @@ final class CityAtlasCanvas {
                 else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xead4ece0);
             }
             if(depth<=1){
+                // Pre-reserve facility marker icons so district pills (e.g. Futian South Port) never collide with harbor/post icons
+                for (var mark : board.markers()) {
+                    var sign = PlaceSign.of(board, mark);
+                    if (sign == PlaceSign.ORDER || sign == PlaceSign.HIVE) continue;
+                    int msx = px(mark.pos().getX()), msy = pz(mark.pos().getZ());
+                    if (inPlot(msx, msy)) placed.add(new int[]{msx - 7, msy - 7, msx + 7, msy + 7});
+                }
                 if (activeLayer == MapLayer.LOGISTICS && Minecraft.getInstance() != null && Minecraft.getInstance().level != null) {
                     var logiPre = ClientLogisticsOverlay.current(Minecraft.getInstance().level.dimension().location());
                     if (logiPre != null) {
@@ -557,7 +564,7 @@ final class CityAtlasCanvas {
             g.fill(tx-2,ty-1,tx+f.width(info)+2,ty+10,0xff213c40);g.drawString(f,info,tx,ty,INK,false);
         }
         int titleMaxW = Math.max(36, tabsLeft - (x + 5) - 6);
-        clipped(g,f,"N  /  "+title().getString(),x+5,y+3,titleMaxW,INK);
+        clipped(g,f,txt("atlas_north_prefix",title()).getString(),x+5,y+3,titleMaxW,INK);
         int meters=1;for(int n:new int[]{2,5,10,20,50,100,200,500})if(n*scale<=w*.18)meters=n;int ruler=(int)Math.round(meters*scale),rx=x+w-ruler-6;
         g.hLine(rx,rx+ruler,y+h-5,JADE);g.vLine(rx,y+h-7,y+h-5,JADE);g.vLine(rx+ruler,y+h-7,y+h-5,JADE);
         String units=meters+" m";g.drawString(f,units,x+w-6-f.width(units),y+h-16,INK,false);

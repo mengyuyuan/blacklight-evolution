@@ -151,7 +151,7 @@ final class SwarmReservePanel {
     }
 
     private Button button(Consumer<Button> add, String key, Runnable action) {
-        String icon=switch(key){case "front"->desk==Desk.HIVE?"attack":"post";case "services"->"supply";case "radio","hq_recon"->"radio";case "hq","admin"->"hq";case "hq_ward"->"post";case "hq_sweep"->"attack";case "minds"->"nerve";
+        String icon=switch(key){case "front"->desk==Desk.HIVE?"attack":"post";case "services"->"supply";case "radio","hq_recon"->"radio";case "hq","admin"->"hq";case "wings"->"wings";case "hq_ward"->"post";case "hq_sweep"->"attack";case "minds"->"nerve";
             case "atlas","locate","city","city_fit"->"map";case "society"->"group";case "legend"->"post";case "hq_hold"->"hold";case "hq_clear"->"attack";case "hq_relief"->"supply";
             case "hq_works"->"works";case "refit"->"refit";case "hq_auto","auto"->"auto";case "horde","host"->"host";default->"";};
         var button = SwarmHudVisuals.button(key.startsWith("group") ? Component.empty() : label(key), b -> action.run(), icon);

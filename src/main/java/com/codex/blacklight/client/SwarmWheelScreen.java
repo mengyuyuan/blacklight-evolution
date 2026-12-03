@@ -303,7 +303,17 @@ public final class SwarmWheelScreen extends Screen {
                 : Component.translatable("wheel.blacklight.rts.hint", keyMsg);
         int hintY = drewDesc ? descY + 19 : Math.min(height - 28, cy + (int) outer + 8);
         if (hintY + 9 <= height - 2) {
-            g.drawCenteredString(font, hint, cx, hintY, 0xFFD0C7C2);
+            String hintStr = hint.getString();
+            int maxPillW = Math.max(60, width - 16);
+            String fittedHint = font.width(hintStr) <= maxPillW - 14
+                    ? hintStr
+                    : font.plainSubstrByWidth(hintStr, Math.max(16, maxPillW - 20)) + "…";
+            int pillW = Math.min(maxPillW, font.width(fittedHint) + 14);
+            int pillX = cx - pillW / 2;
+            int pillY = hintY - 2;
+            g.fill(pillX, pillY, pillX + pillW, pillY + 13, 0xCC0F141A);
+            g.renderOutline(pillX, pillY, pillW, 13, 0x66485662);
+            g.drawCenteredString(font, fittedHint, cx, hintY, 0xFFD8D0CB);
         }
         super.render(g, mouseX, mouseY, partial);
     }
