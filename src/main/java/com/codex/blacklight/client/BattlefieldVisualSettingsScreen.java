@@ -279,11 +279,14 @@ public final class BattlefieldVisualSettingsScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         g.fillGradient(0, 0, width, height, 0xB80E1216, 0xD2090B0E);
-        String dhTag = DistantHorizonsCompat.installed() ? "DH: ON" : "DH: OFF";
-        String irisTag = ShaderPackCompat.active() ? "Iris: ON" : "Iris: OFF";
-        String presetName = BattlefieldVisualConfig.isLoaded() ? BattlefieldVisualConfig.PRESET.get().name() : "BALANCED";
+        QualityPreset activePreset = BattlefieldVisualConfig.isLoaded() ? BattlefieldVisualConfig.PRESET.get() : QualityPreset.BALANCED;
+        Component presetComp = Component.translatable("screen.blacklight.visuals.preset." + activePreset.name().toLowerCase(java.util.Locale.ROOT));
+        Component irisComp = Component.translatable(ShaderPackCompat.active()
+                ? "screen.blacklight.visuals.status_iris_on" : "screen.blacklight.visuals.status_iris_off");
+        Component dhComp = Component.translatable(DistantHorizonsCompat.installed()
+                ? "screen.blacklight.visuals.status_dh_on" : "screen.blacklight.visuals.status_dh_off");
         g.drawCenteredString(font, title, width / 2, 7, 0xFFFFE5D0);
-        g.drawCenteredString(font, Component.literal(presetName + "  |  " + irisTag + "  |  " + dhTag),
+        g.drawCenteredString(font, Component.translatable("screen.blacklight.visuals.status_bar", presetComp, irisComp, dhComp),
                 width / 2, 17, 0xFF9BE8CC);
         super.render(g, mouseX, mouseY, partial);
     }

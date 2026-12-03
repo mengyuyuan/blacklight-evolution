@@ -113,7 +113,9 @@ public final class CityPowerGridSystem extends SavedData {
     /** Returns the unlit physical replacement block for an extinguished city light code. */
     public static BlockState replacementForCode(int code) {
         return switch (decodeLampKind(code)) {
-            case LAMP_REDSTONE_LAMP -> Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, false);
+            case LAMP_REDSTONE_LAMP -> decodeLampMeta(code) == 1
+                    ? Blocks.GRAY_STAINED_GLASS.defaultBlockState()
+                    : Blocks.REDSTONE_LAMP.defaultBlockState().setValue(RedstoneLampBlock.LIT, false);
             case LAMP_END_ROD -> Blocks.IRON_BARS.defaultBlockState();
             case LAMP_LANTERN_STANDING, LAMP_LANTERN_HANGING -> Blocks.CHAIN.defaultBlockState();
             default -> Blocks.GRAY_STAINED_GLASS.defaultBlockState();
@@ -124,7 +126,9 @@ public final class CityPowerGridSystem extends SavedData {
     public static boolean matchesReplacement(int code, BlockState cur) {
         if (cur == null) return false;
         return switch (decodeLampKind(code)) {
-            case LAMP_REDSTONE_LAMP -> cur.is(Blocks.REDSTONE_LAMP);
+            case LAMP_REDSTONE_LAMP -> decodeLampMeta(code) == 1
+                    ? cur.is(Blocks.GRAY_STAINED_GLASS)
+                    : cur.is(Blocks.REDSTONE_LAMP);
             case LAMP_END_ROD -> cur.is(Blocks.IRON_BARS);
             case LAMP_LANTERN_STANDING, LAMP_LANTERN_HANGING -> cur.is(Blocks.CHAIN);
             default -> cur.is(Blocks.GRAY_STAINED_GLASS);
@@ -478,7 +482,7 @@ public final class CityPowerGridSystem extends SavedData {
             int az = anchor.getZ();
             int acx = ax >> 4;
             int acz = az >> 4;
-            int minY = futian ? Math.max(level.getMinBuildHeight(), 63) : Math.max(level.getMinBuildHeight(), anchor.getY() - 4);
+            int minY = futian ? Math.max(level.getMinBuildHeight(), 62) : Math.max(level.getMinBuildHeight(), anchor.getY() - 4);
             int maxY = futian ? Math.min(level.getMaxBuildHeight() - 1, 256) : Math.min(level.getMaxBuildHeight() - 1, anchor.getY() + 6);
             for (int c = 0; c < chunksPerPulse && edits < MAX_BLOCK_EDITS_PER_PULSE && extinguishedLamps.size() < MAX_TRACKED_LAMPS; c++) {
                 int[] off = chunkOffsets[Math.floorMod(scanCursor, chunkOffsets.length)];
@@ -524,8 +528,10 @@ public final class CityPowerGridSystem extends SavedData {
                                 if (isCoveredByIsland(mpos, islands) || !shouldExtinguishAt(level, mpos)) continue;
                                 long lkey = mpos.asLong();
                                 if (extinguishedLamps.containsKey(lkey)) continue;
-                                // Skip actively redstone-powered lamps so they don't flicker-relight against neighbor signals!
-                                if (decodeLampKind(code) == LAMP_REDSTONE_LAMP && level.hasNeighborSignal(mpos)) continue;
+                                // Daylight-detector / redstone-powered lamps use meta=1 -> GRAY_STAINED_GLASS so redstone cannot re-light them!
+                                if (decodeLampKind(code) == LAMP_REDSTONE_LAMP && level.hasNeighborSignal(mpos)) {
+                                    code = encodeLampCode(LAMP_REDSTONE_LAMP, 1);
+                                }
                                 level.setBlock(mpos.immutable(), replacementForCode(code), Block.UPDATE_CLIENTS);
                                 extinguishedLamps.put(lkey, code);
                                 edits++;

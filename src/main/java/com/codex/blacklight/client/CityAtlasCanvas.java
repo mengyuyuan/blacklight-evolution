@@ -656,6 +656,17 @@ final class CityAtlasCanvas {
                     harborOrd = cvn.destroyed() ? 2 : (!cvn.operational() ? 1 : 0);
                 }
             }
+            // Pre-reserve all 4 hub anchor squares so no hub pill ever touches or overlaps any sibling anchor pin!
+            BlockPos[] hubAnchors = {
+                    com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER,
+                    com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER,
+                    new BlockPos(430, 64, 1540),
+                    com.codex.blacklight.city.FortressBastionLayout.HUB_CENTER
+            };
+            for (BlockPos ha : hubAnchors) {
+                int ahx = px(ha.getX()), ahz = pz(ha.getZ());
+                if (inPlot(ahx, ahz)) placed.add(new int[]{ahx - 8, ahz - 8, ahx + 9, ahz + 9});
+            }
             drawHubBadge(g, f, com.codex.blacklight.city.CivicStadiumLayout.HUB_CENTER, "hub_stadium", stadOrd, placed, floatingExclusion, 1);
             drawHubBadge(g, f, com.codex.blacklight.city.DualUseAirportLayout.HUB_CENTER, "hub_airport", airOrd, placed, floatingExclusion, 1);
             drawHubBadge(g, f, new BlockPos(430, 64, 1540), "hub_harbor", harborOrd, placed, floatingExclusion, 0);
@@ -793,10 +804,10 @@ final class CityAtlasCanvas {
                         g.renderOutline(sx - 4, sz - 3, 9, 7, 0xff162024);
                     }
                     if (sh.casevacCount() > 0) {
-                        // Centered 5x5 white cross on 7x7 crimson badge (distinct from green-cross protected posts!)
+                        // Exact 7x7 crimson badge with symmetrically centered 5x5 white cross (1 GUI px margin on all 4 sides)
                         g.fill(sx + 4, sz - 3, sx + 11, sz + 4, 0xffe83848);
-                        g.hLine(sx + 5, sx + 9, sz, 0xffffffff);
-                        g.vLine(sx + 7, sz - 2, sz + 2, 0xffffffff);
+                        g.fill(sx + 5, sz, sx + 10, sz + 1, 0xffffffff);
+                        g.fill(sx + 7, sz - 2, sx + 8, sz + 3, 0xffffffff);
                     }
                     occupied.add(new int[]{sx - 5, sz - 5, sx + (sh.casevacCount() > 0 ? 11 : 5), sz + 5});
                     String kindLbl = txt(sh.returning() ? "logistics_kind_casevac"
@@ -893,32 +904,33 @@ final class CityAtlasCanvas {
         int bw = Math.min(Math.max(16, vw - 8), f.width(text) + 8);
         int bh = 12;
         int minX = vx + 2, maxX = Math.max(minX, vx + vw - bw - 2);
-        int minY = vy + 16, maxY = Math.max(minY, vy + vh - bh - 18);
+        int minY = vy + 16, maxY = Math.max(minY, vy + vh - bh - 4);
         int rightMarginX = Math.clamp(px(com.codex.blacklight.city.FutianMap.WIDTH) + 6, minX, maxX);
         int leftSafeX = floatingExclusion != null ? Math.clamp(floatingExclusion[2] + 4, minX, maxX) : minX;
 
         // Broad 2D candidate grid covering pin-relative, right-aligned, left-safe, wide right margin, and staggered rows
         int[][] candidates = {
-                {hx + (sideBias > 0 ? 10 : sideBias < 0 ? 10 : -bw / 2), hz - 18},
-                {hx + 10, hz + 10},
-                {hx - bw / 2, hz - 20},
+                {hx + (sideBias > 0 ? 12 : sideBias < 0 ? 12 : -bw / 2), hz - 22},
+                {hx + 12, hz + 12},
                 {hx - bw / 2, hz + 12},
-                {leftSafeX, hz - 20},
+                {hx - bw / 2, hz - 22},
                 {leftSafeX, hz + 12},
-                {leftSafeX, hz - 36},
+                {leftSafeX, hz - 22},
                 {leftSafeX, hz + 26},
+                {leftSafeX, hz - 38},
                 {rightMarginX, hz - 6},
                 {rightMarginX, hz - 22},
                 {rightMarginX, hz + 10},
+                {rightMarginX, hz + 26},
                 {rightMarginX, hz - 38},
-                {hx - bw / 2, hz - 36},
-                {hx - bw / 2, hz - 52},
-                {leftSafeX, hz - 52},
+                {hx - bw / 2, hz - 38},
+                {hx - bw / 2, hz - 54},
+                {leftSafeX, hz - 54},
                 {vx + 4, floatingExclusion != null ? floatingExclusion[1] - bh - 6 : hz - 24},
                 {vx + 4, floatingExclusion != null ? floatingExclusion[1] - (bh + 4) * 2 : hz - 40},
-                {hx + 18, hz - 36},
-                {hx + 18, hz + 24},
-                {hx - bw - 10, hz - 18}
+                {hx + 18, hz - 38},
+                {hx + 18, hz + 26},
+                {hx - bw - 12, hz - 20}
         };
         int bx = Math.clamp(leftSafeX, minX, maxX);
         int by = Math.clamp(hz - 18, minY, maxY);

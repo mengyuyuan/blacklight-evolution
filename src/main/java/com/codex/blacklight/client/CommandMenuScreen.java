@@ -150,7 +150,7 @@ public final class CommandMenuScreen extends CommandBoardScreen {
                 g.fill(textX,textY-3,textX+Math.min(room,18),textY-1,accent);
                 CommandDesk.fitted(g,font,getMessage().getString(),textX,textY+2,room,0xfffff1df);
                 String lock=active||minecraft==null||minecraft.player==null?"":com.codex.blacklight.city.CommandAccess.lockReason(minecraft.player);
-                if(!lock.equals(reason)){reason=lock;setTooltip(active?shortcut:Tooltip.create(CommandDesk.txt(lock)));}
+                if(!lock.equals(reason)){reason=lock;setTooltip(active?shortcut:null);}
                 String desc=CommandDesk.txt(!active?lock:icon==CommandArt.ATLAS&&ClientSwarmCommands.cityDesk(minecraft)==SwarmReservePanel.Desk.MILITARY_CITY?"menu_staff_atlas":help).getString();
                 int yy=textY+20;
                 if(column||tight){
