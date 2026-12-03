@@ -819,6 +819,10 @@ if (project.hasProperty('feedbackTest')) {
     sourceSets.main.java.srcDir('src/feedbackTest/java')
     sourceSets.main.resources.srcDir('src/feedbackTest/resources')
 }
+if (project.hasProperty('parasiteSupremacyTest')) {
+    sourceSets.main.java.srcDir('src/parasiteSupremacyTest/java')
+    sourceSets.main.resources.srcDir('src/traversalTest/resources')
+}
 
 if (project.hasProperty('feedbackVisual')) {
     sourceSets.main.java.srcDir('src/feedbackVisualTest/java')
