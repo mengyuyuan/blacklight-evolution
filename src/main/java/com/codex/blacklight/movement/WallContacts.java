@@ -13,7 +13,10 @@ public final class WallContacts {
     public static WallTraversal.Surface sample(Player player, WallTraversal wall) {
         Vec3 look=TraversalSteering.forward(player);
         Vec3 into=wall.attached() ? new Vec3(-wall.normalX(),0,-wall.normalZ()) : look;
-        BlockHitResult torso=hit(player,into,.78),lower=hit(player,into,.16);
+        double probeReach = wall.attached()
+                ? Math.max(MovementTuningSettings.wallDetectDistance(), player.getBbWidth() * 0.5 + 0.68)
+                : MovementTuningSettings.wallDetectDistance();
+        BlockHitResult torso=hit(player,into,.78,probeReach),lower=hit(player,into,.16,probeReach);
         // Let vanilla step over a ledge before treating it as a wall. Both sides
         // must make this decision, otherwise one frame switches RUN to CLIMB.
         if (!wall.attached() && torso != null && TerrainTraversal.canStepPast(player, into,
@@ -27,7 +30,7 @@ public final class WallContacts {
         if(torso==null && lower==null && wall.attached() && player.getDeltaMovement().y>0) {
             double ascent=Math.min(1.5,player.getDeltaMovement().y);
             for(double height=-.15;height>=-ascent-.15;height-=.20) {
-                lower=hit(player,into,height);
+                lower=hit(player,into,height,probeReach);
                 if(lower!=null)break;
             }
         }
@@ -36,6 +39,8 @@ public final class WallContacts {
         // Initial latching needs actual proximity, not a long ray through empty air.
         if (!wall.attached() && torso!=null && torso.getLocation().subtract(player.position()).horizontalDistance()>player.getBbWidth()*.5+.22) torso=null;
         boolean ceiling=!player.level().noCollision(player,player.getBoundingBox().move(0,.12,0));
+        double overhangOutward = wall.attached() && contact != null
+                ? facadeClearance(player, into, normal, ceiling, probeReach) : 0.0;
         double ledgeY = Double.NaN;
         if (ceiling && wall.needsVaultProbe()) {
             ledgeY = TerrainTraversal.vaultLanding(player, into);
@@ -48,11 +53,59 @@ public final class WallContacts {
                     rise + (wall.attached() ? 1.5 : .05));
         }
         return new WallTraversal.Surface(torso!=null,lower!=null,ceiling,normal.x,normal.z,look.dot(normal),
-                player.onGround(), TerrainTraversal.centerSupported(player), ledgeY);
+                player.onGround(), TerrainTraversal.centerSupported(player), ledgeY, overhangOutward);
+    }
+    private static double facadeClearance(Player player, Vec3 into, Vec3 normal, boolean ceiling, double probeReach) {
+        var level = player.level();
+        var box = player.getBoundingBox();
+        double out = 0.0;
+        double probeDy = ceiling ? 0.25 : 0.75;
+        boolean aheadBlocked = ceiling || !level.noCollision(player, box.move(0, probeDy, 0));
+        if (aheadBlocked) {
+            for (double step : new double[]{0.15, 0.30, 0.46, 0.60}) {
+                if (level.noCollision(player, box.move(normal.x * step, 0, normal.z * step))
+                        && level.noCollision(player, box.move(normal.x * step, probeDy, normal.z * step))) {
+                    out = step;
+                    break;
+                }
+            }
+        }
+        for (double h : new double[]{1.65, 2.25}) {
+            BlockHitResult upper = hit(player, into, h, probeReach);
+            if (upper == null) continue;
+            Vec3 upperNormal = Vec3.atLowerCornerOf(upper.getDirection().getNormal());
+            if (upperNormal.dot(normal) <= 0.5) continue;
+            double upperDist = upper.getLocation().subtract(player.position()).horizontalDistance();
+            double needed = (player.getBbWidth() * 0.5 + 0.05) - upperDist;
+            if (needed > out && needed <= 0.60 && level.noCollision(player, box.move(normal.x * needed, 0, normal.z * needed))) {
+                out = needed;
+            }
+        }
+        if (out == 0.0) {
+            Vec3 vel = player.getDeltaMovement();
+            double lat = vel.x * normal.z - vel.z * normal.x;
+            if (Math.abs(lat) > 0.04) {
+                double dir = Math.signum(lat) * 0.45;
+                double tx = normal.z * dir, tz = -normal.x * dir;
+                if (!level.noCollision(player, box.move(tx, 0, tz))) {
+                    for (double step : new double[]{0.15, 0.30, 0.46, 0.60}) {
+                        if (level.noCollision(player, box.move(normal.x * step, 0, normal.z * step))
+                                && level.noCollision(player, box.move(normal.x * step + tx, 0, normal.z * step + tz))) {
+                            out = step;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
     private static BlockHitResult hit(Player player, Vec3 direction, double height) {
+        return hit(player, direction, height, MovementTuningSettings.wallDetectDistance());
+    }
+    private static BlockHitResult hit(Player player, Vec3 direction, double height, double reach) {
         Vec3 start=player.position().add(0,height,0);
-        BlockHitResult hit=player.level().clip(new ClipContext(start,start.add(direction.scale(MovementTuningSettings.wallDetectDistance())),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
+        BlockHitResult hit=player.level().clip(new ClipContext(start,start.add(direction.scale(reach)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
         return hit.getType()==HitResult.Type.BLOCK && hit.getDirection().getAxis()!=Direction.Axis.Y?hit:null;
     }
 }

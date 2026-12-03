@@ -38,7 +38,7 @@ public final class SymbioteLayer extends RenderLayer<AbstractClientPlayer, Playe
 
     @Override public void render(PoseStack stack, MultiBufferSource buffers, int light, AbstractClientPlayer player,
             float swing, float amount, float partial, float age, float yaw, float pitch) {
-        if (player.isInvisible() || player.isSpectator()) return;
+        if (player.isInvisible() || player.isSpectator() || com.codex.blacklight.client.ShaderPackCompat.shadowPass()) return;
         int worn = SymbioteCharm.wearing(player, EquipmentSlot.HEAD) ? CROWN : 0;
         if (SymbioteCharm.wearing(player, EquipmentSlot.CHEST)) worn |= CHEST;
         if (SymbioteCharm.wearing(player, EquipmentSlot.LEGS)) worn |= LEGS;

@@ -23,17 +23,17 @@ public final class GrowthSystem {
         if(upgrade.requires()!=null&&!progress.owns(upgrade.requires()))return;
         if(!p.isAlive()||p.isSpectator()||!state.isInfected()||progress.owns(upgrade)||state.getEvolutionPoints()<upgrade.cost)return;
         state.addEvolutionPoints(-upgrade.cost);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.PLAYER_STATE,state);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.GROWTH,progress.buy(upgrade));com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.GROWTH);updateHealth(p);if(BiomassSystem.active(p))p.refreshDimensions();
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GROWTH,progress.buy(upgrade));updateHealth(p);if(BiomassSystem.active(p))p.refreshDimensions();
         award(p,"first_evolution");p.displayClientMessage(Component.translatable("message.blacklight.growth_bought",Component.translatable("upgrade.blacklight."+upgrade.id)),true);
     }
     public static void consumed(ServerPlayer p,Mob mob){
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.GROWTH,com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.GROWTH).consume());com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.GROWTH);award(p,"first_consume");
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GROWTH,com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.GROWTH).consume());award(p,"first_consume");
         if(mob instanceof BlacklightMutant mutant){
             var form=switch(mutant.kind()){case STALKER->PowerForm.BLADE;case SPITTER->PowerForm.WHIPFIST;case BRUTE->PowerForm.HAMMERFISTS;};
             var state=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
             if(state.unlock(form)){
-                com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.PLAYER_STATE,state);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);
+                com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);
                 p.displayClientMessage(Component.translatable("message.blacklight.gene_unlocked",Component.translatable("power.blacklight."+form.id())),false);
             }
         }

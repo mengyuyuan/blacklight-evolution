@@ -19,6 +19,7 @@ public final class ClientDevastatorCamera {
     private static Statistics statistics=new Statistics(0,0,0,0,0,0,false);
     public record Statistics(double inputFov,double outputFov,double tangentGain,double response,double downSpeed,double fallHeight,boolean flying) { }
     public static Statistics statistics(){return statistics;}
+    public static void clearClientState(){previousPlayer=previousLevel=null;session=Long.MIN_VALUE;gain=0;lastTime=-1;statistics=new Statistics(0,0,0,0,0,0,false);}
     private ClientDevastatorCamera() { }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void fov(ViewportEvent.ComputeFov event){

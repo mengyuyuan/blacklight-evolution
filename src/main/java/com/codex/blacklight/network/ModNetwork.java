@@ -45,7 +45,7 @@ public final class ModNetwork {
                 .playToServer(VehicleControlPayload.class,VehicleControlPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer p)payload.handle(p);}))
                 .playToServer(VehicleSeatPayload.class,VehicleSeatPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer p)payload.handle(p);}))
                 .playToServer(DisguiseSelectPayload.class,DisguiseSelectPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
-                    if(context.player() instanceof ServerPlayer p&&canAct(p))com.codex.blacklight.disguise.DisguiseSystem.select(p,payload.revision(),payload.index());
+                    if(context.player() instanceof ServerPlayer p&&canAct(p)&&allowRate(DISGUISE_RATE,p,10L,6L))com.codex.blacklight.disguise.DisguiseSystem.select(p,payload.revision(),payload.index());
                 }))
                 .playToServer(SpeciesAbilityPayload.class,SpeciesAbilityPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer p&&canAct(p))com.codex.blacklight.disguise.SpeciesAbilities.activate(p);
@@ -55,7 +55,7 @@ public final class ModNetwork {
                     if(context.player() instanceof ServerPlayer p){var held=com.codex.blacklight.combat.BlockThrowSystem.held(p);if(held!=null)held.acceptAim(p,new net.minecraft.world.phys.Vec3(payload.x(),payload.y(),payload.z()),payload.assist());}
                 }))
                 .playToServer(WingSpeedPayload.class,WingSpeedPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
-                    if(context.player() instanceof ServerPlayer player&&WingSpeedPayload.valid(payload.percent())){
+                    if(context.player() instanceof ServerPlayer player&&WingSpeedPayload.valid(payload.percent())&&allowSettingsPacket(player)){
                         var old=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
                         var next=old.withWingSpeed(payload.percent());
                         if(!next.equals(old))com.codex.blacklight.registry.ModAttachments.setData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,next);
@@ -63,7 +63,7 @@ public final class ModNetwork {
                 }))
                 .playToServer(SkillSettingsPayload.class,SkillSettingsPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
-                        if(context.player() instanceof ServerPlayer player){
+                        if(context.player() instanceof ServerPlayer player&&allowSettingsPacket(player)){
                             var old=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
                             var next=payload.apply(old);
                             if(!next.equals(old)){
@@ -80,15 +80,16 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
                             if(com.codex.blacklight.power.BiomassSystem.active(player))com.codex.blacklight.power.BiomassSystem.cancel(player);
-                            else if(canAct(player))com.codex.blacklight.disguise.DisguiseSystem.request(player);
+                            else if(canAct(player)&&allowRate(DISGUISE_RATE,player,10L,6L))com.codex.blacklight.disguise.DisguiseSystem.request(player);
                         }
                     }))
                 .playToServer(TargetLockPayload.class,TargetLockPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
                             com.codex.blacklight.combat.CombatTargeting.requestLock(player,payload.entityId(),payload.region());
-                            PacketDistributor.sendToPlayer(player,new TargetLockAckPayload(payload.requestId(),
-                                    com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.TARGET_LOCK_ID),com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.TARGET_LOCK_REGION)));
+                            if(payload.entityId()>=0||allowRate(LOCK_RATE,player,4L,4L))
+                                PacketDistributor.sendToPlayer(player,new TargetLockAckPayload(payload.requestId(),
+                                        com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.TARGET_LOCK_ID),com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.TARGET_LOCK_REGION)));
                         }
                     }))
                 .playToClient(TargetLockAckPayload.class,TargetLockAckPayload.STREAM_CODEC,(payload,context)->
@@ -141,7 +142,9 @@ public final class ModNetwork {
                 })
                 .playToServer(UpgradePurchasePayload.class, UpgradePurchasePayload.STREAM_CODEC, (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player && canAct(player)) {
-                        context.enqueueWork(() -> UpgradeSystem.purchase(player, payload.upgradeId()));
+                        context.enqueueWork(() -> {
+                            if (allowRate(UPGRADE_RATE, player, 10L, 6L)) UpgradeSystem.purchase(player, payload.upgradeId());
+                        });
                     }
                 })
                 .playToClient(MovementTuningPayload.class, MovementTuningPayload.STREAM_CODEC, (payload, context) -> {
@@ -178,8 +181,33 @@ public final class ModNetwork {
         return player != null && !com.codex.blacklight.combat.GoddessStruggle.controlling(player) && !com.codex.blacklight.city.HydraTransport.active(player) && !com.codex.blacklight.power.BiomassSystem.active(player) && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying();
     }
 
+    private static final java.util.Map<java.util.UUID, long[]> SETTINGS_RATE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> DISGUISE_RATE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.HashMap<>();
+
+    private static boolean allowSettingsPacket(ServerPlayer player) {
+        return allowRate(SETTINGS_RATE, player, 10L, 8L);
+    }
+
+    private static boolean allowRate(java.util.Map<java.util.UUID, long[]> bucket, ServerPlayer player, long windowTicks, long maxCount) {
+        long now = player.level().getGameTime();
+        long[] state = bucket.computeIfAbsent(player.getUUID(), ignored -> new long[]{now, 0L});
+        if (now < state[0] || now - state[0] >= windowTicks) {
+            state[0] = now;
+            state[1] = 1L;
+            return true;
+        }
+        return ++state[1] <= maxCount;
+    }
+
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        var id = event.getEntity().getUUID();
+        SETTINGS_RATE.remove(id);
+        DISGUISE_RATE.remove(id);
+        LOCK_RATE.remove(id);
+        UPGRADE_RATE.remove(id);
         if(event.getEntity() instanceof ServerPlayer player)
             com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1);
     }
@@ -202,7 +230,7 @@ public final class ModNetwork {
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             player.getPersistentData().remove("GreeneGrasp");
-            com.codex.blacklight.registry.ModAttachments.storage(player).clearTransient();
+            com.codex.blacklight.registry.ModAttachments.clearTransient(player);
             synchronizePersistentState(player);
         }
     }

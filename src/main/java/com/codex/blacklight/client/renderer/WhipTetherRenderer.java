@@ -23,6 +23,7 @@ public final class WhipTetherRenderer {
     private static final Map<Integer,Vec3> HANDS=new HashMap<>();
     private static final Map<Integer,Vec3> GRIPS=new HashMap<>();
     private static Vec3 camera=Vec3.ZERO;
+    public static void clearClientState(){HANDS.clear();GRIPS.clear();WRISTS.clear();GRABS.clear();level=null;firstPerson=null;}
     private WhipTetherRenderer() {}
     public static void capture(AbstractClientPlayer player,PoseStack handStack) {
         if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
@@ -82,6 +83,11 @@ public final class WhipTetherRenderer {
         if(level!=mc.level){level=mc.level;firstPerson=null;}
         if(level==null)return;
         if(!mc.options.getCameraType().isFirstPerson())firstPerson=null;
+        boolean anyWhip=false;
+        for(var p:level.players()){
+            if(ModAttachments.peekData(p,ModAttachments.PLAYER_STATE).getActivePower()==PowerForm.WHIPFIST){anyWhip=true;break;}
+        }
+        if(!anyWhip)return;
         for(var entity:level.entitiesForRendering()){
             if(!(entity instanceof LivingEntity mob))continue;
             var data=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);

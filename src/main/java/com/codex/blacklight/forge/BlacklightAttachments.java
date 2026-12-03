@@ -59,10 +59,9 @@ public final class BlacklightAttachments implements ICapabilitySerializable<Comp
     }
 
     private <T> void writeField(CompoundTag output, String name, AttachmentType<T> type) {
-        Tag tag = type.persistentCodec().encodeStart(NbtOps.INSTANCE, get(type)).getOrThrow(false,
-                error -> BlacklightNeoMod.LOGGER.error("Cannot save Blacklight field {}: {}", name, error));
-        // CompoundTag.CODEC may return the original mutable tag through NbtOps; own the snapshot.
-        output.put(name, tag.copy());
+        type.persistentCodec().encodeStart(NbtOps.INSTANCE, get(type))
+                .resultOrPartial(error -> BlacklightNeoMod.LOGGER.error("Cannot save Blacklight field {}: {}", name, error))
+                .ifPresent(tag -> output.put(name, tag.copy()));
     }
 
     @Override

@@ -14,7 +14,6 @@ public final class SupremeHunterStagger {
         long now=player.level().getGameTime();
         var kind=ticks>=36?HitReaction.HEAVY:HitReaction.STAGGER;
         com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.HIT_REACTION,new HitReaction(now,Math.min(ticks,40),kind,yaw,ImpactProfile.BODY));
-        com.codex.blacklight.registry.ModAttachments.syncData(player,ModAttachments.HIT_REACTION);
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,ticks,5,false,false,true));
     }
 }

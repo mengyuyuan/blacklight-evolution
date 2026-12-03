@@ -64,12 +64,11 @@ public final class WingFlightSystem {
         if(old.phase()==value)return;
         boolean flying=value>=WingFlightState.TAKEOFF&&value<=WingFlightState.BOOST;
         int order=com.codex.blacklight.animation.WingFoldOrder.onTransition(old.foldVariant(),old.flying(),flying,()->p.getRandom().nextInt(2));
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.WING_FLIGHT,new WingFlightState(value,p.level().getGameTime(),order,old.transformedAt(),old.deployed()));com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.WING_FLIGHT);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WING_FLIGHT,new WingFlightState(value,p.level().getGameTime(),order,old.transformedAt(),old.deployed()));
     }
     public static void transform(ServerPlayer p,boolean deployed){
         var old=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WING_FLIGHT);long now=p.level().getGameTime();
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.WING_FLIGHT,new WingFlightState(old.phase(),old.started(),old.foldVariant(),now,deployed));
-        com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.WING_FLIGHT);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WING_FLIGHT,new WingFlightState(old.phase(),old.started(),old.foldVariant(),now,deployed));
     }
     public static void stop(ServerPlayer p){
         phase(p,WingFlightState.GROUNDED);INPUTS.remove(p);LOAD_BUDGETS.remove(p);
@@ -96,8 +95,8 @@ public final class WingFlightSystem {
             if(c!=null&&c.launch){
                 if(c!=null)c.launch=false;
                 move.cancelCharge();move.wallTraversal().reset();move.endDash();
-                com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.JUMP_CHARGE,0);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.JUMP_CHARGE);
-                com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.GLIDE_UNTIL,-1L);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.GLIDE_UNTIL);
+                com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.JUMP_CHARGE,0);
+                com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GLIDE_UNTIL,-1L);
                 phase(p,WingFlightState.TAKEOFF);p.setDeltaMovement(p.onGround()?new Vec3(0,-.01,0):p.getDeltaMovement());p.hurtMarked=true;
             }else phase(p,WingFlightState.GROUNDED);
             return;

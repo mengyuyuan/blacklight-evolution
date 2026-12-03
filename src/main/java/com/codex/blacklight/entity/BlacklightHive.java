@@ -36,7 +36,8 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     @Override protected void defineSynchedData(){super.defineSynchedData();entityData.define(GROWTH,.3F);entityData.define(HATCHED,-1000L);}
     public float growth(){return level().isClientSide?entityData.get(GROWTH):serverGrowth;}
     public void setGrowth(float g){
-        float clamped=net.minecraft.util.Mth.clamp(g,.3F,1F);
+        float finite=Float.isFinite(g)?g:1F;
+        float clamped=net.minecraft.util.Mth.clamp(finite,.3F,1F);
         serverGrowth=clamped;
         float synced=entityData.get(GROWTH);
         if(Math.abs(clamped-synced)>=0.04F||(clamped==1F&&synced!=1F)||(clamped==.3F&&synced!=.3F)){

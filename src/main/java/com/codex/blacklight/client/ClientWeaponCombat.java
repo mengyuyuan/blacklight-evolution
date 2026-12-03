@@ -19,6 +19,7 @@ public final class ClientWeaponCombat {
     private static boolean wheelAttack,wheelSpecial,resumeAttack,resumeSpecial;
     private static com.codex.blacklight.power.PowerForm resumeForm;
     private static int resumeUntil;
+    public static void clearClientState(){left=right=action=jump=controlling=requireLeftRelease=requireRightRelease=wheelAttack=wheelSpecial=resumeAttack=resumeSpecial=false;inputForm=resumeForm=null;inputOwner=null;sentAt=resumeUntil=0;}
     public static void beginWeaponWheel(){
         var mc=Minecraft.getInstance();
         wheelAttack=SkillBindings.down(mc.options.keyAttack)&&!requireLeftRelease;

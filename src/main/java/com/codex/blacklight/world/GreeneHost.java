@@ -290,7 +290,8 @@ public final class GreeneHost extends PathfinderMob {
         enter(Math.max(WAITING,Math.min(ESCAPING,tag.getInt("PlazaStage"))),Math.max(0,tag.getInt("Elapsed")));
         restoreReservation=stage()==SPENT || stage()==ESCAPING;
         if(stage()==ESCAPING) {
-            entityData.set(DRAIN,new Vec3(tag.getDouble("DrainX"),tag.getDouble("DrainY"),tag.getDouble("DrainZ")).toVector3f());
+            double dx=tag.getDouble("DrainX"),dy=tag.getDouble("DrainY"),dz=tag.getDouble("DrainZ");
+            entityData.set(DRAIN,Double.isFinite(dx)&&Double.isFinite(dy)&&Double.isFinite(dz)?new Vec3(dx,dy,dz).toVector3f():new org.joml.Vector3f());
             setNoGravity(true);
         }
     }

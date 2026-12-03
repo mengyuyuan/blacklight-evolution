@@ -23,9 +23,15 @@ public final class ShieldShardEffects {
     private static final int[][] FACES={{0,3,2,1},{4,5,6,7},{0,4,7,3},{1,2,6,5},{3,7,6,2},{0,1,5,4}};
     public static void capture(AbstractClientPlayer player,PoseStack stack,Vector3f[] vertices,int material,int light,float partial,boolean broken) {
         if(shards.size()>=128||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
-        var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        var cam=Minecraft.getInstance().gameRenderer.getMainCamera();var camera=cam.getPosition();
+        var inverse=com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix();
+        boolean nativeHand=StandalonePlayerRendering.nativeHandPass();
         Vector3f[] transformed=new Vector3f[vertices.length];Vector3f mean=new Vector3f();
-        for(int i=0;i<vertices.length;i++){transformed[i]=stack.last().pose().transformPosition(new Vector3f(vertices[i]));mean.add(transformed[i]);}
+        for(int i=0;i<vertices.length;i++){
+            if(nativeHand){transformed[i]=stack.last().pose().transformPosition(new Vector3f(vertices[i]));cam.rotation().transform(transformed[i]);}
+            else transformed[i]=BlacklightBoneRendering.entityWorldRelative(stack.last().pose(),vertices[i],inverse);
+            mean.add(transformed[i]);
+        }
         mean.div(vertices.length);
         for(var v:transformed)v.sub(mean).mul(broken?.6F:.25F);
         Vec3 center=new Vec3(mean.x,mean.y,mean.z).add(camera);

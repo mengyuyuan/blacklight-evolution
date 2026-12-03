@@ -9,10 +9,16 @@ public final class WallTraversal {
     }
     public record Surface(boolean torso, boolean lower, boolean blockedAbove,
                           double normalX, double normalZ, double approachDot,
-                          boolean grounded, boolean centerSupported, double ledgeY) {
+                          boolean grounded, boolean centerSupported, double ledgeY,
+                          double overhangOutward) {
         public Surface(boolean torso, boolean lower, boolean blockedAbove,
                        double normalX, double normalZ, double approachDot) {
-            this(torso, lower, blockedAbove, normalX, normalZ, approachDot, false, false, Double.NaN);
+            this(torso, lower, blockedAbove, normalX, normalZ, approachDot, false, false, Double.NaN, 0.0);
+        }
+        public Surface(boolean torso, boolean lower, boolean blockedAbove,
+                       double normalX, double normalZ, double approachDot,
+                       boolean grounded, boolean centerSupported, double ledgeY) {
+            this(torso, lower, blockedAbove, normalX, normalZ, approachDot, grounded, centerSupported, ledgeY, 0.0);
         }
     }
     public record Frame(Mode mode, boolean handled, double x, double y, double z) { }
@@ -86,27 +92,36 @@ public final class WallTraversal {
             carrySpeed = input.sprint() ? com.codex.blacklight.util.MathCompat.clamp(Math.max(incomingSpeed, runSpeed * .75), .40, .90) : .24;
             return finishMantle(input, surface, y);
         }
+        double shallowOut = Double.isFinite(surface.overhangOutward())
+                ? com.codex.blacklight.util.MathCompat.clamp(surface.overhangOutward(), 0.0, 0.65) : 0.0;
         if (!surface.torso() && !surface.lower()) {
-            if (mode == Mode.LEAP && leapTicks > 0) return leap();
+            if (mode == Mode.LEAP && leapTicks > 0) return leap(shallowOut);
             clearSurface(); return idle();
         }
         double multiplier = Double.isFinite(upgrade) ? com.codex.blacklight.util.MathCompat.clamp(upgrade, .25, 3) : 1;
-        double target = Math.min(1.4, WallRunPhysics.climbVelocity(configuredRun,
-                Math.max(incomingSpeed, runSpeed)) * 1.2 * multiplier);
-        runSpeed = wasAttached ? runSpeed + com.codex.blacklight.util.MathCompat.clamp(target-runSpeed, -.10, .10) : target;
+        double target = Math.min(1.75, WallRunPhysics.climbVelocity(configuredRun,
+                Math.max(incomingSpeed, runSpeed)) * 2.15 * multiplier);
+        runSpeed = wasAttached ? runSpeed + com.codex.blacklight.util.MathCompat.clamp(target - runSpeed, -.16, .16) : target;
         if (jumpPressed || !wasAttached&&input.jump()) chargeTicks=1;
         else if(input.jump()&&chargeTicks>0)chargeTicks=Math.min(20,chargeTicks+1);
         if (jumpReleased && chargeTicks>0) {
             leapCharge=chargeTicks/20.0;chargeTicks=0;
             mode = Mode.LEAP; leapTicks = 8; stallTicks = 0;
-            return leap();
+            return leap(shallowOut);
         }
-        if (mode == Mode.LEAP && leapTicks > 0) return leap();
+        if (mode == Mode.LEAP && leapTicks > 0) return leap(shallowOut);
         mode = !input.moving() ? Mode.CLING : input.sprint() ? Mode.RUN : Mode.CLIMB;
         double speed = mode == Mode.RUN ? runSpeed : Math.min(.22, Math.max(.08, configuredRun*.32)*multiplier);
         double length = Math.max(1, Math.hypot(input.forward(),input.sideways()));
         double vertical = input.forward()*speed/length;
         double lateral = input.sideways()*speed/length;
+        if (shallowOut > 0.005 && (vertical > 0.05 || Math.abs(lateral) > 0.05)) {
+            stallTicks = 0; lastY = y;
+            double outward = (vertical > 0.05 && surface.blockedAbove())
+                    ? Math.min(0.45, shallowOut + 0.05)
+                    : Math.min(0.28, shallowOut + 0.02);
+            return frame(-outward, vertical, lateral);
+        }
         boolean stuck = vertical > .05 && surface.blockedAbove() && Double.isFinite(lastY) && y-lastY < .02;
         stallTicks = stuck ? stallTicks+1 : 0; lastY = y;
         if (stallTicks >= 3 && reachableTop) {
@@ -146,11 +161,12 @@ public final class WallTraversal {
         return frame(inward, vertical, 0);
     }
 
-    private Frame leap() {
+    private Frame leap(double overhangOutward) {
         mode = Mode.LEAP;
-        double vertical = Math.max(runSpeed, .98 + leapCharge*.65 + runSpeed*.20 - (8-leapTicks)*.065);
+        double vertical = Math.max(runSpeed + 0.25, 1.05 + leapCharge * .70 + runSpeed * .22 - (8 - leapTicks) * .065);
         leapTicks--;
-        return frame(.055, vertical, 0);
+        double inward = overhangOutward > 0.005 ? -Math.min(0.32, overhangOutward + 0.02) : 0.055;
+        return frame(inward, vertical, 0);
     }
     private Frame frame(double inward, double vertical, double lateral) {
         // Looking into the wall: D follows its right tangent, W goes upward.

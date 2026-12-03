@@ -13,7 +13,6 @@ public final class WeaponDismemberment {
         if(victim.level().isClientSide||victim.isRemoved()||!ModAttachments.available(victim)||!victim.isDeadOrDying()||victim.isInvisible()||!RagdollImpact.supportedBody(victim))return;
         int mask=contact.severMask();
         if(mask==0)return;
-        com.codex.blacklight.registry.ModAttachments.setData(victim, ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(victim, ModAttachments.DISMEMBER)|mask|MESH_CUT);
-        com.codex.blacklight.registry.ModAttachments.syncData(victim, ModAttachments.DISMEMBER);
+        com.codex.blacklight.registry.ModAttachments.setData(victim,ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(victim, ModAttachments.DISMEMBER)|mask|MESH_CUT);
     }
 }

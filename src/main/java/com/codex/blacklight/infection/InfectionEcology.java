@@ -13,8 +13,12 @@ import java.util.*;
 /** Local sources and eligibility; no terrain writes, chunk requests or population removal. */
 public final class InfectionEcology {
     private record Release(BlockPos pos,long until){}
+    private record SourceCell(long time,boolean value){}
     private static final Map<ServerLevel,Deque<Release>> RELEASES=new WeakHashMap<>();
+    private static final Map<ServerLevel,Map<Long,SourceCell>> SOURCE_CELLS=new WeakHashMap<>();
     private InfectionEcology(){}
+    public static void unload(ServerLevel level){RELEASES.remove(level);SOURCE_CELLS.remove(level);}
+    public static void clearAll(){RELEASES.clear();SOURCE_CELLS.clear();}
     public static void released(ServerLevel level,BlockPos pos){
         var entries=RELEASES.computeIfAbsent(level,k->new ArrayDeque<>());prune(entries,level.getGameTime());
         entries.removeIf(r->r.pos().distSqr(pos)<=16);entries.addLast(new Release(pos.immutable(),level.getGameTime()+1200));
@@ -43,13 +47,21 @@ public final class InfectionEcology {
                     &&level.getChunkSource().getChunkNow(port.getX()>>4,port.getZ()>>4)!=null&&level.getBlockState(port).is(CityBlocks.HATCH.get()))return true;
         }}
         int r=InfectionEcologyConfig.value(InfectionEcologyConfig.TISSUE_RADIUS);
+        long now=level.getGameTime();
+        long cellKey=BlockPos.asLong(pos.getX()>>4,pos.getY()>>3,pos.getZ()>>4);
+        var cache=SOURCE_CELLS.computeIfAbsent(level,ignored->new HashMap<>());
+        var cached=cache.get(cellKey);
+        if(cached!=null&&now>=cached.time()&&now-cached.time()<100)return cached.value();
+        boolean found=false;
         for(var p:BlockPos.betweenClosed(pos.offset(-r,-r,-r),pos.offset(r,r,r))){
             if(level.getChunkSource().getChunkNow(p.getX()>>4,p.getZ()>>4)==null||!level.isInWorldBounds(p))continue;
             var block=level.getBlockState(p);
             if(block.is(CityBlocks.FLESH.get())||block.is(ModBlocks.BUILDING_CORE.get())||block.is(ModBlocks.TISSUE_ATTACHMENT.get())||block.is(ModBlocks.HIVE_FLESH.get())
                     ||block.is(ModBlocks.INFECTED_SOIL.get())||block.is(ModBlocks.INFECTED_STONE.get())||block.is(ModBlocks.HIVE_VEIN.get())||block.is(ModBlocks.TISSUE_FIBER.get())
-                    ||block.is(ModBlocks.BUILDING_BIOMASS.get()))return true;
+                    ||block.is(ModBlocks.BUILDING_BIOMASS.get())){found=true;break;}
         }
-        return false;
+        if(cache.size()>=1024)cache.clear();
+        cache.put(cellKey,new SourceCell(now,found));
+        return found;
     }
 }

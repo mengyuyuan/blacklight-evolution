@@ -44,7 +44,7 @@ public final class VehicleAttackService {
     private static void hitscan(MilitaryVehicle origin,LivingEntity actor,WeaponDefinition definition,Vec3 start,Vec3 direction){
         var level=(ServerLevel)actor.level();Vec3 end=start;int impact=0;Vec3 normal=direction.scale(-1);
         // The visual ray stops before a missing chunk instead of asking it to generate.
-        for(double t=.5;t<=definition.range();t+=.5){var next=start.add(direction.scale(t));if(!VehicleKinematics.loaded(level,new AABB(start,next).inflate(1)))break;end=next;}
+        end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,start,start.add(direction.scale(definition.range())));
         var wall=level.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,actor));
         if(wall.getType()!=HitResult.Type.MISS)end=wall.getLocation();
         var mechanical=VehicleDamageBridge.nearest(level,actor,origin,start,end);

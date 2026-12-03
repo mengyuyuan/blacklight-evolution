@@ -28,5 +28,6 @@ public final class GazeInput {
         wasDown=down;
     }
     public static boolean preview(){return held;}
+    public static void clearClientState(){owner=null;held=false;wasDown=false;}
     private GazeInput(){}
 }

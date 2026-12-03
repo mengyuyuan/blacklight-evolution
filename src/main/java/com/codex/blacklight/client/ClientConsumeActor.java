@@ -59,8 +59,8 @@ public final class ClientConsumeActor {
 
     /** The receiver whose scene this player is currently driving, or null. */
     private static LivingEntity scene(LocalPlayer player){
-        if(!ModAttachments.getData(player,ModAttachments.CONSUMING))return null;
-        int stage=ModAttachments.getData(player,ModAttachments.GRAB_STAGE);
+        if(!ModAttachments.peekData(player,ModAttachments.CONSUMING,false))return null;
+        int stage=ModAttachments.peekData(player,ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);
         boolean paired=stage==ConsumeVisual.CONSUME;
         if(!paired&&!ConsumeSequence.mountedStage(stage))return null;
         for(var e:player.level().getEntitiesOfClass(LivingEntity.class,player.getBoundingBox().inflate(16),

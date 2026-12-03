@@ -25,8 +25,8 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
     private Matrix4f[] matrices;
     private MercerRig.Frame mercerFrame;
     private final Matrix4f[] bindInverse;
-    private Matrix4f[] skinMatrices;
-    private Matrix3f[] skinNormals;
+    private Matrix4f[] skinMatrices,scratchSkinMatrices;
+    private Matrix3f[] skinNormals,scratchSkinNormals;
     private boolean rightBiological,leftBiological;
     private AbstractClientPlayer renderedPlayer;
     private float renderPartial,footSkinWeight;
@@ -155,10 +155,23 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         int color=((int)(alpha*255)<<24)|((int)(red*255)<<16)|((int)(green*255)<<8)|(int)(blue*255);
         if(matrices==null){super.renderToBuffer(stack,out,light,overlay,red,green,blue,alpha);return;}
         int count=mercerFrame==null?matrices.length:mercerFrame.skin().length;
-        skinMatrices=new Matrix4f[count];skinNormals=new Matrix3f[count];
-        for(int i=0;i<count;i++) {
-            skinMatrices[i]=mercerFrame==null?new Matrix4f(matrices[i]).mul(bindInverse[i]):mercerFrame.skin()[i];
-            skinNormals[i]=new Matrix3f(skinMatrices[i]).invert().transpose();
+        if(mercerFrame==null){
+            if(scratchSkinMatrices==null||scratchSkinMatrices.length!=count){
+                scratchSkinMatrices=new Matrix4f[count];scratchSkinNormals=new Matrix3f[count];
+                for(int i=0;i<count;i++){scratchSkinMatrices[i]=new Matrix4f();scratchSkinNormals[i]=new Matrix3f();}
+            }
+            for(int i=0;i<count;i++){
+                scratchSkinMatrices[i].set(matrices[i]).mul(bindInverse[i]);
+                scratchSkinNormals[i].set(scratchSkinMatrices[i]).invert().transpose();
+            }
+            skinMatrices=scratchSkinMatrices;skinNormals=scratchSkinNormals;
+        }else{
+            if(scratchSkinNormals==null||scratchSkinNormals.length!=count){
+                scratchSkinNormals=new Matrix3f[count];
+                for(int i=0;i<count;i++)scratchSkinNormals[i]=new Matrix3f();
+            }
+            for(int i=0;i<count;i++)scratchSkinNormals[i].set(mercerFrame.skin()[i]).invert().transpose();
+            skinMatrices=mercerFrame.skin();skinNormals=scratchSkinNormals;
         }
         stack.pushPose();BlacklightBoneRendering.skeletonFrame(stack);
         try {
@@ -166,6 +179,8 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
             com.codex.blacklight.client.renderer.ConsumeTrauma.sampleActor(renderedPlayer,stack,matrices(),skinMatrices,renderPartial);
             if(renderedPlayer!=null&&com.codex.blacklight.registry.ModAttachments.getData(renderedPlayer, com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL).kind()>=0)
                 com.codex.blacklight.client.renderer.DevastatorEffectRenderer.captureBody(renderedPlayer,stack,matrices());
+            if(renderedPlayer!=null)
+                com.codex.blacklight.client.renderer.WallRunStreamlineRenderer.captureBody(renderedPlayer,stack,matrices(),renderPartial);
             if(mercerFrame!=null) {
                 MercerPlayerMesh.get().render(this,renderedPlayer,renderPartial,stack,out,light,overlay,color,
                         skinMatrices,skinNormals,rightBiological,leftBiological);

@@ -58,7 +58,6 @@ public final class VehicleHijackSystem {
         var level=player.serverLevel();var crew=crew(vehicle);var sessions=ACTIVE.computeIfAbsent(level,ignored->new HashMap<>());
         if(crew.isEmpty()||sessions.size()>=64||!level.mayInteract(player,vehicle.blockPosition()))return false;
         var victim=(MilitarySoldier)vehicle.getPassengers().get(0);
-        if(net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract(player,net.minecraft.world.InteractionHand.MAIN_HAND,vehicle)))return false;
         sessions.put(vehicle.getUUID(),new Session(player.getUUID(),vehicle.getUUID(),crew,level.getGameTime()));
         vehicle.setDeltaMovement(Vec3.ZERO);
         com.codex.blacklight.disguise.DisguiseSystem.vehicleHostileAct(player,victim);

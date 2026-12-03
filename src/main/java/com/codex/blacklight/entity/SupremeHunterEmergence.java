@@ -22,6 +22,8 @@ final class SupremeHunterEmergence extends SavedData {
     }
 
     void schedule(Vec3 position, UUID operator, long due) {
+        if (position == null || operator == null || !Double.isFinite(position.x + position.y + position.z)) return;
+        if (pending.size() >= 64) return;
         pending.add(new Pending(UUID.randomUUID(), operator, position, due));
         setDirty();
     }
@@ -47,9 +49,14 @@ final class SupremeHunterEmergence extends SavedData {
     static SupremeHunterEmergence load(CompoundTag tag) {
         var data = new SupremeHunterEmergence();
         for (var element : tag.getList("Pending", Tag.TAG_COMPOUND)) {
+            if (data.pending.size() >= 64) break;
             var entry = (CompoundTag) element;
+            if (!entry.hasUUID("Boss") || !entry.hasUUID("Operator")) continue;
+            double x = entry.getDouble("X"), y = entry.getDouble("Y"), z = entry.getDouble("Z");
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                    || Math.abs(x) > 30_000_000D || Math.abs(z) > 30_000_000D || y < -2048D || y > 4096D) continue;
             data.pending.add(new Pending(entry.getUUID("Boss"), entry.getUUID("Operator"),
-                    new Vec3(entry.getDouble("X"), entry.getDouble("Y"), entry.getDouble("Z")), entry.getLong("Due")));
+                    new Vec3(x, y, z), entry.getLong("Due")));
         }
         return data;
     }

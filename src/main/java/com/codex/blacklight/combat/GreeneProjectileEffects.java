@@ -15,7 +15,7 @@ import org.joml.Vector3f;
 public final class GreeneProjectileEffects {
     private static final DustParticleOptions BIOMASS=new DustParticleOptions(new Vector3f(.08F,.8F,.12F),.7F);
     public static void tick(GreeneProjectile projectile){
-        if(!(projectile.level() instanceof ServerLevel level)||projectile.finished())return;
+        if(!(projectile.level() instanceof ServerLevel level)||projectile.finished()||projectile.tickCount%3!=0)return;
         var profile=GreeneProjectileAppearance.of(projectile.ammo());var from=projectile.position();
         if(profile==GreeneProjectileAppearance.TORSO){
             level.sendParticles(BIOMASS,from.x,from.y,from.z,2,.07,.14,.07,0);

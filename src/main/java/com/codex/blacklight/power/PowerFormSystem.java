@@ -39,7 +39,6 @@ public final class PowerFormSystem {
         if(weapon){
             com.codex.blacklight.combat.WeaponCombatSystem.prepareFormSwitch(player);
             ModAttachments.setData(player,ModAttachments.POWER_MORPH,PowerMorph.NONE);
-            ModAttachments.syncData(player,ModAttachments.POWER_MORPH);
         }
         boolean visible=UtilityPowerSystem.supported(form)
                 ?(form==PowerForm.SHIELD||form==PowerForm.ARMOR)&&!UtilityPowerSystem.active(player,form)
@@ -51,7 +50,7 @@ public final class PowerFormSystem {
         if(weapon)combat.markWeaponSwitched(player.tickCount);
         else combat.markTransformToggled(player.tickCount);
         if(weapon)playWeaponMorph(player,form,true);
-        com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_STATE, state); com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_STATE);
+        com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_STATE, state);
         String message = UtilityPowerSystem.supported(form) && !UtilityPowerSystem.active(player, form)
                 ? "message.blacklight.form_disabled" : "message.blacklight.form_selected";
         FieldNotes.record(player, Component.translatable(message, Component.translatable("power.blacklight." + form.id())));

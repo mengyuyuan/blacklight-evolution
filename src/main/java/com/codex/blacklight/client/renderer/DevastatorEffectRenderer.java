@@ -62,6 +62,18 @@ public final class DevastatorEffectRenderer {
     private static final int SEGMENTS=12, SIDES=6;
     private static final Map<Integer,Vec3[]> HANDS=new HashMap<>();
     private static final Map<Integer,BodyRoots> BODIES=new HashMap<>();
+    private static final Map<Integer,com.codex.blacklight.entity.BlacklightSupremeHunter> SUPREME_HUNTERS=new HashMap<>();
+    public static void clearClientState(){HANDS.clear();BODIES.clear();BulletFlightVisualRenderer.resetBodies();SUPREME_HUNTERS.clear();}
+    @SubscribeEvent
+    public static void onJoin(net.minecraftforge.event.entity.EntityJoinLevelEvent event){
+        if(!event.getLevel().isClientSide()||!Minecraft.getInstance().isSameThread())return;
+        if(event.getEntity() instanceof com.codex.blacklight.entity.BlacklightSupremeHunter boss)SUPREME_HUNTERS.put(boss.getId(),boss);
+    }
+    @SubscribeEvent
+    public static void onLeave(net.minecraftforge.event.entity.EntityLeaveLevelEvent event){
+        if(!event.getLevel().isClientSide()||!Minecraft.getInstance().isSameThread())return;
+        SUPREME_HUNTERS.remove(event.getEntity().getId());
+    }
     private static final Matrix4f INVERSE_WORLD_VIEW=new Matrix4f();
     record BodyRoots(Vec3 chest,Vec3[] chestSkin,Vec3[] torsoSkin,Vec3 rightShoulder,Vec3 leftShoulder,
                      Vec3 rightWrist,Vec3 leftWrist) { }
@@ -162,17 +174,19 @@ public final class DevastatorEffectRenderer {
                 ||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         float partial=event.getPartialTick();
-        for(var entity:mc.level.entitiesForRendering()) {
-            if(entity instanceof com.codex.blacklight.entity.BlacklightSupremeHunter boss){supreme(event,boss,partial);continue;}
-            if(!(entity instanceof Player player))continue;
-            var visual=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.DEVASTATOR_VISUAL);
+        if(!SUPREME_HUNTERS.isEmpty()){
+            SUPREME_HUNTERS.values().removeIf(b->b.isRemoved()||b.level()!=mc.level);
+            for(var boss:List.copyOf(SUPREME_HUNTERS.values()))supreme(event,boss,partial);
+        }
+        for(var player:mc.level.players()) {
+            var visual=ModAttachments.peekData(player,ModAttachments.DEVASTATOR_VISUAL,DevastatorVisual.EMPTY);
             if(visual.kind()<0||visual.phase()==0||visual.released()<0)continue;
             if(visual.kind()==3&&visual.phase()==2){
                 var drawn=BulletFlightVisualRenderer.draw(event,player,MAX_VERTICES_PER_FRAME-renderedVertices);
                 if(drawn.vertices()>0){renderedEffects++;renderedVertices+=drawn.vertices();renderedQuads+=drawn.quads();}
                 continue;
             }
-            var move=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL).spec();
+            var move=ModAttachments.peekData(player,ModAttachments.WEAPON_VISUAL,com.codex.blacklight.combat.WeaponVisual.EMPTY).spec();
             boolean landing=visual.kind()==3||move==WeaponMove.DEV_AIR_GROUNDSPIKE;
             if(landing&&visual.phase()!=3&&!(visual.kind()==3&&visual.phase()==4)||visual.phase()==2&&(visual.kind()==0||visual.kind()==3))continue;
             Style style=switch(visual.kind()) {
@@ -213,8 +227,8 @@ public final class DevastatorEffectRenderer {
         if(owner.getPosition(partial).distanceToSqr(camera)>96*96)return;
         var material=LiquidBiomassMaterial.mesh(ConsumedMobVisuals.WHITE);
         var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();var out=buffers.getBuffer(material);
-        var stack=event.getPoseStack();stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
         int light=mc.getEntityRenderDispatcher().getPackedLightCoords(owner,partial);
+        var stack=event.getPoseStack();stack.pushPose();
         // Named return clocks govern each tissue family; body recovery has a
         // separate source lease and continues after this pass stops drawing.
         double elapsed=frame.elapsedSeconds()-frame.effectStartSeconds();
@@ -223,6 +237,7 @@ public final class DevastatorEffectRenderer {
         int alpha=255;
         int verticesBefore=renderedVertices;
         try {
+            stack.translate(-camera.x,-camera.y,-camera.z);
             switch(frame.style()) {
                 case TENDRIL -> barrage(stack,out,owner,partial,frame,light,envelope,alpha);
                 case GRAVEYARD -> graveyard(stack,out,owner,frame,light,envelope,alpha);

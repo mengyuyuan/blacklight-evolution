@@ -10,7 +10,7 @@ import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 public final class VehicleHullAttackEvents {
     private VehicleHullAttackEvents(){}
     @SubscribeEvent public static void join(EntityJoinLevelEvent event){
-        if(event.getLevel().isClientSide()||!(event.getEntity() instanceof Mob actor)||!VehicleHullAttackGoal.supports(actor.getClass()))return;
+        if(!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl)||!sl.getServer().isSameThread()||!(event.getEntity() instanceof Mob actor)||!VehicleHullAttackGoal.supports(actor.getClass()))return;
         if(actor.goalSelector.getAvailableGoals().stream().noneMatch(wrapped->wrapped.getGoal() instanceof VehicleHullAttackGoal))
             actor.goalSelector.addGoal(1,new VehicleHullAttackGoal(actor));
     }

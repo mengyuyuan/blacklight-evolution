@@ -8,21 +8,37 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
-/** Blacklight overtakes the host's own pixels instead of covering it with
- * foreign parts. Bite sites rot first; with age dark flesh spreads along
- * noise fronts and finally hardens into black chitin plates whose seams glow.
- * Work is done on the species' native pixel grid so resource packs keep the
- * chunky Minecraft read. Native textures are copied, never overwritten. */
+/** Bounded fixed-slot dynamic texture pool (prevents RenderType memoization growth and mid-frame GL deletion). */
 public final class InfectedWoundTextures {
     public static final int LEVELS=8;
+    private static final int POOL_SIZE=256;
+    private static final int[][] CHITIN={{24,18,30},{44,34,54},{84,68,98}};
+    private static final int[][] FLESH_WET={{50,20,28},{74,28,36},{98,40,46}};
+    private static final int[][] FLESH_DRY={{92,14,24},{128,22,32},{170,38,44}};
     public record Skin(ResourceLocation texture,ResourceLocation glow){}
     private record Key(ResourceLocation texture,String species,List<AuthoredInfectionParts.Wound> wounds,int level,int variant) {}
-    private static final Map<Key,Skin> CACHE=new LinkedHashMap<>(192,.75F,true);
+    private static final class Slot {
+        final int index;
+        final ResourceLocation baseId,glowId;
+        DynamicTexture baseTex,glowTex;
+        boolean hasGlow;
+        long lastUsedFrame;
+        Slot(int index){
+            this.index=index;
+            this.baseId=new ResourceLocation("blacklight","dynamic/infected_wound_"+index);
+            this.glowId=new ResourceLocation("blacklight","dynamic/infected_glow_"+index);
+        }
+        Skin skin(){return new Skin(baseId,hasGlow?glowId:null);}
+    }
+    private static final Map<Key,Slot> CACHE=new LinkedHashMap<>(POOL_SIZE,.75F,true);
+    private static final Deque<Slot> FREE=new ArrayDeque<>(POOL_SIZE);
+    private static long frameSeq=1;
+    static{for(int i=0;i<POOL_SIZE;i++)FREE.addLast(new Slot(i));}
     private InfectedWoundTextures(){}
+    public static void beginFrame(){frameSeq++;}
     public static ResourceLocation get(ResourceLocation source,String species,List<AuthoredInfectionParts.Wound> wounds){
         return blight(source,species,wounds,0,0).texture();
     }
-    /** 0 while freshly bitten, about half at maturity, full blight once ancient. */
     public static int level(long age){
         float coverage=.45F*TissueGrowth.progress(age)+.55F*TissueGrowth.overgrowth(age)*.5F;
         return Math.max(0,Math.min(LEVELS,Math.round(coverage*LEVELS)));
@@ -30,7 +46,9 @@ public final class InfectedWoundTextures {
     public static Skin blight(ResourceLocation source,String species,List<AuthoredInfectionParts.Wound> wounds,int level,int variant){
         level=Math.max(0,Math.min(LEVELS+3,level));variant&=3;
         if(wounds.isEmpty()&&level==0)return new Skin(source,null);
-        Key key=new Key(source,species,List.copyOf(wounds),level,variant);var existing=CACHE.get(key);if(existing!=null)return existing;
+        Key key=new Key(source,species,List.copyOf(wounds),level,variant);
+        Slot existing=CACHE.get(key);
+        if(existing!=null){existing.lastUsedFrame=frameSeq;return existing.skin();}
         var mc=Minecraft.getInstance();var resource=mc.getResourceManager().getResource(source);
         if(resource.isEmpty())return new Skin(source,null);
         try(var stream=resource.get().open();var original=NativeImage.read(stream)){
@@ -41,27 +59,73 @@ public final class InfectedWoundTextures {
             try{
                 image.copyFrom(original);
                 boolean glowing=paint(original,image,glow,species,wounds,level,variant);
-                var tm=mc.getTextureManager();
-                var id=tm.register("blacklight/infected_wounds",new DynamicTexture(image));ownsImage=false;
-                ResourceLocation glowId=null;
-                if(glowing){glowId=tm.register("blacklight/infected_glow",new DynamicTexture(glow));ownsGlow=false;}
-                var skin=new Skin(id,glowId);CACHE.put(key,skin);
-                if(CACHE.size()>192){var first=CACHE.entrySet().iterator();var old=first.next().getValue();release(old);first.remove();}
-                return skin;
+                Slot slot=null;
+                if(!FREE.isEmpty()){
+                    slot=FREE.removeFirst();
+                }else{
+                    var it=CACHE.entrySet().iterator();
+                    while(it.hasNext()){
+                        var candidate=it.next();
+                        if(candidate.getValue().lastUsedFrame!=frameSeq){
+                            slot=candidate.getValue();
+                            it.remove();
+                            break;
+                        }
+                    }
+                    if(slot==null)return new Skin(source,null);
+                }
+                try{
+                    var tm=mc.getTextureManager();
+                    if(slot.baseTex!=null&&slot.baseTex.getPixels()!=null
+                            &&slot.baseTex.getPixels().getWidth()==width&&slot.baseTex.getPixels().getHeight()==height){
+                        slot.baseTex.getPixels().copyFrom(image);
+                        slot.baseTex.upload();
+                    }else{
+                        slot.baseTex=new DynamicTexture(image);
+                        ownsImage=false;
+                        tm.register(slot.baseId,slot.baseTex);
+                    }
+                    slot.hasGlow=glowing;
+                    if(glowing){
+                        if(slot.glowTex!=null&&slot.glowTex.getPixels()!=null
+                                &&slot.glowTex.getPixels().getWidth()==width&&slot.glowTex.getPixels().getHeight()==height){
+                            slot.glowTex.getPixels().copyFrom(glow);
+                            slot.glowTex.upload();
+                        }else{
+                            slot.glowTex=new DynamicTexture(glow);
+                            ownsGlow=false;
+                            tm.register(slot.glowId,slot.glowTex);
+                        }
+                    }
+                    slot.lastUsedFrame=frameSeq;
+                    CACHE.put(key,slot);
+                    return slot.skin();
+                }catch(Throwable t){
+                    releaseSlot(slot);
+                    FREE.addLast(slot);
+                    throw t;
+                }
             }finally{
                 if(ownsGlow)glow.close();
                 if(ownsImage)image.close();
             }
         }catch(Exception e){BlacklightNeoMod.LOGGER.warn("Cannot prepare native wound texture {} for {}",source,species,e);return new Skin(source,null);}
     }
-    private static void release(Skin skin){var tm=Minecraft.getInstance().getTextureManager();tm.release(skin.texture());if(skin.glow()!=null)tm.release(skin.glow());}
-    public static void reload(){for(var skin:CACHE.values())release(skin);CACHE.clear();}
+    private static void releaseSlot(Slot slot){
+        var tm=Minecraft.getInstance().getTextureManager();
+        if(slot.baseTex!=null){tm.release(slot.baseId);slot.baseTex=null;}
+        if(slot.glowTex!=null){tm.release(slot.glowId);slot.glowTex=null;}
+        slot.hasGlow=false;
+    }
+    public static void reload(){
+        var slots=new java.util.ArrayList<>(CACHE.values());
+        CACHE.clear();
+        for(var slot:slots){try{releaseSlot(slot);}finally{FREE.addLast(slot);}}
+    }
 
-    /** Package-visible for tests: returns whether any glowing pixel was written. */
     static boolean paint(NativeImage original,NativeImage image,NativeImage glow,String species,
             List<AuthoredInfectionParts.Wound> wounds,int level,int variant){
         int width=original.getWidth(),height=original.getHeight();
-        // One Minecraft pixel; 64-wide vanilla sheets give 1, 16x packs give 16.
         int cell=Math.max(1,width/64),gw=(width+cell-1)/cell,gh=(height+cell-1)/cell;
         int seed=species.hashCode()*31+variant*0x2f1b;
         int[] distance=woundDistance(wounds,gw,gh);
@@ -71,11 +135,12 @@ public final class InfectedWoundTextures {
         for(int y=0;y<height;y+=cell)for(int x=0;x<width;x+=cell){int p=original.getPixelRGBA(x,y);if(p>>>24!=0){lumSum+=lum(p);lumCount++;}}
         float mean=lumCount==0?.5F:(float)(lumSum/lumCount);
         boolean glowing=false;
+        float[] plate=new float[3];
+        int[][] flesh=wet?FLESH_WET:FLESH_DRY;
         for(int y=0;y<height;y++)for(int x=0;x<width;x++){
             int rgba=original.getPixelRGBA(x,y),alpha=rgba>>>24;if(alpha==0)continue;
             int gx=x/cell,gy=y/cell,d=distance[gy*gw+gx];
             int r=rgba&255,g=rgba>>8&255,b=rgba>>16&255;
-            // Fresh bite rim: identical to the earliest infection read.
             if(d<=2&&!wounds.isEmpty()){
                 int noise=Math.floorMod(gx*31+gy*17+species.hashCode(),7);float weight=d<=1?.72F:.35F;
                 int br=wet?53+noise:74+noise*2,bg=wet?33+noise:17+noise,bb=wet?31+noise:20+noise;
@@ -88,33 +153,24 @@ public final class InfectedWoundTextures {
                 float shade=clamp(1+(lum(rgba)-mean)*.8F,.72F,1.22F);
                 int hash=hash(gx,gy,seed^0x51ed);
                 if(t>.70F){
-                    // Chitin: Voronoi plates, domed centres, dark seams.
-                    float[] plate=voronoi(gx,gy,seed,4.2F);
+                    voronoi(gx,gy,seed,4.2F,plate);
                     if(plate[1]-plate[0]<.7F){
-                        // Seams are dark; only a sparse, deep subset carries light.
-                        // Only some seam runs are live cracks: a coarse mask keeps
-                        // them as short continuous lines instead of speckle.
                         boolean hot=t>.88F&&coverage>.3F&&value(gx/3.5F,gy/3.5F,seed^0x1d2)>.62F;
                         r=hot?70:10;g=hot?8:7;b=hot?14:10;
                         if(hot){float k=clamp((t-.86F)*2.5F,.25F,.6F);glow.setPixelRGBA(x,y,255<<24|rgb(220*k,26*k,34*k));glowing=true;}
                     }else{
                         int tone=plate[0]<1.1F?2:plate[0]<2.3F?1:0;if((hash&7)==0)tone=Math.max(0,tone-1);
                         if(plate[2]<0&&plate[0]>.6F&&tone<2)tone++;
-                        int[][] chitin={{24,18,30},{44,34,54},{84,68,98}};
-                        r=Math.round(chitin[tone][0]*shade);g=Math.round(chitin[tone][1]*shade);b=Math.round(chitin[tone][2]*shade);
+                        r=Math.round(CHITIN[tone][0]*shade);g=Math.round(CHITIN[tone][1]*shade);b=Math.round(CHITIN[tone][2]*shade);
                     }
                 }else if(t>.50F){
-                    // Exposed blacklight flesh, dithered, keeps the host's form shading.
                     float f=fbm(gx*2+17,gy*2+5,seed^0x3a7);
                     int tone=f<.36F?0:f<.62F?1:2;if((hash&3)==0)tone=(tone+1)%3;
-                    int[][] flesh=wet?new int[][]{{50,20,28},{74,28,36},{98,40,46}}:new int[][]{{92,14,24},{128,22,32},{170,38,44}};
                     r=Math.round(flesh[tone][0]*shade);g=Math.round(flesh[tone][1]*shade);b=Math.round(flesh[tone][2]*shade);
                     if(t>.66F&&coverage>.4F&&(hash&63)==0){glow.setPixelRGBA(x,y,255<<24|rgb(110,12,16));glowing=true;}
                 }else if(t>.43F){
-                    // Necrotic rim between healthy and infected pixels.
                     r=mix(r,72,.55F);g=mix(g,38,.55F);b=mix(b,50,.55F);
                 }else{
-                    // Veins run ahead of the front into healthy skin.
                     float v=value(gx/3.0F,gy/3.0F,seed^0x77);float ridge=1-Math.abs(2*v-1);
                     if(ridge>.92F&&t>.20F){r=mix(r,62,.8F);g=mix(g,12,.8F);b=mix(b,20,.8F);}
                 }
@@ -135,8 +191,7 @@ public final class InfectedWoundTextures {
         for(int y=gh-1;y>=0;y--)for(int x=gw-1;x>=0;x--){int at=y*gw+x;if(x+1<gw)distances[at]=Math.min(distances[at],distances[at+1]+1);if(y+1<gh)distances[at]=Math.min(distances[at],distances[at+gw]+1);}
         return distances;
     }
-    /** {nearest, second nearest, vertical offset to nearest centre}. */
-    private static float[] voronoi(int x,int y,int seed,float size){
+    private static void voronoi(int x,int y,int seed,float size,float[] out){
         float px=x/size,py=y/size;int cx=(int)Math.floor(px),cy=(int)Math.floor(py);
         float d1=99,d2=99,dy=0;
         for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
@@ -145,7 +200,7 @@ public final class InfectedWoundTextures {
             float d=(float)Math.hypot(fx-px,fy-py)*size;
             if(d<d1){d2=d1;d1=d;dy=(py-fy)*size;}else if(d<d2)d2=d;
         }
-        return new float[]{d1,d2,dy};
+        out[0]=d1;out[1]=d2;out[2]=dy;
     }
     private static float fbm(int x,int y,int seed){return value(x/7.0F,y/7.0F,seed)*.68F+value(x/2.5F,y/2.5F,seed^0x5bd1)*.32F;}
     private static float value(float x,float y,int seed){

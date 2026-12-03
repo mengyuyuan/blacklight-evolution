@@ -1,3 +1,6 @@
 {
-  "parent": "blacklight:block/building_core_3"
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "blacklight:item/building_infection_core"
+  }
 }

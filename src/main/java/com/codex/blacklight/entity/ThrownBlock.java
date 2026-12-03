@@ -66,7 +66,7 @@ public final class ThrownBlock extends Projectile {
         impactDamage=BlockThrowTuning.damage(BlockThrowSystem.level(p),0)*ThrowObjectSize.damageFactor(cargo().cells().size());
         impactKnockback=Math.min(4,1.2*ThrowObjectSize.damageFactor(cargo().cells().size()));
         entityData.set(THROWING,true);setPhase(p,BlockSlamMotion.PHASE,"slam");
-        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GRAB_STAGE,ConsumeVisual.GRAB_ATTACK);com.codex.blacklight.registry.ModAttachments.syncData(p,ModAttachments.GRAB_STAGE);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GRAB_STAGE,ConsumeVisual.GRAB_ATTACK);
     }
     private void tickSlam(ServerPlayer p){
         var action=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.PLAYER_ACTION);long elapsed=level().getGameTime()-phaseAt;
@@ -160,16 +160,17 @@ public final class ThrownBlock extends Projectile {
                     String expected=BlockThrowMotion.key(twoHanded(),switch(phase()){case 0->"pickup";case 2->"charge";case 4->"release";default->"hold";});
                     var action=com.codex.blacklight.registry.ModAttachments.getData(server,ModAttachments.PLAYER_ACTION);
                     if(!action.clipId().equals(expected)){
-                        com.codex.blacklight.registry.ModAttachments.setData(server,ModAttachments.PLAYER_ACTION,new com.codex.blacklight.animation.NativeActionState(expected,phaseAt,0,0,com.codex.blacklight.animation.MotionLibrary.duration(expected),com.codex.blacklight.movement.TraversalSteering.cameraYaw(server),phase()==1,-1,action.revision()+1));com.codex.blacklight.registry.ModAttachments.syncData(server,ModAttachments.PLAYER_ACTION);
+                        com.codex.blacklight.registry.ModAttachments.setData(server,ModAttachments.PLAYER_ACTION,new com.codex.blacklight.animation.NativeActionState(expected,phaseAt,0,0,com.codex.blacklight.animation.MotionLibrary.duration(expected),com.codex.blacklight.movement.TraversalSteering.cameraYaw(server),phase()==1,-1,action.revision()+1));
                     }
                     server.setYRot(com.codex.blacklight.movement.TraversalSteering.cameraYaw(server));
-                    charge.tick(now);entityData.set(CHARGE,charge.ticks(now));
+                    charge.tick(now);int nextCharge=charge.ticks(now);int curCharge=entityData.get(CHARGE);
+                    if(nextCharge==0&&curCharge!=0||nextCharge>=com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS&&curCharge<com.codex.blacklight.combat.BlockThrowTuning.MAX_CHARGE_TICKS||Math.abs(nextCharge-curCharge)>=3)entityData.set(CHARGE,nextCharge);
                     if(phase()==0&&now-phaseAt>=BlockThrowMotion.pickupTicks(twoHanded())){
                         setPhase(server,1,"hold");if(pendingRelease||charge.active())setPhase(server,2,"charge");
                     }
                     if(phase()==2&&!pendingRelease&&!charge.active())setPhase(server,1,"hold");
                     if(phase()==2&&pendingRelease&&now-phaseAt>=BlockThrowMotion.windupTicks(twoHanded())){
-                        setPhase(server,4,"release");com.codex.blacklight.registry.ModAttachments.setData(server,ModAttachments.GRAB_STAGE,ConsumeVisual.THROW);com.codex.blacklight.registry.ModAttachments.syncData(server,ModAttachments.GRAB_STAGE);
+                        setPhase(server,4,"release");com.codex.blacklight.registry.ModAttachments.setData(server,ModAttachments.GRAB_STAGE,ConsumeVisual.THROW);
                     }
                     updateAim(server,false);
                     if(phase()==4&&now-phaseAt>=BlockThrowMotion.releaseTicks(twoHanded())){

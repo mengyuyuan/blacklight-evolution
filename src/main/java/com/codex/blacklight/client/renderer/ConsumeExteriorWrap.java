@@ -38,9 +38,9 @@ public final class ConsumeExteriorWrap {
     }
     private static boolean wanted(AbstractClientPlayer actor){
         if(!capturing||StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!visible(actor))return false;
-        return ModAttachments.getData(actor, ModAttachments.CONSUME_BODY_VISUAL).active()||ModAttachments.getData(actor, ModAttachments.CONSUME_RESIDUE_VISUAL).active()
-                ||ConsumeVisual.consumeStage(ModAttachments.getData(actor, ModAttachments.GRAB_STAGE))
-                ||ModAttachments.getData(actor, ModAttachments.MOBILE_CONSUME_START)>=actor.level().getGameTime()-120 &&ModAttachments.getData(actor, ModAttachments.MOBILE_CONSUME_START)>=0;
+        return ModAttachments.peekData(actor, ModAttachments.CONSUME_BODY_VISUAL).active()||ModAttachments.peekData(actor, ModAttachments.CONSUME_RESIDUE_VISUAL).active()
+                ||ConsumeVisual.consumeStage(ModAttachments.peekData(actor, ModAttachments.GRAB_STAGE))
+                ||ModAttachments.peekData(actor, ModAttachments.MOBILE_CONSUME_START)>=actor.level().getGameTime()-120 &&ModAttachments.peekData(actor, ModAttachments.MOBILE_CONSUME_START)>=0;
     }
     static void capture(AbstractClientPlayer actor,PoseStack stack,Matrix4f[] bones,float partial){
         if(!wanted(actor))return;
@@ -103,14 +103,14 @@ public final class ConsumeExteriorWrap {
         // Select the strongest active event once for this actor, even when two previously claimed prey travel together.
         var actorPulses=new IdentityHashMap<AbstractClientPlayer,Pulse>();
         for(var owner:ACTORS.keySet()){
-            var scene=ModAttachments.getData(owner, ModAttachments.CONSUME_BODY_VISUAL);
+            var scene=ModAttachments.peekData(owner, ModAttachments.CONSUME_BODY_VISUAL);
             if(scene.active()&&scene.consumerId()==owner.getId()){
                 var pulse=pulse(scene,now,partial);if(pulse.weight>0)actorPulses.put(owner,pulse);
             }
         }
         for(var e:mc.level.entitiesForRendering()){
             if(!(e instanceof LivingEntity prey)||prey.isRemoved()||!prey.isAlive()||prey.isInvisible()||prey.distanceToSqr(camera)>64*64)continue;
-            var scene=ModAttachments.getData(prey, ModAttachments.CONSUME_VISUAL);
+            var scene=ModAttachments.peekData(prey, ModAttachments.CONSUME_VISUAL);
             if((scene.stage()!=ConsumeVisual.CONSUME&&scene.stage()!=ConsumeVisual.MOBILE_CONSUME)
                     ||!(mc.level.getEntity(scene.consumerId()) instanceof AbstractClientPlayer owner))continue;
             var actor=ACTORS.get(owner);if(actor==null||!ConsumeSystem.smallDirectReceiver(prey))continue;
@@ -140,8 +140,8 @@ public final class ConsumeExteriorWrap {
         boolean drewResidue=false;
         for(var entry:ACTORS.entrySet()){
             var owner=entry.getKey();if(owner.distanceToSqr(camera)>64*64)continue;
-            var settled=ModAttachments.getData(owner, ModAttachments.CONSUME_RESIDUE_VISUAL);
-            var active=ModAttachments.getData(owner, ModAttachments.CONSUME_BODY_VISUAL);
+            var settled=ModAttachments.peekData(owner, ModAttachments.CONSUME_RESIDUE_VISUAL);
+            var active=ModAttachments.peekData(owner, ModAttachments.CONSUME_BODY_VISUAL);
             float settledWeight=residue(owner,settled,now,partial),activeWeight=residue(owner,active,now,partial);
             float strength=Math.max(settledWeight,activeWeight);if(!(strength>.012F))continue;
             var scene=settledWeight>=activeWeight?settled:active;var actor=entry.getValue();
@@ -181,5 +181,6 @@ public final class ConsumeExteriorWrap {
         }
         if(observer!=null&&count>0)observer.accept(new Draw(owner,prey,prey>=0,count,points,radius,weight));
     }
+    public static void clearClientState(){ACTORS.clear();capturing=false;}
     private ConsumeExteriorWrap(){}
 }

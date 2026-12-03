@@ -8,6 +8,9 @@ public final class ClientPoseMatrices {
     private ClientPoseMatrices() {}
     public static void multiply(PoseStack stack, Matrix4f matrix) {
         stack.mulPoseMatrix(matrix);
-        stack.last().normal().mul(new Matrix3f(matrix).invert().transpose());
+        Matrix3f normal = new Matrix3f(matrix);
+        if (Math.abs(normal.determinant()) > 1e-6F) {
+            stack.last().normal().mul(normal.invert().transpose());
+        }
     }
 }

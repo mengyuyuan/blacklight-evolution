@@ -18,6 +18,7 @@ public final class NativeInfectionVisuals {
     private static java.lang.ref.WeakReference<net.minecraft.world.level.Level> lastLevel=new java.lang.ref.WeakReference<>(null);
     private NativeInfectionVisuals() {}
     public static void vascular(net.minecraft.world.entity.Entity entity,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,float partial,int light){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         if(entity instanceof Mob mob&&!(mob instanceof BlacklightInfectedHost)&&!mob.isRemoved()&&mob.level().isClientSide&&NativeInfection.active(mob))
             TissueVascularFx.render(mob,com.codex.blacklight.infection.NativeTissue.snapshot(mob).getCompound("Vascular"),partial,stack,buffers,light);
     }
@@ -39,6 +40,7 @@ public final class NativeInfectionVisuals {
     }
     public static CompetitionScene competition(net.minecraft.world.entity.Entity entity,PoseStack stack,
             net.minecraft.client.renderer.MultiBufferSource buffers,float partial,int light){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
         return entity instanceof Mob mob&&!(mob instanceof BlacklightInfectedHost)&&!mob.isRemoved()
                 &&mob.level().isClientSide&&TissueCompetitionFx.active(mob)?new CompetitionScene(mob,stack,buffers,partial,light):null;
     }

@@ -30,10 +30,13 @@ public final class BulletFlightVisualRenderer {
     private static final Draw EMPTY=new Draw(0,0);
     private static final Map<Integer,Vec3[]> JOINTS=new HashMap<>();
     private static Statistics statistics=new Statistics(0,false,0,0,0,0,0,0,0,0,-1);
+    private static long envTick=Long.MIN_VALUE;
+    private static int envOwnerId;
+    private static double envX,envY,envZ,cachedEnv=-1;
     private BulletFlightVisualRenderer() { }
     public static Statistics statistics(){return statistics;}
     static void beforeFrame(long frame){statistics=new Statistics(frame,false,0,0,0,0,0,0,0,0,-1);}
-    static void resetBodies(){JOINTS.clear();}
+    static void resetBodies(){JOINTS.clear();envTick=Long.MIN_VALUE;cachedEnv=-1;}
     /** Read true release-age rather than the held flight animation's pose time. */
     public static Frame sample(LivingEntity owner,float partial){
         if(owner==null||!owner.isAlive()||owner.onGround())return null;
@@ -174,12 +177,16 @@ public final class BulletFlightVisualRenderer {
                 .normal(stack.last().normal(),(float)normal.x,(float)normal.y,(float)normal.z).endVertex();
     }
     private static double nearEnvironment(LivingEntity owner,Vec3 origin){
+        long tick=owner.level().getGameTime();
+        if(tick==envTick&&owner.getId()==envOwnerId&&Math.abs(origin.x-envX)<.25&&Math.abs(origin.y-envY)<.25&&Math.abs(origin.z-envZ)<.25)return cachedEnv;
         double closest=Double.POSITIVE_INFINITY;Vec3 start=origin.add(0,.8,0);
         for(var offset:new Vec3[]{new Vec3(6,0,0),new Vec3(-6,0,0),new Vec3(0,0,6),new Vec3(0,0,-6),new Vec3(0,-12,0)}){
             var hit=owner.level().clip(new ClipContext(start,start.add(offset),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
             if(hit.getType()==HitResult.Type.BLOCK)closest=Math.min(closest,start.distanceTo(hit.getLocation()));
         }
-        return Double.isFinite(closest)?closest:-1;
+        envTick=tick;envOwnerId=owner.getId();envX=origin.x;envY=origin.y;envZ=origin.z;
+        cachedEnv=Double.isFinite(closest)?closest:-1;
+        return cachedEnv;
     }
     private static double mod(double value,double period){return value-Math.floor(value/period)*period;}
     static Vec3 airStart(Frame flight,int index){

@@ -14,8 +14,8 @@ public record BiomassState(int phase, long changedAt, boolean fatal, String shel
     public BiomassState {
         age=Math.max(0,age);
         phase=Math.max(HUMAN,Math.min(SHATTERING,phase));
-        shell=shell==null?"":shell;
-        previousPower=previousPower==null?"none":previousPower;
+        shell=shell==null?"":(shell.length()>64?shell.substring(0,64):shell);
+        previousPower=previousPower==null?"none":(previousPower.length()>64?previousPower.substring(0,64):previousPower);
     }
     public boolean recallable(){return !fatal&&!shell.isEmpty()&&(phase==CRAWLING||phase==ABSORBING);}
     public BiomassState afterRespawn(long now){

@@ -106,8 +106,8 @@ public record TargetSelection(Entity target,int region) {
             return part==null || !part.available((EncounterMob)target) ? List.of()
                     : GoliathContact.lockSurface((EncounterMob)target,part,0).boxes();
         }
-        if(((EncounterMob)target).goddess.active())return region>=0 && region<GoddessRig.PARTS.size()?((EncounterMob)target).hurtRegions(0).get(region).boxes():List.of();
-        if(((EncounterMob)target).spider.first())return region>=0 && region<SpiderAnatomy.NAMES.size()?((EncounterMob)target).hurtRegions(0).get(region).boxes():List.of();
+        if(((EncounterMob)target).goddess.active()){var regions=((EncounterMob)target).hurtRegions(0);return region>=0 && region<GoddessRig.PARTS.size() && region<regions.size()?regions.get(region).boxes():List.of();}
+        if(((EncounterMob)target).spider.first()){var regions=((EncounterMob)target).hurtRegions(0);return region>=0 && region<SpiderAnatomy.NAMES.size() && region<regions.size()?regions.get(region).boxes():List.of();}
         var result=new ArrayList<HydraContact.Box>();
         for(var surface:((EncounterMob)target).hurtRegions(0)){
             boolean selected=region<0?!surface.bone().startsWith("weak_"):surface.bone().equals("weak_"+region);

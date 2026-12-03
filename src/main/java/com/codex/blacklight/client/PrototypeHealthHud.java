@@ -31,6 +31,7 @@ public final class PrototypeHealthHud {
     private static LocalPlayer owner;
     private static float lastHealth,lastMaximum,trail;
     private static double lastTime=-1,holdUntil;
+    public static void clearClientState(){occupied.clear();owner=null;lastHealth=lastMaximum=trail=0;lastTime=-1;holdUntil=0;}
     private record Bar(float x,float y,float width,float height) { }
     private static final class SourceBar {
         // Use the same project panel placement as NativeHealthHud, including its GUI scale.

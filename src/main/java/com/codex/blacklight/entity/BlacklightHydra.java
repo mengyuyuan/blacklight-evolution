@@ -37,6 +37,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     private static final EntityDataAccessor<Float> BODY_SIZE=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> ACTION=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> TIME=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Long> ACTION_STARTED=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Long> COMBAT_STARTED=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Float> COMBAT_RECOIL=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Integer> FEED_TARGET=SynchedEntityData.defineId(BlacklightHydra.class,EntityDataSerializers.INT);
@@ -100,6 +101,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         if(phase!=4&&phase!=5&&phase!=11)phase=greeneBuried?11:0;
         if(greeneBuried&&phase!=4&&phase!=11)phase=11;
         action(phase);entityData.set(TIME,net.minecraft.util.Mth.clamp(tag.getInt("GreeneMotionTime"),0,phase==4?35:phase==5?79:0));
+        entityData.set(ACTION_STARTED,level().getGameTime());
         entityData.set(PREVIOUS,-1);cooldown=0;
     }
 
@@ -186,7 +188,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     @Override public boolean shouldRenderAtSqrDistance(double distance){
         return !moltCaptive() && super.shouldRenderAtSqrDistance(distance);
     }
-    @Override protected void defineSynchedData(){super.defineSynchedData();entityData.define(MOLT_CAPTIVE,false);entityData.define(DEATH_AGE,-1);entityData.define(DEATH_KIND,HydraDeath.NORMAL);entityData.define(COMBAT_RECOIL,-1F);entityData.define(COMBAT_STARTED,0L);entityData.define(SCENE_PLAYER,-1);entityData.define(PLANTED,false);entityData.define(GROWTH,1F);entityData.define(BODY_SIZE,1.6F);entityData.define(ACTION,0);entityData.define(TIME,0);entityData.define(FEED_TARGET,-1);entityData.define(HELD,-1);entityData.define(PICKUP,new org.joml.Vector3f());entityData.define(PREVIOUS,-1);entityData.define(PREVIOUS_TIME,0);}
+    @Override protected void defineSynchedData(){super.defineSynchedData();entityData.define(MOLT_CAPTIVE,false);entityData.define(DEATH_AGE,-1);entityData.define(DEATH_KIND,HydraDeath.NORMAL);entityData.define(COMBAT_RECOIL,-1F);entityData.define(COMBAT_STARTED,0L);entityData.define(SCENE_PLAYER,-1);entityData.define(PLANTED,false);entityData.define(GROWTH,1F);entityData.define(BODY_SIZE,1.6F);entityData.define(ACTION,0);entityData.define(TIME,0);entityData.define(ACTION_STARTED,-1L);entityData.define(FEED_TARGET,-1);entityData.define(HELD,-1);entityData.define(PICKUP,new org.joml.Vector3f());entityData.define(PREVIOUS,-1);entityData.define(PREVIOUS_TIME,0);}
     @Override protected void registerGoals(){}
     @Override protected boolean shouldDespawnInPeaceful(){return false;}
     @Override public boolean isPushable(){return false;}
@@ -194,7 +196,11 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     public boolean planted(){return entityData.get(PLANTED);}
     public float growth(){return entityData.get(GROWTH);}
     public int action(){return entityData.get(ACTION);}
-    public int actionTime(){return entityData.get(TIME);}
+    public int actionTime(){
+        int base=entityData.get(TIME);long started=entityData.get(ACTION_STARTED);
+        if(started<0)return base;
+        return (int)Math.min(1_000_000L,Math.max(0L,base+Math.max(0L,level().getGameTime()-started)));
+    }
     public int feedTarget(){return entityData.get(FEED_TARGET);}
     public int feeds(){return feeds;}
     public int growthAge(){return age;}
@@ -218,7 +224,8 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     }
     public void plant(UUID player){owner=player;entityData.set(PLANTED,true);entityData.set(GROWTH,0F);setPersistenceRequired();}
     @Override public boolean canBeLeashed(Player player){return false;}
-    private void action(int value){if(value==0||value==11){if(scenePlayerId()>=0)destination.release();entityData.set(SCENE_PLAYER,-1);}entityData.set(PREVIOUS,action());entityData.set(PREVIOUS_TIME,!combatAction()?actionTime():(int)combatPoseAge(0));entityData.set(ACTION,value);entityData.set(TIME,0);if(HydraCombatAction.get(value)!=null||HydraThrow.action(value)){entityData.set(COMBAT_STARTED,level().getGameTime());entityData.set(COMBAT_RECOIL,-1F);}}
+    private boolean travelGrabAttempted;
+    private void action(int value){travelGrabAttempted=false;if(value==0||value==11){if(scenePlayerId()>=0)destination.release();entityData.set(SCENE_PLAYER,-1);}entityData.set(PREVIOUS,action());entityData.set(PREVIOUS_TIME,!combatAction()?actionTime():(int)combatPoseAge(0));entityData.set(ACTION,value);entityData.set(TIME,0);entityData.set(ACTION_STARTED,level().getGameTime());if(HydraCombatAction.get(value)!=null||HydraThrow.action(value)){entityData.set(COMBAT_STARTED,level().getGameTime());entityData.set(COMBAT_RECOIL,-1F);}}
     private float[][] combatPoseAt(float age){return HydraMotion.INSTANCE.pose(action(),age,entityData.get(PREVIOUS),entityData.get(PREVIOUS_TIME));}
     public float[][] motionPose(float partial){
         if(nativeDying())return HydraDeath.pose(nativeDeathKind(),nativeDeathAge(partial));
@@ -271,10 +278,10 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         rescue.putLong("ExpiresAt",level().getGameTime()+200L);
         p.getPersistentData().put("BlacklightHydraRescue",rescue);
         entityData.set(HELD,p.getId());entityData.set(PICKUP,p.position().subtract(position()).toVector3f());
-        com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,getId());com.codex.blacklight.registry.ModAttachments.syncData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER);return true;
+        com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,getId());return true;
     }
     private void releaseHeld(){
-        var p=heldPlayer();if(com.codex.blacklight.registry.ModAttachments.available(p)&&com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER)==getId()){com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,-1);com.codex.blacklight.registry.ModAttachments.syncData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER);}
+        var p=heldPlayer();if(com.codex.blacklight.registry.ModAttachments.available(p)&&com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER)==getId()){com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,-1);}
         entityData.set(HELD,-1);
     }
     public boolean beginArrival(ServerPlayer player){
@@ -300,7 +307,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         if(level().isClientSide||!isAlive())return;
         if(expiredArrival){discard();return;}
         var level=(ServerLevel)level();
-        entityData.set(TIME,Math.min(1000000,actionTime()+1));
+        if(entityData.get(ACTION_STARTED)<0)entityData.set(ACTION_STARTED,level.getGameTime());
         if(tickCount==1&&!planted()&&greeneOwner==null&&!greeneRetiring&&action()==0&&!isNoAi()){action(5);entityData.set(PREVIOUS,-1);}
         if(cooldown>0)cooldown--;
         if(action()!=0){
@@ -314,7 +321,8 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
             tickAction(level);var held=heldPlayer();if(held!=null){HydraTransport.place(held);if(held.connection!=null)held.connection.resetPosition();}return;}
         if(!planted()){tickWild(level);return;}
         float previousGrowth=growth();
-        age=HydraGrowth.age(age+1);entityData.set(GROWTH,HydraGrowth.progress(age,feeds));
+        age=HydraGrowth.age(age+1);float nextGrowth=HydraGrowth.progress(age,feeds);
+        if(nextGrowth>=1F||Math.abs(nextGrowth-previousGrowth)>=0.005F)entityData.set(GROWTH,nextGrowth);
         if(previousGrowth<1&&growth()>=1){spreadCursor=0;action(5);entityData.set(PREVIOUS,-1);playSound(SoundEvents.RAVAGER_ROAR,1,.55F);return;}
         var planter=owner==null?null:level.getPlayerByUUID(owner);
         boolean nearby=planter!=null&&planter.level()==level&&planter.isAlive()&&distanceToSqr(planter)<24*24;
@@ -358,7 +366,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
                 food.setDeltaMovement(pull.scale(.12));food.hurtMarked=true;
                 if(t%5==0)level.sendParticles(ParticleTypes.CRIMSON_SPORE,food.getX(),food.getY()+.5,food.getZ(),8,.3,.4,.3,.02);
             }
-            if(t==30){
+            if(t>=30){
                 var prey=food;
                 boolean accepted=prey.hurt(damageSources().mobAttack(this),Math.max(20,prey.getMaxHealth()*4));
                 // A canceled LivingDeath can leave zero HP without accepting the
@@ -373,7 +381,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
             if(p==null||!p.isAlive()||p.level()!=level||distanceToSqr(p)>144*bodySize()*bodySize()){abortTravel();return;}
             // hyd_grab_concrete lowers the head before lifting. Clamp at the low phase,
             // not at the beginning while the horns are still above the player's head.
-            if(t==50&&!hold((ServerPlayer)p)){abortTravel();return;}
+            if(t>=50&&!travelGrabAttempted){travelGrabAttempted=true;if(!hold((ServerPlayer)p)){abortTravel();return;}}
             if(t>50&&(heldId()!=p.getId()||p.isShiftKeyDown())){abortTravel();return;}
             if(t>=80)action(6);
         }else if(action()==6){
@@ -392,12 +400,12 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
         }else if(action()==8){
             if(t<62&&(heldPlayer()==null||!heldPlayer().isAlive()||heldPlayer().isShiftKeyDown())){abortTravel();return;}
             // Adapted release at the original ped_toss forward swing (3.1 seconds).
-            if(t==62&&heldPlayer()!=null){
+            if(t>=62&&heldPlayer()!=null){
                 var p=heldPlayer();
                 Vec3 release=gripPosition(p,0);releaseHeld();p.teleportTo(release.x,release.y,release.z);
                 p.getPersistentData().remove("BlacklightHydraRescue");
                 double yaw=Math.toRadians(getYRot());Vec3 velocity=new Vec3(-Math.sin(yaw)*.9,.65,Math.cos(yaw)*.9);
-                com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_THROWN_AT,level.getGameTime());com.codex.blacklight.registry.ModAttachments.syncData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_THROWN_AT);
+                com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.HYDRA_THROWN_AT,level.getGameTime());
                 p.setDeltaMovement(velocity);p.setOnGround(false);p.hurtMarked=true;p.fallDistance=0;
                 p.getPersistentData().remove("BlacklightHydraGrounded");
                 p.getPersistentData().putLong("BlacklightHydraLanding",level.getGameTime()+200);

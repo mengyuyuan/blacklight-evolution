@@ -156,15 +156,20 @@ public final class ConsumeFracture implements MultiBufferSource {
     /** Custom native rigs retain their own pose and colour. Only the contacted polygons change. */
     private Vector3f surfacePoint(Vector3f local){
         var p=frame.transformPosition(local);
-        return recoil==null?p:recoil.cameraPoint(p,renderCamera);
+        if(recoil==null)return p;
+        var inv=com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix();
+        var world=inv.transform(new Vector3f(p));
+        var moved=recoil.cameraPoint(world,renderCamera);
+        return new org.joml.Matrix3f(inv).transpose().transform(moved);
     }
     public void finishMountedSurface(){
         for(var layer:streams.values())layer.flush();
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,com.codex.blacklight.registry.ModAttachments.getData(receiver,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
         if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+            var inv=com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix();
             MountedConsumeWound.apply(receiver,ModAttachments.getData(receiver,ModAttachments.CONSUME_VISUAL),renderPartial,streams,v->{
-                var p=surfacePoint(new Vector3f(v.p));return camera.add(p.x,p.y,p.z);
+                var p=inv.transform(surfacePoint(new Vector3f(v.p)));return camera.add(p.x,p.y,p.z);
             });
         }
         for(var entry:streams.entrySet()){
@@ -188,8 +193,9 @@ public final class ConsumeFracture implements MultiBufferSource {
         var paired=ModAttachments.getData(receiver,ModAttachments.CONSUME_VISUAL);
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,com.codex.blacklight.registry.ModAttachments.getData(receiver,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
         if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+            var inv=com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix();
             MountedConsumeWound.apply(receiver,paired,renderPartial,streams,v->{
-                var p=displaced(v.p,MountedConsumeWound.anatomy(v)*divisions);
+                var p=inv.transform(displaced(v.p,MountedConsumeWound.anatomy(v)*divisions));
                 return camera.add(p.x,p.y,p.z);
             });
         }

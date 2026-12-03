@@ -40,8 +40,7 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
         var previous = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_ACTION);
         var state = new NativeActionState(id, player.level().getGameTime(), Math.min(duration, offset),
                 transition, duration, player.getYRot(), loop, -1, previous.revision() + 1);
-        com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_ACTION, state);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_ACTION);
+        com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_ACTION, state);
     }
 
     @Override public void holdJumpCharge(ServerPlayer player, float progress, boolean fullyCharged) {
@@ -49,17 +48,15 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
         if (!old.clipId().equals(MotionLibrary.resolve(PlayerAction.CHARGED_JUMP))) return;
         float hold = com.codex.blacklight.util.MathCompat.clamp(old.duration() * com.codex.blacklight.util.MathCompat.clamp(progress, 0, 1), 0, Math.max(0, old.duration() - .001F));
         if (old.heldTime() == hold) return;
-        com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_ACTION, new NativeActionState(old.clipId(), old.started(),
+        com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_ACTION, new NativeActionState(old.clipId(), old.started(),
                 old.clipOffset(), old.transition(), old.duration(), old.yaw(), false, hold, old.revision()));
-        com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_ACTION);
     }
 
     @Override public void resume(ServerPlayer player) {
         var old = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_ACTION);
         if (old.heldTime() < 0) return;
-        com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_ACTION, new NativeActionState(old.clipId(), player.level().getGameTime(),
+        com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_ACTION, new NativeActionState(old.clipId(), player.level().getGameTime(),
                 old.heldTime(), 0, old.duration(), old.yaw(), old.looping(), -1, old.revision()));
-        com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_ACTION);
     }
 
     @Override public void synchronizeMode(ServerPlayer player, boolean enabled) {
@@ -108,7 +105,7 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
             };
             if (hold >= 0) {
                 hold = Math.min(hold, state.duration());
-                if (state.heldTime() != hold) {
+                if (state.heldTime() < 0 || hold == 0F || hold >= .54F || Math.abs(hold - state.heldTime()) >= .15F) {
                     com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_ACTION, new NativeActionState(state.clipId(), state.started(),
                             state.clipOffset(), state.transition(), state.duration(), state.yaw(), false, hold, state.revision()));
                 }

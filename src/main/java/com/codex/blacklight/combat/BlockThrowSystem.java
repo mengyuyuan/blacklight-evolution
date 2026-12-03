@@ -93,8 +93,8 @@ public final class BlockThrowSystem {
             removed.add(entry.getKey());
         }
         projectile.arm();
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.CONSUMING,true);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.CONSUMING);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.GRAB_STAGE,ConsumeVisual.HOLD);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.GRAB_STAGE);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.CONSUMING,true);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GRAB_STAGE,ConsumeVisual.HOLD);
         com.codex.blacklight.disguise.DisguiseSystem.visiblePower(p);
         projectile.beginPickup(p,origin);
         for(var entry:selection.entrySet())level.blockUpdated(entry.getKey(),entry.getValue().getBlock());
@@ -133,8 +133,8 @@ public final class BlockThrowSystem {
     }
     public static void clear(ServerPlayer p){
         if(!ModAttachments.available(p))return;
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.CONSUMING,false);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.CONSUMING);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.GRAB_STAGE);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.CONSUMING,false);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event){if(event.getEntity() instanceof ServerPlayer p)release(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event){if(event.getEntity() instanceof ServerPlayer p)clear(p);}

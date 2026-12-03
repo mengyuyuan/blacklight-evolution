@@ -80,7 +80,7 @@ public final class AssimilationSystem {
             bonus+=sampleBonus;research=research.discover(core,quality);
             FieldNotes.record(p, Component.translatable("message.blacklight.organ_discovered",Component.translatable("upgrade.blacklight."+core.id),quality,sampleBonus));
         }
-        if(research!=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.ORGAN_RESEARCH)){com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.ORGAN_RESEARCH,research);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.ORGAN_RESEARCH);}
+        if(research!=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.ORGAN_RESEARCH)){com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.ORGAN_RESEARCH,research);}
         var state=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);state.addBiomass(reward.biomass());state.addEvolutionPoints(reward.ep());state.addEvolutionPoints(bonus);
         com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);GrowthSystem.consumed(p,target);
         if(heal)CriticalMassSystem.healFromConsume(p,reward.healing());
@@ -116,7 +116,7 @@ public final class AssimilationSystem {
         int price=TissueCore.cost(progress.rank(core)+1);
         if(!p.isAlive()||p.isSpectator()||!state.isInfected()||!progress.canBuy(core)||state.getEvolutionPoints()<price)return;
         state.addEvolutionPoints(-price);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.ORGAN_RESEARCH,progress.buy(core));com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.ORGAN_RESEARCH);updateCrest(p);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.ORGAN_RESEARCH,progress.buy(core));updateCrest(p);
     }
     private static boolean active(Player p){var s=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);return s.isInfected()&&s.isPrototypeMode();}
     public static void updateCrest(Player p){CombatScale.modifier(p.getAttribute(Attributes.KNOCKBACK_RESISTANCE),CREST,active(p)?.1*rank(p,TissueCore.CREST):0,AttributeModifier.Operation.ADDITION);}

@@ -34,7 +34,8 @@ public final class GoddessHand {
     GoddessHand(EncounterMob boss){this.boss=boss;}
     private long now(){return boss.level().isClientSide?boss.goddess.visualServerTick():boss.level().getGameTime();}
     private CompoundTag remote(){return boss.goddessData().getCompound("Offense").getCompound("Hand");}
-    private static Vec3 read(CompoundTag t,String k){return new Vec3(t.getDouble(k+"X"),t.getDouble(k+"Y"),t.getDouble(k+"Z"));}
+    private static double finite(double v){return Double.isFinite(v)?v:0.0;}
+    private static Vec3 read(CompoundTag t,String k){return new Vec3(finite(t.getDouble(k+"X")),finite(t.getDouble(k+"Y")),finite(t.getDouble(k+"Z")));}
     private static void put(CompoundTag t,String k,Vec3 v){t.putDouble(k+"X",v.x);t.putDouble(k+"Y",v.y);t.putDouble(k+"Z",v.z);}
     int gripSide(){return boss.level().isClientSide?remote().getInt("Side"):side;}
     boolean readyForGrip(){return formed && !acting && !forming && lost==0 && stone==null;}
@@ -168,7 +169,8 @@ public final class GoddessHand {
     private BlockPos stoneSite(ServerLevel l,ServerPlayer p,Vec3 at){
         for(int i=0;i<12;i++){
             double a=i*Math.PI/6;
-            var h=l.clip(new ClipContext(at,at.add(28*Math.sin(a),-4,28*Math.cos(a)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
+            var end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(l,at,at.add(28*Math.sin(a),-4,28*Math.cos(a)));
+            var h=l.clip(new ClipContext(at,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
             if(h.getType()==HitResult.Type.BLOCK && h.getDirection().getAxis().isHorizontal() && canLift(l,p,h.getBlockPos()))return h.getBlockPos();
         }
         return null;
@@ -212,8 +214,11 @@ public final class GoddessHand {
             return false;
         }
         if(pattern==GoddessPalmCombo.MOVE){
-            if(combo.stopped()<0 && (t==1 || t==23))SpiderFoley.play(boss,boss.hurtRegions(0).get(boss.goddess.supportingWrist()).bounds().getCenter(),
-                    t==1?SpiderFoley.Cue.LOAD:SpiderFoley.Cue.STRAIN,1.8F);
+            if(combo.stopped()<0 && (t==1 || t==23)){
+                var regions=boss.hurtRegions(0);int wrist=boss.goddess.supportingWrist();
+                if(wrist>=0 && wrist<regions.size())SpiderFoley.play(boss,regions.get(wrist).bounds().getCenter(),
+                        t==1?SpiderFoley.Cue.LOAD:SpiderFoley.Cue.STRAIN,1.8F);
+            }
             if(combo.stopped()<0 && (t==12 || t==43))SpiderFoley.play(boss,pose(0).palm(),t==12?SpiderFoley.Cue.SHED:SpiderFoley.Cue.STRIKE,1.9F);
             if(t==27 && combo.stopped()<0){
                 Vec3 target=boss.goddess.attacks.lead(p, 21),offset=target.subtract(aim);
@@ -347,8 +352,11 @@ public final class GoddessHand {
         lastWasMelee=t.getBoolean("LastMelee");combo.load(t);
         pattern=t.getInt("Move");next=t.getInt("Next");lost=t.getInt("Lost")&31;side=t.getInt("Side");
         skins=t.getInt("Skins");flinched=t.getInt("Flinch");started=t.getLong("Start");travelAt=t.getLong("Travel");
-        kicked=t.getLong("Kick");cooldown=t.getLong("Cooldown");yaw=t.getFloat("Yaw");aim=read(t,"Aim");anchor=read(t,"At");from=read(t,"From");
-        for(int i=0;i<5;i++)strain[i]=t.getFloat("Strain"+i);
+        kicked=t.getLong("Kick");cooldown=t.getLong("Cooldown");
+        float rawYaw=t.getFloat("Yaw");yaw=Float.isFinite(rawYaw)?rawYaw:0F;
+        aim=read(t,"Aim");anchor=read(t,"At");from=read(t,"From");
+        for(int i=0;i<5;i++){float s=t.getFloat("Strain"+i);strain[i]=Float.isFinite(s)?s:0F;}
+        if(acting&&pattern==GoddessPalmCombo.MOVE&&(boss.goddess.removed()&3)==3)cancel();
         donors.clear();for(int i=0;i<8;i++)if(t.hasUUID("Donor"+i))donors.add(t.getUUID("Donor"+i));
         stone=t.hasUUID("Stone")?t.getUUID("Stone"):null;vein=t.contains("Vein")?BlockPos.of(t.getLong("Vein")):null;
     }

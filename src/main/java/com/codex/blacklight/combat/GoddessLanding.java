@@ -25,6 +25,8 @@ final class GoddessLanding {
                 double angle=side*Math.PI/4;
                 double distance=melee ? 2.7 : 3.4;
                 Vec3 scan=joint.add(Math.cos(angle)*distance,0,Math.sin(angle)*distance);
+                if(level instanceof net.minecraft.server.level.ServerLevel sl
+                        && sl.getChunkSource().getChunkNow(net.minecraft.util.Mth.floor(scan.x)>>4,net.minecraft.util.Mth.floor(scan.z)>>4)==null)continue;
                 var ground=level.clip(new ClipContext(scan.add(0,6,0),scan.add(0,-30,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
                 if(ground.getType()!=HitResult.Type.BLOCK || !level.hasChunkAt(ground.getBlockPos().above()) || !level.getFluidState(ground.getBlockPos().above()).isEmpty())continue;
                 var feet=ground.getLocation().add(0,.002,0);
@@ -72,6 +74,8 @@ final class GoddessLanding {
                         var outward = new Vec3(Math.cos(angle), 0, Math.sin(angle));
                         var edge = patch.nearest(patch.center.add(outward.scale(12)));
                         var scan = edge.add(outward.scale(1.65));
+                        if (level instanceof net.minecraft.server.level.ServerLevel sl
+                                && sl.getChunkSource().getChunkNow(net.minecraft.util.Mth.floor(scan.x) >> 4, net.minecraft.util.Mth.floor(scan.z) >> 4) == null) continue;
                         var ground = level.clip(new ClipContext(scan.add(0, searchAllSurfaces ? 22 : 7, 0), scan.add(0, -40, 0),
                                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, boss));
                         if (ground.getType() != HitResult.Type.BLOCK || ground.getDirection() != net.minecraft.core.Direction.UP) continue;

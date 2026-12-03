@@ -34,23 +34,56 @@ public final class BuildingInfectionSystem {
             if (!level.hasChunkAt(p.offset(x, 0, z))) return false;
         return true;
     }
-    public static boolean canRegister(ServerLevel level, BlockPos pos) {
-        var data = BuildingInfectionData.get(level);
-        if (data.colonies.size()>=64 || data.activeColonies() >= BuildingInfectionConfig.COLONIES.get()
-                || data.clearedSites.size() >= BuildingInfectionData.MAX_CLEARED || !allowedSite(level, pos)) return false;
-        for (var c : data.colonies)
-            if (Math.abs(c.origin.getX() - pos.getX()) <= BuildingInfectionConfig.RADIUS.get() * 2
-                    && Math.abs(c.origin.getZ() - pos.getZ()) <= BuildingInfectionConfig.RADIUS.get() * 2) return false;
-        for (long site : data.clearedSites) {
-            var cleared=BlockPos.of(site);
-            if (Math.abs(cleared.getX()-pos.getX()) <= BuildingInfectionConfig.RADIUS.get()*2
-                    && Math.abs(cleared.getZ()-pos.getZ()) <= BuildingInfectionConfig.RADIUS.get()*2) return false;
+    public enum PlacementReject {
+        SANCTUARY, CITY_SPREAD_OFF, NEAR_AUTHORED_HIVE, NEAR_COLONY, NEAR_CLEARED, COLONY_LIMIT, CLEARED_LIMIT;
+        public String translationKey() {
+            return "building.blacklight.reject." + name().toLowerCase(java.util.Locale.ROOT);
         }
-        return true;
+    }
+    public static PlacementReject diagnosePlacement(ServerLevel level, BlockPos pos, boolean manual) {
+        var data = BuildingInfectionData.get(level);
+        data.compactCleared();
+        if (data.colonies.size() >= 64 || data.activeColonies() >= BuildingInfectionConfig.COLONIES.get())
+            return PlacementReject.COLONY_LIMIT;
+        if (!manual && data.clearedSites.size() >= BuildingInfectionData.MAX_CLEARED)
+            return PlacementReject.CLEARED_LIMIT;
+        if (CityTravel.isCity(level.dimension())) {
+            if (!CityConfig.SPREAD.get() || !CityData.get(level).spread) return PlacementReject.CITY_SPREAD_OFF;
+            if (WorldOutbreakSystem.sanctuary(level, pos)) return PlacementReject.SANCTUARY;
+            for (int hive = 0; hive < 2; hive++)
+                if (CitySystem.port(level, hive, 0).distSqr(pos) < 96 * 96) return PlacementReject.NEAR_AUTHORED_HIVE;
+        }
+        int span = BuildingInfectionConfig.RADIUS.get() * 2;
+        for (var c : data.colonies)
+            if ((!manual || !c.dead) && Math.abs(c.origin.getX() - pos.getX()) <= span
+                    && Math.abs(c.origin.getZ() - pos.getZ()) <= span) return PlacementReject.NEAR_COLONY;
+        if (!manual) {
+            for (long site : data.clearedSites) {
+                var cleared = BlockPos.of(site);
+                if (Math.abs(cleared.getX() - pos.getX()) <= span
+                        && Math.abs(cleared.getZ() - pos.getZ()) <= span) return PlacementReject.NEAR_CLEARED;
+            }
+        }
+        return null;
+    }
+    public static boolean canRegister(ServerLevel level, BlockPos pos) {
+        return diagnosePlacement(level, pos, false) == null;
     }
     public static boolean register(ServerLevel level, BlockPos pos) {
-        if (!canRegister(level,pos)) return false;
-        var data=BuildingInfectionData.get(level);
+        return register(level, pos, false);
+    }
+    public static boolean register(ServerLevel level, BlockPos pos, boolean manual) {
+        if (diagnosePlacement(level, pos, manual) != null) return false;
+        var data = BuildingInfectionData.get(level);
+        if (manual) {
+            int span = BuildingInfectionConfig.RADIUS.get() * 2;
+            data.clearedSites.removeIf(site -> {
+                var cleared = BlockPos.of(site);
+                return Math.abs(cleared.getX() - pos.getX()) <= span && Math.abs(cleared.getZ() - pos.getZ()) <= span;
+            });
+            data.colonies.removeIf(c -> c.dead && Math.abs(c.origin.getX() - pos.getX()) <= span
+                    && Math.abs(c.origin.getZ() - pos.getZ()) <= span);
+        }
         data.compactCleared();
         var colony = new BuildingInfectionData.Colony(pos);
         neighbours(colony, pos);
@@ -102,7 +135,7 @@ public final class BuildingInfectionSystem {
         int recovered=BuildingAssimilation.recover(level,data,BuildingInfectionConfig.WORK.get());
         if(data.colonies.isEmpty()||!WorldOutbreakSystem.active(level))return recovered;
         boolean immediateDirty=false,periodicDirty=false;
-        for (var c : data.colonies) {
+        for (var c : java.util.List.copyOf(data.colonies)) {
             c.sustained=false;
             if (c.dead || c.assimilating || c.brooding || !ready(level, c.origin) || !level.isPositionEntityTicking(c.origin) || !allowedSite(level, c.origin)) continue;
             var core = level.getBlockState(c.origin);

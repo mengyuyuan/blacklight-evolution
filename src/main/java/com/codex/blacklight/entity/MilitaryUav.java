@@ -45,7 +45,11 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     }
     /** A public support request cannot bypass the real server acquisition/transmission. */
     public boolean confirmedForSupport(LivingEntity target){return !level().isClientSide&&isAlive()&&!isRemoved()&&!isNoAi()&&!com.codex.blacklight.combat.ImpactControl.stunned(this)&&candidate(target)&&!enclosed(target)&&recon.ready(target.getUUID())&&visible(target);}
-    private void syncRecon(){entityData.set(SCAN,recon.scan());entityData.set(SIGNAL,recon.signal());}
+    private void syncRecon(){
+        int nextScan=recon.scan(),nextSignal=recon.signal(),curScan=entityData.get(SCAN),curSignal=entityData.get(SIGNAL);
+        if((nextScan==0&&curScan!=0)||(nextScan>=com.codex.blacklight.military.UavRecon.SCAN_TICKS&&curScan<com.codex.blacklight.military.UavRecon.SCAN_TICKS)||Math.abs(nextScan-curScan)>=4)entityData.set(SCAN,nextScan);
+        if((nextSignal==0&&curSignal!=0)||Math.abs(nextSignal-curSignal)>=4)entityData.set(SIGNAL,nextSignal);
+    }
     @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount){boolean accepted=super.hurt(source,amount);if(accepted&&!level().isClientSide)resetScan();return accepted;}
 
     private boolean deathBurst;
@@ -114,6 +118,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         // P1 engage_uav uses 20..35 for helicopters and 4..10 otherwise, vertical difference 1..5,
         // at most 20 candidates, minimum relocation 2 and a 3-second reselection track.
         // These are translated into bounded loaded Minecraft air positions; no chunk tickets.
+        var crafts=level.getEntitiesOfClass(BlackwatchHelicopter.class,getBoundingBox().inflate(96));
         for(int i=0;i<20;i++){
             double angle=random.nextDouble()*Math.PI*2,radius=target instanceof BlackwatchHelicopter?20+random.nextDouble()*15:4+random.nextDouble()*6;
             Vec3 point=target.position().add(Math.cos(angle)*radius,3,Math.sin(angle)*radius);
@@ -122,19 +127,22 @@ public final class MilitaryUav extends Monster implements GeoEntity {
             double ground=level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,block.getX(),block.getZ());
             point=new Vec3(point.x,Math.max(point.y,ground+2),point.z);
             if(point.y-target.getY()>5||point.distanceToSqr(position())<4||!com.codex.blacklight.military.vehicle.VehicleDamageBridge.loaded(level,position(),point))continue;
-            if(!reservedAir(level,position(),point)&&clearReconPath(level,point))return point;
+            if(!reservedAir(crafts,position(),point)&&clearReconPath(level,point))return point;
         }
         return position();
     }
     private boolean clearReconPath(ServerLevel level,Vec3 point){
-        var delta=point.subtract(position());int steps=(int)Math.ceil(delta.length()/.75);
-        if(steps>128)return false;
+        var delta=point.subtract(position());int steps=(int)Math.ceil(delta.length()/1.25);
+        if(steps>80)return false;
         for(int i=1;i<=steps;i++)if(!level.noCollision(this,getBoundingBox().move(delta.scale((double)i/steps))))return false;
         return true;
     }
     private boolean reservedAir(ServerLevel level,Vec3 from,Vec3 to){
+        return reservedAir(level.getEntitiesOfClass(BlackwatchHelicopter.class,getBoundingBox().inflate(96)),from,to);
+    }
+    private boolean reservedAir(List<BlackwatchHelicopter> crafts,Vec3 from,Vec3 to){
         var begin=getBoundingBox().move(from.subtract(position()));var end=begin.move(to.subtract(from));var swept=begin.expandTowards(to.subtract(from));
-        for(var craft:level.getEntitiesOfClass(BlackwatchHelicopter.class,getBoundingBox().inflate(96))){
+        for(var craft:crafts){
             var zone=reservation(craft);if(zone==null)continue;
             if(!swept.intersects(zone))continue;
             // A reservation can appear around an existing UAV. Let it retreat without
@@ -153,12 +161,13 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     }
     private Vec3 reservationExit(ServerLevel level){
         var box=getBoundingBox();
-        for(var craft:level.getEntitiesOfClass(BlackwatchHelicopter.class,box.inflate(96))){
+        var crafts=level.getEntitiesOfClass(BlackwatchHelicopter.class,box.inflate(96));
+        for(var craft:crafts){
             var zone=reservation(craft);if(zone==null||!box.intersects(zone))continue;
             var exits=new ArrayList<>(List.of(new Vec3(zone.minX-box.maxX-.01,0,0),new Vec3(zone.maxX-box.minX+.01,0,0),new Vec3(0,zone.maxY-box.minY+.01,0),new Vec3(0,0,zone.minZ-box.maxZ-.01),new Vec3(0,0,zone.maxZ-box.minZ+.01)));
             exits.sort(Comparator.comparingDouble(Vec3::lengthSqr));
             for(var exit:exits){var step=exit.normalize().scale(Math.min(.16,exit.length()));
-                if(!reservedAir(level,position(),position().add(step))&&level.noCollision(this,box.move(step)))return step;
+                if(!reservedAir(crafts,position(),position().add(step))&&level.noCollision(this,box.move(step)))return step;
             }
             return Vec3.ZERO;
         }

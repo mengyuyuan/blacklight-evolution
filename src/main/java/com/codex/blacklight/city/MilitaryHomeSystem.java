@@ -46,7 +46,7 @@ public final class MilitaryHomeSystem {
     static void tick(ServerLevel level){
         var state=state(level);long now=level.getGameTime();
         var soldiers=new ArrayList<MilitarySoldier>();
-        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()&&!soldier.isRemoved()){
+        for(var soldier:com.codex.blacklight.world.LevelEntityCensus.get(level).soldiers)if(soldier.isAlive()&&!soldier.isRemoved()){
             state.entries.computeIfAbsent(soldier.getUUID(),ignored->new Entry(now,soldier.blockPosition()));soldiers.add(soldier);
         }
         // Oldest unserved deadline first. Budget rejection never advances that deadline.

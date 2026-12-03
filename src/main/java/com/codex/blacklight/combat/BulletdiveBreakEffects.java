@@ -78,6 +78,7 @@ public final class BulletdiveBreakEffects {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void spawned(EntityJoinLevelEvent event) {
+        if(event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl&&!sl.getServer().isSameThread())return;
         var scope=ACTIVE.get();
         if(scope==null||event.isCanceled()||event.getLevel()!=scope.level
                 ||!(event.getEntity() instanceof ItemEntity item))return;

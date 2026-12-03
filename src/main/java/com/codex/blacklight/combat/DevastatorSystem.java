@@ -487,4 +487,8 @@ public final class DevastatorSystem {
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent e){if(!e.isCanceled()&&e.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){if(e.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e){if(e.getEntity() instanceof ServerPlayer p)cancel(p);}
+    @SubscribeEvent public static void serverStopping(net.minecraftforge.event.server.ServerStoppingEvent e){
+        for(var p:java.util.List.copyOf(ACTIVE.keySet()))cancel(p);
+        INPUT.clear();ACTIVE.clear();
+    }
 }

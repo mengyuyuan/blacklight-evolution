@@ -130,7 +130,6 @@ public final class BackspineCombat {
         int id=selection==null?-1:selection.target().getId();
         if(ModAttachments.getData(p,ModAttachments.QUILL_AIM_TARGET)!=id){
             ModAttachments.setData(p,ModAttachments.QUILL_AIM_TARGET,id);
-            ModAttachments.syncData(p,ModAttachments.QUILL_AIM_TARGET);
         }
     }
     private static boolean leadShoulder(ServerPlayer p,State s){
@@ -188,7 +187,6 @@ public final class BackspineCombat {
         float offset=Math.min(10,age)/20F;
         ModAttachments.setData(p,ModAttachments.PLAYER_ACTION,new NativeActionState(s.clip,p.level().getGameTime(),
                 offset,0,MotionLibrary.duration(s.clip),p.getYRot(),false,age>=10?.5F:-1,old.revision()+1));
-        ModAttachments.syncData(p,ModAttachments.PLAYER_ACTION);
     }
     public static void tick(ServerPlayer p) {
         State s=STATES.get(p);

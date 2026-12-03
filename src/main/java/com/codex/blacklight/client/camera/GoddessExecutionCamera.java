@@ -141,9 +141,12 @@ public final class GoddessExecutionCamera {
         var visible=fullSize.clone();
         if(part==2)visible[0]=source;
         else if(flow==0)visible[2]=source;
-        double aspect=mc.getWindow().getWidth()/(double)Math.max(1,mc.getWindow().getHeight());
+        double aspect=Math.max(1,mc.getWindow().getWidth())/(double)Math.max(1,mc.getWindow().getHeight());
         Shot shot=frame(right.lerp(left,.11),face,visible,axis,wide,flow,part,aspect);
-        var target=shot.focus();double wanted=shot.distance();
+        var target=shot.focus();double wanted=Double.isFinite(shot.distance())&&shot.distance()>0?shot.distance():6.0;
+        if(!entering&&(focus==null||!Double.isFinite(focus.lengthSqr())||!Double.isFinite(distance)||distance<=0||!Float.isFinite(yaw)||!Float.isFinite(pitch))){
+            focus=target;distance=wanted;viewEye=null;
+        }
         if(entering){
             framed=actor;stage=part;focus=target;
             double room=clearDistance(mc,right,axis,wanted);
@@ -176,7 +179,7 @@ public final class GoddessExecutionCamera {
         var eye=viewEye;
         var look=eye.subtract(focus).normalize();
         float heading=(float)Math.toDegrees(Math.atan2(look.x,-look.z));
-        float tilt=(float)Math.toDegrees(Math.asin(look.y));
+        float tilt=(float)Math.toDegrees(Math.asin(net.minecraft.util.Mth.clamp(look.y,-1.0,1.0)));
         float turn=(float)(1.8*dt);
         yaw=entering?heading:net.minecraft.util.Mth.approachDegrees(yaw,heading,turn);
         pitch=entering?tilt:net.minecraft.util.Mth.approach(pitch,tilt,turn);
@@ -233,5 +236,6 @@ public final class GoddessExecutionCamera {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void fov(ViewportEvent.ComputeFov event){if(active() && fov>0 && event.usedConfiguredFov())event.setFOV(fov+(event.getFOV()-fov)*returnWeight);}
+    public static void clearClientState(){actor=null;framed=null;focus=null;axis=null;viewEye=null;fullSize=null;returnWeight=0;stage=-1;}
     private GoddessExecutionCamera(){}
 }

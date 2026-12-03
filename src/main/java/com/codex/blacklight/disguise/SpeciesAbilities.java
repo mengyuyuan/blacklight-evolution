@@ -66,7 +66,7 @@ public final class SpeciesAbilities {
             default -> false;
         };
         if(!accepted){FieldNotes.record(p, Component.translatable("message.blacklight.species_conditions"));return false;}
-        ModAttachments.setData(p,ModAttachments.SPECIES_READY_AT,now+trait.cooldown);ModAttachments.syncData(p,ModAttachments.SPECIES_READY_AT);
+        ModAttachments.setData(p,ModAttachments.SPECIES_READY_AT,now+trait.cooldown);
         if(trait==SpeciesTrait.ARROW||trait==SpeciesTrait.FIREBALL||trait==SpeciesTrait.EXPLODE)DisguiseSystem.speciesAttack(p);
         p.serverLevel().sendParticles(ParticleTypes.SMOKE,p.getX(),p.getY()+.6,p.getZ(),6,.15,.2,.15,.01);
         p.level().playSound(null,p.blockPosition(),trait==SpeciesTrait.ARROW?SoundEvents.SKELETON_SHOOT:

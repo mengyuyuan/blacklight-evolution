@@ -324,7 +324,7 @@ public final class ClientClawEvents {
     private static void tickGrabButtons(boolean left, boolean right) {
         var mc=Minecraft.getInstance();
         if(ClientBlockThrowInput.poll(left,right)){lastGrabLeft=left;lastGrabRight=right;return;}
-        if (right && !lastGrabRight && mc.player != null && mc.screen == null && mc.isWindowActive()
+        if (right && !lastGrabRight && mc.player != null && mc.level != null && mc.screen == null && mc.isWindowActive()
                 && !mc.level.getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,mc.player.getBoundingBox().inflate(70),
                     mob -> mob.goddess.active() && mob.goddess.action() == com.codex.blacklight.combat.GoddessEncounter.Action.GRIPPED
                     && mob.goddessData().hasUUID("Actor") && mc.player.getUUID().equals(mob.goddessData().getUUID("Actor"))).isEmpty()) {
@@ -352,7 +352,7 @@ public final class ClientClawEvents {
                 // Hold to wind up, release to throw: same lease scheme as block throws.
                 if(left&&!lastGrabLeft){PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_START));grabThrowCharging=true;grabThrowSentAt=mc.player.tickCount;}
                 else if(left&&grabThrowCharging&&mc.player.tickCount-grabThrowSentAt>=10){PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_START));grabThrowSentAt=mc.player.tickCount;}
-                else if(!left&&lastGrabLeft&&grabThrowCharging){
+                else if(!left&&lastGrabLeft&&grabThrowCharging&&mc.getConnection()!=null){
                     mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(
                             mc.player.getYRot(), mc.player.getXRot(), mc.player.onGround()));
                     ClientMovementEvents.sendAttackDirection(mc);

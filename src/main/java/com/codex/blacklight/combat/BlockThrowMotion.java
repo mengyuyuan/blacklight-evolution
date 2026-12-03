@@ -16,7 +16,7 @@ public final class BlockThrowMotion {
   String id=key(two,phase);var old=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_ACTION);
   float yaw=com.codex.blacklight.movement.TraversalSteering.cameraYaw(p);
   var state=new NativeActionState(id,p.level().getGameTime(),0,0,MotionLibrary.duration(id),yaw,phase.equals("hold"),-1,old.revision()+1);
-  com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.PLAYER_ACTION,state);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_ACTION);
+  com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.PLAYER_ACTION,state);
  }
  public static boolean active(Player p){var a=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_ACTION);return a.clipId().startsWith("block_throw_")&&(a.active(p.level().getGameTime())||BlockThrowSystem.held(p)!=null);}
  public static BlacklightPose pose(Player p,float partial){

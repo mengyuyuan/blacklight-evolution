@@ -79,7 +79,7 @@ public final class WoundBlood {
     }
 
     private static boolean available(LivingEntity entity){
-        var consume=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL);
+        var consume=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         return com.codex.blacklight.combat.PlayerHitEffects.fleshBody(entity)&&entity.level()==scene&&!entity.isInvisible()&&(!consume.active()||consume.stage()==ConsumeVisual.FLIGHT);
     }
     public static void accept(LivingEntity entity,RagdollImpactPayload hit){
@@ -249,7 +249,7 @@ public final class WoundBlood {
     }
     static void rupture(LivingEntity e,int region,Vec3 impact,Vec3 direction,boolean crush){
         reset();if(scene==null || e.level()!=scene || e.isInvisible())return;
-        var visual=ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var visual=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         int count=crush?5:2;
         for(int i=0;i<count;i++){
             double angle=i*2.39996+e.getId();
@@ -272,7 +272,7 @@ public final class WoundBlood {
         for(var entity:scene.entitiesForRendering()){
             if(entity instanceof com.codex.blacklight.entity.EncounterMob boss && boss.greeneOutbreak())compression(boss);
             if(!(entity instanceof LivingEntity e)||!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(e)||e.isInvisible()||e.distanceToSqr(player)>64*64)continue;
-            var visual=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+            var visual=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
             if(!visual.consuming()||com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))continue;
             active.add(e);int elapsed=(int)(scene.getGameTime()-visual.started());
             var old=CONSUME_HITS.put(e,new ConsumeMark(visual.started(),elapsed));
@@ -314,7 +314,7 @@ public final class WoundBlood {
     private static boolean available(Emitter emitter){
         if(emitter.sectionKey!=null)return emitter.entity.level()==scene&&!emitter.entity.isInvisible();
         if(emitter.consumeStarted==Long.MIN_VALUE)return available(emitter.entity);
-        var e=emitter.entity;var visual=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var e=emitter.entity;var visual=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         return e.level()==scene&&!e.isInvisible()&&!e.isRemoved()&&visual.consuming()&&visual.started()==emitter.consumeStarted;
     }
     /** Both near players and observers use the server's cast and damage receipt. No health is changed here. */
@@ -455,7 +455,7 @@ public final class WoundBlood {
             for(int i=0;i<s.rim.size();i++){
                 Vec3 a=center.add(s.rim.get(i).scale(growth)),b=center.add(s.rim.get((i+1)%s.rim.size()).scale(growth));
                 vertex(out,stack,center,s.normal,red,alpha,light);vertex(out,stack,a,s.normal,red,alpha,light);
-                vertex(out,stack,b,s.normal,red,alpha,light);vertex(out,stack,b,s.normal,red,alpha,light);
+                vertex(out,stack,b,s.normal,red,alpha,light);vertex(out,stack,b.lerp(center,.5),s.normal,red,alpha,light);
             }
         }
     }

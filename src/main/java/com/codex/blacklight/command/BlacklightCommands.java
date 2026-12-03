@@ -28,13 +28,13 @@ public final class BlacklightCommands {
                     ServerPlayer player = context.getSource().getPlayerOrException();
                     BlacklightState state = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
                     state.infect();
-                    com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_STATE, state);
-                    com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_STATE);
+                    com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_STATE, state);
                     context.getSource().sendSuccess(() -> Component.translatable("command.blacklight.infected"), false);
                     return 1;
                 }))
                 .then(Commands.literal("hive_sample").requires(source->source.hasPermission(2)).executes(context->{
                     var p=context.getSource().getPlayerOrException();var hive=com.codex.blacklight.registry.ModEntities.BLACKLIGHT_HIVE.get().create(p.level());
+                    if(hive==null)return 0;
                     var pos=net.minecraft.core.BlockPos.containing(p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(14)));
                     for(int x=-7;x<=7;x++)for(int z=-7;z<=7;z++)for(int y=0;y<=13;y++)
                         if(!p.level().getBlockState(pos.offset(x,y,z)).isAir()){context.getSource().sendFailure(Component.literal("Hive needs a clear 15 x 15 x 14 site."));return 0;}
@@ -168,9 +168,8 @@ public final class BlacklightCommands {
         state.addEvolutionPoints(Integer.MAX_VALUE);
         for (var form : com.codex.blacklight.power.PowerForm.values())
             if (form != com.codex.blacklight.power.PowerForm.NONE && com.codex.blacklight.power.PowerFormSystem.supported(form)) state.unlock(form);
-        ModAttachments.setData(player, ModAttachments.EVOLUTION_MILESTONES,
+        ModAttachments.setData(player,ModAttachments.EVOLUTION_MILESTONES,
                 ModAttachments.getData(player, ModAttachments.EVOLUTION_MILESTONES).grant(com.codex.blacklight.state.EvolutionMilestones.PERCENT));
-        ModAttachments.syncData(player, ModAttachments.EVOLUTION_MILESTONES);
         for (int pass = 0; pass < 6; pass++) {
             for (var claw : ClawUpgrade.values()) state.buyClawUpgrade(claw);
             for (var move : com.codex.blacklight.power.MovementUpgrade.values()) state.buyMovementUpgrade(move);
@@ -190,8 +189,7 @@ public final class BlacklightCommands {
     }
 
     private static void sync(ServerPlayer player, BlacklightState state) {
-        com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_STATE, state);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_STATE);
+        com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_STATE, state);
     }
 
     private static int evolvedSample(CommandSourceStack source,com.codex.blacklight.infection.EvolvedArchetype archetype) throws com.mojang.brigadier.exceptions.CommandSyntaxException{

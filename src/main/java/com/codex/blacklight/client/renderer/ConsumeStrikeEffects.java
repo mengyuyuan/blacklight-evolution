@@ -43,6 +43,7 @@ public final class ConsumeStrikeEffects {
     private static double kickTime, kickPitch, kickRoll;
 
     private ConsumeStrikeEffects() {}
+    public static void clearClientState(){level=null;bursts.clear();landings.clear();kickOwner=-1;}
     private static void world(ClientLevel current) {
         if(current!=level){level=current;bursts.clear();landings.clear();kickOwner=-1;}
     }
@@ -158,24 +159,27 @@ public final class ConsumeStrikeEffects {
         bursts.removeIf(b->time-b.born()>14);
         landings.removeIf(g->time-g.born()>20);
         var camera=event.getCamera().getPosition();
-        var pose=event.getPoseStack();pose.pushPose();pose.translate(-camera.x,-camera.y,-camera.z);
-        var buffers=ShaderPackCompat.buffers();var type=ImpactSprayMaterial.type();var out=buffers.getBuffer(type);
-        for(var b:bursts){
-            double age=time-b.born();
-            if(age<0 || camera.distanceToSqr(b.point())>40*40)continue;
-            int light=LevelRenderer.getLightColor(level,BlockPos.containing(b.point()));
-            if(b.metal())ImpactSpray.sparks(pose,out,b.point(),b.axis(),camera,age,b.size(),b.seed(),light);
-            else {
-                ImpactSpray.flesh(pose,out,b.path(),camera,b.rupture()?InfectedAttackStyle.BURST:InfectedAttackStyle.TEAR,
-                        b.strike(),false,false,age,b.size(),b.seed(),false,light);
-                if(b.rupture())ImpactSpray.flesh(pose,out,b.point().add(0,-.075,0),b.axis().scale(-.6).add(0,.62,0),camera,
-                        InfectedAttackStyle.PIERCE,age-.76,b.size()*.72F,b.seed()+17,true,light);
+        var pose=event.getPoseStack();pose.pushPose();
+        try{
+            pose.translate(-camera.x,-camera.y,-camera.z);
+            var buffers=ShaderPackCompat.buffers();var type=ImpactSprayMaterial.type();var out=buffers.getBuffer(type);
+            for(var b:bursts){
+                double age=time-b.born();
+                if(age<0 || camera.distanceToSqr(b.point())>40*40)continue;
+                int light=LevelRenderer.getLightColor(level,BlockPos.containing(b.point()));
+                if(b.metal())ImpactSpray.sparks(pose,out,b.point(),b.axis(),camera,age,b.size(),b.seed(),light);
+                else {
+                    ImpactSpray.flesh(pose,out,b.path(),camera,b.rupture()?InfectedAttackStyle.BURST:InfectedAttackStyle.TEAR,
+                            b.strike(),false,false,age,b.size(),b.seed(),false,light);
+                    if(b.rupture())ImpactSpray.flesh(pose,out,b.point().add(0,-.075,0),b.axis().scale(-.6).add(0,.62,0),camera,
+                            InfectedAttackStyle.PIERCE,age-.76,b.size()*.72F,b.seed()+17,true,light);
+                }
             }
-        }
-        for(var g:landings){
-            if(camera.distanceToSqr(g.point())<=40*40)ImpactSpray.groundDust(pose,out,camera,g.point(),time-g.born(),
-                    g.color(),g.size(),g.seed(),LevelRenderer.getLightColor(level,BlockPos.containing(g.point().add(0,.06,0))));
-        }
-        buffers.endBatch(type);pose.popPose();
+            for(var g:landings){
+                if(camera.distanceToSqr(g.point())<=40*40)ImpactSpray.groundDust(pose,out,camera,g.point(),time-g.born(),
+                        g.color(),g.size(),g.seed(),LevelRenderer.getLightColor(level,BlockPos.containing(g.point().add(0,.06,0))));
+            }
+            buffers.endBatch(type);
+        }finally{pose.popPose();}
     }
 }

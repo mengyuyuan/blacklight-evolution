@@ -99,7 +99,10 @@ public final class UtilityPowerSystem {
         // Native states 0/1 heal only while retracting/retracted. Deployed state 3 does not.
         else if (!s.broken() && !active(p, PowerForm.SHIELD) && s.shield() < UtilityState.SHIELD_CAPACITY
                 && p.level().getGameTime() - s.hitAt() >= UtilityState.HEAL_DELAY_TICKS) {
-            publish(p, new UtilityState(s.shield() + UtilityState.HEAL_PER_TICK, 0, s.changedAt(), s.previousDefense(), s.hitAt()));
+            if (p.tickCount % 5 == 0 || s.shield() + UtilityState.HEAL_PER_TICK * 5 >= UtilityState.SHIELD_CAPACITY) {
+                float nextShield = Math.min(UtilityState.SHIELD_CAPACITY, s.shield() + UtilityState.HEAL_PER_TICK * 5);
+                publish(p, new UtilityState(nextShield, 0, s.changedAt(), s.previousDefense(), s.hitAt()));
+            }
         }
         if (p.tickCount % 5 == 0) attributes(p);
     }
@@ -114,7 +117,7 @@ public final class UtilityPowerSystem {
         ProjectileDefenseSystem.recordContact(p,point,incoming,Math.min(1.25F,force),shield,force>=.65F);
     }
     @SubscribeEvent public static void damage(LivingHurtEvent e) {
-        if (!(e.getEntity() instanceof ServerPlayer p) || e.getAmount() <= 0 || e.isCanceled()) return;
+        if (!(e.getEntity() instanceof ServerPlayer p) || !Float.isFinite(e.getAmount()) || e.getAmount() <= 0 || e.isCanceled()) return;
         var source = e.getSource();
         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || source.is(DamageTypeTags.BYPASSES_ARMOR)) return;
         if (active(p, PowerForm.ARMOR)) {
@@ -133,23 +136,23 @@ public final class UtilityPowerSystem {
         if (toward.lengthSqr() < 1.0e-6) return;
         if (!shieldFaces(p,toward)) return;
         var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
-        float units=CombatScale.units(p);
-        float incoming=e.getAmount()*units;
-        float hp = Math.max(0, s.shield() - incoming);
+        float units=Math.max(1.0e-4F,CombatScale.units(p));
+        double incoming=(double)e.getAmount()*units;
+        float hp = (float)Math.max(0.0, s.shield() - incoming);
         long now = p.level().getGameTime();
         // Native ShieldPower subtracts absorbed health from the incoming amount; overflow passes through.
         publish(p, new UtilityState(hp, hp <= 0 ? now + UtilityState.REBUILD_TICKS : 0, s.changedAt(), s.previousDefense(), now));
         // Shield durability is in displayed health points. Return overflow to the
         // armor pipeline's original units; CombatScale converts once after armor.
-        float remaining = Math.max(0, incoming - s.shield())/units;
-        if (remaining == 0) e.setCanceled(true); else e.setAmount(remaining);
-        meleeContact(p,source,incoming/20,true);
-        ModWeaponSounds.defense(p,PowerForm.SHIELD,hp<=0?"break":incoming>=10?"heavy":"hit",p.position(),Math.min(1,incoming/20));
+        double remaining = Math.max(0.0, incoming - s.shield())/units;
+        if (remaining <= 0.0) e.setCanceled(true); else e.setAmount((float)Math.min(Float.MAX_VALUE, remaining));
+        meleeContact(p,source,(float)Math.min(1.25,incoming/20.0),true);
+        ModWeaponSounds.defense(p,PowerForm.SHIELD,hp<=0?"break":incoming>=10?"heavy":"hit",p.position(),(float)Math.min(1.0,incoming/20.0));
         var sparkAt=p.getEyePosition().add(toward.normalize().scale(.75)).subtract(0,.35,0);
         p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,sparkAt.x,sparkAt.y,sparkAt.z,hp<=0?10:6,.18,.18,.18,.2);
         com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
                 hp<=0?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY,
-                hp<=0?1.15F:net.minecraft.util.Mth.clamp(incoming/18F,.55F,1F)));
+                hp<=0?1.15F:(float)net.minecraft.util.Mth.clamp(incoming/18.0,.55,1.0)));
         // Surface debris is emitted once by each client from the posed shield,
         // instead of spawning unrelated critical-hit particles inside the torso.
     }

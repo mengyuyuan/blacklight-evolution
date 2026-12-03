@@ -117,7 +117,7 @@ public final class GoddessTerrainCast {
                     }
                 }
             }
-            if (r>=0 && r<soundReach(i)+step) for (ServerPlayer p:level.players()) {
+            if (r>=0 && r<soundReach(i)+step) for (ServerPlayer p:java.util.List.copyOf(level.players())) {
                 if (!vulnerable(p) || hit.contains(p.getUUID())) continue;
                 Vec3 at=p.getBoundingBox().getCenter(),delta=at.subtract(mouths[i]); double d=delta.length();
                 if (d>soundReach(i) || d<r-step-.55 || d>r+.55 || axes[i].dot(delta.normalize())<Math.cos(soundAngle(i)) || !clear(mouths[i],at)) continue;
@@ -142,7 +142,7 @@ public final class GoddessTerrainCast {
                 }
                 if(phase<0) continue;
                 double height=spikeHeight(phase+1);
-                for(ServerPlayer p:level.players()) {
+                for(ServerPlayer p:java.util.List.copyOf(level.players())) {
                     if(!vulnerable(p)||hit.contains(p.getUUID()))continue;
                     var bb=p.getBoundingBox();
                     if(bb.minY>=root.y+height || bb.maxY<root.y)continue;
@@ -199,7 +199,8 @@ public final class GoddessTerrainCast {
     private static void vec(CompoundTag t,String key,Vec3 v){
         t.putDouble(key+"X",v.x);t.putDouble(key+"Y",v.y);t.putDouble(key+"Z",v.z);
     }
-    private static Vec3 vec(CompoundTag t,String key){return new Vec3(t.getDouble(key+"X"),t.getDouble(key+"Y"),t.getDouble(key+"Z"));}
+    private static double finite(double v){return Double.isFinite(v)?v:0.0;}
+    private static Vec3 vec(CompoundTag t,String key){return new Vec3(finite(t.getDouble(key+"X")),finite(t.getDouble(key+"Y")),finite(t.getDouble(key+"Z")));}
     public CompoundTag save(){
         var t=new CompoundTag(); if(!ready)return t;
         t.putInt("Sequence",sequence);t.putInt("Voice",voice);
@@ -215,6 +216,6 @@ public final class GoddessTerrainCast {
         if(!ready)return;
         base=vec(t,"Base");forward=vec(t,"Forward");aim=vec(t,"Aim");voice=Math.min(2,Math.max(0,t.getInt("Voice")));
         for(int i=0;i<2;i++){mouths[i]=vec(t,"M"+i);axes[i]=vec(t,"A"+i);}
-        var ids=t.getList("Hit",Tag.TAG_COMPOUND);for(int i=0;i<ids.size();i++){var e=ids.getCompound(i);if(e.hasUUID("Id"))hit.add(e.getUUID("Id"));}
+        var ids=t.getList("Hit",Tag.TAG_COMPOUND);for(int i=0;i<Math.min(256,ids.size());i++){var e=ids.getCompound(i);if(e.hasUUID("Id"))hit.add(e.getUUID("Id"));}
     }
 }

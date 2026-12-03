@@ -52,6 +52,7 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
         super.renderToBuffer(pose,out,light,overlay,red,green,blue,alpha);
         if(actor==null||!carry.visible||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!(actor.getMainHandItem().getItem() instanceof FirearmItem gun))return;
         var point=muzzlePosition(pose,gun.definition().id());if(point==null)return;
+        com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix().transform(point);
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         com.codex.blacklight.client.renderer.GunplayVisuals.militaryMuzzle(actor,gun.definition(),camera.add(point.x,point.y,point.z));
     }

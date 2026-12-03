@@ -22,7 +22,7 @@ public final class ConsumeVictimPose {
     private static final Map<EntityModel<?>,Map<ModelPart,PartPose>> SAVED=new WeakHashMap<>();
     private ConsumeVictimPose() {}
     public static ConsumeReaction.Pose reaction(LivingEntity entity,float partial) {
-        var data=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL);
+        var data=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(data.stage())) {
             var form=PowerForm.values()[net.minecraft.util.Mth.clamp(data.form(),0,PowerForm.values().length-1)];
             float t=data.motionProgress(entity.level().getGameTime(),partial);
@@ -46,7 +46,7 @@ public final class ConsumeVictimPose {
     public static org.joml.Matrix4f bodyTransform(LivingEntity entity,float partial) {
         var p=reaction(entity,partial);float h=entity.getBbHeight(),g=p.grounded();
         var matrix=new org.joml.Matrix4f();
-        var visual=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL);
+        var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(GrappleMotion.greeneGrip(entity,visual))return matrix;
         if(entity instanceof com.codex.blacklight.entity.BlacklightHunter&&NativeReceiverPose.available(entity,partial))return matrix;
         if(com.codex.blacklight.combat.ConsumeSequence.bruteMount(entity)&&com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return matrix;
@@ -98,12 +98,12 @@ public final class ConsumeVictimPose {
         return matrix;
     }
     public static void body(LivingEntity entity,PoseStack stack,float partial) {
-        com.codex.blacklight.client.renderer.ConsumeBodyImpact.fallback(entity,ModAttachments.getData(entity,ModAttachments.CONSUME_VISUAL),stack,partial);
+        com.codex.blacklight.client.renderer.ConsumeBodyImpact.fallback(entity,ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY),stack,partial);
         com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,bodyTransform(entity,partial));
     }
     /** Effects follow the posed torso even when Blacklight already applies the pose to its mesh. */
     public static org.joml.Matrix4f effectTransform(LivingEntity entity,float partial) {
-        var visual=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL);
+        var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(!(entity instanceof net.minecraft.client.player.AbstractClientPlayer)||!com.codex.blacklight.combat.ConsumeSequence.humanoid(entity)||(!visual.consuming()&&!GrappleMotion.active(visual))||com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return bodyTransform(entity,partial);
         var form=PowerForm.values()[com.codex.blacklight.forge.WingMath.clamp(visual.form(),0,PowerForm.values().length-1)];
         float t=GrappleMotion.receiverProgress(entity,visual,partial);
@@ -145,10 +145,10 @@ public final class ConsumeVictimPose {
                 rotate(saved,h.leftLeg,-.42F*pressure,0,-.14F*pressure);
                 return;
             }
-        if(GrappleMotion.greeneGrip(entity,ModAttachments.getData(entity,ModAttachments.CONSUME_VISUAL)))return;
+        if(GrappleMotion.greeneGrip(entity,ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY)))return;
         var parasite=com.codex.blacklight.entity.QuillOrgan.extracting(entity);
         if(parasite!=null){quillStruggle(model,entity,parasite,partial);return;}
-        if (!com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL).active()) { hit(model,entity,partial); return; }
+        if (!ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active()) { hit(model,entity,partial); return; }
         var p=reaction(entity,partial);
         var saved=new IdentityHashMap<ModelPart,PartPose>();SAVED.put(model,saved);
         restrain(model,saved);
@@ -219,7 +219,7 @@ public final class ConsumeVictimPose {
         }
     }
     private static boolean applyNative(EntityModel<?> model,Map<ModelPart,PartPose> saved,LivingEntity entity,float partial) {
-        var visual=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL);
+        var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(!visual.consuming()&&!GrappleMotion.active(visual))return false;
         boolean large=com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage());
         var projection=com.codex.blacklight.combat.ConsumePlacementTrack.projection(GrappleMotion.sceneKey(entity,visual),GrappleMotion.receiverProgress(entity,visual,partial));
@@ -408,7 +408,7 @@ public final class ConsumeVictimPose {
         var saved=SAVED.remove(model);if(saved!=null)saved.forEach(ModelPart::loadPose);
     }
     public static void epic(LivingEntity entity,BlacklightPose pose,float partial) {
-        if(!com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL).active()) {
+        if(!ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active()) {
             var recoil = FleshRecoil.sample(entity, partial);
             if (recoil != null && !ImpactRagdoll.active(entity) && !com.codex.blacklight.client.renderer.AdaptiveRagdoll.active(entity)) {
                 pose.orElseEmpty("Torso").rotation().rotateXYZ(recoil.pitch()*.45F,recoil.twist()*.48F,recoil.roll()*.42F);
@@ -425,7 +425,7 @@ public final class ConsumeVictimPose {
                         .rotateXYZ(.74F*Math.abs(recoil.arm()),0,-.36F*recoil.arm());
                 return;
             }
-            var hit=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.HIT_REACTION);float w=hit.weight(entity.level().getGameTime(),partial);
+            var hit=ModAttachments.peekData(entity,ModAttachments.HIT_REACTION,com.codex.blacklight.combat.HitReaction.EMPTY);float w=hit.weight(entity.level().getGameTime(),partial);
             if(w>0){
                 float bend=(hit.kind()==com.codex.blacklight.combat.HitReaction.SLAM?.65F:-.22F)*w;
                 pose.orElseEmpty("Torso").rotation().rotateX(bend*.55F);
@@ -438,9 +438,9 @@ public final class ConsumeVictimPose {
             }
             return;
         }
-        var source=NativeConsumePose.sample(entity,com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL),"victim",partial);
-        if(source!=null && (com.codex.blacklight.combat.ConsumeSequence.humanoid(entity)||com.codex.blacklight.combat.ConsumeSequence.mountedStage(com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL).stage()))) {
-            if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.CONSUME_VISUAL).stage()))source.orElseEmpty("Root").translation().set(0,0,0);
+        var source=NativeConsumePose.sample(entity,ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY),"victim",partial);
+        if(source!=null && (com.codex.blacklight.combat.ConsumeSequence.humanoid(entity)||com.codex.blacklight.combat.ConsumeSequence.mountedStage(ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).stage()))) {
+            if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).stage()))source.orElseEmpty("Root").translation().set(0,0,0);
             pose.getJointTransformData().putAll(source.getJointTransformData());return;
         }
         var p=reaction(entity,partial);
@@ -501,7 +501,7 @@ public final class ConsumeVictimPose {
             strikePose(model, saved, recoil);
             return;
         }
-        var hit=com.codex.blacklight.registry.ModAttachments.getData(entity, ModAttachments.HIT_REACTION);float w=hit.weight(entity.level().getGameTime(),partial);
+        var hit=ModAttachments.peekData(entity,ModAttachments.HIT_REACTION,com.codex.blacklight.combat.HitReaction.EMPTY);float w=hit.weight(entity.level().getGameTime(),partial);
         if(w<=0)return;
         float bend=(hit.kind()==com.codex.blacklight.combat.HitReaction.SLAM?.60F:-.24F)*w;
         float twist=(float)Math.sin(Math.toRadians(hit.yaw()-entity.yBodyRot))*.28F*w;

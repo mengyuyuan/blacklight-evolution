@@ -130,7 +130,7 @@ public final class WeaponImpact {
         if(sharp&&v.isDeadOrDying()&&!v.isRemoved()&&ModAttachments.available(v)&&RagdollImpact.supportedBody(v)){
             // Capture connected skin once, including blade-back contacts before an edge crosses it.
             // This adapter flag does not sever anything; only confirmed planes may do that.
-            com.codex.blacklight.registry.ModAttachments.setData(v, ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(v, ModAttachments.DISMEMBER)|WeaponDismemberment.MESH_CUT);com.codex.blacklight.registry.ModAttachments.syncData(v, ModAttachments.DISMEMBER);
+            com.codex.blacklight.registry.ModAttachments.setData(v,ModAttachments.DISMEMBER,com.codex.blacklight.registry.ModAttachments.getData(v, ModAttachments.DISMEMBER)|WeaponDismemberment.MESH_CUT);
         }
         if(controlled||!v.isAlive()||!impact.contacts().isEmpty()){
             // Light cuts retain directional flinch; heavy cuts and lethal hits take over the body.
