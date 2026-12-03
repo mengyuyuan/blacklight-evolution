@@ -25,7 +25,7 @@ public class CityGenerationGameTest {
             var column=generator.getBaseColumn(p.getX(),p.getZ(),level,level.getChunkSource().randomState());
             int[] tops=new int[Heightmap.Types.values().length];
             for(int y=0;y<320;y++){
-                var expected=FutianLayout.state(level.getSeed(),p.getX(),y,p.getZ());
+                var expected=FutianLayout.cityState(level.getSeed(),p.getX(),y,p.getZ());
                 h.assertTrue(column.getBlock(y).equals(expected),"column mismatch "+p+" y="+y);
                 for(var type:Heightmap.Types.values())if(type.isOpaque().test(expected))tops[type.ordinal()]=y+1;
             }

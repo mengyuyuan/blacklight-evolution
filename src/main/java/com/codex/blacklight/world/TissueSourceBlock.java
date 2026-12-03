@@ -14,7 +14,7 @@ public final class TissueSourceBlock extends Block {
     public static final MapCodec<TissueSourceBlock> CODEC = simpleCodec(TissueSourceBlock::new);
     public TissueSourceBlock(Properties properties) { super(properties.randomTicks()); }
     @Override protected MapCodec<? extends Block> codec() { return CODEC; }
-    private static final int MAX_SPREAD_PER_TICK = 4;
+    private static final int MAX_SPREAD_PER_TICK = 8;
     private static final java.util.Map<ServerLevel, long[]> SPREAD_BUDGET = new java.util.WeakHashMap<>();
 
     private static synchronized boolean tryConsumeBudget(ServerLevel level) {

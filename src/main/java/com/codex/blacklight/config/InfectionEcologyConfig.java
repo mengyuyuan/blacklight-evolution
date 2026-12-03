@@ -48,21 +48,13 @@ public final class InfectionEcologyConfig {
         b.pop();
         SPEC=b.build();
     }
-    private static final TagKey<EntityType<?>> IMMUNE_TAG = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "infection_immune"));
-    private static final Object IMMUNE_CACHE_LOCK = new Object();
-    private static volatile List<? extends String> cachedImmuneRules;
-    private static volatile int cachedImmuneRulesHash;
-    private static volatile long immuneCacheEpoch;
-    private static final java.util.concurrent.ConcurrentHashMap<EntityType<?>, Boolean> IMMUNE_TYPE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final TagKey<EntityType<?>> INFECTION_IMMUNE_TAG = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "infection_immune"));
+    private record ImmuneCache(List<? extends String> rules, java.util.Map<EntityType<?>, Boolean> results) {}
+    private static volatile ImmuneCache IMMUNE_CACHE = new ImmuneCache(List.of(), new java.util.concurrent.ConcurrentHashMap<>());
 
     private InfectionEcologyConfig(){}
     public static void invalidateImmuneCache(){
-        synchronized(IMMUNE_CACHE_LOCK){
-            immuneCacheEpoch++;
-            IMMUNE_TYPE_CACHE.clear();
-            cachedImmuneRules=null;
-            cachedImmuneRulesHash=0;
-        }
+        IMMUNE_CACHE = new ImmuneCache(List.of(), new java.util.concurrent.ConcurrentHashMap<>());
     }
     @net.neoforged.bus.api.SubscribeEvent
     public static void onTagsUpdated(net.neoforged.neoforge.event.TagsUpdatedEvent event){invalidateImmuneCache();}
@@ -83,25 +75,17 @@ public final class InfectionEcologyConfig {
     }
     public static boolean immune(LivingEntity mob){
         if(mob==null)return false;
-        List<? extends String> rules=value(IMMUNE);
-        int hash=rules==null?0:rules.hashCode();
-        if(rules!=cachedImmuneRules||hash!=cachedImmuneRulesHash){
-            synchronized(IMMUNE_CACHE_LOCK){
-                if(rules!=cachedImmuneRules||hash!=cachedImmuneRulesHash){
-                    immuneCacheEpoch++;
-                    IMMUNE_TYPE_CACHE.clear();
-                    cachedImmuneRules=rules;
-                    cachedImmuneRulesHash=hash;
-                }
-            }
-        }
-        long epoch=immuneCacheEpoch;
         EntityType<?> type=mob.getType();
-        Boolean cached=IMMUNE_TYPE_CACHE.get(type);
-        if(cached!=null)return cached;
-        boolean res=type.is(IMMUNE_TAG)||matches(mob,rules);
-        if(immuneCacheEpoch==epoch)IMMUNE_TYPE_CACHE.put(type,res);
-        return res;
+        if(type.is(INFECTION_IMMUNE_TAG))return true;
+        List<? extends String> rules=value(IMMUNE);
+        if(rules==null)rules=List.of();
+        var cache=IMMUNE_CACHE;
+        if(cache.rules()!=rules&&!java.util.Objects.equals(cache.rules(),rules)){
+            cache=new ImmuneCache(List.copyOf(rules),new java.util.concurrent.ConcurrentHashMap<>());
+            IMMUNE_CACHE=cache;
+        }
+        var activeRules=cache.rules();
+        return cache.results().computeIfAbsent(type,t->matches(mob,activeRules));
     }
     public static boolean naturalDimension(ServerLevel level){return !value(EXCLUDED_DIMENSIONS).contains(level.dimension().location().toString());}
     public static int dimensionCap(ServerLevel level){return Math.min(com.codex.blacklight.infection.OutbreakConfig.DIMENSION_CAP.get(),value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_CAP:WORLD_CAP));}

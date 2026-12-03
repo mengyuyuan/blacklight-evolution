@@ -37,12 +37,14 @@ public final class FutianLayout {
         if(!HarborLayout.bounds(x,z)&&DualUseAirportLayout.bounds(x,z)&&y>=DualUseAirportLayout.GROUND){var m=DualUseAirportLayout.state(x,y,z);if(m!=null)return m;}
         if(!HarborLayout.bounds(x,z)&&!DualUseAirportLayout.bounds(x,z)&&CivicStadiumLayout.bounds(x,z)&&y>=CivicStadiumLayout.GROUND){var m=CivicStadiumLayout.state(x,y,z);if(m!=null)return m;}
         if(!HarborLayout.bounds(x,z)&&!DualUseAirportLayout.bounds(x,z)&&!CivicStadiumLayout.bounds(x,z)&&FortressBastionLayout.bounds(x,z)&&y>=FortressBastionLayout.GROUND){var m=FortressBastionLayout.state(x,y,z);if(m!=null)return m;}
-        BlockState out=state(seed,x,y,z);
+        BlockState out=FutianCivicCentre.state(x,y,z,FutianMap.state(x,y,z));
+        out=finishOverlay(seed,x,y,z,out);
         if(y==CivicStadiumLayout.GROUND){
             out=CivicStadiumLayout.southApronGround(x,y,z,out);
             out=FortressBastionLayout.killZoneGround(x,y,z,out);
         }
-        return out;
+        var den=y>=0&&y<=63?GreeneHiveCave.at(seed,x,z):null;
+        return den==null?out:den.replace(y,out);
     }
     public static BlockState overlay(long seed,int x,int y,int z,BlockState base){
         base=FutianCivicCentre.state(x,y,z,base);

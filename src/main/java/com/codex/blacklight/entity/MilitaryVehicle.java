@@ -313,7 +313,7 @@ public final class MilitaryVehicle extends Entity {
         int previous = previousActions.getOrDefault(player.getUUID(), 0); previousActions.put(player.getUUID(), actions);
         if ((actions & VehicleControlAuthority.NEXT_AMMUNITION) != 0 && (previous & VehicleControlAuthority.NEXT_AMMUNITION) == 0
                 && weaponOperator() == player && chassisId().equals("tank")) selectedPrimary = selectedPrimary.equals("tank_he") ? "tank_ap" : "tank_he";
-        if ((actions & VehicleControlAuthority.NEXT_SEAT) != 0 && (previous & VehicleControlAuthority.NEXT_SEAT) == 0) requestNextSeat(player);
+        if ((actions & VehicleControlAuthority.NEXT_SEAT) != 0 && (previous & VehicleControlAuthority.NEXT_SEAT) == 0) requestNextSeat(player, false);
         syncVehicleState(); return true;
     }
     public VehicleControlAuthority.State controlState(ServerPlayer player) {
@@ -327,10 +327,15 @@ public final class MilitaryVehicle extends Entity {
     }
     private final Map<UUID, Long> lastSeatSwitch = new HashMap<>();
     public boolean requestNextSeat(ServerPlayer player) {
+        return requestNextSeat(player, true);
+    }
+    private boolean requestNextSeat(ServerPlayer player, boolean debounce) {
         if (player == null || player.getVehicle() != this) return false;
         long now = level().getGameTime();
-        Long last = lastSeatSwitch.get(player.getUUID());
-        if (last != null && now - last < 4) return false;
+        if (debounce) {
+            Long last = lastSeatSwitch.get(player.getUUID());
+            if (last != null && now - last < 4) return false;
+        }
         String current = seatOf(player.getUUID()); int index = -1;
         for (int i = 0; i < definition.seats().size(); i++) if (definition.seats().get(i).id().equals(current)) index = i;
         for (int n = 1; n <= definition.seats().size(); n++) if (switchSeat(player, definition.seats().get((index+n) % definition.seats().size()).id())) {
