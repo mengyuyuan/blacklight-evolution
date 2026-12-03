@@ -26,10 +26,12 @@ public final class GoddessPressurePose {
                 && (cached.owner()==null || (!cached.owner().isRemoved() && cached.owner().level()==player.level())))
             return cached.owner();
         EncounterMob owner=null;
-        for(var b:player.level().getEntitiesOfClass(EncounterMob.class,player.getBoundingBox().inflate(120),
-                b->b.goddess.active() && (b.goddess.attacks.struggle.holds() || b.goddess.attacks.move()==GoddessAttacks.Move.VACUOLE && b.goddess.attacks.caught()
-                        || b.goddess.attacks.move()==GoddessAttacks.Move.RUSH && b.goddess.attacks.rush.grip()>=0 && !b.goddess.attacks.rush.landed()))){
-            if(player.getUUID().equals(b.goddess.attacks.victim())){ owner=b;break; }
+        if(com.codex.blacklight.combat.GoddessEncounter.hasClientActive(player.level())){
+            for(var b:player.level().getEntitiesOfClass(EncounterMob.class,player.getBoundingBox().inflate(120),
+                    b->b.goddess.active() && (b.goddess.attacks.struggle.holds() || b.goddess.attacks.move()==GoddessAttacks.Move.VACUOLE && b.goddess.attacks.caught()
+                            || b.goddess.attacks.move()==GoddessAttacks.Move.RUSH && b.goddess.attacks.rush.grip()>=0 && !b.goddess.attacks.rush.landed()))){
+                if(player.getUUID().equals(b.goddess.attacks.victim())){ owner=b;break; }
+            }
         }
         owners.put(player,new Binding(tick,owner));
         return owner;

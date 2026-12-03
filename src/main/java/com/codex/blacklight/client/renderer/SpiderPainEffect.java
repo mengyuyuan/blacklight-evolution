@@ -18,7 +18,20 @@ import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 /** Refract the rendered world inside the visible volume of each mouth blast. */
+@net.neoforged.fml.common.EventBusSubscriber(modid="blacklight",value=net.neoforged.api.distmarker.Dist.CLIENT)
 public final class SpiderPainEffect {
+    private static final java.util.Map<Integer,net.minecraft.world.entity.Entity> WATCHED=new java.util.HashMap<>();
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event){
+        if(!event.getLevel().isClientSide()||!Minecraft.getInstance().isSameThread())return;
+        var entity=event.getEntity();
+        if(entity instanceof com.codex.blacklight.combat.PlayerGazeField||entity instanceof EncounterMob)WATCHED.put(entity.getId(),entity);
+    }
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onLeave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event){
+        if(!event.getLevel().isClientSide()||!Minecraft.getInstance().isSameThread())return;
+        WATCHED.remove(event.getEntity().getId());
+    }
     private record Pulse(Vec3 start, Vec3 end, float radius, float strength, float age, GoddessBubbleRenderer.Shell shell, float sonicCos) {
         Pulse(Vec3 start,Vec3 end,float radius,float strength,float age,GoddessBubbleRenderer.Shell shell){
             this(start,end,radius,strength,age,shell,-1F);
@@ -58,6 +71,7 @@ public final class SpiderPainEffect {
 
     public static void reset() {
         pending.clear();
+        WATCHED.clear();
         lastVisible = 0;
         release();
         failed = false;
@@ -77,21 +91,24 @@ public final class SpiderPainEffect {
             var p=Minecraft.getInstance().player;
             GoddessBubbleRenderer.playerField(-1,com.codex.blacklight.combat.PlayerGazeField.aim(p,partial),partial,null,true);
         }
-        if(level!=null)for(var entity:level.entitiesForRendering())
-            if(entity instanceof com.codex.blacklight.combat.PlayerGazeField field){
-                GoddessBubbleRenderer.playerField(field.getId(),field.position(),field.age(partial),field.victim(),false);
-            }else if(entity instanceof EncounterMob boss && boss.goddess.active()){
-                GoddessBubbleRenderer.collect(boss,partial);
-                var attack=boss.goddess.attacks;
-                if(attack.move()!=com.codex.blacklight.combat.GoddessAttacks.Move.SONIC_CRY || !attack.terrain.ready())continue;
-                float age=attack.age(partial);
-                int i=age<com.codex.blacklight.combat.GoddessTerrainCast.HOWL?0:1;
-                float r=com.codex.blacklight.combat.GoddessTerrainCast.soundRadius(age,i);
-                var m=attack.terrain.mouth(i);var axis=attack.terrain.axis(i);
-                if(r<.4 || r>com.codex.blacklight.combat.GoddessTerrainCast.soundReach(i)+4 || axis.lengthSqr()<.5)continue;
-                lastVisible=System.nanoTime();
-                pending.put(boss.getId(),new Pulse(m,m.add(axis),r,.86F,age,null,(float)Math.cos(com.codex.blacklight.combat.GoddessTerrainCast.soundAngle(i))));
-            }
+        if(level!=null){
+            WATCHED.values().removeIf(e->e.isRemoved()||e.level()!=level);
+            for(var entity:WATCHED.values())
+                if(entity instanceof com.codex.blacklight.combat.PlayerGazeField field){
+                    GoddessBubbleRenderer.playerField(field.getId(),field.position(),field.age(partial),field.victim(),false);
+                }else if(entity instanceof EncounterMob boss && boss.goddess.active()){
+                    GoddessBubbleRenderer.collect(boss,partial);
+                    var attack=boss.goddess.attacks;
+                    if(attack.move()!=com.codex.blacklight.combat.GoddessAttacks.Move.SONIC_CRY || !attack.terrain.ready())continue;
+                    float age=attack.age(partial);
+                    int i=age<com.codex.blacklight.combat.GoddessTerrainCast.HOWL?0:1;
+                    float r=com.codex.blacklight.combat.GoddessTerrainCast.soundRadius(age,i);
+                    var m=attack.terrain.mouth(i);var axis=attack.terrain.axis(i);
+                    if(r<.4 || r>com.codex.blacklight.combat.GoddessTerrainCast.soundReach(i)+4 || axis.lengthSqr()<.5)continue;
+                    lastVisible=System.nanoTime();
+                    pending.put(boss.getId(),new Pulse(m,m.add(axis),r,.86F,age,null,(float)Math.cos(com.codex.blacklight.combat.GoddessTerrainCast.soundAngle(i))));
+                }
+        }
         if (pending.isEmpty()) {
             if (lastVisible == 0 || System.nanoTime() - lastVisible > 2_000_000_000L) { release(); return; }
             if (chain != null || failed) return;
@@ -139,6 +156,8 @@ public final class SpiderPainEffect {
             uniform("DepthA", proj.m22()); uniform("DepthB", proj.m32());
             if (pulses.isEmpty()) {
                 uniform("Strength", 0);
+                RenderSystem.disableBlend();
+                RenderSystem.disableDepthTest();
                 RenderSystem.resetTextureMatrix();
                 chain.process(partial);
                 main.copyDepthFrom(depth);
@@ -162,6 +181,8 @@ public final class SpiderPainEffect {
                 uniform("Ax", start.x); uniform("Ay", start.y); uniform("Az", start.z);
                 uniform("Bx", end.x); uniform("By", end.y); uniform("Bz", end.z);
                 uniform("Radius", pulse.radius()); uniform("Strength", pulse.strength()); uniform("Age", pulse.age());
+                RenderSystem.disableBlend();
+                RenderSystem.disableDepthTest();
                 RenderSystem.resetTextureMatrix();
                 chain.process(partial);
                 main.copyDepthFrom(depth);
@@ -175,6 +196,7 @@ public final class SpiderPainEffect {
             main.bindWrite(true);
             RenderSystem.setProjectionMatrix(previousProjection, sorting);
             RenderSystem.depthMask(depthWrite);
+            RenderSystem.defaultBlendFunc();
             if (test) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
             if (blend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();
         }

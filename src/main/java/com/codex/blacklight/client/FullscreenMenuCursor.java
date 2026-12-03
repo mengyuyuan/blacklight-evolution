@@ -56,15 +56,20 @@ public final class FullscreenMenuCursor {
         var pose = graphics.pose();
         // MouseHandler uses window pixels. Keep the hotspot exact and the arrow's
         // physical size stable even at Auto GUI scale on a 4K display.
-        double sx = (double) graphics.guiWidth() / mc.getWindow().getScreenWidth();
-        double sy = (double) graphics.guiHeight() / mc.getWindow().getScreenHeight();
+        int sw = mc.getWindow().getScreenWidth(), sh = mc.getWindow().getScreenHeight();
+        if (sw <= 0 || sh <= 0) return;
+        double sx = (double) graphics.guiWidth() / sw;
+        double sy = (double) graphics.guiHeight() / sh;
         pose.pushPose();
-        pose.translate(mc.mouseHandler.xpos() * sx, mc.mouseHandler.ypos() * sy, 1000);
-        pose.scale((float) (sx * 1.5), (float) (sy * 1.5), 1);
-        for (int y = 0; y < ARROW.length; y++) for (int x = 0; x < ARROW[y].length(); x++) {
-            char pixel = ARROW[y].charAt(x);
-            if (pixel != ' ') graphics.fill(x, y, x + 1, y + 1, pixel == 'X' ? 0xFF101010 : 0xFFFFFFFF);
+        try {
+            pose.translate(mc.mouseHandler.xpos() * sx, mc.mouseHandler.ypos() * sy, 1000);
+            pose.scale((float) (sx * 1.5), (float) (sy * 1.5), 1);
+            for (int y = 0; y < ARROW.length; y++) for (int x = 0; x < ARROW[y].length(); x++) {
+                char pixel = ARROW[y].charAt(x);
+                if (pixel != ' ') graphics.fill(x, y, x + 1, y + 1, pixel == 'X' ? 0xFF101010 : 0xFFFFFFFF);
+            }
+        } finally {
+            pose.popPose();
         }
-        pose.popPose();
     }
 }

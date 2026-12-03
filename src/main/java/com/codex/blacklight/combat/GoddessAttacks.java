@@ -447,7 +447,8 @@ public final class GoddessAttacks {
     private Vec3 reflector(ServerLevel level){
         Vec3 best=null,near=null;
         for(var d:new Vec3[]{new Vec3(1,.12,0),new Vec3(-1,.12,0),new Vec3(0,.15,1),new Vec3(0,.15,-1),new Vec3(0,1,0),new Vec3(0,-1,0)}){
-            var hit=level.clip(new ClipContext(center,center.add(d.scale(72)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
+            Vec3 end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,center,center.add(d.scale(72)));
+            var hit=level.clip(new ClipContext(center,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
             if(hit.getType()!=HitResult.Type.BLOCK)continue;
             Vec3 at=hit.getLocation();
             if(center.distanceToSqr(at)<9){near=at;continue;}
@@ -496,12 +497,14 @@ public final class GoddessAttacks {
         return t;
     }
     private static Move decode(CompoundTag t){try{return Move.valueOf(t.getString("Move"));}catch(IllegalArgumentException e){return Move.REST;}}
-    private static Vec3 readCenter(CompoundTag t){return new Vec3(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z"));}
+    private static double finite(double v){return Double.isFinite(v)?v:0.0;}
+    private static Vec3 readCenter(CompoundTag t){return new Vec3(finite(t.getDouble("X")),finite(t.getDouble("Y")),finite(t.getDouble("Z")));}
     public void load(CompoundTag t){
-        flightHome=t.contains("HomeX")?new Vec3(t.getDouble("HomeX"),t.getDouble("HomeY"),t.getDouble("HomeZ")):null;
-        crown.load(t.getCompound("Crown"));commands.load(t.getCompound("Commands"));terrain.load(t.getCompound("Terrain"));brood.loadCall(t);struggle.load(t.getCompound("Struggle"));hand.load(t.getCompound("Hand"));rush.load(t.getCompound("Rush"));captureYaw=t.getFloat("CaptureYaw");
-        entry=new Vec3(t.getDouble("EntryX"),t.contains("EntryY")?t.getDouble("EntryY"):-.9,t.getDouble("EntryZ"));
-        impulse=new Vec3(t.getDouble("PushX"),0,t.getDouble("PushZ"));
+        flightHome=t.contains("HomeX")?new Vec3(finite(t.getDouble("HomeX")),finite(t.getDouble("HomeY")),finite(t.getDouble("HomeZ"))):null;
+        crown.load(t.getCompound("Crown"));commands.load(t.getCompound("Commands"));terrain.load(t.getCompound("Terrain"));brood.loadCall(t);struggle.load(t.getCompound("Struggle"));hand.load(t.getCompound("Hand"));rush.load(t.getCompound("Rush"));
+        float rawYaw=t.getFloat("CaptureYaw");captureYaw=Float.isFinite(rawYaw)?rawYaw:0F;
+        entry=new Vec3(finite(t.getDouble("EntryX")),t.contains("EntryY")?finite(t.getDouble("EntryY")):-.9,finite(t.getDouble("EntryZ")));
+        impulse=new Vec3(finite(t.getDouble("PushX")),0,finite(t.getDouble("PushZ")));
         debris.clear();for(int i=0;i<4;i++)if(t.hasUUID("Stone"+i))debris.add(t.getUUID("Stone"+i));
         try{lastAttack=Move.valueOf(t.getString("LastAttack"));}catch(IllegalArgumentException ignored){lastAttack=Move.REST;}
         move=decode(t);elapsed=Math.max(0,t.getInt("Age"));

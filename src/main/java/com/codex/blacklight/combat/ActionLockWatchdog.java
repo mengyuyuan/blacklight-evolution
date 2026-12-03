@@ -42,7 +42,6 @@ public final class ActionLockWatchdog {
             if (++orphan[0] >= ORPHAN_GRACE) {
                 warn(p, "orphaned weapon visual " + visual.spec().id);
                 p.setData(ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
-                p.syncData(ModAttachments.WEAPON_VISUAL);
                 if (p.getData(ModAttachments.CLAW_COMBAT).action() == ClawCombatState.Action.TRANSFORM)
                     p.getData(ModAttachments.CLAW_COMBAT).reset();
                 NativePlayerActionBackend.clear(p);
@@ -108,7 +107,6 @@ public final class ActionLockWatchdog {
         BlockThrowSystem.clear(p);
         if (p.getData(ModAttachments.WEAPON_VISUAL).spec() != null) {
             p.setData(ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
-            p.syncData(ModAttachments.WEAPON_VISUAL);
         }
         p.getData(ModAttachments.CLAW_COMBAT).reset();
         com.codex.blacklight.movement.PrototypeMovementSystem.suspendForTransport(p);

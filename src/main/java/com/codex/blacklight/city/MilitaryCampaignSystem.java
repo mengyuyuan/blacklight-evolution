@@ -81,7 +81,7 @@ public final class MilitaryCampaignSystem {
     static boolean loaded(ServerLevel level,BlockPos at){return !level.isOutsideBuildHeight(at)&&level.getWorldBorder().isWithinBounds(at)&&level.getChunkSource().getChunkNow(at.getX()>>4,at.getZ()>>4)!=null&&level.isPositionEntityTicking(at);}
     private static boolean core(ServerLevel level,BlockPos at){var state=level.getBlockState(at);return state.is(ModBlocks.BUILDING_CORE.get())||state.is(CityBlocks.HATCH.get());}
     @SubscribeEvent public static void joined(EntityJoinLevelEvent event){
-        if(!(event.getLevel() instanceof ServerLevel level)||!supported(level))return;
+        if(!(event.getLevel() instanceof ServerLevel level)||!level.getServer().isSameThread()||!supported(level))return;
         if(event.getEntity() instanceof BlacklightHive hive){var d=get(level);if(d.hives.size()<MAX_BASES||d.hives.containsKey(hive.getUUID())){d.hives.put(hive.getUUID(),hive.blockPosition());d.setDirty();}}
         if(event.getEntity() instanceof MilitarySoldier soldier&&GOALS.add(soldier))soldier.goalSelector.addGoal(1,new SortieGoal(soldier));
     }
@@ -252,7 +252,7 @@ public final class MilitaryCampaignSystem {
         if(!state.infiltrationRewarded){reward(player,MilitaryCampaignConfig.INFILTRATE_REWARD.get());state.infiltrationRewarded=true;}
         d.infiltration.remove(player.getUUID());d.setDirty();message(player,"infiltration_complete",factionName(base.faction()));
     }
-    private static void reward(ServerPlayer player,int points){var state=player.getData(ModAttachments.PLAYER_STATE);state.addEvolutionPoints(points);player.setData(ModAttachments.PLAYER_STATE,state);player.syncData(ModAttachments.PLAYER_STATE);}
+    private static void reward(ServerPlayer player,int points){var state=player.getData(ModAttachments.PLAYER_STATE);state.addEvolutionPoints(points);player.setData(ModAttachments.PLAYER_STATE,state);}
     private static Component factionName(MilitaryFaction faction){return Component.translatable("campaign.blacklight."+faction.id());}
     private static void message(ServerPlayer player,String key,Object... args){FieldNotes.record(player, Component.translatable("campaign.blacklight."+key,args));}
     /** Called only after the hive's LivingDeath has actually been accepted. */
@@ -270,7 +270,7 @@ public final class MilitaryCampaignSystem {
         if(event.getEntity() instanceof BlacklightHive hive&&d.hives.remove(hive.getUUID())!=null)d.setDirty();
     }
     @SubscribeEvent public static void commands(net.neoforged.neoforge.event.RegisterCommandsEvent event){
-        event.getDispatcher().register(net.minecraft.commands.Commands.literal("blacklight").then(net.minecraft.commands.Commands.literal("military").then(net.minecraft.commands.Commands.literal("campaign").executes(context->{
+        event.getDispatcher().register(net.minecraft.commands.Commands.literal("blacklight").then(net.minecraft.commands.Commands.literal("military").requires(source->source.hasPermission(2)).then(net.minecraft.commands.Commands.literal("campaign").executes(context->{
             var source=context.getSource();var level=source.getLevel();
             for(var base:MilitaryBaseAccess.nearby(level,source.getPosition())){var state=get(level).bases.get(base.id());
                 source.sendSuccess(()->Component.literal((base.faction()==MilitaryFaction.BLACKWATCH?"黑色守望":"军方")+" "+base.center().toShortString()+" | "+(!base.operational()?"失去指挥":state!=null&&state.sabotage>0?"潜入瘫痪":"戒备")+" | 行动 "+get(level).operations.values().stream().filter(op->op.base.equals(base.id())).map(op->op.phase+" "+op.target.toShortString()+" "+op.result).toList()),false);

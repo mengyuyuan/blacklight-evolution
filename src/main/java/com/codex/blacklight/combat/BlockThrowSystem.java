@@ -93,8 +93,8 @@ public final class BlockThrowSystem {
             removed.add(entry.getKey());
         }
         projectile.arm();
-        p.setData(ModAttachments.CONSUMING,true);p.syncData(ModAttachments.CONSUMING);
-        p.setData(ModAttachments.GRAB_STAGE,ConsumeVisual.HOLD);p.syncData(ModAttachments.GRAB_STAGE);
+        p.setData(ModAttachments.CONSUMING,true);
+        p.setData(ModAttachments.GRAB_STAGE,ConsumeVisual.HOLD);
         com.codex.blacklight.disguise.DisguiseSystem.visiblePower(p);
         projectile.beginPickup(p,origin);
         for(var entry:selection.entrySet())level.blockUpdated(entry.getKey(),entry.getValue().getBlock());
@@ -132,8 +132,8 @@ public final class BlockThrowSystem {
                 &&!s.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.BED_PART);
     }
     public static void clear(ServerPlayer p){
-        p.setData(ModAttachments.CONSUMING,false);p.syncData(ModAttachments.CONSUMING);
-        p.setData(ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);p.syncData(ModAttachments.GRAB_STAGE);
+        p.setData(ModAttachments.CONSUMING,false);
+        p.setData(ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event){if(event.getEntity() instanceof ServerPlayer p)release(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event){if(event.getEntity() instanceof ServerPlayer p)clear(p);}

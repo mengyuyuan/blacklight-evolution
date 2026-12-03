@@ -41,16 +41,20 @@ public final class SourceCameraDepthOfField {
         if(current!=level){close();failed=false;level=current;}
     }
     @SubscribeEvent(priority=EventPriority.HIGH) public static void render(RenderLevelStageEvent e) {
-        if(e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL)
-            com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(e));
+        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
+        if(com.codex.blacklight.client.ShaderPackCompat.active()){if(effect!=null)close();return;}
+        var frame=PrototypeChaseCamera.filmFrame();
+        if(frame==null||frame.dof()<.5||frame.weight()<=0){if(effect!=null)close();return;}
+        com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(e));
     }
     private static void apply(RenderLevelStageEvent e) {
-        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
+        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||com.codex.blacklight.client.ShaderPackCompat.active())return;
         var frame=PrototypeChaseCamera.filmFrame();
         if(frame==null||frame.dof()<.5||frame.weight()<=0){if(effect!=null)close();return;}
         var mc=Minecraft.getInstance();if(failed||mc.level==null)return;
         var main=mc.getMainRenderTarget();
         if(org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
+        boolean preserveDepth=!com.codex.blacklight.client.ShaderPackCompat.active();
         boolean copied=false;
         boolean wasBlend=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
         boolean wasDepth=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
@@ -58,13 +62,15 @@ public final class SourceCameraDepthOfField {
             mc.renderBuffers().bufferSource().endBatch();
             if(effect==null){effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,
                     ResourceLocation.fromNamespaceAndPath("blacklight","shaders/post/source_dof.json"));width=height=-1;}
-            if(width!=main.width||height!=main.height||savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()) {
+            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))) {
                 width=main.width;height=main.height;effect.resize(width,height);
-                if(savedDepth!=null)savedDepth.destroyBuffers();
-                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                if(main.isStencilEnabled())savedDepth.enableStencil();
-            }
-            savedDepth.copyDepthFrom(main);copied=true;
+                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+                if(preserveDepth){
+                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                    if(main.isStencilEnabled())savedDepth.enableStencil();
+                }
+            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
             effect.setUniform("Strength",(float)frame.weight());
             effect.setUniform("FocusDistance",(float)frame.focus());
             effect.setUniform("FocusRange",(float)frame.range());
@@ -79,6 +85,7 @@ public final class SourceCameraDepthOfField {
             failed=true;BlacklightNeoMod.LOGGER.error("Source cinematic depth pass unavailable; reload resources to retry",ex);
         } finally {
             if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
+            com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
             if(wasDepth)com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();else com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
             if(wasBlend)com.mojang.blaze3d.systems.RenderSystem.enableBlend();else com.mojang.blaze3d.systems.RenderSystem.disableBlend();
             if(failed)close();

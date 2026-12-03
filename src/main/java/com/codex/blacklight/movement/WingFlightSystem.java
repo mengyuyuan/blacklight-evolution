@@ -64,12 +64,11 @@ public final class WingFlightSystem {
         if(old.phase()==value)return;
         boolean flying=value>=WingFlightState.TAKEOFF&&value<=WingFlightState.BOOST;
         int order=com.codex.blacklight.animation.WingFoldOrder.onTransition(old.foldVariant(),old.flying(),flying,()->p.getRandom().nextInt(2));
-        p.setData(ModAttachments.WING_FLIGHT,new WingFlightState(value,p.level().getGameTime(),order,old.transformedAt(),old.deployed()));p.syncData(ModAttachments.WING_FLIGHT);
+        p.setData(ModAttachments.WING_FLIGHT,new WingFlightState(value,p.level().getGameTime(),order,old.transformedAt(),old.deployed()));
     }
     public static void transform(ServerPlayer p,boolean deployed){
         var old=p.getData(ModAttachments.WING_FLIGHT);long now=p.level().getGameTime();
         p.setData(ModAttachments.WING_FLIGHT,new WingFlightState(old.phase(),old.started(),old.foldVariant(),now,deployed));
-        p.syncData(ModAttachments.WING_FLIGHT);
     }
     public static void stop(ServerPlayer p){
         phase(p,WingFlightState.GROUNDED);INPUTS.remove(p);LOAD_BUDGETS.remove(p);
@@ -95,8 +94,8 @@ public final class WingFlightSystem {
             if(c!=null&&c.launch){
                 if(c!=null)c.launch=false;
                 move.cancelCharge();move.wallTraversal().reset();move.endDash();
-                p.setData(ModAttachments.JUMP_CHARGE,0);p.syncData(ModAttachments.JUMP_CHARGE);
-                p.setData(ModAttachments.GLIDE_UNTIL,-1L);p.syncData(ModAttachments.GLIDE_UNTIL);
+                p.setData(ModAttachments.JUMP_CHARGE,0);
+                p.setData(ModAttachments.GLIDE_UNTIL,-1L);
                 phase(p,WingFlightState.TAKEOFF);p.setDeltaMovement(p.onGround()?new Vec3(0,-.01,0):p.getDeltaMovement());p.hurtMarked=true;
             }else phase(p,WingFlightState.GROUNDED);
             return;

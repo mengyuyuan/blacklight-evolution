@@ -93,7 +93,7 @@ public final class HeavyBlow {
         double speed=Math.sqrt(f.before.x*f.before.x+f.before.z*f.before.z);
         var mid=v.position().add(0,v.getBbHeight()*.5,0);
         // Knockback motion trail.
-        if(speed>.25)level.sendParticles(ParticleTypes.CLOUD,mid.x,mid.y,mid.z,1,.08,.08,.08,.005);
+        if(speed>.25&&age%3==0)level.sendParticles(ParticleTypes.CLOUD,mid.x,mid.y,mid.z,1,.08,.08,.08,.005);
         var attacker=level.getServer().getPlayerList().getPlayer(f.attacker);
         if(attacker!=null&&attacker.level()!=level)attacker=null;
         if (!f.walled && speed > .35 && v.horizontalCollision) {
@@ -242,7 +242,7 @@ public final class HeavyBlow {
             double side=facing.x*flat.z-facing.z*flat.x;
             mask=side>0?DISMEMBER_LEFT_ARM:DISMEMBER_RIGHT_ARM;
         }
-        v.setData(com.codex.blacklight.registry.ModAttachments.DISMEMBER,mask);v.syncData(com.codex.blacklight.registry.ModAttachments.DISMEMBER);
+        v.setData(com.codex.blacklight.registry.ModAttachments.DISMEMBER,mask);
         var at=v.position().add(0,v.getBbHeight()*(mask==DISMEMBER_HEAD?.88:.7),0);
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,Blocks.REDSTONE_BLOCK.defaultBlockState()),at.x,at.y,at.z,24,.12,.12,.12,.18);
         level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,Blocks.NETHER_WART_BLOCK.defaultBlockState()),at.x,at.y,at.z,12,.1,.1,.1,.12);

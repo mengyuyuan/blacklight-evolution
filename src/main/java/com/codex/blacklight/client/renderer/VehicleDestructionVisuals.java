@@ -55,7 +55,7 @@ public final class VehicleDestructionVisuals {
     @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){if(event.getLevel()==world)clear();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var mc=Minecraft.getInstance();if(mc.level!=world){clear();world=mc.level;}
-        if(world==null||mc.isPaused())return;
+        if(world==null||mc.isPaused()||mc.player==null)return;
         long now=world.getGameTime();SEEN.values().removeIf(t->now<t||now-t>VehicleDestruction.wreckTicks(VehicleDestruction.Chassis.UAV)+40);
         SCENES.removeIf(s->now<s.start||now-s.start>=VehicleDestruction.wreckTicks(VehicleDestruction.Chassis.values()[s.data.chassis()]));
         for(var scene:SCENES){int age=(int)(now-scene.start);if(scene.lastTick==age)continue;scene.lastTick=age;
@@ -98,32 +98,36 @@ public final class VehicleDestructionVisuals {
         for(var s:SCENES){
             var kind=VehicleDestruction.Chassis.values()[s.data.chassis()];float age=world.getGameTime()-s.start+partial,fade=VehicleDestruction.fade(kind,age);if(fade<=0||s.origin.distanceToSqr(camera)>128*128)continue;
             var p=s.data;int light=LevelRenderer.getLightColor(world,BlockPos.containing(s.origin.add(0,1,0)));
-            stack.pushPose();stack.translate(s.origin.x-camera.x,s.origin.y-camera.y,s.origin.z-camera.z);stack.mulPose(Axis.YP.rotationDegrees(s.uav!=null?180-p.yaw():p.yaw()));
-            var root=s.uav!=null?s.uav.wreckPose(age,p.seed()):s.ground==null?s.helicopter.wreckPose(age,p.seed()):s.ground.wreckPose(age,p.turret(),p.pitch(),p.seed());
-            int tint=((int)(fade*255)<<24)|0x65574b;
-            var type=RenderType.entityTranslucent(s.texture);root.render(stack,buffers.getBuffer(type),light,OverlayTexture.NO_OVERLAY,tint);buffers.endBatch(type);
-            boolean wet=p.submerged()||!world.getFluidState(BlockPos.containing(s.origin.add(0,1,0))).isEmpty();
-            float fire=VehicleDestruction.flame(kind,age);
-            if(!wet&&fire>0){
-                // Native animated fire surfaces remain visible even with reduced particle settings.
-                float height=VehicleDestruction.Chassis.values()[p.chassis()].height;
-                for(int i=0;i<(s.uav!=null?1:3);i++){
-                    stack.pushPose();stack.translate(s.uav!=null?0:(i==1?-.55:.25),height*(i==1?.63:.78),s.uav!=null?0:-1.6+i*1.25);
-                    float size=(s.uav!=null?.65F:1.15F)+fire*(s.uav!=null?.25F:.55F);size*=i==1?.8F:1;stack.scale(size,fire*((s.uav!=null?.7F:1.2F)+(age<12?1.1F:0)),size);stack.translate(-.5,0,-.5);
-                    mc.getBlockRenderer().renderSingleBlock(net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState(),stack,buffers,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
-                    stack.popPose();
+            stack.pushPose();
+            try{
+                stack.translate(s.origin.x-camera.x,s.origin.y-camera.y,s.origin.z-camera.z);stack.mulPose(Axis.YP.rotationDegrees(s.uav!=null?180-p.yaw():p.yaw()));
+                var root=s.uav!=null?s.uav.wreckPose(age,p.seed()):s.ground==null?s.helicopter.wreckPose(age,p.seed()):s.ground.wreckPose(age,p.turret(),p.pitch(),p.seed());
+                int tint=((int)(fade*255)<<24)|0x65574b;
+                var type=RenderType.entityTranslucent(s.texture);root.render(stack,buffers.getBuffer(type),light,OverlayTexture.NO_OVERLAY,tint);buffers.endBatch(type);
+                boolean wet=p.submerged()||!world.getFluidState(BlockPos.containing(s.origin.add(0,1,0))).isEmpty();
+                float fire=VehicleDestruction.flame(kind,age);
+                if(!wet&&fire>0){
+                    // Native animated fire surfaces remain visible even with reduced particle settings.
+                    float height=VehicleDestruction.Chassis.values()[p.chassis()].height;
+                    for(int i=0;i<(s.uav!=null?1:3);i++){
+                        stack.pushPose();
+                        try{
+                            stack.translate(s.uav!=null?0:(i==1?-.55:.25),height*(i==1?.63:.78),s.uav!=null?0:-1.6+i*1.25);
+                            float size=(s.uav!=null?.65F:1.15F)+fire*(s.uav!=null?.25F:.55F);size*=i==1?.8F:1;stack.scale(size,fire*((s.uav!=null?.7F:1.2F)+(age<12?1.1F:0)),size);stack.translate(-.5,0,-.5);
+                            mc.getBlockRenderer().renderSingleBlock(net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState(),stack,buffers,LightTexture.FULL_BRIGHT,OverlayTexture.NO_OVERLAY);
+                        }finally{stack.popPose();}
+                    }
                 }
-            }
-            if(age<20&&!wet){
-                var glow=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(glow);
-                double radius=VehicleDestruction.Chassis.values()[p.chassis()].radius*(.4+age*.09);
-                for(int i=0;i<24;i++){
-                    double a=i*Math.PI/12,b=(i+1)*Math.PI/12;
-                    GunplayGeometry.rod(stack,out,new Vec3(Math.sin(a)*radius,.2,Math.cos(a)*radius),new Vec3(Math.sin(b)*radius,.2,Math.cos(b)*radius),.08,.08,GunplayGeometry.alpha(0xffb04c,(1-age/20)*.65),LightTexture.FULL_BRIGHT);
+                if(age<20&&!wet){
+                    var glow=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var out=buffers.getBuffer(glow);
+                    double radius=VehicleDestruction.Chassis.values()[p.chassis()].radius*(.4+age*.09);
+                    for(int i=0;i<24;i++){
+                        double a=i*Math.PI/12,b=(i+1)*Math.PI/12;
+                        GunplayGeometry.rod(stack,out,new Vec3(Math.sin(a)*radius,.2,Math.cos(a)*radius),new Vec3(Math.sin(b)*radius,.2,Math.cos(b)*radius),.08,.08,GunplayGeometry.alpha(0xffb04c,(1-age/20)*.65),LightTexture.FULL_BRIGHT);
+                    }
+                    buffers.endBatch(glow);
                 }
-                buffers.endBatch(glow);
-            }
-            stack.popPose();
+            }finally{stack.popPose();}
         }
     }
     private VehicleDestructionVisuals(){}

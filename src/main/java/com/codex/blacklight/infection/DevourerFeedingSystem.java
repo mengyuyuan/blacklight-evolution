@@ -225,7 +225,7 @@ public final class DevourerFeedingSystem {
     }
     public static boolean active(BlacklightInfectedHost host) { return ACTIVE.containsKey(host); }
     private static void recoil(Mob prey,long now,float yaw) {
-        prey.setData(ModAttachments.HIT_REACTION,new HitReaction(now,19,HitReaction.HEAVY,yaw));prey.syncData(ModAttachments.HIT_REACTION);
+        prey.setData(ModAttachments.HIT_REACTION,new HitReaction(now,19,HitReaction.HEAVY,yaw));
     }
     private static void complete(ServerLevel level,Session session) {
         var host=session.host;var prey=session.prey;
@@ -280,16 +280,23 @@ public final class DevourerFeedingSystem {
         event.setCanceled(true);
     }
     @SubscribeEvent public static void join(EntityJoinLevelEvent event) {
-        if(!event.getLevel().isClientSide&&event.getEntity() instanceof Mob mob&&mob.getPersistentData().contains(CLAIM))clearClaim(mob);
+        if(event.getLevel() instanceof ServerLevel sl&&sl.getServer().isSameThread()&&event.getEntity() instanceof Mob mob&&mob.getPersistentData().contains(CLAIM))clearClaim(mob);
     }
     @SubscribeEvent public static void leave(EntityLeaveLevelEvent event) {
         if(event.getLevel().isClientSide)return;
-        if(event.getEntity() instanceof BlacklightInfectedHost host)release(host);
+        if(event.getEntity() instanceof BlacklightInfectedHost host){release(host);DevourerHabitat.clear(host);}
         if(event.getEntity() instanceof BlacklightHive hive)for(Session session:List.copyOf(ACTIVE.values()))
             if(session.host.level()==hive.level()&&home(session.host).asLong()==hive.getPersistentData().getLong("BlacklightHiveHome"))abort(session,"蜂巢核心离开已加载区域");
         for(Session session:List.copyOf(ACTIVE.values()))if(session.prey==event.getEntity())abort(session,"猎物离开当前已加载区域");
     }
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
+        if(!(event.getLevel() instanceof ServerLevel level))return;
+        DevourerHabitat.unload(level);
+        for(var host:List.copyOf(ACTIVE.keySet()))if(host.level()==level)release(host);
+        for(var entry:List.copyOf(CAPTURED.entrySet()))if(entry.getKey().level()==level){CAPTURED.remove(entry.getKey());abort(entry.getValue(),"区块维度卸载");}
+    }
     @SubscribeEvent public static void stop(ServerStoppingEvent event) {
+        DevourerHabitat.clearAll();
         for(var host:List.copyOf(ACTIVE.keySet()))release(host);
     }
 

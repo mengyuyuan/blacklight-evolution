@@ -76,4 +76,14 @@ class LocomotionClockTest {
         clock.commit(1,"basic_sprint",.53333336F,true,false,.1665,.333);
         assertEquals(.025,clock.current(),.000001);
     }
+    @Test void wallRunCannotCompressSourceCycleIntoAStrobe() {
+        var clock=new LocomotionClock();
+        clock.commit(0,"basic_wall_run_up",.6333333F,true,false,0,.2791);
+        for(int tick=1;tick<=20;tick++)
+            clock.commit(tick,"basic_wall_run_up",.6333333F,true,true,1.4,.2791);
+        assertEquals(1.25,clock.current(),.0001);
+        double stopped=clock.current();
+        clock.commit(21,"basic_wall_run_up",.6333333F,true,true,0,.2791);
+        assertEquals(stopped,clock.current());
+    }
 }

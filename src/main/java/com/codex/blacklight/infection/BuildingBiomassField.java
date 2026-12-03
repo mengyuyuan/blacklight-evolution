@@ -31,6 +31,9 @@ public final class BuildingBiomassField {
     private BuildingBiomassField() {}
     public static double smooth(double x) { x=Math.clamp(x,0,1);return x*x*(3-2*x); }
     public static double density(List<Stem> stems,Point p,int age,int disabled) {
+        return densityAt(stems,p.x,p.y,p.z,age,disabled);
+    }
+    private static double densityAt(List<Stem> stems,double px,double py,double pz,int age,int disabled) {
         double nearest=Double.POSITIVE_INFINITY;
         for(int index=0;index<stems.size();index++) {
             if((disabled&(1<<index))!=0)continue;
@@ -39,21 +42,33 @@ public final class BuildingBiomassField {
             int n=stem.points.size()-1;double end=growth*n;
             for(int i=0;i<n&&i<end;i++) {
                 var a=stem.points.get(i);var b=stem.points.get(i+1);
-                double fraction=Math.min(1,end-i);b=a.lerp(b,fraction);
-                var ab=b.sub(a);double length=ab.dot(ab);
-                double t=length<1e-9?0:Math.clamp(p.sub(a).dot(ab)/length,0,1);
+                double fraction=Math.min(1,end-i);
+                double ax=a.x,ay=a.y,az=a.z;
+                double abx=(b.x-ax)*fraction,aby=(b.y-ay)*fraction,abz=(b.z-az)*fraction;
+                double length=abx*abx+aby*aby+abz*abz;
+                double t=length<1e-9?0:Math.clamp(((px-ax)*abx+(py-ay)*aby+(pz-az)*abz)/length,0,1);
                 double along=(i+t*fraction)/n;
                 double bulge=1+.17*Math.sin(along*Math.PI*2)+.08*Math.sin(along*Math.PI*5);
                 double radius=(stem.radius+(stem.tip-stem.radius)*along)*bulge*(.3+.7*Math.sqrt(growth));
-                nearest=Math.min(nearest,p.sub(a.lerp(b,t)).length()-radius);
+                double dx=ax+abx*t-px,dy=ay+aby*t-py,dz=az+abz*t-pz;
+                nearest=Math.min(nearest,Math.sqrt(dx*dx+dy*dy+dz*dz)-radius);
             }
         }
         return nearest;
     }
     public static int mask(List<Stem> stems,int x,int y,int z,int age,int disabled) {
         int mask=0;
-        for(int i=0;i<8;i++)if(density(stems,new Point(x+(i&1),y+((i>>1)&1),z+((i>>2)&1)),age,disabled)<=0)mask|=1<<i;
+        for(int i=0;i<8;i++)if(densityAt(stems,x+(i&1),y+((i>>1)&1),z+((i>>2)&1),age,disabled)<=0)mask|=1<<i;
         return mask;
+    }
+    private static boolean cornerSolid(List<Stem> stems,java.util.HashMap<Long,Boolean> cache,int x,int y,int z) {
+        if(Math.max(Math.abs(x),Math.max(Math.abs(y),Math.abs(z)))>524287)return densityAt(stems,x,y,z,24000,0)<=0;
+        long key=((long)(x+524288)<<40)|((long)(y+524288)<<20)|(long)(z+524288);
+        Boolean cached=cache.get(key);
+        if(cached!=null)return cached;
+        boolean solid=densityAt(stems,x,y,z,24000,0)<=0;
+        cache.put(key,solid);
+        return solid;
     }
     /** The complete, fixed candidate list is derived from saved paths, not growth history. */
     public static List<Cell> cells(List<Stem> stems,int limit) {
@@ -67,8 +82,13 @@ public final class BuildingBiomassField {
                         if(candidates.size()>65536)throw new IllegalArgumentException("Biomass plan exceeds local volume budget");
                     }
         }
+        var cornerCache=new java.util.HashMap<Long,Boolean>(candidates.size()*2+16);
         var result=new ArrayList<Cell>();
-        for(var c:candidates)if(mask(stems,c.x,c.y,c.z,24000,0)!=0)result.add(c);
+        for(var c:candidates){
+            int m=0;
+            for(int i=0;i<8;i++)if(cornerSolid(stems,cornerCache,c.x+(i&1),c.y+((i>>1)&1),c.z+((i>>2)&1)))m|=1<<i;
+            if(m!=0)result.add(c);
+        }
         result.sort(Comparator.comparingInt(Cell::y).thenComparingInt(c->Math.abs(c.x)+Math.abs(c.z)).thenComparingInt(Cell::x).thenComparingInt(Cell::z));
         if(result.size()>limit)throw new IllegalArgumentException("Biomass plan exceeds cell budget: "+result.size());
         return List.copyOf(result);

@@ -116,7 +116,10 @@ public final class CombatCinematics {
 
     @SubscribeEvent(priority=EventPriority.LOW)
     public static void render(RenderLevelStageEvent event){
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL)ShaderPackCompat.afterLevel(()->apply(event));
+        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||failed)return;
+        var mc=Minecraft.getInstance();
+        if(mc.screen!=null||blocked(mc)||!PassiveHudConfig.CINEMATIC_COMBAT.get()||Math.min(1.4,pulse()*scale(mc))<.01)return;
+        ShaderPackCompat.afterLevel(()->apply(event));
     }
     private static void apply(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||failed)return;
@@ -138,7 +141,7 @@ public final class CombatCinematics {
                     savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
                     if(main.isStencilEnabled())savedDepth.enableStencil();
                 }
-            }
+            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
             mc.renderBuffers().bufferSource().endBatch();
             if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
             float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);

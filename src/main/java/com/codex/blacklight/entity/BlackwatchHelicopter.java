@@ -127,9 +127,12 @@ public final class BlackwatchHelicopter extends Entity {
         var desired=HelicopterArmament.aim(delta,getYRot(),bank());
         var aim=manual?new HelicopterArmament.Aim(desired.yaw(),Mth.clamp(desired.pitch(),-20,90)):HelicopterArmament.limit(desired);
         float step=manual?16F:2.5F;
-        entityData.set(GUN_YAW,Mth.wrapDegrees(Mth.approachDegrees(gunYaw(),aim.yaw(),step)));
-        entityData.set(GUN_PITCH,Mth.approach(gunPitch(),aim.pitch(),step));
-        entityData.set(GUN_RANGE,(float)Math.min(HelicopterCombat.weaponRange(),delta.length()));
+        float nextGunYaw=Mth.wrapDegrees(Mth.approachDegrees(gunYaw(),aim.yaw(),step));
+        if(Math.abs(Mth.wrapDegrees(nextGunYaw-gunYaw()))>=1.0F)entityData.set(GUN_YAW,nextGunYaw);
+        float nextGunPitch=Mth.approach(gunPitch(),aim.pitch(),step);
+        if(Math.abs(nextGunPitch-gunPitch())>=1.0F)entityData.set(GUN_PITCH,nextGunPitch);
+        float nextGunRange=(float)Math.min(HelicopterCombat.weaponRange(),delta.length());
+        if(Math.abs(nextGunRange-entityData.get(GUN_RANGE))>=0.5F)entityData.set(GUN_RANGE,nextGunRange);
     }
     public Vec3 podMuzzle(int side,int tube){
         var aim=podAim(side);var offset=HelicopterArmament.mountOffset(HelicopterArmament.tube(tube),aim.yaw(),aim.pitch());
@@ -234,7 +237,8 @@ public final class BlackwatchHelicopter extends Entity {
             }
         }else {blockedTicks=holding&&!navigation.searching()?blockedTicks+1:0;setYRot(yaw);}
         setDeltaMovement(step);move(MoverType.SELF,step);fallDistance=0;
-        entityData.set(BANK,Mth.clamp(Mth.wrapDegrees(getYRot()-yRotO)*-3,-14,14));
+        float nextBank=Mth.clamp(Mth.wrapDegrees(getYRot()-yRotO)*-3,-14,14);
+        if(Math.abs(nextBank-bank())>=1.0F||(nextBank==0F&&bank()!=0F))entityData.set(BANK,nextBank);
         return !holding&&position().distanceTo(goal)<(landingFlight?.000001:.22)&&step.length()<.06;
     }
     @Override public void tick(){
@@ -248,7 +252,8 @@ public final class BlackwatchHelicopter extends Entity {
         Vec3 audioStart=position(),audioBefore=getDeltaMovement();long audioEpoch=destructionEpoch;
         try {
         phaseAge++;if(phase()!=Phase.IDLE)missionAge++;
-        entityData.set(ROTOR,Mth.clamp(rotor()+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1));
+        float nextRotor=Mth.clamp(rotor()+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1);
+        if(Math.abs(nextRotor-rotor())>=0.03F||(nextRotor==0F&&rotor()!=0F)||(nextRotor==1F&&rotor()!=1F))entityData.set(ROTOR,nextRotor);
         deployment.tick();
         if(pilot.tick()){positionPassengers();return;}
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
@@ -294,7 +299,8 @@ public final class BlackwatchHelicopter extends Entity {
             if(destructionEpoch==audioEpoch){
                 Vec3 moved=position().subtract(audioStart);
                 var sound=com.codex.blacklight.military.aircraft.HelicopterAudioState.controls(audioRunning(),rotor(),moved.length(),getDeltaMovement().subtract(audioBefore).length(),moved.y);
-                entityData.set(AUDIO_VELOCITY,sound.velocity());entityData.set(AUDIO_THROTTLE,sound.throttle());
+                if(Math.abs(sound.velocity()-entityData.get(AUDIO_VELOCITY))>=0.03F||(sound.velocity()==0F&&entityData.get(AUDIO_VELOCITY)!=0F))entityData.set(AUDIO_VELOCITY,sound.velocity());
+                if(Math.abs(sound.throttle()-entityData.get(AUDIO_THROTTLE))>=0.03F||(sound.throttle()==0F&&entityData.get(AUDIO_THROTTLE)!=0F))entityData.set(AUDIO_THROTTLE,sound.throttle());
             }
         }
     }

@@ -28,7 +28,7 @@ public final class FlyerPhysics {
     private float[][] recoveryPose;
     private CompoundTag cachedSnapshot;
     private float cachedPartial=Float.NaN;
-    private long cachedAt;
+    private long cachedAt,lastFreezePublish=Long.MIN_VALUE;
     private Vec3 cachedOrigin;
     public FlyerPhysics(EncounterMob mob){this.mob=mob;}
     public static boolean ownsLive(LivingEntity e){return e instanceof EncounterMob m&&m.kind()==EncounterKind.FLYER&&e.isAlive()&&!ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active();}
@@ -47,8 +47,12 @@ public final class FlyerPhysics {
         var origin=new Vec3(tag.getDouble("px"),tag.getDouble("py"),tag.getDouble("pz")).lerp(new Vec3(tag.getDouble("x"),tag.getDouble("y"),tag.getDouble("z")),weight);
         var pose=sample(mob,partial);float facing=tag.getFloat("yaw");var body=FlyerContact.body(pose,Vec3.ZERO,facing);
         AABB bounds=body.get(0).box().bounds;for(var surface:body)bounds=bounds.minmax(surface.box().bounds);
-        var terrain=new ArrayList<AABB>();for(var shape:mob.level().getBlockCollisions(mob,bounds.move(origin).inflate(.1)))for(var box:shape.toAabbs())terrain.add(box.move(origin.scale(-1)));
-        terrain=coalesce(terrain);
+        var query=bounds.move(origin).inflate(.1);
+        var terrain=new ArrayList<AABB>();
+        if(!(mob.level() instanceof net.minecraft.server.level.ServerLevel sl)||com.codex.blacklight.military.vehicle.VehicleKinematics.loaded(sl,query)){
+            for(var shape:mob.level().getBlockCollisions(mob,query))for(var box:shape.toAabbs())terrain.add(box.move(origin.scale(-1)));
+            terrain=coalesce(terrain);
+        }
         Vec3 offset=Vec3.ZERO;
         // Two collision-free endpoints can still put a rotating wing through a
         // slab between ticks. Project the interpolated connected body once for
@@ -129,19 +133,49 @@ public final class FlyerPhysics {
             pose[i][3]=shift.x;pose[i][4]=shift.y;pose[i][5]=shift.z;
         }return pose;
     }
-    private List<AABB> terrain(){var at=anchor.add(root.pos);var bounds=new AABB(at,at).inflate(4);var shapes=new ArrayList<AABB>();for(var shape:mob.level().getBlockCollisions(mob,bounds))for(var box:shape.toAabbs())shapes.add(box.move(anchor.scale(-1)));return coalesce(shapes);}
+    private List<AABB> terrain(){var at=anchor.add(root.pos);var bounds=new AABB(at,at).inflate(4);if(mob.level() instanceof net.minecraft.server.level.ServerLevel sl&&!com.codex.blacklight.military.vehicle.VehicleKinematics.loaded(sl,bounds))return List.of();var shapes=new ArrayList<AABB>();for(var shape:mob.level().getBlockCollisions(mob,bounds))for(var box:shape.toAabbs())shapes.add(box.move(anchor.scale(-1)));return coalesce(shapes);}
     /** Remove internal coplanar voxel seams, never fill holes or staircase gaps.
      * Otherwise a wing straddling two floor blocks can be pushed horizontally
      * out of each block in turn instead of resting on their shared top face. */
     static ArrayList<AABB> coalesce(List<AABB> input){
-        var boxes=new ArrayList<>(input);boolean changed;
-        do{changed=false;outer:for(int i=0;i<boxes.size();i++)for(int j=i+1;j<boxes.size();j++){
-            var a=boxes.get(i);var b=boxes.get(j);
-            for(var axis:net.minecraft.core.Direction.Axis.values()){
-                boolean same=true;for(var other:net.minecraft.core.Direction.Axis.values())if(other!=axis&&(Math.abs(a.min(other)-b.min(other))>1e-7||Math.abs(a.max(other)-b.max(other))>1e-7)){same=false;break;}
-                if(same&&a.min(axis)<=b.max(axis)+1e-7&&b.min(axis)<=a.max(axis)+1e-7){boxes.set(i,a.minmax(b));boxes.remove(j);changed=true;break outer;}
+        var boxes=new ArrayList<>(input);
+        if(boxes.size()<2)return boxes;
+        boolean changed;
+        do{
+            changed=false;
+            for(var axis:net.minecraft.core.Direction.Axis.values())changed|=mergeAxis(boxes,axis);
+        }while(changed);
+        return boxes;
+    }
+    private static boolean mergeAxis(ArrayList<AABB> boxes,net.minecraft.core.Direction.Axis axis){
+        var o1=axis==net.minecraft.core.Direction.Axis.X?net.minecraft.core.Direction.Axis.Y:net.minecraft.core.Direction.Axis.X;
+        var o2=axis==net.minecraft.core.Direction.Axis.Z?net.minecraft.core.Direction.Axis.Y:net.minecraft.core.Direction.Axis.Z;
+        boxes.sort((a,b)->{
+            int c=Double.compare(a.min(o1),b.min(o1));if(c!=0)return c;
+            c=Double.compare(a.min(o2),b.min(o2));if(c!=0)return c;
+            return Double.compare(a.min(axis),b.min(axis));
+        });
+        boolean mergedAny=false;
+        var removed=new boolean[boxes.size()];
+        for(int i=0;i<boxes.size();i++){
+            if(removed[i])continue;
+            var cur=boxes.get(i);
+            for(int j=i+1;j<boxes.size();j++){
+                if(removed[j])continue;
+                var b=boxes.get(j);
+                if(b.min(o1)-cur.min(o1)>1e-7)break;
+                if(Math.abs(cur.max(o1)-b.max(o1))<=1e-7&&Math.abs(cur.min(o2)-b.min(o2))<=1e-7&&Math.abs(cur.max(o2)-b.max(o2))<=1e-7
+                        &&cur.min(axis)<=b.max(axis)+1e-7&&b.min(axis)<=cur.max(axis)+1e-7){
+                    cur=cur.minmax(b);boxes.set(i,cur);removed[j]=true;mergedAny=true;
+                }
             }
-        }}while(changed);return boxes;
+        }
+        if(mergedAny){
+            int write=0;
+            for(int i=0;i<boxes.size();i++)if(!removed[i])boxes.set(write++,boxes.get(i));
+            boxes.subList(write,boxes.size()).clear();
+        }
+        return mergedAny;
     }
     private boolean collision(Part p,List<AABB> terrain){boolean floor=false;
         Vec3 correction=Vec3.ZERO;
@@ -169,7 +203,7 @@ public final class FlyerPhysics {
         var previous=sample(mob,0);if(previous==null)previous=pose(mob.position());
         long now=mob.level().getGameTime();var reaction=ModAttachments.peekData(mob,ModAttachments.HIT_REACTION,HitReaction.EMPTY);
         mob.setYRot(yaw);mob.yBodyRot=mob.yBodyRotO=yaw;mob.yHeadRot=yaw;mob.setDeltaMovement(Vec3.ZERO);mob.fallDistance=0;
-        if(now<=freezeUntil){publish(previous,previous);return true;}
+        if(now<=freezeUntil){if(lastFreezePublish!=freezeUntil||mob.flyerBodyData().isEmpty()){lastFreezePublish=freezeUntil;publish(previous,previous);}return true;}
         if(recovery<0&&(reaction.kind()==HitReaction.GETUP&&reaction.duration()>0||controlled&&!ImpactControl.stunned(mob)||now>expires+40)){recovery=now;recoveryPose=previous;}
         if(recovery>=0){
             float weight=Math.min(1,(now-recovery+1)/16F);weight=weight*weight*(3-2*weight);
@@ -190,5 +224,5 @@ public final class FlyerPhysics {
         }
         if(!controlled&&now>=expires){recovery=now;recoveryPose=pose(origin);}return true;
     }
-    private void clear(){parts.clear();joints.clear();bones.clear();recovery=-1;mob.flyerBodyData(new CompoundTag());mob.setDeltaMovement(Vec3.ZERO);}
+    private void clear(){parts.clear();joints.clear();bones.clear();recovery=-1;lastFreezePublish=Long.MIN_VALUE;mob.flyerBodyData(new CompoundTag());mob.setDeltaMovement(Vec3.ZERO);}
 }

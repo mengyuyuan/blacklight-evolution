@@ -94,11 +94,11 @@ public final class CriticalMassSystem {
     }
     private static void publish(ServerPlayer p, CriticalMassState state) {
         if (state.equals(p.getData(ModAttachments.CRITICAL_MASS))) return;
-        p.setData(ModAttachments.CRITICAL_MASS, state); p.syncData(ModAttachments.CRITICAL_MASS);
+        p.setData(ModAttachments.CRITICAL_MASS, state);
     }
     private static void publish(ServerPlayer p, AdrenalineState state) {
         if (state.equals(p.getData(ModAttachments.ADRENALINE))) return;
-        p.setData(ModAttachments.ADRENALINE, state); p.syncData(ModAttachments.ADRENALINE);
+        p.setData(ModAttachments.ADRENALINE, state);
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void reserveProtection(LivingIncomingDamageEvent event) {

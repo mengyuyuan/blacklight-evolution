@@ -37,8 +37,11 @@ public final class ContactEffectsPresentation {
         double time=ContactEffectsQueue.renderTime(world.getGameTime(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
         QUEUE.drain(time,p->FlyerContactPresentation.ready(p,time,e.getPartialTick().getGameTimeDeltaPartialTick(false))&&StalkerContactPresentation.ready(p,time,e.getPartialTick().getGameTimeDeltaPartialTick(false))&&BruteContactPresentation.ready(p,time,e.getPartialTick().getGameTimeDeltaPartialTick(false)),p->show(p,time));
     }
+    @SubscribeEvent public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post e){
+        ContactTerrainDebris.tick();
+    }
     @SubscribeEvent public static void debris(RenderLevelStageEvent e){
-        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)return;
+        if(e.getStage()!=com.codex.blacklight.client.ShaderPackCompat.effectStage())return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         ContactTerrainDebris.render(e.getPoseStack(),e.getCamera().getPosition(),ContactEffectsQueue.renderTime(mc.level.getGameTime(),e.getPartialTick().getGameTimeDeltaPartialTick(false)));
     }

@@ -12,7 +12,25 @@ import net.minecraft.world.phys.AABB;
 /** Physical nursery supply. Breaking nodes stops feeding; no hidden virtual energy source. */
 public final class DevourerHabitat {
     public static final int REQUIRED_NODES = 2;
+    private record Supply(long at, boolean canFeed, int mask) {}
+    private static final java.util.Map<BlacklightInfectedHost, Supply> CACHE = new java.util.WeakHashMap<>();
     private DevourerHabitat() {}
+
+    public static void clear(BlacklightInfectedHost host) { CACHE.remove(host); }
+    public static void unload(ServerLevel level) { CACHE.keySet().removeIf(h -> h.level() == level); }
+    public static void clearAll() { CACHE.clear(); }
+
+    private static Supply sample(BlacklightInfectedHost host) {
+        if (!(host.level() instanceof ServerLevel level)) return new Supply(0L, false, 0);
+        long now = level.getGameTime();
+        Supply cached = CACHE.get(host);
+        if (cached != null && now >= cached.at() && now - cached.at() < 10L) return cached;
+        int mask = computeNodeMask(host);
+        boolean feed = computeCanFeed(host, mask);
+        Supply next = new Supply(now, feed, mask);
+        CACHE.put(host, next);
+        return next;
+    }
 
     /** Unknown supply must pause progression, never count as destruction. */
     public static boolean suppliesLoaded(BlacklightInfectedHost host) {
@@ -26,6 +44,10 @@ public final class DevourerHabitat {
     }
 
     public static int nodeMask(BlacklightInfectedHost host) {
+        return sample(host).mask();
+    }
+
+    private static int computeNodeMask(BlacklightInfectedHost host) {
         if (!(host.level() instanceof ServerLevel level) || !suppliesLoaded(host)) return 0;
         int mask = 0;
         for (int i=0;i<ColossalHiveLayout.NUTRIENT_NODES.length;i++)
@@ -45,8 +67,12 @@ public final class DevourerHabitat {
     }
 
     public static boolean canFeed(BlacklightInfectedHost host) {
+        return sample(host).canFeed();
+    }
+
+    private static boolean computeCanFeed(BlacklightInfectedHost host, int mask) {
         if (!(host.level() instanceof ServerLevel level) || level.getDifficulty() == Difficulty.PEACEFUL
-                || !host.isAlive() || !suppliesLoaded(host) || liveNodes(host) < REQUIRED_NODES) return false;
+                || !host.isAlive() || !DevourerFeedingSystem.isDevourer(host) || Integer.bitCount(mask) < REQUIRED_NODES) return false;
         BlockPos home = DevourerFeedingSystem.home(host);
         return !level.getEntitiesOfClass(BlacklightHive.class, new AABB(home).inflate(48),
                 hive -> hive.isAlive() && !hive.isNoAi() && !hive.isInvulnerable()

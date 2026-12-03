@@ -20,6 +20,8 @@ public final class HydraCinematicCamera {
     private static CameraType previous;
     private static Vec3 position;
     private static float yaw,pitch;
+    private static long lastIdleScanTick=Long.MIN_VALUE;
+    public static void clearClientState(){previous=null;scene=null;world=null;position=null;lastIdleScanTick=Long.MIN_VALUE;}
     public static boolean active(){
         var mc=Minecraft.getInstance();
         return scene!=null&&position!=null&&!scene.isRemoved()&&scene.isAlive()&&mc.level!=null&&world==mc.level
@@ -33,10 +35,16 @@ public final class HydraCinematicCamera {
         var mc=Minecraft.getInstance();var player=mc.player;
         BlacklightHydra next=null;
         if(player!=null&&player.isAlive()&&mc.level!=null&&mc.getCameraEntity()==player){
-            for(var entity:mc.level.entitiesForRendering())
-                if(entity instanceof BlacklightHydra h&&h.isAlive()&&h.scenePlayerId()==player.getId()){
-                    next=h;break;
-                }
+            long now=mc.level.getGameTime();
+            if(scene!=null&&!scene.isRemoved()&&scene.isAlive()&&scene.level()==mc.level&&scene.scenePlayerId()==player.getId()){
+                next=scene;
+            }else if(now!=lastIdleScanTick){
+                lastIdleScanTick=now;
+                for(var entity:mc.level.entitiesForRendering())
+                    if(entity instanceof BlacklightHydra h&&h.isAlive()&&h.scenePlayerId()==player.getId()){
+                        next=h;break;
+                    }
+            }
         }
         if(next==null){release();return false;}
         if(previous==null)previous=mc.options.getCameraType();

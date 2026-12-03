@@ -111,6 +111,7 @@ final class GoddessBrood {
                 && (!m.getPersistentData().hasUUID("EncounterOwner") || ours(m));
     }
     private Vec3 floor(ServerLevel level,Vec3 point){
+        if(level.getChunkSource().getChunkNow(net.minecraft.util.Mth.floor(point.x)>>4,net.minecraft.util.Mth.floor(point.z)>>4)==null)return null;
         var h=level.clip(new ClipContext(point.add(0,7,0),point.add(0,-50,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
         if(h.getType()!=HitResult.Type.BLOCK || h.getDirection()!=net.minecraft.core.Direction.UP || !level.hasChunkAt(h.getBlockPos().above()) || !level.getFluidState(h.getBlockPos().above()).isEmpty()) return null;
         return h.getLocation().add(0,.01,0);
@@ -235,7 +236,7 @@ final class GoddessBrood {
     }
     void loadMeals(net.minecraft.nbt.ListTag tags){
         clearMeals();
-        for(int i=0;i<tags.size();i++){
+        for(int i=0;i<Math.min(256,tags.size());i++){
             var t=tags.getCompound(i);
             if(!t.hasUUID("Player"))continue;
             var m=new Meal();

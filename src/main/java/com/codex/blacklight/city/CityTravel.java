@@ -132,8 +132,12 @@ public final class CityTravel {
             var id=ResourceLocation.tryParse(tag.getString("dimension"));
             target=id==null?server.overworld():server.getLevel(ResourceKey.create(Registries.DIMENSION,id));
             if(target==null||isCity(target.dimension()))target=server.overworld();
-            origin=tag.contains("x")?BlockPos.containing(tag.getDouble("x"),tag.getDouble("y"),tag.getDouble("z")):target.getSharedSpawnPos();
-            yaw=tag.getFloat("yaw");pitch=tag.getFloat("pitch");
+            double rx=tag.getDouble("x"),ry=tag.getDouble("y"),rz=tag.getDouble("z");
+            boolean validPos=tag.contains("x")&&Double.isFinite(rx)&&Double.isFinite(ry)&&Double.isFinite(rz)
+                    &&Math.abs(rx)<=30_000_000D&&Math.abs(rz)<=30_000_000D&&ry>=-2048D&&ry<=4096D;
+            origin=validPos?BlockPos.containing(rx,ry,rz):target.getSharedSpawnPos();
+            float ryaw=tag.getFloat("yaw"),rpitch=tag.getFloat("pitch");
+            yaw=Float.isFinite(ryaw)?ryaw:0F;pitch=Float.isFinite(rpitch)?net.minecraft.util.Mth.clamp(rpitch,-90F,90F):0F;
         }else{
             target=server.getLevel(destination);
             if(target==null){FieldNotes.record(player, Component.translatable("city.blacklight.unavailable"));return 0;}
@@ -328,7 +332,7 @@ public final class CityTravel {
         if(!(player instanceof ServerPlayer p))return;
         tickTravel(p);
         if(!HydraTransport.active(p)&&p.getData(com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER)>=0){
-            p.setData(com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,-1);p.syncData(com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER);
+            p.setData(com.codex.blacklight.registry.ModAttachments.HYDRA_CARRIER,-1);
         }
         if(!HydraTransport.active(p)&&p.getPersistentData().contains("BlacklightHydraRescue")){
             var rescue=p.getPersistentData().getCompound("BlacklightHydraRescue");

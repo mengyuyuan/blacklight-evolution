@@ -333,7 +333,8 @@ public final class BlacklightInfectedHost extends Monster {
         entityData.set(CANNIBAL_TARGET,target);entityData.set(CANNIBAL_STARTED,started);entityData.set(CANNIBAL_PREY,prey);
         entityData.set(CANNIBAL_DURATION,Math.clamp(duration,40,200));
     }
-    public long tissueAge() { return entityData.get(TISSUE_AGE); }
+    private long serverTissueAge=-1L;
+    public long tissueAge() { return !level().isClientSide && serverTissueAge>=0 ? serverTissueAge : entityData.get(TISSUE_AGE); }
     public int tissueNutrition() { return entityData.get(TISSUE_NUTRITION); }
     public float tissueCoreFracture() { return entityData.get(TISSUE_CORE_FRACTURE); }
     /** Accepted, space-checked development. Multipart encounters keep their separate evolution system. */
@@ -356,7 +357,10 @@ public final class BlacklightInfectedHost extends Monster {
     }
     public void advanceTissue(long ticks) {
         if (!level().isClientSide && isAlive()) {
-            entityData.set(TISSUE_AGE,com.codex.blacklight.infection.TissueGrowth.advance(tissueAge(),ticks));
+            long nextAge=com.codex.blacklight.infection.TissueGrowth.advance(tissueAge(),ticks);
+            serverTissueAge=nextAge;
+            long syncedAge=entityData.get(TISSUE_AGE);
+            if(nextAge==0||nextAge<200||Math.abs(nextAge-syncedAge)>=100)entityData.set(TISSUE_AGE,nextAge);
             growTissueBody();
             fitTissueFrame();
             updateTissueCombat();
@@ -423,7 +427,7 @@ public final class BlacklightInfectedHost extends Monster {
     private void growTissueBody() {
         if(hasMultipartBody())return;
         float current=tissueBodyScale(),desired=desiredTissueScale();
-        if(desired<=current+.0001F)return;
+        if(desired<=current+.01F)return;
         var candidate=EntityDimensions.scalable(getBbWidth()*desired/current,getBbHeight()*desired/current).makeBoundingBox(position());
         // Evolution continues in confined spaces, but a bigger body waits until
         // there is room. Never force a host into a wall or above build height.
@@ -435,7 +439,7 @@ public final class BlacklightInfectedHost extends Monster {
     private void fitTissueFrame(){
         if(!tissueMetabolismActive()||bossProfile()!=null)return;
         var plan=tissueBodyPlan();var old=tissueFrame();var next=new org.joml.Vector3f(plan.width(),plan.height(),plan.depth());
-        if(old.distanceSquared(next)<.000001F)return;
+        if(old.distanceSquared(next)<.0001F)return;
         float width=getBbWidth()*Math.max(next.x,next.z)/Math.max(old.x,old.z),height=getBbHeight()*next.y/old.y;
         var box=EntityDimensions.scalable(width,height).makeBoundingBox(position());
         if(isAddedToLevel()&&(!level().noCollision(this,box)||!level().getWorldBorder().isWithinBounds(box)||box.maxY>level().getMaxBuildHeight()))return;
@@ -1292,7 +1296,7 @@ public final class BlacklightInfectedHost extends Monster {
         var fractions=tag.getCompound("BlacklightTissueTimeFractions");for(int i=0;i<TISSUE_TIME_KEYS.length;i++)tissueTimeFractions[i]=TissueMetabolism.timeFraction(fractions.getDouble(TISSUE_TIME_KEYS[i]));
         tissueRecoveryTicks=Math.clamp(tag.getInt("BlacklightTissueRecovery"),0,TissueMetabolism.repairDelay());
         float fracture=tag.getFloat("BlacklightCoreFracture");entityData.set(TISSUE_CORE_FRACTURE,Float.isFinite(fracture)?Math.clamp(fracture,0,1):0);
-        super.readAdditionalSaveData(tag);entityData.set(TISSUE_AGE,com.codex.blacklight.infection.TissueGrowth.clamp(tag.getLong("BlacklightTissueAge")));tissueClock=0;bossDefeated=tag.getBoolean("BlacklightBossDefeated");CompoundTag data=tag.getCompound("BlacklightHost").copy();
+        super.readAdditionalSaveData(tag);long loadedAge=com.codex.blacklight.infection.TissueGrowth.clamp(tag.getLong("BlacklightTissueAge"));serverTissueAge=loadedAge;entityData.set(TISSUE_AGE,loadedAge);tissueClock=0;bossDefeated=tag.getBoolean("BlacklightBossDefeated");CompoundTag data=tag.getCompound("BlacklightHost").copy();
         // /summon without host NBT historically displayed a pig proxy but passed
         // an empty species ID to the new morphology selector. Persist the same
         // species/anatomy metadata that potion conversion supplies, without

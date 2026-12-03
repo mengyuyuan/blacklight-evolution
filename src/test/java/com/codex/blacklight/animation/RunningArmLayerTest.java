@@ -53,4 +53,24 @@ class RunningArmLayerTest {
             }
         }
     }
+
+    @Test void wallRunArmsMatchGroundSprintAndRespectWeaponGuards() {
+        assertTrue(RunningArmLayer.applies("basic_wall_run_up", true));
+        assertFalse(RunningArmLayer.applies("basic_wall_run_up", false));
+        float duration = MotionLibrary.duration("basic_wall_run_up");
+        var rig = BlacklightSkeleton.get();
+        for (int i = 0; i < 16; i++) {
+            float t = duration * i / 16F;
+            var raw = MotionLibrary.pose("basic_wall_run_up", t, true);
+            var harmonized = RunningArmLayer.harmonizeWallRunArms(raw, "basic_wall_run_up", t, duration);
+            assertNotSame(raw, harmonized);
+            for (String guard : GUARDS) {
+                var guarded = RunningArmLayer.apply(harmonized, "basic_wall_run_up", guard);
+                assertNotNull(guarded.get("Arm_R"));
+                WallSurfacePose.orientRun(guarded, rig, 0, 1, .3F);
+                WallSurfacePose.clearSkin(guarded, rig, .3F);
+                assertTrue(WallSurfacePose.skinMinimumZ(guarded, rig) >= -.296F, guard + " wall-run skin stays outside wall");
+            }
+        }
+    }
 }

@@ -112,11 +112,13 @@ public final class EvolvedQuill extends ThrowableItemProjectile {
             if(++lodgedTicks==12)com.codex.blacklight.combat.SpiderFoley.play(this,position(),com.codex.blacklight.combat.SpiderFoley.Cue.SCRAPE,.85F);
             if(lodgedTicks<21)return;
             if(!(getOwner() instanceof EncounterMob boss)){discard();return;}
-            var destination=boss.hurtRegions(1).get(1).bounds().getCenter();
+            var regions=boss.hurtRegions(1);
+            if(regions.size()<=1){discard();return;}
+            var destination=regions.get(1).bounds().getCenter();
             var direction=destination.subtract(position()).normalize();entityData.set(SPEAR,3);
             setPos(position().add(direction.scale(.32)));shoot(direction.x,direction.y,direction.z,3.2F,0);hurtMarked=true;
         }
         super.tick();if(level().isClientSide&&tickCount%2==0)level().addParticle(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.55F,.09F,.12F),.65F),getX(),getY(),getZ(),0,0,0);if(!level().isClientSide&&tickCount>65)discard();}
     @Override public void addAdditionalSaveData(CompoundTag tag){super.addAdditionalSaveData(tag);tag.putInt("BarrageKind",barrage());tag.putInt("SpearStage",entityData.get(SPEAR));if(anchorFace!=null)tag.putString("SpearFace",anchorFace.getName());tag.putInt("SpearWait",lodgedTicks);if(support!=null)tag.putLong("SpearBlock",support.asLong());tag.putFloat("QuillDamage",damage);tag.putInt("QuillAge",tickCount);}
-    @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);barrage(tag.getInt("BarrageKind"));entityData.set(SPEAR,tag.getInt("SpearStage"));lodgedTicks=tag.getInt("SpearWait");anchorFace=net.minecraft.core.Direction.byName(tag.getString("SpearFace"));support=tag.contains("SpearBlock")?net.minecraft.core.BlockPos.of(tag.getLong("SpearBlock")):null;damage(tag.getFloat("QuillDamage"));tickCount=Math.clamp(tag.getInt("QuillAge"),0,66);}
+    @Override public void readAdditionalSaveData(CompoundTag tag){super.readAdditionalSaveData(tag);barrage(tag.getInt("BarrageKind"));entityData.set(SPEAR,Math.clamp(tag.getInt("SpearStage"),0,4));lodgedTicks=Math.max(0,tag.getInt("SpearWait"));anchorFace=net.minecraft.core.Direction.byName(tag.getString("SpearFace"));support=tag.contains("SpearBlock")?net.minecraft.core.BlockPos.of(tag.getLong("SpearBlock")):null;float rawDmg=tag.getFloat("QuillDamage");damage(Float.isFinite(rawDmg)?Math.clamp(rawDmg,0F,1_000_000F):0F);tickCount=Math.clamp(tag.getInt("QuillAge"),0,66);}
 }

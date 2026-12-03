@@ -28,7 +28,7 @@ public final class WeaponTrailRenderer {
     private static final Map<Player,List<ArrayDeque<Sample>>> TRAILS=new WeakHashMap<>();
     private static final Map<Player,Freeze> FROZEN_AT=new WeakHashMap<>();
     public static void capture(AbstractClientPlayer p,PoseStack stack,boolean left,com.codex.blacklight.client.model.ClawArmModel model){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         if(form!=PowerForm.BLADE){capture(p,stack,left);return;}
         for(int i=0;i<2;i++){
@@ -39,7 +39,7 @@ public final class WeaponTrailRenderer {
         }
     }
     public static void capture(AbstractClientPlayer p,PoseStack stack,boolean left){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         if(form==PowerForm.WHIPFIST)return;
         if(form==PowerForm.BLADE){
@@ -72,7 +72,7 @@ public final class WeaponTrailRenderer {
         captureWorld(p,slot,a,b);
     }
     public static void captureLocal(AbstractClientPlayer p,PoseStack stack,int slot,float inner,float tip){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         var a=BlacklightBoneRendering.worldPoint(stack,slot<2?grown(p,new Vector3f(0,inner,0),slot==1):new Vector3f(0,inner,0));
         var b=BlacklightBoneRendering.worldPoint(stack,slot<2?grown(p,new Vector3f(form==PowerForm.BLADE?-.08F:0,tip,form==PowerForm.BLADE?-.08F:.1F),slot==1):new Vector3f(form==PowerForm.BLADE?-.08F:0,tip,form==PowerForm.BLADE?-.08F:.1F));
@@ -117,36 +117,38 @@ public final class WeaponTrailRenderer {
         double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();VertexConsumer out=null;
         var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
-        TRAILS.entrySet().removeIf(entry->entry.getKey().isRemoved()||entry.getKey().level()!=mc.level);
-        FROZEN_AT.keySet().removeIf(player->player.isRemoved()||player.level()!=mc.level);
-        for(var entry:TRAILS.entrySet()){
-            var player=entry.getKey();
-            var visual=player.getData(ModAttachments.WEAPON_VISUAL);
-            boolean hitstop=visual.attackPose()>=0&&visual.spec()!=null;
-            double sampleNow=now;
-            if(hitstop){
-                sampleNow=FROZEN_AT.computeIfAbsent(player,ignored->new Freeze(now,visual.started(),visual.move())).at();
-            }else{
-                Freeze freeze=FROZEN_AT.remove(player);
-                if(freeze!=null&&now>freeze.at()){
-                    double delta=now-freeze.at();
-                    for(var samples:entry.getValue())shiftFrozenSamples(samples,freeze.action(),freeze.move(),delta,visual.started());
-                }
-            }
-            for(var samples:entry.getValue()){
-                if(!hitstop)while(!samples.isEmpty()&&sampleNow-samples.getFirst().time>4.5)samples.removeFirst();
-                Sample previous=null;for(var sample:samples){
-                    double life=trailLife(sample.form);
-                    if(sampleNow-sample.time>life)continue;
-                    if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0009){
-                        if(out==null)out=buffers.getBuffer(type);
-                        drawSegment(out,stack,previous,sample,sampleNow);
+        try{
+            TRAILS.entrySet().removeIf(entry->entry.getKey().isRemoved()||entry.getKey().level()!=mc.level);
+            FROZEN_AT.keySet().removeIf(player->player.isRemoved()||player.level()!=mc.level);
+            for(var entry:TRAILS.entrySet()){
+                var player=entry.getKey();
+                if(!ModAttachments.available(player))continue;
+                var visual=player.getData(ModAttachments.WEAPON_VISUAL);
+                boolean hitstop=visual.attackPose()>=0&&visual.spec()!=null;
+                double sampleNow=now;
+                if(hitstop){
+                    sampleNow=FROZEN_AT.computeIfAbsent(player,ignored->new Freeze(now,visual.started(),visual.move())).at();
+                }else{
+                    Freeze freeze=FROZEN_AT.remove(player);
+                    if(freeze!=null&&now>freeze.at()){
+                        double delta=now-freeze.at();
+                        for(var samples:entry.getValue())shiftFrozenSamples(samples,freeze.action(),freeze.move(),delta,visual.started());
                     }
-                    previous=sample;
+                }
+                for(var samples:entry.getValue()){
+                    if(!hitstop)while(!samples.isEmpty()&&sampleNow-samples.getFirst().time>4.5)samples.removeFirst();
+                    Sample previous=null;for(var sample:samples){
+                        double life=trailLife(sample.form);
+                        if(sampleNow-sample.time>life)continue;
+                        if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0009){
+                            if(out==null)out=buffers.getBuffer(type);
+                            drawSegment(out,stack,previous,sample,sampleNow);
+                        }
+                        previous=sample;
+                    }
                 }
             }
-        }
-        stack.popPose();if(out!=null)buffers.endBatch(type);
+        }finally{stack.popPose();if(out!=null)buffers.endBatch(type);}
     }
     static void shiftFrozenSamples(ArrayDeque<Sample> samples,long frozenAction,int frozenMove,double delta,long newAction){
         int count=samples.size();

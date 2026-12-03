@@ -136,6 +136,7 @@ final class GreeneMoltShockwave {
             double x = boss.getX() + (RADIUS + 2) * Math.cos(angle);
             double z = boss.getZ() + (RADIUS + 2) * Math.sin(angle);
             var from=new Vec3(x,boss.getY()+9,z);
+            if(level.getChunkSource().getChunkNow(net.minecraft.core.SectionPos.blockToSectionCoord(from.x),net.minecraft.core.SectionPos.blockToSectionCoord(from.z))==null)continue;
             var ray=level.clip(new net.minecraft.world.level.ClipContext(from,from.add(0,-19,0),
                     net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,boss));
             if(ray.getType()!=net.minecraft.world.phys.HitResult.Type.BLOCK)continue;

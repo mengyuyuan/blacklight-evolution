@@ -61,8 +61,11 @@ public final class ConsumeSystem {
         long now=player.level().getGameTime();
         if(s.chargeStart<0||now-s.chargeInput>25){
             s.chargeStart=now;
-            player.setData(ModAttachments.GRAB_THROW_CHARGE,now);player.syncData(ModAttachments.GRAB_THROW_CHARGE);
-            player.level().playSound(null,player.blockPosition(),SoundEvents.SLIME_SQUISH,SoundSource.PLAYERS,.7F,.6F);
+            player.setData(ModAttachments.GRAB_THROW_CHARGE,now);
+            if(s.lastThrowSoundTick<0||now<s.lastThrowSoundTick||now-s.lastThrowSoundTick>=5){
+                s.lastThrowSoundTick=now;
+                player.level().playSound(null,player.blockPosition(),SoundEvents.SLIME_SQUISH,SoundSource.PLAYERS,.7F,.6F);
+            }
         }
         s.chargeInput=now;
     }
@@ -82,7 +85,7 @@ public final class ConsumeSystem {
     public static void cancelThrowCharge(ServerPlayer player){var s=ACTIVE.get(player);if(s!=null)clearThrowCharge(player,s);}
     private static void clearThrowCharge(ServerPlayer player,Session s){
         s.chargeStart=-1;s.chargeInput=-1;
-        if(player.getData(ModAttachments.GRAB_THROW_CHARGE)>=0){player.setData(ModAttachments.GRAB_THROW_CHARGE,-1L);player.syncData(ModAttachments.GRAB_THROW_CHARGE);}
+        if(player.getData(ModAttachments.GRAB_THROW_CHARGE)>=0){player.setData(ModAttachments.GRAB_THROW_CHARGE,-1L);}
     }
     private static final class Session {
         final ConsumeContactDamage contactDamage = new ConsumeContactDamage();
@@ -92,7 +95,7 @@ public final class ConsumeSystem {
         /** Held-throw charge, server game time; repeat START packets renew the lease like block throws. */
         boolean travelRequested, grabQueued, bodyWeaveStarted;
         ThrowAim throwAim;
-        long chargeStart=-1,chargeInput=-1;int throwCharge; int landingDelay;
+        long chargeStart=-1,chargeInput=-1,lastThrowSoundTick=-10;int throwCharge; int landingDelay;
         Session(Mob v, ServerPlayer p, PowerForm f) {
             victim=v; form=f; start=p.position(); started=p.tickCount; large=ConsumeSequence.large(v); facing=ConsumeSequence.bruteMount(v)?v.yBodyRot:p.getYRot();
             smallDirect=smallDirectReceiver(v);
@@ -152,11 +155,11 @@ public final class ConsumeSystem {
         }
         int slot=occupied.nextClearBit(0);
         var carry=MobileConsumeCarry.start(p,mob,visual,slot);
-        mob.setData(ModAttachments.MOBILE_CONSUME_CARRY,carry);mob.syncData(ModAttachments.MOBILE_CONSUME_CARRY);
+        mob.setData(ModAttachments.MOBILE_CONSUME_CARRY,carry);
         ACTIVE.remove(p);ABSORBING.put(mob,new Absorbing(p,s));
         s.stage=ConsumeVisual.MOBILE_CONSUME;
-        mob.setData(ModAttachments.CONSUME_VISUAL,visual);mob.syncData(ModAttachments.CONSUME_VISUAL);
-        p.setData(ModAttachments.MOBILE_CONSUME_START,p.level().getGameTime());p.syncData(ModAttachments.MOBILE_CONSUME_START);
+        mob.setData(ModAttachments.CONSUME_VISUAL,visual);
+        p.setData(ModAttachments.MOBILE_CONSUME_START,p.level().getGameTime());
         unlock(p);play(p,PlayerAction.CLAW_IDLE);
         if(s.grabQueued)request(p,true);
     }
@@ -190,17 +193,16 @@ public final class ConsumeSystem {
     }
     public static void cancelTails(ServerPlayer p){
         if(!p.isRemoved() && p.getData(ModAttachments.CONSUME_BODY_VISUAL).active()){
-            p.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);p.syncData(ModAttachments.CONSUME_BODY_VISUAL);
+            p.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);
         }
         if (!p.isRemoved() && p.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).active()) {
             p.setData(ModAttachments.CONSUME_RESIDUE_VISUAL, ConsumeVisual.EMPTY);
-            p.syncData(ModAttachments.CONSUME_RESIDUE_VISUAL);
         }
         for(var tail:List.copyOf(ABSORBING.values()))if(tail.owner()==p){
             ABSORBING.remove(tail.scene().victim);release(tail.scene().victim);
         }
         if(!p.isRemoved()&&p.getData(ModAttachments.MOBILE_CONSUME_START)>=0){
-            p.setData(ModAttachments.MOBILE_CONSUME_START,-1L);p.syncData(ModAttachments.MOBILE_CONSUME_START);
+            p.setData(ModAttachments.MOBILE_CONSUME_START,-1L);
         }
     }
     public static boolean active(ServerPlayer player){return ACTIVE.containsKey(player);}
@@ -236,7 +238,7 @@ public final class ConsumeSystem {
         int duration=stage==ConsumeVisual.MOUNT?40:stage==ConsumeVisual.WHIP_PULL?100:stage==ConsumeVisual.CAPTURE?ConsumeVisual.captureDuration(s.form):stage==ConsumeVisual.THROW?14:s.duration();
         s.victim.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(p.getId(),p.level().getGameTime()-offset,duration,s.animationForm().ordinal(),stage,s.facing,s.start,s.variant,s.landingDelay));
         s.victim.syncData(ModAttachments.CONSUME_VISUAL);
-        p.setData(ModAttachments.GRAB_STAGE,stage);p.syncData(ModAttachments.GRAB_STAGE);
+        p.setData(ModAttachments.GRAB_STAGE,stage);
         ConsumeControl.releaseControls(p);ConsumeControl.releaseControls(s.victim);
         if(!s.gripSound&&(ConsumeVisual.holding(stage)||s.committed())){
             s.gripSound=true;
@@ -592,7 +594,7 @@ public final class ConsumeSystem {
                 &&!ConsumeSequence.boss(target)&&(selected==null||!selected.regional());
         phase(player,session,pull?ConsumeVisual.WHIP_PULL:session.large?ConsumeVisual.MOUNT:ConsumeVisual.CAPTURE);session.lastPosition=player.position();
         player.getData(ModAttachments.MOVEMENT_STATE).reset();
-        player.setData(ModAttachments.CONSUMING, true); player.syncData(ModAttachments.CONSUMING);
+        player.setData(ModAttachments.CONSUMING, true);
         var direction = (session.large?ConsumeSequence.contact(target):target.position()).subtract(player.position());
         player.setYRot((float) Math.toDegrees(Math.atan2(-direction.x, direction.z)));
         player.setYHeadRot(player.getYRot()); player.yBodyRot = player.getYRot();
@@ -620,13 +622,12 @@ public final class ConsumeSystem {
         var body=player.getData(ModAttachments.CONSUME_BODY_VISUAL);
         if(body.active() && (!player.isAlive() || !player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()
                 ||body.elapsed(player.level().getGameTime(),0)>ConsumeGiverEffect.tick(ConsumeGiverEffect.bodyEnd(body)))){
-            player.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);player.syncData(ModAttachments.CONSUME_BODY_VISUAL);
+            player.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);
         }
         var residue = player.getData(ModAttachments.CONSUME_RESIDUE_VISUAL);
         if (residue.active() && (!player.isAlive() || !player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()
                 || residue.elapsed(player.level().getGameTime(), 0) >= ConsumeGiverEffect.tick(ConsumeGiverEffect.residueEnd(residue)))) {
             player.setData(ModAttachments.CONSUME_RESIDUE_VISUAL, ConsumeVisual.EMPTY);
-            player.syncData(ModAttachments.CONSUME_RESIDUE_VISUAL);
         }
         var recovery=player.getData(ModAttachments.CONSUME_RECOVERY);
         if(recovery.active() && (recovery.phaseProgress(player.level().getGameTime(),0)>=1
@@ -750,7 +751,6 @@ public final class ConsumeSystem {
             if(elapsed>=(aerial?AerialCarryMotion.releaseTick():6)) {
                 if(aerial){
                     player.setData(ModAttachments.CONSUME_RECOVERY,target.getData(ModAttachments.CONSUME_VISUAL));
-                    player.syncData(ModAttachments.CONSUME_RECOVERY);
                 }
                 ACTIVE.remove(player);release(target);unlock(player);clearThrowCharge(player,session);
                 if(aerial)play(player,PlayerAction.CLAW_IDLE);
@@ -762,7 +762,6 @@ public final class ConsumeSystem {
                 if(charge>=.9F&&player.level() instanceof net.minecraft.server.level.ServerLevel)
                     net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.2F));
                 target.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(player.getId(),player.level().getGameTime(),40,session.form.ordinal(),ConsumeVisual.FLIGHT));
-                target.syncData(ModAttachments.CONSUME_VISUAL);
                 RagdollImpact.send(target,ImpactProfile.FALL,55,false,target.getDeltaMovement());
                 if (session.form == PowerForm.WHIPFIST)
                     com.codex.blacklight.registry.ModWeaponSounds.play(player, session.form, "swing", target.getBoundingBox().getCenter(), .58F, 1.28F);
@@ -789,7 +788,7 @@ public final class ConsumeSystem {
                     }
                     session.landingDelay=elapsed-gate;
                     var landed=ModAttachments.peekData(target,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).landed(session.landingDelay);
-                    target.setData(ModAttachments.CONSUME_VISUAL,landed);target.syncData(ModAttachments.CONSUME_VISUAL);
+                    target.setData(ModAttachments.CONSUME_VISUAL,landed);
                     Vec3 at=floor.get();
                     var landing=new com.codex.blacklight.network.ConsumeContactSoundPayload(target.getId(),player.getId(),
                             landed.started(),com.codex.blacklight.network.ConsumeContactSoundPayload.LANDING,"body_land",at);
@@ -842,7 +841,7 @@ public final class ConsumeSystem {
         // A slower receiver from a chain must never replace its successor on the player.
         if(current.active() && current.started()>=scene.started())return;
         ConsumeSounds.phase(player,"weave",player.position().add(0,player.getBbHeight()*.7,0),.86F,1F);
-        player.setData(ModAttachments.CONSUME_BODY_VISUAL,scene);player.syncData(ModAttachments.CONSUME_BODY_VISUAL);
+        player.setData(ModAttachments.CONSUME_BODY_VISUAL,scene);
     }
     private static void tickHeldAttack(ServerPlayer player,Session session,int elapsed){
         var target=session.victim;
@@ -865,7 +864,7 @@ public final class ConsumeSystem {
         if(elapsed<HeldSlamMotion.IMPACT_TICK)return;
         // Detach first: damage/death callbacks may otherwise re-enter and cancel this scene.
         ACTIVE.remove(player);clearThrowCharge(player,session);
-        player.setData(ModAttachments.CONSUME_RECOVERY,visual);player.syncData(ModAttachments.CONSUME_RECOVERY);
+        player.setData(ModAttachments.CONSUME_RECOVERY,visual);
         release(target);unlock(player);play(player,PlayerAction.CLAW_IDLE);
         Vec3 center=target.position();float damage=session.form==PowerForm.MUSCLE_MASS?18:10;
         if(target.hurt(target.damageSources().playerAttack(player),damage)){
@@ -983,7 +982,7 @@ public final class ConsumeSystem {
         if(paired){
             ACTIVE.remove(player,session);
             var recovery=target.getData(ModAttachments.CONSUME_VISUAL);
-            player.setData(ModAttachments.CONSUME_RECOVERY,recovery);player.syncData(ModAttachments.CONSUME_RECOVERY);
+            player.setData(ModAttachments.CONSUME_RECOVERY,recovery);
             unlock(player);
         }
         var settledScene = target.getData(ModAttachments.CONSUME_VISUAL);
@@ -998,7 +997,6 @@ public final class ConsumeSystem {
         if (session.smallDirect && Float.isFinite(ConsumeGiverEffect.exteriorStart(settledScene))
                 && settledScene.started() >= player.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).started()) {
             player.setData(ModAttachments.CONSUME_RESIDUE_VISUAL, settledScene);
-            player.syncData(ModAttachments.CONSUME_RESIDUE_VISUAL);
         }
         com.codex.blacklight.city.MilitaryCampaignSystem.consumed(player,target);
         com.codex.blacklight.disguise.DisguiseSystem.consumed(player,target);
@@ -1022,7 +1020,7 @@ public final class ConsumeSystem {
 
     static boolean defeatForConsume(ServerPlayer player,Mob target) {
         if(ConsumeSequence.boss(target) || target instanceof com.codex.blacklight.entity.BlacklightHive) {
-            boolean accepted = executeConsumption(player, target, Math.max(1000, target.getMaxHealth()*20));
+            boolean accepted = executeConsumption(player, target, (float)Math.min(Float.MAX_VALUE, Math.max(1000.0, (double)target.getMaxHealth()*20.0)));
             // Zero HP (or the dragon's DYING phase) alone does not prove death was accepted.
             if(!accepted||!((com.codex.blacklight.mixin.LivingDeathAccess)target).blacklight$deathAccepted()){
                 return false;
@@ -1040,7 +1038,7 @@ public final class ConsumeSystem {
     private static void clearRecovery(ServerPlayer player) {
         if (player.isRemoved()) return;
         if(!player.getData(ModAttachments.CONSUME_RECOVERY).active())return;
-        player.setData(ModAttachments.CONSUME_RECOVERY,ConsumeVisual.EMPTY);player.syncData(ModAttachments.CONSUME_RECOVERY);
+        player.setData(ModAttachments.CONSUME_RECOVERY,ConsumeVisual.EMPTY);
     }
     /** Super armor starts when a target is claimed, not only after consume confirmation. */
     public static boolean grappleProtected(LivingEntity entity) {
@@ -1060,8 +1058,8 @@ public final class ConsumeSystem {
         Session session = ACTIVE.remove(player);
         if (session == null) return;
         var visibleCoat=player.getData(ModAttachments.CONSUME_BODY_VISUAL);
-        if(session.bodyWeaveStarted && visibleCoat.active() && visibleCoat.started()==session.victim.getData(ModAttachments.CONSUME_VISUAL).started()){
-            player.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);player.syncData(ModAttachments.CONSUME_BODY_VISUAL);
+        if(session.bodyWeaveStarted && visibleCoat.active() && session.victim!=null && visibleCoat.started()==session.victim.getData(ModAttachments.CONSUME_VISUAL).started()){
+            player.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);
         }
         clearThrowCharge(player,session);
         release(session.victim());
@@ -1079,7 +1077,7 @@ public final class ConsumeSystem {
     private static void release(Mob victim) {
         if (victim.isRemoved()) return;
         if(victim.getData(ModAttachments.MOBILE_CONSUME_CARRY).ownerId()>=0){
-            victim.setData(ModAttachments.MOBILE_CONSUME_CARRY,MobileConsumeCarry.EMPTY);victim.syncData(ModAttachments.MOBILE_CONSUME_CARRY);
+            victim.setData(ModAttachments.MOBILE_CONSUME_CARRY,MobileConsumeCarry.EMPTY);
         }
         if(victim instanceof BlacklightHunter hunter)hunter.release();
         if(victim instanceof com.codex.blacklight.entity.BlacklightSupremeHunter supreme)supreme.release();
@@ -1088,8 +1086,8 @@ public final class ConsumeSystem {
     }
     private static void unlock(ServerPlayer p) {
         if (p.isRemoved()) return;
-        p.setData(ModAttachments.CONSUMING,false);p.syncData(ModAttachments.CONSUMING);
-        p.setData(ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);p.syncData(ModAttachments.GRAB_STAGE);
+        p.setData(ModAttachments.CONSUMING,false);
+        p.setData(ModAttachments.GRAB_STAGE,ConsumeVisual.NONE);
     }
     /** Own the brief ballistic step so navigation and pre-existing NoAI cannot swallow launch velocity. */
     @SubscribeEvent public static void thrown(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
@@ -1193,7 +1191,7 @@ public final class ConsumeSystem {
         boolean claimed = ABSORBING.containsKey(mob)||isActiveVictim(mob,false);
         if (claimed) event.setCanceled(true);
         else {
-            mob.setData(ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY); mob.syncData(ModAttachments.CONSUME_VISUAL);
+            mob.setData(ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
             if (mob instanceof BlacklightHunter hunter) hunter.release();
         }
     }
@@ -1205,7 +1203,15 @@ public final class ConsumeSystem {
         for (var entry : List.copyOf(ACTIVE.entrySet()))
             if (entry.getValue().victim() == event.getEntity() || entry.getKey() == event.getEntity()) cancel(entry.getKey());
     }
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        SpiderPhase.clearPending(level);
+        THROWN.keySet().removeIf(m -> m.level() == level);
+        for (var player : List.copyOf(ACTIVE.keySet())) if (player.level() == level) { cancelTails(player); cancel(player); }
+        for (var mob : List.copyOf(ABSORBING.keySet())) if (mob.level() == level && ABSORBING.remove(mob) != null) release(mob);
+    }
     @SubscribeEvent public static void stopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        SpiderPhase.clearAllPending();
         for (var player : List.copyOf(ACTIVE.keySet())) cancel(player);
         for(var tail:List.copyOf(ABSORBING.values()))cancelTails(tail.owner());
         THROWN.clear();

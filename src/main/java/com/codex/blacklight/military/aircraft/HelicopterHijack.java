@@ -38,7 +38,6 @@ public final class HelicopterHijack {
         if(members.isEmpty()||members.stream().anyMatch(e->!(e instanceof MilitarySoldier s)||!s.isAlive()||com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(s)||com.codex.blacklight.combat.ConsumeControl.protectedEntity(s)))return false;
         side=player.distanceToSqr(craft.local(-1.8,1.6,2.1))<=player.distanceToSqr(craft.local(1.8,1.6,2.1))?-1:1;
         if(!clearContact(player))return false;
-        if(net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract(player,net.minecraft.world.InteractionHand.MAIN_HAND,craft)).isCanceled())return false;
         actor=player.getUUID();crew=manifest();ticks=0;extracted=false;resume=craft.phase();craft.setFlightPhase(BlackwatchHelicopter.Phase.HIJACK);craft.setDeltaMovement(Vec3.ZERO);
         if(!player.startRiding(craft,true)){reset();craft.setFlightPhase(resume);return false;}
         com.codex.blacklight.disguise.DisguiseSystem.vehicleHostileAct(player,(MilitarySoldier)members.get(0));

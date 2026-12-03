@@ -46,6 +46,7 @@ public final class ConvoyRail extends Block {
         return console.relative(facing.getCounterClockWise(),x-16).relative(facing,z-28).above(y-1);
     }
     private static void resetAt(ServerLevel level,BlockPos at) {
+        if(!level.hasChunkAt(at))return;
         var state=level.getBlockState(at);
         if(state.getBlock() instanceof ConvoyRail && state.getValue(BENT)
                 && level.getEntities(null,new AABB(at)).isEmpty()) level.setBlock(at,state.setValue(BENT,false),3);

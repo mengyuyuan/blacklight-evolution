@@ -44,14 +44,24 @@ public final class MotherPlazaStructure extends Structure {
         return origin(seed).equals(pos) || anchor(seed).equals(pos);
     }
     private static boolean hasPump(ServerLevel level, BlockPos at){
+        if(level.getChunkSource().getChunkNow(at.getX()>>4, at.getZ()>>4)==null) return false;
         var state=level.getBlockState(at);
         return state.getBlock() instanceof BossSiteBlock && state.getValue(BossSiteBlock.MOTHER)
                 && level.getBlockEntity(at) instanceof com.codex.blacklight.world.PumpStation;
     }
     private static BlockPos installedOrigin(ServerLevel level){
+        var data=CityData.get(level);
         var legacy=anchor(level.getSeed());
         var surveyed=origin(level.getSeed());
+        if(data.motherPlazaCharted) return data.motherPlazaLegacy && !legacy.equals(surveyed) ? legacy : surveyed;
         return !legacy.equals(surveyed) && hasPump(level,legacy.offset(16,1,28)) ? legacy : surveyed;
+    }
+    private static void markCharted(ServerLevel level, CityData data, BlockPos resolvedOrigin){
+        var legacy=anchor(level.getSeed());
+        var surveyed=origin(level.getSeed());
+        data.motherPlazaLegacy=resolvedOrigin.equals(legacy) && !legacy.equals(surveyed);
+        data.motherPlazaCharted=true;
+        data.setDirty();
     }
     public static BlockPos console(ServerLevel level){return installedOrigin(level).offset(16,1,28);}
     public static BlockPos console(long worldSeed){return origin(worldSeed).offset(16,1,28);}
@@ -92,7 +102,7 @@ public final class MotherPlazaStructure extends Structure {
         var start=level.getChunk(startChunk.x,startChunk.z).getStartForStructure(structure);
         boolean existing=hasPump(level,console);
         if(existing && level.getBlockState(origin.offset(8,1,68)).is(com.codex.blacklight.registry.ModBlocks.FIELD_POST.get())){
-            data.motherPlazaCharted=true;data.setDirty();
+            markCharted(level, data, origin);
             return true;
         }
         if(!existing && start!=null && start.isValid()) return false;
@@ -112,7 +122,236 @@ public final class MotherPlazaStructure extends Structure {
         var settings=new StructurePlaceSettings().setIgnoreEntities(true);
         if(existing) settings.setBoundingBox(BoundingBox.fromCorners(origin.offset(0,0,33),origin.offset(size.getX()-1,size.getY()-1,size.getZ()-1)));
         boolean placed=template.placeInWorld(level,origin,origin,settings,level.random,2);
-        if(placed){data.motherPlazaCharted=true;data.setDirty();}
+        if(placed){markCharted(level, data, origin);}
         return placed;
+    }
+
+    private static final net.minecraft.server.level.TicketType<ChunkPos> CHART_TICKET =
+            net.minecraft.server.level.TicketType.create("blacklight_plaza_chart", java.util.Comparator.comparingLong(ChunkPos::toLong));
+    private static final java.util.Map<ServerLevel, ChartJob> CHART_JOBS = new java.util.WeakHashMap<>();
+
+    public static void requestChart(ServerLevel level, java.util.UUID playerId,
+            java.util.function.Consumer<BlockPos> onReady, Runnable onUnavailable) {
+        if (!level.dimension().equals(CityTravel.WORLD) || !level.getServer().getWorldData().worldGenOptions().generateStructures()
+                || !(level.getChunkSource().getGenerator() instanceof BlacklightWorldGenerator generator)) {
+            onUnavailable.run();
+            return;
+        }
+        var data = CityData.get(level);
+        if (data.motherPlazaCharted) {
+            onReady.accept(console(level));
+            return;
+        }
+        var candidate = origin(level.getSeed());
+        var anchorPos = anchor(level.getSeed());
+        var border = level.getWorldBorder();
+        if (!border.isWithinBounds(candidate) || !border.isWithinBounds(candidate.offset(32, 0, 76))) {
+            onUnavailable.run();
+            return;
+        }
+        var template = level.getStructureManager().get(ID).orElse(null);
+        var structure = level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(ID);
+        if (template == null || structure == null) {
+            onUnavailable.run();
+            return;
+        }
+        var job = CHART_JOBS.computeIfAbsent(level, ignored ->
+                new ChartJob(level, generator, template, structure, candidate, anchorPos));
+        if (job.waiters.stream().noneMatch(w -> w.playerId().equals(playerId))) {
+            job.waiters.add(new ChartWaiter(playerId, onReady, onUnavailable));
+        }
+    }
+
+    public static void tickCharts(net.minecraft.server.MinecraftServer server) {
+        if (CHART_JOBS.isEmpty()) return;
+        for (var level : java.util.List.copyOf(CHART_JOBS.keySet())) {
+            var job = CHART_JOBS.get(level);
+            if (job != null && job.step()) {
+                job.releaseTickets();
+                CHART_JOBS.remove(level, job);
+            }
+        }
+    }
+
+    public static void unloadChart(ServerLevel level) {
+        var job = CHART_JOBS.remove(level);
+        if (job != null) job.releaseTickets();
+    }
+
+    public static void stoppingCharts(net.minecraft.server.MinecraftServer server) {
+        var it = CHART_JOBS.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            if (entry.getKey().getServer() == server) {
+                entry.getValue().releaseTickets();
+                it.remove();
+            }
+        }
+    }
+
+    private record ChartWaiter(java.util.UUID playerId, java.util.function.Consumer<BlockPos> onReady, Runnable onUnavailable) {}
+
+    private static final class ChartJob {
+        final ServerLevel level;
+        final BlacklightWorldGenerator generator;
+        final net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate template;
+        final Structure structure;
+        final ChunkPos startChunk;
+        final java.util.List<ChunkPos> chunks;
+        final java.util.Set<ChunkPos> heldTickets = new java.util.HashSet<>();
+        final java.util.List<ChartWaiter> waiters = new java.util.ArrayList<>();
+        ChunkPos loadingChunk;
+        int requestedTick;
+        int nextChunkIndex;
+        boolean prepared;
+        BlockPos origin;
+        BlockPos console;
+        boolean existing;
+        net.minecraft.core.Vec3i size;
+        int scanX;
+        int scanZ;
+
+        ChartJob(ServerLevel level, BlacklightWorldGenerator generator,
+                 net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate template,
+                 Structure structure, BlockPos candidate, BlockPos anchorPos) {
+            this.level = level;
+            this.generator = generator;
+            this.template = template;
+            this.structure = structure;
+            this.startChunk = new ChunkPos(anchorPos);
+            var set = new java.util.LinkedHashSet<ChunkPos>();
+            set.add(this.startChunk);
+            addFootprint(set, candidate, template.getSize());
+            addFootprint(set, anchorPos, template.getSize());
+            this.chunks = java.util.List.copyOf(set);
+        }
+
+        private static void addFootprint(java.util.Set<ChunkPos> set, BlockPos base, net.minecraft.core.Vec3i sz) {
+            int minX = base.getX() >> 4, maxX = (base.getX() + sz.getX()) >> 4;
+            int minZ = base.getZ() >> 4, maxZ = (base.getZ() + sz.getZ()) >> 4;
+            for (int cx = minX; cx <= maxX; cx++) {
+                for (int cz = minZ; cz <= maxZ; cz++) {
+                    set.add(new ChunkPos(cx, cz));
+                }
+            }
+        }
+
+        boolean step() {
+            waiters.removeIf(w -> {
+                var p = level.getServer().getPlayerList().getPlayer(w.playerId());
+                return p == null || p.isRemoved() || !p.isAlive() || p.level() != level;
+            });
+            if (waiters.isEmpty()) return true;
+            var data = CityData.get(level);
+            if (data.motherPlazaCharted) {
+                finishReady(console(level));
+                return true;
+            }
+            if (!prepared) {
+                if (loadingChunk != null) {
+                    if (level.getChunkSource().getChunkNow(loadingChunk.x, loadingChunk.z) != null) {
+                        loadingChunk = null;
+                        nextChunkIndex++;
+                    } else if (level.getServer().getTickCount() - requestedTick > 600) {
+                        failAll();
+                        return true;
+                    } else {
+                        return false;
+                    }
+                }
+                while (nextChunkIndex < chunks.size()) {
+                    var cp = chunks.get(nextChunkIndex);
+                    if (heldTickets.add(cp)) {
+                        level.getChunkSource().addRegionTicket(CHART_TICKET, cp, 0, cp);
+                    }
+                    if (level.getChunkSource().getChunkNow(cp.x, cp.z) != null) {
+                        nextChunkIndex++;
+                    } else {
+                        loadingChunk = cp;
+                        requestedTick = level.getServer().getTickCount();
+                        return false;
+                    }
+                }
+                var border = level.getWorldBorder();
+                origin = installedOrigin(level);
+                if (!border.isWithinBounds(origin) || !border.isWithinBounds(origin.offset(32, 0, 76))) {
+                    failAll();
+                    return true;
+                }
+                console = origin.offset(16, 1, 28);
+                var loadedStart = level.getChunkSource().getChunkNow(startChunk.x, startChunk.z);
+                var start = loadedStart == null ? null : loadedStart.getStartForStructure(structure);
+                existing = hasPump(level, console);
+                if (existing && level.getBlockState(origin.offset(8, 1, 68)).is(com.codex.blacklight.registry.ModBlocks.FIELD_POST.get())) {
+                    markCharted(level, data, origin);
+                    finishReady(console);
+                    return true;
+                }
+                if (!existing && start != null && start.isValid()) {
+                    failAll();
+                    return true;
+                }
+                size = template.getSize();
+                scanX = 0;
+                scanZ = existing ? 33 : 0;
+                prepared = true;
+            }
+            var cursor = new BlockPos.MutableBlockPos();
+            int budget = 256;
+            while (scanX < size.getX() && budget-- > 0) {
+                int wx = origin.getX() + scanX, wz = origin.getZ() + scanZ;
+                var column = generator.getBaseColumn(wx, wz, level, level.getChunkSource().randomState());
+                for (int y = origin.getY(); y < origin.getY() + size.getY(); y++) {
+                    cursor.set(wx, y, wz);
+                    if (level.getBlockEntity(cursor) != null || level.getBlockState(cursor) != column.getBlock(y)) {
+                        if (existing) {
+                            markCharted(level, data, origin);
+                            finishReady(console);
+                        } else failAll();
+                        return true;
+                    }
+                }
+                scanZ++;
+                if (scanZ >= size.getZ()) {
+                    scanZ = existing ? 33 : 0;
+                    scanX++;
+                }
+            }
+            if (scanX < size.getX()) return false;
+            var settings = new StructurePlaceSettings().setIgnoreEntities(true);
+            if (existing) settings.setBoundingBox(BoundingBox.fromCorners(origin.offset(0, 0, 33), origin.offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1)));
+            boolean placed = template.placeInWorld(level, origin, origin, settings, level.random, 2);
+            if (placed) {
+                markCharted(level, data, origin);
+                finishReady(console);
+            } else {
+                failAll();
+            }
+            return true;
+        }
+
+        private void finishReady(BlockPos dest) {
+            releaseTickets();
+            for (var waiter : java.util.List.copyOf(waiters)) {
+                waiter.onReady().accept(dest);
+            }
+            waiters.clear();
+        }
+
+        private void failAll() {
+            releaseTickets();
+            for (var waiter : java.util.List.copyOf(waiters)) {
+                waiter.onUnavailable().run();
+            }
+            waiters.clear();
+        }
+
+        void releaseTickets() {
+            for (var cp : heldTickets) {
+                level.getChunkSource().removeRegionTicket(CHART_TICKET, cp, 0, cp);
+            }
+            heldTickets.clear();
+            loadingChunk = null;
+        }
     }
 }

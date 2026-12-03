@@ -82,7 +82,7 @@ public final class AssimilationSystem {
             bonus+=sampleBonus;research=research.discover(core,quality);
             FieldNotes.record(p, Component.translatable("message.blacklight.organ_discovered",Component.translatable("upgrade.blacklight."+core.id),quality,sampleBonus));
         }
-        if(research!=p.getData(ModAttachments.ORGAN_RESEARCH)){p.setData(ModAttachments.ORGAN_RESEARCH,research);p.syncData(ModAttachments.ORGAN_RESEARCH);}
+        if(research!=p.getData(ModAttachments.ORGAN_RESEARCH)){p.setData(ModAttachments.ORGAN_RESEARCH,research);}
         var state=p.getData(ModAttachments.PLAYER_STATE);state.addBiomass(reward.biomass());state.addEvolutionPoints(reward.ep());state.addEvolutionPoints(bonus);
         p.syncData(ModAttachments.PLAYER_STATE);GrowthSystem.consumed(p,target);
         if(heal)CriticalMassSystem.healFromConsume(p,reward.healing());
@@ -118,7 +118,7 @@ public final class AssimilationSystem {
         int price=TissueCore.cost(progress.rank(core)+1);
         if(!p.isAlive()||p.isSpectator()||!state.isInfected()||!progress.canBuy(core)||state.getEvolutionPoints()<price)return;
         state.addEvolutionPoints(-price);p.syncData(ModAttachments.PLAYER_STATE);
-        p.setData(ModAttachments.ORGAN_RESEARCH,progress.buy(core));p.syncData(ModAttachments.ORGAN_RESEARCH);updateCrest(p);
+        p.setData(ModAttachments.ORGAN_RESEARCH,progress.buy(core));updateCrest(p);
     }
     private static boolean active(Player p){var s=p.getData(ModAttachments.PLAYER_STATE);return s.isInfected()&&s.isPrototypeMode();}
     public static void updateCrest(Player p){CombatScale.modifier(p.getAttribute(Attributes.KNOCKBACK_RESISTANCE),CREST,active(p)?.1*rank(p,TissueCore.CREST):0,AttributeModifier.Operation.ADD_VALUE);}

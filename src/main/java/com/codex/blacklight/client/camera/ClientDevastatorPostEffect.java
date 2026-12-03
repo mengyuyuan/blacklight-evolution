@@ -63,10 +63,18 @@ public final class ClientDevastatorPostEffect {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
-        com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(event.getModelViewMatrix(),event.getProjectionMatrix(),event.getCamera().getPosition(),
-                event.getPartialTick().getGameTimeDeltaPartialTick(false));
-        SpiderPainEffect.finishFrame(event.getModelViewMatrix(),event.getProjectionMatrix(),event.getCamera().getPosition(),
-                event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        var view=new org.joml.Matrix4f(event.getModelViewMatrix());
+        var proj=new org.joml.Matrix4f(event.getProjectionMatrix());
+        var cam=event.getCamera().getPosition();
+        float framePartial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->{
+            com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(view,proj,cam,framePartial);
+            SpiderPainEffect.finishFrame(view,proj,cam,framePartial);
+        });
+        var mc=Minecraft.getInstance();var player=mc.player;
+        if(player==null||mc.level==null||!player.isAlive()){close();return;}
+        var visual=player.getData(ModAttachments.DEVASTATOR_VISUAL);
+        if(visual.kind()<0||visual.phase()==0||visual.released()<0){close();return;}
         com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(event));
     }
     private static void apply(RenderLevelStageEvent event){
@@ -103,7 +111,7 @@ public final class ClientDevastatorPostEffect {
                     savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
                     if(main.isStencilEnabled())savedDepth.enableStencil();
                 }
-            }
+            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
             float centreX=.5F,centreY=.5F;
             if(!mc.options.getCameraType().isFirstPerson()){
                 var camera=event.getCamera().getPosition();
@@ -133,6 +141,8 @@ public final class ClientDevastatorPostEffect {
             effect.setUniform("FlightAxis",lastFlightAxis);
             effect.setUniform("Rush",flight==null?0:(float)DevastatorEffectTimeline.flightRush(flight.speed()));
             effect.setUniform("FlightTime",flight==null?0:(float)(flight.seconds()%4096));
+            RenderSystem.disableBlend();
+            RenderSystem.disableDepthTest();
             RenderSystem.resetTextureMatrix();
             effect.process(partial);passes++;
         }catch(Exception exception){
@@ -140,6 +150,7 @@ public final class ClientDevastatorPostEffect {
         }finally{
             if(copied&&savedDepth!=null)mc.getMainRenderTarget().copyDepthFrom(savedDepth);
             mc.getMainRenderTarget().bindWrite(false);if(failed)close();
+            RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
         }

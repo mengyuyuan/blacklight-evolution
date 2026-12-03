@@ -68,6 +68,7 @@ public final class WhipTetherRenderer {
     private static final Map<Integer,Grab> GRABS=new HashMap<>();
     private static net.minecraft.client.multiplayer.ClientLevel level;
     private static Wrist firstPerson;
+    public static void clearClientState(){HANDS.clear();GRIPS.clear();WRISTS.clear();GRABS.clear();firstPerson=null;level=null;}
     public record Draw(int owner,int victim,int stage,double extension,double grip,Vec3 wrist,Vec3 tip,Vec3 body,boolean measuredWrist){}
     public static java.util.function.Consumer<Draw> observer;
     /** Exact terminal groups move from the equipped forearm to the single deployed skin. */
@@ -82,6 +83,12 @@ public final class WhipTetherRenderer {
         if(level!=mc.level){level=mc.level;firstPerson=null;}
         if(level==null)return;
         if(!mc.options.getCameraType().isFirstPerson())firstPerson=null;
+        boolean anyWhip=false;
+        for(var p:level.players()){
+            if(ModAttachments.peekData(p,ModAttachments.PLAYER_STATE,null)!=null
+                    &&p.getData(ModAttachments.PLAYER_STATE).getActivePower()==PowerForm.WHIPFIST){anyWhip=true;break;}
+        }
+        if(!anyWhip)return;
         for(var entity:level.entitiesForRendering()){
             if(!(entity instanceof LivingEntity mob))continue;
             var data=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);

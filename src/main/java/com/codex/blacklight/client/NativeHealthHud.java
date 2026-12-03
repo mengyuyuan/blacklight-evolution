@@ -37,6 +37,7 @@ final class NativeHealthHud {
         if(!load())return false;
         float scale=width/profile.get("width").getAsFloat();
         g.pose().pushPose();g.pose().translate(x,y,0);g.pose().scale(scale,scale,1);
+        boolean wasBlend=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
         RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();
         try {
             var bar=profile.getAsJsonArray("bar");int bx=bar.get(0).getAsInt(),by=bar.get(1).getAsInt(),bw=bar.get(2).getAsInt(),bh=bar.get(3).getAsInt();
@@ -50,7 +51,7 @@ final class NativeHealthHud {
             texture(g,"heart","heart",.8984375F);
             // Minecraft absorption is separate from actual health, using the source's cyan accent.
             if(absorption>0)g.fill(bx,by+20,bx+Math.round(bw*Mth.clamp(absorption,0,1)),by+23,0xE633CCCC);
-        } finally {g.flush();RenderSystem.setShaderColor(1,1,1,1);g.pose().popPose();}
+        } finally {g.flush();RenderSystem.setShaderColor(1,1,1,1);if(!wasBlend)RenderSystem.disableBlend();g.pose().popPose();}
         return true;
     }
     private static int color(String key,int alpha){
@@ -59,10 +60,12 @@ final class NativeHealthHud {
     private static void texture(GuiGraphics g,String key,String placement,float alpha){
         var rect=profile.getAsJsonArray(placement);var data=profile.getAsJsonObject("textures").getAsJsonObject(key);
         int w=data.get("width").getAsInt(),h=data.get("height").getAsInt();
-        g.flush();g.pose().pushPose();g.pose().translate(rect.get(0).getAsFloat(),rect.get(1).getAsFloat(),0);
-        g.pose().scale(rect.get(2).getAsFloat()/w,rect.get(3).getAsFloat()/h,1);
-        RenderSystem.setShaderColor(1,1,1,alpha);
-        g.blit(TEXTURES.get(key),0,0,w,h,0F,0F,w,h,w,h);
-        g.flush();RenderSystem.setShaderColor(1,1,1,1);g.pose().popPose();
+        g.flush();g.pose().pushPose();
+        try{
+            g.pose().translate(rect.get(0).getAsFloat(),rect.get(1).getAsFloat(),0);
+            g.pose().scale(rect.get(2).getAsFloat()/w,rect.get(3).getAsFloat()/h,1);
+            RenderSystem.setShaderColor(1,1,1,alpha);
+            g.blit(TEXTURES.get(key),0,0,w,h,0F,0F,w,h,w,h);
+        }finally{g.flush();RenderSystem.setShaderColor(1,1,1,1);g.pose().popPose();}
     }
 }

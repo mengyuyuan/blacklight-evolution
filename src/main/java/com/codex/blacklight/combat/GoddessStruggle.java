@@ -189,17 +189,20 @@ public final class GoddessStruggle {
         SpiderFoley.play(boss,p.position(),SpiderFoley.Cue.SHED,1.5F);
     }
     public boolean rescue(ServerPlayer helper,int slot,Vec3 point,boolean heavy){
-        if(!active() || committed || helper.getUUID().equals(attacks().victim()) && step!=Step.WARN)return false;
+        if(!active() || committed || step==Step.OPEN || step==Step.ESCAPE || helper.getUUID().equals(attacks().victim()) && step!=Step.WARN)return false;
         boolean possible;
         if(hair){
             if(slot!=11)return false;
-            var strand=boss.hurtRegions(0).get(slot).boxes();
+            var regions=boss.hurtRegions(0);
+            if(slot<0||slot>=regions.size())return false;
+            var strand=regions.get(slot).boxes();
+            if(strand.isEmpty())return false;
             possible=strand.get(strand.size()-1).nearest(point).distanceToSqr(point)<.36;
         }
         else if(step==Step.WARN)possible=slot==GoddessHandPose.WRIST && heavy;
         else possible=slot==GoddessHandPose.THUMB && attacks().hand.pose(0).links().stream()
                 .filter(l->l.slot()==GoddessHandPose.THUMB).findFirst().filter(l->l.surface().nearest(point).distanceToSqr(point)<1.5).isPresent();
-        if(!possible || step==Step.OPEN || step==Step.ESCAPE)return false;
+        if(!possible)return false;
         if(!(boss.level() instanceof net.minecraft.server.level.ServerLevel l) || !(l.getEntity(attacks().victim()) instanceof ServerPlayer p))return false;
         rescue=true;
         if(step==Step.WARN)change(Step.OPEN);else escape(p);

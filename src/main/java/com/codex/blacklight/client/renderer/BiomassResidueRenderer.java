@@ -53,8 +53,10 @@ public final class BiomassResidueRenderer {
     }
     private static void deposit(Player player,Vec3 at,float size,long now){
         double radius=.20*size;
-        for(int x=(int)Math.floor((at.x-radius)/CELL);x<=(int)Math.floor((at.x+radius)/CELL);x++)
-            for(int z=(int)Math.floor((at.z-radius)/CELL);z<=(int)Math.floor((at.z+radius)/CELL);z++){
+        int stride=size>1.2F?2:1,probes=0;
+        for(int x=(int)Math.floor((at.x-radius)/CELL);x<=(int)Math.floor((at.x+radius)/CELL);x+=stride)
+            for(int z=(int)Math.floor((at.z-radius)/CELL);z<=(int)Math.floor((at.z+radius)/CELL);z+=stride){
+                if(++probes>24)return;
                 double wx=(x+.5)*CELL,wz=(z+.5)*CELL,dx=wx-at.x,dz=wz-at.z;
                 int hash=x*73428767^z*912931;
                 if(dx*dx+dz*dz>radius*radius*(.8+.2*((hash>>>3)&7)/7D))continue;

@@ -313,11 +313,15 @@ public final class GoddessCommandCast {
     private void putPoint(String key, Vec3 point) {
         state.putDouble(key + "X",point.x); state.putDouble(key + "Y",point.y); state.putDouble(key + "Z",point.z);
     }
+    private static double finite(double v) { return Double.isFinite(v) ? v : 0.0; }
     private Vec3 point(String key) {
-        return new Vec3(state.getDouble(key + "X"), state.getDouble(key + "Y"), state.getDouble(key + "Z"));
+        return new Vec3(finite(state.getDouble(key + "X")), finite(state.getDouble(key + "Y")), finite(state.getDouble(key + "Z")));
     }
     public CompoundTag save() { return state.copy(); }
-    public void load(CompoundTag saved) { state = saved.copy(); }
+    public void load(CompoundTag saved) {
+        state = saved.copy();
+        state.putInt("Count", Math.max(0, Math.min(64, state.getInt("Count"))));
+    }
 
     public void clear() {
         if (boss.level() instanceof ServerLevel level) for (int i = 0; i < state.getInt("Count"); i++) {

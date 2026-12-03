@@ -34,7 +34,7 @@ public final class CityMilitaryService {
         return id;
     }
     @SubscribeEvent public static void joined(EntityJoinLevelEvent event){
-        if(!event.getLevel().isClientSide&&event.getEntity() instanceof MilitarySoldier soldier){
+        if(event.getLevel() instanceof ServerLevel level&&level.getServer().isSameThread()&&event.getEntity() instanceof MilitarySoldier soldier){
             if(GOALS.put(soldier,Boolean.TRUE)==null){soldier.goalSelector.addGoal(1,new SupplyGoal(soldier));soldier.goalSelector.addGoal(5,new GuardPostGoal(soldier));}
             MilitaryHomeSystem.joined(soldier);
         }
@@ -113,7 +113,7 @@ public final class CityMilitaryService {
         var loaded=new HashSet<UUID>();
         for(var base:data.bases.values())for(var id:base.slots)
             if(id!=null&&level.getEntity(id) instanceof MilitarySoldier soldier&&soldier.isAlive())loaded.add(id);
-        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()&&MilitaryCampaignSystem.ambient(soldier))loaded.add(soldier.getUUID());
+        for(var soldier:com.codex.blacklight.world.LevelEntityCensus.get(level).soldiers)if(soldier.isAlive()&&MilitaryCampaignSystem.ambient(soldier))loaded.add(soldier.getUUID());
         return loaded.size();
     }
     private static BlockPos postPosition(CityMilitaryData.Base base,int slot){

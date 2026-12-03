@@ -178,7 +178,7 @@ public final class MilitaryOrganizationSystem {
         var reason=soldier.getRemovalReason();
         if(reason==net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION||reason!=null&&reason.shouldDestroy())permanentlyRemove(soldier,level);
     }
-    @SubscribeEvent public static void join(EntityJoinLevelEvent event){if(event.getEntity() instanceof MilitarySoldier soldier&&!event.getLevel().isClientSide())track(soldier);}
+    @SubscribeEvent public static void join(EntityJoinLevelEvent event){if(event.getEntity() instanceof MilitarySoldier soldier&&event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl&&sl.getServer().isSameThread())track(soldier);}
     @SubscribeEvent public static void unload(LevelEvent.Unload event){if(event.getLevel() instanceof ServerLevel level)RUNTIMES.remove(level);}
     @SubscribeEvent public static void stop(ServerStoppedEvent event){RUNTIMES.clear();}
 }

@@ -151,7 +151,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
     public void flyerStage(int value){flyerStage(value,false);}
     public void flyerStage(int value,boolean restart){if(flyerStage()==value&&!restart)return;entityData.set(FLIGHT_PREVIOUS,flyerStage());entityData.set(FLIGHT_PREVIOUS_AGE,flyerAge(0));entityData.set(FLIGHT,value);entityData.set(FLIGHT_START,level().getGameTime());}
     public float flightPitch(){return entityData.get(FLIGHT_PITCH);}
-    public void flightPitch(float value){entityData.set(FLIGHT_PITCH,value);}
+    public void flightPitch(float value){float cur=flightPitch();if((value==0F&&cur!=0F)||Math.abs(value-cur)>=1.5F)entityData.set(FLIGHT_PITCH,value);}
     public float[][] flyerSourcePose(float partial){return FlyerMotion.pose(flyerStage(),flyerAge(partial),entityData.get(FLIGHT_PREVIOUS),entityData.get(FLIGHT_PREVIOUS_AGE),level().isClientSide?net.minecraft.util.Mth.lerp(partial,oldFlightPitch,flightPitch()):flightPitch());}
     public float[][] flyerPose(float partial){var pose=FlyerPhysics.sample(this,partial);return pose==null?flyerSourcePose(partial):pose;}
     public void finishFlyerAttack(){entityData.set(MOVE,0);committed=null;cooldown=Math.max(cooldown,32);}
@@ -627,6 +627,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         }
         if(kind==EncounterKind.ELIZABETH_GREENE){
             greeneBattle.tick();greeneFeedback.tick(this);
+            if(level().isClientSide&&goddess.active())goddess.trackClient();
             if(!level().isClientSide&&isAlive()&&!isNoAi()){
                 var target=getTarget();
                 greeneRoar.observe(level().getGameTime(),!disabled()&&greeneBattle.canAttack()&&enemy(target),greeneTargetDistance(target));
@@ -1600,7 +1601,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             long now=level().getGameTime();
             long end=tag.getLong("EncounterExposed");
             long start=tag.contains("EncounterExposedStart")?tag.getLong("EncounterExposedStart"):now;
-            for(int i=0;i<3;i++)if(tag.contains("EncounterArmor"+i))armor[i]=Math.max(0,Math.min(90,tag.getFloat("EncounterArmor"+i)));
+            for(int i=0;i<3;i++)if(tag.contains("EncounterArmor"+i)){float rawArmor=tag.getFloat("EncounterArmor"+i);armor[i]=Float.isFinite(rawArmor)?Math.max(0,Math.min(90,rawArmor)):90;}
             if(kind==EncounterKind.GOLIATH){
                 // The old second plate was on the healthy leg. It never means a severed wrist.
                 boolean modern=tag.contains("GoliathWindow");
@@ -1637,7 +1638,8 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             return envelope;
         }if(kind==EncounterKind.FLYER)return bounds.inflate(3,2,3);if(greeneParts!=null)for(var part:greeneParts)if(part!=null)bounds=bounds.minmax(part.getBoundingBox());return bounds;}
     private final class FightGoal extends Goal{
-        private int repathTicks;
+        private int repathTicks,cachedNearby;
+        private long nearbyTick=Long.MIN_VALUE;
         FightGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){return !disabled()&&(waitingForConvoyGate()||move()!=EncounterMove.NONE||enemy(getTarget())
                 ||kind==EncounterKind.GOLIATH&&exposed()||kind==EncounterKind.FLYER&&flyerStage()!=FlyerMotion.IDLE);}
@@ -1647,7 +1649,12 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             EncounterMove next=EncounterMove.NONE;
             if(cooldown==0){
                 brood.removeIf(id->!( ((ServerLevel)level()).getEntity(id) instanceof LivingEntity living)||!living.isAlive());
-                int nearby=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(5),EncounterMob.this::enemy).size();
+                long now=level().getGameTime();
+                if(nearbyTick==Long.MIN_VALUE||now<nearbyTick||now-nearbyTick>=(distance<=8.0?2:5)){
+                    nearbyTick=now;
+                    cachedNearby=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(5),EncounterMob.this::enemy).size();
+                }
+                int nearby=cachedNearby;
                 var situation=new EncounterTactics.Situation(distance,phase(),getHealth()/getMaxHealth(),level().getGameTime()-lastThreatAt<60,nearby,brood.size(),previous);
                 // Greene's distance observer runs while other attacks are active.
                 // begin() remains an explicit action request for scripted fixtures;
@@ -1670,7 +1677,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
                 }else{repathTicks=0;getNavigation().stop();}
             }
         }
-        @Override public void stop(){repathTicks=0;cancelAttack();}
+        @Override public void stop(){repathTicks=0;nearbyTick=Long.MIN_VALUE;cancelAttack();}
     }
 }
 

@@ -10,6 +10,7 @@ public final class ClientBlockThrowInput {
     private static int blockId=-1,sentAt;
     private static boolean previousLeft,previousRight,charging;
     private ClientBlockThrowInput(){}
+    public static void clearClientState(){owner=null;blockId=-1;sentAt=0;previousLeft=previousRight=charging=false;}
     private static void send(ClawActionPayload.Action action){
         if(action==ClawActionPayload.Action.BLOCK_THROW_RELEASE){ClientMovementEvents.sendAttackDirection(Minecraft.getInstance());ClientBlockThrowAim.update(true);}
         PacketDistributor.sendToServer(new ClawActionPayload(action));

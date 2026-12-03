@@ -245,5 +245,11 @@ public final class TissueCompetition {
         interrupt(event.getEntity());
         if(event.getEntity() instanceof Mob mob){forget(mob);NativeTissueAbilityGoal.clear(mob);NativeTissueCompetitionGoal.clear(mob);NativeTissueDigestion.forget(mob);NativeTissueVitals.forget(mob);NativeTissueDefense.forget(mob);}
     }
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){
+        if(!(event.getLevel() instanceof ServerLevel level))return;
+        for(var mob:List.copyOf(ACTIVE.keySet()))if(mob.level()==level)release(mob);
+        for(var mob:List.copyOf(CLAIMS.keySet()))if(mob.level()==level)interrupt(mob);
+        BUDGETS.remove(level);RETRY.keySet().removeIf(m->m.level()==level);SEARCH_AT.keySet().removeIf(m->m.level()==level);RECOVERED_UNTIL.keySet().removeIf(m->m.level()==level);
+    }
     @SubscribeEvent public static void stopped(ServerStoppedEvent event){ACTIVE.clear();CLAIMS.clear();EXECUTING.clear();BUDGETS.clear();RETRY.clear();SEARCH_AT.clear();RECOVERED_UNTIL.clear();NativeTissueCompetitionGoal.reset();}
 }

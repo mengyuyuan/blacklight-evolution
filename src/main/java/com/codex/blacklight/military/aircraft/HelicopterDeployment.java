@@ -19,13 +19,14 @@ public final class HelicopterDeployment {
     public static final double HOVER_HEIGHT=12;
     private final BlackwatchHelicopter craft;
     private boolean enabled,wave;
+    private boolean activeRappel;
     private int slot,age,cooldown;
     private long epoch;
     private int[] lastSyncTroops=new int[0],lastSyncSides=new int[0];
     public HelicopterDeployment(BlackwatchHelicopter craft){this.craft=craft;}
     public boolean enabled(){return enabled;}
     public void enable(){enabled=true;wave=false;slot=age=cooldown=0;epoch++;}
-    public void disable(){enabled=wave=false;epoch++;lastSyncTroops=null;releaseAll();sync();}
+    public void disable(){enabled=wave=activeRappel=false;epoch++;lastSyncTroops=null;releaseAll();sync();}
     public Vec3 hover(Vec3 ground){return ground.add(0,HOVER_HEIGHT,0);}
     public List<MilitarySoldier> descending(){return craft.level().getEntitiesOfClass(MilitarySoldier.class,craft.getBoundingBox().inflate(40),s->HelicopterRappel.belongs(s,craft));}
     public void releaseAll(){for(var troop:descending())HelicopterRappel.release(troop,craft,false);}
@@ -63,10 +64,10 @@ public final class HelicopterDeployment {
         if(enabled&&(craft.pilot().owned()||craft.health()<=0)){disable();return;}
         if(cooldown>0)cooldown--;
         if(craft.phase()!=BlackwatchHelicopter.Phase.UNLOAD){
-            releaseAll();
+            if(activeRappel){releaseAll();activeRappel=false;}
             if(wave){wave=false;cooldown=COOLDOWN_TICKS;epoch++;}
         }
-        sync();
+        if(craft.phase()==BlackwatchHelicopter.Phase.UNLOAD||wave||activeRappel||(lastSyncTroops!=null&&lastSyncTroops.length>0))sync();
     }
     /** Called before combat movement, so a re-tasked aircraft still moves at most once this tick. */
     public boolean repeat(){
@@ -101,6 +102,7 @@ public final class HelicopterDeployment {
                     soldier.setAutomaticUnitJoin(false);
                     if(!existing)soldier.initializeNativeLoadout("rappel:"+craft.getUUID()+":"+craft.level().getGameTime()+":"+next);
                     HelicopterRappel.begin(craft,soldier,side);
+                    activeRappel=true;
                     if(!existing&&!level.addFreshEntity(soldier)){HelicopterRappel.release(soldier,craft,false);soldier.discard();}
                     if(token!=epoch||!enabled||craft.isRemoved()||craft.health()<=0)return false;
                 }
@@ -112,7 +114,10 @@ public final class HelicopterDeployment {
         sync();return false;
     }
     private void sync(){
-        if(craft.level().isClientSide)return;var troops=descending();
+        if(craft.level().isClientSide)return;
+        if(!activeRappel&&craft.phase()!=BlackwatchHelicopter.Phase.UNLOAD&&!wave&&(lastSyncTroops==null||lastSyncTroops.length==0))return;
+        var troops=descending();
+        if(troops.isEmpty())activeRappel=false;
         int[] ids=troops.stream().mapToInt(MilitarySoldier::getId).toArray();
         int[] sides=troops.stream().mapToInt(HelicopterRappel::side).toArray();
         if(lastSyncTroops!=null&&Arrays.equals(lastSyncTroops,ids)&&Arrays.equals(lastSyncSides,sides))return;
@@ -122,6 +127,7 @@ public final class HelicopterDeployment {
     public void save(CompoundTag root){var tag=new CompoundTag();tag.putBoolean("Enabled",enabled);tag.putBoolean("Wave",wave);tag.putInt("Slot",slot);tag.putInt("Age",age);tag.putInt("Cooldown",cooldown);root.put("AirDeployment",tag);}
     public void load(CompoundTag root){
         epoch++;lastSyncTroops=null;var tag=root.getCompound("AirDeployment");
+        activeRappel=tag.getBoolean("Enabled")||tag.getBoolean("Wave");
         if(enabled&&(!tag.getBoolean("Enabled")||root.getInt("FlightPhase")!=BlackwatchHelicopter.Phase.UNLOAD.ordinal()))releaseAll();
         enabled=tag.getBoolean("Enabled");wave=enabled&&tag.getBoolean("Wave");
         slot=Math.max(0,Math.min(6,tag.getInt("Slot")));age=Math.max(0,Math.min(600,tag.getInt("Age")));cooldown=Math.max(0,Math.min(COOLDOWN_TICKS,tag.getInt("Cooldown")));

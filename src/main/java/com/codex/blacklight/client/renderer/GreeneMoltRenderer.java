@@ -547,15 +547,16 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         if(t<13.2F || ShaderPackCompat.active()){
             scene.sampleBody(boss,t,partial);
             stack.pushPose();
-            stack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180-boss.greeneBattle().collapseYaw()));
-            stack.scale(GreeneForm.OUTBREAK_SCALE,GreeneForm.OUTBREAK_SCALE,GreeneForm.OUTBREAK_SCALE);
-            if(t<13.2F){
-                scene.sampleBends(boss,t,partial);
-                spider.drawMolt(boss,partial,stack,buffers,light,scene.boneUpload,t,scene.legBends);
-            }else{
-                goddess.drawMolt(scene.boneUpload,stack,buffers,light);
-            }
-            stack.popPose();
+            try{
+                stack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180-boss.greeneBattle().collapseYaw()));
+                stack.scale(GreeneForm.OUTBREAK_SCALE,GreeneForm.OUTBREAK_SCALE,GreeneForm.OUTBREAK_SCALE);
+                if(t<13.2F){
+                    scene.sampleBends(boss,t,partial);
+                    spider.drawMolt(boss,partial,stack,buffers,light,scene.boneUpload,t,scene.legBends);
+                }else{
+                    goddess.drawMolt(scene.boneUpload,stack,buffers,light);
+                }
+            }finally{stack.popPose();}
         }
         if(ShaderPackCompat.active()){
             if(!ShaderPackCompat.shadowPass())packedScenes.put(boss,light);
@@ -566,12 +567,14 @@ public final class GreeneMoltRenderer implements AutoCloseable {
     }
 
     public static void finishFrame(Matrix4f view,Matrix4f projection,Vec3 eye,float partial){
+        boolean hasSurges=scene!=null && !scene.surgeFloors.isEmpty();
+        if(!hasSurges && packedScenes.isEmpty() && litColonies.isEmpty())return;
         var mc=Minecraft.getInstance();
         var main=mc.getMainRenderTarget();
         if(main==null||org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId){
             packedScenes.clear();litColonies.clear();return;
         }
-        if(scene!=null && !scene.surgeFloors.isEmpty())scene.drawLingeringSurges(view,projection,eye,partial);
+        if(hasSurges)scene.drawLingeringSurges(view,projection,eye,partial);
         if(packedScenes.isEmpty() && litColonies.isEmpty())return;
         try{
             if(!ShaderPackCompat.active())return;
@@ -631,6 +634,7 @@ public final class GreeneMoltRenderer implements AutoCloseable {
             com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Greene molt draw disabled after GL error",ex);
         }
     }
+    public static void clearClientState(){packedScenes.clear();litColonies.clear();if(scene!=null)scene.surgeFloors.clear();}
     public static void invalidate(){packedScenes.clear();litColonies.clear();loading=null;failed=false;if(scene!=null){scene.close();scene=null;}}
     @Override public void close(){
         for(int v:vaos)glDeleteVertexArrays(v);for(int v:buffers)glDeleteBuffers(v);

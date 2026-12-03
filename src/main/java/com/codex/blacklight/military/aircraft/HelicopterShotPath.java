@@ -6,7 +6,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.phys.Vec3;
 
 /** Trace only the voxels crossed by the weapon. Missing terrain ends a shot without loading it. */
-final class HelicopterShotPath {
+public final class HelicopterShotPath {
     private HelicopterShotPath() {}
 
     private static BlockPos firstUnavailable(ServerLevel level, Vec3 from, Vec3 to) {
@@ -19,7 +19,7 @@ final class HelicopterShotPath {
         return firstUnavailable(level, from, to) == null;
     }
 
-    static Vec3 loadedEnd(ServerLevel level, Vec3 from, Vec3 to) {
+    public static Vec3 loadedEnd(ServerLevel level, Vec3 from, Vec3 to) {
         BlockPos stop = firstUnavailable(level, from, to);
         if (stop == null) return to;
         return beforeVoxel(from, to, stop);
