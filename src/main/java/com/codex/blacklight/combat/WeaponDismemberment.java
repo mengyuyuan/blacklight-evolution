@@ -14,6 +14,5 @@ public final class WeaponDismemberment {
         int mask=contact.severMask();
         if(mask==0)return;
         victim.setData(ModAttachments.DISMEMBER,victim.getData(ModAttachments.DISMEMBER)|mask|MESH_CUT);
-        victim.syncData(ModAttachments.DISMEMBER);
     }
 }

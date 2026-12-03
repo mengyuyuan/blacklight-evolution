@@ -43,7 +43,6 @@ public final class DisguiseSystem {
     public static void endForModeExit(ServerPlayer p) {
         if (p.getData(ModAttachments.DISGUISE_MORPH).started() >= 0) {
             p.setData(ModAttachments.DISGUISE_MORPH, DisguiseMorph.EMPTY);
-            p.syncData(ModAttachments.DISGUISE_MORPH);
         }
         var state = p.getData(ModAttachments.PLAYER_STATE);
         var persistent = p.getPersistentData();
@@ -60,7 +59,7 @@ public final class DisguiseSystem {
         remember(p,identity);
         DisguiseAwareness.rememberIdentity(p,p.getData(ModAttachments.DISGUISE_IDENTITY).type());
         boolean seen=active(p)&&!witnesses(p).isEmpty();
-        p.setData(ModAttachments.DISGUISE_IDENTITY,identity);p.syncData(ModAttachments.DISGUISE_IDENTITY);
+        p.setData(ModAttachments.DISGUISE_IDENTITY,identity);
         DisguiseAwareness.newIdentity(p);
         var state=p.getData(ModAttachments.PLAYER_STATE);state.captureIdentity(identity.type());
         if(seen)DisguiseAwareness.expose(p,true);
@@ -69,7 +68,7 @@ public final class DisguiseSystem {
     }
     private static void remember(ServerPlayer p,DisguiseIdentity identity) {
         var old=p.getData(ModAttachments.DISGUISE_LIBRARY);var next=old.remember(identity);
-        if(next!=old){p.setData(ModAttachments.DISGUISE_LIBRARY,next);p.syncData(ModAttachments.DISGUISE_LIBRARY);}
+        if(next!=old){p.setData(ModAttachments.DISGUISE_LIBRARY,next);}
     }
     /** Stale UI indices and arbitrary client-provided appearances cannot select a form. */
     public static void select(ServerPlayer p,int revision,int index) {
@@ -79,10 +78,10 @@ public final class DisguiseSystem {
         var old=p.getData(ModAttachments.DISGUISE_IDENTITY);
         if(old.equals(identity)&&active(p))return;
         DisguiseAwareness.rememberIdentity(p,old.type());
-        p.setData(ModAttachments.DISGUISE_IDENTITY,identity);p.syncData(ModAttachments.DISGUISE_IDENTITY);
+        p.setData(ModAttachments.DISGUISE_IDENTITY,identity);
         DisguiseAwareness.restoreIdentity(p,identity.type());
         var s=p.getData(ModAttachments.PLAYER_STATE);s.captureIdentity(identity.type());s.setDisguised(false);
-        p.setData(ModAttachments.PLAYER_STATE,s);p.syncData(ModAttachments.PLAYER_STATE);
+        p.setData(ModAttachments.PLAYER_STATE,s);
         request(p);
     }
     static boolean busy(ServerPlayer p) {
@@ -106,14 +105,14 @@ public final class DisguiseSystem {
             com.codex.blacklight.movement.WingFlightSystem.transform(p,false);
             com.codex.blacklight.movement.WingFlightSystem.stop(p);
             int mask=p.getData(ModAttachments.UTILITY_POWERS)&~(UtilityPowerSystem.DEFENSE|PowerForm.SOVEREIGN_WINGS.bit());
-            p.setData(ModAttachments.UTILITY_POWERS,mask);p.syncData(ModAttachments.UTILITY_POWERS);
-            p.setData(ModAttachments.POWER_MORPH,com.codex.blacklight.power.PowerMorph.NONE);p.syncData(ModAttachments.POWER_MORPH);
+            p.setData(ModAttachments.UTILITY_POWERS,mask);
+            p.setData(ModAttachments.POWER_MORPH,com.codex.blacklight.power.PowerMorph.NONE);
         }
         var knowledge=DisguiseAwareness.data(p);
         knowledge.putBoolean("MorphSeen",!witnesses(p).isEmpty());knowledge.putBoolean("MorphReported",false);
-        p.setData(ModAttachments.CONSUME_RECOVERY,ConsumeVisual.EMPTY);p.syncData(ModAttachments.CONSUME_RECOVERY);
-        p.setData(ModAttachments.PLAYER_STATE,s);p.syncData(ModAttachments.PLAYER_STATE);
-        p.setData(ModAttachments.DISGUISE_MORPH,new DisguiseMorph(p.level().getGameTime(),entering));p.syncData(ModAttachments.DISGUISE_MORPH);
+        p.setData(ModAttachments.CONSUME_RECOVERY,ConsumeVisual.EMPTY);
+        p.setData(ModAttachments.PLAYER_STATE,s);
+        p.setData(ModAttachments.DISGUISE_MORPH,new DisguiseMorph(p.level().getGameTime(),entering));
         p.level().playSound(null,p.blockPosition(),SoundEvents.SCULK_CATALYST_BLOOM,SoundSource.PLAYERS,.65F,entering?.8F:1.15F);
     }
     /** Visible weapons/defence need Alex's body; returning to it is not itself a global alarm. */
@@ -124,7 +123,7 @@ public final class DisguiseSystem {
         if(seen){DisguiseAwareness.expose(p,s.isDisguised());DisguiseAwareness.expose(p,false);}
         if(changed){
             s.setDisguised(false);DisguiseAwareness.advanceEpoch(p);
-            p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);p.syncData(ModAttachments.DISGUISE_MORPH);
+            p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);
             message(p,seen?"disguise_exposed":"disguise_power_body");
         }
         p.setData(ModAttachments.PLAYER_STATE,s);syncAlert(p);
@@ -237,7 +236,7 @@ public final class DisguiseSystem {
     private static void syncAlert(ServerPlayer p){
         var s=p.getData(ModAttachments.PLAYER_STATE);
         s.raiseAlert(DisguiseAwareness.exposure(p,s.isDisguised())-s.getAlert());
-        p.setData(ModAttachments.PLAYER_STATE,s);p.syncData(ModAttachments.PLAYER_STATE);
+        p.setData(ModAttachments.PLAYER_STATE,s);
     }
     @SubscribeEvent public static void target(LivingChangeTargetEvent e){
         if(e.getEntity() instanceof Mob mob&&e.getNewAboutToBeSetTarget() instanceof Player p&&fooled(mob,p))
@@ -251,7 +250,7 @@ public final class DisguiseSystem {
         hostileAct(p,e.getEntity());
     }
     @SubscribeEvent(priority=EventPriority.LOWEST) public static void projectile(EntityJoinLevelEvent e){
-        if(!e.getLevel().isClientSide()&&!e.isCanceled()&&!e.loadedFromDisk()
+        if(e.getLevel() instanceof net.minecraft.server.level.ServerLevel sl&&sl.getServer().isSameThread()&&!e.isCanceled()&&!e.loadedFromDisk()
                 &&e.getEntity() instanceof Projectile shot&&shot.getOwner() instanceof ServerPlayer p)
             DisguiseAwareness.shot(shot,p);
     }
@@ -264,10 +263,10 @@ public final class DisguiseSystem {
             if(!s.isInfected()){
                 p.getPersistentData().remove(DisguiseAwareness.KEY);
                 if(p.getData(ModAttachments.DISGUISE_IDENTITY).valid()){
-                    p.setData(ModAttachments.DISGUISE_IDENTITY,DisguiseIdentity.EMPTY);p.syncData(ModAttachments.DISGUISE_IDENTITY);
+                    p.setData(ModAttachments.DISGUISE_IDENTITY,DisguiseIdentity.EMPTY);
                 }
                 if(!p.getData(ModAttachments.DISGUISE_LIBRARY).identities().isEmpty()){
-                    p.setData(ModAttachments.DISGUISE_LIBRARY,DisguiseLibrary.EMPTY);p.syncData(ModAttachments.DISGUISE_LIBRARY);
+                    p.setData(ModAttachments.DISGUISE_LIBRARY,DisguiseLibrary.EMPTY);
                 }
             }
             return;
@@ -295,7 +294,7 @@ public final class DisguiseSystem {
                 DisguiseAwareness.expose(p,false);DisguiseAwareness.expose(p,true);
                 awareness.putBoolean("MorphReported",true);syncAlert(p);message(p,"disguise_exposed");
             }
-            if(!m.active(now)){p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);p.syncData(ModAttachments.DISGUISE_MORPH);}
+            if(!m.active(now)){p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);}
             else if(p.tickCount%2==0)p.serverLevel().sendParticles(new DustParticleOptions(new org.joml.Vector3f(.24F,.025F,.035F),.65F),
                     p.getX(),p.getY()+p.getBbHeight()*.55,p.getZ(),5,.25,.55,.25,0);
         }
@@ -323,8 +322,8 @@ public final class DisguiseSystem {
             if(e.isEndConquered()){DisguiseAwareness.advanceEpoch(p);syncAlert(p);return;}
             var s=p.getData(ModAttachments.PLAYER_STATE);s.setDisguised(false);s.raiseAlert(-100);
             p.getPersistentData().remove(DisguiseAwareness.KEY);
-            p.setData(ModAttachments.PLAYER_STATE,s);p.syncData(ModAttachments.PLAYER_STATE);
-            p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);p.syncData(ModAttachments.DISGUISE_MORPH);
+            p.setData(ModAttachments.PLAYER_STATE,s);
+            p.setData(ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);
             p.syncData(ModAttachments.DISGUISE_IDENTITY);
             p.syncData(ModAttachments.DISGUISE_LIBRARY);
         }

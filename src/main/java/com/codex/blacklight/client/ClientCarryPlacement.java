@@ -14,11 +14,16 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /** Held bodies share the carrier's interpolation instead of lagging several network ticks behind. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class ClientCarryPlacement {
+    private static volatile boolean anyConsume;
+    public static boolean hasActiveConsume(){return anyConsume;}
+    public static void clearClientState(){anyConsume=false;ENTER_SEEN.clear();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
-        var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null)return;
+        var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null){anyConsume=false;return;}
+        boolean active=false;
         for(var entity:mc.level.entitiesForRendering()){
             if(!(entity instanceof LivingEntity victim))continue;
-            var visual=victim.getData(ModAttachments.CONSUME_VISUAL);
+            var visual=ModAttachments.peekData(victim,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
+            if(visual.active())active=true;
             if(ConsumeSequence.bruteMount(victim)&&ConsumeSequence.mountedStage(visual.stage())){
                 ConsumeSequence.mountFacing(victim,visual.facing());
                 if(visual.stage()!=ConsumeVisual.MOUNT&&mc.level.getEntity(visual.consumerId()) instanceof LivingEntity rider)
@@ -52,11 +57,12 @@ public final class ClientCarryPlacement {
             victim.setYRot(yaw+turn);victim.yRotO=previousYaw+turn;
             victim.setYHeadRot(victim.getYRot());victim.yHeadRotO=victim.yRotO;victim.yBodyRot=victim.getYRot();victim.yBodyRotO=victim.yRotO;
         }
+        anyConsume=active;
     }
     private static final java.util.Map<LivingEntity,long[]> ENTER_SEEN=new java.util.WeakHashMap<>();
     /** Render-time pairing avoids the receiver's network interpolation trailing the actor. */
     public static Vec3 consumeOffset(LivingEntity victim,float partial){
-        var visual=victim.getData(ModAttachments.CONSUME_VISUAL);
+        var visual=ModAttachments.peekData(victim,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(visual.stage()==ConsumeVisual.MOBILE_CONSUME){
             var mobile=MobileConsumeCarry.state(victim,visual);
             if(mobile!=null&&victim.level().getEntity(visual.consumerId()) instanceof LivingEntity owner)

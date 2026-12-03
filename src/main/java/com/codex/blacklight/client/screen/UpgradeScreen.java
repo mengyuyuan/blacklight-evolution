@@ -384,7 +384,7 @@ public final class UpgradeScreen extends Screen {
         detailHeight=y-(TOP-listScroll);g.disableScissor();bar(g,width-12,TOP,bottom,listScroll,detailHeight);
     }
     private void bar(GuiGraphics g,int x,int top,int end,int offset,int total){
-        int view=end-top;if(total<=view)return;int size=Math.max(12,view*view/total),y=top+(view-size)*offset/Math.max(1,total-view);
+        int view=end-top;if(view<=0||total<=view)return;int size=Math.max(12,view*view/total),y=top+(view-size)*offset/Math.max(1,total-view);
         g.fill(x,top,x+2,end,0xFF303034);g.fill(x,y,x+2,y+size,RED);
     }
     private int maxListScroll(){return Math.max(0,(category==Category.ATTRIBUTES?detailHeight:rows.size()*ROW)-(bottom-TOP));}

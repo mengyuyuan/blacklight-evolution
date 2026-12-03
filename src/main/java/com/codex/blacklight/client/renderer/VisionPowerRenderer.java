@@ -68,6 +68,7 @@ public final class VisionPowerRenderer {
         if (failed) return;
         var main = mc.getMainRenderTarget();
         if (org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING) != main.frameBufferId) return;
+        boolean preserveDepth = !com.codex.blacklight.client.ShaderPackCompat.active();
         boolean savedDepth = false;
         boolean wasBlend = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
         boolean wasDepth = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
@@ -79,26 +80,34 @@ public final class VisionPowerRenderer {
                 effectMode = mode;
                 width = height = -1;
             }
-            if (width != main.width || height != main.height || depthCopy == null || depthCopy.isStencilEnabled() != main.isStencilEnabled()) {
+            if (width != main.width || height != main.height || (preserveDepth && (depthCopy == null || depthCopy.isStencilEnabled() != main.isStencilEnabled()))) {
                 width = main.width; height = main.height;
                 effect.resize(width, height);
-                if (depthCopy != null) depthCopy.destroyBuffers();
-                depthCopy = new com.mojang.blaze3d.pipeline.TextureTarget(width, height, true, Minecraft.ON_OSX);
-                if (main.isStencilEnabled()) depthCopy.enableStencil();
+                if (depthCopy != null) { depthCopy.destroyBuffers(); depthCopy = null; }
+                if (preserveDepth) {
+                    depthCopy = new com.mojang.blaze3d.pipeline.TextureTarget(width, height, true, Minecraft.ON_OSX);
+                    if (main.isStencilEnabled()) depthCopy.enableStencil();
+                }
+            } else if (!preserveDepth && depthCopy != null) {
+                depthCopy.destroyBuffers();
+                depthCopy = null;
             }
-            depthCopy.copyDepthFrom(main);
-            savedDepth = true;
+            if (preserveDepth && depthCopy != null) {
+                depthCopy.copyDepthFrom(main);
+                savedDepth = true;
+            }
             effect.setUniform("Strength", passStrength * passStrength * (3 - 2 * passStrength));
             com.mojang.blaze3d.systems.RenderSystem.disableBlend();
             com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
             com.mojang.blaze3d.systems.RenderSystem.resetTextureMatrix();
             effect.process(partial);
-            main.copyDepthFrom(depthCopy);
+            if (savedDepth && depthCopy != null) main.copyDepthFrom(depthCopy);
         } catch (Exception ex) {
             if (savedDepth && depthCopy != null) main.copyDepthFrom(depthCopy);
             failed = true;
             BlacklightNeoMod.LOGGER.error("Sensory colour pass unavailable; reload resources to retry", ex);
         } finally {
+            com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
             if (wasDepth) com.mojang.blaze3d.systems.RenderSystem.enableDepthTest(); else com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
             if (wasBlend) com.mojang.blaze3d.systems.RenderSystem.enableBlend(); else com.mojang.blaze3d.systems.RenderSystem.disableBlend();
             if (failed) closeEffect();
@@ -113,43 +122,49 @@ public final class VisionPowerRenderer {
         int mode = transition(mc, partial);
         if (mode == 0 || strength <= 0) return;
         final float passStrength = strength;
-        var savedProjection = new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
-        var savedSorting = com.mojang.blaze3d.systems.RenderSystem.getVertexSorting();
         mc.renderBuffers().bufferSource().endBatch();
-        com.codex.blacklight.client.ShaderPackCompat.afterLevel(() -> colourWorld(mc, mode, partial, passStrength));
         double radius = mode == 2 ? 32 : 24;
         var targets = mc.level.getEntitiesOfClass(LivingEntity.class, mc.player.getBoundingBox().inflate(radius),
                 v -> v != mc.player && v.isAlive() && !v.isSpectator() && !v.isInvisibleTo(mc.player)
                         && v.distanceToSqr(mc.player) < radius * radius);
         targets.sort(java.util.Comparator.comparingDouble(mc.player::distanceToSqr));
-        var buffer = mc.renderBuffers().bufferSource();
+        var passTargets = java.util.List.copyOf(targets.subList(0, Math.min(48, targets.size())));
         var camera = e.getCamera().getPosition();
-        // AFTER_LEVEL runs after LevelRenderer has popped the camera matrix.
-        // PostChain also replaces projection state. Re-establish both while
-        // drawing silhouettes, then return the caller's state even on failure.
+        var modelView = new org.joml.Matrix4f(e.getModelViewMatrix());
+        var stageProj = new org.joml.Matrix4f(e.getProjectionMatrix());
+        com.codex.blacklight.client.ShaderPackCompat.afterLevel(() -> {
+            colourWorld(mc, mode, partial, passStrength);
+            drawSilhouettes(mc, mode, partial, passStrength, passTargets, camera, modelView, stageProj);
+        });
+    }
+    private static void drawSilhouettes(Minecraft mc, int mode, float partial, float passStrength, java.util.List<LivingEntity> targets,
+            net.minecraft.world.phys.Vec3 camera, org.joml.Matrix4f modelView, org.joml.Matrix4f stageProj) {
+        if (targets.isEmpty() || mc.level == null) return;
+        var savedProjection = new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
+        var savedSorting = com.mojang.blaze3d.systems.RenderSystem.getVertexSorting();
+        var buffer = com.codex.blacklight.client.ShaderPackCompat.buffers();
         var view = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
         view.pushMatrix();
-        view.set(e.getModelViewMatrix());
+        view.set(modelView);
         com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
-        com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(e.getProjectionMatrix(), VertexSorting.DISTANCE_TO_ORIGIN);
+        com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(stageProj, VertexSorting.DISTANCE_TO_ORIGIN);
         drawing = true;
+        var stack = new PoseStack();
         try {
-            for (var target : targets.subList(0, Math.min(48, targets.size()))) {
+            for (var target : targets) {
+                if (!target.isAlive() || target.level() != mc.level) continue;
                 boolean infected = BlacklightInfectionSystem.isInfected(target);
                 int color = mode == 2 ? (infected ? 0xEFFF5932 : 0x605D8AA0)
                         : target instanceof net.minecraft.world.entity.animal.AbstractGolem ? 0x804D6BB8 : 0xEFFFCE64;
                 var out = buffer.getBuffer(RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE));
                 var pos = target.getPosition(partial).subtract(camera);
                 boolean hot = mode == 1 && !(target instanceof net.minecraft.world.entity.animal.AbstractGolem);
-                var tint = new Tint(out, color, strength, hot, (float)pos.y, target.getBbHeight(), target.isOnFire());
-                // Non-entity buffers include labels, fire and debug effects; omit them from this pass.
+                var tint = new Tint(out, color, passStrength, hot, (float)pos.y, target.getBbHeight(), target.isOnFire());
                 var discard = new Tint(null, 0, 0, false, 0, 1, false);
                 MultiBufferSource colored = type -> type.format() == DefaultVertexFormat.NEW_ENTITY && type.mode() == VertexFormat.Mode.QUADS ? tint : discard;
-                // Render only the model. Dispatcher.render also submits its
-                // shadow as NEW_ENTITY quads, which turned the floor orange.
                 var renderer=mc.getEntityRenderDispatcher().getRenderer(target);
                 var offset=renderer.getRenderOffset(target,partial);
-                var stack=e.getPoseStack();stack.pushPose();
+                stack.pushPose();
                 try{
                     stack.translate(pos.x+offset.x,pos.y+offset.y,pos.z+offset.z);
                     renderer.render(target,target.getYRot(),partial,stack,colored,LightTexture.FULL_BRIGHT);
@@ -157,6 +172,9 @@ public final class VisionPowerRenderer {
             }
         } finally {
             try { buffer.endBatch(); } finally {
+                if (com.codex.blacklight.client.ShaderPackCompat.active()) {
+                    com.mojang.blaze3d.systems.RenderSystem.clear(org.lwjgl.opengl.GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+                }
                 drawing = false;
                 view.popMatrix();
                 com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();

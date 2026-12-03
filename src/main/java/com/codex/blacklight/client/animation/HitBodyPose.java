@@ -12,7 +12,7 @@ public final class HitBodyPose {
     private HitBodyPose(){}
     public static void apply(LivingEntity e,PoseStack stack,float partial){
         if(com.codex.blacklight.client.renderer.AdaptiveRagdoll.active(e))return;
-        var hit=e.getData(ModAttachments.HIT_REACTION);float weight=hit.weight(e.level().getGameTime(),partial);if(weight<=0)return;
+        var hit=ModAttachments.peekData(e,ModAttachments.HIT_REACTION,HitReaction.EMPTY);float weight=hit.weight(e.level().getGameTime(),partial);if(weight<=0)return;
         float age=e.level().getGameTime()-hit.started()+partial;
         float progress=hit.progress(e.level().getGameTime(),partial),prone;
         if(hit.kind()==HitReaction.DOWN)prone=1;

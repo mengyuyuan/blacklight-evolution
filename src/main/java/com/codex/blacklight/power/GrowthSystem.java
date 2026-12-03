@@ -23,17 +23,17 @@ public final class GrowthSystem {
         if(upgrade.requires()!=null&&!progress.owns(upgrade.requires()))return;
         if(!p.isAlive()||p.isSpectator()||!state.isInfected()||progress.owns(upgrade)||state.getEvolutionPoints()<upgrade.cost)return;
         state.addEvolutionPoints(-upgrade.cost);
-        p.setData(ModAttachments.PLAYER_STATE,state);p.syncData(ModAttachments.PLAYER_STATE);
-        p.setData(ModAttachments.GROWTH,progress.buy(upgrade));p.syncData(ModAttachments.GROWTH);updateHealth(p);if(BiomassSystem.active(p))p.refreshDimensions();
+        p.setData(ModAttachments.PLAYER_STATE,state);
+        p.setData(ModAttachments.GROWTH,progress.buy(upgrade));updateHealth(p);if(BiomassSystem.active(p))p.refreshDimensions();
         award(p,"first_evolution");p.displayClientMessage(Component.translatable("message.blacklight.growth_bought",Component.translatable("upgrade.blacklight."+upgrade.id)),true);
     }
     public static void consumed(ServerPlayer p,Mob mob){
-        p.setData(ModAttachments.GROWTH,p.getData(ModAttachments.GROWTH).consume());p.syncData(ModAttachments.GROWTH);award(p,"first_consume");
+        p.setData(ModAttachments.GROWTH,p.getData(ModAttachments.GROWTH).consume());award(p,"first_consume");
         if(mob instanceof BlacklightMutant mutant){
             var form=switch(mutant.kind()){case STALKER->PowerForm.BLADE;case SPITTER->PowerForm.WHIPFIST;case BRUTE->PowerForm.HAMMERFISTS;};
             var state=p.getData(ModAttachments.PLAYER_STATE);
             if(state.unlock(form)){
-                p.setData(ModAttachments.PLAYER_STATE,state);p.syncData(ModAttachments.PLAYER_STATE);
+                p.setData(ModAttachments.PLAYER_STATE,state);
                 p.displayClientMessage(Component.translatable("message.blacklight.gene_unlocked",Component.translatable("power.blacklight."+form.id())),false);
             }
         }

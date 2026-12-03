@@ -36,9 +36,10 @@ public final class ParasiteSyringeItem extends Item {
         spend(player,player.getItemInHand(hand));return InteractionResult.CONSUME;
     }
     public static ItemStack spend(Player player,ItemStack stack){
-        player.awardStat(net.minecraft.stats.Stats.ITEM_USED.get(stack.getItem()));
+        var item=stack.getItem();
+        player.awardStat(net.minecraft.stats.Stats.ITEM_USED.get(item));
         if(!player.getAbilities().instabuild)stack.shrink(1);
-        player.getCooldowns().addCooldown(stack.getItem(),20);
+        player.getCooldowns().addCooldown(item,20);
         return stack;
     }
     @Override public void appendHoverText(ItemStack stack,TooltipContext context,List<Component> tooltip,TooltipFlag flag){

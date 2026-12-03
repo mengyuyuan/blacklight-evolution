@@ -3,404 +3,172 @@
     "title": "The Survival Route",
     "pages": [
       [
-        "Your First Lead",
-        "Start here.\n\nPost or snowy village → research station → awakening and first consume → Evolved and convoy → hive and Hydra → Futian pump → underground den.\n\nUse /blacklightguide for a lead based on your own progress."
+        "Mission Overview",
+        "Follow this progression path for a full run:\n\nQuarantine Post / Snowy Village → Cold Storage Sample → Awakening & First Consume → Escaped Host & Convoy → Colossal Hive → Hydra Passage → Futian Recon & Bloodtox Pump → Underground Den.\n\nType /blacklightguide at any time for your live next objective, or sneak-use this manual to read your saved Field Notes."
       ],
       [
-        "Your First Lead",
-        "Search the plains for an abandoned quarantine post. Take the cold-storage record from the booth barrel. Use it in the Overworld to obtain a station map. Keep the copper."
+        "Lead 1: Cold Storage",
+        "Search the plains for an abandoned quarantine post and take the cold-storage record from the booth barrel. Use it in the Overworld to chart the ice-bound research station, and keep any copper ingots you find."
       ],
       [
-        "Your First Lead",
-        "A snowy apprentice cartographer can sell a station map for a base price of 12 emeralds and a compass. At the red X, find the surface entrance and head downstairs.\n\nNext: cold storage"
+        "Lead 1: Snowy Village",
+        "Alternatively, an apprentice cartographer in a snowy village sells the station map (base price: 12 emeralds + 1 compass). Reach the red X and find the surface stairwell leading underground.\n\nNext: Cold Storage"
       ],
       [
-        "Cold Storage",
-        "Pass the laboratory and isolation rooms. Open the sample chest beside the ice. Take the virus samples and convoy manifest. The exposed redstone line in the west lab can supply dust for the decoder."
+        "The Station & Awakening",
+        "Cut through the labs and containment wings to reach the ice-lined storage vault. Loot the virus samples and convoy manifest (keep the manifest to locate the ambush later). Harvest exposed redstone in the west lab."
       ],
       [
-        "Cold Storage",
-        "Use a sample aimed at the ground beside you, away from your base. When the vial shatters nearby, switch to Prototype mode. The first release also starts the world's outbreak clock.\n\nTry your first consume"
+        "The Station & Awakening",
+        "⚠ DANGER: Move far away from your base and villages before breaking a vial!\n\nIn normal mode, aim at the ground beside your feet and shatter a sample to awaken Prototype powers. The first shattered vial starts this save's world outbreak clock.\n\nPress B to enter Prototype mode and perform your first consume."
       ],
       [
-        "The Escaped Host",
-        "After your first consume and upgrade, investigate the broken quarantine gate. Search the grass and follow fresh tracks onto red soil. Keep its escape route clear. Wild Evolved are another source of ganglia."
-      ],
-      [
-        "The Escaped Host",
-        "Combine the ganglion with copper and redstone dust to make a containment decoder. Read the station's manifest in the Overworld to locate the incident.\n\nNext: the lost convoy"
+        "Track the Escaped Host",
+        "After your first consume and upgrade, inspect the smashed quarantine gate. Search the surrounding grass and follow red-soil tracks to track down the escaped host (leave room for its escape; keep searching if trails cool). Wild Evolved also drop ganglia."
       ],
       [
         "Containment Decoder",
-        "{blacklight:evolved_ganglion}\n{minecraft:copper_ingot}\n{minecraft:redstone}"
+        "Combine the Evolved Ganglion with copper and redstone dust to craft a Containment Decoder, then read the station's convoy manifest in the Overworld.\n\nRecipe:\n{blacklight:evolved_ganglion}\n{minecraft:copper_ingot}\n{minecraft:redstone}"
       ],
       [
-        "The Lost Convoy",
-        "Follow the skid marks to the carrier. Use the decoder on the lock in normal mode. Leave an escape lane by the barrier. If your field notes report a blocked exit, clear the space behind it and restore the floor. The encounter needs a non-Peaceful difficulty."
+        "The Lost Convoy & Goliath",
+        "Follow tire skid marks to the carrier wreck. Switch to normal mode and use the decoder on the lock (leave an escape lane by the barrier, solid ground behind it, and non-Peaceful difficulty).\n\nBait Goliath into charging the barrier, sidestep, and punish its exposed right knee and core weak points. Loot the Heavy Armor Core afterwards."
       ],
       [
-        "The Lost Convoy",
-        "Bait Goliath into charging the barrier, sidestep and strike the exposed right knee. Follow the weak-point openings, or wear it down with sustained damage. Save the heavy armor core for the pump.\n\nNext: the colossal hive"
+        "Break the Colossal Hive",
+        "Explore fresh Overworld chunks to find a colossal hive. Breach its defenders and destroy the living core in Prototype mode. Claim two key drops:\n· Living Hive Tissue: cultivates your two-way Hydra passage (extras make syringes, building cores, or the Weave Nest).\n· Operation Intel: reveals the target district in Futian."
       ],
       [
-        "Break the Hive",
-        "Explore fresh Overworld terrain for the colossal hive. Break through its defenders and attack the living core in Prototype mode. Collect the living hive tissue and operation intel. One grows a passage; the other identifies the sector to search in Futian."
+        "Grow a Hydra Passage",
+        "⚠ Must be planted OUTSIDE the Blacklight dimension!\n\nPick solid ground with two air blocks above and space away from existing Hydras. Use Living Hive Tissue on the top face, feed 5 living creatures within range, and keep the chunk loaded for at least 2 minutes.\n\nApproach the mature root to cross over; use the linked Hydra to return."
       ],
       [
-        "Break the Hive",
-        "Save your first tissue for the Hydra passage. Extra tissue goes into syringe culture, building infection cores or the weave nest. See The Supreme Hunter for the separate boss route."
-      ],
-      [
-        "Grow a Passage",
-        "Outside the Blacklight dimension, choose solid ground with two clear blocks above and space away from other Hydras. Use living hive tissue on the top face. Bring five living prey within feeding reach. Keep the area loaded while it grows. Allow at least two loaded minutes."
-      ],
-      [
-        "Grow a Passage",
-        "Approach the mature root to cross into the Blacklight dimension. Bring your intel, armor core and supplies. Use the linked Hydra for the return trip.\n\nYour first lead in Futian"
-      ],
-      [
-        "Find the Bloodtox Pump",
-        "Read the operation intel in the Blacklight dimension. In the indicated Futian sector, look for the black-and-yellow checkpoint. A military disguise lets you inspect dispatch records for the unloading junction and west service entrance."
-      ],
-      [
-        "Find the Bloodtox Pump",
-        "Alternatively, tail the departing truck from the workshop roof. If you lose it, wait at the post. Investigate its rear while sneaking for circuitry. You can also seize a vehicle or follow the twin tire tracks and hoses on foot.\n\nActivate the pump"
-      ],
-      [
-        "The Pump and Greene",
-        "Craft a Bloodtox starter with the armor core, military circuitry and redstone. A command key offers a second recipe. Use the starter on the truck in normal mode. Keep the emergence area clear with solid ground."
+        "Futian Recon & Bloodtox Pump",
+        "Inside the Blacklight dimension, use your Operation Intel to pinpoint the Futian lockdown sector and find the black-and-yellow checkpoint.\n\nThree infiltration paths:\n1. Disguise as military to inspect the dispatch desk for the junction & west gate;\n2. Tail the departing truck from the roof and sneak-loot its rear for circuitry;\n3. Seize a vehicle and breach the gate, or follow twin tracks and hoses to the pump."
       ],
       [
         "Bloodtox Pump Starter",
-        "{blacklight:heavy_armor_core}\n{blacklight:military_circuit}\n{minecraft:redstone}"
+        "Craft a Bloodtox Pump Starter with the Heavy Armor Core, Military Circuitry, and Redstone (or a Command Key if you have one). Use it on the pump truck in normal mode on clear solid ground.\n\nRecipe 1:\n{blacklight:heavy_armor_core}\n{blacklight:military_circuit}\n{minecraft:redstone}\n\nRecipe 2:\n{blacklight:heavy_armor_core}\n{blacklight:bloodtox_command_key}"
       ],
       [
-        "Bloodtox Pump Starter",
-        "{blacklight:heavy_armor_core}\n{blacklight:bloodtox_command_key}"
+        "Capture Greene's Shell",
+        "When the colossal husk collapses and Elizabeth Greene is exposed in human form, switch to Prototype mode, get close, aim directly at her, and press Grab (default E). She tears free underground, dropping Living Matrix Tissue."
       ],
       [
-        "The Pump and Greene",
-        "When the shell falls, approach the kneeling Greene in Prototype mode. Aim at her and press Grab (default E). Once caught, she tears free and slips underground, leaving living tissue behind.\n\nTrack the den"
+        "Underground Den & Apotheosis",
+        "Carry Greene's tissue back to Futian. In normal worlds, holding it displays the den marker and distance (descend beneath the marker); in superflat, hold Use to follow spores from your palm.\n\nVerify your pump advancement and non-Peaceful difficulty before entering."
       ],
       [
-        "The Underground Den",
-        "Return to Futian after Greene escapes. In a normal world, hold Greene's living tissue to see the den marker and its distance. Look for a way down when you reach the marker. In superflat, hold the tissue and hold Use to follow spores from your palm."
+        "Den Boss Mechanics & Reward",
+        "1. Feeding Spider: weaken an Evolved to <=35% HP, grab it, tap Disguise (default X) to implant it, then charge Attack to hurl it into the feeding spider's open mouth (2 hits seal it).\n2. Airborne Goddess: interrupt casts with a charged block throw, then grab & use exposed limbs in strict order: Left Arm → Right Arm → Head.\n\nHead execution grants Gaze Vacuole on the utility wheel (40-block range, 15 biomass, 5s cooldown)."
       ],
       [
-        "The Underground Den",
-        "Check your advancements for the pump encounter. With that milestone, enter the chamber on any difficulty above Peaceful. You can start the fight even if a teammate picked up the only sample or you lost it. Without the sample, search east of the center of a Futian infected district for a passage leading down.\n\nReplay on an older save"
-      ],
-      [
-        "The Underground Den",
-        "Weaken an Evolved to 35% health or less and grab it. While holding it, tap Disguise (default X) to implant it. Face the spider as it feeds. Hold Attack to charge, then release to throw the Evolved into its open mouth. Two feeding-window mouth hits stop it feeding."
-      ],
-      [
-        "The Underground Den",
-        "While the airborne goddess is casting, hit the straining body part with a charged block throw to interrupt her. When she falls, stand beside the exposed part, press Grab, then Use. Extract her left arm, her right arm, then her head. Finishing the head execution grants Gaze Vacuole to participants."
-      ],
-      [
-        "The Underground Den",
-        "Select Gaze Vacuole on the utility wheel. Hold its skill key to preview the center up to 40 blocks away. Release to cast. The center stays where you placed it, so a moving target can escape before it closes. Each cast costs 15 biomass and has a five-second cooldown."
-      ],
-      [
-        "Recover a Lost Lead",
-        "Use /blacklightguide to review your current objective and recorded sites. Open the vanilla advancements screen for the Blacklight tree. Read cold-storage and convoy documents in the Overworld; read operation intel in the city dimension."
-      ],
-      [
-        "Recover a Lost Lead",
-        "If a site is already active, return to its existing fight. For an unresponsive lock, check normal mode, the item in your hand, difficulty and the exit space. Search newly generated terrain with structures enabled for natural sites."
-      ],
-      [
-        "Recover a Lost Lead",
-        "If an older save recorded the underground victory at the pump, finish the pump milestone first. In Futian, sneak and hold Use with Greene's living tissue until one full pulse ends. Follow the spores to the underground chamber to replay the goddess fight."
-      ],
-      [
-        "Your Field Notes",
-        "Use the manual to read. Sneak-use to open your field notes: your current objective, recorded destinations and recent discoveries or field feedback. You can also open the notes with /blacklightguide."
-      ],
-      [
-        "Your Field Notes",
-        "Lost your manual? Craft a replacement with one ordinary book and one rotten flesh in any arrangement. You can also enter /blacklightguide without the book to open your field notes and check this character's current lead."
-      ],
-      [
-        "Your Field Notes",
-        "Enter /wiki and click the link in chat to open the Blacklight Wiki. Articles list their game version. Check your field notes for your current objective."
-      ],
-      [
-        "Your Field Notes",
-        "https://prototype.qibusu.com/wiki"
+        "Troubleshooting & Wiki",
+        "· Locks or terminals unresponsive: check normal mode, held item, difficulty, and clear spawn space.\n· Older save replay: confirm the pump milestone, sneak-hold Use with Greene's tissue in Futian for one full pulse, then follow spores underground.\n· Use /blacklightguide for live leads, or /wiki for the online guide:\nhttps://prototype.qibusu.com/wiki"
       ]
     ]
   },
   {
-    "title": "Living as a Prototype",
+    "title": "Combat & Mobility",
     "pages": [
       [
-        "Your First Consume",
-        "After awakening, toggle Prototype mode (default B). Approach a cow, sheep or common infected. Face it, grab (E) and use to consume; attack throws a held creature. Open Upgrades (U) and spend your first evolution points."
+        "First Consume & Growth",
+        "Press B to toggle Prototype mode. Approach livestock or common infected and press Grab (default E):\n· Use (Right-click): consume for 25% of target max HP in both Biomass and Evolution Points;\n· Attack (Left-click): hurl the held victim.\n\nOrdinary prey (<=50 base HP) can be grabbed outright; elite enemies usually require <=15% HP. Press U to open Upgrades."
       ],
       [
-        "Your First Consume",
-        "Check reach and line of sight. Ordinary targets with under 50 base max health can usually be grabbed immediately; tougher prey generally need to be at 15% health. Mature hosts and bosses have special rules. Switch back to normal mode for tools, chests and books. A lethal hit kills targets with 50 or fewer base HP outright."
+        "Forms, Defense & Lock-On",
+        "Hold the Power Wheel (default Z) to equip forms and switch tabs for Armor, Shield, and Senses:\n· Claws: high-speed pounce & spikes;\n· Whipfist: long-range grabs & sweeps;\n· Hammerfists: crushing slams & anti-armor;\n· Muscle Mass: heavy block throws & punches;\n· Blade: relentless pursuit slashes.\nLock on (Tab) to focus exposed boss limbs."
       ],
       [
-        "Weapons and Traversal",
-        "Hold the power wheel (Z) to choose a form; change tabs for defenses and senses. Claws pounce, Whipfist reaches out, Hammerfists slam, Muscle Mass improves throwing and Blade pursues a target. Lock on (Tab) and aim for the exposed part."
+        "Parkour, Wall-Run & Flight",
+        "Unlock mobility skills to chain charged jumps, high-speed wall runs, and glides. Hold Use mid-glide after unlocking Bulletdive to crater the ground below.\n\nLater, curing parasite suppression unlocks Sovereign Wings — check your active keybindings for takeoff and dive control."
       ],
       [
-        "Weapons and Traversal",
-        "Buy movement skills, then practise charged jumps, wall running and gliding in open ground. Use in midair for a heavy attack. After learning Bulletdive, hold use during a glide. Sovereign Wings offer a separate flight form. Check bindings for takeoff and descent."
+        "Backspines & Devastators",
+        "· Backspines: kills build orbiting spines while equipped; lock a target to concentrate a volley or fire unfocused across nearby threats. Upgrade capacity and duration separately.\n· Critical Mass: consuming at full HP builds the blue reserve bar.\n  - Charged Attack + Use → Graveyard Spikes\n  - Charged Use + Grab → Tendril Barrage\n  - Charged Attack + Grab → Critical Pain\nLow reserve draws on your own health."
       ],
       [
-        "Backspines and Critical Mass",
-        "Learn and equip Backspines. Kills accumulate orbiting spines. Lock a target to concentrate a volley; otherwise nearby targets can share it. Invest separately in capacity for a larger stock and duration to retain the stock longer."
+        "Disguise, Stealth & Senses",
+        "Consuming eligible mobs stores their identities. Tap Disguise (default X) to swap; hold X to open the Identity Wheel and inspect species abilities.\n\nSecure a military disguise before infiltrating checkpoints, watch out for witnesses, and use rooftops or corner breaks to shake pursuers."
       ],
       [
-        "Backspines and Critical Mass",
-        "Learn Critical Mass and the desired devastator. Consume at full health to build the blue reserve. Fully charge attack + use for Graveyard Spikes, use + grab for Tendril Barrage, or attack + grab for Critical Pain. A short reserve can cost health."
+        "Aggregate & Death Reconstitution",
+        "· Shed Shell: hold X and pick the Virus Aggregate to scout in fluid form while leaving a safe shell behind (tap X to snap back while loaded).\n· Cheat Death: in Prototype mode with >=150 Biomass (server configurable), ordinary lethal hits convert you into a Death Aggregate instead of dying.\n· A Death Aggregate cannot recall a shell — touch living consumable prey before the 45s timer runs out (Viral Stability I/II/III extend to 75s / 120s / infinite)."
       ],
       [
-        "Identity and Infiltration",
-        "Consume eligible creatures to collect identities. Tap transform (X) to toggle a disguise. Hold it and choose the identity collection to change your selection. Each entry lists its species ability and binding. Collect a military identity before infiltrating dispatch."
+        "Organ Research & Infinite Tiers",
+        "Hunt infected hosts showing mature dominant organs, weaken them, and consume to register research samples.\n\nCompleting the finite upgrade checklist unlocks the six repeatable core attributes. By default, raising all six to 300 unlocks Tier I Adaptation & Regeneration; 500 unlocks Tier II."
       ],
       [
-        "Identity and Infiltration",
-        "Watch for witnesses: attacks or vehicle theft at a checkpoint can raise the alarm. Break sight around corners or on rooftops. Once unlocked, use your defensive and sensory powers to cover an approach or identify infected targets."
-      ],
-      [
-        "Biomass and Reconstruction",
-        "Consuming grants biomass and EP, each equal to 25% of the target’s maximum health. Ordinary kills pay half the consumption reward by default. Evolution points purchase skills; biomass powers the nest and death reconstruction. Hold transform and choose the aggregate to shed your shell. Feed to rebuild, or tap transform to return to a safe, loaded shell."
-      ],
-      [
-        "Biomass and Reconstruction",
-        "To survive a lethal hit as an aggregate, be infected, enter Prototype mode and keep at least 150 biomass in reserve by default. An ordinary lethal hit spends that reserve. Damage that bypasses invulnerability skips the transformation. Servers can change the cost."
-      ],
-      [
-        "Biomass and Reconstruction",
-        "A death aggregate has no shell to recall. Touch living, consumable prey and let the aggregate envelop it. Leave room to stand when you reform. The base lifetime is 45 seconds. Viral Stability I extends it to 75 seconds, II to 120 seconds, and III removes natural decay."
-      ],
-      [
-        "Research and Repeatable Growth",
-        "Weaken and consume infected hosts with mature organs to record samples. Check organ research in Upgrades. Sample quality limits the ranks available. Seek older hosts or different organs to advance another line."
-      ],
-      [
-        "Research and Repeatable Growth",
-        "Finish the finite base checklist in Upgrades to unlock repeatable core attributes. By default, all six must reach 300 for the first adaptation and regeneration tiers, then 500 for the second tiers. Consult the panel for your server's settings."
-      ],
-      [
-        "Terrain and Field Survival",
-        "With Muscle Mass and a terrain-throw upgrade, hold grab on connected terrain and release to lift it. Hold attack to charge and release to throw; use sets it down. A grabbable creature in front takes priority."
-      ],
-      [
-        "Terrain and Field Survival",
-        "Normal mode uses ordinary hunger. If the server enables Prototype hunger, consuming replenishes food. Keep prey or provisions nearby before a long sprint. Check your active key bindings after rebinding controls."
+        "Terrain Throw & Sustenance",
+        "· Terrain Throw: with Muscle Mass and the upgrade unlocked, hold E on connected terrain to rip a block free, hold Attack to charge and hurl it (or Use to set it down). Nearby grabbable mobs take priority.\n· Hunger: normal mode follows vanilla hunger; if server Prototype hunger is enabled, consuming restores saturation."
       ]
     ]
   },
   {
-    "title": "Parasites and Bosses",
+    "title": "Biohazard & Hives",
     "pages": [
       [
-        "The Parasite Experiment",
-        "A Supreme Parasite Syringe can appear in a research sample chest. Culture an existing syringe with a virus sample and two living hive tissues to make two. Keep one for the next culture."
+        "Building Infection Core",
+        "⚠ BIOHAZARD WARNING: This is a living colony heart that autonomously spreads and hatches hunters — NEVER place it near your home base!\n\nFunction: attach to an exterior ground-level wall facing outward. It creeps across walls, roofs, and streets with flesh pillars, biomass coatings, and cross-street tendrils, hatching infected hosts & Hunters once mature."
       ],
+      [
+        "Crafting & Placement Rules",
+        "Shapeless recipe (1 Living Hive Tissue + 3 Rotten Flesh):\n{blacklight:living_hive_tissue}\n{minecraft:rotten_flesh}\n{minecraft:rotten_flesh}\n{minecraft:rotten_flesh}\n\n⚠ Placement Rules: Blocked inside city safe zones, within 96 blocks of authored city hives, within 96 blocks of another active Building Core, or above the dimension cap. Blocked placements now display the exact reason in red above your hotbar."
+      ],
+      [
+        "Growth, Feeding & Shutdown",
+        "· Stages: Attach → Root (100s/24) → Occupy (300s/96) → Mature (600s/256), spreading up to ±48 horizontal / ±96 vertical blocks.\n· Care & Inspection: use empty-handed for stage/reserve status; feed meat or drop flesh near its mouth to fuel expansion. Production pauses if reserves run dry, exits are blocked, or >=12 mobs are nearby.\n· Emergency Stop: break the core block to halt growth and hatching immediately."
+      ],
+      [
+        "Outbreak Clock & Districts",
+        "The first shattered virus vial starts the world outbreak clock (default stages unlock on days 0, 1, 3, 7, and 14). Higher stages bring mature hosts, hunters, and flyers.\n\nIn city districts, carry a Field Infection Scanner to ping the nearest threat within 48 blocks, and destroy local hives to suppress neighborhood heat."
+      ],
+      [
+        "Hosts, Lairs & Wild Hydras",
+        "· Hosts & Evolved: feeding drives organ competition; assimilating multiple mature organs evolves a host. Hunt Evolved for Ganglia; raid hives for Living Hive Tissue.\n· Underground Military Lairs: look for split fleshy shafts with radiating veins after the first vial breaks (bring safe drop & return gear).\n· Wild vs Planted Hydra: wild Hydras ambush on sight; only player-planted, fed Hydras open dimension portals."
+      ]
+    ]
+  },
+  {
+    "title": "Parasites & Bosses",
+    "pages": [
       [
         "Supreme Parasite Syringe",
-        "{blacklight:supreme_parasite_syringe}\n{blacklight:blacklight_sample}\n{blacklight:living_hive_tissue}\n{blacklight:living_hive_tissue}"
+        "Found rarely in research sample chests. Clone an existing syringe with a virus sample and two Living Hive Tissues to produce two (always keep one as seed stock):\n\n{blacklight:supreme_parasite_syringe}\n{blacklight:blacklight_sample}\n{blacklight:living_hive_tissue}\n{blacklight:living_hive_tissue}"
       ],
       [
-        "The Parasite Experiment",
-        "Inject a living Blacklight Hunter, weaken it, then consume it. This cures parasite suppression and unlocks Blade, Armor and Sovereign Wings. Injecting yourself suppresses powers. Injecting a hive instead starts a different encounter."
-      ],
-      [
-        "The Supreme Hunter",
-        "Bring supplies and clear space around a living hive entity. Inject it with the Supreme Parasite Syringe to release the Supreme Hunter. Back off when the hive bursts. Evade its lunges and punish the recovery after heavy attacks."
-      ],
-      [
-        "The Supreme Hunter",
-        "Defeat earns the first milestone. For the apex-predator consumption milestone, close in during the kneeling window and finish the consume in Prototype mode. Stop allied attacks or lingering damage from killing it first."
+        "Parasite Cure & Supreme Hunter",
+        "· Unlock Late Powers: inject a living Blacklight Hunter with the syringe, weaken it, and consume it to cure parasite suppression and unlock Blade, Armor, and Sovereign Wings (injecting yourself only suppresses powers).\n· Summon Supreme Hunter: inject a living hive entity with plenty of dodge room! Evade the initial burst and punish post-lunge recovery windows.\n· For Apex Predator, close in and consume during its kneeling window before allies finish it."
       ]
     ]
   },
   {
-    "title": "Infection and Colonies",
+    "title": "City & Arsenal",
     "pages": [
       [
-        "The Outbreak Clock",
-        "The first shattered vial starts the world's outbreak clock; the five stages begin on outbreak days 0, 1, 3, 7 and 14 by default. Servers can change the thresholds. Later stages allow more mature hosts, hunters and airborne infected. Local habitat, loaded chunks and population limits still affect encounters."
+        "Recon & Field Scanner",
+        "Raid checkpoints, camps, and bases for armory & tech crates containing Military Circuitry. Hold the scanner in normal mode to report the bearing & distance of the closest infected within 48 blocks:\n\nField Infection Scanner:\n I \nCGC\n R \nI={minecraft:iron_ingot} C={blacklight:military_circuit}\nG={minecraft:glass} R={minecraft:redstone}"
       ],
       [
-        "The Outbreak Clock",
-        "City districts track local infection and military presence. Destroying a hive can suppress its neighborhood. Scout another district for hosts or supplies and watch the sky. Use a field scanner to check for nearby infected."
+        "Small Arms & Ammunition",
+        "Switch to normal mode to fire handheld weapons:\n\n· Compact carbine:  II /  CR /  SI\n· Squad MG & Service rifle: III /  CR /  SI\n(I=Iron, C=Military Circuitry, S=Stick, R=Matching Round)\n\n· {blacklight:rifle_round}: {minecraft:iron_ingot} + {minecraft:gunpowder}\n· {blacklight:machine_gun_round}: {minecraft:iron_ingot} + {minecraft:copper_ingot} + {minecraft:gunpowder}"
       ],
       [
-        "Cultivate a Building Hive",
-        "Craft a building infection core with living hive tissue and three rotten flesh. Place it against a supported outer wall. Use an empty hand to inspect growth. Feed the core or leave edible drops where its mouth can reach them. Keep the area loaded."
+        "Heavy Launchers & Ordnance",
+        "All launchers share III /  CR /  SI (replace R with the matching round below):\n· {blacklight:grenade_round}: 2×{minecraft:iron_ingot} + {minecraft:gunpowder}\n· {blacklight:rocket_round}: 2×{minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:paper}\n· {blacklight:missile_round}: 2×{minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:paper} + {minecraft:redstone}\n· {blacklight:thermobaric_round}: {minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:blaze_powder}\n· {blacklight:infection_round}: {minecraft:iron_ingot} + {minecraft:gunpowder} + {blacklight:blacklight_sample}"
       ],
       [
-        "Blacklight Building Infection Core",
-        "{blacklight:living_hive_tissue}\n{minecraft:rotten_flesh}\n{minecraft:rotten_flesh}\n{minecraft:rotten_flesh}"
+        "Armored Ground Vehicles",
+        "Deploy chassis items on wide flat ground and use empty-handed to board (Jump brakes, Sneak dismounts). Stop and dismount to apply Repair Parts or ammo.\n\n· Truck: ICI / IFI / ICI (C=Copper Block, F=Furnace, I=Iron Block)\n· AFV: IRI / ITI / IOI (R=Redstone Block, T=Truck Chassis, O=Observer)\n· Tank: IRI / IAI / IDI (A=AFV Chassis, D=Dispenser)\n⚠ Craft any chassis with {minecraft:black_dye} for Blackwatch livery."
       ],
       [
-        "Cultivate a Building Hive",
-        "A mature colony produces infected according to stage and stored nutrients. Several mouths can belong to one hive. An empty reserve, blocked exit or full local population can stall production. For a city portal, plant unprocessed tissue as described in Grow a Passage."
+        "Vehicle Parts & Shells",
+        "· {blacklight:vehicle_repair_parts}: 2×{minecraft:iron_ingot} + {minecraft:redstone}\n· {blacklight:autocannon_round}: 2×{minecraft:iron_ingot} + {minecraft:copper_ingot} + {minecraft:gunpowder}\n· {blacklight:tank_ap_shell}: 3×{minecraft:iron_ingot} + {minecraft:gunpowder} + {minecraft:copper_ingot}\n· {blacklight:tank_he_shell}: 2×{minecraft:iron_ingot} + 2×{minecraft:gunpowder} + {minecraft:copper_ingot}"
       ],
       [
-        "Hosts and Evolved",
-        "Observe infected hosts feeding and growing. Digestion and competing tissue change the organs, silhouette and abilities. For research, let a useful organ mature, weaken its host and consume it. A plain kill does not register a consume sample."
-      ],
-      [
-        "Hosts and Evolved",
-        "Hosts can evolve after assimilating multiple distinct mature organs. For the story, follow the escape trail from a quarantine post. Hunt Evolved for a ganglion; raid a hive for living hive tissue. The two materials serve different routes."
-      ],
-      [
-        "Underground Military Lairs",
-        "After the first vial breaks, look for a split fleshy mound with radiating veins in the Overworld or city. The entrance is a shaft: plan your descent and exit. The central hangar connects to stores, armories and laboratories."
-      ],
-      [
-        "Underground Military Lairs",
-        "Explore the hatcheries beyond the hangar. Swelling hive entities release defenders; destroying a hive removes that threat. Grow your own two-way passage using living hive tissue."
-      ],
-      [
-        "Field Identification",
-        "Common infected are good first prey. Stalkers close in, spitters punish open approaches, while armored beasts and hunters need room to evade. Wild Hydras ambush travelers. Plant and feed a Hydra to establish your own gateway."
-      ]
-    ]
-  },
-  {
-    "title": "City Fieldcraft",
-    "pages": [
-      [
-        "Recon and Supplies",
-        "Explore camps, checkpoints and bases for supply, ammo, armory and technology caches. Military circuitry goes into equipment and mission devices. In Futian you can also intercept the dispatch truck for circuitry."
-      ],
-      [
-        "Field Infection Scanner",
-        " I \nCGC\n R \n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nG = {minecraft:glass}\nR = {minecraft:redstone}"
-      ],
-      [
-        "Recon and Supplies",
-        "Use the scanner in normal mode for the name, bearing and distance of the nearest infected within 48 blocks. Move and scan again for other contacts. For story locations use the maps, intel and /blacklightguide."
-      ],
-      [
-        "Field Weapons",
-        "Choose a weapon, then craft its matching ammunition. Use the carbine or machine gun in normal mode. Heavy launchers and their dedicated rounds are in the following entry."
-      ],
-      [
-        "Compact carbine",
-        " II\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:rifle_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Rifle rounds",
-        "{minecraft:iron_ingot}\n{minecraft:gunpowder}"
-      ],
-      [
-        "Squad machine gun",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:machine_gun_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Machine gun rounds",
-        "{minecraft:iron_ingot}\n{minecraft:copper_ingot}\n{minecraft:gunpowder}"
-      ],
-      [
-        "Service rifle",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:rifle_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Heavy Launchers",
-        "Each pair shows a launcher and its matching round. Check your stock and clearance before setting out. Military armories are another source of equipment and ammunition."
-      ],
-      [
-        "Grenade launcher",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:grenade_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Fragmentation grenade",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:gunpowder}"
-      ],
-      [
-        "Rocket launcher",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:rocket_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Rocket",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:gunpowder}\n{minecraft:paper}"
-      ],
-      [
-        "Missile launcher",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:missile_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Missile",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:gunpowder}\n{minecraft:paper}\n{minecraft:redstone}"
-      ],
-      [
-        "Thermobaric launcher",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:thermobaric_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Thermobaric grenade",
-        "{minecraft:iron_ingot}\n{minecraft:gunpowder}\n{minecraft:blaze_powder}"
-      ],
-      [
-        "Infection launcher",
-        "III\n CR\n SI\n\nI = {minecraft:iron_ingot}\nC = {blacklight:military_circuit}\nR = {blacklight:infection_round}\nS = {minecraft:stick}"
-      ],
-      [
-        "Infection grenade",
-        "{minecraft:iron_ingot}\n{minecraft:gunpowder}\n{blacklight:blacklight_sample}"
-      ],
-      [
-        "Vehicles and Garages",
-        "Use a vehicle item on wide solid ground, then use the hull empty-handed to board. Move to drive and steer, jump to brake and sneak to dismount. Stop and dismount to apply repair parts or compatible ammunition to the hull."
-      ],
-      [
-        "Military Transport Truck",
-        "ICI\nIFI\nICI\n\nI = {minecraft:iron_block}\nC = {minecraft:copper_block}\nF = {minecraft:furnace}"
-      ],
-      [
-        "Blackwatch Transport Truck",
-        "{blacklight:military_truck_chassis}\n{minecraft:black_dye}"
-      ],
-      [
-        "Military Armored Fighting Vehicle",
-        "IRI\nITI\nIOI\n\nI = {minecraft:iron_block}\nR = {minecraft:redstone_block}\nT = {blacklight:military_truck_chassis}\nO = {minecraft:observer}"
-      ],
-      [
-        "Blackwatch Armored Fighting Vehicle",
-        "{blacklight:military_apc_chassis}\n{minecraft:black_dye}"
-      ],
-      [
-        "Military Main Battle Tank",
-        "IRI\nIAI\nIDI\n\nI = {minecraft:iron_block}\nR = {minecraft:redstone_block}\nA = {blacklight:military_apc_chassis}\nD = {minecraft:dispenser}"
-      ],
-      [
-        "Blackwatch Main Battle Tank",
-        "{blacklight:military_tank_chassis}\n{minecraft:black_dye}"
-      ],
-      [
-        "Vehicle Repair Parts",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:redstone}"
-      ],
-      [
-        "Autocannon Round",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:copper_ingot}\n{minecraft:gunpowder}"
-      ],
-      [
-        "Tank AP Shell",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:gunpowder}\n{minecraft:copper_ingot}"
-      ],
-      [
-        "Tank HE Shell",
-        "{minecraft:iron_ingot}\n{minecraft:iron_ingot}\n{minecraft:gunpowder}\n{minecraft:gunpowder}\n{minecraft:copper_ingot}"
-      ],
-      [
-        "Hijacking and Air Support",
-        "Approach an enemy cab in Prototype mode, sneak and use it empty-handed to attempt a hijack. Witnesses can raise an alarm. Captured vehicles retain damage and ammo. Search base garages and watch for faction supply movements."
-      ],
-      [
-        "Hijacking and Air Support",
-        "On a boardable helicopter, check the pilot seat and rotor clearance. Move to fly and turn, jump to climb, sprint to descend, sneak to leave. An occupied gunner seat handles weapons. The Bloodtox mission belongs to Futian even when exploring other districts or Los Angeles."
+        "Hijacking & Air Support",
+        "· Hijack: enter Prototype mode beside an enemy cab, sneak, and use empty-handed (nearby troops will respond; captured hulls keep damage and ammo).\n· Helicopters: ensure rotor clearance. Jump climbs, Sprint descends, Sneak exits; a co-pilot gunner operates weapons.\n· City sprawl reaches outer Shenzhen and Los Angeles, though the Bloodtox campaign centers on Futian."
       ]
     ]
   },
@@ -408,72 +176,32 @@
     "title": "The Weave Nest",
     "pages": [
       [
-        "Build the Weave Nest",
-        "Build a single 5×5 layer: one core in the center, four anchors in the corners, twelve channels along the edges and eight beds inside. Leave level ground along one edge for the operator. The next page can project the arrangement into the world."
+        "Build the 5×5 Weave Nest",
+        "Assemble a flat 5×5 ritual platform with clear standing room along one edge (use the empty core empty-handed to toggle world recipe projections):\n\nACCCA\nCBBBC\nCB0BC\nCBBBC\nACCCA\n\n0 = Weave Marrow Core   A = Osseous Anchor\nB = Offering Bed        C = Vascular Channel"
       ],
       [
-        "Build the Weave Nest",
-        "ACCCA\nCBBBC\nCB0BC\nCBBBC\nACCCA\n\n0 = Weave Marrow Core\nA = Osseous Anchor\nB = Offering Bed\nC = Vascular Channel"
+        "Nest Block Recipes",
+        "· {blacklight:weave_core}: FVF / NLN / FSF\n· {blacklight:weave_anchor}: BFB / SBS\n· {blacklight:weave_channel}: FVF / VSV\n· {blacklight:weave_bed}: MFM / SFS\n\nLegend:\nF={blacklight:tissue_fiber}  V={blacklight:hive_vein}\nL={blacklight:living_hive_tissue}  N={blacklight:nutrient_node}\nS={blacklight:hive_carapace}  B={blacklight:hive_bone}\nM={blacklight:hive_membrane}"
       ],
       [
-        "Weave Marrow Core",
-        "FVF\nNLN\nFSF\n\nF = {blacklight:tissue_fiber}\nL = {blacklight:living_hive_tissue}\nN = {blacklight:nutrient_node}\nS = {blacklight:hive_carapace}\nV = {blacklight:hive_vein}"
+        "Infusion & Wither Plague Core",
+        "1. Deposit one ingredient onto each matching cell top face (empty hand retrieves mistakes; 90° rotations allowed).\n2. Blighted Wither Core: strike a Wither directly with a Blacklight Virus Ampoule so it becomes infected before slaying it (drops 1 core; full set needs 4).\n3. While infected, stand level beside the rim, sneak-use empty-handed, and hold still ~4.8s until tendrils reach the core, then claim your charm from the center."
       ],
       [
-        "Osseous Anchor",
-        "BFB\nSBS\n\nB = {blacklight:hive_bone}\nF = {blacklight:tissue_fiber}\nS = {blacklight:hive_carapace}"
+        "Blacklight Sternum Seal (+25)",
+        "Cost: 180 Biomass. Chest slot; full 4-piece set adds +100 opening hit damage scaled by infinite Strength.\n\nA · C · A\n· B · B ·\n· · F · ·\n· D · D ·\n· · E · ·\n\nA=Tissue Fiber  B=Hive Vein  C=Evolved Ganglion\nD=Living Hive Tissue  E=Hive Carapace  F=Blighted Wither Core"
       ],
       [
-        "Vascular Channel",
-        "FVF\nVSV\n\nF = {blacklight:tissue_fiber}\nS = {blacklight:hive_carapace}\nV = {blacklight:hive_vein}"
+        "Knee Sinew Knots (+25)",
+        "Cost: 120 Biomass. Legs slot; black currents race between the knees and thighs.\n\n· A · A ·\n· B · B ·\nC · D · C\n· A · A ·\n· · · · ·\n\nA=Tissue Fiber  B=Hive Vein\nC=Living Hive Tissue  D=Blighted Wither Core"
       ],
       [
-        "Offering Bed",
-        "MFM\nSFS\n\nF = {blacklight:tissue_fiber}\nM = {blacklight:hive_membrane}\nS = {blacklight:hive_carapace}"
+        "Blacklight Anklets (+25)",
+        "Cost: 80 Biomass. Feet slot; narrow black glints trace the ankles.\n\n· · · · ·\n· A · A ·\n· B D B ·\nC · · · C\nB B · B B\n\nA=Hive Vein  B=Tissue Fiber\nC=Living Hive Tissue  D=Blighted Wither Core"
       ],
       [
-        "Load and Infuse",
-        "Use the empty core with an empty hand to cycle recipe ghosts. Use each ingredient on its cell's top face to deposit one; use the cell empty-handed to take it back. Quarter-turn rotations work. Keep unused cells clear. Each of the four equipment entries has a 5×5 layout."
-      ],
-      [
-        "Load and Infuse",
-        "As an infected survivor, stand close to an edge at the base level. Sneak-use the rim empty-handed and stand still for about 4.8 seconds. When infusion finishes, ingredients and biomass are spent. Take the result from the core. Moving away cancels the channel."
-      ],
-      [
-        "Load and Infuse",
-        "Each accessory takes one Blighted Wither Core. Hit a wither directly with a Blacklight Virus Ampoule and let the infection take hold before killing it. With mob loot enabled, each infected wither drops one core. Place it in the center cell. The full set takes four."
-      ],
-      [
-        "Blacklight Sternum Seal",
-        "Cost: 180 biomass. Offer 2 Tissue Fiber, 2 Hive Vein, 2 Living Hive Tissue, 1 Hive carapace, 1 Evolved Ganglion, 1 Blighted Wither Core. Each infected Wither drops one core.\n\nEquip in the chest slot for +25 attack damage. All four add 100 to the opening hit before the infinite Strength multiplier.\n\nBlack currents pass over the chest, back and upper arms, fading before changing course."
-      ],
-      [
-        "Blacklight Sternum Seal",
-        "A · C · A\n· B · B ·\n· · F · ·\n· D · D ·\n· · E · ·\n\nA = Tissue Fiber\nB = Hive Vein\nC = Evolved Ganglion\nD = Living Hive Tissue\nE = Hive carapace\nF = Blighted Wither Core"
-      ],
-      [
-        "Knee Sinew Knots",
-        "Cost: 120 biomass. Offer 4 Tissue Fiber, 2 Hive Vein, 2 Living Hive Tissue, 1 Blighted Wither Core. Each infected Wither drops one core.\n\nEquip in the legs slot for +25 attack damage. All four add 100 to the opening hit before the infinite Strength multiplier.\n\nBlack currents travel between the knees and thighs."
-      ],
-      [
-        "Knee Sinew Knots",
-        "· A · A ·\n· B · B ·\nC · D · C\n· A · A ·\n· · · · ·\n\nA = Tissue Fiber\nB = Hive Vein\nC = Living Hive Tissue\nD = Blighted Wither Core"
-      ],
-      [
-        "Blacklight Anklets",
-        "Cost: 80 biomass. Offer 6 Tissue Fiber, 2 Hive Vein, 2 Living Hive Tissue, 1 Blighted Wither Core. Each infected Wither drops one core.\n\nEquip in the feet slot for +25 attack damage. All four add 100 to the opening hit before the infinite Strength multiplier.\n\nNarrow black glints skim the ankles and shoes."
-      ],
-      [
-        "Blacklight Anklets",
-        "· · · · ·\n· A · A ·\n· B D B ·\nC · · · C\nB B · B B\n\nA = Hive Vein\nB = Tissue Fiber\nC = Living Hive Tissue\nD = Blighted Wither Core"
-      ],
-      [
-        "Temple Bud",
-        "Cost: 100 biomass. Offer 2 Tissue Fiber, 1 Hive Vein, 2 Living Hive Tissue, 2 Hive carapace, 1 Blighted Wither Core. Each infected Wither drops one core.\n\nEquip in the head slot for +25 attack damage. All four add 100 to the opening hit before the infinite Strength multiplier.\n\nA moving black glint traces the temples and nape."
-      ],
-      [
-        "Temple Bud",
-        "· A B A ·\nC · · · C\n· D E D ·\n· · · · ·\n· · · · ·\n\nA = Tissue Fiber\nB = Hive Vein\nC = Hive carapace\nD = Living Hive Tissue\nE = Blighted Wither Core"
+        "Temple Bud (+25)",
+        "Cost: 100 Biomass. Head slot; a living glint traces the temples and nape.\n\n· A B A ·\nC · · · C\n· D E D ·\n· · · · ·\n· · · · ·\n\nA=Tissue Fiber  B=Hive Vein  C=Hive Carapace\nD=Living Hive Tissue  E=Blighted Wither Core"
       ]
     ]
   }

@@ -8,6 +8,12 @@ import net.minecraft.world.entity.LivingEntity;
 
 /** Applies gameplay-driven pose constraints once, before any skin, armour or limb layer samples it. */
 public final class BlacklightRenderPose {
+    private static final class WallRunSmooth {
+        float right, up;
+        double sampleTime;
+        WallRunSmooth(float right, float up, double sampleTime) { this.right = right; this.up = up; this.sampleTime = sampleTime; }
+    }
+    private static final java.util.Map<LivingEntity, WallRunSmooth> WALL_RUN_DIR = new java.util.WeakHashMap<>();
     private BlacklightRenderPose() { }
     public static boolean mouthStruggle(LivingEntity entity,float partial){
         var action=entity.getData(ModAttachments.PLAYER_ACTION);
@@ -67,21 +73,55 @@ public final class BlacklightRenderPose {
                 // A paused editor frame has an authored direction, rather than the
                 // player's residual gravity. Live wall travel still uses authority velocity.
                 String preview=PlayerMotionController.previewKey(entity);
-                if(preview!=null)switch(preview) {
-                    case "basic_wall_run_up" -> {right=0;up=1;}
-                    case "basic_wall_run_right" -> {right=1;up=0;}
-                    case "basic_wall_run_left" -> {right=-1;up=0;}
-                    case "basic_wall_run_diag_right" -> {right=1;up=1;}
-                    case "basic_wall_run_diag_left" -> {right=-1;up=1;}
-                    default -> { }
+                if(preview!=null) {
+                    switch(preview) {
+                        case "basic_wall_run_up" -> {right=0;up=1;}
+                        case "basic_wall_run_right" -> {right=1;up=0;}
+                        case "basic_wall_run_left" -> {right=-1;up=0;}
+                        case "basic_wall_run_diag_right" -> {right=1;up=1;}
+                        case "basic_wall_run_diag_left" -> {right=-1;up=1;}
+                        default -> { }
+                    }
+                } else {
+                    if (up > -0.14 && up < 0.04 && Math.abs(right) < 0.08) {
+                        up = 0.5;
+                    }
+                    double sampleTime = entity.tickCount + Math.clamp(partial, 0.0F, 1.0F);
+                    WallRunSmooth smoothed = WALL_RUN_DIR.get(entity);
+                    if (Math.hypot(right, up) < 0.04) {
+                        if (smoothed != null) {
+                            right = smoothed.right;
+                            up = smoothed.up;
+                        } else {
+                            right = 0.0;
+                            up = 1.0;
+                        }
+                    }
+                    if (smoothed == null || sampleTime - smoothed.sampleTime < -0.5 || sampleTime - smoothed.sampleTime > 5.0) {
+                        WALL_RUN_DIR.put(entity, new WallRunSmooth((float)right, (float)up, sampleTime));
+                    } else {
+                        double dt = Math.clamp(sampleTime - smoothed.sampleTime, 0.0, 2.0);
+                        float alpha = (float)(1.0 - Math.exp(-dt * 0.45));
+                        if (alpha > 0.0F) {
+                            smoothed.right += (float)((right - smoothed.right) * alpha);
+                            smoothed.up += (float)((up - smoothed.up) * alpha);
+                            smoothed.sampleTime = sampleTime;
+                        }
+                        right = smoothed.right;
+                        up = smoothed.up;
+                    }
                 }
                 WallSurfacePose.orientRun(pose,skeleton,right,up,entity.getBbWidth()*.5F);
+            } else {
+                WALL_RUN_DIR.remove(entity);
             }
             if(wall.mode()!=com.codex.blacklight.movement.WallTraversal.Mode.TOP
                     &&wall.mode()!=com.codex.blacklight.movement.WallTraversal.Mode.PARKOUR)
                 WallSurfacePose.clearSkin(pose,skeleton,entity.getBbWidth()*.5F);
             WallSurfacePose.faceWall(pose,skeleton,new org.joml.Matrix4f()
                     .rotationY((float)Math.toRadians(180-facing(entity,partial))).scale(.9375F),wall.normalX(),wall.normalZ());
+        } else {
+            WALL_RUN_DIR.remove(entity);
         }
         WallContactPose.apply(entity, skeleton, pose, partial);
         var weapon=entity.getData(ModAttachments.WEAPON_VISUAL);

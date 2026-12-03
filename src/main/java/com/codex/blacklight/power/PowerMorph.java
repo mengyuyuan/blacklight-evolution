@@ -41,12 +41,12 @@ public record PowerMorph(int formId,long started,float facing,Vec3 origin) {
         if(key.isEmpty()||LocalVisualMotion.find(key).isEmpty())return;
         var morph=new PowerMorph(form.ordinal(),player.level().getGameTime(),player.yBodyRot,player.position());
         if(!morph.visible(player,0))return;
-        player.setData(ModAttachments.POWER_MORPH,morph);player.syncData(ModAttachments.POWER_MORPH);
+        player.setData(ModAttachments.POWER_MORPH,morph);
     }
     @SubscribeEvent public static void tick(PlayerTickEvent.Post event) {
         if(event.getEntity() instanceof ServerPlayer p) {
             var morph=p.getData(ModAttachments.POWER_MORPH);
-            if(morph.formId>=0&&!morph.visible(p,0)){p.setData(ModAttachments.POWER_MORPH,NONE);p.syncData(ModAttachments.POWER_MORPH);}
+            if(morph.formId>=0&&!morph.visible(p,0)){p.setData(ModAttachments.POWER_MORPH,NONE);}
         }
     }
 }

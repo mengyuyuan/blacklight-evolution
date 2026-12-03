@@ -68,7 +68,7 @@ public final class HellfireBlastEntity extends Entity {
         // Its rotated mechanical body exceeds vanilla's small entity-section query
         // padding. Broaden candidates, then use the actual surface/radius below.
         for(var hull:level.getEntitiesOfClass(BlackwatchHelicopter.class,area.inflate(8),c->c.health()>0&&!c.isRemoved())){
-            if(wave.contacted(hull.getUUID())||VehicleDamageBridge.protectedAircraft(owner,hull))continue;
+            if(wave.contacted(hull.getUUID())||!VehicleDamageBridge.aircraftPermitted(owner,hull))continue;
             Vec3 surface=com.codex.blacklight.military.aircraft.HelicopterSkinContact.closestPoint(hull,position());
             if(exposed(level,surface,radius)&&wave.contact(hull.getUUID()))hull.hurtAt(damageSources().explosion(this,owner),damage,surface);
         }

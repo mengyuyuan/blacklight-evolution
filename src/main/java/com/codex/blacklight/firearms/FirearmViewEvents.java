@@ -63,7 +63,7 @@ public final class FirearmViewEvents {
     /** Draw the real player skin arm with its wrist placed at the item grip. */
     private static void arm(Minecraft mc,RenderHandEvent event,FirearmHandPose.Hand hand){
         if(mc.player.isInvisible())return;
-        var renderer=(net.minecraft.client.renderer.entity.player.PlayerRenderer)mc.getEntityRenderDispatcher().getRenderer(mc.player);
+        if(!(mc.getEntityRenderDispatcher().getRenderer(mc.player) instanceof net.minecraft.client.renderer.entity.player.PlayerRenderer renderer))return;
         var model=renderer.getModel();var arm=hand.left()?model.leftArm:model.rightArm;var sleeve=hand.left()?model.leftSleeve:model.rightSleeve;
         var armPose=arm.storePose();var sleevePose=sleeve.storePose();boolean armVisible=arm.visible,sleeveVisible=sleeve.visible;
         float ax=arm.xScale,ay=arm.yScale,az=arm.zScale,sx=sleeve.xScale,sy=sleeve.yScale,sz=sleeve.zScale;

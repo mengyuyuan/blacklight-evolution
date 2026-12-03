@@ -91,10 +91,10 @@ public final class BiomassSystem {
         var heldBlock=BlockThrowSystem.held(p);if(heldBlock!=null)heldBlock.drop();
         ConsumeSystem.cancelTails(p);ConsumeSystem.cancel(p);WeaponCombatSystem.cancel(p);WeaponCombatSystem.cancelHeldInput(p);
         p.getData(ModAttachments.CLAW_COMBAT).reset();p.getData(ModAttachments.MOVEMENT_STATE).reset();
-        p.setData(ModAttachments.JUMP_CHARGE,0);p.syncData(ModAttachments.JUMP_CHARGE);
-        p.setData(ModAttachments.PLAYER_ACTION,com.codex.blacklight.animation.NativeActionState.EMPTY);p.syncData(ModAttachments.PLAYER_ACTION);
+        p.setData(ModAttachments.JUMP_CHARGE,0);
+        p.setData(ModAttachments.PLAYER_ACTION,com.codex.blacklight.animation.NativeActionState.EMPTY);
         power.activate(PowerForm.NONE);power.setDisguised(false);p.syncData(ModAttachments.PLAYER_STATE);
-        p.setData(ModAttachments.UTILITY_POWERS,0);p.syncData(ModAttachments.UTILITY_POWERS);
+        p.setData(ModAttachments.UTILITY_POWERS,0);
         p.stopRiding();p.stopUsingItem();p.getAbilities().flying=false;p.onUpdateAbilities();p.setSprinting(false);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
         if(fatal){p.setHealth(Math.max(1,p.getMaxHealth()*.05F));p.clearFire();p.invulnerableTime=40;}
         p.getPersistentData().remove("blacklightSlimeTrail");

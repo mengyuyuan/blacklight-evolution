@@ -41,7 +41,6 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
         var state = new NativeActionState(id, player.level().getGameTime(), Math.min(duration, offset),
                 transition, duration, player.getYRot(), loop, -1, previous.revision() + 1);
         player.setData(ModAttachments.PLAYER_ACTION, state);
-        player.syncData(ModAttachments.PLAYER_ACTION);
     }
 
     @Override public void holdJumpCharge(ServerPlayer player, float progress, boolean fullyCharged) {
@@ -51,7 +50,6 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
         if (old.heldTime() == hold) return;
         player.setData(ModAttachments.PLAYER_ACTION, new NativeActionState(old.clipId(), old.started(),
                 old.clipOffset(), old.transition(), old.duration(), old.yaw(), false, hold, old.revision()));
-        player.syncData(ModAttachments.PLAYER_ACTION);
     }
 
     @Override public void resume(ServerPlayer player) {
@@ -59,7 +57,6 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
         if (old.heldTime() < 0) return;
         player.setData(ModAttachments.PLAYER_ACTION, new NativeActionState(old.clipId(), player.level().getGameTime(),
                 old.heldTime(), 0, old.duration(), old.yaw(), old.looping(), -1, old.revision()));
-        player.syncData(ModAttachments.PLAYER_ACTION);
     }
 
     @Override public void synchronizeMode(ServerPlayer player, boolean enabled) {
@@ -105,7 +102,7 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
             };
             if (hold >= 0) {
                 hold = Math.min(hold, state.duration());
-                if (state.heldTime() != hold) {
+                if (state.heldTime() < 0 || hold == 0F || hold >= .54F || Math.abs(hold - state.heldTime()) >= .15F) {
                     player.setData(ModAttachments.PLAYER_ACTION, new NativeActionState(state.clipId(), state.started(),
                             state.clipOffset(), state.transition(), state.duration(), state.yaw(), false, hold, state.revision()));
                 }

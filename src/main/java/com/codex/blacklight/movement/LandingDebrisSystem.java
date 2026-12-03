@@ -98,12 +98,24 @@ public final class LandingDebrisSystem {
             Vec3 position = chunk.position();
             if(entry.fragment){
                 var next=position.add(entry.vx,entry.vy,entry.vz);
+                if(!chunk.level().hasChunkAt(net.minecraft.core.BlockPos.containing(next))){TRACKED.remove(entry);chunk.discard();continue;}
                 var hit=chunk.level().clip(new net.minecraft.world.level.ClipContext(position,next,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,chunk));
                 if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS){TRACKED.remove(entry);shatter(chunk,entry.state);continue;}
                 chunk.setYRot(chunk.getYRot()+19);chunk.setXRot(chunk.getXRot()+11);
             }
             chunk.setPos(position.x + entry.vx, position.y + entry.vy, position.z + entry.vz);
             chunk.hasImpulse = true;
+        }
+    }
+
+    @SubscribeEvent
+    public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        for (Entry entry : List.copyOf(TRACKED)) {
+            if (entry.chunk.level() == level) {
+                TRACKED.remove(entry);
+                entry.chunk.discard();
+            }
         }
     }
 

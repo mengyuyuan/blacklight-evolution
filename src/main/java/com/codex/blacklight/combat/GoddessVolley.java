@@ -55,6 +55,7 @@ final class GoddessVolley {
         for(int i=-5;i<=5;i++){
             if(i==(high?1:-2))continue;
             Vec3 p=first.add(side.scale(i*1.6));
+            if(level.getChunkSource().getChunkNow(net.minecraft.core.SectionPos.blockToSectionCoord(p.x),net.minecraft.core.SectionPos.blockToSectionCoord(p.z))==null)continue;
             var ground=level.clip(new ClipContext(p.add(0,4,0),p.add(0,-7,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
             if(ground.getType()!=HitResult.Type.BLOCK)continue;
             var origin=ground.getLocation().add(0,high?2.30:.65,0);
@@ -90,12 +91,15 @@ final class GoddessVolley {
     private Vec3 wallPin(ServerLevel level, Vec3 start, Vec3 aim, Vec3 direction) {
         // A line at ankle height can terminate on a step whose top conceals the side from the chest.
         // Climb the actual wall until both the target and the firing joint have a clear line.
-        for (int rise = 0; rise <= 12; rise += 2) {
+        for (int rise = 0; rise <= 12; rise += 4) {
             Vec3 from = aim.add(0, rise, 0);
-            var wall = level.clip(new ClipContext(from, from.add(direction.scale(72)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, boss));
+            if (level.getChunkSource().getChunkNow(net.minecraft.util.Mth.floor(from.x) >> 4, net.minecraft.util.Mth.floor(from.z) >> 4) == null) continue;
+            Vec3 rayEnd = com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level, from, from.add(direction.scale(72)));
+            var wall = level.clip(new ClipContext(from, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, boss));
             if (wall.getType() != HitResult.Type.BLOCK || wall.getDirection().getAxis().isVertical() || wall.isInside()) continue;
             Vec3 inside = wall.getLocation().add(Vec3.atLowerCornerOf(wall.getDirection().getNormal()).scale(-.06));
-            if (start.distanceToSqr(inside) > 72 * 72) continue;
+            if (start.distanceToSqr(inside) > 72 * 72
+                    || com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level, start, inside).distanceToSqr(inside) > 1e-4) continue;
             var approach = level.clip(new ClipContext(start, inside, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, boss));
             if (approach.getType() == HitResult.Type.BLOCK && !approach.getDirection().getAxis().isVertical()
                     && !approach.isInside() && approach.getLocation().distanceToSqr(inside) < 4) {

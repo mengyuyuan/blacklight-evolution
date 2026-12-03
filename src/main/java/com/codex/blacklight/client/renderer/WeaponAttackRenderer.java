@@ -41,40 +41,42 @@ public final class WeaponAttackRenderer {
             double attackTick=tick;
             if(sourceCurve==null&&(visual.charging()||attackTick<move.start-4||attackTick>move.end+5))continue;
             var pos=player.getPosition(partial);int light=mc.getEntityRenderDispatcher().getPackedLightCoords(player,partial);
-            stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
-            if(move.form==PowerForm.WHIPFIST){
-                if(sourceCurve!=null){
-                    // Use the exact skeletal clock, including charge holds and
-                    // attackPose. Re-applying transition to a held pose detached it.
-                    var clock=com.codex.blacklight.animation.WeaponMotionClock.sample(visual,mc.level.getGameTime()+partial);
-                    double time=clock.seconds();
-                    var points=new java.util.ArrayList<>(WhipCurveContact.worldPoints(sourceCurve,time,pos,visual.yaw(),player));
-                    var hand=WhipTetherRenderer.capturedHand(player.getId());
-                    if(hand!=null)points=new java.util.ArrayList<>(WhipCurveContact.attachHand(points,hand));
+            stack.pushPose();
+            try{
+                stack.translate(-camera.x,-camera.y,-camera.z);
+                if(move.form==PowerForm.WHIPFIST){
+                    if(sourceCurve!=null){
+                        // Use the exact skeletal clock, including charge holds and
+                        // attackPose. Re-applying transition to a held pose detached it.
+                        var clock=com.codex.blacklight.animation.WeaponMotionClock.sample(visual,mc.level.getGameTime()+partial);
+                        double time=clock.seconds();
+                        var points=new java.util.ArrayList<>(WhipCurveContact.worldPoints(sourceCurve,time,pos,visual.yaw(),player));
+                        var hand=WhipTetherRenderer.capturedHand(player.getId());
+                        if(hand!=null)points=new java.util.ArrayList<>(WhipCurveContact.attachHand(points,hand));
+                        var visible=WhipCurveContact.visiblePoints(points,mc.level,player);
+                        boolean tipVisible=!visible.isEmpty() && visible.size()==points.size() && visible.getLast().distanceToSqr(points.getLast())<1e-8;
+                        if(out==null)out=buffers.getBuffer(type);
+                        WhipArmSurface.render(stack,out,light,visible,Math.max(.105,sourceCurve.radius()),tipVisible);
+                        if(tipVisible && visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.getLast());
+                        continue;
+                    }
+                    tick=attackTick;
+                    var forward=WeaponCombatSystem.strikeDirection(move,visual.yaw(),tick);
+                    var hand=WhipTetherRenderer.capturedHand(player.getId());if(hand==null)hand=pos.add(0,1.1,0).add(forward.scale(.4));
+                    double extent=Math.clamp((tick-move.start+4)/4,0,1)*Math.clamp((move.end+5-tick)/5,0,1);
+                    var end=pos.add(0,1.15,0).add(forward.scale(AttackReach.reach(player,move)*extent));
+                    // The middle of a flexible lash trails behind its cutting tip.
+                    // Keep the tip on the same swept ray used by server hit detection.
+                    var trailing=WeaponCombatSystem.strikeDirection(move,visual.yaw(),Math.max(move.start,tick-2));
+                    var control=pos.add(0,1.05,0).add(trailing.scale(AttackReach.reach(player,move)*extent*.58));
+                    var points=new java.util.ArrayList<Vec3>();
+                    for(int i=0;i<=32;i++)points.add(curve(hand,control,end,i/32.));
                     var visible=WhipCurveContact.visiblePoints(points,mc.level,player);
-                    boolean tipVisible=visible.size()==points.size() && visible.get(visible.size()-1).distanceToSqr(points.get(points.size()-1))<1e-8;
                     if(out==null)out=buffers.getBuffer(type);
-                    WhipArmSurface.render(stack,out,light,visible,Math.max(.105,sourceCurve.radius()),tipVisible);
-                    if(tipVisible && visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.getLast());
-                    stack.popPose();continue;
+                    WhipArmSurface.render(stack,out,light,visible,.105);
+                    if(visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.getLast());
                 }
-                tick=attackTick;
-                var forward=WeaponCombatSystem.strikeDirection(move,visual.yaw(),tick);
-                var hand=WhipTetherRenderer.capturedHand(player.getId());if(hand==null)hand=pos.add(0,1.1,0).add(forward.scale(.4));
-                double extent=Math.clamp((tick-move.start+4)/4,0,1)*Math.clamp((move.end+5-tick)/5,0,1);
-                var end=pos.add(0,1.15,0).add(forward.scale(AttackReach.reach(player,move)*extent));
-                // The middle of a flexible lash trails behind its cutting tip.
-                // Keep the tip on the same swept ray used by server hit detection.
-                var trailing=WeaponCombatSystem.strikeDirection(move,visual.yaw(),Math.max(move.start,tick-2));
-                var control=pos.add(0,1.05,0).add(trailing.scale(AttackReach.reach(player,move)*extent*.58));
-                var points=new java.util.ArrayList<Vec3>();
-                for(int i=0;i<=32;i++)points.add(curve(hand,control,end,i/32.));
-                var visible=WhipCurveContact.visiblePoints(points,mc.level,player);
-                if(out==null)out=buffers.getBuffer(type);
-                WhipArmSurface.render(stack,out,light,visible,.105);
-                if(visible.size()>1)WeaponTrailRenderer.captureWorld(player,false,visible.get(visible.size()-2),visible.getLast());
-            }
-            stack.popPose();
+            }finally{stack.popPose();}
         }
         if(out!=null)buffers.endBatch(type);
     }

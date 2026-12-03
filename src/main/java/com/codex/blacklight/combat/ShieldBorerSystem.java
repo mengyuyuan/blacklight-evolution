@@ -58,7 +58,7 @@ public final class ShieldBorerSystem {
         return List.copyOf(cells);
     }
     @SubscribeEvent public static void tick(ServerTickEvent.Post event){
-        var players=event.getServer().getPlayerList().getPlayers();
+        var players=java.util.List.copyOf(event.getServer().getPlayerList().getPlayers());
         if(players.isEmpty())return;
         long start=System.nanoTime(),allowance=Math.min(2_000_000,BulletdiveTerrain.remainingTickNanos());
         if(allowance<=0)return;

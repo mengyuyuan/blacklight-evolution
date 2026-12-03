@@ -51,7 +51,7 @@ public final class FirearmsCombat {
                     definition.kind()==WeaponDefinition.Kind.ROCKET||definition.kind()==WeaponDefinition.Kind.MISSILE?2.2F:1.15F,0);
             level.addFreshEntity(projectile);
         }else{
-            Vec3 end=start.add(direction.normalize().scale(definition.range()));
+            Vec3 end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(level,start,start.add(direction.normalize().scale(definition.range())));
             var wall=level.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner));
             if(wall.getType()!=HitResult.Type.MISS)end=wall.getLocation();
             var hit=firstBulletBody(level,owner,start,end);
@@ -59,7 +59,7 @@ public final class FirearmsCombat {
                 Vec3 rayEnd=end;
                 end=hit.getLocation();
                 if(hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft
-                        &&!com.codex.blacklight.military.vehicle.VehicleDamageBridge.protectedAircraft(owner,craft))
+                        &&com.codex.blacklight.military.vehicle.VehicleDamageBridge.aircraftPermitted(owner,craft))
                     craft.hurtAt(owner.damageSources().mobProjectile(owner,owner),definition.damage()*scale,end);
                 var target=com.codex.blacklight.combat.CombatTargeting.resolveTarget(hit.getEntity());
                 if(target!=null&&!protectedTarget(owner,target)

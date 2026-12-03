@@ -39,6 +39,7 @@ public final class GreenePhaseSpawnEggItem extends SpawnEggItem {
 
     public GreenePhaseSpawnEggItem(boolean goddessPhase, int backgroundColor, int highlightColor, Properties properties) {
         super(null, backgroundColor, highlightColor, properties);
+        com.codex.blacklight.mixin.SpawnEggItemAccessor.blacklight$byId().remove(null);
         this.goddessPhase = goddessPhase;
     }
 

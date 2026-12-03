@@ -70,6 +70,7 @@ public final class PlayerGazeField extends Entity {
     }
     public static Vec3 aim(Player player,float partial){
         Vec3 eye=player.getEyePosition(partial),end=eye.add(player.getViewVector(partial).scale(REACH));
+        if(player.level() instanceof ServerLevel sl)end=com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(sl,eye,end);
         var wall=player.level().clip(new ClipContext(eye,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));
         Vec3 stop=wall.getLocation();
         Vec3 mark=wall.getType()==HitResult.Type.BLOCK ? stop.add(Vec3.atLowerCornerOf(wall.getDirection().getNormal()).scale(.68)) : stop;
@@ -81,6 +82,7 @@ public final class PlayerGazeField extends Entity {
             Vec3 mid=bounds.getCenter();
             // On huge enemies the actual near surface can be many blocks from the entity origin.
             var focus=entry.get().lerp(mid,Math.min(1,1.3/Math.max(.001,mid.distanceTo(entry.get()))));
+            if(player.level() instanceof ServerLevel sl && com.codex.blacklight.military.aircraft.HelicopterShotPath.loadedEnd(sl,eye,focus).distanceToSqr(focus)>1e-4)continue;
             if(!visible(player,eye,focus))continue;
             best=eye.distanceToSqr(entry.get());
             mark=focus;
@@ -91,7 +93,6 @@ public final class PlayerGazeField extends Entity {
         var state=player.getData(ModAttachments.PLAYER_STATE);
         if(state.unlock(PowerForm.GAZE_VACUOLE)){
             player.setData(ModAttachments.PLAYER_STATE,state);
-            player.syncData(ModAttachments.PLAYER_STATE);
             player.displayClientMessage(Component.translatable("message.blacklight.gaze_inherited"),false);
         }
     }
@@ -117,7 +118,6 @@ public final class PlayerGazeField extends Entity {
         if(!level.addFreshEntity(field))return false;
         state.spendBiomass(BIOMASS);
         player.setData(ModAttachments.PLAYER_STATE,state);
-        player.syncData(ModAttachments.PLAYER_STATE);
         player.getPersistentData().putLong(READY,now+COOLDOWN);
         SpiderFoley.play(field,at,SpiderFoley.Cue.LOAD,1.1F);
         return true;

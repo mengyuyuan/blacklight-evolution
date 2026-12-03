@@ -31,6 +31,7 @@ public final class ConsumeExteriorWrap {
     public static java.util.function.Consumer<Draw> observer;
     private static final Map<AbstractClientPlayer,Actor> ACTORS=new IdentityHashMap<>();
     private static boolean capturing;
+    public static void clearClientState(){ACTORS.clear();capturing=false;}
     private static boolean visible(AbstractClientPlayer actor){
         var mc=Minecraft.getInstance();
         return actor.isAlive()&&!actor.isInvisible()&&!actor.isSpectator()&&actor.level()==mc.level
@@ -38,9 +39,10 @@ public final class ConsumeExteriorWrap {
     }
     private static boolean wanted(AbstractClientPlayer actor){
         if(!capturing||StandalonePlayerRendering.nativeHandPass()||VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!visible(actor))return false;
-        return actor.getData(ModAttachments.CONSUME_BODY_VISUAL).active()||actor.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).active()
-                ||ConsumeVisual.consumeStage(actor.getData(ModAttachments.GRAB_STAGE))
-                ||actor.getData(ModAttachments.MOBILE_CONSUME_START)>=actor.level().getGameTime()-120 &&actor.getData(ModAttachments.MOBILE_CONSUME_START)>=0;
+        return (actor.hasData(ModAttachments.CONSUME_BODY_VISUAL)&&actor.getData(ModAttachments.CONSUME_BODY_VISUAL).active())
+                ||(actor.hasData(ModAttachments.CONSUME_RESIDUE_VISUAL)&&actor.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).active())
+                ||ConsumeVisual.consumeStage(ModAttachments.peekData(actor,ModAttachments.GRAB_STAGE,ConsumeVisual.NONE))
+                ||(ModAttachments.peekData(actor,ModAttachments.MOBILE_CONSUME_START,-1L)>=actor.level().getGameTime()-120&&ModAttachments.peekData(actor,ModAttachments.MOBILE_CONSUME_START,-1L)>=0);
     }
     static void capture(AbstractClientPlayer actor,PoseStack stack,Matrix4f[] bones,float partial){
         if(!wanted(actor))return;
@@ -103,6 +105,7 @@ public final class ConsumeExteriorWrap {
         // Select the strongest active event once for this actor, even when two previously claimed prey travel together.
         var actorPulses=new IdentityHashMap<AbstractClientPlayer,Pulse>();
         for(var owner:ACTORS.keySet()){
+            if(!owner.hasData(ModAttachments.CONSUME_BODY_VISUAL))continue;
             var scene=owner.getData(ModAttachments.CONSUME_BODY_VISUAL);
             if(scene.active()&&scene.consumerId()==owner.getId()){
                 var pulse=pulse(scene,now,partial);if(pulse.weight>0)actorPulses.put(owner,pulse);
@@ -110,7 +113,7 @@ public final class ConsumeExteriorWrap {
         }
         for(var e:mc.level.entitiesForRendering()){
             if(!(e instanceof LivingEntity prey)||prey.isRemoved()||!prey.isAlive()||prey.isInvisible()||prey.distanceToSqr(camera)>64*64)continue;
-            var scene=prey.getData(ModAttachments.CONSUME_VISUAL);
+            var scene=ModAttachments.peekData(prey,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
             if((scene.stage()!=ConsumeVisual.CONSUME&&scene.stage()!=ConsumeVisual.MOBILE_CONSUME)
                     ||!(mc.level.getEntity(scene.consumerId()) instanceof AbstractClientPlayer owner))continue;
             var actor=ACTORS.get(owner);if(actor==null||!ConsumeSystem.smallDirectReceiver(prey))continue;
@@ -140,9 +143,11 @@ public final class ConsumeExteriorWrap {
         boolean drewResidue=false;
         for(var entry:ACTORS.entrySet()){
             var owner=entry.getKey();if(owner.distanceToSqr(camera)>64*64)continue;
-            var settled=owner.getData(ModAttachments.CONSUME_RESIDUE_VISUAL);
-            var active=owner.getData(ModAttachments.CONSUME_BODY_VISUAL);
-            float settledWeight=residue(owner,settled,now,partial),activeWeight=residue(owner,active,now,partial);
+            if(!owner.hasData(ModAttachments.CONSUME_RESIDUE_VISUAL)&&!owner.hasData(ModAttachments.CONSUME_BODY_VISUAL))continue;
+            var settled=owner.hasData(ModAttachments.CONSUME_RESIDUE_VISUAL)?owner.getData(ModAttachments.CONSUME_RESIDUE_VISUAL):null;
+            var active=owner.hasData(ModAttachments.CONSUME_BODY_VISUAL)?owner.getData(ModAttachments.CONSUME_BODY_VISUAL):null;
+            float settledWeight=settled!=null?residue(owner,settled,now,partial):0F;
+            float activeWeight=active!=null?residue(owner,active,now,partial):0F;
             float strength=Math.max(settledWeight,activeWeight);if(!(strength>.012F))continue;
             var scene=settledWeight>=activeWeight?settled:active;var actor=entry.getValue();
             float seconds = scene.elapsed(now,partial)/20F;

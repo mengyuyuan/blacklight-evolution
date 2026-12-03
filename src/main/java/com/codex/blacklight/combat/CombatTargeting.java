@@ -25,16 +25,27 @@ public final class CombatTargeting {
     private static final Map<net.minecraft.world.level.Level, java.util.Set<LivingEntity>> MULTIPARTS = new WeakHashMap<>();
     private CombatTargeting() {}
     @net.neoforged.bus.api.SubscribeEvent public static void join(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event){
-        if(!event.getLevel().isClientSide()&&event.getEntity() instanceof LivingEntity living&&multipart(living))
+        if(event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl&&sl.getServer().isSameThread()
+                &&event.getEntity() instanceof LivingEntity living&&multipart(living))
             MULTIPARTS.computeIfAbsent(event.getLevel(),k->java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>())).add(living);
     }
     @net.neoforged.bus.api.SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event){
-        if(!event.getLevel().isClientSide()&&event.getEntity() instanceof LivingEntity living){
+        if(event.getLevel().isClientSide())return;
+        if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUEST_AT.remove(p);}
+        else LOCKS.values().removeIf(sel->sel.target()==event.getEntity());
+        if(event.getEntity() instanceof LivingEntity living){
             var set=MULTIPARTS.get(event.getLevel());if(set!=null)set.remove(living);
         }
     }
+    @net.neoforged.bus.api.SubscribeEvent public static void logout(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event){
+        if(event.getEntity() instanceof ServerPlayer p){LOCKS.remove(p);LOCK_REQUEST_AT.remove(p);}
+    }
     @net.neoforged.bus.api.SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){
-        if(event.getLevel() instanceof net.minecraft.world.level.Level level)MULTIPARTS.remove(level);
+        if(event.getLevel() instanceof net.minecraft.server.level.ServerLevel level){
+            MULTIPARTS.remove(level);
+            LOCK_REQUEST_AT.keySet().removeIf(p->p.level()==level);
+            LOCKS.entrySet().removeIf(entry->entry.getKey().level()==level||entry.getValue().target().level()==level);
+        }
     }
     @net.neoforged.bus.api.SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent event){
         LOCKS.clear();LOCK_REQUEST_AT.clear();MULTIPARTS.clear();
@@ -64,7 +75,7 @@ public final class CombatTargeting {
     public static void requestLock(ServerPlayer player,int entityId){requestLock(player,entityId,-1);}
     /** Stable parent ID plus a validated region; never trust transient part IDs. */
     public static void requestLock(ServerPlayer player,int entityId,int region) {
-        if(entityId<0){LOCK_REQUEST_AT.remove(player);ConsumeSystem.releaseUncommitted(player,true);LOCKS.remove(player);syncLock(player,-1,-1);return;}
+        if(entityId<0){ConsumeSystem.releaseUncommitted(player,true);LOCKS.remove(player);syncLock(player,-1,-1);return;}
         long now=player.level().getGameTime();
         Long last=LOCK_REQUEST_AT.get(player);
         if(last!=null&&now>=last&&now-last<2)return;

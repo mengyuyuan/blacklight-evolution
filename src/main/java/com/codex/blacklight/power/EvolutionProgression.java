@@ -35,6 +35,6 @@ public final class EvolutionProgression {
             if(everyAttribute(ranks,required(CombatSkill.ADAPTATION)))after=after.grant(EvolutionMilestones.PASSIVES);
             if(everyAttribute(ranks,required(CombatSkill.ADAPTATION_PERCENT)))after=after.grant(EvolutionMilestones.PERCENT);
         }
-        if(!after.equals(before)){p.setData(ModAttachments.EVOLUTION_MILESTONES,after);p.syncData(ModAttachments.EVOLUTION_MILESTONES);}
+        if(!after.equals(before)){p.setData(ModAttachments.EVOLUTION_MILESTONES,after);}
     }
 }

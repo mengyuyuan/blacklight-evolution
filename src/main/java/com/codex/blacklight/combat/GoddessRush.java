@@ -222,7 +222,8 @@ public final class GoddessRush {
         return landed && t>=grip+72;
     }
     private static void put(CompoundTag t,String k,Vec3 v){if(v!=null){t.putDouble(k+"X",v.x);t.putDouble(k+"Y",v.y);t.putDouble(k+"Z",v.z);}}
-    private static Vec3 vec(CompoundTag t,String k){return new Vec3(t.getDouble(k+"X"),t.getDouble(k+"Y"),t.getDouble(k+"Z"));}
+    private static double finite(double v){return Double.isFinite(v)?v:0.0;}
+    private static Vec3 vec(CompoundTag t,String k){return new Vec3(finite(t.getDouble(k+"X")),finite(t.getDouble(k+"Y")),finite(t.getDouble(k+"Z")));}
     CompoundTag save(){
         var t=new CompoundTag();
         put(t,"Origin",origin);put(t,"Mark",mark);put(t,"Heading",heading);put(t,"Palm",previousPalm);put(t,"Feet",feet);put(t,"Flight",flight);put(t,"ContactOffset",contactOffset);
@@ -233,7 +234,8 @@ public final class GoddessRush {
     void load(CompoundTag t){
         origin=vec(t,"Origin");mark=vec(t,"Mark");heading=vec(t,"Heading");flight=vec(t,"Flight");contactOffset=vec(t,"ContactOffset");
         previousPalm=t.contains("PalmX")?vec(t,"Palm"):null;feet=t.contains("FeetX")?vec(t,"Feet"):null;
-        yaw=t.getFloat("Yaw");entryYaw=t.getFloat("EntryYaw");arm=t.getInt("Arm");grip=t.contains("Grip")?t.getInt("Grip"):-1;
+        yaw=Float.isFinite(t.getFloat("Yaw"))?t.getFloat("Yaw"):0F;
+        entryYaw=Float.isFinite(t.getFloat("EntryYaw"))?t.getFloat("EntryYaw"):0F;arm=t.getInt("Arm");grip=t.contains("Grip")?t.getInt("Grip"):-1;
         backhand=t.getBoolean("Backhand");brushed=t.getBoolean("Brushed");
         released=t.getBoolean("Released");landed=t.getBoolean("Landed");next=t.getLong("Next");
     }

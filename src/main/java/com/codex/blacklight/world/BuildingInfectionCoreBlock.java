@@ -18,10 +18,30 @@ public final class BuildingInfectionCoreBlock extends HorizontalDirectionalBlock
     @Override protected MapCodec<? extends HorizontalDirectionalBlock> codec() { return CODEC; }
     @Override public net.minecraft.world.level.block.entity.BlockEntity newBlockEntity(BlockPos pos,BlockState state) { return new BuildingHeartBlockEntity(pos,state); }
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) { b.add(FACING, TissueAttachmentBlock.AGE); }
+    @Override public void appendHoverText(net.minecraft.world.item.ItemStack stack, net.minecraft.world.item.Item.TooltipContext context,
+            java.util.List<net.minecraft.network.chat.Component> tooltip, net.minecraft.world.item.TooltipFlag flag) {
+        super.appendHoverText(stack, context, tooltip, flag);
+        tooltip.add(net.minecraft.network.chat.Component.translatable("building.blacklight.tooltip.warning")
+                .withStyle(net.minecraft.ChatFormatting.DARK_RED, net.minecraft.ChatFormatting.BOLD));
+        tooltip.add(net.minecraft.network.chat.Component.translatable("building.blacklight.tooltip.effect")
+                .withStyle(net.minecraft.ChatFormatting.RED));
+        tooltip.add(net.minecraft.network.chat.Component.translatable("building.blacklight.tooltip.usage")
+                .withStyle(net.minecraft.ChatFormatting.GRAY));
+    }
     @Override public BlockState getStateForPlacement(BlockPlaceContext c) {
-        if(c.getLevel() instanceof ServerLevel server && !BuildingInfectionSystem.canRegister(server,c.getClickedPos())) {
-            if(c.getPlayer()!=null)FieldNotes.record(c.getPlayer(), net.minecraft.network.chat.Component.translatable("building.blacklight.site_unavailable"));
-            return null;
+        if(c.getLevel() instanceof ServerLevel server) {
+            var reject = BuildingInfectionSystem.diagnosePlacement(server, c.getClickedPos(), true);
+            if (reject != null) {
+                var msg = net.minecraft.network.chat.Component.translatable(reject.translationKey());
+                if (c.getPlayer() != null) {
+                    c.getPlayer().displayClientMessage(msg.copy().withStyle(net.minecraft.ChatFormatting.RED), true);
+                    FieldNotes.record(c.getPlayer(), msg);
+                    if (c.getPlayer() instanceof net.minecraft.server.level.ServerPlayer sp) {
+                        sp.containerMenu.sendAllDataToRemote();
+                    }
+                }
+                return null;
+            }
         }
         return defaultBlockState().setValue(FACING, c.getClickedFace().getAxis().isHorizontal() ? c.getClickedFace() : c.getHorizontalDirection().getOpposite());
     }
@@ -40,15 +60,21 @@ public final class BuildingInfectionCoreBlock extends HorizontalDirectionalBlock
             if(colony.isPresent()) {
                 var c=colony.get();
                 int percent=(int)Math.min(100,100L*c.activeTicks/(com.codex.blacklight.infection.BuildingInfectionConfig.MATURITY.get()*20L));
-                FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("building.blacklight.supply_status",c.stage+1,percent,c.surfaces.size(),c.supply.reserve(),c.supply.queued()));
-            } else FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("building.blacklight.site_unavailable"));
+                var status = net.minecraft.network.chat.Component.translatable("building.blacklight.supply_status",c.stage+1,percent,c.surfaces.size(),c.supply.reserve(),c.supply.queued());
+                player.displayClientMessage(status, true);
+                FieldNotes.record(player, status);
+            } else {
+                var msg = net.minecraft.network.chat.Component.translatable("building.blacklight.site_unavailable");
+                player.displayClientMessage(msg.copy().withStyle(net.minecraft.ChatFormatting.RED), true);
+                FieldNotes.record(player, msg);
+            }
         }
         return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
     }
     @Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
         if (!old.is(this) && level instanceof ServerLevel server
                 && !com.codex.blacklight.infection.NaturalInfectionPlacement.defersRegistration(server, pos))
-            BuildingInfectionSystem.register(server, pos);
+            BuildingInfectionSystem.register(server, pos, true);
     }
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
         if (!next.is(this) && level instanceof ServerLevel server) BuildingInfectionSystem.destroy(server, pos);

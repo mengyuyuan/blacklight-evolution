@@ -224,6 +224,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     }
     void writeJointMatrices(float ticks,float[] matrices) {
         if(!ensureLoaded())return;
+        ticks=Float.isFinite(ticks)?Math.max(0F,ticks):0F;
         float sample=ticks*fps/20F%frames;
         int frame=(int)sample, a=7*frame, b=7*((frame+1)%frames);
         float mix=sample-frame;
@@ -239,6 +240,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
     }
     void draw(float ticks,PoseStack stack,MultiBufferSource buffers,int light,int overlay,Matrix4f[] offsets,com.codex.blacklight.entity.EncounterMob boss,float partial) {
         if(!ensureLoaded())return;
+        ticks=Float.isFinite(ticks)?Math.max(0F,ticks):0F;
         boolean shadow = com.codex.blacklight.client.ShaderPackCompat.shadowPass();
         if (shadow && coreShadowBoxes != null) {
             if (mesh.equals(COLONY) && boss != null)
@@ -277,18 +279,20 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
         if(mesh.equals(COLONY)){
             if(boss!=null)offsets=com.codex.blacklight.combat.GoddessCrownColonies.expanded(boss.goddess.attacks.crown,offsets,ticks,partial);
             var gpuOffsets=offsets;
-            if(flow!=null || speaking){
+            if(offsets!=null && (flow!=null || speaking)){
                 gpuOffsets=offsets.clone();
                 var hidden=new Matrix4f().zero();
                 for(int i=0;i<gpuOffsets.length;i++)if((speaking && i==0) || (flow!=null && flow.receives(i)))gpuOffsets[i]=hidden;
             }
             float radiance=boss==null?0:GreeneMoltRenderer.combatRadiance(boss,partial);
-            if(com.codex.blacklight.client.ShaderPackCompat.active()){
-                if(boss!=null && !shadow)GreeneMoltRenderer.queueRadiance(boss,this,ticks,light,overlay,gpuOffsets,radiance);
-            }else{
-                resident=GreeneMoltRenderer.drawColony(this,ticks,stack,light,overlay,gpuOffsets,radiance);
+            if(!VisionPowerRenderer.drawingSilhouettes()){
+                if(com.codex.blacklight.client.ShaderPackCompat.active()){
+                    if(boss!=null && !shadow)GreeneMoltRenderer.queueRadiance(boss,this,ticks,light,overlay,gpuOffsets,radiance);
+                }else{
+                    resident=GreeneMoltRenderer.drawColony(this,ticks,stack,light,overlay,gpuOffsets,radiance);
+                }
+                if(resident && flow==null && !speaking)return;
             }
-            if(resident && flow==null && !speaking)return;
         }
         float sample=(ticks*fps/20F)%frames;
         int frame=(int)sample, a=frame*7, b=((frame+1)%frames)*7;
@@ -319,7 +323,7 @@ public final class GreeneGoddessRenderer extends EntityRenderer<GreeneGoddess> {
             var t=group.transforms();
             if(fluid){
                 q.set(t[a+3],t[a+4],t[a+5],t[a+6]);next.set(t[b+3],t[b+4],t[b+5],t[b+6]);
-                var posed=new Matrix4f(offsets[skinSlot]).translate(t[a]+mix*(t[b]-t[a]),
+                var posed=new Matrix4f(offsets!=null?offsets[skinSlot]:new Matrix4f()).translate(t[a]+mix*(t[b]-t[a]),
                         t[a+1]+mix*(t[b+1]-t[a+1]),t[a+2]+mix*(t[b+2]-t[a+2])).rotate(q.slerp(next,mix));
                 flow.draw(group,posed,stack.last(),out,light,overlay,liquidSheen);
                 continue;

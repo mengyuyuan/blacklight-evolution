@@ -75,7 +75,8 @@ public final class PigRagdoll {
         resetScene();observe(entity,root.blacklight$victimRoot(),partial);if(!active(entity))return false;var body=BODIES.get(entity);
         if(body==null){
             var pending=PENDING.remove(entity);if(pending==null&&!RagdollDrive.captured(entity))return false;
-            var renderer=(LivingEntityRenderer)Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
+            @SuppressWarnings({"rawtypes","unchecked"})
+            net.minecraft.client.renderer.entity.EntityRenderer renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
             body=new Body(entity,root.blacklight$victimRoot(),renderer.getTextureLocation(entity),pending==null?null:pending.hit,partial);
             while(!BODIES.isEmpty()&&(BODIES.size()>=MAX_BODIES||pieceCount()+body.pieces.size()>MAX_PIECES))
                 BODIES.remove(BODIES.keySet().iterator().next());
@@ -95,10 +96,13 @@ public final class PigRagdoll {
     }
     static List<WoundBlood.Anchor> woundAnchors(LivingEntity entity,int region,Vec3 point,Vec3 direction){
         var body=BODIES.get(entity);if(body==null)return List.of();
+        var bindRot=body.bindRotations.get(region);var restRot=body.restRotations.get(region);
+        var bindPivot=body.bindPivots.get(region);var restPivot=body.restPivots.get(region);
+        if(bindRot==null||restRot==null||bindPivot==null||restPivot==null)return List.of();
         var flip=new Quaternionf().rotationZ((float)Math.PI);
-        var relative=new Quaternionf(flip).mul(body.bindRotations.get(region))
-                .mul(new Quaternionf(body.restRotations.get(region)).conjugate()).mul(new Quaternionf(flip).conjugate());
-        Vec3 at=body.bindPivots.get(region).add(rotate(point.subtract(body.restPivots.get(region)),relative));
+        var relative=new Quaternionf(flip).mul(bindRot)
+                .mul(new Quaternionf(restRot).conjugate()).mul(new Quaternionf(flip).conjugate());
+        Vec3 at=bindPivot.add(rotate(point.subtract(restPivot),relative));
         Vec3 normal=rotate(direction,relative);var found=new ArrayList<Piece>();double best=Double.POSITIVE_INFINITY;
         for(var p:body.pieces){
             if(p.region!=region)continue;boolean inside=true;

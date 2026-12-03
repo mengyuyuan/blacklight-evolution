@@ -27,10 +27,36 @@ public final class GoddessEncounter {
     private int gripLead;
     private float gripYaw;
 
+    private static final java.util.Map<net.minecraft.world.level.Level, java.util.Set<EncounterMob>> CLIENT_ACTIVE = new java.util.WeakHashMap<>();
+    public void trackClient() {
+        if (boss.level().isClientSide && !boss.isRemoved() && active())
+            CLIENT_ACTIVE.computeIfAbsent(boss.level(), ignored -> java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>())).add(boss);
+    }
+    public static boolean hasClientActive(net.minecraft.world.level.Level level) {
+        var set = CLIENT_ACTIVE.get(level);
+        if (set == null || set.isEmpty()) return false;
+        set.removeIf(b -> b.isRemoved() || b.level() != level || !b.goddess.active());
+        return !set.isEmpty();
+    }
+    public static void clearClientTracker(net.minecraft.world.level.Level level) { CLIENT_ACTIVE.remove(level); }
+    public static void clearAllClientTrackers() { CLIENT_ACTIVE.clear(); }
+
     public static EncounterMob paired(Player p){
         return actorOwner(p, false);
     }
     public static EncounterMob actorOwner(Player p, boolean includeGrip){
+        if (p.level().isClientSide) {
+            var set = CLIENT_ACTIVE.get(p.level());
+            if (set == null || set.isEmpty()) return null;
+            for (var it = set.iterator(); it.hasNext();) {
+                var b = it.next();
+                if (b.isRemoved() || b.level() != p.level() || !b.goddess.active()) { it.remove(); continue; }
+                if (b.distanceToSqr(p) <= 78.0 * 78.0
+                        && (b.goddess.action() == Action.EXTRACTING || includeGrip && b.goddess.action() == Action.GRIPPED)
+                        && b.goddess.isActor(p)) return b;
+            }
+            return null;
+        }
         return p.level().getEntitiesOfClass(EncounterMob.class,p.getBoundingBox().inflate(76),b->b.goddess.active() &&
                 (b.goddess.action()==Action.EXTRACTING || includeGrip && b.goddess.action()==Action.GRIPPED) && b.goddess.isActor(p)).stream().findFirst().orElse(null);
     }
@@ -44,7 +70,7 @@ public final class GoddessEncounter {
     private float facing, entryYaw, fallFrom;
     private boolean staggerLocked;
     static final int LOWER_TICKS = 20, OPEN_TICKS = 80, RECOVER_TICKS = 24;
-    private static float fraction(float value) { return Math.max(0, Math.min(1, value)); }
+    private static float fraction(float value) { return Float.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0F; }
     private static float ease(float t) {
         t = fraction(t);
         return t*t*(3-2*t);
@@ -153,6 +179,7 @@ public final class GoddessEncounter {
         }
         scene.synchronize(data.getInt("SceneSequence"), data.getInt("Action"), data.getLong("Start"), observed, boss.tickCount);
         attacks.receiveTimeline(data.getCompound("Offense"), observed);
+        trackClient();
     }
     long visualServerTick() {
         return boss.tickCount + serverTickOffset;
@@ -415,6 +442,7 @@ public final class GoddessEncounter {
             boss.setHealth(0);
             boss.die(source);
             if (boss.isAlive()) {
+                life.restore(life.removed() & ~GoddessVitals.HEAD, false, 0);
                 boss.setHealth(Math.max(1F, boss.getHealth()));
                 actor = null;
                 committed = false;

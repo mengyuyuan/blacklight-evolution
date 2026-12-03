@@ -508,8 +508,11 @@ public final class ClientMovementEvents {
             // Source camera owns optical zoom. MC movement attributes must not add a second speed FOV.
             event.setNewFovModifier(1);return;
         }
-        double horizontalSpeed = minecraft.player.getDeltaMovement().horizontalDistance();
-        double ratio = PrototypeLocomotion.cinematicSpeedRatio(horizontalSpeed,
+        boolean wallFast = CLIENT_WALL.mode() == WallTraversal.Mode.RUN || CLIENT_WALL.mode() == WallTraversal.Mode.LEAP;
+        double moveSpeed = wallFast
+                ? minecraft.player.getDeltaMovement().length()
+                : minecraft.player.getDeltaMovement().horizontalDistance();
+        double ratio = PrototypeLocomotion.cinematicSpeedRatio(moveSpeed,
                 MovementTuningSettings.sprintMaxSpeed()
                         * MovementUpgrade.sprintMultiplier(minecraft.player
                         .getData(ModAttachments.PLAYER_STATE).getMovementUpgradeMask()));

@@ -38,7 +38,7 @@ public final class InfectedLimbTrails {
         return mob.swinging;
     }
     public static void capture(Mob mob,int slot,PoseStack.Pose pose,Vec3 local){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
         float partial=mc.getTimer().getGameTimeDeltaPartialTick(false);double now=mob.level().getGameTime()+partial;
         if(STATES.size()>=128&&!STATES.containsKey(mob))return;
         var point=pose.pose().transformPosition(new Vector3f((float)local.x,(float)local.y,(float)local.z));var world=new Vec3(point.x,point.y,point.z).add(mc.gameRenderer.getMainCamera().getPosition());
@@ -60,11 +60,14 @@ public final class InfectedLimbTrails {
         if(STATES.isEmpty())return;
         double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);STATES.entrySet().removeIf(v->{if(v.getKey().isRemoved()||v.getKey().level()!=mc.level)return true;for(var q:v.getValue().values())while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();return v.getValue().values().stream().allMatch(ArrayDeque::isEmpty);});
         if(STATES.isEmpty())return;
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();com.mojang.blaze3d.vertex.VertexConsumer out=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();pose.translate(-camera.x,-camera.y,-camera.z);
-        for(var state:STATES.entrySet())for(var q:state.getValue().values()){
-            while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();Sample old=null;
-            for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(out==null)out=buffers.getBuffer(type);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=(int)(fade*150);ConsumedMobVisuals.tube(pose,out,0x00b000b0,old.point,sample.point,.016+fade*.025,(a<<24)|0x7d3340);}old=sample;}
-        }
-        pose.popPose();if(out!=null)buffers.endBatch(type);
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();com.mojang.blaze3d.vertex.VertexConsumer out=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();
+        try{
+            pose.translate(-camera.x,-camera.y,-camera.z);
+            for(var state:STATES.entrySet())for(var q:state.getValue().values()){
+                while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();Sample old=null;
+                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(out==null)out=buffers.getBuffer(type);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=(int)(fade*150);ConsumedMobVisuals.tube(pose,out,0x00b000b0,old.point,sample.point,.016+fade*.025,(a<<24)|0x7d3340);}old=sample;}
+            }
+            if(out!=null)buffers.endBatch(type);
+        }finally{pose.popPose();}
     }
 }

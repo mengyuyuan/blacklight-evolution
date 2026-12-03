@@ -109,47 +109,50 @@ public final class GreeneEncounterRenderer extends BlacklightCreatureRenderer<En
         }
         light=LightTexture.pack(Math.max(11,LightTexture.block(light)),LightTexture.sky(light));
         boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        boolean silhouette=VisionPowerRenderer.drawingSilhouettes();
         GreeneMoltRenderer.warm();goddess.warm();
-        if(!shadow && (boss.spider.first() || boss.greeneStage()==com.codex.blacklight.combat.GreeneBattleCycle.MOLTING))
+        if(!shadow && !silhouette && (boss.spider.first() || boss.greeneStage()==com.codex.blacklight.combat.GreeneBattleCycle.MOLTING))
             nursery.draw(boss,partial,stack,buffers,light);
         if(boss.greeneStage()==com.codex.blacklight.combat.GreeneBattleCycle.MOLTING){
-            GreeneMoltRenderer.draw(boss,partial,stack,buffers,light,spider,goddess);
+            if(!silhouette)GreeneMoltRenderer.draw(boss,partial,stack,buffers,light,spider,goddess);
             return;
         }
         if(boss.goddess.active()){
-            if(!shadow){
+            if(!shadow && !silhouette){
                 GoddessCastRenderer.draw(boss,partial,stack,buffers,light);
                 GoddessCrownRenderer.draw(boss,partial,stack,buffers,light);
                 GoddessLeaderRenderer.draw(boss,partial,stack,buffers,light);
                 GoddessStruggleRenderer.draw(boss,partial,stack,buffers,light);
             }
-            colonyHand.draw(boss,partial,stack,buffers);
+            if(!silhouette)colonyHand.draw(boss,partial,stack,buffers);
             stack.pushPose();
-            stack.mulPose(com.codex.blacklight.combat.GoddessRig.root(boss,partial));
-            if(!shadow)GoddessExecutionTracks.draw(boss,partial,stack,buffers,light);
-            int overlay=net.minecraft.client.renderer.texture.OverlayTexture.pack(0,net.minecraft.client.renderer.texture.OverlayTexture.v(boss.hurtTime>0));
-            goddess.draw(boss.tickCount+partial,stack,buffers,light,overlay,com.codex.blacklight.combat.GoddessRig.renderOffsets(boss,partial),boss,partial);
-            stack.popPose();
+            try{
+                stack.mulPose(com.codex.blacklight.combat.GoddessRig.root(boss,partial));
+                if(!shadow && !silhouette)GoddessExecutionTracks.draw(boss,partial,stack,buffers,light);
+                int overlay=net.minecraft.client.renderer.texture.OverlayTexture.pack(0,net.minecraft.client.renderer.texture.OverlayTexture.v(boss.hurtTime>0));
+                goddess.draw(boss.tickCount+partial,stack,buffers,light,overlay,com.codex.blacklight.combat.GoddessRig.renderOffsets(boss,partial),boss,partial);
+            }finally{stack.popPose();}
             return;
         }
         var form=GreeneForm.of(boss);
         var transform=boss.spider.first()?com.codex.blacklight.combat.SpiderAnatomy.root(boss,partial):form.transform(GreeneMotion.table().transforms(GreeneMotion.pose(boss,partial)),boss.skinYaw(partial));
         stack.pushPose();
-        stack.translate(0,boss.greeneHover(partial),0);
-        stack.mulPose(transform);
-        if(form==GreeneForm.SPIDER) {
-            var shell=boss.greeneSpiderShell();
-            shell.tickCount=boss.tickCount;
-            spider.render(shell,180,partial,stack,buffers,light);
-            if(!shadow)drawWounds(boss,partial,stack,buffers,light);
-        } else {
-            float flash=boss.greeneFlash(3,partial);
-            int overlay=net.minecraft.client.renderer.texture.OverlayTexture.pack(net.minecraft.client.renderer.texture.OverlayTexture.u(flash*.55F),net.minecraft.client.renderer.texture.OverlayTexture.v(boss.hurtTime>0));
-            goddess.draw(boss.tickCount+partial,stack,buffers,light,overlay);
-        }
-        stack.popPose();
+        try{
+            stack.translate(0,boss.greeneHover(partial),0);
+            stack.mulPose(transform);
+            if(form==GreeneForm.SPIDER) {
+                var shell=boss.greeneSpiderShell();
+                shell.tickCount=boss.tickCount;
+                spider.render(shell,180,partial,stack,buffers,light);
+                if(!shadow && !silhouette)drawWounds(boss,partial,stack,buffers,light);
+            } else {
+                float flash=boss.greeneFlash(3,partial);
+                int overlay=net.minecraft.client.renderer.texture.OverlayTexture.pack(net.minecraft.client.renderer.texture.OverlayTexture.u(flash*.55F),net.minecraft.client.renderer.texture.OverlayTexture.v(boss.hurtTime>0));
+                goddess.draw(boss.tickCount+partial,stack,buffers,light,overlay);
+            }
+        }finally{stack.popPose();}
         if(boss.spider.first()){
-            if(shadow)return;
+            if(shadow || silhouette)return;
             var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
             var origin=boss.getPosition(partial);
             attackEffects.draw(boss,partial,stack,out,light);
@@ -157,16 +160,18 @@ public final class GreeneEncounterRenderer extends BlacklightCreatureRenderer<En
             var seed=boss.spider.actions.flyingSeed(partial);
             if(seed!=null){
                 var local=seed.subtract(origin);
-                stack.pushPose();stack.translate(local.x,local.y-.26,local.z);
-                stack.mulPose(com.mojang.math.Axis.YP.rotation((boss.spider.actions.age(partial)-17)*.37F));
-                stack.scale(.64F,.72F,.64F);
-                BlackTendrilMesh.shell(GreeneTendrilPodRenderer.surface(stack,out,light),12,1.4,28,0);
-                stack.popPose();
+                stack.pushPose();
+                try{
+                    stack.translate(local.x,local.y-.26,local.z);
+                    stack.mulPose(com.mojang.math.Axis.YP.rotation((boss.spider.actions.age(partial)-17)*.37F));
+                    stack.scale(.64F,.72F,.64F);
+                    BlackTendrilMesh.shell(GreeneTendrilPodRenderer.surface(stack,out,light),12,1.4,28,0);
+                }finally{stack.popPose();}
             }
             GreeneMoltRenderer.drawCombatTendrils(boss,partial,stack,buffers,light);
             return;
         }
-        if(!shadow && GreeneFeedingRoots.active(boss)){
+        if(!shadow && !silhouette && GreeneFeedingRoots.active(boss)){
             var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
             var base=boss.getPosition(partial);
             for(int slot=0;slot<3;slot++)if(!boss.broken(slot)){
@@ -178,7 +183,10 @@ public final class GreeneEncounterRenderer extends BlacklightCreatureRenderer<En
                 }
             }
         }
-        stack.pushPose();stack.translate(0,boss.greeneHover(partial),0);
-        super.render(boss,yaw,partial,stack,buffers,light);stack.popPose();
+        stack.pushPose();
+        try{
+            stack.translate(0,boss.greeneHover(partial),0);
+            super.render(boss,yaw,partial,stack,buffers,light);
+        }finally{stack.popPose();}
     }
 }

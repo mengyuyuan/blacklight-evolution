@@ -791,7 +791,8 @@ public final class PrototypeMovementSystem {
     }
 
     private static void syncCharge(ServerPlayer player,int charge){
-        if(player.getData(ModAttachments.JUMP_CHARGE)!=charge)player.setData(ModAttachments.JUMP_CHARGE,charge);
+        int old=player.getData(ModAttachments.JUMP_CHARGE);
+        if(old!=charge&&(charge==0||charge>=20||Math.abs(charge-old)>=2||(player.tickCount&1)==0))player.setData(ModAttachments.JUMP_CHARGE,charge);
     }
 
     private static void finishDashPose(ServerPlayer player){

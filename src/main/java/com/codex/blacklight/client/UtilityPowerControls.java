@@ -59,7 +59,7 @@ public final class UtilityPowerControls {
     }
     @SubscribeEvent public static void hud(RenderGuiEvent.Post e) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || mc.options.hideGui || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) return;
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.options.hideGui || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) return;
         var g = e.getGuiGraphics(); int y = PrototypeHealthHud.utilityTop();
         if (UtilityPowerSystem.active(mc.player, PowerForm.SHIELD)) {
             var s = mc.player.getData(ModAttachments.UTILITY_STATE);

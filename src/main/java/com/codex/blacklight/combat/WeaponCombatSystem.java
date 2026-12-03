@@ -236,7 +236,7 @@ public final class WeaponCombatSystem {
         s.traveling=CombatMotion.canApproach(move)&&!charging&&s.focus()!=null&&travelDistance(p,s.focus())>Math.max(AttackReach.reach(p,move)+1.65,CombatMotion.standOff(move)+1.1);
         s.travelStarted=p.tickCount;s.travelBudget=CombatMotion.travelBudget(s.focus()==null?0:travelDistance(p,s.focus()),CombatMotion.speed(move,0));
         p.getData(ModAttachments.CLAW_COMBAT).begin(ClawCombatState.Action.TRANSFORM);
-        p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(move.ordinal(),p.level().getGameTime()-Math.round(clipOffset*20),s.yaw,charging,clipOffset,s.targetId(),s.traveling?CombatMotion.travelPose(move):-1));p.syncData(ModAttachments.WEAPON_VISUAL);
+        p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(move.ordinal(),p.level().getGameTime()-Math.round(clipOffset*20),s.yaw,charging,clipOffset,s.targetId(),s.traveling?CombatMotion.travelPose(move):-1));
         PlayerActions.get().playWeapon(p,move,charging,clipOffset);
         PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(move.ordinal(),charging,clipOffset));
     }
@@ -484,7 +484,7 @@ public final class WeaponCombatSystem {
                 if(t>=descent&&p.onGround()){
                     s.landed=p.tickCount;s.clipOffset=impact;s.started=p.tickCount-Math.round(impact*20);
                     p.setDeltaMovement(0,0,0);p.hurtMarked=true;
-                    p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(impact*20),s.yaw,false,impact,s.targetId()));p.syncData(ModAttachments.WEAPON_VISUAL);
+                    p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(impact*20),s.yaw,false,impact,s.targetId()));
                     PlayerActions.get().playWeapon(p,s.move,false,impact);
                     PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,impact));
                 }else{
@@ -616,7 +616,6 @@ public final class WeaponCombatSystem {
         var sample=com.codex.blacklight.animation.WeaponMotionClock.sample(old,p.level().getGameTime());if(sample==null)return;
         s.hitstop=ticks;s.hitstopHeld=0;s.hitstopStarted=old.started();
         p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),old.yaw(),false,old.clipOffset(),old.targetId(),old.travelPose(),sample.seconds()));
-        p.syncData(ModAttachments.WEAPON_VISUAL);
         var v=p.getDeltaMovement();p.setDeltaMovement(0,p.onGround()?v.y:0,0);p.hurtMarked=true;
     }
     /** Returns true while the frame is held; the session clock is pushed back one tick per held tick. */
@@ -627,7 +626,6 @@ public final class WeaponCombatSystem {
         var old=p.getData(ModAttachments.WEAPON_VISUAL);
         if(old.spec()==s.move){
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),s.hitstopStarted+s.hitstopHeld,old.yaw(),false,old.clipOffset(),old.targetId(),old.travelPose(),-1));
-            p.syncData(ModAttachments.WEAPON_VISUAL);
         }
         s.previousFeet=p.position();
         return true;
@@ -635,9 +633,9 @@ public final class WeaponCombatSystem {
     private static void syncHeading(ServerPlayer p,Session s,float yaw){
         s.yaw=yaw;s.direction=Vec3.directionFromRotation(0,yaw);p.yBodyRot=yaw;
         var old=p.getData(ModAttachments.WEAPON_VISUAL);
+        if(Math.abs(net.minecraft.util.Mth.degreesDifference(old.yaw(),yaw))<1.5F&&old.targetId()==s.targetId())return;
         p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),yaw,old.charging(),old.clipOffset(),
                 s.targetId(),old.travelPose(),old.attackPose()));
-        p.syncData(ModAttachments.WEAPON_VISUAL);
     }
     private static void steerPreparation(ServerPlayer p,Session s,int tick){
         if(s.mechanicalTarget!=null){
@@ -833,6 +831,7 @@ public final class WeaponCombatSystem {
             // During a dive the blade can reach the locked body before the player's capsule.
             if(missedVolume && !(diving && s.move==WeaponMove.BLADE_DIVE && v==s.target && CombatTargeting.visible(p,v)))continue;
             var boxes=CombatTargeting.hitboxes(v);
+            if(boxes.isEmpty())continue;
             Vec3 oldVictim=v.position().add(previousBox(s,v,boxes,0).getCenter().subtract(boxes.getFirst().getCenter()));
             var cut=cutting.trace(p,v,oldVictim);
             if(missedVolume && cut.contacts().isEmpty())continue;
@@ -978,7 +977,7 @@ public final class WeaponCombatSystem {
             s.mobilityStarted=p.tickCount;s.contact=0;
             var old=p.getData(ModAttachments.WEAPON_VISUAL);
             float pose=(s.move.start+Math.min(2,s.move.end-s.move.start-1))/20F;
-            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),-1,-1,pose));p.syncData(ModAttachments.WEAPON_VISUAL);
+            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),-1,-1,pose));
             CombatImpactEffects.swing(p,s.move,s.direction);
         }
         // Check the segment actually traversed, even on the final or wall tick.
@@ -991,7 +990,7 @@ public final class WeaponCombatSystem {
             var velocity=p.getDeltaMovement();
             double factor=s.hit.isEmpty()?.65:s.move==WeaponMove.AIR_PAIN?-.22:.15;
             p.setDeltaMovement(velocity.x*factor,Math.min(velocity.y,.1),velocity.z*factor);p.hurtMarked=true;
-            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-s.move.end,s.yaw,false,s.clipOffset,-1));p.syncData(ModAttachments.WEAPON_VISUAL);
+            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-s.move.end,s.yaw,false,s.clipOffset,-1));
             PlayerActions.get().playWeapon(p,s.move,false,s.clipOffset);
             PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,s.clipOffset));
         }else{
@@ -1020,7 +1019,7 @@ public final class WeaponCombatSystem {
             if(pounce)s.clipOffset=.4F;
             s.started=p.tickCount-Math.round(s.clipOffset*20);s.previousFeet=p.position();s.previousYaw=s.yaw;
             p.setDeltaMovement(0,0,0);p.hurtMarked=true;
-            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(s.clipOffset*20),s.yaw,false,s.clipOffset,s.targetId()));p.syncData(ModAttachments.WEAPON_VISUAL);
+            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(s.clipOffset*20),s.yaw,false,s.clipOffset,s.targetId()));
             PlayerActions.get().playWeapon(p,s.move,false,s.clipOffset);
             PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,s.clipOffset));return;
         }
@@ -1034,7 +1033,7 @@ public final class WeaponCombatSystem {
         p.setDeltaMovement(horizontal.x,dy,horizontal.z);p.fallDistance=0;p.hurtMarked=true;
         var old=p.getData(ModAttachments.WEAPON_VISUAL);
         if(Math.abs(old.yaw()-s.yaw)>.2){
-            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),old.targetId(),old.travelPose()));p.syncData(ModAttachments.WEAPON_VISUAL);
+            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(old.move(),old.started(),s.yaw,false,old.clipOffset(),old.targetId(),old.travelPose()));
         }
     }
     private static Vec3 pounceDelta(ServerPlayer p,Session s){
@@ -1060,7 +1059,7 @@ public final class WeaponCombatSystem {
         if(tick>=9&&(reached||elapsed>=budget||p.horizontalCollision||p.onGround())){
             s.pounceCommitted=true;s.clipOffset=.5F;s.started=p.tickCount-10;
             p.setDeltaMovement(0,0,0);p.hurtMarked=true;
-            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-10,s.yaw,false,.5F,s.targetId()));p.syncData(ModAttachments.WEAPON_VISUAL);
+            p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-10,s.yaw,false,.5F,s.targetId()));
             PlayerActions.get().playWeapon(p,s.move,false,.5F);
             PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,.5F));return;
         }
@@ -1166,11 +1165,20 @@ public final class WeaponCombatSystem {
     }
     private static void finish(ServerPlayer p){
         var old=ACTIVE.remove(p);if(old==null)return;
-        p.getData(ModAttachments.CLAW_COMBAT).reset();p.setData(ModAttachments.WEAPON_VISUAL,WeaponVisual.EMPTY);p.syncData(ModAttachments.WEAPON_VISUAL);
+        p.getData(ModAttachments.CLAW_COMBAT).reset();p.setData(ModAttachments.WEAPON_VISUAL,WeaponVisual.EMPTY);
         PlayerActions.get().resume(p);
         PlayerActions.get().play(p, !p.onGround()&&!p.isInWater()&&!p.isInLava()
                 ? (p.getDeltaMovement().y>.035 ? PlayerAction.JUMP_RISE : PlayerAction.JUMP_FALL)
                 : PlayerAction.IDLE, .08F);
+    }
+    @SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent e){
+        if(e.getLevel().isClientSide())return;
+        if(e.getEntity() instanceof ServerPlayer p)CHAINS.remove(p);
+        else CHAINS.values().removeIf(c->c.target==e.getEntity());
+    }
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){
+        if(!(e.getLevel() instanceof net.minecraft.server.level.ServerLevel level))return;
+        CHAINS.entrySet().removeIf(entry->entry.getKey().level()==level||entry.getValue().target!=null&&entry.getValue().target.level()==level);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){if(e.getEntity() instanceof ServerPlayer p){cancel(p);CHAINS.remove(p);BUTTONS.remove(p);AIR_HITS.remove(p);}}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e){if(e.getEntity() instanceof ServerPlayer p){cancel(p);BUTTONS.remove(p);AIR_HITS.remove(p);}}

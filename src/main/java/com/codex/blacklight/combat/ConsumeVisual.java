@@ -23,7 +23,8 @@ public record ConsumeVisual(int consumerId, long started, int duration, int form
         return new ConsumeVisual(consumerId,started,duration,form,stage,facing,origin,variant,delay);
     }
     public ConsumeVisual {
-        variant=ConsumeVariant.normalize(PowerForm.values()[Math.clamp(form,0,PowerForm.values().length-1)],variant);
+        form=Math.clamp(form,0,PowerForm.values().length-1);
+        variant=ConsumeVariant.normalize(PowerForm.values()[form],variant);
     }
     public ConsumeVisual(int consumerId,long started,int duration,int form,int stage,float facing,net.minecraft.world.phys.Vec3 origin){this(consumerId,started,duration,form,stage,facing,origin,ConsumeVariant.DEFAULT);}
     public ConsumeVisual(int consumerId,long started,int duration,int form,int stage,float facing){this(consumerId,started,duration,form,stage,facing,net.minecraft.world.phys.Vec3.ZERO);}

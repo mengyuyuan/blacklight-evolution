@@ -89,7 +89,7 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
             // Endless stagger: refresh the heavy hit pose and pin it in place.
             getNavigation().stop();setTarget(null);setDeltaMovement(0,getDeltaMovement().y,0);if(committedAttack())cancelAttack();
             var hit=getData(com.codex.blacklight.registry.ModAttachments.HIT_REACTION);long now=level().getGameTime();
-            if(hit.duration()<=0||now-hit.started()>=hit.duration()-2){setData(com.codex.blacklight.registry.ModAttachments.HIT_REACTION,new com.codex.blacklight.combat.HitReaction(now,30,com.codex.blacklight.combat.HitReaction.HEAVY,getYRot()));syncData(com.codex.blacklight.registry.ModAttachments.HIT_REACTION);}
+            if(hit.duration()<=0||now-hit.started()>=hit.duration()-2){setData(com.codex.blacklight.registry.ModAttachments.HIT_REACTION,new com.codex.blacklight.combat.HitReaction(now,30,com.codex.blacklight.combat.HitReaction.HEAVY,getYRot()));}
             if(tickCount%20==0&&level() instanceof net.minecraft.server.level.ServerLevel s)s.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.75F,.05F,.55F),1.6F),getX(),getY()+1.2,getZ(),8,.4,.6,.4,.02);
             return;
         }
@@ -127,7 +127,8 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
             }
             if(move==CreatureAttack.SLAM&&groundImpact==null&&age>=14&&age<=17)slamGround(age);
             previousAttackAge=age;previousAttackPosition=position();
-            entityData.set(ATTACK,Math.max(0,move.ticks-t));
+            int remaining=Math.max(0,move.ticks-t);
+            if(remaining==0||remaining>=move.ticks||remaining%4==0)entityData.set(ATTACK,remaining);
             if(t>=move.ticks){
                 if(move==CreatureAttack.COUNTER&&releaseCounter())return;
                 attackEpoch++;

@@ -31,10 +31,10 @@ public final class ConsumedMobVisuals {
         // The dispatcher coats vanilla and custom renderers once, after their posed mesh is emitted.
         if(com.codex.blacklight.power.BiomassSystem.claimant(mob)!=null)return;
         if (mob instanceof BlacklightHunter) return;
-        var data = mob.getData(ModAttachments.CONSUME_VISUAL);
+        var data = ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, com.codex.blacklight.combat.ConsumeVisual.EMPTY);
         if (!data.active()) {
             boolean feeding=DevourerFeedingFx.shrinkingVictim(mob,event.getPartialTick());
-            var hit=mob.getData(ModAttachments.HIT_REACTION);
+            var hit=ModAttachments.peekData(mob, ModAttachments.HIT_REACTION, com.codex.blacklight.combat.HitReaction.EMPTY);
             if(!feeding&&hit.weight(mob.level().getGameTime(),event.getPartialTick())<=0)return;
             if(!feeding&&mob instanceof net.minecraft.client.player.AbstractClientPlayer&&com.codex.blacklight.client.animation.NativeHitPose.available(mob))return;
             var stack=event.getPoseStack();LivingRenderScope.push(stack);
@@ -49,7 +49,8 @@ public final class ConsumedMobVisuals {
         var stack = event.getPoseStack();
         LivingRenderScope.push(stack);stack.translate(placement.x,placement.y,placement.z);
         if (t >= .995F && !com.codex.blacklight.combat.ConsumeSequence.boss(mob)) { stack.popPose();event.setCanceled(true); return; }
-        ConsumeFracture fragments=!PigRagdoll.active(mob)&&!AdaptiveRagdoll.active(mob)&&ConsumeFracture.visible(mob,partial)?new ConsumeFracture(mob,partial,stack,event.getMultiBufferSource(),ConsumeAbsorptionFx.destination(mob,partial,placement)):null;
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        ConsumeFracture fragments=!shadow&&!PigRagdoll.active(mob)&&!AdaptiveRagdoll.active(mob)&&ConsumeFracture.visible(mob,partial)?new ConsumeFracture(mob,partial,stack,event.getMultiBufferSource(),ConsumeAbsorptionFx.destination(mob,partial,placement)):null;
         if(fragments!=null)fragments.bindModel(event.getRenderer().getModel());
         com.codex.blacklight.client.animation.ConsumeVictimPose.body(mob, stack, partial);
         if (fragments!=null) {

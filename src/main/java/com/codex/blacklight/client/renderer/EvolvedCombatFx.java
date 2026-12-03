@@ -22,7 +22,7 @@ public final class EvolvedCombatFx {
     private static final Map<BlacklightInfectedHost,Arm[]> STATES=new WeakHashMap<>();
     private EvolvedCombatFx(){}
     static void capture(BlacklightInfectedHost host,float partial,PoseStack pose,int side,Vector3f inner,Vector3f tip){
-        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||host.isInvisible()||host.isMetamorphosing())return;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||host.isInvisible()||host.isMetamorphosing())return;
         var mc=Minecraft.getInstance();var camera=mc.gameRenderer.getMainCamera().getPosition();
         var a=pose.last().pose().transformPosition(new Vector3f(inner));var b=pose.last().pose().transformPosition(new Vector3f(tip));
         var state=STATES.computeIfAbsent(host,k->new Arm[]{new Arm(),new Arm()})[side];
@@ -46,32 +46,34 @@ public final class EvolvedCombatFx {
         if(STATES.isEmpty())return;
         double now=mc.level.getGameTime()+event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var type=RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();var out=buffers.getBuffer(type);
-        var pose=event.getPoseStack();var camera=event.getCamera().getPosition();pose.pushPose();pose.translate(-camera.x,-camera.y,-camera.z);
-        for(var entry:STATES.entrySet()){
-            if(entry.getKey().isInvisible())continue;
-            for(var arm:entry.getValue()){
-                while(!arm.trail.isEmpty()&&now-arm.trail.getFirst().time>3.2)arm.trail.removeFirst();
-                Sample previous=null;
-                for(var sample:arm.trail){
-                    if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0004){
-                        ribbon(out,pose,previous,sample,now,.18,.72,0x67171e,120);
-                        ribbon(out,pose,previous,sample,now,.52,1,0xcab7af,150);
-                        ribbon(out,pose,previous,sample,now,.88,1,0xffe3d0,195);
-                    }previous=sample;
-                }
-                if(now-arm.at>1||arm.inner==null)continue;
-                float amount=Math.max(arm.charge,arm.deploy);if(amount<.01)continue;
-                var axis=arm.tip.subtract(arm.inner);if(axis.lengthSqr()<.001)continue;
-                var right=axis.normalize().cross(new Vec3(0,1,0));if(right.lengthSqr()<.01)right=axis.normalize().cross(new Vec3(1,0,0));right=right.normalize();var up=axis.normalize().cross(right);
-                Vec3 before=null;double phase=now*.35;
-                for(int i=0;i<=10;i++){
-                    double t=i/10D,radius=.018+.02*Math.sin(Math.PI*t);var point=arm.inner.lerp(arm.tip,.12+t*.73).add(right.scale(Math.cos(t*9+phase)*radius)).add(up.scale(Math.sin(t*9+phase)*radius));
-                    if(before!=null)ConsumedMobVisuals.tube(pose,out,LightTexture.FULL_BRIGHT,before,point,.009*amount,((int)(amount*185)<<24)|0xd72d32);
-                    before=point;
+        var pose=event.getPoseStack();var camera=event.getCamera().getPosition();pose.pushPose();
+        try{
+            pose.translate(-camera.x,-camera.y,-camera.z);
+            for(var entry:STATES.entrySet()){
+                if(entry.getKey().isInvisible())continue;
+                for(var arm:entry.getValue()){
+                    while(!arm.trail.isEmpty()&&now-arm.trail.getFirst().time>3.2)arm.trail.removeFirst();
+                    Sample previous=null;
+                    for(var sample:arm.trail){
+                        if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0004){
+                            ribbon(out,pose,previous,sample,now,.18,.72,0x67171e,120);
+                            ribbon(out,pose,previous,sample,now,.52,1,0xcab7af,150);
+                            ribbon(out,pose,previous,sample,now,.88,1,0xffe3d0,195);
+                        }previous=sample;
+                    }
+                    if(now-arm.at>1||arm.inner==null)continue;
+                    float amount=Math.max(arm.charge,arm.deploy);if(amount<.01)continue;
+                    var axis=arm.tip.subtract(arm.inner);if(axis.lengthSqr()<.001)continue;
+                    var right=axis.normalize().cross(new Vec3(0,1,0));if(right.lengthSqr()<.01)right=axis.normalize().cross(new Vec3(1,0,0));right=right.normalize();var up=axis.normalize().cross(right);
+                    Vec3 before=null;double phase=now*.35;
+                    for(int i=0;i<=10;i++){
+                        double t=i/10D,radius=.018+.02*Math.sin(Math.PI*t);var point=arm.inner.lerp(arm.tip,.12+t*.73).add(right.scale(Math.cos(t*9+phase)*radius)).add(up.scale(Math.sin(t*9+phase)*radius));
+                        if(before!=null)ConsumedMobVisuals.tube(pose,out,LightTexture.FULL_BRIGHT,before,point,.009*amount,((int)(amount*185)<<24)|0xd72d32);
+                        before=point;
+                    }
                 }
             }
-        }
-        pose.popPose();buffers.endBatch(type);
+        }finally{buffers.endBatch(type);pose.popPose();}
     }
     private static void ribbon(VertexConsumer out,PoseStack pose,Sample a,Sample b,double now,double start,double end,int rgb,int alpha){
         int old=(int)(alpha*Math.clamp(1-(now-a.time)/3.2,0,1)),next=(int)(alpha*Math.clamp(1-(now-b.time)/3.2,0,1));double middle=(start+end)*.5;

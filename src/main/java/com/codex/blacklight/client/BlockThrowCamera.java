@@ -10,6 +10,7 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 
 public final class BlockThrowCamera {
  private static double offset,back;private static long last;private static Object owner;
+ public static void clearClientState(){offset=back=0;last=0;owner=null;}
  public static void apply(net.minecraft.client.Camera camera,float partial){
   var mc=Minecraft.getInstance();var p=mc.player;long now=System.nanoTime();
   if(com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView()||p==null||mc.options.getCameraType()!=CameraType.THIRD_PERSON_BACK){offset=back=0;last=now;owner=p;return;}

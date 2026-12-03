@@ -45,6 +45,10 @@ public abstract class MilitarySoldier extends Monster {
     @Override public boolean hurt(net.minecraft.world.damagesource.DamageSource source,float amount){boolean hit=super.hurt(source,amount);if(hit){com.codex.blacklight.military.MilitaryTactics.hurt(this);if(!level().isClientSide&&isAlive()&&amount>0)entityData.set(HIT_STARTED,level().getGameTime());}return hit;}
     private static final EntityDataAccessor<Float> GUN_AIM_YAW=SynchedEntityData.defineId(MilitarySoldier.class,EntityDataSerializers.FLOAT);
     private float previousGunAimYaw=Float.NaN;
+    private long clearLineTick=Long.MIN_VALUE,safeExpTick=Long.MIN_VALUE;
+    private java.util.UUID clearLineTarget,safeExpTarget;
+    private String safeExpWeapon="";
+    private boolean clearLineCached,safeExpCached;
     /** World bearing shared by the server firing gate and the visible two-hand gun rig. */
     public float gunAimYaw(float partial){return MilitaryAimControl.interpolate(previousGunAimYaw,entityData.get(GUN_AIM_YAW),partial);}
     private boolean rifleAimBank(){
@@ -391,9 +395,11 @@ public abstract class MilitarySoldier extends Monster {
         private Vec3 meleeWrist;
         private boolean meleeHit,coverPose,firingCrouch;
         private final MilitaryRiflePosture riflePosture=new MilitaryRiflePosture();
-        private java.util.UUID postureTarget;
+        private java.util.UUID postureTarget,lastPostureTarget;
+        private BlockPos lastPostureBlock;
         private ItemStack postureWeapon=ItemStack.EMPTY;
-        private long postureChangedAt=-1;
+        private long postureChangedAt=-1,lastPostureProbeAt=Long.MIN_VALUE;
+        private boolean cachedLedgeSafe,cachedCrouchClear;
         private java.util.UUID aimingTarget;
         FireTeamGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){return equipped() && tacticsAvailable() && validTarget(getTarget());}
@@ -538,13 +544,21 @@ public abstract class MilitarySoldier extends Monster {
                 riflePosture.clear();leaveFiringCrouch();postureTarget=target.getUUID();postureWeapon=getMainHandItem();
             }
             if(riflePosture.stance()==MilitaryRiflePosture.Stance.CROUCHING
-                    &&(!awayFromLedge()||!clearCrouchedLine(target)))riflePosture.stand(now,MilitarySoldier.this::firingPostureSample);
-            var selected=riflePosture.choose(now,this::awayFromLedge,()->clearCrouchedLine(target),MilitarySoldier.this::firingPostureSample);
+                    &&(!cachedAwayFromLedge(target,now)||!cachedClearCrouchedLine(target,now)))riflePosture.stand(now,MilitarySoldier.this::firingPostureSample);
+            var selected=riflePosture.choose(now,()->cachedAwayFromLedge(target,now),()->cachedClearCrouchedLine(target,now),MilitarySoldier.this::firingPostureSample);
             if(selected==MilitaryRiflePosture.Stance.CROUCHING){
                 if(getPose()!=Pose.CROUCHING){setPose(Pose.CROUCHING);postureChangedAt=now;}
                 firingCrouch=true;getNavigation().stop();
             }else leaveFiringCrouch();
         }
+        private void refreshPostureProbe(LivingEntity target,long now){
+            if(lastPostureProbeAt!=Long.MIN_VALUE&&now>=lastPostureProbeAt&&now-lastPostureProbeAt<4&&target.getUUID().equals(lastPostureTarget)&&blockPosition().equals(lastPostureBlock))return;
+            lastPostureProbeAt=now;lastPostureTarget=target.getUUID();lastPostureBlock=blockPosition();
+            cachedLedgeSafe=awayFromLedge();
+            cachedCrouchClear=cachedLedgeSafe&&clearCrouchedLine(target);
+        }
+        private boolean cachedAwayFromLedge(LivingEntity target,long now){refreshPostureProbe(target,now);return cachedLedgeSafe;}
+        private boolean cachedClearCrouchedLine(LivingEntity target,long now){refreshPostureProbe(target,now);return cachedCrouchClear;}
         private boolean awayFromLedge(){
             if(!(level() instanceof ServerLevel server)||!onGround()||isInWaterOrBubble())return false;
             var box=getDimensions(Pose.STANDING).makeBoundingBox(position()).inflate(1);
@@ -648,7 +662,12 @@ public abstract class MilitarySoldier extends Monster {
         var d=definition(getMainHandItem());return d!=null&&(d.kind()==WeaponDefinition.Kind.BULLET||safeExplosion(target,d));
     }
     private boolean clearLine(LivingEntity target){
-        return clearLine(target,getEyePosition().add(0,-.18,0));
+        if(!(level() instanceof ServerLevel)||target==null)return false;
+        long now=level().getGameTime();
+        if(now==clearLineTick&&target.getUUID().equals(clearLineTarget))return clearLineCached;
+        boolean clear=clearLine(target,getEyePosition().add(0,-.18,0));
+        clearLineTick=now;clearLineTarget=target.getUUID();clearLineCached=clear;
+        return clear;
     }
     private boolean clearLine(LivingEntity target,Vec3 start){
         if(!(level() instanceof ServerLevel server)||!validTarget(target))return false;
@@ -687,8 +706,8 @@ public abstract class MilitarySoldier extends Monster {
     private Vec3 explosiveImpact(LivingEntity target,WeaponDefinition d){
         if(!(level() instanceof ServerLevel server))return null;
         boolean straight=d.kind()==WeaponDefinition.Kind.ROCKET||d.kind()==WeaponDefinition.Kind.MISSILE;
-        Vec3 from=getEyePosition().add(0,-.18,0),velocity=aimDirection(target,d).scale(straight?2.2F:1.15F);
-        for(int step=0;step<40;step++){
+        Vec3 from=getEyePosition().add(0,-.18,0),velocity=aimDirection(target,d).scale((straight?2.2F:1.15F)*2F);
+        for(int step=0;step<20;step++){
             Vec3 to=from.add(velocity);
             if(!com.codex.blacklight.military.vehicle.VehicleDamageBridge.loaded(server,from,to)
                     ||!level().getFluidState(BlockPos.containing(from)).isEmpty()
@@ -700,20 +719,26 @@ public abstract class MilitarySoldier extends Monster {
             var mechanical=com.codex.blacklight.military.vehicle.VehicleDamageBridge.nearest(server,this,null,from,end);
             if(mechanical!=null)return mechanical.point();
             if(entityHit!=null||wall.getType()!=HitResult.Type.MISS)return end;
-            from=to;velocity=velocity.scale(.99F);if(!straight)velocity=velocity.add(0,-.03,0);
+            from=to;velocity=velocity.scale(.9801F);if(!straight)velocity=velocity.add(0,-.06,0);
         }
         return null;
     }
     private boolean safeExplosion(LivingEntity target,WeaponDefinition d){
         if(d.kind()==WeaponDefinition.Kind.BULLET||!validTarget(target)||distanceToSqr(target)<10*10||!clearLine(target))return false;
+        long now=level().getGameTime();
+        if(safeExpTick!=Long.MIN_VALUE&&now>=safeExpTick&&now-safeExpTick<8&&target.getUUID().equals(safeExpTarget)&&d.id().equals(safeExpWeapon))return safeExpCached;
         Vec3 center=explosiveImpact(target,d);
-        if(center==null||center.distanceToSqr(getEyePosition().add(0,-.18,0))<10*10)return false;
-        // Radius margin covers the living body's height and projectile collision inflation.
-        double radius=d.radius()+1;
-        for(LivingEntity nearby:level().getEntitiesOfClass(LivingEntity.class,new AABB(center,center).inflate(radius),LivingEntity::isAlive)){
-            if(nearby.getBoundingBox().getCenter().distanceToSqr(center)<=radius*radius&&!validTarget(nearby))return false;
+        boolean safe=false;
+        if(center!=null&&center.distanceToSqr(getEyePosition().add(0,-.18,0))>=10*10){
+            safe=true;
+            // Radius margin covers the living body's height and projectile collision inflation.
+            double radius=d.radius()+1;
+            for(LivingEntity nearby:level().getEntitiesOfClass(LivingEntity.class,new AABB(center,center).inflate(radius),LivingEntity::isAlive)){
+                if(nearby.getBoundingBox().getCenter().distanceToSqr(center)<=radius*radius&&!validTarget(nearby)){safe=false;break;}
+            }
         }
-        return true;
+        safeExpTick=now;safeExpTarget=target.getUUID();safeExpWeapon=d.id();safeExpCached=safe;
+        return safe;
     }
     private void fire(LivingEntity target){
         if(!(level() instanceof ServerLevel level) || !tacticsAvailable() || !validTarget(target)

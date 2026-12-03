@@ -42,7 +42,10 @@ public final class LocomotionClock {
         // still allowing distance-driven slowing/stopping and phase-continuous swaps.
         boolean sourceSprint=nextKey.equals("basic_sprint") || nextKey.equals("basic_sprint_fast")
                 || nextKey.equals("basic_sprint_fastest");
-        lastNominal=nominalBlocksPerTick;lastCap=ticks/20*(sourceSprint?Math.min(1,maxRate):maxRate);
+        boolean sourceWallRun=nextKey.startsWith("basic_wall_run");
+        double rateCap=sourceSprint ? Math.min(1,maxRate)
+                : sourceWallRun ? Math.min(1.25,maxRate) : maxRate;
+        lastNominal=nominalBlocksPerTick;lastCap=ticks/20*rateCap;
         if(!fresh)current+=Math.min(advance,lastCap);
         tick=nextTick;
         return changed;

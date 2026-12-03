@@ -58,6 +58,13 @@ public final class BlacklightSupremeHunter extends Monster {
     public BlacklightSupremeHunter(EntityType<? extends BlacklightSupremeHunter> type,Level level){
         super(type,level);xpReward=200;setPersistenceRequired();
     }
+    @Override protected net.minecraft.world.entity.ai.navigation.PathNavigation createNavigation(Level level){
+        return new net.minecraft.world.entity.ai.navigation.GroundPathNavigation(this,level){
+            @Override protected net.minecraft.world.level.pathfinder.Path createPath(java.util.Set<BlockPos> targets,int regionOffset,boolean offsetUpward,int accuracy,float followRange){
+                return super.createPath(targets,regionOffset,offsetUpward,accuracy,Math.min(followRange,64.0F));
+            }
+        };
+    }
     public static AttributeSupplier.Builder attributes(){
         return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,SupremeHunterBalance.HEALTH).add(Attributes.MOVEMENT_SPEED,SupremeHunterBalance.SPEED)
                 .add(Attributes.ARMOR,SupremeHunterBalance.ARMOR).add(Attributes.ARMOR_TOUGHNESS,SupremeHunterBalance.TOUGHNESS)
@@ -214,7 +221,11 @@ public final class BlacklightSupremeHunter extends Monster {
                     setDeltaMovement(d.x/Math.max(1,flat)*Math.min(flat/air/20*1.1,1.8),vy,d.z/Math.max(1,flat)*Math.min(flat/air/20*1.1,1.8));hurtMarked=true;
                     playSound(SoundEvents.RAVAGER_ROAR,2F,.6F);
                 }
-                if(t>move.event(0)&&t<move.event(1)&&!onGround()){entityData.set(STARTED,entityData.get(STARTED)+1);
+                if(t>move.event(0)&&t<move.event(1)&&!onGround()){
+                    if(airTicks>Math.max(leapAir+40,120)||isInWater()||isInLava()){
+                        finish();cooldown=10;return;
+                    }
+                    entityData.set(STARTED,entityData.get(STARTED)+1);
                     // Air drag would stop a long leap short: steer onto the landing point every airborne tick.
                     airTicks++;Vec3 rest=leapTarget.subtract(position()).multiply(1,0,1);double left=rest.length(),eta=Math.max(1,leapAir-airTicks);
                     if(left>.5){double sp=Math.min(2.2,left/eta);setDeltaMovement(rest.x/left*sp,getDeltaMovement().y,rest.z/left*sp);hurtMarked=true;}}
@@ -248,7 +259,7 @@ public final class BlacklightSupremeHunter extends Monster {
         if(!thrownEscaped&&victim instanceof ServerPlayer p&&age>2&&p.getData(ModAttachments.MOVEMENT_STATE).jumpHeld()){
             // Recovery: the stagger ends in the air and the landing is safe.
             thrownEscaped=true;p.removeEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN);
-            p.setData(ModAttachments.HIT_REACTION,com.codex.blacklight.combat.HitReaction.EMPTY);p.syncData(ModAttachments.HIT_REACTION);
+            p.setData(ModAttachments.HIT_REACTION,com.codex.blacklight.combat.HitReaction.EMPTY);
             p.fallDistance=0;p.setDeltaMovement(p.getDeltaMovement().multiply(.4,.3,.4).add(0,.25,0));p.hurtMarked=true;
             com.codex.blacklight.registry.ModWeaponSounds.play(p, com.codex.blacklight.power.PowerForm.NONE, "swing", p.position(), .68F, 1.15F);
         }
@@ -472,6 +483,8 @@ public final class BlacklightSupremeHunter extends Monster {
     /** Distance-driven move choice. Weights follow the original's close slashes, mid stomps,
      * thrown debris at range, and leaps or charges to close long gaps. */
     private final class BossGoal extends Goal {
+        private int repathAt;
+        private double lastTargetX,lastTargetY,lastTargetZ;
         BossGoal(){setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
         @Override public boolean canUse(){return !isBeingConsumed()&&getTarget()!=null&&getTarget().isAlive();}
         @Override public boolean requiresUpdateEveryTick(){return true;}
@@ -482,7 +495,11 @@ public final class BlacklightSupremeHunter extends Monster {
             if(introduced==0){introduced=1;begin(SupremeHunterMove.ROAR,target);return;}
             double d=distanceTo(target),dy=target.getY()-getY(),flat=Math.hypot(target.getX()-getX(),target.getZ()-getZ());
             boolean sight=hasLineOfSight(target);
-            getNavigation().moveTo(target,d>12?SupremeHunterBalance.RUN_MODIFIER:SupremeHunterBalance.WALK_MODIFIER);
+            if(tickCount>=repathAt||getNavigation().isDone()||target.distanceToSqr(lastTargetX,lastTargetY,lastTargetZ)>4.0){
+                getNavigation().moveTo(target,d>12?SupremeHunterBalance.RUN_MODIFIER:SupremeHunterBalance.WALK_MODIFIER);
+                lastTargetX=target.getX();lastTargetY=target.getY();lastTargetZ=target.getZ();
+                repathAt=tickCount+(d>16?8:4);
+            }
             // Gap closer: beyond 20 blocks (or a ledge it cannot path to) it leaps at once, cooldown or not.
             if(flat>20||Math.abs(dy)>20||dy>5&&getNavigation().isDone()){begin(SupremeHunterMove.LEAP,target);return;}
             if(cooldown>0)return;

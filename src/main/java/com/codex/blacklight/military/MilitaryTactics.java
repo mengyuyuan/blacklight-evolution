@@ -32,10 +32,11 @@ public final class MilitaryTactics {
     }
     private static boolean patrolCaller(MilitarySoldier soldier,LivingEntity target){
         return soldier.level().getEntitiesOfClass(MilitarySoldier.class,soldier.getBoundingBox().inflate(28),
-                ally->ally!=soldier && ally.faction()==MilitaryFaction.BLACKWATCH && ally.tacticsAvailable()
-                        && ally.getTarget()==target && ally.hasLineOfSight(target) && ally.distanceToSqr(target)>64
+                ally->ally!=soldier && ally.faction()==MilitaryFaction.BLACKWATCH
                         && (ally.radioStarted()>=0 || ally.getPersistentData().getLong("RadioReady")<=ally.level().getGameTime()
-                            && (ally.commandRole()!=MilitaryRole.TROOPER || ally.getId()<soldier.getId()))).isEmpty();
+                            && (ally.commandRole()!=MilitaryRole.TROOPER || ally.getId()<soldier.getId()))
+                        && ally.tacticsAvailable() && ally.getTarget()==target
+                        && ally.distanceToSqr(target)>64 && ally.hasLineOfSight(target)).isEmpty();
     }
     private static void deploy(MilitarySoldier soldier){
         if(soldier.faction()==MilitaryFaction.BLACKWATCH&&com.codex.blacklight.military.aircraft.HelicopterSupport.request(soldier))return;

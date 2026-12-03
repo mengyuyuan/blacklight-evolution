@@ -14,7 +14,6 @@ public final class SupremeHunterStagger {
         long now=player.level().getGameTime();
         var kind=ticks>=36?HitReaction.HEAVY:HitReaction.STAGGER;
         player.setData(ModAttachments.HIT_REACTION,new HitReaction(now,Math.min(ticks,40),kind,yaw,ImpactProfile.BODY));
-        player.syncData(ModAttachments.HIT_REACTION);
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,ticks,5,false,false,true));
     }
 }

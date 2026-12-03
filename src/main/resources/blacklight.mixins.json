@@ -54,7 +54,8 @@
     "HydraServerMovementMixin",
     "NativeTissueAirMixin",
     "NativeTissueFeedingMixin",
-    "OptionalEpicFightModeMixin"
+    "OptionalEpicFightModeMixin",
+    "SpawnEggItemAccessor"
   ],
   "client": [
     "client.RagdollSaddleMixin",

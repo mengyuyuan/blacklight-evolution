@@ -16,9 +16,11 @@ import java.util.*;
 public final class ContactTerrainDebris {
     private static final List<Piece> PIECES=new ArrayList<>();
     private static final class Piece {
-        final BlockState state;final float size;final int life;final double born;
-        Vec3 at,visible,velocity;int step;
-        Piece(BlockState state,Vec3 at,Vec3 velocity,float size,int life,double born){this.state=state;this.at=this.visible=at;this.velocity=velocity;this.size=size;this.life=life;this.born=born;}
+        final BlockState state;final float size;final int life;final double born;final long bornTick;
+        Vec3 prevAt,at,velocity;
+        Piece(BlockState state,Vec3 at,Vec3 velocity,float size,int life,double born){
+            this.state=state;this.prevAt=this.at=at;this.velocity=velocity;this.size=size;this.life=life;this.born=born;this.bornTick=(long)Math.floor(born);
+        }
     }
     private ContactTerrainDebris(){}
     public static int activeCount(){return PIECES.size();}
@@ -26,33 +28,41 @@ public final class ContactTerrainDebris {
     public static void spawn(BlockState state,Vec3 at,Vec3 velocity,float size,int life,double born){
         if(PIECES.size()<64)PIECES.add(new Piece(state,at,velocity,size,life,born));
     }
-    public static void render(PoseStack pose,Vec3 camera,double time){
+    public static void tick(){
         var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null){clear();return;}
+        if(mc.isPaused()||PIECES.isEmpty())return;
+        long now=mc.level.getGameTime();
         PIECES.removeIf(p->{
-            double age=time-p.born;if(age<0)return true;
+            p.prevAt=p.at;
+            long age=now-p.bornTick;if(age<0)return true;
             if(age>=p.life){shatter(p,p.at);return true;}
-            while(p.step<(int)Math.floor(age)){
-                p.velocity=p.velocity.add(0,-.04,0);var next=p.at.add(p.velocity);
-                var hit=mc.level.clip(new ClipContext(p.at,next,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mc.player));
-                if(hit.getType()!=HitResult.Type.MISS){shatter(p,hit.getLocation());return true;}
-                p.at=next;p.step++;
-            }
-            p.visible=p.at.add(p.velocity.add(0,-.04,0).scale(age-Math.floor(age)));
-            var partialHit=mc.level.clip(new ClipContext(p.at,p.visible,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mc.player));
-            if(partialHit.getType()!=HitResult.Type.MISS){shatter(p,partialHit.getLocation());return true;}
+            p.velocity=p.velocity.add(0,-.04,0);var next=p.at.add(p.velocity);
+            var hit=mc.level.clip(new ClipContext(p.at,next,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mc.player));
+            if(hit.getType()!=HitResult.Type.MISS){shatter(p,hit.getLocation());return true;}
+            p.at=next;
             return false;
         });
+    }
+    public static void render(PoseStack pose,Vec3 camera,double time){
+        var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null){clear();return;}
         if(PIECES.isEmpty())return;
-        var buffers=mc.renderBuffers().bufferSource();pose.pushPose();pose.translate(-camera.x,-camera.y,-camera.z);
-        for(var p:PIECES){
-            double age=time-p.born;var at=p.visible;
-            pose.pushPose();pose.translate(at.x,at.y,at.z);
-            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees((float)age*19));pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees((float)age*11));
-            pose.scale(p.size,p.size,p.size);pose.translate(-.5,-.5,-.5);
-            mc.getBlockRenderer().renderSingleBlock(p.state,pose,buffers,LevelRenderer.getLightColor(mc.level,BlockPos.containing(at)),OverlayTexture.NO_OVERLAY);
-            pose.popPose();
-        }
-        buffers.endBatch();pose.popPose();
+        float partial=(float)Math.max(0,Math.min(1,time-Math.floor(time)));
+        var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();pose.pushPose();
+        try{
+            pose.translate(-camera.x,-camera.y,-camera.z);
+            for(var p:PIECES){
+                double age=Math.max(0,time-p.born);
+                var at=p.prevAt.lerp(p.at,partial);
+                pose.pushPose();
+                try{
+                    pose.translate(at.x,at.y,at.z);
+                    pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees((float)age*19));pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees((float)age*11));
+                    pose.scale(p.size,p.size,p.size);pose.translate(-.5,-.5,-.5);
+                    mc.getBlockRenderer().renderSingleBlock(p.state,pose,buffers,LevelRenderer.getLightColor(mc.level,BlockPos.containing(at)),OverlayTexture.NO_OVERLAY);
+                }finally{pose.popPose();}
+            }
+            buffers.endBatch();
+        }finally{pose.popPose();}
     }
     private static void shatter(Piece piece,Vec3 at){
         var level=Minecraft.getInstance().level;if(level==null)return;

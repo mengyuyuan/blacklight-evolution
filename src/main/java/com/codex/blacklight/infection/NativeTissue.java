@@ -110,17 +110,17 @@ public final class NativeTissue {
         if(!ModAttachments.available(mob)||mob.level().isClientSide)return;
         var next=snapshot(mob).copy();next.putInt("CannibalTarget",target);next.putLong("CannibalStarted",started);
         next.putBoolean("CannibalPrey",prey);next.putInt("CannibalDuration",Math.max(1,Math.min(1200,duration)));
-        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);mob.syncData(ModAttachments.NATIVE_TISSUE);}
+        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);}
     }
     public static void vascular(Mob mob,CompoundTag visual){
         if(!ModAttachments.available(mob)||mob.level().isClientSide)return;
         var next=snapshot(mob).copy();next.put("Vascular",visual.copy());
-        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);mob.syncData(ModAttachments.NATIVE_TISSUE);}
+        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);}
     }
     public static void action(Mob mob,CompoundTag action){
         if(!ModAttachments.available(mob)||mob.level().isClientSide)return;
         var next=snapshot(mob).copy();next.put("OrganAction",action.copy());
-        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);mob.syncData(ModAttachments.NATIVE_TISSUE);}
+        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);}
     }
     /** Compact presentation projection. Logical genes and levels remain intact on disk.
      * Visibility/source limits are mesh/network budgets, not evolution rank limits. */
@@ -146,7 +146,11 @@ public final class NativeTissue {
         next.put("Digestion",NativeTissueDigestion.visual(mob,data));
         next.put("Vitals",NativeTissueVitals.visual(mob,data));
         next.put("Defense",NativeTissueDefense.visual(mob,data));
-        next.putLong("SampledAt",mob.level().getGameTime());
-        if(!next.equals(snapshot(mob))){mob.setData(ModAttachments.NATIVE_TISSUE,next);mob.syncData(ModAttachments.NATIVE_TISSUE);}
+        var current=snapshot(mob);
+        var compare=next.copy();compare.putLong("SampledAt",current.getLong("SampledAt"));
+        if(!compare.equals(current)){
+            next.putLong("SampledAt",mob.level().getGameTime());
+            mob.setData(ModAttachments.NATIVE_TISSUE,next);
+        }
     }
 }

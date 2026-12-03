@@ -24,15 +24,26 @@ public final class GreeneSpider extends Entity implements GeoEntity {
         if(!s.contains("Start"))return new org.joml.Quaternionf().rotateY((float)Math.toRadians(180-getYRot()));
         double t=level().getGameTime()-s.getLong("Start")+partial;
         double stop=s.contains("Land")?s.getLong("Land")-s.getLong("Start"):t;
-        var q=new org.joml.Quaternionf(s.getFloat("X"),s.getFloat("Y"),s.getFloat("Z"),s.getFloat("W"));
+        float qx=s.getFloat("X"),qy=s.getFloat("Y"),qz=s.getFloat("Z"),qw=s.getFloat("W");
+        var q=Float.isFinite(qx+qy+qz+qw)&&(qx*qx+qy*qy+qz*qz+qw*qw)>1e-6F
+                ?new org.joml.Quaternionf(qx,qy,qz,qw).normalize():new org.joml.Quaternionf();
+        float ax=s.getFloat("Ax"),ay=s.getFloat("Ay"),az=s.getFloat("Az");
+        float axisLenSq=ax*ax+ay*ay+az*az;
+        if(!Float.isFinite(axisLenSq)||axisLenSq<1e-6F){ax=0F;ay=1F;az=0F;}
+        else{float inv=(float)(1.0/Math.sqrt(axisLenSq));ax*=inv;ay*=inv;az*=inv;}
         float spin=(float)Math.min(1.9,.061*Math.max(0,Math.min(t,stop)));
-        q.premul(new org.joml.Quaternionf().rotationAxis(spin,s.getFloat("Ax"),s.getFloat("Ay"),s.getFloat("Az")));
-        if(s.contains("Land")){
-            int leg=fragment();String shin=com.codex.blacklight.combat.SpiderAnatomy.shin(leg);
-            var longAxis=com.codex.blacklight.combat.SpiderAnatomy.TIPS.get(shin).subtract(com.codex.blacklight.combat.SpiderAnatomy.PIVOTS.get(shin)).normalize().toVector3f();
-            q.transform(longAxis);var flat=new org.joml.Vector3f(longAxis.x,0,longAxis.z);if(flat.lengthSquared()<.0001)flat.set(1,0,0);flat.normalize();
-            var lay=new org.joml.Quaternionf().rotationTo(longAxis,flat).mul(q);
-            float settle=net.minecraft.util.Mth.clamp((float)(t-stop)/6,0,1);q.slerp(lay,settle*settle*(3-2*settle));
+        q.premul(new org.joml.Quaternionf().rotationAxis(spin,ax,ay,az));
+        int leg=fragment();
+        if(s.contains("Land")&&leg>=0&&leg<8){
+            String shin=com.codex.blacklight.combat.SpiderAnatomy.shin(leg);
+            var tip=com.codex.blacklight.combat.SpiderAnatomy.TIPS.get(shin);
+            var pivot=com.codex.blacklight.combat.SpiderAnatomy.PIVOTS.get(shin);
+            if(tip!=null&&pivot!=null){
+                var longAxis=tip.subtract(pivot).normalize().toVector3f();
+                q.transform(longAxis);var flat=new org.joml.Vector3f(longAxis.x,0,longAxis.z);if(flat.lengthSquared()<.0001)flat.set(1,0,0);flat.normalize();
+                var lay=new org.joml.Quaternionf().rotationTo(longAxis,flat).mul(q);
+                float settle=net.minecraft.util.Mth.clamp((float)(t-stop)/6,0,1);q.slerp(lay,settle*settle*(3-2*settle));
+            }
         }
         return q;
     }
@@ -80,7 +91,23 @@ public final class GreeneSpider extends Entity implements GeoEntity {
     }
 
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {builder.define(LIMB,-1);builder.define(RELEASE,new CompoundTag());}
-    @Override protected void readAdditionalSaveData(CompoundTag tag) {if(tag.contains("BrokenShin")){entityData.set(LIMB,tag.getInt("BrokenShin"));entityData.set(RELEASE,tag.getCompound("Release"));noPhysics=false;setNoGravity(false);}}
+    @Override protected void readAdditionalSaveData(CompoundTag tag) {
+        if(tag.contains("BrokenShin")){
+            int leg=tag.getInt("BrokenShin");
+            if(leg>=0&&leg<8){
+                var raw=tag.getCompound("Release");var clean=new CompoundTag();
+                if(raw.contains("Start"))clean.putLong("Start",raw.getLong("Start"));
+                if(raw.contains("Land"))clean.putLong("Land",raw.getLong("Land"));
+                float qx=raw.getFloat("X"),qy=raw.getFloat("Y"),qz=raw.getFloat("Z"),qw=raw.getFloat("W");
+                if(!Float.isFinite(qx+qy+qz+qw)||(qx*qx+qy*qy+qz*qz+qw*qw)<1e-6F){qx=0;qy=0;qz=0;qw=1;}
+                float ax=raw.getFloat("Ax"),ay=raw.getFloat("Ay"),az=raw.getFloat("Az");
+                if(!Float.isFinite(ax+ay+az)||(ax*ax+ay*ay+az*az)<1e-6F){ax=0;ay=1;az=0;}
+                clean.putFloat("X",qx);clean.putFloat("Y",qy);clean.putFloat("Z",qz);clean.putFloat("W",qw);
+                clean.putFloat("Ax",ax);clean.putFloat("Ay",ay);clean.putFloat("Az",az);
+                entityData.set(LIMB,leg);entityData.set(RELEASE,clean);noPhysics=false;setNoGravity(false);
+            }
+        }
+    }
     @Override protected void addAdditionalSaveData(CompoundTag tag) {if(fragment()>=0){tag.putInt("BrokenShin",fragment());tag.put("Release",entityData.get(RELEASE).copy());}}
 
     @Override public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
