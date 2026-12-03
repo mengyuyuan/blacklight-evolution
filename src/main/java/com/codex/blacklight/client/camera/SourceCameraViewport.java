@@ -15,6 +15,7 @@ public final class SourceCameraViewport {
     private static Object previousPlayer,previousLevel;
     private static boolean previousOwned;
     static void reset(){vertical=70;speedRatio=0;lastTime=-1;transitionAge=.18;previousPlayer=previousLevel=null;previousOwned=false;}
+    public static void clearClientState(){reset();}
     static void handoff(){if(lastTime>=0){transitionFrom=vertical;transitionAge=0;}}
     private SourceCameraViewport() {}
     static double horizontalHalfFov() {

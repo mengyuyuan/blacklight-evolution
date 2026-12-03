@@ -93,7 +93,7 @@ public final class ClientLandingVisuals {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES
+        if (event.getStage() != com.codex.blacklight.client.ShaderPackCompat.effectStage()
                 || ACTIVE_FIELDS.isEmpty()) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
@@ -103,29 +103,32 @@ public final class ClientLandingVisuals {
         Vec3 camera = event.getCamera().getPosition();
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
-        poseStack.translate(-camera.x, -camera.y, -camera.z);
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        VertexConsumer lines = buffers.getBuffer(RenderType.lines());
+        MultiBufferSource.BufferSource buffers = com.codex.blacklight.client.ShaderPackCompat.buffers();
+        try {
+            poseStack.translate(-camera.x, -camera.y, -camera.z);
+            VertexConsumer lines = buffers.getBuffer(RenderType.lines());
 
-        for (CrackField field : ACTIVE_FIELDS) {
-            float age = Math.max(0.0F, now - field.createdAt() + partial);
-            float growth = Mth.clamp(age / CRACK_GROWTH_TICKS, 0.0F, 1.0F);
-            float fade = age < field.lifetime() * 0.58F
-                    ? 1.0F
-                    : 1.0F - (age - field.lifetime() * 0.58F)
-                    / (field.lifetime() * 0.42F);
-            int alpha = Mth.clamp(Math.round(225.0F * fade), 0, 225);
-            if (alpha <= 0) continue;
-            for (CrackSegment segment : field.segments()) {
-                if (segment.reveal() > growth) continue;
-                int red = segment.hot() ? 112 : 7;
-                int green = segment.hot() ? 2 : 0;
-                int blue = segment.hot() ? 3 : 1;
-                addLine(lines, poseStack.last(), segment, red, green, blue, alpha);
+            for (CrackField field : ACTIVE_FIELDS) {
+                float age = Math.max(0.0F, now - field.createdAt() + partial);
+                float growth = Mth.clamp(age / CRACK_GROWTH_TICKS, 0.0F, 1.0F);
+                float fade = age < field.lifetime() * 0.58F
+                        ? 1.0F
+                        : 1.0F - (age - field.lifetime() * 0.58F)
+                        / (field.lifetime() * 0.42F);
+                int alpha = Mth.clamp(Math.round(225.0F * fade), 0, 225);
+                if (alpha <= 0) continue;
+                for (CrackSegment segment : field.segments()) {
+                    if (segment.reveal() > growth) continue;
+                    int red = segment.hot() ? 112 : 7;
+                    int green = segment.hot() ? 2 : 0;
+                    int blue = segment.hot() ? 3 : 1;
+                    addLine(lines, poseStack.last(), segment, red, green, blue, alpha);
+                }
             }
+            buffers.endBatch(RenderType.lines());
+        } finally {
+            poseStack.popPose();
         }
-        buffers.endBatch(RenderType.lines());
-        poseStack.popPose();
     }
 
     private static List<CrackSegment> buildCracks(ClientLevel level,

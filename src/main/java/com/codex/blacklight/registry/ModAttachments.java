@@ -218,6 +218,10 @@ public final class ModAttachments {
         return entity.getCapability(BlacklightAttachments.CAPABILITY).resolve();
     }
 
+    public static void clearTransient(Entity entity) {
+        resolveStorage(entity).ifPresent(BlacklightAttachments::clearTransient);
+    }
+
     /** Passive hooks must not create/sync state or revive missing/invalid capabilities. */
     public static <T> T peekData(Entity entity, Supplier<AttachmentType<T>> key) {
         AttachmentType<T> type = key.get();
@@ -246,11 +250,7 @@ public final class ModAttachments {
         var resolved = resolveStorage(entity);
         if (resolved.isEmpty()) return type.createDefault();
         BlacklightAttachments storage = resolved.get();
-        boolean created = !storage.has(type);
-        T value = storage.get(type);
-        // NeoForge also synchronizes a sync-enabled attachment when its default is first created.
-        if (created && !entity.level().isClientSide && !entity.isRemoved()) publish(entity, type);
-        return value;
+        return storage.get(type);
     }
 
     public static <T> T setData(Entity entity, Supplier<AttachmentType<T>> key, T value) {
@@ -258,8 +258,11 @@ public final class ModAttachments {
         var resolved = resolveStorage(entity);
         if (resolved.isEmpty()) return type.createDefault();
         T previous = resolved.get().set(type, value);
+        boolean immutableUnchanged = (value instanceof Boolean || value instanceof Number || value instanceof String
+                || value instanceof Enum<?> || (value != null && value.getClass().isRecord()))
+                && java.util.Objects.equals(previous, value);
         // Preserve AttachmentHolder#setData: callers replacing a value need no explicit syncData call.
-        if (!entity.level().isClientSide && !entity.isRemoved()
+        if (!immutableUnchanged && !entity.level().isClientSide && !entity.isRemoved()
                 && (type != BIOMASS_FORM.get() || com.codex.blacklight.power.BiomassSync.shouldSync(entity))) publish(entity, type);
         return previous;
     }
@@ -285,8 +288,8 @@ public final class ModAttachments {
     private static void publish(Entity entity, AttachmentType<?> type) {
         if (type.syncCodec() == null || !available(entity)) return;
         if (type == BIOMASS_FORM.get() && !com.codex.blacklight.power.BiomassSync.shouldSync(entity)) return;
-        String name = ATTACHMENTS.types.entrySet().stream().filter(field -> field.getValue() == type)
-                .map(Map.Entry::getKey).findFirst().orElseThrow();
+        String name = ATTACHMENTS.names.get(type);
+        if (name == null) throw new IllegalStateException("Unregistered Blacklight attachment");
         var update=packet(entity,Map.of(name,encodeField(entity,type)));
         if(type.ownerOnly()) { if(entity instanceof ServerPlayer owner)PacketDistributor.sendToPlayer(owner,update); }
         else PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity,update);
@@ -386,10 +389,12 @@ public final class ModAttachments {
 
     private static final class AttachmentRegistry {
         private final Map<String, AttachmentType<?>> types = new LinkedHashMap<>();
+        private final Map<AttachmentType<?>, String> names = new java.util.IdentityHashMap<>();
 
         private <T> Supplier<AttachmentType<T>> register(String name, Supplier<AttachmentType<T>> factory) {
             AttachmentType<T> type = factory.get();
             if (types.putIfAbsent(name, type) != null) throw new IllegalStateException("Duplicate Blacklight attachment " + name);
+            names.put(type, name);
             return () -> type;
         }
     }

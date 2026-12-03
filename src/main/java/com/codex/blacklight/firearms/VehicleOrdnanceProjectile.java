@@ -171,7 +171,8 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
             discard();return;
         }
         Entity directAircraft=result instanceof EntityHitResult aircraftHit&&aircraftHit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter?aircraftHit.getEntity():null;
-        if(directAircraft instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft)
+        if(directAircraft instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft
+                &&VehicleDamageBridge.aircraftPermitted(actor,craft))
             craft.hurtAt(actor.damageSources().thrown(this,actor),definition.damage(),center);
         MilitaryVehicle direct=result instanceof EntityHitResult hit?VehicleDamageBridge.vehicle(hit.getEntity()):null;
         if(direct!=null)VehicleDamageBridge.hurt(actor,direct,definition,definition.damage(),this,center);

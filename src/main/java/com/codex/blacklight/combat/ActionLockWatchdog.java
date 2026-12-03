@@ -41,8 +41,7 @@ public final class ActionLockWatchdog {
         if (visual.spec() != null && !WeaponCombatSystem.active(p) && !DevastatorSystem.active(p)) {
             if (++orphan[0] >= ORPHAN_GRACE) {
                 warn(p, "orphaned weapon visual " + visual.spec().id);
-                com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
-                com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.WEAPON_VISUAL);
+                com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
                 if (com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).action() == ClawCombatState.Action.TRANSFORM)
                     com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).reset();
                 NativePlayerActionBackend.clear(p);
@@ -108,8 +107,7 @@ public final class ActionLockWatchdog {
         if (block != null) block.drop();
         BlockThrowSystem.clear(p);
         if (com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.WEAPON_VISUAL).spec() != null) {
-            com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
-            com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.WEAPON_VISUAL);
+            com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
         }
         com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).reset();
         com.codex.blacklight.movement.PrototypeMovementSystem.suspendForTransport(p);

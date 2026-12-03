@@ -70,11 +70,21 @@ public final class ClientDevastatorPostEffect {
             return;
         }
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
+        var finishView=new org.joml.Matrix4f(entityView);
+        var finishProj=new org.joml.Matrix4f(entityProjection);
+        var cam=event.getCamera().getPosition();
+        float framePartial=event.getPartialTick();
+        com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->{
+            com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(finishView,finishProj,cam,framePartial);
+            SpiderPainEffect.finishFrame(finishView,finishProj,cam,framePartial);
+        });
+        var mc=Minecraft.getInstance();var player=mc.player;
+        if(player==null||mc.level==null||!player.isAlive()){close();return;}
+        var visual=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.DEVASTATOR_VISUAL);
+        if(visual.kind()<0||visual.phase()==0||visual.released()<0){close();return;}
         // Snapshot the frame matrices; with a shader pack the pass runs later in the frame.
         var view=new org.joml.Matrix4f(entityView);
         var projection=new org.joml.Matrix4f(entityProjection);
-        com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(entityView,entityProjection,event.getCamera().getPosition(),event.getPartialTick());
-        SpiderPainEffect.finishFrame(entityView,entityProjection,event.getCamera().getPosition(),event.getPartialTick());
         com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(event,view,projection));
     }
     private static void apply(RenderLevelStageEvent event,org.joml.Matrix4f view,org.joml.Matrix4f projection){
@@ -111,7 +121,7 @@ public final class ClientDevastatorPostEffect {
                     savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
                     if(main.isStencilEnabled())savedDepth.enableStencil();
                 }
-            }
+            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
             float centreX=.5F,centreY=.5F;
             if(!mc.options.getCameraType().isFirstPerson()){
                 var camera=event.getCamera().getPosition();
@@ -141,6 +151,8 @@ public final class ClientDevastatorPostEffect {
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlightAxis",lastFlightAxis);
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"Rush",flight==null?0:(float)DevastatorEffectTimeline.flightRush(flight.speed()));
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlightTime",flight==null?0:(float)(flight.seconds()%4096));
+            RenderSystem.disableBlend();
+            RenderSystem.disableDepthTest();
             RenderSystem.resetTextureMatrix();
             effect.process(partial);passes++;
         }catch(Exception exception){
@@ -148,6 +160,7 @@ public final class ClientDevastatorPostEffect {
         }finally{
             if(copied&&savedDepth!=null)mc.getMainRenderTarget().copyDepthFrom(savedDepth);
             mc.getMainRenderTarget().bindWrite(false);if(failed)close();
+            RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
         }

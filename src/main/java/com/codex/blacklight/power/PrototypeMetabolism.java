@@ -31,7 +31,7 @@ public final class PrototypeMetabolism {
     public static void sync(ServerPlayer player){
         boolean rule=player.level().getGameRules().getBoolean(HUNGER);
         if(ModAttachments.peekData(player,ModAttachments.PROTOTYPE_HUNGER,false)!=rule){
-            ModAttachments.setData(player,ModAttachments.PROTOTYPE_HUNGER,rule);ModAttachments.syncData(player,ModAttachments.PROTOTYPE_HUNGER);
+            ModAttachments.setData(player,ModAttachments.PROTOTYPE_HUNGER,rule);
         }
     }
     /** Consumed tissue feeds the host when hunger is enabled. Larger bodies give more food. */

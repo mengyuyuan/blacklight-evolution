@@ -90,10 +90,10 @@ public final class BiomassSystem {
         var heldBlock=BlockThrowSystem.held(p);if(heldBlock!=null)heldBlock.drop();
         ConsumeSystem.cancelTails(p);ConsumeSystem.cancel(p);WeaponCombatSystem.cancel(p);WeaponCombatSystem.cancelHeldInput(p);
         com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CLAW_COMBAT).reset();com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE).reset();
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.JUMP_CHARGE,0);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.JUMP_CHARGE);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.PLAYER_ACTION,com.codex.blacklight.animation.NativeActionState.EMPTY);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_ACTION);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.JUMP_CHARGE,0);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.PLAYER_ACTION,com.codex.blacklight.animation.NativeActionState.EMPTY);
         power.activate(PowerForm.NONE);power.setDisguised(false);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS,0);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.UTILITY_POWERS);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.UTILITY_POWERS,0);
         p.stopRiding();p.stopUsingItem();p.getAbilities().flying=false;p.onUpdateAbilities();p.setSprinting(false);p.setDeltaMovement(Vec3.ZERO);p.fallDistance=0;
         if(fatal){p.setHealth(Math.max(1,p.getMaxHealth()*.05F));p.clearFire();p.invulnerableTime=40;}
         p.getPersistentData().remove("blacklightSlimeTrail");

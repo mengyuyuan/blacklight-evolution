@@ -60,7 +60,8 @@
     "CityChunkUnloadMixin",
     "OptionalTheBoysFakeDeathMixin",
     "OptionalTheBoysRegenDeathMixin",
-    "OptionalTheBoysSeverMixin"
+    "OptionalTheBoysSeverMixin",
+    "SpawnEggItemAccessor"
   ],
   "client": [
     "client.HeavySlowMotionTimerMixin",

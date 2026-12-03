@@ -95,7 +95,7 @@ public final class ImpactControl {
     }
     private static void publish(LivingEntity entity,HitReaction state){
         if(state.duration()>0&&entity instanceof com.codex.blacklight.entity.BlacklightMutant mutant&&mutant.kind()==com.codex.blacklight.entity.BlacklightMutant.Kind.BRUTE)mutant.cancelAttack();
-        com.codex.blacklight.registry.ModAttachments.setData(entity, ModAttachments.HIT_REACTION,state);com.codex.blacklight.registry.ModAttachments.syncData(entity, ModAttachments.HIT_REACTION);
+        com.codex.blacklight.registry.ModAttachments.setData(entity,ModAttachments.HIT_REACTION,state);
     }
     public static void cancel(LivingEntity entity){
         if(entity instanceof Mob mob){GroundSpikePin.forget(mob);ACTIVE.remove(mob);}
@@ -161,6 +161,7 @@ public final class ImpactControl {
         ACTIVE.put(mob,new Control(false,now,!mob.onGround(),control.consumeUntil()));
         publish(mob,new HitReaction(now,(int)(control.consumeUntil()-now),HitReaction.STAGGER,hit.yaw(),ImpactProfile.BODY));
     }
-    @SubscribeEvent public static void leave(net.minecraftforge.event.entity.EntityLeaveLevelEvent e){if(e.getEntity() instanceof Mob m&&!m.level().isClientSide)cancel(m);}
+    @SubscribeEvent public static void leave(net.minecraftforge.event.entity.EntityLeaveLevelEvent e){if(e.getEntity() instanceof Mob m&&!m.level().isClientSide){GroundSpikePin.forget(m);cancel(m);}}
+    @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload e){if(e.getLevel() instanceof net.minecraft.server.level.ServerLevel level){for(var m:List.copyOf(ACTIVE.keySet()))if(m.level()==level)cancel(m);GroundSpikePin.unload(level);}}
     @SubscribeEvent public static void stop(net.minecraftforge.event.server.ServerStoppingEvent e){for(var m:List.copyOf(ACTIVE.keySet()))cancel(m);GroundSpikePin.clearAll();}
 }

@@ -30,7 +30,7 @@ public final class ParasiteSystem {
     public static int bits(Player p){return ModAttachments.peekData(p,ModAttachments.PARASITE,0);}
     public static boolean suppressed(Player p){return p!=null&&(bits(p)&SUPPRESSED)!=0;}
     public static boolean apex(Player p){return p!=null&&(bits(p)&APEX)!=0;}
-    private static void set(ServerPlayer p,int bits){ModAttachments.setData(p,ModAttachments.PARASITE,bits);ModAttachments.syncData(p,ModAttachments.PARASITE);}
+    private static void set(ServerPlayer p,int bits){ModAttachments.setData(p,ModAttachments.PARASITE,bits);}
     /** Only the starting claws and healing remain while suppressed. */
     public static boolean allows(Player p,PowerForm form){return !suppressed(p)||form==PowerForm.NONE||form==PowerForm.CLAWS;}
     public static boolean blocked(ServerPlayer p,PowerForm form){
@@ -73,7 +73,7 @@ public final class ParasiteSystem {
         p.removeEffect(MobEffects.WITHER);
         var state=ModAttachments.getData(p,ModAttachments.PLAYER_STATE);
         state.unlock(PowerForm.BLADE);state.unlock(PowerForm.ARMOR);state.unlock(PowerForm.SOVEREIGN_WINGS);
-        ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);ModAttachments.syncData(p,ModAttachments.PLAYER_STATE);
+        ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);
         GrowthSystem.award(p,"biological_experiment");
         FieldNotes.record(p, Component.translatable("message.blacklight.parasite_cured"));
     }
@@ -86,7 +86,7 @@ public final class ParasiteSystem {
         var state=ModAttachments.getData(p,ModAttachments.PLAYER_STATE);
         if(state.isPrototypeMode()&&!allows(p,state.getActivePower())){
             com.codex.blacklight.combat.WeaponCombatSystem.prepareFormSwitch(p);
-            state.activate(PowerForm.CLAWS);ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);ModAttachments.syncData(p,ModAttachments.PLAYER_STATE);
+            state.activate(PowerForm.CLAWS);ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);
         }
         int utility=ModAttachments.getData(p,ModAttachments.UTILITY_POWERS);
         if(utility!=0){

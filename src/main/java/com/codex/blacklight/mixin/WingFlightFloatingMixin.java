@@ -21,11 +21,11 @@ public abstract class WingFlightFloatingMixin {
     @Unique private net.minecraft.world.phys.Vec3 blacklight$beforeFlightPacket;
     @Inject(method="handleMovePlayer",at=@At("HEAD"))
     private void blacklight$rememberAcceptedMotion(ServerboundMovePlayerPacket packet,CallbackInfo ci){
-        if(player.server.isSameThread())blacklight$beforeFlightPacket=packet.hasPosition()&&WingFlightSystem.ownsTravel(player)?player.position():null;
+        if(player!=null&&player.server!=null&&player.server.isSameThread())blacklight$beforeFlightPacket=packet.hasPosition()&&WingFlightSystem.ownsTravel(player)?player.position():null;
     }
     @Inject(method="handleMovePlayer",at=@At("RETURN"))
     private void blacklight$reconcileFlightMotion(ServerboundMovePlayerPacket packet,CallbackInfo ci){
-        if(!player.server.isSameThread()||blacklight$beforeFlightPacket==null)return;
+        if(player==null||player.server==null||!player.server.isSameThread()||blacklight$beforeFlightPacket==null)return;
         var before=blacklight$beforeFlightPacket;blacklight$beforeFlightPacket=null;
         if(awaitingPositionFromClient!=null||!WingFlightSystem.ownsTravel(player))return;
         // Reconcile to collision-validated displacement, including a stop at a wall or
@@ -37,12 +37,12 @@ public abstract class WingFlightFloatingMixin {
     }
     @ModifyExpressionValue(method="handleMovePlayer",at=@At(value="CONSTANT",args="floatValue=100.0"),require=0)
     private float blacklight$flightPacketBudget(float vanilla){
-        if(!player.server.isSameThread()||!WingFlightSystem.ownsTravel(player))return vanilla;
+        if(player==null||player.server==null||!player.server.isSameThread()||!WingFlightSystem.ownsTravel(player))return vanilla;
         return com.codex.blacklight.movement.WingFlightTuning.packetAllowance(vanilla,player.getDeltaMovement().length(),
                 WingFlightSystem.tier(player),receivedMovePacketCount-knownMovePacketCount);
     }
     @Inject(method="handleMovePlayer",at=@At("TAIL"))
     private void blacklight$authorizedFlight(ServerboundMovePlayerPacket packet,CallbackInfo ci){
-        if(player.server.isSameThread()&&WingFlightSystem.flying(player))clientIsFloating=false;
+        if(player!=null&&player.server!=null&&player.server.isSameThread()&&WingFlightSystem.flying(player))clientIsFloating=false;
     }
 }

@@ -174,7 +174,14 @@ public final class BulletdiveTerrain {
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event){if(event.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent event){if(event.getEntity() instanceof ServerPlayer p)cancel(p);}
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent event){if(!event.isCanceled()&&event.getEntity() instanceof ServerPlayer p)cancel(p);}
-    @SubscribeEvent public static void stopping(ServerStoppingEvent event){JOBS.clear();ACTIVE_OWNERS.clear();OWN_BREAK.remove();nextJob=0;}
+    @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload event){
+        if(!(event.getLevel() instanceof ServerLevel level))return;
+        for(var job:ACTIVE_OWNERS.snapshot())if(!job.complete&&job.level==level)job.finish("level_unloaded");
+    }
+    @SubscribeEvent public static void stopping(ServerStoppingEvent event){
+        for(var job:ACTIVE_OWNERS.snapshot())if(job.server==event.getServer())job.finish("server_stopping");
+        JOBS.clear();ACTIVE_OWNERS.clear();OWN_BREAK.remove();nextJob=0;
+    }
 
     /** One pending terrain attack per online owner. Superseding is an explicit
      * new attack, not a per-tick power cutoff. Completion of an old session must
@@ -317,14 +324,14 @@ public final class BulletdiveTerrain {
 
     private static final class Job {
         final BulletdiveBreakEffects effects=new BulletdiveBreakEffects();
-        final ServerPlayer owner;final Key key;final ServerLevel level;final Plan plan;final BlockPos center;
+        ServerPlayer owner;ServerLevel level;final net.minecraft.server.MinecraftServer server;final Key key;final Plan plan;final BlockPos center;
         final WaveCursor wave;final int startedTick;
         final ArrayDeque<BlockPos> buildingHearts=new ArrayDeque<>();
         int endedTick,firstBreakTick=-1,lastBreakTick=-1,breaksThisTick,peakBreaksPerTick;
         long firstTickDestroyed;double peakSliceMillis;
         boolean complete;String reason="running";long visited,destroyed,protectedBlocks,skipped;int maxDepth;double energy,maxRadius;
         Job(ServerPlayer p,Key key,Plan plan,Vec3 impact) {
-            owner=p;this.key=key;level=p.serverLevel();this.plan=plan;energy=plan.energy;startedTick=p.server.getTickCount();
+            owner=p;this.key=key;level=p.serverLevel();server=p.server;this.plan=plan;energy=plan.energy;startedTick=p.server.getTickCount();
             center=BlockPos.containing(impact.x,impact.y-.075,impact.z);
             wave=new WaveCursor(plan,center.getX(),center.getZ(),
                     (int)Math.min(Integer.MAX_VALUE,Math.max(0,(long)center.getY()-level.getMinBuildHeight()+1)),
@@ -338,6 +345,7 @@ public final class BulletdiveTerrain {
         }
         boolean loaded(BlockPos pos){return level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)!=null;}
         boolean next() {
+            if(complete||owner==null||level==null){finish("owner_unavailable");return false;}
             if(!blockBreakingEnabled(owner)){finish("block_breaking_disabled");return false;}
             if(energy<1){finish("energy_exhausted");return false;}
             boolean heart=!buildingHearts.isEmpty();
@@ -388,9 +396,10 @@ public final class BulletdiveTerrain {
         }
         void finish(String reason){
             if(complete)return;
-            complete=true;endedTick=owner.server.getTickCount();this.reason=reason;wave.clear();buildingHearts.clear();effects.clear();ACTIVE_OWNERS.complete(key.owner,this);
+            complete=true;endedTick=server.getTickCount();this.reason=reason;wave.clear();buildingHearts.clear();effects.clear();ACTIVE_OWNERS.complete(key.owner,this);
+            owner=null;level=null;
         }
         Snapshot snapshot(){return new Snapshot(plan,complete,visited,destroyed,protectedBlocks,skipped,energy,maxRadius,maxDepth,reason,
-                (complete?endedTick:owner.server.getTickCount())-(long)startedTick,firstTickDestroyed,peakBreaksPerTick,peakSliceMillis);}
+                (complete?endedTick:server.getTickCount())-(long)startedTick,firstTickDestroyed,peakBreaksPerTick,peakSliceMillis);}
     }
 }

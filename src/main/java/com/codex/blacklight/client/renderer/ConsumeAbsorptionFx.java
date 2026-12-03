@@ -47,6 +47,7 @@ public final class ConsumeAbsorptionFx {
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
+        if(!com.codex.blacklight.client.ClientCarryPlacement.hasActiveConsume()&&mc.level.players().stream().noneMatch(p->ModAttachments.peekData(p,ModAttachments.CONSUMING,false)))return;
         float partial=event.getPartialTick();
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();var buffers=mc.renderBuffers().bufferSource();
         var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
@@ -69,10 +70,12 @@ public final class ConsumeAbsorptionFx {
             var placement=ClientCarryPlacement.consumeOffset(mob,partial);
             Vec3 position=mob.getPosition(partial).add(placement).subtract(camera);
             Vec3 to=destination(mob,partial,placement);
-            stack.pushPose();stack.translate(position.x,position.y,position.z);
-            if(out==null)out=buffers.getBuffer(type);
-            draw(mob,partial,stack,out,mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
-            stack.popPose();
+            stack.pushPose();
+            try{
+                stack.translate(position.x,position.y,position.z);
+                if(out==null)out=buffers.getBuffer(type);
+                draw(mob,partial,stack,out,mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
+            }finally{stack.popPose();}
         }
         if(out!=null)buffers.endBatch(type);
         if(segmentType!=null)buffers.endBatch(segmentType);

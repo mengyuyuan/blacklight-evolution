@@ -52,7 +52,7 @@ public final class DismemberVisuals {
         scope.saved.putIfAbsent(part,part.visible);part.visible=false;
     }
     private static int mask(LivingEntity e){
-        int state=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.DISMEMBER);
+        int state=ModAttachments.peekData(e, ModAttachments.DISMEMBER, 0);
         return (state&WeaponDismemberment.MESH_CUT)!=0?0:state&WeaponDismemberment.ALL;
     }
     public static boolean missingArm(LivingEntity e,HumanoidArm arm){return (mask(e)&(arm==HumanoidArm.LEFT?WeaponDismemberment.LEFT_ARM:WeaponDismemberment.RIGHT_ARM))!=0;}
@@ -79,8 +79,9 @@ public final class DismemberVisuals {
         if(scene!=mc.level){FRAGMENTS.clear();SEEN.clear();scene=mc.level;}
         int pending=mask(entity)&~SEEN.getOrDefault(entity,0);
         if(pending!=0){
-            var renderer=mc.getEntityRenderDispatcher().getRenderer(entity);
-            ResourceLocation texture=((LivingEntityRenderer)renderer).getTextureLocation(entity);
+            @SuppressWarnings({"rawtypes","unchecked"})
+            net.minecraft.client.renderer.entity.EntityRenderer renderer=mc.getEntityRenderDispatcher().getRenderer(entity);
+            ResourceLocation texture=renderer.getTextureLocation(entity);
             for(int bit=1;bit<=32;bit<<=1)if((pending&bit)!=0){
                 ModelPart original=part(humanoid,bit);
                 if(!original.visible)continue;

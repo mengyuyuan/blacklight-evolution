@@ -116,4 +116,31 @@ class WallTraversalTest {
         assertFalse(wall.tick(input(1,0,true,false),new WallTraversal.Surface(true,true,false,0,-1,.8),50,0,.36,1).handled());
         assertFalse(step(wall,input(-1,0,true,false)).handled());
     }
+    @Test void glassPaneOverhangPushesOutwardInsteadOfStallingOrVaulting() {
+        var wall=new WallTraversal();
+        step(wall,input(1,0,true,false));
+        for (int t=0; t<4; t++) {
+            var overhang=new WallTraversal.Surface(true,true,true,0,-1,-1,false,false,Double.NaN,0.44);
+            var frame=wall.tick(input(1,0,true,false),overhang,50,0,.36,1);
+            assertEquals(WallTraversal.Mode.RUN,frame.mode());
+            assertTrue(frame.z()<-0.4,"must push outward away from wall (normalZ=-1)");
+            assertTrue(frame.y()>0.2,"must keep upward wall-run momentum");
+        }
+        var lookAhead=new WallTraversal.Surface(true,true,false,0,-1,-1,false,false,Double.NaN,0.30);
+        var glideOut=wall.tick(input(1,0,true,false),lookAhead,50,0,.36,1);
+        assertEquals(WallTraversal.Mode.RUN,glideOut.mode());
+        assertTrue(glideOut.z()<-0.25,"look-ahead clearance must glide outward before hitting lintel");
+    }
+    @Test void wallRunAcceleratesNearGroundSprintSpeed() {
+        var wall=new WallTraversal();
+        WallTraversal.Frame run=null;
+        for(int t=0;t<8;t++) run=step(wall,input(1,0,true,false));
+        assertNotNull(run);
+        assertEquals(WallTraversal.Mode.RUN,run.mode());
+        assertTrue(run.y()>=0.95,"wall run must reach high vertical sprint speed: "+run.y());
+        step(wall,input(1,0,true,true));
+        var leap=step(wall,input(1,0,true,false));
+        assertEquals(WallTraversal.Mode.LEAP,leap.mode());
+        assertTrue(leap.y()>run.y(),"wall leap must burst faster than wall run");
+    }
 }

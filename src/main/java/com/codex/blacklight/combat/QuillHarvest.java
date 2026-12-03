@@ -189,7 +189,7 @@ public final class QuillHarvest {
         }
         mark.remove("harvestRejected");
         double amount = mob.getMaxHealth()*configuredDrain(mark.getInt("layers"),mark.getDouble("attack"));
-        if(amount<=0) return;
+        if(!Double.isFinite(amount)||amount<=0) return;
         var type=level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DRAIN);
         var source=new DamageSource(type, null, owner!=null&&owner.level()==level?owner:null);
         var reward=harvest ? AssimilationSystem.quote(owner,mob) : null;

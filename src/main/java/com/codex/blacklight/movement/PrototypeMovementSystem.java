@@ -794,7 +794,8 @@ public final class PrototypeMovementSystem {
     }
 
     private static void syncCharge(ServerPlayer player,int charge){
-        if(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.JUMP_CHARGE)!=charge)com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.JUMP_CHARGE,charge);
+        int old=com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.JUMP_CHARGE);
+        if(old!=charge&&(charge==0||charge>=20||Math.abs(charge-old)>=2||(player.tickCount&1)==0))com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.JUMP_CHARGE,charge);
     }
 
     private static void finishDashPose(ServerPlayer player){

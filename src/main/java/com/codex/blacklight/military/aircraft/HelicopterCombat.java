@@ -33,6 +33,9 @@ public final class HelicopterCombat {
     private final HelicopterCircleStrafe circle=new HelicopterCircleStrafe();
     private boolean rapidSelected,switchHeld;
     private UUID manualOperator;
+    private long opportunityAt=Long.MIN_VALUE;
+    private UUID opportunityTarget;
+    private boolean opportunityOk;
     public HelicopterCombat(BlackwatchHelicopter craft){this.craft=craft;tactics=new HelicopterTactics(craft,circle,hellfireAttack);}
     public String tactic(){return tactics.name();}
     public String maneuverStage(){return tactics.stage();}
@@ -69,11 +72,11 @@ public final class HelicopterCombat {
         if(scanner==null||scanner.level()!=craft.level()||!scanner.confirmedForSupport(target)||operator()==null||!operator().validTarget(target))return false;
         beginSupport();designated=target.getUUID();return true;
     }
-    private void beginSupport(){if(!enabled){age=unseen=0;targetId=null;lastSeen=hoverPoint=lastBase=null;tactics.reset();circle.reset();hellfireAttack.reset();gunCycle.reset();}enabled=true;}
+    private void beginSupport(){if(!enabled){age=unseen=0;targetId=null;lastSeen=hoverPoint=lastBase=null;opportunityAt=Long.MIN_VALUE;opportunityTarget=null;tactics.reset();circle.reset();hellfireAttack.reset();gunCycle.reset();}enabled=true;}
     public boolean start(){return enabled&&operator()!=null&&craft.health()>120;}
-    public void finish(){enabled=false;targetId=null;interrupted();circle.reset();hellfireAttack.reset();}
+    public void finish(){enabled=false;targetId=null;opportunityAt=Long.MIN_VALUE;opportunityTarget=null;interrupted();circle.reset();hellfireAttack.reset();}
     /** Phase exit, hijack, death and unload release world-owned coordination. */
-    public void interrupted(){tactics.reset();hoverPoint=null;hellfireAttack.abort();gunCycle.reset();}
+    public void interrupted(){tactics.reset();hoverPoint=null;opportunityAt=Long.MIN_VALUE;opportunityTarget=null;hellfireAttack.abort();gunCycle.reset();}
     public void assignDeliveredTroop(MilitarySoldier troop){
         if(!(craft.level() instanceof ServerLevel level)||!enabled||!troop.tacticsAvailable())return;
         UUID id=targetId==null?designated:targetId;
@@ -136,7 +139,7 @@ public final class HelicopterCombat {
         // MC splash protection can make a native hover opportunity impossible
         // (notably beside troops just delivered by this aircraft). Keep the gun
         // maneuver instead of knowingly spending the whole hover without a shot.
-        boolean hoverEligible=seen&&rocketWait==0&&(!hellfireAttack.ready()||missileOpportunity(target));
+        boolean hoverEligible=seen&&rocketWait==0&&(!hellfireAttack.ready()||cachedMissileOpportunity(level,target));
         boolean gunAllowed=tactics.tick(level,lastBase,lastSeen,seen,targetHydra,targetHelicopter,targetTank,hoverEligible);
         if(hellfireAttack.hovering()){if(hoverPoint==null)hoverPoint=craft.position();}else hoverPoint=null;
         craft.aimWeapon(lastSeen);
@@ -232,7 +235,8 @@ public final class HelicopterCombat {
             else if(hit!=null){
                 end=hit.getLocation();impact=2;
                 var target=CombatTargeting.resolveTarget(hit.getEntity());
-                if(hit.getEntity() instanceof BlackwatchHelicopter helicopter){
+                if(hit.getEntity() instanceof BlackwatchHelicopter helicopter
+                        && com.codex.blacklight.military.vehicle.VehicleDamageBridge.aircraftPermitted(player,helicopter)){
                     impact=3;
                     helicopter.hurtAt(player.damageSources().mobProjectile(craft,player),definition.damage(),end);
                 }
@@ -289,13 +293,21 @@ public final class HelicopterCombat {
             GunplayEffects.shot(actor,craft,definition,muzzle,muzzle.add(direction.scale(12)),0,direction.scale(-1));
         }else{
             if(first instanceof MilitaryVehicle vehicle)VehicleDamageBridge.hurt(actor,vehicle,definition,definition.damage(),null,impact,direction);
-            else if(first instanceof BlackwatchHelicopter helicopter)helicopter.hurtAt(actor.damageSources().mobProjectile(craft,actor),definition.damage(),impact);
+            else if(first instanceof BlackwatchHelicopter helicopter
+                    && com.codex.blacklight.military.vehicle.VehicleDamageBridge.aircraftPermitted(actor,helicopter))
+                helicopter.hurtAt(actor.damageSources().mobProjectile(craft,actor),definition.damage(),impact);
             else hurtGunContact(actor,first,victim,muzzle,impact,definition.damage());
             GunplayEffects.shot(actor,craft,definition,muzzle,impact,hullHit?3:2,direction.scale(-1));
         }
         craft.recordAirShot();return true;
     }
     /** Selection preflight only. The firing boundary rechecks actual first contact and splash. */
+    private boolean cachedMissileOpportunity(ServerLevel level,LivingEntity target){
+        long now=level.getGameTime();
+        if(opportunityAt!=Long.MIN_VALUE&&now>=opportunityAt&&now-opportunityAt<5&&target.getUUID().equals(opportunityTarget))return opportunityOk;
+        opportunityAt=now;opportunityTarget=target.getUUID();opportunityOk=missileOpportunity(target);
+        return opportunityOk;
+    }
     private boolean missileOpportunity(LivingEntity target){
         if(!(craft.level() instanceof ServerLevel level)||target==null||!hostile(target))return false;
         int side=rocketShots%2==0?-1:1;Vec3 point=targetPoint(target),breech=craft.weaponPoint(HelicopterHellfireRack.mount(side));

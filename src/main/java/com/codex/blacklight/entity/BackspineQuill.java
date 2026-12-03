@@ -267,7 +267,8 @@ public final class BackspineQuill extends ThrowableItemProjectile {
         tag.putFloat(key+"X",v.x);tag.putFloat(key+"Y",v.y);tag.putFloat(key+"Z",v.z);
     }
     private void loadVector(CompoundTag tag,String key,EntityDataAccessor<org.joml.Vector3f> id){
-        entityData.set(id,new org.joml.Vector3f(tag.getFloat(key+"X"),tag.getFloat(key+"Y"),tag.getFloat(key+"Z")));
+        float x=tag.getFloat(key+"X"),y=tag.getFloat(key+"Y"),z=tag.getFloat(key+"Z");
+        entityData.set(id,new org.joml.Vector3f(Float.isFinite(x)?x:0F,Float.isFinite(y)?y:0F,Float.isFinite(z)?z:0F));
     }
     @Override public void addAdditionalSaveData(CompoundTag tag){
         if(airImpactFeedback)tag.putBoolean("AirImpactFeedback",true);
@@ -292,7 +293,7 @@ public final class BackspineQuill extends ThrowableItemProjectile {
     @Override public void readAdditionalSaveData(CompoundTag tag){
         airImpactFeedback=tag.getBoolean("AirImpactFeedback");
         volleyId=tag.hasUUID("QuillVolley")?tag.getUUID("QuillVolley"):null;
-        super.readAdditionalSaveData(tag);if(tag.contains("QuillDamage"))damage=tag.getFloat("QuillDamage");
+        super.readAdditionalSaveData(tag);if(tag.contains("QuillDamage")){float rawDmg=tag.getFloat("QuillDamage");damage=Float.isFinite(rawDmg)?net.minecraft.util.Mth.clamp(rawDmg,0F,1_000_000F):0F;}
         aimTarget=tag.hasUUID("QuillAimTarget")?tag.getUUID("QuillAimTarget"):null;
         setWedgeSkills(tag.getBoolean("CanWedge"), tag.getBoolean("CanPierceWedge"));
         piercingWedge = tag.getBoolean("PiercingWedge");
@@ -305,9 +306,11 @@ public final class BackspineQuill extends ThrowableItemProjectile {
             for(int i=0;i<CLEAVE_LIMIT;i++)if(tag.hasUUID("QuillCut"+i))cutTargets.add(tag.getUUID("QuillCut"+i));
         }
         if(tag.contains("ReleaseW")){
-            var rotation=new org.joml.Quaternionf(tag.getFloat("ReleaseX"),tag.getFloat("ReleaseY"),
-                    tag.getFloat("ReleaseZ"),tag.getFloat("ReleaseW"));
-            if(rotation.lengthSquared()>.0001F)entityData.set(RELEASE,rotation.normalize());
+            float rx=tag.getFloat("ReleaseX"),ry=tag.getFloat("ReleaseY"),rz=tag.getFloat("ReleaseZ"),rw=tag.getFloat("ReleaseW");
+            if(Float.isFinite(rx)&&Float.isFinite(ry)&&Float.isFinite(rz)&&Float.isFinite(rw)){
+                var rotation=new org.joml.Quaternionf(rx,ry,rz,rw);
+                if(rotation.lengthSquared()>.0001F)entityData.set(RELEASE,rotation.normalize());
+            }
         }
         entityData.set(SPAN,Math.min(6,Math.max(0,tag.getInt("FalxSpan"))));
         entityData.set(START,tag.contains("FalxStart")?tag.getLong("FalxStart"):-1L);

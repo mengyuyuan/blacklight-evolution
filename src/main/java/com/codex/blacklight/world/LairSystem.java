@@ -233,6 +233,7 @@ public final class LairSystem {
         if(!hivesLoaded(level,job))return false;
         boolean complete=true;
         for(var nbt:job.hives){
+            if(!nbt.hasUUID("UUID")){complete=false;continue;}
             var existing=level.getEntity(nbt.getUUID("UUID"));
             if(existing!=null){
                 if(existing.getType()!=ModEntities.BLACKLIGHT_HIVE.get())complete=false;

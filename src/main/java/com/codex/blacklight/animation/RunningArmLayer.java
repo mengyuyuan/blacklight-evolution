@@ -27,12 +27,41 @@ public final class RunningArmLayer {
 
     public static boolean applies(String key, boolean armed) {
         if (!armed) return false;
-        return key.equals("basic_run") || key.startsWith("basic_sprint") && !key.equals("basic_sprint_brake");
+        return key.equals("basic_run")
+                || key.startsWith("basic_sprint") && !key.equals("basic_sprint_brake")
+                || key.startsWith("basic_wall_run");
+    }
+
+    /** Harmonizes wall-run arm & elbow swing toward ground sprint so wall running matches ground cadence & style. */
+    public static BlacklightPose harmonizeWallRunArms(BlacklightPose pose, String key, float time, float clipDuration) {
+        if (key == null || !key.startsWith("basic_wall_run") || clipDuration <= 0F) return pose;
+        float phase = (time % clipDuration) / clipDuration;
+        if (phase < 0F) phase += 1F;
+        float sprintTime = phase * MotionLibrary.duration("basic_sprint");
+        var sprintPose = MotionLibrary.pose("basic_sprint", sprintTime, true);
+        float weight = key.equals("basic_wall_run_up") ? 0.85F : 0.40F;
+        var result = pose.copy();
+        for (String joint : UPPER) {
+            var cur = pose.get(joint);
+            var ref = sprintPose.get(joint);
+            if (cur != null && ref != null) {
+                result.getJointTransformData().put(joint, BoneTransform.blend(cur, ref, weight));
+            }
+        }
+        for (String joint : HANDS) {
+            var cur = pose.get(joint);
+            var ref = sprintPose.get(joint);
+            if (cur != null && ref != null) {
+                result.getJointTransformData().put(joint, BoneTransform.blend(cur, ref, weight));
+            }
+        }
+        return result;
     }
 
     public static BlacklightPose apply(BlacklightPose pose, String key, String guard) {
         if (guard == null || !applies(key, !guard.equals("basic_idle"))) return pose;
-        var strideMean = mean(key);
+        String meanKey = key.equals("basic_wall_run_up") ? "basic_sprint" : key;
+        var strideMean = mean(meanKey);
         var guardMean = mean(guard);
         var result = pose.copy();
         for (String joint : UPPER) layer(result, pose, joint, strideMean, guardMean, ARM_TOWARD_GUARD);

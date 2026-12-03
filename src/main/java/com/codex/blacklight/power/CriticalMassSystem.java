@@ -93,11 +93,11 @@ public final class CriticalMassSystem {
     }
     private static void publish(ServerPlayer p, CriticalMassState state) {
         if (state.equals(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CRITICAL_MASS))) return;
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.CRITICAL_MASS, state); com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.CRITICAL_MASS);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.CRITICAL_MASS, state);
     }
     private static void publish(ServerPlayer p, AdrenalineState state) {
         if (state.equals(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.ADRENALINE))) return;
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.ADRENALINE, state); com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.ADRENALINE);
+        com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.ADRENALINE, state);
     }
     /** Called after Forge's final cancellable damage event, before health loss.
      * Forge applies vanilla golden absorption earlier than this final callback. */

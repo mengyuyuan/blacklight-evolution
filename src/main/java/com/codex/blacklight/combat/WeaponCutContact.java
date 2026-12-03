@@ -265,10 +265,17 @@ public final class WeaponCutContact {
         /** Receiver-local ribbon samples, including the exit after the last triangle contact. */
         public List<BladeSpan> path(String edge,LivingEntity victim,Vec3 previousPosition){
             var spans=new ArrayList<BladeSpan>();
+            double tick=Math.max(0.0,fromTick);
             for(var frame:frames)for(var face:frame.faces())if(face.sharp()&&face.edge().equals(edge)){
                 Vec3 origin=previousPosition.lerp(victim.position(),frame.alpha());
                 float yaw=net.minecraft.util.Mth.rotLerp((float)frame.alpha(),victim.yBodyRotO,victim.yBodyRot);
-                spans.add(new BladeSpan(face.profile().stream().map(p->local(p,origin,yaw,1)).toList(),fromTick+frame.alpha(),origin,yaw));break;
+                if(!Double.isFinite(origin.x)||!Double.isFinite(origin.y)||!Double.isFinite(origin.z)
+                        ||Math.abs(origin.x)>32_000_000||Math.abs(origin.y)>32_000_000||Math.abs(origin.z)>32_000_000
+                        ||!Float.isFinite(yaw))continue;
+                var profile=face.profile().stream().map(p->local(p,origin,yaw,1))
+                        .filter(p->Double.isFinite(p.x)&&Double.isFinite(p.y)&&Double.isFinite(p.z)&&p.lengthSqr()<=16384.0).toList();
+                if(profile.size()<2)continue;
+                spans.add(new BladeSpan(profile,tick+Math.max(0.0,frame.alpha()),origin,yaw));break;
             }
             return List.copyOf(spans);
         }

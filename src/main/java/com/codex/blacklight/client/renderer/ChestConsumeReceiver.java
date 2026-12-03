@@ -43,8 +43,8 @@ public final class ChestConsumeReceiver implements MultiBufferSource {
         scrollU=seconds*.002F;scrollV=seconds*.22F;
     }
     public static ChestConsumeReceiver begin(Entity entity,PoseStack stack,MultiBufferSource output,float partial){
-        if(!(entity instanceof LivingEntity mob)||mob.isRemoved()||mob.isInvisible())return null;
-        var visual=ModAttachments.getData(mob,ModAttachments.CONSUME_VISUAL);
+        if(!(entity instanceof LivingEntity mob)||mob.isRemoved()||mob.isInvisible()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
+        var visual=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         var cue=effect(visual);
         if(cue==null||mob.level().getEntity(visual.consumerId())==null)return null;
         float age=cue.age(visual.elapsed(mob.level().getGameTime(),partial)/20F);

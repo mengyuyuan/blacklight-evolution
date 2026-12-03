@@ -51,11 +51,17 @@ public final class CityEcology {
             if(cells.containsKey(other)&&history!=null&&history.observed())before.put(other,history.zone());
         }
         var counts=new HashMap<CityEcologyData.Key,int[]>();
-        for(var entity:level.getAllEntities())if(entity instanceof Mob mob&&mob.isAlive()
-                &&level.isPositionEntityTicking(mob.blockPosition())){
+        var census=com.codex.blacklight.world.LevelEntityCensus.get(level);
+        for(var soldier:census.soldiers){
+            if(!soldier.isAlive()||soldier.isRemoved()||!level.isPositionEntityTicking(soldier.blockPosition()))continue;
+            var k=key(level,soldier.blockPosition());if(!cells.containsKey(k))continue;
+            if(MilitaryCampaignSystem.controllingSoldier(soldier))counts.computeIfAbsent(k,v->new int[5])[4]++;
+        }
+        for(var mob:census.infected){
+            if(!mob.isAlive()||mob.isRemoved()||!level.isPositionEntityTicking(mob.blockPosition()))continue;
             var k=key(level,mob.blockPosition());if(!cells.containsKey(k))continue;
             var c=counts.computeIfAbsent(k,v->new int[5]);
-            if(MilitaryCampaignSystem.controllingSoldier(mob)){c[4]++;continue;}
+            if(MilitaryCampaignSystem.controllingSoldier(mob))continue;
             if(!BlacklightInfectionSystem.isInfected(mob))continue;
             c[0]++;
             if(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host){

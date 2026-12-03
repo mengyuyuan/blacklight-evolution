@@ -49,9 +49,9 @@ public final class WingFlightEffects {
         if(!TRACKS.containsKey(player)&&TRACKS.size()>=32)return;
         var skeleton=com.codex.blacklight.animation.BlacklightSkeleton.get();
         var skin=new org.joml.Matrix4f(bones[skeleton.head.getId()]).mul(HEAD_BIND_INVERSE);
-        var point=skin.transformPosition(new org.joml.Vector3f(0,28F/16,0));stack.last().pose().transformPosition(point);
+        var point=skin.transformPosition(new org.joml.Vector3f(0,28F/16,0));
         var track=TRACKS.computeIfAbsent(player,p->new Track());
-        track.head=new Vec3(point.x,point.y,point.z).add(mc.gameRenderer.getMainCamera().getPosition());
+        track.head=BlacklightBoneRendering.worldPoint(stack,point);
         track.headAt=player.level().getGameTime()+partial;
     }
     private static void world(){
@@ -67,13 +67,11 @@ public final class WingFlightEffects {
         if(!TRACKS.containsKey(player)&&TRACKS.size()>=32)return;
         var track=TRACKS.computeIfAbsent(player,p->new Track());
         double now=player.level().getGameTime()+partial;
-        var camera=mc.gameRenderer.getMainCamera().getPosition();
         var origin=player.getPosition(partial);var edges=new Vec3[2][];var relative=new Vec3[2];
         for(int wing=0;wing<2;wing++){
             var edge=model.leadingEdge(wing==0?"left":"right");edges[wing]=new Vec3[edge.length];
             for(int i=0;i<edge.length;i++){
-                var point=stack.last().pose().transformPosition(edge[i]);
-                edges[wing][i]=new Vec3(point.x,point.y,point.z).add(camera);
+                edges[wing][i]=BlacklightBoneRendering.worldPoint(stack,edge[i]);
             }
             relative[wing]=edges[wing][edge.length-1].subtract(origin);
             double dt=now-track.edgeAt;
@@ -86,8 +84,7 @@ public final class WingFlightEffects {
         if(!track.samples.isEmpty()&&now-track.samples.getLast().time<.45)return;
         Vec3[] points=new Vec3[4];int at=0;
         for(String side:new String[]{"left","right"})for(int tip:new int[]{1,3}){
-            var p=stack.last().pose().transformPosition(model.tip(side,tip));
-            points[at++]=new Vec3(p.x,p.y,p.z).add(camera);
+            points[at++]=BlacklightBoneRendering.worldPoint(stack,model.tip(side,tip));
         }
         if(!track.samples.isEmpty()&&(now<track.samples.getLast().time||now-track.samples.getLast().time>2
                 ||points[0].distanceToSqr(track.samples.getLast().tips[0])>1600))track.samples.clear();
@@ -155,7 +152,7 @@ public final class WingFlightEffects {
         if(!event.usedConfiguredFov()||com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView())return;
         if(com.codex.blacklight.client.camera.HydraCinematicCamera.active())return;
         var mc=Minecraft.getInstance();
-        if(mc.player==null||mc.getCameraEntity()!=mc.player||mc.player.isScoping()||!WingFlightSystem.flying(mc.player))return;
+        if(mc.player==null||mc.level==null||mc.getCameraEntity()!=mc.player||mc.player.isScoping()||!WingFlightSystem.flying(mc.player))return;
         var v=WingFlightVisuals.sample(mc.player,(float)event.getPartialTick());
         var track=TRACKS.get(mc.player);double shock=0;
         if(track!=null){double age=(mc.level.getGameTime()+event.getPartialTick()-track.shockBorn)/7;
@@ -169,20 +166,24 @@ public final class WingFlightEffects {
         double now=mc.level.getGameTime()+event.getPartialTick();
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();stack.pushPose();
         var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();
+        VertexConsumer out=null;
         try{
-            stack.translate(-camera.x,-camera.y,-camera.z);var out=buffers.getBuffer(type);
+            stack.translate(-camera.x,-camera.y,-camera.z);
             for(var player:TRACKS.keySet()){
                 if(!WingFlightSystem.flying(player)||player.isInvisible())continue;
                 var visual=WingFlightVisuals.sample(player,event.getPartialTick());
                 var track=TRACKS.get(player);
                 var wakeVelocity=player.isControlledByLocalInstance()?player.getDeltaMovement():player.position().subtract(player.xo,player.yo,player.zo);
-                if(track.edges!=null&&now-track.edgeAt<1&&wakeVelocity.lengthSqr()>.0025)
+                if(track.edges!=null&&now-track.edgeAt<1&&wakeVelocity.lengthSqr()>.0025){
+                    if(out==null)out=buffers.getBuffer(type);
                     wingAir(out,stack,track,wakeVelocity.normalize(),now,visual.flow(),visual.thrust(),visual.streamline(),camera);
+                }
                 if(visual.mach()<.18F)continue;
                 var velocity=player.isControlledByLocalInstance()?player.getDeltaMovement():player.position().subtract(player.xo,player.yo,player.zo);
                 if(velocity.lengthSqr()<.01)continue;
                 var center=track.head!=null&&now-track.headAt<1?track.head:player.getEyePosition(event.getPartialTick());
                 var direction=velocity.normalize();
+                if(out==null)out=buffers.getBuffer(type);
                 headStreams(out,stack,center,direction,now,com.codex.blacklight.forge.WingMath.clamp((visual.mach()-.18F)/.82F,0,1),camera);
                 if(visual.mach()>.55F){
                     float condensation=com.codex.blacklight.forge.WingMath.clamp((visual.mach()-.55F)/.45F,0,1);
@@ -202,6 +203,7 @@ public final class WingFlightEffects {
                         float fade=(float)com.codex.blacklight.forge.WingMath.clamp(1-(now-current.time)/life,0,1);
                         float strength=fade*fade*(float)Math.sqrt(current.flow)*(i%2==0?1:.5F);
                         if(strength<.01F)continue;
+                        if(out==null)out=buffers.getBuffer(type);
                         strip(out,stack,a,b,width.scale(.012+.018*strength),((int)(80*strength)<<24)|0xd6dfe8);
                         if(current.flow>.06F)strip(out,stack,a,b,width.scale(.005+.006*strength),((int)(110*strength)<<24)|0xc62436);
                     }
@@ -210,6 +212,7 @@ public final class WingFlightEffects {
             }
             for(var p:PULSES){
                 double age=(now-p.born)/12;if(age<0||age>1)continue;
+                if(out==null)out=buffers.getBuffer(type);
                 var basis=p.normal.cross(Math.abs(p.normal.y)>.9?new Vec3(1,0,0):new Vec3(0,1,0)).normalize();
                 var other=p.normal.cross(basis).normalize();
                 double radius=.45+age*(p.ground?2.2:1.6)*p.strength;
@@ -224,7 +227,7 @@ public final class WingFlightEffects {
                             center.add(v.scale(radius+width)),center.add(v.scale(radius-width)),alpha<<24|0xd4c7cd);
                 }
             }
-        }finally{stack.popPose();buffers.endBatch(type);}
+        }finally{stack.popPose();if(out!=null)buffers.endBatch(type);}
     }
     private static void strip(VertexConsumer out,PoseStack stack,Vec3 a,Vec3 b,Vec3 width,int color){quad(out,stack,a.subtract(width),a.add(width),b.add(width),b.subtract(width),color);}
     private static void headStreams(VertexConsumer out,PoseStack stack,Vec3 head,Vec3 forward,double now,float force,Vec3 camera){
@@ -313,14 +316,19 @@ public final class WingFlightEffects {
         }
     }
     private static void fadeStrip(VertexConsumer out,PoseStack stack,Vec3 a,Vec3 b,Vec3 c,Vec3 d,int leading,int trailing,int rgb){
-        Vec3[] points={a,b,c,d};
-        for(int i=0;i<4;i++){var p=points[i];out.vertex(stack.last().pose(),(float)p.x,(float)p.y,(float)p.z)
-                .color(((i<2?leading:trailing)<<24)|rgb).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY)
-                .uv2(0xf000f0).normal(stack.last().normal(),0,1,0).endVertex();}
+        var pose=stack.last().pose();var normal=stack.last().normal();
+        int front=(leading<<24)|rgb,back=(trailing<<24)|rgb;
+        out.vertex(pose,(float)a.x,(float)a.y,(float)a.z).color(front).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
+        out.vertex(pose,(float)b.x,(float)b.y,(float)b.z).color(front).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
+        out.vertex(pose,(float)c.x,(float)c.y,(float)c.z).color(back).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
+        out.vertex(pose,(float)d.x,(float)d.y,(float)d.z).color(back).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
     }
     private static void quad(VertexConsumer out,PoseStack stack,Vec3 a,Vec3 b,Vec3 c,Vec3 d,int color){
-        for(var p:new Vec3[]{a,b,c,d})out.vertex(stack.last().pose(),(float)p.x,(float)p.y,(float)p.z).color(color).uv(.5F,.5F)
-                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(stack.last().normal(),0,1,0).endVertex();
+        var pose=stack.last().pose();var normal=stack.last().normal();
+        out.vertex(pose,(float)a.x,(float)a.y,(float)a.z).color(color).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
+        out.vertex(pose,(float)b.x,(float)b.y,(float)b.z).color(color).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
+        out.vertex(pose,(float)c.x,(float)c.y,(float)c.z).color(color).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
+        out.vertex(pose,(float)d.x,(float)d.y,(float)d.z).color(color).uv(.5F,.5F).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(normal,0,1,0).endVertex();
     }
     private WingFlightEffects(){}
 }

@@ -64,7 +64,7 @@ public final class FutianMap {
             var json=JsonParser.parseReader(new InputStreamReader(stream,StandardCharsets.UTF_8)).getAsJsonObject();
             var array=json.getAsJsonArray("palette");var states=new BlockState[array.size()];
             for(int i=0;i<array.size();i++){
-                var entry=array.get(i).getAsJsonObject();var id=ResourceLocation.parse(entry.get("Name").getAsString());
+                var entry=array.get(i).getAsJsonObject();var id=new ResourceLocation(entry.get("Name").getAsString());
                 if(!BuiltInRegistries.BLOCK.containsKey(id))throw new IOException("Unsupported block "+id);
                 var block=BuiltInRegistries.BLOCK.get(id);var state=block.defaultBlockState();
                 if(entry.has("Properties"))for(var property:entry.getAsJsonObject("Properties").entrySet()){

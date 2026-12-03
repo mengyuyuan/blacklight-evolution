@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** A missing renderer (bad registration in any mod) must skip one entity, not crash the client. Logs each type once. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class MissingRendererGuardMixin {
+    @org.spongepowered.asm.mixin.Unique
     private static final java.util.Set<net.minecraft.world.entity.EntityType<?>> blacklight$reported=java.util.concurrent.ConcurrentHashMap.newKeySet();
     @Inject(method="shouldRender",at=@At("HEAD"),cancellable=true)
     private void blacklight$skipMissing(Entity entity,Frustum frustum,double x,double y,double z,CallbackInfoReturnable<Boolean> result){

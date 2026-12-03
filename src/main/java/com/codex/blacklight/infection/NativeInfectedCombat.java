@@ -24,7 +24,7 @@ import org.joml.Vector3f;
  * Detached appearance mobs are never ticked as server AI and cannot spawn unowned attacks. */
 public final class NativeInfectedCombat {
     private final BlacklightInfectedHost host;
-    private int cooldown=12,movementCooldown,sequence;
+    private int cooldown=12,movementCooldown,sequence,repathAt;
     private boolean contacted,withdrawn;
     public NativeInfectedCombat(BlacklightInfectedHost host){this.host=host;}
     public NativeInfectedProfile profile(){return NativeInfectedProfile.saved(host.speciesId(),host.hostData().getString("NativeCapability"));}
@@ -74,7 +74,9 @@ public final class NativeInfectedCombat {
         if(kind.ranged()){
             face(target);
             if(!host.hasLineOfSight(target)||distance>kind.range*.82){
-                if(host.family().equals("ground"))host.getNavigation().moveTo(target,1.15);
+                if(host.family().equals("ground")){
+                    if(host.tickCount>=repathAt||host.getNavigation().isDone()){host.getNavigation().moveTo(target,1.15);repathAt=host.tickCount+5;}
+                }
                 else steer(target,false);
             }else{
                 host.getNavigation().stop();

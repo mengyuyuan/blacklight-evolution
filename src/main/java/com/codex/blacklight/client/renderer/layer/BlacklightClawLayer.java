@@ -164,14 +164,16 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         // inverse bind-hand offset and arbitrary tuner translations detached the limb.
         // Keep both segment origins on their real joints and overlap their end rings.
         poseStack.pushPose();
-        applyJoint(poseStack, poses[armJoint.getId()]);
-        poseStack.scale(width*fit, 1.0F, width*fit);
-        renderMesh(model,mirror ? "Arm_L" : "Arm_R",poseStack,buffer,packedLight,morphProgress,1,null,Float.POSITIVE_INFINITY,null,surface,time);
-        LiquidBiomassRenderer.render(poseStack,buffer,packedLight,surface,.34F,time,false);
-        poseStack.popPose();
+        try{
+            applyJoint(poseStack, poses[armJoint.getId()]);
+            poseStack.scale(width*fit, 1.0F, width*fit);
+            renderMesh(model,mirror ? "Arm_L" : "Arm_R",poseStack,buffer,packedLight,morphProgress,1,null,Float.POSITIVE_INFINITY,null,surface,time);
+            LiquidBiomassRenderer.render(poseStack,buffer,packedLight,surface,.34F,time,false);
+        }finally{poseStack.popPose();}
 
         poseStack.pushPose();
-        applyJoint(poseStack, poses[handJoint.getId()]);
+        try{
+            applyJoint(poseStack, poses[handJoint.getId()]);
         poseStack.scale(width*fit, fit, width*fit);
         var visual=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.WEAPON_VISUAL);
         if(authoritative&&visual.charging()&&visual.spec()!=null&&visual.spec().form==form&&com.codex.blacklight.client.animation.WeaponMorphTiming.arm(form,mirror)){
@@ -204,7 +206,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
             com.codex.blacklight.client.renderer.WhipTetherRenderer.capture(player, poseStack,model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)));
         if(authoritative)com.codex.blacklight.client.renderer.WeaponTrailRenderer.capture(player,poseStack,mirror,model);
         LiquidBiomassRenderer.render(poseStack,buffer,packedLight,surface,.44F,time,true);
-        poseStack.popPose();
+        }finally{poseStack.popPose();}
     }
 
     private static void renderMesh(ClawArmModel model,String joint,PoseStack stack,MultiBufferSource buffers,int light,

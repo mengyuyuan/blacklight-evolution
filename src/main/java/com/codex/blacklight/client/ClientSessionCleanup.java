@@ -1,0 +1,65 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.client.camera.GoddessExecutionCamera;
+import com.codex.blacklight.client.camera.HydraCinematicCamera;
+import com.codex.blacklight.client.camera.PrototypeChaseCamera;
+import com.codex.blacklight.client.renderer.CombatImpactRenderer;
+import com.codex.blacklight.client.renderer.ConsumeExteriorWrap;
+import com.codex.blacklight.client.renderer.ConsumeStrikeEffects;
+import com.codex.blacklight.client.renderer.ContactTerrainDebris;
+import com.codex.blacklight.client.renderer.GreeneMoltRenderer;
+import com.codex.blacklight.client.renderer.InfectedWoundTextures;
+import com.codex.blacklight.client.renderer.TerrainRipple;
+import com.codex.blacklight.client.renderer.WallRunStreamlineRenderer;
+import com.codex.blacklight.client.renderer.WhipTetherRenderer;
+import com.codex.blacklight.combat.GoddessEncounter;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** Releases static client-side world and entity caches on disconnect or client world unload. */
+@Mod.EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
+public final class ClientSessionCleanup {
+    private ClientSessionCleanup() {}
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        clearAll();
+        InfectedWoundTextures.reload();
+    }
+
+    @SubscribeEvent
+    public static void unload(LevelEvent.Unload event) {
+        if (!event.getLevel().isClientSide()) return;
+        clearAll();
+    }
+
+    public static void clearAll() {
+        SupremeHunterBossBar.clearClientState();
+        ConsumeStrikeEffects.clearClientState();
+        CombatImpactRenderer.clearClientState();
+        TerrainRipple.clearClientState();
+        WhipTetherRenderer.clearClientState();
+        ConsumeExteriorWrap.clearClientState();
+        GoddessExecutionCamera.clearClientState();
+        WallRunStreamlineRenderer.clearClientState();
+        GreeneMoltRenderer.clearClientState();
+        HydraCinematicCamera.clearClientState();
+        ContactTerrainDebris.clear();
+        GoddessEncounter.clearAllClientTrackers();
+        PrototypeChaseCamera.clearClientState();
+        ShaderPackCompat.clearClientState();
+        com.codex.blacklight.client.camera.ClientDevastatorCamera.clearClientState();
+        com.codex.blacklight.client.camera.SourceCameraViewport.clearClientState();
+        BlockThrowCamera.clearClientState();
+        PrototypeHealthHud.clearClientState();
+        ClientBlockThrowInput.clearClientState();
+        ClientWeaponCombat.clearClientState();
+        GazeInput.clearClientState();
+        ClientCarryPlacement.clearClientState();
+        com.codex.blacklight.client.renderer.SpiderPainEffect.reset();
+        com.codex.blacklight.client.renderer.DevastatorEffectRenderer.clearClientState();
+    }
+}

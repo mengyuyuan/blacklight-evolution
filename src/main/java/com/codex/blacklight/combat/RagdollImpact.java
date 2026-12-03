@@ -100,6 +100,8 @@ public final class RagdollImpact {
             if(travel.lengthSqr()<1e-8)continue;
             double volume=victim.getBbWidth()*victim.getBbWidth()*victim.getBbHeight();
             var impulse=JointImpact.impulse(velocity,travel,samples,volume,sharp,QuillImpact.isQuill(motion));
+            if(!Double.isFinite(impulse.lengthSqr()))continue;
+            if(impulse.lengthSqr()>15.99)impulse=impulse.normalize().scale(3.99);
             impulses.add(new RagdollImpactPayload.CutImpulse(bit,(float)impulse.x,(float)impulse.y,(float)impulse.z));
         }
         var planes=new java.util.ArrayList<RagdollImpactPayload.CutPlane>();
@@ -110,30 +112,41 @@ public final class RagdollImpact {
             for(var contact:cut.contacts()){
                 if(!edges.add(contact.edge()+(contact.path().isEmpty()?":"+contact.region():"")))continue;
                 var point=contact.point().subtract(victim.position()).yRot(angle);
+                if(!Double.isFinite(point.lengthSqr()))continue;
+                if(point.lengthSqr()>16384)point=point.normalize().scale(127.5);
                 var normal=contact.normal().yRot(angle).normalize();
-                if(normal.lengthSqr()<.5)continue;
+                if(!Double.isFinite(normal.lengthSqr())||normal.lengthSqr()<.9||normal.lengthSqr()>1.1)continue;
+                int planeRegion=contact.path().isEmpty()&&legacyBody(victim)&&contact.region()>=1&&contact.region()<=32&&Integer.bitCount(contact.region())==1?contact.region():0;
+                String edge=contact.edge().length()<=120?contact.edge():contact.edge().substring(0,120);
+                var path=contact.path().size()<=RagdollImpactPayload.MAX_BLADE_SPANS?contact.path():contact.path().subList(0,RagdollImpactPayload.MAX_BLADE_SPANS);
                 // Distinct blades remain distinct even when their planes are close or nearly parallel.
                 // The mesh clipper alone rejects a grazing/degenerate split; no three-blade truncation.
-                planes.add(new RagdollImpactPayload.CutPlane(contact.path().isEmpty()&&legacyBody(victim)?contact.region():0,point,normal,contact.stroke(),contact.edge(),contact.path()));
+                planes.add(new RagdollImpactPayload.CutPlane(planeRegion,point,normal,contact.stroke(),edge,path));
                 if(planes.size()==RagdollImpactPayload.MAX_CUT_PLANES)break;
             }
         }
         var wounds=new java.util.ArrayList<RagdollImpactPayload.Wound>();
         var woundedEdges=new java.util.HashSet<String>();float localYaw=(float)Math.toRadians(victim.yBodyRot-180);
         for(var contact:woundContacts.contacts()){
+            if(contact.region()<1||contact.region()>32||Integer.bitCount(contact.region())!=1)continue;
             if(!woundedEdges.add(contact.edge()))continue;
             boolean quill=QuillImpact.isQuill(motion);
             Vec3 point=quill?contact.point().subtract(victim.position()).yRot(localYaw):WeaponCutContact.woundPoint(victim,contact);
+            if(!Double.isFinite(point.lengthSqr()))continue;
+            if(point.lengthSqr()>16384)point=point.normalize().scale(127.5);
             Vec3 travel=contact.travel().yRot(localYaw).normalize();
-            if(travel.lengthSqr()<.5)continue;
+            if(!Double.isFinite(travel.lengthSqr())||travel.lengthSqr()<.5)continue;
             // The entry wound faces outward; the blade's travel carries the spray sideways.
             Vec3 out=point.subtract(new Vec3(0,victim.getBbHeight()*.5,0)).normalize();
             Vec3 direction=quill?travel:out.scale(.65).add(travel.scale(.8)).add(0,.12,0).normalize();
-            float strength=(float)net.minecraft.util.Mth.clamp((sharp?.65:.4)+contact.travel().length()*.3+(victim.isDeadOrDying()?.35:0),.35,1.8);
+            if(!Double.isFinite(direction.lengthSqr())||direction.lengthSqr()<.9||direction.lengthSqr()>1.1)continue;
+            double travelLen=Double.isFinite(contact.travel().length())?contact.travel().length():0;
+            float strength=(float)net.minecraft.util.Mth.clamp((sharp?.65:.4)+travelLen*.3+(victim.isDeadOrDying()?.35:0),.35,1.8);
             wounds.add(new RagdollImpactPayload.Wound(contact.region(),point,direction,strength));
             if(wounds.size()==RagdollImpactPayload.MAX_CUT_PLANES)break;
         }
+        long gameTime=Math.max(0L,victim.level().getGameTime());
         PacketDistributor.sendToPlayersTrackingEntity(victim,new RagdollImpactPayload(victim.getId(),motion,
-                net.minecraft.util.Mth.clamp(ticks,4,80),HitStop.ragdollFreezeTicks(refinement,victim.isDeadOrDying(),HitStop.remainingTicks(victim),corpseFreeze),sharp,refinement,mask,velocity.x,velocity.y,velocity.z,impulses,planes,wounds,victim.level().getGameTime(),victim.isDeadOrDying()));
+                net.minecraft.util.Mth.clamp(ticks,4,80),HitStop.ragdollFreezeTicks(refinement,victim.isDeadOrDying(),HitStop.remainingTicks(victim),corpseFreeze),sharp,refinement,mask,velocity.x,velocity.y,velocity.z,impulses,planes,wounds,gameTime,victim.isDeadOrDying()));
     }
 }

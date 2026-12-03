@@ -19,7 +19,7 @@ final class FieldReinforcementSystem {
     static boolean ambient(MilitarySoldier soldier){return soldier.getPersistentData().getBoolean(FIELD);}
     static void retire(ServerLevel level,List<Vec3> observers){
         var candidates=new ArrayList<MilitarySoldier>();
-        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&ambient(soldier)
+        for(var soldier:com.codex.blacklight.world.LevelEntityCensus.get(level).soldiers)if(ambient(soldier)
                 &&soldier.isAlive()&&level.isPositionEntityTicking(soldier.blockPosition()))candidates.add(soldier);
         for(var soldier:candidates){
             if(MilitaryHomeSystem.ordered(soldier)||soldier.isPersistenceRequired()||soldier.hasCustomName())continue;
@@ -37,7 +37,7 @@ final class FieldReinforcementSystem {
                 ||!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)
                 ||data.operations.size()>=MilitaryCampaignConfig.ACTIVE.get())return false;
         int total=0,field=0;
-        for(var entity:level.getAllEntities())if(entity instanceof MilitarySoldier soldier&&soldier.isAlive()){total++;if(ambient(soldier))field++;}
+        for(var soldier:com.codex.blacklight.world.LevelEntityCensus.get(level).soldiers)if(soldier.isAlive()){total++;if(ambient(soldier))field++;}
         int size=Math.min(MilitaryCampaignConfig.SQUAD.get(),Math.min(MilitaryCampaignConfig.FIELD_LIMIT.get()-field,CityConfig.MILITARY_GARRISON_LIMIT.get()-total));
         if(size<2)return false;
         // One finite candidate list per dimension, not one unbounded spawn loop per player.

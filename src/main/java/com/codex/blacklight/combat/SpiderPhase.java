@@ -448,6 +448,8 @@ public final class SpiderPhase {
         final List<ThrownMeal> offers=new ArrayList<>();
     }
     private static final Map<ServerLevel,Map<SpiderPhase,Arrivals>> pending=new WeakHashMap<>();
+    static void clearPending(ServerLevel level){pending.remove(level);}
+    static void clearAllPending(){pending.clear();}
     private Arrivals arrival(ServerLevel level){
         return pending.computeIfAbsent(level,k->new LinkedHashMap<>()).computeIfAbsent(this,k->new Arrivals());
     }
@@ -474,7 +476,7 @@ public final class SpiderPhase {
         float fraction=mealSize(mob);mob.discard();t.remove("Prey");t.remove("PreyId");
         t.putLong("Swallowed",now());
         if(marked){t.putInt("Meals",Math.min(3,t.getInt("Meals")+1));t.putLong("LastTumor",now());}
-        float max=boss.getMaxHealth(),before=boss.getHealth(),spent=t.getFloat("HealedShare");
+        float rawSpent=t.getFloat("HealedShare"),max=boss.getMaxHealth(),before=boss.getHealth(),spent=Float.isFinite(rawSpent)?net.minecraft.util.Mth.clamp(rawSpent,0F,HEAL_LIMIT):0F;
         float allowance=Math.min(fraction,Math.max(0,HEAL_LIMIT-spent));
         boss.heal(allowance*max/(float)com.codex.blacklight.power.CombatScale.units(boss));
         float restored=Math.max(0,boss.getHealth()-before)/max;

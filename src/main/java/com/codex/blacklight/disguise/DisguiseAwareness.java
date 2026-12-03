@@ -56,7 +56,7 @@ final class DisguiseAwareness {
     }
     static void shot(Projectile projectile,Player owner) {
         if(projectile.getPersistentData().contains(SHOT))return;
-        var source=data(owner);var snapshot=new CompoundTag();snapshot.putUUID("Life",source.getUUID("Life"));
+        var source=data(owner);var snapshot=new CompoundTag();if(source.hasUUID("Life"))snapshot.putUUID("Life",source.getUUID("Life"));
         snapshot.putLong("Epoch",source.getLong("Epoch"));projectile.getPersistentData().put(SHOT,snapshot);
     }
     static boolean sameShotIdentity(Projectile projectile,Player player) {

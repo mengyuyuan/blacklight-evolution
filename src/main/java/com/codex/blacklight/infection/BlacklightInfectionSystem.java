@@ -42,8 +42,7 @@ public final class BlacklightInfectionSystem {
         boolean dedicatedBoss=com.codex.blacklight.entity.InfectedBossProfile.forSpecies(
                 net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString())!=null;
         if ((applied || dedicatedBoss) && ModAttachments.available(target)) {
-            com.codex.blacklight.registry.ModAttachments.setData(target, ModAttachments.INFECTION_START, target.level().getGameTime());
-            com.codex.blacklight.registry.ModAttachments.syncData(target, ModAttachments.INFECTION_START);
+            com.codex.blacklight.registry.ModAttachments.setData(target,ModAttachments.INFECTION_START, target.level().getGameTime());
         }
         if((applied||dedicatedBoss)&&target instanceof Mob mob)com.codex.blacklight.power.CombatScale.synchronizeMob(mob);
         return applied || dedicatedBoss;
@@ -78,7 +77,7 @@ public final class BlacklightInfectionSystem {
         if(target.level().isClientSide||!ModAttachments.available(target)||!infectionImmune(target))return;
         if(target.hasEffect(ModEffects.BLACKLIGHT_INFECTION.get()))target.removeEffect(ModEffects.BLACKLIGHT_INFECTION.get());
         if(ModAttachments.peekData(target,ModAttachments.INFECTION_START,-1L)>=0){
-            com.codex.blacklight.registry.ModAttachments.setData(target, ModAttachments.INFECTION_START,-1L);com.codex.blacklight.registry.ModAttachments.syncData(target, ModAttachments.INFECTION_START);
+            com.codex.blacklight.registry.ModAttachments.setData(target,ModAttachments.INFECTION_START,-1L);
         }
     }
 
@@ -94,8 +93,7 @@ public final class BlacklightInfectionSystem {
         BlacklightState state = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
         if (state.isInfected()) return false;
         state.infect();
-        com.codex.blacklight.registry.ModAttachments.setData(player, ModAttachments.PLAYER_STATE, state);
-        com.codex.blacklight.registry.ModAttachments.syncData(player, ModAttachments.PLAYER_STATE);
+        com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_STATE, state);
         FieldNotes.record(player, Component.translatable("message.blacklight.infected"));
         FieldNotes.record(player, com.codex.blacklight.world.SurvivalGuide.consumeHint());
         if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {

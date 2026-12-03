@@ -214,7 +214,7 @@ public final class VehicleLogisticsService {
         }
     }
     @SubscribeEvent public static void joined(EntityJoinLevelEvent event){
-        if(!(event.getLevel() instanceof ServerLevel level))return;
+        if(!(event.getLevel() instanceof ServerLevel level)||!level.getServer().isSameThread())return;
         if(event.getEntity() instanceof ItemEntity item&&item.getPersistentData().hasUUID(CARGO_TAG)){
             var carrier=level.getEntity(item.getPersistentData().getUUID(CARGO_TAG));
             if(carrier instanceof MilitarySoldier s&&job(s).hasUUID("Cargo")&&job(s).getUUID("Cargo").equals(item.getUUID()))HELD.put(s,new java.lang.ref.WeakReference<>(item));else release(item);

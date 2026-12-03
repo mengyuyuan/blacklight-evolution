@@ -125,6 +125,10 @@ public final class PrototypeChaseCamera {
         SourceCameraViewport.reset();
     }
 
+    public static void clearClientState() {
+        reset();
+    }
+
     private static void beginHandoff(boolean angles) {
         handoffOffset=lastOffset;handoffAge=0;handoffAngles=angles;handoffPending=true;
     }

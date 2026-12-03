@@ -116,7 +116,7 @@ public final class PumpStation extends BlockEntity {
         }
         if (elapsed>=16) {
             var boss=level.getEntity(shift.getUUID("ConvoyBoss"));
-            var player=level.getPlayerByUUID(shift.getUUID("ConvoyOperator"));
+            var player=shift.hasUUID("ConvoyOperator") ? level.getPlayerByUUID(shift.getUUID("ConvoyOperator")) : null;
             if (boss instanceof com.codex.blacklight.entity.EncounterMob mob)
                 mob.leaveConvoyGate(player);
             shift.remove("ConvoyBoss");shift.remove("ConvoyOperator");setChanged();

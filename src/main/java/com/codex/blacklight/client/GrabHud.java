@@ -21,7 +21,7 @@ public final class GrabHud {
     }
     @SubscribeEvent public static void render(RenderGuiEvent.Post event) {
         var mc=Minecraft.getInstance();
-        if(mc.player==null||mc.screen!=null||mc.options.hideGui)return;
+        if(mc.player==null||mc.level==null||mc.screen!=null||mc.options.hideGui)return;
         var slime=com.codex.blacklight.power.BiomassSystem.state(mc.player);
         if(slime.active()){
             int x=mc.getWindow().getGuiScaledWidth()/2,y=mc.getWindow().getGuiScaledHeight()-110;

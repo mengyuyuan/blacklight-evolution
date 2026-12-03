@@ -34,7 +34,7 @@ public final class WeaveCell extends BlockEntity {
 
     private void register(UUID id) {
         if (level == null) return;
-        var links = ACTIVE.computeIfAbsent(level, unused -> new java.util.HashMap<>());
+        var links = ACTIVE.computeIfAbsent(level, unused -> new java.util.concurrent.ConcurrentHashMap<>());
         if (weaver != null) links.remove(weaver, worldPosition);
         weaver = id;
         if (id != null) links.put(id, worldPosition);

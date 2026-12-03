@@ -401,7 +401,8 @@ public final class VehicleFleetSystem {
         var best=new HashMap<Cell,Double>();int heading=Math.floorMod(Math.round(vehicle.getYRot()/45),8);
         var first=new Node(0,0,Mth.floor(start.y*2),heading,0,start.distanceTo(goal),null,start);queue.add(first);best.put(new Cell(0,0,first.y,heading),0D);
         int visited=0;var shape=VehicleHullShape.from(vehicle.definition(),vehicle.turretYaw(),vehicle.gunPitch());
-        while(!queue.isEmpty()&&visited<VehicleWorkBudget.MAX_NODES){
+        long deadline=System.nanoTime()+3_000_000L;
+        while(!queue.isEmpty()&&visited<VehicleWorkBudget.MAX_NODES&&(visited==0||System.nanoTime()<deadline)){
             var node=queue.poll();var cell=new Cell(node.x,node.z,node.y,node.heading);if(node.cost>best.getOrDefault(cell,Double.POSITIVE_INFINITY))continue;visited++;
             if(node.position.distanceToSqr(goal)<=16){
                 Vec3 tail=node.position.distanceToSqr(goal)<=1e-8?node.position:edge(vehicle,shape,node.position,goal,node.parent==null?vehicle.getYRot():node.heading*45);
@@ -426,7 +427,10 @@ public final class VehicleFleetSystem {
     }
     private static Vec3 edge(MilitaryVehicle vehicle,VehicleHullShape shape,Vec3 from,Vec3 to,float oldYaw){
         var delta=to.subtract(from);float yaw=(float)Math.toDegrees(Math.atan2(delta.x,delta.z));
-        for(var envelope:shape.sweepRotation(local(from),oldYaw,oldYaw+Mth.wrapDegrees(yaw-oldYaw)))if(VehicleKinematics.checkEnvelope(vehicle,envelope)!=VehicleKinematics.StopReason.NONE)return null;
+        float turn=Mth.wrapDegrees(yaw-oldYaw);
+        if(Math.abs(turn)>1e-3F){
+            for(var envelope:shape.sweepRotation(local(from),oldYaw,oldYaw+turn))if(VehicleKinematics.checkEnvelope(vehicle,envelope)!=VehicleKinematics.StopReason.NONE)return null;
+        }
         Vec3 previous=from;int steps=Math.max(1,(int)Math.ceil(delta.horizontalDistance()/1));
         for(int i=1;i<=steps;i++){
             double t=(double)i/steps,x=from.x+delta.x*t,z=from.z+delta.z*t;

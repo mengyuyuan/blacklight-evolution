@@ -36,7 +36,7 @@ public final class CombatScale {
     public static boolean modifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation){
         if(attribute==null||!Double.isFinite(amount))return false;
         var old=attribute.getModifier(modifierId(id));
-        if(old!=null&&old.getAmount()==amount&&old.getOperation()==operation)return false;
+        if(old!=null&&old.getOperation()==operation&&(old.getAmount()==amount||(amount!=0&&Math.abs(old.getAmount()-amount)<1e-3)))return false;
         if(old!=null)attribute.removeModifier(modifierId(id));
         if(amount!=0)attribute.addPermanentModifier(new AttributeModifier(modifierId(id),id.toString(),amount,operation));
         return old!=null||amount!=0;
@@ -75,7 +75,7 @@ public final class CombatScale {
         if(previous==null||previous!=infected||((units(mob)>1)!=(infected&&!com.codex.blacklight.infection.NativeInfection.preserve(mob)&&!com.codex.blacklight.compat.CultivationCompatibility.nativeHealthUnits(mob)&&!com.codex.blacklight.infection.InfectionStatScaling.nativeHealthUnits(mob))))synchronizeMob(mob);
     }
     @SubscribeEvent public static void join(EntityJoinLevelEvent event){
-        if(event.getLevel().isClientSide()||!(event.getEntity() instanceof Mob mob))return;
+        if(!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl)||!sl.getServer().isSameThread()||!(event.getEntity() instanceof Mob mob))return;
         synchronizeMob(mob);
     }
     public static java.util.UUID modifierId(ResourceLocation id){

@@ -21,7 +21,7 @@ public final class RagdollDrive {
         if(!hit.refinement()&&!hit.wounds().isEmpty())HURT_FLASH.put(e,new HurtFlashWindow(e.level().getGameTime(),10));
     }
     public static boolean showingConsumeWound(LivingEntity e){
-        return !e.isRemoved() && ModAttachments.getData(e,ModAttachments.CONSUME_VISUAL).consuming();
+        return !e.isRemoved() && ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).consuming();
     }
     public static boolean hurtFlash(LivingEntity e){
         // The local tear and the receiver's skin stay readable through the recoil.
@@ -38,7 +38,7 @@ public final class RagdollDrive {
     public static boolean captured(LivingEntity e) {
         // Detached skin outlives Forge's entity capability; never revive/read it.
         if(e.isRemoved())return false;
-        var v=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var v=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         return v.active() && !ConsumeSequence.mountedStage(v.stage())
                 && v.stage()!=ConsumeVisual.FLIGHT && v.stage()!=ConsumeVisual.NONE
                 && e.level().getEntity(v.consumerId()) instanceof LivingEntity owner && owner.isAlive();
@@ -66,7 +66,7 @@ public final class RagdollDrive {
     }
     public static float power(LivingEntity e) {
         if(!captured(e))return 0;
-        var v=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var v=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(!v.consuming())return .36F;
         var form=PowerForm.values()[v.form()];
         var scene=ConsumeReceiverScene.profile(form,false,v.variant());
@@ -77,13 +77,13 @@ public final class RagdollDrive {
     }
     public static boolean attached(LivingEntity e) {
         if(!captured(e))return false;
-        var v=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var v=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(v.stage()==com.codex.blacklight.combat.ConsumeVisual.MOBILE_CONSUME)return false;
         if(!v.consuming())return true;
         return v.motionProgress(e.level().getGameTime(),1)<ConsumePlacementTrack.gripEnd(PowerForm.values()[v.form()]);
     }
     public static int gripRegion(LivingEntity e) {
-        var v=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var v=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         return v.form()==PowerForm.BLADE.ordinal()?32:1;
     }
     /** The same interpolated physical body drawn this frame, not the standing bounding box. */
@@ -92,7 +92,7 @@ public final class RagdollDrive {
         if(point==null)point=com.codex.blacklight.client.renderer.PigRagdoll.contact(e,region,partial);
         if(point==null)point=com.codex.blacklight.client.renderer.AdaptiveRagdoll.contact(e,region,partial);
         if(point!=null)return point;
-        var v=com.codex.blacklight.registry.ModAttachments.getData(e, ModAttachments.CONSUME_VISUAL);
+        var v=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         String key=GrappleMotion.sceneKey(e,v);float time=GrappleMotion.receiverProgress(e,v,partial);
         if(ConsumePlacementTrack.villagerReceiver(e) && v.consuming()){
             double y=region==1?.86:region==2?.66:.5;

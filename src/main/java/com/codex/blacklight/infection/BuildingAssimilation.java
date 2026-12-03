@@ -70,9 +70,10 @@ public final class BuildingAssimilation {
     /** Clearing restores only recorded, unchanged tissue. Player edits and mined cells stay untouched. */
     public static int recover(ServerLevel level,BuildingInfectionData data,int budget){
         int used=0;if(budget<=0||data.colonies.isEmpty())return 0;
-        int count=data.colonies.size();
+        var snapshot=List.copyOf(data.colonies);
+        int count=snapshot.size();
         for(int attempts=0;attempts<count*budget&&used<budget;attempts++){
-            var c=data.colonies.get(Math.floorMod(data.recoveryCursor++,count));if(!c.dead||c.assimilating||!c.hasRemains())continue;
+            var c=snapshot.get(Math.floorMod(data.recoveryCursor++,count));if(!c.dead||c.assimilating||!c.hasRemains())continue;
             if(c.assimilation.empty()){used++;recoverStructureCell(level,c);data.setDirty();continue;}
             var entry=c.assimilation.cells.entrySet().iterator().next();var pos=BlockPos.of(entry.getKey());used++;
             if(!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.hasChunkAt(pos)||!level.isPositionEntityTicking(pos)){c.assimilation.cells.remove(entry.getKey());c.assimilation.cells.put(entry.getKey(),entry.getValue());continue;}

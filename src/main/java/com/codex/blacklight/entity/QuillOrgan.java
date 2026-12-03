@@ -404,10 +404,11 @@ public final class QuillOrgan extends Entity {
         expiresAt=n.contains("expiresAt")?n.getLong("expiresAt"):-1;
         owner=n.hasUUID("owner")?n.getUUID("owner"):null;host=n.hasUUID("host")?n.getUUID("host"):null;
         target=n.hasUUID("target")?n.getUUID("target"):null;targetRegion=n.contains("targetRegion")?n.getInt("targetRegion"):-1;
-        entityData.set(PHASE,n.getInt("phase"));
-        entityData.set(START,level().getGameTime()-n.getLong("age"));entityData.set(LAYERS,n.getInt("layers"));
-        supply=n.getInt("supply");initial=n.getInt("initial");deposit=n.getInt("deposit");life=Math.max(0,n.getLong("life"));
-        totalLife=Math.max(0,n.getLong("totalLife"));heal=n.getFloat("heal");collected=n.getBoolean("collected");entityData.set(SIDE,n.getInt("side"));entityData.set(SOCKET,Mth.clamp(n.getInt("socket"),0,5));leadSound=!n.getBoolean("secondaryFoley");
+        entityData.set(PHASE,Mth.clamp(n.getInt("phase"),0,REJOIN));
+        entityData.set(START,level().getGameTime()-Math.max(0L,n.getLong("age")));entityData.set(LAYERS,Mth.clamp(n.getInt("layers"),0,16));
+        supply=Mth.clamp(n.getInt("supply"),0,64);initial=Mth.clamp(n.getInt("initial"),0,64);deposit=Mth.clamp(n.getInt("deposit"),0,64);life=Math.max(0,n.getLong("life"));
+        float rawHeal=n.getFloat("heal");
+        totalLife=Math.max(0,n.getLong("totalLife"));heal=Float.isFinite(rawHeal)?Math.max(0F,rawHeal):0F;collected=n.getBoolean("collected");entityData.set(SIDE,n.getInt("side")&1);entityData.set(SOCKET,Mth.clamp(n.getInt("socket"),0,5));leadSound=!n.getBoolean("secondaryFoley");
         // Before single-spine harvesting a donor could save extra projectiles in flight.
         // Its original organ is the only one that can still orbit, pay out or hit a target.
         if(n.hasUUID("swarmParent")){

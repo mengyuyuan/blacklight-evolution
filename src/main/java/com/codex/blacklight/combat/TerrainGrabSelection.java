@@ -36,4 +36,7 @@ public final class TerrainGrabSelection {
  private static boolean valid(ServerPlayer p,Selection s){return p.level()==s.level&&BlockThrowSystem.canUse(p)&&BlockThrowSystem.held(p)==null&&p.getEyePosition().distanceToSqr(Vec3.atCenterOf(s.center))<=25&&BlockThrowSystem.selectable(p,s.center);}
  private static void preview(ServerPlayer p,Selection s){PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.TerrainGrabPreviewPayload(TerrainGrabShape.grow(s.center,TerrainGrabShape.count((int)(p.level().getGameTime()-s.started),BlockThrowSystem.level(p)),s.seed,at->BlockThrowSystem.selectable(p,at))));}
  @SubscribeEvent public static void tick(PlayerTickEvent e){if(e.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;if(!(e.player instanceof ServerPlayer p))return;var s=ACTIVE.get(p);if(s==null)return;long now=p.level().getGameTime();if(now-s.heartbeat>12||!valid(p,s)){cancel(p);return;}if(now%3==0)preview(p,s);}
+ @SubscribeEvent public static void logout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent e){if(e.getEntity() instanceof ServerPlayer p)cancel(p);}
+ @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload e){ACTIVE.entrySet().removeIf(en->en.getValue().level==e.getLevel());}
+ @SubscribeEvent public static void stop(net.minecraftforge.event.server.ServerStoppingEvent e){ACTIVE.clear();}
 }

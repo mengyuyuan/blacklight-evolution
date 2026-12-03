@@ -89,7 +89,7 @@ public final class ShaderPackCompat {
     public static net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers(){
         if(!active())return Minecraft.getInstance().renderBuffers().bufferSource();
         if(effectBuffers==null)effectBuffers=net.minecraft.client.renderer.MultiBufferSource.immediate(
-                new com.mojang.blaze3d.vertex.BufferBuilder(1<<21));
+                new com.mojang.blaze3d.vertex.BufferBuilder(1<<18));
         return effectBuffers;
     }
 
@@ -98,10 +98,17 @@ public final class ShaderPackCompat {
         if(active())DEFERRED.add(pass);else pass.run();
     }
 
+    public static void clearClientState(){
+        DEFERRED.clear();
+    }
+
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void beginFrame(RenderLevelStageEvent event){
         // A hidden HUD (F1) skips the GUI event; never replay a stale frame.
-        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY)DEFERRED.clear();
+        if(event.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY){
+            DEFERRED.clear();
+            com.codex.blacklight.client.renderer.InfectedWoundTextures.beginFrame();
+        }
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST)

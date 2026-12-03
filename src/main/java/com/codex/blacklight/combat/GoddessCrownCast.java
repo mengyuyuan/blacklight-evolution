@@ -313,8 +313,9 @@ public final class GoddessCrownCast {
             }
         }
     }
+    private static double finite(double v){return Double.isFinite(v)?v:0.0;}
     private static CompoundTag vec(Vec3 p){var t=new CompoundTag();t.putDouble("X",p.x);t.putDouble("Y",p.y);t.putDouble("Z",p.z);return t;}
-    private static Vec3 read(CompoundTag t){return new Vec3(t.getDouble("X"),t.getDouble("Y"),t.getDouble("Z"));}
+    private static Vec3 read(CompoundTag t){return new Vec3(finite(t.getDouble("X")),finite(t.getDouble("Y")),finite(t.getDouble("Z")));}
     public CompoundTag save(){
         var t=new CompoundTag();if(!acting())return t;
         t.putInt("Sequence",serial);t.putInt("Cut",cut);
@@ -331,8 +332,10 @@ public final class GoddessCrownCast {
         if(t.contains("Landing"))landing=read(t.getCompound("Landing"));
         var ends=t.getList("Rim",Tag.TAG_COMPOUND);for(int i=0;i<Math.min(BLADES,ends.size());i++)rim[i]=read(ends.getCompound(i));
         var shots=t.getList("Shots",Tag.TAG_COMPOUND);
-        for(int i=0;i<shots.size();i++){var s=shots.getCompound(i);var g=new Glob(read(s),read(s.getCompound("To")),s.getInt("Start"),s.getInt("Row"));g.stopped=s.getInt("Stop");globs.add(g);}
+        int shotCap=Math.min(256,shots.size());
+        for(int i=0;i<shotCap;i++){var s=shots.getCompound(i);var g=new Glob(read(s),read(s.getCompound("To")),s.getInt("Start"),s.getInt("Row"));g.stopped=s.getInt("Stop");globs.add(g);}
         var ledger=t.getList("Hits",Tag.TAG_COMPOUND);
-        for(int i=0;i<ledger.size();i++){var e=ledger.getCompound(i);if(e.hasUUID("Player"))hits.put(e.getUUID("Player"),e.getInt("Mask"));}
+        int ledgerCap=Math.min(256,ledger.size());
+        for(int i=0;i<ledgerCap;i++){var e=ledger.getCompound(i);if(e.hasUUID("Player"))hits.put(e.getUUID("Player"),e.getInt("Mask"));}
     }
 }

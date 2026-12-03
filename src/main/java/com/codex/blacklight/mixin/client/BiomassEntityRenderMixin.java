@@ -35,6 +35,10 @@ public abstract class BiomassEntityRenderMixin {
     private void blacklight$coat(EntityRenderer<?> renderer,Entity entity,float yaw,float partial,
                                 PoseStack stack,MultiBufferSource buffers,int light,Operation<Void> original){
         if(entity instanceof LivingEntity living && com.codex.blacklight.entity.QuillOrgan.consumedRemains(living))return;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
+            original.call(renderer,entity,yaw,partial,stack,buffers,light);
+            return;
+        }
         com.codex.blacklight.client.renderer.NativeInfectionVisuals.vascular(entity,stack,buffers,partial,light);
         try(var renderScope=com.codex.blacklight.client.renderer.NativeRenderScope.enter(entity);
             var scene=com.codex.blacklight.client.renderer.NativeInfectionVisuals.competition(entity,stack,buffers,partial,light);

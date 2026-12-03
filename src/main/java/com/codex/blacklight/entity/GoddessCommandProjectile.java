@@ -51,14 +51,14 @@ public final class GoddessCommandProjectile extends Projectile {
     }
     @Override protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        entityData.set(SLOT, tag.getInt("Slot")); sequence = tag.getInt("Cast"); fired = tag.getBoolean("Fired");
+        entityData.set(SLOT, Mth.clamp(tag.getInt("Slot"), 0, 13)); sequence = tag.getInt("Cast"); fired = tag.getBoolean("Fired");
         target = tag.hasUUID("Victim") ? tag.getUUID("Victim") : null;
     }
     @Override public boolean isPickable() { return slot() >= 6 && slot() < 10; }
     @Override public float getPickRadius() { return slot() >= 6 ? .65F : 0; }
     @Override public boolean hurt(DamageSource source, float amount) {
         if (slot() < 6 || slot() >= 10 || !(source.getEntity() instanceof ServerPlayer) || caller() == null || amount <= 0) return false;
-        if (!caller().goddess.attacks.commands.sever(slot() % 2, position())) return false;
+        if (!caller().goddess.attacks.commands.sever(Math.floorMod(slot(), 2), position())) return false;
         discard();
         return true;
     }
@@ -73,7 +73,7 @@ public final class GoddessCommandProjectile extends Projectile {
         return current.scale(Math.cos(maxAngle)).add(tangent.scale(Math.sin(maxAngle)));
     }
     public Vec3 tendonPoint(EncounterMob boss, float age, float partial, double fraction) {
-        int side = slot() % 2;
+        int side = Math.floorMod(slot(), 2);
         var commands = boss.goddess.attacks.commands;
         var root = commands.tendonRoot(side, partial);
         var end = commands.stoneAnchor(side);

@@ -50,8 +50,8 @@ public final class NativeInfection {
         CombatScale.modifier(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH,0,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK,0,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ARMOR),ARMOR,0,AttributeModifier.Operation.ADDITION);
-        ModAttachments.setData(mob,ModAttachments.NATIVE_TISSUE,new CompoundTag());ModAttachments.syncData(mob,ModAttachments.NATIVE_TISSUE);
-        mob.getPersistentData().remove(DATA);ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L);ModAttachments.syncData(mob,ModAttachments.NATIVE_INFECTION_AGE);TICKED.remove(mob);CombatScale.preserveHealthFraction(mob,maximum,health);
+        ModAttachments.setData(mob,ModAttachments.NATIVE_TISSUE,new CompoundTag());
+        mob.getPersistentData().remove(DATA);ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L);TICKED.remove(mob);CombatScale.preserveHealthFraction(mob,maximum,health);
     }
     public static void tick(Mob mob,ServerLevel level){
         if(mob==null||level==null||mob.level()!=level||!mob.isAlive()||!ModAttachments.available(mob)||!active(mob))return;
@@ -74,7 +74,8 @@ public final class NativeInfection {
         data.putInt("PendingTicks",data.getInt("PendingTicks")-work);
         long age=NativeTissue.advance(mob,level,data,work);
         mob.getPersistentData().put(DATA,data);
-        ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,age);ModAttachments.syncData(mob,ModAttachments.NATIVE_INFECTION_AGE);
+        long prevAge=ModAttachments.peekData(mob,ModAttachments.NATIVE_INFECTION_AGE,-1L);
+        if(prevAge<0||(age<200?prevAge!=age:Math.abs(age-prevAge)>=100))ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,age);
         NativeTissue.publish(mob,data);
         NativeInfectionCombat.update(mob);
         float maximum=mob.getMaxHealth(),health=mob.getHealth();

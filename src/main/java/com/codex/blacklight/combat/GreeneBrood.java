@@ -272,7 +272,7 @@ public final class GreeneBrood {
         if(entity instanceof LivingEntity living&&!living.isAlive()&&((LivingDeathAccess)living).blacklight$deathAccepted())ledger.dead(entity,level.getGameTime(),ledger.threeLivingHydras(level,row.owner));
     }
     @SubscribeEvent public static void childJoined(EntityJoinLevelEvent event){
-        if(!(event.getLevel() instanceof ServerLevel level))return;var entity=event.getEntity();if(!(entity instanceof BlacklightHydra||entity instanceof BlacklightHunter))return;var row=Ledger.get(level).children.get(entity.getUUID());
+        if(!(event.getLevel() instanceof ServerLevel level)||!level.getServer().isSameThread())return;var entity=event.getEntity();if(!(entity instanceof BlacklightHydra||entity instanceof BlacklightHunter))return;var row=Ledger.get(level).children.get(entity.getUUID());
         if(row!=null&&row.status==RETIRING)retire(level,entity,row);
         else if(row!=null&&row.status==ALIVE&&row.raised!=null&&entity instanceof BlacklightHydra hydra)
             hydra.setGreeneUnderground(row.owner,!row.raised);

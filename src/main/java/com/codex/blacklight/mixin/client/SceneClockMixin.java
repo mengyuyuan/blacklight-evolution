@@ -21,8 +21,8 @@ public abstract class SceneClockMixin {
         var self = (ClientLevel)(Object)this;
         var player = Minecraft.getInstance().player;
         boolean scene = player != null && player.level() == self
-                && ModAttachments.getData(player,ModAttachments.CONSUMING)
-                && ModAttachments.getData(player,ModAttachments.GRAB_STAGE) != ConsumeVisual.NONE;
+                && ModAttachments.peekData(player,ModAttachments.CONSUMING)
+                && ModAttachments.peekData(player,ModAttachments.GRAB_STAGE) != ConsumeVisual.NONE;
         return blacklight$sceneClock.resolve(self.getGameTime(), requested, scene);
     }
 }

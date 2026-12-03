@@ -15,6 +15,7 @@ public final class SupremeHunterBossBar {
     private static final java.util.Map<java.util.UUID,Trail> TRAILS=new java.util.HashMap<>();
     private static Object world;
     private static final class Trail {float shown=-1,trail=-1;long tick,seen;}
+    public static void clearClientState(){TRAILS.clear();world=null;}
     private SupremeHunterBossBar(){}
     private static String key(Component name){return name.getContents() instanceof TranslatableContents t?t.getKey():"";}
     static boolean ours(Component name){return java.util.Set.of(KEY,"boss.blacklight.phase","boss.blacklight.greene_spider.name","boss.blacklight.greene_goddess.name","boss.blacklight.weakpoints","boss.blacklight.exposed","boss.blacklight.collapsing").contains(key(name));}

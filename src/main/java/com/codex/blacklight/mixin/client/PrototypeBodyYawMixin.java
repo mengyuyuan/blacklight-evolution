@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Align the local Prototype body's facing after Blacklight resolves movement ownership. */
-@Mixin(targets = "com.codex.blacklight.client.ClientMovementEvents", remap = false)
+@Mixin(value = com.codex.blacklight.client.ClientMovementEvents.class, remap = false)
 public abstract class PrototypeBodyYawMixin {
     @Inject(
             method = "lockWeaponMovement(Lnet/minecraftforge/client/event/MovementInputUpdateEvent;)V",

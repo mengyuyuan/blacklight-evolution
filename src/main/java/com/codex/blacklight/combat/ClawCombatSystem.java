@@ -150,7 +150,6 @@ public final class ClawCombatSystem {
         if(activate)com.codex.blacklight.disguise.DisguiseSystem.visiblePower(player);
         state.activate(activate ? PowerForm.CLAWS : PowerForm.NONE);
         com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.PLAYER_STATE, state);
-        com.codex.blacklight.registry.ModAttachments.syncData(player,ModAttachments.PLAYER_STATE);
         playPrototypeTransition(player, activate);
         FieldNotes.record(player, Component.translatable(
                 activate ? "message.blacklight.claws_enabled" : "message.blacklight.claws_disabled"));
@@ -246,8 +245,13 @@ public final class ClawCombatSystem {
         BlacklightState state = com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE);
         ClawCombatState combat = com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.CLAW_COMBAT);
         if (!canUseClaws(state)) {
+            DASH_HITS.remove(combat);
             combat.reset();
             return;
+        }
+
+        if (combat.action() != ClawCombatState.Action.DASHING_SLICE) {
+            DASH_HITS.remove(combat);
         }
 
         if (combat.action() == ClawCombatState.Action.IDLE) {
@@ -601,5 +605,31 @@ public final class ClawCombatSystem {
             // and living-motion hooks can otherwise race the ordinary animator packet.
             PacketDistributor.sendToPlayer(player, new ClawAnimationPayload(visual));
         }
+    }
+
+    @SubscribeEvent
+    public static void leave(net.minecraftforge.event.entity.EntityLeaveLevelEvent event) {
+        if (event.getLevel().isClientSide()) return;
+        if (event.getEntity() instanceof ServerPlayer player) {
+            GRAB_REQUEST_AT.remove(player);
+            if (com.codex.blacklight.registry.ModAttachments.available(player))
+                DASH_HITS.remove(com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.CLAW_COMBAT));
+        } else {
+            DASH_HITS.values().forEach(set -> set.remove(event.getEntity()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void unload(net.minecraftforge.event.level.LevelEvent.Unload event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        GRAB_REQUEST_AT.keySet().removeIf(p -> p.level() == level);
+        DASH_HITS.values().forEach(set -> set.removeIf(e -> e.level() == level));
+        DASH_HITS.values().removeIf(Set::isEmpty);
+    }
+
+    @SubscribeEvent
+    public static void stop(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        DASH_HITS.clear();
+        GRAB_REQUEST_AT.clear();
     }
 }

@@ -18,7 +18,7 @@ public record OrganResearch(Map<String,Progress> organs) {
     public static final OrganResearch EMPTY=new OrganResearch(Map.of());
     public OrganResearch {
         var copy=new TreeMap<String,Progress>();
-        organs.forEach((id,p)->{String key=key(id);if(key!=null&&p!=null)copy.merge(key,p,(a,b)->new Progress(Math.max(a.sample,b.sample),Math.max(a.rank,b.rank)));});organs=Map.copyOf(copy);
+        organs.forEach((id,p)->{String key=key(id);if(key!=null&&key.length()<=256&&p!=null&&(copy.size()<256||copy.containsKey(key)))copy.merge(key,p,(a,b)->new Progress(Math.max(a.sample,b.sample),Math.max(a.rank,b.rank)));});organs=Map.copyOf(copy);
     }
     public OrganResearch(int samples,int upgrades){this(legacy(samples,upgrades));}
     private static Map<String,Progress> legacy(int samples,int upgrades){

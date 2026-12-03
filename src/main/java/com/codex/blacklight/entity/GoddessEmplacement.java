@@ -36,7 +36,10 @@ public final class GoddessEmplacement extends Mob implements AnimatedHurtBody {
     @Override protected void defineSynchedData(){super.defineSynchedData();entityData.define(MOUNT,new CompoundTag());}
     public boolean cannon(){return getType()==ModEntities.GREENE_SPINE_CANNON.get();}
     public float age(float partial){return level().getGameTime()-entityData.get(MOUNT).getLong("Start")+partial;}
-    private static Vec3 read(CompoundTag t,String key){return new Vec3(t.getDouble(key+"X"),t.getDouble(key+"Y"),t.getDouble(key+"Z"));}
+    private static Vec3 read(CompoundTag t,String key){
+        double x=t.getDouble(key+"X"),y=t.getDouble(key+"Y"),z=t.getDouble(key+"Z");
+        return new Vec3(Double.isFinite(x)?x:0,Double.isFinite(y)?y:0,Double.isFinite(z)?z:0);
+    }
     private static void write(CompoundTag t,String key,Vec3 v){t.putDouble(key+"X",v.x);t.putDouble(key+"Y",v.y);t.putDouble(key+"Z",v.z);}
     public Vec3 root(){return read(entityData.get(MOUNT),"Root");}
     public Vec3 heading(){return read(entityData.get(MOUNT),"Aim");}

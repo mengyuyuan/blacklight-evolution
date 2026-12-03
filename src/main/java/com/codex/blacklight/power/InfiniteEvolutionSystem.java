@@ -29,8 +29,7 @@ public final class InfiniteEvolutionSystem {
         int cost=PlayerEvolutionConfig.COST.get();
         if(!p.isAlive()||p.isSpectator()||!EvolutionProgression.infiniteUnlocked(p)||progress.rank(a)==Long.MAX_VALUE||state.getEvolutionPoints()<cost)return 0;
         long count=bulkCount(requested,state.getEvolutionPoints(),cost,progress.rank(a));
-        state.addEvolutionPoints((int)-(count*cost));com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.INFINITE_EVOLUTION,progress.buy(a,count));
-        com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.INFINITE_EVOLUTION);com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);EvolutionProgression.refresh(p);GrowthSystem.updateHealth(p);updateMobility(p);
+        state.addEvolutionPoints((int)-(count*cost));com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.INFINITE_EVOLUTION,progress.buy(a,count));com.codex.blacklight.registry.ModAttachments.syncData(p, ModAttachments.PLAYER_STATE);EvolutionProgression.refresh(p);GrowthSystem.updateHealth(p);updateMobility(p);
         if(a==EvolutionAttribute.QUILL_DURATION)
             com.codex.blacklight.entity.QuillOrgan.extendHeld(p,rank(p,a));
         return count;

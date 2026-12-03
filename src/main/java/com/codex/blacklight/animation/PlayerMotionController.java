@@ -546,7 +546,7 @@ public final class PlayerMotionController {
         boolean armored=entity instanceof net.minecraft.world.entity.player.Player p
                 &&com.codex.blacklight.power.UtilityPowerSystem.active(p,com.codex.blacklight.power.PowerForm.ARMOR);
         GroundGaitPose.apply(pose,key,armored);
-        pose=steadyRunningArms(entity,pose,key,time);
+        pose=steadyRunningArms(entity,pose,key,time,clipDuration);
         double blendAge=runtime.gait.tick()-runtime.changed+(double)com.codex.blacklight.util.MathCompat.clamp(partial,0,1);
         if(runtime.from!=null&&blendAge<2.4) {
             float weight=(float)com.codex.blacklight.util.MathCompat.clamp(blendAge/2.4,0,1);
@@ -558,7 +558,8 @@ public final class PlayerMotionController {
         return pose;
     }
     /** Weapon runs keep the authored rhythm at reduced amplitude; walking and bare hands are untouched. */
-    private static BlacklightPose steadyRunningArms(LivingEntity entity,BlacklightPose pose,String key,float time){
+    private static BlacklightPose steadyRunningArms(LivingEntity entity,BlacklightPose pose,String key,float time,float clipDuration){
+        pose=RunningArmLayer.harmonizeWallRunArms(pose,key,time,clipDuration);
         if(!(entity instanceof net.minecraft.world.entity.player.Player player))return pose;
         var power=com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE).getActivePower();
         String guard=switch(power){case CLAWS->"basic_idle_claw";case BLADE->"basic_idle_blade";case HAMMERFISTS->"basic_idle_hammer";case WHIPFIST->"basic_idle_whip";default->"basic_idle";};

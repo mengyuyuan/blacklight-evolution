@@ -52,6 +52,16 @@ public final class VehicleDamageBridge {
         // A troop does not acquire an empty or allied native chassis as a new proactive enemy.
         return actor instanceof MilitarySoldier&&!legitimateCrew;
     }
+    public static boolean aircraftPermitted(LivingEntity actor,com.codex.blacklight.entity.BlackwatchHelicopter target){
+        if(!(target.level() instanceof ServerLevel level)||!valid(actor,level)||target.isRemoved()||target.health()<=0||protectedAircraft(actor,target))return false;
+        if(actor instanceof ServerPlayer player){
+            if(player.isSpectator()||!level.mayInteract(player,target.blockPosition()))return false;
+            var event=new AttackEntityEvent(player,target);var previous=ATTACK_EVENT.get();ATTACK_EVENT.set(event);
+            try{MinecraftForge.EVENT_BUS.post(event);}finally{if(previous==null)ATTACK_EVENT.remove();else ATTACK_EVENT.set(previous);}
+            if(event.isCanceled())return false;
+        }
+        return true;
+    }
     /** Aircraft share the occupant allegiance/PvP boundary of ground hulls.
      * A saved player-owner UUID alone is not a live enemy crew. */
     public static boolean protectedAircraft(LivingEntity actor,com.codex.blacklight.entity.BlackwatchHelicopter target){
@@ -160,6 +170,7 @@ public final class VehicleDamageBridge {
             if(seen.size()>=64)break;
         }
         for(var craft:level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,new AABB(center,center).inflate(radius),c->c!=direct&&c.health()>0)){
+            if(!aircraftPermitted(actor,craft))continue;
             Vec3 surface=com.codex.blacklight.military.aircraft.HelicopterSkinContact.closestPoint(craft,center);
             double distance=surface.distanceTo(center);if(distance>radius||!loaded(level,center,surface))continue;
             if(level.clip(new ClipContext(center,surface,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,projectile)).getType()!=HitResult.Type.MISS)continue;
