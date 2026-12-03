@@ -44,33 +44,35 @@ public final class PowerWheelScreen extends Screen {
         if(!scrollSelection)selected=PowerWheel.sector(mouseX-cx,mouseY-cy,inner,outer+12,utility);
         g.fill(0,0,width,height,0x6506090d);g.flush();
         RenderSystem.enableBlend();RenderSystem.defaultBlendFunc();RenderSystem.disableCull();RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        var mesh=Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_COLOR);
-        var matrix=g.pose().last().pose();
-        for(int slot=0;slot<PowerWheel.size(utility);slot++) {
-            var form=PowerWheel.form(utility,slot);boolean owned=form==PowerForm.NONE||state.hasUnlocked(form);
-            boolean available=owned;
-            int color=slot==selected?0xEF71383D:available?0xE227282D:0xDA1D1D23;
-            int edge=slot==selected?BlacklightUi.RED:available?0xEB725357:0xCC414148;
+        try {
+            var mesh=Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_COLOR);
+            var matrix=g.pose().last().pose();
+            for(int slot=0;slot<PowerWheel.size(utility);slot++) {
+                var form=PowerWheel.form(utility,slot);boolean owned=form==PowerForm.NONE||state.hasUnlocked(form);
+                boolean available=owned;
+                int color=slot==selected?0xEF71383D:available?0xE227282D:0xDA1D1D23;
+                int edge=slot==selected?BlacklightUi.RED:available?0xEB725357:0xCC414148;
 
-            double middle=-Math.PI/2+slot*Math.PI*2/PowerWheel.size(utility),span=Math.PI/PowerWheel.size(utility)-.035;
-            for(int j=0;j<18;j++) {
-                double a=middle-span+2*span*j/18,b=middle-span+2*span*(j+1)/18;
-                float ax=(float)Math.cos(a),ay=(float)Math.sin(a),bx=(float)Math.cos(b),by=(float)Math.sin(b);
-                vertex(mesh,matrix,cx+ax*inner,cy+ay*inner,color);vertex(mesh,matrix,cx+ax*outer,cy+ay*outer,color);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,color);
-                vertex(mesh,matrix,cx+ax*inner,cy+ay*inner,color);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,color);vertex(mesh,matrix,cx+bx*inner,cy+by*inner,color);
-                float rim=outer-2;
-                vertex(mesh,matrix,cx+ax*rim,cy+ay*rim,edge);vertex(mesh,matrix,cx+ax*outer,cy+ay*outer,edge);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,edge);
-                vertex(mesh,matrix,cx+ax*rim,cy+ay*rim,edge);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,edge);vertex(mesh,matrix,cx+bx*rim,cy+by*rim,edge);
+                double middle=-Math.PI/2+slot*Math.PI*2/PowerWheel.size(utility),span=Math.PI/PowerWheel.size(utility)-.035;
+                for(int j=0;j<18;j++) {
+                    double a=middle-span+2*span*j/18,b=middle-span+2*span*(j+1)/18;
+                    float ax=(float)Math.cos(a),ay=(float)Math.sin(a),bx=(float)Math.cos(b),by=(float)Math.sin(b);
+                    vertex(mesh,matrix,cx+ax*inner,cy+ay*inner,color);vertex(mesh,matrix,cx+ax*outer,cy+ay*outer,color);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,color);
+                    vertex(mesh,matrix,cx+ax*inner,cy+ay*inner,color);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,color);vertex(mesh,matrix,cx+bx*inner,cy+by*inner,color);
+                    float rim=outer-2;
+                    vertex(mesh,matrix,cx+ax*rim,cy+ay*rim,edge);vertex(mesh,matrix,cx+ax*outer,cy+ay*outer,edge);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,edge);
+                    vertex(mesh,matrix,cx+ax*rim,cy+ay*rim,edge);vertex(mesh,matrix,cx+bx*outer,cy+by*outer,edge);vertex(mesh,matrix,cx+bx*rim,cy+by*rim,edge);
+                }
             }
-        }
-        for(int n=0;n<48;n++){
-            double a=n*Math.PI/24,b=(n+1)*Math.PI/24;
-            float radius=inner-2;
-            vertex(mesh,matrix,cx,cy,0xED19171D);
-            vertex(mesh,matrix,cx+radius*(float)Math.cos(a),cy+radius*(float)Math.sin(a),0xE9322B30);
-            vertex(mesh,matrix,cx+radius*(float)Math.cos(b),cy+radius*(float)Math.sin(b),0xE9322B30);
-        }
-        BufferUploader.drawWithShader(mesh.buildOrThrow());RenderSystem.enableCull();RenderSystem.disableBlend();
+            for(int n=0;n<48;n++){
+                double a=n*Math.PI/24,b=(n+1)*Math.PI/24;
+                float radius=inner-2;
+                vertex(mesh,matrix,cx,cy,0xED19171D);
+                vertex(mesh,matrix,cx+radius*(float)Math.cos(a),cy+radius*(float)Math.sin(a),0xE9322B30);
+                vertex(mesh,matrix,cx+radius*(float)Math.cos(b),cy+radius*(float)Math.sin(b),0xE9322B30);
+            }
+            BufferUploader.drawWithShader(mesh.buildOrThrow());
+        } finally {RenderSystem.defaultBlendFunc();RenderSystem.enableCull();RenderSystem.disableBlend();}
         for(int slot=0;slot<PowerWheel.size(utility);slot++) {
             var form=PowerWheel.form(utility,slot);boolean owned=form==PowerForm.NONE||state.hasUnlocked(form);
             double angle=-Math.PI/2+slot*Math.PI*2/PowerWheel.size(utility);

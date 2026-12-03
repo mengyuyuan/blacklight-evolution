@@ -91,7 +91,7 @@ public final class NativeInfectionVisuals {
     }
     public static InfectedMorphology begin(LivingEntity entity,EntityModel<?> model,java.util.function.Supplier<ResourceLocation> skin,
             PoseStack stack,float partial) {
-        if(entity==null||model==null||skin==null||stack==null||entity.isRemoved())return null;
+        if(entity==null||model==null||skin==null||stack==null||entity.isRemoved()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
         maintainWorld(entity.level());
         if (!(entity instanceof Mob mob) || !entity.level().isClientSide || !NativeInfection.active(entity)) {
             if(entity instanceof Mob mob)VIEWS.remove(mob);

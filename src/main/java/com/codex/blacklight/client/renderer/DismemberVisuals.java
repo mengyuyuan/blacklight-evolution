@@ -36,13 +36,16 @@ public final class DismemberVisuals {
     private static ClientLevel scene;
     private DismemberVisuals() {}
 
-    public static final class VisibilityScope implements AutoCloseable {
+    public interface CloseableScope extends AutoCloseable { @Override void close(); }
+    private static final CloseableScope NOOP_SCOPE=()->{};
+    public static final class VisibilityScope implements CloseableScope {
         private final VisibilityScope parent=SCOPE.get();
         private final Map<ModelPart,Boolean> saved=new IdentityHashMap<>();
         private VisibilityScope(){SCOPE.set(this);}
         @Override public void close(){saved.forEach((part,visible)->part.visible=visible);if(parent==null)SCOPE.remove();else SCOPE.set(parent);}
     }
     public static VisibilityScope scope(){return new VisibilityScope();}
+    public static CloseableScope scope(LivingEntity entity){return mask(entity)==0&&!PigRagdoll.active(entity)?NOOP_SCOPE:new VisibilityScope();}
     static void hide(ModelPart part){
         var scope=SCOPE.get();if(scope==null)return;
         scope.saved.putIfAbsent(part,part.visible);part.visible=false;

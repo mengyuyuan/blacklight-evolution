@@ -167,7 +167,8 @@ public final class MilitaryOrganizationSystem {
         state.data.organization().removeMember(soldier.getUUID());state.registration.remove(soldier.getUUID());state.budget.remove(soldier.getUUID());
         soldier.setUnitId(null);cleanupEmptyAutomatic(state);
     }
-    @SubscribeEvent public static void death(LivingDeathEvent event){
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST) public static void death(LivingDeathEvent event){
+        if(event.isCanceled())return;
         if(event.getEntity() instanceof MilitarySoldier soldier&&soldier.level() instanceof ServerLevel level)permanentlyRemove(soldier,level);
     }
     @SubscribeEvent public static void leave(EntityLeaveLevelEvent event){

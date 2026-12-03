@@ -50,7 +50,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
 
     private boolean deathBurst;
     @Override public void die(net.minecraft.world.damagesource.DamageSource source){
-        super.die(source);if(!deathBurst&&level() instanceof ServerLevel server){deathBurst=true;resetScan();
+        super.die(source);if(dead&&!deathBurst&&level() instanceof ServerLevel server){deathBurst=true;resetScan();
             playSound(com.codex.blacklight.military.vehicle.VehicleSounds.event("uav_break"),1,1);
             com.codex.blacklight.military.vehicle.VehicleDestructionEffects.emit(this,com.codex.blacklight.military.vehicle.VehicleDestruction.Chassis.UAV,true,0,0,false);
             // The source replaces the live machine with uav001Husk. Its cosmetic receipt owns the wreck.
@@ -113,6 +113,8 @@ public final class MilitaryUav extends Monster implements GeoEntity {
         }
         if(!seen&&scanProgress()==0)resetScan();
         Vec3 desired=home.add(Math.sin(tickCount*.018)*7,5,Math.cos(tickCount*.018)*7);
+        boolean checkRes=tickCount>=nextReservationCheck;
+        if(checkRes){nextReservationCheck=tickCount+5;cachedExit=reservationExit(level);cachedReconReserved=reconPoint!=null&&reservedAir(level,position(),reconPoint);}
         if(seen){
             var body=anchor(target);boolean air=body instanceof BlackwatchHelicopter;
             double distance=position().subtract(body.position()).horizontalDistance();
@@ -121,17 +123,21 @@ public final class MilitaryUav extends Monster implements GeoEntity {
             boolean stale=reconPoint!=null&&(pointDistance<(air?20:4)||pointDistance>(air?35:10)||Math.abs(reconPoint.y-body.getY())>5);
             // Source near/far reactions are 15/40 for a helicopter, 3/15 otherwise.
             // Its 3-second reselection starts after arrival, not halfway through flight.
-            if(reconPoint==null||stale||reservedAir(level,position(),reconPoint)||atReconPoint&&(tickCount>=nextReconPoint||distance<(air?15:3)||distance>=(air?40:15))){
-                reconPoint=chooseReconPoint(level,body);atReconPoint=false;
+            if(reconPoint==null||stale||cachedReconReserved||atReconPoint&&(tickCount>=nextReconPoint||distance<(air?15:3)||distance>=(air?40:15))){
+                reconPoint=chooseReconPoint(level,body);atReconPoint=false;cachedReconReserved=false;
             }
             if(reconPoint!=null)desired=atReconPoint?position():reconPoint;
         }
         Vec3 delta=desired.subtract(position());Vec3 step=delta.lengthSqr()>.16*.16?delta.normalize().scale(.16):delta;
         if(horizontalCollision)step=new Vec3(-step.z,.15,step.x);
-        var exit=reservationExit(level);if(exit!=null)step=exit;
-        if(level.hasChunkAt(net.minecraft.core.BlockPos.containing(position().add(step)))&&level.getWorldBorder().isWithinBounds(net.minecraft.core.BlockPos.containing(position().add(step)))&&!reservedAir(level,position(),position().add(step))&&level.noCollision(this,getBoundingBox().move(step)))move(MoverType.SELF,step);
+        var exit=cachedExit;if(exit!=null)step=exit;
+        if(checkRes||exit!=null)cachedStepBlocked=reservedAir(level,position(),position().add(step));
+        if(level.hasChunkAt(net.minecraft.core.BlockPos.containing(position().add(step)))&&level.getWorldBorder().isWithinBounds(net.minecraft.core.BlockPos.containing(position().add(step)))&&!cachedStepBlocked&&level.noCollision(this,getBoundingBox().move(step)))move(MoverType.SELF,step);
         setDeltaMovement(Vec3.ZERO);
     }
+    private Vec3 cachedExit;
+    private boolean cachedReconReserved,cachedStepBlocked;
+    private long nextReservationCheck=Long.MIN_VALUE;
     private Vec3 chooseReconPoint(ServerLevel level,Entity target){
         // P1 engage_uav uses 20..35 for helicopters and 4..10 otherwise, vertical difference 1..5,
         // at most 20 candidates, minimum relocation 2 and a 3-second reselection track.

@@ -134,8 +134,10 @@ public final class TissueAbilities {
     }
     private void cleave(LivingEntity main,double power){
         Vec3 front=main.position().subtract(host.position()).multiply(1,0,1).normalize();
+        boolean selfInfected=BlacklightInfectionSystem.isInfected(host);
         var targets=host.level().getEntitiesOfClass(LivingEntity.class,host.getBoundingBox().inflate(2.2,1,2.2),this::valid)
-                .stream().filter(t->host.hasLineOfSight(t)&&t.position().subtract(host.position()).normalize().dot(front)>.15)
+                .stream().filter(t->(t==main||!selfInfected||!BlacklightInfectionSystem.isInfected(t))
+                        &&host.hasLineOfSight(t)&&t.position().subtract(host.position()).normalize().dot(front)>.15)
                 .sorted(Comparator.comparingDouble(host::distanceToSqr)).limit(3).toList();
         for(var target:targets)hit(target,TissueCore.BLADE,power);
     }

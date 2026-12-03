@@ -18,9 +18,27 @@ import com.codex.blacklight.entity.BlacklightHydra;
 import net.neoforged.neoforge.entity.PartEntity;
 
 /** Selection is independent of camera pitch when the player explicitly locks a target. */
+@net.neoforged.fml.common.EventBusSubscriber(modid="blacklight")
 public final class CombatTargeting {
     private static final Map<ServerPlayer, TargetSelection> LOCKS = new WeakHashMap<>();
+    private static final Map<ServerPlayer, Long> LOCK_REQUEST_AT = new WeakHashMap<>();
+    private static final Map<net.minecraft.world.level.Level, java.util.Set<LivingEntity>> MULTIPARTS = new WeakHashMap<>();
     private CombatTargeting() {}
+    @net.neoforged.bus.api.SubscribeEvent public static void join(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event){
+        if(!event.getLevel().isClientSide()&&event.getEntity() instanceof LivingEntity living&&multipart(living))
+            MULTIPARTS.computeIfAbsent(event.getLevel(),k->java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>())).add(living);
+    }
+    @net.neoforged.bus.api.SubscribeEvent public static void leave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event){
+        if(!event.getLevel().isClientSide()&&event.getEntity() instanceof LivingEntity living){
+            var set=MULTIPARTS.get(event.getLevel());if(set!=null)set.remove(living);
+        }
+    }
+    @net.neoforged.bus.api.SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){
+        if(event.getLevel() instanceof net.minecraft.world.level.Level level)MULTIPARTS.remove(level);
+    }
+    @net.neoforged.bus.api.SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppingEvent event){
+        LOCKS.clear();LOCK_REQUEST_AT.clear();MULTIPARTS.clear();
+    }
     /** Search loaded, visible actors. This does not enlarge a weapon's contact volume. */
     public static double viewRange(ServerPlayer player) {
         return Math.clamp(player.serverLevel().getServer().getPlayerList().getViewDistance()*16.0,32,256);
@@ -46,7 +64,11 @@ public final class CombatTargeting {
     public static void requestLock(ServerPlayer player,int entityId){requestLock(player,entityId,-1);}
     /** Stable parent ID plus a validated region; never trust transient part IDs. */
     public static void requestLock(ServerPlayer player,int entityId,int region) {
-        if(entityId<0){ConsumeSystem.releaseUncommitted(player,true);LOCKS.remove(player);syncLock(player,-1,-1);return;}
+        if(entityId<0){LOCK_REQUEST_AT.remove(player);ConsumeSystem.releaseUncommitted(player,true);LOCKS.remove(player);syncLock(player,-1,-1);return;}
+        long now=player.level().getGameTime();
+        Long last=LOCK_REQUEST_AT.get(player);
+        if(last!=null&&now>=last&&now-last<2)return;
+        LOCK_REQUEST_AT.put(player,now);
         var entity=ExplicitTarget.resolve(player.serverLevel().getEntity(entityId));
         var selection=new TargetSelection(entity,region);
         if(ExplicitTarget.enabled(player)&&selection.selectable(player)
@@ -56,8 +78,8 @@ public final class CombatTargeting {
         }else{LOCKS.remove(player);syncLock(player,-1,-1);}
     }
     private static void syncLock(ServerPlayer player,int id,int region) {
-        if(player.getData(ModAttachments.TARGET_LOCK_REGION)!=region){player.setData(ModAttachments.TARGET_LOCK_REGION,region);if(!player.isRemoved())player.syncData(ModAttachments.TARGET_LOCK_REGION);}
-        if(player.getData(ModAttachments.TARGET_LOCK_ID)!=id){player.setData(ModAttachments.TARGET_LOCK_ID,id);if(!player.isRemoved())player.syncData(ModAttachments.TARGET_LOCK_ID);}
+        if(player.getData(ModAttachments.TARGET_LOCK_REGION)!=region)player.setData(ModAttachments.TARGET_LOCK_REGION,region);
+        if(player.getData(ModAttachments.TARGET_LOCK_ID)!=id)player.setData(ModAttachments.TARGET_LOCK_ID,id);
     }
     /** Observer pose and aim helpers retain the server's logical health region. */
     public static TargetSelection selectionFor(Player player,Entity target){
@@ -131,9 +153,22 @@ public final class CombatTargeting {
         }
         for(var target:origin.level().getEntitiesOfClass(LivingEntity.class,query,predicate))
             if(!multipart(target)||hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
-        for(var target:origin.level().getEntitiesOfClass(LivingEntity.class,query.inflate(80),
-                host->multipart(host)&&predicate.test(host)))
-            if(hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
+        if(origin.level() instanceof net.minecraft.server.level.ServerLevel level){
+            var set=MULTIPARTS.get(level);
+            if(set!=null&&!set.isEmpty()){
+                var inflated=query.inflate(80);
+                for(var it=set.iterator();it.hasNext();){
+                    var target=it.next();
+                    if(target.isRemoved()||target.level()!=level){it.remove();continue;}
+                    if(target.getBoundingBox().intersects(inflated)&&multipart(target)&&predicate.test(target)
+                            &&hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
+                }
+            }
+        }else{
+            for(var target:origin.level().getEntitiesOfClass(LivingEntity.class,query.inflate(80),
+                    host->multipart(host)&&predicate.test(host)))
+                if(hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
+        }
         return new ArrayList<>(result);
     }
     public static Vec3 closestPoint(Vec3 point,AABB box) {

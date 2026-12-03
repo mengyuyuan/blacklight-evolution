@@ -11,14 +11,20 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 /** Pressure choreography in character space. The optical surface uses the actual posed joints. */
+@net.neoforged.fml.common.EventBusSubscriber(modid="blacklight",value=net.neoforged.api.distmarker.Dist.CLIENT)
 public final class GoddessPressurePose {
     private record Binding(long tick, EncounterMob owner) {}
     private static final java.util.Map<Player,Binding> owners=new java.util.WeakHashMap<>();
 
+    @net.neoforged.bus.api.SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e){owners.clear();}
+    @net.neoforged.bus.api.SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel().isClientSide())owners.clear();}
+
     public static EncounterMob owner(Player player){
         long tick=player.tickCount;
         Binding cached=owners.get(player);
-        if(cached!=null && cached.tick()==tick)return cached.owner();
+        if(cached!=null && cached.tick()==tick
+                && (cached.owner()==null || (!cached.owner().isRemoved() && cached.owner().level()==player.level())))
+            return cached.owner();
         EncounterMob owner=null;
         for(var b:player.level().getEntitiesOfClass(EncounterMob.class,player.getBoundingBox().inflate(120),
                 b->b.goddess.active() && (b.goddess.attacks.struggle.holds() || b.goddess.attacks.move()==GoddessAttacks.Move.VACUOLE && b.goddess.attacks.caught()

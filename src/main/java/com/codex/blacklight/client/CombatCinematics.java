@@ -31,13 +31,26 @@ public final class CombatCinematics {
     private static boolean failed;
     private static int width=-1,height=-1;
     private static double start=-10,peak,heavy,hold,decay,side;
+    private static double deflectStart=-10,deflectPeak;
     private static long passes;
     private CombatCinematics(){}
 
     public static void accept(PhysicalFeedbackPayload payload){
+        if(payload.effect()==PhysicalFeedbackPayload.Effect.BOSS_ARMOR||payload.effect()==PhysicalFeedbackPayload.Effect.SHIELD_BRACE){
+            deflectStart=seconds();
+            deflectPeak=Math.clamp(payload.intensity(),.35,1.25);
+        }
         if(!PassiveHudConfig.CINEMATIC_COMBAT.get())return;
         double base=switch(payload.effect()){
             case CLAW_HIT -> .34;
+            case CLAW_RETURN -> .36;
+            case SPINE_SHOT_LEFT, SPINE_SHOT_RIGHT -> .34;
+            case CHARGE_SURGE -> .36;
+            case MUSCLE_IMPACT -> .42;
+            case WHIP_SNAP, WHIP_RETURN_SNAP -> .44;
+            case SHIELD_PARRY -> .52;
+            case SHIELD_BRACE -> .68;
+            case SPINE_VOLLEY -> .72;
             case BOSS_ARMOR -> .16;
             case BOSS_HIT -> .40;
             case BOSS_WEAK, BOSS_STRIKE -> .72;
@@ -45,8 +58,11 @@ public final class CombatCinematics {
             case BLADE_CUT,BLADE_RETURN -> .40;
             case HEAVY_LANDING -> .28;
             case SPRINT_COLLISION -> .66;
+            case HAMMER_IMPACT -> .68;
             case CLAW_HEAVY -> .74;
+            case UPPERCUT_LAUNCH -> .76;
             case BLADE_HEAVY -> .84;
+            case HAMMER_SLAM -> .92;
             case GROUND_SPIKE,DEVASTATING_LANDING -> 1.0;
             default -> 0;
         };
@@ -59,9 +75,15 @@ public final class CombatCinematics {
         start=now;peak=Math.max(next,current);heavy=big?1:.45;
         boolean finisher=payload.intensity()>=1.3F;
         hold=finisher?.11:big?.07:.022;decay=finisher?.62:big?.46:.24;
-        side=payload.effect()==PhysicalFeedbackPayload.Effect.BLADE_RETURN?-1:1;
+        side=payload.lateralSign()<0?-1:1;
     }
     public static double pulse(){return pulse(seconds());}
+    public static double deflectPulse(){
+        double age=seconds()-deflectStart;
+        if(age<0||age>=.18||deflectPeak<=0)return 0;
+        double shape=age<.02?age/.02:1-(age-.02)/.16;
+        return deflectPeak*shape*shape;
+    }
     public static long passes(){return passes;}
     private static double seconds(){return System.nanoTime()*1e-9;}
     private static double pulse(double now){
@@ -105,6 +127,7 @@ public final class CombatCinematics {
         var main=mc.getMainRenderTarget();
         // Shader packs may own another output here; never sample or rebind over it.
         if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
+        boolean preserveDepth=!ShaderPackCompat.active();
         boolean copied=false,wasBlend=GL11.glIsEnabled(GL11.GL_BLEND),wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean wasDepthMask=GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         int prevDepthFunc=GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
@@ -113,13 +136,16 @@ public final class CombatCinematics {
         float[] prevCol=RenderSystem.getShaderColor().clone();
         try{
             if(chain==null){chain=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,EFFECT);width=height=-1;}
-            if(width!=main.width||height!=main.height){
+            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))){
                 width=main.width;height=main.height;chain.resize(width,height);
-                if(savedDepth!=null)savedDepth.destroyBuffers();
-                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+                if(preserveDepth){
+                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                    if(main.isStencilEnabled())savedDepth.enableStencil();
+                }
             }
             mc.renderBuffers().bufferSource().endBatch();
-            savedDepth.copyDepthFrom(main);copied=true;
+            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
             float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
             chain.setUniform("Pulse",strength);
             chain.setUniform("Heavy",(float)heavy);
@@ -133,6 +159,7 @@ public final class CombatCinematics {
             if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
             RenderSystem.depthMask(wasDepthMask);
             RenderSystem.depthFunc(prevDepthFunc);
+            RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
             if(prevShader!=null)RenderSystem.setShader(()->prevShader);
@@ -142,7 +169,7 @@ public final class CombatCinematics {
             if(failed)close();
         }
     }
-    @SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event){close();failed=false;start=-10;}
+    @SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event){close();failed=false;start=-10;deflectStart=-10;deflectPeak=0;}
     private static void close(){
         boolean destroyed=chain!=null||savedDepth!=null;
         if(chain!=null)chain.close();chain=null;

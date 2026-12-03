@@ -156,7 +156,7 @@ public final class BlacklightInfectedHost extends Monster {
             if(tickCount%5==0||evolvedMorphTicks==com.codex.blacklight.infection.EvolvedForm.COMMIT)publishEvolvedState(1);return true;
         }
         if(!isEvolved()&&tissueRecoveryTicks==0&&tickCount%20==0&&(getTarget()==null||!getTarget().isAlive()||distanceToSqr(getTarget())>24*24)
-                &&getData(ModAttachments.CONSUME_VISUAL).active()==false&&!TissueCompetition.controls(this)&&organActionCore()==null)
+                &&ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()==false&&!TissueCompetition.controls(this)&&organActionCore()==null)
             return beginEvolvedMetamorphosis();
         return false;
     }
@@ -390,7 +390,7 @@ public final class BlacklightInfectedHost extends Monster {
         if(tissueMetabolismActive()){
             var processed=digestion.advance(elapsed,tissueNutrition(),digestiveProfile());entityData.set(TISSUE_NUTRITION,processed.reserve());publishDigestion();
         }
-        boolean repairing=tissueRecoveryTicks==0&&getHealth()<getMaxHealth()-.01F&&!getData(ModAttachments.CONSUME_VISUAL).active();
+        boolean repairing=tissueRecoveryTicks==0&&getHealth()<getMaxHealth()-.01F&&!ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();
         double speed=level() instanceof ServerLevel server?TissueMetabolism.worldSpeed(server.getServer().overworld().getDayTime()):1;
         var step=com.codex.blacklight.infection.TissueDevelopment.advance(tissueAge(),tissueInheritance(),
                 TissueOrgans.seed(getUUID()),knownNativeTissueCore(),tissueNutrition(),tissueNutritionDebt,
@@ -715,7 +715,7 @@ public final class BlacklightInfectedHost extends Monster {
         if(colossal)applyBossAttributes(profile);else if(encounterBoss())applyCompactEncounterAttributes(profile);
         setHealth(Math.max(1,getMaxHealth()*source.getHealth()/source.getMaxHealth()));
         appliedInfectionRules=com.codex.blacklight.infection.InfectionStatScaling.rules();
-        setPersistenceRequired();setupNavigation();
+        if(encounterBoss()||hasCustomName()||data.getBoolean("Tamed")||source.isPersistenceRequired())setPersistenceRequired();setupNavigation();
         if(!level().isClientSide)updateBossBar(true);
     }
     private void applyBossAttributes(InfectedBossProfile profile) {
@@ -774,7 +774,7 @@ public final class BlacklightInfectedHost extends Monster {
             // The client initially registered reserved IDs before HOST was received.
             // Drop unused parts once species is known; ordinary hordes do not need 20
             // extra entries in NeoForge's global multipart collision queries.
-            if(level().isClientSide&&level().getEntity(getId())==this)
+            if(level().getEntity(getId())==this)
                 level().getPartEntities().removeIf(p->p instanceof InfectedHostPart part&&part.getParent()==this&&!part.active());
             if(!level().isClientSide&&bossBar!=null)updateBossBar(true);
         }
@@ -894,7 +894,7 @@ public final class BlacklightInfectedHost extends Monster {
         });
         goalSelector.addGoal(2,new MeleeAttackGoal(this,1.1,true) {
             @Override public boolean canUse() { return !isEvolved()&&!nativeCombat.ownsGroundCombat()&&!isMetamorphosing()&&!DevourerFeedingSystem.controls(BlacklightInfectedHost.this)&&family().equals("ground")&&super.canUse(); }
-            @Override public boolean canContinueToUse() { return !getData(ModAttachments.CONSUME_VISUAL).active()&&super.canContinueToUse(); }
+            @Override public boolean canContinueToUse() { return !ModAttachments.peekData(BlacklightInfectedHost.this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()&&super.canContinueToUse(); }
             @Override protected void checkAndPerformAttack(LivingEntity target) {
                 if(!nativeAction().isEmpty()||nativeCombat.ownsGroundCombat()||organActionCore()!=null||vascular.active()||TissueCompetition.controls(BlacklightInfectedHost.this))return;
                 if(target instanceof Mob prey&&TissueCompetition.tryStart(BlacklightInfectedHost.this,prey))return;
@@ -976,7 +976,7 @@ public final class BlacklightInfectedHost extends Monster {
         if(tickEvolvedMorph())return;
         if(TissueCompetition.tick(this)){nativeCombat.interrupt();if(organActionCore()!=null)organAbilities.interrupt();return;}
         if(hasMultipartBody())setAirSupply(getMaxAirSupply());
-        if(getData(ModAttachments.CONSUME_VISUAL).active()||com.codex.blacklight.combat.ImpactControl.stunned(this)) { nativeCombat.interrupt();organAbilities.interrupt();evolvedCombat.interruptForHit();clearTissueStrike();getNavigation().stop();return; }
+        if(ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()||com.codex.blacklight.combat.ImpactControl.stunned(this)) { nativeCombat.interrupt();organAbilities.interrupt();evolvedCombat.interruptForHit();clearTissueStrike();getNavigation().stop();return; }
         // The same lawful living target now occupies a real mechanical hull. Release old
         // living-only actions before their contact callbacks, without stopping hull approach every tick.
         if(com.codex.blacklight.military.vehicle.VehicleHullAttackGoal.handles(this)){
@@ -1367,6 +1367,6 @@ public final class BlacklightInfectedHost extends Monster {
         defense=TissueDefense.read(tag.getCompound("BlacklightTissueDefense"));publishDefense();
         vascular=com.codex.blacklight.infection.TissueVascular.read(tag.getCompound("BlacklightTissueVascular"));setVascularVisual(new CompoundTag());
         appliedInfectionRules=null;refreshInfectionStats();
-        updateTissueCombat();refreshDimensions();setPersistenceRequired();
+        updateTissueCombat();refreshDimensions();if(encounterBoss()||hasCustomName()||data.getBoolean("Tamed"))setPersistenceRequired();
     }
 }

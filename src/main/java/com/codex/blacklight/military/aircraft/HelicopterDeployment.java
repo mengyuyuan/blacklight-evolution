@@ -21,10 +21,11 @@ public final class HelicopterDeployment {
     private boolean enabled,wave;
     private int slot,age,cooldown;
     private long epoch;
+    private int[] lastSyncTroops=new int[0],lastSyncSides=new int[0];
     public HelicopterDeployment(BlackwatchHelicopter craft){this.craft=craft;}
     public boolean enabled(){return enabled;}
     public void enable(){enabled=true;wave=false;slot=age=cooldown=0;epoch++;}
-    public void disable(){enabled=wave=false;epoch++;releaseAll();sync();}
+    public void disable(){enabled=wave=false;epoch++;lastSyncTroops=null;releaseAll();sync();}
     public Vec3 hover(Vec3 ground){return ground.add(0,HOVER_HEIGHT,0);}
     public List<MilitarySoldier> descending(){return craft.level().getEntitiesOfClass(MilitarySoldier.class,craft.getBoundingBox().inflate(40),s->HelicopterRappel.belongs(s,craft));}
     public void releaseAll(){for(var troop:descending())HelicopterRappel.release(troop,craft,false);}
@@ -62,7 +63,7 @@ public final class HelicopterDeployment {
         if(enabled&&(craft.pilot().owned()||craft.health()<=0)){disable();return;}
         if(cooldown>0)cooldown--;
         if(craft.phase()!=BlackwatchHelicopter.Phase.UNLOAD){
-            if(!descending().isEmpty())releaseAll();
+            releaseAll();
             if(wave){wave=false;cooldown=COOLDOWN_TICKS;epoch++;}
         }
         sync();
@@ -91,7 +92,13 @@ public final class HelicopterDeployment {
                 boolean existing=soldier!=null;
                 if(!existing)soldier=ModEntities.BLACKWATCH_SOLDIER.get().create(level);
                 if(soldier!=null){
-                    soldier.setPos(HelicopterRappel.anchor(craft,side));soldier.setPersistenceRequired();soldier.setAutomaticUnitJoin(false);
+                    soldier.setPos(HelicopterRappel.anchor(craft,side));
+                    var tag=soldier.getPersistentData();
+                    tag.putBoolean("BlacklightAmbientSoldier",true);
+                    tag.putString(com.codex.blacklight.city.MilitaryHomeSystem.MODE_TAG,"field");
+                    tag.putLong(com.codex.blacklight.city.MilitaryHomeSystem.FIELD_ANCHOR_TAG,BlockPos.containing(ground).asLong());
+                    tag.putString(com.codex.blacklight.city.MilitaryHomeSystem.FIELD_DIMENSION_TAG,level.dimension().location().toString());
+                    soldier.setAutomaticUnitJoin(false);
                     if(!existing)soldier.initializeNativeLoadout("rappel:"+craft.getUUID()+":"+craft.level().getGameTime()+":"+next);
                     HelicopterRappel.begin(craft,soldier,side);
                     if(!existing&&!level.addFreshEntity(soldier)){HelicopterRappel.release(soldier,craft,false);soldier.discard();}
@@ -105,13 +112,16 @@ public final class HelicopterDeployment {
         sync();return false;
     }
     private void sync(){
-        if(craft.level().isClientSide)return;var tag=new CompoundTag();var troops=descending();
-        tag.putIntArray("Troops",troops.stream().mapToInt(MilitarySoldier::getId).toArray());
-        tag.putIntArray("Sides",troops.stream().mapToInt(HelicopterRappel::side).toArray());craft.setDeploymentData(tag);
+        if(craft.level().isClientSide)return;var troops=descending();
+        int[] ids=troops.stream().mapToInt(MilitarySoldier::getId).toArray();
+        int[] sides=troops.stream().mapToInt(HelicopterRappel::side).toArray();
+        if(lastSyncTroops!=null&&Arrays.equals(lastSyncTroops,ids)&&Arrays.equals(lastSyncSides,sides))return;
+        lastSyncTroops=ids;lastSyncSides=sides;
+        var tag=new CompoundTag();tag.putIntArray("Troops",ids);tag.putIntArray("Sides",sides);craft.setDeploymentData(tag);
     }
     public void save(CompoundTag root){var tag=new CompoundTag();tag.putBoolean("Enabled",enabled);tag.putBoolean("Wave",wave);tag.putInt("Slot",slot);tag.putInt("Age",age);tag.putInt("Cooldown",cooldown);root.put("AirDeployment",tag);}
     public void load(CompoundTag root){
-        epoch++;var tag=root.getCompound("AirDeployment");
+        epoch++;lastSyncTroops=null;var tag=root.getCompound("AirDeployment");
         if(enabled&&(!tag.getBoolean("Enabled")||root.getInt("FlightPhase")!=BlackwatchHelicopter.Phase.UNLOAD.ordinal()))releaseAll();
         enabled=tag.getBoolean("Enabled");wave=enabled&&tag.getBoolean("Wave");
         slot=Math.max(0,Math.min(6,tag.getInt("Slot")));age=Math.max(0,Math.min(600,tag.getInt("Age")));cooldown=Math.max(0,Math.min(COOLDOWN_TICKS,tag.getInt("Cooldown")));

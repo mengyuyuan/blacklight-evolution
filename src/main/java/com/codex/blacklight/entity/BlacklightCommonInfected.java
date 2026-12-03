@@ -207,7 +207,7 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
         this.tacticalApproachUntil = untilTick;
     }
     private final class CivilianAttackGoal extends Goal{
-        private int cooldown,sequence,leapCooldown;private LivingEntity committed;private float committedYaw;
+        private int cooldown,sequence,leapCooldown,repathTicks;private LivingEntity committed;private float committedYaw;
         private boolean launched,leapHit,leapTracking;private float previousLeapYaw;private net.minecraft.world.phys.Vec3 previousLeap;
         private long nextRepathTick=Long.MIN_VALUE;private double lastPathX=Double.NaN,lastPathZ=Double.NaN;
         CivilianAttackGoal(){setFlags(java.util.EnumSet.of(Flag.MOVE,Flag.LOOK));}

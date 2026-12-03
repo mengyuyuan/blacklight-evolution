@@ -27,6 +27,7 @@ import org.joml.Matrix4f;
 public final class ShaderPackCompat {
     private static final List<Runnable> DEFERRED=new ArrayList<>();
     private static java.lang.reflect.Method inUse;
+    private static java.lang.invoke.MethodHandle shadowPassHandle;
     private static Object api;
     private static boolean missing,reported;
     private static java.lang.reflect.Method shadowPassMethod;
@@ -49,8 +50,17 @@ public final class ShaderPackCompat {
         if(missing)return cached;
         try{
             if(api==null){
-                var type=Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+                Class<?> type;
+                try{type=Class.forName("net.irisshaders.iris.api.v0.IrisApi");}
+                catch(ClassNotFoundException legacy){type=Class.forName("net.coderbot.iris.api.v0.IrisApi");}
                 inUse=type.getMethod("isShaderPackInUse");
+                try{
+                    var m=type.getMethod("isRenderingShadowPass");
+                    shadowPassHandle=java.lang.invoke.MethodHandles.publicLookup().unreflect(m)
+                            .asType(java.lang.invoke.MethodType.methodType(boolean.class,Object.class));
+                }catch(NoSuchMethodException|IllegalAccessException ignored){
+                    shadowPassHandle=null;
+                }
                 api=type.getMethod("getInstance").invoke(null);
             }
             cached=Boolean.TRUE.equals(inUse.invoke(api));
@@ -65,9 +75,21 @@ public final class ShaderPackCompat {
         return cached;
     }
 
-    /** True while an Iris/Oculus shadow pass is currently rendering. Never throws. */
+    /** True only while an Iris/Oculus shadow pass renders entities in sun-camera space. Never cached across calls. */
+    public static boolean shadowPass(){
+        if(!active()||api==null||shadowPassHandle==null)return false;
+        try{
+            return (boolean)shadowPassHandle.invokeExact(api);
+        }catch(Throwable ignored){
+            return false;
+        }
+    }
+
+    /** Alias for shadowPass() with ShadowRenderingState fallback for older Iris API builds. Never throws. */
     public static boolean isShadowPass(){
-        if(!active()||shadowStateMissing)return false;
+        if(!active())return false;
+        if(shadowPassHandle!=null&&api!=null)return shadowPass();
+        if(shadowStateMissing)return false;
         try{
             if(shadowPassMethod==null){
                 var type=Class.forName("net.irisshaders.iris.shadows.ShadowRenderingState");

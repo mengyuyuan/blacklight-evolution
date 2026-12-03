@@ -69,14 +69,14 @@ public final class HeavyBlow {
             // Prototype's slowMotion/small: a short slow window once the contact freeze lets go.
             HeavySlowMotion.trigger(p,8);
             // Full charge: the longest freeze plus the heaviest camera hit (prototype_musclemass/hit_freeze + full_charge_attack).
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.6F));
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.6F));
             v.level().playSound(null,v.getX(),v.getY(),v.getZ(),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.PLAYERS,.55F,1.35F);
         }
         return true;
     }
 
     @SubscribeEvent public static void before(EntityTickEvent.Pre e){
-        if(!(e.getEntity() instanceof LivingEntity v)||v.level().isClientSide)return;
+        if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||v.level().isClientSide)return;
         var f = FLYING.get(v);
         if (f != null && !HitStop.held(v)) {
             f.before = v.getDeltaMovement();
@@ -85,7 +85,7 @@ public final class HeavyBlow {
         }
     }
     @SubscribeEvent public static void after(EntityTickEvent.Post e){
-        if(!(e.getEntity() instanceof LivingEntity v)||!(v.level() instanceof ServerLevel level))return;
+        if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||!(v.level() instanceof ServerLevel level))return;
         var f=FLYING.get(v);if(f==null)return;
         long age=level.getGameTime()-f.started;
         if(!v.isAlive()||v.isRemoved()||age>45){FLYING.remove(v);return;}
@@ -95,6 +95,7 @@ public final class HeavyBlow {
         // Knockback motion trail.
         if(speed>.25)level.sendParticles(ParticleTypes.CLOUD,mid.x,mid.y,mid.z,1,.08,.08,.08,.005);
         var attacker=level.getServer().getPlayerList().getPlayer(f.attacker);
+        if(attacker!=null&&attacker.level()!=level)attacker=null;
         if (!f.walled && speed > .35 && v.horizontalCollision) {
             var surface = ThrownBodyWall.find(level, v, f.before);
             if (surface != null) wall(level, v, f, attacker, surface);
@@ -155,7 +156,7 @@ public final class HeavyBlow {
         v.setDeltaMovement(surface.rebound(f.before));
         v.hurtMarked = true;
         HitStop.victim(v,3);
-        if(attacker!=null)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.1F));
+        if(attacker!=null)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.1F));
     }
     private static void bowl(ServerLevel level,LivingEntity v,Flight f,ServerPlayer attacker,double speed){
         if (f.previousBox == null) return;

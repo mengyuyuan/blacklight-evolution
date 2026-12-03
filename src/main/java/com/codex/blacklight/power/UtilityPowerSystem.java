@@ -61,13 +61,13 @@ public final class UtilityPowerSystem {
             var s = p.getData(ModAttachments.UTILITY_STATE);
             publish(p, new UtilityState(s.shield(), s.recoverAt(), p.level().getGameTime(), old & DEFENSE, s.hitAt()));
         }
-        p.setData(ModAttachments.UTILITY_POWERS, mask); p.syncData(ModAttachments.UTILITY_POWERS); attributes(p);
+        p.setData(ModAttachments.UTILITY_POWERS, mask); attributes(p);
         if(form==PowerForm.SOVEREIGN_WINGS)com.codex.blacklight.movement.WingFlightSystem.transform(p,(mask&form.bit())!=0);
         if(group==DEFENSE)ModWeaponSounds.defense(p,form,(mask & form.bit()) != 0 ? "deploy" : "retract",p.position(),1);
         else p.level().playSound(null, p.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, .5F, (mask & form.bit()) != 0 ? .8F : 1.3F);
 
     }
-    private static void publish(ServerPlayer p, UtilityState s) { p.setData(ModAttachments.UTILITY_STATE, s); p.syncData(ModAttachments.UTILITY_STATE); }
+    private static void publish(ServerPlayer p, UtilityState s) { p.setData(ModAttachments.UTILITY_STATE, s); }
     private static void modifier(ServerPlayer p, net.minecraft.core.Holder<Attribute> type, String name, double value, AttributeModifier.Operation operation, boolean enabled) {
         var attribute = p.getAttribute(type); if (attribute == null) return;
         var id = ResourceLocation.fromNamespaceAndPath("blacklight", name);
@@ -86,7 +86,7 @@ public final class UtilityPowerSystem {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
         var state = p.getData(ModAttachments.PLAYER_STATE);
         if (!p.isAlive() || !state.isInfected() || !state.isPrototypeMode()) {
-            if (p.getData(ModAttachments.UTILITY_POWERS) != 0) { p.setData(ModAttachments.UTILITY_POWERS, 0); p.syncData(ModAttachments.UTILITY_POWERS); }
+            if (p.getData(ModAttachments.UTILITY_POWERS) != 0) p.setData(ModAttachments.UTILITY_POWERS, 0);
             attributes(p);
             return;
         }
@@ -121,6 +121,8 @@ public final class UtilityPowerSystem {
                 float force=Math.min(1,e.getAmount()*CombatScale.units(p)/20F);
                 meleeContact(p,source,force,false);
                 ModWeaponSounds.defense(p,PowerForm.ARMOR,force>=.5F?"heavy":"hit",p.position(),force);
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                        com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE,Math.max(.45F,force)));
             }
             e.setAmount(e.getAmount() * .525F); return;
         }
@@ -142,6 +144,11 @@ public final class UtilityPowerSystem {
         if (remaining == 0) e.setCanceled(true); else e.setAmount(remaining);
         meleeContact(p,source,incoming/20,true);
         ModWeaponSounds.defense(p,PowerForm.SHIELD,hp<=0?"break":incoming>=10?"heavy":"hit",p.position(),Math.min(1,incoming/20));
+        var sparkAt=p.getEyePosition().add(toward.normalize().scale(.75)).subtract(0,.35,0);
+        p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,sparkAt.x,sparkAt.y,sparkAt.z,hp<=0?10:6,.18,.18,.18,.2);
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                hp<=0?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY,
+                hp<=0?1.15F:Math.clamp(incoming/18F,.55F,1F)));
         // Surface debris is emitted once by each client from the posed shield,
         // instead of spawning unrelated critical-hit particles inside the torso.
     }

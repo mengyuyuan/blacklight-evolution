@@ -97,7 +97,7 @@ public final class FirearmsCombat {
                     }
                 }
             }
-            if(hit==null&&wall.getType()==HitResult.Type.BLOCK)FirearmBlockDamage.bullet(owner,definition,wall);
+            if(hit==null&&wall.getType()==HitResult.Type.BLOCK&&level.hasChunkAt(wall.getBlockPos()))FirearmBlockDamage.bullet(owner,definition,wall);
             visualEnd=end;
             if(hit!=null)impact=(hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter
                     ||hit.getEntity() instanceof com.codex.blacklight.entity.NavalSupplyBarge)?3:2;

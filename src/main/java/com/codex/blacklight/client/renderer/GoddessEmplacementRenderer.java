@@ -17,6 +17,7 @@ public final class GoddessEmplacementRenderer extends EntityRenderer<GoddessEmpl
         ConsumeTendrilSegmentMesh.draw(pose,out,light,new Vec3[]{from,joint,end},new double[]{base,mid,tip},side,color,false);
     }
     @Override public void render(GoddessEmplacement e,float yaw,float partial,PoseStack pose,MultiBufferSource buffers,int light){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         float age=e.age(partial);
         if(age<0 || age>55)return;
         Vec3 origin=e.getPosition(partial),root=e.root().subtract(origin),tip=e.tip(age).subtract(origin);

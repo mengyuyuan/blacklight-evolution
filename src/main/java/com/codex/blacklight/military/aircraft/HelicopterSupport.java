@@ -119,7 +119,7 @@ public final class HelicopterSupport {
         for(int slot=0;slot<2;slot++){
             var soldier=ModEntities.BLACKWATCH_SOLDIER.get().create(level);
             if(soldier==null){rollback(helicopter,created,debitedLedger?ledger:null,homeBaseId,granted);return false;}
-            soldier.setPos(origin);soldier.setPersistenceRequired();soldier.setAutomaticUnitJoin(false);
+            soldier.setPos(origin);soldier.getPersistentData().putBoolean("BlacklightAmbientSoldier",true);soldier.setAutomaticUnitJoin(false);
             soldier.issueCrewKit("air-support:"+helicopter.getUUID()+":"+slot);
             soldier.getPersistentData().putBoolean("HelicopterTroop",false);
             // Native passengers receive their own bounded inventory and cannot act while riding.

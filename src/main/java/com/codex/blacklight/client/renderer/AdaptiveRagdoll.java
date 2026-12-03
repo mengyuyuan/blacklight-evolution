@@ -358,6 +358,7 @@ public final class AdaptiveRagdoll {
             else {while(PENDING.size()>=MAX_BODIES)PENDING.remove(PENDING.keySet().iterator().next());PENDING.put(e,new Pending(new ArrayList<>(List.of(hit)),scene.getGameTime()));}
         }
     }
+    public static boolean hasActiveFrame(){return CURRENT.get()!=null;}
     /** Called once around the actual dispatcher render, including custom entity renderers. */
     public static Frame begin(Entity entity,PoseStack stack,MultiBufferSource buffers,float partial){
         reset();
@@ -374,17 +375,20 @@ public final class AdaptiveRagdoll {
         if(RagdollDrive.captured(e)&&!e.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).consuming()){
             BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);
         }
+        boolean capturing=active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e));
         var player=Minecraft.getInstance().player;
         if(player==null)return null;
         double distSq=player.distanceToSqr(e);
         if(distSq>64*64)return null;
-        boolean capturing=active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e));
         boolean recovering=!capturing&&RELEASES.containsKey(e);
         if(!capturing&&!recovering){
             // Zero-allocation fast-path: skip healthy/idle mobs instead of running full skeleton math on 150 entities/frame.
             if(distSq>24*24)return null;
             if(e.hurtTime<=0&&e.deathTime<=0&&e.getHealth()>e.getMaxHealth()*0.45F
                     &&!PENDING.containsKey(e)&&!NATIVE_FATAL.containsKey(e))return null;
+            var prev=HISTORY.get(e);
+            double now=scene.getGameTime()+partial;
+            if(prev!=null&&Math.abs(now-prev.time)<4.0)return null;
         }
         return new Frame(e,stack,buffers,partial,capturing);
     }
@@ -575,7 +579,7 @@ public final class AdaptiveRagdoll {
                             var normal=new Matrix3f(inverseNormal).invert();
                             for(var v:vertices)v.emit(output.getBuffer(v.type),transform(entry,v.p.subtract(origin)),
                                     vec(normal.transform(v.n.toVector3f())).normalize(),v.color,v.overlay,v.light);
-                            if(history==null||time-history.time>.05)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+                            if(history==null||Math.abs(time-history.time)>=4.0)HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
                             return;
                         }
                     }
@@ -606,7 +610,7 @@ public final class AdaptiveRagdoll {
                     for(var c:collectors.values())c.replay();BODIES.remove(entity);PENDING.remove(entity);COOLDOWN.put(entity,scene.getGameTime()+120);
                 }
             }
-            if(history==null||time-history.time>(capturing?.05:2.5))HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
+            if(history==null||Math.abs(time-history.time)>=(capturing?.05:4.0))HISTORY.put(entity,new History(time,new LinkedHashMap<>(nodes)));
         }
         @Override public void close(){
             try{if(!finished)for(var c:collectors.values())c.replay();}
@@ -1261,8 +1265,8 @@ public final class AdaptiveRagdoll {
             double dt=history==null?0:scene.getGameTime()+partial-history.time;
             for(var part:parts){
                 var old=history==null?null:history.nodes.get(part.key);
-                part.velocity=old!=null&&dt>.05&&dt<3?RagdollDrive.limit(part.bind.pivot.subtract(old.pivot).scale(1/dt),1.2):RagdollDrive.limit(e.getDeltaMovement(),1.2);
-                if(old!=null&&dt>.05&&dt<3){
+                part.velocity=old!=null&&dt>.05&&dt<4.5?RagdollDrive.limit(part.bind.pivot.subtract(old.pivot).scale(1/dt),1.2):RagdollDrive.limit(e.getDeltaMovement(),1.2);
+                if(old!=null&&dt>.05&&dt<4.5){
                     var turn=new Quaternionf(part.bind.rotation).mul(new Quaternionf(old.rotation).conjugate()).normalize();
                     if(turn.w<0)turn.mul(-1);double length=Math.sqrt(turn.x*turn.x+turn.y*turn.y+turn.z*turn.z);
                     if(length>1e-6)part.spin.set(RagdollDrive.limit(new Vec3(turn.x,turn.y,turn.z).scale(2*Math.atan2(length,turn.w)/(length*dt)),.5).toVector3f());

@@ -35,6 +35,10 @@ public final class EpicFightBlacklightBridge {
 
         // The event hook must still notify Epic Fight listeners. Only cancel the
         // mode event afterwards, and only for Blacklight's active Prototype form.
+        return gatePostedModeEvent(event, posted);
+    }
+
+    public static Object gatePostedModeEvent(Object event, Object posted) {
         try {
             Object patch = invokeNoArgs(event, "getPlayerPatch");
             Object original = originalEntity(patch);
@@ -49,29 +53,77 @@ public final class EpicFightBlacklightBridge {
         return posted;
     }
 
+    private static volatile Method movementEventEntityMethod;
+    private static volatile Field bodyYawOldField;
+    private static final class ClientAlignCache {
+        private static final Method MC_GET_INSTANCE;
+        private static final Field MC_PLAYER;
+        private static final Method CHASE_OWNS_VIEW;
+        private static final Method CHASE_CONTROL_YAW;
+        private static final Method COMPAT_EXTERNAL_OWNS;
+        static {
+            Method mcInstance = null, ownsView = null, controlYaw = null, externalOwns = null;
+            Field mcPlayer = null;
+            try {
+                Class<?> mc = Class.forName("net.minecraft.client.Minecraft");
+                mcInstance = findMethod(mc, "getInstance", 0);
+                if (mcInstance != null) mcInstance.setAccessible(true);
+                mcPlayer = findField(mc, "player");
+                if (mcPlayer != null) mcPlayer.setAccessible(true);
+                Class<?> chase = Class.forName("com.codex.blacklight.client.camera.PrototypeChaseCamera");
+                ownsView = findMethod(chase, "ownsView", 0);
+                if (ownsView != null) ownsView.setAccessible(true);
+                controlYaw = findMethod(chase, "controlYaw", 0);
+                if (controlYaw != null) controlYaw.setAccessible(true);
+                Class<?> compat = Class.forName("com.codex.blacklight.client.camera.CameraCompatibility");
+                externalOwns = findMethod(compat, "externalOwnsView", 0);
+                if (externalOwns != null) externalOwns.setAccessible(true);
+            } catch (Throwable ignored) { }
+            MC_GET_INSTANCE = mcInstance;
+            MC_PLAYER = mcPlayer;
+            CHASE_OWNS_VIEW = ownsView;
+            CHASE_CONTROL_YAW = controlYaw;
+            COMPAT_EXTERNAL_OWNS = externalOwns;
+        }
+    }
+
     /**
      * Re-align the local Prototype body's yaw after Blacklight has applied its
      * movement/action ownership rules. Hydra transport retains its own yaw.
      */
     public static void alignPrototypeBodyYaw(Object movementEvent) {
         try {
-            Object entity = invokeNoArgs(movementEvent, "getEntity");
+            if (movementEvent == null) return;
+            Method getEntity = movementEventEntityMethod;
+            if (getEntity == null) {
+                getEntity = findMethod(movementEvent.getClass(), "getEntity", 0);
+                if (getEntity == null) return;
+                getEntity.setAccessible(true);
+                movementEventEntityMethod = getEntity;
+            }
+            Object entity = getEntity.invoke(movementEvent);
             if (!(entity instanceof Player player)
                     || !isPrototypeMode(player)
                     || HydraTransport.active(player)) {
                 return;
             }
 
-            // Keep this common bridge safe to load on a dedicated server. Client
-            // ownership and camera classes are reached by name only in this method.
-            Class<?> minecraftClass = Class.forName("net.minecraft.client.Minecraft");
-            Object minecraft = invokeStaticNoArgs(minecraftClass, "getInstance");
-            if (readField(minecraft, "player") != player) return;
+            if (ClientAlignCache.MC_GET_INSTANCE == null || ClientAlignCache.MC_PLAYER == null) return;
+            Object minecraft = ClientAlignCache.MC_GET_INSTANCE.invoke(null);
+            if (ClientAlignCache.MC_PLAYER.get(minecraft) != player) return;
 
             float yaw = currentViewYaw(player);
             if (!Float.isFinite(yaw)) return;
             player.setYBodyRot(yaw);
-            writeFloatField(player, "yBodyRotO", yaw);
+            Field oldYaw = bodyYawOldField;
+            if (oldYaw == null) {
+                oldYaw = findField(player.getClass(), "yBodyRotO");
+                if (oldYaw != null && oldYaw.getType() == float.class) {
+                    oldYaw.setAccessible(true);
+                    bodyYawOldField = oldYaw;
+                }
+            }
+            if (oldYaw != null) oldYaw.setFloat(player, yaw);
         } catch (Throwable ignored) {
             // This is a visual compatibility adjustment; never interrupt input.
         }
@@ -96,18 +148,13 @@ public final class EpicFightBlacklightBridge {
     }
 
     private static float currentViewYaw(Player player) throws Exception {
-        Class<?> chaseCamera = Class.forName(
-                "com.codex.blacklight.client.camera.PrototypeChaseCamera");
-        boolean ownsBlacklightView = Boolean.TRUE.equals(
-                invokeStaticNoArgs(chaseCamera, "ownsView"));
+        boolean ownsBlacklightView = ClientAlignCache.CHASE_OWNS_VIEW != null
+                && Boolean.TRUE.equals(ClientAlignCache.CHASE_OWNS_VIEW.invoke(null));
+        boolean ownsExternalView = ClientAlignCache.COMPAT_EXTERNAL_OWNS != null
+                && Boolean.TRUE.equals(ClientAlignCache.COMPAT_EXTERNAL_OWNS.invoke(null));
 
-        Class<?> cameraCompatibility = Class.forName(
-                "com.codex.blacklight.client.camera.CameraCompatibility");
-        boolean ownsExternalView = Boolean.TRUE.equals(
-                invokeStaticNoArgs(cameraCompatibility, "externalOwnsView"));
-
-        if (ownsBlacklightView || ownsExternalView) {
-            Object value = invokeStaticNoArgs(chaseCamera, "controlYaw");
+        if ((ownsBlacklightView || ownsExternalView) && ClientAlignCache.CHASE_CONTROL_YAW != null) {
+            Object value = ClientAlignCache.CHASE_CONTROL_YAW.invoke(null);
             if (value instanceof Number number && Float.isFinite(number.floatValue())) {
                 return number.floatValue();
             }

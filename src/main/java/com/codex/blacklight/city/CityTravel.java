@@ -977,13 +977,20 @@ public final class CityTravel {
         }
         if(!HydraTransport.active(p)&&p.getPersistentData().contains("BlacklightHydraRescue")){
             var rescue=p.getPersistentData().getCompound("BlacklightHydraRescue");
-            var id=ResourceLocation.tryParse(rescue.getString("Dimension"));
-            if(id!=null&&p.level().dimension().location().equals(id)){
-                var safe=safePosition(p.serverLevel(),BlockPos.of(rescue.getLong("Position")));
-                if(safe==null)return; // Keep the recovery marker until a safe loaded landing exists.
-                p.teleportTo(safe.getX()+.5,safe.getY(),safe.getZ()+.5);p.setDeltaMovement(0,0,0);p.fallDistance=0;
+            if(rescue.contains("ExpiresAt")&&p.level().getGameTime()>=rescue.getLong("ExpiresAt")){
+                p.getPersistentData().remove("BlacklightHydraRescue");
+            }else{
+                var id=ResourceLocation.tryParse(rescue.getString("Dimension"));
+                if(id!=null&&p.level().dimension().location().equals(id)){
+                    var safe=safePosition(p.serverLevel(),BlockPos.of(rescue.getLong("Position")));
+                    if(safe!=null){
+                        p.teleportTo(safe.getX()+.5,safe.getY(),safe.getZ()+.5);p.setDeltaMovement(0,0,0);p.fallDistance=0;
+                        p.getPersistentData().remove("BlacklightHydraRescue");
+                    }
+                }else{
+                    p.getPersistentData().remove("BlacklightHydraRescue");
+                }
             }
-            p.getPersistentData().remove("BlacklightHydraRescue");
         }
         long until=p.getPersistentData().getLong("BlacklightHydraLanding");
         if(until>0){

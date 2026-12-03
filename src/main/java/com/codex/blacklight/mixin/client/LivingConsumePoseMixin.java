@@ -42,7 +42,7 @@ public abstract class LivingConsumePoseMixin {
     private void blacklight$scope(LivingEntity entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light,Operation<Void> original) {
         com.codex.blacklight.client.renderer.AdaptiveRagdoll.bindModel(entity,model);
         try (var actor = com.codex.blacklight.client.renderer.NativeRenderScope.enter(entity);
-             var severed = com.codex.blacklight.client.renderer.DismemberVisuals.scope();
+             var severed = com.codex.blacklight.client.renderer.DismemberVisuals.scope(entity);
              var scope = LivingRenderScope.begin(stack);
              var tissue = com.codex.blacklight.client.renderer.NativeInfectionVisuals.begin(entity,model,
                      ()->((LivingEntityRenderer)(Object)this).getTextureLocation(entity),stack,partial)) {

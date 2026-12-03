@@ -26,7 +26,7 @@ final class GoddessLanding {
                 double distance=melee ? 2.7 : 3.4;
                 Vec3 scan=joint.add(Math.cos(angle)*distance,0,Math.sin(angle)*distance);
                 var ground=level.clip(new ClipContext(scan.add(0,6,0),scan.add(0,-30,0),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,boss));
-                if(ground.getType()!=HitResult.Type.BLOCK || !level.getFluidState(ground.getBlockPos().above()).isEmpty())continue;
+                if(ground.getType()!=HitResult.Type.BLOCK || !level.hasChunkAt(ground.getBlockPos().above()) || !level.getFluidState(ground.getBlockPos().above()).isEmpty())continue;
                 var feet=ground.getLocation().add(0,.002,0);
                 var standing=new AABB(feet.x-.32,feet.y,feet.z-.32,feet.x+.32,feet.y+1.86,feet.z+.32);
                 if(level.getBlockCollisions(boss,standing).iterator().hasNext())continue;
@@ -80,7 +80,8 @@ final class GoddessLanding {
                         double score = feet.distanceTo(viewer) + .40 * Math.abs(lift) + .16 * Math.abs(turn);
                         if (score >= bestScore) continue;
                         var standing = new AABB(feet.x-.32, feet.y, feet.z-.32, feet.x+.32, feet.y+1.86, feet.z+.32);
-                        if (level.getBlockCollisions(boss, standing).iterator().hasNext() || !level.getFluidState(net.minecraft.core.BlockPos.containing(feet)).isEmpty()) continue;
+                        var feetPos = net.minecraft.core.BlockPos.containing(feet);
+                        if (!level.hasChunkAt(feetPos) || level.getBlockCollisions(boss, standing).iterator().hasNext() || !level.getFluidState(feetPos).isEmpty()) continue;
                         var eye = feet.add(0, 1.62, 0);
                         var hit = HydraHurtContact.ray(skin, eye.subtract(0, lift, 0), edge.lerp(patch.center, .12),
                                 com.codex.blacklight.infection.InfectedAttackStyle.CRUSH);

@@ -744,8 +744,8 @@ public abstract class MilitarySoldier extends Monster {
             // The source uses a posed R_Wrist_Grapple. Our retargeted MC gun has
             // an authoritative world bearing instead; 30 degrees/tick preserves
             // the prior LookControl limit. Stationary feet turn with the gun.
-            float old=entityData.get(GUN_AIM_YAW);
-            if(!Float.isFinite(old))old=yBodyRot;
+            float rawOld = entityData.get(GUN_AIM_YAW);
+            float old = Float.isFinite(rawOld) ? rawOld : yBodyRot;
             if(getNavigation().isDone()){
                 setYRot(MilitaryAimControl.turn(getYRot(),desired));
                 setYBodyRot(MilitaryAimControl.turn(yBodyRot,desired));
@@ -753,7 +753,8 @@ public abstract class MilitarySoldier extends Monster {
             // MC anatomical adapter: a running soldier cannot rotate his torso
             // through 180 degrees. Waiting stops navigation so his feet can turn.
             float traverse=yBodyRot+Math.max(-75,Math.min(75,MilitaryAimControl.wrap(desired-yBodyRot)));
-            entityData.set(GUN_AIM_YAW,MilitaryAimControl.turn(old,traverse));
+            float next=MilitaryAimControl.turn(old,traverse);
+            if(!Float.isFinite(rawOld)||Math.abs(MilitaryAimControl.wrap(next-rawOld))>=2.0F)entityData.set(GUN_AIM_YAW,next);
         }
         private void interrupt() {
             interrupt(true);

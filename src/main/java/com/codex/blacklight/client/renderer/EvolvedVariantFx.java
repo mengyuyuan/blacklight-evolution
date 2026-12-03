@@ -20,6 +20,7 @@ public final class EvolvedVariantFx {
     private static final Map<BlacklightInfectedHost,Anchors> ANCHORS=new WeakHashMap<>();
     private EvolvedVariantFx(){}
     static void capture(BlacklightInfectedHost host,float partial,PoseStack stack,Vector3f right,Vector3f left){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         var move=EvolvedSpecialMove.resolve(host.evolvedAction());if(move!=EvolvedSpecialMove.LASH&&move!=EvolvedSpecialMove.MEND)return;
         var camera=Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();var r=stack.last().pose().transformPosition(right);var l=stack.last().pose().transformPosition(left);
         ANCHORS.put(host,new Anchors(new Vec3(r.x,r.y,r.z).add(camera),new Vec3(l.x,l.y,l.z).add(camera),host.level().getGameTime()+partial));

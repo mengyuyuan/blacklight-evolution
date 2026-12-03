@@ -188,7 +188,7 @@ public final class ConsumeSystem {
             if(p.tickCount-s.started-s.landingDelay>=s.completionTick()&&ABSORBING.remove(mob,tail))finish(p,s);
         }
     }
-    private static void cancelTails(ServerPlayer p){
+    public static void cancelTails(ServerPlayer p){
         if(!p.isRemoved() && p.getData(ModAttachments.CONSUME_BODY_VISUAL).active()){
             p.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);p.syncData(ModAttachments.CONSUME_BODY_VISUAL);
         }
@@ -460,6 +460,15 @@ public final class ConsumeSystem {
                 && boss.kind()==com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE;
     }
 
+    private static boolean withinBiomassAssimilation(net.minecraft.world.entity.player.Player consumer, LivingEntity target) {
+        if (consumer == null || target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.isEvolved()) return false;
+        float units = com.codex.blacklight.power.CombatScale.units(target);
+        long rank = com.codex.blacklight.power.InfiniteEvolutionSystem.effectiveRank(consumer, com.codex.blacklight.power.EvolutionAttribute.BIOMASS_CONSUMPTION);
+        return com.codex.blacklight.power.ConsumeProgression.withinHumanAssimilation(
+                target.getHealth() / units, target.getMaxHealth() / units, rank,
+                com.codex.blacklight.power.BiomassSystem.isBoss(target));
+    }
+
     public static boolean healthReady(LivingEntity target) { return healthReady(null,target); }
     public static boolean healthReady(net.minecraft.world.entity.player.Player consumer,LivingEntity target) {
         if(isGreeneShell(target))return false;
@@ -470,6 +479,7 @@ public final class ConsumeSystem {
         float maximum=target.getMaxHealth();
         return target.isAlive() && Float.isFinite(maximum) && maximum>0
                 && (canGrabAtFullHealth(target)
+                    || withinBiomassAssimilation(consumer, target)
                     || target.getHealth()<=maximum*(consumer==null?HEALTH_LIMIT:com.codex.blacklight.power.ConsumeProgression.healthLimit(com.codex.blacklight.power.ConsumeProgression.progress(consumer))))
                 && com.codex.blacklight.power.AssimilationSystem.ready(target);
     }
@@ -756,7 +766,7 @@ public final class ConsumeSystem {
                 RagdollImpact.send(target,ImpactProfile.FALL,55,false,target.getDeltaMovement());
                 if (session.form == PowerForm.WHIPFIST)
                     com.codex.blacklight.registry.ModWeaponSounds.play(player, session.form, "swing", target.getBoundingBox().getCenter(), .58F, 1.28F);
-                else player.level().playSound(null,target.blockPosition(),SoundEvents.PLAYER_ATTACK_SWEEP,SoundSource.PLAYERS,.8F,.7F);
+                else com.codex.blacklight.registry.ModWeaponSounds.play(player, PowerForm.NONE, "swing", target.getBoundingBox().getCenter(), .72F, muscle ? .72F : .84F);
             }
             return;
         }
@@ -1104,7 +1114,11 @@ public final class ConsumeSystem {
         if(mechanical!=null&&mechanical.distance()>=wallDistance-1e-5)mechanical=null;
         if(mechanical!=null&&hit!=null){if(mechanical.distance()<=from.distanceTo(hit.getLocation())+1e-5)hit=null;else mechanical=null;}
         Vec3 contact=mechanical!=null?mechanical.point():hit!=null?hit.getLocation():to;
-        mob.move(MoverType.SELF,contact.subtract(from));mob.setDeltaMovement(shot.velocity());mob.hurtMarked=true;mob.fallDistance=0;
+        mob.move(MoverType.SELF,contact.subtract(from));
+        if(mob.isRemoved()||!mob.isAlive()||THROWN.get(mob)!=shot||mob.level()!=shot.owner().level()){
+            THROWN.remove(mob);release(mob);return;
+        }
+        mob.setDeltaMovement(shot.velocity());mob.hurtMarked=true;mob.fallDistance=0;
         // Native movement may stop first at an entity or a conservative rotated hull envelope.
         // A later exact geometric contact must not deal remote damage past that real stop.
         boolean stoppedBeforeContact=mob.position().add(0,mob.getBbHeight()*.5,0).distanceToSqr(contact)>.03*.03;
@@ -1153,13 +1167,20 @@ public final class ConsumeSystem {
         }
     }
     /** Keep a confirmed scene intact. The actor still takes damage and can die. */
+    private static boolean isActiveVictim(Entity target, boolean committedOnly) {
+        if (ACTIVE.isEmpty()) return false;
+        for (var s : ACTIVE.values()) {
+            if (s.victim == target && (!committedOnly || s.committed())) return true;
+        }
+        return false;
+    }
     @SubscribeEvent public static void protectReceiver(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if(ConsumeContactDamage.owns(event.getEntity(), event.getSource())) return;
-        if(ABSORBING.containsKey(event.getEntity())||ACTIVE.values().stream().anyMatch(s->s.committed()&&s.victim==event.getEntity()))event.setCanceled(true);
+        if(ABSORBING.containsKey(event.getEntity())||isActiveVictim(event.getEntity(),true))event.setCanceled(true);
     }
     @SubscribeEvent public static void knockback(net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent event) {
         if(ABSORBING.containsKey(event.getEntity())||grappleProtected(event.getEntity())
-                ||ACTIVE.values().stream().anyMatch(s->s.victim==event.getEntity()))event.setCanceled(true);
+                ||isActiveVictim(event.getEntity(),false))event.setCanceled(true);
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
@@ -1169,7 +1190,7 @@ public final class ConsumeSystem {
         var visual = ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
         if(visual.stage()==ConsumeVisual.FLIGHT) return;
         if (!visual.active()) return;
-        boolean claimed = ABSORBING.containsKey(mob)||ACTIVE.values().stream().anyMatch(session -> session.victim() == mob);
+        boolean claimed = ABSORBING.containsKey(mob)||isActiveVictim(mob,false);
         if (claimed) event.setCanceled(true);
         else {
             mob.setData(ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY); mob.syncData(ModAttachments.CONSUME_VISUAL);
@@ -1180,7 +1201,7 @@ public final class ConsumeSystem {
         if (event.getLevel().isClientSide()) return;
         THROWN.remove(event.getEntity());
         if(event.getEntity() instanceof ServerPlayer p)cancelTails(p);
-        else if(event.getEntity() instanceof Mob mob)ABSORBING.remove(mob);
+        else if(event.getEntity() instanceof Mob mob && ABSORBING.remove(mob)!=null)release(mob);
         for (var entry : List.copyOf(ACTIVE.entrySet()))
             if (entry.getValue().victim() == event.getEntity() || entry.getKey() == event.getEntity()) cancel(entry.getKey());
     }

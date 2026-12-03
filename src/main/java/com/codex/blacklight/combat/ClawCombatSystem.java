@@ -45,6 +45,7 @@ public final class ClawCombatSystem {
 
     /** Per-combat-state targets already struck during the current dashing slice. */
     private static final Map<ClawCombatState, Set<Entity>> DASH_HITS = new WeakHashMap<>();
+    private static final Map<ServerPlayer, Long> GRAB_REQUEST_AT = new WeakHashMap<>();
 
     private ClawCombatSystem() {
     }
@@ -70,8 +71,15 @@ public final class ClawCombatSystem {
 
         if ((request==ClawActionPayload.Action.GRAB || request==ClawActionPayload.Action.CONSUME)
                 && !ConsumeSystem.active(player) && GoddessEncounter.input(player,request==ClawActionPayload.Action.CONSUME)) return;
-        if (request == ClawActionPayload.Action.GRAB) { ConsumeSystem.request(player); return; }
-        if (request == ClawActionPayload.Action.CONSUME) { ConsumeSystem.consume(player); return; }
+        if (request == ClawActionPayload.Action.GRAB || request == ClawActionPayload.Action.CONSUME) {
+            long now = player.level().getGameTime();
+            Long last = GRAB_REQUEST_AT.get(player);
+            if (last != null && now >= last && now - last < 4) return;
+            GRAB_REQUEST_AT.put(player, now);
+            if (request == ClawActionPayload.Action.GRAB) ConsumeSystem.request(player);
+            else ConsumeSystem.consume(player);
+            return;
+        }
         if (request == ClawActionPayload.Action.THROW) { ConsumeSystem.throwTarget(player); return; }
         if (request == ClawActionPayload.Action.GRAB_THROW_START) { ConsumeSystem.startThrowCharge(player); return; }
         if (request == ClawActionPayload.Action.GRAB_THROW_RELEASE) { ConsumeSystem.releaseThrowCharge(player); return; }
@@ -315,7 +323,7 @@ public final class ClawCombatSystem {
                 alreadyHit.add(target);
                 if (hurtWithClaws(player,target,sweep,clawDamage(player,state,16F))) {
                     if(!CombatTargeting.anchoredBody(target))target.push(combat.dashX() * 0.9D, 0.3D, combat.dashZ() * 0.9D);
-                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, true, null);
+                    WeaponImpact.contact(player, target, ImpactTier.HEAVY, true, null, PowerForm.CLAWS);
                 }
             }
             hitHulls(player,sweep,clawDamage(player,state,16F),alreadyHit,Integer.MAX_VALUE);

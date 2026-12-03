@@ -17,6 +17,7 @@ public final class BiomassAttachment {
     private static final Map<ServerPlayer,Anchor> ANCHORS=new WeakHashMap<>();
     private BiomassAttachment() {}
     public static void clear(ServerPlayer player){ANCHORS.remove(player);}
+    public static void clearAll(){ANCHORS.clear();}
 
     public static boolean attach(ServerPlayer player,Mob target){
         if(!target.isMultipartEntity()||target.getParts()==null||target.getParts().length==0)return true;

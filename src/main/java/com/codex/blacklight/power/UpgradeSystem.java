@@ -54,7 +54,7 @@ public final class UpgradeSystem {
         }
         MovementUpgrade movement = MovementUpgrade.byId(upgradeId);
         if (movement == null) {
-            BlacklightNeoMod.LOGGER.warn("Unknown upgrade id {} from {}",
+            BlacklightNeoMod.LOGGER.debug("Unknown upgrade id {} from {}",
                     upgradeId, player.getGameProfile().getName());
             return;
         }
@@ -67,7 +67,6 @@ public final class UpgradeSystem {
 
     private static void confirm(ServerPlayer player, BlacklightState state, String upgradeId) {
         player.setData(ModAttachments.PLAYER_STATE, state);
-        player.syncData(ModAttachments.PLAYER_STATE);
         player.displayClientMessage(Component.translatable(
                 "message.blacklight.upgrade_purchased",
                 Component.translatable("upgrade.blacklight." + upgradeId)), true);

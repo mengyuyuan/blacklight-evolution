@@ -16,11 +16,14 @@ import java.util.*;
 public final class SpiderPhase {
     public static final String TUMOR="blacklight.greene_tumor";
     private final EncounterMob boss;
-    private long cachedTick=Long.MIN_VALUE;
-    private float cachedPartial, cachedYaw;
-    private Vec3 cachedOrigin;
-    private CompoundTag cachedState;
-    private List<HydraContact.Region> cachedSkin;
+    private static final class SkinCache {
+        long tick=Long.MIN_VALUE;
+        float partial,yaw;
+        Vec3 origin;
+        CompoundTag state;
+        List<HydraContact.Region> skin;
+    }
+    private final SkinCache[] skinCaches={new SkinCache(),new SkinCache()};
     public final SpiderActions actions;
     public final SpiderFooting footing;
     private SpiderBellySupport belly;
@@ -108,11 +111,14 @@ public final class SpiderPhase {
     }
     public List<HydraContact.Region> skin(Vec3 origin,float partial){
         float yaw=boss.skinYaw(partial);
-        if(cachedTick!=now() || cachedPartial!=partial || cachedYaw!=yaw || !origin.equals(cachedOrigin) || cachedState!=data()){
-            cachedSkin=SpiderAnatomy.regions(boss,origin,partial);
-            cachedTick=now();cachedPartial=partial;cachedYaw=yaw;cachedOrigin=origin;cachedState=data();
+        long t=now();
+        CompoundTag st=data();
+        SkinCache c=skinCaches[partial==0F?0:1];
+        if(c.tick!=t || c.partial!=partial || c.yaw!=yaw || !origin.equals(c.origin) || c.state!=st){
+            c.skin=SpiderAnatomy.regions(boss,origin,partial);
+            c.tick=t;c.partial=partial;c.yaw=yaw;c.origin=origin;c.state=st;
         }
-        return cachedSkin;
+        return c.skin;
     }
     public float fold(String joint,float partial){
         int limb=SpiderAnatomy.leg(joint);
@@ -217,6 +223,7 @@ public final class SpiderPhase {
         return m;
     }
     public void contact(int id,DamageSource source,float amount,HydraHurtContact.Contact hit){
+        if(!Float.isFinite(amount)||amount<=0F||hit==null)return;
         if(id>SpiderAnatomy.FIRST_ROOT && id<SpiderAnatomy.FIRST_LEG && actions.move()==SpiderActions.Move.ORAL_SCISSORS){
             SpiderFoley.play(boss,hit.point(),SpiderFoley.Cue.TEAR,1.35F);actions.cancel();return;
         }
@@ -509,7 +516,7 @@ public final class SpiderPhase {
         return true;
     }
     public void tick(){
-        if(!live() || !(boss.level() instanceof ServerLevel level) || boss.isNoAi())return;
+        if(!live() || !(boss.level() instanceof ServerLevel level) || boss.isNoAi() || !level.hasChunkAt(boss.blockPosition()))return;
         if(boss.tickCount%10==0)limitEvolvedPressure(level);
         if(data().getInt("Meals")==3 && data().contains("LastTumor")){
             long since=now()-data().getLong("LastTumor");
@@ -528,7 +535,7 @@ public final class SpiderPhase {
 
             var entity=level.getEntity(data().getUUID("Prey"));
             if(entity!=null && entity.getId()!=data().getInt("PreyId")){var sync=data().copy();sync.putInt("PreyId",entity.getId());boss.spiderData(sync);}
-            if(!(entity instanceof Mob mob) || !naturalPrey(mob)){interruptMeal();return;}
+            if(!(entity instanceof Mob mob) || !naturalPrey(mob) || !level.hasChunkAt(mob.blockPosition())){interruptMeal();return;}
             var mouth=mouth(1);
             // The jaws hold the prey beside the open throat until the closing bite.
             int lastBite=mob instanceof BlacklightHydra?7:3;

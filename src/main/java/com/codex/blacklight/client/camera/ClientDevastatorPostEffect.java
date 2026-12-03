@@ -58,7 +58,7 @@ public final class ClientDevastatorPostEffect {
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var current=Minecraft.getInstance().level;
-        if(current!=level){close();SpiderPainEffect.reset();failed=false;level=current;}
+        if(current!=level){close();SpiderPainEffect.reset();com.codex.blacklight.client.renderer.GreeneMoltRenderer.invalidate();failed=false;level=current;}
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderLevelStageEvent event){
@@ -83,8 +83,9 @@ public final class ClientDevastatorPostEffect {
                 flight==null?0:flight.optics().strength()*mc.options.screenEffectScale().get());
         if(!lens.active()){close();return;}
         if(failed)return;
-        var mainTarget=mc.getMainRenderTarget();
-        if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=mainTarget.frameBufferId)return;
+        var main=mc.getMainRenderTarget();
+        if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
+        boolean preserveDepth=!com.codex.blacklight.client.ShaderPackCompat.active();
         boolean copied=false;
         boolean wasBlend=GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
@@ -95,16 +96,18 @@ public final class ClientDevastatorPostEffect {
         float[] prevCol=RenderSystem.getShaderColor().clone();
         try {
             mc.renderBuffers().bufferSource().endBatch();
-            var main=mc.getMainRenderTarget();
             if(effect==null){
                 effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,
                         ResourceLocation.fromNamespaceAndPath("blacklight","shaders/post/devastator_lens.json"));
                 width=height=-1;
             }
-            if(width!=main.width||height!=main.height){
+            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))){
                 width=main.width;height=main.height;effect.resize(width,height);
-                if(savedDepth!=null)savedDepth.destroyBuffers();
-                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+                if(preserveDepth){
+                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
+                    if(main.isStencilEnabled())savedDepth.enableStencil();
+                }
             }
             float centreX=.5F,centreY=.5F;
             if(!mc.options.getCameraType().isFirstPerson()){
@@ -118,7 +121,7 @@ public final class ClientDevastatorPostEffect {
                     centreY=Math.clamp(projected.y/projected.w*.5F+.5F,.05F,.95F);
                 }
             }
-            savedDepth.copyDepthFrom(main);copied=true;
+            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
             lastBurst=(float)lens.burst();lastRetract=(float)lens.retract();lastFlight=(float)lens.flight();
             lastFlowX=lastFlowY=0;lastFlightAxis=1;
             if(flight!=null){
@@ -135,6 +138,7 @@ public final class ClientDevastatorPostEffect {
             effect.setUniform("FlightAxis",lastFlightAxis);
             effect.setUniform("Rush",flight==null?0:(float)DevastatorEffectTimeline.flightRush(flight.speed()));
             effect.setUniform("FlightTime",flight==null?0:(float)(flight.seconds()%4096));
+            RenderSystem.resetTextureMatrix();
             effect.process(partial);passes++;
         }catch(Exception exception){
             failed=true;BlacklightNeoMod.LOGGER.error("Devastator scene lens unavailable; reload resources to retry",exception);

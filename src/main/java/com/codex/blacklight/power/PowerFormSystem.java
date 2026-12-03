@@ -16,7 +16,8 @@ public final class PowerFormSystem {
         return false;
     }
     public static boolean select(ServerPlayer player, PowerForm form, boolean purchase) {
-        if(BiomassSystem.active(player)||com.codex.blacklight.city.HydraTransport.active(player))return false;
+        if(BiomassSystem.active(player)||com.codex.blacklight.city.HydraTransport.active(player)
+                ||com.codex.blacklight.combat.GoddessStruggle.controlling(player))return false;
         if(ParasiteSystem.blocked(player,form))return false;
         if(form==PowerForm.BIOMASS)return BiomassSystem.begin(player,false);
         var state = player.getData(ModAttachments.PLAYER_STATE);
@@ -27,7 +28,7 @@ public final class PowerFormSystem {
         boolean weapon=!UtilityPowerSystem.supported(form);
         // Selecting the current form is a no-op: it must not reset an attack or charge.
         if(weapon && state.getActivePower()==form)return true;
-        if(weapon ? !com.codex.blacklight.combat.WeaponCombatSystem.canSwitchForm(player)
+        if(weapon ? !com.codex.blacklight.combat.WeaponCombatSystem.canSwitchForm(player) || !combat.canSwitchWeapon(player.tickCount)
                 : combat.action()!=ClawCombatState.Action.IDLE || !combat.canToggleTransform(player.tickCount))return false;
         // Validate the requested form before touching the current attack.
         if (form != PowerForm.NONE && !state.hasUnlocked(form) && !(purchase && state.buy(form))) {
@@ -47,7 +48,8 @@ public final class PowerFormSystem {
         if(visible)com.codex.blacklight.disguise.DisguiseSystem.visiblePower(player);
         if(UtilityPowerSystem.supported(form))UtilityPowerSystem.toggle(player,form);
         else if (!state.activate(form)) return false;
-        combat.markTransformToggled(player.tickCount);
+        if(weapon)combat.markWeaponSwitched(player.tickCount);
+        else combat.markTransformToggled(player.tickCount);
         if(weapon)playWeaponMorph(player,form,true);
         player.setData(ModAttachments.PLAYER_STATE, state); player.syncData(ModAttachments.PLAYER_STATE);
         String message = UtilityPowerSystem.supported(form) && !UtilityPowerSystem.active(player, form)

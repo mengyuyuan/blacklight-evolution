@@ -110,9 +110,9 @@ public final class HelicopterPilot {
                 craft.combat().fillPlayerStores();
             }
         }
-        owner=player.getUUID();
+        if(owner==null)owner=player.getUUID();
     }
-    public void captured(ServerPlayer player){claim(player);craft.combat().finish();reconcile();craft.setFlightPhase(BlackwatchHelicopter.Phase.MANUAL);sync();}
+    public void captured(ServerPlayer player){owner=player.getUUID();claim(player);craft.combat().finish();reconcile();craft.setFlightPhase(BlackwatchHelicopter.Phase.MANUAL);sync();}
     public void sync(){
         if(craft.level().isClientSide)return;
         var data=new CompoundTag();var positions=new CompoundTag();seats.occupants().forEach(positions::putUUID);data.put("Seats",positions);

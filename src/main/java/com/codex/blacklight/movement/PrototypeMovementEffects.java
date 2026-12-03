@@ -2,8 +2,10 @@ package com.codex.blacklight.movement;
 
 import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.codex.blacklight.power.MovementUpgrade;
+import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.registry.ModParticles;
+import com.codex.blacklight.registry.ModWeaponSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -71,12 +73,12 @@ public final class PrototypeMovementEffects {
                 14, 0.38D, 0.48D, 0.38D, 0.13D);
         level.sendParticles(BIOMASS_RED, origin.x, origin.y, origin.z,
                 18, 0.32D, 0.52D, 0.32D, 0.08D);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, 1.0F, 0.52F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", origin, 0.72F, 0.78F);
         feedback(player, PhysicalFeedbackPayload.Effect.AIR_DASH, 0.92F);
     }
 
     public static void tickAirDash(ServerPlayer player, Vec3 forward) {
+        if (player.tickCount % 2 != 0) return;
         ServerLevel level = player.serverLevel();
         Vec3 tail = player.position().add(0.0D, 0.95D, 0.0D).subtract(forward.scale(0.85D));
         level.sendParticles(BIOMASS_DARK, tail.x, tail.y, tail.z,
@@ -86,9 +88,9 @@ public final class PrototypeMovementEffects {
     }
 
     public static void tickWallRun(ServerPlayer player, Vec3 forward) {
-        if (player.tickCount % 2 != 0) return;
+        if (player.tickCount % 4 != 0) return;
         ServerLevel level = player.serverLevel();
-        double footHeight = ((player.tickCount / 2) & 1) == 0 ? 0.38D : 0.82D;
+        double footHeight = ((player.tickCount / 4) & 1) == 0 ? 0.38D : 0.82D;
         Vec3 contact = player.position().add(forward.scale(0.34D)).add(0.0D, footHeight, 0.0D);
         BlockPos wallPos = BlockPos.containing(contact);
         BlockState wallState = level.getBlockState(wallPos);
@@ -99,7 +101,7 @@ public final class PrototypeMovementEffects {
                 3, 0.18D, 0.20D, 0.18D, 0.035D);
         level.sendParticles(BIOMASS_RED, contact.x, contact.y, contact.z,
                 4, 0.16D, 0.24D, 0.16D, 0.035D);
-        if (player.tickCount % 4 == 0) {
+        if (player.tickCount % 8 == 0) {
             level.sendParticles(ModParticles.IMPACT_SMOKE.get(),
                     contact.x, contact.y, contact.z, 1,
                     0.05D, 0.10D, 0.05D, 0.01D);
@@ -135,8 +137,12 @@ public final class PrototypeMovementEffects {
                 10, 0.24D, 0.20D, 0.24D, 0.06D);
         level.sendParticles(ParticleTypes.SMALL_GUST, edge.x, edge.y, edge.z,
                 3, 0.24D, 0.16D, 0.24D, 0.0D);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, 0.7F, 0.78F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", edge, 0.45F, 1.10F);
+        BlockPos edgePos = BlockPos.containing(edge);
+        BlockState edgeState = level.getBlockState(edgePos);
+        if (edgeState.isAir()) edgeState = level.getBlockState(player.blockPosition().below());
+        level.playSound(null, edgePos, edgeState.getSoundType().getStepSound(),
+                SoundSource.PLAYERS, 0.38F, 0.92F);
         feedback(player, PhysicalFeedbackPayload.Effect.WALL_MANTLE, 0.92F);
     }
 
@@ -145,12 +151,11 @@ public final class PrototypeMovementEffects {
         var tail = player.position().add(0, 1, 0).subtract(forward.scale(.4));
         level.sendParticles(ParticleTypes.CLOUD, tail.x, tail.y, tail.z, 9, .45, .18, .45, .035);
         level.sendParticles(BIOMASS_RED, tail.x, tail.y, tail.z, 12, .4, .4, .4, .025);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, .65F, .7F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", tail, 0.48F, 0.88F);
     }
 
     public static void tickGlide(ServerPlayer player, Vec3 forward) {
-        if (player.tickCount % 2 != 0) return;
+        if (player.tickCount % 4 != 0) return;
         Vec3 side = new Vec3(-forward.z, 0, forward.x);
         for (int sign : new int[]{-1, 1}) {
             Vec3 tail = player.position().add(0, .82, 0)
@@ -176,8 +181,7 @@ public final class PrototypeMovementEffects {
         level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(),
                 player.getX(), player.getY() + 0.035D, player.getZ(),
                 1, 0.0D, 0.0D, 0.0D, 0.0D);
-        level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP,
-                SoundSource.PLAYERS, 0.72F, 0.62F);
+        ModWeaponSounds.play(player, PowerForm.NONE, "swing", burst, 0.56F, 0.76F);
         level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_STEP,
                 SoundSource.PLAYERS, 0.42F, 0.88F);
         feedback(player, PhysicalFeedbackPayload.Effect.SPRINT_START, 0.95F);
@@ -190,7 +194,7 @@ public final class PrototypeMovementEffects {
         if (intensity > 0.22F && player.tickCount % 2 == 0) {
             pushSprintSlipstream(player, forward, intensity);
         }
-        int interval = intensity > 0.72F ? 2 : intensity > 0.34F ? 3 : 4;
+        int interval = intensity > 0.72F ? 4 : intensity > 0.34F ? 6 : 8;
         if (player.tickCount % interval != 0) return;
         Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
         double side = ((player.tickCount / interval) & 1) == 0 ? -0.18D : 0.18D;
@@ -233,14 +237,7 @@ public final class PrototypeMovementEffects {
             level.sendParticles(com.codex.blacklight.registry.ModParticles.CONTACT_DUST.get(), foot.x,
                     player.getY() + 0.06D, foot.z, 1,
                     0.08D, 0.02D, 0.08D, 0.012D);
-            level.sendParticles(ParticleTypes.SMALL_GUST, tail.x,
-                    player.getY() + 0.45D, tail.z, 1,
-                    0.18D, 0.28D, 0.18D, 0.0D);
-            level.sendParticles(ParticleTypes.WHITE_ASH,
-                    player.getX() + forward.x * 0.35D, player.getY() + 1.05D,
-                    player.getZ() + forward.z * 0.35D,
-                    3, 0.52D, 0.62D, 0.52D, 0.035D + intensity * 0.025D);
-            if (player.tickCount % 4 == 0) {
+            if (player.tickCount % 8 == 0) {
                 level.sendParticles(ModParticles.IMPACT_SMOKE.get(), foot.x,
                         player.getY() + 0.08D, foot.z, 1,
                         0.08D, 0.025D, 0.08D, 0.012D);
@@ -320,15 +317,15 @@ public final class PrototypeMovementEffects {
         double phase = Math.toRadians(player.getYRot())
                 + (player.level().getGameTime() & 7L) * 0.17D;
         int debrisTotal = 0;
-        int chunkBudget = switch (strength) {
+        int chunkBudget = Math.min(4, switch (strength) {
             case HEAVY -> 5;
             case DEVASTATING -> 9;
             default -> 0;
-        };
+        });
         for (int ring = 1; ring <= rings; ring++) {
             double ringRadius = radius * ring / rings;
-            int points = Math.min(24, 8 + ring * 5
-                    + (strength == LandingImpact.Strength.DEVASTATING ? 3 : 0));
+            int points = Math.min(12, 5 + ring * 2
+                    + (strength == LandingImpact.Strength.DEVASTATING ? 2 : 0));
             for (int point = 0; point < points; point++) {
                 double angle = phase + Math.PI * 2.0D * point / points
                         + (ring & 1) * Math.PI / points;

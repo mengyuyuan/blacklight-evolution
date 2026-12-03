@@ -74,7 +74,7 @@ public final class LairSystem {
                     data.pending.add(new Pending(key,level.getGameTime()+1200));
             }
         }
-        for(var it=data.jobs.iterator();it.hasNext();){
+        if(!level.noSave())for(var it=data.jobs.iterator();it.hasNext();){
             var job=it.next();
             if(level.getGameTime()<job.nextHiveAttempt)continue;
             boolean ready=true;
@@ -85,7 +85,7 @@ public final class LairSystem {
             if(finish(level,job)){
                 it.remove();
                 if(!data.lairs.contains(job.entrance.asLong()))data.lairs.add(job.entrance.asLong());
-                checkpoint(level,data);
+                data.setDirty();
             }
             return;
         }
@@ -207,8 +207,6 @@ public final class LairSystem {
 
     private static void checkpoint(ServerLevel level,Data data){
         data.setDirty();
-        level.getDataStorage().save();
-        net.neoforged.neoforge.common.IOUtilities.waitUntilIOWorkerComplete();
     }
 
     static void placeBlocks(ServerLevel level,LairConstruction job,long deadline){
@@ -251,15 +249,14 @@ public final class LairSystem {
     }
 
     private static boolean finish(ServerLevel level,LairConstruction job){
-        placeBlocks(level,job,System.nanoTime()+20_000_000L);
+        placeBlocks(level,job,System.nanoTime()+3_000_000L);
         if(job.cursor<job.positions.length)return false;
         if(!spawnHives(level,job)){
             // A cancelled spawn keeps its journal and yields to other construction jobs.
             job.nextHiveAttempt=level.getGameTime()+100;
             return false;
         }
-        // Both chunk and entity storage must commit before dropping the redo journal.
-        level.save(null,true,false);
+        Data.get(level).setDirty();
         return true;
     }
     private static BlockState b(net.minecraft.world.level.block.Block block){return block.defaultBlockState();}

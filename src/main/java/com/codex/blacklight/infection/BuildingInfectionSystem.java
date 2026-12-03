@@ -104,14 +104,15 @@ public final class BuildingInfectionSystem {
         if (data.colonies.isEmpty()) return 0;
         int recovered=BuildingAssimilation.recover(level,data,BuildingInfectionConfig.WORK.get());
         if(data.colonies.isEmpty()||!(WorldOutbreakSystem.active(level)||com.codex.blacklight.city.CrisisDistrict.sandboxEcology(level)))return recovered;
+        boolean immediateDirty=false,periodicDirty=false;
         for (var c : data.colonies) {
             c.sustained=false;
             if (c.dead || c.assimilating || c.brooding || !ready(level, c.origin) || !level.isPositionEntityTicking(c.origin) || !allowedSite(level, c.origin)) continue;
             var core = level.getBlockState(c.origin);
-            if (!core.is(ModBlocks.BUILDING_CORE.get())) { destroy(level,c.origin); continue; }
+            if (!core.is(ModBlocks.BUILDING_CORE.get())) { destroy(level,c.origin); immediateDirty=true; continue; }
             BuildingOccupation.tick(level,c);
             ColonyFeeding.tick(level,c);
-            if(!c.supply.maintain(5,c.massBlocks)){data.setDirty();continue;}
+            if(!c.supply.maintain(5,c.massBlocks)){periodicDirty=true;continue;}
             c.sustained=true;
             c.activeTicks = (int)Math.min(Integer.MAX_VALUE, (long)c.activeTicks + 5);
             int maturity = BuildingInfectionConfig.MATURITY.get() * 20;
@@ -119,22 +120,24 @@ public final class BuildingInfectionSystem {
                     : c.activeTicks >= maturity / 2 && c.surfaces.size() >= 96 ? 2
                     : c.activeTicks >= maturity / 6 && c.surfaces.size() >= 24 ? 1 : 0;
             c.stage = Math.max(c.stage, next);
-            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage)
-                level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 3);
+            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage) {
+                level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 2);
+                immediateDirty=true;
+            }
             int broodInterval=com.codex.blacklight.config.GameplayBalanceConfig.BROOD_TICKS.get();
             if (c.stage == 3 && (c.broodTicks=Math.min(broodInterval,c.broodTicks+5)) >= broodInterval) {
                 // Every roll consumes an interval; a failed roll cannot reroll each five ticks.
                 c.broodTicks=0;
-                if(level.random.nextDouble()<com.codex.blacklight.config.GameplayBalanceConfig.BROOD_CHANCE.get())hatch(level,c);
+                if(level.random.nextDouble()<com.codex.blacklight.config.GameplayBalanceConfig.BROOD_CHANCE.get()&&hatch(level,c))immediateDirty=true;
             }
-            data.setDirty();
+            periodicDirty=true;
         }
         int used = recovered, attempts = 0, budget = BuildingInfectionConfig.WORK.get();
         while (used < budget && attempts++ < budget * data.colonies.size()) {
             var c = data.colonies.get(Math.floorMod(data.cursor++, data.colonies.size()));
             if (c.dead || c.assimilating || c.brooding || !ready(level,c.origin) || !level.isPositionEntityTicking(c.origin) || !allowedSite(level,c.origin)) continue;
             // Reopen one own obstructing cell per shared operation, including old starved cores.
-            if(BuildingBiomassSystem.openMouth(level,c)){used++;data.setDirty();continue;}
+            if(BuildingBiomassSystem.openMouth(level,c)){used++;immediateDirty=true;continue;}
             if(!c.sustained||c.supply.reserve()==0)continue;
             if(c.autonomous&&c.supply.reserve()<BuildingOccupation.growthReserve(level,c)+3)continue;
             // Surface expansion, volume, surface aging, volume share this dimension's budget.
@@ -143,8 +146,9 @@ public final class BuildingInfectionSystem {
             else if(c.workTurns==2||c.frontier.isEmpty()||c.surfaces.size()>=BuildingInfectionConfig.SURFACES.get())ageSurface(level,c);
             else growSurface(level,c);
             c.workTurns=(c.workTurns+1)%4;
-            used++; data.setDirty();
+            used++; immediateDirty=true;
         }
+        if(immediateDirty||(periodicDirty&&level.getGameTime()%200==0))data.setDirty();
         return used;
     }
     private static boolean validSupport(ServerLevel level, BlockPos pos, Direction face) {

@@ -46,9 +46,9 @@ public final class ModNetwork {
                 .playToClient(SwarmStatePayload.TYPE, SwarmStatePayload.STREAM_CODEC, (payload, context) ->
                         context.enqueueWork(() -> com.codex.blacklight.client.ClientSwarmCommands.accept(payload)))
                 .playToClient(ContactEffectsPayload.TYPE,ContactEffectsPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.ContactEffectsPresentation.accept(payload)))
-                .playToServer(ContextActionPayload.TYPE,ContextActionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player)com.codex.blacklight.combat.ContextActionSystem.request(player);}))
+                .playToServer(ContextActionPayload.TYPE,ContextActionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player&&canAct(player))com.codex.blacklight.combat.ContextActionSystem.request(player);}))
                 .playToClient(RagdollImpactPayload.TYPE,RagdollImpactPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.animation.ImpactRagdoll.accept(payload)))
-                .playToServer(FirearmReloadPayload.TYPE,FirearmReloadPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player)payload.handle(player);}))
+                .playToServer(FirearmReloadPayload.TYPE,FirearmReloadPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player&&canAct(player))payload.handle(player);}))
                 .playToClient(GunplayFeedbackPayload.TYPE,GunplayFeedbackPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.GunplayVisuals.accept(payload)))
                 .playToClient(VehicleDestructionPayload.TYPE,VehicleDestructionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.VehicleDestructionVisuals.accept(payload)))
                 .playToClient(InfectedImpactPayload.TYPE,InfectedImpactPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.InfectedImpactVisuals.accept(payload)))
@@ -70,18 +70,21 @@ public final class ModNetwork {
                 }))
                 .playToServer(WingSpeedPayload.TYPE,WingSpeedPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
                     if(context.player() instanceof ServerPlayer player&&WingSpeedPayload.valid(payload.percent())){
-                        player.setData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,player.getData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS).withWingSpeed(payload.percent()));
-                        player.syncData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                        var old=player.getData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                        var next=old.withWingSpeed(payload.percent());
+                        if(!next.equals(old))player.setData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,next);
                     }
                 }))
                 .playToServer(SkillSettingsPayload.TYPE,SkillSettingsPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
-                            player.setData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,
-                                    payload.apply(player.getData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS)));
-                            if(payload.setting()==SkillSettingsPayload.Setting.BULLETDIVE_BLOCKS)
-                                com.codex.blacklight.combat.BulletdiveTerrain.settingsChanged(player);
-                            player.syncData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                            var old=player.getData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS);
+                            var next=payload.apply(old);
+                            if(!next.equals(old)){
+                                player.setData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,next);
+                                if(payload.setting()==SkillSettingsPayload.Setting.BULLETDIVE_BLOCKS)
+                                    com.codex.blacklight.combat.BulletdiveTerrain.settingsChanged(player);
+                            }
                         }
                     }))
                 .playToClient(NativeRootMotionPayload.TYPE, NativeRootMotionPayload.STREAM_CODEC, (payload, context) ->
@@ -106,7 +109,9 @@ public final class ModNetwork {
                 .playToServer(WeaponInputPayload.TYPE,WeaponInputPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
-                            if(payload.cancelled() || com.codex.blacklight.combat.GoddessStruggle.controlling(player))com.codex.blacklight.combat.WeaponCombatSystem.cancelHeldInput(player);
+                            if(payload.cancelled() || !player.isAlive() || player.isSpectator() || player.isDeadOrDying()
+                                    || com.codex.blacklight.combat.GoddessStruggle.controlling(player))
+                                com.codex.blacklight.combat.WeaponCombatSystem.cancelHeldInput(player);
                             else com.codex.blacklight.combat.WeaponCombatSystem.acceptInput(player,payload.attack(),payload.special(),payload.action(),payload.jump());
                         }
                     }))
@@ -116,7 +121,8 @@ public final class ModNetwork {
                             var forms=com.codex.blacklight.power.PowerForm.values();
                             if(payload.formId()>=0 && payload.formId()<forms.length) {
                                 var form=forms[payload.formId()];
-                                if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())
+                                var before=player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).getActivePower();
+                                if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&before!=form&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())
                                     com.codex.blacklight.power.PowerMorph.begin(player,form);
                             }
                         }
@@ -126,31 +132,33 @@ public final class ModNetwork {
                     context.enqueueWork(()->com.codex.blacklight.client.ClientWeaponCombat.animate(payload)))
                 .playToClient(CombatImpactPayload.TYPE,CombatImpactPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->com.codex.blacklight.client.renderer.CombatImpactRenderer.accept(payload)))
-                .playToServer(ClawActionPayload.TYPE, ClawActionPayload.STREAM_CODEC, (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && canAct(player)) {
-                        context.enqueueWork(() -> ClawCombatSystem.handle(player, payload.action()));
-                    }
-                })
-                .playToServer(MovementInputPayload.TYPE, MovementInputPayload.STREAM_CODEC, (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && canAct(player)) {
-                        context.enqueueWork(() -> {
+                .playToServer(ClawActionPayload.TYPE, ClawActionPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)) {
+                            ClawCombatSystem.handle(player, payload.action());
+                        }
+                    }))
+                .playToServer(MovementInputPayload.TYPE, MovementInputPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)) {
                             if (!PrototypeModeSystem.isActive(player)) return;
                             player.getData(com.codex.blacklight.registry.ModAttachments.MOVEMENT_STATE).setCameraYaw(payload.cameraYaw());
                             PrototypeMovementSystem.acceptInput(player, payload.jumpHeld(),
                                     payload.dashPressed(), payload.forward(), payload.sideways(), payload.sprinting(), payload.detach(),payload.airEvade());
-                        });
-                    }
-                })
-                .playToServer(PrototypeModePayload.TYPE, PrototypeModePayload.STREAM_CODEC, (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && canAct(player)) {
-                        context.enqueueWork(() -> PrototypeModeSystem.handle(player, payload.enabled()));
-                    }
-                })
-                .playToServer(UpgradePurchasePayload.TYPE, UpgradePurchasePayload.STREAM_CODEC, (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && canAct(player)) {
-                        context.enqueueWork(() -> UpgradeSystem.purchase(player, payload.upgradeId()));
-                    }
-                })
+                        }
+                    }))
+                .playToServer(PrototypeModePayload.TYPE, PrototypeModePayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)) {
+                            PrototypeModeSystem.handle(player, payload.enabled());
+                        }
+                    }))
+                .playToServer(UpgradePurchasePayload.TYPE, UpgradePurchasePayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)) {
+                            UpgradeSystem.purchase(player, payload.upgradeId());
+                        }
+                    }))
                 .playToClient(MovementTuningPayload.TYPE, MovementTuningPayload.STREAM_CODEC, (payload, context) -> {
                     context.enqueueWork(() -> com.codex.blacklight.client.ClientMovementTuning.receive(payload.snapshot()));
                 })
@@ -230,14 +238,9 @@ public final class ModNetwork {
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) synchronizePersistentState(player);
-    }
-
-    @SubscribeEvent public static void onPlayerTracking(PlayerEvent.StartTracking event) {
-        if (event.getTarget() instanceof ServerPlayer target) {
-            target.syncData(com.codex.blacklight.registry.ModAttachments.CRITICAL_MASS);
-            target.syncData(com.codex.blacklight.registry.ModAttachments.ADRENALINE);
-            target.syncData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            player.getPersistentData().remove("GreeneGrasp");
+            synchronizePersistentState(player);
         }
     }
 

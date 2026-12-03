@@ -46,7 +46,8 @@ public class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity> exte
         super.renderCubesOfBone(stack,bone,out,light,overlay,color);
     }
     @Override public void render(T entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light){
-        if(entity instanceof com.codex.blacklight.entity.EncounterMob greene && greene.plazaTruck().isPresent()){
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        if(!shadow && entity instanceof com.codex.blacklight.entity.EncounterMob greene && greene.plazaTruck().isPresent()){
             var path=com.codex.blacklight.combat.PlazaLash.points(greene,partial);
             if(path.length>1){
                 var origin=greene.getPosition(partial);
@@ -68,7 +69,7 @@ public class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity> exte
             stack.translate(0,.01*(1-s),0);stack.scale(s,s,s);
         }
         greenePartial=partial;
-        ConsumeFracture fragments=ConsumeFracture.visible(entity,partial)?new ConsumeFracture(entity,partial,stack,buffer,ConsumeAbsorptionFx.destination(entity,partial,placement)):null;
+        ConsumeFracture fragments=!shadow&&ConsumeFracture.visible(entity,partial)?new ConsumeFracture(entity,partial,stack,buffer,ConsumeAbsorptionFx.destination(entity,partial,placement)):null;
         if(visual.active())ConsumeVictimPose.body(entity,stack,partial);
         else if(!(entity instanceof com.codex.blacklight.entity.BlacklightHive)&&!(entity instanceof com.codex.blacklight.entity.EncounterMob mob&&mob.sourcePoseCommitted())&&!com.codex.blacklight.client.animation.NativeReceiverPose.available(entity,partial))com.codex.blacklight.client.animation.HitBodyPose.apply(entity,stack,partial);
         var previousPart=highlightedPart;

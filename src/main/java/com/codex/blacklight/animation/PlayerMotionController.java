@@ -61,6 +61,7 @@ public final class PlayerMotionController {
         final CombatFacingTransition facing=new CombatFacingTransition();
         BlacklightPose from,last,spineDrawFrom;
         String previousAction="";
+        com.codex.blacklight.combat.WeaponMove lastWeaponMove;
     }
     private PlayerMotionController() {}
     public static BlacklightSkeleton skeleton() { return BlacklightSkeleton.get(); }
@@ -567,11 +568,23 @@ public final class PlayerMotionController {
     private static void commitCombat(LivingEntity entity,Runtime runtime) {
         var visual=entity.getData(ModAttachments.WEAPON_VISUAL);
         var sample=WeaponMotionClock.sample(visual,now(entity,0));
+        var move=visual.spec();
+        if(sample!=null&&move!=null)runtime.lastWeaponMove=move;
         Object identity=sample==null?null:new WeaponPoseIdentity(visual.move(),visual.started(),sample.key());
-        double transition=sample==null?2.4:Math.max(1,MotionLibrary.transition(sample.key())*20);
+        double exitBlend=2.4;
+        if(sample==null&&runtime.lastWeaponMove!=null){
+            boolean moving=movingGrounded(entity,runtime);
+            exitBlend=switch(runtime.lastWeaponMove.form){
+                case HAMMERFISTS -> moving?3.4:4.6;
+                case BLADE,WHIPFIST -> moving?3.0:3.8;
+                default -> moving?2.6:3.2;
+            };
+        }
+        double transition=sample==null?exitBlend:Math.max(1,MotionLibrary.transition(sample.key())*20);
         var action=entity.getData(ModAttachments.PLAYER_ACTION);
         if(sample==null&&action.revision()!=runtime.suppressedRevision&&action.active(actionTime(entity,0))
                 &&action.clipId().startsWith("legacy_claw_")) {
+            runtime.lastWeaponMove=null;
             identity=new LegacyPoseIdentity(action.revision(),action.clipId());
             transition=Math.max(1,action.transition()*20);
         }

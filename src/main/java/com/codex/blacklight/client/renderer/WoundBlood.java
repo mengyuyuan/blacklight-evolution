@@ -443,7 +443,7 @@ public final class WoundBlood {
         FRAMES.keySet().removeIf(e->!tracked.contains(e));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES||scene==null||scene!=Minecraft.getInstance().level)return;
+        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES||scene==null||scene!=Minecraft.getInstance().level||(DROPS.isEmpty()&&SPLATS.isEmpty()))return;
         var buffers=Minecraft.getInstance().renderBuffers().bufferSource();var out=buffers.getBuffer(RenderType.entityTranslucent(ConsumedMobVisuals.WHITE));
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         for(var d:DROPS)d.render(out,stack,camera,partial);

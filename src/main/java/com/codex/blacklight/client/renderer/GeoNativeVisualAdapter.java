@@ -32,11 +32,24 @@ public final class GeoNativeVisualAdapter implements NativeVisualAdapter {
     public static Optional<FrameStatistics> lastFrame(Mob entity){return Optional.ofNullable(LAST.get(entity));}
     public static boolean frameActive(){return ACTIVE.get()!=null;}
     private static final ThreadLocal<Capture> ACTIVE=new ThreadLocal<>();
+    private static volatile boolean twoArgModelResource = true;
+    @SuppressWarnings({"rawtypes", "unchecked", "deprecation"})
+    private static ResourceLocation resolveModelResource(software.bernie.geckolib.model.GeoModel model, GeoAnimatable entity, GeoEntityRenderer geo) {
+        if (twoArgModelResource) {
+            try {
+                return model.getModelResource(entity, geo);
+            } catch (NoSuchMethodError missing) {
+                twoArgModelResource = false;
+            }
+        }
+        return model.getModelResource(entity);
+    }
+
     @Override public ResourceLocation id(){return ResourceLocation.fromNamespaceAndPath("blacklight","geckolib");}
     @Override @SuppressWarnings({"rawtypes","unchecked"})
     public Binding bind(Mob entity,EntityRenderer<?> renderer,PoseStack stack,float partial){
         if(!(renderer instanceof GeoEntityRenderer geo)||!(entity instanceof GeoAnimatable))return null;
-        var model=geo.getGeoModel();var resource=model.getModelResource((GeoAnimatable)entity,geo);
+        var model=geo.getGeoModel();var resource=resolveModelResource(model,(GeoAnimatable)entity,geo);
         if(resource==null)return null;
         var baked=model.getBakedModel(resource);if(baked==null)return null;
         var entry=CACHE.get(resource);

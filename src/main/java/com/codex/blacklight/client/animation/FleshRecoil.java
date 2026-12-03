@@ -58,9 +58,9 @@ public final class FleshRecoil {
             return null;
         }
         // The receiver snaps first. Arms and weight settle a beat later.
-        float snap = pulse(age, 1.0F, duration * .83F) * contact.strength;
-        float weight = pulse(age, 2.5F, duration) * contact.strength;
-        float rebound = pulse(Math.max(0, age - duration * .43F), 1.6F, duration * .55F);
+        float snap = pulse(age, 0.75F, duration * .83F) * contact.strength;
+        float weight = pulse(age, 2.2F, duration) * contact.strength;
+        float rebound = pulse(Math.max(0, age - duration * .40F), 1.5F, duration * .55F);
         float turn = contact.side * (snap - .24F * rebound);
         float pitch = contact.facing * (snap - .22F * rebound);
         if(contact.strike==FleshStrike.LASH && contact.region!=0){
@@ -69,16 +69,16 @@ public final class FleshRecoil {
             return new Pose(.12F*pitch,.72F*follow,.28F*follow,.14F*pitch,.32F*weight,.52F*weight,0,.80F*shoulder);
         }
         return switch (contact.strike) {
-            case CLAW -> new Pose(-.14F*pitch, .51F*turn, .19F*turn, -.24F*pitch, .33F*weight, .68F*weight);
+            case CLAW -> new Pose(-.16F*pitch, .64F*turn, .23F*turn, -.28F*pitch, .36F*weight, .76F*weight);
             case EDGE -> new Pose(-.21F*pitch, .70F*turn, .24F*turn, -.27F*pitch, .46F*weight, 1.12F*weight);
             case QUILL -> new Pose(-.31F*pitch, .34F*turn, .18F*turn, -.36F*pitch, .27F*weight, .46F*weight,
                     (contact.region&24)!=0?1.6F*weight:0,(contact.region&6)!=0?.65F*turn:0);
-            case FIST -> new Pose(-.32F*pitch, .20F*turn, .09F*turn, -.52F*pitch, .36F*weight, .8F*weight);
+            case FIST -> new Pose(-.34F*pitch, .32F*turn, .13F*turn, -.54F*pitch, .38F*weight, .84F*weight);
             case LASH -> new Pose(.18F*pitch, 1.03F*turn, .52F*turn, .30F*pitch, .94F*weight, 1.4F*weight);
             case HAMMER -> new Pose(.76F*pitch, .18F*turn, .30F*turn, .42F*pitch, .62F*weight,
                     ((contact.region&24)!=0?4.5F:2.6F)*weight,(contact.region&24)!=0?weight*contact.side:0,
                     (contact.region&6)!=0?weight*contact.side:0);
-            default -> new Pose(-.82F*pitch, .28F*turn, .24F*turn, -.43F*pitch, 1.02F*weight, -.6F*weight);
+            default -> new Pose(-.82F*pitch, .44F*turn, .30F*turn, -.48F*pitch, 1.02F*weight, -.6F*weight);
         };
     }
 

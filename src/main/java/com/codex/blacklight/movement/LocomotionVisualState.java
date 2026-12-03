@@ -5,6 +5,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Client-populated pose snapshot kept free of client-only class references. */
 public final class LocomotionVisualState {
+    private static final Snapshot DEFAULT = new Snapshot(LocomotionDirection.FRONT, LocomotionPhase.IDLE, false, -1);
     private static final Map<Integer, Snapshot> SNAPSHOTS = new ConcurrentHashMap<>();
 
     private LocomotionVisualState() {
@@ -18,14 +19,12 @@ public final class LocomotionVisualState {
         set(entityId,direction,phase,sprint,-1);
     }
     public static void set(int entityId,LocomotionDirection direction,LocomotionPhase phase,boolean sprint,double speed) {
+        if (SNAPSHOTS.size() > 1024 && !SNAPSHOTS.containsKey(entityId)) SNAPSHOTS.clear();
         SNAPSHOTS.put(entityId,new Snapshot(direction,phase,sprint,speed));
     }
 
     public static Snapshot get(int entityId) {
-        // computeIfAbsent inserts lazily instead of allocating a throwaway snapshot
-        // on every render-frame miss for unknown entities.
-        return SNAPSHOTS.computeIfAbsent(entityId,
-                ignored -> new Snapshot(LocomotionDirection.FRONT, LocomotionPhase.IDLE,false,-1));
+        return SNAPSHOTS.getOrDefault(entityId, DEFAULT);
     }
 
     public static void remove(int entityId) {

@@ -135,7 +135,7 @@ public final class BlacklightCommands {
                     if(boss==null){context.getSource().sendFailure(Component.translatable("command.blacklight.supreme_hunter_no_room"));return 0;}
                     context.getSource().sendSuccess(()->Component.translatable("command.blacklight.supreme_hunter_spawned"),false);return 1;
                 }))
-                .then(Commands.literal("form").then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.literal("form").requires(source -> source.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                         .suggests((context, builder) -> net.minecraft.commands.SharedSuggestionProvider.suggest(
                                 new String[]{"none", "claws", "hammerfists", "blade", "whipfist"}, builder))
                         .executes(context -> {

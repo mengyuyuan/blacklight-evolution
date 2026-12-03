@@ -25,13 +25,13 @@ public final class WhipTetherRenderer {
     private static Vec3 camera=Vec3.ZERO;
     private WhipTetherRenderer() {}
     public static void capture(AbstractClientPlayer player,PoseStack handStack) {
-        if(VisionPowerRenderer.drawingSilhouettes())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         // The hook's authored local tip. This stack is the very same one used to draw the right forearm.
         // LevelRenderer puts view rotation in RenderSystem's global matrix. Entity stacks are already camera-relative world space.
         HANDS.put(player.getId(),BlacklightBoneRendering.worldPoint(handStack,new Vector3f(0,.30F,.05F)));
     }
     public static void capture(AbstractClientPlayer player,PoseStack stack,Vector3f anchor) {
-        if(VisionPowerRenderer.drawingSilhouettes())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         Vec3 point=BlacklightBoneRendering.worldPoint(stack,anchor);
         Vec3 right=BlacklightBoneRendering.worldPoint(stack,new Vector3f(anchor).add(1,0,0)).subtract(point).normalize();
         Vec3 forward=BlacklightBoneRendering.worldPoint(stack,new Vector3f(anchor).add(0,1,0)).subtract(point).normalize();
@@ -50,15 +50,15 @@ public final class WhipTetherRenderer {
     }
     /** Actual rendered claw palm, also used by the opt-in contact acceptance harness. */
     public static void captureGrip(AbstractClientPlayer player,PoseStack stack) {
-        if(VisionPowerRenderer.drawingSilhouettes())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         GRIPS.put(player.getId(),BlacklightBoneRendering.worldPoint(stack,new Vector3f(.00267F,.32362F,.07666F)));
     }
     public static void captureGrip(AbstractClientPlayer player,PoseStack stack,Vector3f anchor) {
-        if(VisionPowerRenderer.drawingSilhouettes())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         GRIPS.put(player.getId(),BlacklightBoneRendering.worldPoint(stack,anchor));
     }
     public static void captureBlade(AbstractClientPlayer player,PoseStack stack) {
-        if(VisionPowerRenderer.drawingSilhouettes())return;
+        if(VisionPowerRenderer.drawingSilhouettes()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         GRIPS.put(player.getId(),BlacklightBoneRendering.worldPoint(stack,new Vector3f(-.0636396F,.68F,-.0636396F)));
     }
     public static Vec3 capturedGrip(int entityId) { return GRIPS.get(entityId); }
@@ -84,7 +84,7 @@ public final class WhipTetherRenderer {
         if(!mc.options.getCameraType().isFirstPerson())firstPerson=null;
         for(var entity:level.entitiesForRendering()){
             if(!(entity instanceof LivingEntity mob))continue;
-            var data=mob.getData(ModAttachments.CONSUME_VISUAL);
+            var data=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
             if(!data.active()||!data.drivesActor(data.consumerId())||data.form()!=PowerForm.WHIPFIST.ordinal())continue;
             if(!(level.getEntity(data.consumerId()) instanceof AbstractClientPlayer player)
                     ||player.getData(ModAttachments.PLAYER_STATE).getActivePower()!=PowerForm.WHIPFIST
@@ -94,7 +94,7 @@ public final class WhipTetherRenderer {
                     phase==null?0:phase.opening(),phase==null?0:phase.returnFlow());
             if(amount.reach()<=.003)continue;
             var prior=GRABS.get(player.getId());
-            if(prior==null||prior.receiver().getData(ModAttachments.CONSUME_VISUAL).started()<data.started())
+            if(prior==null||ModAttachments.peekData(prior.receiver(),ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).started()<data.started())
                 GRABS.put(player.getId(),new Grab(mob,amount));
         }
     }
@@ -116,7 +116,7 @@ public final class WhipTetherRenderer {
                 var forward=Vec3.directionFromRotation(0,owner.getYRot());var right=new Vec3(-forward.z,0,forward.x);
                 wrist=new Wrist(owner.getPosition(partial).add(0,1.13,0).add(right.scale(.34)).add(forward.scale(.21)),right,forward);
             }
-            var visual=mob.getData(ModAttachments.CONSUME_VISUAL);
+            var visual=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
             var placement=com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob,partial);
             var transform=ConsumeVictimPose.effectTransform(mob,partial);
             Vec3 up=new Vec3(transform.transformDirection(new Vector3f(0,1,0))).normalize();

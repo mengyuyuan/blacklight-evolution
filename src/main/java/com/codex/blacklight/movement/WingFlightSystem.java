@@ -13,7 +13,7 @@ import java.util.WeakHashMap;
 /** Flight permissions and transitions stay on the server; vanilla collision remains enabled. */
 public final class WingFlightSystem {
     private static final Map<ServerPlayer,Control> INPUTS=new WeakHashMap<>();
-    private static final Map<Player,WingFlightCorridor.LoadBudget> LOAD_BUDGETS=new WeakHashMap<>();
+    private static final Map<Player,WingFlightCorridor.LoadBudget> LOAD_BUDGETS=new com.google.common.collect.MapMaker().weakKeys().makeMap();
     private static final class Control {
         long received,lastMotion;boolean jump,launch;Vec3 lastPosition;
         final WingFlightTuning.SonicGate sonic=new WingFlightTuning.SonicGate();

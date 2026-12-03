@@ -76,7 +76,7 @@
   "survival.blacklight.map.on_research_station_maps": "Cold Storage Delivery Map",
   "item.blacklight.station_record": "Cold Storage Transfer Record",
   "item.blacklight.greene_tissue": "Greene’s Living Tissue",
-  "item.blacklight.greene_tissue.hint": "Hold %s to listen. Follow the spores to the underground hive.",
+  "item.blacklight.greene_tissue.hint": "Hold the tissue to see the den marker in a normal world. Hold %s to follow spores to the den.",
   "item.blacklight.greene_tissue.distant": "The tissue twitches faintly. Its echo is stronger in Futian.",
   "item.blacklight.greene_tissue.quiet": "The tissue still pulses. The hive has fallen silent.",
   "item.blacklight.mother_core": "Mother Core",
@@ -826,7 +826,7 @@
   "death.attack.blacklight.quill_volley": "%1$s was struck by a quill swarm",
   "death.attack.blacklight.quill_volley.item": "%1$s was struck by %2$s’s quill swarm using %3$s",
   "upgrade.blacklight.infinite_biomass_consumption": "Biomass Assimilation",
-  "upgrade.blacklight.infinite_biomass_consumption.desc": "Liquid biomass can consume prey with up to 20 health remaining. Each rank adds 2 health. Bosses must also be weakened.",
+  "upgrade.blacklight.infinite_biomass_consumption.desc": "Liquid biomass and upgraded human grabs can directly consume non-boss targets with up to 20 health remaining. Each rank adds 2 health. Bosses and evolved hosts must still be weakened.",
   "upgrade.blacklight.infinite_biomass_consumption.value": "+%s consumable health",
   "upgrade.blacklight.infinite_mobility": "Mobility",
   "upgrade.blacklight.infinite_mobility.desc": "Walking and ground sprint use the configured logarithmic coefficient. Animation and wing-beat speed are unchanged.",
@@ -3740,5 +3740,7 @@
   "screen.blacklight.bestiary.temper_heading": "Individual Training & Composure Range",
   "screen.blacklight.bestiary.temper_training": "Training (Individual)",
   "screen.blacklight.bestiary.temper_composure": "Composure (Individual)",
-  "screen.blacklight.bestiary.temper_note": "Shaken threshold %1$s–%2$s; high stress triggers fallback while squadmates & officers steady nerves (right-click soldier for live file)."
+  "screen.blacklight.bestiary.temper_note": "Shaken threshold %1$s–%2$s; high stress triggers fallback while squadmates & officers steady nerves (right-click soldier for live file).",
+  "item.blacklight.greene_spider_spawn_egg": "Elizabeth Greene (Hive Spider) Spawn Egg",
+  "item.blacklight.greene_goddess_spawn_egg": "Elizabeth Greene (Airborne Goddess) Spawn Egg"
 }

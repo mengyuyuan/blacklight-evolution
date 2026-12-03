@@ -36,7 +36,7 @@ public final class MilitaryHomeSystem {
     static void joined(MilitarySoldier soldier){
         if(!(soldier.level() instanceof ServerLevel level))return;
         if(UrbanTrafficDisasterSystem.isTrafficSoldier(soldier))return;
-        if(!MilitaryCampaignSystem.ambient(soldier))soldier.setPersistenceRequired(); // Existing garrisons retain their persistent identity.
+        if(!MilitaryCampaignSystem.ambient(soldier)&&!soldier.getPersistentData().getBoolean("BlacklightAmbientSoldier"))soldier.setPersistenceRequired(); // Existing garrisons retain their persistent identity.
         state(level).entries.putIfAbsent(soldier.getUUID(),new Entry(level.getGameTime(),soldier.blockPosition()));
         if(GOALS.put(soldier,Boolean.TRUE)==null)soldier.goalSelector.addGoal(5,new HomePatrolGoal(soldier));
     }
@@ -55,7 +55,7 @@ public final class MilitaryHomeSystem {
         for(var soldier:soldiers){
             var entry=state.entries.get(soldier.getUUID());
             if(now-entry.joined<20||BlacklightInfectionSystem.isInfected(soldier))continue;
-            if(!entry.ready){entry.ready=true;if(!MilitaryCampaignSystem.ambient(soldier))soldier.setPersistenceRequired();migrateOrigin(level,soldier);}
+            if(!entry.ready){entry.ready=true;if(!MilitaryCampaignSystem.ambient(soldier)&&!soldier.getPersistentData().getBoolean("BlacklightAmbientSoldier"))soldier.setPersistenceRequired();migrateOrigin(level,soldier);}
             update(level,soldier,entry,state,now);
         }
     }
@@ -136,7 +136,10 @@ public final class MilitaryHomeSystem {
         var home=currentBase(soldier).orElse(null);if(home!=null&&!home.health.inactive()){
             if(originalPostApplies(soldier,home)&&soldier.getPersistentData().contains(CityMilitaryService.POST_TAG))return Optional.empty();
             // Unknown is not destroyed. Hold a local position until the loaded core is observable again.
-            return Optional.of(home.health.operational()?rally(home):Vec3.atBottomCenterOf(BlockPos.of(soldier.getPersistentData().getLong(HOLD_TAG))));
+            return Optional.of(home.health.operational()?rally(home)
+                    :soldier.getPersistentData().contains(HOLD_TAG)
+                    ?Vec3.atBottomCenterOf(BlockPos.of(soldier.getPersistentData().getLong(HOLD_TAG)))
+                    :soldier.position());
         }
         var tag=soldier.getPersistentData();return tag.contains(FIELD_ANCHOR_TAG)&&tag.getString(FIELD_DIMENSION_TAG).equals(soldier.level().dimension().location().toString())?Optional.of(Vec3.atBottomCenterOf(BlockPos.of(tag.getLong(FIELD_ANCHOR_TAG)))):Optional.empty();
     }

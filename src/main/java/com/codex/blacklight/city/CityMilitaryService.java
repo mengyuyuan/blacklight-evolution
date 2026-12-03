@@ -23,6 +23,7 @@ import java.util.*;
 public final class CityMilitaryService {
     public static final String BASE_TAG="BlacklightMilitaryBase";
     public static final String POST_TAG="BlacklightMilitaryPost";
+    private static final Map<MilitarySoldier,Boolean> GOALS=new WeakHashMap<>();
     public static String register(ServerLevel level,CityMilitaryPlan.Site site){
         return register(level,site,null);
     }
@@ -33,7 +34,10 @@ public final class CityMilitaryService {
         return id;
     }
     @SubscribeEvent public static void joined(EntityJoinLevelEvent event){
-        if(!event.getLevel().isClientSide&&event.getEntity() instanceof MilitarySoldier soldier){soldier.goalSelector.addGoal(1,new SupplyGoal(soldier));soldier.goalSelector.addGoal(5,new GuardPostGoal(soldier));MilitaryHomeSystem.joined(soldier);}
+        if(!event.getLevel().isClientSide&&event.getEntity() instanceof MilitarySoldier soldier){
+            if(GOALS.put(soldier,Boolean.TRUE)==null){soldier.goalSelector.addGoal(1,new SupplyGoal(soldier));soldier.goalSelector.addGoal(5,new GuardPostGoal(soldier));}
+            MilitaryHomeSystem.joined(soldier);
+        }
     }
     @SubscribeEvent public static void tick(LevelTickEvent.Post event){
         if(!(event.getLevel() instanceof ServerLevel level))return;
@@ -72,7 +76,7 @@ public final class CityMilitaryService {
                 if(postBlocker(level,base,slot)!=null)continue;
                 MilitarySoldier soldier=guardType(base,slot).create(level);if(soldier==null)continue;
                 UUID id=UUID.nameUUIDFromBytes((level.dimension().location()+":"+base.id+":"+slot).getBytes(StandardCharsets.UTF_8));
-                if(level.getEntity(id)!=null){base.slots[slot]=id;data.setDirty();count=loadedGarrisons(level,data);continue;}
+                if(level.getEntity(id)!=null){base.slots[slot]=id;data.setDirty();count++;continue;}
                 soldier.setUUID(id);soldier.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,180+base.site.rotation()*90,0);soldier.setPersistenceRequired();
                 var startingRank=slot==0?MilitaryRank.SERGEANT:g.heavy()?MilitaryRank.CORPORAL:MilitaryRank.PRIVATE;
                 if(soldier.rank().ordinal()<startingRank.ordinal())soldier.setRank(startingRank);
@@ -310,6 +314,6 @@ public final class CityMilitaryService {
     }
     @SubscribeEvent public static void homeCommands(net.neoforged.neoforge.event.RegisterCommandsEvent event){MilitaryHomeSystem.commands(event.getDispatcher());}
     @SubscribeEvent public static void homeUnload(net.neoforged.neoforge.event.level.LevelEvent.Unload event){if(event.getLevel() instanceof ServerLevel level)MilitaryHomeSystem.unload(level);}
-    @SubscribeEvent public static void homeStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event){MilitaryHomeSystem.stop();}
+    @SubscribeEvent public static void homeStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event){GOALS.clear();MilitaryHomeSystem.stop();}
     private CityMilitaryService(){}
 }

@@ -50,7 +50,10 @@ public final class VehicleControls {
                 &&(com.codex.blacklight.military.vehicle.VehicleDamageBridge.vehicle(hit.getEntity())!=null||hit.getEntity() instanceof BlackwatchHelicopter||hit.getEntity() instanceof com.codex.blacklight.entity.CivilianVehicle);
     }
     public static boolean ownsInput(){return riding()||interacting()&&SkillBindings.down(Minecraft.getInstance().options.keyUse);}
-    @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(NEXT_SEAT);event.register(NEXT_AMMO);event.register(VEHICLE_HORN);}
+    @EventBusSubscriber(modid="blacklight", bus=EventBusSubscriber.Bus.MOD, value=Dist.CLIENT)
+    public static final class ModEvents {
+        @SubscribeEvent public static void keys(RegisterKeyMappingsEvent event){event.register(NEXT_SEAT);event.register(NEXT_AMMO);event.register(VEHICLE_HORN);}
+    }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){update();}
     public static void update(){
         if (TacticalCameraController.ownsLiveInput()) {

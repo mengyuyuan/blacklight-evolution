@@ -391,43 +391,87 @@ final class AnatomicalTissue {
         if(graft!=null&&(graft.core==TissueCore.TONGUE||graft.core==TissueCore.EXTRAORAL))
             TissueTongueRender.aim(host,partial,vertices,new org.joml.Matrix4f(posed.last().pose()).scale(1/16F),worldRelativePose);
         float beat=TissueShading.heartbeat(host.level().getGameTime()+partial,TissueGrowth.sample(seed,977));
+        var lastPose = posed.last();
+        var pm = lastPose.pose();
+        var nm = lastPose.normal();
+        float m00 = pm.m00(), m10 = pm.m10(), m20 = pm.m20(), m30 = pm.m30();
+        float m01 = pm.m01(), m11 = pm.m11(), m21 = pm.m21(), m31 = pm.m31();
+        float m02 = pm.m02(), m12 = pm.m12(), m22 = pm.m22(), m32 = pm.m32();
+        float n00 = nm.m00(), n10 = nm.m10(), n20 = nm.m20();
+        float n01 = nm.m01(), n11 = nm.m11(), n21 = nm.m21();
+        float n02 = nm.m02(), n12 = nm.m12(), n22 = nm.m22();
+        int nameHash = mesh.name.hashCode();
+        int nameHash17 = nameHash * 17;
+        int nameHash31 = nameHash * 31;
         for (int f = 0; f < mesh.faces.length; f++) {
             float[] face = mesh.faces[f]; int material = mandible?Math.max(1,(int)face[4]):(int)face[4];
             if (tissue && material == 0) continue;
-            float shift=(TissueGrowth.sample(seed,mesh.name.hashCode()*31+f/3)-.5F)*.08F;
+            float shift=(TissueGrowth.sample(seed,nameHash31+f/3)-.5F)*.08F;
             float start=face[5]<0?face[5]:Math.clamp(face[5]+shift,0,.98F);
             float end=Math.clamp(face[6]+shift,start+.01F,1);
             if (!tissue && material > 0 && TissueAnatomy.reveal(g, start, end) >= 1) continue;
             float reveal = tissue ? TissueAnatomy.reveal(g, start, end) : 1;
             if (reveal <= 0) continue;
-            Vector3f[] points = new Vector3f[4]; Vector3f centre = new Vector3f();
-            for (int j = 0; j < 4; j++) { int i = (int)face[j] * 3; points[j] = new Vector3f(vertices[i], vertices[i+1], vertices[i+2]); centre.add(points[j]); }
-            centre.mul(.25F);
-            Vector3f normal = new Vector3f(points[1]).sub(points[0]).cross(new Vector3f(points[2]).sub(points[0]));
-            if (normal.lengthSquared() < 1e-10F) continue; normal.normalize();
-            float faceJitter=TissueGrowth.sample(seed,mesh.name.hashCode()*17+f);
-            // The base and cover share shape keys, so there is no switch to a different silhouette.
+            int i0 = (int)face[0] * 3, i1 = (int)face[1] * 3, i2 = (int)face[2] * 3, i3 = (int)face[3] * 3;
+            float x0 = vertices[i0], y0 = vertices[i0+1], z0 = vertices[i0+2];
+            float x1 = vertices[i1], y1 = vertices[i1+1], z1 = vertices[i1+2];
+            float x2 = vertices[i2], y2 = vertices[i2+1], z2 = vertices[i2+2];
+            float x3 = vertices[i3], y3 = vertices[i3+1], z3 = vertices[i3+2];
+            float e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
+            float e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
+            float nx = e1y * e2z - e1z * e2y;
+            float ny = e1z * e2x - e1x * e2z;
+            float nz = e1x * e2y - e1y * e2x;
+            float lenSq = nx * nx + ny * ny + nz * nz;
+            if (lenSq < 1e-10F) continue;
+            float invLen = (float)(1.0 / Math.sqrt(lenSq));
+            nx *= invLen; ny *= invLen; nz *= invLen;
+            float tnx = Math.fma(n00, nx, Math.fma(n10, ny, n20 * nz));
+            float tny = Math.fma(n01, nx, Math.fma(n11, ny, n21 * nz));
+            float tnz = Math.fma(n02, nx, Math.fma(n12, ny, n22 * nz));
+            float cx = (x0 + x1 + x2 + x3) * .25F;
+            float cy = (y0 + y1 + y2 + y3) * .25F;
+            float cz = (z0 + z1 + z2 + z3) * .25F;
+            float faceJitter = tissue ? TissueGrowth.sample(seed, nameHash17 + f) : 0F;
+            float spanU = 0F, spanV = 0F, offsetU = 0F, offsetV = 0F;
+            int tile = material - 1;
+            if (tissue) {
+                spanU = Math.clamp((float)Math.sqrt(e1x * e1x + e1y * e1y + e1z * e1z), 1F, 15F);
+                float dx03 = x3 - x0, dy03 = y3 - y0, dz03 = z3 - z0;
+                spanV = Math.clamp((float)Math.sqrt(dx03 * dx03 + dy03 * dy03 + dz03 * dz03), 1F, 15F);
+                int uvKey = nameHash31 + f / 8;
+                offsetU = TissueGrowth.sample(seed, uvKey) * (15F - spanU);
+                offsetV = TissueGrowth.sample(seed, uvKey + 711) * (15F - spanV);
+            }
+            int debug = tissue && DEBUG_TINT ? debugTint(mesh.name, mesh.skin) : 0;
+            float[] faceUv = tissue ? null : mesh.uv[f];
+            boolean morphSkin = tissue && mesh.skin;
             for (int j = 0; j < 4; j++) {
-                Vector3f v = points[j];
-                if (tissue && mesh.skin) v = new Vector3f(centre).lerp(v, reveal).fma(.025F, normal);
-                float u, w;
-                if (!tissue) { u=mesh.uv[f][j*2]; w=mesh.uv[f][j*2+1]; }
-                else {
-                    // Atlas tiles carry coarse fibres and plate edges at native pixel density.
-                    int tile=material-1;
-                    float spanU=Math.clamp(points[0].distance(points[1]), 1, 15), spanV=Math.clamp(points[0].distance(points[3]), 1, 15);
-                    int uvKey=mesh.name.hashCode()*31+f/8;
-                    float offsetU=TissueGrowth.sample(seed,uvKey)*(15-spanU);
-                    float offsetV=TissueGrowth.sample(seed,uvKey+711)*(15-spanV);
-                    u=(tile*16+.5F+offsetU+(j==1||j==2?spanU:0))/128;
-                    w=(.5F+offsetV+(j>=2?spanV:0))/32;
+                float vx = switch (j) { case 0 -> x0; case 1 -> x1; case 2 -> x2; default -> x3; };
+                float vy = switch (j) { case 0 -> y0; case 1 -> y1; case 2 -> y2; default -> y3; };
+                float vz = switch (j) { case 0 -> z0; case 1 -> z1; case 2 -> z2; default -> z3; };
+                if (morphSkin) {
+                    vx = cx + (vx - cx) * reveal + .025F * nx;
+                    vy = cy + (vy - cy) * reveal + .025F * ny;
+                    vz = cz + (vz - cz) * reveal + .025F * nz;
                 }
-                // Native dye/tint belongs to surviving skin, not to new flesh.
-                // Preserve alpha so invisibility/fades remain owned by the caller.
-                int debug=tissue&&DEBUG_TINT?debugTint(mesh.name,mesh.skin):0;
-                if(debug!=0){u=(3*16+8F)/128;w=8F/32;}
-                out.addVertex(posed.last(),v.x/16,v.y/16,v.z/16).setColor(debug!=0?(p.color&0xff000000)|debug:tissue?TissueShading.shade(p.color,material,normal.y,mesh.skin?((j&1)==0?.35F:1):.55F,reveal,faceJitter,beat):p.color)
-                        .setUv(u,w).setOverlay(p.overlay).setLight(p.light).setNormal(posed.last(),normal.x,normal.y,normal.z);
+                float sx = vx * .0625F, sy = vy * .0625F, sz = vz * .0625F;
+                float u, w;
+                if (!tissue) {
+                    u = faceUv[j * 2]; w = faceUv[j * 2 + 1];
+                } else if (debug != 0) {
+                    u = (3 * 16 + 8F) / 128F; w = 8F / 32F;
+                } else {
+                    u = (tile * 16 + .5F + offsetU + (j == 1 || j == 2 ? spanU : 0F)) / 128F;
+                    w = (.5F + offsetV + (j >= 2 ? spanV : 0F)) / 32F;
+                }
+                int col = debug != 0 ? (p.color & 0xff000000) | debug
+                        : tissue ? TissueShading.shade(p.color, material, ny, mesh.skin ? ((j & 1) == 0 ? .35F : 1F) : .55F, reveal, faceJitter, beat)
+                        : p.color;
+                float px = Math.fma(m00, sx, Math.fma(m10, sy, Math.fma(m20, sz, m30)));
+                float py = Math.fma(m01, sx, Math.fma(m11, sy, Math.fma(m21, sz, m31)));
+                float pz = Math.fma(m02, sx, Math.fma(m12, sy, Math.fma(m22, sz, m32)));
+                out.addVertex(px, py, pz, col, u, w, p.overlay, p.light, tnx, tny, tnz);
             }
         }
     }

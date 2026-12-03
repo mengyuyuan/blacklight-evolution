@@ -91,7 +91,12 @@ public final class ProjectileDefenseSystem {
     }
     /** Blackwatch rifles are hitscan, so their existing ray calls the same defense policy explicitly. */
     public static boolean hitscan(ServerPlayer p,Vec3 origin,Vec3 point,float damage,double speed){
-        Vec3 incoming=point.subtract(origin).normalize();boolean shield=shield(p,incoming);
+        if(!Float.isFinite(damage)||damage<=0F||!Double.isFinite(speed)||speed<=0D
+                ||origin==null||point==null||!Double.isFinite(origin.x)||!Double.isFinite(origin.y)||!Double.isFinite(origin.z)
+                ||!Double.isFinite(point.x)||!Double.isFinite(point.y)||!Double.isFinite(point.z))return false;
+        Vec3 delta=point.subtract(origin);
+        if(delta.lengthSqr()<1.0E-8D)return false;
+        Vec3 incoming=delta.normalize();boolean shield=shield(p,incoming);
         if(!shield&&!UtilityPowerSystem.active(p,PowerForm.ARMOR))return false;
         double power=RicochetRules.power(damage,speed),capacity=RicochetRules.capacity(level(p),shield);
         boolean accepted=power<=capacity&&(!shield||RicochetRules.shieldCost(damage,CombatScale.units(p),level(p))<=p.getData(ModAttachments.UTILITY_STATE).shield());
@@ -106,15 +111,21 @@ public final class ProjectileDefenseSystem {
         var hit=ProjectileUtil.getEntityHitResult(p.level(),p,start,end,new AABB(start,end).inflate(.2),e->e!=p&&e instanceof LivingEntity living&&living.isAlive()&&e.isPickable()&&!p.isAlliedTo(e));
         if(hit!=null){end=hit.getEntity().getBoundingBox().clip(start,end).orElse(hit.getLocation());if(!(hit.getEntity() instanceof Player other)||p.canHarmPlayer(other))
             hit.getEntity().hurt(p.damageSources().mobProjectile(p,p),(float)Math.min(Float.MAX_VALUE/16D,damage*RicochetRules.multiplier(level(p))));}
-        for(double d=0;d<start.distanceTo(end);d+=1){var q=start.add(outgoing.scale(d));p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK,q.x,q.y,q.z,1,0,0,0,0);}
+        for(double d=0;d<start.distanceTo(end);d+=3.5){var q=start.add(outgoing.scale(d));p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK,q.x,q.y,q.z,1,0,0,0,0);}
         return true;
     }
     private static void feedback(ServerPlayer p,Vec3 point,Vec3 incoming,Vec3 outgoing,double power,double capacity,double speed,boolean shield,boolean reflected){
         float strength=RicochetRules.strength(power,capacity);
         boolean fresh=recordContact(p,point,incoming,strength,shield,!reflected);
         // Successful deflections stand firm. Overloads use the existing reduced-damage knockback only.
-        if(fresh)com.codex.blacklight.registry.ModWeaponSounds.defense(p,shield?PowerForm.SHIELD:PowerForm.ARMOR,
-                reflected?"deflect":"heavy",point,strength);
+        if(fresh){
+            com.codex.blacklight.registry.ModWeaponSounds.defense(p,shield?PowerForm.SHIELD:PowerForm.ARMOR,
+                    reflected?"deflect":"heavy",point,strength);
+            p.serverLevel().sendParticles(reflected?ParticleTypes.CRIT:ParticleTypes.POOF,point.x,point.y,point.z,reflected?8:6,.16,.16,.16,reflected?.22:.08);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    reflected?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE,
+                    reflected?Math.clamp(.75F*strength,.55F,1.15F):.95F));
+        }
     }
     static boolean recordContact(ServerPlayer p,Vec3 point,Vec3 incoming,float strength,boolean shield,boolean braced) {
         long now=p.level().getGameTime();

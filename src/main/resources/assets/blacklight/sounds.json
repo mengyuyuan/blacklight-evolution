@@ -3248,8 +3248,22 @@
       }
     ]
   },
-  "greene.sonic.ping": { "sounds": [{"name":"blacklight:greene/sonic/ping","attenuation_distance":48}] },
-  "greene.sonic.howl": { "sounds": [{"name":"blacklight:greene/sonic/howl","attenuation_distance":54}] },
+  "greene.sonic.ping": {
+    "sounds": [
+      {
+        "name": "blacklight:greene/sonic/ping",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "greene.sonic.howl": {
+    "sounds": [
+      {
+        "name": "blacklight:greene/sonic/howl",
+        "attenuation_distance": 54
+      }
+    ]
+  },
   "greene.pressure.strain": {
     "subtitle": "subtitle.blacklight.greene.pressure.strain",
     "sounds": [

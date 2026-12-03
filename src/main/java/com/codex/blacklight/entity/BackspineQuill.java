@@ -115,16 +115,21 @@ public final class BackspineQuill extends ThrowableItemProjectile {
             wedgedTarget = null;
             if (ownVolley && !accepted) living.invulnerableTime = immunity;
         }
-        if (accepted && living != null && owner instanceof net.minecraft.server.level.ServerPlayer player) {
+        if (accepted && living != null && owner instanceof net.minecraft.server.level.ServerPlayer player && player.level() == level()) {
             if(living instanceof net.minecraft.world.entity.Mob mob)com.codex.blacklight.combat.SpiderPhase.implant(mob);
             com.codex.blacklight.combat.QuillHarvest.impact(player,living,entry,roofIndex(),harvestable);
             if (site != null && (!heavy() || wedge)) QuillWedge.accepted(receiver, owner.getUUID(), site, now, heavy());
             com.codex.blacklight.combat.QuillImpact.hit(player, living, site == null ? entry : site.point(),
                     direction, heavy(), volleySlot());
-            if(airImpactFeedback){
+            if(wedge){
+                com.codex.blacklight.registry.ModWeaponSounds.spatial(player,"consume.pierce",site.point(),.78F,1.18F);
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                        com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_VOLLEY,.78F));
+                airImpactFeedback=false;
+            }else if(airImpactFeedback){
                 airImpactFeedback=false;
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
-                        com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.62F));
+                        com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPINE_VOLLEY,.68F));
             }
             if (wedge && canPierceWedge && cutTargets == null) {
                 piercingWedge = true;
@@ -169,13 +174,21 @@ public final class BackspineQuill extends ThrowableItemProjectile {
         Vec3 end=position().add(getDeltaMovement());
         var wall=level().clip(new net.minecraft.world.level.ClipContext(position(),end,
                 net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
+        Vec3 segmentEnd=wall.getLocation();
         var box = first.getEntity().getBoundingBox();
-        Vec3 from = box.contains(position()) ? position() : box.clip(position(), end).orElse(end);
+        Vec3 from = box.contains(position()) ? position() : box.clip(position(), segmentEnd).orElse(null);
+        if(from==null){
+            if(wall.getType()==HitResult.Type.BLOCK&&!net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this,wall)){
+                super.onHit(wall);
+            }
+            discard();
+            return;
+        }
         // Vanilla reports the nearest contact in a tick. Consume the remainder
         // of that same segment so adjacent bodies and a wall behind one agree.
         while(cutTargets.size()<cleaveLimit()){
             var next=net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(level(),this,from,
-                    wall.getLocation(),new AABB(from,wall.getLocation()).inflate(1),this::canHitEntity);
+                    segmentEnd,new AABB(from,segmentEnd).inflate(1),this::canHitEntity);
             if(next==null){
                 if(wall.getType()==HitResult.Type.BLOCK&&!net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this,wall)){
                     super.onHit(wall);
@@ -218,7 +231,8 @@ public final class BackspineQuill extends ThrowableItemProjectile {
     }
     @Override public void tick(){
         int span=entityData.get(SPAN);
-        if(span>0){
+        boolean reflected=getPersistentData().getInt("blacklight_reflections")>0;
+        if(span>0&&!reflected){
             long start=entityData.get(START);
             if(start<0&&!level().isClientSide){start=level().getGameTime();entityData.set(START,start);}
             int age=start<0?0:(int)Math.min(Integer.MAX_VALUE,Math.max(0,level().getGameTime()-start));

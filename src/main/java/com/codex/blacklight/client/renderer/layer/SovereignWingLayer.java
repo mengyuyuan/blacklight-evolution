@@ -48,7 +48,8 @@ public final class SovereignWingLayer extends RenderLayer<AbstractClientPlayer,P
         var wingPose=com.codex.blacklight.client.animation.WingAnimationSnapshot.sample(p,partial);
         stack.pushPose();
         BlacklightBoneRendering.skeletonFrame(stack);
-        if(airborne)com.codex.blacklight.client.renderer.WingFlightEffects.captureHead(p,stack,parent.matrices(),partial);
+        boolean shadow=com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        if(airborne&&!shadow)com.codex.blacklight.client.renderer.WingFlightEffects.captureHead(p,stack,parent.matrices(),partial);
         var chest=new Matrix4f(parent.matrices()[BlacklightSkeleton.get().chest.getId()]).mul(bindInverse);
         BlacklightBoneRendering.apply(stack,chest);
         // Body capture can pitch almost horizontal. Counter-transform the stroke AXIS,
@@ -57,7 +58,7 @@ public final class SovereignWingLayer extends RenderLayer<AbstractClientPlayer,P
         model.prepare(wingPose,strokeAxis,deployment,air,flight.foldVariant());
         model.prepareRender(stack);
         model.draw(stack,buffer,light);
-        if(airborne&&deployment>.95F)com.codex.blacklight.client.renderer.WingFlightEffects.capture(p,stack,model,partial);
+        if(airborne&&deployment>.95F&&!shadow)com.codex.blacklight.client.renderer.WingFlightEffects.capture(p,stack,model,partial);
         stack.popPose();
     }
 }
