@@ -114,10 +114,10 @@ public final class AmmoDepotCookoffSystem {
 
         if (level.hasChunkAt(node.pos)) {
             level.playSound(null, node.pos, SoundEvents.RAID_HORN.value(), SoundSource.BLOCKS, 2.2F, 1.35F);
-            double ix = node.pos.getX() + 0.5, iy = node.pos.getY() + 1.5, iz = node.pos.getZ() + 0.5;
-            sendLongRangeParticles(level, COOKOFF_GOLD_PLUME, ix, iy, iz, 20, 1.3, 0.9, 1.3, 0.05);
-            sendLongRangeParticles(level, ParticleTypes.FLAME, ix, iy + 0.2, iz, 18, 1.2, 0.8, 1.2, 0.08);
-            sendLongRangeParticles(level, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, ix, iy + 1.4, iz, 10, 1.0, 0.8, 1.0, 0.04);
+            double ix = node.pos.getX() + 0.5, iy = node.pos.getY() + 1.8, iz = node.pos.getZ() + 0.5;
+            sendLongRangeParticles(level, COOKOFF_GOLD_PLUME, ix, iy + 0.6, iz, 28, 1.8, 1.8, 1.8, 0.06);
+            sendLongRangeParticles(level, ParticleTypes.FLAME, ix, iy + 0.8, iz, 28, 1.6, 1.6, 1.6, 0.10);
+            sendLongRangeParticles(level, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, ix, iy + 2.8, iz, 18, 1.4, 2.0, 1.4, 0.05);
         }
         for (ServerPlayer sp : level.players()) {
             if (sp.blockPosition().distSqr(node.pos) <= 180.0 * 180.0) {
@@ -202,10 +202,11 @@ public final class AmmoDepotCookoffSystem {
             boolean loaded = level.hasChunkAt(c.center) && level.isPositionEntityTicking(c.center);
             if (!c.mainDetonated) {
                 if (loaded && c.age % 4 == 0) {
-                    double cx = c.center.getX() + 0.5, cy = c.center.getY() + 1.2, cz = c.center.getZ() + 0.5;
-                    sendLongRangeParticles(level, COOKOFF_WHITE_HOT, cx, cy, cz, 8, 1.1, 0.7, 1.1, 0.06);
-                    sendLongRangeParticles(level, ParticleTypes.LAVA, cx, cy + 0.3, cz, 4, 0.8, 0.5, 0.8, 0.08);
-                    sendLongRangeParticles(level, ParticleTypes.LARGE_SMOKE, cx, cy + 1.4, cz, 6, 0.9, 0.8, 0.9, 0.04);
+                    double cx = c.center.getX() + 0.5, cy = c.center.getY() + 1.6, cz = c.center.getZ() + 0.5;
+                    sendLongRangeParticles(level, COOKOFF_WHITE_HOT, cx, cy + 0.4, cz, 14, 1.5, 1.4, 1.5, 0.07);
+                    sendLongRangeParticles(level, ParticleTypes.FLAME, cx, cy + 0.8, cz, 14, 1.4, 1.6, 1.4, 0.09);
+                    sendLongRangeParticles(level, ParticleTypes.LAVA, cx, cy + 0.6, cz, 8, 1.2, 1.0, 1.2, 0.10);
+                    sendLongRangeParticles(level, ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, cx, cy + 2.8, cz, 10, 1.3, 1.8, 1.3, 0.05);
                     if (c.age % 12 == 0 && tickBlastSounds[0] < MAX_BLAST_SOUNDS_PER_TICK) {
                         tickBlastSounds[0]++;
                         level.playSound(null, c.center, SoundEvents.FIREWORK_ROCKET_BLAST, SoundSource.BLOCKS, 1.4F, 0.75F + level.random.nextFloat() * 0.5F);

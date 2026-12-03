@@ -21,6 +21,8 @@ import net.minecraft.world.level.block.EndRodBlock;
 import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -44,8 +46,12 @@ public final class CityPowerGridSystem extends SavedData {
     private static final String DATA_NAME = "blacklight_city_power_grid";
     public static final int DISTRICT_COUNT = 10;
     public static final double MILITARY_ISLAND_RADIUS = 44.0;
-    private static final int MAX_TRACKED_LAMPS = 32768;
-    private static final int MAX_BLOCK_EDITS_PER_PULSE = 32;
+    private static final int MAX_TRACKED_LAMPS = 65536;
+    private static final int MAX_BLOCK_EDITS_PER_PULSE = 192;
+    private static final int RESTORE_CHECK_WINDOW = 1024;
+    private static final int FUTIAN_CHUNKS_PER_PULSE = 28;
+    private static final int CHUNK_SCAN_RADIUS = 8;
+    private static final int NON_FUTIAN_CHUNK_RADIUS = 2;
 
     public static final int LAMP_SEA_LANTERN = 0;
     public static final int LAMP_GLOWSTONE = 1;
@@ -59,8 +65,12 @@ public final class CityPowerGridSystem extends SavedData {
     public static final int LAMP_LANTERN_HANGING = 9;
     public static final int LAMP_KIND_COUNT = 10;
 
-    private static final int SCAN_RADIUS = 28;
-    private static final int[][] RADIAL_OFFSETS = buildRadialOffsets(SCAN_RADIUS);
+    private static final int[][] FUTIAN_CHUNK_OFFSETS = buildRadialOffsets(CHUNK_SCAN_RADIUS);
+    private static final int[][] NON_FUTIAN_CHUNK_OFFSETS = buildRadialOffsets(NON_FUTIAN_CHUNK_RADIUS);
+
+    private static boolean isExtinguishableLight(BlockState st) {
+        return encodeLampState(st) >= 0;
+    }
 
     /** Pure headless-testable lamp code packer (low 4 bits = kind 0..9, upper bits = metadata e.g. EndRod facing). */
     public static int encodeLampCode(int kind, int meta) {
@@ -158,7 +168,6 @@ public final class CityPowerGridSystem extends SavedData {
     private final Map<Long, Integer> extinguishedLamps = new LinkedHashMap<>();
     private int scanCursor;
     private int restoreCursor;
-    private int verticalBandPhase;
     private transient int cachedEmergencyIslandCount;
     private transient long lastIslandScanTick = Long.MIN_VALUE;
 
@@ -408,17 +417,17 @@ public final class CityPowerGridSystem extends SavedData {
         if (dirty) setDirty();
     }
 
-    /** Public budgeted lamp pass callable from both live ticks and GameTests (strictly <=32 block edits/call!). */
+    /** Public budgeted lamp pass callable from both live ticks and GameTests (fast LevelChunkSection palette sweep up to 128m!). */
     public int tickLocalLamps(ServerLevel level, List<BlockPos> anchors) {
         if (level == null || anchors == null || anchors.isEmpty()) return 0;
         List<BlockPos> islands = collectEmergencyPowerIslands(level);
         int edits = 0;
         boolean dirty = false;
 
-        // Pass 1: Rotating bounded restoration window (512 entries/pulse) so unloaded districts never starve loaded chunks!
+        // Pass 1: Rotating bounded restoration window so unloaded districts never starve loaded chunks!
         if (!extinguishedLamps.isEmpty()) {
             int total = extinguishedLamps.size();
-            int start = total <= 512 ? 0 : Math.floorMod(restoreCursor, total);
+            int start = total <= RESTORE_CHECK_WINDOW ? 0 : Math.floorMod(restoreCursor, total);
             Iterator<Map.Entry<Long, Integer>> it = extinguishedLamps.entrySet().iterator();
             int skipped = 0;
             while (skipped < start && it.hasNext()) {
@@ -426,11 +435,11 @@ public final class CityPowerGridSystem extends SavedData {
                 skipped++;
             }
             int checked = 0;
-            while (it.hasNext() && edits < MAX_BLOCK_EDITS_PER_PULSE && checked < 512) {
+            while (it.hasNext() && edits < MAX_BLOCK_EDITS_PER_PULSE && checked < RESTORE_CHECK_WINDOW) {
                 var entry = it.next();
                 checked++;
                 BlockPos lp = BlockPos.of(entry.getKey());
-                if (!level.hasChunkAt(lp) || !level.isPositionEntityTicking(lp)) continue;
+                if (level.getChunkSource().getChunkNow(lp.getX() >> 4, lp.getZ() >> 4) == null) continue;
                 if (isCoveredByIsland(lp, islands) || !shouldExtinguishAt(level, lp)) {
                     int code = entry.getValue();
                     BlockState cur = level.getBlockState(lp);
@@ -449,11 +458,14 @@ public final class CityPowerGridSystem extends SavedData {
             restoreCursor = extinguishedLamps.isEmpty() ? 0 : Math.floorMod(start + checked, extinguishedLamps.size());
         }
 
-        // Pass 2: Budgeted sweep around viewer anchors to extinguish ALL 10 city light types across streetlamps, facades & skyscrapers!
+        // Pass 2: Fast LevelChunkSection palette sweep across loaded chunks (up to 128m radius & Y=63..256 in Futian!)
         boolean futian = level.dimension().equals(CityTravel.CITY) && CitySystem.futian(level);
-        int bandPhase = verticalBandPhase++;
+        int[][] chunkOffsets = futian ? FUTIAN_CHUNK_OFFSETS : NON_FUTIAN_CHUNK_OFFSETS;
+        int chunksPerPulse = futian ? FUTIAN_CHUNKS_PER_PULSE : chunkOffsets.length;
+        BlockPos.MutableBlockPos mpos = new BlockPos.MutableBlockPos();
+        var worldBorder = level.getWorldBorder();
         for (BlockPos anchor : anchors) {
-            if (edits >= MAX_BLOCK_EDITS_PER_PULSE) break;
+            if (edits >= MAX_BLOCK_EDITS_PER_PULSE || extinguishedLamps.size() >= MAX_TRACKED_LAMPS) break;
             if (futian) {
                 var d = FutianDistricts.at(anchor.getX(), anchor.getZ());
                 int idx = d == null ? -1 : d.id() - 1;
@@ -464,65 +476,83 @@ public final class CityPowerGridSystem extends SavedData {
             }
             int ax = anchor.getX();
             int az = anchor.getZ();
-            int baseY = Mth.clamp(anchor.getY(), -58, 160);
-            int samples = Math.min(160, RADIAL_OFFSETS.length);
-            for (int s = 0; s < samples && edits < MAX_BLOCK_EDITS_PER_PULSE; s++) {
-                int[] off = RADIAL_OFFSETS[Math.floorMod(scanCursor++, RADIAL_OFFSETS.length)];
-                int wx = ax + off[0];
-                int wz = az + off[1];
-                BlockPos colBase = new BlockPos(wx, baseY, wz);
-                if (!level.hasChunkAt(colBase) || !level.isPositionEntityTicking(colBase)
-                        || !level.getWorldBorder().isWithinBounds(colBase)) {
+            int acx = ax >> 4;
+            int acz = az >> 4;
+            int minY = futian ? Math.max(level.getMinBuildHeight(), 63) : Math.max(level.getMinBuildHeight(), anchor.getY() - 4);
+            int maxY = futian ? Math.min(level.getMaxBuildHeight() - 1, 256) : Math.min(level.getMaxBuildHeight() - 1, anchor.getY() + 6);
+            for (int c = 0; c < chunksPerPulse && edits < MAX_BLOCK_EDITS_PER_PULSE && extinguishedLamps.size() < MAX_TRACKED_LAMPS; c++) {
+                int[] off = chunkOffsets[Math.floorMod(scanCursor, chunkOffsets.length)];
+                int cx = acx + off[0];
+                int cz = acz + off[1];
+                LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) {
+                    scanCursor++;
                     continue;
                 }
-                if (isCoveredByIsland(colBase, islands)) continue;
-                if (!shouldExtinguishAt(level, colBase)) continue;
-                // Complete rolling sweep across streetlamps, lobbies & skyscrapers (Y=64..144) with zero skipped Y bands!
-                int[] yCandidates;
-                if (futian) {
-                    if (baseY > 82) {
-                        int phase3 = Math.floorMod(bandPhase, 3);
-                        yCandidates = new int[15];
-                        yCandidates[0] = 69;
-                        for (int k = 0; k < 14; k++) {
-                            yCandidates[k + 1] = baseY - 12 + phase3 + k * 3;
-                        }
-                    } else {
-                        int phase4 = Math.floorMod(bandPhase, 4);
-                        if (phase4 == 0) {
-                            yCandidates = new int[]{64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79};
-                        } else if (phase4 == 1) {
-                            yCandidates = new int[]{69, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95};
-                        } else if (phase4 == 2) {
-                            yCandidates = new int[]{69, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111};
-                        } else {
-                            yCandidates = new int[]{69, 112, 114, 116, 118, 120, 122, 124, 126, 128, 130, 132, 134, 136, 138, 140, 142, 144};
-                        }
-                    }
-                } else {
-                    yCandidates = new int[]{baseY - 1, baseY, baseY + 1, baseY + 2, baseY + 3, baseY + 4};
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
+                if (futian && !chunkNeedsExtinguish(level, baseX, baseZ)) {
+                    scanCursor++;
+                    continue;
                 }
-                for (int y : yCandidates) {
-                    if (edits >= MAX_BLOCK_EDITS_PER_PULSE) break;
-                    if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) continue;
-                    BlockPos lp = new BlockPos(wx, y, wz);
-                    if (extinguishedLamps.size() >= MAX_TRACKED_LAMPS) break;
-                    long lkey = lp.asLong();
-                    if (extinguishedLamps.containsKey(lkey)) continue;
-                    int code = encodeLampState(level.getBlockState(lp));
-                    if (code >= 0) {
-                        // Skip actively redstone-powered lamps so they don't flicker-relight against neighbor signals!
-                        if (decodeLampKind(code) == LAMP_REDSTONE_LAMP && level.hasNeighborSignal(lp)) continue;
-                        level.setBlock(lp, replacementForCode(code), Block.UPDATE_CLIENTS);
-                        extinguishedLamps.put(lkey, code);
-                        edits++;
-                        dirty = true;
+                LevelChunkSection[] sections = chunk.getSections();
+                int minSec = Math.max(0, chunk.getSectionIndex(minY));
+                int maxSec = Math.min(sections.length - 1, chunk.getSectionIndex(maxY));
+                boolean chunkCompleted = true;
+                outerChunk:
+                for (int sIdx = minSec; sIdx <= maxSec; sIdx++) {
+                    LevelChunkSection sec = sections[sIdx];
+                    if (sec == null || sec.hasOnlyAir() || !sec.maybeHas(CityPowerGridSystem::isExtinguishableLight)) {
+                        continue;
                     }
+                    int baseSecY = chunk.getSectionYFromSectionIndex(sIdx) << 4;
+                    int lyStart = Math.max(0, minY - baseSecY);
+                    int lyEnd = Math.min(15, maxY - baseSecY);
+                    for (int ly = lyStart; ly <= lyEnd; ly++) {
+                        int wy = baseSecY + ly;
+                        for (int lz = 0; lz < 16; lz++) {
+                            int wz = baseZ + lz;
+                            if (!futian && Math.abs(wz - az) > 28) continue;
+                            for (int lx = 0; lx < 16; lx++) {
+                                int wx = baseX + lx;
+                                if (!futian && Math.abs(wx - ax) > 28) continue;
+                                BlockState st = sec.getBlockState(lx, ly, lz);
+                                int code = encodeLampState(st);
+                                if (code < 0) continue;
+                                mpos.set(wx, wy, wz);
+                                if (!worldBorder.isWithinBounds(mpos)) continue;
+                                if (isCoveredByIsland(mpos, islands) || !shouldExtinguishAt(level, mpos)) continue;
+                                long lkey = mpos.asLong();
+                                if (extinguishedLamps.containsKey(lkey)) continue;
+                                // Skip actively redstone-powered lamps so they don't flicker-relight against neighbor signals!
+                                if (decodeLampKind(code) == LAMP_REDSTONE_LAMP && level.hasNeighborSignal(mpos)) continue;
+                                level.setBlock(mpos.immutable(), replacementForCode(code), Block.UPDATE_CLIENTS);
+                                extinguishedLamps.put(lkey, code);
+                                edits++;
+                                dirty = true;
+                                if (edits >= MAX_BLOCK_EDITS_PER_PULSE || extinguishedLamps.size() >= MAX_TRACKED_LAMPS) {
+                                    chunkCompleted = false;
+                                    break outerChunk;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (chunkCompleted) {
+                    scanCursor++;
                 }
             }
         }
         if (dirty) setDirty();
         return edits;
+    }
+
+    private boolean chunkNeedsExtinguish(ServerLevel level, int baseX, int baseZ) {
+        BlockPos.MutableBlockPos corner = new BlockPos.MutableBlockPos();
+        if (shouldExtinguishAt(level, corner.set(baseX, 64, baseZ))) return true;
+        if (shouldExtinguishAt(level, corner.set(baseX + 15, 64, baseZ))) return true;
+        if (shouldExtinguishAt(level, corner.set(baseX, 64, baseZ + 15))) return true;
+        return shouldExtinguishAt(level, corner.set(baseX + 15, 64, baseZ + 15));
     }
 
     private boolean shouldExtinguishAt(ServerLevel level, BlockPos pos) {

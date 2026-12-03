@@ -390,6 +390,23 @@ final class CityAtlasCanvas {
                 else if(x1==x2)g.vLine(x1,Math.max(vy,z1),Math.min(vy+vh-1,z2),0xead4ece0);
             }
             if(depth<=1){
+                if (activeLayer == MapLayer.LOGISTICS && Minecraft.getInstance() != null && Minecraft.getInstance().level != null) {
+                    var logiPre = ClientLogisticsOverlay.current(Minecraft.getInstance().level.dimension().location());
+                    if (logiPre != null) {
+                        for (var hf : logiPre.macroHordes()) {
+                            int hx = px(hf.anchor().getX()), hz = pz(hf.anchor().getZ());
+                            if (inPlot(hx, hz)) placed.add(new int[]{hx - 8, hz - 8, hx + 9, hz + 9});
+                        }
+                        for (var node : logiPre.nodes()) {
+                            int nx = px(node.pos().getX()), nz = pz(node.pos().getZ());
+                            if (inPlot(nx, nz)) placed.add(new int[]{nx - 5, nz - 5, nx + 5, nz + 5});
+                        }
+                        for (var sh : logiPre.shipments()) {
+                            int sx = px(sh.currentPos().getX()), sz = pz(sh.currentPos().getZ());
+                            if (inPlot(sx, sz)) placed.add(new int[]{sx - 5, sz - 5, sx + (sh.casevacCount() > 0 ? 12 : 5), sz + 5});
+                        }
+                    }
+                }
                 int ph=f.lineHeight+3;
                 int hbx=-1,hby=-1,hpw=0;
                 String hoveredName=null;
@@ -415,7 +432,13 @@ final class CityAtlasCanvas {
                 }
                 // Crisp 1.0x native pixel district pills (concise short names at overview zoom, full names on zoom/hover!)
                 // On MapLayer.HUBS, hide southern harbor/airport district pills (ids 11 & 12) so the 4 Strategic Hub badges have clean space!
-                int[][] offsets2d={{0,0},{0,-(ph+2)},{0,ph+2},{-18,0},{18,0},{-20,-(ph+2)},{20,-(ph+2)},{-20,ph+2},{20,ph+2},{0,-(ph+2)*2},{0,(ph+2)*2}};
+                int[][] offsets2d={
+                        {0,0},{0,-(ph+2)},{0,ph+2},{-18,0},{18,0},
+                        {-20,-(ph+2)},{20,-(ph+2)},{-20,ph+2},{20,ph+2},
+                        {0,-(ph+2)*2},{0,(ph+2)*2},
+                        {-30,0},{30,0},{-28,-(ph+2)*2},{28,-(ph+2)*2},{-28,(ph+2)*2},{28,(ph+2)*2},
+                        {0,-(ph+2)*3},{0,(ph+2)*3}
+                };
                 for(var d:com.codex.blacklight.city.FutianDistricts.all()){
                     if(hovered!=null&&d.id()==hovered.id())continue;
                     if((activeLayer==MapLayer.HUBS||activeLayer==MapLayer.LOGISTICS)&&depth==0&&d.id()>=11)continue;
