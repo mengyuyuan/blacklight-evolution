@@ -51,7 +51,7 @@ public final class NativeInfection {
         CombatScale.modifier(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK,0,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ARMOR),ARMOR,0,AttributeModifier.Operation.ADDITION);
         ModAttachments.setData(mob,ModAttachments.NATIVE_TISSUE,new CompoundTag());
-        mob.getPersistentData().remove(DATA);ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L);TICKED.remove(mob);CombatScale.preserveHealthFraction(mob,maximum,health);
+        mob.getPersistentData().remove(DATA);mob.getPersistentData().remove(BlacklightInfectionSystem.FORCED_INFECTION_TAG);ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L);ModAttachments.setData(mob,ModAttachments.INFECTION_START,-1L);TICKED.remove(mob);CombatScale.preserveHealthFraction(mob,maximum,health);
     }
     public static void tick(Mob mob,ServerLevel level){
         if(mob==null||level==null||mob.level()!=level||!mob.isAlive()||!ModAttachments.available(mob)||!active(mob))return;

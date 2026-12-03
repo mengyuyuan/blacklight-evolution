@@ -14,9 +14,13 @@ public abstract class CrossModLivingDamageMixin {
         var target=(LivingEntity)(Object)this;
         if(source==null||!Float.isFinite(amount))return false;
         var observation=com.codex.blacklight.combat.NativeHitObservation.begin(target,source,amount);
-        boolean accepted=CrossModCombat.enhanced(target,source)
-                ?original.call(CrossModCombat.offensiveSource(source),CrossModCombat.offensiveAmount(amount))
-                :original.call(source,amount);
+        boolean accepted;
+        if(com.codex.blacklight.compat.ParasiteSupremacy.shouldBoostApexHit(target,source))
+            accepted=com.codex.blacklight.compat.ParasiteSupremacy.applyApexHit(target,source,amount,(s,a)->original.call(s,a));
+        else
+            accepted=CrossModCombat.enhanced(target,source)
+                    ?original.call(CrossModCombat.offensiveSource(source),CrossModCombat.offensiveAmount(amount))
+                    :original.call(source,amount);
         return observation==null?accepted:observation.finish(accepted);
     }
     @WrapMethod(method="actuallyHurt")

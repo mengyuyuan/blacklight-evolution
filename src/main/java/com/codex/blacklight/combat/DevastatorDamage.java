@@ -23,6 +23,6 @@ public final class DevastatorDamage {
         if(!Float.isFinite(healthDamage)||healthDamage<=0||target.level()!=player.level()||!target.isAlive()||target.isRemoved())return false;
         float amount = healthDamage / CombatScale.units(target);
         var body = AnimatedHurtBody.of(target);
-        return contact != null && body != null ? body.hurtAt(source(player), amount, contact) : target.hurt(source(player), amount);
+        return contact != null && body != null ? body.hurtAt(source(player), amount, contact) : com.codex.blacklight.compat.ParasiteSupremacy.hurt(target, source(player), amount);
     }
 }

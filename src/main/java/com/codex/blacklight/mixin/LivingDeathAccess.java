@@ -8,4 +8,5 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(LivingEntity.class)
 public interface LivingDeathAccess {
     @Accessor("dead") boolean blacklight$deathAccepted();
+    @Accessor("lastHurt") float blacklight$lastHurt();
 }

@@ -866,7 +866,7 @@ public final class ConsumeSystem {
         com.codex.blacklight.registry.ModAttachments.setData(player,ModAttachments.CONSUME_RECOVERY,visual);
         release(target);unlock(player);play(player,PlayerAction.CLAW_IDLE);
         Vec3 center=target.position();float damage=session.form==PowerForm.MUSCLE_MASS?18:10;
-        if(target.hurt(target.damageSources().playerAttack(player),damage)){
+        if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(target,target.damageSources().playerAttack(player),damage)){
             if(target.isAlive())ImpactControl.begin(target,new ImpactProfile(HitReaction.DOWN,ImpactProfile.DOWN,32,0,0,true),session.facing);
             RagdollImpact.send(target,ImpactProfile.FALL,45,false,new Vec3(0,-.25,0));
         }
@@ -874,7 +874,7 @@ public final class ConsumeSystem {
         for(var other:player.serverLevel().getEntitiesOfClass(LivingEntity.class,target.getBoundingBox().inflate(2,.65,2),
                 e->e!=target&&e!=player&&CombatTargeting.damageable(player,e))){
             if(other.position().distanceToSqr(center)>4||!CombatTargeting.visible(player,other))continue;
-            if(other.hurt(other.damageSources().playerAttack(player),damage*.35F))
+            if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(other,other.damageSources().playerAttack(player),damage*.35F))
                 WeaponImpact.contact(player,other,ImpactTier.HEAVY,false,com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY);
         }
         TerrainImpactEffects.heldBodyFloor(target, 18);
@@ -1013,7 +1013,7 @@ public final class ConsumeSystem {
                 return supreme.finishConsumption(player, source, damage);
             if (target instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon)
                 return dragon.hurt(dragon.head, source, damage);
-            return target.hurt(source, damage);
+            return com.codex.blacklight.compat.ParasiteSupremacy.hurt(target, source, damage);
         });
     }
 
