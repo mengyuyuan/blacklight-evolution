@@ -80,7 +80,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         try{
             var source=damageSources().mobAttack(this);var body=AnimatedHurtBody.of(victim);
             float amount=(float)kind.damage*scale; // MC baseline, preserving source 500/500/200 ratios.
-            boolean accepted=body==null?victim.hurt(source,amount):body.hurtAt(source,amount,contact);
+            boolean accepted=body==null?com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,amount):body.hurtAt(source,amount,contact);
             if(accepted&&chargeEpoch==epoch&&greeneStateEpoch==stateEpoch&&isAlive()&&greeneBattle.canAttack())EncounterImpact.confirmed(this,victim,false,scale);
             return accepted;
         }finally{damageContact=prior;greeneCloseImpact=priorClose;}
@@ -157,7 +157,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
     public void finishFlyerAttack(){entityData.set(MOVE,0);committed=null;cooldown=Math.max(cooldown,32);}
     public boolean flyerStrike(LivingEntity victim,Vec3 point,Vec3 heading){
         damageContact=point;
-        try{if(victim.hurt(damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*1.15F)){
+        try{if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*1.15F)){
             victim.knockback(.55,-heading.x,-heading.z);EncounterImpact.confirmed(this,victim,true,.65F);return true;
         }return false;}finally{damageContact=null;}
     }
@@ -171,7 +171,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         Vec3 previous=damageContact;damageContact=contact.point();
         try{
             var source=damageSources().mobAttack(this);var body=AnimatedHurtBody.of(victim);
-            return body==null?victim.hurt(source,amount):body.hurtAt(source,amount,contact);
+            return body==null?com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,amount):body.hurtAt(source,amount,contact);
         }finally{damageContact=previous;}
     }
     public float guardHitAge(float partial){return Math.max(0,level().getGameTime()-entityData.get(GUARD_HIT)+partial);}
@@ -851,7 +851,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             try{
                 var source=damageSources().mobAttack(this);float amount=(float)kind.damage*EncounterMove.CHARGE.damageScale();
                 var normal=origin.subtract(point).normalize();if(normal.lengthSqr()<.01)normal=new Vec3(0,1,0);
-                boolean accepted=body==null?victim.hurt(source,amount):body.hurtAt(source,amount,
+                boolean accepted=body==null?com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,amount):body.hurtAt(source,amount,
                         new HydraHurtContact.Contact(bone,point,normal,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH));
                 if(chargeEpoch!=epoch||move()!=EncounterMove.CHARGE||entityData.get(START)!=started||disabled())return;
                 if(accepted){
@@ -917,7 +917,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
                     // Prop-only5000 does not become actor or block damage.
                     var source=damageSources().mobAttack(this);
                     float amount=(float)kind.damage*EncounterMove.CHARGE.damageScale()*window.sourceDamage()/750F;
-                    boolean accepted=body==null?victim.hurt(source,amount):body.hurtAt(source,amount,
+                    boolean accepted=body==null?com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,amount):body.hurtAt(source,amount,
                             new HydraHurtContact.Contact(bone,contact.point(),contact.normal(),com.codex.blacklight.infection.InfectedAttackStyle.CRUSH));
                     if(chargeEpoch!=epoch||move()!=EncounterMove.CHARGE||entityData.get(START)!=started||disabled())return;
                     if(accepted){
@@ -941,7 +941,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
                 if(hit.contains(victim.getUUID())||!hasLineOfSight(victim))continue;
                 Vec3 at=JuggernautContact.contact(move,w,age-1,age,position(),yaw,victim.getBoundingBox());if(at==null)continue;
                 damageContact=at;
-                try{if(victim.hurt(damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*(move==EncounterMove.SLAM?1.5F:.85F))){
+                try{if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*(move==EncounterMove.SLAM?1.5F:.85F))){
                     hit.add(victim.getUUID());struck.add(victim.getUUID());
                     Vec3 force=victim.position().subtract(position()).multiply(1,0,1).normalize();
                     victim.knockback(move==EncounterMove.SLAM?.85:.42,-force.x,-force.z);
@@ -967,7 +967,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
                 for(var victim:level().getEntitiesOfClass(LivingEntity.class,new AABB(at,at).inflate(2.1,.8,2.1),this::enemy)){
                     if(struck.contains(victim.getUUID())||!supportedForShock(victim)||!hasLineOfSight(victim)||HunterContactPose.nearest(victim.getBoundingBox(),at).distanceToSqr(at)>4.41)continue;
                     damageContact=HunterContactPose.nearest(victim.getBoundingBox(),at);
-                    try{if(victim.hurt(damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*.25F)){
+                    try{if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*.25F)){
                         struck.add(victim.getUUID());fistHits.computeIfAbsent(0,k->new HashSet<>()).add(victim.getUUID());
                         victim.knockback(.35,at.x-victim.getX(),at.z-victim.getZ());EncounterImpact.confirmed(this,victim,true,.45F);
                     }}finally{damageContact=null;}
@@ -1063,7 +1063,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             }else if(!hasLineOfSight(victim)||distanceTo(victim)>reach+victim.getBbWidth()*.5||Math.abs(victim.getY()-getY())>Math.max(3,kind.height*.6)||!CreatureAttack.inArc(victim.getX()-getX(),victim.getZ()-getZ(),yaw,Math.cos(Math.toRadians(action.arc*.5))))continue;
             if(source!=null&&source.mode.equals("joint_sweep")&&!sourceJointContact(source,age,victim.getBoundingBox()))continue;
             if(sourceScale<=0)continue;
-            if(victim.hurt(damageSources().mobAttack(this),(float)kind.damage*action.damageScale()*sourceScale)){
+            if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,damageSources().mobAttack(this),(float)kind.damage*action.damageScale()*sourceScale)){
                 struck.add(victim.getUUID());Vec3 force=victim.position().subtract(position()).multiply(1,0,1).normalize();
                 boolean heavy=wave||action==EncounterMove.HAMMER||action==EncounterMove.SLAM;
                 victim.knockback(wave?.95*sourceScale:heavy?.85:.45,-force.x,-force.z);
@@ -1114,7 +1114,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             try{
                 var source=damageSources().mobAttack(this);
                 float amount=(float)kind.damage*EncounterMove.HAMMER.damageScale()*contact.damageScale();
-                boolean accepted=body==null?victim.hurt(source,amount):body.hurtAt(source,amount,
+                boolean accepted=body==null?com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,amount):body.hurtAt(source,amount,
                         new HydraHurtContact.Contact(contact.bone(),contact.point(),contact.normal(),com.codex.blacklight.infection.InfectedAttackStyle.CRUSH));
                 if(chargeEpoch!=epoch||move()!=EncounterMove.HAMMER||entityData.get(START)!=started||disabled())return;
                 if(accepted){
@@ -1434,7 +1434,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         var source=damageSources().mobAttack(this);
         if(body==null){
             var point=HunterContactPose.nearest(victim.getBoundingBox(),volume.center);
-            return HydraHurtContact.clear(this,volume.center,point) && victim.hurt(source,damage);
+            return HydraHurtContact.clear(this,volume.center,point) && com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,damage);
         }
         var touch=HydraHurtContact.volume(body.hurtRegions(0),volume,volume.center,style);
         return touch!=null&&HydraHurtContact.clear(this,volume.center,touch.point())&&body.hurtAt(source,damage,touch);
@@ -1454,7 +1454,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
                     var bounds=victim.getBoundingBox();var center=bounds.getCenter();
                     var touched=box.sweepBox(center.add(v),center,new Vec3(bounds.getXsize(),bounds.getYsize(),bounds.getZsize()).scale(.5));
                     if(touched==null||!HydraHurtContact.clear(this,old.center,touched.point()))continue;
-                    boolean accepted=AnimatedHurtBody.of(victim)==null?victim.hurt(damageSources().mobAttack(this),(float)kind.damage):
+                    boolean accepted=AnimatedHurtBody.of(victim)==null?com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,damageSources().mobAttack(this),(float)kind.damage):
                             strikeWoundedContact(victim,box,(float)kind.damage,com.codex.blacklight.infection.InfectedAttackStyle.PIERCE);
                     if(accepted)struck.add(victim.getUUID());
                 }

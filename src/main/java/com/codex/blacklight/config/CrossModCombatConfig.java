@@ -6,8 +6,9 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class CrossModCombatConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue DEFENSE, OFFENSE, TRUE_DAMAGE, REDUCE_PLAYER_ATTACKS, PROTECT_COMMON, LEGACY_ADVANTAGE, NATIVE_DIAGNOSTICS;
+    public static final ModConfigSpec.BooleanValue APEX_PIERCE_DAMAGE_CAPS, IMMUNE_EXTERNAL_CONVERSION, FORCE_INFECT_EXTERNAL;
     public static final ModConfigSpec.BooleanValue CULTIVATION_NATIVE_HEALTH, CULTIVATION_INHERIT_ATTACK, CULTIVATION_TRUE_DAMAGE, CULTIVATION_LATE_BUDGET, CULTIVATION_NATIVE_HITS;
-    public static final ModConfigSpec.DoubleValue INCOMING, OUTGOING, WINDOW_FRACTION;
+    public static final ModConfigSpec.DoubleValue INCOMING, OUTGOING, WINDOW_FRACTION, APEX_EXTERNAL_DAMAGE_MULTIPLIER;
     public static final ModConfigSpec.IntValue WINDOW_TICKS;
     public static final ModConfigSpec.DoubleValue MOB_HIT_FRACTION;
     static {
@@ -29,6 +30,14 @@ public final class CrossModCombatConfig {
         OUTGOING = b.defineInRange("externalOutgoingMultiplier", 2D, 1D, 100D);
         TRUE_DAMAGE = b.comment("Native attacks bypass armor, resistance, enchantments and shields on external mobs. Does not bypass administrative invulnerability or cancel death events.")
                 .define("externalTrueDamage", false);
+        APEX_EXTERNAL_DAMAGE_MULTIPLIER = b.comment("Damage multiplier for Blacklight bosses and active Prototype players against external-mod non-player creatures.")
+                .defineInRange("apexExternalDamageMultiplier", 6.0D, 1.0D, 100.0D);
+        APEX_PIERCE_DAMAGE_CAPS = b.comment("Allow Blacklight bosses and active Prototype players to pierce external-mod per-hit damage caps and adaptation walls.")
+                .define("apexPierceDamageCaps", true);
+        IMMUNE_EXTERNAL_CONVERSION = b.comment("Grant Blacklight units and active Prototype players immunity to external parasite/infection/conversion debuffs and forced discard/lethal conversions.")
+                .define("immuneExternalConversion", true);
+        FORCE_INFECT_EXTERNAL = b.comment("Allow Blacklight virus infection to penetrate external mobs that reject standard MobEffects.")
+                .define("forceInfectExternal", true);
         b.push("cultivationCompatibility");
         CULTIVATION_NATIVE_HEALTH = b.comment("Keep Xiaoxiang creatures and their infected hosts in native HP units, instead of adding Blacklight's fivefold display conversion. Existing mobs migrate while preserving health ratio; normal infection/evolution growth remains.")
                 .define("nativeHealthUnits", true);
@@ -42,6 +51,9 @@ public final class CrossModCombatConfig {
                 .define("budgetAfterPlayerDefense", true);
         b.pop();
         SPEC = b.build();
+    }
+    public static <T> T value(ModConfigSpec.ConfigValue<T> setting) {
+        return SPEC.isLoaded() ? setting.get() : setting.getDefault();
     }
     private CrossModCombatConfig() {}
 }

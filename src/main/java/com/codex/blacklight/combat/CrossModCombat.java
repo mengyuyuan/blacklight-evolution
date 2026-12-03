@@ -49,36 +49,38 @@ public final class CrossModCombat {
     }
     public static boolean enhanced(LivingEntity victim, DamageSource source) {
         return !source.is(QuillHarvest.DRAIN) && !source.is(ConsumeContactDamage.TYPE) && !(source instanceof NativeAttackSource) && !victim.level().isClientSide && !(victim instanceof Player)
-                && CrossModCombatConfig.LEGACY_ADVANTAGE.get() && CrossModCombatConfig.OFFENSE.get() && nativeAttack(source)
+                && CrossModCombatConfig.value(CrossModCombatConfig.LEGACY_ADVANTAGE) && CrossModCombatConfig.value(CrossModCombatConfig.OFFENSE) && nativeAttack(source)
                 && CrossModDamageRules.externalNamespace(namespace(victim));
     }
     public static boolean bypassTitanLimit(DamageSource source) {
-        return DevastatorDamage.isTrueDamage(source) && source.getEntity() instanceof Player p && PrototypeMetabolism.active(p)
-                || CrossModCombatConfig.LEGACY_ADVANTAGE.get() && CrossModCombatConfig.OFFENSE.get() && CrossModCombatConfig.TRUE_DAMAGE.get() && nativeAttack(source);
+        return com.codex.blacklight.compat.ParasiteSupremacy.apexAttacker(source)
+                || DevastatorDamage.isTrueDamage(source) && source.getEntity() instanceof Player p && PrototypeMetabolism.active(p)
+                || CrossModCombatConfig.value(CrossModCombatConfig.LEGACY_ADVANTAGE) && CrossModCombatConfig.value(CrossModCombatConfig.OFFENSE) && CrossModCombatConfig.value(CrossModCombatConfig.TRUE_DAMAGE) && nativeAttack(source);
     }
     public static DamageSource offensiveSource(DamageSource source) {
-        return source instanceof NativeAttackSource ? source : new NativeAttackSource(source, CrossModCombatConfig.TRUE_DAMAGE.get());
+        return source instanceof NativeAttackSource ? source : new NativeAttackSource(source, CrossModCombatConfig.value(CrossModCombatConfig.TRUE_DAMAGE));
     }
     public static float offensiveAmount(float amount) {
-        return CrossModDamageRules.multiply(amount, CrossModCombatConfig.OUTGOING.get());
+        return CrossModDamageRules.multiply(amount, CrossModCombatConfig.value(CrossModCombatConfig.OUTGOING));
     }
     public static boolean protectedTier(LivingEntity victim){
         if(victim instanceof Player p)return PrototypeMetabolism.active(p);
+        if(victim instanceof com.codex.blacklight.entity.EncounterMob||victim instanceof com.codex.blacklight.entity.BlacklightSupremeHunter)return true;
         if(victim instanceof com.codex.blacklight.entity.BlacklightInfectedHost host)return host.hasMultipartBody()||host.isEvolved()||host.devourerIdentity();
         return victim instanceof com.codex.blacklight.entity.BlacklightHunter||victim instanceof com.codex.blacklight.entity.BlacklightHydra
                 ||victim instanceof com.codex.blacklight.entity.BlacklightHive||victim instanceof com.codex.blacklight.entity.BlacklightMutant;
     }
     public static float defend(LivingEntity victim, DamageSource source, float damage) {
-        if (victim.level().isClientSide || damage <= 0 || !CrossModCombatConfig.DEFENSE.get()
+        if (victim.level().isClientSide || damage <= 0 || !CrossModCombatConfig.value(CrossModCombatConfig.DEFENSE)
                 || !(namespace(victim).equals("blacklight") || victim instanceof Player p && PrototypeMetabolism.active(p))
-                || !externalAttack(source)||!CrossModCombatConfig.REDUCE_PLAYER_ATTACKS.get()&&CombatOwnership.player(source)!=null
-                ||!CrossModCombatConfig.PROTECT_COMMON.get()&&!protectedTier(victim)) return damage;
+                || !externalAttack(source)||!CrossModCombatConfig.value(CrossModCombatConfig.REDUCE_PLAYER_ATTACKS)&&CombatOwnership.player(source)!=null
+                ||!CrossModCombatConfig.value(CrossModCombatConfig.PROTECT_COMMON)&&!protectedTier(victim)) return damage;
         return budget(victim, damage, victim.getMaxHealth(), false);
     }
     public static float defendItem(ItemEntity item, DamageSource source, float damage) {
-        if (item.level().isClientSide || damage <= 0 || !CrossModCombatConfig.DEFENSE.get()
+        if (item.level().isClientSide || damage <= 0 || !CrossModCombatConfig.value(CrossModCombatConfig.DEFENSE)
                 || !namespace(item.getItem()).equals("blacklight") || !externalAttack(source)
-                ||!CrossModCombatConfig.REDUCE_PLAYER_ATTACKS.get()&&CombatOwnership.player(source)!=null) return damage;
+                ||!CrossModCombatConfig.value(CrossModCombatConfig.REDUCE_PLAYER_ATTACKS)&&CombatOwnership.player(source)!=null) return damage;
         // Vanilla item health is integral and starts at five. A fractional subtraction still costs one HP.
         return budget(item, damage, 5, true);
     }
@@ -86,11 +88,11 @@ public final class CrossModCombat {
         var data = target.getPersistentData();
         long now = target.level().getGameTime();
         var old = new CrossModDamageRules.Budget(data.contains(START) ? data.getLong(START) : now, data.getFloat(SPENT));
-        float limit = (float)(maximum * CrossModCombatConfig.WINDOW_FRACTION.get());
-        float reduced = CrossModDamageRules.multiply(damage, CrossModCombatConfig.INCOMING.get());
-        if(target instanceof net.minecraft.world.entity.Mob)reduced=Math.min(reduced,(float)(maximum*CrossModCombatConfig.MOB_HIT_FRACTION.get()));
+        float limit = (float)(maximum * CrossModCombatConfig.value(CrossModCombatConfig.WINDOW_FRACTION));
+        float reduced = CrossModDamageRules.multiply(damage, CrossModCombatConfig.value(CrossModCombatConfig.INCOMING));
+        if(target instanceof net.minecraft.world.entity.Mob)reduced=Math.min(reduced,(float)(maximum*CrossModCombatConfig.value(CrossModCombatConfig.MOB_HIT_FRACTION)));
         if (item && reduced > 0) { limit = Math.max(1, (float)Math.floor(limit)); reduced = Math.max(1, (float)Math.ceil(reduced)); }
-        var result = old.accept(now, CrossModCombatConfig.WINDOW_TICKS.get(), reduced, limit);
+        var result = old.accept(now, CrossModCombatConfig.value(CrossModCombatConfig.WINDOW_TICKS), reduced, limit);
         data.putLong(START, result.budget().start()); data.putFloat(SPENT, result.budget().spent());
         return result.damage();
     }

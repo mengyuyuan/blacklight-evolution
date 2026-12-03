@@ -149,7 +149,7 @@ public final class HeavyBlow {
         level.playSound(null, at.x, at.y, at.z, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, .64F, .68F);
         float damage = (float)(f.damage * Math.min(.9, .35 + .35 * surface.speed()));
         v.invulnerableTime=0;
-        boolean hurt=v.hurt(attacker!=null?attacker.damageSources().playerAttack(attacker):level.damageSources().flyIntoWall(),com.codex.blacklight.power.CombatScale.weaponContact(v,damage));
+        boolean hurt=com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,attacker!=null?attacker.damageSources().playerAttack(attacker):level.damageSources().flyIntoWall(),com.codex.blacklight.power.CombatScale.weaponContact(v,damage));
         if (hurt && attacker!=null)
             PlayerHitEffects.surface(attacker,v,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH,
                     (float)Math.min(1.55,.54+surface.speed()*.55),FleshStrike.HAMMER,false,at,normal.scale(-1),0);
@@ -179,7 +179,7 @@ public final class HeavyBlow {
             f.bowled.add(other.getUUID());
             int immunity = other.invulnerableTime;
             other.invulnerableTime=0;
-            if (!other.hurt(attacker.damageSources().playerAttack(attacker), com.codex.blacklight.power.CombatScale.weaponContact(other,f.damage * .35F))) {
+            if (!com.codex.blacklight.compat.ParasiteSupremacy.hurt(other, attacker.damageSources().playerAttack(attacker), com.codex.blacklight.power.CombatScale.weaponContact(other,f.damage * .35F))) {
                 other.invulnerableTime = immunity;
                 continue;
             }

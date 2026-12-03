@@ -1,0 +1,427 @@
+package com.codex.blacklight.compat;
+
+import com.codex.blacklight.combat.ConsumeContactDamage;
+import com.codex.blacklight.combat.CrossModCombat;
+import com.codex.blacklight.combat.CrossModDamageRules;
+import com.codex.blacklight.combat.QuillHarvest;
+import com.codex.blacklight.config.CrossModCombatConfig;
+import com.codex.blacklight.entity.BlacklightHive;
+import com.codex.blacklight.entity.BlacklightHydra;
+import com.codex.blacklight.entity.BlacklightInfectedHost;
+import com.codex.blacklight.entity.BlacklightSupremeHunter;
+import com.codex.blacklight.entity.EncounterMob;
+import com.codex.blacklight.entity.GoddessEmplacement;
+import com.codex.blacklight.entity.GreeneTendrilPod;
+import com.codex.blacklight.infection.BlacklightInfectionSystem;
+import com.codex.blacklight.infection.NativeInfection;
+import com.codex.blacklight.infection.TissueCompetition;
+import com.codex.blacklight.mixin.LivingDeathAccess;
+import com.codex.blacklight.power.PrototypeMetabolism;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
+
+/**
+ * Cross-mod parasite immunity, forced-conversion prevention, and 6x apex offense/cap piercing.
+ * Pure registry/stack checks require no hard dependency on any external parasite mod.
+ */
+@EventBusSubscriber(modid = "blacklight")
+public final class ParasiteSupremacy {
+    @FunctionalInterface
+    public interface HurtInvocation {
+        boolean invoke(DamageSource source, float amount);
+    }
+
+    private static final ThreadLocal<Boolean> PIERCING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private record PendingApexHit(LivingEntity target, float boostedAmount) {}
+    private static final ThreadLocal<PendingApexHit> PENDING_APEX = new ThreadLocal<>();
+
+    private static final String[] PARASITE_NAMESPACES = {
+        "srparasites", "srpc", "srp", "srpsystem", "parasite", "surviveandrun",
+        "spore", "phayriosis", "sculkhorde", "sculk_horde", "sculk",
+        "epca", "end_parasitize", "mutationcraft",
+        "fromanotherworld", "flesh", "prion", "fungal", "coth", "hive"
+    };
+
+    private static final String[] BLOCKED_EFFECT_KEYWORDS = {
+        "coth", "call_of_the_hive", "call_ofthe_hive", "hive", "parasit", "para_curse",
+        "infect", "mycel", "spore", "sculk", "viral", "assimil", "convert",
+        "flesh", "prion", "infest", "corrupt", "plague", "blight", "marker",
+        "leech", "larva", "worm", "host", "swarm", "mutat", "mutagen",
+        "symbiosis", "erosion", "diseased", "reborn", "boom", "nude",
+        "寄群", "寄生", "虫咒", "归寄", "诱变", "共生", "菌群", "侵蚀"
+    };
+
+    private ParasiteSupremacy() {}
+
+    public static String entityNamespace(Entity entity) {
+        return entity == null ? "minecraft" : BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getNamespace();
+    }
+
+    public static boolean isParasiteNamespace(String namespace) {
+        if (namespace == null || namespace.isEmpty()
+                || namespace.equals("minecraft") || namespace.equals("blacklight")) {
+            return false;
+        }
+        String lower = namespace.toLowerCase(Locale.ROOT);
+        for (String marker : PARASITE_NAMESPACES) {
+            if (lower.contains(marker)) return true;
+        }
+        return false;
+    }
+
+    public static boolean isParasiteEntity(Entity entity) {
+        return entity != null && isParasiteNamespace(entityNamespace(entity));
+    }
+
+    public static boolean isBlacklightBoss(Entity entity) {
+        if (entity instanceof EncounterMob
+                || entity instanceof BlacklightSupremeHunter
+                || entity instanceof BlacklightHydra
+                || entity instanceof BlacklightHive
+                || entity instanceof GoddessEmplacement
+                || entity instanceof GreeneTendrilPod) {
+            return true;
+        }
+        if (entity instanceof BlacklightInfectedHost host) {
+            return host.hasMultipartBody() || host.isEvolved() || host.devourerIdentity() || host.bossProfile() != null;
+        }
+        return false;
+    }
+
+    public static boolean isBlacklightUnit(Entity entity) {
+        if (!(entity instanceof LivingEntity living)) return false;
+        if (entityNamespace(living).equals("blacklight")) return true;
+        if (living instanceof Player player && PrototypeMetabolism.active(player)) return true;
+        return NativeInfection.active(living);
+    }
+
+    public static boolean isBlockedEffectId(ResourceLocation id, String descriptionId,
+                                            MobEffectCategory category, boolean isBoss) {
+        String ns = id == null ? "" : id.getNamespace();
+        if (ns.equals("minecraft") || ns.equals("blacklight")) {
+            return false;
+        }
+        if (isBoss && category == MobEffectCategory.HARMFUL) {
+            return true;
+        }
+        if (isParasiteNamespace(ns) && category != MobEffectCategory.BENEFICIAL) {
+            return true;
+        }
+        String combined = ((id == null ? "" : id.toString()) + " " + (descriptionId == null ? "" : descriptionId))
+                .toLowerCase(Locale.ROOT);
+        for (String keyword : BLOCKED_EFFECT_KEYWORDS) {
+            if (combined.contains(keyword)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean blockedExternalEffect(LivingEntity target, MobEffectInstance instance) {
+        if (target == null || instance == null || !CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION)) {
+            return false;
+        }
+        if (!isBlacklightUnit(target)) return false;
+        MobEffect effect = instance.getEffect().value();
+        ResourceLocation id = BuiltInRegistries.MOB_EFFECT.getKey(effect);
+        return isBlockedEffectId(id, effect.getDescriptionId(), effect.getCategory(), isBlacklightBoss(target));
+    }
+
+    public static void purgeBlockedEffects(LivingEntity target) {
+        if (target == null || target.level().isClientSide || target.getActiveEffects().isEmpty()) return;
+        for (MobEffectInstance inst : List.copyOf(target.getActiveEffects())) {
+            if (blockedExternalEffect(target, inst)) {
+                target.removeEffect(inst.getEffect());
+            }
+        }
+    }
+
+    public static boolean isExternalConversionCaller(List<String> frames, boolean allowActuallyHurt) {
+        if (frames == null || frames.isEmpty()) return false;
+        for (String frame : frames) {
+            int sep = frame.indexOf('#');
+            String cls = sep >= 0 ? frame.substring(0, sep) : frame;
+            String method = sep >= 0 ? frame.substring(sep + 1) : "";
+            if (cls.equals(ParasiteSupremacy.class.getName())
+                    || cls.startsWith("com.codex.blacklight.mixin.")
+                    || method.startsWith("handler$") || method.startsWith("redirect$") || method.startsWith("modify$")) {
+                continue;
+            }
+            if ((cls.startsWith("net.minecraft.world.entity.") || cls.startsWith("com.codex.blacklight.entity."))
+                    && (method.equals("remove") || method.equals("m_142687_")
+                            || method.equals("discard") || method.equals("m_146870_")
+                            || method.equals("setHealth") || method.equals("m_21153_"))) {
+                continue;
+            }
+            if (cls.startsWith("com.codex.blacklight.")) {
+                return false;
+            }
+            if (allowActuallyHurt) {
+                if (cls.equals("net.minecraft.world.entity.LivingEntity")
+                        && (method.equals("actuallyHurt") || method.equals("m_6475_") || method.equals("die") || method.equals("m_6667_") || method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
+                    return false;
+                }
+                if (cls.equals("net.minecraft.world.entity.Mob") && (method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
+                    return false;
+                }
+                if (cls.equals("net.minecraft.world.entity.Entity") && (method.equals("load") || method.equals("m_20258_") || method.equals("kill") || method.equals("m_6074_"))) {
+                    return false;
+                }
+                if (cls.startsWith("net.minecraft.server.commands.")) {
+                    return false;
+                }
+            } else {
+                if (cls.equals("net.minecraft.world.entity.Mob") && (method.equals("checkDespawn") || method.equals("m_6043_"))) {
+                    return false;
+                }
+                if (cls.equals("net.minecraft.world.entity.Entity") && (method.equals("kill") || method.equals("m_6074_"))) {
+                    return false;
+                }
+                if (cls.startsWith("net.minecraft.server.commands.")
+                        || cls.startsWith("net.minecraft.server.level.ServerChunkCache")
+                        || cls.startsWith("net.minecraft.server.level.ChunkMap")) {
+                    return false;
+                }
+            }
+            if (cls.startsWith("net.minecraft.server.") && !cls.startsWith("net.minecraft.server.level.ServerLevel")) {
+                return false;
+            }
+            if (cls.startsWith("net.neoforged.bus.") || cls.startsWith("net.minecraftforge.eventbus.") || cls.equals("java.lang.Thread")) {
+                return false;
+            }
+            boolean knownSystem = cls.startsWith("net.minecraft.") || cls.startsWith("com.mojang.")
+                    || cls.startsWith("java.") || cls.startsWith("javax.") || cls.startsWith("jdk.") || cls.startsWith("sun.")
+                    || cls.startsWith("org.spongepowered.") || cls.startsWith("com.llamalad7.")
+                    || cls.startsWith("net.neoforged.") || cls.startsWith("net.minecraftforge.")
+                    || cls.startsWith("software.bernie.geckolib.");
+            if (!knownSystem) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> walkStack() {
+        return StackWalker.getInstance().walk(stream -> {
+            List<String> out = new ArrayList<>(24);
+            stream.limit(28).forEach(f -> out.add(f.getClassName() + "#" + f.getMethodName()));
+            return out;
+        });
+    }
+
+    public static boolean blockExternalDiscard(Entity entity, Entity.RemovalReason reason) {
+        if (reason != Entity.RemovalReason.DISCARDED || !(entity instanceof LivingEntity living)) return false;
+        if (living.level() == null || living.level().isClientSide || !living.isAlive() || living.getHealth() <= 0F) return false;
+        if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(living)) return false;
+        return isExternalConversionCaller(walkStack(), false);
+    }
+
+    public static boolean blockExternalLethalHealthWrite(LivingEntity entity, float nextHealth) {
+        if (nextHealth > 0F || PIERCING.get()) return false;
+        if (entity.level() == null || entity.level().isClientSide || !entity.isAlive() || entity.getHealth() <= 0F) return false;
+        if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(entity)) return false;
+        return isExternalConversionCaller(walkStack(), true);
+    }
+
+    private static boolean isApexEntity(Entity entity) {
+        if (entity == null) return false;
+        return isBlacklightBoss(entity) || entity instanceof Player p && PrototypeMetabolism.active(p);
+    }
+
+    public static boolean apexAttacker(DamageSource source) {
+        if (source == null || CrossModCombat.administrative(source)
+                || source.is(QuillHarvest.DRAIN) || source.is(ConsumeContactDamage.TYPE)) {
+            return false;
+        }
+        return isApexEntity(source.getEntity()) || isApexEntity(source.getDirectEntity());
+    }
+
+    public static boolean shouldBoostApexHit(LivingEntity target, DamageSource source) {
+        return target != null && !target.level().isClientSide && !(target instanceof Player)
+                && CrossModDamageRules.externalNamespace(entityNamespace(target))
+                && apexAttacker(source);
+    }
+
+    public static double apexMultiplier() {
+        return CrossModCombatConfig.value(CrossModCombatConfig.APEX_EXTERNAL_DAMAGE_MULTIPLIER);
+    }
+
+    private static DamageSource wrapApexSource(DamageSource source) {
+        if (source instanceof CrossModCombat.NativeAttackSource) {
+            return source;
+        }
+        // Bosses & Prototypes should pierce external armor/effects/shields on 6x hits even if externalTrueDamage is false.
+        if (CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)) {
+            return new ApexAttackSource(source);
+        }
+        return CrossModCombat.offensiveSource(source);
+    }
+
+    /** Dispatches an attack from an Apex attacker so 6x scaling and cap-bypassing apply before foreign Entity.hurt overrides. */
+    public static boolean hurt(Entity target, DamageSource source, float amount) {
+        return target != null && dispatchApexHurt(target, source, amount, target::hurt);
+    }
+
+    public static boolean dispatchApexHurt(Entity rawTarget, DamageSource source, float rawAmount, HurtInvocation directCall) {
+        if (PIERCING.get() || !(rawTarget instanceof LivingEntity living) || !shouldBoostApexHit(living, source)) {
+            return directCall.invoke(source, rawAmount);
+        }
+        float boosted = CrossModDamageRules.multiply(rawAmount, apexMultiplier());
+        DamageSource wrapped = wrapApexSource(source);
+        float beforePool = Math.max(0F, living.getHealth()) + Math.max(0F, living.getAbsorptionAmount());
+        int beforeInvuln = living.invulnerableTime;
+        PendingApexHit previous = PENDING_APEX.get();
+        PendingApexHit token = new PendingApexHit(living, boosted);
+        PENDING_APEX.set(token);
+        boolean accepted;
+        try {
+            accepted = directCall.invoke(wrapped, boosted);
+        } finally {
+            if (previous == null) {
+                PENDING_APEX.remove();
+            } else {
+                PENDING_APEX.set(previous);
+            }
+        }
+        // Fallback when a foreign subclass overrides hurt() and skips super.hurt() entirely without consuming the token.
+        if (!accepted && !living.isRemoved() && living.isAlive() && isParasiteEntity(living)
+                && living.getHealth() + living.getAbsorptionAmount() >= beforePool - 0.5F
+                && CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)) {
+            accepted = pierceAndInfect(living, wrapped, boosted, beforePool, beforeInvuln, false);
+        }
+        return accepted;
+    }
+
+    public static boolean applyApexHit(LivingEntity target, DamageSource source, float amount, HurtInvocation originalHurt) {
+        if (PIERCING.get()) {
+            return originalHurt.invoke(source, amount);
+        }
+        PendingApexHit pending = PENDING_APEX.get();
+        float boosted;
+        if (pending != null && pending.target() == target) {
+            PENDING_APEX.remove();
+            boosted = pending.boostedAmount();
+        } else {
+            boosted = CrossModDamageRules.multiply(amount, apexMultiplier());
+        }
+        DamageSource wrapped = wrapApexSource(source);
+        float beforePool = Math.max(0F, target.getHealth()) + Math.max(0F, target.getAbsorptionAmount());
+        int beforeInvuln = target.invulnerableTime;
+        PIERCING.set(Boolean.TRUE);
+        boolean accepted;
+        try {
+            accepted = originalHurt.invoke(wrapped, boosted);
+        } finally {
+            PIERCING.set(Boolean.FALSE);
+        }
+        return pierceAndInfect(target, wrapped, boosted, beforePool, beforeInvuln, accepted);
+    }
+
+    private static boolean pierceAndInfect(LivingEntity target, DamageSource wrapped, float boosted, float beforePool, int beforeInvuln, boolean accepted) {
+        if (boosted <= 0F || target.isRemoved() || !target.isAlive()
+                || !CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)
+                || target.isInvulnerableTo(wrapped)) {
+            return accepted;
+        }
+        if (beforeInvuln > 10 && !accepted && ((LivingDeathAccess)target).blacklight$lastHurt() >= boosted) {
+            return false;
+        }
+        if (!accepted && !isParasiteEntity(target)) {
+            return false;
+        }
+        float afterPool = Math.max(0F, target.getHealth()) + Math.max(0F, target.getAbsorptionAmount());
+        float actualDealt = Math.max(0F, beforePool - afterPool);
+        float missing = boosted - actualDealt;
+        if (missing > 0.5F) {
+            float absorb = Math.max(0F, target.getAbsorptionAmount());
+            if (absorb > 0F) {
+                float usedAbsorb = Math.min(absorb, missing);
+                target.setAbsorptionAmount(absorb - usedAbsorb);
+                missing -= usedAbsorb;
+            }
+            if (missing > 0F) {
+                float nextHp = Math.max(0F, target.getHealth() - missing);
+                PIERCING.set(Boolean.TRUE);
+                try {
+                    target.setHealth(nextHp);
+                    if (nextHp <= 0F && target.isAlive()) {
+                        target.die(wrapped);
+                    }
+                } finally {
+                    PIERCING.set(Boolean.FALSE);
+                }
+            }
+            target.invulnerableTime = Math.max(target.invulnerableTime, 10);
+            accepted = true;
+        }
+        if (accepted && target.isAlive() && isParasiteEntity(target)
+                && wrapped.getEntity() instanceof LivingEntity attacker && !(attacker instanceof Player)
+                && !target.hasCustomName()
+                && !(target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)) {
+            BlacklightInfectionSystem.infect(target, attacker);
+        }
+        return accepted;
+    }
+
+    @SubscribeEvent
+    public static void onEntityTick(EntityTickEvent.Post event) {
+        Entity entity = event.getEntity();
+        if (entity.level().isClientSide || !(entity instanceof LivingEntity living) || !living.isAlive()) return;
+        if ((living.tickCount & 7) == 0 && CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION)
+                && !living.getActiveEffects().isEmpty() && isBlacklightUnit(living)) {
+            purgeBlockedEffects(living);
+        }
+        if (living instanceof Mob mob && NativeInfection.active(mob) && mob.level() instanceof ServerLevel) {
+            LivingEntity current = mob.getTarget();
+            if (current != null && BlacklightInfectionSystem.isInfected(current) && !TissueCompetition.contender(mob, current)) {
+                mob.setTarget(null);
+                current = null;
+            }
+            if (current == null && !mob.isNoAi() && mob.tickCount % 20 == 0 && isParasiteEntity(mob)) {
+                Mob prey = mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(20.0D),
+                        cand -> cand != mob && cand.isAlive() && !BlacklightInfectionSystem.isInfected(cand)
+                                && (cand instanceof Enemy || isParasiteEntity(cand)) && mob.canAttack(cand))
+                        .stream()
+                        .min(Comparator.comparingDouble(mob::distanceToSqr))
+                        .orElse(null);
+                if (prey != null) {
+                    mob.setTarget(prey);
+                }
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTargetChange(LivingChangeTargetEvent event) {
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide) return;
+        LivingEntity next = event.getNewAboutToBeSetTarget();
+        if (next != null && NativeInfection.active(mob) && BlacklightInfectionSystem.isInfected(next)
+                && !TissueCompetition.contender(mob, next)) {
+            event.setNewAboutToBeSetTarget(null);
+        }
+    }
+
+    private static final class ApexAttackSource extends CrossModCombat.NativeAttackSource {
+        ApexAttackSource(DamageSource original) {
+            super(original, true);
+        }
+    }
+}

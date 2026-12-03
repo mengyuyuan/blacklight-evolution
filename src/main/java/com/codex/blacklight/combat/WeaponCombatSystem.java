@@ -875,7 +875,7 @@ public final class WeaponCombatSystem {
                     ?hydra.hurtAt(p.damageSources().playerAttack(p),contactDamage,hydraHit)
                     :v instanceof com.codex.blacklight.entity.EncounterMob encounter
                     ?encounter.hurtWeapon(p.damageSources().playerAttack(p),contactDamage,cut,box->!cutting.sharp()&&bounds!=null&&meleeContact(p,s,box,box,bounds))
-                    :v.hurt(p.damageSources().playerAttack(p),contactDamage);
+                    :com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,p.damageSources().playerAttack(p),contactDamage);
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Weapon contact move={} victim={} id={} accepted={} health={} -> {} cuts={} meshContacts={} preciseTail={}",s.move.id,v.getType().getDescriptionId(),v.getId(),accepted,healthBefore,v.getHealth(),cut.contacts().size(),impact.contacts().size(),preciseOnly);
             if(accepted && hydraHit!=null && v instanceof com.codex.blacklight.entity.EncounterMob boss
                     && boss.goddess.active() && s.move.aerialHeavy())boss.goddess.aerialImpact(hydraHit);
@@ -1081,7 +1081,7 @@ public final class WeaponCombatSystem {
             var delta=CombatTargeting.closestPoint(center,v).subtract(center);
             if(delta.horizontalDistance()>radius||Math.abs(delta.y)>1.5)continue;
             if(CombatTargeting.hitboxes(v).stream().noneMatch(box->box.intersects(search)&&CombatTargeting.visible(p,splashOrigin,box)))continue;
-            boolean accepted=v.hurt(p.damageSources().playerAttack(p),com.codex.blacklight.power.CombatScale.weaponContact(v,s.move.contactDamage(p,s.form,s.heldCharge)*.65F));
+            boolean accepted=com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,p.damageSources().playerAttack(p),com.codex.blacklight.power.CombatScale.weaponContact(v,s.move.contactDamage(p,s.form,s.heldCharge)*.65F));
             if(!currentSession(p,s))return;
             if(accepted){
                 s.hit.add(v.getUUID());LAST_CONTACT.put(v,new LastContact(p.getUUID(),p.level().getGameTime()));
