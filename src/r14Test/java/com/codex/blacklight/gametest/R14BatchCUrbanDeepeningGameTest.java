@@ -247,19 +247,21 @@ public final class R14BatchCUrbanDeepeningGameTest {
                         + (eastPool == null ? "null" : eastPool.anchor));
         bridge.clearAllForTest(level);
 
-        var pool = bridge.seedMacroFront(at, 12, 780);
-        h.assertTrue(pool != null && pool.totalSeeded == 12 && pool.reserve == 12 && pool.hydrated == 0 && pool.killed == 0,
-                "Macro-horde pool seeded with exact finite reserve=12");
-
-        // Enable RULE_DOMOBSPAWNING (GameTestServer defaults false) and wait deterministically until BattlefieldBudget settles!
+        // Enable RULE_DOMOBSPAWNING (GameTestServer defaults false) and wait deterministically until chunk & BattlefieldBudget settle!
         var spawnRule = level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING);
         boolean prevSpawn = spawnRule.get();
-        spawnRule.set(true, level.getServer());
         h.succeedWhen(() -> {
-            if (com.codex.blacklight.city.BattlefieldBudget.remaining(level.getServer()) < 4) {
-                h.fail("Waiting for BattlefieldBudget to settle post-startup");
+            if (!level.isPositionEntityTicking(at)
+                    || com.codex.blacklight.city.BattlefieldBudget.remaining(level.getServer()) < 4) {
+                h.fail("Waiting for chunk entity-ticking & BattlefieldBudget to settle post-startup");
             }
             try {
+                spawnRule.set(true, level.getServer());
+                bridge.clearAllForTest(level);
+                var pool = bridge.seedMacroFront(at, 12, 780);
+                h.assertTrue(pool != null && pool.totalSeeded == 12 && pool.reserve == 12 && pool.hydrated == 0 && pool.killed == 0,
+                        "Macro-horde pool seeded with exact finite reserve=12");
+
                 // 1) Viewer enters <56m -> hydrates 2..4 mobs and conserves reserve + hydrated + killed == 12!
                 Vec3 closeViewer = Vec3.atBottomCenterOf(at.west(8));
                 bridge.tickHydrationStep(level, List.of(closeViewer));
