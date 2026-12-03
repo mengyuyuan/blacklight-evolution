@@ -198,17 +198,18 @@ public final class R141PolishGameTest {
 
         var spawnRule = level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING);
         boolean prevSpawn = spawnRule.get();
-        spawnRule.set(true, level.getServer());
 
         UrbanOutbreakDeepeningSystem sys = UrbanOutbreakDeepeningSystem.get(level);
         BlockPos colonyOrigin = new BlockPos(at.getX(), y2, at.getZ());
-        // Wait deterministically until BattlefieldBudget settles post-startup (matches r14_c_4)
+        // Wait deterministically until chunk entity-ticking & BattlefieldBudget settle post-startup (matches r14_c_4)
         h.succeedWhen(() -> {
-            if (com.codex.blacklight.city.BattlefieldBudget.remaining(level.getServer()) < 2) {
-                h.fail("Waiting for BattlefieldBudget to settle post-startup");
+            if (!level.isPositionEntityTicking(colonyOrigin)
+                    || com.codex.blacklight.city.BattlefieldBudget.remaining(level.getServer()) < 2) {
+                h.fail("Waiting for chunk entity-ticking & BattlefieldBudget to settle post-startup");
             }
             MilitarySoldier breacher = ModEntities.MILITARY_SOLDIER.get().create(level);
             try {
+                spawnRule.set(true, level.getServer());
                 h.assertTrue(breacher != null, "Breacher soldier instantiated");
                 breacher.moveTo(at.getX() + 0.5, y1, at.getZ() + 0.5, 0.0F, 0.0F);
                 breacher.initializeWeapon();
