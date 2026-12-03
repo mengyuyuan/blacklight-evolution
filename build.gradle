@@ -420,6 +420,10 @@ if(project.hasProperty('standaloneVisual')){
     sourceSets.main.java.srcDir('src/visualObserverTest/java')
     sourceSets.main.resources.srcDir('src/visualObserverTest/resources')
 }
+if(project.hasProperty('parasiteSupremacyTest')){
+    sourceSets.main.java.srcDir('src/parasiteSupremacyTest/java')
+    sourceSets.main.resources.srcDir('src/traversalTest/resources')
+}
 
 // Forge 1.20's GameTest entry uses DedicatedServerProperties before constructing
 // GameTestServer. Fresh component worlds must use the flat QA preset explicitly.

@@ -21,6 +21,7 @@ import java.util.Comparator;
 
 public final class BlacklightInfectionSystem {
     private static final double HUNT_RADIUS = 14.0D;
+    public static final String FORCED_INFECTION_TAG = "BlacklightForcedInfection";
     // Entity publication and inventory drops invoke synchronous third-party
     // callbacks. Reserve the source for the complete conversion transaction.
     private static final java.util.Set<Mob> CONVERTING = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -37,12 +38,28 @@ public final class BlacklightInfectionSystem {
                 false,
                 false,
                 false), source);
+        if (!applied && !target.isRemoved()
+                && com.codex.blacklight.config.CrossModCombatConfig.value(com.codex.blacklight.config.CrossModCombatConfig.FORCE_INFECT_EXTERNAL)) {
+            target.forceAddEffect(new MobEffectInstance(
+                    ModEffects.BLACKLIGHT_INFECTION.get(),
+                    MobEffectInstance.INFINITE_DURATION,
+                    0,
+                    false,
+                    false,
+                    false), source);
+            applied = target.hasEffect(ModEffects.BLACKLIGHT_INFECTION.get());
+            if (!applied) {
+                target.getPersistentData().putBoolean(FORCED_INFECTION_TAG, true);
+                applied = true;
+            }
+        }
         // Vanilla dragons reject every status effect. Their saved onset marker drives the
         // same mutation timeline; immunity must not prevent the dedicated boss replacement.
         boolean dedicatedBoss=com.codex.blacklight.entity.InfectedBossProfile.forSpecies(
                 net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString())!=null;
         if ((applied || dedicatedBoss) && ModAttachments.available(target)) {
             com.codex.blacklight.registry.ModAttachments.setData(target,ModAttachments.INFECTION_START, target.level().getGameTime());
+            com.codex.blacklight.compat.ParasiteSupremacy.purgeBlockedEffects(target);
         }
         if((applied||dedicatedBoss)&&target instanceof Mob mob)com.codex.blacklight.power.CombatScale.synchronizeMob(mob);
         return applied || dedicatedBoss;
@@ -76,6 +93,7 @@ public final class BlacklightInfectionSystem {
     public static void preserveBlackwatch(LivingEntity target){
         if(target.level().isClientSide||!ModAttachments.available(target)||!infectionImmune(target))return;
         if(target.hasEffect(ModEffects.BLACKLIGHT_INFECTION.get()))target.removeEffect(ModEffects.BLACKLIGHT_INFECTION.get());
+        target.getPersistentData().remove(FORCED_INFECTION_TAG);
         if(ModAttachments.peekData(target,ModAttachments.INFECTION_START,-1L)>=0){
             com.codex.blacklight.registry.ModAttachments.setData(target,ModAttachments.INFECTION_START,-1L);
         }
@@ -109,6 +127,7 @@ public final class BlacklightInfectionSystem {
             return ModAttachments.peekData(player, ModAttachments.PLAYER_STATE).isInfected();
         }
         return entity instanceof com.codex.blacklight.entity.EncounterMob encounter && !encounter.kind().military || entity instanceof com.codex.blacklight.entity.BlacklightCommonInfected || entity instanceof com.codex.blacklight.entity.BlacklightHydra || entity instanceof com.codex.blacklight.entity.HiveTendril || entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost || entity instanceof com.codex.blacklight.entity.BlacklightHunter || entity instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || entity instanceof com.codex.blacklight.entity.BlacklightMutant || entity instanceof com.codex.blacklight.entity.BlacklightHive || entity.hasEffect(ModEffects.BLACKLIGHT_INFECTION.get())
+                || (entity instanceof Mob && entity.getPersistentData().getBoolean(FORCED_INFECTION_TAG) && ModAttachments.peekData(entity, ModAttachments.INFECTION_START, -1L) >= 0)
                 || (ModAttachments.peekData(entity, ModAttachments.INFECTION_START, -1L)>=0
                     && com.codex.blacklight.entity.InfectedBossProfile.forSpecies(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString())!=null);
     }
@@ -129,15 +148,27 @@ public final class BlacklightInfectionSystem {
         // Causing-entity alone also matches arrows, explosions and thorns, and
         // infected-player weapons must not start an outbreak on every attack.
         if (!(damage.getEntity() instanceof LivingEntity attacker) || attacker instanceof Player
-                || !isInfected(attacker) || damage.getDirectEntity() != attacker
-                || !(damage.is(DamageTypes.MOB_ATTACK) || damage.is(DamageTypes.MOB_ATTACK_NO_AGGRO))) return;
+                || !isInfected(attacker)
+                || (damage.getDirectEntity() != attacker && !com.codex.blacklight.compat.ParasiteSupremacy.isBlacklightBoss(attacker))
+                || !(damage.is(DamageTypes.MOB_ATTACK) || damage.is(DamageTypes.MOB_ATTACK_NO_AGGRO) || com.codex.blacklight.combat.CrossModCombat.nativeAttack(damage))) return;
+        if (com.codex.blacklight.compat.ParasiteSupremacy.isParasiteEntity(victim)
+                && !victim.hasCustomName()
+                && !(victim instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)) {
+            infect(victim, attacker);
+            return;
+        }
         long now = victim.level().getGameTime();
         var data = victim.getPersistentData();
         if (data.getLong(InfectionRules.NEXT_CONTACT_EXPOSURE) > now) return;
         // Failed rolls also consume this victim's exposure window. Multiple
         // attackers and save/reload cannot reroll every damage event.
         data.putLong(InfectionRules.NEXT_CONTACT_EXPOSURE, now + com.codex.blacklight.config.GameplayBalanceConfig.CONTACT_COOLDOWN.get());
-        if (attacker.getRandom().nextFloat() < com.codex.blacklight.config.GameplayBalanceConfig.CONTACT_CHANCE.get()) infectNaturally(victim, attacker);
+        float chance = com.codex.blacklight.config.GameplayBalanceConfig.CONTACT_CHANCE.get().floatValue();
+        if (victim instanceof net.minecraft.world.entity.monster.Enemy
+                && com.codex.blacklight.combat.CrossModDamageRules.externalNamespace(com.codex.blacklight.compat.ParasiteSupremacy.entityNamespace(victim))) {
+            chance = Math.max(chance, 0.35F);
+        }
+        if (attacker.getRandom().nextFloat() < chance) infectNaturally(victim, attacker);
     }
 
     @SubscribeEvent

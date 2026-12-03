@@ -368,7 +368,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
             }
             if(t>=30){
                 var prey=food;
-                boolean accepted=prey.hurt(damageSources().mobAttack(this),Math.max(20,prey.getMaxHealth()*4));
+                boolean accepted=com.codex.blacklight.compat.ParasiteSupremacy.hurt(prey,damageSources().mobAttack(this),Math.max(20,prey.getMaxHealth()*4));
                 // A canceled LivingDeath can leave zero HP without accepting the
                 // kill. Match other feeding systems: that cannot pay growth.
                 if(accepted&&isAlive()&&!prey.isAlive()&&((com.codex.blacklight.mixin.LivingDeathAccess)prey).blacklight$deathAccepted()
@@ -515,7 +515,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     public boolean debrisStrike(HydraDebris debris,LivingEntity target,Vec3 point){
         if(!combatTarget(target))return false;damageContact=point;damageStyle=InfectedAttackStyle.CRUSH;
         try{
-            boolean accepted=target.hurt(damageSources().thrown(debris,this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*1.4F);
+            boolean accepted=com.codex.blacklight.compat.ParasiteSupremacy.hurt(target,damageSources().thrown(debris,this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*1.4F);
             if(accepted){var direction=debris.getDeltaMovement().multiply(1,0,1).normalize();target.knockback(.95,-direction.x,-direction.z);
                 if(target instanceof ServerPlayer player)ImpactControl.begin(player,new ImpactProfile(HitReaction.HEAVY,ImpactProfile.BODY,10,0,0,false),getYRot());}
             return accepted;
@@ -562,7 +562,7 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     private boolean clearContact(Vec3 at){return ray(new Vec3(getX(),Math.max(getY()+.15,Math.min(getEyeY(),at.y)),getZ()),at).getType()==HitResult.Type.MISS;}
     private void strike(LivingEntity victim,Vec3 at,float factor,InfectedAttackStyle style){
         damageContact=at;damageStyle=style;
-        try{if(victim.hurt(damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*factor)){
+        try{if(com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,damageSources().mobAttack(this),(float)getAttributeValue(Attributes.ATTACK_DAMAGE)*factor)){
             attackVictims.add(victim.getUUID());var force=victim.position().subtract(position()).multiply(1,0,1).normalize();
             victim.knockback((style==InfectedAttackStyle.CRUSH?.85:.6)*factor,-force.x,-force.z);
             if(victim instanceof ServerPlayer player){

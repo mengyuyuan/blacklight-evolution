@@ -41,7 +41,7 @@ public final class SupremeHunterBalance {
         var previous=CURRENT.get();CURRENT.set(move);
         try{
             float raw=(float)(boss.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)*rawMultiplier(move));
-            return victim.hurt(source,raw);
+            return com.codex.blacklight.compat.ParasiteSupremacy.hurt(victim,source,raw);
         }finally{if(previous==null)CURRENT.remove();else CURRENT.set(previous);}
     }
     public static float infectedDamage(SupremeHunterMove move,float difficulty){
