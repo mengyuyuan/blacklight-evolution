@@ -6,7 +6,7 @@ import com.codex.blacklight.forge.codec.StreamCodec;
 
 /** Transient server clock. Identity is committed halfway through the biomass cover. */
 public record DisguiseMorph(long started, boolean entering) {
-    public static final int TICKS=16,CONTACT=8;
+    public static final int TICKS=24,CONTACT=12;
     public static final DisguiseMorph EMPTY=new DisguiseMorph(-1,false);
     public static final StreamCodec<FriendlyByteBuf,DisguiseMorph> CODEC=StreamCodec.composite(
             ByteBufCodecs.VAR_LONG,DisguiseMorph::started,ByteBufCodecs.BOOL,DisguiseMorph::entering,DisguiseMorph::new);

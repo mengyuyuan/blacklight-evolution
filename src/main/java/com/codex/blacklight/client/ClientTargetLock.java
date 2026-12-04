@@ -35,7 +35,7 @@ public final class ClientTargetLock {
     public static boolean active(){return ExplicitTarget.enabled(Minecraft.getInstance().player);}
     public static boolean valid(Entity target){
         var p=Minecraft.getInstance().player;
-        return p!=null && selection(target).selectable(p);
+        return p!=null && !ClientMorphState.isAnyTrackedBody(target) && selection(target).selectable(p);
     }
     public static double range(){return com.codex.blacklight.util.MathCompat.clamp(Minecraft.getInstance().options.renderDistance().get()*16.0,32,256);}
     public static boolean visibleInRange(Entity target){
@@ -164,6 +164,7 @@ public final class ClientTargetLock {
         if(lockedTarget!=null&&mc.level!=null){
             var tracked=ExplicitTarget.resolve(mc.level.getEntity(lockedTarget.getId()));
             if(tracked!=null)lockedTarget=tracked;
+            if(ClientMorphState.isAnyTrackedBody(lockedTarget)){clear();return;}
         }
         boolean altitude=lockedTarget instanceof LivingEntity living&&!selection(lockedTarget).regional()&&active()&&lockedTarget.level()==p.level()
                 &&living.getHealth()>0&&com.codex.blacklight.combat.BulletdiveSteering.retainAltitudeLock(

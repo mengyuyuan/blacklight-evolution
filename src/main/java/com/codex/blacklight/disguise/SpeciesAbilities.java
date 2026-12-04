@@ -22,7 +22,13 @@ import net.minecraftforge.event.TickEvent.PlayerTickEvent;
 public final class SpeciesAbilities {
     private SpeciesAbilities() {}
     public static SpeciesTrait trait(net.minecraft.world.entity.player.Player p) {
-        return SpeciesTrait.of(ModAttachments.getData(p,ModAttachments.DISGUISE_IDENTITY).type());
+        var identity = ModAttachments.getData(p,ModAttachments.DISGUISE_IDENTITY);
+        SpeciesTrait t = SpeciesTrait.of(identity.type());
+        if (t == SpeciesTrait.NONE && "blacklight:infected_host".equals(identity.type())) {
+            String hostType = identity.appearance().getString("Type");
+            if (!hostType.isBlank()) t = SpeciesTrait.of(hostType);
+        }
+        return t;
     }
     public static boolean activate(ServerPlayer p) {
         if(!DisguiseSystem.active(p)||p.isSpectator()||DisguiseSystem.busy(p))return false;

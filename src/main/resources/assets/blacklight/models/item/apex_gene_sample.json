@@ -1,0 +1,2385 @@
+{
+  "credit": "Blacklight Apex Living Biomass Sculpture",
+  "ambientocclusion": false,
+  "gui_light": "front",
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "mass": "blacklight:item/apex_gene_biomass",
+    "glow": "blacklight:item/apex_gene_vein_glow",
+    "particle": "blacklight:item/apex_gene_biomass"
+  },
+  "display": {
+    "gui": {
+      "rotation": [
+        24,
+        38,
+        -12
+      ],
+      "translation": [
+        0,
+        0.25,
+        0
+      ],
+      "scale": [
+        1.02,
+        1.02,
+        1.02
+      ]
+    },
+    "ground": {
+      "rotation": [
+        12,
+        25,
+        8
+      ],
+      "translation": [
+        0,
+        2.5,
+        0
+      ],
+      "scale": [
+        0.58,
+        0.58,
+        0.58
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        -0.5
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        -12,
+        32,
+        10
+      ],
+      "translation": [
+        1.5,
+        2.4,
+        0.5
+      ],
+      "scale": [
+        0.68,
+        0.68,
+        0.68
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        -12,
+        -32,
+        -10
+      ],
+      "translation": [
+        1.5,
+        2.4,
+        0.5
+      ],
+      "scale": [
+        0.68,
+        0.68,
+        0.68
+      ]
+    },
+    "thirdperson_righthand": {
+      "rotation": [
+        48,
+        22,
+        -8
+      ],
+      "translation": [
+        0,
+        2.4,
+        1.2
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        48,
+        -22,
+        8
+      ],
+      "translation": [
+        0,
+        2.4,
+        1.2
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    }
+  },
+  "elements": [
+    {
+      "name": "mass_nucleus",
+      "from": [
+        3.8,
+        3.6,
+        4.0
+      ],
+      "to": [
+        12.2,
+        11.8,
+        12.0
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            3.8,
+            3.6,
+            12.2,
+            11.8
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            3.8,
+            3.6,
+            12.2,
+            11.8
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            3.8,
+            3.6,
+            12.2,
+            11.8
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            3.8,
+            3.6,
+            12.2,
+            11.8
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            3.8,
+            3.6,
+            12.2,
+            11.8
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            3.8,
+            3.6,
+            12.2,
+            11.8
+          ],
+          "texture": "#mass"
+        }
+      }
+    },
+    {
+      "name": "mass_lobe_nw",
+      "from": [
+        1.8,
+        5.2,
+        3.0
+      ],
+      "to": [
+        7.6,
+        12.8,
+        9.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            1.8,
+            5.2,
+            9.6,
+            12.8
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            1.8,
+            5.2,
+            9.6,
+            12.8
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            1.8,
+            5.2,
+            9.6,
+            12.8
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            1.8,
+            5.2,
+            9.6,
+            12.8
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            1.8,
+            5.2,
+            9.6,
+            12.8
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            1.8,
+            5.2,
+            9.6,
+            12.8
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "z",
+        "origin": [
+          5.0,
+          9.0,
+          6.5
+        ]
+      }
+    },
+    {
+      "name": "mass_lobe_se",
+      "from": [
+        7.8,
+        2.2,
+        5.8
+      ],
+      "to": [
+        14.2,
+        9.4,
+        12.8
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            5.8,
+            2.2,
+            14.2,
+            9.4
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            5.8,
+            2.2,
+            14.2,
+            9.4
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            5.8,
+            2.2,
+            14.2,
+            9.4
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            5.8,
+            2.2,
+            14.2,
+            9.4
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            5.8,
+            2.2,
+            14.2,
+            9.4
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            5.8,
+            2.2,
+            14.2,
+            9.4
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [
+          10.5,
+          6.0,
+          9.0
+        ]
+      }
+    },
+    {
+      "name": "mass_lobe_top",
+      "from": [
+        4.6,
+        9.4,
+        4.4
+      ],
+      "to": [
+        11.6,
+        14.4,
+        11.4
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            4.4,
+            9.4,
+            11.6,
+            14.4
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            4.4,
+            9.4,
+            11.6,
+            14.4
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            4.4,
+            9.4,
+            11.6,
+            14.4
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            4.4,
+            9.4,
+            11.6,
+            14.4
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            4.4,
+            9.4,
+            11.6,
+            14.4
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            4.4,
+            9.4,
+            11.6,
+            14.4
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "z",
+        "origin": [
+          8.0,
+          11.5,
+          8.0
+        ]
+      }
+    },
+    {
+      "name": "mass_lobe_base",
+      "from": [
+        3.2,
+        1.4,
+        3.4
+      ],
+      "to": [
+        11.8,
+        5.8,
+        11.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            3.2,
+            1.4,
+            11.8,
+            5.8
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            3.2,
+            1.4,
+            11.8,
+            5.8
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            3.2,
+            1.4,
+            11.8,
+            5.8
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            3.2,
+            1.4,
+            11.8,
+            5.8
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            3.2,
+            1.4,
+            11.8,
+            5.8
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            3.2,
+            1.4,
+            11.8,
+            5.8
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "y",
+        "origin": [
+          7.5,
+          3.6,
+          7.5
+        ]
+      }
+    },
+    {
+      "name": "mass_crust_front",
+      "from": [
+        4.4,
+        4.2,
+        2.4
+      ],
+      "to": [
+        11.2,
+        10.6,
+        5.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            2.4,
+            4.2,
+            11.2,
+            10.6
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            2.4,
+            4.2,
+            11.2,
+            10.6
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            2.4,
+            4.2,
+            11.2,
+            10.6
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            2.4,
+            4.2,
+            11.2,
+            10.6
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            2.4,
+            4.2,
+            11.2,
+            10.6
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            2.4,
+            4.2,
+            11.2,
+            10.6
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "y",
+        "origin": [
+          7.8,
+          7.4,
+          4.0
+        ]
+      }
+    },
+    {
+      "name": "mass_crust_back",
+      "from": [
+        4.8,
+        4.6,
+        10.2
+      ],
+      "to": [
+        11.8,
+        11.2,
+        13.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            4.8,
+            4.6,
+            13.6,
+            11.2
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            4.8,
+            4.6,
+            13.6,
+            11.2
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            4.8,
+            4.6,
+            13.6,
+            11.2
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            4.8,
+            4.6,
+            13.6,
+            11.2
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            4.8,
+            4.6,
+            13.6,
+            11.2
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            4.8,
+            4.6,
+            13.6,
+            11.2
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "y",
+        "origin": [
+          8.0,
+          7.8,
+          11.8
+        ]
+      }
+    },
+    {
+      "name": "tendril_top_left",
+      "from": [
+        1.2,
+        11.0,
+        6.0
+      ],
+      "to": [
+        5.8,
+        13.4,
+        8.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            1.2,
+            11.0,
+            8.6,
+            13.4
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            1.2,
+            11.0,
+            8.6,
+            13.4
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            1.2,
+            11.0,
+            8.6,
+            13.4
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            1.2,
+            11.0,
+            8.6,
+            13.4
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            1.2,
+            11.0,
+            8.6,
+            13.4
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            1.2,
+            11.0,
+            8.6,
+            13.4
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "z",
+        "origin": [
+          3.5,
+          12.0,
+          7.3
+        ]
+      }
+    },
+    {
+      "name": "tendril_top_right",
+      "from": [
+        10.4,
+        11.2,
+        6.8
+      ],
+      "to": [
+        14.8,
+        14.6,
+        9.4
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            6.8,
+            11.2,
+            14.8,
+            14.6
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            6.8,
+            11.2,
+            14.8,
+            14.6
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            6.8,
+            11.2,
+            14.8,
+            14.6
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            6.8,
+            11.2,
+            14.8,
+            14.6
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            6.8,
+            11.2,
+            14.8,
+            14.6
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            6.8,
+            11.2,
+            14.8,
+            14.6
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          12.4,
+          12.6,
+          8.1
+        ]
+      }
+    },
+    {
+      "name": "tendril_claw_left",
+      "from": [
+        0.5,
+        5.8,
+        6.6
+      ],
+      "to": [
+        4.2,
+        8.2,
+        9.0
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            0.5,
+            5.8,
+            9.0,
+            8.2
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            0.5,
+            5.8,
+            9.0,
+            8.2
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            0.5,
+            5.8,
+            9.0,
+            8.2
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            0.5,
+            5.8,
+            9.0,
+            8.2
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            0.5,
+            5.8,
+            9.0,
+            8.2
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            0.5,
+            5.8,
+            9.0,
+            8.2
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "y",
+        "origin": [
+          2.4,
+          7.0,
+          7.8
+        ]
+      }
+    },
+    {
+      "name": "tendril_claw_right",
+      "from": [
+        11.8,
+        6.4,
+        6.8
+      ],
+      "to": [
+        15.5,
+        8.8,
+        9.2
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            6.8,
+            6.4,
+            15.5,
+            8.8
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            6.8,
+            6.4,
+            15.5,
+            8.8
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            6.8,
+            6.4,
+            15.5,
+            8.8
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            6.8,
+            6.4,
+            15.5,
+            8.8
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            6.8,
+            6.4,
+            15.5,
+            8.8
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            6.8,
+            6.4,
+            15.5,
+            8.8
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "y",
+        "origin": [
+          13.5,
+          7.6,
+          8.0
+        ]
+      }
+    },
+    {
+      "name": "tendril_low_front",
+      "from": [
+        2.0,
+        1.0,
+        2.2
+      ],
+      "to": [
+        5.4,
+        4.2,
+        5.0
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            2.0,
+            1.0,
+            5.4,
+            4.2
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            2.0,
+            1.0,
+            5.4,
+            4.2
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            2.0,
+            1.0,
+            5.4,
+            4.2
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            2.0,
+            1.0,
+            5.4,
+            4.2
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            2.0,
+            1.0,
+            5.4,
+            4.2
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            2.0,
+            1.0,
+            5.4,
+            4.2
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "x",
+        "origin": [
+          3.7,
+          2.6,
+          3.6
+        ]
+      }
+    },
+    {
+      "name": "tendril_low_back",
+      "from": [
+        10.2,
+        0.8,
+        10.6
+      ],
+      "to": [
+        13.8,
+        4.0,
+        14.2
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            10.2,
+            0.8,
+            14.2,
+            4.0
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            10.2,
+            0.8,
+            14.2,
+            4.0
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            10.2,
+            0.8,
+            14.2,
+            4.0
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            10.2,
+            0.8,
+            14.2,
+            4.0
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            10.2,
+            0.8,
+            14.2,
+            4.0
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            10.2,
+            0.8,
+            14.2,
+            4.0
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "x",
+        "origin": [
+          12.0,
+          2.4,
+          12.4
+        ]
+      }
+    },
+    {
+      "name": "tendril_spire_n",
+      "from": [
+        6.8,
+        11.8,
+        2.0
+      ],
+      "to": [
+        9.2,
+        15.2,
+        4.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            2.0,
+            11.8,
+            9.2,
+            15.2
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            2.0,
+            11.8,
+            9.2,
+            15.2
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            2.0,
+            11.8,
+            9.2,
+            15.2
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            2.0,
+            11.8,
+            9.2,
+            15.2
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            2.0,
+            11.8,
+            9.2,
+            15.2
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            2.0,
+            11.8,
+            9.2,
+            15.2
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "x",
+        "origin": [
+          8.0,
+          13.5,
+          3.3
+        ]
+      }
+    },
+    {
+      "name": "tendril_spire_s",
+      "from": [
+        6.4,
+        1.2,
+        11.2
+      ],
+      "to": [
+        9.0,
+        5.0,
+        14.8
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            6.4,
+            1.2,
+            14.8,
+            5.0
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            6.4,
+            1.2,
+            14.8,
+            5.0
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            6.4,
+            1.2,
+            14.8,
+            5.0
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            6.4,
+            1.2,
+            14.8,
+            5.0
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            6.4,
+            1.2,
+            14.8,
+            5.0
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            6.4,
+            1.2,
+            14.8,
+            5.0
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "x",
+        "origin": [
+          7.7,
+          3.0,
+          13.0
+        ]
+      }
+    },
+    {
+      "name": "tendril_rib_nw",
+      "from": [
+        2.2,
+        8.8,
+        9.8
+      ],
+      "to": [
+        5.2,
+        11.0,
+        13.6
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            2.2,
+            8.8,
+            13.6,
+            11.0
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            2.2,
+            8.8,
+            13.6,
+            11.0
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            2.2,
+            8.8,
+            13.6,
+            11.0
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            2.2,
+            8.8,
+            13.6,
+            11.0
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            2.2,
+            8.8,
+            13.6,
+            11.0
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            2.2,
+            8.8,
+            13.6,
+            11.0
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "x",
+        "origin": [
+          3.7,
+          9.9,
+          11.7
+        ]
+      }
+    },
+    {
+      "name": "tendril_rib_ne",
+      "from": [
+        10.8,
+        3.8,
+        1.8
+      ],
+      "to": [
+        13.8,
+        6.2,
+        5.2
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            1.8,
+            3.8,
+            13.8,
+            6.2
+          ],
+          "texture": "#mass"
+        },
+        "south": {
+          "uv": [
+            1.8,
+            3.8,
+            13.8,
+            6.2
+          ],
+          "texture": "#mass"
+        },
+        "east": {
+          "uv": [
+            1.8,
+            3.8,
+            13.8,
+            6.2
+          ],
+          "texture": "#mass"
+        },
+        "west": {
+          "uv": [
+            1.8,
+            3.8,
+            13.8,
+            6.2
+          ],
+          "texture": "#mass"
+        },
+        "up": {
+          "uv": [
+            1.8,
+            3.8,
+            13.8,
+            6.2
+          ],
+          "texture": "#mass"
+        },
+        "down": {
+          "uv": [
+            1.8,
+            3.8,
+            13.8,
+            6.2
+          ],
+          "texture": "#mass"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [
+          12.3,
+          5.0,
+          3.5
+        ]
+      }
+    },
+    {
+      "name": "crimson_heart_core",
+      "from": [
+        5.2,
+        5.2,
+        5.2
+      ],
+      "to": [
+        10.8,
+        10.8,
+        10.8
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            4,
+            4,
+            12,
+            12
+          ],
+          "texture": "#glow"
+        }
+      }
+    },
+    {
+      "name": "crimson_fissure_front",
+      "from": [
+        5.4,
+        6.0,
+        2.1
+      ],
+      "to": [
+        10.4,
+        8.8,
+        4.2
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "z",
+        "origin": [
+          7.9,
+          7.4,
+          3.1
+        ]
+      }
+    },
+    {
+      "name": "crimson_fissure_back",
+      "from": [
+        5.6,
+        6.6,
+        11.8
+      ],
+      "to": [
+        10.6,
+        9.2,
+        13.9
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            2,
+            6,
+            14,
+            10
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "z",
+        "origin": [
+          8.1,
+          7.9,
+          12.8
+        ]
+      }
+    },
+    {
+      "name": "crimson_vein_horiz",
+      "from": [
+        2.4,
+        7.2,
+        6.8
+      ],
+      "to": [
+        13.6,
+        8.5,
+        9.2
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            0,
+            6,
+            16,
+            10
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "y",
+        "origin": [
+          8.0,
+          7.8,
+          8.0
+        ]
+      }
+    },
+    {
+      "name": "crimson_vein_diag_a",
+      "from": [
+        3.0,
+        3.6,
+        4.4
+      ],
+      "to": [
+        12.6,
+        5.0,
+        6.0
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "z",
+        "origin": [
+          7.8,
+          4.3,
+          5.2
+        ]
+      }
+    },
+    {
+      "name": "crimson_vein_diag_b",
+      "from": [
+        3.4,
+        10.6,
+        9.6
+      ],
+      "to": [
+        12.8,
+        12.0,
+        11.2
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            0,
+            7,
+            16,
+            9
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": -45,
+        "axis": "z",
+        "origin": [
+          8.1,
+          11.3,
+          10.4
+        ]
+      }
+    },
+    {
+      "name": "crimson_node_top",
+      "from": [
+        7.0,
+        12.6,
+        7.0
+      ],
+      "to": [
+        9.2,
+        14.9,
+        9.2
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        }
+      }
+    },
+    {
+      "name": "crimson_node_left",
+      "from": [
+        1.1,
+        7.0,
+        7.1
+      ],
+      "to": [
+        3.3,
+        8.7,
+        8.9
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        }
+      }
+    },
+    {
+      "name": "crimson_node_right",
+      "from": [
+        12.7,
+        7.2,
+        7.2
+      ],
+      "to": [
+        14.9,
+        9.0,
+        9.0
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        }
+      }
+    },
+    {
+      "name": "crimson_node_low",
+      "from": [
+        6.8,
+        0.9,
+        6.6
+      ],
+      "to": [
+        9.0,
+        3.2,
+        8.8
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#glow"
+        }
+      }
+    },
+    {
+      "name": "crimson_spike_nw",
+      "from": [
+        2.8,
+        11.2,
+        3.2
+      ],
+      "to": [
+        4.4,
+        13.0,
+        4.8
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": 22.5,
+        "axis": "x",
+        "origin": [
+          3.6,
+          12.1,
+          4.0
+        ]
+      }
+    },
+    {
+      "name": "crimson_spike_se",
+      "from": [
+        11.4,
+        2.6,
+        11.0
+      ],
+      "to": [
+        13.0,
+        4.4,
+        12.6
+      ],
+      "shade": false,
+      "faces": {
+        "north": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "south": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "east": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "west": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "up": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        },
+        "down": {
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ],
+          "texture": "#glow"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [
+          12.2,
+          3.5,
+          11.8
+        ]
+      }
+    }
+  ],
+  "overrides": [
+    {
+      "predicate": {
+        "blacklight:apex_pulse": 0.45
+      },
+      "model": "blacklight:item/apex_gene_sample_pulse1"
+    },
+    {
+      "predicate": {
+        "blacklight:apex_pulse": 0.85
+      },
+      "model": "blacklight:item/apex_gene_sample_pulse2"
+    }
+  ]
+}

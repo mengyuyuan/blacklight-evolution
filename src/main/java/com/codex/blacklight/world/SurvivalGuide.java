@@ -33,6 +33,7 @@ public final class SurvivalGuide {
         if (!done(player, "root")) {
             GrowthSystem.award(player, "root");
         }
+        com.codex.blacklight.apex.ApexService.onPlayerLogin(player);
     }
     @SubscribeEvent public static void outbreak(net.minecraftforge.event.TickEvent.PlayerTickEvent event){
         if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
@@ -108,6 +109,112 @@ public final class SurvivalGuide {
             FieldNotes.open(player, false);
             return 1;
         }));
+        event.getDispatcher().register(Commands.literal("blacklight")
+                .requires(src -> src.hasPermission(2))
+                .then(Commands.literal("apex")
+                        .then(Commands.literal("status").executes(ctx -> {
+                            var d = com.codex.blacklight.apex.ApexWorldData.get(ctx.getSource().getServer());
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    "[Blacklight Apex] active=" + d.active() + " stage=" + d.stage()
+                                            + " skyOverride=" + d.skyOverride() + " effectiveSky=" + d.effectiveSkyStage()
+                                            + " growthSpeed=" + d.effectiveGrowthSpeed() + "x"), false);
+                            return 1;
+                        }))
+                        .then(Commands.literal("intro").executes(ctx -> {
+                            var player = ctx.getSource().getPlayerOrException();
+                            com.codex.blacklight.apex.ApexService.triggerIntro(player, true);
+                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Opening sequence retriggered"), false);
+                            return 1;
+                        }))
+                        .then(Commands.literal("activate").executes(ctx -> {
+                            var srv = ctx.getSource().getServer();
+                            var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
+                            d.activate(srv.overworld().getGameTime(), 1);
+                            com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, true);
+                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Activated at Stage " + d.stage()), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("stage")
+                                .then(Commands.argument("level", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, com.codex.blacklight.apex.ApexWorldData.MAX_STAGE))
+                                        .executes(ctx -> {
+                                            int lv = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "level");
+                                            var srv = ctx.getSource().getServer();
+                                            var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
+                                            d.setStage(lv, srv.overworld().getGameTime());
+                                            com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, false);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] stage=" + d.stage() + " effectiveSky=" + d.effectiveSkyStage()), true);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("sky")
+                                .then(Commands.literal("auto").executes(ctx -> {
+                                    var srv = ctx.getSource().getServer();
+                                    var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
+                                    d.setSkyOverride(-1);
+                                    com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, false);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] sky=auto (effective=" + d.effectiveSkyStage() + ")"), true);
+                                    return 1;
+                                }))
+                                .then(Commands.argument("level", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, com.codex.blacklight.apex.ApexWorldData.MAX_STAGE))
+                                        .executes(ctx -> {
+                                            int lv = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "level");
+                                            var srv = ctx.getSource().getServer();
+                                            var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
+                                            d.setSkyOverride(lv);
+                                            com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, false);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] skyOverride=" + d.skyOverride()), true);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("domain").executes(ctx -> {
+                            var player = ctx.getSource().getPlayerOrException();
+                            int count = com.codex.blacklight.apex.ApexDomainPulse.trigger(player, true);
+                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Domain Pulse affected " + count + " targets"), true);
+                            return 1;
+                        }))
+                        .then(Commands.literal("speed")
+                                .then(Commands.literal("auto").executes(ctx -> {
+                                    var d = com.codex.blacklight.apex.ApexWorldData.get(ctx.getSource().getServer());
+                                    d.setGrowthSpeedOverride(0);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] growthSpeed=auto (" + d.effectiveGrowthSpeed() + "x)"), true);
+                                    return 1;
+                                }))
+                                .then(Commands.argument("multiplier", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, com.codex.blacklight.apex.ApexWorldData.MAX_GROWTH_SPEED))
+                                        .executes(ctx -> {
+                                            int m = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "multiplier");
+                                            var d = com.codex.blacklight.apex.ApexWorldData.get(ctx.getSource().getServer());
+                                            d.setGrowthSpeedOverride(m);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] growthSpeed=" + d.effectiveGrowthSpeed() + "x"), true);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("advance")
+                                .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 600))
+                                        .executes(ctx -> {
+                                            int sec = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds");
+                                            int placed = com.codex.blacklight.infection.BuildingInfectionSystem.fastForward(ctx.getSource().getLevel(), sec);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Fast-forwarded buildings & wave by " + sec + "s (" + placed + " blocks)"), true);
+                                            return placed;
+                                        })))
+                        .then(Commands.literal("surge").executes(ctx -> {
+                            var player = ctx.getSource().getPlayerOrException();
+                            var level = ctx.getSource().getLevel();
+                            var srv = ctx.getSource().getServer();
+                            var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
+                            if (!d.active()) {
+                                d.activate(srv.overworld().getGameTime(), 1);
+                                com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, false);
+                            }
+                            com.codex.blacklight.infection.WorldOutbreakSystem.release(level, player.blockPosition());
+                            com.codex.blacklight.apex.ApexTerrainSpread.seedWave(level, player.blockPosition());
+                            int n = com.codex.blacklight.apex.ApexTerrainSpread.stepWave(level, 80);
+                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Biomass tide surged! Converted " + n + " blocks (wave active at " + d.effectiveGrowthSpeed() + "x)"), true);
+                            return n;
+                        }))
+                        .then(Commands.literal("reset").executes(ctx -> {
+                            var srv = ctx.getSource().getServer();
+                            com.codex.blacklight.apex.ApexWorldData.get(srv).reset();
+                            com.codex.blacklight.apex.ApexService.broadcastWorld(srv, false, false);
+                            ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Reset to inactive"), true);
+                            return 1;
+                        }))));
     }
     static java.util.List<Component> currentLeads(ServerPlayer player) {
         var pages = new java.util.ArrayList<Component>();

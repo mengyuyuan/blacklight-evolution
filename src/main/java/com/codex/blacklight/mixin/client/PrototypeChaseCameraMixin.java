@@ -15,10 +15,12 @@ public abstract class PrototypeChaseCameraMixin {
     private void blacklight$finishCamera(BlockGetter level,Entity entity,boolean detached,
             boolean reverse,float partial,Operation<Void> original) {
         boolean cinematic=com.codex.blacklight.client.camera.HydraCinematicCamera.update();
+        boolean opening=com.codex.blacklight.client.camera.OpeningAwakeningCamera.update();
         boolean executing=com.codex.blacklight.client.camera.GoddessExecutionCamera.update(entity);
         boolean preserveUserOrbit=executing && com.codex.blacklight.client.camera.GoddessExecutionCamera.finalHead();
-        original.call(level,entity,cinematic||executing||detached,cinematic||executing&&!preserveUserOrbit?false:reverse,partial);
+        original.call(level,entity,opening||cinematic||executing||detached,opening||cinematic||executing&&!preserveUserOrbit?false:reverse,partial);
         if(executing){com.codex.blacklight.client.camera.GoddessExecutionCamera.apply((Camera)(Object)this,partial);return;}
+        if(opening){com.codex.blacklight.client.camera.OpeningAwakeningCamera.apply((Camera)(Object)this,partial);return;}
         if(cinematic){com.codex.blacklight.client.camera.HydraCinematicCamera.apply((Camera)(Object)this);return;}
         if(com.codex.blacklight.client.vehicle.VehicleCamera.apply((Camera)(Object)this,partial))return;
         PrototypeChaseCamera.apply((Camera)(Object)this,partial);

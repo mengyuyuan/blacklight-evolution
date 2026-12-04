@@ -22,6 +22,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.event.TickEvent.PlayerTickEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import com.codex.blacklight.combat.ForgeDamageEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import java.util.List;
@@ -52,6 +53,7 @@ public final class DisguiseSystem {
             DisguiseAwareness.advanceEpoch(p);
             syncAlert(p);
         }
+        MorphBodyManager.removeBody(p, true);
     }
     public static void captured(ServerPlayer p,DisguiseIdentity identity){
         if(!identity.valid())return;
@@ -64,11 +66,67 @@ public final class DisguiseSystem {
         var state=ModAttachments.getData(p,ModAttachments.PLAYER_STATE);state.captureIdentity(identity.type());
         if(seen)DisguiseAwareness.expose(p,true);
         ModAttachments.setData(p,ModAttachments.PLAYER_STATE,state);syncAlert(p);
-        FieldNotes.record(p, Component.translatable("message.blacklight.identity_captured",identity.entityType().getDescription()));
+        int skillCount = identity.profile().skills().size();
+        if (skillCount > 0) {
+            FieldNotes.record(p, Component.translatable("message.blacklight.morph_captured_skills",
+                    identity.displayName(), skillCount));
+        } else {
+            FieldNotes.record(p, Component.translatable("message.blacklight.identity_captured",
+                    identity.displayName()));
+        }
     }
     private static void remember(ServerPlayer p,DisguiseIdentity identity) {
-        var old=ModAttachments.getData(p,ModAttachments.DISGUISE_LIBRARY);var next=old.remember(identity);
-        if(next!=old){ModAttachments.setData(p,ModAttachments.DISGUISE_LIBRARY,next);}
+        var old=ModAttachments.getData(p,ModAttachments.DISGUISE_LIBRARY);var next=old.upsertCapture(identity);
+        if(next!=old){
+            ModAttachments.setData(p,ModAttachments.DISGUISE_LIBRARY,next);
+            if (!(p instanceof net.minecraftforge.common.util.FakePlayer) && p.connection != null) {
+                ModAttachments.syncData(p,ModAttachments.DISGUISE_LIBRARY);
+            }
+        }
+    }
+    public static void killedCapture(ServerPlayer p, DisguiseIdentity identity) {
+        if (p == null || identity == null || !identity.valid()) return;
+        remember(p, identity.compact());
+    }
+    public static void rebindSkill(ServerPlayer p, int revision, int identityIndex, int skillIndex, int newKeyCode) {
+        if (!enabled(p) || p.isSpectator()) return;
+        var old = ModAttachments.getData(p, ModAttachments.DISGUISE_LIBRARY);
+        var next = old.rebindSkill(revision, identityIndex, skillIndex, newKeyCode);
+        if (next == old) return;
+        ModAttachments.setData(p, ModAttachments.DISGUISE_LIBRARY, next);
+        if (!(p instanceof net.minecraftforge.common.util.FakePlayer) && p.connection != null) {
+            ModAttachments.syncData(p, ModAttachments.DISGUISE_LIBRARY);
+        }
+        syncActiveIdentityFromLibrary(p, next, identityIndex);
+    }
+    public static void libraryAction(ServerPlayer p, int revision, int identityIndex, int action) {
+        if (!enabled(p) || p.isSpectator()) return;
+        var old = ModAttachments.getData(p, ModAttachments.DISGUISE_LIBRARY);
+        DisguiseLibrary next = switch (action) {
+            case 0 -> old.randomizeKeys(revision, identityIndex, System.nanoTime() ^ p.getUUID().getLeastSignificantBits());
+            case 1 -> old.toggleFavorite(revision, identityIndex);
+            case 2 -> old.removeEntry(revision, identityIndex);
+            default -> old;
+        };
+        if (next == old) return;
+        ModAttachments.setData(p, ModAttachments.DISGUISE_LIBRARY, next);
+        if (!(p instanceof net.minecraftforge.common.util.FakePlayer) && p.connection != null) {
+            ModAttachments.syncData(p, ModAttachments.DISGUISE_LIBRARY);
+        }
+        if (action == 0 || action == 1) {
+            syncActiveIdentityFromLibrary(p, next, identityIndex);
+        }
+    }
+    private static void syncActiveIdentityFromLibrary(ServerPlayer p, DisguiseLibrary lib, int index) {
+        if (index < 0 || index >= lib.identities().size()) return;
+        var updated = lib.identities().get(index);
+        var current = ModAttachments.getData(p, ModAttachments.DISGUISE_IDENTITY);
+        if (current.valid() && current.matchesAppearance(updated)) {
+            ModAttachments.setData(p, ModAttachments.DISGUISE_IDENTITY, updated);
+            if (!(p instanceof net.minecraftforge.common.util.FakePlayer) && p.connection != null) {
+                ModAttachments.syncData(p, ModAttachments.DISGUISE_IDENTITY);
+            }
+        }
     }
     /** Stale UI indices and arbitrary client-provided appearances cannot select a form. */
     public static void select(ServerPlayer p,int revision,int index) {
@@ -99,6 +157,10 @@ public final class DisguiseSystem {
         }
         DisguiseAwareness.data(p);
         boolean entering=!s.isDisguised();
+        if (entering && !MorphBodyManager.hasSpaceForMorph(p, identity)) {
+            message(p, "morph_no_space");
+            return;
+        }
         if(entering){
             com.codex.blacklight.movement.PrototypeMovementSystem.suspendForTransport(p);
             s.activate(PowerForm.NONE);
@@ -113,7 +175,8 @@ public final class DisguiseSystem {
         ModAttachments.setData(p,ModAttachments.CONSUME_RECOVERY,ConsumeVisual.EMPTY);
         ModAttachments.setData(p,ModAttachments.PLAYER_STATE,s);
         ModAttachments.setData(p,ModAttachments.DISGUISE_MORPH,new DisguiseMorph(p.level().getGameTime(),entering));
-        p.level().playSound(null,p.blockPosition(),SoundEvents.SCULK_CATALYST_BLOOM,SoundSource.PLAYERS,.65F,entering?.8F:1.15F);
+        p.level().playSound(null,p.blockPosition(),SoundEvents.SCULK_CATALYST_BLOOM,SoundSource.PLAYERS,.75F,entering?.68F:.95F);
+        p.level().playSound(null,p.blockPosition(),SoundEvents.SLIME_SQUISH,SoundSource.PLAYERS,.70F,.55F);
     }
     /** Visible weapons/defence need Alex's body; returning to it is not itself a global alarm. */
     public static void visiblePower(ServerPlayer p){
@@ -124,6 +187,7 @@ public final class DisguiseSystem {
         if(changed){
             s.setDisguised(false);DisguiseAwareness.advanceEpoch(p);
             ModAttachments.setData(p,ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);
+            MorphBodyManager.removeBody(p, true);
             message(p,seen?"disguise_exposed":"disguise_power_body");
         }
         ModAttachments.setData(p,ModAttachments.PLAYER_STATE,s);syncAlert(p);
@@ -284,9 +348,16 @@ public final class DisguiseSystem {
             boolean seen=awareness.getBoolean("MorphSeen");
             if(now-m.started()>=DisguiseMorph.CONTACT&&s.isDisguised()!=m.entering()){
                 s.setDisguised(m.entering());DisguiseAwareness.advanceEpoch(p);
+                if (!m.entering()) MorphBodyManager.removeBody(p, true);
                 if(seen){DisguiseAwareness.expose(p,false);DisguiseAwareness.expose(p,true);}
                 ModAttachments.setData(p,ModAttachments.PLAYER_STATE,s);syncAlert(p);
                 if(!seen&&DisguiseAwareness.exposure(p,m.entering())==0)dropFooledTargets(p);
+                p.level().playSound(null,p.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,SoundSource.PLAYERS,.90F,m.entering()?.85F:1.15F);
+                p.level().playSound(null,p.blockPosition(),SoundEvents.HONEY_BLOCK_BREAK,SoundSource.PLAYERS,.75F,.62F);
+                p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE,
+                        p.getX(),p.getY()+p.getBbHeight()*.5,p.getZ(),28,.45,.65,.45,.10);
+                p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.SMOKE,
+                        p.getX(),p.getY()+p.getBbHeight()*.5,p.getZ(),12,.35,.55,.35,.05);
                 message(p,seen?"disguise_exposed":DisguiseAwareness.exposure(p,m.entering())>0?"disguise_known"
                         :m.entering()?"disguise_enabled":"disguise_disabled");
                 awareness.putBoolean("MorphReported",seen);
@@ -296,9 +367,23 @@ public final class DisguiseSystem {
                 awareness.putBoolean("MorphReported",true);syncAlert(p);message(p,"disguise_exposed");
             }
             if(!m.active(now)){ModAttachments.setData(p,ModAttachments.DISGUISE_MORPH,DisguiseMorph.EMPTY);}
-            else if(p.tickCount%2==0)p.serverLevel().sendParticles(new DustParticleOptions(new org.joml.Vector3f(.24F,.025F,.035F),.65F),
-                    p.getX(),p.getY()+p.getBbHeight()*.55,p.getZ(),5,.25,.55,.25,0);
+            else{
+                float prog=m.progress(now,0F);
+                double h=Math.max(1.2D,p.getBbHeight());
+                double rad=Math.max(.45D,p.getBbWidth()*.65D)*(.75D+.45D*Math.sin(prog*Math.PI));
+                var dark=new DustParticleOptions(new org.joml.Vector3f(.08F,.02F,.04F),1.15F);
+                var vein=new DustParticleOptions(new org.joml.Vector3f(.76F,.06F,.14F),.85F);
+                for(int k=0;k<2;k++){
+                    double a=prog*Math.PI*5.0D+k*Math.PI;
+                    double yUp=p.getY()+((prog+k*.5D)%1.0D)*h;
+                    double yDn=p.getY()+(1.0D-((prog+k*.5D)%1.0D))*h;
+                    p.serverLevel().sendParticles(dark,p.getX()+Math.cos(a)*rad,yUp,p.getZ()+Math.sin(a)*rad,1,.04,.04,.04,0);
+                    p.serverLevel().sendParticles(vein,p.getX()+Math.cos(-a)*rad*.9D,yDn,p.getZ()+Math.sin(-a)*rad*.9D,1,.04,.04,.04,0);
+                }
+            }
         }
+        if (active(p)) MorphBodyManager.ensureAndTickBody(p);
+        else MorphBodyManager.removeBody(p, true);
         if(p.tickCount%10!=0)return;
         if(p.getPersistentData().contains(DisguiseAwareness.KEY)
                 &&DisguiseAwareness.hasExposure(p)&&!pursued(p)){
@@ -306,6 +391,14 @@ public final class DisguiseSystem {
             if(s.getAlert()!=DisguiseAwareness.exposure(p,s.isDisguised()))syncAlert(p);
         }
         dropFooledTargets(p);
+    }
+    @SubscribeEvent public static void onLivingDeath(LivingDeathEvent e) {
+        if (!(e.getEntity() instanceof Mob mob) || mob.level().isClientSide) return;
+        if (MorphBodyManager.isMorphBody(mob) || MorphBodyManager.isAimAnchor(mob)) return;
+        if (e.getSource().getEntity() instanceof ServerPlayer p && enabled(p) && !p.isSpectator()) {
+            var identity = DisguiseIdentity.capture(mob, false);
+            if (identity.valid()) killedCapture(p, identity);
+        }
     }
     @SubscribeEvent public static void clone(PlayerEvent.Clone e){
         if(e.isWasDeath())e.getEntity().getPersistentData().remove(DisguiseAwareness.KEY);
@@ -321,6 +414,8 @@ public final class DisguiseSystem {
     @SubscribeEvent public static void respawn(PlayerEvent.PlayerRespawnEvent e){
         if(e.getEntity() instanceof ServerPlayer p){
             if(e.isEndConquered()){DisguiseAwareness.advanceEpoch(p);syncAlert(p);return;}
+            MorphBodyManager.removeBody(p, true);
+            MorphSkillExecutor.clearCooldowns(p.getUUID());
             var s=ModAttachments.getData(p,ModAttachments.PLAYER_STATE);s.setDisguised(false);s.raiseAlert(-100);
             p.getPersistentData().remove(DisguiseAwareness.KEY);
             ModAttachments.setData(p,ModAttachments.PLAYER_STATE,s);

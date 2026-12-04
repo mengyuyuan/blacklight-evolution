@@ -124,10 +124,30 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
         if(committedAttack())cooldown=Math.max(cooldown,12);
         entityData.set(MOVE,0);entityData.set(RECOIL,-1F);entityData.set(GROUND_RECOVERY,false);committedTarget=null;struck.clear();pounceLaunched=false;clawContact=null;bruteContact=null;bruteObstacle=null;bruteGround=null;getNavigation().stop();
     }
+    public void triggerMorphVisual(boolean heavy) {
+        if (level().isClientSide) return;
+        MutantMove move = switch (kind) {
+            case STALKER -> heavy ? MutantMove.STALKER_POUNCE : MutantMove.STALKER_CLAW;
+            case SPITTER -> heavy ? MutantMove.SPITTER_VOLLEY : MutantMove.SPITTER_SHOT;
+            case BRUTE -> heavy ? MutantMove.BRUTE_SLAM : MutantMove.BRUTE_HAMMER;
+        };
+        attackYaw = getYRot();
+        entityData.set(RECOIL, -1F);
+        entityData.set(GROUND_RECOVERY, false);
+        entityData.set(MOVE, move.ordinal());
+        entityData.set(STARTED, level().getGameTime());
+    }
     // Fast lunges otherwise trail their damage by several tracking/interpolation ticks.
     @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps,boolean teleport){super.lerpTo(x,y,z,yaw,pitch,kind!=Kind.SPITTER?1:steps,teleport);}
     @Override public void tick(){
         super.tick();if(level().isClientSide||isRemoved()||!ModAttachments.available(this))return;
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+            var move = attackMove();
+            if (move != MutantMove.NONE && attackAge(0) >= move.ticks) {
+                entityData.set(MOVE, 0);
+            }
+            return;
+        }
         if(!isAlive()||isNoAi()||restrained()||level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL){cancelAttack();return;}
         if(cooldown>0)cooldown--;
         if(com.codex.blacklight.military.vehicle.VehicleHullAttackGoal.handles(this)){cancelAttack();return;}

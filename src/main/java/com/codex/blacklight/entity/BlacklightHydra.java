@@ -225,6 +225,11 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     public void plant(UUID player){owner=player;entityData.set(PLANTED,true);entityData.set(GROWTH,0F);setPersistenceRequired();}
     @Override public boolean canBeLeashed(Player player){return false;}
     private boolean travelGrabAttempted;
+    public void triggerMorphVisual(int combatMove) {
+        if (level().isClientSide) return;
+        int move = (combatMove == 3 || combatMove == 9 || combatMove == 10) ? combatMove : 3;
+        action(move);
+    }
     private void action(int value){travelGrabAttempted=false;if(value==0||value==11){if(scenePlayerId()>=0)destination.release();entityData.set(SCENE_PLAYER,-1);}entityData.set(PREVIOUS,action());entityData.set(PREVIOUS_TIME,!combatAction()?actionTime():(int)combatPoseAge(0));entityData.set(ACTION,value);entityData.set(TIME,0);entityData.set(ACTION_STARTED,level().getGameTime());if(HydraCombatAction.get(value)!=null||HydraThrow.action(value)){entityData.set(COMBAT_STARTED,level().getGameTime());entityData.set(COMBAT_RECOIL,-1F);}}
     private float[][] combatPoseAt(float age){return HydraMotion.INSTANCE.pose(action(),age,entityData.get(PREVIOUS),entityData.get(PREVIOUS_TIME));}
     public float[][] motionPose(float partial){
@@ -305,6 +310,16 @@ public final class BlacklightHydra extends Monster implements GeoEntity,Animated
     private void tickHydra(){
         super.tick();if(moltCaptive())return;setDeltaMovement(0,getDeltaMovement().y,0);
         if(level().isClientSide||!isAlive())return;
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+            int act = action();
+            if (act != 0) {
+                var spec = HydraCombatAction.get(act);
+                if (spec == null || combatAge(0) >= spec.duration) {
+                    finishAction();
+                }
+            }
+            return;
+        }
         if(expiredArrival){discard();return;}
         var level=(ServerLevel)level();
         if(entityData.get(ACTION_STARTED)<0)entityData.set(ACTION_STARTED,level.getGameTime());

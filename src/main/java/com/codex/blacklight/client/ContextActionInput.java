@@ -20,7 +20,8 @@ public final class ContextActionInput {
         if(owner!=mc.player){owner=mc.player;wasDown=down;return;}
         boolean edge=down&&!wasDown;wasDown=down;
         if(!edge||mc.player==null||mc.level==null||mc.screen!=null||!mc.isWindowActive()||mc.isPaused()
-                ||!mc.player.isAlive()||mc.player.isSpectator()||mc.player.isPassenger())return;
+                ||!mc.player.isAlive()||mc.player.isSpectator()||mc.player.isPassenger()
+                ||com.codex.blacklight.disguise.DisguiseSystem.active(mc.player))return;
         var state=com.codex.blacklight.registry.ModAttachments.getData(mc.player,ModAttachments.PLAYER_STATE);
         if(state.isInfected()&&state.isPrototypeMode())PacketDistributor.sendToServer(new ContextActionPayload());
     }

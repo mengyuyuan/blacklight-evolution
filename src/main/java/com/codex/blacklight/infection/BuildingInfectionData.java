@@ -66,13 +66,13 @@ public final class BuildingInfectionData extends SavedData {
             c.occupationTicks=com.codex.blacklight.forge.WingMath.clamp(n.getInt("occupationTicks"),0,com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.OCCUPATION_TICKS)-1);
             c.occupationProduced=Math.max(0,n.getLong("occupationProduced"));
             c.assimilationCursor=Math.max(0,n.getInt("assimilationCursor"));c.assimilation=BuildingAssimilation.Ledger.read(n.getCompound("assimilation"));
-            c.assimilation.cells.keySet().removeIf(key->{var p=BlockPos.of(key);return Math.abs((long)p.getX()-c.origin.getX())>192||Math.abs((long)p.getZ()-c.origin.getZ())>192||Math.abs((long)p.getY()-c.origin.getY())>192;});
+            c.assimilation.cells.keySet().removeIf(key->{var p=BlockPos.of(key);return Math.abs((long)p.getX()-c.origin.getX())>256||Math.abs((long)p.getZ()-c.origin.getZ())>256||Math.abs((long)p.getY()-c.origin.getY())>256;});
             c.recoveryCell=Math.max(0,n.getInt("recoveryCell"));c.recoveryPending=n.getBoolean("recoveryPending");
             c.births = Math.max(0, n.getInt("births"));
             c.supply=ColonySupply.read(n.getCompound("supply"));
             c.workTurns = Math.floorMod(n.getInt("workTurns"), 4);
             if(n.contains("mass"))c.mass=BuildingBiomassPlan.load(n.getCompound("mass"));
-            c.massCursor=Math.max(0,n.getInt("massCursor"));c.massDisabled=n.getInt("massDisabled")&255;
+            c.massCursor=Math.max(0,n.getInt("massCursor"));c.massDisabled=n.getInt("massDisabled")&((1<<BuildingBiomassPlan.MAX_STEMS)-1);
             c.massBlocks=com.codex.blacklight.forge.WingMath.clamp(n.getInt("massBlocks"),0,BuildingBiomassPlan.CELL_LIMIT);
             for(long p:n.getLongArray("severed")){if(c.severed.size()>=BuildingBiomassPlan.CELL_LIMIT)break;c.severed.add(p);}
             for (long p : n.getLongArray("seen")) { if (c.seen.size() >= MAX_SEEN) break; c.seen.add(p); }

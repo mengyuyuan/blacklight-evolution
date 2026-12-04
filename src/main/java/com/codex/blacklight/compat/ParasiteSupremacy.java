@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -232,14 +234,42 @@ public final class ParasiteSupremacy {
         if (reason != Entity.RemovalReason.DISCARDED || !(entity instanceof LivingEntity living)) return false;
         if (living.level() == null || living.level().isClientSide || !living.isAlive() || living.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(living)) return false;
-        return isExternalConversionCaller(walkStack(), false);
+        if (isExternalConversionCaller(walkStack(), false)) {
+            com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(living);
+            return true;
+        }
+        return false;
     }
 
     public static boolean blockExternalLethalHealthWrite(LivingEntity entity, float nextHealth) {
         if (nextHealth > 0F || PIERCING.get()) return false;
         if (entity.level() == null || entity.level().isClientSide || !entity.isAlive() || entity.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(entity)) return false;
-        return isExternalConversionCaller(walkStack(), true);
+        if (isExternalConversionCaller(walkStack(), true)) {
+            com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(entity);
+            return true;
+        }
+        return false;
+    }
+
+    public static void executeBypassingFakeDeath(LivingEntity target, LivingEntity attacker) {
+        if (target == null || target.level() == null || target.level().isClientSide || target instanceof Player || target.isRemoved()) return;
+        PIERCING.set(Boolean.TRUE);
+        try {
+            target.setAbsorptionAmount(0F);
+            target.setHealth(0F);
+            DamageSource src = attacker != null
+                    ? (attacker instanceof Player p ? target.level().damageSources().playerAttack(p) : target.level().damageSources().mobAttack(attacker))
+                    : target.level().damageSources().genericKill();
+            target.die(new ApexAttackSource(src));
+            if (target.isAlive() && !target.isRemoved()) {
+                target.setAbsorptionAmount(0F);
+                target.setHealth(0F);
+                target.remove(Entity.RemovalReason.KILLED);
+            }
+        } finally {
+            PIERCING.set(Boolean.FALSE);
+        }
     }
 
     private static boolean isApexEntity(Entity entity) {
@@ -275,6 +305,32 @@ public final class ParasiteSupremacy {
         return CrossModCombat.offensiveSource(source);
     }
 
+    private static final Set<String> LOGGED_FOREIGN_HURT_NPES = ConcurrentHashMap.newKeySet();
+
+    private static boolean invokeHurtSafely(HurtInvocation directCall, DamageSource source, float amount) {
+        try {
+            return directCall.invoke(source, amount);
+        } catch (NullPointerException npe) {
+            StackTraceElement[] trace = npe.getStackTrace();
+            if (trace != null && trace.length > 0) {
+                String cls = trace[0].getClassName();
+                if (!cls.startsWith("com.codex.blacklight.")
+                        && !cls.startsWith("net.minecraft.")
+                        && !cls.startsWith("net.neoforged.")
+                        && !cls.startsWith("net.minecraftforge.")) {
+                    String key = cls + "#" + trace[0].getMethodName() + ":" + trace[0].getLineNumber();
+                    if (LOGGED_FOREIGN_HURT_NPES.add(key)) {
+                        com.codex.blacklight.BlacklightNeoMod.LOGGER.warn(
+                                "Suppressed third-party NullPointerException during Mob hurt dispatch at {} to prevent server crash",
+                                key, npe);
+                    }
+                    return false;
+                }
+            }
+            throw npe;
+        }
+    }
+
     /** Dispatches an attack from an Apex attacker so 6x scaling and cap-bypassing apply before foreign Entity.hurt overrides. */
     public static boolean hurt(Entity target, DamageSource source, float amount) {
         return target != null && dispatchApexHurt(target, source, amount, target::hurt);
@@ -282,9 +338,11 @@ public final class ParasiteSupremacy {
 
     public static boolean dispatchApexHurt(Entity rawTarget, DamageSource source, float rawAmount, HurtInvocation directCall) {
         if (PIERCING.get() || !(rawTarget instanceof LivingEntity living) || !shouldBoostApexHit(living, source)) {
-            return directCall.invoke(source, rawAmount);
+            return invokeHurtSafely(directCall, source, rawAmount);
         }
-        float boosted = CrossModDamageRules.multiply(rawAmount, apexMultiplier());
+        LivingEntity atk = source.getEntity() instanceof LivingEntity le ? le
+                : (source.getDirectEntity() instanceof LivingEntity de ? de : null);
+        float boosted = CrossModDamageRules.multiply(rawAmount, com.codex.blacklight.apex.ApexVirusEngine.offenseMultiplier(atk, living));
         DamageSource wrapped = wrapApexSource(source);
         float beforePool = Math.max(0F, living.getHealth()) + Math.max(0F, living.getAbsorptionAmount());
         int beforeInvuln = living.invulnerableTime;
@@ -293,7 +351,7 @@ public final class ParasiteSupremacy {
         PENDING_APEX.set(token);
         boolean accepted;
         try {
-            accepted = directCall.invoke(wrapped, boosted);
+            accepted = invokeHurtSafely(directCall, wrapped, boosted);
         } finally {
             if (previous == null) {
                 PENDING_APEX.remove();
@@ -319,7 +377,9 @@ public final class ParasiteSupremacy {
             PENDING_APEX.remove();
             boosted = pending.boostedAmount();
         } else {
-            boosted = CrossModDamageRules.multiply(amount, apexMultiplier());
+            LivingEntity atk = source.getEntity() instanceof LivingEntity le ? le
+                    : (source.getDirectEntity() instanceof LivingEntity de ? de : null);
+            boosted = CrossModDamageRules.multiply(amount, com.codex.blacklight.apex.ApexVirusEngine.offenseMultiplier(atk, target));
         }
         DamageSource wrapped = wrapApexSource(source);
         float beforePool = Math.max(0F, target.getHealth()) + Math.max(0F, target.getAbsorptionAmount());
@@ -370,6 +430,14 @@ public final class ParasiteSupremacy {
             }
             target.invulnerableTime = Math.max(target.invulnerableTime, 10);
             accepted = true;
+        }
+        if (accepted && !target.isRemoved()) {
+            LivingEntity atk = wrapped.getEntity() instanceof LivingEntity le ? le
+                    : (wrapped.getDirectEntity() instanceof LivingEntity de ? de : null);
+            int stage = com.codex.blacklight.apex.ApexVirusEngine.effectiveStage(atk);
+            if (stage >= 4) {
+                com.codex.blacklight.apex.ApexNecrosisHandler.applyHit(target, atk, stage, Math.max(actualDealt, boosted));
+            }
         }
         if (accepted && target.isAlive() && isParasiteEntity(target)
                 && wrapped.getEntity() instanceof LivingEntity attacker && !(attacker instanceof Player)
