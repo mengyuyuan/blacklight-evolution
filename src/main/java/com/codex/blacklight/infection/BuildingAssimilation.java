@@ -43,8 +43,14 @@ public final class BuildingAssimilation {
             }return ledger;
         }
     }
+    private static boolean isParasiteBlock(BlockState state){
+        var id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return com.codex.blacklight.compat.ParasiteSupremacy.isParasiteNamespace(id.getNamespace());
+    }
     private static boolean convertible(ServerLevel level,BlockPos pos,BlockState state){
-        if(state.isAir()||state.hasBlockEntity()||!state.getFluidState().isEmpty()||state.getDestroySpeed(level,pos)<0||!state.isCollisionShapeFullBlock(level,pos))return false;
+        if(state.isAir()||state.hasBlockEntity()||!state.getFluidState().isEmpty()||state.getDestroySpeed(level,pos)<0)return false;
+        boolean parasite=isParasiteBlock(state)&&BuildingInfectionConfig.value(BuildingInfectionConfig.ASSIMILATE_PARASITE);
+        if(!parasite&&!state.isCollisionShapeFullBlock(level,pos))return false;
         var id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
         return !id.getNamespace().equals("blacklight")&&!state.is(Blocks.SPAWNER)&&!state.is(Blocks.TRIAL_SPAWNER)&&!state.is(Blocks.VAULT);
     }
@@ -57,15 +63,19 @@ public final class BuildingAssimilation {
         var pos=patch.relative(skin.getValue(TissueAttachmentBlock.FACING));
         if(!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(pos)||!level.hasChunkAt(pos)||!level.isPositionEntityTicking(pos)||!BuildingInfectionSystem.allowedSite(level,pos)
                 ||Math.abs(pos.getX()-c.origin.getX())>BuildingInfectionConfig.RADIUS.get()||Math.abs(pos.getZ()-c.origin.getZ())>BuildingInfectionConfig.RADIUS.get()||Math.abs(pos.getY()-c.origin.getY())>BuildingInfectionConfig.HEIGHT.get())return false;
-        var before=level.getBlockState(pos);if(c.severed.contains(pos.asLong())||!convertible(level,pos,before)||!c.assimilation.room(before)||!c.supply.pay(COST))return false;
+        var before=level.getBlockState(pos);boolean parasite=isParasiteBlock(before)&&BuildingInfectionConfig.value(BuildingInfectionConfig.ASSIMILATE_PARASITE);
+        int cost=parasite?1:COST;
+        if(c.severed.contains(pos.asLong())||!convertible(level,pos,before)||!c.assimilation.room(before)||!c.supply.pay(cost))return false;
         int variant=TissueGrowth.sample(pos.asLong()^c.origin.asLong(),180)>.70?1:0;boolean committed=false;c.assimilating=true;
         try{
             if(!NaturalInfectionPlacement.place(level,pos,tissue(variant)))return false;
-            c.assimilation.remember(pos,before,variant);committed=true;BuildingInfectionData.get(level).setDirty();return true;
+            c.assimilation.remember(pos,before,variant);committed=true;
+            if(parasite)c.supply.receive(4);
+            BuildingInfectionData.get(level).setDirty();return true;
         }catch(RuntimeException|Error failure){
             if(level.getBlockState(pos).equals(tissue(variant))){c.assimilation.remember(pos,before,variant);committed=true;BuildingInfectionData.get(level).setDirty();}
             throw failure;
-        }finally{c.assimilating=false;if(!committed)c.supply.refund(COST);}
+        }finally{c.assimilating=false;if(!committed)c.supply.refund(cost);}
     }
     /** Clearing restores only recorded, unchanged tissue. Player edits and mined cells stay untouched. */
     public static int recover(ServerLevel level,BuildingInfectionData data,int budget){

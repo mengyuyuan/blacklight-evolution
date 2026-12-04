@@ -38,51 +38,64 @@ public final class BuildingBiomassSystem {
             c.massBlocks=Math.max(0,c.massBlocks-1);data.setDirty();
         }
     }
-    public static void step(ServerLevel level,BuildingInfectionData.Colony c) {
+    public static boolean step(ServerLevel level,BuildingInfectionData.Colony c) {
+        var apex = com.codex.blacklight.apex.ApexWorldData.get(level);
         if(c.mass==null) {
-            if(c.stage<1||c.activeTicks-c.massAttempt<100)return;
+            if((c.stage<1 && !apex.active()) || c.activeTicks-c.massAttempt<40)return false;
             c.massAttempt=c.activeTicks;
-            var core=level.getBlockState(c.origin);if(!core.hasProperty(BuildingInfectionCoreBlock.FACING))return;
+            var core=level.getBlockState(c.origin);if(!core.hasProperty(BuildingInfectionCoreBlock.FACING))return false;
             c.mass=BuildingBiomassPlan.find(level,c.origin,core.getValue(BuildingInfectionCoreBlock.FACING));
-            if(c.mass==null)return;
+            if(c.mass==null)return false;
         }
-        var cells=c.mass.cells();if(cells.isEmpty())return;
+        var cells=c.mass.cells();if(cells.isEmpty())return false;
         if(c.activeTicks-c.massSupportCheck>=100){c.massDisabled=c.mass.disabled(level,c.massDisabled);c.massSupportCheck=c.activeTicks;}
-        var cell=cells.get(Math.floorMod(c.massCursor++,cells.size()));var pos=c.origin.offset(cell.x(),cell.y(),cell.z());
-        if(c.severed.contains(pos.asLong())||level.isOutsideBuildHeight(pos)||!level.getWorldBorder().isWithinBounds(pos)
-                ||Math.abs(cell.x())>BuildingInfectionConfig.RADIUS.get()||Math.abs(cell.z())>BuildingInfectionConfig.RADIUS.get()
-                ||Math.abs(cell.y())>BuildingInfectionConfig.HEIGHT.get()||!level.hasChunkAt(pos)||!level.isPositionEntityTicking(pos)
-                ||!BuildingInfectionSystem.allowedSite(level,pos))return;
-        var before=level.getBlockState(pos);boolean own=before.is(ModBlocks.BUILDING_BIOMASS.get());
+        int ageScale = Math.max(1, apex.effectiveGrowthSpeed());
+        int age=(int)Math.min(24000,12000L*Math.max(20L,c.activeTicks)*ageScale/(BuildingInfectionConfig.MATURITY.get()*20L));
         var root=level.getBlockState(c.origin);
-        if(root.hasProperty(BuildingInfectionCoreBlock.FACING)&&mouthCell(c.origin,root.getValue(BuildingInfectionCoreBlock.FACING),pos)){
-            if(own)change(level,c,pos,before,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),false);return;
+        boolean hasFacing = root.hasProperty(BuildingInfectionCoreBlock.FACING);
+        var facing = hasFacing ? root.getValue(BuildingInfectionCoreBlock.FACING) : net.minecraft.core.Direction.NORTH;
+        int probes = Math.min(cells.size(), 32);
+        for (int probe = 0; probe < probes; probe++) {
+            var cell=cells.get(Math.floorMod(c.massCursor++,cells.size()));
+            var pos=c.origin.offset(cell.x(),cell.y(),cell.z());
+            if(c.severed.contains(pos.asLong())||level.isOutsideBuildHeight(pos)||!level.getWorldBorder().isWithinBounds(pos)
+                    ||Math.abs(cell.x())>BuildingInfectionConfig.RADIUS.get()||Math.abs(cell.z())>BuildingInfectionConfig.RADIUS.get()
+                    ||Math.abs(cell.y())>BuildingInfectionConfig.HEIGHT.get()||!level.hasChunkAt(pos)||!level.isPositionEntityTicking(pos)
+                    ||!BuildingInfectionSystem.allowedSite(level,pos))continue;
+            var before=level.getBlockState(pos);boolean own=before.is(ModBlocks.BUILDING_BIOMASS.get());
+            if(hasFacing&&mouthCell(c.origin,facing,pos)){
+                if(own && change(level,c,pos,before,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),false)) return true;
+                continue;
+            }
+            if(!own&&!before.isAir()&&!before.is(ModBlocks.TISSUE_ATTACHMENT.get()))continue;
+            int mask=BuildingBiomassField.mask(c.mass.stems,cell.x(),cell.y(),cell.z(),age,c.massDisabled);
+            if(mask==0){
+                if(own && change(level,c,pos,before,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),false)) return true;
+                continue;
+            }
+            double phase=(cell.y()+c.origin.getY())*.10+Math.atan2(cell.x()+.5,cell.z()+.5)*2;
+            int material=Math.sin(phase)>.72?1:Math.cos(phase*.7)>.93?2:0;
+            var desired=ModBlocks.BUILDING_BIOMASS.get().defaultBlockState().setValue(BuildingBiomassBlock.CORNERS,mask).setValue(BuildingBiomassBlock.MATERIAL,material);
+            if(!before.equals(desired) && change(level,c,pos,before,desired,!own)) return true;
         }
-        if(!own&&!before.isAir()&&!before.is(ModBlocks.TISSUE_ATTACHMENT.get()))return;
-        int age=(int)Math.min(24000,12000L*c.activeTicks/(BuildingInfectionConfig.MATURITY.get()*20L));
-        int mask=BuildingBiomassField.mask(c.mass.stems,cell.x(),cell.y(),cell.z(),age,c.massDisabled);
-        if(mask==0){if(own)change(level,c,pos,before,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),false);return;}
-        // Broad longitudinal muscle/skin bands, not independent per-block checkerboard noise.
-        double phase=(cell.y()+c.origin.getY())*.10+Math.atan2(cell.x()+.5,cell.z()+.5)*2;
-        int material=Math.sin(phase)>.72?1:Math.cos(phase*.7)>.93?2:0;
-        var desired=ModBlocks.BUILDING_BIOMASS.get().defaultBlockState().setValue(BuildingBiomassBlock.CORNERS,mask).setValue(BuildingBiomassBlock.MATERIAL,material);
-        if(!before.equals(desired))change(level,c,pos,before,desired,!own);
+        return false;
     }
-    private static void change(ServerLevel level,BuildingInfectionData.Colony c,BlockPos pos,BlockState before,BlockState next,boolean placed) {
-        if(placed&&!c.supply.pay(2))return;boolean committed=false;
+    private static boolean change(ServerLevel level,BuildingInfectionData.Colony c,BlockPos pos,BlockState before,BlockState next,boolean placed) {
+        if(placed&&!c.supply.pay(2))return false;boolean committed=false;
         var snapshot=BlockSnapshot.create(level.dimension(),level,pos);boolean updating=UPDATING.get();UPDATING.set(true);
         try {
             if(placed) {
                 if(!NaturalInfectionPlacement.permits(level,snapshot,next)) {
                     if(c.severed.size()<BuildingBiomassPlan.CELL_LIMIT)c.severed.add(pos.asLong());
-                    return;
+                    return false;
                 }
-                if(!level.getBlockState(pos).equals(before))return;
+                if(!level.getBlockState(pos).equals(before))return false;
             }
-            if(!level.setBlock(pos,next,3))return;
-            if(!level.getBlockState(pos).equals(next))return;
+            if(!level.setBlock(pos,next,3))return false;
+            if(!level.getBlockState(pos).equals(next))return false;
             if(placed)c.massBlocks++;else if(next.isAir())c.massBlocks=Math.max(0,c.massBlocks-1);
             committed=true;BuildingInfectionData.get(level).setDirty();
+            return true;
         }finally{if(placed&&!committed)c.supply.refund(2);if(updating)UPDATING.set(true);else UPDATING.remove();}
     }
 }

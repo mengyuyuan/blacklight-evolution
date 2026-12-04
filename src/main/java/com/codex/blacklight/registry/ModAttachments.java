@@ -184,6 +184,13 @@ public final class ModAttachments {
             "disguise_morph",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseMorph.EMPTY)
                     .sync(com.codex.blacklight.disguise.DisguiseMorph.CODEC).build());
 
+    public static final Supplier<AttachmentType<com.codex.blacklight.apex.ApexEvolutionState>> APEX_EVOLUTION = ATTACHMENTS.register(
+            "apex_evolution", () -> AttachmentType.builder(com.codex.blacklight.apex.ApexEvolutionState::new)
+                    .serialize(com.codex.blacklight.apex.ApexEvolutionState.CODEC)
+                    .copyOnDeath()
+                    .sync((holder, to) -> holder == to, com.codex.blacklight.apex.ApexEvolutionState.STREAM_CODEC)
+                    .build());
+
     /** Observe transient state without allocating or syncing attachments on unrelated entities. */
     public static <T> T peekData(net.minecraft.world.entity.Entity entity,
                                  Supplier<AttachmentType<T>> key, T fallback) {

@@ -28,6 +28,12 @@ public final class DisguiseControls {
     public static final class ModEvents {
         @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e){e.register(SWITCH);e.register(ABILITY);}
     }
+    public static void onIsolatedSwitchKey(int action) {
+        if (action == GLFW.GLFW_PRESS || action == GLFW.GLFW_RELEASE) {
+            press(action == GLFW.GLFW_PRESS);
+        }
+    }
+
     @SubscribeEvent public static void key(InputEvent.Key e){
         if(SWITCH.matches(e.getKey(),e.getScanCode())&&(e.getAction()==GLFW.GLFW_PRESS||e.getAction()==GLFW.GLFW_RELEASE))
             press(e.getAction()==GLFW.GLFW_PRESS);
@@ -48,7 +54,7 @@ public final class DisguiseControls {
             else if(down&&++heldTicks>=7){pending=false;mc.setScreen(new com.codex.blacklight.client.screen.MorphWheelScreen(SWITCH));}
         }
         while(SWITCH.consumeClick()){}
-        while(ABILITY.consumeClick())if(valid()&&DisguiseSystem.active(mc.player))PacketDistributor.sendToServer(new com.codex.blacklight.network.SpeciesAbilityPayload());
+        while(ABILITY.consumeClick())if(valid()&&DisguiseSystem.active(mc.player)&&!MorphKeyRouter.claimsMapping(ABILITY))PacketDistributor.sendToServer(new com.codex.blacklight.network.SpeciesAbilityPayload());
     }
     private static boolean physical(){return SkillBindings.down(SWITCH);}
     private static boolean valid(){
@@ -83,7 +89,7 @@ public final class DisguiseControls {
         if(mc.player==null||mc.level==null||mc.screen!=null||mc.options.hideGui||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player))return;
         var id=mc.player.getData(ModAttachments.DISGUISE_IDENTITY);if(!id.valid())return;
         Component text=Component.translatable(DisguiseSystem.active(mc.player)?"hud.blacklight.disguise_active":"hud.blacklight.disguise_ready",
-                id.entityType().getDescription(),SWITCH.getTranslatedKeyMessage());
+                id.displayName(),SWITCH.getTranslatedKeyMessage());
         int x=Math.max(10,e.getGuiGraphics().guiWidth()-mc.font.width(text)-10);
         e.getGuiGraphics().drawString(mc.font,text,x,12,DisguiseSystem.active(mc.player)?0xFFCBD9C0:0xFFDCC9C6,true);
         if(DisguiseSystem.active(mc.player)){

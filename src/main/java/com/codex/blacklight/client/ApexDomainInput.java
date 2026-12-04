@@ -1,0 +1,46 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.network.ApexPayloads;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.glfw.GLFW;
+
+/** Keybind (default K) to trigger Stage V Apex Domain Pulse on demand. */
+@EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
+public final class ApexDomainInput {
+    public static final KeyMapping KEY = new KeyMapping(
+            "key.blacklight.apex_domain",
+            InputConstants.Type.KEYSYM,
+            GLFW.GLFW_KEY_K,
+            "key.categories.blacklight");
+
+    private ApexDomainInput() {}
+
+    @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
+    public static final class ModBus {
+        @SubscribeEvent
+        public static void registerKeys(RegisterKeyMappingsEvent event) {
+            event.register(KEY);
+        }
+    }
+
+    @SubscribeEvent
+    public static void tick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.screen != null || !ApexClientState.active()) return;
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)) {
+            while (KEY.consumeClick()) {}
+            return;
+        }
+        while (KEY.consumeClick()) {
+            PacketDistributor.sendToServer(new ApexPayloads.ApexDomainPayload());
+        }
+    }
+}

@@ -91,7 +91,14 @@ public final class PrototypeChaseCamera {
         orbit.input(x,y);
         // Vanilla sends view pitch for vertical attack aim; body facing and the
         // free orbit retain separate owners while actions are playing.
-        if(mc.player!=null)mc.player.setXRot(orbit.controlPitch());
+        if(mc.player!=null){
+            mc.player.setXRot(orbit.controlPitch());
+            if(com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)&&!ClientTargetLock.hasValidLock()){
+                mc.player.setYRot(orbit.controlYaw());
+                mc.player.yBodyRot=orbit.controlYaw();
+                mc.player.yHeadRot=orbit.controlYaw();
+            }
+        }
         return true;
     }
     public static void impact(com.codex.blacklight.network.PhysicalFeedbackPayload payload) {
@@ -275,6 +282,11 @@ public final class PrototypeChaseCamera {
         access.blacklight$setRotation(yaw,pitch,0);
         access.blacklight$setPosition(anchor);
         float desired=(float)(distance*player.getScale()/actionValues.dolly());
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
+            var morphStats = player.getData(ModAttachments.DISGUISE_IDENTITY).profile().stats();
+            float maxDim = Math.max(morphStats.width(), morphStats.height());
+            if (maxDim > 2.0F) desired += Math.min(8.0F, (maxDim - 1.8F) * 1.45F);
+        }
         orbit.position(anchor.subtract(Vec3.directionFromRotation(pitch,yaw).scale(desired)));
         float clear=access.blacklight$getMaxZoom(desired);
         // Collision retracts immediately, including on fast turns; never smooth through walls.
@@ -304,6 +316,13 @@ public final class PrototypeChaseCamera {
         float finalPitch=(float)-Math.toDegrees(Math.atan2(desiredLook.y,desiredLook.horizontalDistance()));
         access.blacklight$setRotation(finalYaw,finalPitch,(float)roll);
         access.blacklight$setPosition(clearPosition(player,eye,camera.getPosition()));
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(player)&&!ClientTargetLock.hasValidLock()){
+            player.setYRot(yaw);
+            player.yHeadRot=yaw;
+            Vec3 horiz=new Vec3(player.getDeltaMovement().x,0,player.getDeltaMovement().z);
+            float bodyTargetYaw=horiz.lengthSqr()>1.0E-4D?(float)Math.toDegrees(Math.atan2(-horiz.x,horiz.z)):yaw;
+            player.yBodyRot=Mth.rotLerp(0.25F,player.yBodyRot,bodyTargetYaw);
+        }
         finishFrame(camera,player,eye,dt);
         // Handoff and observation use the unshaken pose, never accumulated recoil.
         finalYaw=camera.getYRot();finalPitch=camera.getXRot();

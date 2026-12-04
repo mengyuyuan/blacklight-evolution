@@ -58,7 +58,11 @@
     "NativeTissueAirMixin",
     "NativeTissueFeedingMixin",
     "OptionalEpicFightModeMixin",
-    "SpawnEggItemAccessor"
+    "SpawnEggItemAccessor",
+    "BlacklightTerritoryGuardMixin",
+    "ApexSunEclipseMixin",
+    "MorphBodyNoSaveMixin",
+    "MorphBodyLivingMixin"
   ],
   "client": [
     "client.RagdollSaddleMixin",
@@ -98,7 +102,11 @@
     "client.BlockCarryItemMixin",
     "client.PrototypeBodyYawMixin",
     "client.ConsumeTeleportSmoothingMixin",
-    "client.SceneClockMixin"
+    "client.SceneClockMixin",
+    "client.ApexSkyAtmosphereMixin",
+    "client.ApexCloudSuppressMixin",
+    "client.MorphKeyMappingMixin",
+    "client.MorphKeyboardIsolationMixin"
   ],
   "injectors": {
     "defaultRequire": 1

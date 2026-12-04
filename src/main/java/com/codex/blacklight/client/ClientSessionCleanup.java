@@ -61,5 +61,10 @@ public final class ClientSessionCleanup {
         ClientCarryPlacement.clearClientState();
         com.codex.blacklight.client.renderer.SpiderPainEffect.reset();
         com.codex.blacklight.client.renderer.DevastatorEffectRenderer.clearClientState();
+        com.codex.blacklight.client.camera.OpeningAwakeningCamera.clearClientState();
+        ApexClientState.clearClientState();
+        ClientMorphState.clearClientState();
+        MorphKeyRouter.clearClientState();
+        com.codex.blacklight.client.camera.PrototypeModeCamera.clearClientState();
     }
 }

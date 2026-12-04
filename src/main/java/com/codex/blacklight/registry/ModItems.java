@@ -54,6 +54,9 @@ public final class ModItems {
     public static final DeferredItem<BlacklightSampleItem> BLACKLIGHT_SAMPLE = ITEMS.registerItem(
             "blacklight_sample", BlacklightSampleItem::new,
             new Item.Properties().stacksTo(4).rarity(Rarity.EPIC).fireResistant());
+    public static final DeferredItem<com.codex.blacklight.item.ApexGeneSampleItem> APEX_GENE_SAMPLE = ITEMS.registerItem(
+            "apex_gene_sample", com.codex.blacklight.item.ApexGeneSampleItem::new,
+            new Item.Properties().stacksTo(1).rarity(Rarity.EPIC).fireResistant());
 
     public static final DeferredItem<net.neoforged.neoforge.common.DeferredSpawnEggItem> HUNTER_SPAWN_EGG = ITEMS.registerItem(
             "blacklight_hunter_spawn_egg", props -> new net.neoforged.neoforge.common.DeferredSpawnEggItem(
@@ -107,7 +110,7 @@ public final class ModItems {
                     .icon(() -> BLACKLIGHT_SAMPLE.get().getDefaultInstance())
                     .displayItems((parameters, output) -> {
                         // Spawn eggs have a single home in EncounterEntities' creatures and bosses tab.
-                        output.accept(BLACKLIGHT_SAMPLE.get()); output.accept(SUPREME_PARASITE_SYRINGE.get());
+                        output.accept(BLACKLIGHT_SAMPLE.get()); output.accept(APEX_GENE_SAMPLE.get()); output.accept(SUPREME_PARASITE_SYRINGE.get());
                         output.accept(MILITARY_CIRCUIT.get()); output.accept(FIELD_SCANNER.get());
                         output.accept(LIVING_HIVE_TISSUE.get());
                         output.accept(TEMPLE_BUD.get());

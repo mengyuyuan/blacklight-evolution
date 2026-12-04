@@ -82,9 +82,40 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, MilitarySoldier.class, 10, true, false, this::validCombatTarget));
         targetSelector.addGoal(4, new HuntPreyGoal());
     }
+    public void triggerMorphVisual(CreatureAttack move) {
+        if (level().isClientSide || move == null || move == CreatureAttack.NONE) return;
+        committedYaw = getYRot();
+        yBodyRot = committedYaw;
+        yHeadRot = committedYaw;
+        entityData.set(MOVE, move.ordinal());
+        entityData.set(STARTED, level().getGameTime());
+        entityData.set(ATTACK, move.ticks);
+        entityData.set(COUNTER_RELEASE, false);
+    }
     @Override public void tick() {
         super.tick();if(moltCaptive())return;
         if (level().isClientSide || isBeingConsumed() || !isAlive()) return;
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+            int attack = entityData.get(ATTACK);
+            if (attack > 0) {
+                var move = attackMove();
+                if (move == CreatureAttack.NONE) {
+                    entityData.set(ATTACK, 0);
+                } else {
+                    int t = (int) attackAge(0);
+                    int remaining = Math.max(0, move.ticks - t);
+                    if (remaining == 0 || remaining >= move.ticks || remaining % 4 == 0) {
+                        entityData.set(ATTACK, remaining);
+                    }
+                    if (t >= move.ticks) {
+                        entityData.set(ATTACK, 0);
+                        entityData.set(MOVE, 0);
+                        entityData.set(COUNTER_RELEASE, false);
+                    }
+                }
+            }
+            return;
+        }
         if(parasiteLocked()){
             // Endless stagger: refresh the heavy hit pose and pin it in place.
             getNavigation().stop();setTarget(null);setDeltaMovement(0,getDeltaMovement().y,0);if(committedAttack())cancelAttack();

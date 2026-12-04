@@ -4,8 +4,6 @@ import com.codex.blacklight.disguise.*;
 import com.codex.blacklight.registry.ModAttachments;
 import com.mojang.blaze3d.vertex.*;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.*;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
@@ -35,7 +33,20 @@ public final class DisguiseRenderer {
                 var entity=identity.entityType().create(p.level());
                 if(entity instanceof Mob m){
                     m.load(identity.appearance().copy());m.setHealth(m.getMaxHealth());m.setNoAi(true);
-                    m.setCustomName(null);m.setCustomNameVisible(false);m.setInvisible(false);mob=m;
+                    m.setCustomName(null);m.setCustomNameVisible(false);m.setInvisible(false);
+                    m.refreshDimensions();
+                    if (identity.profile().stats().nativeInfected()
+                            && com.codex.blacklight.infection.NativeInfection.preserve(m)) {
+                        var tissue = new net.minecraft.nbt.CompoundTag();
+                        tissue.putInt("Schema", 1);
+                        tissue.putLong("Age", Math.max(200L, identity.appearance().getLong("BlacklightNativeAge")));
+                        String coreId = identity.appearance().getString("BlacklightNativeCore");
+                        if (coreId.isBlank()) coreId = com.codex.blacklight.infection.NativeTissue.coreId(m);
+                        tissue.putString("Core", coreId);
+                        tissue.putLong("SampledAt", p.level().getGameTime());
+                        m.setData(ModAttachments.NATIVE_TISSUE, tissue);
+                    }
+                    mob=m;
                 }
             }catch(RuntimeException ex){com.codex.blacklight.BlacklightNeoMod.LOGGER.error("Cannot render disguise {}",identity.type(),ex);}
             entry=new Entry(identity,mob);CACHE.put(p,entry);
@@ -80,20 +91,30 @@ public final class DisguiseRenderer {
         boolean disguised=DisguiseSystem.active(p);var morph=p.getData(ModAttachments.DISGUISE_MORPH);
         boolean transition=DisguiseSystem.morphing(p);
         if(!disguised&&!transition){CACHE.remove(p);return;}
-        Mob avatar=avatar(p);if(disguised&&avatar==null)return;
+        Mob liveBody=disguised?com.codex.blacklight.client.ClientMorphState.bodyEntity(p):null;
+        boolean hasLiveBody=disguised&&liveBody!=null;
+        Mob avatar=(disguised&&!hasLiveBody)?avatar(p):null;
+        if(disguised&&!hasLiveBody&&avatar==null)return;
         e.setCanceled(true);var stack=e.getPoseStack();stack.pushPose();RENDERING.add(p);
         try{
             float progress=transition?morph.progress(p.level().getGameTime(),e.getPartialTick()):0;
             float weight=transition?(float)Math.sin(progress*Math.PI):0;
-            stack.scale(1-.08F*weight,1-.04F*weight,1-.08F*weight);
+            float pulse=transition?1-.05F*weight+.03F*(float)Math.sin(progress*Math.PI*4F)*weight:1F;
+            stack.scale(pulse,1-.03F*weight,pulse);
             if(disguised){
-                renderAvatar(avatar,e);
-                if(p instanceof net.minecraft.client.player.AbstractClientPlayer owner)
-                    ConsumeExteriorWrap.captureDisguise(owner,avatar,stack,e.getPartialTick());
+                if(!hasLiveBody){
+                    renderAvatar(avatar,e);
+                    if(p instanceof net.minecraft.client.player.AbstractClientPlayer owner)
+                        ConsumeExteriorWrap.captureDisguise(owner,avatar,stack,e.getPartialTick());
+                }
             }
             else if(p instanceof net.minecraft.client.player.AbstractClientPlayer cp)
                 e.getRenderer().render(cp,p.getYRot(),e.getPartialTick(),stack,e.getMultiBufferSource(),e.getPackedLight());
-            if(weight>.02F)cover(p,avatar,stack,e.getMultiBufferSource(),e.getPackedLight(),progress,weight);
+            if(transition&&progress>.005F&&progress<.995F){
+                MorphTendrilVfx.render3dMorphCocoon(p,liveBody!=null?liveBody:avatar,
+                        p.getData(ModAttachments.DISGUISE_IDENTITY),stack,e.getMultiBufferSource(),
+                        e.getPackedLight(),progress,morph.entering());
+            }
         }finally{RENDERING.remove(p);stack.popPose();}
     }
     @SuppressWarnings({"rawtypes","unchecked"})
@@ -108,36 +129,5 @@ public final class DisguiseRenderer {
             if(humanoid!=null)humanoid.crouching=avatar.isCrouching();
             renderer.render(avatar,avatar.getYRot(),e.getPartialTick(),e.getPoseStack(),e.getMultiBufferSource(),e.getPackedLight());
         }finally{if(humanoid!=null)humanoid.crouching=crouching;}
-    }
-    /** Authored Minecraft adaptation: block tissue closes over both silhouettes before the swap. */
-    private static void cover(Player p,Mob avatar,PoseStack stack,MultiBufferSource buffers,int light,float progress,float weight){
-        float height=Math.max(p.getBbHeight(),avatar==null?0:avatar.getBbHeight());
-        float width=Math.max(p.getBbWidth(),avatar==null?0:avatar.getBbWidth());
-        var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
-        stack.pushPose();stack.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-p.yBodyRot));
-        for(int row=0;row<12;row++){
-            float local=Math.clamp(weight*2-Math.abs(row-5.5F)*.09F,0,1);
-            if(local<=0)continue;
-            float y=height*(row+.5F)/12;
-            float radius=(width*.6F+.08F)*local;
-            int color=row%3==0?0xFF4C1722:0xFF21151C;
-            cube(stack,out,light,-radius,y-height/24,-radius,radius,y+height/24,radius,color);
-            float curl=(float)Math.sin(progress*Math.PI*2+row*.8)*.035F*local;
-            ConsumedMobVisuals.tube(stack,out,light,new net.minecraft.world.phys.Vec3(-radius,y,-radius),
-                    new net.minecraft.world.phys.Vec3(radius+curl,y+.025,radius),.013*local,0xFF782536);
-        }
-        stack.popPose();
-    }
-    private static void cube(PoseStack s,VertexConsumer v,int light,float x0,float y0,float z0,float x1,float y1,float z1,int color){
-        face(s,v,light,color,0,0,-1,new float[][]{{x1,y0,z0},{x0,y0,z0},{x0,y1,z0},{x1,y1,z0}});
-        face(s,v,light,color,0,0,1,new float[][]{{x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1}});
-        face(s,v,light,color,-1,0,0,new float[][]{{x0,y0,z0},{x0,y0,z1},{x0,y1,z1},{x0,y1,z0}});
-        face(s,v,light,color,1,0,0,new float[][]{{x1,y0,z1},{x1,y0,z0},{x1,y1,z0},{x1,y1,z1}});
-        face(s,v,light,color,0,1,0,new float[][]{{x0,y1,z0},{x0,y1,z1},{x1,y1,z1},{x1,y1,z0}});
-        face(s,v,light,color,0,-1,0,new float[][]{{x0,y0,z1},{x0,y0,z0},{x1,y0,z0},{x1,y0,z1}});
-    }
-    private static void face(PoseStack s,VertexConsumer v,int light,int color,float nx,float ny,float nz,float[][] points){
-        for(var p:points)v.addVertex(s.last(),p[0],p[1],p[2]).setColor(color).setUv(.5F,.5F)
-                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(s.last(),nx,ny,nz);
     }
 }
