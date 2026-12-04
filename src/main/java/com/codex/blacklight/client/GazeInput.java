@@ -16,7 +16,8 @@ public final class GazeInput {
         var mc=Minecraft.getInstance();
         var p=mc.player;
         boolean down=KEY.isDown();
-        if(p==null || owner!=p || mc.screen!=null || !mc.isWindowActive() || p.isPassenger() || !UtilityPowerSystem.active(p,PowerForm.GAZE_VACUOLE)){
+        if(p==null || owner!=p || mc.screen!=null || !mc.isWindowActive() || p.isPassenger() || !UtilityPowerSystem.active(p,PowerForm.GAZE_VACUOLE)
+                || com.codex.blacklight.disguise.DisguiseSystem.active(p)){
             owner=p;
             held=false;
         }else if(down && !wasDown){

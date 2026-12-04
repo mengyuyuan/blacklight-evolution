@@ -1001,6 +1001,7 @@ public final class ConsumeSystem {
         com.codex.blacklight.city.MilitaryCampaignSystem.consumed(player,target);
         com.codex.blacklight.disguise.DisguiseSystem.consumed(player,target);
         com.codex.blacklight.disguise.DisguiseSystem.captured(player,identity);
+        com.codex.blacklight.apex.ApexVirusEngine.awardEvolutionProgress(player, target, true);
         ConsumeSounds.phase(player,session.sound("finish"),player.position().add(0,1,0),.96F,1F);
         FieldNotes.record(player, Component.translatable("message.blacklight.consume_complete", session.heal()*com.codex.blacklight.power.CombatScale.units(player), session.biomass(), session.ep()));
     }

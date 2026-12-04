@@ -36,7 +36,7 @@ public final class ClientWeaponCombat {
     private ClientWeaponCombat(){}
     public static boolean active(){
         if(com.codex.blacklight.mode.PrototypeSurvivalLock.holdingPlacementItem(Minecraft.getInstance().player))return false;
-        var mc=Minecraft.getInstance();if(mc.player==null||mc.screen!=null||com.codex.blacklight.firearms.FirearmsCombat.holdingFirearm(mc.player)||com.codex.blacklight.item.ParasiteSyringeItem.held(mc.player))return false;
+        var mc=Minecraft.getInstance();if(mc.player==null||mc.screen!=null||com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)||com.codex.blacklight.firearms.FirearmsCombat.holdingFirearm(mc.player)||com.codex.blacklight.item.ParasiteSyringeItem.held(mc.player))return false;
         var state=mc.player.getData(ModAttachments.PLAYER_STATE);
         return !com.codex.blacklight.city.HydraTransport.active(mc.player)&&new PersonalCombatInput(state.isInfected(),state.isPrototypeMode(),state.getActivePower(),
                 mc.player.getMainHandItem().isEmpty()&&mc.player.getOffhandItem().isEmpty(),mc.player.getData(ModAttachments.CONSUMING),
@@ -102,7 +102,7 @@ public final class ClientWeaponCombat {
         return ClientMovementEvents.prepareGroundedWeaponMovement(mc);
     }
     public static void animate(WeaponAnimationPayload payload){
-        var mc=Minecraft.getInstance();var move=WeaponMove.byId(payload.move());if(mc.player==null||move==null)return;
+        var mc=Minecraft.getInstance();var move=WeaponMove.byId(payload.move());if(mc.player==null||move==null||com.codex.blacklight.disguise.DisguiseSystem.active(mc.player))return;
         String key=payload.charging()?LocalWeaponMotion.find(move.id)
                 .flatMap(LocalWeaponMotion.Definition::charge).map(LocalWeaponMotion.Charge::animation).orElse(move.id):move.id;
         if(payload.clipOffset()>0||!PlayerMotionController.isPlaying(mc.player,key))

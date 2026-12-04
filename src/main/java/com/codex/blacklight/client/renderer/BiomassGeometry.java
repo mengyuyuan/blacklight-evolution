@@ -53,10 +53,15 @@ public final class BiomassGeometry {
         }
     }
     public static void strand(PoseStack stack,VertexConsumer out,int light,Vec3[] points,double rootRadius,double tipRadius){
+        strand(stack,out,light,points,rootRadius,tipRadius,0xffffffff);
+    }
+    public static void strand(PoseStack stack,VertexConsumer out,int light,Vec3[] points,double rootRadius,double tipRadius,int color){
+        if(points==null||points.length<2)return;
         final int sides=6;
         Vec3[] previous=null,first=null;Vec3 lastSide=null;
         for(int step=0;step<points.length;step++){
-            Vec3 direction=points[Math.min(points.length-1,step+1)].subtract(points[Math.max(0,step-1)]).normalize();
+            Vec3 rawDir=points[Math.min(points.length-1,step+1)].subtract(points[Math.max(0,step-1)]);
+            Vec3 direction=rawDir.lengthSqr()<1e-8?new Vec3(0,1,0):rawDir.normalize();
             Vec3 side=lastSide==null?direction.cross(Math.abs(direction.y)>.9?new Vec3(1,0,0):new Vec3(0,1,0)).normalize()
                     :lastSide.subtract(direction.scale(lastSide.dot(direction))).normalize();
             if(side.lengthSqr()<.001)side=direction.cross(new Vec3(1,0,0)).normalize();
@@ -70,14 +75,14 @@ public final class BiomassGeometry {
             if(previous==null)first=ring;
             else for(int edge=0;edge<sides;edge++){
                 int next=(edge+1)%sides;
-                texturedQuad(stack,out,light,previous[edge],ring[edge],ring[next],previous[next],0xffffffff,
+                texturedQuad(stack,out,light,previous[edge],ring[edge],ring[next],previous[next],color,
                         edge/(float)sides*.25F,(step-1)/(float)(points.length-1),(edge+1)/(float)sides*.25F,step/(float)(points.length-1));
             }
             previous=ring;
         }
         for(int i=1;i<sides-1;i++){
-            quad(stack,out,light,first[0],first[i],first[i+1],first[i+1],0xffffffff);
-            quad(stack,out,light,previous[0],previous[i+1],previous[i],previous[i],0xffffffff);
+            quad(stack,out,light,first[0],first[i],first[i+1],first[i+1],color);
+            quad(stack,out,light,previous[0],previous[i+1],previous[i],previous[i],color);
         }
     }
     public static void tendril(PoseStack stack,VertexConsumer out,int light,Vec3 root,Vec3 end,double age,double extent){

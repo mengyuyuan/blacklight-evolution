@@ -13,7 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class GreeneHealthFloorMixin {
     @Inject(method="setHealth",at=@At("HEAD"),cancellable=true)
     private void blacklight$guardExternalSetHealth(float nextHealth,CallbackInfo ci){
-        if(com.codex.blacklight.compat.ParasiteSupremacy.blockExternalLethalHealthWrite((LivingEntity)(Object)this,nextHealth))
+        if(com.codex.blacklight.compat.ParasiteSupremacy.blockExternalLethalHealthWrite((LivingEntity)(Object)this,nextHealth)
+                || com.codex.blacklight.apex.ApexNecrosisHandler.blockNecrosisHealWrite((LivingEntity)(Object)this,nextHealth))
             ci.cancel();
     }
     @ModifyArg(method="actuallyHurt",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V"),index=0)

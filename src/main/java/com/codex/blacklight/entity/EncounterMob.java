@@ -495,6 +495,12 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         begin(EncounterMove.CHARGE, operator);
     }
 
+    public void triggerMorphVisual(EncounterMove move) {
+        if (level().isClientSide || move == null || move == EncounterMove.NONE) return;
+        yaw = getYRot();
+        entityData.set(MOVE, move.ordinal());
+        entityData.set(START, level().getGameTime());
+    }
     public boolean begin(EncounterMove move,LivingEntity target){
         if(kind==EncounterKind.ELIZABETH_GREENE&&(!greeneBattle.canAttack()||greeneClose.opening()))return false;
         if(kind==EncounterKind.ELIZABETH_GREENE&&(move==EncounterMove.VOLLEY||move==EncounterMove.ORBS)){
@@ -650,6 +656,15 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         }
         if(kind==EncounterKind.FLYER&&FlyerPhysics.hasPose(this)){float bodyYaw=flyerBodyData().getFloat("yaw");setYRot(bodyYaw);yBodyRot=yBodyRotO=bodyYaw;yHeadRot=bodyYaw;}
         if(level().isClientSide||kind!=EncounterKind.FLYER)updateParts();if(level().isClientSide)return;
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+            bar.setVisible(false);
+            defenseBar.setVisible(false);
+            var action = move();
+            if (action != EncounterMove.NONE && moveAge(0) >= actionDuration(action)) {
+                entityData.set(MOVE, 0);
+            }
+            return;
+        }
         updateBossBars();
         if(kind==EncounterKind.FLYER&&flyerPhysics.tick()){flight.interruptedTick();updateParts();return;}
         if(disabled()){

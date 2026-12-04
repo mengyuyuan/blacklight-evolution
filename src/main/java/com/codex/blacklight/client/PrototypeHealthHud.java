@@ -70,7 +70,7 @@ public final class PrototypeHealthHud {
         collecting=false;
         var mc=Minecraft.getInstance();
         if(!active()||mc.level==null){owner=null;lastTime=-1;return;}
-        if(mc.options.hideGui || mc.screen instanceof com.codex.blacklight.client.screen.PresentationSettingsScreen settings && settings.previewsHealth())return;
+        if(mc.options.hideGui || com.codex.blacklight.client.camera.OpeningAwakeningCamera.hidesGameplayHud() || mc.screen instanceof com.codex.blacklight.client.screen.PresentationSettingsScreen settings && settings.previewsHealth())return;
         var p=mc.player;var g=event.getGuiGraphics();
         float maximum=Math.max(1,p.getMaxHealth()),health=Mth.clamp(p.getHealth(),0,maximum);
         double now=(mc.level.getGameTime()+mc.getTimer().getGameTimeDeltaPartialTick(false))/20D;

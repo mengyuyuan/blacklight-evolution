@@ -109,10 +109,26 @@ public final class BlacklightSupremeHunter extends Monster {
     }
     private void face(float yaw){setYRot(yaw);yBodyRot=yaw;yHeadRot=yaw;}
 
+    public void triggerMorphVisual(SupremeHunterMove move) {
+        if (level().isClientSide || move == null || move == SupremeHunterMove.NONE) return;
+        committedYaw = getYRot();
+        face(committedYaw);
+        entityData.set(MOVE, move.ordinal());
+        entityData.set(STARTED, level().getGameTime());
+    }
+
     // ---- server tick ----
     @Override public void tick(){
         super.tick();
         if(level().isClientSide){clientEffects();return;}
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+            for (var p : List.copyOf(bossBar.getPlayers())) bossBar.removePlayer(p);
+            var m = move();
+            if (m != SupremeHunterMove.NONE && level().getGameTime() - entityData.get(STARTED) >= m.ticks) {
+                entityData.set(MOVE, 0);
+            }
+            return;
+        }
         bossBar.setProgress(getHealth()/getMaxHealth());
         bossBar.setColor(consumable() ? BossEvent.BossBarColor.PURPLE : BossEvent.BossBarColor.RED);
         if(isAlive() && tickCount%20==0)refreshAudience();

@@ -22,6 +22,13 @@ public final class GreeneTissueModels {
                     return GreeneTissueItem.opening(holder.getTicksUsingItem()) * .5F;
                 });
             }
+            var pulse = ResourceLocation.fromNamespaceAndPath("blacklight", "apex_pulse");
+            ItemProperties.register(ModItems.APEX_GENE_SAMPLE.get(), pulse, (stack, level, holder, seed) -> {
+                double cycle = (System.currentTimeMillis() % 1800L) / 1800.0D;
+                if (cycle >= 0.70D && cycle < 0.83D) return 1.0F;
+                if ((cycle >= 0.55D && cycle < 0.70D) || (cycle >= 0.83D && cycle < 0.94D)) return 0.5F;
+                return 0.0F;
+            });
         });
     }
 }

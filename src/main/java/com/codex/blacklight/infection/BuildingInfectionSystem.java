@@ -19,7 +19,7 @@ public final class BuildingInfectionSystem {
     private static final ThreadLocal<java.util.Set<ServerLevel>> ADVANCING=ThreadLocal.withInitial(java.util.HashSet::new);
     private BuildingInfectionSystem() {}
 
-    static boolean allowedSite(ServerLevel level, BlockPos p) {
+    public static boolean allowedSite(ServerLevel level, BlockPos p) {
         if (!CityTravel.isCity(level.dimension())) return true;
         if (!CityConfig.SPREAD.get() || !CityData.get(level).spread) return false;
         if (WorldOutbreakSystem.sanctuary(level,p)) return false;
@@ -121,8 +121,41 @@ public final class BuildingInfectionSystem {
         if(NaturalInfectionPlacement.place(level,tissue, ModBlocks.BUILDING_CORE.get().defaultBlockState()
                 .setValue(BuildingInfectionCoreBlock.FACING, support.getOpposite()))) BuildingOccupation.establish(level,tissue);
     }
+
+    /** Stage III+ remote spore-sac building core seeding, reusing full support & sanctuary guards. */
+    public static boolean trySeedRemoteApexCore(ServerLevel level, BlockPos tissue) {
+        if (!BuildingInfectionConfig.ENABLED.get() || !BuildingInfectionConfig.NATURAL_SEEDS.get()
+                || !WorldOutbreakSystem.active(level)
+                || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
+                || !ready(level, tissue) || !allowedSite(level, tissue)
+                || CityEcology.zone(level, tissue) == DistrictThreat.Zone.GREEN) {
+            return false;
+        }
+        var current = level.getBlockState(tissue);
+        if (!current.isAir() && !current.canBeReplaced()) return false;
+        Direction support = null;
+        for (var side : Direction.Plane.HORIZONTAL) {
+            boolean wallFound = true;
+            for (int y = 0; y <= 2; y++) {
+                var wall = tissue.relative(side).above(y);
+                if (!ready(level, wall) || !validSupport(level, wall, side.getOpposite())) {
+                    wallFound = false;
+                    break;
+                }
+            }
+            if (wallFound) { support = side; break; }
+        }
+        if (support == null || !canRegister(level, tissue)) return false;
+        if (NaturalInfectionPlacement.place(level, tissue, ModBlocks.BUILDING_CORE.get().defaultBlockState()
+                .setValue(BuildingInfectionCoreBlock.FACING, support.getOpposite()))) {
+            BuildingOccupation.establish(level, tissue);
+            return true;
+        }
+        return false;
+    }
     @SubscribeEvent public static void tick(LevelTickEvent.Post event) {
-        if (event.getLevel() instanceof ServerLevel level && level.getGameTime() % 5 == 0) advance(level);
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (level.getGameTime() % 5L == 0L) advance(level);
     }
     /** One scheduled batch; public for dedicated-server acceptance without speeding up world time. */
     public static int advance(ServerLevel level) {
@@ -136,6 +169,7 @@ public final class BuildingInfectionSystem {
         if (data.colonies.isEmpty()) return 0;
         int recovered=BuildingAssimilation.recover(level,data,BuildingInfectionConfig.WORK.get());
         if(data.colonies.isEmpty()||!WorldOutbreakSystem.active(level))return recovered;
+        int speed = com.codex.blacklight.apex.ApexWorldData.get(level).effectiveGrowthSpeed();
         boolean immediateDirty=false,periodicDirty=false;
         for (var c : java.util.List.copyOf(data.colonies)) {
             c.sustained=false;
@@ -144,27 +178,34 @@ public final class BuildingInfectionSystem {
             if (!core.is(ModBlocks.BUILDING_CORE.get())) { destroy(level,c.origin); immediateDirty=true; continue; }
             BuildingOccupation.tick(level,c);
             ColonyFeeding.tick(level,c);
+            if (speed > 1) {
+                c.supply.receive(speed * 6);
+            }
             if(!c.supply.maintain(5,c.massBlocks)){periodicDirty=true;continue;}
             c.sustained=true;
-            c.activeTicks = (int)Math.min(Integer.MAX_VALUE, (long)c.activeTicks + 5);
+            c.activeTicks = (int)Math.min(Integer.MAX_VALUE, (long)c.activeTicks + 5L * speed);
             int maturity = BuildingInfectionConfig.MATURITY.get() * 20;
             int next = c.activeTicks >= maturity && c.surfaces.size() >= 256 ? 3
                     : c.activeTicks >= maturity / 2 && c.surfaces.size() >= 96 ? 2
                     : c.activeTicks >= maturity / 6 && c.surfaces.size() >= 24 ? 1 : 0;
+            int prevStage = c.stage;
             c.stage = Math.max(c.stage, next);
+            if (prevStage < 3 && c.stage >= 3) {
+                com.codex.blacklight.apex.ApexVirusEngine.awardColonyAssimilation(level, 250);
+            }
             if (core.getValue(TissueAttachmentBlock.AGE) != c.stage) {
                 level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 2);
                 immediateDirty=true;
             }
             int broodInterval=com.codex.blacklight.config.GameplayBalanceConfig.BROOD_TICKS.get();
-            if (c.stage == 3 && (c.broodTicks=Math.min(broodInterval,c.broodTicks+5)) >= broodInterval) {
+            if (c.stage == 3 && (c.broodTicks=Math.min(broodInterval,c.broodTicks+5*Math.min(4,speed))) >= broodInterval) {
                 // Every roll consumes an interval; a failed roll cannot reroll each five ticks.
                 c.broodTicks=0;
                 if(level.random.nextDouble()<com.codex.blacklight.config.GameplayBalanceConfig.BROOD_CHANCE.get()&&hatch(level,c))immediateDirty=true;
             }
             periodicDirty=true;
         }
-        int used = recovered, attempts = 0, budget = BuildingInfectionConfig.WORK.get();
+        int used = recovered, attempts = 0, budget = Math.min(64, BuildingInfectionConfig.WORK.get() * Math.min(4, speed));
         while (used < budget && attempts++ < budget * data.colonies.size()) {
             var c = data.colonies.get(Math.floorMod(data.cursor++, data.colonies.size()));
             if (c.dead || c.assimilating || c.brooding || !ready(level,c.origin) || !level.isPositionEntityTicking(c.origin) || !allowedSite(level,c.origin)) continue;
@@ -182,6 +223,51 @@ public final class BuildingInfectionSystem {
         }
         if(immediateDirty||(periodicDirty&&level.getGameTime()%200==0))data.setDirty();
         return used;
+    }
+
+    /** Instant server-side fast-forward for nearby active building colonies (works cleanly on both 1.20.1 & 1.21.1). */
+    public static int fastForward(ServerLevel level, int seconds) {
+        if (!BuildingInfectionConfig.ENABLED.get() || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) return 0;
+        int sec = net.minecraft.util.Mth.clamp(seconds, 1, 600);
+        var data = BuildingInfectionData.get(level);
+        if (data.colonies.isEmpty()) return 0;
+        var loaded = new java.util.ArrayList<BuildingInfectionData.Colony>();
+        for (var c : java.util.List.copyOf(data.colonies)) {
+            if (c.dead || c.assimilating || c.brooding || !ready(level, c.origin)
+                    || !level.isPositionEntityTicking(c.origin) || !allowedSite(level, c.origin)) continue;
+            var core = level.getBlockState(c.origin);
+            if (!core.is(ModBlocks.BUILDING_CORE.get())) continue;
+            c.activeTicks = (int) Math.min(Integer.MAX_VALUE, (long) c.activeTicks + sec * 20L);
+            c.supply.receive(Math.min(40000, sec * 40));
+            c.sustained = true;
+            if (c.stage < 1) c.stage = 1;
+            int maturity = BuildingInfectionConfig.MATURITY.get() * 20;
+            int next = c.activeTicks >= maturity ? 3 : c.activeTicks >= maturity / 2 ? 2 : 1;
+            c.stage = Math.max(c.stage, next);
+            if (core.getValue(TissueAttachmentBlock.AGE) != c.stage) {
+                level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 2);
+            }
+            if (c.mass == null && core.hasProperty(BuildingInfectionCoreBlock.FACING)) {
+                c.mass = BuildingBiomassPlan.find(level, c.origin, core.getValue(BuildingInfectionCoreBlock.FACING));
+            }
+            loaded.add(c);
+        }
+        if (loaded.isEmpty()) return 0;
+        int placed = 0;
+        int maxSteps = Math.min(3000, sec * 15);
+        for (int i = 0; i < maxSteps; i++) {
+            var c = loaded.get(i % loaded.size());
+            if ((i % 3) == 0 && !c.frontier.isEmpty() && c.surfaces.size() < BuildingInfectionConfig.SURFACES.get()) {
+                growSurface(level, c);
+            }
+            if (BuildingInfectionConfig.VOLUME.get() && BuildingBiomassSystem.step(level, c)) {
+                placed++;
+            }
+            BuildingBiomassSystem.openMouth(level, c);
+        }
+        data.setDirty();
+        int terrainConverted = com.codex.blacklight.apex.ApexTerrainSpread.stepWave(level, Math.min(1500, sec * 10));
+        return placed + terrainConverted;
     }
     private static boolean validSupport(ServerLevel level, BlockPos pos, Direction face) {
         var block = level.getBlockState(pos);

@@ -82,7 +82,11 @@ public final class BlacklightInfectionSystem {
     /** Eligibility is checked before random exposure/cooldown; players awaken voluntarily. */
     public static boolean canInfect(LivingEntity target) {
         return target != null && !target.isRemoved() && !target.level().isClientSide && target.isAlive()
-                && target instanceof Mob && !infectionImmune(target) && !(target instanceof com.codex.blacklight.entity.HiveTendril) && !isInfected(target);
+                && target instanceof Mob && !infectionImmune(target)
+                && !(target instanceof com.codex.blacklight.entity.HiveTendril)
+                && !com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(target)
+                && !com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(target)
+                && !isInfected(target);
     }
 
     public static boolean infectionImmune(LivingEntity target){
@@ -175,6 +179,10 @@ public final class BlacklightInfectionSystem {
     @SubscribeEvent
     public static void onInfectedMobTick(EntityTickEvent.Post event) {
         if(event.getEntity() instanceof LivingEntity immune&&infectionImmune(immune)){preserveBlackwatch(immune);return;}
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(event.getEntity())
+                || com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(event.getEntity())) {
+            return;
+        }
         if (!(event.getEntity() instanceof Mob mob)
                 || !(mob.level() instanceof ServerLevel serverLevel)
                 || mob.isRemoved() || !mob.isAlive() || mob instanceof com.codex.blacklight.entity.EncounterMob || mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected || mob instanceof com.codex.blacklight.entity.BlacklightHydra || mob instanceof com.codex.blacklight.entity.HiveTendril || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost || mob instanceof com.codex.blacklight.entity.BlacklightHunter || mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || mob instanceof com.codex.blacklight.entity.BlacklightMutant || mob instanceof com.codex.blacklight.entity.BlacklightHive) return;

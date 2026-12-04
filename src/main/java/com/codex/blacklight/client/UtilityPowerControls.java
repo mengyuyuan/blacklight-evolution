@@ -28,7 +28,8 @@ public final class UtilityPowerControls {
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post e) {
         var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) {
+        if (mc.player == null || mc.screen != null || !mc.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()
+                || com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)) {
             while (DEFENSE.consumeClick()) { } while (SENSE.consumeClick()) { }
             senseHeld=0;senseConsumed=false;return;
         }

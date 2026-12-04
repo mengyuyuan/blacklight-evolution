@@ -10,9 +10,11 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class PrototypeModeCamera {
     private static final ModePerspective perspective=new ModePerspective();
+    public static void clearClientState(){perspective.reset();}
+    public static void adoptActive(net.minecraft.client.CameraType restoreTo){perspective.adoptActive(restoreTo);}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
         var mc=Minecraft.getInstance();var p=mc.player;
-        if(HydraCinematicCamera.active())return;
+        if(HydraCinematicCamera.active()||OpeningAwakeningCamera.active())return;
         if(CameraCompatibility.externalOwnsView()){
             perspective.relinquish(p!=null&&PrototypeModeSystem.isActive(p));return;
         }

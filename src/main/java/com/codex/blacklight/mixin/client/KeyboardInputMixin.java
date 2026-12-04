@@ -21,7 +21,8 @@ public abstract class KeyboardInputMixin extends Input {
                 || minecraft.player.getAbilities().flying
                 || minecraft.player.isPassenger()
                 || minecraft.player.isInWater() && !com.codex.blacklight.movement.WaterRunning.onSurface(minecraft.player)
-                || minecraft.player.isInLava()) return;
+                || minecraft.player.isInLava()
+                || com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) return;
         if (minecraft.player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) {
             // ClientMovementEvents reads the physical key directly.  Clearing only the
             // vanilla Input flag prevents the immediate 0.42 jump and its server packet.
