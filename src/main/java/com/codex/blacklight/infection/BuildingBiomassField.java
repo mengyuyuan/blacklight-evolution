@@ -17,7 +17,7 @@ public final class BuildingBiomassField {
         public Point lerp(Point p,double t) { return add(p.sub(this).mul(t)); }
     }
     public record Stem(List<Point> points,double radius,double tip,int delay,int duration,int parent) {
-        public Stem { points=List.copyOf(points);if(points.size()<2||points.size()>12||radius<=0||tip<=0||duration<1)throw new IllegalArgumentException("Invalid biomass stem"); }
+        public Stem { points=List.copyOf(points);if(points.size()<2||points.size()>24||radius<=0||tip<=0||duration<1)throw new IllegalArgumentException("Invalid biomass stem"); }
     }
     public record Triangle(Point a,Point b,Point c,Point normal) {}
     public record Cell(int x,int y,int z) {}
@@ -79,7 +79,7 @@ public final class BuildingBiomassField {
                 for(int y=(int)Math.floor(Math.min(a.y,b.y)-r);y<=(int)Math.ceil(Math.max(a.y,b.y)+r);y++)
                     for(int z=(int)Math.floor(Math.min(a.z,b.z)-r);z<=(int)Math.ceil(Math.max(a.z,b.z)+r);z++) {
                         candidates.add(new Cell(x,y,z));
-                        if(candidates.size()>65536)throw new IllegalArgumentException("Biomass plan exceeds local volume budget");
+                        if(candidates.size()>131072)throw new IllegalArgumentException("Biomass plan exceeds local volume budget");
                     }
         }
         var cornerCache=new java.util.HashMap<Long,Boolean>(candidates.size()*2+16);

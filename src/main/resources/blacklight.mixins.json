@@ -64,7 +64,11 @@
     "OptionalTheBoysFakeDeathMixin",
     "OptionalTheBoysRegenDeathMixin",
     "OptionalTheBoysSeverMixin",
-    "SpawnEggItemAccessor"
+    "SpawnEggItemAccessor",
+    "BlacklightTerritoryGuardMixin",
+    "ApexSunEclipseMixin",
+    "MorphBodyNoSaveMixin",
+    "MorphBodyLivingMixin"
   ],
   "client": [
     "client.HeavySlowMotionTimerMixin",
@@ -107,7 +111,11 @@
     "client.SeveredHeadLayerMixin",
     "client.GeoRagdollMixin",
     "client.CrushDeathParticlesMixin",
-    "client.OptionalTheBoysBodyRenderMixin"
+    "client.OptionalTheBoysBodyRenderMixin",
+    "client.ApexSkyAtmosphereMixin",
+    "client.ApexCloudSuppressMixin",
+    "client.MorphKeyMappingMixin",
+    "client.MorphKeyboardIsolationMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -19,7 +19,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "forge-1.20.1-55-goddess";
+    private static final String PROTOCOL = "forge-1.20.1-56-apex";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(BlacklightNeoMod.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     private static boolean registered;
@@ -174,7 +174,55 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer p)
                             com.codex.blacklight.combat.GoddessStruggle.input(p,payload.entityId(),payload.sequence(),payload.controls());
-                    }));
+                    }))
+                .playToClient(ApexPayloads.ApexWorldSyncPayload.class, ApexPayloads.ApexWorldSyncPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> com.codex.blacklight.client.ApexClientState.acceptWorldSync(payload)))
+                .playToClient(ApexPayloads.ApexIntroTriggerPayload.class, ApexPayloads.ApexIntroTriggerPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> com.codex.blacklight.client.camera.OpeningAwakeningCamera.begin(payload)))
+                .playToClient(ApexPayloads.ApexStageBurstPayload.class, ApexPayloads.ApexStageBurstPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> com.codex.blacklight.client.ApexClientState.acceptStageBurst(payload)))
+                .playToServer(ApexPayloads.ApexChoicePayload.class, ApexPayloads.ApexChoicePayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player
+                                && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying()
+                                && allowRate(APEX_CHOICE_RATE, player, 20L, 10L)) {
+                            com.codex.blacklight.apex.ApexService.handleChoice(player, payload.activate(), payload.awakenPrototype());
+                        }
+                    }))
+                .playToServer(ApexPayloads.ApexDomainPayload.class, ApexPayloads.ApexDomainPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)
+                                && allowRate(APEX_CHOICE_RATE, player, 10L, 5L)) {
+                            com.codex.blacklight.apex.ApexDomainPulse.trigger(player, false);
+                        }
+                    }))
+                .playToServer(MorphPayloads.MorphSkillTriggerPayload.class, MorphPayloads.MorphSkillTriggerPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)
+                                && allowRate(DISGUISE_RATE, player, 2L, 8L)) {
+                            com.codex.blacklight.disguise.MorphSkillExecutor.triggerSlot(player, payload.slotIndex(), payload.chargeRatio());
+                        }
+                    }))
+                .playToServer(MorphPayloads.MorphRebindPayload.class, MorphPayloads.MorphRebindPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)
+                                && allowRate(DISGUISE_RATE, player, 10L, 8L)) {
+                            com.codex.blacklight.disguise.DisguiseSystem.rebindSkill(
+                                    player, payload.revision(), payload.identityIndex(), payload.skillIndex(), payload.newKeyCode());
+                        }
+                    }))
+                .playToServer(MorphPayloads.MorphLibraryActionPayload.class, MorphPayloads.MorphLibraryActionPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player && canAct(player)
+                                && allowRate(DISGUISE_RATE, player, 10L, 6L)) {
+                            com.codex.blacklight.disguise.DisguiseSystem.libraryAction(
+                                    player, payload.revision(), payload.identityIndex(), payload.action());
+                        }
+                    }))
+                .playToClient(MorphPayloads.MorphBodySyncPayload.class, MorphPayloads.MorphBodySyncPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptBodySync(payload)))
+                .playToClient(MorphPayloads.MorphCooldownSyncPayload.class, MorphPayloads.MorphCooldownSyncPayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptCooldownSync(payload)));
     }
 
     private static boolean canAct(ServerPlayer player) {
@@ -185,6 +233,7 @@ public final class ModNetwork {
     private static final java.util.Map<java.util.UUID, long[]> DISGUISE_RATE = new java.util.HashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.HashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> APEX_CHOICE_RATE = new java.util.HashMap<>();
 
     private static boolean allowSettingsPacket(ServerPlayer player) {
         return allowRate(SETTINGS_RATE, player, 10L, 8L);
@@ -208,6 +257,7 @@ public final class ModNetwork {
         DISGUISE_RATE.remove(id);
         LOCK_RATE.remove(id);
         UPGRADE_RATE.remove(id);
+        APEX_CHOICE_RATE.remove(id);
         if(event.getEntity() instanceof ServerPlayer player)
             com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1);
     }
@@ -242,6 +292,7 @@ public final class ModNetwork {
         // Copy-on-death restores server data; explicitly publish it for the new client
         // entity as well. Client mode reconciliation tolerates either packet order.
         com.codex.blacklight.registry.ModAttachments.syncAll(player, player);
+        com.codex.blacklight.apex.ApexService.syncPlayer(player);
 
     }
 }

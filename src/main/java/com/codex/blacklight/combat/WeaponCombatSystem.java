@@ -106,7 +106,7 @@ public final class WeaponCombatSystem {
     }
     static boolean canRequest(ServerPlayer p){return canRequest(p,false);}
         static boolean canRequest(ServerPlayer p,boolean allowJumpCharge){
-        if(com.codex.blacklight.power.BiomassSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p))return false;
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)||com.codex.blacklight.power.BiomassSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p))return false;
         if(DevastatorSystem.busy(p))return false;
         var state=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);var movement=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.MOVEMENT_STATE);
         return p.isAlive()&&!p.isSpectator()&&!p.isPassenger()&&state.isInfected()&&state.isPrototypeMode()&&WeaponMove.controls(state.getActivePower(),p.getMainHandItem().isEmpty()&&p.getOffhandItem().isEmpty())&&!com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING)&&!movement.wallTraversal().attached()&&(allowJumpCharge||movement.chargeTicks()==0);
@@ -134,7 +134,7 @@ public final class WeaponCombatSystem {
         acceptInput(p,attack,special,false,false);
     }
     public static void acceptInput(ServerPlayer p,boolean attack,boolean special,boolean action,boolean jump){
-        if(com.codex.blacklight.power.BiomassSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p))return;
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)||com.codex.blacklight.power.BiomassSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p))return;
         if(DevastatorSystem.acceptInput(p,attack,special,action,jump))return;
         if(!action&&BackspineCombat.input(p,attack,special))return;
         var empty=new WeaponButtons(false,false,false,false);
@@ -320,7 +320,7 @@ public final class WeaponCombatSystem {
         if (!com.codex.blacklight.registry.ModAttachments.available(event.player)) { if (event.player instanceof net.minecraft.server.level.ServerPlayer removed) { cancel(removed); BUTTONS.remove(removed); AIR_HITS.remove(removed); } return; }
         if(event.phase != net.minecraftforge.event.TickEvent.Phase.END)return;
         if(!(event.player instanceof ServerPlayer p))return;
-        if(com.codex.blacklight.city.HydraTransport.active(p)){cancel(p);cancelHeldInput(p);return;}
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)||com.codex.blacklight.city.HydraTransport.active(p)){cancel(p);cancelHeldInput(p);return;}
         BackspineCombat.tick(p);
         if(p.onGround())AIR_HITS.remove(p);
         var s=ACTIVE.get(p);if(s==null)return;

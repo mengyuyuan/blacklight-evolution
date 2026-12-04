@@ -48,6 +48,9 @@ public final class WorldOutbreakSystem {
             for(var p:level.getServer().getPlayerList().getPlayers())FieldNotes.record(p, Component.translatable("message.blacklight.outbreak_started"));
         OutbreakData.get(level.getServer()).markSeeded(level.dimension().location().toString());
         CityEcology.release(level,pos);InfectionEcology.released(level,pos);seed(level,pos);
+        if (com.codex.blacklight.apex.ApexWorldData.get(level).active()) {
+            com.codex.blacklight.apex.ApexTerrainSpread.seedWave(level, pos);
+        }
     }
     /** The outbreak clock is shared by every dimension, but local sources are not. The first time a
      * natural dimension is visited after the release, a small source (tissue plus a few fresh

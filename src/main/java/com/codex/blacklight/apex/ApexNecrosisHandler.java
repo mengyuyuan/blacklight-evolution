@@ -1,0 +1,107 @@
+package com.codex.blacklight.apex;
+
+import com.codex.blacklight.combat.CrossModDamageRules;
+import com.codex.blacklight.compat.ParasiteSupremacy;
+import com.codex.blacklight.power.CombatScale;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.event.entity.living.LivingHealEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
+
+/**
+ * Stage IV+ Apex Necrosis:
+ * 6-second heal/regeneration lockout (event + direct upward setHealth block),
+ * progressive max-HP cap shred, and fake-death / revive-bypass execution below 15% HP.
+ */
+@EventBusSubscriber(modid = "blacklight")
+public final class ApexNecrosisHandler {
+    public static final String UNTIL_TAG = "BlacklightApexNecrosisUntil";
+    public static final String SHRED_TAG = "BlacklightApexNecrosisShred";
+    public static final long NECROSIS_TICKS = 120L; // 6 seconds
+    private static final double MAX_SHRED = -0.80D;
+    private static final ResourceLocation SHRED_ID =
+            new ResourceLocation("blacklight", "apex_necrosis_shred");
+
+    private ApexNecrosisHandler() {}
+
+    public static void applyHit(LivingEntity target, LivingEntity attacker, int attackerStage, float dealtDamage) {
+        if (attackerStage < 4 || target == null || target.level().isClientSide
+                || target instanceof Player || target.isRemoved()) {
+            return;
+        }
+        String ns = ParasiteSupremacy.entityNamespace(target);
+        if (!CrossModDamageRules.externalNamespace(ns) && !ParasiteSupremacy.isParasiteEntity(target)) {
+            return;
+        }
+
+        long now = target.level().getGameTime();
+        var data = target.getPersistentData();
+        data.putLong(UNTIL_TAG, now + NECROSIS_TICKS);
+
+        double step = attackerStage >= 5 ? -0.10D : -0.06D;
+        double currentShred = data.getDouble(SHRED_TAG);
+        double nextShred = Math.max(MAX_SHRED, Math.min(0.0D, currentShred + step));
+        data.putDouble(SHRED_TAG, nextShred);
+
+        CombatScale.modifier(
+                target.getAttribute(Attributes.MAX_HEALTH),
+                SHRED_ID,
+                nextShred,
+                AttributeModifier.Operation.MULTIPLY_TOTAL);
+
+        float maxHp = target.getMaxHealth();
+        if (maxHp > 0.0F && target.getHealth() > maxHp) {
+            target.setHealth(maxHp);
+        }
+
+        // Execute below 15% remaining max HP or extreme cap shred, bypassing fake-death/revive overrides.
+        if (target.isAlive() && maxHp > 0.0F && (target.getHealth() <= maxHp * 0.15F || nextShred <= -0.78D)) {
+            ParasiteSupremacy.executeBypassingFakeDeath(target, attacker);
+        }
+    }
+
+    public static boolean isNecrotic(LivingEntity entity) {
+        if (entity == null || entity.level() == null || entity.level().isClientSide) return false;
+        long until = entity.getPersistentData().getLong(UNTIL_TAG);
+        return until > entity.level().getGameTime();
+    }
+
+    public static double currentShred(LivingEntity entity) {
+        return entity == null ? 0.0D : entity.getPersistentData().getDouble(SHRED_TAG);
+    }
+
+    public static boolean blockNecrosisHealWrite(LivingEntity entity, float nextHealth) {
+        if (!isNecrotic(entity) || entity instanceof Player) return false;
+        if (!Float.isFinite(nextHealth)) return false;
+        return nextHealth > entity.getHealth() + 0.05F;
+    }
+
+    public static void cleanupExpired(LivingEntity entity) {
+        if (entity == null || entity.level().isClientSide || !entity.isAlive()) return;
+        var data = entity.getPersistentData();
+        long until = data.getLong(UNTIL_TAG);
+        if (until <= 0L) return;
+        if (entity.level().getGameTime() > until + 100L) {
+            data.remove(UNTIL_TAG);
+            data.remove(SHRED_TAG);
+            CombatScale.modifier(
+                    entity.getAttribute(Attributes.MAX_HEALTH),
+                    SHRED_ID,
+                    0.0D,
+                    AttributeModifier.Operation.MULTIPLY_TOTAL);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onHeal(LivingHealEvent event) {
+        if (isNecrotic(event.getEntity())) {
+            event.setAmount(0.0F);
+            event.setCanceled(true);
+        }
+    }
+}

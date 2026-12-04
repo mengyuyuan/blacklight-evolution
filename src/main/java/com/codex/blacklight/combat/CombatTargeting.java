@@ -111,6 +111,7 @@ public final class CombatTargeting {
     /** Persistent owned attacks resolve in their origin's world even after the owner travels. */
     public static boolean damageableFrom(Player player, LivingEntity target, Entity origin) {
         return player!=null && origin!=null && target!=null && target!=player && target.level()==origin.level()
+                && !com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(target)
                 && target.isAlive() && !target.isRemoved() && !target.isSpectator() && !target.isInvulnerable()
                 && !player.isAlliedTo(target) && !ModAttachments.peekData(target, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
                 && (!(target instanceof Player other) || !other.getAbilities().invulnerable && player.canHarmPlayer(other)

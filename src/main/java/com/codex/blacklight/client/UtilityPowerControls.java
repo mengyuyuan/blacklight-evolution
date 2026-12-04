@@ -29,7 +29,8 @@ public final class UtilityPowerControls {
     }
     @SubscribeEvent public static void tick(ClientTickEvent e){if(e.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         var mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || !com.codex.blacklight.registry.ModAttachments.getData(mc.player, ModAttachments.PLAYER_STATE).isPrototypeMode()) {
+        if (mc.player == null || mc.screen != null || !com.codex.blacklight.registry.ModAttachments.getData(mc.player, ModAttachments.PLAYER_STATE).isPrototypeMode()
+                || com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)) {
             while (DEFENSE.consumeClick()) { } while (SENSE.consumeClick()) { }
             senseHeld=0;senseConsumed=false;return;
         }

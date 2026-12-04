@@ -191,32 +191,38 @@ public final class ClientClawEvents {
         if(minecraft.screen==null&&ClientTargetLock.active()&&matches.test(TARGET_LOCK)){toggleTargetLock(minecraft);return;}
         if(VehicleControls.riding())return;
         var state = com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE);
+        boolean morphed = com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player);
         if (minecraft.screen == null && matches.test(PROTOTYPE_MODE)) {
-            PacketDistributor.sendToServer(new PrototypeModePayload(!state.isPrototypeMode()));
+            if (!morphed) {
+                PacketDistributor.sendToServer(new PrototypeModePayload(!state.isPrototypeMode()));
+            }
             return;
         }
-        if (minecraft.screen == null && matches.test(UPGRADE_PANEL)) {
+        if (minecraft.screen == null && matches.test(UPGRADE_PANEL) && !MorphKeyRouter.claimsMapping(UPGRADE_PANEL)) {
             minecraft.setScreen(new UpgradeScreen());
             return;
         }
         if (!state.isPrototypeMode()) return;
         ClientTargetLock.sync();
         if (minecraft.screen == null && matches.test(CYCLE_FORM)) {
-            if(!com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.CONSUMING))minecraft.setScreen(new com.codex.blacklight.client.screen.PowerWheelScreen(CYCLE_FORM)); return;
+            if (!morphed && !com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.CONSUMING)) {
+                minecraft.setScreen(new com.codex.blacklight.client.screen.PowerWheelScreen(CYCLE_FORM));
+            }
+            return;
         }
-        if (minecraft.screen == null && matches.test(GRAB)) {
+        if (minecraft.screen == null && matches.test(GRAB) && !MorphKeyRouter.claimsMapping(GRAB)) {
             pollGrabPress(true);
             return;
         }
 
         if (minecraft.screen != null) return;
 
-        if (matches.test(TARGET_LOCK)) {
+        if (matches.test(TARGET_LOCK) && !MorphKeyRouter.claimsMapping(TARGET_LOCK)) {
             toggleTargetLock(minecraft);
             return;
         }
 
-        if (matches.test(TOGGLE_CLAWS)) {
+        if (matches.test(TOGGLE_CLAWS) && !morphed) {
             PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.TOGGLE_CLAWS));
         }
     }
@@ -245,6 +251,8 @@ public final class ClientClawEvents {
     public static void onRawMouseButton(InputEvent.MouseButton.Pre event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) return;
+        if (MorphKeyRouter.claimsMouse(event.getButton())) return;
         if (VehicleControls.riding() || SkillBindings.mouse(minecraft.options.keyUse,event.getButton())
                 && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;
         if(event.getAction()==GLFW.GLFW_PRESS){
@@ -453,6 +461,7 @@ public final class ClientClawEvents {
         }
         var state = com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE);
         if (com.codex.blacklight.mode.PrototypeSurvivalLock.holdingPlacementItem(minecraft.player)
+                || com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)
                 || ClientWeaponCombat.active() || com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.CONSUMING) || !state.isInfected() || !state.isPrototypeMode()
                 || state.getActivePower() != PowerForm.CLAWS) {
             clearLeftAttackHold();
@@ -586,6 +595,12 @@ public final class ClientClawEvents {
     public static void onAttack(InputEvent.InteractionKeyMappingTriggered event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
+        if (MorphKeyRouter.claimsInteraction(event.isAttack(), event.isUseItem())) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+            return;
+        }
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) return;
         if (VehicleControls.riding() || event.isUseItem() && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;
         var state = com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE);
         if (event.isUseItem() && com.codex.blacklight.item.GreeneTissueItem.held(minecraft.player) && !com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.CONSUMING)) return;

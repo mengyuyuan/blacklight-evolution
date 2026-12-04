@@ -199,6 +199,13 @@ public final class ModAttachments {
             "disguise_morph",()->AttachmentType.builder(()->com.codex.blacklight.disguise.DisguiseMorph.EMPTY)
                     .sync(com.codex.blacklight.disguise.DisguiseMorph.CODEC).build());
 
+    public static final Supplier<AttachmentType<com.codex.blacklight.apex.ApexEvolutionState>> APEX_EVOLUTION = ATTACHMENTS.register(
+            "apex_evolution", () -> AttachmentType.builder(com.codex.blacklight.apex.ApexEvolutionState::new)
+                    .serialize(com.codex.blacklight.apex.ApexEvolutionState.CODEC)
+                    .copyOnDeath()
+                    .syncOwner(com.codex.blacklight.apex.ApexEvolutionState.STREAM_CODEC)
+                    .build());
+
     public static void register(IEventBus bus) {
         bus.addListener((RegisterCapabilitiesEvent event) -> event.register(BlacklightAttachments.class));
         MinecraftForge.EVENT_BUS.register(ModAttachments.class);

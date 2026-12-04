@@ -35,6 +35,7 @@ public abstract class BiomassEntityRenderMixin {
     private void blacklight$coat(EntityRenderer<?> renderer,Entity entity,float yaw,float partial,
                                 PoseStack stack,MultiBufferSource buffers,int light,Operation<Void> original){
         if(entity instanceof LivingEntity living && com.codex.blacklight.entity.QuillOrgan.consumedRemains(living))return;
+        if(entity instanceof net.minecraft.world.entity.Mob && com.codex.blacklight.client.ClientMorphState.shouldHideInFirstPerson(entity))return;
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
             original.call(renderer,entity,yaw,partial,stack,buffers,light);
             return;
