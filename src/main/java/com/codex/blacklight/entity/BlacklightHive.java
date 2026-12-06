@@ -68,7 +68,7 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         return accepted;
     }
     @Override public void tick(){
-        super.tick();if(level().isClientSide)return;
+        super.tick();if(level().isClientSide||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
         // Death can occur immediately before the 20-tick audience refresh.
         // Never re-add viewers during the corpse's remaining removal ticks.
         if(!isAlive()||isRemoved()){boss.removeAllPlayers();return;}
@@ -76,9 +76,10 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         // Original: the sac swells on Blacklight tissue, splits open to release its brood,
         // shrinks back to a seed and swells again. Killing it while it regrows ends the cycle.
         long sinceHatch=level().getGameTime()-entityData.get(HATCHED);
+        double spawnMult=com.codex.blacklight.infection.OutbreakData.spawnRateMultiplier(server);
         if(sinceHatch>=OPEN_TICKS&&sinceHatch<OPEN_TICKS+SHRINK_TICKS)setGrowth(1F-.7F*(sinceHatch-OPEN_TICKS+1)/SHRINK_TICKS);
-        else if(sinceHatch>=OPEN_TICKS+SHRINK_TICKS&&growth()<1F){
-            setGrowth(growth()+.7F/(waves>0&&brood>=0?BROOD_REGROW[brood]:GROW_TICKS));
+        else if(sinceHatch>=OPEN_TICKS+SHRINK_TICKS&&growth()<1F&&spawnMult>0.0D){
+            setGrowth(growth()+(float)(.7D*Math.max(0.1D,spawnMult)/(waves>0&&brood>=0?BROOD_REGROW[brood]:GROW_TICKS)));
             if(tickCount%40==0)playSound(net.minecraft.sounds.SoundEvents.SLIME_SQUISH,1.2F,.4F+.4F*growth());
         }
         if(tickCount%50==0)spreadTissue(server);
@@ -98,7 +99,7 @@ public final class BlacklightHive extends Monster implements GeoEntity {
             }
             broodStage=stage;
         }
-        if(boss.getPlayers().isEmpty()||isNoAi()||com.codex.blacklight.combat.ImpactControl.stunned(this)
+        if(spawnMult<=0.0D||boss.getPlayers().isEmpty()||isNoAi()||com.codex.blacklight.combat.ImpactControl.stunned(this)
                 ||level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL
                 ||!level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)){cancelHatch();return;}
         if(pendingHatch){if(sinceHatch>=RELEASE_TICK)releaseBrood(server);return;}
@@ -106,7 +107,8 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         if(growth()<1F||sinceHatch<OPEN_TICKS+SHRINK_TICKS)return;
         // Ripe: one creature of this sac's strain per cycle, while its own brood is below the cap.
         int alive=level().getEntitiesOfClass(Mob.class,getBoundingBox().inflate(48),this::ownGuard).size();
-        if(alive>=BROOD_CAP[brood]||!com.codex.blacklight.infection.WorldOutbreakSystem.broodRoom(server,blockPosition())){cooldown=40;return;}
+        int cap=com.codex.blacklight.infection.OutbreakData.scaleCap(BROOD_CAP[brood],spawnMult);
+        if(alive>=cap||!com.codex.blacklight.infection.WorldOutbreakSystem.broodRoom(server,blockPosition())){cooldown=40;return;}
         pendingHatch=true;entityData.set(HATCHED,level().getGameTime());
         playSound(net.minecraft.sounds.SoundEvents.SLIME_SQUISH,.8F,.4F);
     }
@@ -115,8 +117,10 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     }
     private void releaseBrood(ServerLevel server){
         // Recheck live population/permission at the opened crown's release frame.
+        double spawnMult=com.codex.blacklight.infection.OutbreakData.spawnRateMultiplier(server);
         int alive=level().getEntitiesOfClass(Mob.class,getBoundingBox().inflate(48),this::ownGuard).size();
-        if(alive>=BROOD_CAP[brood]||!com.codex.blacklight.infection.WorldOutbreakSystem.broodRoom(server,blockPosition())){cancelHatch();return;}
+        int cap=com.codex.blacklight.infection.OutbreakData.scaleCap(BROOD_CAP[brood],spawnMult);
+        if(spawnMult<=0.0D||alive>=cap||!com.codex.blacklight.infection.WorldOutbreakSystem.broodRoom(server,blockPosition())){cancelHatch();return;}
         Mob mob=broodType().create(level());
         if(mob==null || !(brood==FLYER_BROOD ? placeFlyer(server,mob) : place(mob,getBbWidth()*.5+1.2,1.5)||placeGuard(mob))){cancelHatch();return;}
         mob.restrictTo(blockPosition(),24);
@@ -129,7 +133,7 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     private boolean ownGuard(Mob m){return m.isAlive()&&m.getPersistentData().hasUUID("BlacklightHiveGuard")&&m.getPersistentData().getUUID("BlacklightHiveGuard").equals(getUUID());}
     /** Strain keys, regrow time after each hatch, and the cap on this sac's living brood. */
     private static final String[] BROOD_KEYS={"common","stalker","spitter","brute","hunter","flyer"};
-    private static final int[] BROOD_REGROW={20*8,20*10,20*14,20*20,20*24,20*22},BROOD_CAP={5,4,3,2,2,2};
+    private static final int[] BROOD_REGROW={20*16,20*20,20*26,20*34,20*40,20*36},BROOD_CAP={3,2,2,1,1,1};
     public EntityType<? extends Mob> broodType(){
         return switch(Math.max(0,brood)){
             case 1->ModEntities.BLACKLIGHT_STALKER.get();case 2->ModEntities.BLACKLIGHT_SPITTER.get();

@@ -7,8 +7,10 @@ import net.minecraft.world.damagesource.DamageTypes;
 import com.codex.blacklight.registry.ModAttachments;
 import java.util.*;
 import java.util.function.BooleanSupplier;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -40,7 +42,18 @@ public final class ConsumeLastChance {
     private record Hit(DamageSource source,long tick) {}
     private static final Map<Mob,Hit> HITS=new WeakHashMap<>();
     private static final ThreadLocal<Set<Mob>> EXECUTING=ThreadLocal.withInitial(()->Collections.newSetFromMap(new IdentityHashMap<>()));
+    private static final ThreadLocal<Boolean> SETTING_FINISHER_HEALTH=ThreadLocal.withInitial(()->Boolean.FALSE);
     private ConsumeLastChance() {}
+
+    public static boolean isSettingFinisherHealth() {
+        return Boolean.TRUE.equals(SETTING_FINISHER_HEALTH.get());
+    }
+    public static boolean isBlockedSameAttack(LivingEntity entity, DamageSource source) {
+        if (!(entity instanceof Mob target) || source == null || !awaitingFinisher(target) || executing(target)) return false;
+        UUID attack = actionId(source);
+        return attack != null && target.getPersistentData().hasUUID(LAST_ATTACK)
+                && target.getPersistentData().getUUID(LAST_ATTACK).equals(attack);
+    }
 
     public static boolean executing(Mob target){return EXECUTING.get().contains(target);}
     public static boolean used(Mob target){return target.getPersistentData().getBoolean(USED);}
@@ -53,20 +66,86 @@ public final class ConsumeLastChance {
         try{return execution.getAsBoolean();}
         finally{if(added)scope.remove(target);if(scope.isEmpty())EXECUTING.remove();}
     }
+    public static boolean shouldGuardForConsume(
+            boolean isBoss,
+            boolean isNewSpecies,
+            boolean isLockedTarget,
+            boolean isQuillMarked,
+            boolean playerNeedsHeal,
+            boolean isDevastator) {
+        if (isBoss || isLockedTarget || isQuillMarked) return true;
+        if (isDevastator) return false;
+        return isNewSpecies || playerNeedsHeal;
+    }
+
+    private static boolean hasCapturedSpecies(ServerPlayer player, Mob target) {
+        String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()).toString();
+        if (player.getData(ModAttachments.DISGUISE_IDENTITY).type().equals(typeId)) return true;
+        for (var entry : player.getData(ModAttachments.DISGUISE_LIBRARY).identities()) {
+            if (entry.type().equals(typeId)) return true;
+        }
+        return false;
+    }
+
+    public static boolean shouldProtectHit(Mob target, DamageSource source) {
+        if (!GameplayBalanceConfig.value(GameplayBalanceConfig.CONSUME_LAST_CHANCE)
+                || !protectable(target) || used(target) || executing(target)
+                || CrossModCombat.administrative(source) || !ownedHit(target, source)
+                || !ConsumeSystem.eligibleBiomass(target)) {
+            return false;
+        }
+        if (source.getEntity() instanceof ServerPlayer player) {
+            boolean isBoss = ConsumeSequence.boss(target)
+                    || com.codex.blacklight.power.BiomassSystem.isBoss(target);
+            if (!isBoss && source.getDirectEntity() instanceof BackspineQuill
+                    && QuillHarvest.canHarvestImpact(player, target)) {
+                return false;
+            }
+            boolean isLocked = CombatTargeting.lockedEntity(player) == target;
+            boolean isQuillMarked = QuillHarvest.mark(target).hasUUID("owner");
+            boolean isNewSpecies = !hasCapturedSpecies(player, target);
+            boolean playerNeedsHeal = player.getHealth() < player.getMaxHealth() * 0.70F;
+            boolean isDevastator = DevastatorSystem.active(player);
+            return shouldGuardForConsume(isBoss, isNewSpecies, isLocked, isQuillMarked, playerNeedsHeal, isDevastator);
+        }
+        return QuillHarvest.mark(target).hasUUID("owner");
+    }
+
+    private static void enterFinisherWindow(Mob target, DamageSource source) {
+        target.getPersistentData().putBoolean(USED, true);
+        UUID attack = actionId(source);
+        if (attack != null) target.getPersistentData().putUUID(LAST_ATTACK, attack);
+        SETTING_FINISHER_HEALTH.set(Boolean.TRUE);
+        try {
+            target.setHealth(1);
+        } finally {
+            SETTING_FINISHER_HEALTH.remove();
+        }
+        target.getPersistentData().putBoolean(WAITING, true);
+        float yaw = source.getEntity() == null ? target.getYRot() : source.getEntity().getYRot();
+        ImpactControl.consumeOpening(target, yaw);
+    }
+
+    public static boolean tryInterceptLethalBypass(LivingEntity entity, DamageSource source) {
+        if (!(entity instanceof Mob target) || target.level().isClientSide || executing(target)) return false;
+        if (isBlockedSameAttack(target, source)) return true;
+        if (!awaitingFinisher(target) && source != null && shouldProtectHit(target, source)) {
+            enterFinisherWindow(target, source);
+            return true;
+        }
+        return false;
+    }
+
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void incoming(LivingIncomingDamageEvent event){
         if(!(event.getEntity() instanceof Mob target)||target.level().isClientSide)return;
         HITS.remove(target);
-        if (awaitingFinisher(target) && !executing(target) && target.getPersistentData().hasUUID(LAST_ATTACK)
-                && target.getPersistentData().getUUID(LAST_ATTACK).equals(actionId(event.getSource()))) {
+        if (isBlockedSameAttack(target, event.getSource())) {
             event.setCanceled(true);
             return;
         }
-        if(event.isCanceled()||event.getAmount()<=0||!GameplayBalanceConfig.value(GameplayBalanceConfig.CONSUME_LAST_CHANCE)
-                ||used(target)||EXECUTING.get().contains(target)||CrossModCombat.administrative(event.getSource())
-                ||!ownedHit(target,event.getSource()))return;
-        if(protectable(target) && target.getHealth()>0
-                &&ConsumeSystem.eligibleBiomass(target))
+        if(event.isCanceled()||event.getAmount()<=0)return;
+        if(target.getHealth()>0 && shouldProtectHit(target, event.getSource()))
             HITS.put(target,new Hit(event.getSource(),target.level().getGameTime()));
     }
     private static boolean ownedHit(Mob target,DamageSource source) {
@@ -83,22 +162,23 @@ public final class ConsumeLastChance {
         if(event.isCanceled()||hit==null||hit.source()!=event.getSource()||hit.tick()!=target.level().getGameTime()
                 ||!protectable(target)||used(target)||EXECUTING.get().contains(target)
                 ||!GameplayBalanceConfig.value(GameplayBalanceConfig.CONSUME_LAST_CHANCE))return;
-        target.getPersistentData().putBoolean(USED,true);
-        target.getPersistentData().putBoolean(WAITING,true);
-        UUID attack=actionId(hit.source());
-        if (attack!=null) target.getPersistentData().putUUID(LAST_ATTACK,attack);
-        target.setHealth(1);
-        float yaw=hit.source().getEntity()==null?target.getYRot():hit.source().getEntity().getYRot();
-        ImpactControl.consumeOpening(target,yaw);
+        enterFinisherWindow(target, hit.source());
         event.setCanceled(true);
     }
     @SubscribeEvent public static void heal(net.neoforged.neoforge.event.entity.living.LivingHealEvent event) {
-        if (!event.getEntity().level().isClientSide && awaitingFinisher(event.getEntity())) event.setCanceled(true);
+        if (!event.getEntity().level().isClientSide && (awaitingFinisher(event.getEntity()) || QuillHarvest.isExtracting(event.getEntity()))) event.setCanceled(true);
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void finish(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre event) {
-        if (!ConsumeContactDamage.owns(event.getEntity(),event.getSource()) && awaitingFinisher(event.getEntity()) && event.getSource().getEntity()!=null && event.getNewDamage()>0
-                && event.getNewDamage()<1) event.setNewDamage(1);
+        if (!(event.getEntity() instanceof Mob target) || target.level().isClientSide) return;
+        if (ConsumeContactDamage.owns(target, event.getSource()) || !awaitingFinisher(target) || executing(target)) return;
+        if (event.getNewDamage() <= 0) return;
+        if ((event.getSource().getEntity() != null || ownedHit(target, event.getSource())) && event.getNewDamage() < 1) {
+            event.setNewDamage(1);
+        }
+        if (ownedHit(target, event.getSource())) {
+            target.getPersistentData().remove(WAITING);
+        }
     }
     @SubscribeEvent public static void stopped(ServerStoppedEvent event){HITS.keySet().removeIf(m->m.getServer()==event.getServer());}
 }

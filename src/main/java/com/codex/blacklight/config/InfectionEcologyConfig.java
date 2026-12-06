@@ -26,10 +26,10 @@ public final class InfectionEcologyConfig {
         LOCAL_SOURCE=b.comment("Natural infection and ambient births require a nearby actual infected mob, living colony, hatch, tissue block or recent vial release. Global outbreak time alone is not a source.").define("requireLocalSource",true);
         SOURCE_RADIUS=b.defineInRange("livingSourceRadius",24,1,96);
         TISSUE_RADIUS=b.comment("Bounded loaded-block lookup, never requests chunks.").defineInRange("tissueSourceRadius",4,0,8);
-        WORLD_CAP=b.comment("Loaded infected-mob ceiling outside Blacklight cities; includes incubation. Manual infection can exceed it but stops further natural replenishment. No culling.").defineInRange("worldInfectedCap",96,1,4096);
-        CITY_CAP=b.defineInRange("cityInfectedCap",128,1,4096);
-        WORLD_SHARE=b.comment("Soft regional infected share; reference population is max(16, loaded native+infected mobs in 96 blocks). Also bounded by existing district caps. Does not restrict manual vials or evolution.").defineInRange("worldRegionalShare",.35,.01,1);
-        CITY_SHARE=b.defineInRange("cityRegionalShare",.8,.01,1);
+        WORLD_CAP=b.comment("Loaded infected-mob ceiling outside Blacklight cities; includes incubation. Manual infection can exceed it but stops further natural replenishment. No culling.").defineInRange("worldInfectedCap",48,1,4096);
+        CITY_CAP=b.defineInRange("cityInfectedCap",72,1,4096);
+        WORLD_SHARE=b.comment("Soft regional infected share; reference population is max(16, loaded native+infected mobs in 96 blocks). Also bounded by existing district caps. Does not restrict manual vials or evolution.").defineInRange("worldRegionalShare",.25,.01,1);
+        CITY_SHARE=b.defineInRange("cityRegionalShare",.55,.01,1);
         PRESERVE_EXTERNAL=b.comment("Keep foreign mobs as the SAME entity with original AI, UUID, equipment and capability data. Blacklight components add infection/growth without deleting native gameplay.").define("preserveExternalEntities",true);
         PROTECT_CLAIMS=b.comment("Honor installed OPAC claim access for the non-operator natural growth actor. Other protection integrations can cancel NaturalInfectionEvent or use immune tags/persistent protection flags.").define("protectClaims",true);
         PROTECT_NAMED=b.define("protectNamedFromNaturalInfection",true);

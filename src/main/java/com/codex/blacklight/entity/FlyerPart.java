@@ -21,11 +21,11 @@ public final class FlyerPart extends PartEntity<EncounterMob> {
     @Override protected void defineSynchedData(SynchedEntityData.Builder b){}
     @Override protected void readAdditionalSaveData(CompoundTag tag){}
     @Override protected void addAdditionalSaveData(CompoundTag tag){}
-    @Override public boolean isPickable(){return getParent().isAlive()&&!getParent().isRemoved()&&!getParent().isInvisible()&&!com.codex.blacklight.registry.ModAttachments.peekData(getParent(),com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active();}
+    @Override public boolean isPickable(){return getParent().isAlive()&&!getParent().isRemoved()&&!getParent().isInvisible()&&!com.codex.blacklight.registry.ModAttachments.peekData(getParent(),com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active()&&!com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent());}
     @Override public boolean isPushable(){return false;}
     @Override public Entity getRootVehicle(){return getParent()==null?this:getParent().getRootVehicle();}
     @Override public boolean hurt(DamageSource source,float amount){
-        if(!isPickable()||level().isClientSide)return false;
+        if(com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent())||!isPickable()||level().isClientSide)return false;
         var hit=HydraHurtContact.nativeHit(getParent(),slot,source);return hit!=null&&getParent().hurtAt(source,amount,hit);
     }
     @Override public boolean is(Entity e){return e==this||e==getParent();}

@@ -16,9 +16,10 @@ final class DisguiseAwareness {
         var persistent=player.getPersistentData();
         if(!persistent.contains(KEY)) {
             var value=new CompoundTag();value.putUUID("Life",UUID.randomUUID());
-            int alert=player.getData(ModAttachments.PLAYER_STATE).getAlert();
+            var state=ModAttachments.peekData(player,ModAttachments.PLAYER_STATE,null);
+            int alert=state!=null?state.getAlert():0;
             value.putInt("Base",alert);value.putInt("Identity",alert);
-            value.putBoolean("LastForm",player.getData(ModAttachments.PLAYER_STATE).isDisguised());persistent.put(KEY,value);
+            value.putBoolean("LastForm",state!=null&&state.isDisguised());persistent.put(KEY,value);
         }
         CompoundTag data=persistent.getCompound(KEY);
         if(!data.hasUUID("Life"))data.putUUID("Life",UUID.randomUUID());
@@ -41,13 +42,18 @@ final class DisguiseAwareness {
     }
     static void advanceEpoch(Player player) {
         var value=data(player);value.putLong("Epoch",value.getLong("Epoch")+1);
-        value.putBoolean("LastForm",player.getData(ModAttachments.PLAYER_STATE).isDisguised());
+        var state=ModAttachments.peekData(player,ModAttachments.PLAYER_STATE,null);
+        value.putBoolean("LastForm",state!=null&&state.isDisguised());
     }
     static void decay(Player player) {
         var value=data(player);value.putInt("Base",Math.max(0,exposure(player,false)-5));
         value.putInt("Identity",Math.max(0,exposure(player,true)-5));
         var alerts=value.getCompound("IdentityAlerts");
-        for(String key:alerts.getAllKeys())alerts.putInt(key,Math.max(0,alerts.getInt(key)-5));
+        for(String key:java.util.List.copyOf(alerts.getAllKeys())){
+            int next=Math.max(0,alerts.getInt(key)-5);
+            if(next==0)alerts.remove(key);
+            else alerts.putInt(key,next);
+        }
     }
     static boolean hasExposure(Player player) {
         if(exposure(player,false)>0||exposure(player,true)>0)return true;

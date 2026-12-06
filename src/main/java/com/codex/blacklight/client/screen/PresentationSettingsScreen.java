@@ -14,42 +14,83 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-/** HUD placement is local. Flight preference is validated, saved and echoed by the server. */
+/** HUD placement is local. Flight & world outbreak preferences are validated, saved and echoed by the server. */
 public final class PresentationSettingsScreen extends Screen {
+    public enum Mode { HEALTH_HUD, WING_SPEED, OUTBREAK_TUNING }
     private final Screen parent;
-    private final boolean hud;
+    private final Mode mode;
     private double horizontal,vertical;
     private int speed;
+    private int spawnRatePercent,infectionChancePercent,infectionSpeedPercent;
+    private final int initSpawnRatePercent,initInfectionChancePercent,initInfectionSpeedPercent;
     public PresentationSettingsScreen(Screen parent,boolean hud){
-        super(Component.translatable(hud?"setting.blacklight.health_hud":"setting.blacklight.wing_speed"));
-        this.parent=parent;this.hud=hud;
+        this(parent,hud?Mode.HEALTH_HUD:Mode.WING_SPEED);
+    }
+    public PresentationSettingsScreen(Screen parent,Mode mode){
+        super(Component.translatable(titleKey(mode)));
+        this.parent=parent;this.mode=mode;
         horizontal=PassiveHudConfig.HEALTH_X.get();vertical=PassiveHudConfig.HEALTH_Y.get();
         var p=net.minecraft.client.Minecraft.getInstance().player;
         speed=p==null?100:p.getData(ModAttachments.SKILL_SETTINGS).wingSpeedPercent();
+        initSpawnRatePercent=spawnRatePercent=com.codex.blacklight.client.ClientOutbreakTuning.spawnRatePercent();
+        initInfectionChancePercent=infectionChancePercent=com.codex.blacklight.client.ClientOutbreakTuning.infectionChancePercent();
+        initInfectionSpeedPercent=infectionSpeedPercent=com.codex.blacklight.client.ClientOutbreakTuning.infectionSpeedPercent();
     }
-    public boolean previewsHealth(){return hud;}
-    private int controlsTop(){return Math.max(40,(height-(hud?140:116))/2);}
+    private boolean canEditOutbreak(){
+        var mc=net.minecraft.client.Minecraft.getInstance();
+        return mc!=null&&(mc.hasSingleplayerServer()||(mc.player!=null&&mc.player.hasPermissions(2)));
+    }
+    private static String titleKey(Mode mode){
+        return switch(mode){
+            case HEALTH_HUD -> "setting.blacklight.health_hud";
+            case WING_SPEED -> "setting.blacklight.wing_speed";
+            case OUTBREAK_TUNING -> "setting.blacklight.outbreak_tuning";
+        };
+    }
+    private static String descKey(Mode mode){
+        return titleKey(mode)+".desc";
+    }
+    public boolean previewsHealth(){return mode==Mode.HEALTH_HUD;}
+    private int controlsTop(){return Math.max(40,(height-(mode==Mode.OUTBREAK_TUNING?176:mode==Mode.HEALTH_HUD?140:116))/2);}
     @Override protected void init(){
         int w=Math.min(240,width-24),x=(width-w)/2,y=controlsTop();
-        if(hud){
+        if(mode==Mode.HEALTH_HUD){
             addRenderableWidget(new Slider(x,y,w,"setting.blacklight.health_horizontal",horizontal,v->horizontal=v));
             addRenderableWidget(new Slider(x,y+24,w,"setting.blacklight.health_vertical",vertical,v->vertical=v));
-        }else addRenderableWidget(new Slider(x,y,w,"setting.blacklight.wing_speed",(speed-10)/90D,v->speed=10+(int)Math.round(v*90)));
-        int buttons=y+(hud?52:28), half=(w-4)/2;
-        addRenderableWidget(Button.builder(Component.translatable("controls.reset"),b->{horizontal=vertical=0;speed=100;rebuildWidgets();}).bounds(x,buttons,half,20).build(TutorialButton::new));
+        }else if(mode==Mode.WING_SPEED){
+            addRenderableWidget(new Slider(x,y,w,"setting.blacklight.wing_speed",(speed-10)/90D,v->speed=10+(int)Math.round(v*90)));
+        }else{
+            boolean editable=canEditOutbreak();
+            var s1=addRenderableWidget(new Slider(x,y,w,"setting.blacklight.spawn_rate",spawnRatePercent/500D,v->spawnRatePercent=(int)Math.round(v*50D)*10));
+            var s2=addRenderableWidget(new Slider(x,y+24,w,"setting.blacklight.infection_chance",infectionChancePercent/500D,v->infectionChancePercent=(int)Math.round(v*50D)*10));
+            var s3=addRenderableWidget(new Slider(x,y+48,w,"setting.blacklight.infection_speed",infectionSpeedPercent/500D,v->infectionSpeedPercent=(int)Math.round(v*50D)*10));
+            s1.active=editable;s2.active=editable;s3.active=editable;
+        }
+        int buttons=y+(mode==Mode.OUTBREAK_TUNING?76:mode==Mode.HEALTH_HUD?52:28), half=(w-4)/2;
+        Button resetBtn=addRenderableWidget(Button.builder(Component.translatable("controls.reset"),b->{
+            horizontal=vertical=0;speed=100;
+            spawnRatePercent=infectionChancePercent=infectionSpeedPercent=100;
+            rebuildWidgets();
+        }).bounds(x,buttons,half,20).build(TutorialButton::new));
+        if(mode==Mode.OUTBREAK_TUNING&&!canEditOutbreak()){resetBtn.active=false;}
         addRenderableWidget(Button.builder(Component.translatable("gui.done"),b->onClose()).bounds(x+half+4,buttons,w-half-4,20).build(TutorialButton::new));
     }
     @Override public void renderBackground(GuiGraphics g,int x,int y,float partial){}
     @Override public void render(GuiGraphics g,int x,int y,float partial){
         g.fillGradient(0,0,width,height,0xA917171D,0xC5101116);
         int w=Math.min(240,width-24),left=(width-w)/2,top=controlsTop();
-        var hint=Component.translatable(hud?"setting.blacklight.health_hud.desc":"setting.blacklight.wing_speed.desc");
+        var hint=Component.translatable(descKey(mode));
         var lines=font.split(hint,w-4);
-        int textY=top+(hud?82:58);
-        BlacklightUi.panel(g,left-6,top-26,left+w+6,textY+lines.size()*10+7);
+        int textY=top+(mode==Mode.OUTBREAK_TUNING?106:mode==Mode.HEALTH_HUD?82:58);
+        boolean lockedOutbreak=mode==Mode.OUTBREAK_TUNING&&!canEditOutbreak();
+        int extraLock=lockedOutbreak?12:0;
+        BlacklightUi.panel(g,left-6,top-26,left+w+6,textY+lines.size()*10+7+extraLock);
         BlacklightUi.title(g,font,title,left,top-17);
         for(var line:lines){g.drawString(font,line,left+2,textY,BlacklightUi.MUTED,false);textY+=10;}
-        if(hud){
+        if(lockedOutbreak){
+            g.drawString(font,Component.translatable("message.blacklight.apex.op_required"),left+2,textY+2,BlacklightUi.GOLD,false);
+        }
+        if(mode==Mode.HEALTH_HUD){
             int meter=HealthHudLayout.meterWidth(width);
             var point=HealthHudLayout.position(width,height,Math.min(width-20,meter*2),horizontal,vertical);
             if(!PrototypeHealthHud.preview(g,point.x(),point.y(),meter)){
@@ -60,8 +101,12 @@ public final class PresentationSettingsScreen extends Screen {
         super.render(g,x,y,partial);
     }
     @Override public void onClose(){
-        if(hud){PassiveHudConfig.HEALTH_X.set(horizontal);PassiveHudConfig.HEALTH_Y.set(vertical);PassiveHudConfig.SPEC.save();}
-        else PacketDistributor.sendToServer(new WingSpeedPayload(speed));
+        if(mode==Mode.HEALTH_HUD){PassiveHudConfig.HEALTH_X.set(horizontal);PassiveHudConfig.HEALTH_Y.set(vertical);PassiveHudConfig.SPEC.save();}
+        else if(mode==Mode.WING_SPEED)PacketDistributor.sendToServer(new WingSpeedPayload(speed));
+        else if(canEditOutbreak()&&(spawnRatePercent!=initSpawnRatePercent||infectionChancePercent!=initInfectionChancePercent||infectionSpeedPercent!=initInfectionSpeedPercent)){
+            PacketDistributor.sendToServer(new com.codex.blacklight.network.OutbreakTuningPayloads.SetOutbreakTuningPayload(
+                    spawnRatePercent,infectionChancePercent,infectionSpeedPercent));
+        }
         minecraft.setScreen(parent);
     }
     @Override public boolean isPauseScreen(){return false;}
@@ -74,7 +119,14 @@ public final class PresentationSettingsScreen extends Screen {
         Slider(int x,int y,int w,String key,double initial,java.util.function.DoubleConsumer apply){
             super(x,y,w,20,Component.empty(),initial);this.key=key;this.apply=apply;updateMessage();
         }
-        @Override protected void updateMessage(){setMessage(Component.translatable(key).append(": "+Math.round(hud?value*100:10+value*90)+"%"));}
+        @Override protected void updateMessage(){
+            if(mode==Mode.OUTBREAK_TUNING){
+                int pct=(int)Math.round(value*50D)*10;
+                setMessage(Component.translatable(key).append(": ").append(com.codex.blacklight.client.ClientOutbreakTuning.formatMultiplier(pct)));
+            }else{
+                setMessage(Component.translatable(key).append(": "+Math.round(mode==Mode.HEALTH_HUD?value*100:10+value*90)+"%"));
+            }
+        }
         @Override protected void applyValue(){apply.accept(value);}
     }
 }

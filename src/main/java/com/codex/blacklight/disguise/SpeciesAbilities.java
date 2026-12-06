@@ -22,16 +22,32 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 public final class SpeciesAbilities {
     private SpeciesAbilities() {}
     public static SpeciesTrait trait(net.minecraft.world.entity.player.Player p) {
-        var identity = p.getData(ModAttachments.DISGUISE_IDENTITY);
+        if (p == null || !ModAttachments.available(p)) return SpeciesTrait.NONE;
+        var identity = ModAttachments.peekData(p, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
         SpeciesTrait t = SpeciesTrait.of(identity.type());
         if (t == SpeciesTrait.NONE && "blacklight:infected_host".equals(identity.type())) {
-            String hostType = identity.appearance().getString("Type");
+            String hostType = identity.appearance().getCompound("BlacklightHost").getString("Type");
+            if (hostType.isBlank()) hostType = identity.appearance().getString("Type");
             if (!hostType.isBlank()) t = SpeciesTrait.of(hostType);
         }
         return t;
     }
     public static boolean activate(ServerPlayer p) {
-        if(!DisguiseSystem.active(p)||p.isSpectator()||DisguiseSystem.busy(p))return false;
+        if(!DisguiseSystem.canSync(p)||!DisguiseSystem.active(p)||p.isSpectator()||DisguiseSystem.busy(p))return false;
+        DisguiseIdentity identity = p.getData(ModAttachments.DISGUISE_IDENTITY);
+        var world = com.codex.blacklight.apex.ApexWorldData.get(p.server);
+        int stage = com.codex.blacklight.apex.ApexVirusEngine.effectiveMorphStage(p);
+        var limits = com.codex.blacklight.apex.ApexMorphLimits.forStage(stage, world.active());
+        var skills = identity.profile().skills();
+        for (int i = 0; i < skills.size(); i++) {
+            if (skills.get(i).kind() == CapturedSkill.SkillKind.SPECIES_TRAIT && i >= limits.maxSkillSlots()) {
+                int reqStage = com.codex.blacklight.apex.ApexMorphLimits.requiredStageForSlot(i);
+                Component msg = Component.literal("需要上位基因阶段 " + reqStage + " 才可使用第 " + (i + 1) + " 个技能槽");
+                p.displayClientMessage(msg, true);
+                FieldNotes.record(p, msg);
+                return false;
+            }
+        }
         SpeciesTrait trait=trait(p);long now=p.level().getGameTime();
         if(trait==SpeciesTrait.NONE)return false;
         long left=p.getData(ModAttachments.SPECIES_READY_AT)-now;
@@ -52,14 +68,23 @@ public final class SpeciesAbilities {
             case BLINK -> blink(p,look);
             case ARROW -> {
                 var arrow=EntityType.ARROW.create(p.level());if(arrow==null)yield false;
-                arrow.setOwner(p);arrow.setPos(p.getX(),p.getEyeY()-.12,p.getZ());
+                arrow.setOwner(p);arrow.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG,p.getUUID());
+                arrow.setPos(p.getX(),p.getEyeY()-.12,p.getZ());
                 arrow.setBaseDamage(3);arrow.pickup=AbstractArrow.Pickup.DISALLOWED;
                 arrow.shootFromRotation(p,p.getXRot(),p.getYRot(),0,2.5F,1);
                 yield p.serverLevel().addFreshEntity(arrow);
             }
             case FIREBALL -> {
-                var fireball=EntityType.SMALL_FIREBALL.create(p.level());if(fireball==null)yield false;
-                fireball.setOwner(p);fireball.setPos(p.getEyePosition().add(look.scale(.5)));
+                net.minecraft.world.entity.projectile.SmallFireball fireball = MorphSkillExecutor.canMorphGriefBlocks(p, p.serverLevel())
+                        ? new net.minecraft.world.entity.projectile.SmallFireball(p.serverLevel(), p, look)
+                        : new net.minecraft.world.entity.projectile.SmallFireball(p.serverLevel(), p, look) {
+                            @Override
+                            protected void onHitBlock(net.minecraft.world.phys.BlockHitResult result) {
+                                if (!this.level().isClientSide) this.discard();
+                            }
+                        };
+                fireball.setOwner(p);fireball.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG,p.getUUID());
+                fireball.setPos(p.getEyePosition().add(look.scale(.5)));
                 fireball.setDeltaMovement(look.scale(.7));
                 yield p.serverLevel().addFreshEntity(fireball);
             }
@@ -73,6 +98,7 @@ public final class SpeciesAbilities {
         };
         if(!accepted){FieldNotes.record(p, Component.translatable("message.blacklight.species_conditions"));return false;}
         p.setData(ModAttachments.SPECIES_READY_AT,now+trait.cooldown);
+        MorphSkillExecutor.syncSpeciesTraitCooldown(p, now + trait.cooldown, trait.cooldown);
         if(trait==SpeciesTrait.ARROW||trait==SpeciesTrait.FIREBALL||trait==SpeciesTrait.EXPLODE)DisguiseSystem.speciesAttack(p);
         p.serverLevel().sendParticles(ParticleTypes.SMOKE,p.getX(),p.getY()+.6,p.getZ(),6,.15,.2,.15,.01);
         p.level().playSound(null,p.blockPosition(),trait==SpeciesTrait.ARROW?SoundEvents.SKELETON_SHOOT:
@@ -96,24 +122,25 @@ public final class SpeciesAbilities {
             if(next.y<level.getMinBuildHeight()||box.maxY>level.getMaxBuildHeight()
                     ||!level.hasChunksAt(net.minecraft.core.BlockPos.containing(box.minX,box.minY,box.minZ),net.minecraft.core.BlockPos.containing(box.maxX,box.maxY,box.maxZ))
                     ||!level.getWorldBorder().isWithinBounds(box)||!level.noCollision(p,box))continue;
+            if (p.connection == null) return false;
             level.sendParticles(ParticleTypes.PORTAL,p.getX(),p.getY()+.7,p.getZ(),24,.3,.5,.3,.1);
             p.connection.teleport(next.x,next.y,next.z,p.getYRot(),p.getXRot());
-            p.setDeltaMovement(Vec3.ZERO);p.hurtMarked=true;
+            p.setDeltaMovement(Vec3.ZERO);p.resetFallDistance();p.hurtMarked=true;
             level.sendParticles(ParticleTypes.PORTAL,next.x,next.y+.7,next.z,24,.3,.5,.3,.1);return true;
         }
         return false;
     }
     @SubscribeEvent public static void tick(PlayerTickEvent.Post e) {
-        if(!(e.getEntity() instanceof ServerPlayer p)||!DisguiseSystem.active(p)||DisguiseSystem.busy(p))return;
+        if(!(e.getEntity() instanceof ServerPlayer p)||!DisguiseSystem.canSync(p)||!DisguiseSystem.active(p)||DisguiseSystem.busy(p))return;
         var trait=trait(p);
         if(trait==SpeciesTrait.SWIM&&p.isUnderWater())p.setAirSupply(p.getMaxAirSupply());
-        if(trait==SpeciesTrait.FLAP&&!p.onGround()&&!p.isInWater()&&!p.isInLava()&&p.getDeltaMovement().y<-.12) {
-            Vec3 v=p.getDeltaMovement();p.setDeltaMovement(v.x,-.12,v.z);p.hurtMarked=true;
-        }
     }
     @SubscribeEvent public static void fire(LivingIncomingDamageEvent e) {
         if(e.getEntity() instanceof ServerPlayer p&&DisguiseSystem.active(p)
-                &&SpeciesTrait.fireproof(p.getData(ModAttachments.DISGUISE_IDENTITY).type())
-                &&e.getSource().is(DamageTypeTags.IS_FIRE))e.setCanceled(true);
+                &&MorphMovementProfile.isFireproof(MorphBodyManager.activeBody(p),ModAttachments.peekData(p,ModAttachments.DISGUISE_IDENTITY,DisguiseIdentity.EMPTY))
+                &&e.getSource().is(DamageTypeTags.IS_FIRE)) {
+            e.setCanceled(true);
+            p.clearFire();
+        }
     }
 }

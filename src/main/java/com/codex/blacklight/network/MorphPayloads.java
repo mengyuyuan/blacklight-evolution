@@ -20,7 +20,7 @@ public final class MorphPayloads {
                     b.writeFloat(Float.isFinite(p.chargeRatio) ? Mth.clamp(p.chargeRatio, 0.0F, 1.0F) : 0.0F);
                 },
                 b -> {
-                    int slot = Mth.clamp(b.readVarInt(), 0, 5);
+                    int slot = b.readVarInt();
                     float raw = b.readFloat();
                     return new MorphSkillTriggerPayload(slot, Float.isFinite(raw) ? Mth.clamp(raw, 0.0F, 1.0F) : 0.0F);
                 });
@@ -92,15 +92,24 @@ public final class MorphPayloads {
         }
     }
 
-    public record MorphCooldownSyncPayload(int slotIndex, long readyAtTick) implements CustomPacketPayload {
+    public record MorphCooldownSyncPayload(int slotIndex, long readyAtTick, int durationTicks)
+            implements CustomPacketPayload {
+        public MorphCooldownSyncPayload(int slotIndex, long readyAtTick) {
+            this(slotIndex, readyAtTick, 0);
+        }
+
         public static final Type<MorphCooldownSyncPayload> TYPE =
                 new Type<>(ResourceLocation.fromNamespaceAndPath("blacklight", "morph_cooldown_sync"));
         public static final StreamCodec<RegistryFriendlyByteBuf, MorphCooldownSyncPayload> STREAM_CODEC = StreamCodec.of(
                 (b, p) -> {
                     b.writeVarInt(p.slotIndex);
                     b.writeVarLong(p.readyAtTick);
+                    b.writeVarInt(Math.max(0, p.durationTicks));
                 },
-                b -> new MorphCooldownSyncPayload(Mth.clamp(b.readVarInt(), 0, 5), Math.max(0L, b.readVarLong())));
+                b -> new MorphCooldownSyncPayload(
+                        Mth.clamp(b.readVarInt(), -1, 5),
+                        Math.max(0L, b.readVarLong()),
+                        Math.max(0, b.readVarInt())));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

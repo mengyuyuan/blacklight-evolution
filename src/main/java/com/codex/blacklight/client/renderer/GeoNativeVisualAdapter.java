@@ -31,6 +31,16 @@ public final class GeoNativeVisualAdapter implements NativeVisualAdapter {
     private static final Map<Mob,FrameStatistics> LAST=new WeakHashMap<>();
     public static Optional<FrameStatistics> lastFrame(Mob entity){return Optional.ofNullable(LAST.get(entity));}
     public static boolean frameActive(){return ACTIVE.get()!=null;}
+    @SuppressWarnings({"rawtypes","unchecked"})
+    static GeoNativeGeometry bakedGeometry(Mob entity,EntityRenderer<?> renderer){
+        if(!(renderer instanceof GeoEntityRenderer geo)||!(entity instanceof GeoAnimatable))return null;
+        var model=geo.getGeoModel();var resource=resolveModelResource(model,(GeoAnimatable)entity,geo);
+        if(resource==null)return null;
+        var baked=model.getBakedModel(resource);if(baked==null)return null;
+        var entry=CACHE.get(resource);
+        if(entry==null||entry.source().get()!=baked){entry=new Cached(new java.lang.ref.WeakReference<>(baked),new GeoNativeGeometry(baked));CACHE.put(resource,entry);}
+        return entry.geometry().cubeCount()==0?null:entry.geometry();
+    }
     private static final ThreadLocal<Capture> ACTIVE=new ThreadLocal<>();
     private static volatile boolean twoArgModelResource = true;
     @SuppressWarnings({"rawtypes", "unchecked", "deprecation"})

@@ -59,9 +59,12 @@ public final class TissueCompetition {
     }
     /** Only a ready, unclaimed predator in actual contact may preserve its own last bite. */
     private static boolean canSecureMeal(Mob actor,Mob prey){
-        return contender(actor,prey)&&ready(actor)&&free(actor)&&free(prey)
+        return actor.level().getDifficulty()!=net.minecraft.world.Difficulty.PEACEFUL
+                &&contender(actor,prey)&&ready(actor)&&free(actor)&&free(prey)
                 &&!controls(actor)&&!controls(prey)&&!prey.getPersistentData().getBoolean(SETTLED)
-                &&RETRY.getOrDefault(actor,0L)<=actor.level().getGameTime()&&contact(actor,prey);
+                &&TissueInheritance.sizeFits(actor.getBbWidth(),actor.getBbHeight(),prey.getBbWidth(),prey.getBbHeight())
+                &&RETRY.getOrDefault(actor,0L)<=actor.level().getGameTime()&&contact(actor,prey)
+                &&ACTIVE.keySet().stream().filter(h->h.level()==actor.level()).count()<TissueCompetitionConfig.SESSIONS.get();
     }
     public static float finalDamage(LivingEntity target,net.minecraft.world.damagesource.DamageSource source,float amount){
         if(!(target instanceof Mob prey)||prey.level().isClientSide)return amount;

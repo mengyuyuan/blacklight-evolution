@@ -85,6 +85,7 @@ public final class CityEcology {
                         &&level.getBlockState(port).is(CityBlocks.HATCH.get()))counts.computeIfAbsent(k,v->new int[5])[3]+=4;
             }
         }
+        int observeTicks=(int)Math.min(24000L,Math.round(OutbreakConfig.INTERVAL.get()*OutbreakData.infectionSpeedMultiplier(level)));
         for(var cell:cells.entrySet()){
             var k=cell.getKey();int red=0,yellow=0;
             for(int[] d:new int[][]{{-1,0},{1,0},{0,-1},{0,1}}){
@@ -92,7 +93,7 @@ public final class CityEcology {
                 if(zone==DistrictThreat.Zone.RED)red++;else if(zone==DistrictThreat.Zone.YELLOW)yellow++;
             }
             var c=counts.getOrDefault(k,new int[5]);
-            data.observe(k,level.getGameTime(),OutbreakConfig.INTERVAL.get(),authoredStage(level,cell.getValue()),OutbreakConfig.DAY_TICKS.get(),new DistrictThreat.Signal(c[0],c[1],c[2],c[3],red,yellow,c[4]));
+            data.observe(k,level.getGameTime(),observeTicks,authoredStage(level,cell.getValue()),OutbreakConfig.DAY_TICKS.get(),new DistrictThreat.Signal(c[0],c[1],c[2],c[3],red,yellow,c[4]));
         }
     }
     public static int stage(ServerLevel level,BlockPos pos){

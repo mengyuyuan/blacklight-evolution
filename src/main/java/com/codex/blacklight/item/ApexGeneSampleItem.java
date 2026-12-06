@@ -47,10 +47,14 @@ public final class ApexGeneSampleItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+        level.playSound(player, player.getX(), player.getY(), player.getZ(),
                 SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, 0.7F, 0.75F);
         if (player instanceof ServerPlayer serverPlayer) {
-            ApexService.triggerIntro(serverPlayer, true);
+            if (player.isShiftKeyDown()) {
+                ApexService.triggerIntro(serverPlayer, true);
+            } else {
+                serverPlayer.displayClientMessage(com.codex.blacklight.apex.ApexVirusEngine.statusSummary(serverPlayer), false);
+            }
         }
         player.getCooldowns().addCooldown(this, 20);
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());

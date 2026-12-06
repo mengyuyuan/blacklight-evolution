@@ -14,11 +14,11 @@ public final class TissueBodyPlan {
         double load=0;for(var organ:genes.organs().values())load+=Math.log1p(organ.integrated()/100);
         float maturity=TissueEvolution.attachmentGrowth(age),radial=0;
         for(var source:genes.sources().values())if(source.plan()==2)radial=Math.max(radial,TissueChimera.growth(source,0));
-        float width=1+Math.min(.50F,.08F*shape.muscle()+.06F*shape.carapace()+(float)(.03*Math.log1p(load)));
-        float height=1+Math.min(.15F,.025F*shape.muscle()+.02F*shape.carapace());
-        float depth=1+Math.min(.40F,.06F*shape.muscle()+.04F*shape.carapace()+(float)(.02*Math.log1p(load)));
-        if(nativePlan==2){width+=.05F*maturity;depth+=.05F*maturity;}
-        if(nativePlan==1){width+=.08F*radial;height-=.06F*radial;depth+=.05F*radial;}
+        float width=1+Math.min(.26F,.045F*shape.muscle()+.035F*shape.carapace()+(float)(.018*Math.log1p(load)));
+        float height=1+Math.min(.28F,.048F*shape.muscle()+.036F*shape.carapace()+(float)(.018*Math.log1p(load)));
+        float depth=1+Math.min(.24F,.042F*shape.muscle()+.032F*shape.carapace()+(float)(.016*Math.log1p(load)));
+        if(nativePlan==2){width+=.03F*maturity;depth+=.03F*maturity;height+=.04F*maturity;}
+        if(nativePlan==1){width+=.04F*radial;depth+=.03F*radial;}
         float density=Math.min(.75F,.08F*shape.muscle()+.12F*shape.carapace()+(float)(.04*Math.log1p(load)));
         var hydrostat=genes.organ(TissueCore.HYDROSTAT);double acquired=hydrostat==null?0:hydrostat.integrated();
         int sockets=Math.min(6,2+(int)Math.floor(Math.log1p(acquired/200)));

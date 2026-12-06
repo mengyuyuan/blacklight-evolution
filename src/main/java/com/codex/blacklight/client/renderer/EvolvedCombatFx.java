@@ -73,7 +73,7 @@ public final class EvolvedCombatFx {
                     }
                 }
             }
-        }finally{buffers.endBatch(type);pose.popPose();}
+        }finally{pose.popPose();buffers.endBatch(type);}
     }
     private static void ribbon(VertexConsumer out,PoseStack pose,Sample a,Sample b,double now,double start,double end,int rgb,int alpha){
         int old=(int)(alpha*Math.clamp(1-(now-a.time)/3.2,0,1)),next=(int)(alpha*Math.clamp(1-(now-b.time)/3.2,0,1));double middle=(start+end)*.5;

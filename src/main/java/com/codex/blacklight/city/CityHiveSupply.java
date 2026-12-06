@@ -33,7 +33,10 @@ public final class CityHiveSupply {
         if(mouth==null)return;data.hiveFeedCursor[hive]=(mouth.index+1)%7;
         var stock=data.hiveSupply[hive];stock.digest(20);data.nextHiveFoodTick[hive]=ColonyFeeding.scavenge(level,mouth.pos,stock,data.nextHiveFoodTick[hive]);
         if(stock.maintain(20,0)){
-            data.hiveSustained[hive]=true;data.hiveLoadedTicks[hive]=(int)Math.min(Integer.MAX_VALUE,(long)data.hiveLoadedTicks[hive]+20);data.hiveBroodTicks[hive]=Math.min(CityConfig.HIVE_BROOD_INTERVAL.get(),data.hiveBroodTicks[hive]+20);
+            data.hiveSustained[hive]=true;data.hiveLoadedTicks[hive]=(int)Math.min(Integer.MAX_VALUE,(long)data.hiveLoadedTicks[hive]+20);
+            double spawnMult=OutbreakData.spawnRateMultiplier(level);
+            int broodStep=spawnMult<=0.0D?0:Math.max(1,(int)Math.round(20.0D*spawnMult));
+            if(broodStep>0)data.hiveBroodTicks[hive]=Math.min(CityConfig.HIVE_BROOD_INTERVAL.get(),data.hiveBroodTicks[hive]+broodStep);
         }data.setDirty();
     }
     public static boolean ready(CityData data,int hive){return !data.destroyed(hive)&&data.hiveSustained[hive]&&data.hiveBroodTicks[hive]>=CityConfig.HIVE_BROOD_INTERVAL.get()&&data.hiveSupply[hive].reserve()>=ColonySupply.broodCost(OutbreakRules.Tier.FRESH);}

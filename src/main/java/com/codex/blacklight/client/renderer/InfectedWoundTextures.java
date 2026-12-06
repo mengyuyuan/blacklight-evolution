@@ -12,9 +12,9 @@ import java.util.*;
 public final class InfectedWoundTextures {
     public static final int LEVELS=8;
     private static final int POOL_SIZE=256;
-    private static final int[][] CHITIN={{24,18,30},{44,34,54},{84,68,98}};
-    private static final int[][] FLESH_WET={{50,20,28},{74,28,36},{98,40,46}};
-    private static final int[][] FLESH_DRY={{92,14,24},{128,22,32},{170,38,44}};
+    private static final int[][] CHITIN={{18,17,24},{30,28,38},{46,43,56}};
+    private static final int[][] FLESH_WET={{32,12,18},{46,16,24},{64,22,30}};
+    private static final int[][] FLESH_DRY={{26,11,17},{38,15,22},{52,19,27}};
     public record Skin(ResourceLocation texture,ResourceLocation glow){}
     private record Key(ResourceLocation texture,String species,List<AuthoredInfectionParts.Wound> wounds,int level,int variant) {}
     private static final class Slot {
@@ -22,6 +22,7 @@ public final class InfectedWoundTextures {
         final ResourceLocation baseId,glowId;
         DynamicTexture baseTex,glowTex;
         boolean hasGlow;
+        int epoch;
         long lastUsedFrame;
         Slot(int index){
             this.index=index;
@@ -32,10 +33,28 @@ public final class InfectedWoundTextures {
     }
     private static final Map<Key,Slot> CACHE=new LinkedHashMap<>(POOL_SIZE,.75F,true);
     private static final Deque<Slot> FREE=new ArrayDeque<>(POOL_SIZE);
+    private static final Map<ResourceLocation,Slot> BY_ID=new HashMap<>(POOL_SIZE*2);
+    private static final ThreadLocal<Map<ResourceLocation,Integer>> CAPTURE_REFS=new ThreadLocal<>();
     private static long frameSeq=1;
-    static{for(int i=0;i<POOL_SIZE;i++)FREE.addLast(new Slot(i));}
+    static{for(int i=0;i<POOL_SIZE;i++){var slot=new Slot(i);FREE.addLast(slot);BY_ID.put(slot.baseId,slot);BY_ID.put(slot.glowId,slot);}}
     private InfectedWoundTextures(){}
     public static void beginFrame(){frameSeq++;}
+    static Map<ResourceLocation,Integer> beginCapture(Map<ResourceLocation,Integer> sink){var prev=CAPTURE_REFS.get();CAPTURE_REFS.set(sink);return prev;}
+    static void endCapture(Map<ResourceLocation,Integer> prev){if(prev==null)CAPTURE_REFS.remove();else CAPTURE_REFS.set(prev);}
+    static boolean touch(ResourceLocation id,int expectedEpoch){
+        if(id==null)return true;
+        Slot slot=BY_ID.get(id);
+        if(slot==null)return true;
+        if(slot.baseTex==null||slot.epoch!=expectedEpoch)return false;
+        slot.lastUsedFrame=frameSeq;
+        return true;
+    }
+    private static void recordCapture(Slot slot){
+        var refs=CAPTURE_REFS.get();
+        if(refs==null)return;
+        refs.put(slot.baseId,slot.epoch);
+        if(slot.hasGlow)refs.put(slot.glowId,slot.epoch);
+    }
     public static ResourceLocation get(ResourceLocation source,String species,List<AuthoredInfectionParts.Wound> wounds){
         return blight(source,species,wounds,0,0).texture();
     }
@@ -44,11 +63,12 @@ public final class InfectedWoundTextures {
         return Math.max(0,Math.min(LEVELS,Math.round(coverage*LEVELS)));
     }
     public static Skin blight(ResourceLocation source,String species,List<AuthoredInfectionParts.Wound> wounds,int level,int variant){
+        if(source==null)return new Skin(null,null);
         level=Math.max(0,Math.min(LEVELS+3,level));variant&=3;
         if(wounds.isEmpty()&&level==0)return new Skin(source,null);
         Key key=new Key(source,species,List.copyOf(wounds),level,variant);
         Slot existing=CACHE.get(key);
-        if(existing!=null){existing.lastUsedFrame=frameSeq;return existing.skin();}
+        if(existing!=null){existing.lastUsedFrame=frameSeq;recordCapture(existing);return existing.skin();}
         var mc=Minecraft.getInstance();var resource=mc.getResourceManager().getResource(source);
         if(resource.isEmpty())return new Skin(source,null);
         try(var stream=resource.get().open();var original=NativeImage.read(stream)){
@@ -75,12 +95,14 @@ public final class InfectedWoundTextures {
                     if(slot==null)return new Skin(source,null);
                 }
                 try{
+                    slot.epoch++;
                     var tm=mc.getTextureManager();
                     if(slot.baseTex!=null&&slot.baseTex.getPixels()!=null
                             &&slot.baseTex.getPixels().getWidth()==width&&slot.baseTex.getPixels().getHeight()==height){
                         slot.baseTex.getPixels().copyFrom(image);
                         slot.baseTex.upload();
                     }else{
+                        if(slot.baseTex!=null){var oldBase=slot.baseTex;slot.baseTex=null;tm.release(slot.baseId);oldBase.close();}
                         slot.baseTex=new DynamicTexture(image);
                         ownsImage=false;
                         tm.register(slot.baseId,slot.baseTex);
@@ -92,13 +114,17 @@ public final class InfectedWoundTextures {
                             slot.glowTex.getPixels().copyFrom(glow);
                             slot.glowTex.upload();
                         }else{
+                            if(slot.glowTex!=null){var oldGlow=slot.glowTex;slot.glowTex=null;tm.release(slot.glowId);oldGlow.close();}
                             slot.glowTex=new DynamicTexture(glow);
                             ownsGlow=false;
                             tm.register(slot.glowId,slot.glowTex);
                         }
+                    }else if(slot.glowTex!=null){
+                        var oldGlow=slot.glowTex;slot.glowTex=null;tm.release(slot.glowId);oldGlow.close();
                     }
                     slot.lastUsedFrame=frameSeq;
                     CACHE.put(key,slot);
+                    recordCapture(slot);
                     return slot.skin();
                 }catch(Throwable t){
                     releaseSlot(slot);
@@ -113,9 +139,10 @@ public final class InfectedWoundTextures {
     }
     private static void releaseSlot(Slot slot){
         var tm=Minecraft.getInstance().getTextureManager();
-        if(slot.baseTex!=null){tm.release(slot.baseId);slot.baseTex=null;}
-        if(slot.glowTex!=null){tm.release(slot.glowId);slot.glowTex=null;}
+        if(slot.baseTex!=null){var tex=slot.baseTex;slot.baseTex=null;tm.release(slot.baseId);tex.close();}
+        if(slot.glowTex!=null){var tex=slot.glowTex;slot.glowTex=null;tm.release(slot.glowId);tex.close();}
         slot.hasGlow=false;
+        slot.epoch++;
     }
     public static void reload(){
         var slots=new java.util.ArrayList<>(CACHE.values());
@@ -137,45 +164,68 @@ public final class InfectedWoundTextures {
         boolean glowing=false;
         float[] plate=new float[3];
         int[][] flesh=wet?FLESH_WET:FLESH_DRY;
-        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
-            int rgba=original.getPixelRGBA(x,y),alpha=rgba>>>24;if(alpha==0)continue;
-            int gx=x/cell,gy=y/cell,d=distance[gy*gw+gx];
-            int r=rgba&255,g=rgba>>8&255,b=rgba>>16&255;
-            if(d<=2&&!wounds.isEmpty()){
-                int noise=Math.floorMod(gx*31+gy*17+species.hashCode(),7);float weight=d<=1?.72F:.35F;
-                int br=wet?53+noise:74+noise*2,bg=wet?33+noise:17+noise,bb=wet?31+noise:20+noise;
-                r=mix(r,br,weight);g=mix(g,bg,weight);b=mix(b,bb,weight);
-            }
-            if(level>0){
-                float n=fbm(gx,gy,seed);
-                float boost=d>=99?0:Math.max(0,1-d/(3+14*coverage))*.42F;
-                float t=coverage+boost+(.5F-n)*.9F;
-                float shade=clamp(1+(lum(rgba)-mean)*.8F,.72F,1.22F);
-                int hash=hash(gx,gy,seed^0x51ed);
-                if(t>.70F){
-                    voronoi(gx,gy,seed,4.2F,plate);
-                    if(plate[1]-plate[0]<.7F){
-                        boolean hot=t>.88F&&coverage>.3F&&value(gx/3.5F,gy/3.5F,seed^0x1d2)>.62F;
-                        r=hot?70:10;g=hot?8:7;b=hot?14:10;
-                        if(hot){float k=clamp((t-.86F)*2.5F,.25F,.6F);glow.setPixelRGBA(x,y,255<<24|rgb(220*k,26*k,34*k));glowing=true;}
-                    }else{
-                        int tone=plate[0]<1.1F?2:plate[0]<2.3F?1:0;if((hash&7)==0)tone=Math.max(0,tone-1);
-                        if(plate[2]<0&&plate[0]>.6F&&tone<2)tone++;
-                        r=Math.round(CHITIN[tone][0]*shade);g=Math.round(CHITIN[tone][1]*shade);b=Math.round(CHITIN[tone][2]*shade);
+        for(int y=0;y<height;y++){
+            int gy=y/cell,lastGx=-1,fGx=-1,vGx=-1,d=99,hash=0;
+            float t=0,fCell=0,ridgeCell=0;
+            boolean hotCell=false;
+            for(int x=0;x<width;x++){
+                int rgba=original.getPixelRGBA(x,y),alpha=rgba>>>24;if(alpha==0)continue;
+                int gx=x/cell;
+                if(gx!=lastGx){
+                    lastGx=gx;d=distance[gy*gw+gx];
+                    if(level>0){
+                        float n=fbm(gx,gy,seed);
+                        float boost=d>=99?0:Math.max(0,1-d/(3+14*coverage))*.42F;
+                        t=coverage+boost+(.5F-n)*.9F;
+                        hash=hash(gx,gy,seed^0x51ed);
                     }
-                }else if(t>.50F){
-                    float f=fbm(gx*2+17,gy*2+5,seed^0x3a7);
-                    int tone=f<.36F?0:f<.62F?1:2;if((hash&3)==0)tone=(tone+1)%3;
-                    r=Math.round(flesh[tone][0]*shade);g=Math.round(flesh[tone][1]*shade);b=Math.round(flesh[tone][2]*shade);
-                    if(t>.66F&&coverage>.4F&&(hash&63)==0){glow.setPixelRGBA(x,y,255<<24|rgb(110,12,16));glowing=true;}
-                }else if(t>.43F){
-                    r=mix(r,72,.55F);g=mix(g,38,.55F);b=mix(b,50,.55F);
-                }else{
-                    float v=value(gx/3.0F,gy/3.0F,seed^0x77);float ridge=1-Math.abs(2*v-1);
-                    if(ridge>.92F&&t>.20F){r=mix(r,62,.8F);g=mix(g,12,.8F);b=mix(b,20,.8F);}
                 }
+                int r=rgba&255,g=rgba>>8&255,b=rgba>>16&255;
+                if(d<=2&&!wounds.isEmpty()){
+                    int noise=Math.floorMod(gx*31+gy*17+species.hashCode(),7);float weight=d<=1?.72F:.35F;
+                    int br=wet?53+noise:74+noise*2,bg=wet?33+noise:17+noise,bb=wet?31+noise:20+noise;
+                    r=mix(r,br,weight);g=mix(g,bg,weight);b=mix(b,bb,weight);
+                }
+                if(level>0){
+                    float shade=clamp(1+(lum(rgba)-mean)*1.10F,.66F,1.38F);
+                    int maxC=Math.max(r,Math.max(g,b)),minC=Math.min(r,Math.min(g,b));
+                    float sat=maxC==0?0:(maxC-minC)/(float)maxC;
+                    boolean vividAccent=sat>.38F&&lum(rgba)>.38F;
+                    if(vividAccent){
+                        float ab=.18F;
+                        r=mix(r,Math.round(32*shade),ab);
+                        g=mix(g,Math.round(28*shade),ab);
+                        b=mix(b,Math.round(40*shade),ab);
+                    }else if(t>.64F){
+                        voronoi(x,y,seed,4.6F*cell,plate);
+                        hotCell=t>.88F&&coverage>.32F&&value(x/(3.2F*cell),y/(3.2F*cell),seed^0x1d2)>.84F;
+                        if(plate[1]-plate[0]<.24F){
+                            r=hotCell?115:10;g=hotCell?14:9;b=hotCell?22:14;
+                            if(hotCell){float k=clamp((t-.86F)*2.2F,.25F,.70F);glow.setPixelRGBA(x,y,255<<24|rgb(155*k,16*k,28*k));glowing=true;}
+                        }else{
+                            int tone=plate[0]<1.1F*cell?2:plate[0]<2.3F*cell?1:0;if((hash&7)==0)tone=Math.max(0,tone-1);
+                            if(plate[2]<0&&plate[0]>.6F*cell&&tone<2)tone++;
+                            r=Math.round(CHITIN[tone][0]*shade);g=Math.round(CHITIN[tone][1]*shade);b=Math.round(CHITIN[tone][2]*shade);
+                        }
+                    }else if(t>.54F){
+                        if(fGx!=gx){fCell=fbm(gx*2+17,gy*2+5,seed^0x3a7);fGx=gx;}
+                        int tone=fCell<.36F?0:fCell<.62F?1:2;if((hash&3)==0)tone=(tone+1)%3;
+                        r=Math.round(flesh[tone][0]*shade);g=Math.round(flesh[tone][1]*shade);b=Math.round(flesh[tone][2]*shade);
+                    }else{
+                        float blend=clamp(.28F+.30F*(coverage/.62F),.26F,.52F);
+                        int gray=Math.round(lum(rgba)*255F);
+                        r=mix(Math.round(r*.68F+gray*.32F),Math.round(26*shade),blend);
+                        g=mix(Math.round(g*.68F+gray*.32F),Math.round(24*shade),blend);
+                        b=mix(Math.round(b*.72F+gray*.28F),Math.round(35*shade),blend);
+                        float v=value(x/(3.4F*cell),y/(3.4F*cell),seed^0x77);float ridge=1-Math.abs(2*v-1);
+                        if(ridge>.975F&&t>.18F){
+                            r=mix(r,96,.72F);g=mix(g,12,.72F);b=mix(b,20,.72F);
+                            if(ridge>.988F&&coverage>.34F){glow.setPixelRGBA(x,y,255<<24|rgb(135,14,24));glowing=true;}
+                        }
+                    }
+                }
+                image.setPixelRGBA(x,y,alpha<<24|clampByte(b)<<16|clampByte(g)<<8|clampByte(r));
             }
-            image.setPixelRGBA(x,y,alpha<<24|clampByte(b)<<16|clampByte(g)<<8|clampByte(r));
         }
         return glowing;
     }

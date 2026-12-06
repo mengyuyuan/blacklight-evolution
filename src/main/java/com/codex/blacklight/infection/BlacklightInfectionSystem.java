@@ -159,9 +159,14 @@ public final class BlacklightInfectionSystem {
         if (com.codex.blacklight.compat.ParasiteSupremacy.isParasiteEntity(victim)
                 && !victim.hasCustomName()
                 && !(victim instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)) {
-            infect(victim, attacker);
+            double chanceMult = victim.level() instanceof ServerLevel sl ? OutbreakData.infectionChanceMultiplier(sl) : 1.0D;
+            if (attacker.getRandom().nextFloat() < (float) OutbreakData.scaleChance(1.0D, chanceMult)) {
+                infect(victim, attacker);
+            }
             return;
         }
+        double chanceMult = victim.level() instanceof ServerLevel sl ? OutbreakData.infectionChanceMultiplier(sl) : 1.0D;
+        if (chanceMult <= 0.0D) return;
         long now = victim.level().getGameTime();
         var data = victim.getPersistentData();
         if (data.getLong(InfectionRules.NEXT_CONTACT_EXPOSURE) > now) return;
@@ -173,6 +178,7 @@ public final class BlacklightInfectionSystem {
                 && com.codex.blacklight.combat.CrossModDamageRules.externalNamespace(com.codex.blacklight.compat.ParasiteSupremacy.entityNamespace(victim))) {
             chance = Math.max(chance, 0.35F);
         }
+        chance = (float) OutbreakData.scaleChance(chance, chanceMult);
         if (attacker.getRandom().nextFloat() < chance) infectNaturally(victim, attacker);
     }
 
@@ -263,14 +269,18 @@ public final class BlacklightInfectionSystem {
         // Conversion is not a kill: return stored possessions even with doMobLoot=false.
         // Never clear them before the replacement joins, and retain the source if an
         // item-spawn veto prevents returning a slot. Earlier accepted drops stay dropped.
+        if (source.isLeashed()) source.dropLeash(true, true);
         if (!releaseStoredItems(source, level) || !liveReplacement(source, infected, level)) {
             infected.discard();
             source.getPersistentData().putLong("BlacklightConversionRetry", level.getGameTime() + 200);
             return;
         }
         for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) {
-            infected.setItemSlot(slot, source.getItemBySlot(slot).copyAndClear());
-            infected.setDropChance(slot, 1.0F);
+            var item = source.getItemBySlot(slot).copyAndClear();
+            if (!item.isEmpty()) {
+                infected.setItemSlot(slot, item);
+                infected.setGuaranteedDrop(slot);
+            }
         }
         if (source.getVehicle() != null) infected.startRiding(source.getVehicle(), true);
         for (var passenger : java.util.List.copyOf(source.getPassengers())) passenger.startRiding(infected, true);

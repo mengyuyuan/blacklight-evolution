@@ -44,12 +44,12 @@ public final class ApexTerrainSpread {
     private static final int MAX_QUEUE = 4096;
     private static final long MAX_TICK_NANOS = 8_000_000L; // 8.0 ms TPS safety ceiling (out of 50 ms)
     private static final Map<ServerLevel, WaveState> WAVES = new WeakHashMap<>();
-    private static final Map<Long, Long> OVERWRITE_THROTTLE = new java.util.LinkedHashMap<>();
     private static final ThreadLocal<Boolean> COUNTER_DEVOURING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private static final class WaveState {
         final ArrayDeque<BlockPos> frontier = new ArrayDeque<>();
         final Set<Long> queued = new HashSet<>();
+        final Map<Long, Long> overwriteThrottle = new java.util.LinkedHashMap<>();
         long lastRemoteCoreTick;
         boolean hasRival;
 
@@ -129,20 +129,25 @@ public final class ApexTerrainSpread {
 
     public static void onRivalOverwriteBlocked(ServerLevel level, BlockPos pos) {
         if (level == null || pos == null || level.isClientSide || COUNTER_DEVOURING.get()) return;
+        if (!BuildingInfectionConfig.value(BuildingInfectionConfig.ENABLED)
+                || !com.codex.blacklight.config.InfectionEcologyConfig.naturalDimension(level)
+                || com.codex.blacklight.infection.OutbreakData.infectionSpeedMultiplier(level) <= 0.0D) {
+            return;
+        }
         long now = level.getGameTime();
         long key = pos.asLong();
+        WaveState wave = state(level);
         synchronized (ApexTerrainSpread.class) {
-            Long prev = OVERWRITE_THROTTLE.get(key);
+            Long prev = wave.overwriteThrottle.get(key);
             if (prev != null && now >= prev && now - prev < 40L) return;
-            OVERWRITE_THROTTLE.remove(key);
-            OVERWRITE_THROTTLE.put(key, now);
-            while (OVERWRITE_THROTTLE.size() > 512) {
-                var it = OVERWRITE_THROTTLE.keySet().iterator();
+            wave.overwriteThrottle.remove(key);
+            wave.overwriteThrottle.put(key, now);
+            while (wave.overwriteThrottle.size() > 512) {
+                var it = wave.overwriteThrottle.keySet().iterator();
                 if (it.hasNext()) it.next();
                 it.remove();
             }
         }
-        WaveState wave = state(level);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dz = -1; dz <= 1; dz++) {
@@ -181,7 +186,6 @@ public final class ApexTerrainSpread {
         if (event.getLevel() instanceof ServerLevel sl) {
             synchronized (ApexTerrainSpread.class) {
                 WAVES.remove(sl);
-                OVERWRITE_THROTTLE.clear();
             }
         }
     }
@@ -190,7 +194,6 @@ public final class ApexTerrainSpread {
     public static void onServerStopping(ServerStoppingEvent event) {
         synchronized (ApexTerrainSpread.class) {
             WAVES.clear();
-            OVERWRITE_THROTTLE.clear();
         }
     }
 
@@ -205,18 +208,21 @@ public final class ApexTerrainSpread {
 
         for (ServerLevel level : server.getAllLevels()) {
             if (level.players().isEmpty()) continue;
+            if (!com.codex.blacklight.config.InfectionEcologyConfig.naturalDimension(level)) continue;
             if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
-                    || !BuildingInfectionConfig.ENABLED.get()) {
+                    || !BuildingInfectionConfig.value(BuildingInfectionConfig.ENABLED)) {
                 continue;
             }
+            double speedMult = com.codex.blacklight.infection.OutbreakData.infectionSpeedMultiplier(level);
+            if (speedMult <= 0.0D) continue;
             if ((now % 20L) == 0L) {
                 autoSeedAroundPlayersAndColonies(level, data.stage());
             }
             WaveState wave = state(level);
             if (wave.hasRivalPending() && (now % 2L) == 0L) {
-                stepWave(level, Mth.clamp(speed * 6, 12, 60), true, true, true);
+                stepWave(level, com.codex.blacklight.infection.OutbreakData.scaleCap(Mth.clamp(speed * 6, 12, 60), speedMult), true, true, true);
             } else if ((now % 10L) == 0L) {
-                stepWave(level, Mth.clamp(speed * 2, 2, 16), true, false, true);
+                stepWave(level, com.codex.blacklight.infection.OutbreakData.scaleCap(Mth.clamp(speed * 2, 2, 16), speedMult), true, false, true);
             }
         }
     }
@@ -263,7 +269,8 @@ public final class ApexTerrainSpread {
     private static int stepWave(ServerLevel level, int maxConversions, boolean timeBounded,
                                 boolean rivalOnlyCap, boolean enforceGreenZone) {
         if (level == null || level.isClientSide || maxConversions <= 0) return 0;
-        if (!BuildingInfectionConfig.ENABLED.get()
+        if (!com.codex.blacklight.config.InfectionEcologyConfig.naturalDimension(level)) return 0;
+        if (!BuildingInfectionConfig.value(BuildingInfectionConfig.ENABLED)
                 || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
             return 0;
         }
@@ -355,7 +362,8 @@ public final class ApexTerrainSpread {
         if (state.hasBlockEntity() || !state.getFluidState().isEmpty() || state.getDestroySpeed(level, pos) < 0.0F) {
             return 0;
         }
-        if (state.is(Blocks.SPAWNER) || state.is(Blocks.TRIAL_SPAWNER) || state.is(Blocks.VAULT)) {
+        if (state.is(Blocks.SPAWNER) || state.is(Blocks.TRIAL_SPAWNER) || state.is(Blocks.VAULT)
+                || isProtectedUtilityOrPortalBlock(level, pos, state)) {
             return 0;
         }
 
@@ -374,11 +382,6 @@ public final class ApexTerrainSpread {
 
         BlockState next = pickInfectedBlock(level, pos, state, rival);
         boolean placed = NaturalInfectionPlacement.place(level, pos, next);
-        if (!placed && rival && !state.isCollisionShapeFullBlock(level, pos)
-                && BuildingInfectionConfig.value(BuildingInfectionConfig.ASSIMILATE_PARASITE)
-                && !WorldOutbreakSystem.sanctuary(level, pos)) {
-            placed = level.setBlock(pos, next, 3);
-        }
         if (!placed) {
             return 0;
         }
@@ -400,6 +403,26 @@ public final class ApexTerrainSpread {
             }
         }
         return rival ? 2 : 1;
+    }
+
+    private static boolean isProtectedUtilityOrPortalBlock(ServerLevel level, BlockPos pos, BlockState state) {
+        if (state.is(BlockTags.WITHER_IMMUNE)
+                || state.is(Blocks.OBSIDIAN)
+                || state.is(Blocks.CRYING_OBSIDIAN)
+                || state.is(Blocks.RESPAWN_ANCHOR)
+                || state.is(Blocks.REINFORCED_DEEPSLATE)
+                || state.is(Blocks.ANCIENT_DEBRIS)
+                || state.is(Blocks.NETHERITE_BLOCK)
+                || state.is(Blocks.LODESTONE)) {
+            return true;
+        }
+        for (Direction d : Direction.values()) {
+            BlockPos nb = pos.relative(d);
+            if (level.hasChunkAt(nb) && level.getBlockState(nb).is(Blocks.NETHER_PORTAL)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean isOwnBlacklightBlock(BlockState state) {
@@ -428,8 +451,7 @@ public final class ApexTerrainSpread {
     }
 
     private static BlockState pickInfectedBlock(ServerLevel level, BlockPos pos, BlockState before, boolean rival) {
-        int hash = Math.abs(pos.getX() * 73856093 ^ pos.getY() * 19349663 ^ pos.getZ() * 83492791);
-        int bucket = hash % 100;
+        int bucket = Math.floorMod(pos.getX() * 73856093 ^ pos.getY() * 19349663 ^ pos.getZ() * 83492791, 100);
         if (rival) {
             if (!before.isCollisionShapeFullBlock(level, pos)) {
                 return bucket < 65

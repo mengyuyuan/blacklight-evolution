@@ -34,7 +34,7 @@ public record CapturedSkill(
 
     public static final int MAX_ID_LEN = 48;
     public static final int MAX_NAME_LEN = 48;
-    public static final int MAX_META_LEN = 96;
+    public static final int MAX_META_LEN = 192;
 
     public static final Codec<CapturedSkill> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.STRING.fieldOf("id").forGetter(CapturedSkill::skillId),

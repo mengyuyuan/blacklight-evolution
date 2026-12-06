@@ -19,8 +19,9 @@ import static com.codex.blacklight.infection.TissueMorphogenesis.*;
 /** Records the live infected renderer's final surfaces, organs, UVs and materials.
  * No ordinary-model reconstruction, GPU capture, recursive ancestry or world entity is involved. */
 final class EvolvedDonorCapture implements MultiBufferSource {
-    record Result(TissueChimera.Body body,List<RenderType> materials,Map<String,Matrix4f> bindPoses){}
+    record Result(TissueChimera.Body body,List<RenderType> materials,Map<String,Matrix4f> bindPoses,Map<ResourceLocation,Integer> dynamicRefs){}
     private static final ThreadLocal<EvolvedDonorCapture> ACTIVE=new ThreadLocal<>();
+    static boolean capturing(){return ACTIVE.get()!=null;}
     private record Key(int role,int material,String mesh,String bone){}
     private static final class Group {
         final List<V> points=new ArrayList<>();final List<int[]> faces=new ArrayList<>();final List<float[]> uv=new ArrayList<>();final List<Integer> colors=new ArrayList<>();
@@ -51,18 +52,20 @@ final class EvolvedDonorCapture implements MultiBufferSource {
         donor.readAdditionalSaveData(tag);donor.setNoAi(true);donor.setOnGround(true);donor.setYRot(0);donor.yBodyRot=donor.yBodyRotO=donor.yHeadRot=donor.yHeadRotO=0;
         var capture=new EvolvedDonorCapture(model,skeleton,1.12F*donor.tissueBodyScale(),donor.tissueStanceOffset());
         capture.neutralArms=descriptor.plan()==0;
+        var dynamicRefs=new HashMap<ResourceLocation,Integer>();
+        var prevRefs=InfectedWoundTextures.beginCapture(dynamicRefs);
         var previous=ACTIVE.get();ACTIVE.set(capture);
-        try{mc.getEntityRenderDispatcher().getRenderer(donor).render(donor,0,0,new PoseStack(),capture,LightTexture.FULL_BRIGHT);return capture.finish();}
+        try{mc.getEntityRenderDispatcher().getRenderer(donor).render(donor,0,0,new PoseStack(),capture,LightTexture.FULL_BRIGHT);return capture.finish(Map.copyOf(dynamicRefs));}
         catch(RuntimeException failure){com.codex.blacklight.BlacklightNeoMod.LOGGER.warn("Cannot snapshot evolved donor {}",species,failure);return null;}
-        finally{if(previous==null)ACTIVE.remove();else ACTIVE.set(previous);}
+        finally{if(previous==null)ACTIVE.remove();else ACTIVE.set(previous);InfectedWoundTextures.endCapture(prevRefs);}
     }
     private V point(float x,float y,float z){return new V(x*16/scale,(1.501F-(y-offset)/scale)*16,-z*16/scale);}
     @Override public VertexConsumer getBuffer(RenderType type){return consumers.computeIfAbsent(type,t->{int id=materials.size();materials.add(t);return new CaptureConsumer(id,t.toString().contains("shadow")||t.isOutline());});}
-    private Result finish(){
+    private Result finish(Map<ResourceLocation,Integer> dynamicRefs){
         for(var consumer:consumers.values())consumer.finishVertex();var parts=new ArrayList<TissueChimera.Part>();var bindPoses=new HashMap<String,Matrix4f>();
         for(var part:skeleton.body().parts()){
             var node=skeleton.paths().get(part.name().substring(0,part.name().lastIndexOf('#')));var posed=joints.get(node);var bind=skeleton.transforms().get(node);
-            if(posed!=null&&bind!=null){
+            if(posed!=null&&bind!=null&&Math.abs(bind.determinant())>1e-8F){
                 var normalize=new Matrix4f().translate(0,24.016F+offset*16/scale,0).scale(16/scale,-16/scale,-16/scale);
                 bindPoses.put(part.name(),normalize.mul(posed).scale(1F/16).mul(new Matrix4f(bind).invert()));
             }
@@ -75,23 +78,26 @@ final class EvolvedDonorCapture implements MultiBufferSource {
             if(nativePart!=null&&bindPoses.containsKey(nativePart.name())){var v=bindPoses.get(nativePart.name()).transformPosition(new Vector3f(pivot.x(),pivot.y(),pivot.z()));pivot=new V(v.x,v.y,v.z);}
             List<V> points=List.copyOf(group.points);
             if(neutralArms&&(key.role==2||key.role==3)&&nativePart!=null&&bindPoses.containsKey(nativePart.name())){
-                var inverse=new Matrix4f(bindPoses.get(nativePart.name())).invert();
-                points=points.stream().map(p->{var v=inverse.transformPosition(new Vector3f(p.x(),p.y(),p.z()));return new V(v.x,v.y,v.z);}).toList();
-                pivot=nativePart.pivot();neutralized.add(nativePart.name());
+                var bindPose=bindPoses.get(nativePart.name());
+                if(Math.abs(bindPose.determinant())>1e-8F){
+                    var inverse=new Matrix4f(bindPose).invert();
+                    points=points.stream().map(p->{var v=inverse.transformPosition(new Vector3f(p.x(),p.y(),p.z()));return new V(v.x,v.y,v.z);}).toList();
+                    pivot=nativePart.pivot();neutralized.add(nativePart.name());
+                }
             }
             parts.add(new TissueChimera.Part("evolved_"+key.role+"_"+key.bone.replace('/','_')+"_"+key.mesh+"_"+parts.size(),key.role,pivot,points,List.copyOf(group.faces),List.copyOf(group.uv),List.copyOf(group.colors),key.material));
         }
         for(String name:neutralized)bindPoses.put(name,new Matrix4f());
         if(parts.isEmpty())return null;
         Box trunk=skeleton.anchorBox();var joint=joints.get(skeleton.anchor());
-        if(joint!=null){
+        if(joint!=null&&Math.abs(skeleton.bind().determinant())>1e-8F){
             var inverse=new Matrix4f(skeleton.bind()).invert();var points=new ArrayList<V>();
             for(int i=0;i<8;i++){
                 var v=new Vector3f((i&1)==0?trunk.low().x():trunk.high().x(),(i&2)==0?trunk.low().y():trunk.high().y(),(i&4)==0?trunk.low().z():trunk.high().z());
                 inverse.transformPosition(v).div(16);joint.transformPosition(v);points.add(point(v.x,v.y,v.z));
             }trunk=TissueChimera.bounds(points);
         }
-        return new Result(new TissueChimera.Body(List.copyOf(parts),TissueChimera.bounds(parts.stream().flatMap(p->p.vertices().stream()).toList()),trunk),List.copyOf(materials),Map.copyOf(bindPoses));
+        return new Result(new TissueChimera.Body(List.copyOf(parts),TissueChimera.bounds(parts.stream().flatMap(p->p.vertices().stream()).toList()),trunk),List.copyOf(materials),Map.copyOf(bindPoses),dynamicRefs);
     }
     private final class CaptureConsumer implements VertexConsumer,ConsumeAnatomy.Consumer {
         private final int material;private final boolean ignored;private int role=0,rgba=-1,currentRole;private float x,y,z,u,v;private boolean vertex;private String currentMesh;

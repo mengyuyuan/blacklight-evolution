@@ -3,6 +3,10 @@ package com.codex.blacklight.apex;
 import com.codex.blacklight.combat.CrossModDamageRules;
 import com.codex.blacklight.compat.ParasiteSupremacy;
 import com.codex.blacklight.entity.BlacklightHunter;
+import com.codex.blacklight.entity.BlacklightInfectedHost;
+import com.codex.blacklight.infection.NativeInfection;
+import com.codex.blacklight.infection.NativeTissue;
+import com.codex.blacklight.infection.TissueChimera;
 import com.codex.blacklight.power.CombatScale;
 import com.codex.blacklight.power.PrototypeMetabolism;
 import com.codex.blacklight.registry.ModAttachments;
@@ -35,8 +39,9 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -71,8 +76,37 @@ public final class ApexVirusEngine {
 
     private ApexVirusEngine() {}
 
+    public static int titanTier(LivingEntity entity) {
+        if (entity instanceof BlacklightInfectedHost host && !host.isEvolved() && !host.hasMultipartBody()) {
+            int tier = TissueChimera.apexTier(host.tissueInheritance());
+            float s = host.tissueBodyScale();
+            return s >= 7.0F ? Math.max(2, tier) : s >= 4.0F ? Math.max(1, tier) : tier;
+        }
+        if (entity instanceof Mob mob && !(mob instanceof BlacklightInfectedHost) && NativeInfection.active(mob)) {
+            int tier = TissueChimera.apexTier(NativeTissue.inheritance(mob));
+            float s = NativeInfection.bodyScale(mob);
+            return s >= 7.0F ? Math.max(2, tier) : s >= 4.0F ? Math.max(1, tier) : tier;
+        }
+        return 0;
+    }
+
+    public static boolean isApexTitan(LivingEntity entity) {
+        return titanTier(entity) >= 1;
+    }
+
+    private static boolean isFakePlayer(Entity entity) {
+        return entity instanceof FakePlayer;
+    }
+
+    private static long worldClock(LivingEntity entity) {
+        if (entity != null && entity.getServer() != null) {
+            return entity.getServer().overworld().getGameTime();
+        }
+        return entity != null && entity.level() != null ? entity.level().getGameTime() : 0L;
+    }
+
     public static int effectiveStage(LivingEntity entity) {
-        if (entity == null || entity.level() == null || entity.level().isClientSide
+        if (entity == null || isFakePlayer(entity) || entity.level() == null || entity.level().isClientSide
                 || !(entity.level() instanceof ServerLevel sl)) {
             return 0;
         }
@@ -87,7 +121,24 @@ public final class ApexVirusEngine {
         if (ParasiteSupremacy.isBlacklightBoss(entity)) {
             return Math.max(1, world.stage());
         }
+        int tTier = titanTier(entity);
+        if (tTier >= 1 && world.stage() >= 3) {
+            return tTier >= 2 ? world.stage() : Math.min(3, world.stage());
+        }
         return 0;
+    }
+
+    /** Morph slot/stat stage allowing /blacklight unlock_all (stage 5) without activating world Apex combat/terrain mechanics. */
+    public static int effectiveMorphStage(ServerPlayer player) {
+        if (player == null || isFakePlayer(player) || !(player.level() instanceof ServerLevel sl)) {
+            return 0;
+        }
+        ApexEvolutionState evo = player.getData(ModAttachments.APEX_EVOLUTION);
+        if (evo.stage() >= ApexWorldData.MAX_STAGE) {
+            return ApexWorldData.MAX_STAGE;
+        }
+        ApexWorldData world = ApexWorldData.get(sl);
+        return world.active() ? Math.max(effectiveStage(player), world.stage()) : 0;
     }
 
     /** Stage-scaled offense multiplier (restrained for vanilla/native; full anti-parasite multiplier for external mods). */
@@ -138,6 +189,28 @@ public final class ApexVirusEngine {
         return Math.min(0.90F, rank * 0.09F);
     }
 
+    public static int classifyVictimTier(float victimMaxHp, boolean externalMod, boolean vanillaBoss) {
+        float hp = Float.isFinite(victimMaxHp) ? Math.max(1.0F, victimMaxHp) : 1.0F;
+        if (vanillaBoss || hp >= 2000.0F || (externalMod && hp >= 1000.0F)) return 2;
+        if (hp >= 300.0F || (externalMod && hp >= 120.0F)) return 1;
+        return 0;
+    }
+
+    public static int evaluateStage(int currentStage, int stacks, int geneMass, int eliteKills, int bossKills,
+                                    int ecosystemMass, long ticksSinceLastStageUp) {
+        int cur = Mth.clamp(currentStage, 1, ApexWorldData.MAX_STAGE);
+        if (cur >= ApexWorldData.MAX_STAGE) return ApexWorldData.MAX_STAGE;
+        if (ticksSinceLastStageUp >= 0L && ticksSinceLastStageUp < 600L) return cur;
+        int combined = Math.max(0, geneMass) + Math.max(0, ecosystemMass);
+        return switch (cur) {
+            case 1 -> (stacks >= 5 || combined >= 500 || eliteKills >= 1 || bossKills >= 1) ? 2 : 1;
+            case 2 -> ((combined >= 1800 && (eliteKills >= 2 || bossKills >= 1 || stacks >= 18)) || ecosystemMass >= 3000) ? 3 : 2;
+            case 3 -> ((combined >= 4800 && (eliteKills >= 5 || bossKills >= 1 || stacks >= 35)) || ecosystemMass >= 7500) ? 4 : 3;
+            case 4 -> ((combined >= 10000 && (bossKills >= 2 || eliteKills >= 10 || stacks >= 60)) || ecosystemMass >= 15000) ? 5 : 4;
+            default -> cur;
+        };
+    }
+
     public static int stageForTotals(int stacks, int geneMass, int eliteKills, int bossKills) {
         if (stacks >= 50 || bossKills >= 3) return 5;
         if (stacks >= 30 || eliteKills >= 6 || bossKills >= 2) return 4;
@@ -186,13 +259,25 @@ public final class ApexVirusEngine {
 
     private static int recordAdaptation(LivingEntity defender, String key) {
         if (defender instanceof ServerPlayer sp) {
-            ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION).copy();
+            if (isFakePlayer(sp)) return 0;
+            ApexEvolutionState cur = sp.getData(ModAttachments.APEX_EVOLUTION);
+            int prev = cur.adaptationRank(key);
+            if (prev >= ApexEvolutionState.MAX_ADAPTATION_RANK) {
+                return prev;
+            }
+            ApexEvolutionState evo = cur.copy();
             int next = evo.recordAdaptation(key, 1);
-            sp.setData(ModAttachments.APEX_EVOLUTION, evo);
+            if (next != prev) {
+                sp.setData(ModAttachments.APEX_EVOLUTION, evo);
+            }
             return next;
         }
         LinkedHashMap<String, Integer> map = BOSS_ADAPTATION.computeIfAbsent(defender, k -> new LinkedHashMap<>());
-        int next = Math.min(ApexEvolutionState.MAX_ADAPTATION_RANK, map.getOrDefault(key, 0) + 1);
+        int prev = map.getOrDefault(key, 0);
+        if (prev >= ApexEvolutionState.MAX_ADAPTATION_RANK) {
+            return prev;
+        }
+        int next = Math.min(ApexEvolutionState.MAX_ADAPTATION_RANK, prev + 1);
         map.remove(key);
         map.put(key, next);
         while (map.size() > MAX_BOSS_ADAPT_ENTRIES) {
@@ -203,9 +288,11 @@ public final class ApexVirusEngine {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onIncomingDamage(LivingIncomingDamageEvent event) {
+    public static void onIncomingDamage(LivingDamageEvent.Pre event) {
         LivingEntity victim = event.getEntity();
-        if (victim == null || victim.level().isClientSide || RETALIATING.get()) return;
+        if (victim == null || isFakePlayer(victim) || victim.level().isClientSide || RETALIATING.get()) return;
+        float amount = event.getNewDamage();
+        if (!Float.isFinite(amount) || amount <= 0.0F) return;
         int stage = effectiveStage(victim);
         if (stage < 3) return;
 
@@ -216,27 +303,37 @@ public final class ApexVirusEngine {
         boolean external = CrossModDamageRules.externalNamespace(ns) || ParasiteSupremacy.isParasiteEntity(rawAttacker);
         if (!external) {
             if (victim instanceof ServerPlayer sp) {
-                float nativeDr = timedNativeAdaptationDr(sp, speciesKey(rawAttacker), victim.level().getGameTime());
+                float nativeDr = timedNativeAdaptationDr(sp, speciesKey(rawAttacker), worldClock(sp));
                 if (nativeDr > 0.0F) {
-                    event.setAmount(event.getAmount() * (1.0F - nativeDr));
+                    event.setNewDamage(amount * (1.0F - nativeDr));
                 }
             }
             return;
         }
 
         // Stage III: Reverse Adaptation against external parasites/mods
-        boolean isBoss = ParasiteSupremacy.isBlacklightBoss(victim);
+        boolean isBoss = ParasiteSupremacy.isBlacklightBoss(victim) || titanTier(victim) >= 2;
         int rank = recordAdaptation(victim, speciesKey(rawAttacker));
         float dr = adaptationReduction(rank, isBoss);
-        float reducedAmount = event.getAmount() * (1.0F - dr);
-        event.setAmount(reducedAmount);
+        event.setNewDamage(amount * (1.0F - dr));
+    }
 
-        // Stage V-1: Lethal Strike Retaliation against external parasites/tamper
-        float pool = Math.max(0.0F, victim.getHealth()) + Math.max(0.0F, victim.getAbsorptionAmount());
-        if (stage >= 5 && reducedAmount >= pool && rawAttacker instanceof LivingEntity attacker && isRetaliationReady(victim)) {
-            event.setCanceled(true);
-            triggerLethalRetaliation(victim, attacker, reducedAmount);
-        }
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onStage5LethalDeath(LivingDeathEvent event) {
+        LivingEntity victim = event.getEntity();
+        if (victim == null || isFakePlayer(victim) || victim.level().isClientSide || RETALIATING.get()) return;
+        if (com.codex.blacklight.combat.CrossModCombat.administrative(event.getSource())) return;
+        if (!(victim instanceof ServerPlayer) && !ParasiteSupremacy.isBlacklightBoss(victim) && titanTier(victim) < 2) return;
+        if (effectiveStage(victim) < 5 || !isRetaliationReady(victim)) return;
+
+        Entity rawAttacker = event.getSource().getEntity();
+        if (rawAttacker == null) rawAttacker = event.getSource().getDirectEntity();
+        if (!(rawAttacker instanceof LivingEntity attacker) || attacker == victim) return;
+        String ns = ParasiteSupremacy.entityNamespace(attacker);
+        if (!CrossModDamageRules.externalNamespace(ns) && !ParasiteSupremacy.isParasiteEntity(attacker)) return;
+
+        event.setCanceled(true);
+        triggerLethalRetaliation(victim, attacker, victim.getMaxHealth() * 0.5F);
     }
 
     private static float timedNativeAdaptationDr(ServerPlayer player, String key, long now) {
@@ -252,22 +349,24 @@ public final class ApexVirusEngine {
     }
 
     private static void grantConsumeAdaptation(ServerPlayer player, LivingEntity victim) {
+        if (player == null || isFakePlayer(player)) return;
         String key = speciesKey(victim);
         if (key.isEmpty() || "unknown".equals(key)) return;
         String ns = ParasiteSupremacy.entityNamespace(victim);
         boolean external = CrossModDamageRules.externalNamespace(ns) || ParasiteSupremacy.isParasiteEntity(victim);
         if (external) {
-            ApexEvolutionState evo = player.getData(ModAttachments.APEX_EVOLUTION).copy();
+            ApexEvolutionState cur = player.getData(ModAttachments.APEX_EVOLUTION);
+            int prev = cur.adaptationRank(key);
+            if (prev >= ApexEvolutionState.MAX_ADAPTATION_RANK) return;
+            ApexEvolutionState evo = cur.copy();
             evo.recordAdaptation(key, 3);
             player.setData(ModAttachments.APEX_EVOLUTION, evo);
-            if (!(player instanceof net.neoforged.neoforge.common.util.FakePlayer) && player.connection != null) {
-                player.syncData(ModAttachments.APEX_EVOLUTION);
-            }
         } else {
-            long until = player.level().getGameTime() + TIMED_ADAPTATION_TICKS;
+            long clock = worldClock(player);
+            long until = clock + TIMED_ADAPTATION_TICKS;
             Map<String, long[]> map = TIMED_NATIVE_ADAPTATION.computeIfAbsent(player.getUUID(), ignored -> new ConcurrentHashMap<>());
             long[] cur = map.get(key);
-            long nextRank = cur != null && player.level().getGameTime() <= cur[1] ? Math.min(5L, cur[0] + 2L) : 3L;
+            long nextRank = cur != null && clock <= cur[1] ? Math.min(5L, cur[0] + 2L) : 3L;
             if (map.size() >= 32 && cur == null) {
                 var first = map.keySet().iterator();
                 if (first.hasNext()) map.remove(first.next());
@@ -284,6 +383,9 @@ public final class ApexVirusEngine {
                 || victim.getPersistentData().getBoolean("BlacklightMorphAimTarget")) {
             return;
         }
+        if (victim instanceof Mob mob && com.codex.blacklight.combat.ConsumeLastChance.executing(mob)) {
+            return;
+        }
         Entity rawKiller = event.getSource().getEntity();
         if (!(rawKiller instanceof LivingEntity killer) || killer.level().isClientSide || !killer.isAlive()) return;
         awardKillOrConsume(killer, victim, false);
@@ -294,37 +396,117 @@ public final class ApexVirusEngine {
         awardKillOrConsume(player, victim, consumed);
     }
 
-    public static void awardColonyAssimilation(ServerLevel level, int bonusMass) {
+    public static void awardEcosystemEvolution(ServerLevel level, int bonusMass) {
         if (level == null || level.isClientSide || bonusMass <= 0) return;
         ApexWorldData world = ApexWorldData.get(level);
         if (!world.active()) return;
-        for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
-            ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION).copy();
-            evo.addPlunder(0, bonusMass, false, false);
-            boolean hasEliteOrBoss = evo.externalEliteKills() > 0 || evo.externalBossKills() > 0;
-            int massStage = stageForGeneMass(evo.absorbedGeneMass(), hasEliteOrBoss);
-            int totalsStage = stageForTotals(evo.plunderStacks(), evo.absorbedGeneMass(), evo.externalEliteKills(), evo.externalBossKills());
-            if (!hasEliteOrBoss) {
-                massStage = Math.min(2, massStage);
-                totalsStage = Math.min(2, totalsStage);
-            }
-            int targetStage = Math.max(evo.stage(), Math.max(massStage, totalsStage));
-            if (targetStage > evo.stage()) {
-                evo.setStage(targetStage);
-                if (targetStage > world.stage()) {
-                    world.setStage(targetStage, level.getServer().overworld().getGameTime());
-                    ApexService.broadcastWorld(level.getServer(), true, false);
+        int ecoMass = world.addEcosystemGeneMass(bonusMass);
+        long now = level.getServer().overworld().getGameTime();
+        long elapsed = now - world.lastStageUpAt();
+        int promoted = evaluateStage(world.stage(), 0, 0, 0, 0, ecoMass, elapsed);
+        if (promoted > world.stage()) {
+            world.setStage(promoted, now);
+            ApexService.broadcastWorld(level.getServer(), true, false);
+            for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
+                if (isFakePlayer(sp) || sp.connection == null) continue;
+                ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION).copy();
+                if (promoted > evo.stage()) {
+                    evo.setStage(promoted);
+                    sp.setData(ModAttachments.APEX_EVOLUTION, evo);
                 }
-                sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", targetStage), false);
-            }
-            sp.setData(ModAttachments.APEX_EVOLUTION, evo);
-            if (!(sp instanceof net.neoforged.neoforge.common.util.FakePlayer) && sp.connection != null) {
-                sp.syncData(ModAttachments.APEX_EVOLUTION);
+                sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", promoted), false);
             }
         }
     }
 
+    public static void awardColonyAssimilation(ServerLevel level, int bonusMass) {
+        if (level == null || level.isClientSide || bonusMass <= 0) return;
+        ApexWorldData world = ApexWorldData.get(level);
+        if (!world.active()) return;
+        awardEcosystemEvolution(level, bonusMass);
+        long now = level.getServer().overworld().getGameTime();
+        int ecoMass = world.ecosystemGeneMass();
+        int initialWorldStage = world.stage();
+        for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
+            if (isFakePlayer(sp) || sp.connection == null) continue;
+            long elapsed = now - world.lastStageUpAt();
+            ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION).copy();
+            evo.addPlunder(0, bonusMass, false, false);
+            int curStage = Math.max(evo.stage(), world.stage());
+            int targetStage = evaluateStage(curStage, evo.plunderStacks(), evo.absorbedGeneMass(),
+                    evo.externalEliteKills(), evo.externalBossKills(), ecoMass, elapsed);
+            if (targetStage > curStage) {
+                evo.setStage(targetStage);
+                if (targetStage > world.stage()) {
+                    world.setStage(targetStage, now);
+                    ApexService.broadcastWorld(level.getServer(), true, false);
+                }
+                sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", targetStage), false);
+            } else if (world.stage() > evo.stage()) {
+                evo.setStage(world.stage());
+            }
+            sp.setData(ModAttachments.APEX_EVOLUTION, evo);
+        }
+        if (world.stage() > initialWorldStage) {
+            int finalStage = world.stage();
+            for (ServerPlayer sp : level.getServer().getPlayerList().getPlayers()) {
+                if (isFakePlayer(sp) || sp.connection == null) continue;
+                ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION);
+                if (evo.stage() < finalStage) {
+                    ApexEvolutionState updated = evo.copy();
+                    updated.setStage(finalStage);
+                    sp.setData(ModAttachments.APEX_EVOLUTION, updated);
+                    sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", finalStage), false);
+                }
+            }
+        }
+    }
+
+    public static void awardHostEcosystemKill(ServerLevel server, LivingEntity killer, LivingEntity victim) {
+        if (server == null || killer == null || victim == null
+                || !com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(killer)
+                || victim instanceof Player || !(victim instanceof Mob)
+                || (victim instanceof Animal && !(victim instanceof Enemy))) {
+            return;
+        }
+        String ns = ParasiteSupremacy.entityNamespace(victim);
+        boolean external = CrossModDamageRules.externalNamespace(ns) || ParasiteSupremacy.isParasiteEntity(victim);
+        if (!external && ParasiteSupremacy.isBlacklightUnit(victim)) {
+            return;
+        }
+        if (victim.getPersistentData().getBoolean(AWARDED_TAG)) {
+            return;
+        }
+        victim.getPersistentData().putBoolean(AWARDED_TAG, true);
+        float victimMax = Math.max(1.0F, victim.getMaxHealth());
+        boolean vanillaBoss = victim instanceof EnderDragon || victim instanceof WitherBoss;
+        int mass = evolutionMassForMaxHp(victimMax, external, vanillaBoss, false);
+        awardEcosystemEvolution(server, Math.max(12, mass));
+    }
+
+    public static Component statusSummary(ServerPlayer sp) {
+        ApexWorldData world = ApexWorldData.get(sp.server);
+        if (!world.active()) {
+            return Component.literal("[DX-1118 上位基因] 未激活（潜行+右键可重新打开协议终端）");
+        }
+        ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION);
+        int st = Math.max(world.stage(), evo.stage());
+        String nextHint = switch (st) {
+            case 1 -> "下一阶(II): 基因质量≥500 或 掠夺≥5 或 击杀精英≥1";
+            case 2 -> "下一阶(III 解封巨像上位抗性): 混合质量≥1800+(精英≥2/掠夺≥18) 或 生态质量≥3000";
+            case 3 -> "下一阶(IV 巨像上位坏死+孢子催熟): 混合质量≥4800+(精英≥5/掠夺≥35) 或 生态质量≥7500";
+            case 4 -> "下一阶(V 终末夺权+反杀): 混合质量≥10000+(Boss≥2/精英≥10/掠夺≥60) 或 生态质量≥15000";
+            default -> "已达终极第 V 阶段 · 生态/巨像全解封";
+        };
+        return Component.literal(String.format(java.util.Locale.ROOT,
+                "[DX-1118 上位基因 Stage %d/5] 生物进化加速=%.1fx · 菌毯/建筑=%.0fx · 个人[掠夺=%d 质量=%d 精英=%d Boss=%d] · 世界生态质量=%d | %s",
+                st, world.tissueGrowthMultiplier(), (double) world.effectiveGrowthSpeed(),
+                evo.plunderStacks(), evo.absorbedGeneMass(), evo.externalEliteKills(), evo.externalBossKills(),
+                world.ecosystemGeneMass(), nextHint));
+    }
+
     private static void awardKillOrConsume(LivingEntity killer, LivingEntity victim, boolean consumed) {
+        if (isFakePlayer(killer)) return;
         int stage = effectiveStage(killer);
         if (stage < 1) return;
         if (!(victim instanceof Mob) || (victim instanceof Animal && !(victim instanceof Enemy))) {
@@ -348,13 +530,14 @@ public final class ApexVirusEngine {
 
         float victimMax = Math.max(1.0F, victim.getMaxHealth());
         boolean vanillaBoss = victim instanceof EnderDragon || victim instanceof WitherBoss;
-        boolean boss = victimMax >= 2000.0F || (external && victimMax >= 200.0F);
-        boolean elite = !boss && (victimMax >= 300.0F || vanillaBoss || (external && victimMax >= 60.0F));
+        int victimTier = classifyVictimTier(victimMax, external, vanillaBoss);
+        boolean boss = victimTier == 2;
+        boolean elite = victimTier == 1;
 
         if (!consumed) {
             float units = Math.max(1.0F, CombatScale.units(killer));
             float killerMax = Math.max(1.0F, killer.getMaxHealth());
-            boolean isBossMob = !(killer instanceof Player) && ParasiteSupremacy.isBlacklightBoss(killer);
+            boolean isBossMob = !(killer instanceof Player) && (ParasiteSupremacy.isBlacklightBoss(killer) || titanTier(killer) >= 1);
             float actualHeal;
             float shieldGain;
             float shieldCap;
@@ -393,27 +576,25 @@ public final class ApexVirusEngine {
                 }
             }
 
-            boolean hasEliteOrBoss = evo.externalEliteKills() > 0 || evo.externalBossKills() > 0 || elite || boss;
-            int massStage = stageForGeneMass(evo.absorbedGeneMass(), hasEliteOrBoss);
-            int totalsStage = stageForTotals(evo.plunderStacks(), evo.absorbedGeneMass(), evo.externalEliteKills(), evo.externalBossKills());
-            if (!hasEliteOrBoss) {
-                massStage = Math.min(2, massStage);
-                totalsStage = Math.min(2, totalsStage);
-            }
-            int targetStage = Math.max(evo.stage(), Math.max(massStage, totalsStage));
-            if (targetStage > evo.stage()) {
+            ApexWorldData world = ApexWorldData.get(sp.server);
+            int curStage = Math.max(evo.stage(), world.stage());
+            long now = sp.server.overworld().getGameTime();
+            int targetStage = evaluateStage(curStage, evo.plunderStacks(), evo.absorbedGeneMass(),
+                    evo.externalEliteKills(), evo.externalBossKills(), world.ecosystemGeneMass(),
+                    now - world.lastStageUpAt());
+            if (targetStage > curStage) {
                 evo.setStage(targetStage);
-                ApexWorldData world = ApexWorldData.get(sp.server);
                 if (targetStage > world.stage()) {
-                    world.setStage(targetStage, sp.server.overworld().getGameTime());
+                    world.setStage(targetStage, now);
                     ApexService.broadcastWorld(sp.server, true, false);
                 }
                 sp.displayClientMessage(Component.translatable("message.blacklight.apex.stage_up", targetStage), false);
+            } else if (world.stage() > evo.stage()) {
+                evo.setStage(world.stage());
             }
             sp.setData(ModAttachments.APEX_EVOLUTION, evo);
-            if (!(sp instanceof net.neoforged.neoforge.common.util.FakePlayer) && sp.connection != null) {
-                sp.syncData(ModAttachments.APEX_EVOLUTION);
-            }
+        } else if (isApexTitan(killer) && killer.level() instanceof ServerLevel sl) {
+            awardEcosystemEvolution(sl, evolutionMassForMaxHp(victimMax, external, vanillaBoss, consumed));
         }
     }
 
@@ -427,6 +608,7 @@ public final class ApexVirusEngine {
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         TIMED_NATIVE_ADAPTATION.clear();
+        BOSS_ADAPTATION.clear();
     }
 
     private static void ensureShieldCap(LivingEntity killer, float killerMax) {
@@ -442,9 +624,14 @@ public final class ApexVirusEngine {
     }
 
     public static void applyPlunderAttributes(ServerPlayer player, ApexEvolutionState evo) {
+        applyPlunderAttributes(player, evo != null ? evo.plunderStacks() : 0);
+    }
+
+    public static void applyPlunderAttributes(ServerPlayer player, int rawStacks) {
+        if (player == null || isFakePlayer(player)) return;
         float beforeMax = player.getMaxHealth();
         float beforeHp = player.getHealth();
-        int stacks = evo.plunderStacks();
+        int stacks = Mth.clamp(rawStacks, 0, ApexEvolutionState.MAX_PLUNDER_STACKS);
         CombatScale.modifier(
                 player.getAttribute(Attributes.MAX_HEALTH),
                 PLUNDER_HP_ID,
@@ -455,11 +642,19 @@ public final class ApexVirusEngine {
                 PLUNDER_ATK_ID,
                 stacks * 0.015D,
                 AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+        if (stacks <= 0) {
+            CombatScale.modifier(
+                    player.getAttribute(Attributes.MAX_ABSORPTION),
+                    SHIELD_CAP_ID,
+                    0.0D,
+                    AttributeModifier.Operation.ADD_VALUE);
+        }
         CombatScale.preserveHealthFraction(player, beforeMax, beforeHp);
     }
 
     public static boolean isRetaliationReady(LivingEntity entity) {
-        long now = entity.level().getGameTime();
+        if (entity == null || isFakePlayer(entity)) return false;
+        long now = worldClock(entity);
         if (entity instanceof ServerPlayer sp) {
             return now >= sp.getData(ModAttachments.APEX_EVOLUTION).retaliationCooldownUntil();
         }
@@ -467,31 +662,36 @@ public final class ApexVirusEngine {
     }
 
     private static void markRetaliationUsed(LivingEntity entity) {
-        long until = entity.level().getGameTime() + RETALIATION_COOLDOWN_TICKS;
+        if (entity == null || isFakePlayer(entity)) return;
+        long until = worldClock(entity) + RETALIATION_COOLDOWN_TICKS;
         if (entity instanceof ServerPlayer sp) {
             ApexEvolutionState evo = sp.getData(ModAttachments.APEX_EVOLUTION).copy();
             evo.setRetaliationCooldownUntil(until);
             sp.setData(ModAttachments.APEX_EVOLUTION, evo);
-            sp.syncData(ModAttachments.APEX_EVOLUTION);
         } else {
             entity.getPersistentData().putLong(BOSS_RETALIATE_CD_TAG, until);
         }
     }
 
     public static void triggerExternalTamperRetaliation(LivingEntity defender) {
-        if (defender == null || defender.level().isClientSide || RETALIATING.get()
+        if (defender == null || isFakePlayer(defender) || defender.level().isClientSide || RETALIATING.get()
                 || !(defender.level() instanceof ServerLevel sl) || effectiveStage(defender) < 5
                 || !isRetaliationReady(defender)) {
             return;
         }
         LivingEntity nearest = sl.getEntitiesOfClass(LivingEntity.class, defender.getBoundingBox().inflate(16.0D),
                         e -> e != defender && e.isAlive() && !(e instanceof Player)
+                                && !(e instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)
+                                && !(e instanceof Animal && !(e instanceof Enemy) && !ParasiteSupremacy.isParasiteEntity(e))
                                 && !ParasiteSupremacy.isBlacklightUnit(e)
                                 && (CrossModDamageRules.externalNamespace(ParasiteSupremacy.entityNamespace(e))
                                 || ParasiteSupremacy.isParasiteEntity(e)))
                 .stream()
                 .min(Comparator.comparingDouble(defender::distanceToSqr))
                 .orElse(null);
+        if (nearest == null) {
+            return;
+        }
         triggerLethalRetaliation(defender, nearest, defender.getMaxHealth() * 0.5F);
     }
 
@@ -506,7 +706,7 @@ public final class ApexVirusEngine {
             float maxHp = Math.max(1.0F, defender.getMaxHealth());
             float minSafe = maxHp * 0.25F;
             float units = Math.max(1.0F, CombatScale.units(defender));
-            float healAmt = (!(defender instanceof Player) && ParasiteSupremacy.isBlacklightBoss(defender))
+            float healAmt = (!(defender instanceof Player) && (ParasiteSupremacy.isBlacklightBoss(defender) || titanTier(defender) >= 1))
                     ? maxHp * 0.10F
                     : minSafe;
             if (defender.getHealth() < minSafe) {
@@ -530,8 +730,11 @@ public final class ApexVirusEngine {
                 var dmgSrc = defender instanceof Player p
                         ? sl.damageSources().playerAttack(p)
                         : sl.damageSources().mobAttack(defender);
-                ParasiteSupremacy.hurt(attacker, dmgSrc, reflect);
-                ApexNecrosisHandler.applyHit(attacker, defender, 5, reflect);
+                boolean hurtAccepted = ParasiteSupremacy.hurt(attacker, dmgSrc, reflect);
+                if (attacker.isAlive() && !com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(attacker)
+                        && (!hurtAccepted || !ParasiteSupremacy.shouldBoostApexHit(attacker, dmgSrc))) {
+                    ApexNecrosisHandler.applyHit(attacker, defender, dmgSrc, 5, reflect);
+                }
             }
         } finally {
             RETALIATING.set(Boolean.FALSE);
@@ -546,7 +749,7 @@ public final class ApexVirusEngine {
 
         ApexNecrosisHandler.cleanupExpired(living);
 
-        if (living instanceof Mob boss && ParasiteSupremacy.isBlacklightBoss(boss)
+        if (living instanceof Mob boss && (ParasiteSupremacy.isBlacklightBoss(boss) || titanTier(boss) >= 2)
                 && boss.getTarget() != null && effectiveStage(boss) >= 5) {
             ApexDomainPulse.trigger(boss, false);
         }

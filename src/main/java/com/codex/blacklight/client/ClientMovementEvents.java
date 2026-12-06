@@ -65,6 +65,14 @@ public final class ClientMovementEvents {
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void lockWeaponMovement(net.neoforged.neoforge.client.event.MovementInputUpdateEvent event) {
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(event.getEntity())) {
+            var mc = Minecraft.getInstance();
+            if (mc.player == event.getEntity() && com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()
+                    && (Math.abs(event.getInput().forwardImpulse) > 1e-5F || Math.abs(event.getInput().leftImpulse) > 1e-5F)) {
+                event.getEntity().setYRot(cameraYaw(mc));
+            }
+            return;
+        }
         if(com.codex.blacklight.city.HydraTransport.active(event.getEntity())){clearWeaponTravelInput(event.getInput());return;}
         var hop=event.getEntity().getData(ModAttachments.PLAYER_ACTION);
         if(hop.clipId().equals("basic_dodge_roll")&&hop.active(event.getEntity().level().getGameTime())
@@ -246,7 +254,12 @@ public final class ClientMovementEvents {
         // Consume queued clicks even in menus or another form; never dodge later from a stale press.
         boolean directDodge=false;
         while(DODGE.consumeClick()) directDodge=true;
-        if(minecraft.player!=null&&(com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)||com.codex.blacklight.power.BiomassSystem.active(minecraft.player))){DODGE_TAP.reset();JUMP_INPUT.reset();lastJumpHeld=false;clientChargeTicks=0;resetClientWallRun();return;}
+        if(minecraft.player!=null&&(com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)||com.codex.blacklight.power.BiomassSystem.active(minecraft.player))){
+            DODGE_TAP.reset();JUMP_INPUT.reset();lastJumpHeld=false;clientChargeTicks=0;
+            lastChargingAnimation=false;runningCharge=false;wasHoldingFinalChargePose=false;
+            pendingWeaponOwner=null;weaponMovementOwner=null;ownedWeaponVisual=null;
+            resetClientWallRun();return;
+        }
         // Respawn can replace LocalPlayer without a tick in which player is null.
         // Charge/wall latches belong to the old entity, never the next life.
         if (inputOwner != minecraft.player || minecraft.player == null || minecraft.getConnection() == null) {
@@ -504,6 +517,7 @@ public final class ClientMovementEvents {
     public static void onFov(ComputeFovModifierEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || event.getPlayer() != minecraft.player || !isPrototype(minecraft)) return;
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) return;
         if(com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()) {
             // Source camera owns optical zoom. MC movement attributes must not add a second speed FOV.
             event.setNewFovModifier(1);return;

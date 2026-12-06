@@ -14,10 +14,12 @@ import org.joml.Vector3f;
 import java.util.*;
 
 /** Complete donor body regions rooted in the receiver's animated native trunk. */
-final class ChimeraTissue {
+public final class ChimeraTissue {
     private static final ResourceLocation TEXTURE=ResourceLocation.fromNamespaceAndPath("blacklight","textures/entity/tissue_anatomy.png");
     private static final List<TissueCore> UPPER_ORGANS=List.of(TissueCore.BLADE,TissueCore.CHELA,TissueCore.HYDROSTAT,TissueCore.HORN,TissueCore.PHARYNX,TissueCore.SADDLE,TissueCore.CLUB,TissueCore.TONGUE,TissueCore.CNIDOCYTE,TissueCore.CROP,TissueCore.EXTRAORAL,TissueCore.GILL_RAKER,TissueCore.GILL_LAMELLA,TissueCore.LUNG,TissueCore.AIRFLOW,TissueCore.BOOK_LUNG,TissueCore.TRACHEA,TissueCore.HEART,TissueCore.BRANCHIAL_HEART,TissueCore.SPLEEN,TissueCore.VASCULAR,TissueCore.OSTEODERM,TissueCore.NACRE);
-    private record DonorVisual(TissueChimera.Body body,List<RenderType> materials,ProceduralTissueBlueprint.Snapshot skeleton,Map<String,Matrix4f> bindPoses){}
+    private record DonorVisual(TissueChimera.Body body,List<RenderType> materials,ProceduralTissueBlueprint.Snapshot skeleton,Map<String,Matrix4f> bindPoses,Map<ResourceLocation,Integer> dynamicRefs){
+        boolean touchValid(){for(var e:dynamicRefs.entrySet())if(!InfectedWoundTextures.touch(e.getKey(),e.getValue()))return false;return true;}
+    }
     private record UpperModule(TissueCore core,String species,TissueMorphogenesis.Mesh mesh,TissueMorphogenesis.Bone frame,Matrix4f bonePose,TissueChimera.Piece rest,boolean support){}
     private record Remodel(TissueMorphogenesis.Bone frame,Matrix4f posed,Matrix4f inverse){}
     private record SourceKey(ResourceLocation species,int plan,long variant,long age,String core,TissueEvolution.State authored,TissueEvolution.State procedural,Map<TissueCore,TissueInheritance.Organ> genes,String appearance){
@@ -25,7 +27,7 @@ final class ChimeraTissue {
         TissueInheritance.BodySource descriptor(){return new TissueInheritance.BodySource(plan,variant,0,1,age,core,authored,procedural,genes,appearance);}
     }
     private static final Map<SourceKey,Optional<DonorVisual>> DONORS=new LinkedHashMap<>(32,.75F,true){@Override protected boolean removeEldestEntry(Map.Entry<SourceKey,Optional<DonorVisual>> e){return size()>96;}};
-    private record Cached(EntityModel<?> model,Set<SourceKey> sources,TissueChimera.Assembly assembly,Map<String,DonorVisual> visuals,List<UpperModule> modules,Set<net.minecraft.client.model.geom.ModelPart> heads,int socketBudget,Map<String,Remodel> remodeling){}
+    private record Cached(EntityModel<?> model,Set<SourceKey> sources,TissueChimera.Assembly assembly,Map<String,DonorVisual> visuals,List<UpperModule> modules,Set<net.minecraft.client.model.geom.ModelPart> heads,int socketBudget,int apexTier,int apexMask,Map<String,Remodel> remodeling){}
     private static final Map<UUID,Cached> CACHE=new LinkedHashMap<>(32,.75F,true){@Override protected boolean removeEldestEntry(Map.Entry<UUID,Cached> e){return size()>64;}};
     private final BlacklightInfectedHost host;private final float partial;
     private final ProceduralTissueBlueprint.Snapshot nativeBody;private final TissueChimera.Assembly assembly;
@@ -36,6 +38,7 @@ final class ChimeraTissue {
     private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
     private PoseStack.Pose pose;private int light,overlay;
     static void reload(){DONORS.clear();CACHE.clear();ProceduralTissueBlueprint.reloadNative();}
+    public static int cachedPieceCount(UUID entityId){var c=CACHE.get(entityId);return c==null?0:c.assembly.pieces().size();}
     static TissueEvolution.State receiverEvolution(BlacklightInfectedHost host,boolean authored,float partial){
         var inherited=host.tissueEvolution(authored,partial);var cached=CACHE.get(host.getUUID());
         if(cached==null||!cached.assembly.uprightUpper())return host.tissueInheritance().sources().isEmpty()?inherited:new TissueEvolution.State(inherited.generation(),inherited.muscle(),inherited.carapace(),inherited.jaw(),inherited.grasp(),inherited.crest());
@@ -59,22 +62,34 @@ final class ChimeraTissue {
         var cached=CACHE.get(host.getUUID());TissueChimera.Assembly assembly;
         Map<String,DonorVisual> visuals;List<UpperModule> modules;
         int socketBudget=host.tissueBodyPlan().accessorySockets();
-        if(cached!=null&&cached.model==model&&cached.sources.equals(sourceKeys)&&cached.socketBudget==socketBudget){assembly=cached.assembly;visuals=cached.visuals;modules=cached.modules;}
+        int apexTier=TissueChimera.apexTier(host.tissueInheritance());
+        int apexMask=TissueChimera.apexMask(host.nativeTissuePlan(),host.tissueInheritance());
+        if(cached!=null&&cached.model==model&&cached.sources.equals(sourceKeys)&&cached.socketBudget==socketBudget
+                &&cached.apexTier==apexTier&&cached.apexMask==apexMask
+                &&cached.visuals.values().stream().allMatch(DonorVisual::touchValid)){assembly=cached.assembly;visuals=cached.visuals;modules=cached.modules;}
         else{
             var donors=new ArrayList<TissueChimera.Donor>();var visualMap=new HashMap<String,DonorVisual>();
             for(String id:keys){var key=new SourceKey(id,host.tissueInheritance().sources().get(id));
-                var body=DONORS.computeIfAbsent(key,ChimeraTissue::donor);if(body.isPresent()){donors.add(new TissueChimera.Donor(id,host.tissueInheritance().sources().get(id),body.get().body));visualMap.put(id,body.get());}
+                var body=DONORS.get(key);
+                if(body==null||(body.isPresent()&&!body.get().touchValid())){body=donor(key);DONORS.put(key,body);}
+                if(body.isPresent()){donors.add(new TissueChimera.Donor(id,host.tissueInheritance().sources().get(id),body.get().body));visualMap.put(id,body.get());}
             }
             var thorax=snapshot.body().parts().stream().filter(p->p.role()==0).map(p->TissueChimera.bounds(p.vertices()))
                     .min(Comparator.comparingDouble(b->b.centre().z())).orElse(snapshot.anchorBox());
-            assembly=TissueChimera.assemble(snapshot.anchorBox(),host.nativeTissuePlan(),donors,thorax,snapshot.body().bounds().high().y(),socketBudget);
+            boolean hostWinged=snapshot.body().parts().stream().anyMatch(TissueChimera::isWingPart);
+            var baseBox=host.nativeTissuePlan()==0
+                    ?snapshot.body().parts().stream().filter(p->p.role()==0)
+                            .map(p->TissueChimera.bounds(p.vertices()))
+                            .reduce((a,b)->new TissueMorphogenesis.Box(
+                                    new TissueMorphogenesis.V(Math.min(a.low().x(),b.low().x()),Math.min(a.low().y(),b.low().y()),Math.min(a.low().z(),b.low().z())),
+                                    new TissueMorphogenesis.V(Math.max(a.high().x(),b.high().x()),Math.max(a.high().y(),b.high().y()),Math.max(a.high().z(),b.high().z()))))
+                            .orElse(snapshot.anchorBox())
+                    :snapshot.anchorBox();
+            assembly=TissueChimera.assemble(baseBox,host.nativeTissuePlan(),donors,thorax,snapshot.body().bounds().high().y(),socketBudget,hostWinged,apexTier,apexMask);
             visuals=Map.copyOf(visualMap);modules=upperModules(host,assembly,visuals);
-            if(Boolean.getBoolean("blacklight.chimeraDump")){System.out.println("[chimera] host="+host.speciesId()+" uuid="+host.getUUID()+" anchor="+snapshot.anchorBox()+" bounds="+snapshot.body().bounds()+" donors="+keys);
-                for(var pc:assembly.pieces()){var b=TissueChimera.bounds(pc.vertices());System.out.println("[chimera]  "+pc.species()+" role="+pc.role()+" "+pc.name()+" lo="+b.low()+" hi="+b.high());}
-                for(var m:modules)System.out.println("[chimera]  module "+m.core+" "+m.mesh.name()+" support="+m.support);}
             var heads=Collections.newSetFromMap(new IdentityHashMap<net.minecraft.client.model.geom.ModelPart,Boolean>());
             for(var p:snapshot.body().parts())if(p.role()==1){var node=snapshot.paths().get(p.name().substring(0,p.name().lastIndexOf('#')));if(node!=null)heads.add(node);}
-            cached=new Cached(model,Set.copyOf(sourceKeys),assembly,visuals,modules,heads,socketBudget,remodeling(assembly,visuals));CACHE.put(host.getUUID(),cached);
+            cached=new Cached(model,Set.copyOf(sourceKeys),assembly,visuals,modules,heads,socketBudget,apexTier,apexMask,remodeling(assembly,visuals));CACHE.put(host.getUUID(),cached);
         }
         return assembly.pieces().isEmpty()?null:new ChimeraTissue(host,partial,snapshot,assembly,visuals,modules,cached.heads,cached.remodeling);
     }
@@ -94,10 +109,37 @@ final class ChimeraTissue {
         var proxy=BuiltInRegistries.ENTITY_TYPE.get(id).create(mc.level);
         if(!(proxy instanceof net.minecraft.world.entity.Mob living))return Optional.empty();
         var renderer=mc.getEntityRenderDispatcher().getRenderer(living);
+        var geo=GeoNativeVisualAdapter.bakedGeometry(living,renderer);
+        if(geo!=null){
+            var snapshot=ProceduralTissueBlueprint.snapshot(geo);
+            return snapshot==null?Optional.empty():Optional.of(blightedDonorVisual(snapshot));
+        }
         if(!(renderer instanceof LivingEntityRenderer<?,?> modelRenderer))return Optional.empty();
-        var model=modelRenderer.getModel();var snapshot=ProceduralTissueBlueprint.snapshot(model);if(snapshot==null)return Optional.empty();
-        var captured=EvolvedDonorCapture.capture(id,model,living,key.descriptor());
-        return captured==null?Optional.empty():Optional.of(new DonorVisual(captured.body(),captured.materials(),snapshot,captured.bindPoses()));
+        var rawModel=modelRenderer.getModel();
+        if(CitadelNativeGeometry.isAdapted(rawModel)){
+            var snapshot=ProceduralTissueBlueprint.snapshot(CitadelNativeGeometry.adapt(rawModel));
+            return snapshot==null?Optional.empty():Optional.of(blightedDonorVisual(snapshot));
+        }
+        var snapshot=ProceduralTissueBlueprint.snapshot(rawModel);if(snapshot==null)return Optional.empty();
+        var captured=EvolvedDonorCapture.capture(id,rawModel,living,key.descriptor());
+        return captured!=null?Optional.of(new DonorVisual(captured.body(),captured.materials(),snapshot,captured.bindPoses(),captured.dynamicRefs()))
+                :Optional.of(blightedDonorVisual(snapshot));
+    }
+    private static DonorVisual blightedDonorVisual(ProceduralTissueBlueprint.Snapshot snapshot){
+        var parts=new ArrayList<TissueChimera.Part>(snapshot.body().parts().size());
+        for(var p:snapshot.body().parts()){
+            int faceCount=p.faces().size();
+            var uvs=new ArrayList<float[]>(faceCount);
+            var colors=new ArrayList<Integer>(faceCount);
+            for(int i=0;i<faceCount;i++){
+                float u0=(i&1)==0?.02F:.14F,u1=u0+.09F;
+                uvs.add(new float[]{u0,.02F,u1,.02F,u1,.36F,u0,.36F});
+                colors.add((i%3==0)?0xffc43040:0xff463c44);
+            }
+            parts.add(new TissueChimera.Part(p.name(),p.role(),p.pivot(),p.vertices(),p.faces(),List.copyOf(uvs),List.copyOf(colors),-1));
+        }
+        var body=new TissueChimera.Body(List.copyOf(parts),snapshot.body().bounds(),snapshot.body().trunk());
+        return new DonorVisual(body,List.of(),snapshot,Map.of(),Map.of());
     }
     private static List<UpperModule> upperModules(BlacklightInfectedHost host,TissueChimera.Assembly assembly,Map<String,DonorVisual> visuals){
         if(assembly.upper()==null)return List.of();
@@ -150,6 +192,7 @@ final class ChimeraTissue {
             if(part==null)part=visual.skeleton.body().parts().stream().filter(p->p.role()==piece.role())
                     .max(Comparator.comparingDouble(p->TissueChimera.bounds(p.vertices()).volume())).orElse(null);
             if(part==null)continue;var posed=visual.bindPoses.getOrDefault(part.name(),new Matrix4f());
+            if(Math.abs(posed.determinant())<=1e-8F)continue;
             result.put(piece.name(),new Remodel(frame(part),new Matrix4f(posed),new Matrix4f(posed).invert()));
         }return Map.copyOf(result);
     }
@@ -175,18 +218,37 @@ final class ChimeraTissue {
     private Matrix4f worldRelativePose;
     void worldPose(Matrix4f pose){worldRelativePose=new Matrix4f(pose);}
     void flush(MultiBufferSource buffers){
-        if(pose==null)return;var inverse=new Matrix4f(nativeBody.bind()).invert();
+        if(pose==null)return;
+        if(Math.abs(nativeBody.bind().determinant())<=1e-8F){pose=null;return;}
+        var inverse=new Matrix4f(nativeBody.bind()).invert();
         float walk=host.walkAnimation.position(partial)*.6662F,speed=Math.clamp(host.walkAnimation.speed(partial)*2,0,1),attack=(float)Math.sin(Math.PI*host.getAttackAnim(partial));
         if(host.organActionCore()!=null)attack=Math.max(attack,TissueOrganCycle.cycle(host.organActionCore()).effort(host.organActionElapsed(partial)));
+        float beat=TissueShading.heartbeat(host.level().getGameTime()+partial,(host.getUUID().getLeastSignificantBits()&1023)/1023F);
+        boolean emitWeld=!com.codex.blacklight.client.ShaderPackCompat.shadowPass()&&!EvolvedDonorCapture.capturing();
         float yaw=(float)Math.toRadians(net.minecraft.util.Mth.wrapDegrees(host.yHeadRot-host.yBodyRot));
+        float animAge=(host.tickCount+partial)*TissueChimera.colossalAnimTimeScale(host.tissueBodyScale());
+        int archetype=TissueChimera.apexArchetype(host.nativeTissuePlan(),host.tissueInheritance());
+        var palette=TissueChimera.apexPalette(archetype,host.speciesId(),host.getUUID().getLeastSignificantBits());
         for(var piece:assembly.pieces()){
             var source=host.tissueInheritance().sources().get(piece.species());if(source==null)continue;
             float growth=TissueChimera.growth(source,host.tissueInheritanceVisualWork(partial));if(growth<=.001F)continue;
             if(piece.role()>=1&&piece.role()<=3&&modules.stream().anyMatch(m->m.species.equals(piece.species())&&piece.name().contains(m.core.id+"_")&&host.organExpression(m.core,partial)>.001F))continue;
-            boolean fusion=piece.name().contains("fusion");var visual=visuals.get(piece.species());
-            var type=piece.material()>=0&&visual!=null&&piece.material()<visual.materials.size()?visual.materials.get(piece.material()):RenderType.entityCutoutNoCull(TEXTURE);
-            var vertices=TissueChimera.pose(remodel(piece,source),growth,walk,speed,attack,host.tickCount+partial,yaw);
-            draw(piece,vertices,buffers.getBuffer(type),inverse,fusion?0xff743236:0);
+            boolean fusion=piece.name().contains("fusion");boolean vein=piece.material()==-3;boolean coreGlow=piece.material()==-4;var visual=visuals.get(piece.species());
+            ResourceLocation glowTex=ConsumedMobVisuals.WHITE;
+            var type=piece.material()>=0&&visual!=null&&piece.material()<visual.materials.size()?visual.materials.get(piece.material())
+                    :RenderType.entityCutoutNoCull((vein||coreGlow)?glowTex:TEXTURE);
+            var vertices=TissueChimera.pose(remodel(piece,source),growth,walk,speed,attack,animAge,yaw);
+            int tint=fusion?TissueShading.modulate(palette.armorTint(),false,0,.4F,.5F,beat):coreGlow?(0xff000000|palette.coreRgb()):vein?(0xff000000|palette.veinRgb()):0;
+            draw(piece,vertices,buffers.getBuffer(type),inverse,tint,(vein||coreGlow)?LightTexture.FULL_BRIGHT:light,0);
+            if(emitWeld&&coreGlow){
+                draw(piece,vertices,buffers.getBuffer(RenderType.eyes(glowTex)),inverse,0xff000000|palette.coreRgb(),LightTexture.FULL_BRIGHT,.028F);
+                int coreAlpha=Math.min(255,Math.round(215+40*beat));
+                draw(piece,vertices,buffers.getBuffer(RenderType.entityTranslucentEmissive(glowTex)),inverse,(coreAlpha<<24)|palette.auraRgb(),LightTexture.FULL_BRIGHT,.055F);
+            }else if(emitWeld&&vein){
+                draw(piece,vertices,buffers.getBuffer(RenderType.eyes(glowTex)),inverse,0xff000000|palette.veinRgb(),LightTexture.FULL_BRIGHT,.018F);
+                int glowAlpha=Math.min(245,Math.round(180+65*beat));
+                draw(piece,vertices,buffers.getBuffer(RenderType.entityTranslucentEmissive(glowTex)),inverse,(glowAlpha<<24)|palette.auraRgb(),LightTexture.FULL_BRIGHT,.018F);
+            }
         }
         for(var module:modules){
             float load=module.support?host.tissueInheritance().supportExpression(module.core,host.tissueInheritanceVisualWork(partial)):0;
@@ -207,22 +269,27 @@ final class ChimeraTissue {
             if(module.core.colonial()){var link=host.vascularVisual();com.codex.blacklight.infection.TissueVascular.pulse(vertices,link,host.level().getGameTime()-link.getLong("Started")+partial);}
             var points=new ArrayList<TissueMorphogenesis.V>();for(int i=0;i<vertices.length;i+=3){var v=module.bonePose.transformPosition(new Vector3f(vertices[i],vertices[i+1],vertices[i+2]));points.add(assembly.upper().point(new TissueMorphogenesis.V(v.x,v.y,v.z)));}
             var p=module.rest;var moving=new TissueChimera.Piece(p.species(),p.name(),p.role(),p.pivot(),p.root(),points,p.faces(),p.uv(),p.colors(),p.material());
-            var articulated=TissueChimera.pose(moving,growth,walk,speed,attack,host.tickCount+partial,yaw);
+            var articulated=TissueChimera.pose(moving,growth,walk,speed,attack,animAge,yaw);
             if(module.core==TissueCore.TONGUE||module.core==TissueCore.EXTRAORAL){
                 float[] aligned=new float[articulated.size()*3];for(int i=0;i<articulated.size();i++){var v=articulated.get(i);aligned[i*3]=v.x();aligned[i*3+1]=v.y();aligned[i*3+2]=v.z();}
                 TissueTongueRender.aim(host,partial,aligned,new Matrix4f(pose.pose()).scale(1/16F).mul(inverse),worldRelativePose);
                 var fitted=new ArrayList<TissueMorphogenesis.V>();for(int i=0;i<aligned.length;i+=3)fitted.add(new TissueMorphogenesis.V(aligned[i],aligned[i+1],aligned[i+2]));articulated=fitted;
             }
-            draw(moving,articulated,buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)),inverse,-1);
+            draw(moving,articulated,buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)),inverse,-1,light,0);
+            if(emitWeld&&(module.core.vital()||module.core==TissueCore.BLADE||module.core==TissueCore.CHELA||module.core==TissueCore.HYDROSTAT||module.core==TissueCore.TONGUE||time>=0)){
+                int pulseAlpha=Math.min(215,Math.round(90+95*beat+(time>=0?65:0)));
+                draw(moving,articulated,buffers.getBuffer(RenderType.entityTranslucentEmissive(TEXTURE)),inverse,(pulseAlpha<<24)|0xf02234,LightTexture.FULL_BRIGHT,.02F);
+            }
         }pose=null;
     }
-    private void draw(TissueChimera.Piece piece,List<TissueMorphogenesis.V> vertices,VertexConsumer out,Matrix4f inverse,int override){
+    private void draw(TissueChimera.Piece piece,List<TissueMorphogenesis.V> vertices,VertexConsumer out,Matrix4f inverse,int override,int drawLight,float offset){
         // The whole graft is rooted in this receiver joint, matching its animated pose.
         try(var owner=AdaptiveRagdoll.attachment(nativeBody.anchor())){for(int f=0;f<piece.faces().size();f++){var face=piece.faces().get(f);var uv=piece.uv().get(f);
             var a=vertices.get(face[0]);var b=vertices.get(face[1]);var c=vertices.get(face[2]);var cross=b.sub(a).cross(c.sub(a));if(cross.length()<.000001F)continue;
-            var normal=cross.unit();var n=inverse.transformDirection(new Vector3f(normal.x(),normal.y(),normal.z())).normalize();int color=AnatomicalTissue.DEBUG_TINT?0xff808080:override==0?piece.colors().get(f):override;
+            var normal=cross.unit();var n=inverse.transformDirection(new Vector3f(normal.x(),normal.y(),normal.z())).normalize();
+            int color=override==0?TissueShading.modulate(piece.colors().get(f),false,n.y,.35F,((f*17)&255)/255F,0F):override;
             for(int i=0;i<4;i++){var v=vertices.get(face[i]);var local=inverse.transformPosition(new Vector3f(v.x(),v.y(),v.z()));
-                out.addVertex(pose,local.x/16,local.y/16,local.z/16).setColor(color).setUv(uv[i*2],uv[i*2+1]).setOverlay(overlay).setLight(light).setNormal(pose,n.x,n.y,n.z);
+                out.addVertex(pose,(local.x+n.x*offset)/16,(local.y+n.y*offset)/16,(local.z+n.z*offset)/16).setColor(color).setUv(uv[i*2],uv[i*2+1]).setOverlay(overlay).setLight(drawLight).setNormal(pose,n.x,n.y,n.z);
             }
         }
         }

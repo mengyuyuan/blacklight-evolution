@@ -20,7 +20,7 @@ public final class ModNetwork {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         // Configurable ecology, consume variants and military payloads share one negotiated layout.
-        event.registrar("standalone-96-apex")
+        event.registrar("standalone-97-apex")
                 .playToClient(ContactEffectsPayload.TYPE,ContactEffectsPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.ContactEffectsPresentation.accept(payload)))
                 .playToServer(ContextActionPayload.TYPE,ContextActionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player&&canAct(player))com.codex.blacklight.combat.ContextActionSystem.request(player);}))
                 .playToClient(RagdollImpactPayload.TYPE,RagdollImpactPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.animation.ImpactRagdoll.accept(payload)))
@@ -38,7 +38,7 @@ public final class ModNetwork {
                     if(context.player() instanceof ServerPlayer p&&canAct(p)&&allowRate(DISGUISE_RATE,p,10L,6L))com.codex.blacklight.disguise.DisguiseSystem.select(p,payload.revision(),payload.index());
                 }))
                 .playToServer(SpeciesAbilityPayload.TYPE,SpeciesAbilityPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
-                    if(context.player() instanceof ServerPlayer p&&canAct(p))com.codex.blacklight.disguise.SpeciesAbilities.activate(p);
+                    if(context.player() instanceof ServerPlayer p&&canAct(p)&&allowRate(SPECIES_RATE,p,4L,1L))com.codex.blacklight.disguise.SpeciesAbilities.activate(p);
                 }))
                 .playToClient(TerrainGrabPreviewPayload.TYPE,TerrainGrabPreviewPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.ClientTerrainGrab.accept(payload)))
                 .playToServer(BlockThrowAimPayload.TYPE,BlockThrowAimPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{
@@ -51,6 +51,30 @@ public final class ModNetwork {
                         if(!next.equals(old))player.setData(com.codex.blacklight.registry.ModAttachments.SKILL_SETTINGS,next);
                     }
                 }))
+                .playToClient(OutbreakTuningPayloads.SyncOutbreakTuningPayload.TYPE,OutbreakTuningPayloads.SyncOutbreakTuningPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->com.codex.blacklight.client.ClientOutbreakTuning.accept(
+                            payload.spawnRatePercent(),payload.infectionChancePercent(),payload.infectionSpeedPercent())))
+                .playToServer(OutbreakTuningPayloads.SetOutbreakTuningPayload.TYPE,OutbreakTuningPayloads.SetOutbreakTuningPayload.STREAM_CODEC,(payload,context)->
+                    context.enqueueWork(()->{
+                        if(context.player() instanceof ServerPlayer player&&OutbreakTuningPayloads.valid(
+                                payload.spawnRatePercent(),payload.infectionChancePercent(),payload.infectionSpeedPercent())&&allowSettingsPacket(player)){
+                            var data=com.codex.blacklight.infection.OutbreakData.get(player.server);
+                            if(player.server.isSingleplayerOwner(player.getGameProfile())||player.hasPermissions(2)){
+                                data.setTuning(payload.spawnRatePercent(),payload.infectionChancePercent(),payload.infectionSpeedPercent());
+                                var sync=new OutbreakTuningPayloads.SyncOutbreakTuningPayload(
+                                        data.spawnRatePercent(),data.infectionChancePercent(),data.infectionSpeedPercent());
+                                for(ServerPlayer sp:player.server.getPlayerList().getPlayers()){
+                                    if(!(sp instanceof net.neoforged.neoforge.common.util.FakePlayer)&&sp.connection!=null){
+                                        PacketDistributor.sendToPlayer(sp,sync);
+                                    }
+                                }
+                            }else{
+                                player.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.apex.op_required"),true);
+                                PacketDistributor.sendToPlayer(player,new OutbreakTuningPayloads.SyncOutbreakTuningPayload(
+                                        data.spawnRatePercent(),data.infectionChancePercent(),data.infectionSpeedPercent()));
+                            }
+                        }
+                    }))
                 .playToServer(SkillSettingsPayload.TYPE,SkillSettingsPayload.STREAM_CODEC,(payload,context)->
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player&&allowSettingsPacket(player)){
@@ -168,7 +192,7 @@ public final class ModNetwork {
                 .playToServer(ApexPayloads.ApexChoicePayload.TYPE, ApexPayloads.ApexChoicePayload.STREAM_CODEC, (payload, context) ->
                     context.enqueueWork(() -> {
                         if (context.player() instanceof ServerPlayer player
-                                && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying()
+                                && player.isAlive() && !player.isDeadOrDying()
                                 && allowRate(APEX_CHOICE_RATE, player, 20L, 10L)) {
                             com.codex.blacklight.apex.ApexService.handleChoice(player, payload.activate(), payload.awakenPrototype());
                         }
@@ -183,7 +207,7 @@ public final class ModNetwork {
                 .playToServer(MorphPayloads.MorphSkillTriggerPayload.TYPE, MorphPayloads.MorphSkillTriggerPayload.STREAM_CODEC, (payload, context) ->
                     context.enqueueWork(() -> {
                         if (context.player() instanceof ServerPlayer player && canAct(player)
-                                && allowRate(DISGUISE_RATE, player, 2L, 8L)) {
+                                && allowRate(MORPH_SKILL_RATE, player, 2L, 8L)) {
                             com.codex.blacklight.disguise.MorphSkillExecutor.triggerSlot(player, payload.slotIndex(), payload.chargeRatio());
                         }
                     }))
@@ -215,27 +239,30 @@ public final class ModNetwork {
 
     @SubscribeEvent
     public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        var id = event.getEntity().getUUID();
+        SETTINGS_RATE.remove(id);
+        DISGUISE_RATE.remove(id);
+        SPECIES_RATE.remove(id);
+        MORPH_SKILL_RATE.remove(id);
+        LOCK_RATE.remove(id);
+        UPGRADE_RATE.remove(id);
+        APEX_CHOICE_RATE.remove(id);
         if(event.getEntity() instanceof ServerPlayer player)
             com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1);
     }
 
-    private static final java.util.Map<java.util.UUID, long[]> SETTINGS_RATE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> SETTINGS_RATE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static boolean allowSettingsPacket(ServerPlayer player) {
-        long now = player.level().getGameTime();
-        long[] state = SETTINGS_RATE.computeIfAbsent(player.getUUID(), ignored -> new long[]{now, 0L});
-        if (now < state[0] || now - state[0] >= 10L) {
-            state[0] = now;
-            state[1] = 1L;
-            return true;
-        }
-        return ++state[1] <= 8L;
+        return allowRate(SETTINGS_RATE, player, 10L, 8L);
     }
 
-    private static final java.util.Map<java.util.UUID, long[]> DISGUISE_RATE = new java.util.HashMap<>();
-    private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.HashMap<>();
-    private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.HashMap<>();
-    private static final java.util.Map<java.util.UUID, long[]> APEX_CHOICE_RATE = new java.util.HashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> DISGUISE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> SPECIES_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> MORPH_SKILL_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> APEX_CHOICE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static boolean allowRate(java.util.Map<java.util.UUID, long[]> bucket, ServerPlayer player, long windowTicks, long maxCount) {
         long now = player.level().getGameTime();
@@ -249,18 +276,21 @@ public final class ModNetwork {
     }
 
     @SubscribeEvent
-    public static void onPlayerLoggedOutRateClear(PlayerEvent.PlayerLoggedOutEvent event) {
-        var id = event.getEntity().getUUID();
-        SETTINGS_RATE.remove(id);
-        DISGUISE_RATE.remove(id);
-        LOCK_RATE.remove(id);
-        UPGRADE_RATE.remove(id);
-        APEX_CHOICE_RATE.remove(id);
+    public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        SETTINGS_RATE.clear();
+        DISGUISE_RATE.clear();
+        SPECIES_RATE.clear();
+        MORPH_SKILL_RATE.clear();
+        LOCK_RATE.clear();
+        UPGRADE_RATE.clear();
+        APEX_CHOICE_RATE.clear();
     }
 
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player
+                && !(player instanceof net.neoforged.neoforge.common.util.FakePlayer)
+                && player.connection != null) {
             synchronizePersistentState(player);
             PacketDistributor.sendToPlayer(player,
                     new MovementTuningPayload(MovementTuningSettings.snapshot()));
@@ -276,11 +306,17 @@ public final class ModNetwork {
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             player.getPersistentData().remove("GreeneGrasp");
+            if (!(player instanceof net.neoforged.neoforge.common.util.FakePlayer) && player.connection != null) {
+                player.setData(com.codex.blacklight.registry.ModAttachments.DISGUISE_MORPH,
+                        com.codex.blacklight.disguise.DisguiseMorph.EMPTY);
+            }
+            com.codex.blacklight.disguise.MorphSkillExecutor.clearCooldowns(player);
             synchronizePersistentState(player);
         }
     }
 
     private static void synchronizePersistentState(ServerPlayer player) {
+        if (player == null || player instanceof net.neoforged.neoforge.common.util.FakePlayer || player.connection == null) return;
         com.codex.blacklight.city.CityEcology.synchronize(player);
         com.codex.blacklight.animation.NativePlayerActionBackend.clear(player);
         com.codex.blacklight.power.GrowthSystem.updateHealth(player);
@@ -298,6 +334,9 @@ public final class ModNetwork {
         player.syncData(com.codex.blacklight.registry.ModAttachments.DEVASTATOR_VISUAL);
         player.syncData(com.codex.blacklight.registry.ModAttachments.APEX_EVOLUTION);
         com.codex.blacklight.apex.ApexService.syncPlayer(player);
+        var tuning=com.codex.blacklight.infection.OutbreakData.get(player.server);
+        PacketDistributor.sendToPlayer(player,new OutbreakTuningPayloads.SyncOutbreakTuningPayload(
+                tuning.spawnRatePercent(),tuning.infectionChancePercent(),tuning.infectionSpeedPercent()));
     }
 }
 

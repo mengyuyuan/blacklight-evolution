@@ -18,6 +18,14 @@ import org.spongepowered.asm.mixin.injection.At;
 /** Includes custom/Gecko renderers which never fire RenderLivingEvent. */
 @Mixin(EntityRenderDispatcher.class)
 public abstract class BiomassEntityRenderMixin {
+    @org.spongepowered.asm.mixin.injection.Inject(method="render",at=@At("HEAD"),cancellable=true)
+    private void blacklight$hideFirstPersonMorphDispatcher(Entity entity,double x,double y,double z,
+            float yaw,float partial,PoseStack stack,MultiBufferSource buffers,int light,
+            org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci){
+        if(entity instanceof net.minecraft.world.entity.Mob && com.codex.blacklight.client.ClientMorphState.shouldHideInFirstPerson(entity)){
+            ci.cancel();
+        }
+    }
     @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method="render",at=@At(value="INVOKE",
             target="Lnet/minecraft/client/renderer/entity/EntityRenderer;getRenderOffset(Lnet/minecraft/world/entity/Entity;F)Lnet/minecraft/world/phys/Vec3;"))
     private net.minecraft.world.phys.Vec3 blacklight$carryOffset(net.minecraft.world.phys.Vec3 original,Entity entity,
@@ -37,11 +45,23 @@ public abstract class BiomassEntityRenderMixin {
         if(entity instanceof LivingEntity living && com.codex.blacklight.entity.QuillOrgan.consumedRemains(living))return;
         if(entity instanceof net.minecraft.world.entity.Mob && com.codex.blacklight.client.ClientMorphState.shouldHideInFirstPerson(entity))return;
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
+            if(entity instanceof net.minecraft.world.entity.Mob mob&&!(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost)
+                    &&com.codex.blacklight.infection.NativeInfection.active(mob)){
+                float s=com.codex.blacklight.infection.NativeInfection.bodyScale(mob);
+                if(s>1.001F){
+                    stack.pushPose();
+                    try{stack.scale(s,s,s);original.call(renderer,entity,yaw,partial,stack,buffers,light);}
+                    finally{stack.popPose();}
+                    return;
+                }
+            }
             original.call(renderer,entity,yaw,partial,stack,buffers,light);
             return;
         }
         com.codex.blacklight.client.renderer.NativeInfectionVisuals.vascular(entity,stack,buffers,partial,light);
+        com.codex.blacklight.client.renderer.NativeInfectionVisuals.combat(entity,stack,buffers,partial,light);
         try(var renderScope=com.codex.blacklight.client.renderer.NativeRenderScope.enter(entity);
+            var breath=com.codex.blacklight.client.renderer.NativeInfectionVisuals.breath(entity,stack,partial);
             var scene=com.codex.blacklight.client.renderer.NativeInfectionVisuals.competition(entity,stack,buffers,partial,light);
             var tissue=com.codex.blacklight.client.renderer.NativeInfectionVisuals.beginCustom(entity,renderer,stack,partial)){
             var base=scene==null?buffers:scene.buffers();
@@ -70,6 +90,16 @@ public abstract class BiomassEntityRenderMixin {
                 return;
             }
             if(owner==null){
+                float[] morphCoat = entity instanceof net.minecraft.world.entity.Mob
+                        ? com.codex.blacklight.client.ClientMorphState.morphCoatParams(entity, partial) : null;
+                if(morphCoat != null && morphCoat[0] > 0.005F){
+                    var mob=(LivingEntity)entity;
+                    var coat=new BiomassCoatBuffers(mob,stack,source,morphCoat[0],morphCoat[1],entity.tickCount+partial);
+                    original.call(renderer,entity,yaw,partial,stack,coat,light);
+                    if(tissue!=null)com.codex.blacklight.client.renderer.InfectedMorphology.flush(mob,coat);
+                    coat.finish();
+                    return;
+                }
                 var receiver=com.codex.blacklight.client.renderer.ChestConsumeReceiver.begin(entity,stack,source,partial);
                 var skin=receiver==null?source:receiver;
                 try(var physics=com.codex.blacklight.client.renderer.AdaptiveRagdoll.begin(entity,stack,skin,partial)){

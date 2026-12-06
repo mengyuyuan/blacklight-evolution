@@ -81,6 +81,11 @@ class DisguiseLibraryTest {
         lib = lib.toggleFavorite(lib.revision(), 0);
         assertTrue(lib.identities().get(0).profile().favorite());
 
+        lib = lib.upsertCapture(fullHunter);
+        assertTrue(lib.identities().get(0).profile().favorite());
+        assertEquals(0, lib.identities().get(0).profile().skills().get(0).boundKeyCode());
+        assertEquals(key0, lib.identities().get(0).profile().skills().get(1).boundKeyCode());
+
         var nbt = DisguiseLibrary.CODEC.encodeStart(NbtOps.INSTANCE, lib).getOrThrow();
         var decoded = DisguiseLibrary.CODEC.parse(NbtOps.INSTANCE, nbt).getOrThrow();
         assertEquals(lib, decoded);
@@ -126,5 +131,131 @@ class DisguiseLibraryTest {
         } finally {
             buf.release();
         }
+    }
+
+    @Test void fullMaxSkillModdedLibraryFitsS2cEnvelopeAndRoundTrips() {
+        var library = DisguiseLibrary.EMPTY;
+        var skills = List.of(
+                new CapturedSkill("goal:AcidSpit", "Acid Spit", CapturedSkill.SkillKind.AI_GOAL, 60, MorphKeyPool.MOUSE_LEFT, "com.mod.very.long.package." + "x".repeat(160)),
+                new CapturedSkill("goal:SlamAttack", "Slam Attack", CapturedSkill.SkillKind.AI_GOAL, 60, MorphKeyPool.MOUSE_RIGHT, "com.mod.very.long.package." + "y".repeat(160)),
+                new CapturedSkill("goal:LeapPounce", "Leap Pounce", CapturedSkill.SkillKind.AI_GOAL, 60, 82, "com.mod.very.long.package." + "z".repeat(160)),
+                new CapturedSkill("goal:RoarBlast", "Roar Blast", CapturedSkill.SkillKind.AI_GOAL, 60, 70, "com.mod.very.long.package." + "u".repeat(160)),
+                new CapturedSkill("goal:SpineVolley", "Spine Volley", CapturedSkill.SkillKind.AI_GOAL, 60, 86, "com.mod.very.long.package." + "v".repeat(160)),
+                new CapturedSkill("goal:FlameSpray", "Flame Spray", CapturedSkill.SkillKind.AI_GOAL, 60, 71, "com.mod.very.long.package." + "w".repeat(160))
+        );
+        var stats = new MorphStatsSnapshot(200F, 12F, 4F, 1F, 0.3F, 0.7F, 0.1F, 1.0F, 2.0F, 1.8F, true, true);
+        var profile = new MorphProfile(stats, skills, false);
+        for (int n = 0; n < DisguiseLibrary.LIMIT; n++) {
+            var tag = new CompoundTag();
+            tag.putInt("Variant", n);
+            tag.putString("Cosmetic", "c".repeat(380));
+            library = library.remember(new DisguiseIdentity("modid:custom_boss_species_" + n, "modid", tag, profile));
+        }
+        assertEquals(DisguiseLibrary.LIMIT, library.identities().size());
+
+        var fieldBuf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            DisguiseLibrary.STREAM_CODEC.encode(fieldBuf, library);
+            assertTrue(fieldBuf.readableBytes() < 524_288);
+            assertEquals(library, DisguiseLibrary.STREAM_CODEC.decode(fieldBuf));
+            assertFalse(fieldBuf.isReadable());
+        } finally {
+            fieldBuf.release();
+        }
+    }
+
+    @Test void identicalUpsertAtNonZeroIndexPreservesOrderAndRevisionAndEmptyCompactFastPaths() {
+        var stats = new MorphStatsSnapshot(40F, 6F, 2F, 0F, 0.25F, 0F, 0F, 0.6F, 1.9F, 1.6F, false, true);
+        var skills = List.of(new CapturedSkill("native_melee", "Melee", CapturedSkill.SkillKind.NATIVE_MELEE, 10, MorphKeyPool.MOUSE_LEFT, "doHurtTarget"));
+        var profile = new MorphProfile(stats, skills, false);
+        var first = new DisguiseIdentity("minecraft:zombie", "undead", new CompoundTag(), profile);
+        var second = new DisguiseIdentity("minecraft:skeleton", "undead", new CompoundTag(), profile);
+
+        var mutableEmpty = new CompoundTag();
+        var mutableId = new DisguiseIdentity("minecraft:zombie", "undead", mutableEmpty, profile);
+        var compacted = mutableId.compact();
+        assertEquals(mutableId, compacted);
+        mutableEmpty.putInt("Mutated", 1);
+        assertTrue(compacted.appearance().isEmpty());
+
+        var oversizedTag = new CompoundTag();
+        oversizedTag.putInt("Variant", 3);
+        oversizedTag.putString("HandItems", "z".repeat(4096));
+        var trimmed = new DisguiseIdentity("minecraft:husk", "undead", oversizedTag, profile).compact();
+        assertEquals(3, trimmed.appearance().getInt("Variant"));
+        assertFalse(trimmed.appearance().contains("HandItems"));
+
+        var lib = DisguiseLibrary.EMPTY.upsertCapture(first).upsertCapture(second);
+        int revBefore = lib.revision();
+        assertSame(lib, lib.upsertCapture(first));
+        assertEquals(revBefore, lib.revision());
+        assertEquals("minecraft:skeleton", lib.identities().get(0).type());
+
+        var overlong = new DisguiseIdentity("x".repeat(200), "other", new CompoundTag(), profile);
+        assertSame(lib, lib.remember(overlong));
+        assertSame(lib, lib.upsertCapture(overlong));
+
+        var allFavs = DisguiseLibrary.EMPTY;
+        var favProfile = new MorphProfile(stats, skills, true);
+        for (int i = 0; i < DisguiseLibrary.LIMIT; i++) {
+            allFavs = allFavs.upsertCapture(new DisguiseIdentity("mod:fav_" + i, "other", new CompoundTag(), favProfile));
+        }
+        assertEquals(DisguiseLibrary.LIMIT, allFavs.identities().size());
+        var nonFav = new DisguiseIdentity("mod:non_fav", "other", new CompoundTag(), profile);
+        assertSame(allFavs, allFavs.upsertCapture(nonFav));
+
+        var infStats = new MorphStatsSnapshot(40F, 6F, 2F, 0F, 0.25F, 0F, 0F, 0.6F, 1.9F, 1.6F, true, true);
+        var infZombie = new DisguiseIdentity("minecraft:zombie", "undead", new CompoundTag(), new MorphProfile(infStats, skills, false));
+        var plainZombie = new DisguiseIdentity("minecraft:zombie", "undead", new CompoundTag(), profile);
+        var mergedLib = DisguiseLibrary.EMPTY.upsertCapture(infZombie).upsertCapture(plainZombie);
+        assertTrue(mergedLib.identities().get(0).profile().stats().nativeInfected());
+    }
+
+    @Test void volatileInfectionAgeCoreAndEquipmentDeduplicateAndUpgradeToStrongest() {
+        var skills = List.of(new CapturedSkill("native_melee", "Melee", CapturedSkill.SkillKind.NATIVE_MELEE, 10, MorphKeyPool.MOUSE_LEFT, "doHurtTarget"));
+        var tagA = new CompoundTag();
+        tagA.putString("BlacklightNativeCore", "muscle");
+        tagA.putLong("BlacklightNativeAge", 240L);
+        tagA.putInt("Age", 0);
+        tagA.putString("HandItems", "sword");
+        var id28 = new DisguiseIdentity("spore:necroptera", "spore", tagA,
+                new MorphProfile(new MorphStatsSnapshot(28F, 6F, 2F, 0F, 0.25F, 0F, 0F, 0.9F, 1.2F, 0.9F, true, true), skills, false));
+
+        var tagB = new CompoundTag();
+        tagB.putString("BlacklightNativeCore", "tendril");
+        tagB.putLong("BlacklightNativeAge", 5400L);
+        tagB.putInt("Age", 1200);
+        tagB.putString("HandItems", "none");
+        var id41 = new DisguiseIdentity("spore:necroptera", "spore", tagB,
+                new MorphProfile(new MorphStatsSnapshot(41F, 8F, 3F, 0F, 0.25F, 0F, 0F, 0.9F, 1.2F, 0.9F, true, true), skills, false));
+
+        var tagC = new CompoundTag();
+        tagC.putLong("BlacklightNativeAge", 9999L);
+        var id31Fav = new DisguiseIdentity("spore:necroptera", "spore", tagC,
+                new MorphProfile(new MorphStatsSnapshot(31F, 7F, 2F, 0F, 0.25F, 0F, 0F, 0.9F, 1.2F, 0.9F, true, true), skills, true));
+
+        assertTrue(id28.matchesAppearance(id41));
+
+        var lib = DisguiseLibrary.EMPTY.upsertCapture(id31Fav).upsertCapture(id41);
+        assertEquals(1, lib.identities().size());
+        assertEquals(41F, lib.identities().get(0).profile().stats().maxHealth(), 0.01F);
+        assertTrue(lib.identities().get(0).profile().favorite());
+
+        int rev = lib.revision();
+        assertSame(lib, lib.upsertCapture(id28));
+        assertEquals(rev, lib.revision());
+        assertEquals(41F, lib.identities().get(0).profile().stats().maxHealth(), 0.01F);
+
+        var loaded = new DisguiseLibrary(5, List.of(id28, id41, id31Fav));
+        assertEquals(1, loaded.identities().size());
+        assertEquals(41F, loaded.identities().get(0).profile().stats().maxHealth(), 0.01F);
+        assertTrue(loaded.identities().get(0).profile().favorite());
+
+        var babyTag = new CompoundTag();
+        babyTag.putInt("Age", -20000);
+        var babyAdultLib = DisguiseLibrary.EMPTY
+                .upsertCapture(new DisguiseIdentity("minecraft:cow", "animal", new CompoundTag(), id28.profile()))
+                .upsertCapture(new DisguiseIdentity("minecraft:cow", "animal", babyTag, id28.profile()));
+        assertEquals(2, babyAdultLib.identities().size());
     }
 }

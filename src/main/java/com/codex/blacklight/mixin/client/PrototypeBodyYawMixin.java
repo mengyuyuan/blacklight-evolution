@@ -17,6 +17,10 @@ public abstract class PrototypeBodyYawMixin {
             remap = false)
     private static void blacklight$alignPrototypeBodyWithView(
             @Coerce Object event, CallbackInfo callback) {
+        if (event instanceof net.neoforged.neoforge.client.event.MovementInputUpdateEvent mie
+                && com.codex.blacklight.disguise.DisguiseSystem.active(mie.getEntity())) {
+            return;
+        }
         EpicFightBlacklightBridge.alignPrototypeBodyYaw(event);
     }
 }
