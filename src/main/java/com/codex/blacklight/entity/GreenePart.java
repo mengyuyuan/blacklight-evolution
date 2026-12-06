@@ -30,10 +30,10 @@ public final class GreenePart extends PartEntity<EncounterMob> {
         if(owner.spider.first())return slot<SpiderAnatomy.NAMES.size() && !owner.hurtRegions(0).get(slot).boxes().isEmpty();
         return slot<GreeneContact.regionBones().size() && owner.greeneBattle().targetable() && (slot>=owner.kind().weakParts() || !owner.broken(slot));
     }
-    @Override public boolean isPickable(){return hasSurface()&&!ConsumeControl.protectedEntity(getParent());}
+    @Override public boolean isPickable(){return hasSurface()&&!ConsumeControl.protectedEntity(getParent())&&!com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent());}
     @Override public boolean isPushable(){return false;}
     @Override public Entity getRootVehicle(){return getParent()==null?this:getParent().getRootVehicle();}
-    @Override public boolean hurt(DamageSource source,float amount){if(!isPickable()||level().isClientSide)return false;var contact=HydraHurtContact.nativeHit(getParent(),slot,source);return contact!=null&&getParent().hurtAt(source,amount,contact);}
+    @Override public boolean hurt(DamageSource source,float amount){if(com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent())||!isPickable()||level().isClientSide)return false;var contact=HydraHurtContact.nativeHit(getParent(),slot,source);return contact!=null&&getParent().hurtAt(source,amount,contact);}
     @Override public boolean is(Entity entity){return entity==this||entity==getParent();}
     @Override public boolean shouldBeSaved(){return false;}
 }

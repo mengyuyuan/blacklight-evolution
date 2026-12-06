@@ -55,4 +55,59 @@ final class ApexVirusEngineTest {
         assertTrue(s5.unrestricted());
         assertEquals(6, s5.maxSkillSlots());
     }
+
+    @Test
+    void openingDefaultsKeepHumanStartAndApexAutoStartsOutbreak() {
+        assertFalse(com.codex.blacklight.client.screen.OpeningChoiceScreen.DEFAULT_AWAKEN_PROTOTYPE);
+        assertTrue(ApexService.shouldAutoStartOutbreak(true));
+        assertFalse(ApexService.shouldAutoStartOutbreak(false));
+
+        var hiveBuff = net.minecraft.resources.ResourceLocation.tryParse("mod:hive_regeneration");
+        assertFalse(com.codex.blacklight.compat.ParasiteSupremacy.isBlockedEffectId(
+                hiveBuff, "effect.mod.hive_regeneration",
+                net.minecraft.world.effect.MobEffectCategory.BENEFICIAL, false));
+        assertTrue(com.codex.blacklight.compat.ParasiteSupremacy.isBlockedEffectId(
+                hiveBuff, "effect.mod.hive_regeneration",
+                net.minecraft.world.effect.MobEffectCategory.HARMFUL, false));
+        assertFalse(ApexNecrosisHandler.blockNecrosisHealWrite(null, 10.0F));
+    }
+
+    @Test
+    void worldDataMultipliersAndDualTrackPacingWork() {
+        var world = new ApexWorldData();
+        assertEquals(1.0D, world.tissueGrowthMultiplier());
+        world.activate(100L, 1);
+        assertEquals(1.5D, world.tissueGrowthMultiplier());
+        world.setStage(2, 700L);
+        assertEquals(2.5D, world.tissueGrowthMultiplier());
+        world.setStage(3, 1300L);
+        assertEquals(4.0D, world.tissueGrowthMultiplier());
+        world.setStage(4, 1900L);
+        assertEquals(6.0D, world.tissueGrowthMultiplier());
+        world.setStage(5, 2500L);
+        assertEquals(8.0D, world.tissueGrowthMultiplier());
+
+        assertEquals(450, world.addEcosystemGeneMass(450));
+        assertEquals(ApexWorldData.MAX_ECOSYSTEM_GENE_MASS, world.addEcosystemGeneMass(2_000_000));
+        var reloaded = ApexWorldData.fromTag(world.toTag());
+        assertEquals(5, reloaded.stage());
+        assertEquals(ApexWorldData.MAX_ECOSYSTEM_GENE_MASS, reloaded.ecosystemGeneMass());
+        assertTrue(reloaded.reset());
+        assertEquals(0, reloaded.ecosystemGeneMass());
+        assertEquals(1.0D, reloaded.tissueGrowthMultiplier());
+
+        assertEquals(0, ApexVirusEngine.classifyVictimTier(20.0F, true, false));
+        assertEquals(1, ApexVirusEngine.classifyVictimTier(200.0F, true, false));
+        assertEquals(2, ApexVirusEngine.classifyVictimTier(1000.0F, true, false));
+        assertEquals(2, ApexVirusEngine.classifyVictimTier(20.0F, false, true));
+
+        // 1 stage per step + 600-tick cooldown floor
+        assertEquals(2, ApexVirusEngine.evaluateStage(1, 100, 20000, 10, 5, 20000, 600L));
+        assertEquals(2, ApexVirusEngine.evaluateStage(2, 40, 6000, 6, 1, 8000, 599L));
+        assertEquals(3, ApexVirusEngine.evaluateStage(2, 40, 6000, 6, 1, 8000, 600L));
+        // Ecosystem evolution track unlocks III -> IV -> V without external boss kills
+        assertEquals(3, ApexVirusEngine.evaluateStage(2, 0, 0, 0, 0, 3000, 600L));
+        assertEquals(4, ApexVirusEngine.evaluateStage(3, 0, 0, 0, 0, 7500, 600L));
+        assertEquals(5, ApexVirusEngine.evaluateStage(4, 0, 0, 0, 0, 15000, 600L));
+    }
 }

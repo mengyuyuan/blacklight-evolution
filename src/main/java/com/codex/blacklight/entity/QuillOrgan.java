@@ -146,6 +146,9 @@ public final class QuillOrgan extends Entity {
     }
     public void harvest(boolean fatal){
         if(phase()!=ROOT || fatal!=collected)return;
+        if(!fatal && level() instanceof ServerLevel sl && host!=null && sl.getEntity(host) instanceof Mob mob){
+            QuillHarvest.markExtracting(mob,sl.getGameTime()+RELEASE_TICK+6L);
+        }
         phase(EXTRACT);sound(InfectedSoundCue.TENSION,leadSound?.42F:.15F,1.25F);
     }
     public void liquefy(){
@@ -167,7 +170,7 @@ public final class QuillOrgan extends Entity {
         life=totalLife;collected=true;
         com.codex.blacklight.city.MilitaryCampaignSystem.consumed(p,victim);
         com.codex.blacklight.disguise.DisguiseSystem.consumed(p,victim);
-        com.codex.blacklight.disguise.DisguiseSystem.captured(p,identity);
+        com.codex.blacklight.disguise.DisguiseSystem.captured(p,identity,true);
         victim.getPersistentData().remove("BlacklightQuillParasite");
         return true;
     }
@@ -236,7 +239,10 @@ public final class QuillOrgan extends Entity {
         }
     }
     private void extract(ServerPlayer p,Mob mob){
-        if(!collected && (!QuillHarvest.active(p) || p.level()!=level())){phase(ROOT);return;}
+        if(!collected && (!QuillHarvest.active(p) || p.level()!=level())){
+            if(mob!=null)QuillHarvest.clearExtracting(mob);
+            phase(ROOT);return;
+        }
         if(p!=null)entityData.set(ACTOR,p.getId());
         long t=age();
         if(t==PIERCE_TICK){
@@ -251,7 +257,11 @@ public final class QuillOrgan extends Entity {
         if(t==FIRST_DRAW_TICK)sound(InfectedSoundCue.TEAR,leadSound?.64F:.18F,1.18F);
         if(t==SECOND_DRAW_TICK)sound(InfectedSoundCue.RETRACT,leadSound?.59F:.18F,.91F);
         if(t<RELEASE_TICK)return;
-        if(!collected && (mob==null || !QuillHarvest.finish(p,mob,this))){phase(ROOT);return;}
+        if(!collected && (mob==null || !QuillHarvest.finish(p,mob,this))){
+            if(mob!=null)QuillHarvest.clearExtracting(mob);
+            if(isRemoved())return;
+            phase(ROOT);return;
+        }
         if(p!=null && p.level()==level())ConsumeSounds.phase(p,"quill_return",position(),leadSound?.96F:.38F,1F);
         phase(RETURN);
         if(p!=null)entityData.set(ACTOR,p.getId());
@@ -267,7 +277,7 @@ public final class QuillOrgan extends Entity {
     }
     public static QuillOrgan extracting(LivingEntity host){
         var ref=EXTRACTIONS.get(host);var q=ref==null?null:ref.get();
-        return q!=null && !q.isRemoved() && q.phase()==EXTRACT?q:null;
+        return q!=null && !q.isRemoved() && q.phase()==EXTRACT && q.age()<=RELEASE_TICK+10L?q:null;
     }
     public Vec3 shoulder(ServerPlayer p){
         double side=arrivesRight()?-1:1;
@@ -359,6 +369,8 @@ public final class QuillOrgan extends Entity {
                     hit=impact!=null && body.hurtAt(source,damage,impact);
                 }else if(receiver instanceof BlackwatchHelicopter craft){
                     hit=craft.hurtAt(source,damage,point);
+                }else if(receiver instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon){
+                    hit=dragon.hurt(dragon.head,source,damage);
                 }else hit=receiver.hurt(source,damage);
                 if(hit){
                     if(receiver instanceof LivingEntity living){

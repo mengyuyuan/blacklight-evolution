@@ -70,7 +70,7 @@ class ForgePacketCodecTest {
 
         FriendlyByteBuf oversized = packetHeader(1);
         try {
-            oversized.writeUtf("disguise_identity").writeVarInt(ForgePayloadRegistrar.MAX_PACKET_BYTES + 1);
+            oversized.writeUtf("disguise_identity").writeVarInt(ForgePayloadRegistrar.MAX_S2C_PACKET_BYTES + 1);
             assertThrows(DecoderException.class, () -> AttachmentSyncPayload.STREAM_CODEC.decode(oversized));
         } finally { oversized.release(); }
     }

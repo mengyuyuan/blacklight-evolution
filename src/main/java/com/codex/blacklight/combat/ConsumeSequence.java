@@ -145,10 +145,20 @@ public final class ConsumeSequence {
                 ||target instanceof net.minecraft.world.entity.monster.hoglin.Hoglin||target instanceof net.minecraft.world.entity.monster.Zoglin;
     }
     public static boolean nativeReceiver(LivingEntity target){return humanoid(target)||quadruped(target)||target instanceof net.minecraft.world.entity.monster.Creeper||(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.creeper());}
+    public static double hydraContactHeight(float bbHeight) {
+        return Math.min(2.2D, bbHeight * 0.25D);
+    }
+
+    public static double hydraMountRadius(float bbWidth) {
+        return Math.min(1.6D, bbWidth * 0.35D) + 0.35D;
+    }
+
     public static Vec3 contact(LivingEntity target) {
         if(target instanceof EnderDragon dragon)return dragon.head.getBoundingBox().getCenter();
         if(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.hasMultipartBody())
             for(var part:host.getParts())if(part.active()&&part.partName().equals("head"))return part.getBoundingBox().getCenter();
+        if(target instanceof com.codex.blacklight.entity.BlacklightHydra)
+            return target.position().add(0, hydraContactHeight(target.getBbHeight()), 0);
         return target.position().add(0,target.getBbHeight()*.72,0);
     }
     /** Brute's back socket and its paired actor must share the captured body heading. */
@@ -166,6 +176,8 @@ public final class ConsumeSequence {
         if(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.hasMultipartBody())
             for(var part:host.getParts())if(part.active()&&part.partName().equals("head"))
                 return part.position().subtract(forward.scale(part.getBbWidth()*.5+.35)).add(0,Math.max(.3,part.getBbHeight()*.7),0);
+        if(target instanceof com.codex.blacklight.entity.BlacklightHydra)
+            return target.position().subtract(forward.scale(hydraMountRadius(target.getBbWidth()))).add(0, hydraContactHeight(target.getBbHeight()), 0);
         return target.position().subtract(forward.scale(target.getBbWidth()*.5+.32))
                 .add(0,Math.max(.25,target.getBbHeight()-1.65),0);
     }

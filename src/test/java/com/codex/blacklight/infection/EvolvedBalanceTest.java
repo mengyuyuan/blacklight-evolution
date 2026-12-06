@@ -12,5 +12,11 @@ class EvolvedBalanceTest {
         assertEquals(2,EvolvedBalance.playerDamage(2,100,5,1,r),.001);
         assertEquals(9,EvolvedBalance.playerDamage(40,100,5,1.5F,r),.001);
         assertEquals(0,EvolvedBalance.playerDamage(Float.NaN,100,5,1,r));
+        assertEquals(0.5D,r.metamorphosisChance(),.0001);
+        assertEquals(0.5D,EvolvedBalance.metamorphosisChance(),.0001);
+        assertEquals(1.0D,r.infiniteGrowthScaleMultiplier(),.0001);
+        assertEquals(1.0D,EvolvedBalance.infiniteGrowthScaleMultiplier(),.0001);
+        assertTrue(r.colossusTrampleBlocks());
+        assertTrue(EvolvedBalance.colossusTrampleBlocks());
     }
 }

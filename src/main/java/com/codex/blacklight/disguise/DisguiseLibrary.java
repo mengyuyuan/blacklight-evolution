@@ -47,13 +47,106 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
 
     public DisguiseLibrary {
         if (revision < 0 || identities.size() > LIMIT) throw new IllegalArgumentException("Invalid identity collection");
-        identities = identities.stream().map(DisguiseIdentity::compact).toList();
+        identities = deduplicateIdentities(identities.stream().map(DisguiseIdentity::compact).toList());
+    }
+
+    private static List<DisguiseIdentity> deduplicateIdentities(List<DisguiseIdentity> raw) {
+        if (raw.size() <= 1) return raw;
+        List<DisguiseIdentity> deduped = new ArrayList<>(raw.size());
+        for (DisguiseIdentity candidate : raw) {
+            int found = -1;
+            for (int i = 0; i < deduped.size(); i++) {
+                if (deduped.get(i).matchesAppearance(candidate)) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                deduped.set(found, mergeDuplicate(deduped.get(found), candidate));
+            } else {
+                deduped.add(candidate);
+            }
+        }
+        return deduped.size() == raw.size() ? raw : List.copyOf(deduped);
+    }
+
+    static float normalizedUnits(DisguiseIdentity id) {
+        if (id == null) return 1.0F;
+        float captured = id.appearance().getFloat("BlacklightCapturedUnits");
+        return Float.isFinite(captured) && captured >= 1.0F ? captured : 1.0F;
+    }
+
+    static boolean hasBetterModSkills(List<CapturedSkill> existing, List<CapturedSkill> incoming) {
+        if (incoming == null || incoming.isEmpty() || MorphSkillExtractor.needsSkillRefresh(incoming)) {
+            return false;
+        }
+        if (existing == null || existing.isEmpty() || MorphSkillExtractor.needsSkillRefresh(existing)) {
+            return true;
+        }
+        long exModCount = existing.stream().filter(MorphSkillExtractor::isRealModSpecificSkill).count();
+        long inModCount = incoming.stream().filter(MorphSkillExtractor::isRealModSpecificSkill).count();
+        if (inModCount > exModCount) {
+            return true;
+        }
+        if (inModCount > 0 && inModCount == exModCount && incoming.size() >= existing.size()) {
+            for (CapturedSkill sk : incoming) {
+                if (MorphSkillExtractor.isRealModSpecificSkill(sk)) {
+                    String base = MorphSkillExtractor.stripIndexSuffix(sk.skillId());
+                    boolean present = existing.stream()
+                            .anyMatch(e -> MorphSkillExtractor.stripIndexSuffix(e.skillId()).equals(base));
+                    if (!present) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static DisguiseIdentity mergeDuplicate(DisguiseIdentity existing, DisguiseIdentity incoming) {
+        boolean exFull = existing.profile().stats().fullCapture();
+        boolean inFull = incoming.profile().stats().fullCapture();
+        if (exFull && !inFull) {
+            if (existing.profile().favorite() || !incoming.profile().favorite()) {
+                return existing;
+            }
+            return existing.withProfile(new MorphProfile(
+                    existing.profile().stats(), existing.profile().skills(), true));
+        }
+        if (!exFull && inFull) {
+            MorphProfile merged = incoming.profile().mergePreservingPreferences(existing.profile());
+            return incoming.withProfile(merged);
+        }
+        var exStats = existing.profile().stats();
+        var inStats = incoming.profile().stats();
+        float exNormHp = exStats.maxHealth() / Math.max(1.0F, normalizedUnits(existing));
+        float inNormHp = inStats.maxHealth() / Math.max(1.0F, normalizedUnits(incoming));
+        boolean exNeedsSkills = MorphSkillExtractor.needsSkillRefresh(existing.profile().skills())
+                || (existing.profile().skills().isEmpty() && !incoming.profile().skills().isEmpty());
+        boolean incomingBetterSkills = hasBetterModSkills(existing.profile().skills(), incoming.profile().skills());
+        boolean stronger = inNormHp > exNormHp + 0.05F
+                || inStats.attackDamage() > exStats.attackDamage() + 0.05F
+                || (!exStats.nativeInfected() && inStats.nativeInfected() && inNormHp >= exNormHp - 0.05F)
+                || (exNeedsSkills && !MorphSkillExtractor.needsSkillRefresh(incoming.profile().skills()))
+                || incomingBetterSkills;
+        if (stronger) {
+            MorphProfile merged = incoming.profile().mergePreservingPreferences(existing.profile());
+            return incoming.withProfile(merged);
+        }
+        if (existing.profile().favorite() || !incoming.profile().favorite()) {
+            return existing;
+        }
+        return existing.withProfile(new MorphProfile(
+                exStats, existing.profile().skills(), true));
     }
 
     public DisguiseLibrary remember(DisguiseIdentity identity) {
         if (identity.type().isBlank()) return this;
         var compact = identity.compact();
-        if (identities.contains(compact)) return this;
+        if (compact.type().isBlank()) return this;
+        if (identities.stream().anyMatch(e -> e.matchesAppearance(compact))) return this;
+        if (identities.size() >= LIMIT && !compact.profile().favorite()
+                && identities.stream().allMatch(e -> e.profile().favorite())) {
+            return this;
+        }
         var entries = new ArrayList<DisguiseIdentity>();
         entries.add(compact);
         addBoundedPreservingFavorites(entries, identities, LIMIT);
@@ -63,6 +156,7 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
     public DisguiseLibrary upsertCapture(DisguiseIdentity identity) {
         if (identity == null || identity.type().isBlank()) return this;
         var compact = identity.compact();
+        if (compact.type().isBlank()) return this;
         int matchIdx = -1;
         for (int i = 0; i < identities.size(); i++) {
             if (identities.get(i).matchesAppearance(compact)) {
@@ -73,16 +167,8 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
         var entries = new ArrayList<DisguiseIdentity>(Math.min(LIMIT, identities.size() + 1));
         if (matchIdx >= 0) {
             var existing = identities.get(matchIdx);
-            boolean existingFull = existing.profile().stats().fullCapture();
-            boolean incomingFull = compact.profile().stats().fullCapture();
-            DisguiseIdentity resolved;
-            if (existingFull && !incomingFull) {
-                resolved = existing;
-            } else {
-                MorphProfile mergedProfile = compact.profile().mergePreservingPreferences(existing.profile());
-                resolved = compact.withProfile(mergedProfile);
-            }
-            if (resolved.equals(existing) && matchIdx == 0) {
+            DisguiseIdentity resolved = mergeDuplicate(existing, compact);
+            if (resolved.equals(existing)) {
                 return this;
             }
             entries.add(resolved);
@@ -90,10 +176,32 @@ public record DisguiseLibrary(int revision, List<DisguiseIdentity> identities) {
                 if (i != matchIdx) entries.add(identities.get(i));
             }
         } else {
+            if (identities.size() >= LIMIT && !compact.profile().favorite()
+                    && identities.stream().allMatch(e -> e.profile().favorite())) {
+                return this;
+            }
             entries.add(compact);
             addBoundedPreservingFavorites(entries, identities, LIMIT);
         }
         return new DisguiseLibrary((revision + 1) & Integer.MAX_VALUE, entries);
+    }
+
+    /** Replaces the matching entry in-place (preserving library slot order) if incoming differs. */
+    public DisguiseLibrary replaceMatching(DisguiseIdentity incoming) {
+        if (incoming == null || incoming.type().isBlank()) return this;
+        var compact = incoming.compact();
+        if (compact.type().isBlank()) return this;
+        int matchIdx = -1;
+        for (int i = 0; i < identities.size(); i++) {
+            if (identities.get(i).matchesAppearance(compact)) {
+                matchIdx = i;
+                break;
+            }
+        }
+        if (matchIdx < 0 || compact.equals(identities.get(matchIdx))) {
+            return this;
+        }
+        return replaceAt(matchIdx, compact);
     }
 
     private static void addBoundedPreservingFavorites(List<DisguiseIdentity> target, List<DisguiseIdentity> existing, int limit) {

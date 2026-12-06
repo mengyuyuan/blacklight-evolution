@@ -79,7 +79,7 @@ public final class EvolvedCombat {
             else if(graspCooldown==0&&sequence%5==4&&gap>1.15&&gap<=TissueOrganCycle.reach(TissueCore.HYDROSTAT)-.2
                     &&EvolvedForm.grasp(host.tissueInheritance(),host.nativeTissueCore(),host.tissueAge())
                     &&host.spendTissueNutrition(TissueOrganCycle.cycle(TissueCore.HYDROSTAT).cost())){
-                sequence++;graspCooldown=120;host.setSprinting(false);host.setOrganAction(TissueCore.HYDROSTAT,target.getId(),toward(target));return true;
+                sequence++;graspCooldown=120;host.setSprinting(false);host.organAbilities().startExternal(TissueCore.HYDROSTAT,target,toward(target),true);return true;
             }else start((sequence++&1)==0?"thrust_left":"thrust_right",target);
         }
         String move=host.evolvedAction();if(move.isEmpty())return true;

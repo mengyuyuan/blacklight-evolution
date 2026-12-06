@@ -5,6 +5,23 @@ import static com.codex.blacklight.infection.TissueMorphogenesis.*;
 
 /** Donor anatomy changes body topology. No entity IDs select a pre-authored monster. */
 public final class TissueChimera {
+    public static final int APEX_CROWN=1,APEX_DORSAL_RIDGE=2,APEX_REACTOR_CORE=4,APEX_SERAPH_WINGS=8,APEX_FLOATING_SPINES=16,APEX_TWIN_TAILS=32;
+    public static final int APEX_ALL_ORGANS=APEX_CROWN|APEX_DORSAL_RIDGE|APEX_REACTOR_CORE|APEX_SERAPH_WINGS|APEX_FLOATING_SPINES|APEX_TWIN_TAILS;
+    public static final int APEX_CARAPACE_WRAP=64,APEX_KAIJU_SPIRES=128,APEX_ABYSSAL_CROWN=256,APEX_BEHEMOTH_HORNS=512;
+    public static final int ARCHETYPE_SERAPH=0,ARCHETYPE_KAIJU=1,ARCHETYPE_ABYSSAL=2;
+    public record Palette(int armorTint,int veinRgb,int coreRgb,int auraRgb){}
+    public static Palette apexPalette(int archetype,String speciesId,long seed){
+        String sp=speciesId==null?"":speciesId.toLowerCase(Locale.ROOT);
+        if(archetype==ARCHETYPE_ABYSSAL)return new Palette(0xff221830,0xb838ff,0xec90ff,0x8e20f0);
+        if(archetype==ARCHETYPE_KAIJU){
+            if(sp.contains("sculk")||sp.contains("warden")||sp.contains("guardian")||sp.contains("ice")||sp.contains("polar"))
+                return new Palette(0xff1c2632,0x18d8ff,0x88f8ff,0x0cb0ff);
+            return new Palette(0xff281e1c,0xff6e18,0xffd248,0xff5410);
+        }
+        if(sp.contains("zombie")||sp.contains("blacklight")||sp.contains("villager")||sp.contains("husk")||sp.contains("drowned"))
+            return new Palette(0xff241c26,0xff2840,0xff6830,0xff2038);
+        return new Palette(0xff282422,0xffc030,0xfff2a8,0xff9e18);
+    }
     private static final java.util.regex.Pattern APPENDAGE=java.util.regex.Pattern.compile("(?:^|_)(?:tentacle|tendril|pseudopod|appendage)_?([0-9]*)(?:_|$)");
     public static int appendageRole(String path,int fallback){
         String leaf=path.substring(path.lastIndexOf('/')+1).replaceAll("([a-z])([A-Z])","$1_$2").toLowerCase(Locale.ROOT);
@@ -52,13 +69,73 @@ public final class TissueChimera {
         return assemble(host,hostPlan,input,hostThorax,floor,8);
     }
     public static Assembly assemble(Box host,int hostPlan,List<Donor> input,Box hostThorax,float floor,int accessorySockets){
+        return assemble(host,hostPlan,input,hostThorax,floor,accessorySockets,false);
+    }
+    public static int apexTier(TissueInheritance genes){
+        if(genes==null)return 0;
+        long meals=genes.meals(),organs=genes.acquiredOrgans();int species=genes.sources().size();
+        if(meals>=16||organs>=9||species>=4)return 2;
+        if(meals>=10||organs>=7||species>=3)return 1;
+        return 0;
+    }
+    public static int apexMask(TissueInheritance genes){
+        int tier=apexTier(genes);
+        if(tier<=0)return 0;
+        int mask=0;long meals=genes.meals();int species=genes.sources().size();
+        if(hasAnyCore(genes,TissueCore.HORN,TissueCore.CREST,TissueCore.OSTEODERM)||meals>=10)mask|=APEX_CROWN;
+        if(hasAnyCore(genes,TissueCore.CARAPACE,TissueCore.OSTEODERM,TissueCore.NACRE)||species>=2)mask|=APEX_DORSAL_RIDGE;
+        if(hasAnyCore(genes,TissueCore.HEART,TissueCore.BRANCHIAL_HEART,TissueCore.VASCULAR,TissueCore.LUNG,TissueCore.MUSCLE)||meals>=12)mask|=APEX_REACTOR_CORE;
+        if(tier>=2&&(meals>=16||species>=3))mask|=APEX_SERAPH_WINGS;
+        if(tier>=2&&(hasAnyCore(genes,TissueCore.BLADE,TissueCore.CNIDOCYTE,TissueCore.TONGUE,TissueCore.EXTRAORAL,TissueCore.CHELA)||meals>=18))mask|=APEX_FLOATING_SPINES;
+        if(tier>=2&&(meals>=20||species>=3))mask|=APEX_TWIN_TAILS;
+        return mask;
+    }
+    public static int apexArchetype(int hostPlan,TissueInheritance genes){
+        if(hostPlan==2)return ARCHETYPE_ABYSSAL;
+        if(hostPlan==1)return ARCHETYPE_KAIJU;
+        if(genes!=null&&hasAnyCore(genes,TissueCore.HYDROSTAT,TissueCore.CNIDOCYTE)&&!hasAnyCore(genes,TissueCore.BLADE,TissueCore.HORN))return ARCHETYPE_ABYSSAL;
+        if(genes!=null&&hasAnyCore(genes,TissueCore.CARAPACE,TissueCore.OSTEODERM)&&!hasAnyCore(genes,TissueCore.BLADE)
+                &&genes.sources().keySet().stream().noneMatch(s->s.contains("hippogryph")||s.contains("dragon")||s.contains("bat")||s.contains("phantom")||s.contains("bird")))
+            return ARCHETYPE_KAIJU;
+        return ARCHETYPE_SERAPH;
+    }
+    public static int apexMask(int hostPlan,TissueInheritance genes){
+        int mask=apexMask(genes);
+        if(mask==0)return 0;
+        int archetype=apexArchetype(hostPlan,genes);
+        if(archetype==ARCHETYPE_KAIJU){
+            mask&=~(APEX_CROWN|APEX_SERAPH_WINGS|APEX_FLOATING_SPINES|APEX_TWIN_TAILS);
+            mask|=APEX_BEHEMOTH_HORNS|APEX_KAIJU_SPIRES|APEX_DORSAL_RIDGE|APEX_REACTOR_CORE|APEX_CARAPACE_WRAP;
+        }else if(archetype==ARCHETYPE_ABYSSAL){
+            mask&=~(APEX_CROWN|APEX_SERAPH_WINGS|APEX_CARAPACE_WRAP|APEX_DORSAL_RIDGE);
+            mask|=APEX_ABYSSAL_CROWN|APEX_FLOATING_SPINES|APEX_REACTOR_CORE|APEX_TWIN_TAILS;
+        }else{
+            mask&=~(APEX_TWIN_TAILS|APEX_KAIJU_SPIRES|APEX_ABYSSAL_CROWN|APEX_BEHEMOTH_HORNS);
+            mask|=APEX_CARAPACE_WRAP|APEX_CROWN|APEX_REACTOR_CORE;
+        }
+        return mask;
+    }
+    public static float colossalAnimTimeScale(float bodyScale){
+        if(!Float.isFinite(bodyScale)||bodyScale<=1F)return 1F;
+        return (float)(1.0/(1.0+0.45*Math.log1p(bodyScale-1F)));
+    }
+    private static boolean hasAnyCore(TissueInheritance genes,TissueCore... cores){
+        for(var c:cores){var o=genes.organ(c);if(o!=null&&o.integrated()+o.pending()>0)return true;}
+        return false;
+    }
+    public static Assembly assemble(Box host,int hostPlan,List<Donor> input,Box hostThorax,float floor,int accessorySockets,boolean hostWinged){
+        return assemble(host,hostPlan,input,hostThorax,floor,accessorySockets,hostWinged,0,0);
+    }
+    public static Assembly assemble(Box host,int hostPlan,List<Donor> input,Box hostThorax,float floor,int accessorySockets,boolean hostWinged,int apexTier,int apexMask){
         var donors=input.stream().filter(d->d.body()!=null&&!d.body().parts().isEmpty()).sorted(Comparator.comparing(Donor::species)).toList();
         var pieces=new ArrayList<Piece>();var expressed=new TreeSet<String>();
         V centre=host.centre();float width=host.span(0),height=host.span(1),depth=host.span(2);
-        boolean upright=false,radialBody=false,softBody=false;int heads=0;Mapping upperMapping=null;
-        for(var d:donors){
-            int before=pieces.size();var parts=d.body.parts;var body=d.body.bounds;
-            if(d.source.plan()==0&&hostPlan==2&&!upright){
+        boolean upright=false,softBody=false,winged=false,radialLimbs=false,tailed=false,heavyArms=false;Mapping upperMapping=null;
+        Donor upperDonor=null;Box upperTorsoBox=null;
+        if(hostPlan==2){
+            for(var d:donors){
+                if(d.source.plan()!=0)continue;
+                var parts=d.body.parts;
                 var torso=parts.stream().filter(p->p.role==0).max(Comparator.comparingDouble(TissueChimera::volume)).orElse(null);
                 if(torso==null)continue;
                 Box trunk=d.body.trunk;V waist=new V(trunk.centre().x(),trunk.high().y(),trunk.centre().z());
@@ -66,50 +143,165 @@ public final class TissueChimera {
                 var selected=bounds(upper.stream().flatMap(p->p.vertices.stream()).toList());
                 float scale=Math.max(width*.95F,height*.85F)/Math.max(1,trunk.span(1));
                 scale=Math.min(scale,width*3/Math.max(1,waist.y()-selected.low().y()));
-                scale=com.codex.blacklight.forge.WingMath.clamp(scale,.40F,2.5F);
+                scale=com.codex.blacklight.forge.WingMath.clamp(scale,.45F,1.35F);
                 // Body tissue carries the fusion. A head joint is never an attachment socket.
                 Box thorax=hostThorax==null?host:hostThorax;
-                V root=new V(thorax.centre().x(),thorax.low().y()+thorax.span(1)*.15F,thorax.low().z()+thorax.span(2)*.30F);
+                V root=new V(thorax.centre().x(),thorax.low().y()+thorax.span(1)*.05F,thorax.low().z()+thorax.span(2)*.30F);
+                int beforeUpper=pieces.size();
                 for(var p:upper)add(pieces,d,p,waist,root,scale,0);
+                var torsoVerts=pieces.subList(beforeUpper,pieces.size()).stream().filter(p->p.role()==0).flatMap(p->p.vertices().stream()).toList();
+                upperTorsoBox=torsoVerts.isEmpty()?bounds(pieces.subList(beforeUpper,pieces.size()).stream().flatMap(p->p.vertices().stream()).toList()):bounds(torsoVerts);
                 upperMapping=new Mapping(waist,root,scale);
                 connector(pieces,d.species,"upper_body_fusion",root.add(new V(0,height*.45F,depth*.16F)),root,width*.32F,depth*.30F);
-                upright=true;
-            }else if(d.source.plan()==1||d.source.plan()==0){
-                var headParts=parts.stream().filter(p->p.role==1).toList();
-                // Headed donors remodel the existing frame through their genes.
-                // They do not each add another complete skull, neck or torso.
-                if(headParts.isEmpty()&&!softBody){
-                    // Keep every material/surface on each appendage. A long trunk
-                    // is not a tentacle, and eight mesh batches are not eight limbs.
-                    var sockets=new LinkedHashMap<V,List<Part>>();
-                    for(var p:parts)if(p.role>=2&&p.role<=5)sockets.computeIfAbsent(p.pivot,k->new ArrayList<>()).add(p);
-                    int budget=com.codex.blacklight.forge.WingMath.clamp(accessorySockets,0,8);
-                    var limbs=sockets.values().stream().limit(budget).flatMap(List::stream).toList();
-                    if(!limbs.isEmpty()){
-                        float scale=com.codex.blacklight.forge.WingMath.clamp(width*1.7F/Math.max(1,body.span(0)),.35F,1.5F);
-                        V root=centre.add(new V(0,height*.10F,depth*.30F));int limbIndex=0,limbCount=Math.min(budget,sockets.size());
-                        for(var group:sockets.values().stream().limit(budget).toList()){
-                            float angle=limbCount==1?0:(limbIndex++/(float)(limbCount-1)-.5F)*(float)Math.PI*1.2F;
-                            V socket=root.add(new V((float)Math.sin(angle)*width*.38F,0,(float)Math.cos(angle)*depth*.12F));
-                            V origin=group.get(0).pivot;float down=group.stream().flatMap(p->p.vertices.stream()).map(v->v.y()-origin.y()).max(Float::compare).orElse(0F);
-                            float fitted=down>0?Math.min(scale,Math.max(.05F,(floor-socket.y()-.25F)/down)):scale;
-                            for(var p:group)add(pieces,d,p,origin,socket,fitted,0);
-                        }
-                        connector(pieces,d.species,"soft_body_fusion",centre,root,width*.28F,height*.26F);
-                        softBody=true;
-                    }
+                upright=true;upperDonor=d;expressed.add(d.species);
+                break;
+            }
+        }
+        boolean hasWings=donors.stream().anyMatch(d->!(d.source.plan()==0&&hostPlan==2)&&d.body.parts.stream().anyMatch(TissueChimera::isWingPart));
+        boolean kaijuProfile=apexTier>0&&(apexMask&APEX_KAIJU_SPIRES)!=0;
+        boolean abyssalProfile=apexTier>0&&(apexMask&APEX_ABYSSAL_CROWN)!=0;
+        boolean seraphProfile=apexTier>0&&(apexMask&APEX_SERAPH_WINGS)!=0&&(apexMask&APEX_CARAPACE_WRAP)!=0;
+        boolean suppressDonorWings=kaijuProfile||abyssalProfile;
+        boolean suppressTendrils=kaijuProfile||seraphProfile;
+        boolean suppressArachnidLegs=kaijuProfile||seraphProfile;
+        float capturedWingSpan=0F;
+        for(var d:donors){
+            int before=pieces.size();var parts=d.body.parts;var body=d.body.bounds;
+            boolean usedAsUpper=d==upperDonor;
+            if(!usedAsUpper&&!suppressTendrils&&(d.source.plan()==1||d.source.plan()==0)&&parts.stream().noneMatch(p->p.role==1)&&!softBody){
+                // Keep every material/surface on each appendage. A long trunk
+                // is not a tentacle, and eight mesh batches are not eight limbs.
+                var sockets=new LinkedHashMap<V,List<Part>>();
+                for(var p:parts)if(p.role>=2&&p.role<=5&&!isWingPart(p))sockets.computeIfAbsent(p.pivot,k->new ArrayList<>()).add(p);
+                int budget=com.codex.blacklight.forge.WingMath.clamp(accessorySockets,0,8);
+                var limbs=sockets.values().stream().limit(budget).flatMap(List::stream).toList();
+                if(!limbs.isEmpty()){
+                    var names=limbs.stream().map(Part::name).toList();
+                    TissueChimeraSculpt.buildTendrilWhips(pieces,d.species,host,hostPlan,floor,names,hasWings);
+                    softBody=true;
+                }
+            }
+            if(!usedAsUpper&&!winged&&!suppressDonorWings){
+                var wings=parts.stream().filter(TissueChimera::isWingPart).toList();
+                if(!wings.isEmpty()){
+                    Box wb=boundsParts(wings);
+                    float wingSpan=Math.max(wb.span(0),Math.max(wb.span(1),wb.span(2)));
+                    capturedWingSpan=wingSpan;
+                    TissueChimeraSculpt.buildWings(pieces,d.species,upperTorsoBox!=null?upperTorsoBox:host,wingSpan,floor);
+                    winged=true;
+                }
+            }
+            if(!usedAsUpper&&!suppressArachnidLegs&&(hostPlan==0||hostPlan==1)&&d.source.plan()==2&&!radialLimbs){
+                var legs=parts.stream().filter(p->p.role>=2&&p.role<=5&&!isWingPart(p)).toList();
+                if(!legs.isEmpty()){
+                    int pairBudget=Math.min(3,Math.max(2,com.codex.blacklight.forge.WingMath.clamp(accessorySockets,2,6)/2));
+                    TissueChimeraSculpt.buildArachnidLegs(pieces,d.species,host,hostPlan,hostWinged,floor,pairBudget,hasWings);
+                    radialLimbs=true;
+                }
+            }
+            if(!usedAsUpper&&!kaijuProfile&&!abyssalProfile&&hostPlan==0&&d.source.plan()==1&&!heavyArms&&parts.stream().anyMatch(p->p.role==1)){
+                if(parts.stream().anyMatch(p->(p.role==2||p.role==3)&&!isWingPart(p))){
+                    TissueChimeraSculpt.buildBruteSubArms(pieces,d.species,host,floor,hasWings);
+                    heavyArms=true;
+                }
+            }
+            if(!usedAsUpper&&!seraphProfile&&!abyssalProfile&&!tailed){
+                if(parts.stream().anyMatch(p->p.role==6&&p.name.toLowerCase(Locale.ROOT).contains("tail"))){
+                    TissueChimeraSculpt.buildArmoredTail(pieces,d.species,host,floor);
+                    tailed=true;
                 }
             }
             if(pieces.size()>before)expressed.add(d.species);
         }
+        if(apexTier>0&&apexMask!=0&&!donors.isEmpty()){
+            String apexSpecies=donors.get(0).species;
+            Box apexHost=upperTorsoBox!=null?upperTorsoBox:host;
+            if((apexMask&APEX_CROWN)!=0)TissueChimeraSculpt.buildSovereignCrown(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            if((apexMask&APEX_DORSAL_RIDGE)!=0)TissueChimeraSculpt.buildDorsalRidge(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            if((apexMask&APEX_REACTOR_CORE)!=0)TissueChimeraSculpt.buildBioReactorCore(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            if((apexMask&APEX_SERAPH_WINGS)!=0)TissueChimeraSculpt.buildSeraphPinions(pieces,apexSpecies,apexHost,capturedWingSpan>0?capturedWingSpan:Math.max(apexHost.span(0)*2.2F,24F),floor);
+            if((apexMask&APEX_FLOATING_SPINES)!=0)TissueChimeraSculpt.buildFloatingSpines(pieces,apexSpecies,apexHost,floor,apexTier>=2?6:4);
+            if((apexMask&APEX_TWIN_TAILS)!=0)TissueChimeraSculpt.buildTwinWhipTails(pieces,apexSpecies,host,floor);
+            if((apexMask&APEX_CARAPACE_WRAP)!=0)TissueChimeraSculpt.buildApexCarapaceWrap(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            if((apexMask&APEX_BEHEMOTH_HORNS)!=0)TissueChimeraSculpt.buildBehemothHorns(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            if((apexMask&APEX_KAIJU_SPIRES)!=0)TissueChimeraSculpt.buildKaijuDorsalSpire(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            if((apexMask&APEX_KAIJU_SPIRES)!=0&&!tailed)TissueChimeraSculpt.buildArmoredTail(pieces,apexSpecies,host,floor);
+            if((apexMask&APEX_ABYSSAL_CROWN)!=0)TissueChimeraSculpt.buildAbyssalTendrilCrown(pieces,apexSpecies,apexHost,upperTorsoBox!=null?0:hostPlan,floor);
+            expressed.add(apexSpecies);
+        }
         return new Assembly(List.copyOf(pieces),Set.copyOf(expressed),upright,upperMapping);
     }
-    private static double volume(Part p){var b=bounds(p.vertices);return b.span(0)*b.span(1)*b.span(2);}
-    private static void add(List<Piece> out,Donor d,Part p,V origin,V root,float scale,float yaw){
-        var points=p.vertices.stream().map(v->place(v,origin,root,scale,yaw)).toList();
-        out.add(new Piece(d.species,p.name,p.role,place(p.pivot,origin,root,scale,yaw),root,points,p.faces,p.uv,p.colors,p.material));
+    public static boolean isWingPart(Part p){
+        String n=p.name.toLowerCase(Locale.ROOT);
+        return n.contains("wing")||n.contains("pinion")||n.contains("feather");
     }
-    private static V place(V p,V origin,V root,float scale,float yaw){V v=p.sub(origin).mul(scale);return root.add(new V(v.x()*(float)Math.cos(yaw)+v.z()*(float)Math.sin(yaw),v.y(),v.z()*(float)Math.cos(yaw)-v.x()*(float)Math.sin(yaw)));}
+    private static boolean isLeftSide(Part p,V trunkCentre){
+        int hash=p.name.indexOf('#');String clean=hash>=0?p.name.substring(0,hash):p.name;
+        String norm=clean.replaceAll("([a-z])([A-Z])","$1_$2").replaceAll("([a-zA-Z])([0-9])","$1_$2").replaceAll("([0-9])([a-zA-Z])","$1_$2").toLowerCase(Locale.ROOT);
+        Set<String> words=new HashSet<>(Arrays.asList(norm.split("[^a-z0-9]+")));
+        boolean l=!Collections.disjoint(words,Set.of("left","l","fl","bl","rl"));
+        boolean r=!Collections.disjoint(words,Set.of("right","r","fr","br","rr"));
+        if(l!=r)return l;
+        if(p.role==3||p.role==5)return true;
+        if(p.role==2||p.role==4)return false;
+        return bounds(p.vertices).centre().x()>=trunkCentre.x();
+    }
+    private static V shallowestPivot(List<Part> group){
+        return group.stream().min(Comparator.comparingInt((Part p)->slashCount(p.name())).thenComparing(Comparator.comparingDouble(TissueChimera::volume).reversed())).orElse(group.get(0)).pivot;
+    }
+    private static int slashCount(String s){int c=0;for(int i=0;i<s.length();i++)if(s.charAt(i)=='/')c++;return c;}
+    private static Box boundsParts(List<Part> group){return bounds(group.stream().flatMap(p->p.vertices.stream()).toList());}
+    private static float[] groupAverage(List<Part> group,V origin){
+        float sx=0,sy=0,sz=0;int n=0;
+        for(var p:group)for(var v:p.vertices){sx+=v.x()-origin.x();sy+=v.y()-origin.y();sz+=v.z()-origin.z();n++;}
+        return n==0?new float[]{0,0,0}:new float[]{sx/n,sy/n,sz/n};
+    }
+    private static V orientWing(V v,float yawOpen,float zLift){
+        if(yawOpen!=0){float cy=(float)Math.cos(yawOpen),sy=(float)Math.sin(yawOpen);v=new V(v.x()*cy+v.z()*sy,v.y(),v.z()*cy-v.x()*sy);}
+        if(zLift!=0){float cz=(float)Math.cos(zLift),sz=(float)Math.sin(zLift);v=new V(v.x()*cz-v.y()*sz,v.x()*sz+v.y()*cz,v.z());}
+        return v;
+    }
+    private static void addWingRigid(List<Piece> out,Donor d,Part p,V origin,V root,float scale,float yawOpen,float zLift,int role){
+        var points=p.vertices.stream().map(v->root.add(orientWing(v.sub(origin),yawOpen,zLift).mul(scale))).toList();
+        out.add(new Piece(d.species,p.name,role,root,root,points,p.faces,p.uv,p.colors,p.material));
+    }
+    private static float limbElevation(List<Part> group,V origin,int side){
+        float sx=0,sy=0;int n=0;
+        for(var p:group)for(var v:p.vertices){sx+=v.x()-origin.x();sy+=v.y()-origin.y();n++;}
+        if(n==0)return 0;
+        float dx=(sx/n)*side,dy=sy/n;
+        return Math.abs(dx)<.01F&&Math.abs(dy)<.01F?0:(float)Math.atan2(dy,Math.max(.5F,Math.abs(dx)));
+    }
+    private static float tailLift(List<Part> group,V origin){
+        float sz=0,sy=0;int n=0;
+        for(var p:group)for(var v:p.vertices){sz+=v.z()-origin.z();sy+=v.y()-origin.y();n++;}
+        if(n==0)return 0;
+        float pitch=(float)Math.atan2(sy/n,Math.max(.5F,sz/n));
+        return Math.max(0F,pitch+.18F);
+    }
+    private static float clampAboveFloor(List<Part> group,V origin,float socketY,float floor,float scale,float zRot,float xRot){
+        float down=group.stream().flatMap(p->p.vertices.stream()).map(v->orient(v.sub(origin),zRot,xRot,0F).y()).max(Float::compare).orElse(0F);
+        return down>0&&socketY+down*scale>floor-.35F?Math.min(scale,Math.max(.15F,(floor-socketY-.35F)/down)):scale;
+    }
+    private static V orient(V v,float zRot,float xRot,float yaw){
+        if(zRot!=0){float cz=(float)Math.cos(zRot),sz=(float)Math.sin(zRot);v=new V(v.x()*cz-v.y()*sz,v.x()*sz+v.y()*cz,v.z());}
+        if(xRot!=0){float cx=(float)Math.cos(xRot),sx=(float)Math.sin(xRot);v=new V(v.x(),v.y()*cx-v.z()*sx,v.y()*sx+v.z()*cx);}
+        if(yaw!=0){float cy=(float)Math.cos(yaw),sy=(float)Math.sin(yaw);v=new V(v.x()*cy+v.z()*sy,v.y(),v.z()*cy-v.x()*sy);}
+        return v;
+    }
+    private static void add(List<Piece> out,Donor d,Part p,V origin,V root,float scale,float yaw,float zRot,float xRot){
+        var points=p.vertices.stream().map(v->root.add(orient(v.sub(origin),zRot,xRot,yaw).mul(scale))).toList();
+        out.add(new Piece(d.species,p.name,p.role,root.add(orient(p.pivot.sub(origin),zRot,xRot,yaw).mul(scale)),root,points,p.faces,p.uv,p.colors,p.material));
+    }
+    private static void addRigid(List<Piece> out,Donor d,Part p,V origin,V root,float scale,float yaw,float zRot,float xRot,int role){
+        var points=p.vertices.stream().map(v->root.add(orient(v.sub(origin),zRot,xRot,yaw).mul(scale))).toList();
+        out.add(new Piece(d.species,p.name,role,root,root,points,p.faces,p.uv,p.colors,p.material));
+    }
+    private static void add(List<Piece> out,Donor d,Part p,V origin,V root,float scale,float yaw){
+        add(out,d,p,origin,root,scale,yaw,0F,0F);
+    }
+    private static double volume(Part p){var b=bounds(p.vertices);return b.span(0)*b.span(1)*b.span(2);}
+    private static V place(V p,V origin,V root,float scale,float yaw){return root.add(orient(p.sub(origin),0F,0F,yaw).mul(scale));}
     private static void connector(List<Piece> out,String species,String name,V buried,V end,float w,float d){
         var points=new ArrayList<V>();var faces=new ArrayList<int[]>();
         for(int ring=0;ring<3;ring++){
@@ -120,13 +312,36 @@ public final class TissueChimera {
         out.add(new Piece(species,name,0,end,buried,List.copyOf(points),List.copyOf(faces),Collections.nCopies(faces.size(),new float[]{.05F,.05F,.23F,.05F,.23F,.23F,.05F,.23F}),Collections.nCopies(faces.size(),-1),-1));
     }
     public static List<V> pose(Piece piece,float growth,float walk,float speed,float attack,float age,float headYaw){
-        float angle=0;
-        if(piece.role==2||piece.role==3)angle=(piece.role==2?1:-1)*(.15F*(float)Math.sin(walk)*speed)-attack*1.1F;
-        if(piece.role==4||piece.role==5)angle=(piece.role==4?1:-1)*.28F*(float)Math.sin(walk)*speed;
-        float a=angle,c=(float)Math.cos(a),s=(float)Math.sin(a),yaw=piece.role==1?com.codex.blacklight.forge.WingMath.clamp(headYaw,-.5F,.5F):0;
+        float angle=0,zRot=0,yaw=0;
+        if(piece.role==1)yaw=com.codex.blacklight.forge.WingMath.clamp(headYaw,-.5F,.5F);
+        else if(piece.role==2||piece.role==3)angle=(piece.role==2?1:-1)*(.15F*(float)Math.sin(walk)*speed)-attack*1.1F;
+        else if(piece.role==4||piece.role==5)angle=(piece.role==4?1:-1)*.28F*(float)Math.sin(walk)*speed;
+        else if(piece.role==6)yaw=.20F*(float)Math.sin(age*.12F+walk*.5F);
+        else if(piece.role==7||piece.role==8){
+            float lift=.14F*(float)Math.sin(age*.14F)+attack*.22F;
+            zRot=(piece.role==7?1:-1)*lift;
+        }else if(piece.role==9||piece.role==10){
+            float phase=(piece.pivot.y()+piece.pivot.z())*.35F;
+            float lift=.12F*(float)Math.sin(age*.16F+phase)+attack*.22F;
+            zRot=(piece.role==9?1:-1)*lift;
+            angle=(piece.role==9?1:-1)*.12F*(float)Math.cos(age*.16F+phase);
+        }else if(piece.role==11){
+            float phase=piece.pivot.x()*.25F;
+            angle=.10F*(float)Math.sin(age*.15F+phase)+attack*.18F;
+            yaw=.06F*(float)Math.cos(age*.12F+phase);
+        }else if(piece.role==12){
+            float lift=.11F*(float)Math.sin(age*.14F-.6F)+attack*.26F;
+            zRot=(piece.pivot.x()<0?1:-1)*lift;
+        }else if(piece.role==13){
+            yaw=(piece.pivot.x()<0?-1F:1F)*.14F*(float)Math.sin(age*.14F);
+        }
+        float a=angle,c=(float)Math.cos(a),s=(float)Math.sin(a),cz=(float)Math.cos(zRot),sz=(float)Math.sin(zRot);
+        float cy=(float)Math.cos(yaw),sy=(float)Math.sin(yaw);
         return piece.vertices.stream().map(p->{
-            V v=p.sub(piece.pivot);v=new V(v.x(),v.y()*c-v.z()*s,v.y()*s+v.z()*c);
-            v=new V(v.x()*(float)Math.cos(yaw)+v.z()*(float)Math.sin(yaw),v.y(),v.z()*(float)Math.cos(yaw)-v.x()*(float)Math.sin(yaw));
+            V v=p.sub(piece.pivot);
+            if(sz!=0)v=new V(v.x()*cz-v.y()*sz,v.x()*sz+v.y()*cz,v.z());
+            if(s!=0)v=new V(v.x(),v.y()*c-v.z()*s,v.y()*s+v.z()*c);
+            if(sy!=0)v=new V(v.x()*cy+v.z()*sy,v.y(),v.z()*cy-v.x()*sy);
             return piece.root.add(v.add(piece.pivot).sub(piece.root).mul(growth));
         }).toList();
     }

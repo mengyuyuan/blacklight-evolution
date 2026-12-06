@@ -15,6 +15,21 @@ class EvolvedFormTest {
         assertFalse(EvolvedForm.eligible(new TissueInheritance(forming,6,2100,true,null,1,6),504000));
         assertTrue(EvolvedForm.eligible(new TissueInheritance(mature,6,2100,true,null,1,6),504000));
     }
+    @Test void metamorphosisChanceSplitsDeterministicallyAndLocksBranch(){
+        int evolvedCount=0;
+        for(int i=0;i<1000;i++){
+            var id=new java.util.UUID(0x1000L+i*7919L,0x2000L+i*104729L);
+            assertFalse(EvolvedForm.rollsMetamorphosis(id,0D));
+            assertTrue(EvolvedForm.rollsMetamorphosis(id,1D));
+            if(EvolvedForm.rollsMetamorphosis(id,0.5D))evolvedCount++;
+        }
+        assertTrue(evolvedCount>=430&&evolvedCount<=570,"Expected ~50/50 split across 1000 hosts, got "+evolvedCount);
+        var fixedId=new java.util.UUID(42L,99L);
+        byte chimera=EvolvedForm.resolveBranch(EvolvedForm.BRANCH_INFINITE_CHIMERA,fixedId,1.0D);
+        assertEquals(EvolvedForm.BRANCH_INFINITE_CHIMERA,chimera);
+        byte evolved=EvolvedForm.resolveBranch(EvolvedForm.BRANCH_EVOLVED,fixedId,0.0D);
+        assertEquals(EvolvedForm.BRANCH_EVOLVED,evolved);
+    }
     @Test void bodyReclamationHidesTheSwapAndReleasesTheCover(){
         assertEquals(1,EvolvedForm.oldBody(0));assertEquals(0,EvolvedForm.humanBody(119));
         assertEquals(0,EvolvedForm.oldBody(EvolvedForm.COMMIT));assertEquals(1,EvolvedForm.cover(EvolvedForm.COMMIT));

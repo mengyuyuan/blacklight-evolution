@@ -16,6 +16,9 @@ public final class ApexMorphLimits {
         if (BuildingInfectionConfig.value(BuildingInfectionConfig.UNRESTRICTED_MORPH_STATS)) {
             return new Limits(Float.MAX_VALUE, Float.MAX_VALUE, 6, true);
         }
+        if (stage >= ApexWorldData.MAX_STAGE) {
+            return new Limits(Float.MAX_VALUE, Float.MAX_VALUE, 6, true);
+        }
         if (!active || stage <= 0) {
             return new Limits(1000.0F, 40.0F, 2, false);
         }

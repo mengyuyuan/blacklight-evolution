@@ -15,17 +15,27 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.RangedAttackMob;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.DragonFireball;
 import net.minecraft.world.entity.projectile.EvokerFangs;
 import net.minecraft.world.entity.projectile.LargeFireball;
+import net.minecraft.world.entity.projectile.ShulkerBullet;
 import net.minecraft.world.entity.projectile.SmallFireball;
+import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.entity.projectile.ThrownPotion;
 import net.minecraft.world.entity.projectile.WitherSkull;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -38,11 +48,115 @@ import net.minecraftforge.common.util.FakePlayer;
  */
 public final class MorphSkillExecutor {
     private static final Map<UUID, long[]> PLAYER_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final Map<UUID, long[]> LAST_TRIGGER_TICK = new ConcurrentHashMap<>();
+    private static final Map<Class<?>, Map<String, List<java.lang.reflect.Method>>> METHOD_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, java.util.Optional<java.lang.reflect.Method>> MCREATOR_EXEC_CACHE = new ConcurrentHashMap<>();
 
     private MorphSkillExecutor() {}
 
+    static long[] newTickArray() {
+        long[] arr = new long[MorphProfile.MAX_SKILLS];
+        java.util.Arrays.fill(arr, -1L);
+        return arr;
+    }
+
+    static long elapsedChargeTicks(long[] ticks, int slotIndex, long now) {
+        if (ticks == null || slotIndex < 0 || slotIndex >= ticks.length || ticks[slotIndex] < 0L) {
+            return Long.MAX_VALUE;
+        }
+        return Math.max(0L, now - ticks[slotIndex]);
+    }
+
     public static void clearCooldowns(UUID playerId) {
-        if (playerId != null) PLAYER_COOLDOWNS.remove(playerId);
+        if (playerId != null) {
+            PLAYER_COOLDOWNS.remove(playerId);
+            LAST_TRIGGER_TICK.remove(playerId);
+        }
+    }
+
+    public static boolean hasAnyCooldown(ServerPlayer player) {
+        if (player == null) return false;
+        return PLAYER_COOLDOWNS.containsKey(player.getUUID())
+                || LAST_TRIGGER_TICK.containsKey(player.getUUID())
+                || ModAttachments.peekData(player, ModAttachments.SPECIES_READY_AT, 0L) != 0L;
+    }
+
+    public static void clearCooldowns(ServerPlayer player) {
+        if (player == null) return;
+        boolean hadMap = PLAYER_COOLDOWNS.containsKey(player.getUUID())
+                || LAST_TRIGGER_TICK.containsKey(player.getUUID());
+        long prevReady = ModAttachments.peekData(player, ModAttachments.SPECIES_READY_AT, 0L);
+        clearCooldowns(player.getUUID());
+        if (DisguiseSystem.canSync(player) && (hadMap || prevReady != 0L)) {
+            if (prevReady != 0L) {
+                ModAttachments.setData(player, ModAttachments.SPECIES_READY_AT, 0L);
+            }
+            PacketDistributor.sendToPlayer(player, new MorphPayloads.MorphCooldownSyncPayload(-1, 0L, 0));
+        }
+    }
+
+    public static void syncSpeciesTraitCooldown(ServerPlayer player, long readyAt, int durationTicks) {
+        if (player == null || player.level().isClientSide) return;
+        DisguiseIdentity identity = ModAttachments.peekData(player, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
+        List<CapturedSkill> skills = identity.profile().skills();
+        if (skills.isEmpty()) return;
+        long[] cds = PLAYER_COOLDOWNS.computeIfAbsent(player.getUUID(), ignored -> new long[MorphProfile.MAX_SKILLS]);
+        for (int i = 0; i < Math.min(skills.size(), MorphProfile.MAX_SKILLS); i++) {
+            if (skills.get(i).kind() == CapturedSkill.SkillKind.SPECIES_TRAIT) {
+                cds[i] = readyAt;
+                if (DisguiseSystem.canSync(player)) {
+                    PacketDistributor.sendToPlayer(player,
+                            new MorphPayloads.MorphCooldownSyncPayload(i, readyAt, Math.max(1, durationTicks)));
+                }
+                break;
+            }
+        }
+    }
+
+    public static void clearAllCooldowns() {
+        PLAYER_COOLDOWNS.clear();
+        LAST_TRIGGER_TICK.clear();
+    }
+
+    static float validateCharge(float rawCharge, boolean chargeableSlot, long elapsedTicks) {
+        if (!chargeableSlot || !Float.isFinite(rawCharge)) return 0.0F;
+        float clamped = net.minecraft.util.Mth.clamp(rawCharge, 0.0F, 1.0F);
+        if (elapsedTicks == Long.MAX_VALUE) return clamped;
+        float maxAllowed = net.minecraft.util.Mth.clamp((Math.max(0L, elapsedTicks) - 2L) / 14.0F, 0.0F, 1.0F);
+        return Math.min(clamped, maxAllowed);
+    }
+
+    static boolean canMorphGriefBlocks(ServerPlayer player, ServerLevel level) {
+        return player != null && level != null && player.mayBuild()
+                && level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING);
+    }
+
+    static boolean isValidSkillTarget(ServerPlayer caster, LivingEntity target) {
+        if (caster == null || target == null || !target.isAlive() || target == caster
+                || target.isSpectator() || !target.isAttackable()
+                || MorphBodyManager.isMorphBody(target) || MorphBodyManager.isAimAnchor(target)) {
+            return false;
+        }
+        if (target instanceof net.minecraft.world.entity.player.Player tp
+                && (tp.isCreative() || tp.isSpectator() || !caster.canHarmPlayer(tp))) {
+            return false;
+        }
+        if (caster.isAlliedTo(target) || caster.getUUID().equals(MorphBodyManager.ownerOf(target))) {
+            return false;
+        }
+        if (target instanceof net.minecraft.world.entity.OwnableEntity ownable
+                && caster.getUUID().equals(ownable.getOwnerUUID())) {
+            return false;
+        }
+        if (target instanceof net.minecraft.world.entity.monster.Vex vex) {
+            Entity vexOwner = vex.getOwner();
+            if (vexOwner == caster
+                    || (vexOwner != null && caster.getUUID().equals(MorphBodyManager.ownerOf(vexOwner)))
+                    || caster.getUUID().equals(MorphBodyManager.ownerOf(vex))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static boolean triggerSlot(ServerPlayer player, int slotIndex) {
@@ -51,10 +165,20 @@ public final class MorphSkillExecutor {
 
     public static boolean triggerSlot(ServerPlayer player, int slotIndex, float rawCharge) {
         if (player == null || player.level().isClientSide || !DisguiseSystem.active(player)
-                || player.isSpectator() || slotIndex < 0 || slotIndex >= MorphProfile.MAX_SKILLS) {
+                || DisguiseSystem.busy(player) || player.isSpectator()
+                || slotIndex < 0 || slotIndex >= MorphProfile.MAX_SKILLS) {
             return false;
         }
-        float charge = Float.isFinite(rawCharge) ? net.minecraft.util.Mth.clamp(rawCharge, 0.0F, 1.0F) : 0.0F;
+        var world = com.codex.blacklight.apex.ApexWorldData.get(player.server);
+        int stage = com.codex.blacklight.apex.ApexVirusEngine.effectiveMorphStage(player);
+        var limits = com.codex.blacklight.apex.ApexMorphLimits.forStage(stage, world.active());
+        if (slotIndex >= limits.maxSkillSlots()) {
+            int reqStage = com.codex.blacklight.apex.ApexMorphLimits.requiredStageForSlot(slotIndex);
+            Component msg = Component.literal("需要上位基因阶段 " + reqStage + " 才可使用第 " + (slotIndex + 1) + " 个技能槽");
+            player.displayClientMessage(msg, true);
+            FieldNotes.record(player, msg);
+            return false;
+        }
         DisguiseIdentity identity = ModAttachments.getData(player, ModAttachments.DISGUISE_IDENTITY);
         List<CapturedSkill> skills = identity.profile().skills();
         if (slotIndex >= skills.size()) return false;
@@ -63,6 +187,12 @@ public final class MorphSkillExecutor {
         CapturedSkill skill = skills.get(slotIndex);
 
         long now = player.level().getGameTime();
+        long[] lastTicks = LAST_TRIGGER_TICK.computeIfAbsent(player.getUUID(), ignored -> newTickArray());
+        long elapsedTicks = elapsedChargeTicks(lastTicks, slotIndex, now);
+        boolean chargeableSlot = skill.boundKeyCode() == MorphKeyPool.MOUSE_LEFT
+                || skill.boundKeyCode() == MorphKeyPool.MOUSE_RIGHT;
+        float charge = validateCharge(rawCharge, chargeableSlot, elapsedTicks);
+
         long[] cds = PLAYER_COOLDOWNS.computeIfAbsent(player.getUUID(), ignored -> new long[MorphProfile.MAX_SKILLS]);
         if (now < cds[slotIndex]) {
             long sec = Math.max(1L, (cds[slotIndex] - now + 19L) / 20L);
@@ -73,22 +203,26 @@ public final class MorphSkillExecutor {
         }
 
         boolean executed = false;
-        player.swing(InteractionHand.MAIN_HAND, true);
-
         if (body != null) {
-            MorphBodyManager.markCastWindow(player, 45L);
-            MorphBodyManager.triggerBodyAttackAnimation(player, body, skill, charge);
+            long castWindow = (skill.kind() == CapturedSkill.SkillKind.ANIM_ACTION
+                    || skill.kind() == CapturedSkill.SkillKind.AI_GOAL)
+                    ? (85L + Math.round(charge * 20L))
+                    : 45L;
+            MorphBodyManager.markCastWindow(player, castWindow);
         }
-
         try {
-            executed = switch (skill.kind()) {
-                case PRESET_BOSS -> executePreset(player, body, skill, charge);
-                case RANGED_MOB -> executeRanged(player, body, charge);
-                case AI_GOAL -> executeAiGoal(player, body, skill, charge);
-                case ANIM_ACTION -> executeAnimOrMethod(player, body, skill, charge);
-                case NATIVE_MELEE -> executeNativeMelee(player, body, charge);
-                case SPECIES_TRAIT -> SpeciesAbilities.activate(player) || executeNativeMelee(player, body, charge);
-            };
+            if (skill.skillId().startsWith("preset:")) {
+                executed = executePreset(player, body, skill, charge);
+            } else {
+                executed = switch (skill.kind()) {
+                    case PRESET_BOSS -> executePreset(player, body, skill, charge);
+                    case RANGED_MOB -> executeRanged(player, body, charge);
+                    case AI_GOAL -> executeAiGoal(player, body, skill, charge);
+                    case ANIM_ACTION -> executeAnimOrMethod(player, body, skill, charge);
+                    case NATIVE_MELEE -> executeNativeMelee(player, body, charge);
+                    case SPECIES_TRAIT -> SpeciesAbilities.activate(player);
+                };
+            }
         } catch (Throwable failure) {
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Morph skill fallback for {}", skill.skillId(), failure);
             executed = executeNativeMelee(player, body, charge);
@@ -96,18 +230,29 @@ public final class MorphSkillExecutor {
 
         if (!executed) return false;
 
+        player.swing(InteractionHand.MAIN_HAND, true);
+        if (body != null
+                && skill.kind() != CapturedSkill.SkillKind.AI_GOAL
+                && skill.kind() != CapturedSkill.SkillKind.ANIM_ACTION) {
+            MorphBodyManager.triggerBodyAttackAnimation(player, body, skill, charge);
+        }
+
+        lastTicks[slotIndex] = now;
         int cooldownTicks = switch (skill.kind()) {
-            case NATIVE_MELEE -> charge < 0.15F ? Math.min(skill.cooldownTicks(), 8) : Math.min(skill.cooldownTicks(), 18);
+            case NATIVE_MELEE -> charge < 0.15F ? Math.min(skill.cooldownTicks(), 8) : Math.max(skill.cooldownTicks(), 18);
             case RANGED_MOB -> Math.min(skill.cooldownTicks(), 20);
-            case AI_GOAL, ANIM_ACTION -> Math.min(skill.cooldownTicks(), 30);
+            case AI_GOAL -> Math.max(30, Math.min(skill.cooldownTicks(), 60));
+            case ANIM_ACTION -> Math.max(25, Math.min(skill.cooldownTicks(), 45));
             default -> skill.cooldownTicks();
         };
         long readyAt = now + cooldownTicks;
         cds[slotIndex] = readyAt;
         if (!(player instanceof FakePlayer) && player.connection != null) {
-            PacketDistributor.sendToPlayer(player, new MorphPayloads.MorphCooldownSyncPayload(slotIndex, readyAt));
+            PacketDistributor.sendToPlayer(player, new MorphPayloads.MorphCooldownSyncPayload(slotIndex, readyAt, cooldownTicks));
         }
-        DisguiseSystem.speciesAttack(player);
+        if (skill.kind() != CapturedSkill.SkillKind.SPECIES_TRAIT) {
+            DisguiseSystem.speciesAttack(player);
+        }
         return true;
     }
 
@@ -116,55 +261,132 @@ public final class MorphSkillExecutor {
         if (body == null) return;
         body.swing(InteractionHand.MAIN_HAND);
         player.serverLevel().broadcastEntityEvent(body, (byte) 4);
-        if (target instanceof LivingEntity living && living.isAlive() && !living.getUUID().equals(player.getUUID())) {
-            MorphBodyManager.markCastWindow(player, 15L);
-            MorphBodyManager.setMorphTarget(body, living);
-            try {
-                body.doHurtTarget(living);
-            } catch (Throwable ignored) {
-            } finally {
-                MorphBodyManager.setMorphTarget(body, null);
-            }
-        }
+    }
+
+    private static void syncBodyTransform(ServerPlayer player, Mob body) {
+        if (player == null || body == null) return;
+        body.setPos(player.getX(), player.getY(), player.getZ());
+        body.setYRot(player.getYRot());
+        body.setXRot(player.getXRot());
+        body.yBodyRot = player.yBodyRot;
+        body.yHeadRot = player.yHeadRot;
     }
 
     private static boolean executeRanged(ServerPlayer player, Mob body, float charge) {
         LivingEntity aimTarget = resolveAimTarget(player, 24.0D);
         if (aimTarget == null) return false;
-        if (body instanceof RangedAttackMob ranged) {
+        if (body instanceof RangedAttackMob ranged && !(body instanceof net.minecraft.world.entity.monster.CrossbowAttackMob && body.getMainHandItem().isEmpty())) {
+            int spawnsBefore = MorphBodyManager.castSpawnCount(player.getUUID());
+            syncBodyTransform(player, body);
             MorphBodyManager.setMorphTarget(body, aimTarget);
             body.getLookControl().setLookAt(aimTarget);
-            ranged.performRangedAttack(aimTarget, Math.max(0.65F, charge));
-            if (charge >= 0.6F) {
-                ranged.performRangedAttack(aimTarget, 1.0F);
-                player.level().playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.85F, 1.1F);
+            MorphBodyManager.runWithCastOwner(player.getUUID(), () -> {
+                ranged.performRangedAttack(aimTarget, Math.max(0.65F, charge));
+                if (charge >= 0.6F) {
+                    ranged.performRangedAttack(aimTarget, 1.0F);
+                }
+            });
+            boolean spawned = MorphBodyManager.castSpawnCount(player.getUUID()) > spawnsBefore;
+            if (spawned) {
+                if (charge >= 0.6F) {
+                    player.level().playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.85F, 1.1F);
+                }
+                return true;
             }
-            MorphBodyManager.setMorphTarget(body, null);
+        }
+        var arrow = EntityType.ARROW.create(player.serverLevel());
+        if (arrow != null) {
+            arrow.setOwner(player);
+            arrow.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+            arrow.setPos(player.getX(), player.getEyeY() - 0.12D, player.getZ());
+            arrow.setBaseDamage(4.0D + charge * 3.0D);
+            arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+            arrow.shootFromRotation(player, player.getXRot(), player.getYRot(), 0.0F, 2.4F + charge * 0.6F, 1.0F);
+            player.serverLevel().addFreshEntity(arrow);
+            player.level().playSound(null, player.blockPosition(), SoundEvents.SKELETON_SHOOT, SoundSource.PLAYERS, 0.85F, 1.0F);
             return true;
         }
         return executeNativeMelee(player, body, charge);
     }
 
+    private static String skillTokenText(CapturedSkill skill) {
+        String rawMeta = skill.meta() == null ? "" : skill.meta();
+        String noGecko = rawMeta.endsWith(";gecko") ? rawMeta.substring(0, rawMeta.length() - ";gecko".length()) : rawMeta;
+        String token;
+        if (noGecko.startsWith("method:") || noGecko.startsWith("proc:") || noGecko.startsWith("brain:")) {
+            int colon = noGecko.indexOf(':');
+            token = MorphSkillExtractor.innermostNamedClass(noGecko.substring(colon + 1));
+        } else {
+            String baseCls = MorphSkillExtractor.innermostNamedClass(MorphSkillExtractor.stripGoalDiscriminator(noGecko));
+            int atAnim = noGecko.indexOf("@anim=");
+            String animSuffix = atAnim > 0 ? " " + noGecko.substring(atAnim + "@anim=".length()) : "";
+            token = baseCls + animSuffix;
+        }
+        return (skill.skillId() + " " + skill.displayName() + " " + token).toLowerCase(java.util.Locale.ROOT);
+    }
+
     private static boolean isRangedOrSpellGoal(CapturedSkill skill) {
-        String n = (skill.skillId() + " " + skill.meta()).toLowerCase(java.util.Locale.ROOT);
+        String n = skillTokenText(skill);
         return n.contains("shoot") || n.contains("ranged") || n.contains("spell") || n.contains("cast")
                 || n.contains("spit") || n.contains("breath") || n.contains("spray") || n.contains("orb")
                 || n.contains("laser") || n.contains("beam") || n.contains("acid") || n.contains("fire")
-                || n.contains("sonic") || n.contains("scatter") || n.contains("volley");
+                || n.contains("flame") || n.contains("blaze") || n.contains("burn")
+                || n.contains("sonic") || n.contains("roar") || n.contains("shriek") || n.contains("howl")
+                || n.contains("bile") || n.contains("venom") || n.contains("poison")
+                || n.contains("scatter") || n.contains("volley")
+                || n.contains("plasma") || n.contains("spike") || n.contains("dart") || n.contains("shot")
+                || n.contains("bomb") || n.contains("bolt") || n.contains("missile")
+                || n.contains("projectile") || n.contains("throw") || n.contains("hurl");
     }
 
     private static boolean executeAiGoal(ServerPlayer player, Mob body, CapturedSkill skill, float charge) {
         if (body == null) return false;
         Goal goal = MorphBodyManager.findSkillGoal(player, skill.meta());
-        double anchorRange = isRangedOrSpellGoal(skill) ? 14.0D : 5.5D;
-        LivingEntity aimTarget = resolveAimTarget(player, body, anchorRange, !isRangedOrSpellGoal(skill));
+        boolean rangedOrSpell = isRangedOrSpellGoal(skill);
+        double anchorRange = rangedOrSpell ? 14.0D : 5.5D;
+        LivingEntity aimTarget = resolveAimTarget(player, body, anchorRange, !rangedOrSpell);
         if (goal != null && aimTarget != null) {
-            MorphBodyManager.runGoal(player, body, goal, aimTarget, 40 + Math.round(charge * 20));
-            if (charge >= 0.5F && aimTarget.distanceToSqr(player) <= 36.0D) {
-                float bonus = (float) Math.max(4.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)) * (0.5F + charge * 0.6F);
-                aimTarget.hurt(player.serverLevel().damageSources().playerAttack(player), bonus);
-                player.level().playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.9F, 0.95F);
-            }
+            syncBodyTransform(player, body);
+            int spawnsBefore = MorphBodyManager.castSpawnCount(player.getUUID());
+            float hpBefore = (!MorphBodyManager.isAimAnchor(aimTarget)) ? aimTarget.getHealth() : -1.0F;
+            ServerLevel boundLevel = player.serverLevel();
+            Runnable fallback = () -> {
+                if (!player.isAlive() || player.isRemoved() || player.serverLevel() != boundLevel || !DisguiseSystem.active(player)) {
+                    return;
+                }
+                Vec3 eye = player.getEyePosition();
+                Vec3 look = player.getLookAngle().normalize();
+                float powerScale = 1.0F + charge * 0.65F;
+                double speedScale = 1.0D + charge * 0.3D;
+                if (rangedOrSpell) {
+                    String lower = skillTokenText(skill);
+                    if (lower.contains("acid") || lower.contains("spit") || lower.contains("bile")
+                            || lower.contains("venom") || lower.contains("poison")) {
+                        fireAcidSpit(boundLevel, player, eye, look, charge, powerScale, speedScale);
+                    } else if (lower.contains("fire") || lower.contains("flame") || lower.contains("blaze")
+                            || lower.contains("burn")) {
+                        fireBlazeVolley(boundLevel, player, eye, look, charge, speedScale);
+                    } else if (lower.contains("sonic") || lower.contains("roar") || lower.contains("shriek")
+                            || lower.contains("howl")) {
+                        fireSonicShriek(boundLevel, player, eye, look, powerScale, speedScale);
+                    } else {
+                        fireSpineVolley(boundLevel, player, eye, look, charge, speedScale);
+                    }
+                } else {
+                    float atk = (float) Math.max(5.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+                    float strikeDmg = atk * (0.95F + charge * 0.65F);
+                    player.setDeltaMovement(look.x * (0.55D + charge * 0.35D), Math.max(0.16D, player.getDeltaMovement().y), look.z * (0.55D + charge * 0.35D));
+                    player.hurtMarked = true;
+                    LivingEntity hit = findConeTarget(boundLevel, player, eye, look, 5.0D);
+                    if (hit != null && hit.hurt(boundLevel.damageSources().playerAttack(player), strikeDmg)) {
+                        hit.push(look.x * 0.75D * speedScale, 0.28D, look.z * 0.75D * speedScale);
+                        boundLevel.sendParticles(ParticleTypes.CRIT, hit.getX(), hit.getY() + hit.getBbHeight() * 0.5D, hit.getZ(), 12, 0.3D, 0.3D, 0.3D, 0.1D);
+                    }
+                    boundLevel.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.9F, 0.95F);
+                }
+            };
+            MorphBodyManager.runGoalWithFallback(player, body, goal, aimTarget, 65 + Math.round(charge * 20),
+                    spawnsBefore, hpBefore, fallback);
             return true;
         }
         return executeNativeMelee(player, body, charge);
@@ -172,9 +394,12 @@ public final class MorphSkillExecutor {
 
     private static boolean executeAnimOrMethod(ServerPlayer player, Mob body, CapturedSkill skill, float charge) {
         if (body == null) return executeNativeMelee(player, body, charge);
-        String meta = skill.meta();
-        double anchorRange = isRangedOrSpellGoal(skill) ? 14.0D : 5.5D;
-        LivingEntity aimTarget = resolveAimTarget(player, body, anchorRange, !isRangedOrSpellGoal(skill));
+        String rawMeta = skill.meta();
+        String meta = rawMeta.endsWith(";gecko") ? rawMeta.substring(0, rawMeta.length() - ";gecko".length()) : rawMeta;
+        boolean rangedOrSpell = isRangedOrSpellGoal(skill);
+        double anchorRange = rangedOrSpell ? 14.0D : 5.5D;
+        LivingEntity aimTarget = resolveAimTarget(player, body, anchorRange, !rangedOrSpell);
+        syncBodyTransform(player, body);
         if (meta.startsWith("brain:") && aimTarget != null) {
             if (MorphBodyManager.runBrainBehavior(player, body, meta.substring("brain:".length()), aimTarget, 40 + Math.round(charge * 20))) {
                 return true;
@@ -184,19 +409,36 @@ public final class MorphSkillExecutor {
             try {
                 MorphBodyManager.setMorphTarget(body, aimTarget);
                 if (aimTarget != null) body.getLookControl().setLookAt(aimTarget);
-                for (java.lang.reflect.Method m : body.getClass().getMethods()) {
-                    if (!m.getName().equals(methodName) || m.getParameterCount() > 1) continue;
+                List<java.lang.reflect.Method> candidates = METHOD_CACHE
+                        .computeIfAbsent(body.getClass(), MorphSkillExecutor::indexInvokerMethods)
+                        .getOrDefault(methodName, List.of());
+                for (java.lang.reflect.Method m : candidates) {
                     if (m.getParameterCount() == 0) {
-                        m.invoke(body);
-                        return true;
+                        boolean[] ok = new boolean[1];
+                        MorphBodyManager.runWithCastOwner(player.getUUID(), () -> {
+                            try {
+                                Object ret = m.invoke(body);
+                                ok[0] = !(ret instanceof Boolean b) || b;
+                            } catch (Throwable ignored) {}
+                        });
+                        if (ok[0]) return true;
                     } else if (aimTarget != null && m.getParameterTypes()[0].isInstance(aimTarget)) {
-                        m.invoke(body, aimTarget);
-                        return true;
+                        boolean[] ok = new boolean[1];
+                        MorphBodyManager.runWithCastOwner(player.getUUID(), () -> {
+                            try {
+                                Object ret = m.invoke(body, aimTarget);
+                                ok[0] = !(ret instanceof Boolean b) || b;
+                            } catch (Throwable ignored) {}
+                        });
+                        if (ok[0]) return true;
                     }
                 }
             } catch (Throwable ignored) {
-            } finally {
-                MorphBodyManager.setMorphTarget(body, null);
+            }
+        } else if (meta.startsWith("proc:")) {
+            String procFqcn = meta.substring("proc:".length());
+            if (executeMCreatorProcedure(player, body, procFqcn, aimTarget, charge)) {
+                return true;
             }
         } else if (meta.startsWith("spellcaster")) {
             Goal goal = MorphBodyManager.findSkillGoal(player, "Spell");
@@ -208,39 +450,113 @@ public final class MorphSkillExecutor {
         return executeNativeMelee(player, body, charge);
     }
 
+    private static boolean executeMCreatorProcedure(ServerPlayer player, Mob body, String procFqcn,
+                                                    LivingEntity aimTarget, float charge) {
+        if (player == null || body == null || procFqcn == null || procFqcn.isEmpty()) return false;
+        try {
+            var optExec = MCREATOR_EXEC_CACHE.computeIfAbsent(procFqcn, fqcn -> {
+                try {
+                    Class<?> cls = Class.forName(fqcn, false, body.getClass().getClassLoader());
+                    return java.util.Optional.ofNullable(MorphSkillExtractor.resolveMCreatorExecuteMethod(cls));
+                } catch (Throwable ignored) {
+                    return java.util.Optional.empty();
+                }
+            });
+            if (optExec.isEmpty()) return false;
+            java.lang.reflect.Method exec = optExec.get();
+            Class<?>[] params = exec.getParameterTypes();
+            ServerLevel level = player.serverLevel();
+            LivingEntity targetEntity = aimTarget != null ? aimTarget : body;
+            boolean realEnemy = aimTarget != null && !MorphBodyManager.isAimAnchor(aimTarget) && aimTarget != body;
+            int spawnsBefore = MorphBodyManager.castSpawnCount(player.getUUID());
+            float hpBefore = realEnemy ? aimTarget.getHealth() : -1.0F;
+
+            body.setPos(player.getX(), player.getY(), player.getZ());
+            body.setYRot(player.getYRot());
+            body.setXRot(player.getXRot());
+            body.yBodyRot = player.yBodyRot;
+            body.yHeadRot = player.yHeadRot;
+            MorphBodyManager.setMorphTarget(body, aimTarget);
+            if (aimTarget != null) body.getLookControl().setLookAt(aimTarget);
+
+            Object[] args = switch (params.length) {
+                case 6 -> new Object[]{level, targetEntity.getX(), targetEntity.getY(), targetEntity.getZ(), targetEntity, body};
+                case 5 -> new Object[]{level, body.getX(), body.getY(), body.getZ(), body};
+                case 3 -> new Object[]{level, targetEntity, body};
+                case 2 -> net.minecraft.world.level.LevelAccessor.class.isAssignableFrom(params[0])
+                        ? new Object[]{level, body}
+                        : new Object[]{targetEntity, body};
+                case 1 -> new Object[]{body};
+                default -> null;
+            };
+            if (args == null) return false;
+
+            boolean[] ok = new boolean[1];
+            MorphBodyManager.runWithCastOwner(player.getUUID(), () -> {
+                try {
+                    exec.invoke(null, args);
+                    ok[0] = true;
+                } catch (Throwable ignored) {}
+            });
+            if (!ok[0]) return false;
+
+            if (realEnemy && aimTarget.isAlive()
+                    && aimTarget.getHealth() >= hpBefore - 0.01F
+                    && MorphBodyManager.castSpawnCount(player.getUUID()) == spawnsBefore) {
+                aimTarget.setLastHurtByPlayer(player);
+                float atk = (float) Math.max(5.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+                aimTarget.hurt(level.damageSources().playerAttack(player), atk * (1.0F + charge * 0.65F));
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Map<String, List<java.lang.reflect.Method>> indexInvokerMethods(Class<?> cls) {
+        Map<String, List<java.lang.reflect.Method>> byName = new java.util.HashMap<>();
+        try {
+            for (java.lang.reflect.Method m : cls.getMethods()) {
+                if (java.lang.reflect.Modifier.isStatic(m.getModifiers()) || m.getParameterCount() > 1) continue;
+                Class<?> ret = m.getReturnType();
+                if (m.getParameterCount() == 0 && ret != void.class && ret != boolean.class) continue;
+                try { m.setAccessible(true); } catch (Throwable ignored) {}
+                byName.computeIfAbsent(m.getName(), ignored -> new java.util.ArrayList<>()).add(m);
+            }
+        } catch (Throwable ignored) {}
+        return byName;
+    }
+
     private static boolean executeNativeMelee(ServerPlayer player, Mob body, float charge) {
         ServerLevel level = player.serverLevel();
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle().normalize();
         boolean charged = charge >= 0.15F;
-        double reach = (body != null ? Math.max(4.0D, body.getBbWidth() * 2.2D) : 4.0D) + (charged ? charge * 1.6D : 0D);
+        double reach = (body != null ? Math.max(4.0D, Math.max(body.getBbWidth() * 2.2D, body.getBbHeight() * 1.15D)) : 4.0D) + (charged ? charge * 1.6D : 0D);
         float dmg = (float) Math.max(4.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)) * (1.0F + charge * 1.15F);
         LivingEntity hit = findConeTarget(level, player, eye, look, reach);
-        if (hit != null && body != null) {
-            MorphBodyManager.setMorphTarget(body, hit);
-            try {
-                if (charged || !body.doHurtTarget(hit)) {
-                    hit.hurt(level.damageSources().playerAttack(player), dmg);
-                }
-            } catch (Throwable ignored) {
-                hit.hurt(level.damageSources().playerAttack(player), dmg);
-            } finally {
-                MorphBodyManager.setMorphTarget(body, null);
+        if (hit != null) {
+            if (body != null) {
+                syncBodyTransform(player, body);
+                MorphBodyManager.setMorphTarget(body, hit);
+                triggerModdedMeleeGoal(player, body, hit);
             }
-            triggerModdedMeleeGoal(player, body, hit);
-            if (charged) {
-                hit.push(look.x * (0.45D + charge * 0.75D), 0.20D + charge * 0.30D, look.z * (0.45D + charge * 0.75D));
-                level.sendParticles(ParticleTypes.CRIMSON_SPORE, hit.getX(), hit.getY() + hit.getBbHeight() * 0.5D, hit.getZ(), 18, 0.35D, 0.35D, 0.35D, 0.12D);
-                level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.95F, 0.95F);
-                if (charge >= 0.5F) {
-                    for (LivingEntity cleave : level.getEntitiesOfClass(LivingEntity.class, hit.getBoundingBox().inflate(3.2D),
-                            e -> e.isAlive() && e != player && e != hit && !MorphBodyManager.isMorphBody(e) && !MorphBodyManager.isAimAnchor(e))) {
-                        cleave.hurt(level.damageSources().playerAttack(player), dmg * 0.7F);
+            hit.setLastHurtByPlayer(player);
+            if (hit.hurt(level.damageSources().playerAttack(player), dmg)) {
+                if (charged) {
+                    hit.push(look.x * (0.45D + charge * 0.75D), 0.20D + charge * 0.30D, look.z * (0.45D + charge * 0.75D));
+                    level.sendParticles(ParticleTypes.CRIMSON_SPORE, hit.getX(), hit.getY() + hit.getBbHeight() * 0.5D, hit.getZ(), 18, 0.35D, 0.35D, 0.35D, 0.12D);
+                    level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.95F, 0.95F);
+                    if (charge >= 0.5F) {
+                        for (LivingEntity cleave : level.getEntitiesOfClass(LivingEntity.class, hit.getBoundingBox().inflate(3.2D),
+                                e -> e != hit && isValidSkillTarget(player, e))) {
+                            cleave.hurt(level.damageSources().playerAttack(player), dmg * 0.7F);
+                        }
                     }
+                } else {
+                    level.sendParticles(ParticleTypes.CRIT, hit.getX(), hit.getY() + hit.getBbHeight() * 0.5D, hit.getZ(), 10, 0.3D, 0.3D, 0.3D, 0.1D);
+                    level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.75F, 1.0F);
                 }
-            } else {
-                level.sendParticles(ParticleTypes.CRIT, hit.getX(), hit.getY() + hit.getBbHeight() * 0.5D, hit.getZ(), 10, 0.3D, 0.3D, 0.3D, 0.1D);
-                level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.75F, 1.0F);
             }
             return true;
         }
@@ -250,9 +566,10 @@ public final class MorphSkillExecutor {
             player.setDeltaMovement(leap);
             player.hurtMarked = true;
             for (LivingEntity cleave : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().expandTowards(look.scale(3.0D)).inflate(1.5D),
-                    e -> e.isAlive() && e != player && !MorphBodyManager.isMorphBody(e) && !MorphBodyManager.isAimAnchor(e))) {
-                cleave.hurt(level.damageSources().playerAttack(player), dmg);
-                cleave.push(look.x * 0.65D, 0.30D, look.z * 0.65D);
+                    e -> isValidSkillTarget(player, e))) {
+                if (cleave.hurt(level.damageSources().playerAttack(player), dmg)) {
+                    cleave.push(look.x * 0.65D, 0.30D, look.z * 0.65D);
+                }
             }
             level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_CRIT, SoundSource.PLAYERS, 0.9F, 0.9F);
         } else {
@@ -293,19 +610,36 @@ public final class MorphSkillExecutor {
                     level.sendParticles(ParticleTypes.SONIC_BOOM, p.x, p.y, p.z, 1, 0D, 0D, 0D, 0D);
                 }
                 for (LivingEntity target : lineTargets(level, player, eye, look, 20.0D, 2.2D)) {
-                    target.hurt(level.damageSources().sonicBoom(player), 28.0F * powerScale);
-                    target.push(look.x * 1.6D * speedScale, 0.55D, look.z * 1.6D * speedScale);
+                    if (target.hurt(level.damageSources().sonicBoom(player), 28.0F * powerScale)) {
+                        target.push(look.x * 1.6D * speedScale, 0.55D, look.z * 1.6D * speedScale);
+                    }
                 }
                 yield true;
             }
             case "preset:wither_skull" -> {
+                boolean canGrief = canMorphGriefBlocks(player, level);
                 for (int i = -1; i <= 1; i++) {
                     Vec3 dir = look.yRot(i * 0.12F);
-                    WitherSkull skull = new WitherSkull(level, player, dir.x, dir.y, dir.z);
+                    WitherSkull skull = canGrief
+                            ? new WitherSkull(level, player, dir.x, dir.y, dir.z)
+                            : new WitherSkull(level, player, dir.x, dir.y, dir.z) {
+                                @Override
+                                protected void onHit(HitResult result) {
+                                    if (result.getType() == HitResult.Type.ENTITY) {
+                                        this.onHitEntity((net.minecraft.world.phys.EntityHitResult) result);
+                                    }
+                                    if (!this.level().isClientSide) {
+                                        this.level().explode(this, this.getX(), this.getY(), this.getZ(),
+                                                1.0F, false, Level.ExplosionInteraction.NONE);
+                                        this.discard();
+                                    }
+                                }
+                            };
                     skull.setOwner(player);
+                    skull.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
                     skull.setPos(eye.add(dir.scale(1.1D)));
                     skull.setDeltaMovement(dir.scale(1.4D * speedScale));
-                    if (i == 0 || charge >= 0.5F) skull.setDangerous(true);
+                    if (canGrief && (i == 0 || charge >= 0.5F)) skull.setDangerous(true);
                     level.addFreshEntity(skull);
                 }
                 level.playSound(null, player.blockPosition(), SoundEvents.WITHER_SHOOT, SoundSource.PLAYERS, 0.9F, 1.0F);
@@ -314,29 +648,48 @@ public final class MorphSkillExecutor {
             case "preset:dragon_breath" -> {
                 DragonFireball fireball = new DragonFireball(level, player, look.x, look.y, look.z);
                 fireball.setOwner(player);
-                fireball.setPos(eye.add(look.scale(1.3D)));
-                fireball.setDeltaMovement(look.scale(1.5D * speedScale));
+                fireball.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                double mouthOffset = body instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon ? 3.2D : 1.5D;
+                fireball.setPos(eye.add(look.scale(mouthOffset)));
+                fireball.setDeltaMovement(look.scale(1.85D * speedScale));
                 level.addFreshEntity(fireball);
                 level.playSound(null, player.blockPosition(), SoundEvents.ENDER_DRAGON_SHOOT, SoundSource.PLAYERS, 1.0F, 1.0F);
                 yield true;
             }
             case "preset:dragon_dive", "preset:hunter_pounce", "preset:goliath_charge", "preset:juggernaut_charge", "preset:supreme_charge" -> {
-                player.setDeltaMovement(look.x * 1.45D * speedScale, Math.max(0.28D, look.y * 0.7D), look.z * 1.45D * speedScale);
+                boolean isDragonDive = "preset:dragon_dive".equals(id);
+                double dashSpeed = isDragonDive ? 1.85D : 1.45D;
+                double dashY = isDragonDive && look.y < -0.15D
+                        ? look.y * 1.35D
+                        : Math.max(isDragonDive ? 0.32D : 0.28D, look.y * (isDragonDive ? 0.90D : 0.70D));
+                player.setDeltaMovement(look.x * dashSpeed * speedScale, dashY, look.z * dashSpeed * speedScale);
+                if (isDragonDive) player.resetFallDistance();
                 player.hurtMarked = true;
                 for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(4.5D),
-                        e -> e.isAlive() && e != player && !MorphBodyManager.isMorphBody(e) && !MorphBodyManager.isAimAnchor(e))) {
+                        e -> isValidSkillTarget(player, e))) {
                     float dmg = (float) Math.max(14.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) * 1.15D) * powerScale;
-                    t.hurt(level.damageSources().playerAttack(player), dmg);
-                    t.push(look.x * 1.2D * speedScale, 0.45D, look.z * 1.2D * speedScale);
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        t.push(look.x * 1.2D * speedScale, 0.45D, look.z * 1.2D * speedScale);
+                    }
                 }
                 level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 0.9F, 1.1F);
                 yield true;
             }
             case "preset:evoker_fangs" -> {
+                Vec3 horiz = new Vec3(look.x, 0.0D, look.z);
+                if (horiz.lengthSqr() < 1.0E-4D) {
+                    horiz = Vec3.directionFromRotation(0.0F, player.getYRot());
+                } else {
+                    horiz = horiz.normalize();
+                }
                 int fangs = 10 + Math.round(charge * 4);
                 for (int i = 1; i <= fangs; i++) {
-                    Vec3 p = player.position().add(look.x * (i * 1.35D), 0, look.z * (i * 1.35D));
-                    level.addFreshEntity(new EvokerFangs(level, p.x, p.y, p.z, player.getYRot() * 0.017453292F, i * 2, player));
+                    double fx = player.getX() + horiz.x * (i * 1.35D);
+                    double fz = player.getZ() + horiz.z * (i * 1.35D);
+                    double fy = snapSurfaceY(level, fx, player.getY(), fz);
+                    EvokerFangs fang = new EvokerFangs(level, fx, fy, fz, player.getYRot() * 0.017453292F, i * 2, player);
+                    fang.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                    level.addFreshEntity(fang);
                 }
                 level.playSound(null, player.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.PLAYERS, 0.9F, 1.0F);
                 yield true;
@@ -347,9 +700,15 @@ public final class MorphSkillExecutor {
                 for (int i = 0; i < count; i++) {
                     var vex = EntityType.VEX.create(level);
                     if (vex != null) {
+                        vex.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
                         vex.setPos(player.getX() + (i - 1), player.getY() + 1.2D, player.getZ());
                         vex.setLimitedLife(240);
-                        if (target != null) vex.setTarget(target);
+                        vex.targetSelector.getAvailableGoals().stream()
+                                .map(net.minecraft.world.entity.ai.goal.WrappedGoal::getGoal)
+                                .filter(g -> g instanceof net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal<?>)
+                                .toList()
+                                .forEach(vex.targetSelector::removeGoal);
+                        if (target != null && isValidSkillTarget(player, target)) vex.setTarget(target);
                         level.addFreshEntity(vex);
                     }
                 }
@@ -360,33 +719,43 @@ public final class MorphSkillExecutor {
                  "preset:goliath_eruption", "preset:greene_howl", "preset:juggernaut_hammer", "preset:ravager_roar", "preset:evolved_surge" -> {
                 float radius = (id.contains("supreme") || id.contains("goliath") || id.contains("greene") ? 9.0F : 5.5F) * (1.0F + charge * 0.25F);
                 float power = (id.contains("supreme") || id.contains("goliath") ? 45.0F : 24.0F) * powerScale;
-                level.explode(player, player.getX(), player.getY() + 0.5D, player.getZ(), 3.0F, Level.ExplosionInteraction.NONE);
+                level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, player.getX(), player.getY() + 0.5D, player.getZ(), 2, 0.8D, 0.4D, 0.8D, 0.0D);
+                level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 1.0F, 0.95F);
                 level.sendParticles(ParticleTypes.CRIMSON_SPORE, player.getX(), player.getY() + 0.8D, player.getZ(), 70, 3.0D, 1.0D, 3.0D, 0.12D);
                 for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(radius),
-                        e -> e.isAlive() && e != player && !MorphBodyManager.isMorphBody(e) && !MorphBodyManager.isAimAnchor(e))) {
-                    t.hurt(level.damageSources().playerAttack(player), power);
-                    Vec3 away = t.position().subtract(player.position()).normalize();
-                    t.push(away.x * 1.1D * speedScale, 0.5D, away.z * 1.1D * speedScale);
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), power)) {
+                        Vec3 away = t.position().subtract(player.position()).normalize();
+                        t.push(away.x * 1.1D * speedScale, 0.5D, away.z * 1.1D * speedScale);
+                    }
                 }
                 level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 0.9F, 0.75F);
                 yield true;
             }
             case "preset:blaze_volley" -> {
-                int half = charge >= 0.6F ? 2 : 1;
-                for (int i = -half; i <= half; i++) {
-                    Vec3 dir = look.yRot(i * 0.15F);
-                    SmallFireball fb = new SmallFireball(level, player, dir.x, dir.y, dir.z);
-                    fb.setOwner(player);
-                    fb.setPos(eye.add(dir.scale(0.8D)));
-                    fb.setDeltaMovement(dir.scale(1.1D * speedScale));
-                    level.addFreshEntity(fb);
-                }
-                level.playSound(null, player.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 0.9F, 1.0F);
+                fireBlazeVolley(level, player, eye, look, charge, speedScale);
                 yield true;
             }
             case "preset:ghast_fireball", "preset:greene_orbs", "preset:supreme_throw" -> {
-                LargeFireball fb = new LargeFireball(level, player, look.x, look.y, look.z, charge >= 0.6F ? 3 : 2);
+                int blastPower = charge >= 0.6F ? 3 : 2;
+                boolean canGrief = canMorphGriefBlocks(player, level);
+                LargeFireball fb = canGrief
+                        ? new LargeFireball(level, player, look.x, look.y, look.z, blastPower)
+                        : new LargeFireball(level, player, look.x, look.y, look.z, blastPower) {
+                            @Override
+                            protected void onHit(HitResult result) {
+                                if (result.getType() == HitResult.Type.ENTITY) {
+                                    this.onHitEntity((net.minecraft.world.phys.EntityHitResult) result);
+                                }
+                                if (!this.level().isClientSide) {
+                                    this.level().explode(this, this.getX(), this.getY(), this.getZ(),
+                                            (float) blastPower, false, Level.ExplosionInteraction.NONE);
+                                    this.discard();
+                                }
+                            }
+                        };
                 fb.setOwner(player);
+                fb.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
                 fb.setPos(eye.add(look.scale(1.2D)));
                 fb.setDeltaMovement(look.scale(1.3D * speedScale));
                 level.addFreshEntity(fb);
@@ -395,8 +764,7 @@ public final class MorphSkillExecutor {
             }
             case "preset:golem_uppercut", "preset:hydra_lash" -> {
                 LivingEntity hit = findConeTarget(level, player, eye, look, 5.5D + charge * 1.5D);
-                if (hit != null) {
-                    hit.hurt(level.damageSources().playerAttack(player), 24.0F * powerScale);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), 24.0F * powerScale)) {
                     hit.setDeltaMovement(hit.getDeltaMovement().add(look.x * 0.6D * speedScale, 0.95D * speedScale, look.z * 0.6D * speedScale));
                     hit.hurtMarked = true;
                 }
@@ -404,17 +772,333 @@ public final class MorphSkillExecutor {
                 yield true;
             }
             case "preset:enderman_blink" -> {
-                HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(12.0D * speedScale)),
+                double maxRange = 12.0D * speedScale;
+                HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(maxRange)),
                         ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-                Vec3 dest = hit.getLocation().subtract(look.scale(0.8D));
-                if (level.noCollision(player, player.getBoundingBox().move(dest.subtract(player.position())))) {
-                    player.connection.teleport(dest.x, dest.y, dest.z, player.getYRot(), player.getXRot());
+                double distance = Math.min(maxRange, eye.distanceTo(hit.getLocation()) - 0.7D);
+                boolean blinked = false;
+                for (double d = distance; d >= 1.5D; d -= 0.5D) {
+                    Vec3 dest = player.position().add(look.scale(d));
+                    net.minecraft.world.phys.AABB box = player.getBoundingBox().move(dest.subtract(player.position()));
+                    if (dest.y < level.getMinBuildHeight() || box.maxY > level.getMaxBuildHeight()
+                            || !level.hasChunksAt(net.minecraft.core.BlockPos.containing(box.minX, box.minY, box.minZ),
+                                    net.minecraft.core.BlockPos.containing(box.maxX, box.maxY, box.maxZ))
+                            || !level.getWorldBorder().isWithinBounds(box)
+                            || !level.noCollision(player, box)) {
+                        continue;
+                    }
+                    if (player.connection != null) {
+                        player.connection.teleport(dest.x, dest.y, dest.z, player.getYRot(), player.getXRot());
+                    } else {
+                        player.teleportTo(dest.x, dest.y, dest.z);
+                    }
+                    player.setDeltaMovement(Vec3.ZERO);
+                    player.resetFallDistance();
+                    player.hurtMarked = true;
+                    level.sendParticles(ParticleTypes.PORTAL, eye.x, player.getY() + 0.7D, eye.z, 20, 0.3D, 0.5D, 0.3D, 0.08D);
+                    level.sendParticles(ParticleTypes.PORTAL, dest.x, dest.y + 0.7D, dest.z, 20, 0.3D, 0.5D, 0.3D, 0.08D);
                     level.playSound(null, player.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.9F, 1.0F);
+                    blinked = true;
+                    break;
                 }
+                yield blinked;
+            }
+            case "preset:horse_kick" -> {
+                if (body instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse) {
+                    horse.setStanding(true);
+                }
+                double reach = (body != null ? Math.max(4.0D, body.getBbWidth() * 2.3D) : 4.2D) + charge * 1.2D;
+                float dmg = (float) Math.max(6.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) * 1.15D) * powerScale;
+                LivingEntity hit = findConeTarget(level, player, eye, look, reach);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), dmg)) {
+                    hit.push(look.x * (0.75D + charge * 0.65D), 0.28D + charge * 0.25D, look.z * (0.75D + charge * 0.65D));
+                    level.sendParticles(ParticleTypes.CRIT, hit.getX(), hit.getY() + hit.getBbHeight() * 0.5D, hit.getZ(), 12, 0.3D, 0.3D, 0.3D, 0.1D);
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.HORSE_ANGRY, SoundSource.PLAYERS, 0.75F, 1.05F);
+                yield true;
+            }
+            case "preset:horse_charge" -> {
+                if (body instanceof net.minecraft.world.entity.animal.horse.AbstractHorse horse) {
+                    horse.setStanding(true);
+                }
+                Vec3 horiz = new Vec3(look.x, 0.0D, look.z);
+                if (horiz.lengthSqr() > 1e-4D) horiz = horiz.normalize();
+                player.setDeltaMovement(horiz.x * 1.25D * speedScale, Math.max(0.18D, player.getDeltaMovement().y), horiz.z * 1.25D * speedScale);
+                player.hurtMarked = true;
+                float dmg = (float) Math.max(8.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) * 1.35D) * powerScale;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(3.5D),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        t.push(horiz.x * 1.1D * speedScale, 0.38D, horiz.z * 1.1D * speedScale);
+                    }
+                }
+                level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.2D, player.getZ(), 12, 0.45D, 0.1D, 0.45D, 0.06D);
+                level.playSound(null, player.blockPosition(), SoundEvents.HORSE_GALLOP, SoundSource.PLAYERS, 0.95F, 0.95F);
+                yield true;
+            }
+            case "preset:spider_web_leap" -> {
+                player.setDeltaMovement(look.x * 1.15D * speedScale, Math.max(0.32D, look.y * 0.65D + 0.15D), look.z * 1.15D * speedScale);
+                player.hurtMarked = true;
+                float dmg = (float) Math.max(6.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)) * powerScale;
+                boolean cave = body instanceof net.minecraft.world.entity.monster.CaveSpider;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().expandTowards(look.scale(3.0D)).inflate(1.8D),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
+                        if (cave) t.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 1));
+                    }
+                }
+                level.sendParticles(ParticleTypes.ITEM_SNOWBALL, player.getX(), player.getY() + 0.6D, player.getZ(), 14, 0.4D, 0.25D, 0.4D, 0.1D);
+                level.playSound(null, player.blockPosition(), SoundEvents.SPIDER_AMBIENT, SoundSource.PLAYERS, 0.85F, 1.1F);
+                yield true;
+            }
+            case "preset:beast_pounce", "preset:beast_gore", "preset:goat_ram" -> {
+                double burst = "preset:goat_ram".equals(id) ? 1.45D : 1.08D;
+                player.setDeltaMovement(look.x * burst * speedScale, Math.max(0.24D, look.y * 0.55D), look.z * burst * speedScale);
+                player.hurtMarked = true;
+                float dmg = (float) Math.max(7.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE) * 1.25D) * powerScale;
+                LivingEntity hit = findConeTarget(level, player, eye, look, 4.5D);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), dmg)) {
+                    double up = "preset:beast_gore".equals(id) ? 0.72D : 0.35D;
+                    double push = "preset:goat_ram".equals(id) ? 2.1D : 0.95D;
+                    hit.push(look.x * push * speedScale, up, look.z * push * speedScale);
+                }
+                level.playSound(null, player.blockPosition(),
+                        "preset:goat_ram".equals(id) ? SoundEvents.GOAT_RAM_IMPACT
+                                : "preset:beast_gore".equals(id) ? SoundEvents.HOGLIN_ATTACK : SoundEvents.WOLF_GROWL,
+                        SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:llama_spit" -> {
+                var spit = EntityType.LLAMA_SPIT.create(level);
+                if (spit != null) {
+                    spit.setOwner(player);
+                    spit.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                    spit.setPos(eye.x + look.x * 0.8D, eye.y - 0.1D, eye.z + look.z * 0.8D);
+                    spit.shoot(look.x, look.y, look.z, (float) (1.55D * speedScale), 1.0F);
+                    level.addFreshEntity(spit);
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.LLAMA_SPIT, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:guardian_beam" -> {
+                level.playSound(null, player.blockPosition(), SoundEvents.GUARDIAN_ATTACK, SoundSource.PLAYERS, 1.0F, 1.1F);
+                for (int i = 1; i <= 16; i++) {
+                    Vec3 pt = eye.add(look.scale(i * 1.1D));
+                    level.sendParticles(ParticleTypes.BUBBLE, pt.x, pt.y, pt.z, 2, 0.08D, 0.08D, 0.08D, 0.02D);
+                }
+                for (LivingEntity target : lineTargets(level, player, eye, look, 18.0D, 1.6D)) {
+                    target.hurt(level.damageSources().indirectMagic(player, player), 14.0F * powerScale);
+                }
+                yield true;
+            }
+            case "preset:squid_ink" -> {
+                level.sendParticles(ParticleTypes.SQUID_INK, player.getX(), player.getY() + 0.6D, player.getZ(), 28, 1.2D, 0.6D, 1.2D, 0.08D);
+                for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(5.5D),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (target.hurt(level.damageSources().playerAttack(player), 5.0F * powerScale)) {
+                        target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 70, 0));
+                    }
+                }
+                player.setDeltaMovement(-look.x * 0.85D, Math.max(0.15D, -look.y * 0.4D), -look.z * 0.85D);
+                player.hurtMarked = true;
+                level.playSound(null, player.blockPosition(), SoundEvents.SQUID_SQUIRT, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:dolphin_dash" -> {
+                double burst = player.isInWater() ? 1.35D : 0.95D;
+                player.setDeltaMovement(look.scale(burst * speedScale));
+                player.hurtMarked = true;
+                LivingEntity hit = findConeTarget(level, player, eye, look, 4.5D);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), 9.0F * powerScale)) {
+                    hit.push(look.x * 0.9D, 0.25D, look.z * 0.9D);
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.DOLPHIN_SWIM, SoundSource.PLAYERS, 0.9F, 1.05F);
+                yield true;
+            }
+            case "preset:shulker_bullet" -> {
+                LivingEntity target = findConeTarget(level, player, eye, look, 24.0D);
+                ShulkerBullet bullet = new ShulkerBullet(level, player, target, player.getDirection().getAxis());
+                bullet.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                bullet.setPos(eye.x + look.x * 0.9D, eye.y - 0.1D, eye.z + look.z * 0.9D);
+                if (target == null) {
+                    bullet.setDeltaMovement(look.scale(1.1D));
+                }
+                level.addFreshEntity(bullet);
+                level.playSound(null, player.blockPosition(), SoundEvents.SHULKER_SHOOT, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:witch_potion" -> {
+                ThrownPotion potion = new ThrownPotion(level, player);
+                potion.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                potion.setItem(PotionUtils.setPotion(new ItemStack(Items.SPLASH_POTION), Potions.HARMING));
+                potion.shootFromRotation(player, player.getXRot(), player.getYRot(), -15.0F, (float) (0.85F * speedScale), 1.0F);
+                level.addFreshEntity(potion);
+                level.playSound(null, player.blockPosition(), SoundEvents.WITCH_THROW, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:bee_sting" -> {
+                player.setDeltaMovement(look.scale(0.95D * speedScale));
+                player.hurtMarked = true;
+                LivingEntity hit = findConeTarget(level, player, eye, look, 4.2D);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), 7.0F * powerScale)) {
+                    hit.addEffect(new MobEffectInstance(MobEffects.POISON, 80, 1));
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.BEE_STING, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:phantom_swoop" -> {
+                player.setDeltaMovement(look.scale(1.30D * speedScale));
+                player.hurtMarked = true;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().expandTowards(look.scale(3.5D)).inflate(1.6D),
+                        e -> isValidSkillTarget(player, e))) {
+                    t.hurt(level.damageSources().playerAttack(player), 10.0F * powerScale);
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.PHANTOM_BITE, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:snowball_volley" -> {
+                int count = charge >= 0.5F ? 5 : 3;
+                for (int i = 0; i < count; i++) {
+                    Snowball sb = new Snowball(level, player);
+                    sb.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                    sb.setPos(eye.x + look.x * 0.7D, eye.y - 0.1D, eye.z + look.z * 0.7D);
+                    Vec3 dir = look.yRot((i - count / 2) * 0.08F);
+                    sb.shoot(dir.x, dir.y, dir.z, (float) (1.6F * speedScale), 1.5F);
+                    level.addFreshEntity(sb);
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.SNOW_GOLEM_SHOOT, SoundSource.PLAYERS, 0.9F, 1.0F);
+                yield true;
+            }
+            case "preset:mod_acid_spit" -> {
+                fireAcidSpit(level, player, eye, look, charge, powerScale, speedScale);
+                yield true;
+            }
+            case "preset:mod_sonic_shriek" -> {
+                fireSonicShriek(level, player, eye, look, powerScale, speedScale);
+                yield true;
+            }
+            case "preset:mod_colossus_slam" -> {
+                fireColossusSlam(level, player, charge, powerScale, speedScale);
+                yield true;
+            }
+            case "preset:mod_spine_volley" -> {
+                fireSpineVolley(level, player, eye, look, charge, speedScale);
                 yield true;
             }
             default -> executeNativeMelee(player, body, charge);
         };
+    }
+
+    private static void fireBlazeVolley(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
+                                        float charge, double speedScale) {
+        int half = charge >= 0.6F ? 2 : 1;
+        boolean canGrief = canMorphGriefBlocks(player, level);
+        for (int i = -half; i <= half; i++) {
+            Vec3 dir = look.yRot(i * 0.15F);
+            SmallFireball fb = canGrief
+                    ? new SmallFireball(level, player, dir.x, dir.y, dir.z)
+                    : new SmallFireball(level, player, dir.x, dir.y, dir.z) {
+                        @Override
+                        protected void onHitBlock(net.minecraft.world.phys.BlockHitResult result) {
+                            if (!this.level().isClientSide) this.discard();
+                        }
+                    };
+            fb.setOwner(player);
+            fb.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+            fb.setPos(eye.add(dir.scale(0.8D)));
+            fb.setDeltaMovement(dir.scale(1.1D * speedScale));
+            level.addFreshEntity(fb);
+        }
+        level.playSound(null, player.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 0.9F, 1.0F);
+    }
+
+    private static void fireAcidSpit(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
+                                     float charge, float powerScale, double speedScale) {
+        int count = charge >= 0.5F ? 5 : 3;
+        int half = count / 2;
+        for (int i = -half; i <= half; i++) {
+            Vec3 dir = look.yRot(i * 0.10F);
+            var spit = EntityType.LLAMA_SPIT.create(level);
+            if (spit != null) {
+                spit.setOwner(player);
+                spit.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                spit.setPos(eye.x + dir.x * 0.8D, eye.y - 0.1D, eye.z + dir.z * 0.8D);
+                spit.shoot(dir.x, dir.y, dir.z, (float) (1.75D * speedScale), 0.8F);
+                level.addFreshEntity(spit);
+            }
+        }
+        for (int s = 1; s <= 12; s++) {
+            Vec3 pt = eye.add(look.scale(s * 1.2D));
+            level.sendParticles(ParticleTypes.SNEEZE, pt.x, pt.y, pt.z, 2, 0.12D, 0.12D, 0.12D, 0.02D);
+            level.sendParticles(ParticleTypes.ITEM_SLIME, pt.x, pt.y, pt.z, 1, 0.1D, 0.1D, 0.1D, 0.01D);
+        }
+        for (LivingEntity t : lineTargets(level, player, eye, look, 18.0D, 1.4D)) {
+            if (t.hurt(level.damageSources().indirectMagic(player, player), 10.0F * powerScale)) {
+                t.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 1));
+                t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 0));
+            }
+        }
+        level.playSound(null, player.blockPosition(), SoundEvents.LLAMA_SPIT, SoundSource.PLAYERS, 0.9F, 0.85F);
+        level.playSound(null, player.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 0.75F, 1.1F);
+    }
+
+    private static void fireSonicShriek(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
+                                        float powerScale, double speedScale) {
+        level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_ROAR, SoundSource.PLAYERS, 1.1F, 1.15F);
+        for (int s = 2; s <= 16; s += 2) {
+            Vec3 pt = eye.add(look.scale(s));
+            level.sendParticles(ParticleTypes.SONIC_BOOM, pt.x, pt.y, pt.z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+            level.sendParticles(ParticleTypes.SCULK_SOUL, pt.x, pt.y, pt.z, 3, 0.25D, 0.25D, 0.25D, 0.03D);
+        }
+        for (LivingEntity t : lineTargets(level, player, eye, look, 16.0D, 2.6D)) {
+            if (t.hurt(level.damageSources().sonicBoom(player), 16.0F * powerScale)) {
+                t.push(look.x * 1.3D * speedScale, 0.42D, look.z * 1.3D * speedScale);
+                t.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 80, 0));
+            }
+        }
+    }
+
+    private static void fireColossusSlam(ServerLevel level, ServerPlayer player, float charge,
+                                         float powerScale, double speedScale) {
+        float radius = 5.5F + charge * 2.5F;
+        double atk = Math.max(6.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+        float dmg = (float) Math.max(16.0D, atk * 1.4D) * powerScale;
+        level.sendParticles(ParticleTypes.EXPLOSION, player.getX(), player.getY() + 0.3D, player.getZ(), 8, radius * 0.4D, 0.25D, radius * 0.4D, 0.02D);
+        level.sendParticles(ParticleTypes.CLOUD, player.getX(), player.getY() + 0.2D, player.getZ(), 28, radius * 0.45D, 0.15D, radius * 0.45D, 0.08D);
+        level.playSound(null, player.blockPosition(), SoundEvents.IRON_GOLEM_ATTACK, SoundSource.PLAYERS, 1.0F, 0.85F);
+        level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 0.85F, 0.75F);
+        for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(radius),
+                e -> isValidSkillTarget(player, e))) {
+            if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                Vec3 away = t.position().subtract(player.position());
+                Vec3 dir = away.horizontalDistanceSqr() > 1.0E-4D ? new Vec3(away.x, 0.0D, away.z).normalize() : Vec3.ZERO;
+                t.push(dir.x * 1.05D * speedScale, 0.65D, dir.z * 1.05D * speedScale);
+            }
+        }
+    }
+
+    private static void fireSpineVolley(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
+                                        float charge, double speedScale) {
+        int count = charge >= 0.5F ? 5 : 3;
+        int half = count / 2;
+        for (int i = -half; i <= half; i++) {
+            var arrow = EntityType.ARROW.create(level);
+            if (arrow != null) {
+                arrow.setOwner(player);
+                arrow.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                arrow.setPos(eye.x + look.x * 0.7D, eye.y - 0.1D, eye.z + look.z * 0.7D);
+                arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+                arrow.setCritArrow(true);
+                arrow.setBaseDamage(5.5D + charge * 3.5D);
+                arrow.shootFromRotation(player, player.getXRot(), player.getYRot() + i * 6.0F, 0.0F,
+                        (float) (2.5F * speedScale), 0.6F);
+                level.addFreshEntity(arrow);
+            }
+        }
+        level.sendParticles(ParticleTypes.CRIT, eye.x + look.x * 1.1D, eye.y + look.y * 1.1D, eye.z + look.z * 1.1D,
+                10, 0.15D, 0.15D, 0.15D, 0.08D);
+        level.playSound(null, player.blockPosition(), SoundEvents.CROSSBOW_SHOOT, SoundSource.PLAYERS, 0.9F, 1.05F);
     }
 
     private static LivingEntity resolveAimTarget(ServerPlayer player, double range) {
@@ -439,8 +1123,24 @@ public final class MorphSkillExecutor {
 
         HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(range)),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
-        Vec3 pos = hit.getType() == HitResult.Type.MISS ? eye.add(look.scale(Math.min(range, 16.0D))) : hit.getLocation();
+        Vec3 pos = hit.getType() == HitResult.Type.MISS
+                ? eye.add(look.scale(Math.min(range, 16.0D)))
+                : hit.getLocation().subtract(look.scale(0.25D));
         return MorphBodyManager.getOrCreateAimTarget(player, pos);
+    }
+
+    private static double snapSurfaceY(ServerLevel level, double x, double baseY, double z) {
+        int top = (int) Math.floor(baseY) + 3;
+        int bottom = (int) Math.floor(baseY) - 2;
+        for (int y = top; y >= bottom; y--) {
+            net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(x, y, z);
+            net.minecraft.core.BlockPos above = pos.above();
+            if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                    && level.getBlockState(above).getCollisionShape(level, above).isEmpty()) {
+                return y + 1.0D;
+            }
+        }
+        return baseY;
     }
 
     private static LivingEntity findConeTarget(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look, double range) {
@@ -448,12 +1148,24 @@ public final class MorphSkillExecutor {
         LivingEntity best = null;
         double bestScore = Double.MAX_VALUE;
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box,
-                c -> c.isAlive() && c != player && !MorphBodyManager.isMorphBody(c) && !MorphBodyManager.isAimAnchor(c))) {
-            Vec3 to = e.getBoundingBox().getCenter().subtract(eye);
+                c -> isValidSkillTarget(player, c))) {
+            AABB eb = e.getBoundingBox();
+            Vec3 nearest = new Vec3(
+                    net.minecraft.util.Mth.clamp(eye.x, eb.minX, eb.maxX),
+                    net.minecraft.util.Mth.clamp(eye.y, eb.minY, eb.maxY),
+                    net.minecraft.util.Mth.clamp(eye.z, eb.minZ, eb.maxZ));
+            Vec3 to = nearest.subtract(eye);
             double dist = to.length();
-            if (dist > range || dist < 0.01D) continue;
+            if (dist < 0.01D) {
+                return e;
+            }
+            if (dist > range) continue;
             double dot = to.scale(1.0D / dist).dot(look);
             if (dot < 0.70D) continue;
+            if (dist > 1.25D && level.clip(new ClipContext(eye, nearest,
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getType() != HitResult.Type.MISS) {
+                continue;
+            }
             double score = dist * (1.2D - dot);
             if (score < bestScore) {
                 bestScore = score;
@@ -467,7 +1179,7 @@ public final class MorphSkillExecutor {
                                                   double range, double radius) {
         AABB box = player.getBoundingBox().expandTowards(look.scale(range)).inflate(radius);
         return level.getEntitiesOfClass(LivingEntity.class, box, e -> {
-            if (!e.isAlive() || e == player || MorphBodyManager.isMorphBody(e) || MorphBodyManager.isAimAnchor(e)) return false;
+            if (!isValidSkillTarget(player, e)) return false;
             Vec3 rel = e.getBoundingBox().getCenter().subtract(eye);
             double proj = rel.dot(look);
             if (proj < 0 || proj > range) return false;

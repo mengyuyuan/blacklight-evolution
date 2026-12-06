@@ -298,7 +298,11 @@ public final class ModAttachments {
         String name = ATTACHMENTS.names.get(type);
         if (name == null) throw new IllegalStateException("Unregistered Blacklight attachment");
         var update=packet(entity,Map.of(name,encodeField(entity,type)));
-        if(type.ownerOnly()) { if(entity instanceof ServerPlayer owner)PacketDistributor.sendToPlayer(owner,update); }
+        if(type.ownerOnly()) {
+            if(entity instanceof ServerPlayer owner && !(owner instanceof net.minecraftforge.common.util.FakePlayer) && owner.connection != null) {
+                PacketDistributor.sendToPlayer(owner,update);
+            }
+        }
         else PacketDistributor.sendToPlayersTrackingEntityAndSelf(entity,update);
     }
 
@@ -328,14 +332,15 @@ public final class ModAttachments {
         if (!available(entity)) return;
         Map<String, byte[]> fields = new LinkedHashMap<>();
         ATTACHMENTS.types.forEach((name, type) -> {
-            if (type.syncCodec() != null && (!type.ownerOnly() || entity==observer) && (entity instanceof Player || storage(entity).has(type)))
+            if (type.syncCodec() != null && (!type.ownerOnly() || entity==observer) && (entity instanceof Player || storage(entity).has(type))
+                    && (type != BIOMASS_FORM.get() || com.codex.blacklight.power.BiomassSync.shouldSync(entity)))
                 fields.put(name, encodeField(entity, type));
         });
         for (var batch : chunkFields(fields, 32_768)) PacketDistributor.sendToPlayer(observer, packet(entity, batch));
     }
 
     private static <T> byte[] encodeField(Entity entity, AttachmentType<T> type) {
-        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer(128, ForgePayloadRegistrar.MAX_PACKET_BYTES));
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer(128, ForgePayloadRegistrar.MAX_S2C_PACKET_BYTES));
         try {
             BlacklightAttachments storage = storage(entity);
             type.syncCodec().encode(buffer, storage.has(type) ? storage.get(type) : type.createDefault());

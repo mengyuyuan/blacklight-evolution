@@ -66,7 +66,7 @@ public final class NativeTissue {
         boolean repair=recovery==0&&mob.getHealth()<mob.getMaxHealth()-.01F;
         var step=TissueDevelopment.advance(TissueGrowth.clamp(data.getLong("Age")),genes,NativeInfection.seed(mob),
                 knownCore(mob),data.getInt("Nutrition"),data.getInt("Debt"),data.getInt("Cultivation"),fractions,
-                elapsed,TissueMetabolism.worldSpeed(level.getServer().overworld().getDayTime()),true,repair,TissueCompetitionConfig.rules());
+                elapsed,TissueMetabolism.worldSpeed(level.getServer().overworld().getDayTime())*com.codex.blacklight.apex.ApexWorldData.get(level.getServer()).tissueGrowthMultiplier()*OutbreakData.infectionSpeedMultiplier(level),true,repair,TissueCompetitionConfig.rules());
         data.putLong("Age",step.age());data.putInt("Nutrition",step.nutrition());data.putInt("Debt",step.debt());
         data.putInt("Cultivation",step.cultivation());data.putInt("Recovery",recovery);
         fractions=step.fractions();for(int i=0;i<4;i++)data.putDouble(CLOCKS[i],fractions[i]);
@@ -140,6 +140,7 @@ public final class NativeTissue {
         if(!ModAttachments.available(mob))return;
         var next=snapshot(mob).copy();
         next.putInt("Schema",1);next.putLong("Age",data.getLong("Age"));
+        next.putFloat("BodyScale",Math.max(1F,data.getFloat("BodyScale")));
         String core=data.getString("Core");next.putString("Core",core.length()<=256?core:"blacklight:unavailable_native_core");
         next.putInt("Nutrition",TissueMetabolism.clamp(data.getInt("Nutrition")));
         next.put("Genes",wireGenes(readGenes(mob,data)));

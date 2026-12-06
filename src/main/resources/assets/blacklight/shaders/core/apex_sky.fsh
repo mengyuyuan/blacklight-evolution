@@ -13,6 +13,10 @@ uniform vec3 EclipseDir;   // live unit direction toward dominant Sun or Moon
 in vec3 vDir;
 out vec4 fragColor;
 
+float safeAtan(float y, float x) {
+    return (abs(x) + abs(y) > 1e-6) ? atan(y, x) : 0.0;
+}
+
 float hash11(float p) {
     p = fract(p * 0.1031);
     p *= p + 33.33;
@@ -95,7 +99,7 @@ vec4 evalCelestialBlacklightCoil(vec2 localPos, float angDist, float stage, floa
     if (rNorm <= 1.05) {
         float innerEdge = mix(0.68, 0.0, clamp((stage - 0.35) / 3.4, 0.0, 1.0));
         float webMask = smoothstep(innerEdge - 0.08, innerEdge + 0.14, rNorm);
-        float azOrb = atan(localPos.y, localPos.x) / 6.2831853 + 0.5;
+        float azOrb = safeAtan(localPos.y, localPos.x) / 6.2831853 + 0.5;
         float radOrb = asin(clamp(rNorm, 0.0, 1.0)) / 1.5707963;
         vec2 skinUv = fract(vec2(azOrb * 3.0 + t * 0.006, radOrb * 1.8 + t * 0.22));
         float skinAlpha = texture(Sampler1, skinUv).a;
@@ -171,7 +175,7 @@ vec4 evalCelestialBlacklightCoil(vec2 localPos, float angDist, float stage, floa
     // 3. Layer 2B: Sweeping outer-sky absorption tethers + slim clasp curves
     float outerR = mix(2.50, 3.05, clamp(stage / 4.0, 0.0, 1.0));
     if (rNorm >= 0.78 && rNorm <= outerR) {
-        float theta = atan(localPos.y, localPos.x);
+        float theta = safeAtan(localPos.y, localPos.x);
         for (int r = 0; r < 6; r++) {
             float fr = float(r);
             float rootVis = (r < 4) ? 1.0 : ((r == 4) ? smoothstep(1.55, 2.05, stage) : smoothstep(3.0, 3.5, stage));
@@ -235,7 +239,7 @@ float evalCoilOcclusionOnly(vec2 p, float stage, float t) {
     if (rNorm <= 1.05) {
         float innerEdge = mix(0.68, 0.0, clamp((stage - 0.35) / 3.4, 0.0, 1.0));
         float webMask = smoothstep(innerEdge - 0.08, innerEdge + 0.14, rNorm);
-        float azOrb = atan(p.y, p.x) / 6.2831853 + 0.5;
+        float azOrb = safeAtan(p.y, p.x) / 6.2831853 + 0.5;
         float radOrb = asin(clamp(rNorm, 0.0, 1.0)) / 1.5707963;
         float skinAlpha = texture(Sampler1, fract(vec2(azOrb * 3.0 + t * 0.006, radOrb * 1.8 + t * 0.22))).a;
         occ = max(occ, smoothstep(0.30, 0.62, skinAlpha) * webMask * smoothstep(1.05, 0.96, rNorm));
@@ -273,7 +277,7 @@ float evalCoilOcclusionOnly(vec2 p, float stage, float t) {
         }
     }
     if (rNorm >= 0.78) {
-        float theta = atan(p.y, p.x);
+        float theta = safeAtan(p.y, p.x);
         float outerR = mix(2.50, 3.05, clamp(stage / 4.0, 0.0, 1.0));
         for (int r = 0; r < 6; r++) {
             float fr = float(r);
@@ -400,7 +404,7 @@ void main() {
     vec3 dir = normalize(vDir);
     float upY = clamp(dir.y, 0.0, 1.0);
     float el = asin(clamp(dir.y, -1.0, 1.0));
-    float az = atan(dir.z, dir.x);
+    float az = safeAtan(dir.z, dir.x);
     float zenithPhi = acos(clamp(dir.y, -1.0, 1.0));
 
     float s1 = smoothstep(0.0, 1.0, stage);
@@ -494,7 +498,7 @@ void main() {
         col += mix(vec3(1.12, 0.52, 0.24), vec3(1.05, 0.26, 0.16), s2) * grazingEdge * 0.82;
 
         // Crisp consume_body.fsh-style cold charcoal-graphite core + wet sheen (no garish red wash)
-        vec2 cSkinUv = fract(vec2((atan(localPos.y, localPos.x) / 6.2831853 + 0.5) * 3.0 + t * 0.006,
+        vec2 cSkinUv = fract(vec2((safeAtan(localPos.y, localPos.x) / 6.2831853 + 0.5) * 3.0 + t * 0.006,
                 (asin(clamp(angDist / CELESTIAL_ORB_R, 0.0, 1.0)) / 1.5707963) * 1.8 + t * 0.22));
         vec2 cFiberUv = vec2(clamp(abs(cylSigned) * 0.24 + 0.01, 0.01, 0.24), fract(coilAlong * 2.4 - t * 0.12));
         vec3 cSkin = texture(Sampler1, cSkinUv).rgb;
@@ -522,6 +526,7 @@ void main() {
     col = mix(FogColor.rgb, col, horizonBlend);
 
     float baseSkyAlpha = mix(0.18, 0.96, smoothstep(0.8, 3.2, stage)) * s1;
-    float alpha = clamp(max(baseSkyAlpha, occlusionAlpha) + burst * 0.45, 0.0, 1.0);
+    float burstFade = burst > 0.001 ? smoothstep(0.0, 0.12, burst) * (1.0 - smoothstep(0.65, 1.0, burst)) : 0.0;
+    float alpha = clamp(max(baseSkyAlpha, occlusionAlpha) + burstFade * 0.45, 0.0, 1.0);
     fragColor = vec4(col, alpha) * ColorModulator;
 }

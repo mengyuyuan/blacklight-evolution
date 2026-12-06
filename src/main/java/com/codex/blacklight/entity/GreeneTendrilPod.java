@@ -63,7 +63,7 @@ public final class GreeneTendrilPod extends Mob {
     }
     @Override public void tick(){
         super.tick();
-        if(!(level() instanceof ServerLevel l))return;
+        if(!(level() instanceof ServerLevel l)||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
         var owner=mother==null?null:l.getEntity(mother);
         if(!(owner instanceof EncounterMob boss) || (getPersistentData().getBoolean("GoddessPod") ? !boss.goddess.active()||!boss.goddess.damageable() : !boss.spider.live())){discard();return;}
         if(getPersistentData().getBoolean("GoddessPod")){

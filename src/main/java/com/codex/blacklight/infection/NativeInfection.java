@@ -16,8 +16,9 @@ import java.util.*;
  * Advanced anatomical replacement requires an explicit species adapter, not a fabricated capability copy. */
 public final class NativeInfection {
     static final String DATA="BlacklightNativeInfection";
-    private static final ResourceLocation HEALTH=new ResourceLocation("blacklight","native_infection_health"),ATTACK=new ResourceLocation("blacklight","native_infection_attack"),ARMOR=new ResourceLocation("blacklight","native_infection_armor");
+    private static final ResourceLocation HEALTH=new ResourceLocation("blacklight","native_infection_health"),ATTACK=new ResourceLocation("blacklight","native_infection_attack"),ARMOR=new ResourceLocation("blacklight","native_infection_armor"),STEP=new ResourceLocation("blacklight","native_colossus_step_height");
     private static final Map<Mob,Integer> TICKED=new WeakHashMap<>();
+    private static final Map<Mob,Float> APPLIED_SCALE=new WeakHashMap<>();
     private NativeInfection(){}
     public static boolean preserve(LivingEntity mob){
         if(mob==null)return false;
@@ -35,6 +36,17 @@ public final class NativeInfection {
         return preserve(mob)&&BlacklightInfectionSystem.isInfected(mob);
     }
     public static long age(Mob mob){return Math.max(0,ModAttachments.peekData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L));}
+    public static float desiredBodyScale(Mob mob){
+        if(mob==null||mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost||!active(mob))return 1F;
+        float raw=TissueEvolution.desiredScale(age(mob))*NativeTissue.inheritance(mob).scaleFactor();
+        return TissueEvolution.applyScaleMultiplier(raw,EvolvedBalance.infiniteGrowthScaleMultiplier());
+    }
+    public static float bodyScale(Mob mob){
+        if(mob==null||mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost||!active(mob))return 1F;
+        var tag=mob.level().isClientSide?NativeTissue.snapshot(mob):mob.getPersistentData().getCompound(DATA);
+        float scale=tag.getFloat("BodyScale");
+        return Float.isFinite(scale)&&scale>1F?scale:1F;
+    }
     public static long seed(Mob mob){var id=mob.getUUID();return id.getMostSignificantBits()^id.getLeastSignificantBits();}
     public static TissueCore core(Mob mob){var known=NativeTissue.knownCore(mob);return known!=null?known:TissueCore.forNewHost(seed(mob),0,mob instanceof net.minecraft.world.entity.animal.WaterAnimal);}
     private static double baseline(AttributeInstance attribute,ResourceLocation id){
@@ -43,6 +55,7 @@ public final class NativeInfection {
     public static void clear(Mob mob){
         if(mob==null)return;
         if(!mob.level().isClientSide)TissueCompetition.forget(mob);
+        ColossusArchetypeCombat.forget(mob);
         NativeTissueAbilityGoal.clear(mob);NativeTissueCompetitionGoal.clear(mob);NativeInfectionCombat.clear(mob);NativeTissue.forget(mob);TICKED.remove(mob);
         if(!ModAttachments.available(mob))return;
         if(!mob.getPersistentData().contains(DATA))return;
@@ -50,8 +63,9 @@ public final class NativeInfection {
         CombatScale.modifier(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH,0,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK,0,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ARMOR),ARMOR,0,AttributeModifier.Operation.ADDITION);
+        CombatScale.modifier(mob.getAttribute(net.minecraftforge.common.ForgeMod.STEP_HEIGHT_ADDITION.get()),STEP,0,AttributeModifier.Operation.ADDITION);
         ModAttachments.setData(mob,ModAttachments.NATIVE_TISSUE,new CompoundTag());
-        mob.getPersistentData().remove(DATA);mob.getPersistentData().remove(BlacklightInfectionSystem.FORCED_INFECTION_TAG);ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L);ModAttachments.setData(mob,ModAttachments.INFECTION_START,-1L);TICKED.remove(mob);CombatScale.preserveHealthFraction(mob,maximum,health);
+        mob.getPersistentData().remove(DATA);mob.getPersistentData().remove(BlacklightInfectionSystem.FORCED_INFECTION_TAG);ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L);ModAttachments.setData(mob,ModAttachments.INFECTION_START,-1L);TICKED.remove(mob);APPLIED_SCALE.remove(mob);mob.refreshDimensions();CombatScale.preserveHealthFraction(mob,maximum,health);
     }
     public static void tick(Mob mob,ServerLevel level){
         if(mob==null||level==null||mob.level()!=level||!mob.isAlive()||!ModAttachments.available(mob)||!active(mob))return;
@@ -61,6 +75,8 @@ public final class NativeInfection {
         NativeTissueDefense.tick(mob);
         NativeTissueFeeding.tick(mob);
         NativeTissueVascular.tick(mob);
+        ColossusPhysics.tickStride(mob,level,bodyScale(mob));
+        ColossusArchetypeCombat.tick(mob,level,ColossusArchetypeCombat.hostPlan(mob),NativeTissue.inheritance(mob),BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(),bodyScale(mob),NativeInfectionCombat.target(mob));
         Integer previous=TICKED.put(mob,mob.tickCount);
         // Count actual loaded entity ticks, never offline time or duplicate callbacks.
         int elapsed=previous==null?0:Math.max(0,Math.min(20,mob.tickCount-previous));
@@ -73,10 +89,28 @@ public final class NativeInfection {
         int work=data.getInt("PendingTicks")>=20?20:0;
         data.putInt("PendingTicks",data.getInt("PendingTicks")-work);
         long age=NativeTissue.advance(mob,level,data,work);
-        mob.getPersistentData().put(DATA,data);
         long prevAge=ModAttachments.peekData(mob,ModAttachments.NATIVE_INFECTION_AGE,-1L);
         if(prevAge<0||(age<200?prevAge!=age:Math.abs(age-prevAge)>=100))ModAttachments.setData(mob,ModAttachments.NATIVE_INFECTION_AGE,age);
+        float currentScale=Math.max(1F,data.getFloat("BodyScale"));
+        float desiredScale=TissueEvolution.applyScaleMultiplier(
+                TissueEvolution.desiredScale(age)*NativeTissue.inheritance(mob).scaleFactor(),
+                EvolvedBalance.infiniteGrowthScaleMultiplier());
+        if(Float.isFinite(desiredScale)&&desiredScale>currentScale+.01F){
+            var candidate=EntityDimensions.scalable(mob.getBbWidth()*desiredScale/currentScale,mob.getBbHeight()*desiredScale/currentScale).makeBoundingBox(mob.position());
+            if(ColossusPhysics.hasRoomToGrow(level,mob,candidate,desiredScale))currentScale=desiredScale;
+        }
+        data.putFloat("BodyScale",Math.max(1F,currentScale));
+        if(currentScale>=4.0F&&!data.getBoolean("BlacklightApexMilestone4")){
+            data.putBoolean("BlacklightApexMilestone4",true);
+            com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(level,350);
+        }
+        if(currentScale>=8.0F&&!data.getBoolean("BlacklightApexMilestone8")){
+            data.putBoolean("BlacklightApexMilestone8",true);
+            com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(level,800);
+        }
+        mob.getPersistentData().put(DATA,data);
         NativeTissue.publish(mob,data);
+        if(Math.abs(APPLIED_SCALE.getOrDefault(mob,1F)-currentScale)>.02F){APPLIED_SCALE.put(mob,currentScale);mob.refreshDimensions();}
         NativeInfectionCombat.update(mob);
         float maximum=mob.getMaxHealth(),health=mob.getHealth();
         double baseHealth=baseline(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH),baseAttack=baseline(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK);
@@ -86,6 +120,7 @@ public final class NativeInfection {
         CombatScale.modifier(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH,hp,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK,atk,AttributeModifier.Operation.MULTIPLY_TOTAL);
         CombatScale.modifier(mob.getAttribute(Attributes.ARMOR),ARMOR,growth.armor(),AttributeModifier.Operation.ADDITION);
+        CombatScale.modifier(mob.getAttribute(net.minecraftforge.common.ForgeMod.STEP_HEIGHT_ADDITION.get()),STEP,ColossusPhysics.stepHeightBonus(currentScale),AttributeModifier.Operation.ADDITION);
         CombatScale.preserveHealthFraction(mob,maximum,health);
         // Native attacks and contact-timed organ goals own damage. Metabolism owns paid repair.
     }

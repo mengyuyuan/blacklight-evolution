@@ -23,10 +23,23 @@ public abstract class BiomassPlayerMixin {
 
     @Inject(method="getDimensions",at=@At("HEAD"),cancellable=true)
     private void blacklight$liquidSize(Pose pose,CallbackInfoReturnable<EntityDimensions> ci){
-        if(BiomassSystem.active((Player)(Object)this))ci.setReturnValue(EntityDimensions.scalable(com.codex.blacklight.power.BiomassEvolution.width((Player)(Object)this),com.codex.blacklight.power.BiomassEvolution.height((Player)(Object)this)));
+        Player p=(Player)(Object)this;
+        if(p instanceof net.minecraft.server.level.ServerPlayer sp&&sp.connection==null)return;
+        if(BiomassSystem.active(p)){ci.setReturnValue(EntityDimensions.scalable(com.codex.blacklight.power.BiomassEvolution.width(p),com.codex.blacklight.power.BiomassEvolution.height(p)));return;}
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)){
+            EntityDimensions dims=com.codex.blacklight.disguise.MorphBodyManager.morphDimensions(p,pose);
+            if(dims!=null)ci.setReturnValue(dims);
+        }
     }
     @Inject(method="getStandingEyeHeight",at=@At("HEAD"),cancellable=true)
-    private void blacklight$liquidEye(Pose pose,EntityDimensions size,CallbackInfoReturnable<Float> ci){if(BiomassSystem.active((Player)(Object)this))ci.setReturnValue(com.codex.blacklight.power.BiomassEvolution.height((Player)(Object)this)*.77F);}
+    private void blacklight$liquidEye(Pose pose,EntityDimensions size,CallbackInfoReturnable<Float> ci){
+        Player p=(Player)(Object)this;
+        if(BiomassSystem.active(p)){ci.setReturnValue(com.codex.blacklight.power.BiomassEvolution.height(p)*.77F);return;}
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)){
+            Float eye=com.codex.blacklight.disguise.MorphBodyManager.morphEyeHeight(p,pose);
+            if(eye!=null)ci.setReturnValue(eye);
+        }
+    }
     @Inject(method="getSpeed",at=@At("HEAD"),cancellable=true)
     private void blacklight$liquidSpeed(CallbackInfoReturnable<Float> ci){
         var state=BiomassSystem.state((Player)(Object)this);

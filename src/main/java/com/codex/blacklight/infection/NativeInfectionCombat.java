@@ -44,6 +44,7 @@ public final class NativeInfectionCombat {
     }
     public static boolean validTarget(Mob source,LivingEntity target){
         if(target==null||target==source||!target.isAlive()||target.isRemoved()||target.level()!=source.level()
+                ||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(target)
                 ||source.isAlliedTo(target)||!source.canAttack(target))return false;
         if(source instanceof OwnableEntity own&&own.getOwnerUUID()!=null){
             if(own.getOwnerUUID().equals(target.getUUID()))return false;

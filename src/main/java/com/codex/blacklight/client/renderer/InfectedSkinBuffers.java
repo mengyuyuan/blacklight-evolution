@@ -16,11 +16,13 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         // Never cache a consumer that may have been ended by a copied model layer.
         var out=delegate.getBuffer(InfectedMorphology.skinType(type));
         var glow=InfectedMorphology.glowSink(type);
-        return glow==null?out:new Skin(out,glow);
+        float darken=InfectedMorphology.apexDarken();
+        return glow==null&&darken<=.001F?out:new Skin(out,glow,darken);
     }
-    private record Skin(VertexConsumer out,VertexConsumer glow) implements VertexConsumer,ConsumeAnatomy.Consumer {
+    private record Skin(VertexConsumer out,VertexConsumer glow,float darken) implements VertexConsumer,ConsumeAnatomy.Consumer {
         @Override public void vertex(float x,float y,float z,float r,float g,float b,float a,float u,float v,int overlay,int light,float nx,float ny,float nz){
-            out.vertex(x,y,z,r,g,b,a,u,v,overlay,light,nx,ny,nz);
+            float dr=darken>.001F?r*(1F-darken*.64F):r,dg=darken>.001F?g*(1F-darken*.74F):g,db=darken>.001F?b*(1F-darken*.70F):b;
+            out.vertex(x,y,z,dr,dg,db,a,u,v,overlay,light,nx,ny,nz);
             if(glow!=null)glow.vertex(x,y,z,r,g,b,a,u,v,overlay,light,nx,ny,nz);
         }
         public void endVertex(){if(out!=null)out.endVertex();if(glow!=null)glow.endVertex();}
@@ -29,7 +31,12 @@ final class InfectedSkinBuffers implements MultiBufferSource {
         @Override public VertexConsumer vertex(double x,double y,double z){out.vertex(x,y,z);if(glow!=null)glow.vertex(x,y,z);return this;}
         // Decay is local geometry, not an opaque dark-red coat over every species.
         // Keep sheep colours, cow spots, fish variants and village clothing readable.
-        @Override public VertexConsumer color(int r,int g,int b,int a){out.color(r,g,b,a);if(glow!=null)glow.color(r,g,b,a);return this;}
+        @Override public VertexConsumer color(int r,int g,int b,int a){
+            int dr=darken>.001F?Math.max(0,Math.min(255,Math.round(r*(1F-darken*.64F)))):r;
+            int dg=darken>.001F?Math.max(0,Math.min(255,Math.round(g*(1F-darken*.74F)))):g;
+            int db=darken>.001F?Math.max(0,Math.min(255,Math.round(b*(1F-darken*.70F)))):b;
+            out.color(dr,dg,db,a);if(glow!=null)glow.color(r,g,b,a);return this;
+        }
         @Override public VertexConsumer uv(float u,float v){out.uv(u,v);if(glow!=null)glow.uv(u,v);return this;}
         @Override public VertexConsumer overlayCoords(int u,int v){out.overlayCoords(u,v);return this;}
         @Override public VertexConsumer uv2(int u,int v){out.uv2(u,v);return this;}

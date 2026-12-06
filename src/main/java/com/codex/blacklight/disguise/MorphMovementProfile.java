@@ -1,0 +1,234 @@
+package com.codex.blacklight.disguise;
+
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.Turtle;
+import net.minecraft.world.entity.animal.WaterAnimal;
+import net.minecraft.world.entity.animal.axolotl.Axolotl;
+import net.minecraft.world.entity.animal.camel.Camel;
+import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.minecraft.world.entity.animal.sniffer.Sniffer;
+import net.minecraft.world.entity.monster.Drowned;
+import net.minecraft.world.entity.monster.Guardian;
+import net.minecraft.world.entity.monster.Ravager;
+import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.monster.Strider;
+import net.minecraft.world.entity.monster.Zoglin;
+import net.minecraft.world.entity.monster.hoglin.Hoglin;
+import net.minecraft.world.entity.monster.warden.Warden;
+
+/**
+ * Shared locomotion & physics profile for morphed players across species archetypes
+ * (Forge 1.20.1).
+ */
+public final class MorphMovementProfile {
+    private MorphMovementProfile() {}
+
+    public static double targetStepHeight(Mob body, MorphStatsSnapshot stats) {
+        double step = body != null ? Math.max(0.6D, body.maxUpStep()) : 0.6D;
+        if (body instanceof Camel) {
+            step = Math.max(step, 1.5D);
+        } else if (body instanceof AbstractHorse
+                || body instanceof Ravager
+                || body instanceof IronGolem
+                || body instanceof Warden
+                || body instanceof Sniffer
+                || body instanceof Strider
+                || body instanceof Hoglin
+                || body instanceof Zoglin) {
+            step = Math.max(step, 1.0D);
+        }
+        if (stats != null && !stats.isEmpty()) {
+            if (stats.height() >= 2.2F) {
+                step = Math.max(step, 1.5D);
+            } else if (stats.width() >= 0.85F || stats.height() >= 1.35F) {
+                step = Math.max(step, 1.0D);
+            }
+        }
+        return Mth.clamp(step, 0.6D, 2.5D);
+    }
+
+    /** Pure data overload used by unit tests cleanly without requiring a spawned entity. */
+    public static double targetStepHeight(String typeId, float nativeStep, float width, float height) {
+        double step = Math.max(0.6D, nativeStep);
+        String id = normalizeTypeId(typeId);
+        if ("minecraft:camel".equals(id)) {
+            step = Math.max(step, 1.5D);
+        } else if (isEquineType(id) || "minecraft:ravager".equals(id) || "minecraft:iron_golem".equals(id)
+                || "minecraft:warden".equals(id) || "minecraft:sniffer".equals(id)
+                || "minecraft:strider".equals(id) || "minecraft:hoglin".equals(id) || "minecraft:zoglin".equals(id)) {
+            step = Math.max(step, 1.0D);
+        }
+        if (height >= 2.2F) {
+            step = Math.max(step, 1.5D);
+        } else if (width >= 0.85F || height >= 1.35F) {
+            step = Math.max(step, 1.0D);
+        }
+        return Mth.clamp(step, 0.6D, 2.5D);
+    }
+
+    public static double speedModifier(Mob body, MorphStatsSnapshot stats) {
+        if (body instanceof AbstractHorse) {
+            double raw = body.getAttribute(Attributes.MOVEMENT_SPEED) != null
+                    ? body.getAttributeValue(Attributes.MOVEMENT_SPEED)
+                    : 0.225D;
+            return Mth.clamp(0.35D + (raw - 0.15D) * 2.5D, 0.30D, 0.85D);
+        }
+        float snapSpeed = stats != null ? stats.movementSpeed() : 0.0F;
+        if (body != null && body.getAttribute(Attributes.MOVEMENT_SPEED) != null) {
+            snapSpeed = Math.max(snapSpeed, (float) body.getAttributeValue(Attributes.MOVEMENT_SPEED));
+        }
+        return snapSpeed > 0.05F ? Mth.clamp((snapSpeed - 0.23D) * 1.40D, -0.15D, 0.70D) : 0.0D;
+    }
+
+    /** Pure data overload for speed modifier verification. */
+    public static double speedModifier(String typeId, float rawSpeed) {
+        String id = normalizeTypeId(typeId);
+        if (isEquineType(id)) {
+            double raw = rawSpeed > 0.05F ? rawSpeed : 0.225D;
+            return Mth.clamp(0.35D + (raw - 0.15D) * 2.5D, 0.30D, 0.85D);
+        }
+        return rawSpeed > 0.05F ? Mth.clamp((rawSpeed - 0.23D) * 1.40D, -0.15D, 0.70D) : 0.0D;
+    }
+
+    public static double jumpStrength(Mob body, MorphStatsSnapshot stats, String typeId) {
+        if (body instanceof AbstractHorse horse) {
+            double rawJump = Math.max(0.4D, horse.getCustomJump());
+            return Mth.clamp(0.50D + rawJump * 0.28D, 0.62D, 0.78D);
+        }
+        String id = normalizeTypeId(typeId);
+        if (isEquineType(id)) {
+            return 0.68D;
+        }
+        switch (id) {
+            case "minecraft:rabbit":
+            case "minecraft:frog":
+            case "minecraft:goat":
+            case "minecraft:slime":
+            case "minecraft:magma_cube":
+                return 0.62D;
+            case "minecraft:cat":
+            case "minecraft:ocelot":
+            case "minecraft:fox":
+            case "minecraft:wolf":
+            case "minecraft:spider":
+            case "minecraft:cave_spider":
+                return 0.54D;
+            case "minecraft:iron_golem":
+            case "minecraft:ravager":
+            case "minecraft:warden":
+                return 0.52D;
+            default:
+                break;
+        }
+        if (stats != null && !stats.isEmpty() && stats.height() >= 2.2F) {
+            return 0.52D;
+        }
+        return 0.42D;
+    }
+
+    public static boolean isWallClimber(Mob body, DisguiseIdentity identity) {
+        if (body instanceof Spider
+                || (body != null && body.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.WallClimberNavigation)) {
+            return true;
+        }
+        if (identity == null || !identity.valid()) return false;
+        if (SpeciesTrait.of(identity.type()) == SpeciesTrait.CLIMB) return true;
+        return identity.appearance().contains("BlacklightHost", 10)
+                && identity.appearance().getCompound("BlacklightHost").getBoolean("NativeClimbs");
+    }
+
+    public static boolean isGlider(Mob body, DisguiseIdentity identity) {
+        return body instanceof Chicken || (identity != null && "minecraft:chicken".equals(identity.type()));
+    }
+
+    public static boolean isDragonType(String typeId) {
+        return "minecraft:ender_dragon".equals(normalizeTypeId(typeId));
+    }
+
+    public static boolean isFullFlier(String typeId) {
+        if (typeId == null || typeId.isBlank()) return false;
+        return switch (normalizeTypeId(typeId)) {
+            case "minecraft:bat", "minecraft:bee", "minecraft:parrot", "minecraft:phantom",
+                 "minecraft:blaze", "minecraft:ghast", "minecraft:wither", "minecraft:ender_dragon",
+                 "minecraft:allay", "minecraft:vex", "blacklight:military_uav" -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean isFullFlier(Mob body, DisguiseIdentity identity) {
+        if (isGlider(body, identity)) return false;
+        if (MorphBodyManager.isFlyingMorph(body)) return true;
+        if (identity == null || !identity.valid()) return false;
+        return switch (normalizeTypeId(identity.type())) {
+            case "minecraft:bat", "minecraft:bee", "minecraft:parrot", "minecraft:phantom",
+                 "minecraft:blaze", "minecraft:ghast", "minecraft:wither", "minecraft:ender_dragon",
+                 "minecraft:vex", "minecraft:allay", "blacklight:military_uav" -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean isAquatic(Mob body, DisguiseIdentity identity) {
+        if (body instanceof WaterAnimal || body instanceof Guardian || body instanceof Axolotl
+                || body instanceof Turtle || body instanceof Drowned
+                || (body != null && (body.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.WaterBoundPathNavigation
+                        || body.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.AmphibiousPathNavigation
+                        || (body.getMobType() != net.minecraft.world.entity.MobType.UNDEAD && body.canBreatheUnderwater())))) {
+            return true;
+        }
+        return identity != null && isAquaticType(identity.type());
+    }
+
+    public static boolean isAquaticType(String typeId) {
+        String id = normalizeTypeId(typeId);
+        if (id.isEmpty()) return false;
+        if (SpeciesTrait.of(id) == SpeciesTrait.SWIM) return true;
+        return switch (id) {
+            case "minecraft:elder_guardian", "minecraft:drowned", "minecraft:tadpole", "minecraft:frog" -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean canBreatheUnderwater(Mob body, DisguiseIdentity identity) {
+        return isAquatic(body, identity) || (body != null && body.canBreatheUnderwater());
+    }
+
+    public static boolean isFireproof(Mob body, DisguiseIdentity identity) {
+        return (body != null && body.fireImmune())
+                || (identity != null && SpeciesTrait.fireproof(identity.type()));
+    }
+
+    private static boolean isEquineType(String id) {
+        return "minecraft:horse".equals(id)
+                || "minecraft:donkey".equals(id)
+                || "minecraft:mule".equals(id)
+                || "minecraft:skeleton_horse".equals(id)
+                || "minecraft:zombie_horse".equals(id)
+                || "minecraft:camel".equals(id);
+    }
+
+    public record Capabilities(boolean fullFlier, boolean glider, boolean wallClimber,
+                               boolean aquatic, boolean breatheUnderwater, boolean fireproof, boolean dragon) {
+        public static final Capabilities NONE = new Capabilities(false, false, false, false, false, false, false);
+    }
+
+    public static Capabilities resolve(Mob body, DisguiseIdentity identity) {
+        boolean dragon = body instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon
+                || (identity != null && isDragonType(identity.type()));
+        boolean glider = isGlider(body, identity);
+        boolean flier = !glider && isFullFlier(body, identity);
+        boolean climb = isWallClimber(body, identity);
+        boolean aquatic = isAquatic(body, identity);
+        boolean breathe = aquatic || (body != null && body.canBreatheUnderwater());
+        boolean fireproof = isFireproof(body, identity);
+        return new Capabilities(flier, glider, climb, aquatic, breathe, fireproof, dragon);
+    }
+
+    public static String normalizeTypeId(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        return raw.contains(":") ? raw : "minecraft:" + raw;
+    }
+}

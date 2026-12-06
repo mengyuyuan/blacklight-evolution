@@ -36,7 +36,16 @@ public final class DisguiseControls {
     }
 
     @SubscribeEvent public static void key(InputEvent.Key e){
-        if(SWITCH.matches(e.getKey(),e.getScanCode())&&(e.getAction()==GLFW.GLFW_PRESS||e.getAction()==GLFW.GLFW_RELEASE))
+        if(SWITCH.matches(e.getKey(),e.getScanCode())
+                && (e.getAction()==GLFW.GLFW_RELEASE
+                    || (e.getAction()==GLFW.GLFW_PRESS && SWITCH.getKeyModifier().isActive(SWITCH.getKeyConflictContext()))))
+            press(e.getAction()==GLFW.GLFW_PRESS);
+    }
+    @SubscribeEvent public static void mouse(InputEvent.MouseButton.Pre e){
+        var sw=SWITCH.getKey();
+        if(sw.getType()==InputConstants.Type.MOUSE&&sw.getValue()==e.getButton()
+                &&(e.getAction()==GLFW.GLFW_RELEASE
+                    ||(e.getAction()==GLFW.GLFW_PRESS&&SWITCH.getKeyModifier().isActive(SWITCH.getKeyConflictContext()))))
             press(e.getAction()==GLFW.GLFW_PRESS);
     }
     @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent e){if(e.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
@@ -62,8 +71,7 @@ public final class DisguiseControls {
         var mc=Minecraft.getInstance();
         return mc.player!=null&&mc.getConnection()!=null&&mc.screen==null&&mc.isWindowActive()
             &&mc.getCameraEntity()==mc.player&&com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player)
-            &&!ModAttachments.getData(mc.player,ModAttachments.CONSUMING)
-            &&!net.minecraft.client.gui.screens.Screen.hasControlDown();
+            &&!ModAttachments.getData(mc.player,ModAttachments.CONSUMING);
     }
     private static void press(boolean current){
         boolean pressed=current&&!down,released=!current&&down;down=current;
@@ -80,26 +88,76 @@ public final class DisguiseControls {
             pending=false;heldTicks=0;
         }
     }
-    @SubscribeEvent public static void hand(RenderHandEvent e){
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST) public static void hand(RenderHandEvent e){
         var p=Minecraft.getInstance().player;
         if(p!=null&&DisguiseSystem.active(p))e.setCanceled(true);
     }
+    public static int activeEffectsBottom(net.minecraft.world.entity.player.Player player) {
+        if (player == null) return 10;
+        boolean hasBeneficial = false;
+        boolean hasHarmful = false;
+        for (var eff : player.getActiveEffects()) {
+            if (!eff.showIcon()) continue;
+            if (eff.getEffect().isBeneficial()) {
+                hasBeneficial = true;
+            } else {
+                hasHarmful = true;
+            }
+        }
+        if (hasHarmful) return 52;
+        if (hasBeneficial) return 26;
+        return 10;
+    }
+
+    public static int hudBottom(net.minecraft.world.entity.player.Player player) {
+        int effectsBottom = activeEffectsBottom(player);
+        if (player == null || !com.codex.blacklight.mode.PrototypeModeSystem.isActive(player)) {
+            return effectsBottom;
+        }
+        var id = ModAttachments.getData(player, ModAttachments.DISGUISE_IDENTITY);
+        if (!id.valid()) return effectsBottom;
+        int baseY = Math.max(12, effectsBottom + 2);
+        boolean active = DisguiseSystem.active(player);
+        boolean showsAbility = false;
+        if (active) {
+            var trait = com.codex.blacklight.disguise.SpeciesAbilities.trait(player);
+            boolean skillAlreadyListed = id.profile().skills().stream()
+                    .anyMatch(s -> s.kind() == com.codex.blacklight.disguise.CapturedSkill.SkillKind.SPECIES_TRAIT);
+            showsAbility = trait != com.codex.blacklight.disguise.SpeciesTrait.NONE
+                    && !skillAlreadyListed
+                    && !MorphKeyRouter.claimsMapping(ABILITY);
+        }
+        return baseY + (showsAbility ? 24 : 11);
+    }
+
     @SubscribeEvent public static void hud(RenderGuiEvent.Post e){
         GoddessStruggleHud.render(e.getGuiGraphics());
         var mc=Minecraft.getInstance();
         if(mc.player==null||mc.level==null||mc.screen!=null||mc.options.hideGui||!com.codex.blacklight.mode.PrototypeModeSystem.isActive(mc.player))return;
         var id=ModAttachments.getData(mc.player,ModAttachments.DISGUISE_IDENTITY);if(!id.valid())return;
+        int sw=e.getGuiGraphics().guiWidth();
+        int baseY=Math.max(12,activeEffectsBottom(mc.player)+2);
         Component text=Component.translatable(DisguiseSystem.active(mc.player)?"hud.blacklight.disguise_active":"hud.blacklight.disguise_ready",
                 id.displayName(),SWITCH.getTranslatedKeyMessage());
-        int x=Math.max(10,e.getGuiGraphics().guiWidth()-mc.font.width(text)-10);
-        e.getGuiGraphics().drawString(mc.font,text,x,12,DisguiseSystem.active(mc.player)?0xFFCBD9C0:0xFFDCC9C6,true);
+        String fittedText=BlacklightUi.fit(mc.font,text.getString(),Math.max(60,sw-20));
+        int x=Math.max(10,sw-mc.font.width(fittedText)-10);
+        e.getGuiGraphics().drawString(mc.font,fittedText,x,baseY,DisguiseSystem.active(mc.player)?0xFFCBD9C0:0xFFDCC9C6,true);
+        int minLeft=x;
+        int bottomY=baseY+11;
         if(DisguiseSystem.active(mc.player)){
             var trait=com.codex.blacklight.disguise.SpeciesAbilities.trait(mc.player);
-            if(trait!=com.codex.blacklight.disguise.SpeciesTrait.NONE){
+            boolean skillAlreadyListed=id.profile().skills().stream()
+                    .anyMatch(s->s.kind()==com.codex.blacklight.disguise.CapturedSkill.SkillKind.SPECIES_TRAIT);
+            if(trait!=com.codex.blacklight.disguise.SpeciesTrait.NONE&&!skillAlreadyListed&&!MorphKeyRouter.claimsMapping(ABILITY)){
                 long left=Math.max(0,ModAttachments.getData(mc.player,ModAttachments.SPECIES_READY_AT)-mc.level.getGameTime());
                 Component ability=Component.translatable("hud.blacklight.species",Component.translatable("species.blacklight."+trait.id()),ABILITY.getTranslatedKeyMessage(),(left+19)/20);
-                e.getGuiGraphics().drawString(mc.font,ability,Math.max(10,e.getGuiGraphics().guiWidth()-mc.font.width(ability)-10),25,0xFFCEB5BA,true);
+                String fittedAbility=BlacklightUi.fit(mc.font,ability.getString(),Math.max(60,sw-20));
+                int ax=Math.max(10,sw-mc.font.width(fittedAbility)-10);
+                e.getGuiGraphics().drawString(mc.font,fittedAbility,ax,baseY+13,0xFFCEB5BA,true);
+                minLeft=Math.min(minLeft,ax);
+                bottomY=baseY+24;
             }
         }
+        PrototypeHealthHud.reserve(minLeft-4,baseY-2,sw-6,bottomY+2);
     }
 }

@@ -62,6 +62,13 @@ public record MorphStatsSnapshot(
         return Float.isFinite(v) && v > 0F ? Math.min(max, v) : 0F;
     }
 
+    public MorphStatsSnapshot withNativeInfected(boolean infected) {
+        if (nativeInfected == infected) return this;
+        return new MorphStatsSnapshot(maxHealth, attackDamage, armor, armorToughness,
+                movementSpeed, knockbackResistance, flyingSpeed, width, height, eyeHeight,
+                infected, fullCapture);
+    }
+
     public boolean isEmpty() {
         return maxHealth <= 0F && attackDamage <= 0F && !nativeInfected && !fullCapture
                 && Math.abs(width - 0.6F) < 1e-3F && Math.abs(height - 1.8F) < 1e-3F;
@@ -97,13 +104,30 @@ public record MorphStatsSnapshot(
                 buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readBoolean());
     }
 
+    public MorphStatsSnapshot asFullCapture() {
+        if (isEmpty() || fullCapture) return this;
+        float boost = 1.0F / 0.70F;
+        return new MorphStatsSnapshot(
+                Math.round(maxHealth * boost * 100.0F) / 100.0F,
+                attackDamage * boost,
+                armor * boost,
+                armorToughness * boost,
+                movementSpeed,
+                knockbackResistance,
+                flyingSpeed,
+                width,
+                height,
+                eyeHeight,
+                nativeInfected,
+                true);
+    }
+
     public static MorphStatsSnapshot capture(Mob mob, boolean fullCapture) {
         if (mob == null) return EMPTY;
-        float combatScale = fullCapture ? 1.0F : 0.70F;
-        float hp = safeAttr(mob, Attributes.MAX_HEALTH, 20F) * combatScale;
-        float atk = safeAttr(mob, Attributes.ATTACK_DAMAGE, 2F) * combatScale;
-        float arm = safeAttr(mob, Attributes.ARMOR, 0F) * combatScale;
-        float tough = safeAttr(mob, Attributes.ARMOR_TOUGHNESS, 0F) * combatScale;
+        float hp = safeAttr(mob, Attributes.MAX_HEALTH, 20F);
+        float atk = safeAttr(mob, Attributes.ATTACK_DAMAGE, 2F);
+        float arm = safeAttr(mob, Attributes.ARMOR, 0F);
+        float tough = safeAttr(mob, Attributes.ARMOR_TOUGHNESS, 0F);
         float spd = safeAttr(mob, Attributes.MOVEMENT_SPEED, 0.25F);
         float kb = safeAttr(mob, Attributes.KNOCKBACK_RESISTANCE, 0F);
         float fly = MorphBodyManager.isFlyingMorph(mob) ? safeAttr(mob, Attributes.FLYING_SPEED, 0F) : 0F;
@@ -113,7 +137,7 @@ public record MorphStatsSnapshot(
         return new MorphStatsSnapshot(
                 hp, atk, arm, tough, spd, kb, fly,
                 mob.getBbWidth(), mob.getBbHeight(), mob.getEyeHeight(),
-                infected, fullCapture);
+                infected, true);
     }
 
     private static float safeAttr(Mob mob, Attribute attr, float fallback) {

@@ -15,8 +15,50 @@ import net.minecraft.world.entity.Mob;
  * its actual posed ModelParts using the same growth pipeline as converted hosts. */
 public final class NativeInfectionVisuals {
     private static final Map<Mob,BlacklightInfectedHost> VIEWS=new WeakHashMap<>();
+    private static final Map<Mob,Float> CLIENT_SCALE=new WeakHashMap<>();
     private static java.lang.ref.WeakReference<net.minecraft.world.level.Level> lastLevel=new java.lang.ref.WeakReference<>(null);
+    private static final EntityModel<Mob> ENVELOPE_MODEL=new EntityModel<>() {
+        @Override public void setupAnim(Mob entity,float limbSwing,float limbSwingAmount,float ageInTicks,float netHeadYaw,float headPitch){}
+        @Override public void renderToBuffer(PoseStack poseStack,com.mojang.blaze3d.vertex.VertexConsumer vertexConsumer,int packedLight,int packedOverlay,float red,float green,float blue,float alpha){}
+    };
     private NativeInfectionVisuals() {}
+    public static void combat(net.minecraft.world.entity.Entity entity,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,float partial,int light){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
+        if(entity instanceof Mob mob&&!(mob instanceof BlacklightInfectedHost)&&!mob.isRemoved()&&mob.level().isClientSide&&NativeInfection.active(mob))
+            InfectionCombatVisuals.nativeMob(mob,partial,stack,buffers,light);
+    }
+    public static final class BreathScope implements AutoCloseable {
+        private final PoseStack stack;private final PoseStack.Pose baseline;
+        private BreathScope(Mob mob,PoseStack stack,float partial){
+            this.stack=stack;baseline=stack.last();stack.pushPose();
+            float bodyScale=NativeInfection.bodyScale(mob);
+            if(Math.abs(CLIENT_SCALE.getOrDefault(mob,1F)-bodyScale)>.02F){
+                CLIENT_SCALE.put(mob,bodyScale);mob.refreshDimensions();
+            }
+            if(bodyScale>1.001F)stack.scale(bodyScale,bodyScale,bodyScale);
+            var genes=com.codex.blacklight.infection.NativeTissue.inheritance(mob);
+            if(!mob.isSleeping()&&mob.deathTime==0&&mob.isAlive()
+                    &&com.codex.blacklight.infection.TissueChimera.apexTier(genes)>=2
+                    &&com.codex.blacklight.infection.TissueChimera.apexArchetype(com.codex.blacklight.infection.ColossusArchetypeCombat.hostPlan(mob),genes)==com.codex.blacklight.infection.TissueChimera.ARCHETYPE_SERAPH){
+                double hover=.28+.08*Math.sin((mob.tickCount+partial)*.08);
+                stack.translate(0,hover,0);
+            }
+            long age=NativeInfection.age(mob);
+            if(!mob.isSleeping()&&mob.deathTime==0&&age>=6000){
+                float beat=TissueShading.heartbeat(mob.level().getGameTime()+partial,(mob.getUUID().getLeastSignificantBits()&1023)/1023F);
+                float breath=1F+.018F*beat*com.codex.blacklight.infection.TissueGrowth.progress(age);
+                stack.scale(breath,1F/(float)Math.sqrt(breath),breath);
+            }
+        }
+        @Override public void close(){while(stack.last()!=baseline)stack.popPose();}
+    }
+    public static BreathScope breath(net.minecraft.world.entity.Entity entity,PoseStack stack,float partial){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
+        if(entity instanceof Mob mob&&!(mob instanceof BlacklightInfectedHost)&&!mob.isRemoved()&&mob.level().isClientSide
+                &&NativeInfection.active(mob)&&(NativeInfection.bodyScale(mob)>1.001F||(!mob.isSleeping()&&mob.deathTime==0&&NativeInfection.age(mob)>=6000)))
+            return new BreathScope(mob,stack,partial);
+        return null;
+    }
     public static void vascular(net.minecraft.world.entity.Entity entity,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,float partial,int light){
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass())return;
         if(entity instanceof Mob mob&&!(mob instanceof BlacklightInfectedHost)&&!mob.isRemoved()&&mob.level().isClientSide&&NativeInfection.active(mob))
@@ -62,7 +104,7 @@ public final class NativeInfectionVisuals {
     public static void maintainWorld(net.minecraft.world.level.Level level){
         if(lastLevel.get()!=level){invalidateModels();lastLevel=new java.lang.ref.WeakReference<>(level);}
     }
-    public static void invalidateModels(){VIEWS.clear();GeoNativeVisualAdapter.clearModelCache();}
+    public static void invalidateModels(){VIEWS.clear();CLIENT_SCALE.clear();GeoNativeVisualAdapter.clearModelCache();CitadelNativeGeometry.clearCache();}
     public static final class Frame implements AutoCloseable {
         private final InfectedMorphology tissue;private final NativeVisualAdapter.Scope geometry;
         Frame(InfectedMorphology tissue,NativeVisualAdapter.Scope geometry){this.tissue=tissue;this.geometry=geometry;}
@@ -77,13 +119,19 @@ public final class NativeInfectionVisuals {
         NativeVisualAdapter.Binding selected=null;
         for(var adapter:ADAPTERS){selected=adapter.bind(mob,renderer,stack,partial);if(selected!=null)break;}
         if(selected==null){
-            var field=MODELS.get(renderer.getClass());if(field.isEmpty())return null;
-            try{
-                var model=(EntityModel<?>)field.get().get(renderer);
-                if(model!=null)selected=new NativeVisualAdapter.Binding(model,((net.minecraft.client.renderer.entity.EntityRenderer)renderer).getTextureLocation(entity),NativeVisualAdapter.Scope.NONE);
-            }catch(IllegalAccessException ignored){return null;}
+            var field=MODELS.get(renderer.getClass());
+            if(field.isPresent()){
+                try{
+                    var model=(EntityModel<?>)field.get().get(renderer);
+                    if(model!=null)selected=new NativeVisualAdapter.Binding(model,((net.minecraft.client.renderer.entity.EntityRenderer)renderer).getTextureLocation(entity),NativeVisualAdapter.Scope.NONE);
+                }catch(IllegalAccessException|RuntimeException ignored){}
+            }
         }
-        if(selected==null)return null;
+        if(selected==null){
+            ResourceLocation tex=null;
+            try{tex=((net.minecraft.client.renderer.entity.EntityRenderer)renderer).getTextureLocation(entity);}catch(RuntimeException ignored){}
+            selected=new NativeVisualAdapter.Binding(ENVELOPE_MODEL,tex!=null?tex:ConsumedMobVisuals.WHITE,NativeVisualAdapter.Scope.NONE);
+        }
         var binding=selected;boolean retained=false;
         try{
             var tissue=begin(mob,binding.model(),binding::texture,stack,partial);
@@ -101,8 +149,11 @@ public final class NativeInfectionVisuals {
         }
         var view=VIEWS.computeIfAbsent(mob,key->ModEntities.INFECTED_HOST.get().create(key.level()));
         if(view==null)return null;
-        var texture=skin.get();if(texture==null)return null;
+        ResourceLocation texture=null;
+        try{texture=skin.get();}catch(RuntimeException ignored){}
+        if(texture==null)texture=ConsumedMobVisuals.WHITE;
         view.sampleNativeVisual(mob);
-        return new InfectedMorphology(view,mob,model,texture,stack.last(),partial,new org.joml.Matrix4f(stack.last().pose()));
+        var effective=CitadelNativeGeometry.adapt(model);
+        return new InfectedMorphology(view,mob,effective,texture,stack.last(),partial,new org.joml.Matrix4f(stack.last().pose()));
     }
 }
