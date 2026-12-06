@@ -72,7 +72,8 @@ public final class BlacklightInfectedHost extends Monster {
     private Mob appearance;
     private EnderDragon dragonFightProxy;
     private int appearanceAnimationTick=Integer.MIN_VALUE;
-    private boolean appearanceSwing,appearanceAirborne;
+    private boolean appearanceSwing,appearanceAirborne,appearanceFailed,appearanceTickFailed;
+    private float acceptedChimeraHeight;
     private boolean navigationReady;
     private String navigationFamily="";
     private boolean bossDefeated;
@@ -118,11 +119,19 @@ public final class BlacklightInfectedHost extends Monster {
     public void setEvolvedAction(String action){if(level().isClientSide)return;var tag=new CompoundTag();if(!action.isEmpty()){tag.putString("Move",action);tag.putLong("Started",level().getGameTime());}entityData.set(EVOLVED_ACTION,tag);}
     public void setEvolvedAction(String action,LivingEntity target){setEvolvedAction(action);if(level().isClientSide||action.isEmpty())return;var tag=entityData.get(EVOLVED_ACTION).copy();tag.putInt("Target",target.getId());entityData.set(EVOLVED_ACTION,tag);}
     private void publishEvolvedState(int stage){var tag=new CompoundTag();tag.putInt("Stage",stage);tag.putInt("Elapsed",evolvedMorphTicks);tag.putLong("SampledAt",level().getGameTime());entityData.set(EVOLVED_STATE,tag);}
-    public boolean beginEvolvedMetamorphosis(){return beginEvolvedMetamorphosis(false);}
-    public boolean beginGreeneEvolution(){return beginEvolvedMetamorphosis(true);}
-    private boolean beginEvolvedMetamorphosis(boolean catalyzed){
+    public boolean isInfiniteChimera(){return hostData().getByte("EvolvedBranch")==com.codex.blacklight.infection.EvolvedForm.BRANCH_INFINITE_CHIMERA;}
+    public boolean beginEvolvedMetamorphosis(){return beginEvolvedMetamorphosis(false,false);}
+    public boolean beginGreeneEvolution(){return beginEvolvedMetamorphosis(true,false);}
+    private boolean beginEvolvedMetamorphosis(boolean catalyzed,boolean naturalRoll){
         if(level().isClientSide||!isAlive()||isEvolved()||isMetamorphosing()||hasMultipartBody()||devourerIdentity()
-                ||!catalyzed && !com.codex.blacklight.infection.EvolvedForm.eligible(tissueInheritance(),tissueAge())||!evolvedSpace())return false;
+                ||!catalyzed && !com.codex.blacklight.infection.EvolvedForm.eligible(tissueInheritance(),tissueAge()))return false;
+        if(naturalRoll&&!catalyzed){
+            byte prev=hostData().getByte("EvolvedBranch");
+            byte next=com.codex.blacklight.infection.EvolvedForm.resolveBranch(prev,getUUID(),com.codex.blacklight.infection.EvolvedBalance.metamorphosisChance());
+            if(next!=prev){var branchData=hostData().copy();branchData.putByte("EvolvedBranch",next);entityData.set(HOST,branchData);}
+            if(next==com.codex.blacklight.infection.EvolvedForm.BRANCH_INFINITE_CHIMERA)return false;
+        }
+        if(!evolvedSpace())return false;
         var server=(net.minecraft.server.level.ServerLevel)level();
         var den=com.codex.blacklight.combat.SpiderPhase.encounterForEvolution(server,this);
         if(den!=null && !den.canStartEvolution(server) || !com.codex.blacklight.combat.GoddessAttacks.mayEvolve(server,this))return false;
@@ -145,6 +154,7 @@ public final class BlacklightInfectedHost extends Monster {
     }
     private boolean tickEvolvedMorph(){
         if(isMetamorphosing()){
+            if(!isAlive()){publishEvolvedState(0);return false;}
             int stage=entityData.get(EVOLVED_STATE).getInt("Stage");getNavigation().stop();setTarget(null);setXxa(0);setZza(0);setDeltaMovement(getDeltaMovement().multiply(0,1,0));
             if(stage==3){evolvedMorphTicks=Math.max(0,evolvedMorphTicks-2);if(evolvedMorphTicks==0)publishEvolvedState(0);else if(tickCount%5==0)publishEvolvedState(3);return true;}
             evolvedMorphTicks++;
@@ -155,14 +165,14 @@ public final class BlacklightInfectedHost extends Monster {
             if(evolvedMorphTicks>=com.codex.blacklight.infection.EvolvedForm.DURATION){evolvedMorphTicks=com.codex.blacklight.infection.EvolvedForm.DURATION;publishEvolvedState(2);return true;}
             if(tickCount%5==0||evolvedMorphTicks==com.codex.blacklight.infection.EvolvedForm.COMMIT)publishEvolvedState(1);return true;
         }
-        if(!isEvolved()&&tissueRecoveryTicks==0&&tickCount%20==0&&(getTarget()==null||!getTarget().isAlive()||distanceToSqr(getTarget())>24*24)
+        if(!isEvolved()&&!isInfiniteChimera()&&tissueRecoveryTicks==0&&tickCount%20==0&&(getTarget()==null||!getTarget().isAlive()||distanceToSqr(getTarget())>24*24)
                 &&ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()==false&&!TissueCompetition.controls(this)&&organActionCore()==null)
-            return beginEvolvedMetamorphosis();
+            return beginEvolvedMetamorphosis(false,true);
         return false;
     }
     private void commitEvolvedBody(){
         if(isEvolved())return;var data=hostData().copy();data.put("EvolvedOrigin",data.copy());data.putString("EvolvedOriginSpecies",speciesId());
-        data.putBoolean("Evolved",true);data.putString("Type","minecraft:zombie");data.putString("Family","ground");data.putBoolean("Humanoid",true);data.putBoolean("Quadruped",false);
+        data.putBoolean("Evolved",true);data.putByte("EvolvedBranch",com.codex.blacklight.infection.EvolvedForm.BRANCH_EVOLVED);data.putString("Type","minecraft:zombie");data.putString("Family","ground");data.putBoolean("Humanoid",true);data.putBoolean("Quadruped",false);
         data.putFloat("Width",.95F*1.12F);data.putFloat("Height",2.16F*1.12F);data.putFloat("ModelScale",1);data.put("Visual",new CompoundTag());
         entityData.set(HOST,data);entityData.set(TISSUE_BODY_SCALE,com.codex.blacklight.infection.EvolvedForm.scale(tissueInheritance()));
         if(!hasCustomName())setCustomName(Component.translatable(evolvedArchetype().translation()));
@@ -172,6 +182,11 @@ public final class BlacklightInfectedHost extends Monster {
     private static final ResourceLocation TISSUE_DAMAGE=ResourceLocation.fromNamespaceAndPath("blacklight","tissue_evolution_damage");
     private static final ResourceLocation TISSUE_ARMOR=ResourceLocation.fromNamespaceAndPath("blacklight","tissue_evolution_armor");
     private static final ResourceLocation TISSUE_KNOCKBACK=ResourceLocation.fromNamespaceAndPath("blacklight","tissue_evolution_knockback");
+    private static final ResourceLocation TISSUE_STEP_HEIGHT=ResourceLocation.fromNamespaceAndPath("blacklight","tissue_colossus_step_height");
+    private static final EntityDataAccessor<Boolean> COLOSSUS_STAGGERED=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.BOOLEAN);
+    public boolean isColossusStaggered(){return entityData.get(COLOSSUS_STAGGERED);}
+    private float colossusLegDamage;
+    private int colossusStaggerTicks;
     private static final String TISSUE_MEAL="BlacklightTissueMealSettled";
     private static final EntityDataAccessor<Long> TISSUE_AGE=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Float> TISSUE_BODY_SCALE=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.FLOAT);
@@ -230,6 +245,7 @@ public final class BlacklightInfectedHost extends Monster {
         publishDigestion();return true;
     }
     private void depositTissueNutrition(int nutrition){entityData.set(TISSUE_NUTRITION,digestion.deposit(tissueNutrition(),nutrition,digestiveProfile()));publishDigestion();}
+    public void feedApexSpore(int nutrition){if(!level().isClientSide&&isAlive()&&tissueMetabolismActive()&&nutrition>0)depositTissueNutrition(nutrition);}
     @Override protected net.minecraft.world.InteractionResult mobInteract(Player player,InteractionHand hand){
         if(TissueFeeding.food(this,player.getItemInHand(hand))!=null){
             if(level().isClientSide)return net.minecraft.world.InteractionResult.SUCCESS;
@@ -241,7 +257,7 @@ public final class BlacklightInfectedHost extends Monster {
     private static final EntityDataAccessor<Long> CANNIBAL_STARTED=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Boolean> CANNIBAL_PREY=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> CANNIBAL_DURATION=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.INT);
-    private TissueInheritance inheritanceCache;
+    private TissueInheritance inheritanceCache,serverInheritance;
     private static final EntityDataAccessor<CompoundTag> TISSUE_ACTION=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.COMPOUND_TAG);
     private final com.codex.blacklight.infection.TissueAbilities organAbilities=new com.codex.blacklight.infection.TissueAbilities(this);
     public com.codex.blacklight.infection.TissueAbilities organAbilities(){return organAbilities;}
@@ -262,13 +278,33 @@ public final class BlacklightInfectedHost extends Monster {
     }
     public boolean spendTissueNutrition(int amount){if(level().isClientSide||amount<0||tissueNutrition()<amount)return false;entityData.set(TISSUE_NUTRITION,tissueNutrition()-amount);return true;}
     public TissueInheritance tissueInheritance(){
+        if(!level().isClientSide&&serverInheritance!=null)return serverInheritance;
         if(inheritanceCache==null)inheritanceCache=TissueInheritanceCodec.read(entityData.get(TISSUE_INHERITANCE));
         return inheritanceCache;
     }
+    private static TissueInheritance wireProjection(TissueInheritance value){
+        boolean trim=value.dormant().size()>64||value.sources().size()>8
+                ||value.sources().values().stream().anyMatch(s->s.appearance().length()>8192);
+        if(!trim)return value;
+        var dormant=new java.util.TreeMap<String,TissueInheritance.Organ>();
+        value.dormant().entrySet().stream().filter(e->e.getKey().length()<=256).sorted(java.util.Map.Entry.comparingByKey()).limit(64)
+                .forEach(e->dormant.put(e.getKey(),e.getValue()));
+        var bodies=new java.util.TreeMap<String,TissueInheritance.BodySource>();
+        value.sources().entrySet().stream()
+                .sorted((a,b)->{int c=Boolean.compare(b.getValue().plan()==0,a.getValue().plan()==0);return c!=0?c:a.getKey().compareTo(b.getKey());})
+                .limit(8).forEach(e->{
+                    var b=e.getValue();
+                    bodies.put(e.getKey(),new TissueInheritance.BodySource(b.plan(),b.variant(),b.work(),b.portions(),
+                            b.age(),b.nativeCore(),b.authored(),b.procedural(),b.genes(),b.appearance().length()>8192?"":b.appearance()));
+                });
+        return new TissueInheritance(value.organs(),value.meals(),value.points(),value.qualified(),
+                value.lastOperation(),value.revision(),value.acquiredOrgans(),dormant,bodies);
+    }
     private void publishInheritance(TissueInheritance value){
         if(value==tissueInheritance())return;
-        var tag=TissueInheritanceCodec.write(value);tag.putLong("SampledAt",level().getGameTime());
-        entityData.set(TISSUE_INHERITANCE,tag);inheritanceCache=value;
+        serverInheritance=value;inheritanceCache=value;
+        var tag=TissueInheritanceCodec.write(wireProjection(value));tag.putLong("SampledAt",level().getGameTime());
+        entityData.set(TISSUE_INHERITANCE,tag);
     }
     public double tissueInheritanceVisualWork(float partial){
         if(!level().isClientSide)return 0;
@@ -363,6 +399,7 @@ public final class BlacklightInfectedHost extends Monster {
             if(nextAge==0||nextAge<200||Math.abs(nextAge-syncedAge)>=100)entityData.set(TISSUE_AGE,nextAge);
             growTissueBody();
             fitTissueFrame();
+            if(nativeTissuePlan()==2)refreshDimensions();
             updateTissueCombat();
         }
     }
@@ -373,16 +410,21 @@ public final class BlacklightInfectedHost extends Monster {
         var growth=tissueMetabolismActive()?TissueEvolution.combat(TissueOrgans.seed(getUUID()),tissueAge(),nativeTissueCore()):new TissueEvolution.Combat(0,0,0,0);
         var inherited=tissueMetabolismActive()?tissueInheritance().combat():new TissueEvolution.Combat(0,0,0,0);
         var frame=tissueFrame();double vitality=tissueMetabolismActive()?tissueBodyPlan().vitality(frame.x,frame.y,frame.z):1;
-        growth=new TissueEvolution.Combat(((1+growth.health()+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH.get(),
-                (growth.damage()+inherited.damage())*com.codex.blacklight.config.GameplayBalanceConfig.HOST_ATTACK_GROWTH.get(),
-                (growth.armor()+inherited.armor())*com.codex.blacklight.config.GameplayBalanceConfig.HOST_ARMOR_GROWTH.get(),growth.knockback()+inherited.knockback());
+        growth=new TissueEvolution.Combat(((1+growth.health()+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH),
+                (growth.damage()+inherited.damage())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ATTACK_GROWTH),
+                (growth.armor()+inherited.armor())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ARMOR_GROWTH),growth.knockback()+inherited.knockback());
         float maximum=getMaxHealth(),health=getHealth();
         CombatScale.modifier(getAttribute(Attributes.MAX_HEALTH),TISSUE_HEALTH,growth.health(),AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         CombatScale.modifier(getAttribute(Attributes.ATTACK_DAMAGE),TISSUE_DAMAGE,growth.damage(),AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
         CombatScale.modifier(getAttribute(Attributes.ARMOR),TISSUE_ARMOR,growth.armor(),AttributeModifier.Operation.ADD_VALUE);
         CombatScale.modifier(getAttribute(Attributes.KNOCKBACK_RESISTANCE),TISSUE_KNOCKBACK,growth.knockback(),AttributeModifier.Operation.ADD_VALUE);
         com.codex.blacklight.infection.EvolvedBalance.apply(this);
+        updateColossusStepHeight();
         CombatScale.preserveHealthFraction(this,maximum,health);
+    }
+    private void updateColossusStepHeight(){
+        CombatScale.modifier(getAttribute(Attributes.STEP_HEIGHT),TISSUE_STEP_HEIGHT,
+                com.codex.blacklight.infection.ColossusPhysics.stepHeightBonus(tissueBodyScale()),AttributeModifier.Operation.ADD_VALUE);
     }
     /** Operator time-lapse: runs the same metabolism batches the server would run over the given loaded time. */
     public void fastForwardTissue(long ticks){
@@ -395,7 +437,7 @@ public final class BlacklightInfectedHost extends Monster {
             var processed=digestion.advance(elapsed,tissueNutrition(),digestiveProfile());entityData.set(TISSUE_NUTRITION,processed.reserve());publishDigestion();
         }
         boolean repairing=tissueRecoveryTicks==0&&getHealth()<getMaxHealth()-.01F&&!ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();
-        double speed=level() instanceof ServerLevel server?TissueMetabolism.worldSpeed(server.getServer().overworld().getDayTime()):1;
+        double speed=level() instanceof ServerLevel server?TissueMetabolism.worldSpeed(server.getServer().overworld().getDayTime())*com.codex.blacklight.apex.ApexWorldData.get(server.getServer()).tissueGrowthMultiplier()*com.codex.blacklight.infection.OutbreakData.infectionSpeedMultiplier(server):1;
         var step=com.codex.blacklight.infection.TissueDevelopment.advance(tissueAge(),tissueInheritance(),
                 TissueOrgans.seed(getUUID()),knownNativeTissueCore(),tissueNutrition(),tissueNutritionDebt,
                 tissueCultivationTicks,tissueTimeFractions,elapsed,speed,tissueMetabolismActive(),repairing,TissueCompetitionConfig.rules());
@@ -412,6 +454,9 @@ public final class BlacklightInfectedHost extends Monster {
      * rejected death, infection conversion, or live victim cannot pay a meal. */
     @Override public boolean killedEntity(ServerLevel server,LivingEntity victim) {
         boolean accepted=super.killedEntity(server,victim);
+        if(accepted&&!BlacklightInfectionSystem.isInfected(victim)){
+            com.codex.blacklight.apex.ApexVirusEngine.awardHostEcosystemKill(server,this,victim);
+        }
         if(!accepted||!isAlive()||!tissueMetabolismActive()||!(victim instanceof Mob)||victim.isAlive()
                 ||victim.getKillCredit()!=this||BlacklightInfectionSystem.isInfected(victim)
                 ||victim.getPersistentData().getBoolean(TISSUE_MEAL))return accepted;
@@ -431,18 +476,32 @@ public final class BlacklightInfectedHost extends Monster {
         var candidate=EntityDimensions.scalable(getBbWidth()*desired/current,getBbHeight()*desired/current).makeBoundingBox(position());
         // Evolution continues in confined spaces, but a bigger body waits until
         // there is room. Never force a host into a wall or above build height.
-        if(isAddedToLevel()&&(!level().noCollision(this,candidate)||!level().getWorldBorder().isWithinBounds(candidate)
-                ||candidate.maxY>level().getMaxBuildHeight()))return;
+        if(isAddedToLevel()&&!com.codex.blacklight.infection.ColossusPhysics.hasRoomToGrow(level(),this,candidate,desired))return;
         entityData.set(TISSUE_BODY_SCALE,desired);
+        updateColossusStepHeight();
+        if(level() instanceof ServerLevel server){
+            if(desired>=4.0F&&!getPersistentData().getBoolean("BlacklightApexMilestone4")){
+                getPersistentData().putBoolean("BlacklightApexMilestone4",true);
+                com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(server,350);
+            }
+            if(desired>=8.0F&&!getPersistentData().getBoolean("BlacklightApexMilestone8")){
+                getPersistentData().putBoolean("BlacklightApexMilestone8",true);
+                com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(server,800);
+            }
+        }
     }
-    private float desiredTissueScale(){return isEvolved()?com.codex.blacklight.infection.EvolvedForm.scale(tissueInheritance()):TissueEvolution.desiredScale(tissueAge())*tissueInheritance().scaleFactor();}
+    private float desiredTissueScale(){
+        if(isEvolved())return com.codex.blacklight.infection.EvolvedForm.scale(tissueInheritance());
+        float raw=TissueEvolution.desiredScale(tissueAge())*tissueInheritance().scaleFactor();
+        return TissueEvolution.applyScaleMultiplier(raw,com.codex.blacklight.infection.EvolvedBalance.infiniteGrowthScaleMultiplier());
+    }
     private void fitTissueFrame(){
         if(!tissueMetabolismActive()||bossProfile()!=null)return;
         var plan=tissueBodyPlan();var old=tissueFrame();var next=new org.joml.Vector3f(plan.width(),plan.height(),plan.depth());
         if(old.distanceSquared(next)<.0001F)return;
         float width=getBbWidth()*Math.max(next.x,next.z)/Math.max(old.x,old.z),height=getBbHeight()*next.y/old.y;
         var box=EntityDimensions.scalable(width,height).makeBoundingBox(position());
-        if(isAddedToLevel()&&(!level().noCollision(this,box)||!level().getWorldBorder().isWithinBounds(box)||box.maxY>level().getMaxBuildHeight()))return;
+        if(isAddedToLevel()&&!com.codex.blacklight.infection.ColossusPhysics.hasRoomToGrow(level(),this,box,tissueBodyScale()))return;
         entityData.set(TISSUE_FRAME,next);
     }
 
@@ -459,6 +518,10 @@ public final class BlacklightInfectedHost extends Monster {
             throw new IllegalStateException("Native infection visual must remain detached on the client");
         setUUID(source.getUUID());copyPosition(source);tickCount=source.tickCount;
         attackAnim=source.attackAnim;oAttackAnim=source.oAttackAnim;
+        swinging=source.swinging;setAggressive(source.isAggressive());setSprinting(source.isSprinting());setInvisible(source.isInvisible());
+        yBodyRot=source.yBodyRot;yBodyRotO=source.yBodyRotO;yHeadRot=source.yHeadRot;yHeadRotO=source.yHeadRotO;
+        setXRot(source.getXRot());xRotO=source.xRotO;setYRot(source.getYRot());yRotO=source.yRotO;
+        hurtTime=source.hurtTime;deathTime=source.deathTime;
         setDeltaMovement(source.getDeltaMovement());setOnGround(source.onGround());
         var data=new CompoundTag();
         data.putString("Type",BuiltInRegistries.ENTITY_TYPE.getKey(source.getType()).toString());
@@ -486,6 +549,7 @@ public final class BlacklightInfectedHost extends Monster {
         var genes=snapshot.getCompound("Genes").copy();genes.putLong("SampledAt",snapshot.getLong("SampledAt"));
         if(!entityData.get(TISSUE_INHERITANCE).equals(genes)){entityData.set(TISSUE_INHERITANCE,genes);inheritanceCache=null;}
         entityData.set(TISSUE_NUTRITION,com.codex.blacklight.infection.NativeTissue.nutrition(source));
+        entityData.set(TISSUE_BODY_SCALE,com.codex.blacklight.infection.NativeInfection.bodyScale(source));
     }
     public static AttributeSupplier.Builder attributes() {
         return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH,30).add(Attributes.ATTACK_DAMAGE,5)
@@ -493,7 +557,7 @@ public final class BlacklightInfectedHost extends Monster {
                 .add(Attributes.STEP_HEIGHT,1).add(Attributes.KNOCKBACK_RESISTANCE,0).add(Attributes.ARMOR_TOUGHNESS,0);
     }
     @Override protected void defineSynchedData(SynchedEntityData.Builder b) {
-        super.defineSynchedData(b);b.define(TISSUE_FRAME,new org.joml.Vector3f(1));b.define(TISSUE_AGE,0L);b.define(TISSUE_BODY_SCALE,1F);b.define(TISSUE_CORE_FRACTURE,0F);b.define(TISSUE_STRIKE_TARGET,-1);b.define(TISSUE_STRIKE_STARTED,-1L);b.define(TISSUE_GRIP_RELEASE,-1L);b.define(TISSUE_STRIKE_POINT,new org.joml.Vector3f());b.define(HOST,new CompoundTag());b.define(FEED_TARGET,-1);b.define(FEED_STARTED,-1L);b.define(DEVOURER,false);b.define(NURSERY,new CompoundTag());b.define(FEED_NODE,-1);
+        super.defineSynchedData(b);b.define(TISSUE_FRAME,new org.joml.Vector3f(1));b.define(TISSUE_AGE,0L);b.define(TISSUE_BODY_SCALE,1F);b.define(TISSUE_CORE_FRACTURE,0F);b.define(COLOSSUS_STAGGERED,false);b.define(TISSUE_STRIKE_TARGET,-1);b.define(TISSUE_STRIKE_STARTED,-1L);b.define(TISSUE_GRIP_RELEASE,-1L);b.define(TISSUE_STRIKE_POINT,new org.joml.Vector3f());b.define(HOST,new CompoundTag());b.define(FEED_TARGET,-1);b.define(FEED_STARTED,-1L);b.define(DEVOURER,false);b.define(NURSERY,new CompoundTag());b.define(FEED_NODE,-1);
         b.define(TISSUE_NUTRITION,0);b.define(TISSUE_DIGESTION,new CompoundTag());b.define(TISSUE_VITALS,new CompoundTag());b.define(TISSUE_VASCULAR,new CompoundTag());b.define(TISSUE_DEFENSE,new CompoundTag());
         b.define(TISSUE_INHERITANCE,new CompoundTag());b.define(CANNIBAL_TARGET,-1);b.define(CANNIBAL_STARTED,-1L);b.define(CANNIBAL_PREY,false);b.define(CANNIBAL_DURATION,TissueCompetition.END_TICKS);b.define(TISSUE_ACTION,new CompoundTag());
         b.define(EVOLVED_STATE,new CompoundTag());b.define(EVOLVED_ACTION,new CompoundTag());b.define(NATIVE_ACTION,new CompoundTag());
@@ -760,12 +824,22 @@ public final class BlacklightInfectedHost extends Monster {
                 .withEyeHeight(profile.visualHeight()*bodyScale()*.77F);
         if(!data.contains("Width"))return super.getDefaultDimensions(pose);
         float width=Mth.clamp(data.getFloat("Width"),.2F,16),height=Mth.clamp(data.getFloat("Height"),.2F,16);
+        var frame=tissueFrame();
         if(nativeTissuePlan()==2){
             float upper=0;for(var entry:tissueInheritance().sources().entrySet())if(!entry.getKey().equals(speciesId())&&entry.getValue().plan()==0)
                 upper=Math.max(upper,com.codex.blacklight.infection.TissueChimera.growth(entry.getValue(),0));
-            height+=width*upper;
-        }
-        var frame=tissueFrame();return EntityDimensions.scalable(width*Math.max(frame.x,frame.z),height*frame.y).scale(tissueBodyScale());
+            float extra=width*upper;
+            if(extra<=acceptedChimeraHeight||level()==null||level().getEntity(getId())!=this){
+                acceptedChimeraHeight=extra;
+            }else{
+                float scale=tissueBodyScale();
+                var candidate=EntityDimensions.scalable(width*Math.max(frame.x,frame.z),(height+extra)*frame.y).scale(scale).makeBoundingBox(position());
+                if(level().getWorldBorder().isWithinBounds(candidate)&&level().noCollision(this,candidate))
+                    acceptedChimeraHeight=extra;
+            }
+            height+=acceptedChimeraHeight;
+        }else acceptedChimeraHeight=0;
+        return EntityDimensions.scalable(width*Math.max(frame.x,frame.z),height*frame.y).scale(tissueBodyScale());
     }
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
@@ -773,6 +847,7 @@ public final class BlacklightInfectedHost extends Monster {
         if(TISSUE_BODY_SCALE.equals(key)||TISSUE_FRAME.equals(key))refreshDimensions();
         if(HOST.equals(key)) {
             appearance=null;appearanceAnimationTick=Integer.MIN_VALUE;appearanceSwing=false;appearanceAirborne=false;
+            appearanceFailed=false;appearanceTickFailed=false;acceptedChimeraHeight=0;
             refreshDimensions();configureParts();
             // The client initially registered reserved IDs before HOST was received.
             // Drop unused parts once species is known; ordinary hordes do not need 20
@@ -790,11 +865,25 @@ public final class BlacklightInfectedHost extends Monster {
     }
     /** Detached render proxy. Never registered in the world or ticked as server AI. */
     public Mob appearance() {
-        if(appearance==null) {
-            Entity value=sourceType().create(level());
-            if(!(value instanceof Mob))value=EntityType.PIG.create(level());
-            appearance=(Mob)value;
-            if(appearance!=null){appearance.readAdditionalSaveData(hostData().getCompound("Visual"));appearance.setNoAi(true);}
+        if(appearance==null&&!appearanceFailed) {
+            Mob created=null;
+            try{
+                Entity value=sourceType().create(level());
+                if(!(value instanceof Mob))value=EntityType.PIG.create(level());
+                if(value instanceof Mob mob){
+                    mob.readAdditionalSaveData(hostData().getCompound("Visual"));
+                    mob.setNoAi(true);
+                    created=mob;
+                }
+            }catch(RuntimeException e){
+                com.codex.blacklight.BlacklightNeoMod.LOGGER.warn("Cannot create detached appearance proxy for {}",speciesId(),e);
+                try{
+                    Entity fallback=EntityType.PIG.create(level());
+                    if(fallback instanceof Mob mob){mob.setNoAi(true);created=mob;}
+                }catch(RuntimeException ignored){}
+            }
+            if(created==null)appearanceFailed=true;
+            appearance=created;
         }
         return appearance;
     }
@@ -820,7 +909,12 @@ public final class BlacklightInfectedHost extends Monster {
             if(appearance instanceof net.minecraft.world.entity.monster.Shulker shulker)
                 ((com.codex.blacklight.mixin.ShulkerPeekAccess)shulker).blacklight$peek(nativeAction().equals("SHULKER")?100:Math.floorMod(tickCount+getId(),160)<35?30:0);
             if(swinging&&!appearanceSwing&&(appearance instanceof net.minecraft.world.entity.animal.IronGolem||appearance instanceof net.minecraft.world.entity.monster.Ravager))appearance.handleEntityEvent((byte)4);
-            appearanceSwing=swinging;appearance.tick();appearance.copyPosition(this);appearance.setDeltaMovement(getDeltaMovement());
+            appearanceSwing=swinging;
+            if(!appearanceTickFailed){
+                try{appearance.tick();}
+                catch(RuntimeException e){appearanceTickFailed=true;com.codex.blacklight.BlacklightNeoMod.LOGGER.warn("Disabling detached proxy tick for {}",speciesId(),e);}
+            }
+            appearance.copyPosition(this);appearance.setDeltaMovement(getDeltaMovement());
             if(appearance instanceof net.minecraft.world.entity.animal.Squid squid){
                 long time=level().getGameTime(),seed=getUUID().getLeastSignificantBits();
                 squid.oldTentacleMovement=com.codex.blacklight.infection.NativeSpeciesMotion.squidPhase(time-1,seed);squid.tentacleMovement=com.codex.blacklight.infection.NativeSpeciesMotion.squidPhase(time,seed);
@@ -959,11 +1053,25 @@ public final class BlacklightInfectedHost extends Monster {
         }else super.travel(input);
     }
     @Override public void tick() {
-        super.tick();updateParts();if(level().isClientSide)return;setupNavigation();
+        super.tick();
+        if(isRemoved())return;
+        updateParts();if(level().isClientSide)return;
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
+        setupNavigation();
         if(tickCount%20==0)refreshInfectionStats();
         TissueDefenseSystem.tick(this);
         if(tissueRecoveryTicks>0)tissueRecoveryTicks--;
         if(isAlive() && ++tissueClock>=20)digestTissue();
+        if(level() instanceof ServerLevel colossusServer){
+            com.codex.blacklight.infection.ColossusPhysics.tickStride(this,colossusServer,tissueBodyScale());
+            if(colossusStaggerTicks>0){
+                colossusStaggerTicks--;
+                if(colossusStaggerTicks>75)getNavigation().stop();
+                if(colossusStaggerTicks==0)entityData.set(COLOSSUS_STAGGERED,false);
+            }else if(!isEvolved()&&!hasMultipartBody()&&!com.codex.blacklight.combat.ImpactControl.stunned(this)){
+                com.codex.blacklight.infection.ColossusArchetypeCombat.tick(this,colossusServer,nativeTissuePlan(),tissueInheritance(),speciesId(),tissueBodyScale(),getTarget());
+            }
+        }
         if(isAlive()&&tissueMetabolismActive())nextTissueForage=TissueFeeding.scavenge(this,nextTissueForage);
         if(vascular.tick(this)){nativeCombat.interrupt();return;}
         entityData.set(DEVOURER,DevourerFeedingSystem.isDevourer(this));
@@ -1130,7 +1238,9 @@ public final class BlacklightInfectedHost extends Monster {
         }
     }
     @Override public void startSeenByPlayer(ServerPlayer player) {
-        super.startSeenByPlayer(player);trackingPlayers.add(player);updateBossBar(true);
+        super.startSeenByPlayer(player);
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) return;
+        trackingPlayers.add(player);updateBossBar(true);
     }
     @Override public void stopSeenByPlayer(ServerPlayer player) {
         super.stopSeenByPlayer(player);trackingPlayers.remove(player);bossBar.removePlayer(player);
@@ -1150,12 +1260,15 @@ public final class BlacklightInfectedHost extends Monster {
         super.die(source);
         // NeoForge may cancel LivingDeath (revive/totem mods). Finish the End fight
         // only after vanilla accepted death, never just because die() was invoked.
-        if(!level().isClientSide&&dead&&!bossDefeated) {
-            DevourerFeedingSystem.release(this);
-            bossDefeated=true;
-            bossBar.removeAllPlayers();
-            if(dragonFightId()!=null&&level() instanceof ServerLevel server&&server.getDragonFight()!=null) {
-                refreshDragonFight();if(dragonFightProxy!=null)server.getDragonFight().setDragonKilled(dragonFightProxy);
+        if(!level().isClientSide&&dead){
+            if(isMetamorphosing())publishEvolvedState(0);
+            if(!bossDefeated) {
+                DevourerFeedingSystem.release(this);
+                bossDefeated=true;
+                bossBar.removeAllPlayers();
+                if(dragonFightId()!=null&&level() instanceof ServerLevel server&&server.getDragonFight()!=null) {
+                    refreshDragonFight();if(dragonFightProxy!=null)server.getDragonFight().setDragonKilled(dragonFightProxy);
+                }
             }
         }
     }
@@ -1187,7 +1300,31 @@ public final class BlacklightInfectedHost extends Monster {
     @Override public boolean hurt(DamageSource source,float amount) {
         if(evolvedCombat.evading()&&!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY))return false;
         if(encounterBoss()&&source.getEntity()==this)return false;
+        var hitZone=com.codex.blacklight.infection.ColossusPhysics.HitZone.NONE;
+        float hitMult=1.0F;
+        if(!level().isClientSide&&!hasMultipartBody()&&tissueBodyScale()>=com.codex.blacklight.infection.ColossusPhysics.WEAKPOINT_MIN_SCALE){
+            double impactY=source.getSourcePosition()!=null?source.getSourcePosition().y:(source.getDirectEntity()!=null?source.getDirectEntity().getEyeY():getY()+getBbHeight()*.5);
+            hitZone=com.codex.blacklight.infection.ColossusPhysics.classifyHit(getY(),getBbHeight(),impactY,tissueBodyScale());
+            hitMult=com.codex.blacklight.infection.ColossusPhysics.weakPointMultiplier(hitZone,colossusStaggerTicks>0);
+            amount*=hitMult;
+        }
         float before=getHealth(),maximum=getMaxHealth();boolean accepted=super.hurt(source,amount);
+        if(accepted&&!level().isClientSide&&getHealth()<before&&hitMult>1.0F&&level() instanceof ServerLevel wpServer){
+            wpServer.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(1F,.35F,.15F),1.6F),
+                    getX(),getY()+getBbHeight()*.55,getZ(),14,getBbWidth()*.25,getBbHeight()*.18,getBbWidth()*.25,.05);
+            wpServer.playSound(null,getX(),getY(),getZ(),net.minecraft.sounds.SoundEvents.AMETHYST_CLUSTER_BREAK,net.minecraft.sounds.SoundSource.HOSTILE,1.4F,.65F);
+        }
+        if(accepted&&!level().isClientSide&&getHealth()<before&&hitZone==com.codex.blacklight.infection.ColossusPhysics.HitZone.LEGS&&colossusStaggerTicks<=0&&maximum>0){
+            colossusLegDamage+=(before-getHealth());
+            if(colossusLegDamage>=maximum*com.codex.blacklight.infection.ColossusPhysics.STAGGER_THRESHOLD_FRACTION){
+                colossusLegDamage=0F;
+                colossusStaggerTicks=com.codex.blacklight.infection.ColossusPhysics.STAGGER_DURATION_TICKS;
+                entityData.set(COLOSSUS_STAGGERED,true);
+                level().playSound(null,getX(),getY(),getZ(),net.minecraft.sounds.SoundEvents.RAVAGER_ROAR,net.minecraft.sounds.SoundSource.HOSTILE,2.5F,.5F);
+                if(level() instanceof ServerLevel stServer)
+                    stServer.sendParticles(net.minecraft.core.particles.ParticleTypes.CAMPFIRE_COSY_SMOKE,getX(),getY()+.25,getZ(),18,getBbWidth()*.45,.3,getBbWidth()*.45,.04);
+            }
+        }
         if(accepted&&!level().isClientSide&&getHealth()<before){
             tissueRecoveryTicks=TissueMetabolism.repairDelay();TissueCompetition.damaged(this,before-getHealth());
             vitals.damaged((before-getHealth())/Math.max(.001,maximum));
@@ -1210,7 +1347,7 @@ public final class BlacklightInfectedHost extends Monster {
         return accepted;
     }
     @Override public void remove(RemovalReason reason) {
-        if(!level().isClientSide){DevourerFeedingSystem.release(this);TissueCompetition.release(this);}
+        if(!level().isClientSide){DevourerFeedingSystem.release(this);TissueCompetition.release(this);com.codex.blacklight.infection.ColossusArchetypeCombat.forget(this);}
         if(bossBar!=null)bossBar.removeAllPlayers();if(trackingPlayers!=null)trackingPlayers.clear();super.remove(reason);
     }
     @Override protected boolean shouldDespawnInPeaceful() { return !encounterBoss(); }
@@ -1268,7 +1405,7 @@ public final class BlacklightInfectedHost extends Monster {
         tag.put("BlacklightTissueVitals",vitals.write());
         tag.put("BlacklightTissueDefense",defense.write());
         tag.put("BlacklightTissueVascular",vascular.write());
-        double speed=level() instanceof ServerLevel server?TissueMetabolism.worldSpeed(server.getServer().overworld().getDayTime()):1;
+        double speed=level() instanceof ServerLevel server?TissueMetabolism.worldSpeed(server.getServer().overworld().getDayTime())*com.codex.blacklight.apex.ApexWorldData.get(server.getServer()).tissueGrowthMultiplier()*com.codex.blacklight.infection.OutbreakData.infectionSpeedMultiplier(server):1;
         super.addAdditionalSaveData(tag);
         // Snapshot pending natural time without consuming it in the live actor.
         // Repeated saves cannot mint work; unloading also preserves its fraction.
@@ -1288,7 +1425,15 @@ public final class BlacklightInfectedHost extends Monster {
         if(organActionCore()!=null)organAbilities.interrupt();
         if(!level().isClientSide){com.codex.blacklight.infection.TissueGrapples.release(this);clearTissueStrike();}
         if(!level().isClientSide)TissueCompetition.interrupt(this);
-        entityData.set(TISSUE_INHERITANCE,tag.getCompound("BlacklightTissueInheritance").copy());inheritanceCache=null;
+        var rawInheritance=tag.getCompound("BlacklightTissueInheritance");
+        var loadedInheritance=TissueInheritanceCodec.read(rawInheritance);
+        if(level().isClientSide){
+            entityData.set(TISSUE_INHERITANCE,rawInheritance.copy());inheritanceCache=loadedInheritance;
+        }else{
+            serverInheritance=loadedInheritance;inheritanceCache=loadedInheritance;
+            var wired=TissueInheritanceCodec.write(wireProjection(loadedInheritance));wired.putLong("SampledAt",level().getGameTime());
+            entityData.set(TISSUE_INHERITANCE,wired);
+        }
         setCannibalVisual(-1,-1,false);
         entityData.set(TISSUE_NUTRITION,TissueMetabolism.clamp(tag.getInt("BlacklightTissueNutrition")));
         tissueNutritionDebt=Math.clamp(tag.getInt("BlacklightTissueNutritionDebt"),0,TissueMetabolism.WORK_PER_UNIT-1);
@@ -1359,6 +1504,7 @@ public final class BlacklightInfectedHost extends Monster {
         defense=TissueDefense.read(tag.getCompound("BlacklightTissueDefense"));publishDefense();
         vascular=com.codex.blacklight.infection.TissueVascular.read(tag.getCompound("BlacklightTissueVascular"));setVascularVisual(new CompoundTag());
         appliedInfectionRules=null;refreshInfectionStats();
-        updateTissueCombat();refreshDimensions();if(encounterBoss()||hasCustomName()||data.getBoolean("Tamed"))setPersistenceRequired();
+        if(!level().isClientSide)updateTissueCombat();
+        refreshDimensions();if(encounterBoss()||hasCustomName()||data.getBoolean("Tamed"))setPersistenceRequired();
     }
 }

@@ -20,7 +20,14 @@ public final class TissueAbilities {
         if(host instanceof BlacklightInfectedHost)return;
         int elapsed=Math.max(0,host.tickCount-lastNativeTick);lastNativeTick=host.tickCount;cooldown=Math.max(0,cooldown-elapsed);
     }
-    public void interrupt(){if(!host.level().isClientSide){TissueActions.set(host,null,-1,Vec3.ZERO);TissueGrapples.release(host);cooldown=Math.max(cooldown,20);}}
+    public void interrupt(){if(!host.level().isClientSide){TissueActions.set(host,null,-1,Vec3.ZERO);TissueGrapples.release(host);contacted=false;launched=false;withdrew=false;cooldown=Math.max(cooldown,20);}}
+    public void startExternal(TissueCore core,LivingEntity target,Vec3 direction,boolean motion){
+        if(host.level().isClientSide||core==null||target==null)return;
+        ownsMotion=motion;contacted=false;launched=false;withdrew=false;
+        TissueActions.set(host,core,target.getId(),direction);
+        if(ownsMotion)host.getNavigation().stop();
+        com.codex.blacklight.registry.ModInfectedSounds.play(host,InfectedSoundCue.TENSION);
+    }
     private static boolean gripping(TissueCore core){return TissueActions.gripping(core);}
     public boolean gripActive(){var core=TissueActions.core(host);return gripping(core)&&TissueActions.elapsed(host,0)>=TissueOrganCycle.cycle(core).contact()&&TissueActions.elapsed(host,0)<TissueOrganCycle.cycle(core).retract();}
     /** Called before ordinary melee starts, so close-range organs cannot be
@@ -62,7 +69,7 @@ public final class TissueAbilities {
         }
         boolean closing=core==TissueCore.EXTRAORAL&&tick>=cycle.retract();
         if(tick<0||tick>=cycle.end()||!closing&&!valid(target)){
-            TissueActions.set(host,null,-1,Vec3.ZERO);TissueGrapples.release(host);cooldown=TissueActions.recover(host,cycle.cooldown());return false;
+            TissueActions.set(host,null,-1,Vec3.ZERO);TissueGrapples.release(host);contacted=false;launched=false;withdrew=false;cooldown=TissueActions.recover(host,cycle.cooldown());return false;
         }
         if(ownsMotion){host.getNavigation().stop();host.setXxa(0);host.setZza(0);}
         // Water attacks brace against drift; a land mob's panic-float goal must not eject an aquatic grasper.

@@ -1,7 +1,7 @@
 package com.codex.blacklight.apex;
 
-import com.codex.blacklight.combat.CrossModDamageRules;
 import com.codex.blacklight.compat.ParasiteSupremacy;
+import com.codex.blacklight.config.InfectionEcologyConfig;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.infection.BuildingInfectionConfig;
 import com.codex.blacklight.infection.BuildingInfectionSystem;
@@ -46,17 +46,24 @@ public final class ApexWorldEcology {
         int stage = data.stage();
         int skyStage = data.effectiveSkyStage();
 
+        java.util.Set<java.util.UUID> fedAllies = new java.util.HashSet<>();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (player.isSpectator() || !(player.level() instanceof ServerLevel level)) continue;
+            if (!InfectionEcologyConfig.naturalDimension(level)) continue;
             if (stage >= 2) {
                 tickTerritory(level, player);
             }
-            if (skyStage >= 4 && (now % 80L) == 0L) {
-                tickSporeRain(level, player, now);
+            if (skyStage >= 4 && (now % 80L) == 0L
+                    && level.dimensionType().hasSkyLight()
+                    && !level.dimensionType().hasCeiling()) {
+                tickSporeRain(level, player, fedAllies);
             }
             if (stage >= 3 && (now % 600L) == 0L
+                    && !level.dimensionType().hasCeiling()
                     && BuildingInfectionConfig.value(BuildingInfectionConfig.NATURAL_SEEDS)
-                    && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
+                    && level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
+                    && com.codex.blacklight.infection.OutbreakData.infectionChanceMultiplier(level) > 0.0D
+                    && com.codex.blacklight.infection.OutbreakData.infectionSpeedMultiplier(level) > 0.0D) {
                 tryRemoteBuildingSeed(level, player);
             }
         }
@@ -90,8 +97,9 @@ public final class ApexWorldEcology {
             if (ally) {
                 e.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0, true, false, false));
                 e.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 60, 0, true, false, false));
-            } else if (!(e instanceof Player) && (CrossModDamageRules.externalNamespace(ParasiteSupremacy.entityNamespace(e))
-                    || ParasiteSupremacy.isParasiteEntity(e) || e instanceof Enemy)) {
+            } else if (!(e instanceof Player)
+                    && !(e instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)
+                    && (ParasiteSupremacy.isParasiteEntity(e) || e instanceof Enemy)) {
                 e.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 0, true, false, false));
                 e.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 0, true, false, false));
                 if (e.getHealth() > 2.0F) {
@@ -101,7 +109,8 @@ public final class ApexWorldEcology {
         }
     }
 
-    private static void tickSporeRain(ServerLevel level, ServerPlayer player, long now) {
+    private static void tickSporeRain(ServerLevel level, ServerPlayer player, java.util.Set<java.util.UUID> fedAllies) {
+        long levelNow = level.getGameTime();
         var mobs = level.getEntitiesOfClass(Mob.class, new AABB(player.blockPosition()).inflate(32.0D),
                 m -> m.isAlive()
                         && !ParasiteSupremacy.isBlacklightUnit(m)
@@ -110,21 +119,37 @@ public final class ApexWorldEcology {
         for (Mob mob : mobs) {
             if (count >= 6) break;
             if (!level.hasChunkAt(mob.blockPosition()) || !level.canSeeSky(mob.blockPosition())) continue;
-            String ns = ParasiteSupremacy.entityNamespace(mob);
-            if (!CrossModDamageRules.externalNamespace(ns)
-                    && !ParasiteSupremacy.isParasiteEntity(mob)
-                    && !(mob instanceof Enemy)) {
+            if (mob instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null) continue;
+            if (!ParasiteSupremacy.isParasiteEntity(mob) && !(mob instanceof Enemy)) {
                 continue;
             }
             count++;
-            mob.getPersistentData().putLong(ApexNecrosisHandler.UNTIL_TAG, now + 60L);
+            long until = Math.max(mob.getPersistentData().getLong(ApexNecrosisHandler.UNTIL_TAG), levelNow + 60L);
+            mob.getPersistentData().putLong(ApexNecrosisHandler.UNTIL_TAG, until);
             if (ParasiteSupremacy.isParasiteEntity(mob)
                     && mob.getMaxHealth() < 200.0F
                     && !mob.hasCustomName()
                     && mob.getHealth() <= mob.getMaxHealth() * 0.65F
-                    && level.random.nextFloat() < 0.25F) {
+                    && level.random.nextFloat() < (float) com.codex.blacklight.infection.OutbreakData.scaleChance(0.25D, com.codex.blacklight.infection.OutbreakData.infectionChanceMultiplier(level))) {
                 BlacklightInfectionSystem.infect(mob, null);
             }
+        }
+
+        // Stage IV-V blood spore rain also feeds nearby wild Blacklight infected hosts/native mobs.
+        var allies = level.getEntitiesOfClass(Mob.class, new AABB(player.blockPosition()).inflate(32.0D),
+                m -> m.isAlive() && (m instanceof com.codex.blacklight.entity.BlacklightInfectedHost
+                        || com.codex.blacklight.infection.NativeInfection.active(m)));
+        int fed = 0;
+        for (Mob ally : allies) {
+            if (fed >= 6) break;
+            if (!level.hasChunkAt(ally.blockPosition()) || !level.canSeeSky(ally.blockPosition())) continue;
+            if (!fedAllies.add(ally.getUUID())) continue;
+            if (ally instanceof com.codex.blacklight.entity.BlacklightInfectedHost host) {
+                host.feedApexSpore(6);
+            } else {
+                com.codex.blacklight.infection.NativeTissue.feed(ally, 6);
+            }
+            fed++;
         }
     }
 

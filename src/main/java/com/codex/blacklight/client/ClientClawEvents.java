@@ -35,6 +35,7 @@ import org.lwjgl.glfw.GLFW;
 public final class ClientClawEvents {
     public static KeyMapping targetLockKey(){return TARGET_LOCK;}
     public static KeyMapping targetInfoKey(){return TARGET_INFO;}
+    public static KeyMapping upgradePanelKey(){return UPGRADE_PANEL;}
     private static final String CATEGORY = "key.categories.blacklight";
     private static final KeyMapping CYCLE_FORM = new KeyMapping("key.blacklight.cycle_form", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, CATEGORY);
     private static final KeyMapping GRAB = new KeyMapping(
@@ -237,6 +238,15 @@ public final class ClientClawEvents {
             clearLeftAttackHold();deferredGrabTick=-1;lastGrabDown=physicalGrabDown();
             ClientWeaponCombat.poll();return;
         }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)) {
+            clearLeftAttackHold();
+            deferredGrabTick = -1;
+            lastGrabDown = physicalGrabDown();
+            lastPhysicalLeftDown = mc.getWindow() != null && SkillBindings.down(mc.options.keyAttack);
+            clearGroundSpikePlaybackState(mc);
+            return;
+        }
         pollGrabPress(physicalGrabDown());
         ClientTerrainGrab.tick();
         tickGrabButtons();
@@ -250,8 +260,15 @@ public final class ClientClawEvents {
     public static void onRawMouseButton(InputEvent.MouseButton.Pre event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null || minecraft.screen != null) return;
-        if (com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) return;
         if (MorphKeyRouter.claimsMouse(event.getButton())) return;
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(minecraft.player)) {
+            if (event.getAction() == GLFW.GLFW_PRESS
+                    && (SkillBindings.mouse(TARGET_LOCK, event.getButton()) || SkillBindings.mouse(UPGRADE_PANEL, event.getButton()))) {
+                handleKeyPress(minecraft, key -> SkillBindings.mouse(key, event.getButton()));
+                event.setCanceled(true);
+            }
+            return;
+        }
         if (VehicleControls.riding() || SkillBindings.mouse(minecraft.options.keyUse,event.getButton())
                 && (VehicleControls.interacting() || aimsAtConsole(minecraft))) return;
         if(event.getAction()==GLFW.GLFW_PRESS){

@@ -355,6 +355,10 @@ public abstract class MilitarySoldier extends Monster {
     }
     @Override public void tick() {
         previousGunAimYaw=entityData.get(GUN_AIM_YAW);
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+            super.tick();
+            return;
+        }
         if (!level().isClientSide) {
             BlacklightInfectionSystem.preserveBlackwatch(this);
             initializeWeapon();

@@ -80,7 +80,8 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         "Type", "Family", "Humanoid", "Quadruped", "Width", "Height",
         "BaseBodyScale", "BodyScale", "ModelScale", "NativeCore", "Evolved",
         "Colossal", "FormVersion", "EvolvedOriginSpecies", "Tamed",
-        "NativeClimbs", "NativeHops", "Visual"
+        "NativeClimbs", "NativeHops", "InfectionSourceHealth", "InfectionNoSourceStats",
+        "Visual"
     };
 
     public DisguiseIdentity {
@@ -108,7 +109,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         EntityType<?> primary = entityType();
         EntityType<?> host = hostEntityType();
         if (host != null && primary != null && host != primary) {
-            return Component.literal("黑光感染 · ").append(host.getDescription());
+            return Component.translatable("entity.blacklight.infected_host_name", host.getDescription());
         }
         return primary != null ? primary.getDescription() : Component.literal(type);
     }
@@ -121,9 +122,94 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         return new DisguiseIdentity(type, family, appearance, nextProfile);
     }
 
+    private static final String[] CANONICAL_DEDUPE_KEYS = {
+        "Variant", "variant", "Color", "Sheared", "CatType", "RabbitType",
+        "Type", "VillagerData", "CustomName", "Profession", "MooshroomType",
+        "MilitaryRank", "MilitaryRole", "EvolvedArchetype",
+        "BlacklightCivilianAppearance", "BlacklightEvolvedState"
+    };
+
+    private static final String[] CANONICAL_HOST_VISUAL_KEYS = {
+        "IsBaby", "Variant", "variant", "Color", "Sheared",
+        "CatType", "RabbitType", "Profession", "MooshroomType"
+    };
+
+    public static CompoundTag canonicalDedupeTag(CompoundTag raw) {
+        CompoundTag out = new CompoundTag();
+        if (raw == null || raw.isEmpty()) return out;
+        boolean baby = raw.getBoolean("IsBaby") || raw.getBoolean("Baby")
+                || (raw.contains("Age", 99) && raw.getInt("Age") < 0);
+        if (baby) {
+            out.putBoolean("IsBaby", true);
+        }
+        for (String key : CANONICAL_DEDUPE_KEYS) {
+            if (raw.contains(key)) {
+                out.put(key, raw.get(key).copy());
+            }
+        }
+        if (raw.contains("Size", 1) || raw.contains("Size", 2) || raw.contains("Size", 3) || raw.contains("Size", 4)) {
+            out.putInt("Size", raw.getInt("Size"));
+        }
+        if (raw.contains("BlacklightHost", 10)) {
+            CompoundTag srcHost = raw.getCompound("BlacklightHost");
+            CompoundTag hostOut = new CompoundTag();
+            for (String hk : new String[]{"Type", "Evolved", "Colossal", "EvolvedOriginSpecies"}) {
+                if (srcHost.contains(hk)) {
+                    hostOut.put(hk, srcHost.get(hk).copy());
+                }
+            }
+            if (srcHost.contains("Visual", 10)) {
+                CompoundTag srcVis = srcHost.getCompound("Visual");
+                CompoundTag visOut = new CompoundTag();
+                for (String vk : CANONICAL_HOST_VISUAL_KEYS) {
+                    if (srcVis.contains(vk)) {
+                        visOut.put(vk, srcVis.get(vk).copy());
+                    }
+                }
+                if (!visOut.isEmpty()) {
+                    hostOut.put("Visual", visOut);
+                }
+            }
+            if (!hostOut.isEmpty()) {
+                out.put("BlacklightHost", hostOut);
+            }
+        }
+        return out;
+    }
+
     public boolean matchesAppearance(DisguiseIdentity other) {
         return other != null && type.equals(other.type) && family.equals(other.family)
-                && appearance.equals(other.appearance);
+                && canonicalDedupeTag(appearance).equals(canonicalDedupeTag(other.appearance));
+    }
+
+    private record CapturedMeta(String typeId, String family, CompoundTag compactAppearance) {}
+
+    private static final class CountingDataOutput implements java.io.DataOutput {
+        int count;
+
+        @Override public void write(int b) { count++; }
+        @Override public void write(byte[] b) { count += b.length; }
+        @Override public void write(byte[] b, int off, int len) { count += len; }
+        @Override public void writeBoolean(boolean v) { count += 1; }
+        @Override public void writeByte(int v) { count += 1; }
+        @Override public void writeShort(int v) { count += 2; }
+        @Override public void writeChar(int v) { count += 2; }
+        @Override public void writeInt(int v) { count += 4; }
+        @Override public void writeLong(long v) { count += 8; }
+        @Override public void writeFloat(float v) { count += 4; }
+        @Override public void writeDouble(double v) { count += 8; }
+        @Override public void writeBytes(String s) { count += s.length(); }
+        @Override public void writeChars(String s) { count += s.length() * 2; }
+        @Override public void writeUTF(String s) {
+            count += 2;
+            int len = s.length();
+            for (int i = 0; i < len; i++) {
+                int c = s.charAt(i);
+                if (c >= 0x0001 && c <= 0x007F) count += 1;
+                else if (c > 0x07FF) count += 3;
+                else count += 2;
+            }
+        }
     }
 
     /** Bound collection packets even for command-created mobs carrying huge cosmetic item NBT. */
@@ -132,25 +218,33 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
                 || type.chars().anyMatch(c -> c >= 128) || family.chars().anyMatch(c -> c >= 128)) {
             return EMPTY;
         }
-        var tag = appearance.copy();
-        if (!fits(tag)) {
-            for (String key : new String[]{
-                "HandItems", "ArmorItems", "CustomName", "CustomNameVisible",
-                "DecorItem", "ArmorItem", "BodyArmorItem"
-            }) {
-                tag.remove(key);
-            }
-            if (!fits(tag)) tag = new CompoundTag();
+        if (appearance == null || appearance.isEmpty()) {
+            return this == EMPTY ? EMPTY : new DisguiseIdentity(type, family, new CompoundTag(), profile);
         }
+        var tag = compactAppearance(appearance);
         return new DisguiseIdentity(type, family, tag, profile);
     }
 
+    private static CompoundTag compactAppearance(CompoundTag raw) {
+        if (raw == null || raw.isEmpty()) return new CompoundTag();
+        if (fits(raw)) return raw.copy();
+        var tag = raw.copy();
+        for (String key : new String[]{
+            "HandItems", "ArmorItems", "CustomName", "CustomNameVisible",
+            "DecorItem", "ArmorItem", "BodyArmorItem"
+        }) {
+            tag.remove(key);
+        }
+        return fits(tag) ? tag : new CompoundTag();
+    }
+
     private static boolean fits(CompoundTag tag) {
+        if (tag.isEmpty()) return true;
         if (tag.sizeInBytes() > 4096) return false;
         try {
-            var bytes = new java.io.ByteArrayOutputStream();
-            net.minecraft.nbt.NbtIo.write(tag, new java.io.DataOutputStream(bytes));
-            return bytes.size() <= 1024;
+            var counter = new CountingDataOutput();
+            net.minecraft.nbt.NbtIo.write(tag, counter);
+            return counter.count <= 1024;
         } catch (java.io.IOException | RuntimeException error) {
             return false;
         }
@@ -160,14 +254,90 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         return capture(mob, true);
     }
 
+    static boolean shouldSkipRedundantCapture(DisguiseIdentity entry, boolean fullCapture,
+                                              float mobMaxHealth, float mobUnits, float mobAttackDamage, boolean mobInfected) {
+        MorphStatsSnapshot stats = entry.profile().stats();
+        if (!stats.fullCapture() || MorphSkillExtractor.needsSkillRefresh(entry.profile().skills())) {
+            return false;
+        }
+        String type = entry.type();
+        if (type != null && !type.isBlank() && !type.startsWith("minecraft:") && !type.startsWith("blacklight:")
+                && entry.profile().skills().stream().noneMatch(MorphSkillExtractor::isRealModSpecificSkill)) {
+            return false;
+        }
+        if (fullCapture) {
+            float entryNormHp = stats.maxHealth() / Math.max(1.0F, DisguiseLibrary.normalizedUnits(entry));
+            float safeMobUnits = Float.isFinite(mobUnits) && mobUnits >= 1.0F ? mobUnits : 1.0F;
+            float mobNormHp = (Float.isFinite(mobMaxHealth) ? mobMaxHealth : 0.0F) / safeMobUnits;
+            float mobAtk = Float.isFinite(mobAttackDamage) ? mobAttackDamage : 0.0F;
+            if (mobNormHp > entryNormHp + 0.05F) {
+                return false;
+            }
+            if (mobAtk > stats.attackDamage() + 0.05F) {
+                return false;
+            }
+            if (mobInfected && !stats.nativeInfected() && mobNormHp >= entryNormHp - 0.05F) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static DisguiseIdentity captureForLibrary(Mob mob, DisguiseLibrary existingLibrary, boolean fullCapture) {
+        CapturedMeta meta = extractAppearanceAndFamily(mob);
+        if (meta == null) return null;
+        if (existingLibrary != null) {
+            boolean mobInfected = NativeInfection.active(mob)
+                    || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost
+                    || com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob);
+            float mobUnits = com.codex.blacklight.power.CombatScale.units(mob);
+            var atkInst = mob.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+            float mobAtk = atkInst != null && Double.isFinite(atkInst.getValue()) ? (float) Math.max(0.0D, atkInst.getValue()) : 2.0F;
+            CompoundTag candidateDedupe = canonicalDedupeTag(meta.compactAppearance());
+            for (DisguiseIdentity entry : existingLibrary.identities()) {
+                if (entry.type().equals(meta.typeId())
+                        && entry.family().equals(meta.family())
+                        && canonicalDedupeTag(entry.appearance()).equals(candidateDedupe)
+                        && shouldSkipRedundantCapture(entry, fullCapture, mob.getMaxHealth(), mobUnits, mobAtk, mobInfected)) {
+                    return null;
+                }
+            }
+        }
+        long seed = mob.getUUID().getMostSignificantBits() ^ mob.getUUID().getLeastSignificantBits() ^ System.nanoTime();
+        MorphStatsSnapshot stats = MorphStatsSnapshot.capture(mob, fullCapture);
+        var skills = MorphSkillExtractor.extract(mob, fullCapture, seed);
+        MorphProfile profile = new MorphProfile(stats, skills, false);
+        return new DisguiseIdentity(meta.typeId(), meta.family(), meta.compactAppearance(), profile);
+    }
+
     public static DisguiseIdentity capture(Mob mob, boolean fullCapture) {
-        if (mob == null) return EMPTY;
+        CapturedMeta meta = extractAppearanceAndFamily(mob);
+        if (meta == null) return EMPTY;
+        long seed = mob.getUUID().getMostSignificantBits() ^ mob.getUUID().getLeastSignificantBits() ^ System.nanoTime();
+        MorphStatsSnapshot stats = MorphStatsSnapshot.capture(mob, fullCapture);
+        var skills = MorphSkillExtractor.extract(mob, fullCapture, seed);
+        MorphProfile profile = new MorphProfile(stats, skills, false);
+        return new DisguiseIdentity(meta.typeId(), meta.family(), meta.compactAppearance(), profile);
+    }
+
+    private static CapturedMeta extractAppearanceAndFamily(Mob mob) {
+        if (mob == null) return null;
+        if (mob instanceof com.codex.blacklight.entity.HiveTendril
+                || mob instanceof com.codex.blacklight.entity.GreeneTendrilPod
+                || mob instanceof com.codex.blacklight.entity.GoddessEmplacement
+                || mob instanceof com.codex.blacklight.entity.BiomassHusk) {
+            return null;
+        }
         var persistent = mob.getPersistentData();
         if (persistent.getBoolean("BlacklightMorphBody") || persistent.getBoolean("BlacklightMorphAimTarget")) {
-            return EMPTY;
+            return null;
         }
         var id = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-        if (id == null) return EMPTY;
+        if (id == null) return null;
+        String typeId = id.toString();
+        if (typeId.length() > 128 || typeId.chars().anyMatch(c -> c >= 128)) {
+            return null;
+        }
 
         var source = mob.saveWithoutId(new CompoundTag());
         var appearance = new CompoundTag();
@@ -218,6 +388,10 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
             appearance.putString("BlacklightNativeCore", NativeTissue.coreId(mob));
             appearance.putLong("BlacklightNativeAge", NativeInfection.age(mob));
         }
+        float capturedUnits = com.codex.blacklight.power.CombatScale.units(mob);
+        if (Float.isFinite(capturedUnits) && capturedUnits >= 1.0F) {
+            appearance.putFloat("BlacklightCapturedUnits", capturedUnits);
+        }
 
         String family = mob instanceof com.codex.blacklight.entity.MilitarySoldier soldier
                 ? soldier.faction().id()
@@ -227,11 +401,8 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
                 : mob instanceof Animal ? "animal"
                 : !id.getNamespace().equals("minecraft") ? id.getNamespace() : "other";
         if (family.length() > 32) family = family.substring(0, 32);
+        if (family.chars().anyMatch(c -> c >= 128)) return null;
 
-        long seed = mob.getUUID().getMostSignificantBits() ^ mob.getUUID().getLeastSignificantBits() ^ System.nanoTime();
-        MorphStatsSnapshot stats = MorphStatsSnapshot.capture(mob, fullCapture);
-        var skills = MorphSkillExtractor.extract(mob, fullCapture, seed);
-        MorphProfile profile = new MorphProfile(stats, skills, false);
-        return new DisguiseIdentity(id.toString(), family, appearance, profile).compact();
+        return new CapturedMeta(typeId, family, compactAppearance(appearance));
     }
 }

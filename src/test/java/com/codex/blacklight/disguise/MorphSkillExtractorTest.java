@@ -51,4 +51,11 @@ final class MorphSkillExtractorTest {
         assertFalse(MorphSkillExtractor.isIgnoredGoal("com.asestefan.mutationcraft.entity.HazmatFlamethrowerEntity$SprayGoal", "SprayGoal"));
         assertFalse(MorphSkillExtractor.isIgnoredGoal("cn.blockforge.generated.lingcagealaya.entity.MaraOverrider$OverriderRangeGoal", "OverriderRangeGoal"));
     }
+
+    @Test
+    void anonymousAndOuterGoalNamesDoNotCollapseToNumbers() {
+        assertEquals("Assimilated Sheep", MorphSkillExtractor.formatGoalName("EntityAssimilatedSheep$1"));
+        assertEquals("Outer", MorphSkillExtractor.formatGoalName("Outer$2"));
+        assertEquals("模组招式", MorphSkillExtractor.formatGoalName("1"));
+    }
 }

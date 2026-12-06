@@ -10,6 +10,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -29,13 +30,49 @@ public final class MorphKeyRouter {
     private static int chargingSlot = -1;
     private static int chargingButton = -1;
     private static int chargeTicks = 0;
+    private static boolean wasIsolated = false;
+    private static final java.util.Set<KeyMapping> SUPPRESSED_MAPPINGS =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     private MorphKeyRouter() {}
 
-    public static void clearClientState() {
+    private static void clearChargeState() {
         chargingSlot = -1;
         chargingButton = -1;
         chargeTicks = 0;
+    }
+
+    public static void clearClientState() {
+        clearChargeState();
+        wasIsolated = false;
+        flushSuppressedClicks();
+    }
+
+    private static void flushSuppressedClicks() {
+        for (KeyMapping km : SUPPRESSED_MAPPINGS) {
+            if (km != null) {
+                while (km.consumeClick()) {}
+            }
+        }
+        SUPPRESSED_MAPPINGS.clear();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.options == null || mc.options.keyMappings == null) return;
+        for (KeyMapping km : mc.options.keyMappings) {
+            if (isSuppressibleMapping(km)) {
+                while (km.consumeClick()) {}
+            }
+        }
+    }
+
+    public static void clearSuppressedClick(InputConstants.Key key) {
+        if (key == null || !isMorphKeyIsolationActive()) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.options == null || mc.options.keyMappings == null) return;
+        for (KeyMapping km : mc.options.keyMappings) {
+            if (km != null && key.equals(km.getKey()) && shouldSuppressMapping(km)) {
+                km.consumeClick();
+            }
+        }
     }
 
     public static int chargingSlot() {
@@ -48,10 +85,20 @@ public final class MorphKeyRouter {
                 : Math.min(1.0F, (float) (chargeTicks - 4) / (MAX_CHARGE_TICKS - 4));
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onClientTickPre(ClientTickEvent.Pre event) {
+        boolean nowIsolated = isMorphKeyIsolationActive();
+        if (wasIsolated && !nowIsolated) {
+            clearClientState();
+        }
+        wasIsolated = nowIsolated;
+    }
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        boolean nowIsolated = isMorphKeyIsolationActive();
         if (chargingSlot < 0) return;
-        if (!isMorphKeyIsolationActive()) {
+        if (!nowIsolated) {
             clearClientState();
             return;
         }
@@ -60,13 +107,13 @@ public final class MorphKeyRouter {
         if (window == 0L || GLFW.glfwGetMouseButton(window, chargingButton) != GLFW.GLFW_PRESS) {
             int slot = chargingSlot;
             float ratio = chargeProgress();
-            clearClientState();
+            clearChargeState();
             sendTrigger(slot, ratio);
         } else {
             chargeTicks = Math.min(MAX_CHARGE_TICKS, chargeTicks + 1);
             if (chargeTicks >= MAX_CHARGE_TICKS) {
                 int slot = chargingSlot;
-                clearClientState();
+                clearChargeState();
                 sendTrigger(slot, 1.0F);
             }
         }
@@ -78,21 +125,90 @@ public final class MorphKeyRouter {
         dispatch(event.getKey());
     }
 
+    private static boolean isVanillaUsableItem(net.minecraft.world.item.ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        if (stack.getUseAnimation() != net.minecraft.world.item.UseAnim.NONE) return true;
+        var item = stack.getItem();
+        return item instanceof net.minecraft.world.item.EnderpearlItem
+                || item instanceof net.minecraft.world.item.SnowballItem
+                || item instanceof net.minecraft.world.item.EggItem
+                || item instanceof net.minecraft.world.item.BucketItem
+                || item instanceof net.minecraft.world.item.FireworkRocketItem;
+    }
+
+    public static boolean shouldPassthroughVanillaMouse(int button) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null || mc.level == null || mc.screen != null) {
+            return false;
+        }
+        if (mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                if (mc.player.isShiftKeyDown()) return true;
+                net.minecraft.world.entity.Entity target = ehr.getEntity();
+                return target instanceof net.minecraft.world.entity.npc.AbstractVillager
+                        || target instanceof net.minecraft.world.entity.animal.horse.AbstractHorse
+                        || target instanceof net.minecraft.world.entity.TamableAnimal
+                        || target instanceof net.minecraft.world.entity.animal.Sheep
+                        || target instanceof net.minecraft.world.entity.animal.Cow
+                        || target instanceof net.minecraft.world.entity.vehicle.Boat
+                        || target instanceof net.minecraft.world.entity.vehicle.AbstractMinecart
+                        || target instanceof net.minecraft.world.entity.decoration.ItemFrame
+                        || target instanceof net.minecraft.world.entity.decoration.ArmorStand;
+            }
+            return false;
+        }
+        if (mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult bhr
+                && bhr.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                return mc.player.isShiftKeyDown();
+            }
+            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                if (mc.player.isShiftKeyDown()) return true;
+                net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(bhr.getBlockPos());
+                net.minecraft.world.level.block.Block block = state.getBlock();
+                return state.hasBlockEntity()
+                        || state.getMenuProvider(mc.level, bhr.getBlockPos()) != null
+                        || block instanceof net.minecraft.world.level.block.DoorBlock
+                        || block instanceof net.minecraft.world.level.block.TrapDoorBlock
+                        || block instanceof net.minecraft.world.level.block.FenceGateBlock
+                        || block instanceof net.minecraft.world.level.block.ButtonBlock
+                        || block instanceof net.minecraft.world.level.block.LeverBlock
+                        || block instanceof net.minecraft.world.level.block.BedBlock;
+            }
+            return false;
+        }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && mc.player.isShiftKeyDown()) {
+            return isVanillaUsableItem(mc.player.getMainHandItem())
+                    || isVanillaUsableItem(mc.player.getOffhandItem());
+        }
+        return false;
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMouse(InputEvent.MouseButton.Pre event) {
         int button = event.getButton();
         if (button < 0) return;
         if (event.getAction() == GLFW.GLFW_PRESS) {
             if (!isMorphKeyIsolationActive()) return;
-            int slot = slotIndexForKey(MorphKeyPool.encodeMouseButton(button));
-            if (slot < 0 && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                Minecraft mc = Minecraft.getInstance();
-                if (mc.player != null && !mc.player.getData(ModAttachments.DISGUISE_IDENTITY).profile().skills().isEmpty()) {
-                    slot = 0;
-                }
-            }
+            if (shouldPassthroughVanillaMouse(button)) return;
+            int slot = slotIndexForKeyAll(MorphKeyPool.encodeMouseButton(button));
             if (slot >= 0) {
                 event.setCanceled(true);
+                Minecraft mc = Minecraft.getInstance();
+                int maxSlots = mc.player != null ? ApexClientState.maxMorphSkillSlots(mc.player) : 0;
+                if (slot >= maxSlots) {
+                    PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, 0.0F));
+                    return;
+                }
+                if (mc.level != null && ClientMorphState.cooldownRemainingTicks(slot, mc.level.getGameTime()) > 0) {
+                    return;
+                }
+                if (chargingSlot >= 0 && chargingButton != button) {
+                    int prevSlot = chargingSlot;
+                    float prevRatio = chargeProgress();
+                    clearChargeState();
+                    sendTrigger(prevSlot, prevRatio);
+                }
                 if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                     chargingSlot = slot;
                     chargingButton = button;
@@ -103,11 +219,13 @@ public final class MorphKeyRouter {
             }
         } else if (event.getAction() == GLFW.GLFW_RELEASE) {
             if (chargingSlot >= 0 && chargingButton == button) {
-                event.setCanceled(true);
                 int slot = chargingSlot;
                 float ratio = chargeProgress();
-                clearClientState();
-                sendTrigger(slot, ratio);
+                clearChargeState();
+                if (isMorphKeyIsolationActive()) {
+                    event.setCanceled(true);
+                    sendTrigger(slot, ratio);
+                }
             }
         }
     }
@@ -123,18 +241,39 @@ public final class MorphKeyRouter {
     }
 
     public static boolean shouldSuppressMapping(KeyMapping mapping) {
-        if (mapping == null || !isMorphKeyIsolationActive()) return false;
+        if (isMorphKeyIsolationActive() && isSuppressibleMapping(mapping)) {
+            SUPPRESSED_MAPPINGS.add(mapping);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean isSuppressibleMapping(KeyMapping mapping) {
+        if (mapping == null) return false;
         if (mapping == DisguiseControls.SWITCH) return false;
+        if ((mapping == DisguiseControls.ABILITY
+                || mapping == ClientClawEvents.targetLockKey()
+                || mapping == ClientClawEvents.upgradePanelKey()) && !claimsMapping(mapping)) {
+            return false;
+        }
         var opt = Minecraft.getInstance().options;
         if (opt == null) return false;
         if (mapping == opt.keyUp || mapping == opt.keyDown || mapping == opt.keyLeft || mapping == opt.keyRight
                 || mapping == opt.keyJump || mapping == opt.keyShift || mapping == opt.keySprint
-                || mapping == opt.keyPickItem
-                || mapping == opt.keyTogglePerspective || mapping == opt.keySmoothCamera
+                || mapping == opt.keyTogglePerspective
                 || mapping == opt.keyScreenshot || mapping == opt.keyFullscreen) {
             return false;
         }
+        if ((mapping == opt.keyAttack || mapping == opt.keyUse)
+                && mapping.getKey().getType() == InputConstants.Type.MOUSE
+                && shouldPassthroughVanillaMouse(mapping.getKey().getValue())) {
+            return false;
+        }
         boolean vanillaUtility = mapping == opt.keyAttack || mapping == opt.keyUse
+                || mapping == opt.keyPickItem
+                || mapping == opt.keySmoothCamera
+                || mapping == opt.keyAdvancements || mapping == opt.keySocialInteractions
+                || mapping == opt.keySpectatorOutlines
                 || mapping == opt.keyChat || mapping == opt.keyCommand
                 || mapping == opt.keyInventory || mapping == opt.keyPlayerList
                 || mapping == opt.keyDrop || mapping == opt.keySwapOffhand;
@@ -152,19 +291,28 @@ public final class MorphKeyRouter {
         return true;
     }
 
-    private static int slotIndexForKey(int keyCode) {
-        if (keyCode == 0) return -1;
+    public static boolean isSwitchKeyCode(int keyCode) {
+        InputConstants.Key sw = DisguiseControls.SWITCH.getKey();
+        if (!DisguiseControls.SWITCH.getKeyModifier().isActive(DisguiseControls.SWITCH.getKeyConflictContext())) {
+            return false;
+        }
+        if (keyCode <= -100) {
+            return sw.getType() == InputConstants.Type.MOUSE && sw.getValue() == MorphKeyPool.decodeMouseButton(keyCode);
+        }
+        return sw.getType() == InputConstants.Type.KEYSYM && sw.getValue() == keyCode;
+    }
+
+    private static int slotIndexForKeyAll(int keyCode) {
+        if (keyCode == 0 || isSwitchKeyCode(keyCode)) return -1;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null
                 || !DisguiseSystem.active(mc.player) || !mc.isWindowActive()) {
             return -1;
         }
-        if (DisguiseControls.SWITCH.matches(keyCode, 0)) {
-            return -1;
-        }
         DisguiseIdentity identity = mc.player.getData(ModAttachments.DISGUISE_IDENTITY);
         List<CapturedSkill> skills = identity.profile().skills();
-        for (int i = 0; i < skills.size(); i++) {
+        int limit = Math.min(skills.size(), com.codex.blacklight.disguise.MorphProfile.MAX_SKILLS);
+        for (int i = 0; i < limit; i++) {
             if (skills.get(i).boundKeyCode() == keyCode) {
                 return i;
             }
@@ -172,22 +320,39 @@ public final class MorphKeyRouter {
         return -1;
     }
 
+    private static int slotIndexForKey(int keyCode) {
+        int slot = slotIndexForKeyAll(keyCode);
+        if (slot < 0) return -1;
+        Minecraft mc = Minecraft.getInstance();
+        int maxSlots = mc.player != null ? ApexClientState.maxMorphSkillSlots(mc.player) : 0;
+        return slot < maxSlots ? slot : -1;
+    }
+
     private static void sendTrigger(int slot, float chargeRatio) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || !DisguiseSystem.active(mc.player)) return;
+        if (mc.player == null || mc.level == null || mc.screen != null || !DisguiseSystem.active(mc.player)) return;
         mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
         PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, chargeRatio));
     }
 
     private static boolean dispatch(int keyCode) {
-        int slot = slotIndexForKey(keyCode);
+        int slot = slotIndexForKeyAll(keyCode);
         if (slot < 0) return false;
+        Minecraft mc = Minecraft.getInstance();
+        int maxSlots = mc.player != null ? ApexClientState.maxMorphSkillSlots(mc.player) : 0;
+        if (slot >= maxSlots) {
+            PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, 0.0F));
+            return true;
+        }
+        if (mc.level != null && ClientMorphState.cooldownRemainingTicks(slot, mc.level.getGameTime()) > 0) {
+            return true;
+        }
         sendTrigger(slot, 0.0F);
         return true;
     }
 
     public static boolean claimsKey(int keyCode) {
-        if (keyCode == 0) return false;
+        if (keyCode == 0 || isSwitchKeyCode(keyCode)) return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.screen != null
                 || !DisguiseSystem.active(mc.player)) {
@@ -195,8 +360,9 @@ public final class MorphKeyRouter {
         }
         DisguiseIdentity identity = mc.player.getData(ModAttachments.DISGUISE_IDENTITY);
         List<CapturedSkill> skills = identity.profile().skills();
-        for (CapturedSkill skill : skills) {
-            if (skill.boundKeyCode() == keyCode) {
+        int limit = Math.min(skills.size(), com.codex.blacklight.disguise.MorphProfile.MAX_SKILLS);
+        for (int i = 0; i < limit; i++) {
+            if (skills.get(i).boundKeyCode() == keyCode) {
                 return true;
             }
         }
@@ -208,9 +374,17 @@ public final class MorphKeyRouter {
     }
 
     public static boolean claimsInteraction(boolean attack, boolean useItem) {
-        return isMorphKeyIsolationActive()
-                && ((attack && claimsMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT))
-                || (useItem && claimsMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT)));
+        if (!isMorphKeyIsolationActive()) return false;
+        Minecraft mc = Minecraft.getInstance();
+        var opt = mc != null ? mc.options : null;
+        if (opt == null) return false;
+        boolean claimAttack = attack && claimsMapping(opt.keyAttack)
+                && !(opt.keyAttack.getKey().getType() == InputConstants.Type.MOUSE
+                    && shouldPassthroughVanillaMouse(opt.keyAttack.getKey().getValue()));
+        boolean claimUse = useItem && claimsMapping(opt.keyUse)
+                && !(opt.keyUse.getKey().getType() == InputConstants.Type.MOUSE
+                    && shouldPassthroughVanillaMouse(opt.keyUse.getKey().getValue()));
+        return claimAttack || claimUse;
     }
 
     public static boolean claimsMapping(KeyMapping mapping) {
@@ -228,7 +402,13 @@ public final class MorphKeyRouter {
     public static String keyLabel(int code) {
         if (code == 0) return "--";
         if (code <= -100) {
-            return MorphKeyPool.fallbackKeyLabel(code);
+            int btn = MorphKeyPool.decodeMouseButton(code);
+            return switch (btn) {
+                case 0 -> Component.translatable("hud.blacklight.morph.key.lmb").getString();
+                case 1 -> Component.translatable("hud.blacklight.morph.key.rmb").getString();
+                case 2 -> Component.translatable("hud.blacklight.morph.key.mmb").getString();
+                default -> "M" + (btn + 1);
+            };
         }
         try {
             return InputConstants.Type.KEYSYM.getOrCreate(code).getDisplayName().getString();

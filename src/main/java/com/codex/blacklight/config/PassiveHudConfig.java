@@ -5,7 +5,7 @@ public final class PassiveHudConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue SHOW_ZONE;
     public static final ModConfigSpec.DoubleValue HEALTH_X,HEALTH_Y;
-    public static final ModConfigSpec.BooleanValue CINEMATIC_COMBAT,FULLSCREEN_MENU_CURSOR;
+    public static final ModConfigSpec.BooleanValue CINEMATIC_COMBAT,FULLSCREEN_MENU_CURSOR,SKY_EFFECTS;
     public static final ModConfigSpec.DoubleValue CINEMATIC_STRENGTH;
     static {
         var b = new ModConfigSpec.Builder();
@@ -15,8 +15,10 @@ public final class PassiveHudConfig {
         CINEMATIC_COMBAT=b.comment("Local hit accents: impact flash, zoom blur, colour split, red vignette and FOV punch. Display only.").define("cinematicCombat",true);
         CINEMATIC_STRENGTH=b.comment("Strength of the local hit accents. Also scaled by vanilla Screen Effect and FOV Effect sliders.").defineInRange("cinematicStrength",1D,.25D,1.5D);
         FULLSCREEN_MENU_CURSOR=b.comment("Draw a software cursor in fullscreen menus, for drivers that hide the native pointer. Windowed mode and camera controls keep their native cursor behavior.").define("fullscreenMenuCursor",true);
+        SKY_EFFECTS=b.comment("Render Apex infected sky dome, eclipse clouds, horizon fog tint and sky spore particles. Display only.").define("skyEffects",true);
         SPEC = b.build();
     }
     private PassiveHudConfig() {}
+    public static boolean skyEffectsEnabled(){return !SPEC.isLoaded()||SKY_EFFECTS.get();}
     public static void cycleCinematicStrength(){double v=CINEMATIC_STRENGTH.get();CINEMATIC_STRENGTH.set(v<.6?.75:v<.9?1:v<1.15?1.25:.5);SPEC.save();}
 }

@@ -49,8 +49,7 @@ public final class BuildingBiomassSystem {
         }
         var cells=c.mass.cells();if(cells.isEmpty())return false;
         if(c.activeTicks-c.massSupportCheck>=100){c.massDisabled=c.mass.disabled(level,c.massDisabled);c.massSupportCheck=c.activeTicks;}
-        int ageScale = Math.max(1, apex.effectiveGrowthSpeed());
-        int age=(int)Math.min(24000,12000L*Math.max(20L,c.activeTicks)*ageScale/(BuildingInfectionConfig.MATURITY.get()*20L));
+        int age=(int)Math.min(24000,12000L*Math.max(20L,c.activeTicks)/(BuildingInfectionConfig.MATURITY.get()*20L));
         var root=level.getBlockState(c.origin);
         boolean hasFacing = root.hasProperty(BuildingInfectionCoreBlock.FACING);
         var facing = hasFacing ? root.getValue(BuildingInfectionCoreBlock.FACING) : net.minecraft.core.Direction.NORTH;

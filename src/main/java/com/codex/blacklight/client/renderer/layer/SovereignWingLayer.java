@@ -27,6 +27,7 @@ public final class SovereignWingLayer extends RenderLayer<AbstractClientPlayer,P
     private static float interpolate(float from,boolean to,double age){return interpolate(from,to,age,10);}
     private static float interpolate(float from,boolean to,double age,float ticks){float t=(float)Math.clamp(age/ticks,0,1);t=t*t*(3-2*t);return from+((to?1:0)-from)*t;}
     @Override public void render(PoseStack stack,MultiBufferSource buffer,int light,AbstractClientPlayer p,float swing,float amount,float partial,float age,float yaw,float pitch){
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)||com.codex.blacklight.disguise.DisguiseSystem.morphing(p)){blends.remove(p);return;}
         if(p.isInvisible()||!(getParentModel() instanceof BlacklightPlayerModel parent)||parent.matrices()==null)return;
         boolean enabled=WingFlightSystem.equipped(p),airborne=WingFlightSystem.flying(p);double now=p.level().getGameTime()+partial;
         var b=blends.computeIfAbsent(p,k->new Blend());

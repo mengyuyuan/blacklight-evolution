@@ -28,4 +28,10 @@ public abstract class MorphKeyMappingMixin {
             cir.setReturnValue(false);
         }
     }
+
+    @Inject(method = "click", at = @At("TAIL"))
+    private static void blacklight$dropSuppressedClick(com.mojang.blaze3d.platform.InputConstants.Key key,
+                                                       org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        MorphKeyRouter.clearSuppressedClick(key);
+    }
 }

@@ -314,6 +314,9 @@ public final class ConsumeSystem {
                 &&(s.committed() || (s.large ? p.position().distanceToSqr(ConsumeSequence.mount(v))<=196 && hasGrabSight(p,v) : grabInReach(p,v,s.form==PowerForm.WHIPFIST && (s.stage==ConsumeVisual.CAPTURE||s.stage==ConsumeVisual.WHIP_PULL) ? WHIP_GRAB_RANGE+.5+com.codex.blacklight.power.AssimilationSystem.grabBonus(p) : s.stage==ConsumeVisual.CONSUME&&ConsumeSequence.paired(s.form,false)?10:3.5+com.codex.blacklight.power.AssimilationSystem.grabBonus(p))&&hasGrabSight(p,v)));
     }
     private static boolean hasGrabSight(ServerPlayer player,Mob target) {
+        if (AnimatedHurtBody.of(target) != null) {
+            return player.level() == target.level() && CombatTargeting.visible(player, target);
+        }
         // Use the ability's explicit range, followed by a real block ray trace.
         // LivingEntity.hasLineOfSight has a shorter built-in distance cutoff.
         return player.level()==target.level() && player.level().clip(new net.minecraft.world.level.ClipContext(
@@ -323,13 +326,21 @@ public final class ConsumeSystem {
                 ==net.minecraft.world.phys.HitResult.Type.MISS;
     }
     private static double grabAim(ServerPlayer player,Mob target) {
-        Vec3 point=ConsumeSequence.large(target)?ConsumeSequence.contact(target):target.getBoundingBox().getCenter();
+        Vec3 point=AnimatedHurtBody.of(target) != null
+                ? CombatTargeting.closestPoint(player.getEyePosition(), target)
+                : ConsumeSequence.large(target)?ConsumeSequence.contact(target):target.getBoundingBox().getCenter();
         Vec3 delta=point.subtract(player.getEyePosition()).multiply(1,0,1);
         // Third-person movement changes body yaw independently of the view. Ignore
         // pitch for nearby short mobs; range and block sight still constrain capture.
         return delta.lengthSqr()<1e-6?1:com.codex.blacklight.movement.TraversalSteering.forward(player).dot(delta.normalize());
     }
     private static boolean grabInReach(ServerPlayer player,Mob target,double range){
+        if (AnimatedHurtBody.of(target) != null) {
+            double r2 = range * range + 1e-6;
+            return player.level() == target.level()
+                    && (CombatTargeting.distanceSquared(player.getEyePosition(), target) <= r2
+                        || player.getEyePosition().distanceToSqr(ConsumeSequence.contact(target)) <= r2);
+        }
         return player.level()==target.level()&&(ConsumeSequence.large(target)?player.getEyePosition().distanceToSqr(ConsumeSequence.contact(target)):
                 CombatTargeting.distanceSquared(player.getEyePosition(),target.getBoundingBox()))<=range*range+1e-6;
     }
@@ -340,7 +351,9 @@ public final class ConsumeSystem {
     private static boolean withinGrabArc(ServerPlayer p,Mob mob){
         double alignment=grabAim(p,mob);
         if(alignment>.65)return true;
-        double gap=CombatTargeting.distanceSquared(p.getEyePosition(),mob.getBoundingBox());
+        double gap=AnimatedHurtBody.of(mob) != null
+                ? CombatTargeting.distanceSquared(p.getEyePosition(),mob)
+                : CombatTargeting.distanceSquared(p.getEyePosition(),mob.getBoundingBox());
         return gap<=1.25*1.25 || (alignment>.17 && gap<=3*3);
     }
     private static boolean inSpiderFight(ServerPlayer p){
@@ -1033,6 +1046,17 @@ public final class ConsumeSystem {
         else {
             if(target instanceof com.codex.blacklight.world.GreeneHost) return false;
             target.discard();
+            if(target.isAlive() && !target.isRemoved()){
+                com.codex.blacklight.compat.ParasiteSupremacy.executeBypassingFakeDeath(target, player);
+            }
+            if(target.isAlive() && !target.isRemoved()){
+                target.setAbsorptionAmount(0F);
+                target.setHealth(0F);
+                target.remove(Entity.RemovalReason.DISCARDED);
+            }
+            if(target.isAlive() && !target.isRemoved()){
+                return false;
+            }
         }
         return true;
     }

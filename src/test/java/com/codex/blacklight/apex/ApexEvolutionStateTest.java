@@ -67,4 +67,36 @@ final class ApexEvolutionStateTest {
             buf.release();
         }
     }
+
+    @Test
+    void worldEpochIncrementsOnResetAndHandlesFourByteUtf8Keys() {
+        var world = new ApexWorldData();
+        assertEquals(0L, world.worldEpoch());
+        world.activate(100L, 2);
+        assertTrue(world.reset());
+        assertEquals(1L, world.worldEpoch());
+
+        ApexWorldData reloaded = ApexWorldData.fromTag(world.toTag());
+        assertEquals(1L, reloaded.worldEpoch());
+
+        ApexEvolutionState state = new ApexEvolutionState();
+        state.setWorldEpoch(7L);
+        String longUtf8Key = "\uD83D\uDE00".repeat(80);
+        state.recordAdaptation(longUtf8Key, 4);
+
+        Tag nbt = ApexEvolutionState.CODEC.encodeStart(NbtOps.INSTANCE, state).result().orElseThrow();
+        ApexEvolutionState fromNbt = ApexEvolutionState.CODEC.parse(NbtOps.INSTANCE, nbt).result().orElseThrow();
+        assertEquals(7L, fromNbt.worldEpoch());
+
+        var buf = Unpooled.buffer();
+        try {
+            ApexEvolutionState.STREAM_CODEC.encode(buf, state);
+            ApexEvolutionState decoded = ApexEvolutionState.STREAM_CODEC.decode(buf);
+            assertEquals(7L, decoded.worldEpoch());
+            assertTrue(decoded.adaptationEntryCount() == 1);
+            assertEquals(0, buf.readableBytes());
+        } finally {
+            buf.release();
+        }
+    }
 }

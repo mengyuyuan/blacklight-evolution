@@ -140,4 +140,10 @@ class TissueInheritanceTest {
         assertEquals(1,received.acquiredOrgans(),"only the donor's mature born organ is counted; never its ancestor total");
         assertEquals(2,received.organs().size(),"immature tissue can still contribute slowly without qualifying as a collected mature source");
     }
+    @Test void nativeWeaponsRespectsExplicitCoreOverLegacySeed(){
+        long nonJawSeed=MUSCLE;
+        long jawSeed=seed(TissueCore.JAW);
+        assertNotEquals(0,TissueInheritance.nativeWeapons(TissueCore.JAW,nonJawSeed,TissueGrowth.MATURITY_TICKS)&TissueInheritance.CLAWS);
+        assertEquals(0,TissueInheritance.nativeWeapons(TissueCore.MUSCLE,jawSeed,TissueGrowth.MATURITY_TICKS)&TissueInheritance.CLAWS);
+    }
 }

@@ -51,7 +51,9 @@ public final class ParasiteSupremacy {
         boolean invoke(DamageSource source, float amount);
     }
 
-    private static final ThreadLocal<Boolean> PIERCING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ThreadLocal<java.util.Set<LivingEntity>> ACTIVE_HURT_TARGETS =
+            ThreadLocal.withInitial(() -> java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()));
+    private static final ThreadLocal<LivingEntity> HEALTH_WRITE_TARGET = new ThreadLocal<>();
     private record PendingApexHit(LivingEntity target, float boostedAmount) {}
     private static final ThreadLocal<PendingApexHit> PENDING_APEX = new ThreadLocal<>();
 
@@ -124,7 +126,10 @@ public final class ParasiteSupremacy {
         if (isBoss && category == MobEffectCategory.HARMFUL) {
             return true;
         }
-        if (isParasiteNamespace(ns) && category != MobEffectCategory.BENEFICIAL) {
+        if (category == MobEffectCategory.BENEFICIAL) {
+            return false;
+        }
+        if (isParasiteNamespace(ns)) {
             return true;
         }
         String combined = ((id == null ? "" : id.toString()) + " " + (descriptionId == null ? "" : descriptionId))
@@ -241,7 +246,7 @@ public final class ParasiteSupremacy {
     }
 
     public static boolean blockExternalLethalHealthWrite(LivingEntity entity, float nextHealth) {
-        if (nextHealth > 0F || PIERCING.get()) return false;
+        if (nextHealth > 0F || HEALTH_WRITE_TARGET.get() == entity) return false;
         if (entity.level() == null || entity.level().isClientSide || !entity.isAlive() || entity.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(entity)) return false;
         if (isExternalConversionCaller(walkStack(), true)) {
@@ -253,21 +258,30 @@ public final class ParasiteSupremacy {
 
     public static void executeBypassingFakeDeath(LivingEntity target, LivingEntity attacker) {
         if (target == null || target.level() == null || target.level().isClientSide || target instanceof Player || target.isRemoved()) return;
-        PIERCING.set(Boolean.TRUE);
+        LivingEntity prevWrite = HEALTH_WRITE_TARGET.get();
+        HEALTH_WRITE_TARGET.set(target);
         try {
             target.setAbsorptionAmount(0F);
             target.setHealth(0F);
-            DamageSource src = attacker != null
-                    ? (attacker instanceof Player p ? target.level().damageSources().playerAttack(p) : target.level().damageSources().mobAttack(attacker))
-                    : target.level().damageSources().genericKill();
-            target.die(new ApexAttackSource(src));
-            if (target.isAlive() && !target.isRemoved()) {
+        } finally {
+            if (prevWrite == null) HEALTH_WRITE_TARGET.remove();
+            else HEALTH_WRITE_TARGET.set(prevWrite);
+        }
+        DamageSource src = attacker != null
+                ? (attacker instanceof Player p ? target.level().damageSources().playerAttack(p) : target.level().damageSources().mobAttack(attacker))
+                : target.level().damageSources().genericKill();
+        target.die(new ApexAttackSource(src));
+        if (target.isAlive() && !target.isRemoved()) {
+            prevWrite = HEALTH_WRITE_TARGET.get();
+            HEALTH_WRITE_TARGET.set(target);
+            try {
                 target.setAbsorptionAmount(0F);
                 target.setHealth(0F);
-                target.remove(Entity.RemovalReason.KILLED);
+            } finally {
+                if (prevWrite == null) HEALTH_WRITE_TARGET.remove();
+                else HEALTH_WRITE_TARGET.set(prevWrite);
             }
-        } finally {
-            PIERCING.set(Boolean.FALSE);
+            target.remove(Entity.RemovalReason.KILLED);
         }
     }
 
@@ -337,7 +351,7 @@ public final class ParasiteSupremacy {
     }
 
     public static boolean dispatchApexHurt(Entity rawTarget, DamageSource source, float rawAmount, HurtInvocation directCall) {
-        if (PIERCING.get() || !(rawTarget instanceof LivingEntity living) || !shouldBoostApexHit(living, source)) {
+        if (!(rawTarget instanceof LivingEntity living) || ACTIVE_HURT_TARGETS.get().contains(living) || !shouldBoostApexHit(living, source)) {
             return invokeHurtSafely(directCall, source, rawAmount);
         }
         LivingEntity atk = source.getEntity() instanceof LivingEntity le ? le
@@ -346,6 +360,7 @@ public final class ParasiteSupremacy {
         DamageSource wrapped = wrapApexSource(source);
         float beforePool = Math.max(0F, living.getHealth()) + Math.max(0F, living.getAbsorptionAmount());
         int beforeInvuln = living.invulnerableTime;
+        boolean wasAwaitingFinisher = com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(living);
         PendingApexHit previous = PENDING_APEX.get();
         PendingApexHit token = new PendingApexHit(living, boosted);
         PENDING_APEX.set(token);
@@ -362,14 +377,15 @@ public final class ParasiteSupremacy {
         // Fallback when a foreign subclass overrides hurt() and skips super.hurt() entirely without consuming the token.
         if (!accepted && !living.isRemoved() && living.isAlive() && isParasiteEntity(living)
                 && living.getHealth() + living.getAbsorptionAmount() >= beforePool - 0.5F
-                && CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)) {
-            accepted = pierceAndInfect(living, wrapped, boosted, beforePool, beforeInvuln, false);
+                && CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)
+                && !com.codex.blacklight.combat.ConsumeLastChance.isBlockedSameAttack(living, wrapped)) {
+            accepted = pierceAndInfect(living, wrapped, boosted, beforePool, beforeInvuln, false, wasAwaitingFinisher);
         }
         return accepted;
     }
 
     public static boolean applyApexHit(LivingEntity target, DamageSource source, float amount, HurtInvocation originalHurt) {
-        if (PIERCING.get()) {
+        if (ACTIVE_HURT_TARGETS.get().contains(target)) {
             return originalHurt.invoke(source, amount);
         }
         PendingApexHit pending = PENDING_APEX.get();
@@ -385,66 +401,87 @@ public final class ParasiteSupremacy {
         DamageSource wrapped = wrapApexSource(source);
         float beforePool = Math.max(0F, target.getHealth()) + Math.max(0F, target.getAbsorptionAmount());
         int beforeInvuln = target.invulnerableTime;
-        PIERCING.set(Boolean.TRUE);
+        boolean wasAwaitingFinisher = com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(target);
+        var active = ACTIVE_HURT_TARGETS.get();
+        boolean added = active.add(target);
         boolean accepted;
         try {
             accepted = originalHurt.invoke(wrapped, boosted);
         } finally {
-            PIERCING.set(Boolean.FALSE);
+            if (added) active.remove(target);
         }
-        return pierceAndInfect(target, wrapped, boosted, beforePool, beforeInvuln, accepted);
+        return pierceAndInfect(target, wrapped, boosted, beforePool, beforeInvuln, accepted, wasAwaitingFinisher);
     }
 
-    private static boolean pierceAndInfect(LivingEntity target, DamageSource wrapped, float boosted, float beforePool, int beforeInvuln, boolean accepted) {
+    private static boolean pierceAndInfect(LivingEntity target, DamageSource wrapped, float boosted, float beforePool, int beforeInvuln, boolean accepted, boolean wasAwaitingFinisher) {
+        if (!wasAwaitingFinisher && com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(target)) {
+            return true;
+        }
+        if (com.codex.blacklight.combat.ConsumeLastChance.isBlockedSameAttack(target, wrapped)) {
+            return false;
+        }
         if (boosted <= 0F || target.isRemoved() || !target.isAlive()
-                || !CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)
                 || target.isInvulnerableTo(wrapped)) {
             return accepted;
         }
-        if (beforeInvuln > 10 && !accepted && ((LivingDeathAccess)target).blacklight$lastHurt() >= boosted) {
-            return false;
-        }
-        if (!accepted && !isParasiteEntity(target)) {
-            return false;
-        }
         float afterPool = Math.max(0F, target.getHealth()) + Math.max(0F, target.getAbsorptionAmount());
         float actualDealt = Math.max(0F, beforePool - afterPool);
-        float missing = boosted - actualDealt;
-        if (missing > 0.5F) {
-            float absorb = Math.max(0F, target.getAbsorptionAmount());
-            if (absorb > 0F) {
-                float usedAbsorb = Math.min(absorb, missing);
-                target.setAbsorptionAmount(absorb - usedAbsorb);
-                missing -= usedAbsorb;
+        if (CrossModCombatConfig.value(CrossModCombatConfig.APEX_PIERCE_DAMAGE_CAPS)) {
+            if (beforeInvuln > 10 && !accepted && ((LivingDeathAccess)target).blacklight$lastHurt() >= boosted) {
+                return false;
             }
-            if (missing > 0F) {
-                float nextHp = Math.max(0F, target.getHealth() - missing);
-                PIERCING.set(Boolean.TRUE);
-                try {
-                    target.setHealth(nextHp);
-                    if (nextHp <= 0F && target.isAlive()) {
+            if (!accepted && !isParasiteEntity(target)) {
+                return false;
+            }
+            float missing = boosted - actualDealt;
+            if (missing > 0.5F) {
+                float absorb = Math.max(0F, target.getAbsorptionAmount());
+                if (absorb > 0F) {
+                    float usedAbsorb = Math.min(absorb, missing);
+                    target.setAbsorptionAmount(absorb - usedAbsorb);
+                    missing -= usedAbsorb;
+                }
+                if (missing > 0F) {
+                    float nextHp = Math.max(0F, target.getHealth() - missing);
+                    if (nextHp <= 0F && !wasAwaitingFinisher
+                            && com.codex.blacklight.combat.ConsumeLastChance.tryInterceptLethalBypass(target, wrapped)) {
+                        target.invulnerableTime = Math.max(target.invulnerableTime, 10);
+                        return true;
+                    }
+                    LivingEntity prevWrite = HEALTH_WRITE_TARGET.get();
+                    HEALTH_WRITE_TARGET.set(target);
+                    try {
+                        target.setHealth(nextHp);
+                    } finally {
+                        if (prevWrite == null) HEALTH_WRITE_TARGET.remove();
+                        else HEALTH_WRITE_TARGET.set(prevWrite);
+                    }
+                    if (nextHp <= 0F && !target.isRemoved() && !((LivingDeathAccess) target).blacklight$deathAccepted()) {
                         target.die(wrapped);
                     }
-                } finally {
-                    PIERCING.set(Boolean.FALSE);
                 }
+                target.invulnerableTime = Math.max(target.invulnerableTime, 10);
+                accepted = true;
             }
-            target.invulnerableTime = Math.max(target.invulnerableTime, 10);
-            accepted = true;
         }
-        if (accepted && !target.isRemoved()) {
+        if (accepted && target.isAlive()) {
             LivingEntity atk = wrapped.getEntity() instanceof LivingEntity le ? le
                     : (wrapped.getDirectEntity() instanceof LivingEntity de ? de : null);
             int stage = com.codex.blacklight.apex.ApexVirusEngine.effectiveStage(atk);
             if (stage >= 4) {
-                com.codex.blacklight.apex.ApexNecrosisHandler.applyHit(target, atk, stage, Math.max(actualDealt, boosted));
+                com.codex.blacklight.apex.ApexNecrosisHandler.applyHit(target, atk, wrapped, stage, Math.max(actualDealt, boosted));
             }
         }
         if (accepted && target.isAlive() && isParasiteEntity(target)
                 && wrapped.getEntity() instanceof LivingEntity attacker && !(attacker instanceof Player)
                 && !target.hasCustomName()
-                && !(target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)) {
-            BlacklightInfectionSystem.infect(target, attacker);
+                && !(target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)
+                && target.level() instanceof ServerLevel sl) {
+            double infectChance = com.codex.blacklight.infection.OutbreakData.scaleChance(
+                    1.0D, com.codex.blacklight.infection.OutbreakData.infectionChanceMultiplier(sl));
+            if (infectChance > 0.0D && (infectChance >= 1.0D || sl.random.nextDouble() < infectChance)) {
+                BlacklightInfectionSystem.infect(target, attacker);
+            }
         }
         return accepted;
     }

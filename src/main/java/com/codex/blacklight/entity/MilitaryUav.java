@@ -64,7 +64,7 @@ public final class MilitaryUav extends Monster implements GeoEntity {
     private boolean candidate(LivingEntity target){return target!=null&&target!=this&&target.isAlive()&&!target.isRemoved()&&target.level()==level()&&BlacklightInfectionSystem.isInfected(target)&&(!(target instanceof Player p)||!p.isCreative()&&!p.isSpectator());}
     @Override public boolean isAlliedTo(Entity target){return target instanceof MilitarySoldier||target instanceof MilitaryUav||target instanceof EncounterMob m&&m.kind().military||super.isAlliedTo(target);}
     @Override public void tick(){
-        super.tick();if(level().isClientSide)return;var level=(ServerLevel)level();
+        super.tick();if(level().isClientSide||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;var level=(ServerLevel)level();
         if(!isAlive()||isNoAi()||level.getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL||com.codex.blacklight.combat.ImpactControl.stunned(this)){recon.tick(null,false,false);resetScan();setDeltaMovement(Vec3.ZERO);return;}
         if(home==null)home=position();if(--battery<=0){resetScan();discard();return;}
         var captain=owner==null?null:level.getEntity(owner);if(captain instanceof MilitarySoldier soldier&&soldier.isAlive()&&position().distanceToSqr(soldier.position())<48*48)home=soldier.position();

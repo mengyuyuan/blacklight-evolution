@@ -22,10 +22,10 @@ public final class HydraPart extends PartEntity<BlacklightHydra> {
     @Override protected void defineSynchedData(SynchedEntityData.Builder b){}
     @Override protected void readAdditionalSaveData(CompoundTag tag){}
     @Override protected void addAdditionalSaveData(CompoundTag tag){}
-    @Override public boolean isPickable(){return getParent().isAlive()&&!getParent().isRemoved()&&!getParent().isInvisible();}
+    @Override public boolean isPickable(){return getParent().isAlive()&&!getParent().isRemoved()&&!getParent().isInvisible()&&!com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent());}
     @Override public boolean isPushable(){return false;}
     @Override public Entity getRootVehicle(){return getParent()==null?this:getParent().getRootVehicle();}
-    @Override public boolean hurt(DamageSource source,float amount){return isPickable()&&getParent().hurtPart(slot,source,amount);}
+    @Override public boolean hurt(DamageSource source,float amount){return !com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent())&&isPickable()&&getParent().hurtPart(slot,source,amount);}
     @Override public boolean is(Entity e){return e==this||e==getParent();}
     @Override public boolean shouldBeSaved(){return false;}
 }

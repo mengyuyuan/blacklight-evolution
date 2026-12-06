@@ -204,7 +204,7 @@ public final class ColossusEvolutionSystem {
         return host.isAlive() && host.hasMultipartBody() && !host.giantBoss()
                 && !host.isNoAi() && !host.isInvulnerable() && !host.isPassenger()
                 && !host.isVehicle() && !host.isLeashed()
-                && !host.getData(ModAttachments.CONSUME_VISUAL).active();
+                && !ModAttachments.peekData(host, ModAttachments.CONSUME_VISUAL, com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();
     }
 
     private static boolean regionReady(int livingCount, BlacklightInfectedHost host) {

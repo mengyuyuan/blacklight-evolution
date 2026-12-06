@@ -142,7 +142,7 @@ final class SurfaceTissue {
         }
     }
     private static Frame frame(Part part,ModelPart.Cube cube) {
-        boolean horizontal=Math.abs(Math.sin(part.part.getInitialPose().xRot))>.5;
+        boolean horizontal=Math.abs(Math.sin(part.part.getInitialPose().xRot))>.5||(cube.maxZ-cube.minZ)>(cube.maxY-cube.minY)*1.25F;
         return new Frame(new Vector3f((cube.minX+cube.maxX)*.5F,(cube.minY+cube.maxY)*.5F,(cube.minZ+cube.maxZ)*.5F),
                 new Vector3f(1,0,0),horizontal?new Vector3f(0,0,1):new Vector3f(0,-1,0),
                 horizontal?new Vector3f(0,-1,0):new Vector3f(0,0,-1),
@@ -156,8 +156,9 @@ final class SurfaceTissue {
         float side=TissueOrgans.dominantArm(seed)==ConsumeAnatomy.LEFT_ARM?1:-1;
         float bodyScale=host.tissueBodyScale();
         float scale=TissueOrgans.bodyFactor(host.getBbWidth()/bodyScale,host.getBbHeight()/bodyScale)*16/1.12F;
-        renderAggregateMantle(out,body,f);
-        if(anatomical&&(growthModel==null||growthModel.procedural()))renderSupportingTentacles(out,body,f,bodyScale);
+        boolean foreignMetadata=growthModel!=null&&growthModel.isMetadataOnly();
+        if(!foreignMetadata)renderAggregateMantle(out,body,f);
+        if(!foreignMetadata&&anatomical&&(growthModel==null||growthModel.procedural()))renderSupportingTentacles(out,body,f,bodyScale);
         // Acquired grasping wrists are rendered on the real forelimb joints by AnatomicalTissue.
         if(!anatomical)renderBodyEnvelope(out,body,f,side);
         for(int slot=0;slot<TissueOrgans.count(seed);slot++) {

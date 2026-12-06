@@ -46,6 +46,6 @@ public final class EvolvedVariantFx {
                     }
                 }
             }
-        }finally{buffers.endBatch(type);pose.popPose();}
+        }finally{pose.popPose();buffers.endBatch(type);}
     }
 }

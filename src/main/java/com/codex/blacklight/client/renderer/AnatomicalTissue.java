@@ -70,6 +70,11 @@ final class AnatomicalTissue {
     private final TissueVitals.Profile vitalProfile;
     private final net.minecraft.nbt.CompoundTag vitalState;
     private final float vitalClock;
+    private final float combatCharge;
+    private final TissueCore core;
+    private record EmissiveQuad(float x0,float y0,float z0,float x1,float y1,float z1,float x2,float y2,float z2,float x3,float y3,float z3,
+                                float u0,float v0,float u1,float v1,float u2,float v2,float u3,float v3,float nx,float ny,float nz,int overlay,int color){}
+    private final List<EmissiveQuad> emissiveQuads=new ArrayList<>();
     private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
     void worldPose(org.joml.Matrix4f pose){worldRelativePose=new org.joml.Matrix4f(pose);}
 
@@ -82,10 +87,24 @@ final class AnatomicalTissue {
         seed = TissueOrgans.seed(host.getUUID()); growth = organsOnly?TissueEvolution.attachmentGrowth(host.tissueAge()):
                 host.hostData().getBoolean("NativeVisual")?.24F+.76F*TissueGrowth.progress(host.tissueAge()):TissueGrowth.progress(host.tissueAge());
         this.procedural=procedural;this.organsOnly=organsOnly;
-        evolution=organsOnly?ChimeraTissue.receiverEvolution(host,true,partial):procedural?ChimeraTissue.receiverEvolution(host,false,partial):TissueEvolution.sample(seed,0);
-        overgrowth=procedural&&!organsOnly?TissueGrowth.overgrowth(host.tissueAge()):0;
+        var rawEvo=organsOnly?ChimeraTissue.receiverEvolution(host,true,partial):procedural?ChimeraTissue.receiverEvolution(host,false,partial):TissueEvolution.sample(seed,0);
+        if(metadataOnly&&rawEvo.active()){
+            var a=rawEvo.aggregate();
+            evolution=new TissueEvolution.State(rawEvo.generation(),
+                    rawEvo.muscle()*.35F,rawEvo.carapace()*.35F,rawEvo.jaw()*.35F,rawEvo.grasp()*.35F,rawEvo.crest()*.35F,
+                    new TissueAggregate.Form(a.amount()*.25F,a.radial(),a.quadruped(),a.upright(),a.handedness()));
+        }else{
+            evolution=rawEvo;
+        }
+        float rawOvergrowth=procedural&&!organsOnly?TissueGrowth.overgrowth(host.tissueAge()):0;
+        overgrowth=metadataOnly?rawOvergrowth*.25F:rawOvergrowth;
         float elapsed=host.tissueStrikeElapsed(partial);
         float melee=elapsed<0?(float)Math.sin(Math.PI*host.getAttackAnim(partial)):0;
+        float strike=TissueOrgans.extension(elapsed);
+        float effort=host.organActionCore()!=null?TissueOrganCycle.cycle(host.organActionCore()).effort(host.organActionElapsed(partial)):0F;
+        float aggro=(host.isAggressive()||host.getTarget()!=null)?.22F:0F;
+        this.combatCharge=Math.min(1F,Math.max(aggro,Math.max(Math.max(melee,strike)*.85F,effort)));
+        this.core=host.nativeTissueCore();
         for(int phase=0;phase<motionStates.length;phase++)motionStates[phase]=TissueMotion.sample(seed,
                 host.level().getGameTime()+partial,TissueAnatomy.local(seed,growth,phase),melee,elapsed);
     }
@@ -119,7 +138,7 @@ final class AnatomicalTissue {
         return host.tissueAge()<=12000?null:bind(host,model,skin,partial,false,true);
     }
     private static AnatomicalTissue bind(BlacklightInfectedHost host,EntityModel<?> model,ResourceLocation skin,float partial,boolean coat,boolean organsOnly) {
-        if(host.hasMultipartBody())return null;
+        if(model==null||host.hasMultipartBody())return null;
         boolean authored=!organsOnly&&!coat&&Boolean.getBoolean("blacklight.authoredCowTissue")&&host.speciesId().equals("minecraft:cow")&&!host.isBaby();
         int variant=TissueCore.visualSeed(host.nativeTissueCore(),TissueOrgans.seed(host.getUUID()));
         String key=authored?host.speciesId()+(TissueOrgans.dominantArm(TissueOrgans.seed(host.getUUID()))==ConsumeAnatomy.RIGHT_ARM?"#right":"#left")
@@ -212,6 +231,7 @@ final class AnatomicalTissue {
     boolean owns(ModelPart part){return regions.stream().anyMatch(r->r.part==part);}
     Vector3f tendrilRoot(ModelPart part){for(var r:regions)if(r.part==part&&r.outlet!=null)return sample(r.outlet,TissueAnatomy.local(seed,growth,0),r);return null;}
     boolean procedural(){return procedural;}
+    boolean isMetadataOnly(){return metadataOnly;}
     Vector3f tentacleRoot(ModelPart part,float side,float front) {
         for(var r:regions)if(r.part==part&&r.frame!=null) {
             var b=r.frame;var box=b.box();
@@ -265,6 +285,16 @@ final class AnatomicalTissue {
                 float fold=1-.65F*host.tissueTentacles();
                 stack.scale(axis==0?fold:1,axis==1?fold:1,axis==2?fold:1);
             }
+            float late=Math.min(1F,overgrowth*.65F+(evolution.active()?.35F:0F));
+            if(late>.01F&&r.frame!=null&&r.anatomy==TissueOrgans.dominantArm(seed)){
+                var c=r.frame.box().centre();var along=r.frame.up();
+                int major=Math.abs(along.x())>Math.abs(along.y())&&Math.abs(along.x())>Math.abs(along.z())?0:Math.abs(along.y())>Math.abs(along.z())?1:2;
+                float rootY=major==1?(along.y()<0?r.frame.box().low().y():r.frame.box().high().y()):c.y();
+                float thickness=1+.16F*late,lengthScale=1+.05F*late;
+                stack.translate(c.x()/16,rootY/16,c.z()/16);
+                stack.scale(major==0?lengthScale:thickness,major==1?lengthScale:thickness,major==2?lengthScale:thickness);
+                stack.translate(-c.x()/16,-rootY/16,-c.z()/16);
+            }
             return stack.last();
         }
         if (r.name.equals("head")) {
@@ -285,18 +315,121 @@ final class AnatomicalTissue {
         }
         return stack.last();
     }
-    void flush(MultiBufferSource buffers) {
-        if (pending.isEmpty()) return;
+    boolean flush(MultiBufferSource buffers) {
+        if (pending.isEmpty()) return false;
         // Emit complete passes. Requesting another buffer may end the previous builder.
-        var nativeOut = buffers.getBuffer(RenderType.entityCutoutNoCull(skin));
-        if(!organsOnly&&!metadataOnly)for (var p : pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
-            for (var m : p.region.meshes) if (m.skin) draw(p, m, nativeOut, false);
+        if(!organsOnly&&!metadataOnly&&skin!=null){
+            var nativeOut = buffers.getBuffer(RenderType.entityCutoutNoCull(skin));
+            for (var p : pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
+                for (var m : p.region.meshes) if (m.skin) draw(p, m, nativeOut, false);
+            }
         }
         var tissueOut = buffers.getBuffer(RenderType.entityCutoutNoCull(MATERIAL));
         for (var p : pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
-            for (var m : p.region.meshes) draw(p, m, tissueOut, true);
+            for (var m : p.region.meshes) if(!metadataOnly||!m.skin) draw(p, m, tissueOut, true);
+        }
+        if(!emissiveQuads.isEmpty()){
+            var glowOut=buffers.getBuffer(RenderType.entityTranslucentEmissive(MATERIAL));
+            for(var eq:emissiveQuads){
+                glowOut.addVertex(eq.x0,eq.y0,eq.z0,eq.color,eq.u0,eq.v0,eq.overlay,LightTexture.FULL_BRIGHT,eq.nx,eq.ny,eq.nz);
+                glowOut.addVertex(eq.x1,eq.y1,eq.z1,eq.color,eq.u1,eq.v1,eq.overlay,LightTexture.FULL_BRIGHT,eq.nx,eq.ny,eq.nz);
+                glowOut.addVertex(eq.x2,eq.y2,eq.z2,eq.color,eq.u2,eq.v2,eq.overlay,LightTexture.FULL_BRIGHT,eq.nx,eq.ny,eq.nz);
+                glowOut.addVertex(eq.x3,eq.y3,eq.z3,eq.color,eq.u3,eq.v3,eq.overlay,LightTexture.FULL_BRIGHT,eq.nx,eq.ny,eq.nz);
+            }
+            emissiveQuads.clear();
+        }
+        if(procedural&&!organsOnly&&growth>=.22F&&!DEBUG_TINT
+                &&!com.codex.blacklight.client.ShaderPackCompat.shadowPass()&&!EvolvedDonorCapture.capturing()){
+            emitPredatorEyes(buffers);
         }
         pending.clear();
+        return true;
+    }
+    private static boolean isWeaponMesh(String name,Graft graft){
+        if(graft!=null&&!graft.core.legacy()&&graft.core!=TissueCore.OSTEODERM&&graft.core!=TissueCore.NACRE&&!graft.core.vital())return true;
+        return name.contains("blade")||name.contains("claw")||name.contains("fang")||name.contains("horn")
+                ||name.contains("crest")||name.contains("club")||name.contains("chela")||name.contains("mandible")
+                ||name.contains("cutting")||name.contains("ulnar")||name.contains("hydrostat")||name.contains("tongue")
+                ||name.contains("saddle")||name.contains("cnidocyte");
+    }
+    private static float axisSpan(TissueMorphogenesis.Box box,TissueMorphogenesis.V dir){
+        return Math.abs(dir.x())*box.span(0)+Math.abs(dir.y())*box.span(1)+Math.abs(dir.z())*box.span(2);
+    }
+    private void emitPredatorEyes(MultiBufferSource buffers){
+        Pending head=null;float bestVol=0F;
+        for(var p:pending.values())if(p.region.anatomy==ConsumeAnatomy.HEAD&&p.region.frame!=null){
+            float vol=p.region.frame.box().volume();
+            if(head==null||vol>bestVol){bestVol=vol;head=p;}
+        }
+        if(head==null)return;
+        var frame=head.region.frame;var box=frame.box();
+        float hw=axisSpan(box,frame.right())*.5F,hh=axisSpan(box,frame.up())*.5F,hd=axisSpan(box,frame.forward())*.5F;
+        if(hw<1.2F||hh<1.2F||hd<1.2F)return;
+        int baseAlpha=(head.color>>>24)&255;if(baseAlpha<16)return;
+        float reveal=Math.clamp((growth-.22F)/.35F,0,1);
+        float beat=TissueShading.heartbeat(host.level().getGameTime()+partial,TissueGrowth.sample(seed,977));
+        float flare=.76F+.24F*beat+.22F*combatCharge;
+        var c=box.centre();var r=frame.right();var u=frame.up();var f=frame.forward();
+        float frontReach=hd;
+        for(var cube:((ModelPartChildrenAccessor)(Object)head.region.part).blacklight$cubes()){
+            float minUp=Float.POSITIVE_INFINITY,maxUp=Float.NEGATIVE_INFINITY,cubeFront=Float.NEGATIVE_INFINITY;
+            for(int ci=0;ci<8;ci++){
+                float vx=((ci&1)==0?cube.minX:cube.maxX)-c.x(),vy=((ci&2)==0?cube.minY:cube.maxY)-c.y(),vz=((ci&4)==0?cube.minZ:cube.maxZ)-c.z();
+                float projUp=vx*u.x()+vy*u.y()+vz*u.z();
+                minUp=Math.min(minUp,projUp);maxUp=Math.max(maxUp,projUp);
+                cubeFront=Math.max(cubeFront,vx*f.x()+vy*f.y()+vz*f.z());
+            }
+            if(maxUp<0F||minUp>hh*.90F)continue;
+            frontReach=Math.max(frontReach,Math.min(hd+1.4F,cubeFront));
+        }
+        var browOut=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
+        int browCol=(baseAlpha<<24)|0x110e15;
+        for(int sign:new int[]{-1,1}){
+            var anchor=c.add(r.mul(sign*hw*.45F)).add(u.mul(hh*.30F)).add(f.mul(frontReach));
+            if(!metadataOnly&&evolution.active())anchor=TissueEvolution.develop(frame,anchor,evolution,false);
+            anchor=anchor.add(f.mul(.14F));
+            float bw=Math.max(.55F,hw*.34F)*(.55F+.45F*reveal),bh=Math.max(.14F,hh*.065F);
+            emitOrientedQuad(browOut,head.pose,anchor,r,u,f,sign,bw,bh,.14F,browCol,head.light,head.overlay);
+        }
+        var eyeOut=buffers.getBuffer(RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE));
+        int outerAlpha=Math.min(245,Math.round(baseAlpha*reveal*Math.min(1F,flare)));
+        int innerAlpha=Math.min(255,Math.round(baseAlpha*reveal));
+        int outerCol=(outerAlpha<<24)|(Math.min(255,Math.round(235*Math.min(1.08F,flare)))<<16)|(Math.min(255,Math.round(26+24*combatCharge))<<8)|38;
+        int innerCol=(innerAlpha<<24)|(255<<16)|(Math.min(255,Math.round(95+85*combatCharge+40*beat))<<8)|Math.min(255,Math.round(80+50*combatCharge));
+        for(int sign:new int[]{-1,1}){
+            var anchor=c.add(r.mul(sign*hw*.45F)).add(u.mul(hh*.12F)).add(f.mul(frontReach));
+            if(!metadataOnly&&evolution.active())anchor=TissueEvolution.develop(frame,anchor,evolution,false);
+            anchor=anchor.add(f.mul(.22F));
+            float ew=Math.max(.50F,hw*.30F)*(.5F+.5F*reveal),eh=Math.max(.18F,hh*.085F);
+            emitOrientedQuad(eyeOut,head.pose,anchor,r,u,f,sign,ew,eh,.16F,outerCol,LightTexture.FULL_BRIGHT,head.overlay);
+            emitOrientedQuad(eyeOut,head.pose,anchor.add(f.mul(.04F)),r,u,f,sign,ew*.58F,eh*.46F,.16F,innerCol,LightTexture.FULL_BRIGHT,head.overlay);
+            if(host.tissueAge()>=TissueGrowth.ANCIENT_TICKS||host.tissueInheritance().acquiredOrgans()>=2){
+                var upperAnchor=c.add(r.mul(sign*hw*.66F)).add(u.mul(hh*.38F)).add(f.mul(frontReach));
+                if(!metadataOnly&&evolution.active())upperAnchor=TissueEvolution.develop(frame,upperAnchor,evolution,false);
+                upperAnchor=upperAnchor.add(f.mul(.22F));
+                emitOrientedQuad(eyeOut,head.pose,upperAnchor,r,u,f,sign,ew*.58F,eh*.56F,.20F,outerCol,LightTexture.FULL_BRIGHT,head.overlay);
+            }
+        }
+    }
+    private static void emitOrientedQuad(VertexConsumer out,PoseStack.Pose pose,TissueMorphogenesis.V center,TissueMorphogenesis.V right,TissueMorphogenesis.V up,TissueMorphogenesis.V forward,int sideSign,float halfW,float halfH,float slant,int color,int light,int overlay){
+        var inward=right.mul(sideSign);
+        var o0=center.sub(inward.mul(halfW)).sub(up.mul(halfH*(1+slant)));
+        var o1=center.add(inward.mul(halfW)).sub(up.mul(halfH*(1-slant)));
+        var o2=center.add(inward.mul(halfW)).add(up.mul(halfH*(1+slant)));
+        var o3=center.sub(inward.mul(halfW)).add(up.mul(halfH*(1-slant)));
+        if(sideSign<0){var tmp=o0;o0=o1;o1=tmp;tmp=o3;o3=o2;o2=tmp;}
+        var pm=pose.pose();var nm=pose.normal();
+        float nx=nm.m00()*forward.x()+nm.m10()*forward.y()+nm.m20()*forward.z();
+        float ny=nm.m01()*forward.x()+nm.m11()*forward.y()+nm.m21()*forward.z();
+        float nz=nm.m02()*forward.x()+nm.m12()*forward.y()+nm.m22()*forward.z();
+        TissueMorphogenesis.V[] corners={o0,o1,o2,o3};
+        for(var corner:corners){
+            float sx=corner.x()*.0625F,sy=corner.y()*.0625F,sz=corner.z()*.0625F;
+            out.addVertex(Math.fma(pm.m00(),sx,Math.fma(pm.m10(),sy,Math.fma(pm.m20(),sz,pm.m30()))),
+                    Math.fma(pm.m01(),sx,Math.fma(pm.m11(),sy,Math.fma(pm.m21(),sz,pm.m31()))),
+                    Math.fma(pm.m02(),sx,Math.fma(pm.m12(),sy,Math.fma(pm.m22(),sz,pm.m32()))),
+                    color,.5F,.5F,overlay,light,nx,ny,nz);
+        }
     }
     private void draw(Pending p, Mesh mesh, VertexConsumer out, boolean tissue) {
         var graft=grafts.get(mesh);
@@ -403,6 +536,8 @@ final class AnatomicalTissue {
         int nameHash = mesh.name.hashCode();
         int nameHash17 = nameHash * 17;
         int nameHash31 = nameHash * 31;
+        boolean weapon = isWeaponMesh(mesh.name, graft);
+        boolean emitGlow = tissue && !DEBUG_TINT && !com.codex.blacklight.client.ShaderPackCompat.shadowPass() && !EvolvedDonorCapture.capturing();
         for (int f = 0; f < mesh.faces.length; f++) {
             float[] face = mesh.faces[f]; int material = mandible?Math.max(1,(int)face[4]):(int)face[4];
             if (tissue && material == 0) continue;
@@ -446,6 +581,10 @@ final class AnatomicalTissue {
             int debug = tissue && DEBUG_TINT ? debugTint(mesh.name, mesh.skin) : 0;
             float[] faceUv = tissue ? null : mesh.uv[f];
             boolean morphSkin = tissue && mesh.skin;
+            int glowColor = emitGlow ? TissueShading.emissive(p.color, material, reveal, faceJitter, beat, combatCharge, weapon, core) : 0;
+            if (glowColor != 0 && !mesh.skin) glowColor = (Math.round(((glowColor >>> 24) & 255) * .58F) << 24) | (glowColor & 0x00ffffff);
+            float qx0 = 0, qy0 = 0, qz0 = 0, qx1 = 0, qy1 = 0, qz1 = 0, qx2 = 0, qy2 = 0, qz2 = 0, qx3 = 0, qy3 = 0, qz3 = 0;
+            float qu0 = 0, qv0 = 0, qu1 = 0, qv1 = 0, qu2 = 0, qv2 = 0, qu3 = 0, qv3 = 0;
             for (int j = 0; j < 4; j++) {
                 float vx = switch (j) { case 0 -> x0; case 1 -> x1; case 2 -> x2; default -> x3; };
                 float vy = switch (j) { case 0 -> y0; case 1 -> y1; case 2 -> y2; default -> y3; };
@@ -466,12 +605,27 @@ final class AnatomicalTissue {
                     w = (.5F + offsetV + (j >= 2 ? spanV : 0F)) / 32F;
                 }
                 int col = debug != 0 ? (p.color & 0xff000000) | debug
-                        : tissue ? TissueShading.shade(p.color, material, ny, mesh.skin ? ((j & 1) == 0 ? .35F : 1F) : .55F, reveal, faceJitter, beat)
+                        : tissue ? TissueShading.shade(p.color, material, ny, mesh.skin ? ((j & 1) == 0 ? .35F : 1F) : .55F, reveal, faceJitter, beat, combatCharge, core)
                         : p.color;
                 float px = Math.fma(m00, sx, Math.fma(m10, sy, Math.fma(m20, sz, m30)));
                 float py = Math.fma(m01, sx, Math.fma(m11, sy, Math.fma(m21, sz, m31)));
                 float pz = Math.fma(m02, sx, Math.fma(m12, sy, Math.fma(m22, sz, m32)));
                 out.addVertex(px, py, pz, col, u, w, p.overlay, p.light, tnx, tny, tnz);
+                if (glowColor != 0) {
+                    if (j == 0) { qx0 = px; qy0 = py; qz0 = pz; qu0 = u; qv0 = w; }
+                    else if (j == 1) { qx1 = px; qy1 = py; qz1 = pz; qu1 = u; qv1 = w; }
+                    else if (j == 2) { qx2 = px; qy2 = py; qz2 = pz; qu2 = u; qv2 = w; }
+                    else { qx3 = px; qy3 = py; qz3 = pz; qu3 = u; qv3 = w; }
+                }
+            }
+            if (glowColor != 0) {
+                float off = .0014F;
+                emissiveQuads.add(new EmissiveQuad(
+                        qx0 + tnx * off, qy0 + tny * off, qz0 + tnz * off,
+                        qx1 + tnx * off, qy1 + tny * off, qz1 + tnz * off,
+                        qx2 + tnx * off, qy2 + tny * off, qz2 + tnz * off,
+                        qx3 + tnx * off, qy3 + tny * off, qz3 + tnz * off,
+                        qu0, qv0, qu1, qv1, qu2, qv2, qu3, qv3, tnx, tny, tnz, p.overlay, glowColor));
             }
         }
     }

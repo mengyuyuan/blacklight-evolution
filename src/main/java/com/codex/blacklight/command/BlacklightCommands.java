@@ -185,6 +185,12 @@ public final class BlacklightCommands {
             state.addEvolutionPoints(Integer.MAX_VALUE);
             sync(player, state);
         }
+        var evo = player.getData(ModAttachments.APEX_EVOLUTION).copy();
+        evo.setStage(com.codex.blacklight.apex.ApexWorldData.MAX_STAGE);
+        evo.setWorldEpoch(com.codex.blacklight.apex.ApexWorldData.get(player.server).worldEpoch());
+        player.setData(ModAttachments.APEX_EVOLUTION, evo);
+        player.syncData(ModAttachments.APEX_EVOLUTION);
+        com.codex.blacklight.apex.ApexService.syncPlayer(player);
     }
 
     private static void sync(ServerPlayer player, BlacklightState state) {

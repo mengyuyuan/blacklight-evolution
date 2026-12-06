@@ -96,7 +96,7 @@ public final class DevourerFeedingSystem {
         if(!isDevourer(host)){release(host);return;}
         if(!host.getPersistentData().contains(HOME,Tag.TAG_LONG))host.getPersistentData().putLong(HOME,host.blockPosition().asLong());
         boolean disabled=!host.isAlive()||host.isNoAi()||host.isPassenger()||host.isVehicle()||host.isLeashed()
-                ||host.getData(ModAttachments.CONSUME_VISUAL).active()||ImpactControl.stunned(host);
+                ||ModAttachments.peekData(host,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()||ImpactControl.stunned(host);
         if(disabled){release(host);return;}
         boolean supplied=DevourerHabitat.canFeed(host);
         host.syncNursery(home(host),DevourerHabitat.nodeMask(host),supplied&&!host.giantBoss());
@@ -131,13 +131,20 @@ public final class DevourerFeedingSystem {
     private static boolean eligible(BlacklightInfectedHost host,Mob prey,long now) {
         if(prey==host||!prey.isAlive()||prey.isRemoved()||prey.level()!=host.level()||prey.isNoAi()||prey.isInvulnerable()
                 ||prey.hasCustomName()||prey.isLeashed()||prey.isPassenger()||prey.isVehicle()
-                ||prey.getData(ModAttachments.CONSUME_VISUAL).active()||prey.getData(ModAttachments.CONSUMING)
-                ||prey.getData(ModAttachments.GRAB_STAGE)!=0||ConsumeSequence.boss(prey)
+                ||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(prey)
+                ||ModAttachments.peekData(prey,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()
+                ||ModAttachments.peekData(prey,ModAttachments.CONSUMING,false)
+                ||ModAttachments.peekData(prey,ModAttachments.GRAB_STAGE,0)!=0||ConsumeSequence.boss(prey)
                 ||prey instanceof HiveTendril||prey instanceof BlacklightHive||prey instanceof BlacklightHunter||prey instanceof BlacklightMutant
+                ||prey instanceof BlacklightHydra||prey instanceof MilitaryUav
                 ||prey instanceof BlacklightInfectedHost infected&&(infected.hasMultipartBody()||infected.hostData().getBoolean("Tamed"))
                 ||InfectedBossProfile.forSpecies(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(prey.getType()).toString())!=null
+                ||prey instanceof net.minecraft.world.entity.OwnableEntity owned&&owned.getOwnerUUID()!=null
                 ||prey instanceof TamableAnimal tame&&tame.isTame()
-                ||prey instanceof AbstractHorse horse&&horse.isTamed())return false;
+                ||prey instanceof AbstractHorse horse&&horse.isTamed()
+                ||com.codex.blacklight.power.BiomassSystem.claimant(prey)!=null
+                ||TissueCompetition.controls(prey)
+                ||TissueGrapples.owner(prey)!=null)return false;
         if(prey.getPersistentData().getLong(RETRY)>now)return false;
         if(prey.position().distanceToSqr(center(host))>40*40)return false;
         CompoundTag claim=prey.getPersistentData().getCompound(CLAIM);
@@ -272,7 +279,7 @@ public final class DevourerFeedingSystem {
         if(!(event.getEntity() instanceof Mob prey)||prey.level().isClientSide)return;
         Session session=CAPTURED.get(prey);if(session==null)return;
         if(!DevourerHabitat.canFeed(session.host)||(DevourerHabitat.nodeMask(session.host)&(1<<session.node))==0) {abort(session,"供养中断，已释放猎物");return;}
-        if(!session.host.isAlive()||!prey.isAlive()||prey.getData(ModAttachments.CONSUME_VISUAL).active()) {abort(session,"吞噬者或猎物死亡，或猎物已被玩家抓取");return;}
+        if(!session.host.isAlive()||!prey.isAlive()||ModAttachments.peekData(prey,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()) {abort(session,"吞噬者或猎物死亡，或猎物已被玩家抓取");return;}
         // Keep interpolation endpoints current while AI/gravity are held for the paired motion.
         prey.xo=prey.getX();prey.yo=prey.getY();prey.zo=prey.getZ();
         prey.xOld=prey.getX();prey.yOld=prey.getY();prey.zOld=prey.getZ();
@@ -307,7 +314,7 @@ public final class DevourerFeedingSystem {
         if(host.giantBoss())return "巨构已完成，不再吞噬成长";
         if(!host.isAlive())return "吞噬者已死亡";
         if(host.isNoAi()||host.isPassenger()||host.isVehicle()||host.isLeashed()
-                ||host.getData(ModAttachments.CONSUME_VISUAL).active()||ImpactControl.stunned(host))return "吞噬者被控制、骑乘、拴绳或停用 AI";
+                ||ModAttachments.peekData(host,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()||ImpactControl.stunned(host))return "吞噬者被控制、骑乘、拴绳或停用 AI";
         if(level.getDifficulty()==Difficulty.PEACEFUL)return "和平难度暂停进食";
         if(!DevourerHabitat.suppliesLoaded(host))return "供养节点或核心区块未加载，暂停进食";
         if(DevourerHabitat.liveNodes(host)<DevourerHabitat.REQUIRED_NODES)return "供养节点不足 2 个，暂停进食";

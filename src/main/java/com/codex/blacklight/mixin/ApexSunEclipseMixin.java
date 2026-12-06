@@ -22,12 +22,10 @@ public abstract class ApexSunEclipseMixin {
         if (!(self.level() instanceof ServerLevel sl)) {
             return;
         }
-        if (ApexWorldData.get(sl).effectiveSkyStage() < 2) {
-            return;
-        }
-        if (ParasiteSupremacy.isBlacklightUnit(self)
+        boolean protectedMob = ParasiteSupremacy.isBlacklightUnit(self)
                 || BlacklightInfectionSystem.isInfected(self)
-                || self.getPersistentData().getBoolean("BlacklightMorphBody")) {
+                || self.getPersistentData().getBoolean("BlacklightMorphBody");
+        if (protectedMob && ApexWorldData.get(sl).effectiveSkyStage() >= 2) {
             cir.setReturnValue(false);
         }
     }

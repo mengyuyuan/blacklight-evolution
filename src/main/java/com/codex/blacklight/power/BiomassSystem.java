@@ -232,6 +232,7 @@ public final class BiomassSystem {
                 if(!host.beginEscape(p)) { publish(p,s.crawl(now)); return; }
                 // The torn tissue is enough to reform. Greene herself remains alive and grants no identity.
             } else {
+                var capturedIdentity=com.codex.blacklight.disguise.DisguiseIdentity.capture(target,true);
                 var consumeReward=AssimilationSystem.quote(p,target);
                 // This is the completed consumption execution, not a normal attack.
                 // Spore's calamities explicitly permit >= 10000 execution hits past their cap.
@@ -242,12 +243,17 @@ public final class BiomassSystem {
                 // Do not overwrite that newer state with the old scene's full heal.
                 if(!p.isAlive()||p.isRemoved()||p.isSpectator()||p.level()!=target.level()||!state(p).equals(s))return;
                 // Respect invulnerability, region protections, death vetoes and resurrection mods.
-                if(!accepted||target.isAlive()||!((com.codex.blacklight.mixin.LivingDeathAccess)target).blacklight$deathAccepted()){
+                boolean dragonDying=target instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon
+                        &&dragon.getPhaseManager().getCurrentPhase().getPhase()
+                                ==net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.DYING;
+                boolean deathAccepted=((com.codex.blacklight.mixin.LivingDeathAccess)target).blacklight$deathAccepted()&&(dragonDying||!target.isAlive());
+                if(!accepted||!deathAccepted){
                     // Do not immediately reclaim the same immune target and starve other nearby prey.
                     REJECTED.put(p,new RejectedPrey(target.getUUID(),now+BiomassState.ABSORB_TICKS));
                     publish(p,s.crawl(now));return;
                 }
                 if(!AssimilationSystem.settle(p,target,consumeReward,false)){publish(p,s.crawl(now));return;}
+                com.codex.blacklight.disguise.DisguiseSystem.captured(p,capturedIdentity);
                 target.setInvisible(true);
             }
             Vec3 destination=BiomassReformation.completionPosition(p,target.position());

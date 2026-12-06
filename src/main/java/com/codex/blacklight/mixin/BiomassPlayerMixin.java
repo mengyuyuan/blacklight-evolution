@@ -23,7 +23,13 @@ public abstract class BiomassPlayerMixin {
 
     @Inject(method="getDefaultDimensions",at=@At("HEAD"),cancellable=true)
     private void blacklight$liquidSize(Pose pose,CallbackInfoReturnable<EntityDimensions> ci){
-        if(BiomassSystem.active((Player)(Object)this))ci.setReturnValue(EntityDimensions.scalable(com.codex.blacklight.power.BiomassEvolution.width((Player)(Object)this),com.codex.blacklight.power.BiomassEvolution.height((Player)(Object)this)).withEyeHeight(com.codex.blacklight.power.BiomassEvolution.height((Player)(Object)this)*.77F));
+        Player p=(Player)(Object)this;
+        if(p instanceof net.minecraft.server.level.ServerPlayer sp&&sp.connection==null)return;
+        if(BiomassSystem.active(p)){ci.setReturnValue(EntityDimensions.scalable(com.codex.blacklight.power.BiomassEvolution.width(p),com.codex.blacklight.power.BiomassEvolution.height(p)).withEyeHeight(com.codex.blacklight.power.BiomassEvolution.height(p)*.77F));return;}
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(p)){
+            EntityDimensions dims=com.codex.blacklight.disguise.MorphBodyManager.morphDimensions(p,pose);
+            if(dims!=null)ci.setReturnValue(dims);
+        }
     }
     @Inject(method="getSpeed",at=@At("HEAD"),cancellable=true)
     private void blacklight$liquidSpeed(CallbackInfoReturnable<Float> ci){

@@ -84,7 +84,7 @@ public final class UpgradeScreen extends Screen {
             case BIOLOGY -> {for(var u:CombatSkill.values())if(u.adaptivePassive())entries.add(new Entry(u.id(),u.epCost(),u.requires()==null?null:u.requires().id(),false));for(var u:GrowthUpgrade.values())entries.add(new Entry(u.id,u.cost,u.requires()==null?null:u.requires().id,false));}
             case ORGANS -> {for(var core:com.codex.blacklight.infection.TissueCore.values())if(core.legacy())entries.add(new Entry(core.id,0,null,false));}
             case EVOLUTION -> {for(var a:EvolutionAttribute.values())entries.add(new Entry(a.id,0,null,false));}
-            case SETTINGS -> {for(String id:List.of("bulletdive_blocks","shield_borer_blocks","prototype_item_pickup","infection_zones","health_hud","wing_speed","wing_appearance","cinematic_combat","cinematic_strength"))entries.add(new Entry(id,0,null,true));}
+            case SETTINGS -> {for(String id:List.of("outbreak_tuning","sky_effects","bulletdive_blocks","shield_borer_blocks","prototype_item_pickup","infection_zones","health_hud","wing_speed","wing_appearance","cinematic_combat","cinematic_strength"))entries.add(new Entry(id,0,null,true));}
             default -> {}
         }
         tierEntries.clear();for(var e:entries)tierEntries.put(e.id,e);
@@ -195,6 +195,8 @@ public final class UpgradeScreen extends Screen {
             if(e.id.equals("wing_appearance")){
                 PacketDistributor.sendToServer(new SkillSettingsPayload(SkillSettingsPayload.Setting.PRECISION_WINGS,!settingEnabled(e.id)));return;
             }
+            if(e.id.equals("outbreak_tuning")){minecraft.setScreen(new PresentationSettingsScreen(this,PresentationSettingsScreen.Mode.OUTBREAK_TUNING));return;}
+            if(e.id.equals("sky_effects")){var option=com.codex.blacklight.config.PassiveHudConfig.SKY_EFFECTS;option.set(!option.get());com.codex.blacklight.config.PassiveHudConfig.SPEC.save();refreshButton();return;}
             if(e.id.equals("health_hud")||e.id.equals("wing_speed")){minecraft.setScreen(new PresentationSettingsScreen(this,e.id.equals("health_hud")));return;}
             if(e.id.equals("cinematic_combat")){var option=com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_COMBAT;option.set(!option.get());com.codex.blacklight.config.PassiveHudConfig.SPEC.save();refreshButton();return;}
             if(e.id.equals("cinematic_strength")){com.codex.blacklight.config.PassiveHudConfig.cycleCinematicStrength();refreshButton();return;}
@@ -213,7 +215,8 @@ public final class UpgradeScreen extends Screen {
     }
     private boolean settingEnabled(String id){
         if(id.equals("wing_appearance"))return minecraft.player!=null&&minecraft.player.getData(ModAttachments.SKILL_SETTINGS).precisionWings();
-        if(id.equals("health_hud")||id.equals("wing_speed"))return true;
+        if(id.equals("outbreak_tuning")||id.equals("health_hud")||id.equals("wing_speed"))return true;
+        if(id.equals("sky_effects"))return com.codex.blacklight.config.PassiveHudConfig.SKY_EFFECTS.get();
         if(id.equals("infection_zones"))return com.codex.blacklight.config.PassiveHudConfig.SHOW_ZONE.get();
         if(id.equals("cinematic_combat"))return com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_COMBAT.get();
         if(id.equals("cinematic_strength"))return true;
@@ -247,7 +250,7 @@ public final class UpgradeScreen extends Screen {
             if(e.id.equals("cinematic_strength")){
                 purchase.setMessage(Component.translatable("setting.blacklight.cinematic_strength.value",Math.round(com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_STRENGTH.get()*100)));purchase.active=true;return;
             }
-            purchase.setMessage(Component.translatable(e.id.equals("health_hud")||e.id.equals("wing_speed")?"screen.blacklight.configure_setting":on?"screen.blacklight.setting_on":"screen.blacklight.setting_off"));purchase.active=minecraft.player!=null;return;
+            purchase.setMessage(Component.translatable(e.id.equals("outbreak_tuning")||e.id.equals("health_hud")||e.id.equals("wing_speed")?"screen.blacklight.configure_setting":on?"screen.blacklight.setting_on":"screen.blacklight.setting_off"));purchase.active=minecraft.player!=null;return;
         }
         purchase.active=minecraft.player!=null&&!owns(e)&&prerequisite(e)&&balance()>=cost(e);
         purchase.setMessage(Component.translatable(owns(e)?"screen.blacklight.state_owned":!prerequisite(e)?"screen.blacklight.requires_short":"screen.blacklight.state_cost",cost(e)));
@@ -291,7 +294,8 @@ public final class UpgradeScreen extends Screen {
                 g.drawString(font,BlacklightUi.fit(font,name.getString(),listX+listWidth-left-12),left+7,y+5,TEXT,false);
                 var organ=com.codex.blacklight.infection.TissueCore.byId(e.id);
                 var evolution=EvolutionAttribute.byId(e.id);
-                var status=category==Category.SETTINGS&&e.id.equals("wing_appearance")?Component.translatable(settingEnabled(e.id)?"setting.blacklight.wing_appearance.row_precision":"setting.blacklight.wing_appearance.row_classic"):
+                var status=category==Category.SETTINGS&&e.id.equals("outbreak_tuning")?com.codex.blacklight.client.ClientOutbreakTuning.summaryText():
+                        category==Category.SETTINGS&&e.id.equals("wing_appearance")?Component.translatable(settingEnabled(e.id)?"setting.blacklight.wing_appearance.row_precision":"setting.blacklight.wing_appearance.row_classic"):
                         evolution!=null?Component.translatable("screen.blacklight.infinite_rank",evolutionRank(evolution)):organ!=null?Component.translatable("screen.blacklight.organ_row",research().rank(organ),research().sample(organ)):
                         Component.translatable(category==Category.SETTINGS?(settingEnabled(e.id)?"screen.blacklight.setting_on":"screen.blacklight.setting_off"):owns(e)?"tutorial.blacklight.learned":prerequisite(e)?"tutorial.blacklight.available":"tutorial.blacklight.locked");
                 g.drawString(font,BlacklightUi.fit(font,status.getString(),listX+listWidth-left-12),left+7,y+17,owns(e)?0xFFB1BEAE:0xFFD6A089,false);y+=ROW;

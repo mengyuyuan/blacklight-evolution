@@ -17,39 +17,122 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /** Client-side live symbiont body tracking and skill cooldown mirror. Reset via ClientSessionCleanup. */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class ClientMorphState {
+    private record CooldownEntry(long readyAtTick, int durationTicks) {}
+
     private static final Map<UUID, Integer> PLAYER_TO_BODY = new ConcurrentHashMap<>();
-    private static final Map<Integer, Long> SKILL_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final Map<Integer, UUID> BODY_TO_PLAYER = new ConcurrentHashMap<>();
+    private static final Map<Integer, CooldownEntry> SKILL_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final Map<Player, String> DIMENSION_KEYS = new java.util.WeakHashMap<>();
+    private static java.lang.ref.WeakReference<Player> lastLocalPlayer = new java.lang.ref.WeakReference<>(null);
+    private static String lastLocalDisguiseKey = "";
+    private static int lastCapsBodyId = Integer.MIN_VALUE;
+    private static com.codex.blacklight.disguise.DisguiseIdentity lastCapsIdentity = com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
+    private static com.codex.blacklight.disguise.MorphMovementProfile.Capabilities lastCaps =
+            com.codex.blacklight.disguise.MorphMovementProfile.Capabilities.NONE;
 
     static {
         MorphBodyManager.registerClientChecks(ClientMorphState::isAnyTrackedBody, ClientMorphState::isLocalPlayersBody);
+        MorphBodyManager.registerClientBodyLookup(ClientMorphState::bodyEntity);
     }
 
     private ClientMorphState() {}
 
     public static void clearClientState() {
         PLAYER_TO_BODY.clear();
+        BODY_TO_PLAYER.clear();
         SKILL_COOLDOWNS.clear();
+        DIMENSION_KEYS.clear();
+        lastLocalPlayer = new java.lang.ref.WeakReference<>(null);
+        lastLocalDisguiseKey = "";
+        lastCapsBodyId = Integer.MIN_VALUE;
+        lastCapsIdentity = com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
+        lastCaps = com.codex.blacklight.disguise.MorphMovementProfile.Capabilities.NONE;
     }
 
     public static void acceptBodySync(MorphPayloads.MorphBodySyncPayload payload) {
-        if (payload.bodyEntityId() < 0) {
-            PLAYER_TO_BODY.remove(payload.playerId());
-        } else {
+        Integer prev = PLAYER_TO_BODY.remove(payload.playerId());
+        if (prev != null) {
+            BODY_TO_PLAYER.remove(prev, payload.playerId());
+        }
+        if (payload.bodyEntityId() >= 0) {
             PLAYER_TO_BODY.put(payload.playerId(), payload.bodyEntityId());
+            BODY_TO_PLAYER.put(payload.bodyEntityId(), payload.playerId());
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.player != null && payload.playerId().equals(mc.player.getUUID())
+                && (prev != null || payload.bodyEntityId() >= 0)) {
+            mc.player.refreshDimensions();
         }
     }
 
+    /** Returns liquid biomass coat {coverage, reshape} when this live morph body belongs to a currently morphing owner. */
+    public static float[] morphCoatParams(Entity entity, float partial) {
+        if (!(entity instanceof Mob) || entity.level() == null) return null;
+        UUID ownerId = BODY_TO_PLAYER.get(entity.getId());
+        if (ownerId == null
+                && entity.getPersistentData().getBoolean("BlacklightMorphBody")
+                && entity.getPersistentData().hasUUID("BlacklightMorphOwner")) {
+            ownerId = entity.getPersistentData().getUUID("BlacklightMorphOwner");
+        }
+        if (ownerId == null) return null;
+        Player owner = entity.level().getPlayerByUUID(ownerId);
+        if (owner == null || !com.codex.blacklight.disguise.DisguiseSystem.morphing(owner)) return null;
+        var morph = owner.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_MORPH);
+        float progress = morph.progress(owner.level().getGameTime(), partial);
+        boolean incoming = com.codex.blacklight.disguise.DisguiseSystem.active(owner) == morph.entering();
+        return com.codex.blacklight.client.renderer.MorphTendrilVfx.bodyCoatParams(progress, incoming);
+    }
+
     public static void acceptCooldownSync(MorphPayloads.MorphCooldownSyncPayload payload) {
-        SKILL_COOLDOWNS.put(payload.slotIndex(), payload.readyAtTick());
+        if (payload.slotIndex() < 0) {
+            clearLocalCooldowns();
+            return;
+        }
+        SKILL_COOLDOWNS.put(payload.slotIndex(), new CooldownEntry(payload.readyAtTick(), payload.durationTicks()));
     }
 
     public static void clearLocalCooldowns() {
         SKILL_COOLDOWNS.clear();
+        MorphKeyRouter.clearClientState();
     }
 
     public static long cooldownRemainingTicks(int slotIndex, long gameTime) {
-        long until = SKILL_COOLDOWNS.getOrDefault(slotIndex, 0L);
-        return Math.max(0L, until - gameTime);
+        CooldownEntry entry = SKILL_COOLDOWNS.get(slotIndex);
+        return entry == null ? 0L : Math.max(0L, entry.readyAtTick() - gameTime);
+    }
+
+    public static int cooldownDurationTicks(int slotIndex) {
+        CooldownEntry entry = SKILL_COOLDOWNS.get(slotIndex);
+        return entry == null ? 0 : entry.durationTicks();
+    }
+
+    public static float cooldownProgress(int slotIndex, long gameTime, int fallbackDurationTicks) {
+        CooldownEntry entry = SKILL_COOLDOWNS.get(slotIndex);
+        if (entry == null) return 0.0F;
+        long rem = Math.max(0L, entry.readyAtTick() - gameTime);
+        if (rem <= 0L) return 0.0F;
+        int dur = entry.durationTicks() > 0 ? entry.durationTicks() : Math.max(1, fallbackDurationTicks);
+        return net.minecraft.util.Mth.clamp((float) rem / Math.max(1, dur), 0.0F, 1.0F);
+    }
+
+    public static com.codex.blacklight.disguise.MorphMovementProfile.Capabilities activeCapabilities(Player player) {
+        if (player == null || !com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
+            return com.codex.blacklight.disguise.MorphMovementProfile.Capabilities.NONE;
+        }
+        Mob body = bodyEntity(player);
+        int bodyId = body != null ? body.getId() : -1;
+        com.codex.blacklight.disguise.DisguiseIdentity id =
+                player.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && player != mc.player) {
+            return com.codex.blacklight.disguise.MorphMovementProfile.resolve(body, id);
+        }
+        if (bodyId != lastCapsBodyId || !java.util.Objects.equals(id, lastCapsIdentity)) {
+            lastCapsBodyId = bodyId;
+            lastCapsIdentity = id;
+            lastCaps = com.codex.blacklight.disguise.MorphMovementProfile.resolve(body, id);
+        }
+        return lastCaps;
     }
 
     public static Mob bodyEntity(Player player) {
@@ -77,7 +160,17 @@ public final class ClientMorphState {
                 || entity.getPersistentData().getBoolean("BlacklightMorphAimTarget")) {
             return true;
         }
-        return PLAYER_TO_BODY.containsValue(entity.getId());
+        return BODY_TO_PLAYER.containsKey(entity.getId());
+    }
+
+    @SubscribeEvent
+    public static void onEntityLeave(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
+        if (event.getLevel() == null || !event.getLevel().isClientSide()) return;
+        int entityId = event.getEntity().getId();
+        UUID owner = BODY_TO_PLAYER.remove(entityId);
+        if (owner != null) {
+            PLAYER_TO_BODY.remove(owner, entityId);
+        }
     }
 
     public static boolean shouldHideInFirstPerson(Entity entity) {
@@ -91,31 +184,245 @@ public final class ClientMorphState {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        Player player = mc.player;
-        if (player == null || mc.level == null) return;
-        Mob body = bodyEntity(player);
-        if (body == null) return;
+        if (mc.level == null) {
+            DIMENSION_KEYS.clear();
+            return;
+        }
+        for (Player p : mc.level.players()) {
+            boolean active = com.codex.blacklight.disguise.DisguiseSystem.active(p);
+            com.codex.blacklight.disguise.DisguiseIdentity id = active
+                    ? p.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY)
+                    : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
+            String key = active && id.valid()
+                    ? id.type() + ":" + id.profile().stats().width() + ":" + id.profile().stats().height() + ":" + id.profile().stats().eyeHeight()
+                    : "";
+            if (!key.equals(DIMENSION_KEYS.get(p))) {
+                DIMENSION_KEYS.put(p, key);
+                p.refreshDimensions();
+            }
+            Mob body = bodyEntity(p);
+            if (body != null) {
+                syncBodyOnClient(p, body);
+            }
+        }
+        Player local = mc.player;
+        if (local != null) {
+            boolean localActive = com.codex.blacklight.disguise.DisguiseSystem.active(local);
+            com.codex.blacklight.disguise.DisguiseIdentity localId = localActive
+                    ? local.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY)
+                    : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
+            String localKey = DIMENSION_KEYS.getOrDefault(local, "")
+                    + "#" + (localActive && localId.valid() ? localId.profile().skills().hashCode() : 0);
+            if (lastLocalPlayer.get() != local || !local.isAlive() || !localKey.equals(lastLocalDisguiseKey)) {
+                lastLocalPlayer = new java.lang.ref.WeakReference<>(local);
+                lastLocalDisguiseKey = localKey;
+                if (!SKILL_COOLDOWNS.isEmpty() || MorphKeyRouter.chargingSlot() >= 0) {
+                    clearLocalCooldowns();
+                }
+            }
+            if (com.codex.blacklight.disguise.DisguiseSystem.active(local)) {
+                tickSpeciesLocomotion(mc, local);
+            }
+        }
+    }
+
+    private static void syncBodyOnClient(Player player, Mob body) {
+        body.noPhysics = true;
+        body.setNoGravity(true);
         body.setPos(player.getX(), player.getY(), player.getZ());
         body.xo = player.xo;
         body.yo = player.yo;
         body.zo = player.zo;
-        body.setDeltaMovement(player.getDeltaMovement());
+        body.xOld = player.xOld;
+        body.yOld = player.yOld;
+        body.zOld = player.zOld;
+        net.minecraft.world.phys.Vec3 vel = player.getDeltaMovement();
+        if (player != Minecraft.getInstance().player && vel.horizontalDistanceSqr() < 1.0E-6D) {
+            vel = new net.minecraft.world.phys.Vec3(player.getX() - player.xo, player.getY() - player.yo, player.getZ() - player.zo);
+        }
+        body.setDeltaMovement(vel);
         body.setOnGround(player.onGround());
-        body.setYRot(player.getYRot());
-        body.yRotO = player.yRotO;
-        body.setXRot(player.getXRot());
-        body.xRotO = player.xRotO;
-        body.yBodyRot = player.yBodyRot;
-        body.yBodyRotO = player.yBodyRotO;
-        body.yHeadRot = player.yHeadRot;
-        body.yHeadRotO = player.yHeadRotO;
+        body.setYRot(com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(body, player.getYRot()));
+        body.yRotO = com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(body, player.yRotO);
+        if (body instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon) {
+            body.setXRot(0.0F);
+            body.xRotO = 0.0F;
+        } else {
+            body.setXRot(player.getXRot());
+            body.xRotO = player.xRotO;
+        }
+        body.yBodyRot = com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(body, player.yBodyRot);
+        body.yBodyRotO = com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(body, player.yBodyRotO);
+        body.yHeadRot = com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(body, player.yHeadRot);
+        body.yHeadRotO = com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(body, player.yHeadRotO);
         body.setPose(player.getPose());
         body.setShiftKeyDown(player.isShiftKeyDown());
         body.setSprinting(player.isSprinting());
         body.setSwimming(player.isSwimming());
-        body.noPhysics = true;
-        float horizSpeed = (float) Math.min(1.0D, player.getDeltaMovement().horizontalDistance() * 4.0D);
-        if (!player.onGround()) horizSpeed *= 0.35F;
+        if (body instanceof net.minecraft.world.entity.monster.Spider spider) {
+            spider.setClimbing(player.horizontalCollision);
+        }
+        if (body instanceof net.minecraft.world.entity.ambient.Bat bat && bat.isResting()) {
+            bat.setResting(false);
+        }
+        body.attackAnim = player.attackAnim;
+        body.oAttackAnim = player.oAttackAnim;
+        body.swinging = player.swinging;
+        body.swingTime = player.swingTime;
+        body.hurtTime = player.hurtTime;
+        body.hurtDuration = player.hurtDuration;
+        double dx = player.getX() - player.xo;
+        double dz = player.getZ() - player.zo;
+        float dispSpeed = (float) Math.min(1.0D, Math.hypot(dx, dz) * 4.0D);
+        float horizSpeed = Math.max(dispSpeed, player.walkAnimation.speed());
+        if (!player.onGround() && !player.isInWater()) horizSpeed *= 0.35F;
         body.walkAnimation.update(horizSpeed, 0.5F);
+    }
+
+    private static void tickSpeciesLocomotion(Minecraft mc, Player player) {
+        if (player.getAbilities().flying || player.isSpectator() || player.isPassenger()) return;
+        com.codex.blacklight.disguise.MorphMovementProfile.Capabilities caps = activeCapabilities(player);
+        com.codex.blacklight.disguise.DisguiseIdentity id = player.getData(com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY);
+
+        // Wall climber (Spider / Cave Spider / native climbers)
+        if (caps.wallClimber()
+                && player.horizontalCollision && !player.isInWater() && !player.isInLava()) {
+            net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
+            if (player.isShiftKeyDown()) {
+                player.setDeltaMovement(v.x, 0.0D, v.z);
+                player.resetFallDistance();
+            } else if (player.zza > 0.05F || Math.hypot(player.getX() - player.xo, player.getZ() - player.zo) > 0.01D) {
+                player.setDeltaMovement(v.x, 0.24D, v.z);
+                player.resetFallDistance();
+            }
+        }
+
+        // Full flier (Bee, Blaze, Phantom, Bat, Parrot, Dragon, Wither, Breeze, etc.)
+        if (caps.fullFlier()
+                && !player.isInWater() && !player.isInLava()) {
+            boolean jumpDown = mc.screen == null && (mc.options.keyJump.isDown()
+                    || (player instanceof net.minecraft.client.player.LocalPlayer lp && lp.input.jumping)
+                    || SkillBindings.down(mc.options.keyJump));
+            boolean sneakDown = mc.screen == null && (mc.options.keyShift.isDown()
+                    || (player instanceof net.minecraft.client.player.LocalPlayer lp && lp.input.shiftKeyDown)
+                    || SkillBindings.down(mc.options.keyShift));
+            boolean isDragon = caps.dragon();
+            if (player.onGround()) {
+                if (jumpDown) {
+                    net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
+                    player.setDeltaMovement(v.x, Math.max(v.y, isDragon ? 0.56D : 0.44D), v.z);
+                    player.setOnGround(false);
+                    player.resetFallDistance();
+                }
+            } else {
+                net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
+                double vx = v.x;
+                double vy = v.y;
+                double vz = v.z;
+                double flySpeed = isDragon
+                        ? (player.isSprinting() ? 0.95D : 0.64D)
+                        : (player.isSprinting() ? 0.62D : 0.42D);
+                double maxRise = isDragon ? 0.60D : 0.44D;
+                double maxDive = isDragon ? -0.60D : -0.44D;
+                net.minecraft.world.phys.Vec3 look = player.getLookAngle();
+                double inputF = player.zza;
+                double inputS = player.xxa;
+                double inputLen = Math.hypot(inputF, inputS);
+                if (inputLen > 0.05D) {
+                    double nf = inputF / inputLen;
+                    double ns = inputS / inputLen;
+                    float flyYaw = com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()
+                            ? com.codex.blacklight.client.camera.PrototypeChaseCamera.controlYaw()
+                            : player.getYRot();
+                    float rad = flyYaw * net.minecraft.util.Mth.DEG_TO_RAD;
+                    double sin = net.minecraft.util.Mth.sin(rad);
+                    double cos = net.minecraft.util.Mth.cos(rad);
+                    double targetX = (ns * cos - nf * sin) * flySpeed;
+                    double targetZ = (nf * cos + ns * sin) * flySpeed;
+                    vx = net.minecraft.util.Mth.lerp(0.45D, vx, targetX);
+                    vz = net.minecraft.util.Mth.lerp(0.45D, vz, targetZ);
+                } else {
+                    vx *= 0.78D;
+                    vz *= 0.78D;
+                }
+                if (jumpDown) {
+                    vy = Math.min(maxRise, Math.max(0.22D, vy + 0.14D));
+                } else if (sneakDown) {
+                    vy = Math.max(maxDive, vy - 0.14D);
+                } else if (inputF > 0.05F && Math.abs(look.y) > 0.14D) {
+                    double pitchVy = look.y * flySpeed * 0.85D;
+                    vy = net.minecraft.util.Mth.lerp(0.35D, vy, pitchVy);
+                } else {
+                    vy *= 0.65D;
+                }
+                player.setDeltaMovement(vx, vy, vz);
+                player.resetFallDistance();
+                if (!player.isSilent() && player.tickCount % 16 == 0) {
+                    if (isDragon) {
+                        player.level().playLocalSound(player.getX(), player.getY(), player.getZ(),
+                                net.minecraft.sounds.SoundEvents.ENDER_DRAGON_FLAP,
+                                net.minecraft.sounds.SoundSource.PLAYERS, 0.32F, 0.95F, false);
+                    } else if (player.getBbWidth() >= 1.2F
+                            || (id != null && "minecraft:phantom".equals(com.codex.blacklight.disguise.MorphMovementProfile.normalizeTypeId(id.type())))) {
+                        player.level().playLocalSound(player.getX(), player.getY(), player.getZ(),
+                                net.minecraft.sounds.SoundEvents.PHANTOM_FLAP,
+                                net.minecraft.sounds.SoundSource.PLAYERS, 0.28F, 1.0F, false);
+                    }
+                }
+            }
+        } else if (caps.glider()
+                && !player.onGround() && !player.isInWater() && !player.isInLava()
+                && player.getDeltaMovement().y < -0.10D) {
+            net.minecraft.world.phys.Vec3 v = player.getDeltaMovement();
+            player.setDeltaMovement(v.x, -0.10D, v.z);
+            player.resetFallDistance();
+        }
+
+        // Aquatic propulsion & client-side breath sync
+        if (caps.breatheUnderwater()
+                && (player.isUnderWater() || player.isInWater())) {
+            player.setAirSupply(player.getMaxAirSupply());
+        }
+        if (caps.aquatic()
+                && player.isInWater()) {
+            boolean jumpDown = mc.screen == null && (mc.options.keyJump.isDown()
+                    || (player instanceof net.minecraft.client.player.LocalPlayer lp && lp.input.jumping)
+                    || SkillBindings.down(mc.options.keyJump));
+            boolean sneakDown = mc.screen == null && (mc.options.keyShift.isDown()
+                    || (player instanceof net.minecraft.client.player.LocalPlayer lp && lp.input.shiftKeyDown)
+                    || SkillBindings.down(mc.options.keyShift));
+            double inputF = player.zza;
+            double inputS = player.xxa;
+            double inputLen = Math.hypot(inputF, inputS);
+            if (inputLen > 0.05D || jumpDown || sneakDown || player.isSwimming()) {
+                net.minecraft.world.phys.Vec3 look = player.getLookAngle().normalize();
+                double targetSpeed = player.isSprinting() ? 0.42D : 0.28D;
+                float swimYaw = com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()
+                        ? com.codex.blacklight.client.camera.PrototypeChaseCamera.controlYaw()
+                        : player.getYRot();
+                float rad = swimYaw * net.minecraft.util.Mth.DEG_TO_RAD;
+                double sin = net.minecraft.util.Mth.sin(rad);
+                double cos = net.minecraft.util.Mth.cos(rad);
+                double vx = 0.0D;
+                double vy = 0.0D;
+                double vz = 0.0D;
+                if (inputLen > 0.05D) {
+                    double nf = inputF / inputLen;
+                    double ns = inputS / inputLen;
+                    vx = (ns * cos - nf * sin) * targetSpeed;
+                    vz = (nf * cos + ns * sin) * targetSpeed;
+                    if (inputF > 0.05F) {
+                        vy = look.y * targetSpeed;
+                    }
+                }
+                if (jumpDown) vy = Math.max(vy, targetSpeed * 0.85D);
+                else if (sneakDown) vy = Math.min(vy, -targetSpeed * 0.85D);
+                net.minecraft.world.phys.Vec3 cur = player.getDeltaMovement();
+                player.setDeltaMovement(
+                        net.minecraft.util.Mth.lerp(0.28D, cur.x, vx),
+                        net.minecraft.util.Mth.lerp(0.28D, cur.y, vy),
+                        net.minecraft.util.Mth.lerp(0.28D, cur.z, vz));
+            }
+        }
     }
 }

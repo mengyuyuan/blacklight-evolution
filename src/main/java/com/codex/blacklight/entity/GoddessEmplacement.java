@@ -183,7 +183,7 @@ public final class GoddessEmplacement extends Mob implements AnimatedHurtBody {
     }
     @Override public void tick(){
         super.tick();
-        if(!(level() instanceof ServerLevel l))return;
+        if(!(level() instanceof ServerLevel l)||com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
         if(owner==null || !(l.getEntity(owner) instanceof EncounterMob b) || !b.isAlive() ||
                 !b.goddess.active() || b.goddess.action()!=GoddessEncounter.Action.FLYING ||
                 victim==null || !(l.getEntity(victim) instanceof ServerPlayer p) || !p.isAlive() || p.isSpectator() || p.isCreative() ||

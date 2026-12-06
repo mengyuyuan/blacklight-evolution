@@ -27,10 +27,10 @@ public final class InfectedHostPart extends PartEntity<BlacklightInfectedHost> {
     @Override protected void readAdditionalSaveData(CompoundTag tag) {}
     @Override protected void addAdditionalSaveData(CompoundTag tag) {}
     @Override public EntityDimensions getDimensions(Pose pose) { return size==null?EntityDimensions.scalable(.01F,.01F):size; }
-    @Override public boolean isPickable() { return active&&getParent().isAlive(); }
+    @Override public boolean isPickable() { return active&&getParent().isAlive()&&!com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent()); }
     @Override public boolean isPushable() { return false; }
     @Override public Entity getRootVehicle() { return getParent()==null?this:getParent().getRootVehicle(); }
-    @Override public boolean hurt(DamageSource source,float amount) { return isPickable()&&getParent().hurt(source,amount); }
+    @Override public boolean hurt(DamageSource source,float amount) { return !com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(getParent())&&isPickable()&&getParent().hurt(source,amount); }
     @Override public boolean is(Entity entity) { return entity==this||entity==getParent(); }
     @Override public boolean shouldBeSaved() { return false; }
 }

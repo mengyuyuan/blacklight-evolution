@@ -37,6 +37,9 @@ public final class InfectedMorphology implements AutoCloseable {
     private final ChimeraTissue chimera;
     private final List<AnatomicalTissue> anatomicalCoats=new ArrayList<>();
     private final float tissueGrowth;
+    private final float partial;
+    private final org.joml.Matrix4f rootPose;
+    private final org.joml.Matrix3f rootNormal;
     private final long tissueSeed;
     private final String speciesId;
     private final AuthoredInfectionParts.Binding authored;
@@ -47,6 +50,7 @@ public final class InfectedMorphology implements AutoCloseable {
     private final Map<ResourceLocation,ResourceLocation> skins=new HashMap<>();
     private final Map<ResourceLocation,ResourceLocation> glows=new HashMap<>();
     private final Map<ResourceLocation,GlowMesh> glowMeshes=new HashMap<>();
+    private final float apexSkinDarken;
     private int blightLevel,blightVariant;
     private final Map<ModelPart,Attachment> attachments;
     private final Map<ModelPart,Pending> pending = new IdentityHashMap<>();
@@ -59,7 +63,7 @@ public final class InfectedMorphology implements AutoCloseable {
         }catch(Exception e){throw new IllegalStateException("Cannot load infection morphology",e);}
     }
     public InfectedMorphology(BlacklightInfectedHost host,LivingEntity proxy,EntityModel<?> model,ResourceLocation nativeTexture,PoseStack.Pose root,float partial,org.joml.Matrix4f worldRelativePose){
-        this.proxy=proxy;trailHost=host;previous=ACTIVE.get();
+        this.proxy=proxy;this.partial=partial;this.rootPose=new org.joml.Matrix4f(root.pose());this.rootNormal=new org.joml.Matrix3f(root.normal());trailHost=host;previous=ACTIVE.get();
         var anatomy=ConsumeAnatomy.model(model);var chosen=new HashMap<Integer,ModelPart>();
         anatomy.forEach((part,role)->{if(role==ConsumeAnatomy.RIGHT_ARM||role==ConsumeAnatomy.LEFT_ARM||role==ConsumeAnatomy.HEAD){var b=bounds(part);var old=chosen.get(role);if(b!=null&&(old==null||b.volume()>bounds(old).volume()))chosen.put(role,part);}});
         chosen.forEach((role,part)->trailParts.put(part,role));
@@ -78,10 +82,19 @@ public final class InfectedMorphology implements AutoCloseable {
         authored.evolution(host.tissueAge(),host.tissueTentacles(),ChimeraTissue.receiverEvolution(host,true,partial));
         authored.digestion(host.digestiveProfile(),host.digestiveVisual(),com.codex.blacklight.infection.TissueDigestiveMotion.clock(host.level().getGameTime(),partial));
         authored.vitals(host.vitalsProfile(),host.vitalsVisual(),TissueVitalMotion.clock(host.level().getGameTime(),partial));
+        float melee=(float)Math.sin(Math.PI*host.getAttackAnim(partial));
+        float strike=com.codex.blacklight.infection.TissueOrgans.extension(host.tissueStrikeElapsed(partial));
+        float effort=host.organActionCore()!=null?com.codex.blacklight.infection.TissueOrganCycle.cycle(host.organActionCore()).effort(host.organActionElapsed(partial)):0F;
+        authored.pulse(host.level().getGameTime()+partial,Math.min(1F,Math.max(host.isAggressive()?.22F:0F,Math.max(Math.max(melee,strike)*.85F,effort))));
         surface=new SurfaceTissue(host,model,root,partial,anatomical,authored);
         blightLevel=InfectedWoundTextures.level(host.tissueAge());
         // Evolved/devoured hosts are wholly blighted: chitin and exposed flesh, no vanilla skin patches.
         {var evo=ChimeraTissue.receiverEvolution(host,false,partial);if(evo!=null&&evo.active())blightLevel=InfectedWoundTextures.LEVELS+1;}blightVariant=(int)(com.codex.blacklight.infection.TissueGrowth.mix(tissueSeed)&3);
+        int apexTier=com.codex.blacklight.infection.TissueChimera.apexTier(host.tissueInheritance());
+        float apexBodyScale=host.tissueBodyScale();
+        if(proxy instanceof net.minecraft.world.entity.Mob m&&!(m instanceof BlacklightInfectedHost))
+            apexBodyScale=Math.max(apexBodyScale,com.codex.blacklight.infection.NativeInfection.bodyScale(m));
+        apexSkinDarken=(apexTier>=2||apexBodyScale>=6.0F)?1.0F:(apexTier>=1||apexBodyScale>=3.5F)?0.65F:0.0F;
         skin(nativeTexture,authored.wounds());
         var species=DEFINITIONS.getAsJsonObject("species");
         profile=species.has(type)?species.get(type).getAsString():switch(type){
@@ -97,8 +110,15 @@ public final class InfectedMorphology implements AutoCloseable {
         ACTIVE.set(this);
     }
     private void skin(ResourceLocation texture,List<AuthoredInfectionParts.Wound> wounds){
+        if(texture==null)return;
         var blight=InfectedWoundTextures.blight(texture,speciesId,wounds,blightLevel,blightVariant);
+        if(blight.texture()==null)return;
         skins.put(texture,blight.texture());if(blight.glow()!=null)glows.put(blight.texture(),blight.glow());
+    }
+    /** Darkens underlying vanilla proxy colors on late-game Apex Titans into deep chitin-crimson. */
+    static float apexDarken(){
+        var context=ACTIVE.get();
+        return context!=null&&NativeRenderScope.owns(context.proxy,context.trailHost)?context.apexSkinDarken:0F;
     }
     /** Skin vertices sent to an infected texture are also kept for the
      * full-bright seam pass, so the glow follows every animated vertex. */
@@ -107,7 +127,10 @@ public final class InfectedMorphology implements AutoCloseable {
         for(var entry:context.skins.entrySet()){
             var a=entry.getKey();var glow=context.glows.get(entry.getValue());if(glow==null)continue;
             if(requested==RenderType.entityCutoutNoCull(a)||requested==RenderType.entityCutoutNoCull(a,false)||requested==RenderType.entityCutout(a)
-                    ||requested==RenderType.entityTranslucent(a)||requested==RenderType.entityTranslucentCull(a))
+                    ||requested==RenderType.entitySolid(a)||requested==RenderType.entitySmoothCutout(a)
+                    ||requested==RenderType.entityCutoutNoCullZOffset(a)||requested==RenderType.entityCutoutNoCullZOffset(a,false)
+                    ||requested==RenderType.entityTranslucent(a)||requested==RenderType.entityTranslucent(a,false)
+                    ||requested==RenderType.entityTranslucentCull(a)||requested==RenderType.armorCutoutNoCull(a))
                 return context.glowMeshes.computeIfAbsent(glow,k->new GlowMesh());
         }
         return null;
@@ -329,12 +352,23 @@ public final class InfectedMorphology implements AutoCloseable {
         var context=ACTIVE.get();if(context==null||context.proxy!=entity)return;
         context.flushGlow(buffers);
         if(context.chimera!=null)context.chimera.flush(buffers);
-        if(context.anatomical!=null){context.anatomical.flush(buffers);context.anatomicalCoats.forEach(coat->coat.flush(buffers));context.surface.flush(buffers);return;}
+        if(context.anatomical!=null){
+            boolean emitted=context.anatomical.flush(buffers);
+            context.anatomicalCoats.forEach(coat->coat.flush(buffers));
+            context.surface.flush(buffers);
+            if(!emitted&&context.proxy instanceof net.minecraft.world.entity.Mob nativeMob&&com.codex.blacklight.infection.NativeInfection.active(nativeMob))
+                NativeEnvelopeVisuals.render(nativeMob,context.trailHost,context.rootPose,context.rootNormal,context.partial,buffers);
+            return;
+        }
         context.authored.flush(buffers,!context.coatGrowth.isEmpty(),false);
         context.coatGrowth.forEach(coat->coat.flush(buffers,false,true));
         if(context.lateOrgans!=null)context.lateOrgans.flush(buffers);
         if(context.surface!=null)context.surface.flush(buffers);
-        if(context.pending.isEmpty())return;
+        if(context.pending.isEmpty()){
+            if(!context.authored.available()&&context.proxy instanceof net.minecraft.world.entity.Mob nativeMob&&com.codex.blacklight.infection.NativeInfection.active(nativeMob))
+                NativeEnvelopeVisuals.render(nativeMob,context.trailHost,context.rootPose,context.rootNormal,context.partial,buffers);
+            return;
+        }
         var out=buffers.getBuffer(TYPE);
         for(var entry:context.pending.entrySet())try(var owner=AdaptiveRagdoll.attachment(entry.getKey())){var p=entry.getValue();
             if(out instanceof ConsumeAnatomy.Consumer consumer)consumer.anatomy(p.attachment.anatomy);
@@ -345,12 +379,18 @@ public final class InfectedMorphology implements AutoCloseable {
     public static RenderType skinType(RenderType type){
         var context=ACTIVE.get();if(context==null||!NativeRenderScope.owns(context.proxy,context.trailHost))return type;
         for(var entry:context.skins.entrySet()){
-            var a=entry.getKey();var b=entry.getValue();if(a.equals(b))continue;
+            var a=entry.getKey();var b=entry.getValue();if(a==null||b==null||a.equals(b))continue;
             if(type==RenderType.entityCutoutNoCull(a))return RenderType.entityCutoutNoCull(b);
             if(type==RenderType.entityCutoutNoCull(a,false))return RenderType.entityCutoutNoCull(b,false);
             if(type==RenderType.entityCutout(a))return RenderType.entityCutout(b);
+            if(type==RenderType.entitySolid(a))return RenderType.entitySolid(b);
+            if(type==RenderType.entitySmoothCutout(a))return RenderType.entitySmoothCutout(b);
+            if(type==RenderType.entityCutoutNoCullZOffset(a))return RenderType.entityCutoutNoCullZOffset(b);
+            if(type==RenderType.entityCutoutNoCullZOffset(a,false))return RenderType.entityCutoutNoCullZOffset(b,false);
             if(type==RenderType.entityTranslucent(a))return RenderType.entityTranslucent(b);
+            if(type==RenderType.entityTranslucent(a,false))return RenderType.entityTranslucent(b,false);
             if(type==RenderType.entityTranslucentCull(a))return RenderType.entityTranslucentCull(b);
+            if(type==RenderType.armorCutoutNoCull(a))return RenderType.armorCutoutNoCull(b);
         }
         return type;
     }

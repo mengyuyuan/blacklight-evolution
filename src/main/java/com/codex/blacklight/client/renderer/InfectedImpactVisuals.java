@@ -86,9 +86,10 @@ public final class InfectedImpactVisuals {
         double partial=event.getPartialTick().getGameTimeDeltaPartialTick(false),now=mc.level.getGameTime()+partial;
         ACTIVE.removeIf(i->now-i.at>InfectedAttackStyle.resolve(i.data.style()).lifetime);
         if(ACTIVE.isEmpty())return;
-        var type=ImpactSprayMaterial.type();var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();var out=buffers.getBuffer(type);var pose=event.getPoseStack();var camera=event.getCamera().getPosition();
+        var type=ImpactSprayMaterial.type();var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();var pose=event.getPoseStack();var camera=event.getCamera().getPosition();
         pose.pushPose();
         try{
+            var out=buffers.getBuffer(type);
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var impact:ACTIVE){var p=impact.data;var origin=new Vec3(p.x(),p.y(),p.z());
                 float age=(float)(now-impact.at);
@@ -116,7 +117,6 @@ public final class InfectedImpactVisuals {
                 ImpactSpray.flesh(pose,out,impact.path,camera,InfectedAttackStyle.resolve(p.style()),p.strike(),
                         p.charged(),p.strike()==com.codex.blacklight.combat.FleshStrike.LASH && p.region()!=0,age,p.size(),p.seed(),impact.hunter,light);
             }
-            buffers.endBatch(type);
-        }finally{pose.popPose();}
+        }finally{pose.popPose();buffers.endBatch(type);}
     }
 }

@@ -37,12 +37,19 @@ public abstract class WingFlightFloatingMixin {
     }
     @ModifyExpressionValue(method="handleMovePlayer",at=@At(value="CONSTANT",args="floatValue=100.0"),require=0)
     private float blacklight$flightPacketBudget(float vanilla){
-        if(player==null||player.server==null||!player.server.isSameThread()||!WingFlightSystem.ownsTravel(player))return vanilla;
-        return com.codex.blacklight.movement.WingFlightTuning.packetAllowance(vanilla,player.getDeltaMovement().length(),
-                WingFlightSystem.tier(player),receivedMovePacketCount-knownMovePacketCount);
+        if(player==null||player.server==null||!player.server.isSameThread())return vanilla;
+        if(WingFlightSystem.ownsTravel(player)){
+            return com.codex.blacklight.movement.WingFlightTuning.packetAllowance(vanilla,player.getDeltaMovement().length(),
+                    WingFlightSystem.tier(player),receivedMovePacketCount-knownMovePacketCount);
+        }
+        if(com.codex.blacklight.disguise.MorphBodyManager.allowsHighSpeedPacketBudget(player)){
+            return Math.max(vanilla, 400.0F);
+        }
+        return vanilla;
     }
     @Inject(method="handleMovePlayer",at=@At("TAIL"))
     private void blacklight$authorizedFlight(ServerboundMovePlayerPacket packet,CallbackInfo ci){
-        if(player!=null&&player.server!=null&&player.server.isSameThread()&&WingFlightSystem.flying(player))clientIsFloating=false;
+        if(player!=null&&player.server!=null&&player.server.isSameThread()
+                &&(WingFlightSystem.flying(player)||com.codex.blacklight.disguise.MorphBodyManager.allowsAuthorizedFlight(player)))clientIsFloating=false;
     }
 }

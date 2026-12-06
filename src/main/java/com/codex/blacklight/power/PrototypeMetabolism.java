@@ -15,9 +15,9 @@ public final class PrototypeMetabolism {
     public static void initialize(){}
 
     public static boolean active(Player player) {
-        if (player == null || !player.isAlive() || player.isSpectator()) return false;
-        var state = player.getData(ModAttachments.PLAYER_STATE);
-        return state.isInfected() && state.isPrototypeMode();
+        if (player == null || !player.isAlive() || player.isSpectator() || !ModAttachments.available(player)) return false;
+        var state = ModAttachments.peekData(player, ModAttachments.PLAYER_STATE, null);
+        return state != null && state.isInfected() && state.isPrototypeMode();
     }
     /** Client copies the rule from a synced attachment; the server reads the world rule. */
     public static boolean hungerEnabled(Player player){

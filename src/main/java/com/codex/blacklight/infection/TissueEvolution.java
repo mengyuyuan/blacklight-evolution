@@ -90,7 +90,14 @@ public final class TissueEvolution {
      * organ differentiation. There is no final biological stage or linear runaway. */
     public static float desiredScale(long age) {
         double elapsed=Math.max(0,TissueGrowth.clamp(age)-TissueGrowth.ANCIENT_TICKS);
-        return (float)(1+.30*Math.log1p(elapsed/GENERATION_TICKS));
+        if(elapsed<=0)return 1F;
+        double g=elapsed/GENERATION_TICKS;
+        return (float)(1+.30*Math.log1p(g)+.80*(Math.pow(1+g,.52)-1));
+    }
+    public static float applyScaleMultiplier(float rawScale,double multiplier){
+        if(!Float.isFinite(rawScale)||rawScale<=1F)return 1F;
+        double m=Double.isFinite(multiplier)?Math.max(0.1D,Math.min(10.0D,multiplier)):1.0D;
+        return (float)(1.0D+(rawScale-1.0D)*m);
     }
     /** Sublinear, age-derived combat growth. Stable IDs replace modifiers, so
      * neither saves nor repeated updates compound the previous generation. */
@@ -119,12 +126,20 @@ public final class TissueEvolution {
     public static V develop(Bone b,V p,State s) {
         return develop(b,p,s,b.role()==4||b.role()==5||TissueMorphogenesis.legBone(b.path()));
     }
+    private static float softCap(float v){return v<=1F?v:1F+.28F*(float)Math.log1p(v-1F);}
     public static V develop(Bone b,V p,State s,boolean groundSupport) {
-        return TissueAggregate.develop(b,developNative(b,p,s,groundSupport),s.aggregate,groundSupport);
+        V grown=developNative(b,p,s,groundSupport);
+        if(!s.aggregate.active())return grown;
+        TissueAggregate.Form agg=s.aggregate;
+        if((b.role()==0||b.role()==1)&&s.muscle+s.carapace>.9F){
+            agg=new TissueAggregate.Form(agg.amount()*.34F,agg.radial(),agg.quadruped(),agg.upright(),agg.handedness());
+        }
+        return TissueAggregate.develop(b,grown,agg,groundSupport);
     }
     private static V developNative(Bone b,V p,State s,boolean groundSupport) {
         if(!s.active())return p;
         Box box=b.box();V c=box.centre(),d=p.sub(c),right=b.right(),up=b.up(),forward=b.forward();
+        float m=softCap(s.muscle),cCap=softCap(s.carapace),cr=softCap(s.crest),j=softCap(s.jaw),gr=softCap(s.grasp);
         if(b.role()==0) {
             // Separable, per-axis growth: each displacement depends only on its
             // own coordinate, so every native/authored cuboid stays a cuboid.
@@ -133,18 +148,18 @@ public final class TissueEvolution {
             boolean upright=Math.abs(along.dot(up))>.65F;
             V dorsal=upright?forward.mul(-1):up;
             float side=d.dot(right),back=d.dot(dorsal);
-            float crest=back>0?.20F*s.crest:0;
-            return p.add(right.mul(side*(.26F*s.muscle+.10F*s.carapace)))
-                    .add(dorsal.mul(back*(.18F*s.muscle+.15F*s.carapace+crest)));
+            float crest=back>0?.20F*cr:0;
+            return p.add(right.mul(side*(.26F*m+.10F*cCap)))
+                    .add(dorsal.mul(back*(.18F*m+.15F*cCap+crest)));
         }
         if(b.role()==1) {
             float depth=span(box,forward);V hinge=c.sub(forward.mul(depth*.4F));
             float front=Math.max(0,p.sub(hinge).dot(forward));
             // Constant cross-section scale: a blocky skull, not a tapered wedge.
-            return p.add(forward.mul(front*(.48F*s.jaw+.04F*s.grasp)))
-                    .add(right.mul(d.dot(right)*(.16F*s.jaw+.09F*s.carapace)))
+            return p.add(forward.mul(front*(.48F*j+.04F*gr)))
+                    .add(right.mul(d.dot(right)*(.16F*j+.09F*cCap)))
                     // Vertical growth rises from the neck plane; the cervical root stays buried.
-                    .add(up.mul(Math.max(0,p.dot(up)-(c.dot(up)-span(box,up)*.5F))*(.08F*s.jaw+.08F*s.carapace)));
+                    .add(up.mul(Math.max(0,p.dot(up)-(c.dot(up)-span(box,up)*.5F))*(.08F*j+.08F*cCap)));
         }
         if(b.role()<2||b.role()>5)return p;
         V along=axis(box);float length=span(box,along);
@@ -153,8 +168,8 @@ public final class TissueEvolution {
         float distal=sign>0?t:1-t;
         V section=c.add(along.mul(d.dot(along))),radial=p.sub(section);
         // Flat girth: a sin(t) belly turned square legs into barrels.
-        float width=1+.26F*s.muscle+.06F*s.grasp;
-        float depth=1+.26F*s.muscle+.05F*s.carapace;
+        float width=1+.26F*m+.06F*gr;
+        float depth=1+.26F*m+.05F*cCap;
         V across=right.sub(along.mul(right.dot(along)));
         if(across.length()<.1F)across=forward.sub(along.mul(forward.dot(along)));
         across=across.unit();V thickness=along.cross(across).unit();
@@ -162,7 +177,7 @@ public final class TissueEvolution {
         // The foot plane remains planted; horizontal grasping limbs may reach out.
         boolean planted=groundSupport&&along.mul(sign).dot(up)<-.65F;
         float beyond=Math.max(0,sign>0?raw-1:-raw);
-        if(!planted)result=result.add(along.mul(sign*length*.22F*s.grasp*beyond));
+        if(!planted)result=result.add(along.mul(sign*length*.22F*gr*beyond));
         else {
             float floor=c.dot(up)-span(box,up)*.5F;
             result=result.add(up.mul(Math.max(0,floor-result.dot(up))));
