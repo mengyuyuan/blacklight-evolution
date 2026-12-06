@@ -18,17 +18,28 @@ public final class NativeTissueAbilityGoal extends Goal {
     public static void maintain(Mob mob){
         if(mob instanceof BlacklightInfectedHost)return;
         NativeTissueAbilityGoal found=null;
-        for(var wrapped:List.copyOf(mob.goalSelector.getAvailableGoals()))if(wrapped.getGoal() instanceof NativeTissueAbilityGoal goal){found=goal;break;}
-        if(!TissueActions.eligible(mob)){clear(mob);return;}
-        if(found==null){
-            for(var wrapped:List.copyOf(mob.goalSelector.getAvailableGoals()))if(wrapped.getGoal() instanceof Supplement)mob.goalSelector.removeGoal(wrapped.getGoal());
-            found=new NativeTissueAbilityGoal(mob);mob.goalSelector.addGoal(1,found);
+        Supplement sup1=null,sup2=null;
+        for(var wrapped:mob.goalSelector.getAvailableGoals()){
+            var goal=wrapped.getGoal();
+            if(goal instanceof NativeTissueAbilityGoal existing&&found==null)found=existing;
+            else if(goal instanceof Supplement extra){if(sup1==null)sup1=extra;else sup2=extra;}
         }
-        boolean supplement=false;
-        for(var wrapped:List.copyOf(mob.goalSelector.getAvailableGoals()))if(wrapped.getGoal() instanceof Supplement extra){
-            if(extra.owner==found)supplement=true;else mob.goalSelector.removeGoal(extra);
+        if(!TissueActions.eligible(mob)){if(found!=null||sup1!=null)clear(mob);return;}
+        if(found==null||sup2!=null||(sup1!=null&&sup1.owner!=found)){
+            if(found==null){
+                if(sup1!=null)for(var wrapped:List.copyOf(mob.goalSelector.getAvailableGoals()))if(wrapped.getGoal() instanceof Supplement)mob.goalSelector.removeGoal(wrapped.getGoal());
+                found=new NativeTissueAbilityGoal(mob);mob.goalSelector.addGoal(1,found);
+                mob.goalSelector.addGoal(4,new Supplement(found));
+            }else{
+                boolean supplement=false;
+                for(var wrapped:List.copyOf(mob.goalSelector.getAvailableGoals()))if(wrapped.getGoal() instanceof Supplement extra){
+                    if(extra.owner==found&&!supplement)supplement=true;else mob.goalSelector.removeGoal(extra);
+                }
+                if(!supplement)mob.goalSelector.addGoal(4,new Supplement(found));
+            }
+        }else if(sup1==null){
+            mob.goalSelector.addGoal(4,new Supplement(found));
         }
-        if(!supplement)mob.goalSelector.addGoal(4,new Supplement(found));
         if(TissueActions.core(mob)!=null&&(mob.isNoAi()||mob.isPassenger()||TissueCompetition.controls(mob)
                 ||com.codex.blacklight.combat.ImpactControl.stunned(mob)
                 ||ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()))found.release();

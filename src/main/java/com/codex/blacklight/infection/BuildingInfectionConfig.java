@@ -24,7 +24,7 @@ public final class BuildingInfectionConfig {
         HEIGHT = b.defineInRange("verticalReach", 160, 8, 256);
         SURFACES = b.defineInRange("surfacesPerColony", 8192, 64, 16384);
         MATURITY = b.comment("Loaded, active seconds; sufficient actual surface growth is also required.").defineInRange("maturitySeconds", 600, 60, 7200);
-        MOB_LIMIT = b.defineInRange("nearbyMobLimit", 12, 0, 32);
+        MOB_LIMIT = b.defineInRange("nearbyMobLimit", 8, 0, 32);
         SPEC = b.build();
     }
     public static <T> T value(ForgeConfigSpec.ConfigValue<T> entry) {

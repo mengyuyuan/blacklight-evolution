@@ -24,6 +24,32 @@ public abstract class PrototypeChaseCameraMixin {
         if(cinematic){com.codex.blacklight.client.camera.HydraCinematicCamera.apply((Camera)(Object)this);return;}
         if(com.codex.blacklight.client.vehicle.VehicleCamera.apply((Camera)(Object)this,partial))return;
         PrototypeChaseCamera.apply((Camera)(Object)this,partial);
+        if (!opening && !cinematic && !executing && detached && (reverse || !PrototypeChaseCamera.applied())
+                && !com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView()
+                && entity instanceof net.minecraft.world.entity.player.Player mp
+                && com.codex.blacklight.disguise.DisguiseSystem.active(mp)) {
+            var identity = com.codex.blacklight.registry.ModAttachments.peekData(mp, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY, com.codex.blacklight.disguise.DisguiseIdentity.EMPTY);
+            double yBoost = com.codex.blacklight.disguise.MorphBodyManager.morphCameraVerticalOffset(identity);
+            double extraDist = com.codex.blacklight.disguise.MorphBodyManager.morphCameraExtraDistance(identity);
+            if (yBoost > 0.0D || extraDist > 0.0D) {
+                var cam = (Camera) (Object) this;
+                var access = (PrototypeCameraAccess) cam;
+                net.minecraft.world.phys.Vec3 eyePos = mp.getEyePosition(partial);
+                double allowedY = 0.0D;
+                if (yBoost > 0.0D && level != null) {
+                    var upHit = level.clip(new net.minecraft.world.level.ClipContext(
+                            eyePos, eyePos.add(0.0D, yBoost, 0.0D),
+                            net.minecraft.world.level.ClipContext.Block.VISUAL,
+                            net.minecraft.world.level.ClipContext.Fluid.NONE, mp));
+                    allowedY = upHit.getType() == net.minecraft.world.phys.HitResult.Type.MISS
+                            ? yBoost
+                            : Math.max(0.0D, upHit.getLocation().y - eyePos.y - 0.1D);
+                }
+                access.blacklight$setPosition(eyePos.add(0.0D, allowedY, 0.0D));
+                double totalZoom = access.blacklight$getMaxZoom(4.0D + extraDist);
+                access.blacklight$move(-totalZoom, 0.0D, 0.0D);
+            }
+        }
         com.codex.blacklight.client.ClientBiomass.camera((Camera)(Object)this,partial);
         com.codex.blacklight.client.BlockThrowCamera.apply((Camera)(Object)this,partial);
         com.codex.blacklight.client.animation.GoddessPressurePose.eyes((Camera)(Object)this,partial);

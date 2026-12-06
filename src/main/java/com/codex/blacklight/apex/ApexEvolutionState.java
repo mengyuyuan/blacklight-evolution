@@ -31,7 +31,8 @@ public final class ApexEvolutionState {
                     .optionalFieldOf("species_adaptation", Map.of())
                     .forGetter(ApexEvolutionState::speciesAdaptationView),
             Codec.LONG.optionalFieldOf("domain_cooldown_until", 0L).forGetter(ApexEvolutionState::domainCooldownUntil),
-            Codec.LONG.optionalFieldOf("retaliation_cooldown_until", 0L).forGetter(ApexEvolutionState::retaliationCooldownUntil)
+            Codec.LONG.optionalFieldOf("retaliation_cooldown_until", 0L).forGetter(ApexEvolutionState::retaliationCooldownUntil),
+            Codec.LONG.optionalFieldOf("world_epoch", 0L).forGetter(ApexEvolutionState::worldEpoch)
     ).apply(instance, ApexEvolutionState::new));
 
     public static final StreamCodec<FriendlyByteBuf, ApexEvolutionState> STREAM_CODEC = StreamCodec.of(
@@ -47,11 +48,17 @@ public final class ApexEvolutionState {
                 int count = 0;
                 for (var entry : view.entrySet()) {
                     if (count++ >= MAX_ADAPTATION_ENTRIES) break;
-                    buf.writeUtf(entry.getKey(), 96);
+                    String k = entry.getKey();
+                    if (k.length() > 96) {
+                        int cut = Character.isHighSurrogate(k.charAt(95)) ? 95 : 96;
+                        k = k.substring(0, cut);
+                    }
+                    buf.writeUtf(k, 96);
                     buf.writeVarInt(Mth.clamp(entry.getValue(), 0, MAX_ADAPTATION_RANK));
                 }
                 buf.writeLong(state.domainCooldownUntil);
                 buf.writeLong(state.retaliationCooldownUntil);
+                buf.writeLong(state.worldEpoch);
             },
             buf -> {
                 boolean intro = buf.readBoolean();
@@ -69,7 +76,8 @@ public final class ApexEvolutionState {
                 }
                 long domainCd = buf.readLong();
                 long retCd = buf.readLong();
-                return new ApexEvolutionState(intro, st, plunder, mass, eliteKills, bossKills, map, domainCd, retCd);
+                long epoch = buf.readLong();
+                return new ApexEvolutionState(intro, st, plunder, mass, eliteKills, bossKills, map, domainCd, retCd, epoch);
             });
 
     private boolean introResolved;
@@ -81,9 +89,10 @@ public final class ApexEvolutionState {
     private final LinkedHashMap<String, Integer> speciesAdaptation;
     private long domainCooldownUntil;
     private long retaliationCooldownUntil;
+    private long worldEpoch;
 
     public ApexEvolutionState() {
-        this(false, 0, 0, 0, 0, 0, Map.of(), 0L, 0L);
+        this(false, 0, 0, 0, 0, 0, Map.of(), 0L, 0L, 0L);
     }
 
     public ApexEvolutionState(
@@ -96,6 +105,22 @@ public final class ApexEvolutionState {
             Map<String, Integer> speciesAdaptation,
             long domainCooldownUntil,
             long retaliationCooldownUntil) {
+        this(introResolved, stage, plunderStacks, absorbedGeneMass,
+                externalEliteKills, externalBossKills, speciesAdaptation,
+                domainCooldownUntil, retaliationCooldownUntil, 0L);
+    }
+
+    public ApexEvolutionState(
+            boolean introResolved,
+            int stage,
+            int plunderStacks,
+            int absorbedGeneMass,
+            int externalEliteKills,
+            int externalBossKills,
+            Map<String, Integer> speciesAdaptation,
+            long domainCooldownUntil,
+            long retaliationCooldownUntil,
+            long worldEpoch) {
         this.introResolved = introResolved;
         this.stage = Mth.clamp(stage, 0, MAX_STAGE);
         this.plunderStacks = Mth.clamp(plunderStacks, 0, MAX_PLUNDER_STACKS);
@@ -113,6 +138,7 @@ public final class ApexEvolutionState {
         }
         this.domainCooldownUntil = Math.max(0L, domainCooldownUntil);
         this.retaliationCooldownUntil = Math.max(0L, retaliationCooldownUntil);
+        this.worldEpoch = Math.max(0L, worldEpoch);
     }
 
     private static void putBoundedLru(LinkedHashMap<String, Integer> map, String key, int value) {
@@ -132,6 +158,7 @@ public final class ApexEvolutionState {
     public int externalBossKills() { return externalBossKills; }
     public long domainCooldownUntil() { return domainCooldownUntil; }
     public long retaliationCooldownUntil() { return retaliationCooldownUntil; }
+    public long worldEpoch() { return worldEpoch; }
 
     public Map<String, Integer> speciesAdaptationView() {
         return Collections.unmodifiableMap(speciesAdaptation);
@@ -176,6 +203,10 @@ public final class ApexEvolutionState {
         this.retaliationCooldownUntil = Math.max(0L, tick);
     }
 
+    public void setWorldEpoch(long worldEpoch) {
+        this.worldEpoch = Math.max(0L, worldEpoch);
+    }
+
     public void reset() {
         introResolved = false;
         stage = 0;
@@ -186,12 +217,13 @@ public final class ApexEvolutionState {
         speciesAdaptation.clear();
         domainCooldownUntil = 0L;
         retaliationCooldownUntil = 0L;
+        worldEpoch = 0L;
     }
 
     public ApexEvolutionState copy() {
         return new ApexEvolutionState(
                 introResolved, stage, plunderStacks, absorbedGeneMass,
                 externalEliteKills, externalBossKills, speciesAdaptation,
-                domainCooldownUntil, retaliationCooldownUntil);
+                domainCooldownUntil, retaliationCooldownUntil, worldEpoch);
     }
 }

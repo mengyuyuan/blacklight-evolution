@@ -26,6 +26,7 @@ public final class HiveTendril extends Mob {
     @Override public boolean removeWhenFarAway(double distance){return false;}
     @Override public void tick() {
         super.tick();
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
         if(!level().isClientSide&&(owner==null||!owner.isAlive()||!DevourerFeedingSystem.active(owner)))discard();
     }
     @Override public boolean hurt(DamageSource source,float amount) {

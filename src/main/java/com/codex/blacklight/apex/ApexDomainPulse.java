@@ -1,6 +1,5 @@
 package com.codex.blacklight.apex;
 
-import com.codex.blacklight.combat.CrossModDamageRules;
 import com.codex.blacklight.compat.ParasiteSupremacy;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.registry.ModAttachments;
@@ -29,13 +28,19 @@ public final class ApexDomainPulse {
     public static final double RADIUS = 24.0D;
     public static final long PLAYER_COOLDOWN_TICKS = 240L;
     public static final long BOSS_COOLDOWN_TICKS = 320L;
+    public static final long TITAN_COOLDOWN_TICKS = 600L;
     private static final String BOSS_DOMAIN_CD_TAG = "BlacklightApexDomainCd";
 
     private ApexDomainPulse() {}
 
     public static int trigger(LivingEntity caster, boolean ignoreStageCheck) {
-        if (caster == null || caster.level().isClientSide || !caster.isAlive()
+        if (caster == null || caster instanceof net.minecraftforge.common.util.FakePlayer
+                || caster.level().isClientSide || !caster.isAlive()
                 || !(caster.level() instanceof ServerLevel sl)) {
+            return 0;
+        }
+        if (caster instanceof ServerPlayer sp && !ignoreStageCheck
+                && com.codex.blacklight.disguise.DisguiseSystem.active(sp)) {
             return 0;
         }
         if (!ignoreStageCheck && ApexVirusEngine.effectiveStage(caster) < 5) {
@@ -45,7 +50,7 @@ public final class ApexDomainPulse {
             return 0;
         }
 
-        long now = sl.getGameTime();
+        long now = sl.getServer().overworld().getGameTime();
         long cdUntil = domainCooldownUntil(caster);
         if (now < cdUntil) {
             if (!(caster instanceof ServerPlayer && ignoreStageCheck)) {
@@ -57,7 +62,9 @@ public final class ApexDomainPulse {
             }
         }
 
-        markDomainUsed(caster, now + (caster instanceof Player ? PLAYER_COOLDOWN_TICKS : BOSS_COOLDOWN_TICKS));
+        long cd = caster instanceof Player ? PLAYER_COOLDOWN_TICKS
+                : ParasiteSupremacy.isBlacklightBoss(caster) ? BOSS_COOLDOWN_TICKS : TITAN_COOLDOWN_TICKS;
+        markDomainUsed(caster, now + cd);
 
         sl.sendParticles(ParticleTypes.CRIMSON_SPORE,
                 caster.getX(), caster.getY() + 1.0D, caster.getZ(),
@@ -77,14 +84,12 @@ public final class ApexDomainPulse {
                 LivingEntity.class,
                 new AABB(caster.blockPosition()).inflate(RADIUS),
                 e -> e != caster && e.isAlive() && !(e instanceof Player)
+                        && !(e instanceof OwnableEntity own && own.getOwnerUUID() != null)
                         && !ParasiteSupremacy.isBlacklightUnit(e)
                         && !BlacklightInfectionSystem.isInfected(e));
 
         for (LivingEntity target : candidates) {
-            String ns = ParasiteSupremacy.entityNamespace(target);
-            if (!CrossModDamageRules.externalNamespace(ns)
-                    && !ParasiteSupremacy.isParasiteEntity(target)
-                    && !(target instanceof Enemy)) {
+            if (!ParasiteSupremacy.isParasiteEntity(target) && !(target instanceof Enemy)) {
                 continue;
             }
 
@@ -96,9 +101,10 @@ public final class ApexDomainPulse {
             }
 
             float pulseDmg = Math.max(12.0F, Math.max(1.0F, target.getMaxHealth()) * 0.08F);
-            ParasiteSupremacy.hurt(target, dmgSrc, pulseDmg);
-            if (target.isAlive()) {
-                ApexNecrosisHandler.applyHit(target, caster, 5, pulseDmg);
+            boolean hurtAccepted = ParasiteSupremacy.hurt(target, dmgSrc, pulseDmg);
+            if (target.isAlive() && !com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(target)
+                    && (!hurtAccepted || !ParasiteSupremacy.shouldBoostApexHit(target, dmgSrc))) {
+                ApexNecrosisHandler.applyHit(target, caster, dmgSrc, 5, pulseDmg);
             }
 
             if (target.isAlive() && target instanceof Mob mob

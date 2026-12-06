@@ -30,18 +30,36 @@ public final class ApexClientState {
     public static boolean active() { return active; }
     public static int worldStage() { return worldStage; }
     public static int effectiveSkyStage() { return effectiveSkyStage; }
+
+    public static int effectiveMorphStage(net.minecraft.world.entity.player.Player player) {
+        int playerStage = 0;
+        if (player != null && com.codex.blacklight.registry.ModAttachments.available(player)) {
+            var evo = com.codex.blacklight.registry.ModAttachments.peekData(
+                    player, com.codex.blacklight.registry.ModAttachments.APEX_EVOLUTION, null);
+            if (evo != null) {
+                playerStage = evo.stage();
+            }
+        }
+        return Math.max(worldStage, playerStage);
+    }
+
+    public static int maxMorphSkillSlots(net.minecraft.world.entity.player.Player player) {
+        return com.codex.blacklight.apex.ApexMorphLimits.forStage(effectiveMorphStage(player), active).maxSkillSlots();
+    }
     public static long lastStageUpAt() { return lastStageUpAt; }
     public static List<String> detectedParasiteMods() { return detectedParasiteMods; }
     public static int burstTicks() { return burstTicks; }
     public static boolean isActivationCrescendo() { return activationCrescendo && burstTicks > 0; }
 
     public static float displayStage(float partialTick) {
-        return Mth.lerp(Mth.clamp(partialTick, 0.0F, 1.0F), prevDisplayStage, displayStage);
+        float pt = Float.isFinite(partialTick) ? Mth.clamp(partialTick, 0.0F, 1.0F) : 0.0F;
+        return Mth.lerp(pt, prevDisplayStage, displayStage);
     }
 
     public static float burstProgress(float partialTick) {
         if (burstTicks <= 0) return 0.0F;
-        float remaining = Math.max(0.0F, burstTicks - Mth.clamp(partialTick, 0.0F, 1.0F));
+        float pt = Float.isFinite(partialTick) ? Mth.clamp(partialTick, 0.0F, 1.0F) : 0.0F;
+        float remaining = Math.max(0.0F, burstTicks - pt);
         return 1.0F - (remaining / BURST_DURATION);
     }
 
@@ -73,6 +91,7 @@ public final class ApexClientState {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
         prevDisplayStage = displayStage;
+        if (mc.isPaused()) return;
         float target = effectiveSkyStage;
         float step = activationCrescendo && burstTicks > 0 ? 0.075F : 0.032F;
         if (displayStage < target) {
@@ -80,7 +99,7 @@ public final class ApexClientState {
         } else if (displayStage > target) {
             displayStage = Math.max(target, displayStage - step);
         }
-        if (burstTicks > 0 && !mc.isPaused()) {
+        if (burstTicks > 0) {
             burstTicks--;
             if (burstTicks == 0) activationCrescendo = false;
         }

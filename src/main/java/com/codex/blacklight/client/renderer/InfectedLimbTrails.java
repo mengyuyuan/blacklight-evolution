@@ -35,7 +35,7 @@ public final class InfectedLimbTrails {
             return hunter.attackMove()!=com.codex.blacklight.combat.CreatureAttack.DODGE&&age>6&&age<34;
         }
         if(mob instanceof BlacklightInfectedHost host){if(host.isEvolved()||!host.nativeAction().isEmpty())return false;float t=host.tissueStrikeElapsed(0);var core=host.organActionCore();boolean organ=false;if(core!=null){var cycle=TissueOrganCycle.cycle(core);float at=host.organActionElapsed(0);organ=at>=cycle.windup()-2&&at<=cycle.retract()+1;}return mob.swinging||t>=7&&t<=19||organ;}
-        return mob.swinging;
+        return mob.swinging||TissueActions.core(mob)!=null;
     }
     public static void capture(Mob mob,int slot,PoseStack.Pose pose,Vec3 local){
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes()||!active(mob))return;var mc=Minecraft.getInstance();if(mc.player==null||mc.player.distanceToSqr(mob)>64*64)return;
@@ -60,13 +60,18 @@ public final class InfectedLimbTrails {
         if(STATES.isEmpty())return;
         double now=mc.level.getGameTime()+e.getPartialTick();STATES.entrySet().removeIf(v->{if(v.getKey().isRemoved()||v.getKey().level()!=mc.level)return true;for(var q:v.getValue().values())while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();return v.getValue().values().stream().allMatch(ArrayDeque::isEmpty);});
         if(STATES.isEmpty())return;
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();com.mojang.blaze3d.vertex.VertexConsumer out=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();
+        var outerType=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var innerType=RenderType.entityTranslucentEmissive(ConsumedMobVisuals.WHITE);
+        var buffers=mc.renderBuffers().bufferSource();com.mojang.blaze3d.vertex.VertexConsumer outOuter=null,outInner=null;var pose=e.getPoseStack();var camera=e.getCamera().getPosition();pose.pushPose();
         try{
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var state:STATES.entrySet())for(var q:state.getValue().values()){
                 while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();Sample old=null;
-                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(out==null)out=buffers.getBuffer(type);float fade=(float)com.codex.blacklight.forge.WingMath.clamp(1-(now-old.at)/2.8,0,1);int a=(int)(fade*150);ConsumedMobVisuals.tube(pose,out,0x00b000b0,old.point,sample.point,.016+fade*.025,(a<<24)|0x7d3340);}old=sample;}
+                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(outOuter==null)outOuter=buffers.getBuffer(outerType);float fade=(float)com.codex.blacklight.forge.WingMath.clamp(1-(now-old.at)/2.8,0,1);int a=Math.min(200,Math.round(fade*185));ConsumedMobVisuals.tube(pose,outOuter,0x00b000b0,old.point,sample.point,.024+fade*.042,(a<<24)|0x4a0c16);}old=sample;}
             }
-        }finally{pose.popPose();if(out!=null)buffers.endBatch(type);}
+            for(var state:STATES.entrySet())for(var q:state.getValue().values()){
+                Sample old=null;
+                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(outInner==null)outInner=buffers.getBuffer(innerType);float fade=(float)com.codex.blacklight.forge.WingMath.clamp(1-(now-old.at)/2.8,0,1);int a=Math.min(235,Math.round(fade*225));ConsumedMobVisuals.tube(pose,outInner,LightTexture.FULL_BRIGHT,old.point,sample.point,.008+fade*.018,(a<<24)|0xff2e40);}old=sample;}
+            }
+        }finally{pose.popPose();if(outOuter!=null)buffers.endBatch(outerType);if(outInner!=null)buffers.endBatch(innerType);}
     }
 }

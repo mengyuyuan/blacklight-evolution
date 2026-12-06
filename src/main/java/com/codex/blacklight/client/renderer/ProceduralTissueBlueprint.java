@@ -30,10 +30,20 @@ final class ProceduralTissueBlueprint {
             collect(h.rightArm,"right_arm",new Matrix4f(),parts,bind);collect(h.leftArm,"left_arm",new Matrix4f(),parts,bind);
             collect(h.rightLeg,"right_leg",new Matrix4f(),parts,bind);collect(h.leftLeg,"left_leg",new Matrix4f(),parts,bind);
         }else if(model instanceof AgeableModelAccessor a){int i=0;for(var p:a.blacklight$heads())collect(p,"head_"+i++,new Matrix4f(),parts,bind);i=0;for(var p:a.blacklight$body())collect(p,"body_"+i++,new Matrix4f(),parts,bind);}
-        var anatomy=ConsumeAnatomy.model(model);var result=new ArrayList<TissueChimera.Part>();ModelPart anchor=null;TissueMorphogenesis.Box anchorBox=null;float best=-1;
+        var anatomy=ConsumeAnatomy.model(model);var result=new ArrayList<TissueChimera.Part>();ModelPart anchor=null,fallbackAnchor=null;TissueMorphogenesis.Box anchorBox=null,fallbackBox=null;float best=-1,fallbackBest=-1;
         for(var entry:parts.entrySet()){
-            String path=entry.getKey();if(path.matches(".*(?:^|/)(?:hat|jacket|.*sleeve|.*pants|armor|armour|overlay)(?:/.*)?$"))continue;
-            ModelPart part=entry.getValue();Matrix4f matrix=bind.get(part);int role=TissueChimera.appendageRole(path,anatomy.getOrDefault(part,TissueMorphogenesis.semanticRole(path.substring(path.lastIndexOf('/')+1))));
+            String path=entry.getKey(),rawLeaf=path.substring(path.lastIndexOf('/')+1);
+            if(rawLeaf.matches("(?i).*_r\\d+$")||rawLeaf.matches("(?i)^cube_?\\d*$"))continue;
+            String normalizedLeaf=rawLeaf.replaceAll("([a-z])([A-Z])","$1_$2")
+                    .replaceAll("([a-zA-Z])([0-9])","$1_$2")
+                    .replaceAll("([0-9])([a-zA-Z])","$1_$2")
+                    .toLowerCase(Locale.ROOT);
+            Set<String> words=new HashSet<>(Arrays.asList(normalizedLeaf.split("[^a-z0-9]+")));
+            if(!Collections.disjoint(words,Set.of("saddle","saddleback","saddlefront","noseband","rein","reins","stirrup","stirrups","bridle",
+                    "microphone","leash","collar","bell","bag","pack","flag","banner","quiver","cloak","cape","robe","skirt","cloth",
+                    "hat","jacket","sleeve","sleeves","pants","armor","armour","overlay"))
+                    ||(words.contains("chest")&&!Collections.disjoint(words,Set.of("l","r","left","right"))))continue;
+            ModelPart part=entry.getValue();Matrix4f matrix=bind.get(part);int role=TissueChimera.appendageRole(path,anatomy.getOrDefault(part,TissueMorphogenesis.semanticRole(rawLeaf)));
             int index=0;for(var cube:((ModelPartChildrenAccessor)(Object)part).blacklight$cubes()){
                 if(index>=24||result.size()>=192)break;
                 if(cube.maxX-cube.minX<.02F||cube.maxY-cube.minY<.02F||cube.maxZ-cube.minZ<.02F)continue;
@@ -60,8 +70,10 @@ final class ProceduralTissueBlueprint {
                 result.add(new TissueChimera.Part(path+"#"+index++,role,pivot,List.copyOf(points),List.copyOf(faces),List.copyOf(uv)));
                 float volume=(cube.maxX-cube.minX)*(cube.maxY-cube.minY)*(cube.maxZ-cube.minZ);
                 if(role==0&&volume>best){best=volume;anchor=part;anchorBox=box;}
+                if(volume>fallbackBest){fallbackBest=volume;fallbackAnchor=part;fallbackBox=box;}
             }
         }
+        if(anchor==null){anchor=fallbackAnchor;anchorBox=fallbackBox;}
         if(result.isEmpty()||anchor==null)return null;
         return new Snapshot(new TissueChimera.Body(List.copyOf(result),TissueChimera.bounds(result.stream().flatMap(p->p.vertices().stream()).toList()),anchorBox),anchor,new Matrix4f(bind.get(anchor)),anchorBox,Map.copyOf(bind),Map.copyOf(parts));
     }
@@ -84,24 +96,35 @@ final class ProceduralTissueBlueprint {
         }
         var anatomy=ConsumeAnatomy.model(model);var bones=new ArrayList<TissueMorphogenesis.Bone>();var secondary=new ArrayList<Secondary>();
         for(var entry:parts.entrySet()) {
-            String path=entry.getKey(),name=path.substring(path.lastIndexOf('/')+1).replaceAll("([a-z])([A-Z])","$1_$2").toLowerCase(Locale.ROOT);
+            String path=entry.getKey(),rawLeaf=path.substring(path.lastIndexOf('/')+1);
+            if(rawLeaf.matches("(?i).*_r\\d+$")||rawLeaf.matches("(?i)^cube_?\\d*$"))continue;
+            String name=rawLeaf
+                    .replaceAll("([a-z])([A-Z])","$1_$2")
+                    .replaceAll("([a-zA-Z])([0-9])","$1_$2")
+                    .replaceAll("([0-9])([a-zA-Z])","$1_$2")
+                    .toLowerCase(Locale.ROOT);
             Set<String> words=new HashSet<>(Arrays.asList(name.split("[^a-z0-9]+")));
-            if(!Collections.disjoint(words,Set.of("eye","eyes","ear","ears","horn","horns","saddle","rein","reins","stirrup","stirrups","bridle"))
+            if(!Collections.disjoint(words,Set.of("eye","eyes","ear","ears","horn","horns","saddle","saddleback","saddlefront","noseband",
+                    "rein","reins","stirrup","stirrups","bridle","microphone","leash","collar","bell","bag","pack","flag","banner","quiver",
+                    "tumor","tumors","tendril","tendrils","cloak","cape","robe","skirt","cloth","whisker","whiskers"))
+                    ||(words.contains("chest")&&!Collections.disjoint(words,Set.of("l","r","left","right")))
                     ||!coat&&!Collections.disjoint(words,Set.of("hat","jacket","sleeve","pants","armor","armour","overlay")))continue;
             ModelPart part=entry.getValue();var cube=((ModelPartChildrenAccessor)(Object)part).blacklight$cubes().stream()
                     .max(Comparator.comparingDouble(c->(c.maxX-c.minX)*(c.maxY-c.minY)*(c.maxZ-c.minZ))).orElse(null);
             if(cube==null)continue;
             var box=new TissueMorphogenesis.Box(new TissueMorphogenesis.V(cube.minX,cube.minY,cube.minZ),new TissueMorphogenesis.V(cube.maxX,cube.maxY,cube.maxZ));
+            if(java.lang.Math.min(box.span(0),java.lang.Math.min(box.span(1),box.span(2)))<.5F)continue;
             var inverse=new Matrix4f(bind.get(part)).invert();
             int role=TissueChimera.appendageRole(path,TissueMorphogenesis.semanticRole(name));
             if(root==null&&model instanceof AgeableModelAccessor&&!(model instanceof HumanoidModel<?>))role=anatomy.getOrDefault(part,role);
             // A neck and a muzzle follow the head, but are not additional heads.
             if(name.contains("neck")||name.equals("head_parts"))role=0;
-            if(name.contains("mouth")||name.contains("muzzle")||name.contains("nose")||name.contains("jaw")||name.contains("mane"))role=6;
+            if(name.contains("mouth")||name.contains("muzzle")||name.contains("nose")||name.contains("jaw")||name.contains("mane")
+                    ||name.contains("snout")||name.contains("beak")||name.contains("belly"))role=6;
             Vector3f centre=bind.get(part).transformPosition(new Vector3f((cube.minX+cube.maxX)*.5F,(cube.minY+cube.maxY)*.5F,(cube.minZ+cube.maxZ)*.5F));
             var bone=new TissueMorphogenesis.Bone(path,role,box,direction(inverse,0,-1,0),direction(inverse,0,0,-1),direction(inverse,1,0,0),value(centre));
             bones.add(bone);
-            if(role==1) {
+            if(role==1&&!(model instanceof NativeGeometryMetadata)) {
                 var cubes=((ModelPartChildrenAccessor)(Object)part).blacklight$cubes();
                 for(int i=0;i<cubes.size();i++) {
                     var extra=cubes.get(i);if(extra==cube)continue;

@@ -66,20 +66,51 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
         for(var slot:EquipmentSlot.values())proxy.setItemSlot(slot,entity.getItemBySlot(slot));
         proxy.setCustomName(null);
         EntityRenderer renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(proxy);
-        stack.pushPose();DevourerFeedingFx.applyVictim(entity,partial,stack);
-        TissueCompetitionFx.apply(entity,partial,stack);
-        stack.translate(0,entity.tissueStanceOffset(),0);
-        float developedScale=1.12F*entity.tissueBodyScale();var frame=entity.tissueFrame();stack.scale(developedScale*frame.x,developedScale*frame.y,developedScale*frame.z);
-        if(entity.isMetamorphosing()){float reclaim=com.codex.blacklight.infection.EvolvedForm.oldBody(entity.evolvedProgress(partial));stack.scale(reclaim,reclaim,reclaim);}
+        if(renderer==null){super.render(entity,yaw,partial,stack,buffers,light);return;}
+        float reclaim=entity.isMetamorphosing()?com.codex.blacklight.infection.EvolvedForm.oldBody(entity.evolvedProgress(partial)):1;
+        if(reclaim<=.001F){super.render(entity,yaw,partial,stack,buffers,light);return;}
+        stack.pushPose();
         try{
+            DevourerFeedingFx.applyVictim(entity,partial,stack);
+            TissueCompetitionFx.apply(entity,partial,stack);
+            stack.translate(0,entity.tissueStanceOffset(),0);
+            float developedScale=1.12F*entity.tissueBodyScale();var frame=entity.tissueFrame();float sy=Math.max(frame.y,Math.max(frame.x,frame.z)*.98F);stack.scale(developedScale*frame.x,developedScale*sy,developedScale*frame.z);
+            if(!entity.isEvolved()&&!entity.isColossusStaggered()&&!entity.isSleeping()&&entity.deathTime==0&&entity.isAlive()
+                    &&com.codex.blacklight.infection.TissueChimera.apexTier(entity.tissueInheritance())>=2
+                    &&com.codex.blacklight.infection.TissueChimera.apexArchetype(entity.nativeTissuePlan(),entity.tissueInheritance())==com.codex.blacklight.infection.TissueChimera.ARCHETYPE_SERAPH){
+                double hover=.28+.08*Math.sin((entity.tickCount+partial)*.08);
+                stack.translate(0,hover,0);
+            }
+            if(entity.isMetamorphosing())stack.scale(reclaim,reclaim,reclaim);
+            else if(!entity.isSleeping()&&entity.deathTime==0){
+                if(entity.tissueAge()>=6000){
+                    float beat=TissueShading.heartbeat(entity.level().getGameTime()+partial,(entity.getUUID().getLeastSignificantBits()&1023)/1023F);
+                    float breath=1F+.018F*beat*com.codex.blacklight.infection.TissueGrowth.progress(entity.tissueAge());
+                    stack.scale(breath,1F/(float)Math.sqrt(breath),breath);
+                }
+                if(entity.family().equals("ground")&&entity.tissueAge()>=com.codex.blacklight.infection.TissueGrowth.MATURITY_TICKS){
+                    boolean hunt=entity.isAggressive()||entity.isSprinting()||entity.organActionCore()!=null;
+                    float lean=hunt?(entity.humanoid()?8.5F:4.5F):(entity.humanoid()?3.0F:0F);
+                    if(entity.isColossusStaggered()){stack.translate(0,-.14,0);lean+=14F;}
+                    if(lean>0){
+                        float bodyYaw=net.minecraft.util.Mth.rotLerp(partial,entity.yBodyRotO,entity.yBodyRot);
+                        stack.mulPose(Axis.YP.rotationDegrees(-bodyYaw));
+                        stack.mulPose(Axis.XP.rotationDegrees(lean));
+                        stack.mulPose(Axis.YP.rotationDegrees(bodyYaw));
+                    }
+                }
+            }
             if(shadow){
                 renderer.render(proxy,yaw,partial,stack,buffers,light);
             }else if(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer living){
                 var skin=new InfectedSkinBuffers(buffers);
-                var worldRelativePose=new org.joml.Matrix4f(stack.last().pose());
-                try(var morphology=new InfectedMorphology(entity,proxy,living.getModel(),renderer.getTextureLocation(proxy),stack.last(),partial,worldRelativePose)){
-                    renderer.render(proxy,yaw,partial,stack,skin,light);
-                }
+                var model=living.getModel();var tex=renderer.getTextureLocation(proxy);
+                if(model!=null&&tex!=null){
+                    var worldRelativePose=new org.joml.Matrix4f(stack.last().pose());
+                    try(var morphology=new InfectedMorphology(entity,proxy,model,tex,stack.last(),partial,worldRelativePose)){
+                        renderer.render(proxy,yaw,partial,stack,skin,light);
+                    }
+                }else renderer.render(proxy,yaw,partial,stack,skin,light);
             }else renderer.render(proxy,yaw,partial,stack,new InfectedSkinBuffers(buffers),light);
         }finally{stack.popPose();}
         super.render(entity,yaw,partial,stack,buffers,light);
@@ -93,7 +124,7 @@ public final class InfectedHostRenderer extends EntityRenderer<BlacklightInfecte
                 &&prey.isAlive()&&prey.distanceToSqr(entity)<=48*48
                 &&camera.isVisible(entity.getBoundingBox().minmax(prey.getBoundingBox()).inflate(3)))return true;
         var mesh=authoredMesh(entity);
-        if(mesh==null)return entity.shouldRender(x,y,z)&&(entity.noCulling||camera.isVisible(entity.getBoundingBox().inflate((entity.tissueInheritance().sources().isEmpty()?.65:3)+entity.tissueOrganReach())));
+        if(mesh==null)return entity.shouldRender(x,y,z)&&(entity.noCulling||camera.isVisible(entity.getBoundingBox().inflate(Math.max((entity.tissueInheritance().sources().isEmpty()?.65:3)+entity.tissueOrganReach(),entity.getBbHeight()*1.8))));
         double scale=scale(entity,mesh);
         var bounds=mesh.bounds();
         double radius=Math.hypot(Math.max(Math.abs(bounds.minX),Math.abs(bounds.maxX)),

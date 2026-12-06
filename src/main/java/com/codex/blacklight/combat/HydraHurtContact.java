@@ -30,7 +30,7 @@ public final class HydraHurtContact {
             from=p.getEyePosition();to=from.add(p.getLookAngle().scale(p.getAttributeValue(net.minecraftforge.common.ForgeMod.ENTITY_REACH.get())+1));
         }else if(direct instanceof Projectile){
             from=direct.position();var travel=direct.getDeltaMovement();if(travel.lengthSqr()<1e-10)return null;
-            to=from.add(travel).add(travel.normalize().scale(.05));
+            to=from.add(travel).add(travel.normalize().scale(.35));
         }else{
             from=direct!=null?direct.getEyePosition():source.getSourcePosition();if(from==null)from=region.bounds().getCenter();
             to=null; // Vanilla mob damage supplies a selected part, without a weapon ray.
@@ -46,6 +46,15 @@ public final class HydraHurtContact {
         }else{
             point=region.boxes().stream().map(box->box.clip(start,to)).flatMap(Optional::stream)
                     .min(Comparator.comparingDouble(start::distanceToSqr)).orElse(null);
+            if(point==null && direct instanceof Projectile){
+                if(region.boxes().stream().anyMatch(box->box.contains(start))){
+                    point=start;
+                }else{
+                    var nearest=region.boxes().stream().map(box->box.nearest(start))
+                            .min(Comparator.comparingDouble(start::distanceToSqr)).orElse(null);
+                    if(nearest!=null && start.distanceToSqr(nearest)<=.45D*.45D)point=nearest;
+                }
+            }
             if(point!=null&&!clear(hydra,start,point))return null;
         }
         if(point==null)return null;

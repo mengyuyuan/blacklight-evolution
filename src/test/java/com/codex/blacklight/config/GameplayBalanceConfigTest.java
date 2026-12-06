@@ -29,8 +29,8 @@ class GameplayBalanceConfigTest {
         assertEquals(16,InfectionRules.radius());assertEquals(.5,InfectionRules.splashChance(16));
         assertEquals(1,TissueMetabolism.worldSpeed(0));assertEquals(2,TissueMetabolism.worldSpeed(7*24000));
         assertEquals(0,TissueMetabolism.scaledTicks(20,0));
-        assertEquals(12,com.codex.blacklight.city.DistrictThreat.ambientChance(com.codex.blacklight.city.DistrictThreat.Zone.GREEN));
-        assertEquals(1,GameplayBalanceConfig.exposureChance(4));
+        assertEquals(6,com.codex.blacklight.city.DistrictThreat.ambientChance(com.codex.blacklight.city.DistrictThreat.Zone.GREEN));
+        assertEquals(.48,GameplayBalanceConfig.exposureChance(4),1e-6);
         assertArrayEquals(new int[]{60,14,16,8,2},GameplayBalanceConfig.weights(4));
     }
     @Test void legacyConfigGetsCurrentThresholdDefaults(){

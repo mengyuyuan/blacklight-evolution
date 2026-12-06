@@ -16,6 +16,7 @@ public final class PacketDistributor {
 
     public static void sendToPlayer(ServerPlayer player, CustomPacketPayload payload) {
         ForgePayloadRegistrar.requireDirection(payload, NetworkDirection.PLAY_TO_CLIENT);
+        if (player == null || player instanceof net.minecraftforge.common.util.FakePlayer || player.connection == null) return;
         ModNetwork.channel().send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player), payload);
     }
 
@@ -28,13 +29,17 @@ public final class PacketDistributor {
 
     public static void sendToPlayersTrackingEntityAndSelf(Entity entity, CustomPacketPayload payload) {
         ForgePayloadRegistrar.requireDirection(payload, NetworkDirection.PLAY_TO_CLIENT);
-        if (entity.level().isClientSide) return;
+        if (entity == null || entity.level().isClientSide) return;
+        if (entity instanceof net.minecraftforge.common.util.FakePlayer || (entity instanceof ServerPlayer sp && sp.connection == null)) {
+            ModNetwork.channel().send(net.minecraftforge.network.PacketDistributor.TRACKING_ENTITY.with(() -> entity), payload);
+            return;
+        }
         ModNetwork.channel().send(net.minecraftforge.network.PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> entity), payload);
     }
 
     public static void sendToPlayersTrackingEntity(Entity entity, CustomPacketPayload payload) {
         ForgePayloadRegistrar.requireDirection(payload, NetworkDirection.PLAY_TO_CLIENT);
-        if (entity.level().isClientSide) return;
+        if (entity == null || entity.level().isClientSide) return;
         ModNetwork.channel().send(net.minecraftforge.network.PacketDistributor.TRACKING_ENTITY.with(() -> entity), payload);
     }
 }

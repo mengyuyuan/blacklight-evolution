@@ -66,16 +66,56 @@ public record MorphProfile(MorphStatsSnapshot stats, List<CapturedSkill> skills,
 
     public MorphProfile mergePreservingPreferences(MorphProfile previous) {
         if (previous == null || previous.isEmpty()) return this;
+        boolean allExplicitlyUnbound = !previous.skills().isEmpty()
+                && previous.skills().stream().allMatch(s -> s.boundKeyCode() == 0);
+        boolean prevMissingMouse = !allExplicitlyUnbound && previous.skills().stream()
+                .noneMatch(s -> s.boundKeyCode() == MorphKeyPool.MOUSE_LEFT || s.boundKeyCode() == MorphKeyPool.MOUSE_RIGHT);
         Map<String, Integer> prevKeys = new HashMap<>();
         for (CapturedSkill old : previous.skills()) {
-            if (old.boundKeyCode() != 0) {
-                prevKeys.put(old.skillId(), old.boundKeyCode());
+            int code = old.boundKeyCode();
+            if (MorphKeyPool.isValidBind(code)) {
+                prevKeys.putIfAbsent(old.skillId(), code);
+                prevKeys.putIfAbsent(MorphSkillExtractor.stripIndexSuffix(old.skillId()), code);
+            }
+        }
+        int[] binds = new int[skills.size()];
+        boolean[] assigned = new boolean[skills.size()];
+        java.util.Set<Integer> used = new java.util.HashSet<>();
+        boolean restoredOneMouse = false;
+        for (int i = 0; i < skills.size(); i++) {
+            CapturedSkill s = skills.get(i);
+            if (prevMissingMouse && !restoredOneMouse
+                    && (s.boundKeyCode() == MorphKeyPool.MOUSE_LEFT || s.boundKeyCode() == MorphKeyPool.MOUSE_RIGHT)) {
+                restoredOneMouse = true;
+                continue;
+            }
+            Integer saved = prevKeys.getOrDefault(s.skillId(),
+                    prevKeys.get(MorphSkillExtractor.stripIndexSuffix(s.skillId())));
+            if (saved != null && MorphKeyPool.isValidBind(saved)) {
+                if (saved == 0) {
+                    binds[i] = 0;
+                    assigned[i] = true;
+                } else if (used.add(saved)) {
+                    binds[i] = saved;
+                    assigned[i] = true;
+                }
             }
         }
         List<CapturedSkill> merged = new ArrayList<>(skills.size());
-        for (CapturedSkill s : skills) {
-            Integer bound = prevKeys.get(s.skillId());
-            merged.add(bound != null ? s.withKey(bound) : s);
+        for (int i = 0; i < skills.size(); i++) {
+            CapturedSkill s = skills.get(i);
+            int bind = binds[i];
+            if (!assigned[i]) {
+                int candidate = MorphKeyPool.isValidBind(s.boundKeyCode()) ? s.boundKeyCode() : 0;
+                if (candidate == 0) {
+                    bind = 0;
+                } else if (used.add(candidate)) {
+                    bind = candidate;
+                } else {
+                    bind = MorphKeyPool.allocateFreeKey(used);
+                }
+            }
+            merged.add(s.withKey(bind));
         }
         return new MorphProfile(stats, merged, previous.favorite() || favorite);
     }

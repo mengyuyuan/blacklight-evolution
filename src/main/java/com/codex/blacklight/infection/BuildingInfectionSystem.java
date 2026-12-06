@@ -100,7 +100,8 @@ public final class BuildingInfectionSystem {
         if (!BuildingInfectionConfig.ENABLED.get() || !BuildingInfectionConfig.NATURAL_SEEDS.get()
                 || !WorldOutbreakSystem.active(level)
                 || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
-                || random.nextDouble() >= com.codex.blacklight.config.GameplayBalanceConfig.CORE_CHANCE.get() || !ready(level, tissue) || !allowedSite(level, tissue)) return;
+                || random.nextDouble() >= OutbreakData.scaleChance(com.codex.blacklight.config.GameplayBalanceConfig.CORE_CHANCE.get(), OutbreakData.infectionChanceMultiplier(level))
+                || !ready(level, tissue) || !allowedSite(level, tissue)) return;
         var state = level.getBlockState(tissue);
         if (!state.is(ModBlocks.TISSUE_ATTACHMENT.get())) return;
         Direction support=null;
@@ -168,6 +169,8 @@ public final class BuildingInfectionSystem {
         int recovered=BuildingAssimilation.recover(level,data,BuildingInfectionConfig.WORK.get());
         if(data.colonies.isEmpty()||!WorldOutbreakSystem.active(level))return recovered;
         int speed = com.codex.blacklight.apex.ApexWorldData.get(level).effectiveGrowthSpeed();
+        double speedMult = OutbreakData.infectionSpeedMultiplier(level);
+        double spawnMult = OutbreakData.spawnRateMultiplier(level);
         boolean immediateDirty=false,periodicDirty=false;
         for (var c : java.util.List.copyOf(data.colonies)) {
             c.sustained=false;
@@ -176,12 +179,14 @@ public final class BuildingInfectionSystem {
             if (!core.is(ModBlocks.BUILDING_CORE.get())) { destroy(level,c.origin); immediateDirty=true; continue; }
             BuildingOccupation.tick(level,c);
             ColonyFeeding.tick(level,c);
-            if (speed > 1) {
-                c.supply.receive(speed * 6);
+            if (speed > 1 && speedMult > 0.0D) {
+                c.supply.receive((int) Math.max(1L, Math.round(speed * 6.0D * speedMult)));
             }
             if(!c.supply.maintain(5,c.massBlocks)){periodicDirty=true;continue;}
             c.sustained=true;
-            c.activeTicks = (int)Math.min(Integer.MAX_VALUE, (long)c.activeTicks + 5L * speed);
+            if (speedMult > 0.0D) {
+                c.activeTicks = (int)Math.min(Integer.MAX_VALUE, (long)c.activeTicks + Math.max(1L, Math.round(5.0D * speed * speedMult)));
+            }
             int maturity = BuildingInfectionConfig.MATURITY.get() * 20;
             int next = c.activeTicks >= maturity && c.surfaces.size() >= 256 ? 3
                     : c.activeTicks >= maturity / 2 && c.surfaces.size() >= 96 ? 2
@@ -195,15 +200,17 @@ public final class BuildingInfectionSystem {
                 level.setBlock(c.origin, core.setValue(TissueAttachmentBlock.AGE, c.stage), 2);
                 immediateDirty=true;
             }
-            int broodInterval=com.codex.blacklight.config.GameplayBalanceConfig.BROOD_TICKS.get();
-            if (c.stage == 3 && (c.broodTicks=Math.min(broodInterval,c.broodTicks+5*Math.min(4,speed))) >= broodInterval) {
-                // Every roll consumes an interval; a failed roll cannot reroll each five ticks.
-                c.broodTicks=0;
-                if(level.random.nextDouble()<com.codex.blacklight.config.GameplayBalanceConfig.BROOD_CHANCE.get()&&hatch(level,c))immediateDirty=true;
+            if (spawnMult > 0.0D) {
+                int broodInterval=OutbreakData.scaleInterval(com.codex.blacklight.config.GameplayBalanceConfig.BROOD_TICKS.get(), spawnMult);
+                if (c.stage == 3 && (c.broodTicks=Math.min(broodInterval,c.broodTicks+5*Math.min(2,speed))) >= broodInterval) {
+                    // Every roll consumes an interval; a failed roll cannot reroll each five ticks.
+                    c.broodTicks=0;
+                    if(level.random.nextDouble()<com.codex.blacklight.config.GameplayBalanceConfig.BROOD_CHANCE.get()&&hatch(level,c))immediateDirty=true;
+                }
             }
             periodicDirty=true;
         }
-        int used = recovered, attempts = 0, budget = Math.min(64, BuildingInfectionConfig.WORK.get() * Math.min(4, speed));
+        int used = recovered, attempts = 0, budget = speedMult <= 0.0D ? 0 : OutbreakData.scaleCap(Math.min(64, BuildingInfectionConfig.WORK.get() * Math.min(4, speed)), speedMult);
         while (used < budget && attempts++ < budget * data.colonies.size()) {
             var c = data.colonies.get(Math.floorMod(data.cursor++, data.colonies.size()));
             if (c.dead || c.assimilating || c.brooding || !ready(level,c.origin) || !level.isPositionEntityTicking(c.origin) || !allowedSite(level,c.origin)) continue;
@@ -264,7 +271,7 @@ public final class BuildingInfectionSystem {
             BuildingBiomassSystem.openMouth(level, c);
         }
         data.setDirty();
-        int terrainConverted = com.codex.blacklight.apex.ApexTerrainSpread.stepWave(level, Math.min(1500, sec * 10));
+        int terrainConverted = com.codex.blacklight.apex.ApexTerrainSpread.stepWave(level, Math.min(1500, sec * 10), true);
         return placed + terrainConverted;
     }
     private static boolean validSupport(ServerLevel level, BlockPos pos, Direction face) {
@@ -336,8 +343,10 @@ public final class BuildingInfectionSystem {
                 || level.getDifficulty()==Difficulty.PEACEFUL || !ready(level,c.origin)
                 || !level.isPositionEntityTicking(c.origin) || !allowedSite(level,c.origin)
                 || !level.getBlockState(c.origin).is(ModBlocks.BUILDING_CORE.get())) return false;
+        double spawnMult=OutbreakData.spawnRateMultiplier(level);
+        if(spawnMult<=0.0D)return false;
         if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population)) return false;
-        if(level.getEntitiesOfClass(Mob.class,new AABB(c.origin).inflate(48),Entity::isAlive).size()>=BuildingInfectionConfig.MOB_LIMIT.get()) return false;
+        if(level.getEntitiesOfClass(Mob.class,new AABB(c.origin).inflate(48),Entity::isAlive).size()>=OutbreakData.scaleCap(BuildingInfectionConfig.MOB_LIMIT.get(),spawnMult)) return false;
         if(!WorldOutbreakSystem.populationRoom(level,c.origin)) return false;
         int worldStage=CityEcology.stage(level,c.origin);
         int hunterEvery=com.codex.blacklight.config.GameplayBalanceConfig.HUNTER_EVERY.get();

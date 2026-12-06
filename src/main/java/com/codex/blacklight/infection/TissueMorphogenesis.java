@@ -46,15 +46,20 @@ public final class TissueMorphogenesis {
 
     /** Whole semantic words, including camelCase; "heart" is not an ear/head. */
     public static int semanticRole(String name) {
-        String normalized=name.replaceAll("([a-z])([A-Z])","$1_$2").toLowerCase(Locale.ROOT);
+        String normalized=name.replaceAll("([a-z])([A-Z])","$1_$2")
+                .replaceAll("([a-zA-Z])([0-9])","$1_$2")
+                .replaceAll("([0-9])([a-zA-Z])","$1_$2")
+                .toLowerCase(Locale.ROOT);
         Set<String> words=new HashSet<>(Arrays.asList(normalized.split("[^a-z0-9]+")));
-        if(!Collections.disjoint(words,Set.of("head","skull")))return 1;
-        if(words.contains("tail"))return 6;
-        if(!Collections.disjoint(words,Set.of("body","torso","chest","ribcage","spine","pelvis","hips")))return 0;
-        boolean left=words.contains("left")||words.contains("l"),right=words.contains("right")||words.contains("r");
+        if(!Collections.disjoint(words,Set.of("head","skull","cranium")))return 1;
+        if(!Collections.disjoint(words,Set.of("tail","caudal")))return 6;
+        if(!Collections.disjoint(words,Set.of("body","torso","chest","ribcage","spine","pelvis","hips","thorax","abdomen","waist","trunk")))return 0;
+        boolean left=words.contains("left")||words.contains("l")||words.contains("fl")||words.contains("bl")||words.contains("rl");
+        boolean right=words.contains("right")||words.contains("r")||words.contains("fr")||words.contains("br")||words.contains("rr");
         if(!left&&!right)return -1;
-        if(!Collections.disjoint(words,Set.of("arm","forearm","hand","elbow","shoulder","wing","foreleg"))||words.contains("front")&&words.contains("leg"))return left?3:2;
-        if(!Collections.disjoint(words,Set.of("leg","thigh","shin","knee","foot","ankle","hindleg")))return left?5:4;
+        if(!Collections.disjoint(words,Set.of("arm","forearm","bicep","hand","claw","pincer","paw","elbow","shoulder","wing","foreleg","flipper","fl","fr"))
+                ||words.contains("front")&&words.contains("leg"))return left?3:2;
+        if(!Collections.disjoint(words,Set.of("leg","thigh","femur","shin","calf","knee","foot","ankle","hindleg","bl","br","rl","rr")))return left?5:4;
         return -1;
     }
 
@@ -103,6 +108,9 @@ public final class TissueMorphogenesis {
         BodyPlan shape=bones.stream().filter(b->b.role>=2&&b.role<=5).count()>=6?BodyPlan.RADIAL
                 :upright?BodyPlan.UPRIGHT:BodyPlan.QUADRUPED;
         TissueCore core=TissueCore.forSeed(seed);
+        var proximalLimbs=new HashSet<String>();
+        for(var b:bones)if(b.role>=2&&b.role<=5)
+            for(var other:bones)if(other!=b&&other.role==b.role&&other.path.startsWith(b.path+"/")){proximalLimbs.add(b.path);break;}
         var result=new ArrayList<Region>();int budget=0,organCount=0;
         for(var b:bones) {
             long key=TissueGrowth.mix(seed^b.path.hashCode());var meshes=new ArrayList<Mesh>();
@@ -111,7 +119,7 @@ public final class TissueMorphogenesis {
             if(b.role==1)head(meshes,b,key,organs,organShape,core);else envelope(meshes,b,key,phase,upright);
             float[][] outlet=null;
             if(organs&&b==trunk){outlet=gland(meshes,b,seed);carapace(meshes,b,key,upright,core);ribCage(meshes,b,key,upright,core);}
-            if(organs&&b.role>=2&&b.role<=5&&(b.role==TissueOrgans.dominantArm(seed)||TissueGrowth.sample(key,3)>.3F)) {
+            if(organs&&b.role>=2&&b.role<=5&&!proximalLimbs.contains(b.path)&&!wingBone(b.path)&&(b.role==TissueOrgans.dominantArm(seed)||TissueGrowth.sample(key,3)>.3F)) {
                 extremity(meshes,b,key,phase,upright,donorPlan);
             }
             for(int i=0;i<meshes.size();i++)meshes.set(i,TissueSilhouette.fit(b,TissueHypertrophy.extend(b,meshes.get(i),seed)));
@@ -127,6 +135,7 @@ public final class TissueMorphogenesis {
     }
     /** First-batch functional structures, rooted to the actual native joint frame. */
     public static boolean tailBone(String path){return semanticRole(path.substring(path.lastIndexOf('/')+1))==6;}
+    private static boolean wingBone(String path){return path.toLowerCase(Locale.ROOT).contains("wing");}
     /** World-up is not a spider leg's length axis. Preserve the rod's true minor cross-section. */
     public static Bone functionalFrame(Bone b){
         if(b==null||b.role<2||b.role>5&&!(b.role==6&&tailBone(b.path)))return b;
@@ -247,32 +256,43 @@ public final class TissueMorphogenesis {
             V root=c.add(up.mul(h*.22F));
             organ(out,core.id+"_pressure",2,"",right,null,List.of(new Section(root,w*.44F,d*.44F),
                     new Section(c.add(up.mul(h*.10F)),w*.55F,d*.54F),new Section(c.sub(up.mul(h*.07F)),w*.43F,d*.42F)),right,front,b,seed);
-        }else if(core==TissueCore.HYDROSTAT&&(fore||b.role==6&&tailBone(b.path))){
+        }else if(core==TissueCore.HYDROSTAT&&(fore&&plan==0||b.role==6&&tailBone(b.path))){
             // A coiled muscular wrist belongs to the receiving limb. It uncoils during its own grab.
             var sections=new ArrayList<Section>();for(int i=0;i<6;i++){
                 float t=i/5F,angle=-.35F+(float)Math.PI*1.35F*t,r=Math.min(w,d)*(.17F-.055F*t);
                 V point=c.sub(up.mul(h*(.03F+.31F*t))).add(outer.mul(w*.40F*(float)Math.cos(angle))).add(front.mul(d*.40F*(float)Math.sin(angle)));
                 sections.add(new Section(point,r,r));
             }organ(out,core.id+"_arm",1,"",right,null,sections,outer,up,b,seed);
+        }else if(core==TissueCore.HYDROSTAT&&fore){
+            // Quadruped forelimbs mount a compact upper-shoulder muscle ridge instead of wrapping the ankle.
+            V root=c.add(outer.mul(w*.34F)).add(up.mul(h*.26F));
+            organ(out,core.id+"_arm",1,"",right,null,List.of(new Section(root,w*.18F,d*.18F),
+                    new Section(root.sub(up.mul(h*.16F)).add(outer.mul(w*.12F)),w*.20F,d*.20F),
+                    new Section(root.sub(up.mul(h*.28F)),w*.10F,d*.10F)),outer,up,b,seed);
         }else if(core==TissueCore.BLADE&&fore){
-            V root=c.add(outer.mul(w*.40F)).add(up.mul(h*.30F));
-            organ(out,core.id+"_edge",1,"",right,null,List.of(new Section(root,w*.24F,d*.17F),
-                    new Section(root.sub(up.mul(h*.34F)).add(outer.mul(w*.58F)),w*.43F,d*.10F),
-                    new Section(root.sub(up.mul(h*.72F)).add(outer.mul(w*.20F)).add(front.mul(d*.15F)),.025F,.035F)),outer,front,b,seed);
+            float bw=Math.min(w,4.5F),bd=Math.min(d,4.5F),bh=Math.min(h,12F);
+            float armY=plan==0?-.32F:.04F;
+            V root=c.add(outer.mul(w*.34F)).add(up.mul(bh*.24F));
+            organ(out,core.id+"_edge",1,"",right,null,List.of(
+                    new Section(root,bw*.20F,bd*.15F),
+                    new Section(root.add(up.mul(bh*armY*.55F)).add(outer.mul(bw*.26F)).add(front.mul(bd*.16F)),bw*.24F,bd*.10F),
+                    new Section(root.add(up.mul(bh*armY)).add(outer.mul(bw*.12F)).add(front.mul(bd*.28F)),.025F,.035F)),outer,front,b,seed);
         }else if(core==TissueCore.CHELA&&fore){
-            V root=c.add(outer.mul(w*.10F)).sub(up.mul(h*.28F));float length=Math.max(w*1.1F,Math.min(h*.30F,w*1.7F));
+            V root=c.add(outer.mul(w*.12F)).sub(up.mul(h*.28F));float length=Math.max(w*.85F,Math.min(h*.24F,w*1.35F));
             for(int jaw:new int[]{-1,1}){
-                V hinge=root.add(outer.mul(jaw*w*.28F));
-                organ(out,core.id+(jaw<0?"_inner":"_outer"),1,"",up,null,List.of(new Section(hinge,w*.24F,d*.25F),
-                        new Section(hinge.add(front.mul(length*.50F)).add(outer.mul(jaw*w*.30F)),w*.28F,d*.30F),
-                        new Section(hinge.add(front.mul(length*.85F)).add(outer.mul(jaw*w*.10F)),w*.16F,d*.22F),
-                        new Section(hinge.add(front.mul(length)).sub(outer.mul(jaw*w*.12F)),w*.10F,d*.13F)),outer,up,b,seed);
+                V hinge=root.add(outer.mul(jaw*w*.20F));
+                organ(out,core.id+(jaw<0?"_inner":"_outer"),1,"",up,null,List.of(new Section(hinge,w*.14F,d*.15F),
+                        new Section(hinge.add(front.mul(length*.50F)).add(outer.mul(jaw*w*.18F)),w*.16F,d*.18F),
+                        new Section(hinge.add(front.mul(length*.85F)).add(outer.mul(jaw*w*.08F)),w*.11F,d*.14F),
+                        new Section(hinge.add(front.mul(length)).sub(outer.mul(jaw*w*.06F)),w*.08F,d*.09F)),outer,up,b,seed);
             }
         }else if(core==TissueCore.HORN&&b.role==1){
-            V root=c.add(front.mul(d*.20F)).add(up.mul(h*.15F));
-            organ(out,core.id+"_crown",0,"",right,null,List.of(new Section(root,w*.30F,h*.17F),
-                    new Section(root.add(front.mul(d*.32F)).add(up.mul(h*.10F)),w*.21F,h*.12F),
-                    new Section(root.add(front.mul(d*.66F)).add(up.mul(h*.20F)),.035F,.035F)),right,up,b,seed);
+            float hw=Math.min(w*.13F,1.05F),hh=Math.min(h*.11F,.90F);
+            V root=c.add(front.mul(d*.20F)).add(up.mul(h*.28F));
+            organ(out,core.id+"_crown",0,"",right,null,List.of(
+                    new Section(root,hw,hh),
+                    new Section(root.add(front.mul(d*.22F)).add(up.mul(h*.08F)),hw*.72F,hh*.70F),
+                    new Section(root.add(front.mul(d*.48F)).add(up.mul(h*.12F)),.03F,.03F)),right,up,b,seed);
         }else if(core==TissueCore.PHARYNX&&b.role==1){
             for(int jaw:new int[]{-1,1}){
                 V root=c.add(front.mul(d*.24F)).add(up.mul(jaw*h*.12F));
@@ -456,12 +476,12 @@ public final class TissueMorphogenesis {
     private static float[][] gland(List<Mesh> out,Bone b,long seed) {
         Box box=b.box;V centre=box.centre(),normal=b.right.unit().mul(TissueOrgans.dominantArm(seed)==3?1:-1);
         float radius=Math.min(box.span(principal(b.up)),box.span(principal(b.forward)))*.17F;
-        radius=com.codex.blacklight.forge.WingMath.clamp(radius,.3F,2.4F);
+        radius=com.codex.blacklight.forge.WingMath.clamp(radius,.3F,1.25F);
         float extent=box.span(principal(normal))*.5F;var keys=new ArrayList<List<Section>>();float[][] outlet=new float[3][];
         V across=b.forward.unit(),depth=normal.cross(across).unit();
         for(int stage=0;stage<3;stage++) {
             float g=stage*.5F;
-            V root=centre.add(normal.mul(extent*(1+.45F*g))).add(b.up.mul(box.span(principal(b.up))*.1F));
+            V root=centre.add(normal.mul(extent*(.82F+.16F*g))).add(b.up.mul(box.span(principal(b.up))*.1F));
             V lip=root.add(normal.mul(radius*.30F*g));outlet[stage]=lip.array();
             keys.add(List.of(new Section(root.sub(normal.mul(radius*.8F*g)),Math.max(.04F,radius*g),Math.max(.04F,radius*g)),
                     new Section(lip,Math.max(.03F,radius*.65F*g),Math.max(.03F,radius*.55F*g))));
@@ -474,19 +494,26 @@ public final class TissueMorphogenesis {
         float plate=core==TissueCore.CARAPACE?1:.50F,crest=core==TissueCore.CREST?1:.22F;
         // Two large overlapping scapular plates grow out of a buried, broad
         // base. Their wedge profile carries the silhouette; no floating lid.
-        for(int side:new int[]{-1,1}) {
-            float asym=side==(TissueGrowth.sample(key,29)>.5F?1:-1)?1.12F:.84F;
-            V c=box.centre().add(across.mul(side*width*.35F)).add(normal.mul(extent*.15F));
+            for(int side:new int[]{-1,1}) {
+            float asym=side==(TissueGrowth.sample(key,29)>.5F?1:-1)?1.05F:.93F;
+            V c=box.centre().add(across.mul(side*width*(upright?.35F:.30F))).add(normal.mul(extent*.15F));
+            float plateW=upright?Math.min(width*.36F,2.5F):Math.min(width*.22F,1.35F);
+            float plateW2=upright?Math.min(width*.40F,2.8F):Math.min(width*.26F,1.55F);
+            float plateW3=upright?Math.min(width*.24F,1.8F):Math.min(width*.15F,0.95F);
+            float plateD=Math.min(upright?1.15F:.85F,extent*.12F*plate),plateD3=Math.min(upright?1.0F:.70F,extent*.10F*plate),plateLen=Math.min(length,16F);
             organ(out,"scapular_plate_"+side,0,"",X,null,List.of(
-                    new Section(c.sub(along.mul(length*.26F)).add(normal.mul(extent*.58F)),width*.36F,extent*.13F*plate),
-                    new Section(c.add(along.mul(length*.08F)).add(normal.mul(extent*(.74F+.12F*asym*plate))),width*.40F,extent*.13F*plate),
-                    new Section(c.add(along.mul(length*.28F)).add(normal.mul(extent*.66F)),width*.24F,extent*.11F*plate)),across,normal,b,key);
+                    new Section(c.sub(along.mul(plateLen*.26F)).add(normal.mul(extent*(upright?.58F:.48F))),plateW,plateD),
+                    new Section(c.add(along.mul(plateLen*.08F)).add(normal.mul(extent*((upright?.70F:.56F)+.07F*asym*plate))),plateW2,plateD),
+                    new Section(c.add(along.mul(plateLen*.28F)).add(normal.mul(extent*(upright?.64F:.50F))),plateW3,plateD3)),across,normal,b,key);
             // Only two load-bearing crests, swept rearward from the shoulder.
-            V root=c.add(along.mul(length*.06F)).add(normal.mul(extent*.88F));
+            V root=c.add(along.mul(plateLen*.06F)).add(normal.mul(extent*.88F));
+            float crestW=Math.min(width*.22F,1.4F),crestD=Math.min(extent*.24F,1.4F);
+            float crestRise1=Math.min(extent*.30F*asym*crest,1.8F),crestRise2=Math.min(extent*.52F*asym*crest,2.8F);
+            float crestLen=Math.min(length,14F);
             organ(out,"shoulder_crest_"+side,1,"",X,null,List.of(
-                    new Section(root,width*.22F*(.55F+.45F*crest),extent*.24F*(.55F+.45F*crest)),
-                    new Section(root.sub(along.mul(length*.08F*crest)).add(normal.mul(extent*.30F*asym*crest)),width*.18F*(.55F+.45F*crest),extent*.17F),
-                    new Section(root.sub(along.mul(length*.20F*crest)).add(normal.mul(extent*.52F*asym*crest)),width*.07F,extent*.07F)),across,normal,b,key);
+                    new Section(root,crestW*(.55F+.45F*crest),crestD*(.55F+.45F*crest)),
+                    new Section(root.sub(along.mul(crestLen*.08F*crest)).add(normal.mul(crestRise1)),Math.min(width*.18F,1.2F)*(.55F+.45F*crest),Math.min(extent*.17F,1.1F)),
+                    new Section(root.sub(along.mul(crestLen*.20F*crest)).add(normal.mul(crestRise2)),Math.min(width*.07F,.55F),Math.min(extent*.07F,.55F))),across,normal,b,key);
         }
     }
     private static void ribCage(List<Mesh> out,Bone b,long key,boolean upright,TissueCore core) {
@@ -497,11 +524,12 @@ public final class TissueMorphogenesis {
         int pairs=core==TissueCore.CARAPACE?2:1;
         for(int side:new int[]{-1,1})for(int rib=0;rib<pairs;rib++) {
             V c=box.centre().add(along.mul((rib-(pairs-1)*.5F)*length*.32F));
-            float w=width*(rib==0?.94F:1.04F),thickness=com.codex.blacklight.forge.WingMath.clamp(length*.038F,.22F,.60F);
+            float ribDepth=Math.min(1.55F,height*.13F);
+            float w=width*(rib==0?.88F:.95F),thickness=com.codex.blacklight.forge.WingMath.clamp(length*.034F,.20F,.52F);
             organ(out,"costal_arch_"+side+"_"+rib,1,"",X,null,List.of(
-                    new Section(c.add(right.mul(side*w*.64F)).add(normal.mul(height*.85F)),thickness,height*.20F),
-                    new Section(c.add(right.mul(side*w*1.03F)).add(normal.mul(height*.22F)),thickness,height*.17F),
-                    new Section(c.add(right.mul(side*w*.90F)).sub(normal.mul(height*.28F)).add(along.mul(length*.06F)),thickness*.65F,height*.10F)),along,right,b,key);
+                    new Section(c.add(right.mul(side*w*.62F)).add(normal.mul(height*.76F)),thickness,ribDepth),
+                    new Section(c.add(right.mul(side*w*.94F)).add(normal.mul(height*.20F)),thickness,ribDepth*.85F),
+                    new Section(c.add(right.mul(side*w*.84F)).sub(normal.mul(height*.22F)).add(along.mul(length*.06F)),thickness*.65F,ribDepth*.55F)),along,right,b,key);
         }
     }
     private static void extremity(List<Mesh> out,Bone b,long key,int phase,boolean upright,int donorPlan) {
@@ -513,10 +541,10 @@ public final class TissueMorphogenesis {
         V across=axis(u),depth=axis(v);float width=box.span(u)*.5F,length=box.span(a);
         boolean dominant=phase==1;
         boolean claw=donorPlan==2||dominant||TissueGrowth.sample(key,43)>.65F;int digits=donorPlan==2?2:claw?3:1;
-        boolean planted=direction.dot(b.up)<-.65F&&(b.role>=4||!upright||legBone(b.path));
+        boolean planted=(!upright&&b.role>=2&&b.role<=5&&!wingBone(b.path))||(direction.dot(b.up)<-.28F&&(b.role>=4||legBone(b.path)));
         if(planted){across=b.right.unit();depth=b.up.unit().mul(-1);}
         for(int digit=0;digit<digits;digit++) {
-            var keys=new ArrayList<List<Section>>();float spread=(digit-(digits-1)*.5F)*width*.75F;
+            var keys=new ArrayList<List<Section>>();float spread=(digit-(digits-1)*.5F)*width*(planted?.62F:.42F);
             for(int stage=0;stage<3;stage++) {
                 float g=stage==2?1:stage*.32F;
                 V root=centre.add(direction.mul(length*.31F)).add(across.mul(spread*g));
@@ -524,9 +552,10 @@ public final class TissueMorphogenesis {
                 if(planted) {
                     // Toes sweep along the ground from a real distal joint. No
                     // growth may extend below the original support plane.
-                    keys.add(List.of(new Section(root,radius,Math.max(.025F,width*.22F*g)),
-                            new Section(root.add(b.forward.mul((width*1.05F+length*.16F)*(dominant?1.2F:1)*g)).add(direction.mul(length*.06F*g)),radius*.85F,Math.max(.025F,width*.17F*g)),
-                            new Section(root.add(b.forward.mul((width*1.5F+length*.25F)*(dominant?1.2F:1)*g)).add(direction.mul(length*.12F*g)),Math.max(.025F,radius*.40F),Math.max(.025F,width*.08F*g))));
+                    float toeRadius=Math.max(.025F,width*(claw?.24F:.44F)*g);
+                    keys.add(List.of(new Section(root,toeRadius,Math.max(.025F,width*.22F*g)),
+                            new Section(root.add(b.forward.mul((width*1.05F+length*.16F)*(dominant?1.2F:1)*g)).add(direction.mul(length*.06F*g)),toeRadius*.85F,Math.max(.025F,width*.17F*g)),
+                            new Section(root.add(b.forward.mul((width*1.5F+length*.25F)*(dominant?1.2F:1)*g)).add(direction.mul(length*.12F*g)),Math.max(.025F,toeRadius*.40F),Math.max(.025F,width*.08F*g))));
                 } else keys.add(List.of(new Section(root,radius,Math.max(.025F,box.span(v)*.25F*g)),
                         new Section(root.add(direction.mul(length*.20F*g)).sub(depth.mul(width*.75F*g)),radius*.88F,Math.max(.025F,radius*.70F)),
                         new Section(root.add(direction.mul(length*(dominant?.40F:.30F)*g)).sub(depth.mul(width*.45F*g)),Math.max(.025F,radius*.38F),Math.max(.025F,radius*.30F))));
@@ -631,9 +660,10 @@ public final class TissueMorphogenesis {
                 if(k==2){centres[s]=start.add(end).mul(.5F);axes[s]=axis;}
                 for(int ring=0;ring<2;ring++){
                     V c=ring==0?start:end;
+                    float ringTaper=pointed&&!name.contains("chela")&&s==spans-1&&ring==1?.28F:1F;
                     for(int i=0;i<8;i++){
                         float x=SQUARE[i][0],y=SQUARE[i][1];
-                        V point=c.add(u.mul(x*hw)).add(v.mul(y*hd));
+                        V point=c.add(u.mul(x*hw*ringTaper)).add(v.mul(y*hd*ringTaper));
                         int index=((s*2+ring)*8+i)*3;
                         stages[k][index]=point.x;stages[k][index+1]=point.y;stages[k][index+2]=point.z;
                     }
@@ -676,13 +706,14 @@ public final class TissueMorphogenesis {
     private static int blockMaterial(String name,boolean pointed,boolean tip,int span,int face){
         if(name.equals("palate"))return 6;
         if(name.startsWith("fang"))return 4;
-        if(name.contains("gland"))return face==1?1:2;
-        if(name.startsWith("costal"))return face==0||face==2?7:4;
+        if(name.contains("gland"))return 2;
+        if(name.startsWith("costal"))return face==1?6:face==3?6:3;
+        if((name.contains("cutting_blade")||name.contains("ramming_horn"))&&pointed&&tip)return face==1?2:face==3?6:3;
         // Bleached horn/claw tips over a charcoal shaft, like vanilla goat horns.
         if(pointed&&tip)return face==4?3:4;
         if(face>=4)return 3;
         // One wet blood seam along the inner edge; the rest alternates plate bands.
-        if(face==1)return span%2==0?1:2;
+        if(face==1)return (pointed&&span==1)?6:2;
         return span%2==0?3:face==3?6:3;
     }
     /** Three authored sections become five on the quadratic through them: horns,
@@ -713,16 +744,16 @@ public final class TissueMorphogenesis {
             if(name.startsWith("costal"))return side==2||side==6?2:7;
             // A narrow blood groove distinguishes the cutting edge from the
             // broad charcoal face; no uniformly ivory claws or red boxing gloves.
-            return side==1||side==5?2:side==3?1:3;
+            return side==1||side==5?2:side==3?2:3;
         }
-        if(name.startsWith("skull"))return ring==0&&side==7?0:outward.dot(up)<-.4F?6:side==3||side==7?1:3;
-        if(name.equals("mandible"))return outward.dot(up)>.4F?6:side==1||side==5?1:3;
+        if(name.startsWith("skull"))return ring==0&&side==7?0:outward.dot(up)<-.4F?6:side==3||side==7?2:3;
+        if(name.equals("mandible"))return outward.dot(up)>.4F?6:side==1||side==5?2:3;
         // Keep torn islands of original hide, especially around joint sockets.
         // Most mature coverage is dark structural tissue, with flesh confined
         // to the exposed channels between those structures.
         if(ring==0&&side==7)return 0;
         if(outward.dot(up)>.45F||outward.dot(forward)<-.55F)return 3;
-        return side==1||side==5?2:side==2||side==6?1:3;
+        return side==1||side==5?2:side==2||side==6?2:3;
     }
     private static V vertex(float[] vertices,int index){int i=index*3;return new V(vertices[i],vertices[i+1],vertices[i+2]);}
     private static void addFace(List<float[]> faces,float[] mature,int[] ids,V outward,int material,float start,float end) {

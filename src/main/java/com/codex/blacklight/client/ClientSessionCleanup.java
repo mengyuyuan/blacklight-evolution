@@ -7,6 +7,7 @@ import com.codex.blacklight.client.renderer.CombatImpactRenderer;
 import com.codex.blacklight.client.renderer.ConsumeExteriorWrap;
 import com.codex.blacklight.client.renderer.ConsumeStrikeEffects;
 import com.codex.blacklight.client.renderer.ContactTerrainDebris;
+import com.codex.blacklight.client.renderer.AuthoredInfectionParts;
 import com.codex.blacklight.client.renderer.GreeneMoltRenderer;
 import com.codex.blacklight.client.renderer.InfectedWoundTextures;
 import com.codex.blacklight.client.renderer.TerrainRipple;
@@ -27,6 +28,7 @@ public final class ClientSessionCleanup {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         clearAll();
+        AuthoredInfectionParts.reload();
         InfectedWoundTextures.reload();
     }
 
@@ -61,8 +63,10 @@ public final class ClientSessionCleanup {
         ClientCarryPlacement.clearClientState();
         com.codex.blacklight.client.renderer.SpiderPainEffect.reset();
         com.codex.blacklight.client.renderer.DevastatorEffectRenderer.clearClientState();
+        com.codex.blacklight.client.renderer.InfectionCombatVisuals.clearClientState();
         com.codex.blacklight.client.camera.OpeningAwakeningCamera.clearClientState();
         ApexClientState.clearClientState();
+        ClientOutbreakTuning.clearClientState();
         ClientMorphState.clearClientState();
         MorphKeyRouter.clearClientState();
         com.codex.blacklight.client.camera.PrototypeModeCamera.clearClientState();

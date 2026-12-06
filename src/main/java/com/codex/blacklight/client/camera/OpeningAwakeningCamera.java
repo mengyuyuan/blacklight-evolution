@@ -78,6 +78,9 @@ public final class OpeningAwakeningCamera {
     public static void begin(ApexPayloads.ApexIntroTriggerPayload payload) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
+        if (mc.screen instanceof com.codex.blacklight.client.screen.OpeningChoiceScreen) {
+            mc.setScreen(null);
+        }
         detectedMods = payload.detectedParasiteMods();
         if (previousCamera == null) previousCamera = mc.options.getCameraType();
         mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
@@ -276,6 +279,7 @@ public final class OpeningAwakeningCamera {
     @SubscribeEvent
     public static void onKey(InputEvent.Key event) {
         if (!isCosmicOrDescent()) return;
+        if (Minecraft.getInstance().screen != null) return;
         if (event.getAction() != GLFW.GLFW_PRESS) return;
         int key = event.getKey();
         if (key == GLFW.GLFW_KEY_SPACE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {

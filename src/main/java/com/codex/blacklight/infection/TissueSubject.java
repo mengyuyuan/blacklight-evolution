@@ -47,7 +47,14 @@ public final class TissueSubject {
     public boolean spend(int amount){return valid()&&!mob.level().isClientSide&&(host!=null?host.spendTissueNutrition(amount):NativeTissue.spend(mob,amount));}
     public Donor donor(){
         if(!valid())return null;
-        return new Donor(inheritance(),seed(),age(),plan(),core(),species(),host==null?"":host.hostData().toString());
+        String appearance="";
+        if(host!=null){
+            var copy=host.hostData().copy();copy.remove("EvolvedOrigin");
+            String text=copy.toString();
+            if(text.length()>8192){copy.remove("Visual");text=copy.toString();}
+            appearance=text.length()<=8192?text:"";
+        }
+        return new Donor(inheritance(),seed(),age(),plan(),core(),species(),appearance);
     }
     public boolean inherit(UUID operation,Donor donor){
         if(!valid()||mob.level().isClientSide||donor==null)return false;

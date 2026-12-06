@@ -23,13 +23,23 @@ public final class ConsumeAnatomy {
     }
     private static int classifyName(String name){
         String n=name.toLowerCase(Locale.ROOT);
-        boolean left=n.contains("left")||n.endsWith("_l"),right=n.contains("right")||n.endsWith("_r");
-        if(n.contains("head")||n.contains("jaw")||n.equals("hat")||n.contains("nose")||n.contains("ear"))return HEAD;
-        if(n.contains("tail"))return TAIL;
+        String norm=name.replaceAll("([a-z])([A-Z])","$1_$2")
+                .replaceAll("([a-zA-Z])([0-9])","$1_$2")
+                .replaceAll("([0-9])([a-zA-Z])","$1_$2")
+                .toLowerCase(Locale.ROOT);
+        Set<String> w=new HashSet<>(Arrays.asList(norm.split("[^a-z0-9]+")));
+        boolean left=n.contains("left")||n.endsWith("_l")||w.contains("l")||w.contains("fl")||w.contains("bl")||w.contains("rl");
+        boolean right=n.contains("right")||n.endsWith("_r")||w.contains("r")||w.contains("fr")||w.contains("br")||w.contains("rr");
+        if(n.contains("head")||n.contains("jaw")||n.equals("hat")||n.contains("nose")||n.contains("ear")||w.contains("skull")||w.contains("cranium"))return HEAD;
+        if(n.contains("tail")||w.contains("caudal"))return TAIL;
         if(n.equals("arms"))return RIGHT_ARM; // Villager's folded arms are one connected model part.
-        if(n.contains("arm")||n.contains("hand")||n.contains("elbow")||n.contains("shoulder")||n.contains("wing")||(n.contains("front")&&n.contains("leg")))return left?LEFT_ARM:right?RIGHT_ARM:-1;
-        if(n.contains("leg")||n.contains("thigh")||n.contains("shin")||n.contains("knee")||n.contains("foot")||n.contains("ankle"))return left?LEFT_LEG:right?RIGHT_LEG:-1;
-        if(n.equals("body")||n.contains("torso")||n.contains("chest")||n.contains("spine")||n.contains("pelvis")||n.equals("hips"))return BODY;
+        if(n.contains("arm")||n.contains("hand")||n.contains("elbow")||n.contains("shoulder")||n.contains("wing")
+                ||!Collections.disjoint(w,Set.of("bicep","claw","pincer","paw","foreleg","flipper","fl","fr"))
+                ||(n.contains("front")&&n.contains("leg")))return left?LEFT_ARM:right?RIGHT_ARM:-1;
+        if(n.contains("leg")||n.contains("thigh")||n.contains("shin")||n.contains("knee")||n.contains("foot")||n.contains("ankle")
+                ||!Collections.disjoint(w,Set.of("femur","calf","hindleg","bl","br","rl","rr")))return left?LEFT_LEG:right?RIGHT_LEG:-1;
+        if(n.equals("body")||n.contains("torso")||n.contains("chest")||n.contains("spine")||n.contains("pelvis")||n.equals("hips")
+                ||!Collections.disjoint(w,Set.of("body","thorax","abdomen","waist","trunk")))return BODY;
         return -1;
     }
     public static Map<ModelPart,Integer> model(EntityModel<?> model){

@@ -120,7 +120,7 @@ public final class TissueInheritance {
         if(age<TissueGrowth.MATURITY_TICKS)return 0;
         if(!core.legacy())return switch(core){case BLADE->BLADE;case CHELA->CLAWS;case HYDROSTAT->TENDRIL;default->0;};
         // These are structures actually present in the current native organ vocabulary.
-        return TENDRIL|(TissueOrgans.count(seed)==5?BLADE:0)|(TissueCore.forSeed(seed)==TissueCore.JAW?CLAWS:0);
+        return TENDRIL|(TissueOrgans.count(seed)==5?BLADE:0)|(core==TissueCore.JAW?CLAWS:0);
     }
     public static double fusionGain(double current,double prey,double coefficient){
         current=number(current);prey=number(prey);
@@ -221,7 +221,17 @@ public final class TissueInheritance {
             double load=Math.log1p(organ.integrated()/100);strongest=Math.max(strongest,load);total+=load;
         }
         // Broad whole-body support accompanies local organs; height never grows alone.
-        return (float)(1+Math.max(.08*strongest,.035*total));
+        double base=1+Math.max(.08*strongest,.035*total);
+        double apexBonus=0;
+        if(meals>4||acquiredOrgans>4||sources.size()>1){
+            double extraMeals=Math.max(0,meals-4);
+            double extraOrgans=Math.max(0,acquiredOrgans-4);
+            double extraSpecies=Math.max(0,sources.size()-1);
+            apexBonus=.18*Math.log1p(extraMeals/4.0)
+                    +.16*Math.log1p(extraOrgans/2.5)
+                    +.12*Math.log1p(extraSpecies);
+        }
+        return (float)(base+apexBonus);
     }
     /** Smooth, bounded anatomy weights. The inventory itself is not capped at three ranks. */
     public TissueEvolution.State appearance(TissueEvolution.State nativeState){

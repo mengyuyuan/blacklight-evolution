@@ -35,13 +35,16 @@ public final class ApexDomainInput {
     public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.screen != null || !ApexClientState.active()) return;
-        if (com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)) {
+        if (mc.player == null || mc.screen != null || !ApexClientState.active()
+                || !mc.player.isAlive() || mc.player.isSpectator() || mc.player.isDeadOrDying()
+                || com.codex.blacklight.client.camera.OpeningAwakeningCamera.active()
+                || com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)) {
             while (KEY.consumeClick()) {}
             return;
         }
-        while (KEY.consumeClick()) {
+        if (KEY.consumeClick()) {
             PacketDistributor.sendToServer(new ApexPayloads.ApexDomainPayload());
+            while (KEY.consumeClick()) {}
         }
     }
 }

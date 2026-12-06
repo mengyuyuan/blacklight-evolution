@@ -30,8 +30,21 @@ public final class ApexNecrosisHandler {
     private ApexNecrosisHandler() {}
 
     public static void applyHit(LivingEntity target, LivingEntity attacker, int attackerStage, float dealtDamage) {
+        applyHit(target, attacker, null, attackerStage, dealtDamage);
+    }
+
+    public static void applyHit(LivingEntity target, LivingEntity attacker,
+                                net.minecraft.world.damagesource.DamageSource source,
+                                int attackerStage, float dealtDamage) {
         if (attackerStage < 4 || target == null || target.level().isClientSide
                 || target instanceof Player || target.isRemoved()) {
+            return;
+        }
+        if (ParasiteSupremacy.isBlacklightUnit(target)
+                || com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(target)
+                || (target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)
+                || target.isInvulnerable()
+                || (source != null && target.isInvulnerableTo(source))) {
             return;
         }
         String ns = ParasiteSupremacy.entityNamespace(target);
@@ -61,6 +74,13 @@ public final class ApexNecrosisHandler {
 
         // Execute below 15% remaining max HP or extreme cap shred, bypassing fake-death/revive overrides.
         if (target.isAlive() && maxHp > 0.0F && (target.getHealth() <= maxHp * 0.15F || nextShred <= -0.78D)) {
+            net.minecraft.world.damagesource.DamageSource guardSrc = source != null ? source
+                    : (attacker instanceof Player p ? target.level().damageSources().playerAttack(p)
+                            : (attacker != null ? target.level().damageSources().mobAttack(attacker)
+                                    : target.level().damageSources().genericKill()));
+            if (com.codex.blacklight.combat.ConsumeLastChance.tryInterceptLethalBypass(target, guardSrc)) {
+                return;
+            }
             ParasiteSupremacy.executeBypassingFakeDeath(target, attacker);
         }
     }
@@ -76,6 +96,8 @@ public final class ApexNecrosisHandler {
     }
 
     public static boolean blockNecrosisHealWrite(LivingEntity entity, float nextHealth) {
+        if (entity == null || entity.tickCount <= 0) return false;
+        if (com.codex.blacklight.combat.ConsumeLastChance.isSettingFinisherHealth()) return false;
         if (!isNecrotic(entity) || entity instanceof Player) return false;
         if (!Float.isFinite(nextHealth)) return false;
         return nextHealth > entity.getHealth() + 0.05F;

@@ -25,6 +25,8 @@ public final class GeoNativeGeometry extends HierarchicalModel<Mob> implements N
         if(depth>128)return new ModelPart(List.of(),Map.of());
         var cubes=new ArrayList<ModelPart.Cube>();
         for(var cube:bone.getCubes()){
+            var rawSize=cube.size();
+            if(rawSize==null||rawSize.x<.5||rawSize.y<.5||rawSize.z<.5)continue;
             var pose=new PoseStack();RenderUtils.translateToPivotPoint(pose,cube);RenderUtils.rotateMatrixAroundCube(pose,cube);RenderUtils.translateAwayFromPivotPoint(pose,cube);
             float x=Float.POSITIVE_INFINITY,y=x,z=x,X=-x,Y=-x,Z=-x;
             for(var quad:cube.quads())if(quad!=null)for(var vertex:quad.vertices()){

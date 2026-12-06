@@ -55,6 +55,7 @@ public final class BiomassHusk extends PathfinderMob {
     }
     @Override public void tick(){
         super.tick();
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
         if(erupted()){setNoGravity(true);setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);}
         if(level().isClientSide||erupted()||owner()==null)return;
         var p=level().getServer().getPlayerList().getPlayer(owner());

@@ -76,7 +76,9 @@ public final class AuthoredInfectionParts {
         private net.minecraft.nbt.CompoundTag vitalState=new net.minecraft.nbt.CompoundTag();
         private float vitalTime;
         private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
+        private float renderClock,combatCharge;
         public void growth(float value,long seed){growth=Math.max(0,Math.min(1,value));growthSeed=seed;staged=true;}
+        public void pulse(float clock,float charge){renderClock=clock;combatCharge=Math.max(0,Math.min(1,charge));}
         public void evolution(long age,float tentacles){this.age=age;this.tentacles=tentacles;evolution=TissueEvolution.authoredState(growthSeed,age);}
         public void evolution(long age,float tentacles,TissueEvolution.State inherited){this.age=age;this.tentacles=tentacles;evolution=inherited;}
         void digestion(TissueDigestion.Profile profile,net.minecraft.nbt.CompoundTag state,float time){digestiveProfile=profile;digestiveState=state;digestiveTime=time;}
@@ -110,7 +112,7 @@ public final class AuthoredInfectionParts {
                 // the old stripe cover replaced the whole species once ancient.
                 if(!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS) {
                     int tint=LEGACY_COVER?TissueSkin.tint(color,growthSeed,p.anatomy,TissueEvolution.attachmentGrowth(age)):shade(color,TissueEvolution.attachmentGrowth(age));
-                    for(var triangle:p.skin)emit(remodel(develop(triangle,frames.get(part),evolution),frames.get(part)),posed,out,light,overlay,tint,true);
+                    for(var triangle:p.skin)emit(remodel(develop(triangle,frames.get(part),evolution),frames.get(part)),posed,out,light,overlay,tint,true,0F,0F);
                 }
             }
             if(replaced.isEmpty())return false;
@@ -139,9 +141,10 @@ public final class AuthoredInfectionParts {
                     float delay=p.anatomy==ConsumeAnatomy.BODY?0:.08F+variation*.12F;
                     fraction=Math.max(.07F,Math.min(1,(growth-delay)/(1-delay)))*(.86F+.14F*variation);
                 }
-                for(var triangle:p.growth)emit(remodel(develop(grow(triangle,p.cube,fraction),frames.get(e.getKey()),evolution),frames.get(e.getKey())),q.pose,out,q.light,q.overlay,q.color,false);
+                float beat=TissueShading.heartbeat(renderClock,TissueGrowth.sample(growthSeed,977));
+                for(var triangle:p.growth)emit(remodel(develop(grow(triangle,p.cube,fraction),frames.get(e.getKey()),evolution),frames.get(e.getKey())),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
                 float late=TissueLateBody.progress(age);
-                if(late>0)for(var triangle:p.late)emit(remodel(develop(grow(triangle,p.cube,late),frames.get(e.getKey()),evolution),frames.get(e.getKey())),q.pose,out,q.light,q.overlay,q.color,false);
+                if(late>0)for(var triangle:p.late)emit(remodel(develop(grow(triangle,p.cube,late),frames.get(e.getKey()),evolution),frames.get(e.getKey())),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
             }
             }
             // Use the exact same developed vertices for the tissue cover. A
@@ -335,9 +338,9 @@ public final class AuthoredInfectionParts {
         if(LEGACY_COVER)return argb;
         int alpha=argb&0xff000000;
         return alpha|switch(argb&0xffffff){
-            case 0x262726->0x1c1622; case 0x353835->0x2c2334; case 0x131112->0x0c080d;
-            case 0x46403b->0x3e3346; case 0x5c1d1c->0x5a1220; case 0x852a25->0xb0202c;
-            case 0x797666->0xd8ccb0; default->argb&0xffffff;
+            case 0x262726->0x121116; case 0x353835->0x1e1c24; case 0x131112->0x08070a;
+            case 0x46403b->0x2e2a36; case 0x5c1d1c->0x6b0e18; case 0x852a25->0xdc2232;
+            case 0x797666->0xd6c7a8; default->argb&0xffffff;
         };
     }
     static boolean glows(int rgb){int r=rgb>>16&255,g=rgb>>8&255,b=rgb&255;return r>110&&g<48&&b<58&&r>g*3;}
@@ -466,10 +469,22 @@ public final class AuthoredInfectionParts {
                 Math.max(cube.minY,Math.min(cube.maxY,v.y)),Math.max(cube.minZ,Math.min(cube.maxZ,v.z)));
         return root.lerp(v,amount);
     }
-    private static void emit(Triangle t,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color,boolean skin){
+    private static void emit(Triangle t,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color,boolean skin,float beat,float charge){
         int rgba=skin?color:(color&0xff000000)|t.color;
-        // Eye slits and blood seams are the only saturated reds: they glow.
-        if(!skin&&!LEGACY_COVER&&glows(t.color))light=net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+        if(!skin&&!LEGACY_COVER){
+            if(glows(t.color)){
+                light=net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+                float gain=.85F+.15F*beat+.22F*charge;
+                int cr=Math.min(255,Math.round(((rgba>>>16)&255)*gain));
+                int cg=Math.min(255,Math.round(((rgba>>>8)&255)*(.9F+.25F*charge)));
+                int cb=Math.min(255,Math.round((rgba&255)*.95F));
+                rgba=(rgba&0xff000000)|(cr<<16)|(cg<<8)|cb;
+            }else{
+                boolean isFlesh=(t.color&0xffffff)==0x6b0e18||(t.color&0xffffff)==0x5a1220||(t.color&0xffffff)==0x5e262a;
+                float jitter=((Float.floatToRawIntBits(t.a.x)*31+Float.floatToRawIntBits(t.a.z))&255)/255F;
+                rgba=TissueShading.modulate(rgba,isFlesh,t.normal.y,.45F,jitter,beat);
+            }
+        }
         for(int j=0;j<4;j++){
             Vector3f v=j==0?t.a:j==1?t.b:t.c;float u=.5F,w=.5F;
             if(skin){var p=t.face;var a=p.positions[0];var b=p.positions[1];var d=p.positions[3];

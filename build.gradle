@@ -319,6 +319,7 @@ tasks.withType(Jar).configureEach {
     exclude 'com/codex/blacklight/client/WingSupersonicSmoke*.class'
     exclude 'com/codex/blacklight/client/Standalone*Checks*.class'
     exclude 'com/codex/blacklight/client/InfectedCompositionSmoke*.class'
+    exclude 'com/codex/blacklight/client/ModdedEvolutionVisualSmoke*.class'
     exclude 'data/blacklight/structures/wall_test.nbt'
     exclude 'data/minecraft/worldgen/world_preset/flat.json'
     exclude 'data/blacklight/dimension/city_futian.json', 'data/blacklight/dimension/city_legacy.json'
@@ -854,6 +855,15 @@ if (project.hasProperty('mechanismTest')) { sourceSets.main.java.srcDir('src/mec
 if (project.hasProperty('nativeFrameworkTest')) sourceSets.main.java.srcDir('src/nativeFrameworkTest/java')
 if (project.hasProperty('nativeFrameworkLiveTest')) sourceSets.main.java.srcDir('src/nativeFrameworkLiveTest/java')
 if (project.hasProperty('nativeFrameworkVisualTest')) sourceSets.main.java.srcDir('src/nativeFrameworkVisualTest/java')
+if (project.hasProperty('moddedVisualQa')) {
+    sourceSets.main.java.srcDir('src/moddedVisualTest/java')
+    minecraft.runs.client {
+        property 'blacklight.moddedVisualQa', 'true'
+        if (project.hasProperty('multiChimeraQa')) property 'blacklight.multiChimeraQa', 'true'
+        if (project.hasProperty('colossusQa')) property 'blacklight.colossusQa', 'true'
+        args '--width', '1280', '--height', '720'
+    }
+}
 if (['nativeFrameworkTest', 'nativeFrameworkLiveTest'].any { project.hasProperty(it) }) {
     sourceSets.main.java.srcDir('src/nativeFrameworkSharedTest/java')
     sourceSets.main.resources.srcDir('src/traversalTest/resources')

@@ -27,6 +27,9 @@ import static com.codex.blacklight.config.GameplayBalanceConfig.*;
 public final class QuillHarvest {
     private static final String MARK = "BlacklightQuillParasite";
     private static final String VOLLEY = "BlacklightNextQuillSortie";
+    private static final String EXTRACT_UNTIL = "BlacklightQuillExtractUntil";
+    private static final long HARVEST_RETRY_COOLDOWN = 100L;
+    private static final int MAX_HARVEST_FAILURES = 2;
     public static final ResourceKey<DamageType> DRAIN = ResourceKey.create(Registries.DAMAGE_TYPE,
             new ResourceLocation("blacklight", "quill_drain"));
     public static final ResourceKey<DamageType> VOLLEY_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE,
@@ -62,16 +65,50 @@ public final class QuillHarvest {
         attach(p,mob,entry,socket);
     }
 
+    static boolean allowsBossImpactHarvest(boolean isBoss, boolean healthReady, boolean hasAutoHarvestSkill) {
+        return !isBoss || healthReady || hasAutoHarvestSkill;
+    }
+
+    static boolean shouldAutoHarvest(boolean hasAutoHarvestSkill, boolean available, boolean retryBlocked) {
+        return hasAutoHarvestSkill && available && !retryBlocked;
+    }
+
+    static boolean isDefeatedTarget(LivingEntity target) {
+        if (target == null) return false;
+        if (!target.isAlive()) return true;
+        return target instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon
+                && dragon.getPhaseManager().getCurrentPhase().getPhase()
+                        == net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase.DYING;
+    }
+
+    private static boolean applyDrainDamage(Mob mob, DamageSource source, float damage) {
+        if (mob instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
+            return dragon.hurt(dragon.head, source, damage);
+        }
+        return mob.hurt(source, damage);
+    }
+
     /** Capture eligibility before hurt(), while pet, grapple and boss protections can still be checked. */
     public static boolean canHarvestImpact(ServerPlayer p,LivingEntity target){
         return target instanceof Mob mob && !(mob instanceof com.codex.blacklight.world.GreeneHost) && active(p) && CombatTargeting.damageable(p,mob) && !protectedPet(mob)
                 && ConsumeSystem.eligible(mob) && AssimilationSystem.ready(mob)
-                && (!ConsumeSequence.boss(mob) || ConsumeSystem.healthReady(p,mob));
+                && allowsBossImpactHarvest(ConsumeSequence.boss(mob), ConsumeSystem.healthReady(p, mob),
+                        state(p).hasCombatSkill(CombatSkill.QUILL_HARVEST));
     }
 
     public static void impact(ServerPlayer p,LivingEntity target,Vec3 entry,int socket,boolean harvestable){
-        if(target.isAlive()){
-            plant(p,target,entry,socket);
+        if(!isDefeatedTarget(target)){
+            if (target instanceof Mob mob && !protectedPet(mob) && CombatTargeting.damageable(p, mob)) {
+                var organ = attach(p, mob, entry, socket);
+                var mark = mark(mob);
+                long now = mob.level() != null ? mob.level().getGameTime() : 0L;
+                if (organ != null && organ.phase() == QuillOrgan.ROOT
+                        && shouldAutoHarvest(state(p).hasCombatSkill(CombatSkill.QUILL_HARVEST),
+                                available(p, mob),
+                                isRetryBlocked(mark.getBoolean("harvestRejected"), now, mark.getLong("harvestCooldownUntil")))) {
+                    organ.harvest(false);
+                }
+            }
         }else if(harvestable && target instanceof Mob mob
                 && ((com.codex.blacklight.mixin.LivingDeathAccess)mob).blacklight$deathAccepted()){
             var carrier=attach(p,mob,entry,socket);
@@ -86,6 +123,10 @@ public final class QuillHarvest {
     private static QuillOrgan attach(ServerPlayer p,Mob mob,Vec3 entry,int socket){
         CompoundTag mark = mob.getPersistentData().getCompound(MARK);
         if (mark.hasUUID("owner") && !p.getUUID().equals(mark.getUUID("owner"))) return null;
+        if (!mark.hasUUID("owner") && mob.level() != null && mob.level().getGameTime() >= mark.getLong("harvestCooldownUntil")) {
+            mark.remove("harvestRejected");
+            mark.remove("harvestFailures");
+        }
         mark.putUUID("owner", p.getUUID());
         mark.putInt("layers", Math.min(QUILL_LAYERS.get(), mark.getInt("layers")+1));
         if (!mark.contains("x")) {
@@ -138,23 +179,103 @@ public final class QuillHarvest {
     public static int harvestRange(BlacklightState state) { return state.hasCombatSkill(CombatSkill.QUILL_REACH) ? QUILL_RANGE_UP.get() : QUILL_RANGE.get(); }
     static double range(ServerPlayer p) { return harvestRange(state(p)); }
     public static boolean available(ServerPlayer p, Mob mob) {
-        return active(p) && p.level()==mob.level() && mob.distanceToSqr(p)<=range(p)*range(p)
+        double r = range(p);
+        double r2 = r * r;
+        return active(p) && p.level()==mob.level()
+                && (mob.distanceToSqr(p)<=r2 || CombatTargeting.distanceSquared(p.getEyePosition(), mob) <= r2)
                 && eligibleHost(p,mob);
     }
     private static boolean eligibleHost(ServerPlayer p, Mob mob) {
         return !(mob instanceof com.codex.blacklight.world.GreeneHost) && active(p) && p.level()==mob.level() && !protectedPet(mob) && ConsumeSystem.eligible(mob) && CombatTargeting.damageable(p,mob)
                 && ConsumeSystem.healthReady(p,mob);
     }
+    private static boolean eligibleHostForFinish(ServerPlayer p, Mob mob) {
+        return !(mob instanceof com.codex.blacklight.world.GreeneHost) && active(p) && p.level()==mob.level() && !protectedPet(mob) && ConsumeSystem.eligible(mob) && CombatTargeting.damageable(p,mob)
+                && (ConsumeSystem.healthReady(p,mob) || (isExtracting(mob) && mob.getHealth() <= mob.getMaxHealth() * 0.25F));
+    }
+    static boolean canRecallFallback(ServerPlayer p, Mob mob, long now) {
+        if (!available(p, mob) || isExtracting(mob)) return false;
+        var mark = mark(mob);
+        if (isRetryBlocked(mark.getBoolean("harvestRejected"), now, mark.getLong("harvestCooldownUntil"))) {
+            return false;
+        }
+        return !mark.hasUUID("owner") || p.getUUID().equals(mark.getUUID("owner"));
+    }
+    public static boolean isExtracting(Entity entity) {
+        return entity instanceof Mob mob && mob.level() != null && !mob.level().isClientSide
+                && mob.isAlive() && mob.getPersistentData().getLong(EXTRACT_UNTIL) > mob.level().getGameTime();
+    }
+    public static void markExtracting(Mob mob, long untilTick) {
+        if (mob != null) mob.getPersistentData().putLong(EXTRACT_UNTIL, untilTick);
+    }
+    public static void clearExtracting(Mob mob) {
+        if (mob != null) mob.getPersistentData().remove(EXTRACT_UNTIL);
+    }
+    public static boolean blockHarvestHealWrite(LivingEntity entity, float nextHealth) {
+        if (ConsumeLastChance.isSettingFinisherHealth()) return false;
+        return entity != null && entity.level() != null && !entity.level().isClientSide
+                && !(entity instanceof net.minecraft.world.entity.player.Player)
+                && Float.isFinite(nextHealth) && nextHealth > entity.getHealth() + 0.01F
+                && (isExtracting(entity) || ConsumeLastChance.awaitingFinisher(entity));
+    }
+    static boolean shouldGiveUpAfterFailure(int failureCount) {
+        return failureCount >= MAX_HARVEST_FAILURES;
+    }
+    static boolean isRetryBlocked(boolean rejected, long now, long cooldownUntil) {
+        return rejected || now < cooldownUntil;
+    }
+    private static void recordHarvestFailure(Mob mob, QuillOrgan q) {
+        clearExtracting(mob);
+        var mark = mark(mob);
+        long now = mob.level().getGameTime();
+        mark.putBoolean("harvestRejected", true);
+        mark.putLong("harvestCooldownUntil", now + HARVEST_RETRY_COOLDOWN);
+        int failures = mark.getInt("harvestFailures") + 1;
+        mark.putInt("harvestFailures", failures);
+        if (shouldGiveUpAfterFailure(failures)) {
+            mark.remove("owner");
+            mark.remove("organ");
+            mark.remove("layers");
+            mark.remove("x");
+            mark.remove("y");
+            mark.remove("z");
+            mark.remove("socket");
+            if (q != null && !q.isRemoved()) q.discard();
+        }
+    }
     public static void recall(ServerPlayer p) {
         double radius = range(p);
+        long now = p.level().getGameTime();
         var selected=new ArrayList<QuillOrgan>();
         for (Mob mob : p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(radius))) {
             var mark = mark(mob);
-            if (!mark.hasUUID("owner") || !p.getUUID().equals(mark.getUUID("owner")) || !available(p,mob)) continue;
+            if (!mark.hasUUID("owner") || !p.getUUID().equals(mark.getUUID("owner"))
+                    || now < mark.getLong("harvestCooldownUntil") || !available(p,mob)) continue;
             var q = organ(p.serverLevel(),mob,mark);
             if(q!=null && q.phase()==QuillOrgan.ROOT) selected.add(q);
         }
         selected.sort(Comparator.comparingDouble(q->q.distanceToSqr(p)));
+        if (selected.isEmpty()) {
+            double fallbackRange = Math.min(12.0D, radius);
+            double fallbackR2 = fallbackRange * fallbackRange;
+            Mob fallback = null;
+            if (CombatTargeting.locked(p) instanceof Mob locked && canRecallFallback(p, locked, now)
+                    && CombatTargeting.distanceSquared(p.getEyePosition(), locked) <= fallbackR2
+                    && CombatTargeting.visibleWithinRange(p, locked, fallbackRange)) {
+                fallback = locked;
+            } else {
+                fallback = CombatTargeting.candidates(p, p.getBoundingBox().inflate(fallbackRange),
+                                e -> e instanceof Mob m && canRecallFallback(p, m, now)
+                                        && CombatTargeting.visibleWithinRange(p, m, fallbackRange))
+                        .stream().map(Mob.class::cast)
+                        .min(Comparator.comparingDouble(m -> CombatTargeting.distanceSquared(p.getEyePosition(), m)))
+                        .orElse(null);
+            }
+            if (fallback != null) {
+                var q = attach(p, fallback, CombatTargeting.closestPoint(p.getEyePosition(), fallback), 0);
+                if (q != null && q.phase() == QuillOrgan.ROOT) selected.add(q);
+            }
+        }
         if(selected.isEmpty()) {
             FieldNotes.record(p, Component.translatable("message.blacklight.no_quill_recall",(int)radius));
             return;
@@ -176,18 +297,33 @@ public final class QuillHarvest {
             return;
         }
         var mark = mark(mob);
-        if (!mark.hasUUID("owner") || mark.getInt("layers")<1) return;
+        long now = level.getGameTime();
+        if (now >= mark.getLong("harvestCooldownUntil") && mob.getHealth() > mob.getMaxHealth() * 0.25F
+                && !ConsumeLastChance.awaitingFinisher(mob)) {
+            mark.remove("harvestRejected");
+            mark.remove("harvestFailures");
+        }
+        if (!mark.hasUUID("owner") || mark.getInt("layers") < 1) {
+            if (!mark.getBoolean("harvestRejected") && now >= mark.getLong("harvestCooldownUntil")) {
+                mob.getPersistentData().remove(MARK);
+            }
+            return;
+        }
         var q = organ(level,mob,mark);
         if(q==null || q.phase()!=QuillOrgan.ROOT) return;
         var owner = level.getServer().getPlayerList().getPlayer(mark.getUUID("owner"));
         if(owner!=null) mark.putDouble("attack",attack(owner));
         boolean harvest = owner!=null && available(owner,mob) && state(owner).hasCombatSkill(CombatSkill.QUILL_HARVEST);
         if (owner!=null && owner.level()==level && !CombatTargeting.damageable(owner,mob)) return;
+        boolean harvestBlocked = isRetryBlocked(mark.getBoolean("harvestRejected"), now, mark.getLong("harvestCooldownUntil"));
         if (ConsumeLastChance.awaitingFinisher(mob)) {
-            if (harvest && !mark.getBoolean("harvestRejected")) q.harvest(false);
+            if (shouldAutoHarvest(harvest, true, harvestBlocked)) q.harvest(false);
             return;
         }
-        mark.remove("harvestRejected");
+        if (shouldAutoHarvest(harvest, true, harvestBlocked)) {
+            q.harvest(false);
+            return;
+        }
         double amount = mob.getMaxHealth()*configuredDrain(mark.getInt("layers"),mark.getDouble("attack"));
         if(!Double.isFinite(amount)||amount<=0) return;
         var type=level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DRAIN);
@@ -196,23 +332,36 @@ public final class QuillHarvest {
         float damage=(float)Math.min(Float.MAX_VALUE,amount/CombatScale.units(mob));
         // 1.20 has no damage-type tag for knockback. A parasite's pulse adds no external impulse.
         Vec3 before=mob.getDeltaMovement();
-        boolean hit=harvest && ConsumeSystem.smallHealthTarget(mob) ? ConsumeLastChance.execute(mob,()->mob.hurt(source,damage)) : mob.hurt(source,damage);
+        boolean hit=harvest && ConsumeSystem.smallHealthTarget(mob) ? ConsumeLastChance.execute(mob,()->applyDrainDamage(mob,source,damage)) : applyDrainDamage(mob,source,damage);
         if(hit && mob.isAlive())mob.setDeltaMovement(before);
-        if(hit && harvest && ConsumeLastChance.awaitingFinisher(mob)) q.harvest(false);
-        if(hit && harvest && !mob.isAlive() && ((com.codex.blacklight.mixin.LivingDeathAccess)mob).blacklight$deathAccepted()
+        if(hit && harvest && !harvestBlocked && ConsumeLastChance.awaitingFinisher(mob)) q.harvest(false);
+        if(hit && harvest && isDefeatedTarget(mob) && ((com.codex.blacklight.mixin.LivingDeathAccess)mob).blacklight$deathAccepted()
                 && q.collect(owner,mob,reward)) q.harvest(true);
     }
     public static boolean finish(ServerPlayer p, Mob mob, QuillOrgan q) {
-        if (!eligibleHost(p,mob)) return false;
-        if (mob instanceof com.codex.blacklight.entity.BlacklightHunter hunter && !hunter.claim(p)) return false;
-        if (mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter supreme && !supreme.claim(p)) return false;
-        var reward=AssimilationSystem.quote(p,mob);
-        if(!ConsumeSystem.defeatForConsume(p,mob)){
-            // A death veto leaves the marked host available for E without replaying extraction every second.
-            if(ConsumeLastChance.awaitingFinisher(mob))mark(mob).putBoolean("harvestRejected",true);
+        if (!eligibleHostForFinish(p,mob)) {
+            recordHarvestFailure(mob, q);
             return false;
         }
-        return q.collect(p,mob,reward);
+        if (mob instanceof com.codex.blacklight.entity.BlacklightHunter hunter && !hunter.claim(p)) {
+            recordHarvestFailure(mob, q);
+            return false;
+        }
+        if (mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter supreme && !supreme.claim(p)) {
+            recordHarvestFailure(mob, q);
+            return false;
+        }
+        var reward=AssimilationSystem.quote(p,mob);
+        if(!ConsumeSystem.defeatForConsume(p,mob)){
+            recordHarvestFailure(mob, q);
+            return false;
+        }
+        if (!q.collect(p,mob,reward)) {
+            recordHarvestFailure(mob, q);
+            return false;
+        }
+        clearExtracting(mob);
+        return true;
     }
     static TargetSelection attackTarget(ServerPlayer p, double range, boolean orbit) {
         return attackTarget(p,range,orbit,-1);
@@ -220,12 +369,12 @@ public final class QuillHarvest {
     static TargetSelection attackTarget(ServerPlayer p, double range, boolean orbit,int preferredId) {
         var lock = CombatTargeting.lockedSelection(p);
         if (lock != null && !protectedPet(lock.target())
-                && (!orbit || !ConsumeLastChance.awaitingFinisher(lock.target()))
+                && (!orbit || (!ConsumeLastChance.awaitingFinisher(lock.target()) && !isExtracting(lock.target())))
                 && lock.visibleWithinRange(p, range)) return lock;
 
         var candidates = p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(range),
                 mob -> CombatTargeting.selectable(p, mob) && !protectedPet(mob)
-                        && (!orbit || (!ConsumeLastChance.awaitingFinisher(mob) && (mob instanceof Enemy || mob.getTarget() == p))));
+                        && (!orbit || (!ConsumeLastChance.awaitingFinisher(mob) && !isExtracting(mob) && (mob instanceof Enemy || mob.getTarget() == p))));
 
         if (candidates.isEmpty()) return null;
         Set<UUID> incoming = new HashSet<>();
@@ -268,13 +417,13 @@ public final class QuillHarvest {
         var wall=p.pick(range,1,false).getLocation();
         var box=new net.minecraft.world.phys.AABB(eye,wall).inflate(1);
         var candidates=p.level().getEntities(p,box,e->ExplicitTarget.selectable(p,e)
-                && !protectedPet(e) && !ConsumeLastChance.awaitingFinisher(e));
+                && !protectedPet(e) && !ConsumeLastChance.awaitingFinisher(e) && !isExtracting(e));
         var boss=TargetSelection.aimedBoss(p,candidates,eye,wall,1,range);
         if(boss!=null)return boss;
         var hit=net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(p.level(),p,eye,wall,box,
                 e->e.isPickable() && !(e instanceof com.codex.blacklight.entity.GreenePart)
                         && !new TargetSelection(e,-1).regional() && ExplicitTarget.selectable(p,e)
-                        && !protectedPet(e) && !ConsumeLastChance.awaitingFinisher(e));
+                        && !protectedPet(e) && !ConsumeLastChance.awaitingFinisher(e) && !isExtracting(e));
         if(hit==null)return null;
         var aimed=TargetSelection.fromHit(hit.getEntity());
         return aimed.visibleWithinRange(p,range)?aimed:null;

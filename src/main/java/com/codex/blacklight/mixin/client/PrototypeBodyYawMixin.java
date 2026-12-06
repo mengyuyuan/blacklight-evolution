@@ -23,6 +23,7 @@ public abstract class PrototypeBodyYawMixin {
         // Direct field access, not reflection: Forge production jars run on SRG member names.
         var player = event.getEntity();
         if (Minecraft.getInstance().player != player || HydraTransport.active(player)) return;
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(player)) return;
         var state = ModAttachments.peekData(player, ModAttachments.PLAYER_STATE);
         if (!state.isInfected() || !state.isPrototypeMode()) return;
         float yaw = player.getYRot();

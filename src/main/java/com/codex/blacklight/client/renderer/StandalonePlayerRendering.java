@@ -31,6 +31,10 @@ public final class StandalonePlayerRendering {
     @SubscribeEvent public static void hand(RenderHandEvent event) {
         if(com.codex.blacklight.client.camera.GoddessExecutionCamera.active()){event.setCanceled(true);return;}
         var mc=net.minecraft.client.Minecraft.getInstance();var player=mc.player;
+        if(player!=null && com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
+            event.setCanceled(true);
+            return;
+        }
         if(player!=null && com.codex.blacklight.world.WeaveCell.channelOf(player)!=null) {
             // The planted arms are rendered in world space with the station.
             event.setCanceled(true);
@@ -182,10 +186,16 @@ public final class StandalonePlayerRendering {
         if(current.probeOnly()||covered||morph.coverage(left)>=.72F)event.setCanceled(true);
         current.renderer().renderPoweredArm(event.getPlayer(),event.getPoseStack(),event.getMultiBufferSource(),event.getPackedLight(),current.partial(),left,current.consumeArm()==event.getArm()?current.weave():null,current.probeOnly());
     }
+    public static BlacklightPlayerRenderer rendererFor(AbstractClientPlayer player) {
+        return player == null ? null : RENDERERS.get(player.getModelName());
+    }
+
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void player(RenderPlayerEvent.Pre event) {
         if(event.getRenderer() instanceof BlacklightPlayerRenderer)return;
         if(!(event.getEntity() instanceof AbstractClientPlayer player))return;
+        if(com.codex.blacklight.disguise.DisguiseSystem.active(player)
+                ||com.codex.blacklight.disguise.DisguiseSystem.morphing(player))return;
         float partial=event.getPartialTick();
         boolean ysm=com.codex.blacklight.client.compat.YsmAppearanceBridge.prepare(player,partial);
         if(com.codex.blacklight.power.BiomassSystem.active(player)){

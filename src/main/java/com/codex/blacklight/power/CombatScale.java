@@ -22,6 +22,13 @@ public final class CombatScale {
     private static final ResourceLocation ATTACK_SPEED=new ResourceLocation("blacklight","combat_attack_speed");
     private static final java.util.Map<Mob,Boolean> INFECTION_STATE=new java.util.WeakHashMap<>();
     private CombatScale(){}
+    public static float expectedMobUnits(Mob body, boolean nativeInfected) {
+        boolean scaled = (nativeInfected || (body != null && com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(body)))
+                && (body == null || (!com.codex.blacklight.infection.NativeInfection.preserve(body)
+                    && !com.codex.blacklight.compat.CultivationCompatibility.nativeHealthUnits(body)
+                    && !com.codex.blacklight.infection.InfectionStatScaling.nativeHealthUnits(body)));
+        return scaled ? UNITS : 1.0F;
+    }
     public static float units(LivingEntity entity){
         var attribute=entity.getAttribute(Attributes.MAX_HEALTH);
         return attribute!=null&&attribute.getModifier(modifierId(HEALTH))!=null?UNITS:1;
@@ -61,6 +68,8 @@ public final class CombatScale {
     /** Also migrates saved ordinary mobs that carry the old global modifiers. */
     public static void synchronizeMob(Mob mob){
         if(mob.level().isClientSide||!com.codex.blacklight.registry.ModAttachments.available(mob))return;
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(mob)
+                ||com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(mob))return;
         boolean infected=com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob);
         float before=mob.getMaxHealth(),health=mob.getHealth();
         attributes(mob,infected);preserveHealthFraction(mob,before,health);
@@ -69,6 +78,8 @@ public final class CombatScale {
     }
     @SubscribeEvent public static void tick(com.codex.blacklight.combat.ForgeEntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide||!com.codex.blacklight.registry.ModAttachments.available(mob))return;
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(mob)
+                ||com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(mob))return;
         if(mob.tickCount%20!=0&&INFECTION_STATE.containsKey(mob))return;
         boolean infected=com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob);
         Boolean previous=INFECTION_STATE.get(mob);
@@ -76,6 +87,8 @@ public final class CombatScale {
     }
     @SubscribeEvent public static void join(EntityJoinLevelEvent event){
         if(!(event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl)||!sl.getServer().isSameThread()||!(event.getEntity() instanceof Mob mob))return;
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(mob)
+                ||com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(mob))return;
         synchronizeMob(mob);
     }
     public static java.util.UUID modifierId(ResourceLocation id){

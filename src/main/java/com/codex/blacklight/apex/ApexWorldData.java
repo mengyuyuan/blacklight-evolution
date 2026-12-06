@@ -10,6 +10,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class ApexWorldData extends SavedData {
     public static final int MAX_STAGE = 5;
     public static final int MAX_GROWTH_SPEED = 20;
+    public static final int MAX_ECOSYSTEM_GENE_MASS = 1_000_000;
     private static final String DATA_NAME = "blacklight_apex_world";
 
     private boolean active;
@@ -18,6 +19,8 @@ public final class ApexWorldData extends SavedData {
     private long lastStageUpAt;
     private int skyOverride = -1;
     private int growthSpeedOverride = 0;
+    private int ecosystemGeneMass = 0;
+    private long worldEpoch = 0L;
 
     public static ApexWorldData get(MinecraftServer server) {
         return server.overworld().getDataStorage()
@@ -34,6 +37,32 @@ public final class ApexWorldData extends SavedData {
     public long lastStageUpAt() { return lastStageUpAt; }
     public int skyOverride() { return skyOverride; }
     public int growthSpeedOverride() { return growthSpeedOverride; }
+    public int ecosystemGeneMass() { return ecosystemGeneMass; }
+    public long worldEpoch() { return worldEpoch; }
+
+    public int addEcosystemGeneMass(int delta) {
+        if (delta <= 0) return ecosystemGeneMass;
+        int next = (int) Math.min(MAX_ECOSYSTEM_GENE_MASS, (long) ecosystemGeneMass + delta);
+        if (next != ecosystemGeneMass) {
+            ecosystemGeneMass = next;
+            setDirty();
+        }
+        return ecosystemGeneMass;
+    }
+
+    /** Biological tissue maturation & Titan size growth multiplier unlocked per Apex stage. */
+    public double tissueGrowthMultiplier() {
+        if (!active || stage <= 0) return 1.0D;
+        if (growthSpeedOverride > 0) return Math.max(1.0D, growthSpeedOverride * 0.75D);
+        return switch (stage) {
+            case 1 -> 1.5D;
+            case 2 -> 2.5D;
+            case 3 -> 4.0D;
+            case 4 -> 6.0D;
+            case 5 -> 8.0D;
+            default -> 1.0D;
+        };
+    }
 
     public int effectiveGrowthSpeed() {
         if (growthSpeedOverride > 0) return Mth.clamp(growthSpeedOverride, 1, MAX_GROWTH_SPEED);
@@ -118,7 +147,7 @@ public final class ApexWorldData extends SavedData {
 
     public boolean reset() {
         if (!active && stage == 0 && skyOverride == -1 && growthSpeedOverride == 0
-                && activatedAt == 0L && lastStageUpAt == 0L) {
+                && ecosystemGeneMass == 0 && activatedAt == 0L && lastStageUpAt == 0L) {
             return false;
         }
         active = false;
@@ -127,6 +156,8 @@ public final class ApexWorldData extends SavedData {
         lastStageUpAt = 0L;
         skyOverride = -1;
         growthSpeedOverride = 0;
+        ecosystemGeneMass = 0;
+        worldEpoch++;
         setDirty();
         return true;
     }
@@ -139,6 +170,8 @@ public final class ApexWorldData extends SavedData {
         tag.putLong("lastStageUpAt", lastStageUpAt);
         tag.putInt("skyOverride", skyOverride);
         tag.putInt("growthSpeedOverride", growthSpeedOverride);
+        tag.putInt("ecosystemGeneMass", ecosystemGeneMass);
+        tag.putLong("worldEpoch", worldEpoch);
         return tag;
     }
 
@@ -153,6 +186,8 @@ public final class ApexWorldData extends SavedData {
         d.skyOverride = ov < 0 ? -1 : Mth.clamp(ov, 0, MAX_STAGE);
         int spd = tag.getInt("growthSpeedOverride");
         d.growthSpeedOverride = spd <= 0 ? 0 : Mth.clamp(spd, 1, MAX_GROWTH_SPEED);
+        d.ecosystemGeneMass = Mth.clamp(tag.getInt("ecosystemGeneMass"), 0, MAX_ECOSYSTEM_GENE_MASS);
+        d.worldEpoch = Math.max(0L, tag.getLong("worldEpoch"));
         return d;
     }
 

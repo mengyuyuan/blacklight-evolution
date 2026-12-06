@@ -46,6 +46,7 @@ public final class PrototypeChaseCamera {
     private static float collisionDistance;
     private static boolean wasOwned,inputSeeded,suspendedManual,externalSeeded;
     private static Vec3 lastOffset,handoffOffset,anchorOffset=Vec3.ZERO;
+    private static double morphExtraDist,morphYBoost;
     private static float lastYaw,lastPitch;
     private static double handoffAge,handoffYawOffset,handoffPitchOffset;
     private static boolean handoffAngles,handoffPending;
@@ -106,7 +107,6 @@ public final class PrototypeChaseCamera {
             mc.player.setXRot(orbit.controlPitch());
             if(com.codex.blacklight.disguise.DisguiseSystem.active(mc.player)&&!ClientTargetLock.hasValidLock()){
                 mc.player.setYRot(orbit.controlYaw());
-                mc.player.yBodyRot=orbit.controlYaw();
                 mc.player.yHeadRot=orbit.controlYaw();
             }
         }
@@ -128,7 +128,7 @@ public final class PrototypeChaseCamera {
     private static void reset() {
         previousPlayer=null;previousLevel=null;previousEye=null;previousNanos=0;
         applied=false;lookYaw=lookPitch=0;zoom=1;action.reset();framer.reset();film.reset();filmFrame=null;collisionDistance=0;
-        wasOwned=inputSeeded=suspendedManual=externalSeeded=false;lastOffset=handoffOffset=null;anchorOffset=Vec3.ZERO;
+        wasOwned=inputSeeded=suspendedManual=externalSeeded=false;lastOffset=handoffOffset=null;anchorOffset=Vec3.ZERO;morphExtraDist=morphYBoost=0;
         SourceCameraViewport.reset();
     }
 
@@ -232,6 +232,14 @@ public final class PrototypeChaseCamera {
             if(suspendedManual&&!inputSeeded)orbit.takeControl(camera.getYRot(),camera.getXRot());
             distance=profile.distance();elevation=profile.elevation();collisionDistance=(float)(distance*player.getScale());
             follow.reset(eye,profile.filterWidth());anchorOffset=Vec3.ZERO;
+            double initYBoost = 0.0D, initExtraDist = 0.0D;
+            if (com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
+                var id = com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY);
+                initYBoost = com.codex.blacklight.disguise.MorphBodyManager.morphCameraVerticalOffset(id);
+                initExtraDist = com.codex.blacklight.disguise.MorphBodyManager.morphCameraExtraDistance(id);
+            }
+            morphYBoost = initYBoost;
+            morphExtraDist = initExtraDist;
             // A mouse delta already seeded this frame must remain visible immediately.
             beginHandoff(!inputSeeded);SourceCameraViewport.handoff();
         }
@@ -253,12 +261,25 @@ public final class PrototypeChaseCamera {
         if(wantedOffset.length()>lagLimit)wantedOffset=wantedOffset.normalize().scale(lagLimit);
         anchorOffset=anchorOffset.lerp(wantedOffset,1-Math.exp(-dt/.08));
         if(anchorOffset.length()>lagLimit)anchorOffset=anchorOffset.normalize().scale(lagLimit);
-        Vec3 anchor=eye.add(anchorOffset);
+        double targetYBoost = 0.0D;
+        double targetExtraDist = 0.0D;
+        if (com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
+            var id = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.DISGUISE_IDENTITY);
+            targetYBoost = com.codex.blacklight.disguise.MorphBodyManager.morphCameraVerticalOffset(id);
+            targetExtraDist = com.codex.blacklight.disguise.MorphBodyManager.morphCameraExtraDistance(id);
+        }
+        double morphLerp = 1.0D - Math.exp(-Math.max(0.001D, dt) * 8.0D);
+        morphYBoost = Mth.lerp(morphLerp, morphYBoost, targetYBoost);
+        morphExtraDist = Mth.lerp(morphLerp, morphExtraDist, targetExtraDist);
+        Vec3 baseEye = morphYBoost > 1.0E-3D ? eye.add(0.0D, morphYBoost, 0.0D) : eye;
+        Vec3 anchor=baseEye.add(anchorOffset);
         var anchorHit=mc.level.clip(new ClipContext(eye,anchor,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
         if(anchorHit.getType()!=HitResult.Type.MISS) {
-            double safe=Math.max(0,eye.distanceTo(anchorHit.getLocation())-.05);
-            anchorOffset=anchorOffset.lengthSqr()<1e-8?Vec3.ZERO:anchorOffset.normalize().scale(safe);
-            anchor=eye.add(anchorOffset);
+            double total=eye.distanceTo(anchor);
+            double safe=Math.max(0,eye.distanceTo(anchorHit.getLocation())-.20);
+            double ratio=total<1e-6?0.0D:Math.min(1.0D,safe/total);
+            anchorOffset=anchorOffset.scale(ratio);
+            anchor=eye.lerp(anchor,ratio);
         }
         distance=SourceCameraMath.approach(distance,profile.distance(),profile.distanceRate(),dt,profile.slowingDistance());
         elevation=SourceCameraMath.approach(elevation,profile.elevation(),profile.elevationRate(),dt,profile.elevationSlow());
@@ -293,10 +314,8 @@ public final class PrototypeChaseCamera {
         setRotation(camera,yaw,pitch,0);
         access.blacklight$setPosition(anchor);
         float desired=(float)(distance*player.getScale()/actionValues.dolly());
-        if (com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
-            var morphStats = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.DISGUISE_IDENTITY).profile().stats();
-            float maxDim = Math.max(morphStats.width(), morphStats.height());
-            if (maxDim > 2.0F) desired += Math.min(8.0F, (maxDim - 1.8F) * 1.45F);
+        if (morphExtraDist > 1.0E-3D) {
+            desired += (float) morphExtraDist;
         }
         orbit.position(anchor.subtract(Vec3.directionFromRotation(pitch,yaw).scale(desired)));
         float clear=(float)access.blacklight$getMaxZoom(desired);
@@ -326,13 +345,13 @@ public final class PrototypeChaseCamera {
         float finalYaw=(float)Math.toDegrees(Math.atan2(-desiredLook.x,desiredLook.z));
         float finalPitch=(float)-Math.toDegrees(Math.atan2(desiredLook.y,desiredLook.horizontalDistance()));
         setRotation(camera,finalYaw,finalPitch,(float)roll);
-        access.blacklight$setPosition(clearPosition(player,eye,camera.getPosition()));
+        access.blacklight$setPosition(clearPosition(player,anchor,camera.getPosition()));
         if(com.codex.blacklight.disguise.DisguiseSystem.active(player)&&!ClientTargetLock.hasValidLock()){
             player.setYRot(yaw);
             player.yHeadRot=yaw;
             Vec3 horiz=new Vec3(player.getDeltaMovement().x,0,player.getDeltaMovement().z);
             float bodyTargetYaw=horiz.lengthSqr()>1.0E-4D?(float)Math.toDegrees(Math.atan2(-horiz.x,horiz.z)):yaw;
-            player.yBodyRot=Mth.rotLerp(0.25F,player.yBodyRot,bodyTargetYaw);
+            player.yBodyRot=Mth.rotLerp((float)(1.0D-Math.exp(-Math.max(0.001D,dt)*12.0D)),player.yBodyRot,bodyTargetYaw);
         }
         finishFrame(camera,player,eye,dt);
         // Handoff and observation use the unshaken pose, never accumulated recoil.

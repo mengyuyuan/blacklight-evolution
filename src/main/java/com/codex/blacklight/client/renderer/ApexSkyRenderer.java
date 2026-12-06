@@ -148,12 +148,14 @@ public final class ApexSkyRenderer {
     }
 
     public static Vec3 tintSkyColor(Vec3 base, float partialTick) {
+        if (!skyApplicable()) return base;
         float stage = ApexClientState.displayStage(partialTick);
         if (stage <= 0.01F) return base;
         return tintColor(base, stage, false);
     }
 
     public static Vec3 tintCloudColor(Vec3 base, float partialTick) {
+        if (!skyApplicable()) return base;
         float stage = ApexClientState.displayStage(partialTick);
         if (stage <= 0.01F) return base;
         return tintColor(base, stage, true);
@@ -168,9 +170,10 @@ public final class ApexSkyRenderer {
     }
 
     private static boolean skyApplicable() {
+        if (!com.codex.blacklight.config.PassiveHudConfig.skyEffectsEnabled()) return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return false;
-        return mc.level.effects().skyType() != DimensionSpecialEffects.SkyType.NONE;
+        return mc.level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL;
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
@@ -205,8 +208,10 @@ public final class ApexSkyRenderer {
         float density = Mth.clamp((stage - 1.0F) / 4.0F, 0.0F, 1.0F);
         float farScale = Mth.lerp(density, 0.96F, 0.78F);
         float nearScale = Mth.lerp(density, 0.94F, 0.60F);
+        float origFar = event.getFarPlaneDistance();
+        if (!Float.isFinite(origFar) || origFar <= 24.0F) return;
         event.setNearPlaneDistance(event.getNearPlaneDistance() * nearScale);
-        event.setFarPlaneDistance(Math.max(96.0F, event.getFarPlaneDistance() * farScale));
+        event.setFarPlaneDistance(Math.min(origFar, Math.max(96.0F, origFar * farScale)));
         event.setCanceled(true);
     }
 
@@ -684,6 +689,9 @@ public final class ApexSkyRenderer {
         mv.mulPoseMatrix(rot);
         RenderSystem.applyModelViewMatrix();
 
+        int prevTex0 = RenderSystem.getShaderTexture(0);
+        int prevTex1 = RenderSystem.getShaderTexture(1);
+        int prevTex2 = RenderSystem.getShaderTexture(2);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(false);
@@ -705,6 +713,9 @@ public final class ApexSkyRenderer {
             emitSkyboxCube(mesh, CUBE_HALF);
             BufferUploader.drawWithShader(mesh.end());
         } finally {
+            RenderSystem.setShaderTexture(0, prevTex0);
+            RenderSystem.setShaderTexture(1, prevTex1);
+            RenderSystem.setShaderTexture(2, prevTex2);
             RenderSystem.enableDepthTest();
             RenderSystem.enableCull();
             RenderSystem.depthMask(true);
@@ -746,6 +757,7 @@ public final class ApexSkyRenderer {
 
         Matrix4f oldProj = new Matrix4f(RenderSystem.getProjectionMatrix());
         VertexSorting oldSort = RenderSystem.getVertexSorting();
+        boolean wasCull = org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_CULL_FACE);
         var mv = RenderSystem.getModelViewStack();
         mv.pushPose();
         try {
@@ -756,6 +768,7 @@ public final class ApexSkyRenderer {
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableDepthTest();
             RenderSystem.disableCull();
+            RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
             BufferBuilder mesh = Tesselator.getInstance().getBuilder();
@@ -766,7 +779,8 @@ public final class ApexSkyRenderer {
             BufferUploader.drawWithShader(mesh.end());
         } finally {
             RenderSystem.enableDepthTest();
-            RenderSystem.enableCull();
+            if (wasCull) RenderSystem.enableCull();
+            else RenderSystem.disableCull();
             RenderSystem.disableBlend();
             mv.popPose();
             RenderSystem.applyModelViewMatrix();

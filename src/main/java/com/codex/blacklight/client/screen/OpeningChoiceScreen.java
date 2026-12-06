@@ -14,8 +14,9 @@ import net.minecraft.network.chat.Component;
 
 /** Full-screen opening protocol choice: activate Apex Gene Mode or defer safely with a sample item. */
 public final class OpeningChoiceScreen extends Screen {
+    public static final boolean DEFAULT_AWAKEN_PROTOTYPE = false;
     private final List<String> detectedMods;
-    private boolean awakenPrototype = true;
+    private boolean awakenPrototype = DEFAULT_AWAKEN_PROTOTYPE;
     private boolean alreadyInfected;
     private boolean choiceSubmitted;
 
@@ -52,9 +53,14 @@ public final class OpeningChoiceScreen extends Screen {
             }).bounds(leftCardX + 8, btnY - 24, cardW - 16, 18).build(TutorialButton::new));
         }
 
-        addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.activate_btn"), b -> {
+        boolean canActivate = com.codex.blacklight.client.ApexClientState.active()
+                || mc.hasSingleplayerServer()
+                || (mc.player != null && mc.player.hasPermissions(2));
+
+        Button activateBtn = addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.activate_btn"), b -> {
             submitChoice(true);
         }).bounds(leftCardX + 8, btnY, cardW - 16, 22).build(TutorialButton::new));
+        activateBtn.active = canActivate;
 
         addRenderableWidget(Button.builder(Component.translatable("screen.blacklight.apex.defer_btn"), b -> {
             submitChoice(false);
@@ -68,13 +74,17 @@ public final class OpeningChoiceScreen extends Screen {
     private void submitChoice(boolean activate) {
         if (choiceSubmitted) return;
         choiceSubmitted = true;
+        Minecraft mc = Minecraft.getInstance();
+        boolean canActivate = com.codex.blacklight.client.ApexClientState.active()
+                || mc.hasSingleplayerServer()
+                || (mc.player != null && mc.player.hasPermissions(2));
         PacketDistributor.sendToServer(new ApexPayloads.ApexChoicePayload(activate, awakenPrototype && !alreadyInfected));
-        if (activate) {
+        if (activate && canActivate) {
             OpeningAwakeningCamera.beginSkyCrescendo();
         } else {
             OpeningAwakeningCamera.finishDeferred();
         }
-        Minecraft.getInstance().setScreen(null);
+        mc.setScreen(null);
     }
 
     @Override
@@ -117,12 +127,13 @@ public final class OpeningChoiceScreen extends Screen {
         g.drawString(font, Component.translatable("screen.blacklight.apex.activate_title"),
                 leftCardX + 10, cardTop + 10, BlacklightUi.RED, false);
         drawWrapped(g, Component.translatable("screen.blacklight.apex.activate_desc_1"),
-                leftCardX + 10, cardTop + 26, cardW - 20, BlacklightUi.TEXT);
+                leftCardX + 10, cardTop + 26, cardW - 20, BlacklightUi.TEXT, cardBottom - 54);
         drawWrapped(g, Component.translatable("screen.blacklight.apex.activate_desc_2"),
-                leftCardX + 10, cardTop + 62, cardW - 20, BlacklightUi.MUTED);
+                leftCardX + 10, cardTop + 62, cardW - 20, BlacklightUi.MUTED, cardBottom - 46);
         if (alreadyInfected) {
-            g.drawString(font, Component.translatable("screen.blacklight.apex.already_awakened"),
-                    leftCardX + 10, cardBottom - 44, BlacklightUi.GOLD, false);
+            String awakened = BlacklightUi.fit(font,
+                    Component.translatable("screen.blacklight.apex.already_awakened").getString(), cardW - 20);
+            g.drawString(font, awakened, leftCardX + 10, cardBottom - 44, BlacklightUi.GOLD, false);
         }
 
         // Right card (Defer)
@@ -131,17 +142,18 @@ public final class OpeningChoiceScreen extends Screen {
         g.drawString(font, Component.translatable("screen.blacklight.apex.defer_title"),
                 rightCardX + 10, cardTop + 10, BlacklightUi.TEXT, false);
         drawWrapped(g, Component.translatable("screen.blacklight.apex.defer_desc_1"),
-                rightCardX + 10, cardTop + 26, cardW - 20, BlacklightUi.MUTED);
+                rightCardX + 10, cardTop + 26, cardW - 20, BlacklightUi.MUTED, cardBottom - 40);
         drawWrapped(g, Component.translatable("screen.blacklight.apex.defer_desc_2"),
-                rightCardX + 10, cardTop + 66, cardW - 20, BlacklightUi.GOLD);
+                rightCardX + 10, cardTop + 66, cardW - 20, BlacklightUi.GOLD, cardBottom - 36);
 
         super.render(g, mouseX, mouseY, partialTick);
     }
 
-    private void drawWrapped(GuiGraphics g, Component text, int x, int y, int maxW, int color) {
+    private void drawWrapped(GuiGraphics g, Component text, int x, int y, int maxW, int color, int maxBottomY) {
         var lines = font.split(text, maxW);
         int cy = y;
         for (int i = 0; i < Math.min(3, lines.size()); i++) {
+            if (cy + 9 > maxBottomY) break;
             g.drawString(font, lines.get(i), x, cy, color, false);
             cy += 11;
         }

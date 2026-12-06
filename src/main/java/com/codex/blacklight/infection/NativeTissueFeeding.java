@@ -59,7 +59,7 @@ public final class NativeTissueFeeding {
         receipt.settled=true;
         if(!(target instanceof Mob mob)||!allowed(player,mob))return result;
         var after=player.getItemInHand(hand);
-        if(result.consumesAction()&&consumed(receipt,after)>0){
+        if(result.consumesAction()&&(consumed(receipt,after)>0||player.getAbilities().instabuild&&receipt.source.consumesAction()&&same(receipt.before,after))){
             // The source already debited the real stack. Never debit it a second time.
             NativeTissueDigestion.offer(mob,receipt.food.kind(),receipt.food.value());return result;
         }

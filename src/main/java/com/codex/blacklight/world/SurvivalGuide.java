@@ -117,7 +117,9 @@ public final class SurvivalGuide {
                             ctx.getSource().sendSuccess(() -> Component.literal(
                                     "[Blacklight Apex] active=" + d.active() + " stage=" + d.stage()
                                             + " skyOverride=" + d.skyOverride() + " effectiveSky=" + d.effectiveSkyStage()
-                                            + " growthSpeed=" + d.effectiveGrowthSpeed() + "x"), false);
+                                            + " growthSpeed=" + d.effectiveGrowthSpeed() + "x"
+                                            + " tissueSpeed=" + d.tissueGrowthMultiplier() + "x"
+                                            + " ecoMass=" + d.ecosystemGeneMass()), false);
                             return 1;
                         }))
                         .then(Commands.literal("intro").executes(ctx -> {
@@ -130,6 +132,7 @@ public final class SurvivalGuide {
                             var srv = ctx.getSource().getServer();
                             var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
                             d.activate(srv.overworld().getGameTime(), 1);
+                            com.codex.blacklight.infection.WorldOutbreakSystem.startRemoteOutbreak(ctx.getSource().getLevel());
                             com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, true);
                             ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Activated at Stage " + d.stage()), true);
                             return 1;
@@ -141,6 +144,13 @@ public final class SurvivalGuide {
                                             var srv = ctx.getSource().getServer();
                                             var d = com.codex.blacklight.apex.ApexWorldData.get(srv);
                                             d.setStage(lv, srv.overworld().getGameTime());
+                                            for (ServerPlayer sp : srv.getPlayerList().getPlayers()) {
+                                                var evo = com.codex.blacklight.registry.ModAttachments.getData(sp, com.codex.blacklight.registry.ModAttachments.APEX_EVOLUTION).copy();
+                                                evo.setStage(lv);
+                                                com.codex.blacklight.registry.ModAttachments.setData(sp, com.codex.blacklight.registry.ModAttachments.APEX_EVOLUTION, evo);
+                                                com.codex.blacklight.apex.ApexService.syncPlayer(sp);
+                                            }
+                                            if (d.active()) com.codex.blacklight.infection.WorldOutbreakSystem.startRemoteOutbreak(ctx.getSource().getLevel());
                                             com.codex.blacklight.apex.ApexService.broadcastWorld(srv, true, false);
                                             ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] stage=" + d.stage() + " effectiveSky=" + d.effectiveSkyStage()), true);
                                             return 1;
@@ -210,11 +220,42 @@ public final class SurvivalGuide {
                         }))
                         .then(Commands.literal("reset").executes(ctx -> {
                             var srv = ctx.getSource().getServer();
-                            com.codex.blacklight.apex.ApexWorldData.get(srv).reset();
+                            var worldData = com.codex.blacklight.apex.ApexWorldData.get(srv);
+                            worldData.reset();
+                            long epoch = worldData.worldEpoch();
+                            for (ServerPlayer sp : srv.getPlayerList().getPlayers()) {
+                                if (sp instanceof net.minecraftforge.common.util.FakePlayer || sp.connection == null) continue;
+                                var old = com.codex.blacklight.registry.ModAttachments.getData(sp, com.codex.blacklight.registry.ModAttachments.APEX_EVOLUTION);
+                                var reset = new com.codex.blacklight.apex.ApexEvolutionState(
+                                        old.introResolved(), 0, 0, 0, 0, 0, java.util.Map.of(), 0L, 0L, epoch);
+                                com.codex.blacklight.registry.ModAttachments.setData(sp, com.codex.blacklight.registry.ModAttachments.APEX_EVOLUTION, reset);
+                                com.codex.blacklight.apex.ApexService.syncPlayer(sp);
+                            }
                             com.codex.blacklight.apex.ApexService.broadcastWorld(srv, false, false);
                             ctx.getSource().sendSuccess(() -> Component.literal("[Blacklight Apex] Reset to inactive"), true);
                             return 1;
-                        }))));
+                        })))
+                .then(Commands.literal("tuning")
+                        .then(Commands.argument("spawn", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.0D, 5.0D))
+                                .then(Commands.argument("chance", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.0D, 5.0D))
+                                        .then(Commands.argument("speed", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.0D, 5.0D))
+                                                .executes(ctx -> {
+                                                    var srv = ctx.getSource().getServer();
+                                                    int spawnPct = (int) Math.round(com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "spawn") * 100.0D);
+                                                    int chancePct = (int) Math.round(com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "chance") * 100.0D);
+                                                    int speedPct = (int) Math.round(com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "speed") * 100.0D);
+                                                    var d = com.codex.blacklight.infection.OutbreakData.get(srv);
+                                                    d.setTuning(spawnPct, chancePct, speedPct);
+                                                    var sync = new com.codex.blacklight.network.OutbreakTuningPayloads.SyncOutbreakTuningPayload(
+                                                            d.spawnRatePercent(), d.infectionChancePercent(), d.infectionSpeedPercent());
+                                                    for (ServerPlayer sp : srv.getPlayerList().getPlayers()) {
+                                                        com.codex.blacklight.forge.PacketDistributor.sendToPlayer(sp, sync);
+                                                    }
+                                                    ctx.getSource().sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT,
+                                                            "[Blacklight Tuning] spawn=%.1fx chance=%.1fx speed=%.1fx",
+                                                            d.spawnRateMultiplier(), d.infectionChanceMultiplier(), d.infectionSpeedMultiplier())), true);
+                                                    return 1;
+                                                }))))));
     }
     static java.util.List<Component> currentLeads(ServerPlayer player) {
         var pages = new java.util.ArrayList<Component>();

@@ -296,13 +296,14 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
         }
     }
     @Override public boolean killedEntity(ServerLevel level, LivingEntity victim) {
+        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) return false;
         boolean accepted=super.killedEntity(level,victim);
         if(accepted&&!victim.isAlive()&&victim!=this&&victim.getLastHurtByMob()==this
                 &&!com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(victim))meals=Math.min(3,meals+1);
         return accepted;
     }
     @Override public void tick() {
-        super.tick();if(moltCaptive())return;
+        super.tick();if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)||moltCaptive())return;
         // The final vanilla death tick can remove this body during super.tick().
         if(isRemoved())return;
         // Capture sets NoAI, so the stopped goal cannot clear its own pending pose until release.
@@ -314,7 +315,7 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
     }
     /** Same-body promotion, never a random replacement species, death or extra scheduled birth. */
     public com.codex.blacklight.entity.BlacklightInfectedHost promote() {
-        if(!(level() instanceof ServerLevel level)||promoting||!isAlive()||isRemoved()||isBaby()||isPassenger()||isVehicle()||isLeashed()
+        if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)||!(level() instanceof ServerLevel level)||promoting||!isAlive()||isRemoved()||isBaby()||isPassenger()||isVehicle()||isLeashed()
                 ||com.codex.blacklight.registry.ModAttachments.getData(this,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).active()
                 ||com.codex.blacklight.power.BiomassSystem.claimant(this)!=null
                 ||com.codex.blacklight.combat.ImpactControl.stunned(this))return null;

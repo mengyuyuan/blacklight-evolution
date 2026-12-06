@@ -21,6 +21,9 @@ public enum SpeciesTrait {
         };
     }
     public static boolean fireproof(String type) {
-        return type.equals("minecraft:blaze")||type.equals("minecraft:magma_cube")||type.equals("minecraft:strider");
+        return type.equals("minecraft:blaze") || type.equals("minecraft:magma_cube") || type.equals("minecraft:strider")
+                || type.equals("minecraft:ghast") || type.equals("minecraft:wither") || type.equals("minecraft:wither_skeleton")
+                || type.equals("minecraft:zombified_piglin") || type.equals("minecraft:zoglin")
+                || type.equals("minecraft:ender_dragon");
     }
 }
