@@ -40,12 +40,18 @@ public abstract class LivingConsumePoseMixin {
     }
     @WrapMethod(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")
     private void blacklight$scope(LivingEntity entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light,Operation<Void> original) {
+        if (com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+            original.call(entity, yaw, partial, stack, buffer, light);
+            return;
+        }
         com.codex.blacklight.client.renderer.AdaptiveRagdoll.bindModel(entity,model);
+        boolean hasTissue = entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost
+                || (entity instanceof net.minecraft.world.entity.Mob m && com.codex.blacklight.infection.NativeInfection.active(m));
         try (var actor = com.codex.blacklight.client.renderer.NativeRenderScope.enter(entity);
              var severed = com.codex.blacklight.client.renderer.DismemberVisuals.scope(entity);
              var scope = LivingRenderScope.begin(stack);
-             var tissue = com.codex.blacklight.client.renderer.NativeInfectionVisuals.begin(entity,model,
-                     ()->((LivingEntityRenderer)(Object)this).getTextureLocation(entity),stack,partial)) {
+             var tissue = hasTissue ? com.codex.blacklight.client.renderer.NativeInfectionVisuals.begin(entity,model,
+                     ()->((LivingEntityRenderer)(Object)this).getTextureLocation(entity),stack,partial) : null) {
             try { original.call(entity,yaw,partial,stack,tissue==null?buffer:com.codex.blacklight.client.renderer.NativeInfectionVisuals.buffers(buffer),light); }
             finally { ConsumeVictimPose.restore(model); }
         }
@@ -53,17 +59,20 @@ public abstract class LivingConsumePoseMixin {
     @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at=@At(value="INVOKE",target="Lnet/minecraft/client/model/EntityModel;setupAnim(Lnet/minecraft/world/entity/Entity;FFFFF)V",shift=At.Shift.AFTER))
     private void blacklight$victim(LivingEntity entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light,CallbackInfo ci) {
+        if (com.codex.blacklight.client.ShaderPackCompat.shadowPass()) return;
         ConsumeVictimPose.vanilla(model,entity,partial);
         com.codex.blacklight.client.renderer.DismemberVisuals.pose(model,entity,partial);
     }
     @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at=@At(value="INVOKE",target="Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V"))
     private void blacklight$citadelCapture(LivingEntity entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light,CallbackInfo ci) {
+        if (com.codex.blacklight.client.ShaderPackCompat.shadowPass()) return;
         com.codex.blacklight.client.renderer.CitadelNativeGeometry.capture(entity,model,stack,light,net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
     }
     @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",at=@At("RETURN"))
     private void blacklight$restore(LivingEntity entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light,CallbackInfo ci) {
-        com.codex.blacklight.client.renderer.InfectedMorphology.flush(entity,buffer);
-        ConsumeVictimPose.restore(model);
+        if (com.codex.blacklight.client.ShaderPackCompat.shadowPass()) return;
+        if (com.codex.blacklight.client.renderer.InfectedMorphology.hasActiveContext())
+            com.codex.blacklight.client.renderer.InfectedMorphology.flush(entity,buffer);
     }
 }

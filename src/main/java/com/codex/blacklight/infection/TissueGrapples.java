@@ -32,7 +32,7 @@ public final class TissueGrapples {
         return true;
     }
     public static Mob owner(LivingEntity target) {
-        if(!ModAttachments.available(target)||target.level().isClientSide)return null;
+        if(HOLDS.isEmpty()||target.level().isClientSide||!ModAttachments.available(target))return null;
         var hold=HOLDS.get(target);if(hold==null)return null;
         var host=hold.owner.get();
         if(!TissueActions.eligible(host)||target.isRemoved()||!target.isAlive()
@@ -50,7 +50,7 @@ public final class TissueGrapples {
     }
     public static void release(Mob host){HOLDS.entrySet().removeIf(e->e.getValue().owner.get()==host);}
     @SubscribeEvent public static void tick(EntityTickEvent.Pre event) {
-        if(!(event.getEntity() instanceof LivingEntity target)||target.level().isClientSide)return;
+        if(HOLDS.isEmpty()||!(event.getEntity() instanceof LivingEntity target)||target.level().isClientSide)return;
         var host=owner(target);if(host==null)return;
         Vec3 delta=target.position().subtract(host.position()),horizontal=new Vec3(delta.x,0,delta.z).normalize();
         double gap=(host.getBbWidth()+target.getBbWidth())*.5+.35;

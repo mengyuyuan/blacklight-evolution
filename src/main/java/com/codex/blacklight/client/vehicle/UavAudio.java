@@ -23,7 +23,7 @@ public final class UavAudio {
         var mc=Minecraft.getInstance();if(world!=mc.level){clear();world=mc.level;}
         for(var it=VOICES.entrySet().iterator();it.hasNext();){var e=it.next();var drone=e.getKey();if(mc.player==null||!drone.isAlive()||drone.isRemoved()||drone.isSilent()||drone.distanceToSqr(mc.player)>44*44){e.getValue().finish();it.remove();}}
         if(mc.level==null||mc.player==null||mc.isPaused())return;
-        for(var actor:mc.level.entitiesForRendering())if(actor instanceof MilitaryUav drone&&drone.isAlive()&&!drone.isRemoved()&&!drone.isSilent()&&drone.distanceToSqr(mc.player)<40*40&&!VOICES.containsKey(drone)&&VOICES.size()<4)VOICES.put(drone,new Voice(drone));
+        for(var drone:com.codex.blacklight.client.ClientEntityTracker.uavs(mc.level))if(drone.isAlive()&&!drone.isRemoved()&&!drone.isSilent()&&drone.distanceToSqr(mc.player)<40*40&&!VOICES.containsKey(drone)&&VOICES.size()<4)VOICES.put(drone,new Voice(drone));
         VOICES.values().forEach(Voice::advance);
     }
     private static final class Voice {

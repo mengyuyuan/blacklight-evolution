@@ -114,12 +114,15 @@ public final class VehicleKinematics {
                     local.minZ()-inflate+EPSILON,local.maxZ()+inflate-EPSILON,y+local.minY()+EPSILON,y+local.maxY()-EPSILON,terrain);
         }
         AABB aabb() {
-            double minX=Double.POSITIVE_INFINITY,maxX=Double.NEGATIVE_INFINITY,minZ=Double.POSITIVE_INFINITY,maxZ=Double.NEGATIVE_INFINITY;
-            for(double a:new double[]{minA,maxA})for(double b:new double[]{minB,maxB}){
-                double wx=cx+a*ux+b*vx,wz=cz+a*uz+b*vz;
-                minX=Math.min(minX,wx);maxX=Math.max(maxX,wx);minZ=Math.min(minZ,wz);maxZ=Math.max(maxZ,wz);
-            }
-            return new AABB(minX,minY,minZ,maxX,maxY,maxZ);
+            double x0 = cx + minA * ux + minB * vx, x1 = cx + maxA * ux + minB * vx;
+            double x2 = cx + minA * ux + maxB * vx, x3 = cx + maxA * ux + maxB * vx;
+            double z0 = cz + minA * uz + minB * vz, z1 = cz + maxA * uz + minB * vz;
+            double z2 = cz + minA * uz + maxB * vz, z3 = cz + maxA * uz + maxB * vz;
+            double minX = Math.min(Math.min(x0, x1), Math.min(x2, x3));
+            double maxX = Math.max(Math.max(x0, x1), Math.max(x2, x3));
+            double minZ = Math.min(Math.min(z0, z1), Math.min(z2, z3));
+            double maxZ = Math.max(Math.max(z0, z1), Math.max(z2, z3));
+            return new AABB(minX, minY, minZ, maxX, maxY, maxZ);
         }
         boolean intersects(AABB box) {
             return box.maxY>minY && box.minY<maxY && overlapsFootprint(box);
@@ -185,14 +188,23 @@ public final class VehicleKinematics {
         if (!loaded(vehicle.level(),box)) return StopReason.UNKNOWN_CHUNK;
         var view=new LoadedView((ServerLevel)vehicle.level());
         var context=net.minecraft.world.phys.shapes.CollisionContext.of(vehicle);
+        var pos = new BlockPos.MutableBlockPos();
         for (int x=net.minecraft.util.Mth.floor(box.minX)-1;x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))+1;x++)
             for(int y=net.minecraft.util.Mth.floor(box.minY)-1;y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))+1;y++)
                 for(int z=net.minecraft.util.Mth.floor(box.minZ)-1;z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))+1;z++){
-                    var pos=new BlockPos(x,y,z);var state=view.getBlockState(pos);
-                    var collisions=state.getCollisionShape(view,pos,context);
+                    pos.set(x,y,z);var state=view.getBlockState(pos);
                     if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
-                    for(var collision:collisions.toAabbs()){var world=collision.move(x,y,z);if(!world.intersects(box))continue;for(var shape:shapes)if(shape.terrain()&&shape.intersects(world))return StopReason.BLOCKED;}
-                    if(!state.getFluidState().isEmpty()){var cell=new AABB(x,y,z,x+1,y+1,z+1);for(var shape:shapes)if(shape.terrain()&&shape.intersects(cell))return StopReason.WATER;}
+                    if(!state.isAir()){
+                        var collisions=state.getCollisionShape(view,pos,context);
+                        if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
+                        if(collisions==net.minecraft.world.phys.shapes.Shapes.block()){
+                            var world=new AABB(x,y,z,x+1,y+1,z+1);
+                            if(world.intersects(box))for(var shape:shapes)if(shape.terrain()&&shape.intersects(world))return StopReason.BLOCKED;
+                        }else if(!collisions.isEmpty()){
+                            for(var collision:collisions.toAabbs()){var world=collision.move(x,y,z);if(!world.intersects(box))continue;for(var shape:shapes)if(shape.terrain()&&shape.intersects(world))return StopReason.BLOCKED;}
+                        }
+                        if(!state.getFluidState().isEmpty()){var cell=new AABB(x,y,z,x+1,y+1,z+1);for(var shape:shapes)if(shape.terrain()&&shape.intersects(cell))return StopReason.WATER;}
+                    }
                 }
         }
         for(var entity:vehicle.level().getEntityCollisions(vehicle,envelope))
@@ -204,14 +216,25 @@ public final class VehicleKinematics {
         var body=new VehicleHullShape.Bounds(-vehicle.definition().width()/2,0,-vehicle.definition().length()/2,vehicle.definition().width()/2,1,vehicle.definition().length()/2);
         var foot=Oriented.of(body,x,0,z,yaw,0);var area=foot.aabb();
         double highest=Double.NEGATIVE_INFINITY,probe=probe(vehicle);
+        var pos=new BlockPos.MutableBlockPos();
         for(int bx=net.minecraft.util.Mth.floor(area.minX);bx<=net.minecraft.util.Mth.floor(Math.nextDown(area.maxX));bx++)
             for(int bz=net.minecraft.util.Mth.floor(area.minZ);bz<=net.minecraft.util.Mth.floor(Math.nextDown(area.maxZ));bz++)
                 for(int by=net.minecraft.util.Mth.floor(currentY+MAX_RISE);by>=net.minecraft.util.Mth.floor(currentY-probe)-1&&by+1>highest;by--){
-                    var pos=new BlockPos(bx,by,bz);boolean hit=false;
-                    for(AABB local:view.getBlockState(pos).getCollisionShape(view,pos).toAabbs()){
-                        double top=by+local.maxY;
-                        if(top<=highest || top>currentY+MAX_RISE+EPSILON || top<currentY-probe-EPSILON)continue;
-                        if(foot.overlapsFootprint(local.move(bx,by,bz))){highest=top;hit=true;}
+                    pos.set(bx,by,bz);var state=view.getBlockState(pos);
+                    if(state.isAir())continue;
+                    var shape=state.getCollisionShape(view,pos);
+                    if(shape.isEmpty())continue;
+                    boolean hit=false;
+                    if(shape==net.minecraft.world.phys.shapes.Shapes.block()){
+                        double top=by+1D;
+                        if(top>highest && top<=currentY+MAX_RISE+EPSILON && top>=currentY-probe-EPSILON
+                                && foot.overlapsFootprint(new AABB(bx,by,bz,bx+1,by+1,bz+1))){highest=top;hit=true;}
+                    }else{
+                        for(AABB local:shape.toAabbs()){
+                            double top=by+local.maxY;
+                            if(top<=highest || top>currentY+MAX_RISE+EPSILON || top<currentY-probe-EPSILON)continue;
+                            if(foot.overlapsFootprint(local.move(bx,by,bz))){highest=top;hit=true;}
+                        }
                     }
                     if(hit)break;
                 }
@@ -234,17 +257,25 @@ public final class VehicleKinematics {
         // for a pending full chunk. Every terrain read stays on getChunkNow instead.
         var view=new LoadedView((ServerLevel)vehicle.level());
         var context=net.minecraft.world.phys.shapes.CollisionContext.of(vehicle);
+        var pos=new BlockPos.MutableBlockPos();
         for (int x=net.minecraft.util.Mth.floor(box.minX)-1;x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))+1;x++)
             for(int y=net.minecraft.util.Mth.floor(box.minY)-1;y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))+1;y++)
                 for(int z=net.minecraft.util.Mth.floor(box.minZ)-1;z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))+1;z++){
-                    var pos=new BlockPos(x,y,z);var state=view.getBlockState(pos);
-                    var shape=state.getCollisionShape(view,pos,context);
+                    pos.set(x,y,z);var state=view.getBlockState(pos);
                     if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
-                    for(var collision:shape.toAabbs())if(collision.move(x,y,z).intersects(box))return StopReason.BLOCKED;
-                    if(x>=net.minecraft.util.Mth.floor(box.minX)&&x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))
-                            &&y>=net.minecraft.util.Mth.floor(box.minY)&&y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))
-                            &&z>=net.minecraft.util.Mth.floor(box.minZ)&&z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))
-                            &&!state.getFluidState().isEmpty())return StopReason.WATER;
+                    if(!state.isAir()){
+                        var shape=state.getCollisionShape(view,pos,context);
+                        if(view.unknownRead)return StopReason.UNKNOWN_CHUNK;
+                        if(shape==net.minecraft.world.phys.shapes.Shapes.block()){
+                            if(x+1>box.minX&&x<box.maxX&&y+1>box.minY&&y<box.maxY&&z+1>box.minZ&&z<box.maxZ)return StopReason.BLOCKED;
+                        }else if(!shape.isEmpty()){
+                            for(var collision:shape.toAabbs())if(collision.move(x,y,z).intersects(box))return StopReason.BLOCKED;
+                        }
+                        if(x>=net.minecraft.util.Mth.floor(box.minX)&&x<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxX))
+                                &&y>=net.minecraft.util.Mth.floor(box.minY)&&y<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxY))
+                                &&z>=net.minecraft.util.Mth.floor(box.minZ)&&z<=net.minecraft.util.Mth.floor(Math.nextDown(box.maxZ))
+                                &&!state.getFluidState().isEmpty())return StopReason.WATER;
+                    }
                 }
         if (!vehicle.level().getEntityCollisions(vehicle,box).isEmpty())return StopReason.BLOCKED;
         return StopReason.NONE;
@@ -260,6 +291,7 @@ public final class VehicleKinematics {
         int cols=Math.max(3,(int)Math.ceil(definition.width())+1),rows=Math.max(3,(int)Math.ceil(definition.length())+1);
         double radians=Math.toRadians(yaw),c=Math.cos(radians),s=Math.sin(radians);
         double[][] ground=new double[rows][cols];
+        var pos=new BlockPos.MutableBlockPos();
         for(int r=0;r<rows;r++)for(int col=0;col<cols;col++){
             double dx=-halfWidth+2*halfWidth*col/(cols-1),dz=-halfLength+2*halfLength*r/(rows-1);
             double px=x+dx*c+dz*s,pz=z+dz*c-dx*s;
@@ -271,13 +303,22 @@ public final class VehicleKinematics {
             int bx=net.minecraft.util.Mth.floor(px),bz=net.minecraft.util.Mth.floor(pz);
             // Top-down: the first solid contact is the column's ground; water lying above it floods the hull.
             for(int by=net.minecraft.util.Mth.floor(currentY+MAX_RISE);by>=net.minecraft.util.Mth.floor(currentY-probe)-1&&!Double.isFinite(highest);by--){
-                var pos=new BlockPos(bx,by,bz);
+                pos.set(bx,by,bz);
                 var state=view.getBlockState(pos);
+                if(view.unknownRead)return new Support(currentY,StopReason.UNKNOWN_CHUNK);
+                if(state.isAir())continue;
                 if(!state.getFluidState().isEmpty())return new Support(currentY,StopReason.WATER);
-                for(AABB local:state.getCollisionShape(view,pos).toAabbs()){
-                    double top=by+local.maxY;
-                    if(top>currentY+MAX_RISE+EPSILON || top<currentY-probe-EPSILON)continue;
-                    if(px>=bx+local.minX-EPSILON && px<=bx+local.maxX+EPSILON && pz>=bz+local.minZ-EPSILON && pz<=bz+local.maxZ+EPSILON)highest=Math.max(highest,top);
+                var shape=state.getCollisionShape(view,pos);
+                if(shape==net.minecraft.world.phys.shapes.Shapes.block()){
+                    double top=by+1D;
+                    if(top<=currentY+MAX_RISE+EPSILON && top>=currentY-probe-EPSILON
+                            && px>=bx-EPSILON && px<=bx+1D+EPSILON && pz>=bz-EPSILON && pz<=bz+1D+EPSILON)highest=top;
+                }else if(!shape.isEmpty()){
+                    for(AABB local:shape.toAabbs()){
+                        double top=by+local.maxY;
+                        if(top>currentY+MAX_RISE+EPSILON || top<currentY-probe-EPSILON)continue;
+                        if(px>=bx+local.minX-EPSILON && px<=bx+local.maxX+EPSILON && pz>=bz+local.minZ-EPSILON && pz<=bz+local.maxZ+EPSILON)highest=Math.max(highest,top);
+                    }
                 }
             }
             if(view.unknownRead)return new Support(currentY,StopReason.UNKNOWN_CHUNK);
@@ -322,16 +363,24 @@ public final class VehicleKinematics {
     }
     private static final class LoadedView implements net.minecraft.world.level.BlockGetter {
         private final ServerLevel level;boolean unknownRead;
+        private int lastChunkX=Integer.MIN_VALUE,lastChunkZ=Integer.MIN_VALUE;
+        private net.minecraft.world.level.chunk.LevelChunk lastChunk;
         LoadedView(ServerLevel level){this.level=level;}
+        private net.minecraft.world.level.chunk.LevelChunk chunk(int cx,int cz){
+            if(cx==lastChunkX&&cz==lastChunkZ)return lastChunk;
+            lastChunkX=cx;lastChunkZ=cz;
+            lastChunk=level.getChunkSource().getChunkNow(cx,cz);
+            return lastChunk;
+        }
         @Override public net.minecraft.world.level.block.state.BlockState getBlockState(BlockPos pos){
             if(level.isOutsideBuildHeight(pos))return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
-            var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+            var chunk=chunk(pos.getX()>>4,pos.getZ()>>4);
             if(chunk==null){unknownRead=true;return net.minecraft.world.level.block.Blocks.BARRIER.defaultBlockState();}
             return chunk.getBlockState(pos);
         }
         @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos pos){return getBlockState(pos).getFluidState();}
         @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos pos){
-            var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+            var chunk=chunk(pos.getX()>>4,pos.getZ()>>4);
             if(chunk==null){unknownRead=true;return null;}
             return chunk.getBlockEntity(pos,net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.CHECK);
         }

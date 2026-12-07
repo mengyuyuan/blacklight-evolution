@@ -27,7 +27,6 @@ import org.lwjgl.opengl.GL11;
 public final class CombatCinematics {
     private static final ResourceLocation EFFECT=ResourceLocation.fromNamespaceAndPath(BlacklightNeoMod.MOD_ID,"shaders/post/impact_grade.json");
     private static PostChain chain;
-    private static RenderTarget savedDepth;
     private static boolean failed;
     private static int width=-1,height=-1;
     private static double start=-10,peak,heavy,hold,decay,side;
@@ -134,16 +133,11 @@ public final class CombatCinematics {
         boolean copied=false,wasBlend=GL11.glIsEnabled(GL11.GL_BLEND),wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         try{
             if(chain==null){chain=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,EFFECT);width=height=-1;}
-            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))){
+            if(width!=main.width||height!=main.height){
                 width=main.width;height=main.height;chain.resize(width,height);
-                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
-                if(preserveDepth){
-                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                    if(main.isStencilEnabled())savedDepth.enableStencil();
-                }
-            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+            }
             mc.renderBuffers().bufferSource().endBatch();
-            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
+            if(preserveDepth)copied=ClientSharedDepthBuffer.save(main);
             float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
             chain.setUniform("Pulse",strength);
             chain.setUniform("Heavy",(float)heavy);
@@ -154,7 +148,7 @@ public final class CombatCinematics {
         }catch(Exception exception){
             failed=true;BlacklightNeoMod.LOGGER.error("Combat impact grade unavailable; reload resources to retry",exception);
         }finally{
-            if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
+            if(copied)ClientSharedDepthBuffer.restore(main);
             RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
@@ -163,10 +157,9 @@ public final class CombatCinematics {
         }
     }
     @SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event){close();failed=false;start=-10;deflectStart=-10;deflectPeak=0;}
-    private static void close(){
-        boolean destroyed=chain!=null||savedDepth!=null;
+    public static void close(){
+        boolean destroyed=chain!=null;
         if(chain!=null)chain.close();chain=null;
-        if(savedDepth!=null)savedDepth.destroyBuffers();savedDepth=null;
         width=height=-1;
         if(destroyed)Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
     }

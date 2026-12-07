@@ -112,7 +112,7 @@ public final class GoddessRig {
             case FLYING -> 0;
             case STAGGER, FALLING -> 1 + 79 * boss.goddess.lowered(partial);
             case DOWN,GRIPPED -> 80;
-            case EXTRACTING -> Math.min(fallFrames,80+age*1.2F);
+            case EXTRACTING -> Math.min(fallFrames,80+GoddessExecutionCurve.executionDelta(Integer.bitCount(boss.goddess.poseMask()&3),age));
             case RISING -> Math.max(1,80-age*1.58F);
         };
     }

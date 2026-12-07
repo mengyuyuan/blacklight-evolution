@@ -62,6 +62,22 @@ public final class VehicleSeatPose {
             player.rightPants.copyFrom(player.rightLeg);player.leftPants.copyFrom(player.leftLeg);
         }
     }
+    public static void apply(HumanoidModel<?> model,boolean driver,float yaw,float pitch,float drop,float steerRad,float bodyPitchDeg,float bodyRollDeg) {
+        apply(model,driver,yaw,pitch,drop);
+        float swayRoll=net.minecraft.util.Mth.clamp((float)Math.toRadians(bodyRollDeg)*.25F,-.05F,.05F);
+        float swayPitch=net.minecraft.util.Mth.clamp((float)Math.toRadians(bodyPitchDeg)*.20F,-.04F,.04F);
+        model.body.zRot=swayRoll;model.body.xRot=swayPitch;
+        model.head.zRot=swayRoll*.6F;
+        if(driver){
+            float s=net.minecraft.util.Mth.clamp(steerRad*.36F,-.16F,.16F);
+            model.rightArm.xRot=-1.05F+s;model.leftArm.xRot=-1.05F-s;
+            model.rightArm.zRot=s*.35F;model.leftArm.zRot=s*.35F;
+        }
+        model.hat.copyFrom(model.head);
+        if(model instanceof PlayerModel<?> player) {
+            player.jacket.copyFrom(player.body);player.rightSleeve.copyFrom(player.rightArm);player.leftSleeve.copyFrom(player.leftArm);
+        }
+    }
     /** The native skin and the dedicated YSM bridge sample this same seated skeleton. */
     public static BlacklightPose skeleton(boolean driver,float yaw,float pitch) {
         return skeleton(driver,yaw,pitch,0);

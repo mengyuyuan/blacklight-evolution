@@ -40,7 +40,7 @@ public final class ConsumeStrikeEffects {
     private static final List<Ground> landings=new ArrayList<>();
     private static ClientLevel level;
     private static int kickOwner=-1;
-    private static double kickTime, kickPitch, kickRoll;
+    private static double kickTime, kickPitch, kickRoll, kickYaw;
 
     private ConsumeStrikeEffects() {}
     public static void clearClientState() { world(null); }
@@ -100,28 +100,39 @@ public final class ConsumeStrikeEffects {
         axis=axis.normalize();
         boolean headBurst=head && (wound==ConsumeWound.HEAD_CRUSH || wound==ConsumeWound.FINISHING_CRUSH);
         boolean metal=PlayerHitEffects.metalAt(victim,point);
-        boolean flesh=PlayerHitEffects.fleshBody(victim);
         long random=seed(victim.getId(),scene.started(),ordinal);
-        boolean quietGrip=wound==ConsumeWound.COMPRESSION || cue.equals("neck_snap");
-        if((metal || flesh) && !quietGrip){
+        boolean quietGrip=(wound==ConsumeWound.COMPRESSION && !cue.equals("hunter_jaw")) || cue.equals("neck_snap");
+        boolean mounted=com.codex.blacklight.combat.ConsumeSequence.mountedStage(scene.stage());
+        if(!quietGrip){
             FleshStrike strike=switch(wound) {
                 case CUT -> cue.contains("claw")?FleshStrike.CLAW:FleshStrike.EDGE;
                 case LACERATION -> FleshStrike.LASH;
-                case HEAD_CRUSH,FINISHING_CRUSH -> headBurst?FleshStrike.HAMMER:FleshStrike.FIST;
+                case HEAD_CRUSH,FINISHING_CRUSH -> headBurst||mounted?FleshStrike.HAMMER:FleshStrike.FIST;
                 case PUNCTURE -> FleshStrike.QUILL;
-                default -> FleshStrike.FIST;
+                default -> cue.equals("hunter_jaw")?FleshStrike.CLAW:FleshStrike.FIST;
             };
             float size=intercepted?.58F:headBurst?1.48F:wound==ConsumeWound.JAB?.63F:
                     wound==ConsumeWound.LACERATION?1.24F:.95F;
+            size*=net.minecraft.util.Mth.clamp((float)Math.sqrt(Math.max(.6,victim.getBbWidth())),.9F,1.85F);
+            if(mounted && ordinal>=2)size*=1.22F;
             if(bursts.size()>=64)bursts.remove(0);
-            bursts.add(new Burst(point,axis,new SprayEmitterPath(point,axis,false),strike,size,headBurst,metal,random,now(current)));
+            bursts.add(new Burst(point,axis,new SprayEmitterPath(point,axis,false),strike,size,headBurst||mounted,metal,random,now(current)));
+            if((mounted&&ordinal>=1)||headBurst){
+                Vec3 crossAxis=axis.scale(-.55).add(side.scale(-hand*.45)).add(0,.68,0).normalize();
+                if(bursts.size()>=64)bursts.remove(0);
+                bursts.add(new Burst(point,crossAxis,new SprayEmitterPath(point,crossAxis,false),
+                        mounted?FleshStrike.HAMMER:FleshStrike.CLAW,size*.85F,true,metal,random+13L,now(current)));
+            }
         }
-        // Only a blow that also reaches a supporting surface disturbs it.
-        if(cue.equals("heel_stamp") || cue.equals("beat_crush") || cue.equals("head_drop") || cue.equals("hammer_press")){
-            boolean maul=cue.equals("head_drop")||cue.equals("hammer_press");
-            // Follow the body thickness to its contact patch, without projecting an upright or airborne hit onto the floor.
-            double reach=Math.min(.45,Math.max(.21,victim.getBbWidth()*.52+.06));
-            var floor=current.clip(new ClipContext(point.add(0,.045,0),point.add(0,-reach,0),
+        // Ground shockwave on slam/stomp/crush and heavy mounted impacts.
+        boolean heavyGround=cue.equals("heel_stamp")||cue.equals("beat_crush")||cue.equals("head_drop")||cue.equals("hammer_press")
+                ||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("mount_fist")||cue.equals("mount_blade")
+                ||cue.equals("mount_claw")||cue.equals("hunter_rend");
+        if(heavyGround){
+            boolean maul=cue.equals("head_drop")||cue.equals("hammer_press")||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("hunter_rend");
+            Vec3 probeOrigin=mounted?victim.position().add(0,.35,0):point.add(0,.045,0);
+            double reach=mounted?1.15:Math.min(.45,Math.max(.21,victim.getBbWidth()*.52+.06));
+            var floor=current.clip(new ClipContext(probeOrigin,probeOrigin.add(0,-reach,0),
                     ClipContext.Block.COLLIDER,ClipContext.Fluid.ANY,victim));
             if(floor.getType()==HitResult.Type.BLOCK && floor.getDirection()==Direction.UP){
                 var load=maul?ConsumeGroundSurface.Load.MAUL:ConsumeGroundSurface.Load.STAMP;
@@ -136,20 +147,25 @@ public final class ConsumeStrikeEffects {
         var mc=Minecraft.getInstance();
         if(mc.player==actor && mc.getCameraEntity()==actor){
             kickOwner=actor.getId();kickTime=now(current);
-            kickPitch=quietGrip?.32:headBurst?2.55:cue.equals("knee_bump")?-1.58:1.12;
-            kickRoll=hand*(wound==ConsumeWound.CUT||wound==ConsumeWound.LACERATION?1.55:quietGrip?.18:.68);
+            double mountScale=mounted?(cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("hunter_rend")||cue.equals("mount_blade")?1.65:1.38):1.0;
+            if(mounted)mountScale*=ordinal==0?0.80:ordinal==1?1.0:1.22;
+            kickPitch=(quietGrip?.32:headBurst?2.55:cue.equals("knee_bump")?-1.58:1.18)*mountScale;
+            kickRoll=hand*(wound==ConsumeWound.CUT||wound==ConsumeWound.LACERATION?1.55:quietGrip?.18:.75)*mountScale;
+            kickYaw=hand*(mounted?0.75:0.42)*mountScale;
         }
     }
     @SubscribeEvent public static void camera(ViewportEvent.ComputeCameraAngles event){
         var mc=Minecraft.getInstance();
         if(mc.level!=level || level==null || mc.player==null || mc.player.getId()!=kickOwner ||
-                event.getCamera().getEntity()!=mc.player || !mc.options.getCameraType().isFirstPerson() ||
+                event.getCamera().getEntity()!=mc.player ||
                 CameraCompatibility.externalOwnsView() || HydraCinematicCamera.active() || !PassiveHudConfig.CINEMATIC_COMBAT.get())return;
         double age=(double)level.getGameTime()+event.getPartialTick()-kickTime;
-        if(age<0 || age>=4)return;
-        double envelope=Math.sin(Math.min(1,age/.8)*Math.PI*.5)*Math.exp(-age*.78)*mc.options.damageTiltStrength().get();
+        if(age<0 || age>=6.5)return;
+        double viewScale=mc.options.getCameraType().isFirstPerson()?1.0:0.88;
+        double envelope=Math.sin(Math.min(1,age/.55)*Math.PI*.5)*Math.exp(-age*.58)*(1.0+0.14*Math.sin(age*4.5))*mc.options.damageTiltStrength().get()*viewScale;
         event.setPitch(event.getPitch()+(float)(kickPitch*envelope));
         event.setRoll(event.getRoll()+(float)(kickRoll*envelope));
+        event.setYaw(event.getYaw()+(float)(kickYaw*envelope));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=ShaderPackCompat.effectStage())return;

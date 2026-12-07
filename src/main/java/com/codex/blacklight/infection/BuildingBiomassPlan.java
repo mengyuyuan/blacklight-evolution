@@ -12,6 +12,11 @@ import net.minecraft.server.level.ServerLevel;
 public final class BuildingBiomassPlan {
     public static final int CELL_LIMIT = 32768;
     public static final int MAX_STEMS = 16;
+    private static final int[] FACADE_DX = {0, -1, 1, -2, 2};
+    private static final int[] STREET_DYS = {0, -1, -2, 1, -3, 2, -4, 3, -5, -6, 4};
+    private static final int[] NEIGHBOUR_LATERAL_MULTS = {0, 4, -4, 8, -8, 12, -12};
+    private static final int[] NEIGHBOUR_DYS = {0, -2, 2, -4, 4, -6, 6};
+    private static final double[] BUTTRESS_FRACS = {.44, .62, .78, .34};
     public final List<Stem> stems;
     public final List<BlockPos> supports;
     private List<Cell> cells;
@@ -26,8 +31,10 @@ public final class BuildingBiomassPlan {
         return !state.hasBlockEntity()&&state.getFluidState().isEmpty()&&state.isFaceSturdy(l,p,face);
     }
     private static boolean hasFacadeRow(ServerLevel l,BlockPos origin,Direction normal,Direction side,int y,int inward) {
-        for(int dx:new int[]{0,-1,1,-2,2}) {
-            var p=origin.relative(normal.getOpposite(),1+inward).relative(side,dx).above(y);
+        int bx=origin.getX()-normal.getStepX()*(1+inward),by=origin.getY()+y,bz=origin.getZ()-normal.getStepZ()*(1+inward);
+        var p=new BlockPos.MutableBlockPos();
+        for(int dx:FACADE_DX) {
+            p.set(bx+side.getStepX()*dx,by,bz+side.getStepZ()*dx);
             if(support(l,p,normal))return true;
         }
         return false;
@@ -37,25 +44,35 @@ public final class BuildingBiomassPlan {
         return y<inwardAt.length?inwardAt[y]:inwardAt[inwardAt.length-1];
     }
     private static BlockPos anchor(ServerLevel l,BlockPos origin,Direction normal,Direction side,int width,int height,int depth) {
-        int[] depths={depth,Math.max(0,depth-1),depth+1,depth+2,Math.max(0,depth-2)};
-        for(int d:depths) {
-            for(int down=0;down<7;down++)for(int dx:new int[]{0,-1,1,-2,2}) {
-                var p=origin.relative(normal.getOpposite(),1+d).relative(side,width+dx).above(Math.max(2,height-down));
-                if(support(l,p,normal))return p;
+        var p=new BlockPos.MutableBlockPos();
+        for(int di=0;di<5;di++) {
+            int d=switch(di){case 0->depth;case 1->Math.max(0,depth-1);case 2->depth+1;case 3->depth+2;default->Math.max(0,depth-2);};
+            int bx=origin.getX()-normal.getStepX()*(1+d)+side.getStepX()*width;
+            int bz=origin.getZ()-normal.getStepZ()*(1+d)+side.getStepZ()*width;
+            for(int down=0;down<7;down++){
+                int by=origin.getY()+Math.max(2,height-down);
+                for(int dx:FACADE_DX) {
+                    p.set(bx+side.getStepX()*dx,by,bz+side.getStepZ()*dx);
+                    if(support(l,p,normal))return p.immutable();
+                }
             }
         }
         return null;
     }
     private static BlockPos streetFoundation(ServerLevel l,BlockPos origin,Direction normal,Direction side,int minDist,int maxDist,int sign,long seed,int idx) {
-        int[] dys={0,-1,-2,1,-3,2,-4,3,-5,-6,4};
         int startLat=(int)(TissueGrowth.sample(seed,190+idx)*4);
+        var cand=new BlockPos.MutableBlockPos();
+        var above=new BlockPos.MutableBlockPos();
         for(int dist=minDist;dist<=maxDist;dist+=2) {
             for(int latStep=0;latStep<=12;latStep+=3) {
                 int lateral=sign*(startLat+4+latStep);
-                for(int dy:dys) {
-                    var cand=origin.relative(normal,dist).relative(side,lateral).above(dy);
-                    if(support(l,cand,Direction.UP)&&!l.getBlockState(cand.above()).isFaceSturdy(l,cand.above(),Direction.UP)) {
-                        return cand;
+                int bx=origin.getX()+normal.getStepX()*dist+side.getStepX()*lateral;
+                int bz=origin.getZ()+normal.getStepZ()*dist+side.getStepZ()*lateral;
+                for(int dy:STREET_DYS) {
+                    cand.set(bx,origin.getY()+dy,bz);
+                    above.set(bx,origin.getY()+dy+1,bz);
+                    if(support(l,cand,Direction.UP)&&!l.getBlockState(above).isFaceSturdy(l,above,Direction.UP)) {
+                        return cand.immutable();
                     }
                 }
             }
@@ -68,13 +85,24 @@ public final class BuildingBiomassPlan {
         int height=lo+(int)((hi-lo)*TissueGrowth.sample(seed,140+keyOffset));
         int hand=TissueGrowth.sample(seed,141+keyOffset)<.5?-1:1;
         int maxDist=Math.min(44,Math.max(10,BuildingInfectionConfig.value(BuildingInfectionConfig.RADIUS)-4));
+        var opp=normal.getOpposite();
+        var p=new BlockPos.MutableBlockPos();
+        var adj=new BlockPos.MutableBlockPos();
         for(int distance=8;distance<=maxDist;distance++)
-            for(int lateral:new int[]{0,hand*4,-hand*4,hand*8,-hand*8,hand*12,-hand*12})
-                for(int dy:new int[]{0,-2,2,-4,4,-6,6}) {
-                    var p=origin.relative(normal,distance).relative(side,lateral).above(Math.max(4,height+dy));
-                    if(support(l,p,normal.getOpposite())&&support(l,p.above(),normal.getOpposite())
-                            &&support(l,p.below(),normal.getOpposite()))return p;
+            for(int mult:NEIGHBOUR_LATERAL_MULTS){
+                int lateral=hand*mult;
+                int bx=origin.getX()+normal.getStepX()*distance+side.getStepX()*lateral;
+                int bz=origin.getZ()+normal.getStepZ()*distance+side.getStepZ()*lateral;
+                for(int dy:NEIGHBOUR_DYS) {
+                    int by=origin.getY()+Math.max(4,height+dy);
+                    p.set(bx,by,bz);
+                    if(!support(l,p,opp))continue;
+                    adj.set(bx,by+1,bz);
+                    if(!support(l,adj,opp))continue;
+                    adj.set(bx,by-1,bz);
+                    if(support(l,adj,opp))return p.immutable();
                 }
+            }
         return null;
     }
     public static BuildingBiomassPlan find(ServerLevel l,BlockPos origin,Direction normal) {
@@ -166,13 +194,12 @@ public final class BuildingBiomassPlan {
         int apexStage=com.codex.blacklight.apex.ApexWorldData.get(l).stage();
         if(top>=20&&BuildingInfectionConfig.value(BuildingInfectionConfig.MEGA_BUTTRESS)) {
             int buttressGoal=(apexStage>=3||top>=48)?4:(apexStage>=1||top>=28)?2:0;
-            double[] fracs={.44,.62,.78,.34};
             int baseDelay=apexStage>=3?1800:5000;
             for(int bIdx=0;bIdx<buttressGoal&&stems.size()<MAX_STEMS;bIdx++) {
                 int bSign=(bIdx&1)==0?-1:1;
                 var groundBase=streetFoundation(l,origin,normal,side,9,22,bSign,seed,bIdx);
                 if(groundBase==null)continue;
-                int braceY=Math.clamp((int)(top*fracs[bIdx]),10,Math.max(10,top-2));
+                int braceY=Math.clamp((int)(top*BUTTRESS_FRACS[bIdx]),10,Math.max(10,top-2));
                 var wallBrace=anchor(l,origin,normal,side,bSign*(2+bIdx),braceY,depthAt(inwardAt,braceY));
                 if(wallBrace==null)wallBrace=anchor(l,origin,normal,side,0,braceY,depthAt(inwardAt,braceY));
                 if(wallBrace==null)continue;

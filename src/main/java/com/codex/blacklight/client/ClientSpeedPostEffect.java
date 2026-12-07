@@ -32,7 +32,6 @@ public final class ClientSpeedPostEffect {
             BlacklightNeoMod.MOD_ID, "shaders/post/prototype_speed.json");
 
     private static PostChain chain;
-    private static RenderTarget savedDepth;
     private static boolean failed;
     private static int targetWidth = -1;
     private static int targetHeight = -1;
@@ -165,14 +164,14 @@ public final class ClientSpeedPostEffect {
         boolean wasBlend=GL11.glIsEnabled(GL11.GL_BLEND);
         boolean wasDepth=GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         try {
-            ensureChain(minecraft, preserveDepth);
+            ensureChain(minecraft);
             if (chain == null) return;
             // Compile and validate the chain as soon as a world renders. Keeping the
             // zero-intensity fast path after that makes shader failures deterministic
             // instead of hiding them until the player happens to sprint.
             if (renderedIntensity < 0.015F) return;
             minecraft.renderBuffers().bufferSource().endBatch();
-            if(preserveDepth && savedDepth!=null){savedDepth.copyDepthFrom(minecraft.getMainRenderTarget());copied=true;}
+            if(preserveDepth)copied=ClientSharedDepthBuffer.save(main);
             chain.setUniform("Time", (minecraft.player.tickCount + partial) / 20.0F);
             chain.setUniform("Intensity", renderedIntensity);
             chain.setUniform("BiasX", Mth.lerp(partial, previousBiasX, biasX));
@@ -187,7 +186,7 @@ public final class ClientSpeedPostEffect {
         } finally {
             // A full-screen post pass clears its output depth. Preserve the scene
             // for later outlines/post effects and never leave hands on a swap FBO.
-            if(copied&&savedDepth!=null)minecraft.getMainRenderTarget().copyDepthFrom(savedDepth);
+            if(copied)ClientSharedDepthBuffer.restore(main);
             RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();
             if(wasBlend)RenderSystem.enableBlend();else RenderSystem.disableBlend();
@@ -196,7 +195,7 @@ public final class ClientSpeedPostEffect {
         }
     }
 
-    private static void ensureChain(Minecraft minecraft, boolean preserveDepth) throws IOException {
+    private static void ensureChain(Minecraft minecraft) throws IOException {
         // A resource reload replaces the ResourceManager; the cached chain then
         // holds stale shader objects, so rebuild whenever the instance changes.
         net.minecraft.server.packs.resources.ResourceManager current = minecraft.getResourceManager();
@@ -215,27 +214,17 @@ public final class ClientSpeedPostEffect {
         var main = minecraft.getMainRenderTarget();
         int width = main.width;
         int height = main.height;
-        if (width != targetWidth || height != targetHeight || (preserveDepth && (savedDepth == null || savedDepth.isStencilEnabled() != main.isStencilEnabled()))) {
+        if (width != targetWidth || height != targetHeight) {
             chain.resize(width, height);
-            if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
-            if(preserveDepth){
-                savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                if(main.isStencilEnabled())savedDepth.enableStencil();
-            }
             targetWidth = width;
             targetHeight = height;
-        } else if (!preserveDepth && savedDepth != null) {
-            savedDepth.destroyBuffers();
-            savedDepth = null;
         }
     }
 
     private static void closeChain() {
-        boolean destroyed=chain!=null||savedDepth!=null;
+        boolean destroyed=chain!=null;
         if (chain != null) chain.close();
         chain = null;
-        if(savedDepth!=null)savedDepth.destroyBuffers();
-        savedDepth=null;
         lastResourceManager = null;
         targetWidth = -1;
         targetHeight = -1;

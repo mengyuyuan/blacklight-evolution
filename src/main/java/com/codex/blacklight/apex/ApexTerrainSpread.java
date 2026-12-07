@@ -43,12 +43,16 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 public final class ApexTerrainSpread {
     private static final int MAX_QUEUE = 4096;
     private static final long MAX_TICK_NANOS = 8_000_000L; // 8.0 ms TPS safety ceiling (out of 50 ms)
+    private static final Direction[] DIRECTIONS = Direction.values();
+    private static final Direction[] HORIZONTAL_DIRECTIONS = {Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST};
+    private static final java.util.Map<net.minecraft.world.level.block.Block, Boolean> OWN_BLOCK_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<net.minecraft.world.level.block.Block, Boolean> RIVAL_BLOCK_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<ServerLevel, WaveState> WAVES = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> COUNTER_DEVOURING = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private static final class WaveState {
         final ArrayDeque<BlockPos> frontier = new ArrayDeque<>();
-        final Set<Long> queued = new HashSet<>();
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet queued = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         final Map<Long, Long> overwriteThrottle = new java.util.LinkedHashMap<>();
         long lastRemoteCoreTick;
         boolean hasRival;
@@ -166,7 +170,7 @@ public final class ApexTerrainSpread {
         COUNTER_DEVOURING.set(Boolean.TRUE);
         try {
             int converted = 0;
-            for (Direction d : Direction.values()) {
+            for (Direction d : DIRECTIONS) {
                 if (converted >= 2) break;
                 BlockPos adj = pos.relative(d);
                 if (level.hasChunkAt(adj) && !level.isOutsideBuildHeight(adj)
@@ -309,7 +313,7 @@ public final class ApexTerrainSpread {
 
             int offset = level.random.nextInt(6);
             for (int i = 0; i < 6 && converted < maxConversions; i++) {
-                Direction dir = Direction.values()[(i + offset) % 6];
+                Direction dir = DIRECTIONS[(i + offset) % 6];
                 BlockPos nb = center.relative(dir);
                 int r1 = tryConvertPosEx(level, nb, wave, stage, now, !rivalOnlyCap || nonRivalConverted < 2, enforceGreenZone);
                 if (r1 > 0) {
@@ -389,7 +393,7 @@ public final class ApexTerrainSpread {
         if (rival) {
             // Prioritized counter-devour: push rivals & neighbors straight to front of frontier
             wave.pushFrontRival(pos);
-            for (Direction d : Direction.Plane.HORIZONTAL) {
+            for (Direction d : HORIZONTAL_DIRECTIONS) {
                 wave.pushFrontRival(pos.relative(d));
             }
         } else {
@@ -416,9 +420,10 @@ public final class ApexTerrainSpread {
                 || state.is(Blocks.LODESTONE)) {
             return true;
         }
-        for (Direction d : Direction.values()) {
-            BlockPos nb = pos.relative(d);
-            if (level.hasChunkAt(nb) && level.getBlockState(nb).is(Blocks.NETHER_PORTAL)) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (Direction d : DIRECTIONS) {
+            cursor.setWithOffset(pos, d);
+            if (level.hasChunkAt(cursor) && level.getBlockState(cursor).is(Blocks.NETHER_PORTAL)) {
                 return true;
             }
         }
@@ -426,24 +431,33 @@ public final class ApexTerrainSpread {
     }
 
     public static boolean isOwnBlacklightBlock(BlockState state) {
-        ResourceLocation key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        return key != null && "blacklight".equals(key.getNamespace());
+        var block = state.getBlock();
+        Boolean cached = OWN_BLOCK_CACHE.get(block);
+        if (cached != null) return cached;
+        ResourceLocation key = BuiltInRegistries.BLOCK.getKey(block);
+        boolean res = key != null && "blacklight".equals(key.getNamespace());
+        OWN_BLOCK_CACHE.putIfAbsent(block, res);
+        return res;
     }
 
     public static boolean isRivalParasiteBlock(BlockState state) {
-        ResourceLocation key = BuiltInRegistries.BLOCK.getKey(state.getBlock());
-        if (key != null && ParasiteSupremacy.isParasiteNamespace(key.getNamespace())) {
-            return true;
-        }
-        return state.is(Blocks.SCULK) || state.is(Blocks.SCULK_VEIN);
+        var block = state.getBlock();
+        Boolean cached = RIVAL_BLOCK_CACHE.get(block);
+        if (cached != null) return cached;
+        ResourceLocation key = BuiltInRegistries.BLOCK.getKey(block);
+        boolean res = (key != null && ParasiteSupremacy.isParasiteNamespace(key.getNamespace()))
+                || state.is(Blocks.SCULK) || state.is(Blocks.SCULK_VEIN);
+        RIVAL_BLOCK_CACHE.putIfAbsent(block, res);
+        return res;
     }
 
     private static boolean isExposedToAirOrNonSolid(ServerLevel level, BlockPos pos) {
-        for (Direction d : Direction.values()) {
-            BlockPos nb = pos.relative(d);
-            if (!level.hasChunkAt(nb)) continue;
-            BlockState adj = level.getBlockState(nb);
-            if (adj.isAir() || !adj.isCollisionShapeFullBlock(level, nb) || !adj.getFluidState().isEmpty()) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (Direction d : DIRECTIONS) {
+            cursor.setWithOffset(pos, d);
+            if (!level.hasChunkAt(cursor)) continue;
+            BlockState adj = level.getBlockState(cursor);
+            if (adj.isAir() || !adj.isCollisionShapeFullBlock(level, cursor) || !adj.getFluidState().isEmpty()) {
                 return true;
             }
         }

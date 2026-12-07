@@ -34,6 +34,7 @@ public final class ConsumeSystem {
     private static final Map<ServerPlayer, Session> ACTIVE = new HashMap<>();
     private record Absorbing(ServerPlayer owner,Session scene) {}
     private static final Map<Mob,Absorbing> ABSORBING=new IdentityHashMap<>();
+    private static final Set<Mob> VISUAL_MOBS=Collections.newSetFromMap(new IdentityHashMap<>());
     public static final TagKey<EntityType<?>> CONSUMABLE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "consumable"));
     public static final TagKey<EntityType<?>> UNCONSUMABLE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "unconsumable"));
     public static final TagKey<EntityType<?>> PASSIVE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "consumable_without_weakening"));
@@ -159,6 +160,7 @@ public final class ConsumeSystem {
         ACTIVE.remove(p);ABSORBING.put(mob,new Absorbing(p,s));
         s.stage=ConsumeVisual.MOBILE_CONSUME;
         mob.setData(ModAttachments.CONSUME_VISUAL,visual);
+        VISUAL_MOBS.add(mob);
         p.setData(ModAttachments.MOBILE_CONSUME_START,p.level().getGameTime());
         unlock(p);play(p,PlayerAction.CLAW_IDLE);
         if(s.grabQueued)request(p,true);
@@ -237,6 +239,7 @@ public final class ConsumeSystem {
         if(ConsumeSequence.bruteMount(s.victim)&&ConsumeSequence.mountedStage(stage))ConsumeSequence.mountFacing(s.victim,s.facing);
         int duration=stage==ConsumeVisual.MOUNT?40:stage==ConsumeVisual.WHIP_PULL?100:stage==ConsumeVisual.CAPTURE?ConsumeVisual.captureDuration(s.form):stage==ConsumeVisual.THROW?14:s.duration();
         s.victim.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(p.getId(),p.level().getGameTime()-offset,duration,s.animationForm().ordinal(),stage,s.facing,s.start,s.variant,s.landingDelay));
+        VISUAL_MOBS.add(s.victim);
         s.victim.syncData(ModAttachments.CONSUME_VISUAL);
         p.setData(ModAttachments.GRAB_STAGE,stage);
         ConsumeControl.releaseControls(p);ConsumeControl.releaseControls(s.victim);
@@ -625,8 +628,12 @@ public final class ConsumeSystem {
     @SubscribeEvent public static void tick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session claimed=ACTIVE.get(player);
-        try(var motion=ConsumeControl.motion(player,claimed==null?null:claimed.victim)) {
+        if(claimed==null){
             tickPlayer(player);
+        }else{
+            try(var motion=ConsumeControl.motion(player,claimed.victim)) {
+                tickPlayer(player);
+            }
         }
         // New paired motion may move this same player before the old receiver settles.
         tickTails(player);
@@ -671,8 +678,12 @@ public final class ConsumeSystem {
         if(session.stage==ConsumeVisual.GRAB_ATTACK){tickHeldAttack(player,session,elapsed);return;}
         if (session.form == PowerForm.WHIPFIST && elapsed == 14
                 && (session.stage == ConsumeVisual.WHIP_PULL || session.stage == ConsumeVisual.CAPTURE)
-                && player.hasLineOfSight(target))
+                && player.hasLineOfSight(target)) {
             com.codex.blacklight.registry.ModWeaponSounds.play(player, session.form, "hit", target.getBoundingBox().getCenter(), .64F, .82F);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.WHIP_SNAP, 0.85F));
+            emitStrikeBurst(player.serverLevel(), target.getBoundingBox().getCenter(), false);
+        }
         if(session.stage==ConsumeVisual.WHIP_PULL){
             String branch=target instanceof BlacklightHunter?"hunter":"heavy";
             int limit=(int)Math.ceil(CombatMotion.whip(branch,"TimeEnd",5)*20)+14;
@@ -686,6 +697,8 @@ public final class ConsumeSystem {
             if(distance<stop+.25&&Math.abs(delta.y)<Math.max(1,target.getBbHeight()*.5)){
                 player.setDeltaMovement(Vec3.ZERO);player.hurtMarked=true;
                 session.stuckTicks=0;
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                        com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SPRINT_COLLISION, session.large ? 0.95F : 0.72F));
                 if(session.large)phase(player,session,ConsumeVisual.MOUNT);
                 else phase(player,session,ConsumeVisual.CAPTURE,14);
                 return;
@@ -733,6 +746,8 @@ public final class ConsumeSystem {
                     return;
                 }
                 phase(player,session,ConsumeVisual.HOLD);
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                        com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT, 0.52F));
                 if(SpiderPhase.edible(target))FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.greene_grip_hint",net.minecraft.network.chat.Component.keybind("key.blacklight.disguise")));
                 else message(player,"grab_held");
                 if(session.consumeQueued)consume(player);
@@ -775,6 +790,7 @@ public final class ConsumeSystem {
                 if(charge>=.9F&&player.level() instanceof net.minecraft.server.level.ServerLevel)
                     net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.2F));
                 target.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(player.getId(),player.level().getGameTime(),40,session.form.ordinal(),ConsumeVisual.FLIGHT));
+                VISUAL_MOBS.add(target);
                 RagdollImpact.send(target,ImpactProfile.FALL,55,false,target.getDeltaMovement());
                 if (session.form == PowerForm.WHIPFIST)
                     com.codex.blacklight.registry.ModWeaponSounds.play(player, session.form, "swing", target.getBoundingBox().getCenter(), .58F, 1.28F);
@@ -803,6 +819,9 @@ public final class ConsumeSystem {
                     var landed=ModAttachments.peekData(target,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).landed(session.landingDelay);
                     target.setData(ModAttachments.CONSUME_VISUAL,landed);
                     Vec3 at=floor.get();
+                    TerrainImpactEffects.heldBodyFloor(target, 16);
+                    net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                            com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HEAVY_LANDING, 0.92F));
                     var landing=new com.codex.blacklight.network.ConsumeContactSoundPayload(target.getId(),player.getId(),
                             landed.started(),com.codex.blacklight.network.ConsumeContactSoundPayload.LANDING,"body_land",at);
                     for (ServerPlayer listener:player.serverLevel().players())
@@ -920,6 +939,8 @@ public final class ConsumeSystem {
         session.stuckTicks=0;
         if(session.stage==ConsumeVisual.MOUNT) {
             phase(player,session,ConsumeVisual.MOUNT_HOLD);message(player,"grab_mounted");
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HEAVY_LANDING, 0.72F));
             if(session.consumeQueued)consume(player);
             return false;
         }
@@ -976,14 +997,117 @@ public final class ConsumeSystem {
                     scene.started(),ordinal,sound,point);
             for (ServerPlayer listener:player.serverLevel().players())
                 if(listener==player || listener.position().distanceToSqr(point)<32*32)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(listener,audio);
+            var strikeFx=strikeFeedback(animationForm,session.large,session.stage,session.variant,ordinal);
+            if(strikeFx!=null)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,strikeFx);
+            boolean heavyBlow=session.large||animationForm==PowerForm.HAMMERFISTS||session.variant==ConsumeVariant.HEAD_STOMP
+                    ||(session.variant==ConsumeVariant.BEATDOWN&&ordinal>=4);
+            if(heavyBlow){
+                emitStrikeBurst(player.serverLevel(),point,session.large);
+                TerrainImpactEffects.heldBodyFloor(session.victim,session.large&&ordinal>=2?26:session.large?18:12);
+                staggerNearbyHostiles(player,session.victim,point,session.large&&ordinal>=2?5.2:session.large?4.0:2.6,session.large&&ordinal>=2?0.58:session.large?0.44:0.28);
+            }
         }
         if(ConsumeSequence.mountedStage(session.stage)&&(receiverScene!=null?elapsed>=receiverScene.effectSeconds()*20:
-                session.stage==ConsumeVisual.HUNTER_CONSUME?elapsed>=HunterConsume.EFFECT_REVERSE_SECONDS*20:t>.55F)&&elapsed%3==0) {
-            Vec3 toward=player.position().add(0,1.1,0).subtract(point);
-            for(int i=0;i<4;i++) {
-                Vec3 p=point.add(toward.scale((elapsed%12+i*3)/12.0));
-                player.serverLevel().sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.35F,.025F,.025F),1.25F),p.x,p.y,p.z,1,.05,.05,.05,0);
+                session.stage==ConsumeVisual.HUNTER_CONSUME?elapsed>=HunterConsume.EFFECT_REVERSE_SECONDS*20:t>.55F)&&elapsed%2==0) {
+            Vec3 chest=player.position().add(0,1.1,0),toward=chest.subtract(point);
+            for(int i=0;i<6;i++) {
+                double frac=((elapsed%10)+i*1.6)/10.0;
+                Vec3 p=point.add(toward.scale(frac)).add(0,Math.sin(frac*Math.PI)*.25,0);
+                boolean crimson=(i&1)==0;
+                player.serverLevel().sendParticles(new net.minecraft.core.particles.DustParticleOptions(
+                        new org.joml.Vector3f(crimson?.48F:.12F,crimson?.03F:.02F,crimson?.04F:.04F),crimson?1.35F:1.10F),
+                        p.x,p.y,p.z,1,.04,.04,.04,0);
             }
+        }
+    }
+    private static com.codex.blacklight.network.PhysicalFeedbackPayload strikeFeedback(PowerForm form,boolean large,int stage,int variant,int ordinal) {
+        if (stage == ConsumeVisual.HUNTER_CONSUME)
+            return new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    ordinal == 0 ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY
+                            : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BOSS_BREAK,
+                    ordinal == 0 ? 1.22F : 1.60F);
+        if (large) {
+            if (ordinal == 0) {
+                return switch (form) {
+                    case HAMMERFISTS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_IMPACT, 1.15F);
+                    case BLADE -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BLADE_CUT, 1.05F);
+                    case CLAWS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT, 1.05F);
+                    case WHIPFIST -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.WHIP_SNAP, 1.05F);
+                    case MUSCLE_MASS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.MUSCLE_IMPACT, 1.10F);
+                    default -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 1.05F);
+                };
+            }
+            if (ordinal == 1) {
+                return switch (form) {
+                    case HAMMERFISTS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM, 1.48F);
+                    case BLADE -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BLADE_RETURN, 1.42F);
+                    case CLAWS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_RETURN, 1.38F);
+                    case WHIPFIST -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.WHIP_RETURN_SNAP, 1.32F);
+                    case MUSCLE_MASS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.MUSCLE_IMPACT, 1.45F);
+                    default -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BOSS_STRIKE, 1.38F);
+                };
+            }
+            return new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    (form == PowerForm.HAMMERFISTS || form == PowerForm.MUSCLE_MASS)
+                            ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM
+                            : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BOSS_BREAK,
+                    (form == PowerForm.HAMMERFISTS || form == PowerForm.MUSCLE_MASS) ? 1.65F : 1.58F);
+        }
+        if (ConsumeVariant.stealth(form, variant))
+            return new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT, 0.62F);
+        return switch (form) {
+            case HAMMERFISTS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM, 1.30F);
+            case BLADE -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BLADE_HEAVY, 1.15F);
+            case CLAWS -> new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 1.12F);
+            case WHIPFIST -> {
+                if (variant == ConsumeVariant.CLASSIC)
+                    yield new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                            ordinal == 0 ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.WHIP_SNAP
+                                    : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.WHIP_RETURN_SNAP,
+                            ordinal == 0 ? 0.95F : 1.32F);
+                yield new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.WHIP_SNAP, 1.08F);
+            }
+            case MUSCLE_MASS -> {
+                if (variant == ConsumeVariant.CLASSIC)
+                    yield new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                            ordinal == 0 ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT
+                                    : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,
+                            ordinal == 0 ? 0.85F : 1.35F);
+                yield new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.MUSCLE_IMPACT, 1.18F);
+            }
+            default -> {
+                if (variant == ConsumeVariant.BEATDOWN)
+                    yield new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                            ordinal >= 4 ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM
+                                    : (ordinal % 2 == 0 ? com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT
+                                            : com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_RETURN),
+                            ordinal >= 4 ? 1.35F : (ordinal % 2 == 0 ? 0.78F : 0.88F));
+                if (variant == ConsumeVariant.HEAD_STOMP)
+                    yield new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM, 1.30F);
+                if (variant == ConsumeVariant.KNEE_HEAD)
+                    yield new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.MUSCLE_IMPACT, 0.98F);
+                yield new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 1.00F);
+            }
+        };
+    }
+    private static void emitStrikeBurst(ServerLevel level,Vec3 point,boolean large) {
+        int crimsonCount=large?12:7,darkCount=large?6:3;
+        level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.58F,.04F,.05F),large?1.65F:1.25F),
+                point.x,point.y,point.z,crimsonCount,.35,.28,.35,.04);
+        level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.10F,.02F,.03F),large?1.40F:1.05F),
+                point.x,point.y,point.z,darkCount,.28,.22,.28,.03);
+    }
+    private static void staggerNearbyHostiles(ServerPlayer player,Mob victim,Vec3 center,double radius,double force) {
+        var box=new net.minecraft.world.phys.AABB(center,center).inflate(radius);
+        for(var other:player.serverLevel().getEntitiesOfClass(LivingEntity.class,box)){
+            if(other==player||other==victim||!other.isAlive()||other.isAlliedTo(player))continue;
+            Vec3 away=other.position().subtract(center);
+            double distSq=away.horizontalDistanceSqr();
+            if(distSq>radius*radius)continue;
+            Vec3 dir=distSq<1e-5?Vec3.directionFromRotation(0,player.getYRot()):new Vec3(away.x,0,away.z).normalize();
+            double scale=1.0-Math.sqrt(distSq)/(radius*1.25);
+            other.push(dir.x*force*scale,0.14*scale,dir.z*force*scale);
+            other.hurtMarked=true;
         }
     }
     private static void finish(ServerPlayer player,Session session) {
@@ -1006,6 +1130,17 @@ public final class ConsumeSystem {
         }
         if(paired)play(player,PlayerAction.CLAW_IDLE);
         if(!com.codex.blacklight.power.AssimilationSystem.settle(player,target,session.reward,true))return;
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                session.large?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BOSS_BREAK:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CHARGE_SURGE,
+                session.large?1.35F:0.68F));
+        if(session.large){
+            TerrainImpactEffects.heldBodyFloor(target,28);
+            staggerNearbyHostiles(player,target,target.position(),5.6,0.62);
+        }
+        Vec3 absorbCenter=player.position().add(0,1.1,0);
+        int burstCount=session.large?24:10;
+        player.serverLevel().sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.55F,.03F,.04F),session.large?1.6F:1.15F),
+                absorbCenter.x,absorbCenter.y,absorbCenter.z,burstCount,.45,.45,.45,.04);
         GoddessBrood.settled(player,target);
         if (session.smallDirect && Float.isFinite(ConsumeGiverEffect.exteriorStart(settledScene))
                 && settledScene.started() >= player.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).started()) {
@@ -1107,6 +1242,7 @@ public final class ConsumeSystem {
         if(victim instanceof BlacklightHunter hunter)hunter.release();
         if(victim instanceof com.codex.blacklight.entity.BlacklightSupremeHunter supreme)supreme.release();
         victim.setData(ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
+        VISUAL_MOBS.remove(victim);
         if(!victim.isRemoved())victim.syncData(ModAttachments.CONSUME_VISUAL);
     }
     private static void unlock(ServerPlayer p) {
@@ -1116,6 +1252,7 @@ public final class ConsumeSystem {
     }
     /** Own the brief ballistic step so navigation and pre-existing NoAI cannot swallow launch velocity. */
     @SubscribeEvent public static void thrown(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
+        if(THROWN.isEmpty())return;
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide)return;
         var shot=THROWN.get(mob);if(shot==null)return;
         if(mob.isRemoved()||!mob.isAlive()||shot.remaining()<=0||!shot.owner().isAlive()||shot.owner().isRemoved()||shot.owner().isSpectator()||shot.owner().level()!=mob.level()) {
@@ -1209,20 +1346,23 @@ public final class ConsumeSystem {
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
     /** Freeze the captured mob without writing NoAI, gravity, or invulnerability into its saved NBT. */
     @SubscribeEvent public static void freeze(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
-        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
+        if (VISUAL_MOBS.isEmpty() || event.getEntity().level().isClientSide || !(event.getEntity() instanceof Mob mob)) return;
+        if (!VISUAL_MOBS.contains(mob)) return;
         var visual = ModAttachments.peekData(mob, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
         if(visual.stage()==ConsumeVisual.FLIGHT) return;
-        if (!visual.active()) return;
+        if (!visual.active()) { VISUAL_MOBS.remove(mob); return; }
         boolean claimed = ABSORBING.containsKey(mob)||isActiveVictim(mob,false);
         if (claimed) event.setCanceled(true);
         else {
             mob.setData(ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+            VISUAL_MOBS.remove(mob);
             if (mob instanceof BlacklightHunter hunter) hunter.release();
         }
     }
     @SubscribeEvent public static void removed(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
         if (event.getLevel().isClientSide()) return;
         THROWN.remove(event.getEntity());
+        if (event.getEntity() instanceof Mob m) VISUAL_MOBS.remove(m);
         if(event.getEntity() instanceof ServerPlayer p)cancelTails(p);
         else if(event.getEntity() instanceof Mob mob && ABSORBING.remove(mob)!=null)release(mob);
         for (var entry : List.copyOf(ACTIVE.entrySet()))
@@ -1230,6 +1370,7 @@ public final class ConsumeSystem {
     }
     @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
+        VISUAL_MOBS.removeIf(m -> m.level() == level);
         SpiderPhase.clearPending(level);
         THROWN.keySet().removeIf(m -> m.level() == level);
         for (var player : List.copyOf(ACTIVE.keySet())) if (player.level() == level) { cancelTails(player); cancel(player); }

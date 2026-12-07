@@ -29,21 +29,29 @@ public final class BlacklightBoneIk {
         if(upper==null||lower==null||tip==null)return;
         Vector3f shoulder=skeleton.getBoundTransformFor(pose,upper).getTranslation(new Vector3f());
         Vector3f elbow=skeleton.getBoundTransformFor(pose,lower).getTranslation(new Vector3f());
-        Vector3f end=skeleton.getBoundTransformFor(pose,tip).transformPosition(new Vector3f(endpoint));
+        Vector3f end=skeleton.getBoundTransformFor(pose,tip).transformPosition(endpoint,new Vector3f());
         float a=shoulder.distance(elbow),b=elbow.distance(end),distance=shoulder.distance(target);
         if(!Float.isFinite(a+b+distance)||a<1e-5F||b<1e-5F||distance<1e-5F)return;
         Vector3f forward=target.sub(shoulder,new Vector3f()).normalize();
         float reach=Math.clamp(distance,Math.abs(a-b)+1e-5F,a+b-1e-5F);
         float along=(a*a-b*b+reach*reach)/(2*reach),height=(float)Math.sqrt(Math.max(0,a*a-along*along));
         Vector3f bend=elbow.sub(shoulder,new Vector3f());bend.fma(-bend.dot(forward),forward);
-        if(bend.lengthSquared()<1e-8F){bend.set(Math.abs(forward.y)<.9F?new Vector3f(0,1,0):new Vector3f(1,0,0));bend.fma(-bend.dot(forward),forward);}
+        if(bend.lengthSquared()<1e-8F){
+            if(Math.abs(forward.y)<.9F)bend.set(0,1,0);else bend.set(1,0,0);
+            bend.fma(-bend.dot(forward),forward);
+        }
         bend.normalize();
         Vector3f desiredElbow=new Vector3f(shoulder).fma(along,forward).fma(height,bend);
-        turn(skeleton,pose,upper,new Quaternionf().rotationTo(elbow.sub(shoulder,new Vector3f()).normalize(),desiredElbow.sub(shoulder,new Vector3f()).normalize()));
-        elbow=skeleton.getBoundTransformFor(pose,lower).getTranslation(new Vector3f());
-        end=skeleton.getBoundTransformFor(pose,tip).transformPosition(new Vector3f(endpoint));
-        Vector3f clamped=new Vector3f(shoulder).fma(reach,forward);
-        turn(skeleton,pose,lower,new Quaternionf().rotationTo(end.sub(elbow,new Vector3f()).normalize(),clamped.sub(elbow,new Vector3f()).normalize()));
+        Quaternionf scratchRot=new Quaternionf();
+        Vector3f dirA=elbow.sub(shoulder,new Vector3f()).normalize();
+        Vector3f dirB=desiredElbow.sub(shoulder).normalize();
+        turn(skeleton,pose,upper,scratchRot.rotationTo(dirA,dirB));
+        skeleton.getBoundTransformFor(pose,lower).getTranslation(elbow);
+        skeleton.getBoundTransformFor(pose,tip).transformPosition(endpoint,end);
+        Vector3f clamped=desiredElbow.set(shoulder).fma(reach,forward);
+        dirA.set(end).sub(elbow).normalize();
+        dirB.set(clamped).sub(elbow).normalize();
+        turn(skeleton,pose,lower,scratchRot.rotationTo(dirA,dirB));
     }
     static void aimJoint(BlacklightSkeleton rig,BlacklightPose pose,BlacklightSkeleton.Bone pivot,
                          BlacklightSkeleton.Bone end,Vector3f target){
@@ -57,32 +65,42 @@ public final class BlacklightBoneIk {
         var local=pose.orElseEmpty(bone.getName()).rotation();
         var world=skeleton.getBoundTransformFor(pose,bone).getUnnormalizedRotation(new Quaternionf()).normalize();
         var basis=new Quaternionf(world).mul(new Quaternionf(local).invert());
-        local.premul(new Quaternionf(basis).invert().mul(rotation).mul(basis)).normalize();
+        var invBasis=new Quaternionf(basis).invert();
+        local.premul(invBasis.mul(rotation).mul(basis)).normalize();
     }
     public static void reach(BlacklightSkeleton skeleton, BlacklightPose pose, String side,
                              Vector3f target, Vector3f palmLocal, int iterations) {
         var wrist = skeleton.searchJointByName("Tool_" + side);
         if (wrist == null) return;
+        String handName = "Hand_" + side, armName = "Arm_" + side;
+        var handBone = skeleton.searchJointByName(handName);
+        var armBone = skeleton.searchJointByName(armName);
+        Vector3f center = new Vector3f(), palm = new Vector3f(), current = new Vector3f(), desired = new Vector3f();
+        Quaternionf turn = new Quaternionf(), identity = new Quaternionf(), worldRotation = new Quaternionf(),
+                invLocal = new Quaternionf(), basis = new Quaternionf(), localTurn = new Quaternionf();
         for (int i = 0; i < iterations; i++) {
-            for (String name : new String[]{"Hand_" + side, "Arm_" + side}) {
-                var bone = skeleton.searchJointByName(name);
+            for (int j = 0; j < 2; j++) {
+                var bone = j == 0 ? handBone : armBone;
                 if (bone == null) continue;
+                String name = j == 0 ? handName : armName;
                 Matrix4f world = skeleton.getBoundTransformFor(pose, bone);
-                Vector3f center = world.getTranslation(new Vector3f());
-                Vector3f palm = skeleton.getBoundTransformFor(pose, wrist).transformPosition(new Vector3f(palmLocal));
-                Vector3f current = palm.sub(center, new Vector3f());
-                Vector3f desired = target.sub(center, new Vector3f());
+                world.getTranslation(center);
+                skeleton.getBoundTransformFor(pose, wrist).transformPosition(palmLocal, palm);
+                palm.sub(center, current);
+                target.sub(center, desired);
                 if (current.lengthSquared() < 1e-8F || desired.lengthSquared() < 1e-8F) continue;
-                Quaternionf turn = new Quaternionf().rotationTo(current.normalize(), desired.normalize());
+                turn.rotationTo(current.normalize(), desired.normalize());
                 // Damp large corrections to avoid elbow jitter when the target crosses the shoulder.
-                turn.set(new Quaternionf().slerp(turn, .7F));
-                Quaternionf worldRotation = world.getUnnormalizedRotation(new Quaternionf()).normalize();
+                identity.identity();
+                turn.set(identity.slerp(turn, .7F));
+                world.getUnnormalizedRotation(worldRotation).normalize();
                 Quaternionf poseRotation = pose.orElseEmpty(name).rotation();
-                Quaternionf basis = new Quaternionf(worldRotation).mul(new Quaternionf(poseRotation).invert());
-                Quaternionf localTurn = new Quaternionf(basis).invert().mul(turn).mul(basis);
+                invLocal.set(poseRotation).invert();
+                basis.set(worldRotation).mul(invLocal);
+                localTurn.set(basis).invert().mul(turn).mul(basis);
                 poseRotation.premul(localTurn).normalize();
             }
-            Vector3f palm = skeleton.getBoundTransformFor(pose, wrist).transformPosition(new Vector3f(palmLocal));
+            skeleton.getBoundTransformFor(pose, wrist).transformPosition(palmLocal, palm);
             if (palm.distanceSquared(target) < .000025F) break;
         }
     }

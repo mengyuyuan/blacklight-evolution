@@ -17,6 +17,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(LiquidBlock.class)
 public abstract class WaterRunningBlockMixin {
+    private static final VoxelShape[] SURFACE_SHAPES = new VoxelShape[16];
+
+    private static VoxelShape surfaceShape(float height) {
+        int key = Math.round(height * 16.0F);
+        if (key >= 0 && key < SURFACE_SHAPES.length && Math.abs(height - key / 16.0F) < 1e-4F) {
+            VoxelShape cached = SURFACE_SHAPES[key];
+            if (cached == null) {
+                cached = Shapes.box(0, 0, 0, 1, height + .002, 1);
+                SURFACE_SHAPES[key] = cached;
+            }
+            return cached;
+        }
+        return Shapes.box(0, 0, 0, 1, height + .002, 1);
+    }
+
     @Inject(method = "getCollisionShape", at = @At("HEAD"), cancellable = true)
     private void blacklight$surfaceCollision(BlockState state, BlockGetter level, BlockPos pos,
                                              CollisionContext context, CallbackInfoReturnable<VoxelShape> cir) {
@@ -28,7 +43,7 @@ public abstract class WaterRunningBlockMixin {
         // Use the visible height for source and shallow flowing water. Ordinary solid
         // block collisions remain intact; waterfalls and submerged water stay passable.
         // A tiny separation avoids floating-point water-contact flicker at the feet.
-        var shape = Shapes.box(0, 0, 0, 1, fluid.getHeight(level, pos) + .002, 1);
+        var shape = surfaceShape(fluid.getHeight(level, pos));
         if (context.isAbove(shape, pos, false)) cir.setReturnValue(shape);
     }
 }

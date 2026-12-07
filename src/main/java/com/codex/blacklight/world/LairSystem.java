@@ -162,23 +162,33 @@ public final class LairSystem {
         var s=new BlockPos(x,sy,z);
         if(sy<level.getMinBuildHeight()+40||sy+10>=level.getMaxBuildHeight())return null;
         // Mound footprint: roughly level, solid ground, open sky over the blister and its crust.
+        var cursor=new BlockPos.MutableBlockPos();
+        var rightDir=d.getClockWise();
         for(int a=-8;a<=8;a++)for(int r=-8;r<=8;r++){
             if(a*a+r*r>(MOUND+2.5)*(MOUND+2.5))continue;
-            var c=at(s,d,a,r,0);int h=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,c.getX(),c.getZ());
+            int cx=s.getX()+d.getStepX()*a+rightDir.getStepX()*r;
+            int cz=s.getZ()+d.getStepZ()*a+rightDir.getStepZ()*r;
+            int h=level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,cx,cz);
             if(Math.abs(h-sy)>LairSiting.MOUND_STEP)return null;
-            var g=level.getBlockState(new BlockPos(c.getX(),h-1,c.getZ()));
+            cursor.set(cx,h-1,cz);
+            var g=level.getBlockState(cursor);
             if(!g.getFluidState().isEmpty()||!g.isSolid())return null;
-            for(int y=h;y<=sy+6;y++)if(!clearAbove(level.getBlockState(new BlockPos(c.getX(),y,c.getZ()))))return null;
+            for(int y=h;y<=sy+6;y++){
+                cursor.set(cx,y,cz);
+                if(!clearAbove(level.getBlockState(cursor)))return null;
+            }
         }
         // The hall floor follows the lowest ground over the footprint so slopes and valleys still
         // keep rock above its ceiling. Fluids are sealed and bedrock/block entities skipped while
         // building, so they no longer veto the whole site.
         int lowest=sy;
+        int minBuild=level.getMinBuildHeight();
         for(int dx=-RX-4;dx<=RX+4;dx++)for(int dz=-RZ-4;dz<=RZ+4;dz++){
             if(dx*dx/(double)((RX+4)*(RX+4))+dz*dz/(double)((RZ+4)*(RZ+4))>1||dx*dx+dz*dz<=16)continue;
             lowest=Math.min(lowest,level.getHeight(Heightmap.Types.OCEAN_FLOOR,x+dx,z+dz));
+            if(LairSiting.floor(sy,lowest,minBuild)==Integer.MIN_VALUE)return null;
         }
-        int floor=LairSiting.floor(sy,lowest,level.getMinBuildHeight());
+        int floor=LairSiting.floor(sy,lowest,minBuild);
         if(floor==Integer.MIN_VALUE)return null;
         var centre=new BlockPos(x,floor,z);
         return new Plan(s,d,sy,floor,centre);

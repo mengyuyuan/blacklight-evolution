@@ -29,10 +29,11 @@ import java.util.*;
  * Spray variation is cosmetic. It never chooses cuts, damages entities, or changes world blocks. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class WoundBlood {
-    private static final int MAX_EMITTERS=96,MAX_DROPS=768,MAX_SPLATS=256;
-    private static final List<Emitter> EMITTERS=new ArrayList<>();
-    private static final List<Drop> DROPS=new ArrayList<>();
-    private static final List<Splat> SPLATS=new ArrayList<>();
+    private static final int MAX_EMITTERS=96,MAX_DROPS=768,MAX_SPLATS=256,MAX_SPLATS_PER_TICK=6;
+    private static final Deque<Emitter> EMITTERS=new ArrayDeque<>();
+    private static final Deque<Drop> DROPS=new ArrayDeque<>();
+    private static final Deque<Splat> SPLATS=new ArrayDeque<>();
+    private static final BlockPos.MutableBlockPos SCRATCH_POS=new BlockPos.MutableBlockPos();
     private static final Map<LivingEntity,Map<Integer,Frame>> FRAMES=new WeakHashMap<>();
     private static final Map<LivingEntity,Integer> SEVERED=new WeakHashMap<>();
     private record ConsumeMark(long started,int tick) {}
@@ -47,10 +48,14 @@ public final class WoundBlood {
     }
     private static void reset(){
         var level=Minecraft.getInstance().level;
-        if(scene!=level){scene=level;PRESSURE.clear();dropTick=Long.MIN_VALUE;contactDrops=0;EMITTERS.clear();DROPS.clear();SPLATS.clear();FRAMES.clear();SEVERED.clear();CONSUME_HITS.clear();}
+        if(scene!=level){scene=level;PRESSURE.clear();dropTick=Long.MIN_VALUE;contactDrops=0;splatTick=Long.MIN_VALUE;splatsThisTick=0;EMITTERS.clear();DROPS.clear();SPLATS.clear();FRAMES.clear();SEVERED.clear();CONSUME_HITS.clear();}
     }
-    private static long dropTick = Long.MIN_VALUE;
-    private static int contactDrops;
+    public static void clearClientState(){
+        scene=null;PRESSURE.clear();dropTick=Long.MIN_VALUE;contactDrops=0;splatTick=Long.MIN_VALUE;splatsThisTick=0;
+        EMITTERS.clear();DROPS.clear();SPLATS.clear();FRAMES.clear();SEVERED.clear();CONSUME_HITS.clear();
+    }
+    private static long dropTick = Long.MIN_VALUE, splatTick = Long.MIN_VALUE;
+    private static int contactDrops, splatsThisTick;
 
     static void contact(com.codex.blacklight.network.InfectedImpactPayload hit, Vec3 point, Vec3 direction, LivingEntity victim) {
         reset();
@@ -72,7 +77,7 @@ public final class WoundBlood {
         for (int i=0;i<count;i++) {
             var velocity = flight.velocity(axis,across,up,inherited,force,random);
             float radius = (.021F + random.nextFloat() * .026F) * (.70F + .48F * hit.size());
-            if (DROPS.size() >= MAX_DROPS) DROPS.remove(0);
+            if (DROPS.size() >= MAX_DROPS) DROPS.pollFirst();
             DROPS.add(new Drop(point.add(axis.scale(.012)),velocity,radius,112+random.nextInt(75)));
         }
     }
@@ -118,7 +123,7 @@ public final class WoundBlood {
             var normal=new Vec3(Math.cos(angle)*r,y,Math.sin(angle)*r);
             var start=inside.lerp(mark,.45).add(normal.scale(host.getBbWidth()*.22));
             var velocity=normal.scale(kick*(.36+.40*random.nextDouble())).add(0,.10,0);
-            if(DROPS.size()>=MAX_DROPS)DROPS.remove(0);
+            if(DROPS.size()>=MAX_DROPS)DROPS.pollFirst();
             DROPS.add(new Drop(start,velocity,.025F+.031F*random.nextFloat(),120+random.nextInt(66)));
         }
         contactDrops+=count;
@@ -143,13 +148,13 @@ public final class WoundBlood {
     static void meshSection(LivingEntity entity,int region,String key){
         reset();if(scene==null||entity.level()!=scene||entity.isInvisible()||!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(entity))return;
         for(int side:new int[]{-1,1}){
-            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.remove(0);
+            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.pollFirst();
             var emitter=new Emitter(entity,region,Vec3.ZERO,Vec3.ZERO,.8F,22,true,scene.getGameTime());
             emitter.sectionKey=key;emitter.sectionSide=side;EMITTERS.add(emitter);
         }
     }
     private static void add(LivingEntity e,int region,Vec3 point,Vec3 direction,float strength,int lifetime,boolean stump){
-        if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.removeFirst();
+        if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.pollFirst();
         EMITTERS.add(new Emitter(e,region,point,direction,strength,lifetime,stump,scene.getGameTime()));
         FRAMES.computeIfAbsent(e,k->new HashMap<>());
     }
@@ -227,7 +232,7 @@ public final class WoundBlood {
                     if(stump)speed*=.7+.3*Math.sin(age*1.4);
                     Vec3 velocity=direction.scale(speed).add(anchor.velocity.scale(.3)).add(0,.025*decay,0);
                     if(velocity.lengthSqr()>1)velocity=velocity.normalize();
-                    if(DROPS.size()>=MAX_DROPS)DROPS.removeFirst();
+                    if(DROPS.size()>=MAX_DROPS)DROPS.pollFirst();
                     DROPS.add(new Drop(anchor.point.add(direction.scale(.012)),velocity,(float)(.009+random.nextDouble()*.019)*Math.min(1.4F,strength),random.nextInt(55)+125));
                 }
             }
@@ -242,7 +247,7 @@ public final class WoundBlood {
             var random=scene.random;
             Vec3 velocity=outward.add(random.nextGaussian()*.25,random.nextDouble()*.25,random.nextGaussian()*.25)
                     .normalize().scale(.10+random.nextDouble()*.15);
-            if(DROPS.size()>=MAX_DROPS)DROPS.removeFirst();
+            if(DROPS.size()>=MAX_DROPS)DROPS.pollFirst();
             DROPS.add(new Drop(impact,velocity,.018F,125+random.nextInt(50)));
         }
     }
@@ -253,7 +258,7 @@ public final class WoundBlood {
         for(int i=0;i<count;i++){
             double angle=i*2.39996+e.getId();
             Vec3 jet=crush?new Vec3(Math.cos(angle),.25+i*.10,Math.sin(angle)).normalize():i==0?direction:direction.scale(-1);
-            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.remove(0);
+            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.pollFirst();
             var emitter=new Emitter(e,region,Vec3.ZERO,jet,crush?1.25F:1.65F,crush?6:15,true,scene.getGameTime());
             emitter.consumeStarted=visual.started();emitter.fromMesh=true;EMITTERS.add(emitter);
         }
@@ -266,11 +271,14 @@ public final class WoundBlood {
         }
     }
     private static void consumeHits(){
+        var bosses=com.codex.blacklight.client.ClientEntityTracker.encounterMobs(scene);
+        var activeConsumes=com.codex.blacklight.client.ClientCarryPlacement.activeConsumes();
+        if(bosses.isEmpty()&&activeConsumes.isEmpty()){CONSUME_HITS.clear();return;}
         var active=Collections.newSetFromMap(new IdentityHashMap<LivingEntity,Boolean>());
         var player=Minecraft.getInstance().player;if(player==null)return;
-        for(var entity:scene.entitiesForRendering()){
-            if(entity instanceof com.codex.blacklight.entity.EncounterMob boss && boss.greeneOutbreak())compression(boss);
-            if(!(entity instanceof LivingEntity e)||!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(e)||e.isInvisible()||e.distanceToSqr(player)>64*64)continue;
+        for(var boss:bosses)if(boss.greeneOutbreak())compression(boss);
+        for(var e:activeConsumes){
+            if(!com.codex.blacklight.combat.PlayerHitEffects.fleshBody(e)||e.isInvisible()||e.distanceToSqr(player)>64*64)continue;
             var visual=ModAttachments.peekData(e,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
             if(!visual.consuming()||com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))continue;
             active.add(e);int elapsed=(int)(scene.getGameTime()-visual.started());
@@ -290,7 +298,7 @@ public final class WoundBlood {
             var owner=scene.getEntity(visual.consumerId());
             Vec3 direction=owner==null?new Vec3(0,1,0):point.subtract(owner.position().add(0,owner.getBbHeight()*.6,0)).add(0,.2,0).normalize();
             if(direction.lengthSqr()<.5)direction=new Vec3(0,1,0);
-            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.removeFirst();
+            if(EMITTERS.size()>=MAX_EMITTERS)EMITTERS.pollFirst();
             int duration=switch(phase.style()) {
                 case ARM_RIP,RIP,SEVER -> 16;
                 case HEAD_CRUSH,CRUSH -> 10;
@@ -351,7 +359,7 @@ public final class WoundBlood {
                     burst?(random.nextDouble()-.18)*.32:-.008,(random.nextDouble()-.5)*speed*.85);
             var drop=new Drop(point,velocity,(burst?.030F:.023F)+.023F*random.nextFloat(),127+random.nextInt(69));
             drop.pressure=boss;drop.cast=mark.sequence;
-            if(DROPS.size()>=MAX_DROPS)DROPS.remove(0);
+            if(DROPS.size()>=MAX_DROPS)DROPS.pollFirst();
             DROPS.add(drop);
         }
     }
@@ -361,8 +369,10 @@ public final class WoundBlood {
         Vec3 pos,old,velocity;final float radius;final int red;int age;
         Drop(Vec3 point,Vec3 velocity,float radius,int red){pos=old=point;this.velocity=velocity;this.radius=radius;this.red=red;}
         boolean tick(){
-            old=pos;age++;if(age>32||!scene.hasChunkAt(BlockPos.containing(pos)))return false;
-            boolean water=!scene.getFluidState(BlockPos.containing(pos)).isEmpty();
+            old=pos;age++;
+            SCRATCH_POS.set(net.minecraft.util.Mth.floor(pos.x),net.minecraft.util.Mth.floor(pos.y),net.minecraft.util.Mth.floor(pos.z));
+            if(age>32||!scene.hasChunkAt(SCRATCH_POS))return false;
+            boolean water=!scene.getFluidState(SCRATCH_POS).isEmpty();
             velocity=velocity.scale(water?.65:.97).add(0,water?-.004:-.033,0);
             if(pressure!=null){
                 var mark=PRESSURE.get(pressure);
@@ -395,7 +405,7 @@ public final class WoundBlood {
             Vec3 across=axis.cross(normal).normalize().scale(radius);if(across.lengthSqr()<1e-8)return;
             Vec3 along=axis.scale(Math.clamp(velocity.length()*.42,radius,radius*7));
             Vec3 front=point.add(along).subtract(camera),back=point.subtract(along).subtract(camera);
-            int light=LevelRenderer.getLightColor(scene,BlockPos.containing(point));int alpha=(int)(230*Math.min(1,(32-age)/7F));
+            int light=LevelRenderer.getLightColor(scene,SCRATCH_POS.set(net.minecraft.util.Mth.floor(point.x),net.minecraft.util.Mth.floor(point.y),net.minecraft.util.Mth.floor(point.z)));int alpha=(int)(230*Math.min(1,(32-age)/7F));
             // A pointed trailing end and rounded leading edge keep close droplets
             // readable against the sky even when their velocity is nearly horizontal.
             var shoulder=point.subtract(camera).add(along.scale(.42));
@@ -406,8 +416,12 @@ public final class WoundBlood {
             vertex(out,stack,front.add(across.scale(.42)),normal,red,alpha,light);vertex(out,stack,right,normal,red,alpha,light);
         }
     }
-    private record Splat(Vec3 center,Vec3 normal,List<Vec3> rim,BlockPos block,net.minecraft.world.level.block.state.BlockState state,int red,long started) {}
+    private record Splat(Vec3 center,Vec3 normal,List<Vec3> rim,BlockPos block,net.minecraft.world.level.block.state.BlockState state,int red,int light,long started) {}
     private static void splat(BlockHitResult hit,float radius,int red,Vec3 velocity){
+        long gameTick=scene.getGameTime();
+        if(splatTick!=gameTick){splatTick=gameTick;splatsThisTick=0;}
+        if(splatsThisTick>=MAX_SPLATS_PER_TICK)return;
+        splatsThisTick++;
         Vec3 normal=Vec3.atLowerCornerOf(hit.getDirection().getNormal()),center=hit.getLocation().add(normal.scale(.0025));
         Vec3 x=normal.cross(Math.abs(normal.y)<.85?new Vec3(0,1,0):new Vec3(1,0,0)).normalize(),y=normal.cross(x);
         Vec3 stretch=BloodFlight.surfaceStretch(velocity,normal);
@@ -424,8 +438,9 @@ public final class WoundBlood {
             }
             rim.add(offset);
         }
-        if(SPLATS.size()>=MAX_SPLATS)SPLATS.removeFirst();
-        SPLATS.add(new Splat(center,normal,List.copyOf(rim),hit.getBlockPos(),scene.getBlockState(hit.getBlockPos()),red,scene.getGameTime()));
+        if(SPLATS.size()>=MAX_SPLATS)SPLATS.pollFirst();
+        int light=LevelRenderer.getLightColor(scene,SCRATCH_POS.set(net.minecraft.util.Mth.floor(center.x),net.minecraft.util.Mth.floor(center.y),net.minecraft.util.Mth.floor(center.z)));
+        SPLATS.add(new Splat(center,normal,List.copyOf(rim),hit.getBlockPos(),scene.getBlockState(hit.getBlockPos()),red,light,gameTick));
     }
     private static void vertex(VertexConsumer out,PoseStack stack,Vec3 point,Vec3 normal,int red,int alpha,int light){
         out.addVertex(stack.last(),(float)point.x,(float)point.y,(float)point.z).setColor(red,9,16,Math.clamp(alpha,0,255))
@@ -449,7 +464,7 @@ public final class WoundBlood {
         for(var d:DROPS)d.render(out,stack,camera,partial);
         for(var s:SPLATS){
             float age=scene.getGameTime()+partial-s.started;float fade=Math.min(1,(160-age)/35F),growth=.65F+.35F*Math.min(1,age/4);
-            int light=LevelRenderer.getLightColor(scene,BlockPos.containing(s.center));Vec3 center=s.center.subtract(camera);
+            int light=s.light;Vec3 center=s.center.subtract(camera);
             int red=(int)(s.red*(1-Math.min(.45,age/220)));int alpha=(int)(210*fade);
             for(int i=0;i<s.rim.size();i++){
                 Vec3 a=center.add(s.rim.get(i).scale(growth)),b=center.add(s.rim.get((i+1)%s.rim.size()).scale(growth));

@@ -21,7 +21,7 @@ public final class ConsumeBodyImpact {
         CHEST(27,8,0,12), KNEE(31,0,7,10), STOMP(0,24,0,14), PUNCH(0,19,0,11),
         HAMMER(-21,12,0,16), GRIP(-13,12,12,8), SLASH(8,26,6,13), PULL(-22,12,0,12),
         NECK(5,21,6,7), HUG(-19,3,0,9), NELSON(-13,2,12,8), GUILLOTINE(20,6,5,8),
-        JUGULAR(7,14,13,9), MOUNT(8,9,3,11), HUNTER(12,9,5,13);
+        JUGULAR(7,14,13,9), MOUNT(17,16,8,15), HUNTER(21,16,9,17);
         final float pitch,yaw,roll,actor;
         Stroke(float pitch,float yaw,float roll,float actor){this.pitch=pitch;this.yaw=yaw;this.roll=roll;this.actor=actor;}
         boolean heavy(){return this==MOUNT||this==HUNTER;}
@@ -82,7 +82,7 @@ public final class ConsumeBodyImpact {
         Frame(Vec3 pivot,Quaternionf rotation,double feet,double height,boolean plantedFeet){
             this.pivot=pivot;this.rotation=rotation;this.feet=feet;this.height=height;this.plantedFeet=plantedFeet;
         }
-        double weight(double worldY){return plantedFeet?smooth((worldY-feet)/Math.max(.1,height*.60)):1;}
+        double weight(double worldY){return plantedFeet?smooth((worldY-feet)/Math.max(.1,height*.35)):1;}
         Vec3 point(Vec3 p){
             Vec3 delta=p.subtract(pivot);
             var turned=rotation.transform(delta.toVector3f());

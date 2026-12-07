@@ -70,5 +70,14 @@ public final class ClientSessionCleanup {
         ClientMorphState.clearClientState();
         MorphKeyRouter.clearClientState();
         com.codex.blacklight.client.camera.PrototypeModeCamera.clearClientState();
+        com.codex.blacklight.client.renderer.WoundBlood.clearClientState();
+        com.codex.blacklight.client.renderer.DismemberVisuals.clearClientState();
+        com.codex.blacklight.client.renderer.AdaptiveRagdoll.invalidateModels();
+        com.codex.blacklight.client.renderer.PigRagdoll.clearClientState();
+        com.codex.blacklight.client.animation.ImpactRagdoll.clearClientState();
+        com.codex.blacklight.client.renderer.AnatomicalTissue.clearClientState();
+        CombatCinematics.close();
+        ClientEntityTracker.clearClientState();
+        ClientSharedDepthBuffer.release();
     }
 }

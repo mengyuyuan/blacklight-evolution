@@ -63,7 +63,9 @@ public final class BuildingOccupation {
             colony.occupationTicks = 0;
             int generated = colony.supply.receive(com.codex.blacklight.config.GameplayBalanceConfig.OCCUPATION_BASE.get() + Math.clamp(colony.stage, 0, 3) * com.codex.blacklight.config.GameplayBalanceConfig.OCCUPATION_PER_STAGE.get());
             colony.occupationProduced = Math.min(Long.MAX_VALUE - generated, colony.occupationProduced) + generated;
+            BuildingInfectionData.get(level).setDirty();
+        } else if ((colony.occupationTicks % 40) == 0) {
+            BuildingInfectionData.get(level).setDirty();
         }
-        BuildingInfectionData.get(level).setDirty();
     }
 }

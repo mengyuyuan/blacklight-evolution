@@ -53,8 +53,17 @@ public final class MorphClientSmoke {
     private static final JsonArray MODDED_RESULTS = new JsonArray();
     private static final java.util.List<EntityType<? extends Mob>> MODDED_QUEUE = new java.util.concurrent.CopyOnWriteArrayList<>();
     private static final java.util.List<EntityType<? extends Mob>> MODDED_STEP_QUEUE = new java.util.concurrent.CopyOnWriteArrayList<>();
-    private static volatile boolean moddedPhaseStarted, modListReady, stepPhaseStarted, finalTeardownStarted;
-    private static volatile int modIdx, modSub, stepIdx, stepSub, moddedPassedCount, stepTotalWait;
+    private static final java.util.List<EntityType<? extends Mob>> STRESS_FORMS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.List<Mob> STRESS_TARGETS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.List<Double> STRESS_MSPT_SAMPLES = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.List<Integer> STRESS_FPS_SAMPLES = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static volatile boolean moddedPhaseStarted, modListReady, stepPhaseStarted, combatStressStarted, finalTeardownStarted;
+    private static volatile int modIdx, modSub, stepIdx, stepSub, stressTick, stressFormIdx, stressSkillCursor, moddedPassedCount, stepTotalWait;
+    private static volatile int apexServerMorphStage = -1, apexServerCombatStage = -1;
+    private static volatile boolean apexServerWorldActive = true;
+    private static volatile double stressInitialHp, stressPeakHeapMb;
+    private static volatile int stressSkillsFired;
+    private static JsonObject stressMetricsJson = new JsonObject();
     private static volatile JsonObject pendingModEntry;
     private static volatile String pendingModIssue = "";
     private static volatile boolean pendingModOk = true;
@@ -499,10 +508,41 @@ public final class MorphClientSmoke {
                     if (!ok) ERRORS.add("unmorph failed: ca=" + stillMorphedClient + " sa=" + activeS + " cw=" + cw + " sw=" + sp.getBbWidth() + " bodyNull=" + (body == null));
                 });
             }
-            if (t == 415) {
+            if (t == 412) {
+                runOnServer(mc, sp -> {
+                    var evo = sp.getData(ModAttachments.APEX_EVOLUTION).copy();
+                    evo.setStage(com.codex.blacklight.apex.ApexWorldData.MAX_STAGE);
+                    evo.setWorldEpoch(com.codex.blacklight.apex.ApexWorldData.get(sp.server).worldEpoch());
+                    sp.setData(ModAttachments.APEX_EVOLUTION, evo);
+                    sp.syncData(ModAttachments.APEX_EVOLUTION);
+                    com.codex.blacklight.apex.ApexService.syncPlayer(sp);
+                    apexServerMorphStage = com.codex.blacklight.apex.ApexVirusEngine.effectiveMorphStage(sp);
+                    apexServerCombatStage = com.codex.blacklight.apex.ApexVirusEngine.effectiveStage(sp);
+                    apexServerWorldActive = com.codex.blacklight.apex.ApexWorldData.get(sp.server).active();
+                });
+            }
+            if (t == 417) {
+                int clientSlots = ApexClientState.maxMorphSkillSlots(mc.player);
+                int clientMorphStage = ApexClientState.effectiveMorphStage(mc.player);
+                boolean ok = !apexServerWorldActive && apexServerMorphStage == 5 && apexServerCombatStage == 0
+                        && clientMorphStage == 5 && clientSlots == 6;
+                JsonObject obj = new JsonObject();
+                obj.addProperty("case", "apex-stage5-inactive-isolation");
+                obj.addProperty("serverWorldActive", apexServerWorldActive);
+                obj.addProperty("serverMorphStage", apexServerMorphStage);
+                obj.addProperty("serverCombatStage", apexServerCombatStage);
+                obj.addProperty("clientMorphStage", clientMorphStage);
+                obj.addProperty("clientMaxSkillSlots", clientSlots);
+                obj.addProperty("passed", ok);
+                CASES.add(obj);
+                if (!ok) ERRORS.add("apex-stage5-inactive-isolation failed: worldActive=" + apexServerWorldActive
+                        + " morphStage=" + apexServerMorphStage + " combatStage=" + apexServerCombatStage
+                        + " clientSlots=" + clientSlots);
+            }
+            if (t == 419) {
                 prepareModdedStressSuites(mc);
             }
-            if (moddedPhaseStarted && t >= 420) {
+            if (moddedPhaseStarted && t >= 423) {
                 tickModdedStressSuites(mc, t);
             }
         } catch (Throwable err) {
@@ -545,12 +585,22 @@ public final class MorphClientSmoke {
         mc.options.keySprint.setDown(false);
         mc.options.keyJump.setDown(false);
         JsonObject report = new JsonObject();
-        report.addProperty("passed", fatal == null && ERRORS.isEmpty() && CASES.size() >= 10);
+        report.addProperty("passed", fatal == null && ERRORS.isEmpty() && CASES.size() >= 12);
         report.addProperty("caseCount", CASES.size());
         report.addProperty("moddedTested", MODDED_RESULTS.size());
         report.addProperty("moddedPassed", moddedPassedCount);
+        report.add("stressMetrics", stressMetricsJson);
         report.add("cases", CASES);
         report.add("moddedMobs", MODDED_RESULTS);
+        if (mc.getSingleplayerServer() != null) {
+            runOnServer(mc, sp -> {
+                if (activeDummy != null) { activeDummy.discard(); activeDummy = null; }
+                for (Mob m : STRESS_TARGETS) {
+                    if (m != null && m.isAlive()) m.discard();
+                }
+                STRESS_TARGETS.clear();
+            });
+        }
         JsonArray errs = new JsonArray();
         for (String s : ERRORS) errs.add(s);
         if (fatal != null) errs.add(fatal.toString());
@@ -581,8 +631,9 @@ public final class MorphClientSmoke {
             MODDED_QUEUE.clear();
             MODDED_STEP_QUEUE.clear();
 
-            collectNamespaceMobs(sl, "lingcage", 10, MODDED_QUEUE);
-            collectNamespaceMobs(sl, "born_in_chaos_v1", 12, MODDED_QUEUE);
+            collectNamespaceMobs(sl, "lingcage", 15, MODDED_QUEUE);
+            collectNamespaceMobs(sl, "born_in_chaos_v1", 15, MODDED_QUEUE);
+            collectNamespaceMobs(sl, "mutantmonsters", 10, MODDED_QUEUE);
             collectNamespaceMobs(sl, "naturalist", 12, MODDED_QUEUE);
             for (String idStr : new String[]{
                     "blacklight:blacklight_hunter",
@@ -605,8 +656,24 @@ public final class MorphClientSmoke {
             pickLargeMobForStep(sl, "naturalist", MODDED_STEP_QUEUE);
             pickLargeMobForStep(sl, "lingcage", MODDED_STEP_QUEUE);
             pickLargeMobForStep(sl, "born_in_chaos_v1", MODDED_STEP_QUEUE);
+            pickLargeMobForStep(sl, "mutantmonsters", MODDED_STEP_QUEUE);
             if (MODDED_STEP_QUEUE.size() < 3) {
                 pickLargeMobForStep(sl, "blacklight", MODDED_STEP_QUEUE);
+            }
+            STRESS_FORMS.clear();
+            for (String ns : new String[]{"lingcage", "mutantmonsters", "born_in_chaos_v1", "blacklight"}) {
+                int addedForNs = 0;
+                for (EntityType<? extends Mob> et : MODDED_QUEUE) {
+                    if (STRESS_FORMS.size() >= 10) break;
+                    if (ns.equals(BuiltInRegistries.ENTITY_TYPE.getKey(et).getNamespace()) && !STRESS_FORMS.contains(et)) {
+                        STRESS_FORMS.add(et);
+                        if (++addedForNs >= 3 && !"blacklight".equals(ns)) break;
+                    }
+                }
+            }
+            for (EntityType<? extends Mob> et : MODDED_QUEUE) {
+                if (STRESS_FORMS.size() >= 10) break;
+                if (!STRESS_FORMS.contains(et)) STRESS_FORMS.add(et);
             }
             modListReady = true;
         });
@@ -712,6 +779,10 @@ public final class MorphClientSmoke {
                         pendingModIssue = "no skills extracted";
                         return;
                     }
+                    if (MorphSkillExtractor.needsSkillRefresh(cap.profile().skills())) {
+                        pendingModOk = false;
+                        pendingModIssue = "stale vanilla aiStep skills detected";
+                    }
                     for (CapturedSkill sk : cap.profile().skills()) {
                         if (sk.displayName() == null || sk.displayName().isBlank() || sk.displayName().matches("\\d+")) {
                             pendingModOk = false;
@@ -743,10 +814,13 @@ public final class MorphClientSmoke {
                     pendingModEntry.addProperty("aquatic", MorphMovementProfile.isAquatic(body, did));
                     pendingModEntry.addProperty("climber", MorphMovementProfile.isWallClimber(body, did));
                     JsonArray skNames = new JsonArray();
+                    JsonArray skIds = new JsonArray();
                     for (CapturedSkill sk : did.profile().skills()) {
                         skNames.add(sk.displayName() + "[" + MorphKeyPool.fallbackKeyLabel(sk.boundKeyCode()) + "]");
+                        skIds.add(sk.skillId());
                     }
                     pendingModEntry.add("skills", skNames);
+                    pendingModEntry.add("skillIds", skIds);
                     if (!cActive || !sActive) {
                         pendingModOk = false;
                         pendingModIssue += " active(" + cActive + "," + sActive + ")";
@@ -765,12 +839,13 @@ public final class MorphClientSmoke {
                     }
                 });
                 PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(0, 0.35F));
-            } else if (modSub == 9) {
+            } else if (modSub == 9 || modSub == 11 || modSub == 13 || modSub == 15 || modSub == 17) {
+                int slotToFire = (modSub - 7) / 2;
                 DisguiseIdentity cid = mc.player.getData(ModAttachments.DISGUISE_IDENTITY);
-                if (cid.profile().skills().size() > 1) {
-                    PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(1, 0.45F));
+                if (slotToFire < Math.min(6, cid.profile().skills().size())) {
+                    PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slotToFire, 0.45F));
                 }
-            } else if (modSub == 11) {
+            } else if (modSub == 20) {
                 runOnServer(mc, sp -> {
                     int aimPigs = sp.serverLevel().getEntitiesOfClass(Mob.class, new AABB(-25, 90, -25, 25, 130, 45),
                             MorphBodyManager::isAimAnchor).size();
@@ -796,17 +871,60 @@ public final class MorphClientSmoke {
             return;
         }
 
-        if (stepPhaseStarted && !finalTeardownStarted) {
+        if (stepPhaseStarted && !combatStressStarted && !finalTeardownStarted) {
             if (stepIdx >= MODDED_STEP_QUEUE.size()) {
-                finalTeardownStarted = true;
-                stepTotalWait = 0;
+                combatStressStarted = true;
+                stressTick = 0;
+                stressFormIdx = 0;
+                stressSkillCursor = 0;
+                stressSkillsFired = 0;
+                stressPeakHeapMb = 0.0;
+                STRESS_MSPT_SAMPLES.clear();
+                STRESS_FPS_SAMPLES.clear();
                 holdUp = false;
                 runOnServer(mc, sp -> {
+                    ServerLevel sl = sp.serverLevel();
                     if (activeDummy != null) { activeDummy.discard(); activeDummy = null; }
-                    sp.teleportTo(sp.serverLevel(), 0.5, 101.0, 2.0, 0.0F, 0.0F);
+                    sl.setDayTime(18000);
+                    // Build low cobblestone containment ring around (0.5, 101, 4.2)
+                    for (int x = -6; x <= 6; x++) {
+                        for (int y = 101; y <= 102; y++) {
+                            sl.setBlockAndUpdate(new BlockPos(x, y, -1), Blocks.COBBLESTONE.defaultBlockState());
+                            sl.setBlockAndUpdate(new BlockPos(x, y, 9), Blocks.COBBLESTONE.defaultBlockState());
+                        }
+                    }
+                    for (int z = -1; z <= 9; z++) {
+                        for (int y = 101; y <= 102; y++) {
+                            sl.setBlockAndUpdate(new BlockPos(-6, y, z), Blocks.COBBLESTONE.defaultBlockState());
+                            sl.setBlockAndUpdate(new BlockPos(6, y, z), Blocks.COBBLESTONE.defaultBlockState());
+                        }
+                    }
+                    STRESS_TARGETS.clear();
+                    double totalHp = 0.0;
+                    for (int i = 0; i < 16; i++) {
+                        EntityType<? extends Mob> et = i < 8 ? EntityType.HUSK : (i < 12 ? EntityType.ZOMBIE : EntityType.PILLAGER);
+                        Mob m = et.create(sl);
+                        if (m != null) {
+                            double rx = -3.0 + (i % 4) * 2.0;
+                            double rz = 2.0 + (i / 4) * 1.5;
+                            m.moveTo(rx, 101.0, rz, 180.0F, 0.0F);
+                            if (m.getAttribute(Attributes.MAX_HEALTH) != null) {
+                                m.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200.0);
+                            }
+                            m.setHealth(200.0F);
+                            m.setPersistenceRequired();
+                            sl.addFreshEntity(m);
+                            STRESS_TARGETS.add(m);
+                            totalHp += m.getHealth();
+                        }
+                    }
+                    stressInitialHp = totalHp;
+                    sp.teleportTo(sl, 0.5, 101.0, 0.8, 0.0F, 0.0F);
                     sp.setDeltaMovement(0, 0, 0);
+                    if (!STRESS_FORMS.isEmpty()) {
+                        morphInstant(sp, STRESS_FORMS.get(0));
+                    }
                 });
-                PacketDistributor.sendToServer(new DisguiseTogglePayload());
                 return;
             }
             EntityType<? extends Mob> stepType = MODDED_STEP_QUEUE.get(stepIdx);
@@ -843,6 +961,93 @@ public final class MorphClientSmoke {
                 return;
             }
             stepSub++;
+            return;
+        }
+
+        if (combatStressStarted && !finalTeardownStarted) {
+            int st = stressTick++;
+            if (st < 200) {
+                if (st > 0 && st % 20 == 0 && !STRESS_FORMS.isEmpty()) {
+                    final int nextIdx = (++stressFormIdx) % STRESS_FORMS.size();
+                    runOnServer(mc, sp -> {
+                        sp.teleportTo(sp.serverLevel(), 0.5, 101.0, 0.8, 0.0F, 0.0F);
+                        sp.setDeltaMovement(0, 0, 0);
+                        morphInstant(sp, STRESS_FORMS.get(nextIdx));
+                    });
+                }
+                if (st % 4 == 2) {
+                    DisguiseIdentity cid = mc.player.getData(ModAttachments.DISGUISE_IDENTITY);
+                    int avail = Math.min(6, cid.profile().skills().size());
+                    if (avail > 0) {
+                        int slot = (stressSkillCursor++) % avail;
+                        PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, 0.4F));
+                        stressSkillsFired++;
+                    }
+                }
+                STRESS_FPS_SAMPLES.add(mc.getFps());
+                double heapMb = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024.0 * 1024.0);
+                if (heapMb > stressPeakHeapMb) stressPeakHeapMb = heapMb;
+                runOnServer(mc, sp -> {
+                    double mspt = sp.server.getAverageTickTimeNanos() / 1_000_000.0;
+                    STRESS_MSPT_SAMPLES.add(mspt);
+                });
+                return;
+            }
+            if (st == 202) {
+                runOnServer(mc, sp -> {
+                    double remHp = 0.0;
+                    int aliveTargets = 0;
+                    for (Mob m : STRESS_TARGETS) {
+                        if (m != null && m.isAlive()) {
+                            remHp += Math.max(0.0F, m.getHealth());
+                            aliveTargets++;
+                            m.discard();
+                        }
+                    }
+                    STRESS_TARGETS.clear();
+                    int aimPigs = sp.serverLevel().getEntitiesOfClass(Mob.class, new AABB(-25, 90, -25, 25, 130, 45),
+                            MorphBodyManager::isAimAnchor).size();
+                    var mspts = new java.util.ArrayList<Double>(STRESS_MSPT_SAMPLES);
+                    java.util.Collections.sort(mspts);
+                    double avgMspt = mspts.isEmpty() ? 0.0 : mspts.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+                    double p95Mspt = mspts.isEmpty() ? 0.0 : mspts.get(Math.min(mspts.size() - 1, (int) (mspts.size() * 0.95)));
+                    double maxMspt = mspts.isEmpty() ? 0.0 : mspts.get(mspts.size() - 1);
+                    int minFps = STRESS_FPS_SAMPLES.stream().mapToInt(Integer::intValue).min().orElse(0);
+                    double avgFps = STRESS_FPS_SAMPLES.stream().mapToInt(Integer::intValue).average().orElse(0.0);
+                    double dmgDealt = Math.max(0.0, stressInitialHp - remHp);
+                    boolean ok = sp.isAlive() && stressSkillsFired >= 40 && avgMspt < 50.0 && aimPigs == 0;
+
+                    stressMetricsJson = new JsonObject();
+                    stressMetricsJson.addProperty("durationTicks", 200);
+                    stressMetricsJson.addProperty("formSwitches", Math.max(1, stressFormIdx + 1));
+                    stressMetricsJson.addProperty("skillsFired", stressSkillsFired);
+                    stressMetricsJson.addProperty("targetsSpawned", 16);
+                    stressMetricsJson.addProperty("targetsAliveAtEnd", aliveTargets);
+                    stressMetricsJson.addProperty("totalDamageDealt", Math.round(dmgDealt * 10.0) / 10.0);
+                    stressMetricsJson.addProperty("avgMspt", Math.round(avgMspt * 100.0) / 100.0);
+                    stressMetricsJson.addProperty("p95Mspt", Math.round(p95Mspt * 100.0) / 100.0);
+                    stressMetricsJson.addProperty("maxMspt", Math.round(maxMspt * 100.0) / 100.0);
+                    stressMetricsJson.addProperty("minFps", minFps);
+                    stressMetricsJson.addProperty("avgFps", Math.round(avgFps * 10.0) / 10.0);
+                    stressMetricsJson.addProperty("peakHeapMb", Math.round(stressPeakHeapMb * 10.0) / 10.0);
+                    stressMetricsJson.addProperty("strayAimPigs", aimPigs);
+                    stressMetricsJson.addProperty("passed", ok);
+
+                    JsonObject obj = new JsonObject();
+                    obj.addProperty("case", "high-load-combat-rapid-morph-stress");
+                    obj.add("metrics", stressMetricsJson);
+                    obj.addProperty("passed", ok);
+                    CASES.add(obj);
+                    if (!ok) ERRORS.add("high-load-stress failed: alive=" + sp.isAlive()
+                            + " fired=" + stressSkillsFired + " avgMspt=" + avgMspt + " aimPigs=" + aimPigs);
+
+                    sp.teleportTo(sp.serverLevel(), 0.5, 101.0, 2.0, 0.0F, 0.0F);
+                    sp.setDeltaMovement(0, 0, 0);
+                });
+                PacketDistributor.sendToServer(new DisguiseTogglePayload());
+                finalTeardownStarted = true;
+                stepTotalWait = 0;
+            }
             return;
         }
 

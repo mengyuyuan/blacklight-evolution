@@ -28,7 +28,6 @@ import org.lwjgl.opengl.GL11;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class ClientDevastatorPostEffect {
     private static PostChain effect;
-    private static RenderTarget savedDepth;
     private static Object level;
     private static int width,height;
     private static boolean failed;
@@ -40,9 +39,8 @@ public final class ClientDevastatorPostEffect {
                              float flowX,float flowY,float flightAxis) { }
     public static Statistics statistics(){return new Statistics(passes,lastBurst,lastRetract,lastFlight,failed,lastFlowX,lastFlowY,lastFlightAxis);}
     private static void close(){
-        boolean destroyed=effect!=null||savedDepth!=null;
+        boolean destroyed=effect!=null;
         if(effect!=null){effect.close();effect=null;}
-        if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
         lastBurst=lastRetract=lastFlight=0;
         lastFlowX=lastFlowY=lastFlightAxis=0;
         // Target destruction unbinds its FBO. Native hands are drawn after
@@ -63,14 +61,18 @@ public final class ClientDevastatorPostEffect {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
-        var view=new org.joml.Matrix4f(event.getModelViewMatrix());
-        var proj=new org.joml.Matrix4f(event.getProjectionMatrix());
-        var cam=event.getCamera().getPosition();
-        float framePartial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->{
-            com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(view,proj,cam,framePartial);
-            SpiderPainEffect.finishFrame(view,proj,cam,framePartial);
-        });
+        boolean molt=com.codex.blacklight.client.renderer.GreeneMoltRenderer.hasPendingWork();
+        boolean pain=SpiderPainEffect.hasPendingWork();
+        if(molt||pain){
+            var view=new org.joml.Matrix4f(event.getModelViewMatrix());
+            var proj=new org.joml.Matrix4f(event.getProjectionMatrix());
+            var cam=event.getCamera().getPosition();
+            float framePartial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
+            com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->{
+                if(molt)com.codex.blacklight.client.renderer.GreeneMoltRenderer.finishFrame(view,proj,cam,framePartial);
+                if(pain)SpiderPainEffect.finishFrame(view,proj,cam,framePartial);
+            });
+        }
         var mc=Minecraft.getInstance();var player=mc.player;
         if(player==null||mc.level==null||!player.isAlive()){close();return;}
         var visual=player.getData(ModAttachments.DEVASTATOR_VISUAL);
@@ -104,14 +106,9 @@ public final class ClientDevastatorPostEffect {
                         ResourceLocation.fromNamespaceAndPath("blacklight","shaders/post/devastator_lens.json"));
                 width=height=-1;
             }
-            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))){
+            if(width!=main.width||height!=main.height){
                 width=main.width;height=main.height;effect.resize(width,height);
-                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
-                if(preserveDepth){
-                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                    if(main.isStencilEnabled())savedDepth.enableStencil();
-                }
-            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
+            }
             float centreX=.5F,centreY=.5F;
             if(!mc.options.getCameraType().isFirstPerson()){
                 var camera=event.getCamera().getPosition();
@@ -124,7 +121,7 @@ public final class ClientDevastatorPostEffect {
                     centreY=Math.clamp(projected.y/projected.w*.5F+.5F,.05F,.95F);
                 }
             }
-            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
+            if(preserveDepth)copied=com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
             lastBurst=(float)lens.burst();lastRetract=(float)lens.retract();lastFlight=(float)lens.flight();
             lastFlowX=lastFlowY=0;lastFlightAxis=1;
             if(flight!=null){
@@ -148,7 +145,7 @@ public final class ClientDevastatorPostEffect {
         }catch(Exception exception){
             failed=true;BlacklightNeoMod.LOGGER.error("Devastator scene lens unavailable; reload resources to retry",exception);
         }finally{
-            if(copied&&savedDepth!=null)mc.getMainRenderTarget().copyDepthFrom(savedDepth);
+            if(copied)com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             mc.getMainRenderTarget().bindWrite(false);if(failed)close();
             RenderSystem.defaultBlendFunc();
             if(wasDepth)RenderSystem.enableDepthTest();else RenderSystem.disableDepthTest();

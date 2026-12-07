@@ -16,7 +16,10 @@ public final class EvolutionProgression {
         return p.getData(ModAttachments.PLAYER_STATE).isInfected()&&(p.getData(ModAttachments.EVOLUTION_MILESTONES).has(EvolutionMilestones.INFINITE)
                 ||BaseEvolutionCatalog.complete(p.getData(ModAttachments.PLAYER_STATE),p.getData(ModAttachments.GROWTH)));
     }
-    public static boolean everyAttribute(InfiniteProgress progress,int required){return CORE_ATTRIBUTES.stream().allMatch(a->progress.rank(a)>=required);}
+    public static boolean everyAttribute(InfiniteProgress progress,int required){
+        for(int i=0;i<CORE_ATTRIBUTES.size();i++)if(progress.rank(CORE_ATTRIBUTES.get(i))<required)return false;
+        return true;
+    }
     public static int required(CombatSkill skill){return skill.advancedPassive()?Math.max(PlayerEvolutionConfig.PASSIVE_LEVEL.get(),PlayerEvolutionConfig.PERCENT_LEVEL.get()):PlayerEvolutionConfig.PASSIVE_LEVEL.get();}
     public static boolean canLearn(Player p,CombatSkill skill){
         if(!skill.adaptivePassive())return true;

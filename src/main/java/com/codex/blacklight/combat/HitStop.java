@@ -42,6 +42,7 @@ public final class HitStop {
 
     @SubscribeEvent
     public static void tick(EntityTickEvent.Pre event) {
+        if (HELD.isEmpty()) return;
         if (!(event.getEntity() instanceof LivingEntity v) || v.level().isClientSide) return;
         var hold = HELD.get(v);
         if (hold == null) return;

@@ -266,4 +266,5 @@ public final class ImpactRagdoll {
             finally{stack.popPose();}
         }
     }
+    public static void clearClientState(){BODIES.clear();PENDING.clear();HISTORY.clear();scene=null;}
 }

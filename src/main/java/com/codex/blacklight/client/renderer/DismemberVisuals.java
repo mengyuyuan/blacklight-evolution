@@ -199,4 +199,5 @@ public final class DismemberVisuals {
         float partial=event.getPartialTick().getGameTimeDeltaPartialTick(false);
         for(var fragment:FRAGMENTS)if(fragment.level==mc.level)fragment.render(event.getPoseStack(),mc.renderBuffers().bufferSource(),event.getCamera().getPosition(),partial);
     }
+    public static void clearClientState(){FRAGMENTS.clear();SEEN.clear();scene=null;}
 }

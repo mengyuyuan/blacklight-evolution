@@ -23,8 +23,10 @@ public final class VehicleAudio {
         var mc=Minecraft.getInstance();
         if(scene!=mc.level){LOOPS.values().forEach(Pair::stop);LOOPS.clear();scene=mc.level;}
         if(mc.level==null||mc.player==null||mc.isPaused())return;
+        var tracked=com.codex.blacklight.client.ClientEntityTracker.vehicles(mc.level);
+        if(tracked.isEmpty()&&LOOPS.isEmpty())return;
         var candidates=new ArrayList<MilitaryVehicle>();
-        for(var e:mc.level.entitiesForRendering())if(e instanceof MilitaryVehicle v&&!v.isRemoved()&&!v.isSilent()&&v.engineRunning()&&v.distanceToSqr(mc.player)<64*64)candidates.add(v);
+        for(var v:tracked)if(!v.isRemoved()&&!v.isSilent()&&v.engineRunning()&&v.distanceToSqr(mc.player)<64*64)candidates.add(v);
         candidates.sort(Comparator.comparingDouble(v->v.distanceToSqr(mc.player)));
         var wanted=Collections.newSetFromMap(new IdentityHashMap<MilitaryVehicle,Boolean>());
         wanted.addAll(candidates.subList(0,Math.min(8,candidates.size())));

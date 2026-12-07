@@ -104,6 +104,43 @@ public final class ConsumeSequence {
     }
     public static String clipKey(PowerForm form,boolean large,int variant){return large?clipKey(form,true):key(form,variant);}
     public static float contact(PowerForm form,boolean large){return large?switch(form){case HAMMERFISTS->.42F;case WHIPFIST->.36F;case NONE->.38F;default->strike(form);}:strike(form);}
+    public static float[] mountedBeatFractions(PowerForm form){
+        float main=contact(form,true);
+        float open=Math.max(.14F,main*.56F);
+        float climax=Math.min(.80F,Math.max(main+.24F,.72F));
+        return new float[]{open,main,climax};
+    }
+    public static int mountedBeatTick(PowerForm form,int duration,int beat){
+        int dur=Math.max(20,duration);
+        float target=mountedBeatFractions(form)[net.minecraft.util.Mth.clamp(beat,0,2)];
+        int best=2;float bestDiff=Float.MAX_VALUE;
+        for(int tick=2;tick<dur-1;tick++){
+            float diff=Math.abs(motionProgress(form,tick/(float)dur,dur,true)-target);
+            if(diff<bestDiff){bestDiff=diff;best=tick;}
+        }
+        return best;
+    }
+    public static float mountedImpactPulse(PowerForm form,float t){
+        float[] beats=mountedBeatFractions(form);
+        float[] weights={.58F,1.00F,1.28F};
+        float sum=0F;
+        for(int i=0;i<beats.length;i++){
+            float dt=t-beats[i];
+            float wave=dt<0?(float)Math.exp(-Math.pow(dt*12.0,2))*.40F:(float)(Math.exp(-dt*9.5)*Math.cos(dt*23.0));
+            sum+=wave*weights[i];
+        }
+        return net.minecraft.util.Mth.clamp(sum,-1.15F,1.45F);
+    }
+    public static float mountedShockEnvelope(PowerForm form,float t){
+        float[] beats=mountedBeatFractions(form);
+        float[] weights={.55F,.95F,1.30F};
+        float shock=0F;
+        for(int i=0;i<beats.length;i++){
+            float dt=t-beats[i];
+            if(dt>=0)shock=Math.max(shock,weights[i]*(float)Math.exp(-dt*5.2));
+        }
+        return shock;
+    }
     /** Receiver release markers are Minecraft adaptation cues, not recovered original event metadata. */
     public static float release(PowerForm form){return switch(form){case HAMMERFISTS->.32F;case WHIPFIST->.20F;case BLADE->.47F;case MUSCLE_MASS->.49F;case CLAWS->.48F;default->.43F;};}
     public static boolean large(LivingEntity target) {

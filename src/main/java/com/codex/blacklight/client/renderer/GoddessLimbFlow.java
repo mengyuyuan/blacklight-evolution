@@ -2,6 +2,7 @@ package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.combat.GoddessActor;
 import com.codex.blacklight.combat.GoddessEncounter;
+import com.codex.blacklight.combat.GoddessExecutionCurve;
 import com.codex.blacklight.combat.GoddessRig;
 import com.codex.blacklight.entity.EncounterMob;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -43,7 +44,7 @@ final class GoddessLimbFlow {
         }
     }
     private final Profile profile;
-    private final float time;
+    private final float time,power,gulp,surge;
     private final Vector3f palm,entry,axis,bend;
     private final Vector3f[] quad={new Vector3f(),new Vector3f(),new Vector3f(),new Vector3f()};
     private final Vector3f normal=new Vector3f(), face=new Vector3f(), edge=new Vector3f(), guide=new Vector3f();
@@ -122,14 +123,19 @@ final class GoddessLimbFlow {
     static GoddessLimbFlow active(EncounterMob boss,float partial,Profile[] profiles){
         if(boss==null || boss.goddess.action()!=GoddessEncounter.Action.EXTRACTING)return null;
         int stage=Integer.bitCount(boss.goddess.poseMask()&3);
-        float frame=80+1.2F*boss.goddess.age(partial),start=GoddessRig.flowStart(stage),end=GoddessRig.flowEnd(stage);
+        float age=boss.goddess.age(partial);
+        float frame=80+GoddessExecutionCurve.executionDelta(stage,age),start=GoddessRig.flowStart(stage),end=GoddessRig.flowEnd(stage);
         if(frame<=start || frame>=end)return null;
         Vector3f palm=GoddessActor.gloveLocal(boss,partial);
         Vector3f wrist=GoddessActor.localPoint(boss,2,partial).toVector3f();
-        return new GoddessLimbFlow(profiles[stage],(frame-start)/(end-start),palm,wrist);
+        return new GoddessLimbFlow(profiles[stage],(frame-start)/(end-start),palm,wrist,
+                GoddessExecutionCurve.stagePower(stage),
+                GoddessExecutionCurve.gulpWave(stage,age),
+                GoddessExecutionCurve.severanceImpulse(stage,age));
     }
-    private GoddessLimbFlow(Profile profile,float time,Vector3f palm,Vector3f wrist){
+    private GoddessLimbFlow(Profile profile,float time,Vector3f palm,Vector3f wrist,float power,float gulp,float surge){
         this.profile=profile;this.time=time;this.palm=palm;
+        this.power=power;this.gulp=gulp;this.surge=surge;
         axis=new Vector3f(profile.center).sub(palm);
         if(axis.lengthSquared()<.0001F)axis.set(0,1,0);else axis.normalize();
         entry=new Vector3f(palm).sub(wrist);
@@ -145,26 +151,35 @@ final class GoddessLimbFlow {
     }
     private float carry(Vector3f p,float order){
         float start=.55F*order;
-        float progress=ease((time-start)/(.49F-.04F*order));
-        if(progress<=0)return 0;
-        if(progress>=1){p.set(palm);return 1;}
+        float raw=(time-start)/(.49F-.04F*order);
+        if(raw<=0)return 0;
+        if(raw>=1){p.set(palm);return 1;}
+        float base=ease(raw);
+        float pulseWave=(float)Math.sin(13F*order-24F*time);
+        float progress=Math.max(0F,Math.min(1F,
+                base*base*(1.35F-0.35F*base)+(0.055F*gulp+0.025F)*Math.max(0F,pulseWave)*base*(1F-base)));
         float radius=p.distance(palm);
         channel(radius,guide);p.sub(guide);
         float left=1-progress;
-        float width=(1-.72F*ease(progress/.68F))*(1-ease((progress-.77F)/.23F));
-        // Roll the torn surface as it enters. The wet section keeps a solid cross-section until it reaches the glove.
-        edge.set(p).cross(axis);p.fma(.90F*progress*left,edge);
+        float bulge=1F+(0.16F+0.24F*gulp)*Math.max(0F,pulseWave)*(float)Math.sin(Math.PI*progress);
+        float width=bulge*(1-.70F*ease(progress/.68F))*(1-ease((progress-.78F)/.22F));
+        // Roll the torn surface forcefully as it enters; thicker peristaltic gulps surge down the channel.
+        edge.set(p).cross(axis);p.fma((1.36F+0.42F*gulp)*power*progress*left,edge);
         channel(radius*left,guide);p.mul(width).add(guide);
         return progress;
     }
-    private static int tint(int packed,float amount,float order,float time){
+    private int tint(int packed,float amount,float order){
         if(amount<=0)return packed;
         float dark=ease(amount*2.1F);
-        float wave=(float)Math.cos(14*order-16*time);
+        float wave=(float)Math.cos(14*order-20*time);
         float ridge=Math.max(0,wave);ridge*=ridge;
+        float heat=Math.min(1.5F,0.45F*surge+0.85F*gulp)*power;
         int r=packed>>16&255,g=packed>>8&255,b=packed&255;
-        return packed&0xff000000 | (int)(r+(106+46*ridge-r)*dark)<<16
-                | (int)(g+(21+11*ridge-g)*dark)<<8 | (int)(b+(32+11*ridge-b)*dark);
+        int tr=Math.min(255,(int)(108+(52+38*heat)*ridge));
+        int tg=Math.min(255,(int)(18+(12+16*heat)*ridge));
+        int tb=Math.min(255,(int)(30+(12+8*heat)*ridge));
+        return packed&0xff000000 | (int)(r+(tr-r)*dark)<<16
+                | (int)(g+(tg-g)*dark)<<8 | (int)(b+(tb-b)*dark);
     }
     void draw(GreeneGoddessRenderer.Group group,Matrix4f source,PoseStack.Pose root,VertexConsumer out,int light,int overlay,WetSurface wet){
         var surface=profile.surfaces.get(group);
@@ -191,11 +206,15 @@ final class GoddessLimbFlow {
                     normal.mul(1-mix).fma(direction,face);
                     if(normal.lengthSquared()>.000001F)normal.normalize();
                 }
-                float crest=.5F+.5F*(float)Math.cos(23*order[i+j]-18*time);
+                float crest=.5F+.5F*(float)Math.cos(23*order[i+j]-22*time);
                 float grazing=.25F+.75F*Math.abs(normal.y*.72F+normal.z*.55F);
-                int alpha=(int)(172*ease((f-.05F)/.48F)*(1-ease((f-.92F)/.08F))*(.35F+.65F*crest)*grazing);
-                sheen[j]=(alpha<<24)|((int)(131+57*crest)<<16)|((int)(23+9*crest)<<8)|36;glazed|=alpha>0;
-                int color=tint(colors[i+j],f,order[i+j],time);var p=quad[j];
+                float throat=1F+0.38F*ease((f-.45F)/.35F)*(1F-ease((f-.94F)/.06F));
+                float boost=(1F+0.32F*gulp+0.20F*surge)*power;
+                int alpha=Math.min(238,(int)(182*ease((f-.05F)/.48F)*(1-ease((f-.92F)/.08F))*(.35F+.65F*crest)*grazing*throat*boost));
+                int sr=Math.min(248,(int)((138+64*crest)*(1F+0.18F*gulp)));
+                int sg=Math.min(84,(int)((23+14*crest)*(1F+0.35F*gulp)));
+                sheen[j]=(alpha<<24)|(sr<<16)|(sg<<8)|38;glazed|=alpha>0;
+                int color=tint(colors[i+j],f,order[i+j]);var p=quad[j];
                 out.addVertex(root,p.x,p.y,p.z).setColor(color).setUv(v[k+3],v[k+4])
                         .setOverlay(overlay).setLight(light).setNormal(root,normal.x,normal.y,normal.z);
             }

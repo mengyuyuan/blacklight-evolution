@@ -9,6 +9,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Identical collision probes on authority and prediction; no client-only dependencies. */
 public final class WallContacts {
+    private static final double[] CLEARANCE_STEPS = {0.15, 0.30, 0.46, 0.60};
+    private static final double[] UPPER_HEIGHTS = {1.65, 2.25};
     private WallContacts() { }
     public static WallTraversal.Surface sample(Player player, WallTraversal wall) {
         Vec3 look=TraversalSteering.forward(player);
@@ -62,7 +64,7 @@ public final class WallContacts {
         double probeDy = ceiling ? 0.25 : 0.75;
         boolean aheadBlocked = ceiling || !level.noCollision(player, box.move(0, probeDy, 0));
         if (aheadBlocked) {
-            for (double step : new double[]{0.15, 0.30, 0.46, 0.60}) {
+            for (double step : CLEARANCE_STEPS) {
                 if (level.noCollision(player, box.move(normal.x * step, 0, normal.z * step))
                         && level.noCollision(player, box.move(normal.x * step, probeDy, normal.z * step))) {
                     out = step;
@@ -70,7 +72,7 @@ public final class WallContacts {
                 }
             }
         }
-        for (double h : new double[]{1.65, 2.25}) {
+        for (double h : UPPER_HEIGHTS) {
             BlockHitResult upper = hit(player, into, h, probeReach);
             if (upper == null) continue;
             Vec3 upperNormal = Vec3.atLowerCornerOf(upper.getDirection().getNormal());
@@ -88,7 +90,7 @@ public final class WallContacts {
                 double dir = Math.signum(lat) * 0.45;
                 double tx = normal.z * dir, tz = -normal.x * dir;
                 if (!level.noCollision(player, box.move(tx, 0, tz))) {
-                    for (double step : new double[]{0.15, 0.30, 0.46, 0.60}) {
+                    for (double step : CLEARANCE_STEPS) {
                         if (level.noCollision(player, box.move(normal.x * step, 0, normal.z * step))
                                 && level.noCollision(player, box.move(normal.x * step + tx, 0, normal.z * step + tz))) {
                             out = step;
