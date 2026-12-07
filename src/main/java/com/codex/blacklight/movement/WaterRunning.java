@@ -13,11 +13,11 @@ public final class WaterRunning {
     private WaterRunning() { }
 
     public static boolean canRun(Player player) {
+        if (!player.isAlive() || player.isSpectator() || player.isPassenger() || player.isFallFlying()
+                || player.getAbilities().flying || player.isShiftKeyDown() || player.isInLava()) return false;
         // Spawn placement queries water collisions before the new player has a network connection.
         var state = ModAttachments.peekData(player, ModAttachments.PLAYER_STATE, null);
-        if (state == null || !state.isInfected() || !state.isPrototypeMode() || !player.isAlive()
-                || player.isSpectator() || player.isPassenger() || player.isFallFlying()
-                || player.getAbilities().flying || player.isShiftKeyDown() || player.isInLava()) return false;
+        if (state == null || !state.isInfected() || !state.isPrototypeMode()) return false;
         var movement = ModAttachments.peekData(player, ModAttachments.MOVEMENT_STATE, null);
         if (!player.isSprinting() && (movement == null || !movement.sprinting() || !movement.forwardHeld())) return false;
         var weapon = ModAttachments.peekData(player, ModAttachments.WEAPON_VISUAL, null);

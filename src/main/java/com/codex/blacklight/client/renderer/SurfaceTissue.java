@@ -484,20 +484,28 @@ final class SurfaceTissue {
         triangle(out,p,rings[0][0],rings[0][1],rings[0][2],root);
         triangle(out,p,rings[4][2],rings[4][1],rings[4][0],root);
     }
+    private static final Vector3f TRI_AB = new Vector3f(), TRI_AC = new Vector3f(), TRI_NORMAL = new Vector3f();
     private static void surfaceTriangle(VertexConsumer out,Part p,Vector3f a,Vector3f b,Vector3f c,int axis,float sign,int rgb) {
-        if(new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a)).get(axis)*sign<0)triangle(out,p,a,c,b,rgb);
+        if(TRI_AB.set(b).sub(a).cross(TRI_AC.set(c).sub(a)).get(axis)*sign<0)triangle(out,p,a,c,b,rgb);
         else triangle(out,p,a,b,c,rgb);
     }
+    private static void emitTriVertex(VertexConsumer out,Part p,Vector3f v,int argb,int u,int w,Vector3f normal) {
+        out.addVertex(p.pose,v.x/16,v.y/16,v.z/16).setColor(argb)
+                .setUv(v.get(u)/16,v.get(w)/16).setOverlay(p.overlay).setLight(p.light)
+                .setNormal(p.pose,normal.x,normal.y,normal.z);
+    }
     private static void triangle(VertexConsumer out,Part p,Vector3f a,Vector3f b,Vector3f c,int rgb) {
-        Vector3f normal=new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));
-        if(normal.lengthSquared()<1e-8F)return;
-        normal.normalize();
-        int axis=Math.abs(normal.x)>Math.abs(normal.y)?0:1;if(Math.abs(normal.z)>Math.abs(normal.get(axis)))axis=2;
+        TRI_NORMAL.set(b).sub(a).cross(TRI_AC.set(c).sub(a));
+        if(TRI_NORMAL.lengthSquared()<1e-8F)return;
+        TRI_NORMAL.normalize();
+        int axis=Math.abs(TRI_NORMAL.x)>Math.abs(TRI_NORMAL.y)?0:1;if(Math.abs(TRI_NORMAL.z)>Math.abs(TRI_NORMAL.get(axis)))axis=2;
         int u=(axis+1)%3,w=(axis+2)%3;
-        try(var owner=AdaptiveRagdoll.attachment(p.part)){for(var v:new Vector3f[]{a,b,c,c})
-            out.addVertex(p.pose,v.x/16,v.y/16,v.z/16).setColor((p.color&0xff000000)|rgb)
-                    .setUv(v.get(u)/16,v.get(w)/16).setOverlay(p.overlay).setLight(p.light)
-                    .setNormal(p.pose,normal.x,normal.y,normal.z);
+        int argb=(p.color&0xff000000)|rgb;
+        try(var owner=AdaptiveRagdoll.attachment(p.part)){
+            emitTriVertex(out,p,a,argb,u,w,TRI_NORMAL);
+            emitTriVertex(out,p,b,argb,u,w,TRI_NORMAL);
+            emitTriVertex(out,p,c,argb,u,w,TRI_NORMAL);
+            emitTriVertex(out,p,c,argb,u,w,TRI_NORMAL);
         }
     }
 }

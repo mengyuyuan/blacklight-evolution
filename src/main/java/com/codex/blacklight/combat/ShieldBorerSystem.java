@@ -46,26 +46,29 @@ public final class ShieldBorerSystem {
                 &&!p.getData(ModAttachments.CONSUMING)&&p.getData(ModAttachments.GRAB_STAGE)==0;
     }
     /** A two-block-high corridor; never excavate the support below the feet. */
+    private static final double[] Y_OFFSETS = {0, .9, 1.7};
+    private static final double[] SIDE_OFFSETS = {0, -.38, .38};
     static List<BlockPos> candidates(Vec3 feet,float yaw){return candidates(feet,yaw,1);}
     static List<BlockPos> candidates(Vec3 feet,float yaw,int tier){
         if(tier<=0)return List.of();
         Vec3 forward=Vec3.directionFromRotation(0,yaw),right=new Vec3(-forward.z,0,forward.x);
         Set<BlockPos> cells=new LinkedHashSet<>();
-        for(int step=0;step<2+Math.min(tier,3);step++)for(double y:new double[]{0,.9,1.7})for(double side:new double[]{0,-.38,.38}){
+        for(int step=0;step<2+Math.min(tier,3);step++)for(double y:Y_OFFSETS)for(double side:SIDE_OFFSETS){
             double distance=.45+.5*step;
-            cells.add(BlockPos.containing(feet.add(forward.scale(distance)).add(right.scale(side)).add(0,y+.05,0)));
+            cells.add(BlockPos.containing(feet.x+forward.x*distance+right.x*side,feet.y+y+.05,feet.z+forward.z*distance+right.z*side));
         }
         return List.copyOf(cells);
     }
     @SubscribeEvent public static void tick(ServerTickEvent.Post event){
-        var players=java.util.List.copyOf(event.getServer().getPlayerList().getPlayers());
+        var players=event.getServer().getPlayerList().getPlayers();
         if(players.isEmpty())return;
+        var playerCopy=java.util.List.copyOf(players);
         long start=System.nanoTime(),allowance=Math.min(2_000_000,BulletdiveTerrain.remainingTickNanos());
         if(allowance<=0)return;
         var loads=new IdentityHashMap<ServerLevel,BulletdiveTerrain.LoadBudget>();
-        int broken=0,cursor=Math.floorMod(nextPlayer,players.size());
-        for(int n=0;n<players.size()&&broken<MAX_BREAKS_PER_TICK&&System.nanoTime()-start<allowance;n++){
-            var p=players.get(cursor);cursor=(cursor+1)%players.size();
+        int broken=0,cursor=Math.floorMod(nextPlayer,playerCopy.size());
+        for(int n=0;n<playerCopy.size()&&broken<MAX_BREAKS_PER_TICK&&System.nanoTime()-start<allowance;n++){
+            var p=playerCopy.get(cursor);cursor=(cursor+1)%playerCopy.size();
             if(!eligible(p))continue;
             var level=p.serverLevel();var load=loads.computeIfAbsent(level,BulletdiveTerrain.LoadBudget::sample);
             if(!load.available())continue;
@@ -75,15 +78,18 @@ public final class ShieldBorerSystem {
             for(var pos:candidates(p.position(),yaw,tier)){
                 if(personal>=breakLimit(tier)||broken>=MAX_BREAKS_PER_TICK||!load.available()
                         ||System.nanoTime()-start>=allowance)break;
-                if(breakBlock(p,pos,effects)){personal++;broken++;load.spawnedItems(effects.newItems());}
+                if(breakBlockValidated(p,pos,effects)){personal++;broken++;load.spawnedItems(effects.newItems());}
             }
         }
         nextPlayer=cursor;
     }
     public static boolean breakBlock(ServerPlayer p,BlockPos pos,BulletdiveBreakEffects effects){
+        if(!eligible(p)||!candidates(p.position(),p.getData(ModAttachments.MOVEMENT_STATE).cameraYaw(p.getYRot()),tier(p.getData(ModAttachments.PLAYER_STATE))).contains(pos))return false;
+        return breakBlockValidated(p,pos,effects);
+    }
+    private static boolean breakBlockValidated(ServerPlayer p,BlockPos pos,BulletdiveBreakEffects effects){
         var level=p.serverLevel();
-        if(!eligible(p)||!candidates(p.position(),p.getData(ModAttachments.MOVEMENT_STATE).cameraYaw(p.getYRot()),tier(p.getData(ModAttachments.PLAYER_STATE))).contains(pos)
-                ||!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(pos)
+        if(!eligible(p)||!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(pos)
                 ||level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null||!level.mayInteract(p,pos))return false;
         var state=level.getBlockState(pos);float hardness=state.getDestroySpeed(level,pos);
         if(state.isAir()||state.getBlock() instanceof LiquidBlock||!Float.isFinite(hardness)||hardness<0)return false;

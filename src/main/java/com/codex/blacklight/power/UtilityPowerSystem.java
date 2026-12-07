@@ -67,27 +67,31 @@ public final class UtilityPowerSystem {
         else p.level().playSound(null, p.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, .5F, (mask & form.bit()) != 0 ? .8F : 1.3F);
 
     }
+    private static final ResourceLocation ARMOR_PLATE = ResourceLocation.fromNamespaceAndPath("blacklight", "armor_plate");
+    private static final ResourceLocation ARMOR_TOUGHNESS = ResourceLocation.fromNamespaceAndPath("blacklight", "armor_toughness");
+    private static final ResourceLocation ARMOR_WEIGHT = ResourceLocation.fromNamespaceAndPath("blacklight", "armor_weight");
+    private static final ResourceLocation ARMOR_STABILITY = ResourceLocation.fromNamespaceAndPath("blacklight", "armor_stability");
     private static void publish(ServerPlayer p, UtilityState s) { p.setData(ModAttachments.UTILITY_STATE, s); }
-    private static void modifier(ServerPlayer p, net.minecraft.core.Holder<Attribute> type, String name, double value, AttributeModifier.Operation operation, boolean enabled) {
+    private static void modifier(ServerPlayer p, net.minecraft.core.Holder<Attribute> type, ResourceLocation id, double value, AttributeModifier.Operation operation, boolean enabled) {
         var attribute = p.getAttribute(type); if (attribute == null) return;
-        var id = ResourceLocation.fromNamespaceAndPath("blacklight", name);
         if (enabled && !attribute.hasModifier(id)) attribute.addTransientModifier(new AttributeModifier(id, value, operation));
         else if (!enabled) attribute.removeModifier(id);
     }
     private static void attributes(ServerPlayer p) {
         boolean armor = active(p, PowerForm.ARMOR);
         // Remove RC28 plate bonuses: the new explicit resistance must not stack with them.
-        modifier(p, Attributes.ARMOR, "armor_plate", 0, AttributeModifier.Operation.ADD_VALUE, false);
-        modifier(p, Attributes.ARMOR_TOUGHNESS, "armor_toughness", 0, AttributeModifier.Operation.ADD_VALUE, false);
-        modifier(p, Attributes.MOVEMENT_SPEED, "armor_weight", -.25, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL, armor);
-        modifier(p, Attributes.KNOCKBACK_RESISTANCE, "armor_stability", .6, AttributeModifier.Operation.ADD_VALUE, armor);
+        modifier(p, Attributes.ARMOR, ARMOR_PLATE, 0, AttributeModifier.Operation.ADD_VALUE, false);
+        modifier(p, Attributes.ARMOR_TOUGHNESS, ARMOR_TOUGHNESS, 0, AttributeModifier.Operation.ADD_VALUE, false);
+        modifier(p, Attributes.MOVEMENT_SPEED, ARMOR_WEIGHT, -.25, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL, armor);
+        modifier(p, Attributes.KNOCKBACK_RESISTANCE, ARMOR_STABILITY, .6, AttributeModifier.Operation.ADD_VALUE, armor);
     }
     @SubscribeEvent public static void tick(PlayerTickEvent.Post e) {
         if (!(e.getEntity() instanceof ServerPlayer p)) return;
         var state = p.getData(ModAttachments.PLAYER_STATE);
         if (!p.isAlive() || !state.isInfected() || !state.isPrototypeMode()) {
-            if (p.getData(ModAttachments.UTILITY_POWERS) != 0) p.setData(ModAttachments.UTILITY_POWERS, 0);
-            attributes(p);
+            boolean dirty = p.getData(ModAttachments.UTILITY_POWERS) != 0;
+            if (dirty) p.setData(ModAttachments.UTILITY_POWERS, 0);
+            if (dirty || p.tickCount % 20 == 0) attributes(p);
             return;
         }
         var s = p.getData(ModAttachments.UTILITY_STATE);

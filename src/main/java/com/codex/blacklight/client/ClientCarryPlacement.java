@@ -15,15 +15,17 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class ClientCarryPlacement {
     private static volatile boolean anyConsume;
+    private static final java.util.Set<LivingEntity> ACTIVE_CONSUMES=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     public static boolean hasActiveConsume(){return anyConsume;}
-    public static void clearClientState(){anyConsume=false;ENTER_SEEN.clear();}
+    public static java.util.Collection<LivingEntity> activeConsumes(){return ACTIVE_CONSUMES;}
+    public static void clearClientState(){anyConsume=false;ACTIVE_CONSUMES.clear();ENTER_SEEN.clear();}
     @SubscribeEvent public static void tick(ClientTickEvent.Post event){
-        var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null){anyConsume=false;return;}
+        var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null){anyConsume=false;ACTIVE_CONSUMES.clear();return;}
         boolean active=false;
-        for(var entity:mc.level.entitiesForRendering()){
-            if(!(entity instanceof LivingEntity victim))continue;
+        ACTIVE_CONSUMES.clear();
+        for(var victim:ClientEntityTracker.living(mc.level)){
             var visual=ModAttachments.peekData(victim,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
-            if(visual.active())active=true;
+            if(visual.active()){active=true;ACTIVE_CONSUMES.add(victim);}
             if(ConsumeSequence.bruteMount(victim)&&ConsumeSequence.mountedStage(visual.stage())){
                 ConsumeSequence.mountFacing(victim,visual.facing());
                 if(visual.stage()!=ConsumeVisual.MOUNT&&mc.level.getEntity(visual.consumerId()) instanceof LivingEntity rider)

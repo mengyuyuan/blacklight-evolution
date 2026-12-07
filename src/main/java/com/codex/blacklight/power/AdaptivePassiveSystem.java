@@ -78,7 +78,7 @@ public final class AdaptivePassiveSystem {
         var legacy = state(p);
         if (IndependentPassives.migrate(p, legacy))
             publish(p, new AdaptivePassiveState(0, legacy.adaptation(), legacy.regeneration(), legacy.nextHealAt()));
-        refreshEffects(p);
+        if (p.tickCount % 5 == 0) refreshEffects(p);
         var before = state(p);
         if (!active(p, AdaptivePassiveState.REGENERATION) || before.regeneration() <= 0) return;
         long now = p.level().getGameTime();

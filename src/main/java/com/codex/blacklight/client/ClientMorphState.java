@@ -20,7 +20,8 @@ public final class ClientMorphState {
     private record CooldownEntry(long readyAtTick, int durationTicks) {}
 
     private static final Map<UUID, Integer> PLAYER_TO_BODY = new ConcurrentHashMap<>();
-    private static final Map<Integer, UUID> BODY_TO_PLAYER = new ConcurrentHashMap<>();
+    private static final it.unimi.dsi.fastutil.ints.Int2ObjectMap<UUID> BODY_TO_PLAYER =
+            it.unimi.dsi.fastutil.ints.Int2ObjectMaps.synchronize(new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>());
     private static final Map<Integer, CooldownEntry> SKILL_COOLDOWNS = new ConcurrentHashMap<>();
     private static final Map<Player, String> DIMENSION_KEYS = new java.util.WeakHashMap<>();
     private static java.lang.ref.WeakReference<Player> lastLocalPlayer = new java.lang.ref.WeakReference<>(null);
@@ -52,7 +53,10 @@ public final class ClientMorphState {
     public static void acceptBodySync(MorphPayloads.MorphBodySyncPayload payload) {
         Integer prev = PLAYER_TO_BODY.remove(payload.playerId());
         if (prev != null) {
-            BODY_TO_PLAYER.remove(prev, payload.playerId());
+            int prevId = prev;
+            if (payload.playerId().equals(BODY_TO_PLAYER.get(prevId))) {
+                BODY_TO_PLAYER.remove(prevId);
+            }
         }
         if (payload.bodyEntityId() >= 0) {
             PLAYER_TO_BODY.put(payload.playerId(), payload.bodyEntityId());
@@ -67,13 +71,8 @@ public final class ClientMorphState {
 
     /** Returns liquid biomass coat {coverage, reshape} when this live morph body belongs to a currently morphing owner. */
     public static float[] morphCoatParams(Entity entity, float partial) {
-        if (!(entity instanceof Mob) || entity.level() == null) return null;
+        if (BODY_TO_PLAYER.isEmpty() || !(entity instanceof Mob) || entity.level() == null) return null;
         UUID ownerId = BODY_TO_PLAYER.get(entity.getId());
-        if (ownerId == null
-                && entity.getPersistentData().getBoolean("BlacklightMorphBody")
-                && entity.getPersistentData().hasUUID("BlacklightMorphOwner")) {
-            ownerId = entity.getPersistentData().getUUID("BlacklightMorphOwner");
-        }
         if (ownerId == null) return null;
         Player owner = entity.level().getPlayerByUUID(ownerId);
         if (owner == null || !com.codex.blacklight.disguise.DisguiseSystem.morphing(owner)) return null;
@@ -155,12 +154,7 @@ public final class ClientMorphState {
     }
 
     public static boolean isAnyTrackedBody(Entity entity) {
-        if (entity == null) return false;
-        if (entity.getPersistentData().getBoolean("BlacklightMorphBody")
-                || entity.getPersistentData().getBoolean("BlacklightMorphAimTarget")) {
-            return true;
-        }
-        return BODY_TO_PLAYER.containsKey(entity.getId());
+        return entity != null && BODY_TO_PLAYER.containsKey(entity.getId());
     }
 
     @SubscribeEvent

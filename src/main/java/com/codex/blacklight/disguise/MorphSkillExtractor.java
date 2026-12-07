@@ -53,7 +53,7 @@ public final class MorphSkillExtractor {
         "climber", "bufferai", "consume", "remains", "develop", "spawning", "cure",
         "animaldeath", "animalhurt", "swinganimation", "invalidate", "focus", "goto",
         "hivecommand", "breakblock", "flyingwander", "wanderaround", "walktarget",
-        "attacksequence", "sequence"
+        "attacksequence", "sequence", "navigator", "transport"
     };
 
     private static final String[] COMBAT_GOAL_MARKERS = {
@@ -1098,6 +1098,9 @@ public final class MorphSkillExtractor {
                         || lower.startsWith("update") || lower.startsWith("handle") || lower.startsWith("sync")
                         || lower.startsWith("create") || lower.startsWith("build")
                         || lower.startsWith("add") || lower.startsWith("remove") || lower.startsWith("drop")
+                        || lower.startsWith("calculate") || lower.startsWith("calc")
+                        || lower.startsWith("regulate") || lower.startsWith("move")
+                        || "spawnwithpoints".equals(lower)
                         || isBlockedStartMethod(lower)
                         || lower.contains("tick") || lower.contains("read") || lower.contains("write")
                         || lower.contains("save") || lower.contains("load") || lower.contains("hurt")
@@ -1380,8 +1383,12 @@ public final class MorphSkillExtractor {
 
     public static boolean isLegacyPlainMeleeSkill(CapturedSkill skill) {
         if (skill == null || skill.kind() != SkillKind.AI_GOAL) return false;
-        return skill.displayName().equalsIgnoreCase("Melee Attack")
-                || skill.skillId().toLowerCase(Locale.ROOT).startsWith("goal:meleeattack");
+        if (skill.displayName().equalsIgnoreCase("Melee Attack")) return true;
+        String baseId = stripIndexSuffix(skill.skillId()).toLowerCase(Locale.ROOT);
+        return "goal:meleeattack".equals(baseId)
+                || "goal:meleeattackgoal".equals(baseId)
+                || "goal:custommeleeattack".equals(baseId)
+                || "goal:custommeleeattackgoal".equals(baseId);
     }
 
     private static boolean hasSpecialCombatKeyword(String text) {

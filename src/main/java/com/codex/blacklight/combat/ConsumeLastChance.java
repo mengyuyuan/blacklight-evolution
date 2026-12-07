@@ -30,8 +30,10 @@ public final class ConsumeLastChance {
         return Float.isFinite(maximum) && !ConsumeSystem.smallHealthTarget(mob);
     }
     public static boolean awaitingFinisher(Entity entity) {
-        return entity instanceof Mob mob && protectable(mob) && mob.getHealth() <= 1
-                && mob.getPersistentData().getBoolean(WAITING) && GameplayBalanceConfig.value(GameplayBalanceConfig.CONSUME_LAST_CHANCE);
+        return entity instanceof Mob mob && mob.getHealth() <= 1
+                && mob.getPersistentData().getBoolean(WAITING)
+                && GameplayBalanceConfig.value(GameplayBalanceConfig.CONSUME_LAST_CHANCE)
+                && protectable(mob);
     }
     private static UUID actionId(DamageSource source) {
         if (source.getDirectEntity() instanceof BackspineQuill quill) return quill.volleyId();

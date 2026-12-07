@@ -40,8 +40,8 @@ public final class HydraCinematicCamera {
                 next=scene;
             }else if(now!=lastIdleScanTick){
                 lastIdleScanTick=now;
-                for(var entity:mc.level.entitiesForRendering())
-                    if(entity instanceof BlacklightHydra h&&h.isAlive()&&h.scenePlayerId()==player.getId()){
+                for(var h:com.codex.blacklight.client.ClientEntityTracker.hydras(mc.level))
+                    if(h.isAlive()&&h.scenePlayerId()==player.getId()){
                         next=h;break;
                     }
             }

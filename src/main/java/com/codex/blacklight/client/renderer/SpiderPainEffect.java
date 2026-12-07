@@ -39,7 +39,7 @@ public final class SpiderPainEffect {
     }
     private static final LinkedHashMap<Integer,Pulse> pending = new LinkedHashMap<>();
     private static PostChain chain;
-    private static RenderTarget depth;
+    private static int width = -1, height = -1;
     private static boolean failed;
     private static long lastVisible;
     private SpiderPainEffect() {}
@@ -78,12 +78,16 @@ public final class SpiderPainEffect {
     }
 
     private static void release() {
-        if (chain == null && depth == null) return;
-        if (chain != null) { chain.close(); chain = null; }
-        if (depth != null) { depth.destroyBuffers(); depth = null; }
+        if (chain == null) return;
+        chain.close(); chain = null;
+        width = height = -1;
         Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
     }
 
+    public static boolean hasPendingWork(){
+        if(!pending.isEmpty()||!WATCHED.isEmpty()||com.codex.blacklight.client.GazeInput.preview()||chain!=null)return true;
+        return lastVisible!=0&&!failed&&(System.nanoTime()-lastVisible)<=2_000_000_000L;
+    }
     public static void finishFrame(Matrix4f view, Matrix4f projection, Vec3 camera, float partial) {
         // The camera may see the trapped player while Greene herself is outside its frustum.
         var level=Minecraft.getInstance().level;
@@ -141,16 +145,16 @@ public final class SpiderPainEffect {
         boolean saved = false;
         try {
             mc.renderBuffers().bufferSource().endBatch();
-            if (chain == null) chain = new PostChain(mc.getTextureManager(), mc.getResourceManager(), main,
-                    ResourceLocation.fromNamespaceAndPath("blacklight", "shaders/post/greene_refraction.json"));
-            if (depth == null || depth.width != main.width || depth.height != main.height || depth.isStencilEnabled() != main.isStencilEnabled()) {
-                if (depth != null) depth.destroyBuffers();
-                depth = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
-                if (main.isStencilEnabled()) depth.enableStencil();
-                chain.resize(main.width, main.height);
+            if (chain == null) {
+                chain = new PostChain(mc.getTextureManager(), mc.getResourceManager(), main,
+                        ResourceLocation.fromNamespaceAndPath("blacklight", "shaders/post/greene_refraction.json"));
+                width = height = -1;
             }
-            depth.copyDepthFrom(main);
-            saved = true;
+            if (width != main.width || height != main.height) {
+                width = main.width; height = main.height;
+                chain.resize(width, height);
+            }
+            saved = com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
             uniform("ProjX", proj.m00()); uniform("ProjY", proj.m11());
             uniform("OffsetX", proj.m20()); uniform("OffsetY", proj.m21());
             uniform("DepthA", proj.m22()); uniform("DepthB", proj.m32());
@@ -160,7 +164,7 @@ public final class SpiderPainEffect {
                 RenderSystem.disableDepthTest();
                 RenderSystem.resetTextureMatrix();
                 chain.process(partial);
-                main.copyDepthFrom(depth);
+                com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             }
             for (var pulse : pulses) {
                 var start = toView(pulse.start(), camera, view);
@@ -185,12 +189,12 @@ public final class SpiderPainEffect {
                 RenderSystem.disableDepthTest();
                 RenderSystem.resetTextureMatrix();
                 chain.process(partial);
-                main.copyDepthFrom(depth);
+                com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             }
         } catch (Exception ex) {
             failed = true;
             BlacklightNeoMod.LOGGER.error("Greene mouth refraction could not render", ex);
-            if (saved) main.copyDepthFrom(depth);
+            if (saved) com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             release();
         } finally {
             main.bindWrite(true);

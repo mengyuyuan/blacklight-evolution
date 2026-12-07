@@ -902,6 +902,15 @@ if (project.hasProperty('tissueEvolutionVisual')) {
 }
 tasks.withType(Jar).configureEach { exclude 'com/codex/blacklight/client/TissueEvolutionSmoke*.class' }
 
+if (project.hasProperty('recordPromoNeo')) {
+    sourceSets.main.java.srcDir('src/promoRecorder/java')
+    neoForge.runs.client {
+        systemProperty 'blacklight.recordPromoNeo', 'true'
+        programArguments.addAll '--width', '1280', '--height', '720'
+    }
+}
+tasks.withType(Jar).configureEach { exclude 'com/codex/blacklight/client/BlacklightNeoPromoRecorder*.class' }
+
 
 // Focused column integration tests. No private QA classes enter ordinary jars.
 if(project.hasProperty('buildingBiomassTest')) {

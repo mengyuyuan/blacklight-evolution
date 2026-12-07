@@ -43,7 +43,6 @@ public abstract class BiomassEntityRenderMixin {
     private void blacklight$coat(EntityRenderer<?> renderer,Entity entity,float yaw,float partial,
                                 PoseStack stack,MultiBufferSource buffers,int light,Operation<Void> original){
         if(entity instanceof LivingEntity living && com.codex.blacklight.entity.QuillOrgan.consumedRemains(living))return;
-        if(entity instanceof net.minecraft.world.entity.Mob && com.codex.blacklight.client.ClientMorphState.shouldHideInFirstPerson(entity))return;
         if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()){
             if(entity instanceof net.minecraft.world.entity.Mob mob&&!(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost)
                     &&com.codex.blacklight.infection.NativeInfection.active(mob)){
@@ -58,12 +57,16 @@ public abstract class BiomassEntityRenderMixin {
             original.call(renderer,entity,yaw,partial,stack,buffers,light);
             return;
         }
-        com.codex.blacklight.client.renderer.NativeInfectionVisuals.vascular(entity,stack,buffers,partial,light);
-        com.codex.blacklight.client.renderer.NativeInfectionVisuals.combat(entity,stack,buffers,partial,light);
+        boolean infectedHostOrNative = entity instanceof com.codex.blacklight.entity.BlacklightInfectedHost
+                || (entity instanceof net.minecraft.world.entity.Mob m && com.codex.blacklight.infection.NativeInfection.active(m));
+        if(infectedHostOrNative){
+            com.codex.blacklight.client.renderer.NativeInfectionVisuals.vascular(entity,stack,buffers,partial,light);
+            com.codex.blacklight.client.renderer.NativeInfectionVisuals.combat(entity,stack,buffers,partial,light);
+        }
         try(var renderScope=com.codex.blacklight.client.renderer.NativeRenderScope.enter(entity);
-            var breath=com.codex.blacklight.client.renderer.NativeInfectionVisuals.breath(entity,stack,partial);
-            var scene=com.codex.blacklight.client.renderer.NativeInfectionVisuals.competition(entity,stack,buffers,partial,light);
-            var tissue=com.codex.blacklight.client.renderer.NativeInfectionVisuals.beginCustom(entity,renderer,stack,partial)){
+            var breath=infectedHostOrNative?com.codex.blacklight.client.renderer.NativeInfectionVisuals.breath(entity,stack,partial):null;
+            var scene=infectedHostOrNative?com.codex.blacklight.client.renderer.NativeInfectionVisuals.competition(entity,stack,buffers,partial,light):null;
+            var tissue=infectedHostOrNative?com.codex.blacklight.client.renderer.NativeInfectionVisuals.beginCustom(entity,renderer,stack,partial):null){
             var base=scene==null?buffers:scene.buffers();
             var source=tissue==null?base:com.codex.blacklight.client.renderer.NativeInfectionVisuals.buffers(base);
             var owner=entity instanceof LivingEntity?BiomassSystem.claimant(entity):null;
@@ -81,13 +84,45 @@ public abstract class BiomassEntityRenderMixin {
                 AdaptiveRagdoll.drawQuillTethers(mob,stack,source,light,partial);
                 return;
             }
-            if(owner==null && entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon mob
-                    && mob.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).stage()==com.codex.blacklight.combat.ConsumeVisual.MOUNT_CONSUME){
-                var skin=new com.codex.blacklight.client.renderer.ConsumeFracture(mob,partial,stack,source,net.minecraft.world.phys.Vec3.ZERO);
-                original.call(renderer,entity,yaw,partial,stack,skin,light);
-                if(tissue!=null)com.codex.blacklight.client.renderer.InfectedMorphology.flush(mob,skin);
-                skin.finishMountedSurface();
-                return;
+            boolean customConsumeMob=owner==null && entity instanceof LivingEntity
+                    && !(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?>)
+                    && !(renderer instanceof com.codex.blacklight.client.renderer.AnatomicalGeoRenderer<?>)
+                    && !(renderer instanceof com.codex.blacklight.client.renderer.InfectedHostRenderer)
+                    && !(renderer instanceof com.codex.blacklight.client.renderer.SupremeHunterRenderer)
+                    && !(renderer.getClass().getName().equals("com.codex.blacklight.client.renderer.EvolvedBodyRenderer"));
+            if(customConsumeMob){
+                var mob=(LivingEntity)entity;
+                var cv=com.codex.blacklight.registry.ModAttachments.peekData(mob,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
+                if(cv.stage()==com.codex.blacklight.combat.ConsumeVisual.MOUNT_CONSUME
+                        ||cv.stage()==com.codex.blacklight.combat.ConsumeVisual.HUNTER_CONSUME){
+                    stack.pushPose();
+                    try{
+                        com.codex.blacklight.client.animation.ConsumeVictimPose.body(mob,stack,partial);
+                        var skin=new com.codex.blacklight.client.renderer.ConsumeFracture(mob,partial,stack,source,net.minecraft.world.phys.Vec3.ZERO);
+                        original.call(renderer,entity,yaw,partial,stack,skin,light);
+                        if(tissue!=null)com.codex.blacklight.client.renderer.InfectedMorphology.flush(mob,skin);
+                        skin.finishMountedSurface();
+                    }finally{stack.popPose();}
+                    return;
+                }
+                if(cv.active()&&!AdaptiveRagdoll.active(mob)){
+                    stack.pushPose();
+                    try{
+                        com.codex.blacklight.client.animation.ConsumeVictimPose.body(mob,stack,partial);
+                        if(cv.consuming()&&com.codex.blacklight.client.renderer.ConsumeFracture.visible(mob,partial)){
+                            var to=com.codex.blacklight.client.renderer.ConsumeAbsorptionFx.destination(mob,partial,
+                                    com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob,partial));
+                            var skin=new com.codex.blacklight.client.renderer.ConsumeFracture(mob,partial,stack,source,to);
+                            original.call(renderer,entity,yaw,partial,stack,skin,light);
+                            if(tissue!=null)com.codex.blacklight.client.renderer.InfectedMorphology.flush(mob,skin);
+                            skin.finish();
+                        }else{
+                            original.call(renderer,entity,yaw,partial,stack,source,light);
+                            if(tissue!=null)com.codex.blacklight.client.renderer.InfectedMorphology.flush(mob,source);
+                        }
+                    }finally{stack.popPose();}
+                    return;
+                }
             }
             if(owner==null){
                 float[] morphCoat = entity instanceof net.minecraft.world.entity.Mob

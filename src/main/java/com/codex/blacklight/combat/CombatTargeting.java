@@ -23,6 +23,32 @@ public final class CombatTargeting {
     private static final Map<ServerPlayer, TargetSelection> LOCKS = new WeakHashMap<>();
     private static final Map<ServerPlayer, Long> LOCK_REQUEST_AT = new WeakHashMap<>();
     private static final Map<net.minecraft.world.level.Level, java.util.Set<LivingEntity>> MULTIPARTS = new WeakHashMap<>();
+    private static final class LoadedBlockGetter implements net.minecraft.world.level.BlockGetter {
+        private net.minecraft.server.level.ServerLevel level;
+        private int lastChunkX, lastChunkZ;
+        private net.minecraft.world.level.chunk.LevelChunk lastChunk;
+        LoadedBlockGetter begin(net.minecraft.server.level.ServerLevel level) { this.level = level; this.lastChunk = null; return this; }
+        void end() { this.level = null; this.lastChunk = null; }
+        private net.minecraft.world.level.chunk.LevelChunk chunk(net.minecraft.core.BlockPos pos) {
+            int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
+            var c = lastChunk;
+            if (c != null && cx == lastChunkX && cz == lastChunkZ) return c;
+            lastChunkX = cx; lastChunkZ = cz;
+            return lastChunk = level.getChunkSource().getChunkNow(cx, cz);
+        }
+        @Override public net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos pos) {
+            var c = chunk(pos);
+            return c == null ? net.minecraft.world.level.block.Blocks.BEDROCK.defaultBlockState() : c.getBlockState(pos);
+        }
+        @Override public net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos pos) { return getBlockState(pos).getFluidState(); }
+        @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos pos) {
+            var c = chunk(pos);
+            return c == null ? null : c.getBlockEntity(pos);
+        }
+        @Override public int getHeight() { return level.getHeight(); }
+        @Override public int getMinBuildHeight() { return level.getMinBuildHeight(); }
+    }
+    private static final ThreadLocal<LoadedBlockGetter> BLOCK_GETTER = ThreadLocal.withInitial(LoadedBlockGetter::new);
     private CombatTargeting() {}
     @net.neoforged.bus.api.SubscribeEvent public static void join(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event){
         if(event.getLevel() instanceof net.minecraft.server.level.ServerLevel sl&&sl.getServer().isSameThread()
@@ -148,6 +174,11 @@ public final class CombatTargeting {
         }
         return List.of(target.getBoundingBox());
     }
+    private static boolean anyHitboxIntersects(LivingEntity target, AABB query) {
+        if (!multipart(target)) return target.getBoundingBox().intersects(query);
+        for (var box : hitboxes(target)) if (box.intersects(query)) return true;
+        return false;
+    }
     /** Broad phase finds loaded parent entities; the original query must still
      * intersect a real limb. The large search margin never becomes weapon reach. */
     public static List<LivingEntity> candidates(Entity origin,AABB query,Predicate<LivingEntity> predicate) {
@@ -158,12 +189,12 @@ public final class CombatTargeting {
         if(origin.level() instanceof net.minecraft.server.level.ServerLevel level
                 && Math.max(query.getXsize(),Math.max(query.getYsize(),query.getZsize()))>512) {
             for(var entity:level.getAllEntities())
-                if(entity instanceof LivingEntity target && hitboxes(target).stream().anyMatch(query::intersects)
+                if(entity instanceof LivingEntity target && anyHitboxIntersects(target, query)
                         && predicate.test(target))result.add(target);
             return new ArrayList<>(result);
         }
         for(var target:origin.level().getEntitiesOfClass(LivingEntity.class,query,predicate))
-            if(!multipart(target)||hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
+            if(anyHitboxIntersects(target, query))result.add(target);
         if(origin.level() instanceof net.minecraft.server.level.ServerLevel level){
             var set=MULTIPARTS.get(level);
             if(set!=null&&!set.isEmpty()){
@@ -172,13 +203,13 @@ public final class CombatTargeting {
                     var target=it.next();
                     if(target.isRemoved()||target.level()!=level){it.remove();continue;}
                     if(target.getBoundingBox().intersects(inflated)&&multipart(target)&&predicate.test(target)
-                            &&hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
+                            &&anyHitboxIntersects(target, query))result.add(target);
                 }
             }
         }else{
             for(var target:origin.level().getEntitiesOfClass(LivingEntity.class,query.inflate(80),
                     host->multipart(host)&&predicate.test(host)))
-                if(hitboxes(target).stream().anyMatch(query::intersects))result.add(target);
+                if(anyHitboxIntersects(target, query))result.add(target);
         }
         return new ArrayList<>(result);
     }
@@ -187,7 +218,14 @@ public final class CombatTargeting {
                 Math.clamp(point.z,box.minZ,box.maxZ));
     }
     public static Vec3 closestPoint(Vec3 point,LivingEntity target) {
-        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydra.hurtRegions(0).stream().flatMap(r->r.boxes().stream()).map(b->b.nearest(point)).min(java.util.Comparator.comparingDouble(point::distanceToSqr)).orElse(target.position());
+        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()){
+            Vec3 best=null;double bestDist=Double.POSITIVE_INFINITY;
+            for(var r:hydra.hurtRegions(0))for(var b:r.boxes()){
+                var near=b.nearest(point);double d=point.distanceToSqr(near);
+                if(d<bestDist){bestDist=d;best=near;}
+            }
+            return best!=null?best:target.position();
+        }
         Vec3 result=target.getBoundingBox().getCenter();double best=Double.POSITIVE_INFINITY;
         for(var box:hitboxes(target)) {
             var candidate=closestPoint(point,box);double distance=point.distanceToSqr(candidate);
@@ -237,7 +275,7 @@ public final class CombatTargeting {
         var selected=selectionFor(player,target);if(selected!=null&&selected.regional())return selected.visibleWithinRange(player,range);
         if(target==null||target.level()!=player.level()||range<0)return false;
         Vec3 eye=player.getEyePosition();double limit=range*range+1e-6;
-        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydraVisiblePoints(player,hydra).stream().anyMatch(p->eye.distanceToSqr(p)<=limit);
+        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydraVisibleWithinRange(player,eye,hydra,limit);
         if(!multipart(target))return distanceSquared(eye,target)<=limit&&visible(player,target);
         // The exposed part must itself be in range: a hidden nearby foot must
         // not borrow visibility from an out-of-range wing on the other side.
@@ -262,16 +300,43 @@ public final class CombatTargeting {
         return result;
     }
     /** Stable focus on the closest exposed body surface. Ordinary mob framing is unchanged. */
-    private static List<Vec3> hydraVisiblePoints(Player player,AnimatedHurtBody hydra){
-        var from=player.getEyePosition();var points=new ArrayList<Vec3>();
+    private static boolean hydraVisibleWithinRange(Player player,Vec3 from,AnimatedHurtBody hydra,double limit){
         for(var r:hydra.hurtRegions(0))for(var b:r.boxes()){
-            var nearest=b.nearest(from);if(clearRay(player,from,nearest))points.add(nearest);
-            else for(var p:b.points)if(clearRay(player,from,p))points.add(p);
-        }return points;
+            var nearest=b.nearest(from);
+            if(from.distanceToSqr(nearest)>limit)continue;
+            if(clearRay(player,from,nearest))return true;
+            for(var p:b.points)if(from.distanceToSqr(p)<=limit&&clearRay(player,from,p))return true;
+        }
+        return false;
+    }
+    private static boolean hydraAnyVisible(Player player,Vec3 from,AnimatedHurtBody hydra){
+        for(var r:hydra.hurtRegions(0))for(var b:r.boxes()){
+            var nearest=b.nearest(from);
+            if(clearRay(player,from,nearest))return true;
+            for(var p:b.points)if(clearRay(player,from,p))return true;
+        }
+        return false;
+    }
+    private static Vec3 hydraClosestVisiblePoint(Player player,Vec3 from,AnimatedHurtBody hydra){
+        Vec3 best=null;double bestDist=Double.POSITIVE_INFINITY;
+        for(var r:hydra.hurtRegions(0))for(var b:r.boxes()){
+            var nearest=b.nearest(from);
+            double nd=from.distanceToSqr(nearest);
+            if(nd>=bestDist)continue;
+            if(clearRay(player,from,nearest)){best=nearest;bestDist=nd;continue;}
+            for(var p:b.points){
+                double pd=from.distanceToSqr(p);
+                if(pd<bestDist&&clearRay(player,from,p)){best=p;bestDist=pd;}
+            }
+        }
+        return best;
     }
     public static Vec3 lockPoint(Player player,LivingEntity target) {
         var selected=selectionFor(player,target);if(selected!=null&&selected.regional())return selected.point(player);
-        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydraVisiblePoints(player,hydra).stream().min(java.util.Comparator.comparingDouble(player.getEyePosition()::distanceToSqr)).orElseGet(()->closestPoint(player.getEyePosition(),target));
+        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()){
+            var point=hydraClosestVisiblePoint(player,player.getEyePosition(),hydra);
+            return point!=null?point:closestPoint(player.getEyePosition(),target);
+        }
         if(!multipart(target))return target.getBoundingBox().getCenter();
         Vec3 eye=player.getEyePosition(),result=null;double best=Double.POSITIVE_INFINITY;
         for(AABB box:hitboxes(target)){
@@ -282,7 +347,11 @@ public final class CombatTargeting {
         return result==null?closestPoint(eye,target):result;
     }
     public static boolean visibleContact(Player player,LivingEntity target,AABB contact) {
-        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydra.hurtRegions(0).stream().flatMap(r->r.boxes().stream()).anyMatch(b->b.touches(contact)&&clearRay(player,player.getEyePosition(),b.contact(contact)));
+        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()){
+            var eye=player.getEyePosition();
+            for(var r:hydra.hurtRegions(0))for(var b:r.boxes())if(b.touches(contact)&&clearRay(player,eye,b.contact(contact)))return true;
+            return false;
+        }
         if(!multipart(target))return visible(player,target);
         for(var box:hitboxes(target))if(box.intersects(contact)&&visible(player,player.getEyePosition(),box))return true;
         return false;
@@ -296,36 +365,39 @@ public final class CombatTargeting {
             if(to.y>=ceiling)return true;
             from=from.lerp(to,(from.y-ceiling)/(from.y-to.y));
         }
-        net.minecraft.world.level.BlockGetter blocks=player.level();
         if(player.level() instanceof net.minecraft.server.level.ServerLevel level) {
             // A visibility check must not synchronously generate chunks between
             // distant loaded players. Treat missing terrain as an opaque boundary.
-            blocks=new net.minecraft.world.level.BlockGetter() {
-                public net.minecraft.world.level.block.state.BlockState getBlockState(net.minecraft.core.BlockPos pos) {
-                    var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
-                    return chunk==null?net.minecraft.world.level.block.Blocks.BEDROCK.defaultBlockState():chunk.getBlockState(pos);
-                }
-                public net.minecraft.world.level.material.FluidState getFluidState(net.minecraft.core.BlockPos pos) {return getBlockState(pos).getFluidState();}
-                public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(net.minecraft.core.BlockPos pos) {
-                    var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
-                    return chunk==null?null:chunk.getBlockEntity(pos);
-                }
-                public int getHeight(){return level.getHeight();}
-                public int getMinBuildHeight(){return level.getMinBuildHeight();}
-            };
+            var blocks=BLOCK_GETTER.get().begin(level);
+            try {
+                return blocks.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
+            } finally {
+                blocks.end();
+            }
         }
-        return blocks.clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
+        return player.level().clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player)).getType()==HitResult.Type.MISS;
     }
     public static boolean visible(Player player,LivingEntity target) {
         var selected=selectionFor(player,target);if(selected!=null&&selected.regional())return selected.visibleWithinRange(player,Double.MAX_VALUE);
         if(target==null||target.level()!=player.level())return false;
-        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return !hydraVisiblePoints(player,hydra).isEmpty();
+        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydraAnyVisible(player,player.getEyePosition(),hydra);
         if(!multipart(target))return clearRay(player,player.getEyePosition(),target.getBoundingBox().getCenter());
         for(var box:hitboxes(target))if(visible(player,player.getEyePosition(),box))return true;
         return false;
     }
     public static double aimScore(ServerPlayer player,LivingEntity target) {
-        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody())return hydraVisiblePoints(player,hydra).stream().mapToDouble(p->player.getLookAngle().dot(p.subtract(player.getEyePosition()).normalize())).max().orElse(-1);
+        if(target instanceof AnimatedHurtBody hydra&&hydra.animatedHurtBody()){
+            var eye=player.getEyePosition();var look=player.getLookAngle();double best=-1;
+            for(var r:hydra.hurtRegions(0))for(var b:r.boxes()){
+                var nearest=b.nearest(eye);
+                if(clearRay(player,eye,nearest)){
+                    best=Math.max(best,look.dot(nearest.subtract(eye).normalize()));
+                }else{
+                    for(var p:b.points)if(clearRay(player,eye,p))best=Math.max(best,look.dot(p.subtract(eye).normalize()));
+                }
+            }
+            return best;
+        }
         if(!multipart(target))return player.getLookAngle().dot(target.getBoundingBox().getCenter().subtract(player.getEyePosition()).normalize());
         double best=-1;var eye=player.getEyePosition();
         for(var box:hitboxes(target))if(visible(player,eye,box)) {

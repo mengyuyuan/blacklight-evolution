@@ -89,8 +89,9 @@ public final class WhipTetherRenderer {
                     &&p.getData(ModAttachments.PLAYER_STATE).getActivePower()==PowerForm.WHIPFIST){anyWhip=true;break;}
         }
         if(!anyWhip)return;
-        for(var entity:level.entitiesForRendering()){
-            if(!(entity instanceof LivingEntity mob))continue;
+        var targets=com.codex.blacklight.client.ClientCarryPlacement.activeConsumes();
+        if(targets.isEmpty())return;
+        for(var mob:targets){
             var data=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
             if(!data.active()||!data.drivesActor(data.consumerId())||data.form()!=PowerForm.WHIPFIST.ordinal())continue;
             if(!(level.getEntity(data.consumerId()) instanceof AbstractClientPlayer player)

@@ -40,17 +40,25 @@ public final class BulletdiveTerrain {
     static long remainingTickNanos(){return availableNanos(System.nanoTime()-tickStarted);}
     static final class LoadBudget {
         static final int MAX_ITEMS=768, MAX_FALLING=128, MAX_XP=512;
+        private static java.lang.ref.WeakReference<ServerLevel> cachedLevel=new java.lang.ref.WeakReference<>(null);
+        private static long cachedTick=Long.MIN_VALUE;
+        private static LoadBudget cachedBudget;
         int items,falling,xp;
         LoadBudget(int items,int falling,int xp){this.items=items;this.falling=falling;this.xp=xp;}
         boolean available(){return items<MAX_ITEMS&&falling<MAX_FALLING&&xp<MAX_XP;}
         void spawnedItems(int count){items+=Math.max(0,count);}
         static LoadBudget sample(ServerLevel level){
+            long now=level.getGameTime();
+            if(cachedLevel.get()==level&&cachedTick==now&&cachedBudget!=null)return cachedBudget;
             var result=new LoadBudget(0,0,0);
             for(var entity:level.getAllEntities())if(entity.isAlive()){
                 if(entity instanceof net.minecraft.world.entity.item.ItemEntity)result.items++;
                 else if(entity instanceof net.minecraft.world.entity.item.FallingBlockEntity)result.falling++;
                 else if(entity instanceof net.minecraft.world.entity.ExperienceOrb)result.xp++;
             }
+            cachedLevel=new java.lang.ref.WeakReference<>(level);
+            cachedTick=now;
+            cachedBudget=result;
             return result;
         }
     }
@@ -135,11 +143,13 @@ public final class BulletdiveTerrain {
                 &&state.hasCombatSkill(CombatSkill.BULLETDIVE_DROP);
     }
     @SubscribeEvent public static void tick(ServerTickEvent.Post event) {
+        var snapshot=ACTIVE_OWNERS.snapshot();
+        if(snapshot.isEmpty()){trimHistory();return;}
         long sliceStart=System.nanoTime();
         var budget=new TickBudget(MAX_WORK_PER_TICK,MAX_BREAKS_PER_TICK,availableNanos(sliceStart-tickStarted),System::nanoTime);
         var loads=new IdentityHashMap<ServerLevel,LoadBudget>();
         var active=new ArrayList<Job>();
-        for(var job:ACTIVE_OWNERS.snapshot()) {
+        for(var job:snapshot) {
             if(job.complete)continue;
             if(!blockBreakingEnabled(job.owner)){job.finish("block_breaking_disabled");continue;}
             if(!eligible(job.owner)||job.owner.isRemoved()||job.owner.level()!=job.level){job.finish("owner_unavailable");continue;}

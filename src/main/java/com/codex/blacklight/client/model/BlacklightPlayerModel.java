@@ -19,9 +19,41 @@ import org.joml.Vector3f;
 /** Original CPU skin mesh. Subdivided standard skin surfaces stay connected through the authored pose. */
 public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlayer> {
     private NativeModelPartState authoredParts;
-    private record SkinPiece(String bone, ModelPart visibility, float x, float y, float z,
-                             float w, float h, float d, float u, float v, float from, float to, float inflation, int anatomy) { }
+    private static final class BakedVertex {
+        final float px, py, pz, nx, ny, nz, u, v, secondWeight, footFactor;
+        final int first, second, legJoint, kneeJoint;
+        BakedVertex(float px, float py, float pz, float nx, float ny, float nz, float u, float v,
+                    int first, int second, float secondWeight, int legJoint, int kneeJoint, float footFactor) {
+            this.px = px; this.py = py; this.pz = pz;
+            this.nx = nx; this.ny = ny; this.nz = nz;
+            this.u = u; this.v = v;
+            this.first = first; this.second = second; this.secondWeight = secondWeight;
+            this.legJoint = legJoint; this.kneeJoint = kneeJoint; this.footFactor = footFactor;
+        }
+    }
+    private static final class SkinPiece {
+        final String bone;
+        final ModelPart visibility;
+        final float x, y, z, w, h, d, u, v, from, to, inflation;
+        final int anatomy;
+        final BakedVertex[] vertices;
+        final BakedVertex[] bridgeVertices;
+        SkinPiece(String bone, ModelPart visibility, float x, float y, float z,
+                  float w, float h, float d, float u, float v, float from, float to, float inflation, int anatomy,
+                  BakedVertex[] vertices, BakedVertex[] bridgeVertices) {
+            this.bone = bone; this.visibility = visibility;
+            this.x = x; this.y = y; this.z = z; this.w = w; this.h = h; this.d = d;
+            this.u = u; this.v = v; this.from = from; this.to = to; this.inflation = inflation;
+            this.anatomy = anatomy; this.vertices = vertices; this.bridgeVertices = bridgeVertices;
+        }
+    }
     private final List<SkinPiece> pieces = new ArrayList<>();
+    private final int headBone, chestBone, armRBone, armLBone, thighRBone, thighLBone, toolRBone, toolLBone, legRBone, kneeRBone, legLBone, kneeLBone;
+    private final Matrix4f projectConversion = new Matrix4f().translation(0, 1.501F, 0).scale(-1, -1, 1);
+    private final Matrix4f projectInvConversion = new Matrix4f(projectConversion).invert();
+    private final Matrix4f projectMatrix = new Matrix4f();
+    private final Quaternionf projectQuat = new Quaternionf();
+    private final Vector3f projectEuler = new Vector3f(), projectScale = new Vector3f();
     private Matrix4f[] matrices;
     private MercerRig.Frame mercerFrame;
     private final Matrix4f[] bindInverse;
@@ -34,6 +66,18 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
     public BlacklightPlayerModel(ModelPart root, boolean slim) {
         super(root, slim);
         var skeleton = PlayerMotionController.skeleton();
+        headBone = skeleton.searchJointByName("Head").getId();
+        chestBone = skeleton.searchJointByName("Chest").getId();
+        armRBone = skeleton.searchJointByName("Arm_R").getId();
+        armLBone = skeleton.searchJointByName("Arm_L").getId();
+        thighRBone = skeleton.searchJointByName("Thigh_R").getId();
+        thighLBone = skeleton.searchJointByName("Thigh_L").getId();
+        toolRBone = skeleton.searchJointByName("Tool_R").getId();
+        toolLBone = skeleton.searchJointByName("Tool_L").getId();
+        legRBone = skeleton.searchJointByName("Leg_R").getId();
+        kneeRBone = skeleton.searchJointByName("Knee_R").getId();
+        legLBone = skeleton.searchJointByName("Leg_L").getId();
+        kneeLBone = skeleton.searchJointByName("Knee_L").getId();
         bindInverse = skeleton.getPoseMatrices(new BlacklightPose());
         for (var matrix : bindInverse) matrix.invert();
         add("Head", head, -4,-8,-4,8,8,8,0,0,0,8,0,ConsumeAnatomy.HEAD);
@@ -52,7 +96,10 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         split("Thigh_L","Leg_L",leftPants,-.1F,12,-2,4,12,4,0,48,.25F,ConsumeAnatomy.LEFT_LEG);
     }
     private void add(String bone,ModelPart visibility,float x,float y,float z,float w,float h,float d,float u,float v,float from,float to,float inflation,int anatomy) {
-        pieces.add(new SkinPiece(bone,visibility,x,y,z,w,h,d,u,v,from,to,inflation,anatomy));
+        BakedVertex[] verts = bakeCube(bone, x, y, z, w, h, d, u, v, from, to, inflation, anatomy);
+        BakedVertex[] bridge = (from == 0 && (anatomy == ConsumeAnatomy.RIGHT_ARM || anatomy == ConsumeAnatomy.LEFT_ARM))
+                ? bakeCube(bone, x, y, z, w, h, d, u, v, 0, 2, inflation, anatomy) : null;
+        pieces.add(new SkinPiece(bone,visibility,x,y,z,w,h,d,u,v,from,to,inflation,anatomy,verts,bridge));
     }
     private void split(String upper,String lower,ModelPart visible,float x,float y,float z,float w,float h,float d,float u,float v,float inflation,int anatomy) {
         add(upper,visible,x,y,z,w,h,d,u,v,0,h/2,inflation,anatomy);
@@ -89,9 +136,9 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         if(ysmFrame!=null)mercerFrame=ysmFrame;
         // Ordinary equipment layers copy ModelPart transforms. Project the same
         // authored pose into their native frame so equipment follows the body.
-        project(head,"Head");project(hat,"Head");project(body,"Chest");project(jacket,"Chest");
-        project(rightArm,"Arm_R");project(rightSleeve,"Arm_R");project(leftArm,"Arm_L");project(leftSleeve,"Arm_L");
-        project(rightLeg,"Thigh_R");project(rightPants,"Thigh_R");project(leftLeg,"Thigh_L");project(leftPants,"Thigh_L");
+        project(head,headBone);project(hat,headBone);project(body,chestBone);project(jacket,chestBone);
+        project(rightArm,armRBone);project(rightSleeve,armRBone);project(leftArm,armLBone);project(leftSleeve,armLBone);
+        project(rightLeg,thighRBone);project(rightPants,thighRBone);project(leftLeg,thighLBone);project(leftPants,thighLBone);
         var armor=BlockArmorModel.get();
         if(armor.covers(player,"head",partial)){head.visible=false;hat.visible=false;}
         if(armor.covers(player,"torso",partial)){body.visible=false;jacket.visible=false;}
@@ -129,16 +176,14 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
         rightPants.visible=player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.RIGHT_PANTS_LEG);
         leftPants.visible=player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.LEFT_PANTS_LEG);
     }
-    private void project(ModelPart part,String name) {
-        var bone=PlayerMotionController.skeleton().searchJointByName(name);
+    private void project(ModelPart part,int boneId) {
         var bind=part.getInitialPose();
-        var conversion=new Matrix4f().translation(0,1.501F,0).scale(-1,-1,1);
-        var matrix=new Matrix4f(conversion).invert().mul(matrices()[bone.getId()]).mul(bindInverse[bone.getId()]).mul(conversion)
+        var matrix=projectMatrix.set(projectInvConversion).mul(matrices()[boneId]).mul(bindInverse[boneId]).mul(projectConversion)
                 .translate(bind.x/16,bind.y/16,bind.z/16);
-        var rotation=matrix.getUnnormalizedRotation(new Quaternionf()).normalize().getEulerAnglesZYX(new Vector3f());
+        var rotation=matrix.getUnnormalizedRotation(projectQuat).normalize().getEulerAnglesZYX(projectEuler);
         part.x=matrix.m30()*16;part.y=matrix.m31()*16;part.z=matrix.m32()*16;
         part.xRot=rotation.x;part.yRot=rotation.y;part.zRot=rotation.z;
-        var scale=matrix.getScale(new Vector3f());part.xScale=scale.x;part.yScale=scale.y;part.zScale=scale.z;
+        var scale=matrix.getScale(projectScale);part.xScale=scale.x;part.yScale=scale.y;part.zScale=scale.z;
     }
     /** Shared final pose input for the native skin and its equipment projection. */
     public void pose(BlacklightPose pose) { matrices=PlayerMotionController.skeleton().getPoseMatrices(pose); }
@@ -186,74 +231,95 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                 return;
             }
             for(var piece:pieces) {
-                SkinPiece drawn=piece;
+                BakedVertex[] verts=piece.vertices;
                 if(!piece.visibility.visible) {
                     boolean bridge=piece.anatomy==ConsumeAnatomy.RIGHT_ARM?rightBiological:piece.anatomy==ConsumeAnatomy.LEFT_ARM&&leftBiological;
-                    if(!bridge||piece.from!=0)continue;
+                    if(!bridge||piece.from!=0||piece.bridgeVertices==null)continue;
                     // The shoulder band shares its top vertices with the chest.
                     // Its lower vertices overlap the biological shoulder cap.
-                    drawn=new SkinPiece(piece.bone,piece.visibility,piece.x,piece.y,piece.z,piece.w,piece.h,piece.d,piece.u,piece.v,0,2,piece.inflation,piece.anatomy);
+                    verts=piece.bridgeVertices;
                 }
                 if(out instanceof ConsumeAnatomy.Consumer anatomy)anatomy.anatomy(piece.anatomy);
-                cube(drawn,stack,out,light,overlay,color);
+                renderBaked(verts,stack,out,light,overlay,color);
             }
         }finally{stack.popPose();}
     }
     @Override public void translateToHand(HumanoidArm arm,PoseStack stack) {
         if(matrices==null){super.translateToHand(arm,stack);return;}
-        var bone=PlayerMotionController.skeleton().searchJointByName(arm==HumanoidArm.RIGHT?"Tool_R":"Tool_L");
         BlacklightBoneRendering.skeletonFrame(stack);
-        BlacklightBoneRendering.apply(stack,matrices()[bone.getId()]);
+        BlacklightBoneRendering.apply(stack,matrices()[arm==HumanoidArm.RIGHT?toolRBone:toolLBone]);
         // ItemInHandLayer expects a vanilla arm frame at the wrist.
         stack.scale(-1,-1,1);
     }
-    private void cube(SkinPiece p,PoseStack stack,VertexConsumer out,int light,int overlay,int color) {
-        float a=p.inflation;
-        float x0=(p.x-a)/16,x1=(p.x+p.w+a)/16,z0=(p.z-a)/16,z1=(p.z+p.d+a)/16;
-        float y0=(p.y+p.from-(p.from==0?a:0))/16,y1=(p.y+p.to+(p.to==p.h?a:0))/16;
-        float row=p.v+p.d;
-        face(p,stack,out,light,overlay,color,new float[][]{{x0,y0,z1},{x0,y0,z0},{x0,y1,z0},{x0,y1,z1}},-1,0,0,p.u,row+p.from,p.u+p.d,row+p.to);
-        face(p,stack,out,light,overlay,color,new float[][]{{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0}},0,0,-1,p.u+p.d,row+p.from,p.u+p.d+p.w,row+p.to);
-        face(p,stack,out,light,overlay,color,new float[][]{{x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0}},1,0,0,p.u+p.d+p.w,row+p.from,p.u+2*p.d+p.w,row+p.to);
-        face(p,stack,out,light,overlay,color,new float[][]{{x1,y0,z1},{x0,y0,z1},{x0,y1,z1},{x1,y1,z1}},0,0,1,p.u+2*p.d+p.w,row+p.from,p.u+2*p.d+2*p.w,row+p.to);
-        face(p,stack,out,light,overlay,color,new float[][]{{x0,y0,z1},{x1,y0,z1},{x1,y0,z0},{x0,y0,z0}},0,-1,0,p.u+p.d,p.v,p.u+p.d+p.w,p.v+p.d);
-        face(p,stack,out,light,overlay,color,new float[][]{{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}},0,1,0,p.u+p.d+p.w,p.v,p.u+p.d+2*p.w,p.v+p.d);
+    private BakedVertex[] bakeCube(String bone, float x, float y, float z, float w, float h, float d,
+                                   float u, float v, float from, float to, float inflation, int anatomy) {
+        var out = new ArrayList<BakedVertex>();
+        float a=inflation;
+        float x0=(x-a)/16,x1=(x+w+a)/16,z0=(z-a)/16,z1=(z+d+a)/16;
+        float y0=(y+from-(from==0?a:0))/16,y1=(y+to+(to==h?a:0))/16;
+        float row=v+d;
+        boolean neck = bone.equals("neck");
+        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y0,z1},{x0,y0,z0},{x0,y1,z0},{x0,y1,z1}},-1,0,0,u,row+from,u+d,row+to);
+        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0}},0,0,-1,u+d,row+from,u+d+w,row+to);
+        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0}},1,0,0,u+d+w,row+from,u+2*d+w,row+to);
+        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x1,y0,z1},{x0,y0,z1},{x0,y1,z1},{x1,y1,z1}},0,0,1,u+2*d+w,row+from,u+2*d+2*w,row+to);
+        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y0,z1},{x1,y0,z1},{x1,y0,z0},{x0,y0,z0}},0,-1,0,u+d,v,u+d+w,v+d);
+        bakeFace(out,anatomy,neck,y,from,to,new float[][]{{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}},0,1,0,u+d+w,v,u+d+2*w,v+d);
+        return out.toArray(BakedVertex[]::new);
     }
-    private void face(SkinPiece piece,PoseStack stack,VertexConsumer out,int light,int overlay,int color,float[][] points,float nx,float ny,float nz,float u0,float v0,float u1,float v1) {
+    private void bakeFace(List<BakedVertex> out, int anatomy, boolean neck, float pieceY, float from, float to,
+                          float[][] points, float nx, float ny, float nz, float u0, float v0, float u1, float v1) {
         int columns=1;
-        int rows=piece.anatomy==ConsumeAnatomy.HEAD&&!piece.bone.equals("neck")?1:Math.max(1,(int)Math.ceil(Math.abs(points[3][1]-points[0][1])*16));
+        int rows=anatomy==ConsumeAnatomy.HEAD&&!neck?1:Math.max(1,(int)Math.ceil(Math.abs(points[3][1]-points[0][1])*16));
         for(int row=0;row<rows;row++)for(int column=0;column<columns;column++) {
             float a=column/(float)columns,b=(column+1)/(float)columns,c=row/(float)rows,d=(row+1)/(float)rows;
-            vertex(piece,stack,out,light,overlay,color,points,nx,ny,nz,a,d,u0+(u1-u0)*a,v0+(v1-v0)*d);
-            vertex(piece,stack,out,light,overlay,color,points,nx,ny,nz,b,d,u0+(u1-u0)*b,v0+(v1-v0)*d);
-            vertex(piece,stack,out,light,overlay,color,points,nx,ny,nz,b,c,u0+(u1-u0)*b,v0+(v1-v0)*c);
-            vertex(piece,stack,out,light,overlay,color,points,nx,ny,nz,a,c,u0+(u1-u0)*a,v0+(v1-v0)*c);
+            bakeVertex(out,anatomy,neck,pieceY,from,to,points,nx,ny,nz,a,d,u0+(u1-u0)*a,v0+(v1-v0)*d);
+            bakeVertex(out,anatomy,neck,pieceY,from,to,points,nx,ny,nz,b,d,u0+(u1-u0)*b,v0+(v1-v0)*d);
+            bakeVertex(out,anatomy,neck,pieceY,from,to,points,nx,ny,nz,b,c,u0+(u1-u0)*b,v0+(v1-v0)*c);
+            bakeVertex(out,anatomy,neck,pieceY,from,to,points,nx,ny,nz,a,c,u0+(u1-u0)*a,v0+(v1-v0)*c);
         }
     }
-    private void vertex(SkinPiece piece,PoseStack stack,VertexConsumer out,int light,int overlay,int color,float[][] points,float nx,float ny,float nz,float u,float v,float textureU,float textureV) {
-        Vector3f p=vertexPoint.set(points[0]).lerp(vertexOther.set(points[1]),u);
+    private void bakeVertex(List<BakedVertex> out, int anatomy, boolean neck, float pieceY, float from, float to,
+                            float[][] points, float nx, float ny, float nz, float u, float v, float textureU, float textureV) {
+        Vector3f p=new Vector3f(points[0]).lerp(new Vector3f(points[1]),u);
         float bottomX=points[3][0]+(points[2][0]-points[3][0])*u;
         float bottomY=points[3][1]+(points[2][1]-points[3][1])*u;
         float bottomZ=points[3][2]+(points[2][2]-points[3][2])*u;
-        p.lerp(vertexOther.set(bottomX,bottomY,bottomZ),v);
+        p.lerp(new Vector3f(bottomX,bottomY,bottomZ),v);
         // Clothing inflation uses the base skin's weight, keeping copied layers attached.
-        float modelY=piece.y+Math.clamp(p.y*16-piece.y,piece.from,piece.to);
-        var weight=BlacklightSkinWeights.sample(piece.anatomy,modelY,piece.bone.equals("neck"));
-        if(footSkinWeight>0&&modelY>21&&(piece.anatomy==ConsumeAnatomy.RIGHT_LEG||piece.anatomy==ConsumeAnatomy.LEFT_LEG)){
-            String side=piece.anatomy==ConsumeAnatomy.RIGHT_LEG?"_R":"_L";
-            float w=net.minecraft.util.Mth.clamp((modelY-21)/2,0,1);
-            weight=new BlacklightSkinWeights.Blend("Leg"+side,"Knee"+side,w*w*(3-2*w)*footSkinWeight);
-        }
+        float modelY=pieceY+Math.clamp(p.y*16-pieceY,from,to);
+        var weight=BlacklightSkinWeights.sample(anatomy,modelY,neck);
         var skeleton=PlayerMotionController.skeleton();
         int first=skeleton.searchJointByName(weight.first()).getId(),second=skeleton.searchJointByName(weight.second()).getId();
-        p.set(-p.x,1.501F-p.y,p.z);
-        var position=skinMatrices[first].transformPosition(vertexPosition.set(p)).lerp(skinMatrices[second].transformPosition(vertexOther.set(p)),weight.secondWeight());
-        var firstNormal=skinNormals[first].transform(vertexFirstNormal.set(-nx,-ny,nz));
-        var normal=vertexNormal.set(firstNormal).lerp(skinNormals[second].transform(vertexOther.set(-nx,-ny,nz)),weight.secondWeight());
-        if(normal.lengthSquared()<1e-8F)normal.set(firstNormal);
-        normal.normalize();
-        stack.last().pose().transformPosition(position);
-        stack.last().transformNormal(normal,normal);
-        out.addVertex(position.x,position.y,position.z).setColor(color).setUv(textureU/64,textureV/64).setOverlay(overlay).setLight(light).setNormal(normal.x,normal.y,normal.z);
+        float footFactor=0F;
+        int legJoint=0, kneeJoint=0;
+        if(modelY>21&&(anatomy==ConsumeAnatomy.RIGHT_LEG||anatomy==ConsumeAnatomy.LEFT_LEG)){
+            float w=net.minecraft.util.Mth.clamp((modelY-21)/2,0,1);
+            footFactor=w*w*(3-2*w);
+            boolean right=anatomy==ConsumeAnatomy.RIGHT_LEG;
+            legJoint=right?legRBone:legLBone;
+            kneeJoint=right?kneeRBone:kneeLBone;
+        }
+        out.add(new BakedVertex(-p.x,1.501F-p.y,p.z,-nx,-ny,nz,textureU/64,textureV/64,
+                first,second,weight.secondWeight(),legJoint,kneeJoint,footFactor));
+    }
+    private void renderBaked(BakedVertex[] verts,PoseStack stack,VertexConsumer out,int light,int overlay,int color) {
+        var pose=stack.last().pose();
+        for(var v:verts) {
+            int first=v.first,second=v.second;
+            float secondWeight=v.secondWeight;
+            if(footSkinWeight>0&&v.footFactor>0){
+                first=v.legJoint;second=v.kneeJoint;secondWeight=v.footFactor*footSkinWeight;
+            }
+            var position=skinMatrices[first].transformPosition(vertexPosition.set(v.px,v.py,v.pz))
+                    .lerp(skinMatrices[second].transformPosition(vertexOther.set(v.px,v.py,v.pz)),secondWeight);
+            var firstNormal=skinNormals[first].transform(vertexFirstNormal.set(v.nx,v.ny,v.nz));
+            var normal=vertexNormal.set(firstNormal).lerp(skinNormals[second].transform(vertexOther.set(v.nx,v.ny,v.nz)),secondWeight);
+            if(normal.lengthSquared()<1e-8F)normal.set(firstNormal);
+            normal.normalize();
+            pose.transformPosition(position);
+            stack.last().transformNormal(normal,normal);
+            out.addVertex(position.x,position.y,position.z).setColor(color).setUv(v.u,v.v).setOverlay(overlay).setLight(light).setNormal(normal.x,normal.y,normal.z);
+        }
     }
 }

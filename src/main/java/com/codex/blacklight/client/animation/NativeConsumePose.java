@@ -69,11 +69,16 @@ public final class NativeConsumePose {
         if(stage==ConsumeVisual.MOUNT||stage==ConsumeVisual.MOUNT_HOLD) {
             float age=entity.level().getGameTime()-visual.started()+partial;
             float stroke=stage==ConsumeVisual.MOUNT?(float)Math.sin(age*.55F)*.32F:0;
+            float counter=stage==ConsumeVisual.MOUNT_HOLD?(float)Math.sin(age*.42F):0F;
+            float sway=stage==ConsumeVisual.MOUNT_HOLD?(float)Math.sin(age*.67F+.9F):0F;
+            float grip=stage==ConsumeVisual.MOUNT_HOLD?counter*.18F:0F;
             for(String joint:new String[]{"Root","Torso","Chest","Head","Arm_L","Arm_R","Hand_L","Hand_R","Thigh_L","Thigh_R","Leg_L","Leg_R"})
                 pose.orElseEmpty(joint).rotation().identity();
-            pose.orElseEmpty("Chest").rotation().rotateX(.35F);
-            pose.orElseEmpty("Arm_L").rotation().rotateX(-2.1F+stroke);
-            pose.orElseEmpty("Arm_R").rotation().rotateX(-2.1F-stroke);
+            pose.orElseEmpty("Torso").rotation().rotationXYZ(-counter*.10F,sway*.12F,-sway*.16F);
+            pose.orElseEmpty("Chest").rotation().rotationXYZ(.35F+Math.max(0F,-counter)*.16F-Math.max(0F,counter)*.08F,-sway*.14F,-sway*.20F);
+            pose.orElseEmpty("Head").rotation().rotateX(-.18F-counter*.10F);
+            pose.orElseEmpty("Arm_L").rotation().rotateX(-2.1F+stroke+grip);
+            pose.orElseEmpty("Arm_R").rotation().rotateX(-2.1F-stroke-grip);
             pose.orElseEmpty("Hand_L").rotation().rotateX(-.7F);
             pose.orElseEmpty("Hand_R").rotation().rotateX(-.7F);
             pose.orElseEmpty("Thigh_L").rotation().rotationXYZ(-1.2F-stroke,0,.4F);
@@ -101,7 +106,10 @@ public final class NativeConsumePose {
             var form=PowerForm.values()[Math.clamp(visual.form(),0,PowerForm.values().length-1)];
             float t=visual.motionProgress(entity.level().getGameTime(),partial);
             // Keep the complete weapon torso + both-arm action. Only the supporting legs are adapted.
-            var root=sample.orElseEmpty("Root").rotation();root.set(new org.joml.Quaternionf().slerp(root,.4F));
+            var root=sample.orElseEmpty("Root").rotation();root.set(new org.joml.Quaternionf().slerp(root,.68F));
+            float pulse=ConsumeSequence.mountedImpactPulse(form,t);
+            sample.orElseEmpty("Chest").rotation().rotateX(pulse*.22F);
+            sample.orElseEmpty("Head").rotation().rotateX(-pulse*.12F);
             float grip=1-Math.clamp((t-.08F)/.12F,0,1)+Math.clamp((t-.86F)/.12F,0,1);
             sample.orElseEmpty("Arm_L").rotation().slerp(new org.joml.Quaternionf().rotationXYZ(-2.1F,0,-.2F),grip);
             sample.orElseEmpty("Hand_L").rotation().slerp(new org.joml.Quaternionf().rotationXYZ(-.7F,0,0),grip);

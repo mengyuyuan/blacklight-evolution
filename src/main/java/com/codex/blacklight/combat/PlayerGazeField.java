@@ -28,6 +28,8 @@ public final class PlayerGazeField extends Entity {
     private static final String READY="BlacklightGazeReady", HELD="BlacklightGazeFieldId";
     private static final EntityDataAccessor<Long> BORN=SynchedEntityData.defineId(PlayerGazeField.class,EntityDataSerializers.LONG);
     private static final EntityDataAccessor<Integer> VICTIM=SynchedEntityData.defineId(PlayerGazeField.class,EntityDataSerializers.INT);
+    private static final java.util.Set<PlayerGazeField> ACTIVE_FIELDS=java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+    private static volatile boolean hasActiveFields;
     private UUID ownerId;
     public PlayerGazeField(EntityType<? extends PlayerGazeField> type,Level level){
         super(type,level);
@@ -45,6 +47,7 @@ public final class PlayerGazeField extends Entity {
         return level().getEntity(entityData.get(VICTIM)) instanceof LivingEntity mob ? mob : null;
     }
     public static float squeeze(LivingEntity entity,float partial){
+        if(!hasActiveFields)return 0;
         if(!entity.getPersistentData().contains(HELD))return 0;
         var field=entity.level().getEntity(entity.getPersistentData().getInt(HELD));
         if(!(field instanceof PlayerGazeField gaze) || gaze.victim()!=entity || !restrainable(entity))return 0;
@@ -127,7 +130,10 @@ public final class PlayerGazeField extends Entity {
         var caught=victim();
         int age=(int)age(0);
         if(level().isClientSide){
-            if(caught!=null && age<END)caught.getPersistentData().putInt(HELD,getId());
+            if(caught!=null && age<END){
+                ACTIVE_FIELDS.add(this);hasActiveFields=true;
+                caught.getPersistentData().putInt(HELD,getId());
+            }
             return;
         }
         var level=(ServerLevel)level();
@@ -140,6 +146,7 @@ public final class PlayerGazeField extends Entity {
                     && visible(this,position(),nearest(mob.getBoundingBox(),position())));
             caught=targets.stream().min(Comparator.comparingDouble(mob->nearest(mob.getBoundingBox(),position()).distanceToSqr(position()))).orElse(null);
             if(caught!=null){
+                ACTIVE_FIELDS.add(this);hasActiveFields=true;
                 entityData.set(VICTIM,caught.getId());
                 caught.getPersistentData().putInt(HELD,getId());
                 SpiderFoley.play(this,position(),SpiderFoley.Cue.CATCH,1.35F);
@@ -177,7 +184,16 @@ public final class PlayerGazeField extends Entity {
         return entity.level().getEntity(entity.getPersistentData().getInt(HELD)) instanceof PlayerGazeField gaze
                 && gaze.victim()==entity && gaze.age(0)<BURST;
     }
+    @Override public void onClientRemoval(){
+        ACTIVE_FIELDS.remove(this);
+        if(ACTIVE_FIELDS.isEmpty())hasActiveFields=false;
+        var mob=victim();
+        if(mob!=null && mob.getPersistentData().getInt(HELD)==getId())mob.getPersistentData().remove(HELD);
+        super.onClientRemoval();
+    }
     @Override public void remove(RemovalReason reason){
+        ACTIVE_FIELDS.remove(this);
+        if(ACTIVE_FIELDS.isEmpty())hasActiveFields=false;
         var mob=victim();
         if(mob!=null && mob.getPersistentData().getInt(HELD)==getId())mob.getPersistentData().remove(HELD);
         super.remove(reason);

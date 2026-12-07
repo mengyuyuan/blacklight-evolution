@@ -178,8 +178,10 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
     }
 
     public boolean matchesAppearance(DisguiseIdentity other) {
-        return other != null && type.equals(other.type) && family.equals(other.family)
-                && canonicalDedupeTag(appearance).equals(canonicalDedupeTag(other.appearance));
+        if (this == other) return true;
+        if (other == null || !type.equals(other.type) || !family.equals(other.family)) return false;
+        if (appearance == other.appearance) return true;
+        return canonicalDedupeTag(appearance).equals(canonicalDedupeTag(other.appearance));
     }
 
     private record CapturedMeta(String typeId, String family, CompoundTag compactAppearance) {}

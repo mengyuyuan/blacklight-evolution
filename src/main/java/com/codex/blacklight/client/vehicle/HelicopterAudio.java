@@ -24,8 +24,10 @@ public final class HelicopterAudio {
             }
         }
         if(mc.level==null||mc.player==null||mc.isPaused())return;
+        var tracked=com.codex.blacklight.client.ClientEntityTracker.helicopters(mc.level);
+        if(tracked.isEmpty()&&GROUPS.isEmpty())return;
         var candidates=new ArrayList<BlackwatchHelicopter>();
-        for(var entity:mc.level.entitiesForRendering())if(entity instanceof BlackwatchHelicopter craft&&!craft.isRemoved()
+        for(var craft:tracked)if(!craft.isRemoved()
                 &&!craft.isSilent()&&craft.audioRunning()&&craft.distanceToSqr(mc.player)<96*96)candidates.add(craft);
         candidates.sort(Comparator.comparingDouble(c->c.distanceToSqr(mc.player)));
         for(var craft:candidates)if(!GROUPS.containsKey(craft)&&GROUPS.size()<4)GROUPS.put(craft,new Group(craft));

@@ -11,6 +11,7 @@ import net.minecraft.world.entity.Mob;
  * Foreign NBT/capabilities are never copied to either persistence or the wire. */
 public final class NativeTissue {
     private static final String[] CLOCKS={"Fraction","FedFraction","IntegrationFraction","CultivationFraction"};
+    private static final CompoundTag EMPTY_SNAPSHOT=new CompoundTag();
     private record CachedGenes(CompoundTag token,long revision,TissueInheritance value) {}
     private static final Map<Mob,CachedGenes> GENES=Collections.synchronizedMap(new WeakHashMap<>());
     private NativeTissue() {}
@@ -23,7 +24,7 @@ public final class NativeTissue {
     }
     private static CompoundTag data(Mob mob){return mob.getPersistentData().getCompound(NativeInfection.DATA);}
     public static CompoundTag snapshot(Mob mob){
-        return ModAttachments.peekData(mob,ModAttachments.NATIVE_TISSUE,new CompoundTag());
+        return ModAttachments.peekData(mob,ModAttachments.NATIVE_TISSUE,EMPTY_SNAPSHOT);
     }
     public static TissueInheritance inheritance(Mob mob){
         return readGenes(mob,mob.level().isClientSide?snapshot(mob):data(mob));

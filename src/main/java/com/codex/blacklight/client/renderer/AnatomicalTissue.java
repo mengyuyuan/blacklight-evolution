@@ -23,7 +23,7 @@ import java.util.*;
 /** Generated tissue shape keys fitted to native joints; an authored cow is an opt-in reference.
  * Shared definitions are immutable;
  * matrices and growth belong to this render only. Native UVs survive body reconstruction. */
-final class AnatomicalTissue {
+public final class AnatomicalTissue {
     private static final ResourceLocation MATERIAL = ResourceLocation.fromNamespaceAndPath("blacklight", "textures/entity/tissue_anatomy.png");
     private static final Map<String, Optional<JsonObject>> SOURCES = new HashMap<>();
     private static final Set<String> DUMPED=new HashSet<>();
@@ -74,8 +74,31 @@ final class AnatomicalTissue {
     private final TissueCore core;
     private record EmissiveQuad(float x0,float y0,float z0,float x1,float y1,float z1,float x2,float y2,float z2,float x3,float y3,float z3,
                                 float u0,float v0,float u1,float v1,float u2,float v2,float u3,float v3,float nx,float ny,float nz,int overlay,int color){}
+    private static final int[] EYE_SIGNS={-1,1};
+    private static final class FloatPool{
+        private int[] sizesA=new int[16],sizesB=new int[16];
+        private float[][] bufsA=new float[16][],bufsB=new float[16][];
+        private int countA,countB;
+        float[] primary(int size){
+            for(int i=0;i<countA;i++)if(sizesA[i]==size)return bufsA[i];
+            float[] arr=new float[size];
+            if(countA<sizesA.length){sizesA[countA]=size;bufsA[countA++]=arr;}
+            return arr;
+        }
+        float[] secondary(int size){
+            for(int i=0;i<countB;i++)if(sizesB[i]==size)return bufsB[i];
+            float[] arr=new float[size];
+            if(countB<sizesB.length){sizesB[countB]=size;bufsB[countB++]=arr;}
+            return arr;
+        }
+    }
+    private static final ThreadLocal<FloatPool> FLOAT_POOL=ThreadLocal.withInitial(FloatPool::new);
     private final List<EmissiveQuad> emissiveQuads=new ArrayList<>();
     private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
+    private final PoseStack scratchPose=new PoseStack();
+    private final Quaternionf scratchQuat=new Quaternionf();
+    private final org.joml.Matrix4f scratchTongueMat=new org.joml.Matrix4f();
+    private final FloatPool floatPool=FLOAT_POOL.get();
     void worldPose(org.joml.Matrix4f pose){worldRelativePose=new org.joml.Matrix4f(pose);}
 
     private AnatomicalTissue(BlacklightInfectedHost host, List<Region> regions, ResourceLocation skin, float partial,boolean procedural,boolean organsOnly,boolean metadataOnly) {
@@ -109,6 +132,7 @@ final class AnatomicalTissue {
                 host.level().getGameTime()+partial,TissueAnatomy.local(seed,growth,phase),melee,elapsed);
     }
     static void reload() { SOURCES.clear(); CACHE.clear(); MATURE_GRAFTS.clear(); MODULES.clear(); ChimeraTissue.reload(); EvolvedBodyRenderer.reload(); }
+    public static void clearClientState() { MATURE_GRAFTS.clear(); DUMPED.clear(); }
     static TissueChimera.Body donorBody(EntityModel<?> model,TissueInheritance.BodySource source){
         var nativeBody=ProceduralTissueBlueprint.snapshot(model);var core=TissueCore.byId(source.nativeCore());if(nativeBody==null||core==null)return null;
         var regions=build("",model,false,true,TissueCore.visualSeed(core,source.variant()),false);var result=new ArrayList<TissueChimera.Part>();
@@ -384,7 +408,7 @@ final class AnatomicalTissue {
         }
         var browOut=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
         int browCol=(baseAlpha<<24)|0x110e15;
-        for(int sign:new int[]{-1,1}){
+        for(int sign:EYE_SIGNS){
             var anchor=c.add(r.mul(sign*hw*.45F)).add(u.mul(hh*.30F)).add(f.mul(frontReach));
             if(!metadataOnly&&evolution.active())anchor=TissueEvolution.develop(frame,anchor,evolution,false);
             anchor=anchor.add(f.mul(.14F));
@@ -396,7 +420,7 @@ final class AnatomicalTissue {
         int innerAlpha=Math.min(255,Math.round(baseAlpha*reveal));
         int outerCol=(outerAlpha<<24)|(Math.min(255,Math.round(235*Math.min(1.08F,flare)))<<16)|(Math.min(255,Math.round(26+24*combatCharge))<<8)|38;
         int innerCol=(innerAlpha<<24)|(255<<16)|(Math.min(255,Math.round(95+85*combatCharge+40*beat))<<8)|Math.min(255,Math.round(80+50*combatCharge));
-        for(int sign:new int[]{-1,1}){
+        for(int sign:EYE_SIGNS){
             var anchor=c.add(r.mul(sign*hw*.45F)).add(u.mul(hh*.12F)).add(f.mul(frontReach));
             if(!metadataOnly&&evolution.active())anchor=TissueEvolution.develop(frame,anchor,evolution,false);
             anchor=anchor.add(f.mul(.22F));
@@ -440,7 +464,7 @@ final class AnatomicalTissue {
         float g = TissueAnatomy.local(seed, growth, mesh.phase);
         if (tissue && g <= 0) return;
         int size = mesh.stages[0].length;
-        float[] vertices = new float[size];
+        float[] vertices = floatPool.primary(size);
         for (int i = 0; i < size; i++) vertices[i] = TissueAnatomy.coordinate(mesh.stages,i,g,overgrowth);
         if(graft!=null){
             // The mandible, palate and teeth share the head's deformation field.
@@ -448,7 +472,7 @@ final class AnatomicalTissue {
             float donorGain=graft.core==TissueCore.JAW?1:(1+(TissueSkin.organGain(graft.core,mesh.name)-1)*g)*graft.gain;
             TissueSkin.focus(vertices,donorGain);
             if(graft.previous!=null&&graft.previous.stages[0].length==size){
-                float[] previous=new float[size];
+                float[] previous=floatPool.secondary(size);
                 for(int i=0;i<size;i++)previous[i]=TissueAnatomy.coordinate(graft.previous.stages,i,g,overgrowth);
                 if(organsOnly)TissueSkin.focus(previous,1+(TissueSkin.organGain(host.nativeTissueCore(),graft.previous.name)-1)*g);
                 for(int i=0;i<size;i++){
@@ -488,7 +512,7 @@ final class AnatomicalTissue {
             TissueMotion.flex(vertices,8,motion.pulse(),mesh.skin);
         float widthVariation=mesh.phase==1||mesh.phase==2?1+(TissueGrowth.sample(seed,520+mesh.phase)-.5F)*.12F*g:1;
         if(widthVariation!=1)for(int i=0;i<size;i+=3)vertices[i]*=widthVariation;
-        var posed = new PoseStack(); posed.last().pose().set(p.pose.pose()); posed.last().normal().set(p.pose.normal());
+        var posed = scratchPose; posed.setIdentity(); posed.last().pose().set(p.pose.pose()); posed.last().normal().set(p.pose.normal());
         if (mesh.motion.equals("jaw")||mesh.motion.equals("hook")||mesh.motion.equals("split")||mesh.motion.equals("toe")) {
             // This is a head-local hinge, independent of the forelimb gait. It
             // inherits the real look pose but cannot pull the skull or neck apart.
@@ -501,7 +525,7 @@ final class AnatomicalTissue {
             var pivot = sample(mesh.pivots, g,p.region,graftShift);
             pivot.x*=widthVariation;
             posed.translate(pivot.x / 16, pivot.y / 16, pivot.z / 16);
-            posed.mulPose(new Quaternionf().rotationAxis(angle,mesh.axis.x,mesh.axis.y,mesh.axis.z));
+            posed.mulPose(scratchQuat.rotationAxis(angle,mesh.axis.x,mesh.axis.y,mesh.axis.z));
             posed.translate(-pivot.x / 16, -pivot.y / 16, -pivot.z / 16);
         } else if (!mesh.motion.isEmpty()) {
             float bend = Math.max(0, -p.region.part.xRot) * .6F * g;
@@ -522,7 +546,7 @@ final class AnatomicalTissue {
             posed.translate(-pivot.x / 16, -pivot.y / 16, -pivot.z / 16);
         }
         if(graft!=null&&(graft.core==TissueCore.TONGUE||graft.core==TissueCore.EXTRAORAL))
-            TissueTongueRender.aim(host,partial,vertices,new org.joml.Matrix4f(posed.last().pose()).scale(1/16F),worldRelativePose);
+            TissueTongueRender.aim(host,partial,vertices,scratchTongueMat.set(posed.last().pose()).scale(1/16F),worldRelativePose);
         float beat=TissueShading.heartbeat(host.level().getGameTime()+partial,TissueGrowth.sample(seed,977));
         var lastPose = posed.last();
         var pm = lastPose.pose();

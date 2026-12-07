@@ -76,6 +76,8 @@ public final class AuthoredInfectionParts {
         private net.minecraft.nbt.CompoundTag vitalState=new net.minecraft.nbt.CompoundTag();
         private float vitalTime;
         private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
+        private final Set<ModelPart.Cube> replacedCubes=Collections.newSetFromMap(new IdentityHashMap<>());
+        private final float[] remodelBuf=new float[9];
         private float renderClock,combatCharge;
         public void growth(float value,long seed){growth=Math.max(0,Math.min(1,value));growthSeed=seed;staged=true;}
         public void pulse(float clock,float charge){renderClock=clock;combatCharge=Math.max(0,Math.min(1,charge));}
@@ -92,10 +94,12 @@ public final class AuthoredInfectionParts {
         Vector3f developRoot(ModelPart part,Vector3f point){var frame=frames.get(part);if(frame==null)return point;var p=develop(point,frame,evolution);float[] v={p.x,p.y,p.z};TissueDigestiveMotion.surface(v,frame,digestiveProfile,digestiveState,digestiveTime);var field=vitalField(frame);if(field!=null)field.apply(v);return new Vector3f(v[0],v[1],v[2]);}
         private Triangle remodel(Triangle triangle,TissueMorphogenesis.Bone frame){
             if(!digestiveProfile.digestive()&&!vitalProfile.active()||frame==null||frame.role()!=0&&frame.role()!=1)return triangle;
-            float[] v={triangle.a.x,triangle.a.y,triangle.a.z,triangle.b.x,triangle.b.y,triangle.b.z,triangle.c.x,triangle.c.y,triangle.c.z};
-            TissueDigestiveMotion.surface(v,frame,digestiveProfile,digestiveState,digestiveTime);
-            var field=vitalField(frame);if(field!=null)field.apply(v);
-            var a=new Vector3f(v[0],v[1],v[2]);var b=new Vector3f(v[3],v[4],v[5]);var c=new Vector3f(v[6],v[7],v[8]);
+            remodelBuf[0]=triangle.a.x;remodelBuf[1]=triangle.a.y;remodelBuf[2]=triangle.a.z;
+            remodelBuf[3]=triangle.b.x;remodelBuf[4]=triangle.b.y;remodelBuf[5]=triangle.b.z;
+            remodelBuf[6]=triangle.c.x;remodelBuf[7]=triangle.c.y;remodelBuf[8]=triangle.c.z;
+            TissueDigestiveMotion.surface(remodelBuf,frame,digestiveProfile,digestiveState,digestiveTime);
+            var field=vitalField(frame);if(field!=null)field.apply(remodelBuf);
+            var a=new Vector3f(remodelBuf[0],remodelBuf[1],remodelBuf[2]);var b=new Vector3f(remodelBuf[3],remodelBuf[4],remodelBuf[5]);var c=new Vector3f(remodelBuf[6],remodelBuf[7],remodelBuf[8]);
             var n=new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));if(n.lengthSquared()>1e-8F)n.normalize();else n.set(triangle.normal);
             return new Triangle(a,b,c,n,triangle.color,triangle.face,triangle.uvA,triangle.uvB,triangle.uvC);
         }
@@ -106,18 +110,21 @@ public final class AuthoredInfectionParts {
         public boolean renderSkin(ModelPart part,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color){
             var matches=pieces.get(part);if(matches==null)return false;
             var posed=pose(part,pose);
-            Set<ModelPart.Cube> replaced=Collections.newSetFromMap(new IdentityHashMap<>());
-            for(var p:matches)if(!p.skin.isEmpty()&&replaced.add(p.cube)) {
+            replacedCubes.clear();
+            var boneFrame=frames.get(part);
+            int skinTint=!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS
+                    ?(LEGACY_COVER?TissueSkin.tint(color,growthSeed,matches.get(0).anatomy,TissueEvolution.attachmentGrowth(age)):shade(color,TissueEvolution.attachmentGrowth(age))):0;
+            for(var p:matches)if(!p.skin.isEmpty()&&replacedCubes.add(p.cube)) {
                 // The host's own blighted texture now carries late infection;
                 // the old stripe cover replaced the whole species once ancient.
                 if(!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS) {
-                    int tint=LEGACY_COVER?TissueSkin.tint(color,growthSeed,p.anatomy,TissueEvolution.attachmentGrowth(age)):shade(color,TissueEvolution.attachmentGrowth(age));
-                    for(var triangle:p.skin)emit(remodel(develop(triangle,frames.get(part),evolution),frames.get(part)),posed,out,light,overlay,tint,true,0F,0F);
+                    int tint=LEGACY_COVER?TissueSkin.tint(color,growthSeed,p.anatomy,TissueEvolution.attachmentGrowth(age)):skinTint;
+                    for(var triangle:p.skin)emit(remodel(develop(triangle,boneFrame,evolution),boneFrame),posed,out,light,overlay,tint,true,0F,0F);
                 }
             }
-            if(replaced.isEmpty())return false;
+            if(replacedCubes.isEmpty())return false;
             for(var cube:((ModelPartChildrenAccessor)(Object)part).blacklight$cubes())
-                if(!replaced.contains(cube))cube.compile(posed,out,light,overlay,color);
+                if(!replacedCubes.contains(cube))cube.compile(posed,out,light,overlay,color);
             capture(part,pose,light,overlay,color);return true;
         }
         public void capture(ModelPart part,PoseStack.Pose pose,int light,int overlay,int color){
@@ -130,7 +137,11 @@ public final class AuthoredInfectionParts {
         public void flush(MultiBufferSource buffers,boolean omitBody,boolean onlyBody){
             if(pending.isEmpty())return;
             var out=buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
-            for(var e:pending.entrySet())try(var owner=AdaptiveRagdoll.attachment(e.getKey())){for(var p:pieces.get(e.getKey())) {
+            float beat=TissueShading.heartbeat(renderClock,TissueGrowth.sample(growthSeed,977));
+            float late=TissueLateBody.progress(age);
+            for(var e:pending.entrySet())try(var owner=AdaptiveRagdoll.attachment(e.getKey())){
+                var boneFrame=frames.get(e.getKey());
+                for(var p:pieces.get(e.getKey())) {
                 if(omitBody&&p.anatomy==ConsumeAnatomy.BODY||onlyBody&&p.anatomy!=ConsumeAnatomy.BODY)continue;
                 if(out instanceof ConsumeAnatomy.Consumer consumer)consumer.anatomy(e.getKey());
                 EvolvedDonorCapture.mesh(e.getKey(),"authored_growth");
@@ -141,10 +152,8 @@ public final class AuthoredInfectionParts {
                     float delay=p.anatomy==ConsumeAnatomy.BODY?0:.08F+variation*.12F;
                     fraction=Math.max(.07F,Math.min(1,(growth-delay)/(1-delay)))*(.86F+.14F*variation);
                 }
-                float beat=TissueShading.heartbeat(renderClock,TissueGrowth.sample(growthSeed,977));
-                for(var triangle:p.growth)emit(remodel(develop(grow(triangle,p.cube,fraction),frames.get(e.getKey()),evolution),frames.get(e.getKey())),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
-                float late=TissueLateBody.progress(age);
-                if(late>0)for(var triangle:p.late)emit(remodel(develop(grow(triangle,p.cube,late),frames.get(e.getKey()),evolution),frames.get(e.getKey())),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
+                for(var triangle:p.growth)emit(remodel(develop(grow(triangle,p.cube,fraction),boneFrame,evolution),boneFrame),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
+                if(late>0)for(var triangle:p.late)emit(remodel(develop(grow(triangle,p.cube,late),boneFrame,evolution),boneFrame),q.pose,out,q.light,q.overlay,q.color,false,beat,combatCharge);
             }
             }
             // Use the exact same developed vertices for the tissue cover. A
@@ -487,10 +496,15 @@ public final class AuthoredInfectionParts {
         }
         for(int j=0;j<4;j++){
             Vector3f v=j==0?t.a:j==1?t.b:t.c;float u=.5F,w=.5F;
-            if(skin){var p=t.face;var a=p.positions[0];var b=p.positions[1];var d=p.positions[3];
+            if(skin){
+                var p=t.face;var a=p.positions[0];var b=p.positions[1];var d=p.positions[3];
                 Vector3f source=j==0?t.uvA:j==1?t.uvB:t.uvC;
-                Vector3f ab=new Vector3f(b).sub(a),ad=new Vector3f(d).sub(a),av=new Vector3f(source).sub(a);
-                float s=av.dot(ab)/ab.lengthSquared(),r=av.dot(ad)/ad.lengthSquared();u=p.u[0]+s*(p.u[1]-p.u[0])+r*(p.u[3]-p.u[0]);w=p.v[0]+s*(p.v[1]-p.v[0])+r*(p.v[3]-p.v[0]);
+                float abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
+                float adx=d.x-a.x,ady=d.y-a.y,adz=d.z-a.z;
+                float avx=source.x-a.x,avy=source.y-a.y,avz=source.z-a.z;
+                float s=(avx*abx+avy*aby+avz*abz)/(abx*abx+aby*aby+abz*abz);
+                float r=(avx*adx+avy*ady+avz*adz)/(adx*adx+ady*ady+adz*adz);
+                u=p.u[0]+s*(p.u[1]-p.u[0])+r*(p.u[3]-p.u[0]);w=p.v[0]+s*(p.v[1]-p.v[0])+r*(p.v[3]-p.v[0]);
             }
             out.addVertex(pose,v.x/16,v.y/16,v.z/16).setColor(rgba).setUv(u,w).setOverlay(overlay).setLight(light).setNormal(pose,t.normal.x,t.normal.y,t.normal.z);
         }

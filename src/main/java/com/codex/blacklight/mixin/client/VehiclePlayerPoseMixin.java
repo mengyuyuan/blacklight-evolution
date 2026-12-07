@@ -38,7 +38,9 @@ public abstract class VehiclePlayerPoseMixin {
         if(!(entity instanceof Player)||!(entity.getVehicle() instanceof MilitaryVehicle vehicle)||!(model instanceof HumanoidModel<?> humanoid))return;
         String seat=vehicle.seatOf(entity.getUUID());
         boolean driver=vehicle.definition().seats().stream().anyMatch(s->s.id().equals(seat)&&s.job()==VehicleDefinition.Job.DRIVER);
-        VehicleSeatPose.apply(humanoid,driver,net.minecraft.util.Mth.wrapDegrees(entity.getViewYRot(partial)+vehicle.getYRot()),entity.getViewXRot(partial),VehicleSeatPose.drop(vehicle.definition()));
+        var drive=com.codex.blacklight.military.vehicle.VehicleDrivingAnimation.current(vehicle);
+        VehicleSeatPose.apply(humanoid,driver,net.minecraft.util.Mth.wrapDegrees(entity.getViewYRot(partial)+vehicle.getYRot()),entity.getViewXRot(partial),VehicleSeatPose.drop(vehicle.definition()),
+                (float)drive.steerRad(),(float)drive.pitchDeg(),(float)drive.rollDeg());
         VehicleSeatPose.capture((Player)entity,humanoid);
     }
 }

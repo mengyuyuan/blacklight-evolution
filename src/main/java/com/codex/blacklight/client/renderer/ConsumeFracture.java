@@ -16,7 +16,6 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import java.util.*;
-import java.util.function.ToDoubleFunction;
 
 /** Anatomical separation of the inherited pose; cut pieces no longer animate as a live receiver.
  * Source split markers and Minecraft fragment return timings have separate clocks. */
@@ -57,6 +56,11 @@ public final class ConsumeFracture implements MultiBufferSource {
     private final Vector3f[] centers=new Vector3f[ConsumeAnatomy.COUNT];
     private final float[] radii=new float[ConsumeAnatomy.COUNT];
     private final boolean[] present=new boolean[ConsumeAnatomy.COUNT];
+    private static final float[][] UNIT_WEIGHTS=new float[ConsumeAnatomy.COUNT][ConsumeAnatomy.COUNT];
+    static{for(int i=0;i<ConsumeAnatomy.COUNT;i++)UNIT_WEIGHTS[i][i]=1F;}
+    private final PoseStack bridgePose=new PoseStack();
+    private final Vector3f scratchDisplaced=new Vector3f(),scratchOffset=new Vector3f(),scratchLocal=new Vector3f(),scratchRadial=new Vector3f(),scratchSink=new Vector3f(),scratchCapU=new Vector3f(),scratchCapV=new Vector3f();
+    private final List<V> polyBuf=new ArrayList<>(8),clipBufA=new ArrayList<>(16),clipBufB=new ArrayList<>(16),clipBufC=new ArrayList<>(16),clipBufD=new ArrayList<>(16);
     private record Edge(Vector3f a,Vector3f b) {}
 
     public static Phase phase(LivingEntity mob,float partial) {
@@ -154,23 +158,27 @@ public final class ConsumeFracture implements MultiBufferSource {
         return streams.computeIfAbsent(type,Collector::new);
     }
     /** Custom native rigs retain their own pose and colour. Only the contacted polygons change. */
-    private Vector3f surfacePoint(Vector3f local){
-        var p=frame.transformPosition(local);
-        return recoil==null?p:recoil.cameraPoint(p,renderCamera);
+    private Vector3f surfacePointInto(Vector3f local,Vector3f out){
+        frame.transformPosition(local,out);
+        if(recoil==null)return out;
+        var moved=recoil.cameraPoint(out,renderCamera);
+        if(moved!=out)out.set(moved);
+        return out;
     }
+    private Vector3f surfacePoint(Vector3f local){return surfacePointInto(local,new Vector3f());}
     public void finishMountedSurface(){
         for(var layer:streams.values())layer.flush();
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,receiver.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
         if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
             MountedConsumeWound.apply(receiver,receiver.getData(ModAttachments.CONSUME_VISUAL),renderPartial,streams,v->{
-                var p=surfacePoint(new Vector3f(v.p));return camera.add(p.x,p.y,p.z);
+                var p=surfacePointInto(v.p,scratchDisplaced);return camera.add(p.x,p.y,p.z);
             });
         }
         for(var entry:streams.entrySet()){
             var out=target.getBuffer(entry.getKey());
             for(var v:entry.getValue().vertices){
-                var p=surfacePoint(new Vector3f(v.p));
+                var p=surfacePointInto(v.p,scratchDisplaced);
                 out.addVertex(p.x,p.y,p.z).setColor(v.r,v.g,v.b,v.a).setUv(v.u,v.v).setOverlay(v.overlay).setLight(v.light).setNormal(v.nx,v.ny,v.nz);
             }
         }
@@ -199,21 +207,29 @@ public final class ConsumeFracture implements MultiBufferSource {
             Collector c=entry.getValue();VertexConsumer out=target.getBuffer(entry.getKey());int count=c.quads?4:3;
             List<List<Edge>> caps=new ArrayList<>();for(int i=0;i<centers.length*divisions;i++)caps.add(new ArrayList<>());
             for(int i=0;i+count<=c.vertices.size();i+=count){
-                List<V> polygon=c.vertices.subList(i,i+count);
+                polyBuf.clear();
+                for(int k=0;k<count;k++)polyBuf.add(c.vertices.get(i+k));
                 for(int a=0;a<centers.length;a++){
-                    final int anatomy=a;
-                    if(polygon.stream().noneMatch(v->v.weights[anatomy]>.00001F))continue;
-                    List<V> anatomical=polygon;
-                    for(int rival=0;rival<centers.length&&!anatomical.isEmpty();rival++)if(rival!=a){final int other=rival;anatomical=clip(anatomical,v->v.weights[anatomy]-v.weights[other]);}
+                    boolean any=false;
+                    for(int k=0;k<count;k++)if(polyBuf.get(k).weights[a]>.00001F){any=true;break;}
+                    if(!any)continue;
+                    clipBufA.clear();clipBufA.addAll(polyBuf);
+                    List<V> cur=clipBufA,next=clipBufB;
+                    for(int rival=0;rival<centers.length&&!cur.isEmpty();rival++)if(rival!=a){
+                        clipWeight(cur,next,a,rival);
+                        List<V> tmp=cur;cur=next;next=tmp;
+                    }
+                    if(cur.size()<3)continue;
                     for(int d=0;d<divisions;d++){
-                        int piece=a*divisions+d;List<V> cut=anatomical;
+                        int piece=a*divisions+d;List<V> cut;
                         int sx=(d&1)==0?-1:1,sz=(d&2)==0?-1:1;
-                        if(bisect)cut=clip(cut,v->new Vector3f(v.p).sub(cutCenter).dot(cutNormal)*sx);
-                        else if(divisions>1){cut=clip(cut,v->(v.p.x-centers[anatomy].x)*sx);cut=clip(cut,v->(v.p.z-centers[anatomy].z)*sz);}
+                        if(bisect){clipBisect(cur,clipBufC,sx);cut=clipBufC;}
+                        else if(divisions>1){clipAxisX(cur,clipBufC,centers[a].x,sx);clipAxisZ(clipBufC,clipBufD,centers[a].z,sz);cut=clipBufD;}
+                        else cut=cur;
                         if(cut.size()<3)continue;
                         for(int e=0;e<cut.size();e++){
                             V va=cut.get(e),vb=cut.get((e+1)%cut.size());if(va.p.distanceSquared(vb.p)<1e-8F)continue;
-                            boolean seam=bisect?Math.abs(new Vector3f(va.p).sub(cutCenter).dot(cutNormal))<.0001F&&Math.abs(new Vector3f(vb.p).sub(cutCenter).dot(cutNormal))<.0001F:
+                            boolean seam=bisect?Math.abs(dotCut(va.p))<.0001F&&Math.abs(dotCut(vb.p))<.0001F:
                                     divisions>1&&((Math.abs(va.p.x-centers[a].x)<.0001F&&Math.abs(vb.p.x-centers[a].x)<.0001F)||(Math.abs(va.p.z-centers[a].z)<.0001F&&Math.abs(vb.p.z-centers[a].z)<.0001F));
                             for(int rival=0;rival<centers.length&&!seam;rival++)if(rival!=a&&va.weights[a]>.001F&&vb.weights[a]>.001F)
                                 seam=Math.abs(va.weights[a]-va.weights[rival])<.0001F&&Math.abs(vb.weights[a]-vb.weights[rival])<.0001F;
@@ -230,11 +246,26 @@ public final class ConsumeFracture implements MultiBufferSource {
         }
         tissueBridges();absorption();streams.clear();
     }
-    private static List<V> clip(List<V> input,ToDoubleFunction<V> plane){
-        List<V> result=new ArrayList<>();if(input.isEmpty())return result;
-        V a=input.getLast();double da=plane.applyAsDouble(a);
-        for(V b:input){double db=plane.applyAsDouble(b);if((da>=0)!=(db>=0))result.add(a.mix(b,(float)(da/(da-db))));if(db>=0)result.add(b);a=b;da=db;}
-        return result;
+    private float dotCut(Vector3f p){return (p.x-cutCenter.x)*cutNormal.x+(p.y-cutCenter.y)*cutNormal.y+(p.z-cutCenter.z)*cutNormal.z;}
+    private static void clipWeight(List<V> in,List<V> out,int a,int b){
+        out.clear();if(in.isEmpty())return;
+        V prev=in.getLast();double da=prev.weights[a]-prev.weights[b];
+        for(V cur:in){double db=cur.weights[a]-cur.weights[b];if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
+    }
+    private void clipBisect(List<V> in,List<V> out,int sx){
+        out.clear();if(in.isEmpty())return;
+        V prev=in.getLast();double da=dotCut(prev.p)*sx;
+        for(V cur:in){double db=dotCut(cur.p)*sx;if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
+    }
+    private static void clipAxisX(List<V> in,List<V> out,float cx,int sx){
+        out.clear();if(in.isEmpty())return;
+        V prev=in.getLast();double da=(prev.p.x-cx)*sx;
+        for(V cur:in){double db=(cur.p.x-cx)*sx;if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
+    }
+    private static void clipAxisZ(List<V> in,List<V> out,float cz,int sz){
+        out.clear();if(in.isEmpty())return;
+        V prev=in.getLast();double da=(prev.p.z-cz)*sz;
+        for(V cur:in){double db=(cur.p.z-cz)*sz;if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
     }
     private float start(int part){
         if(headOnly)return part==ConsumeAnatomy.HEAD?phase.contact():Float.POSITIVE_INFINITY;
@@ -264,25 +295,28 @@ public final class ConsumeFracture implements MultiBufferSource {
             pieceFloor[d]=lowest;
         }
     }
-    private Vector3f displaced(Vector3f p,int piece){
+    private Vector3f displaced(Vector3f p,int piece){return displacedInto(p,piece,new Vector3f());}
+    private Vector3f displacedInto(Vector3f p,int piece,Vector3f out){
         int part=piece/divisions,d=piece%divisions;Vector3f pivot=centers[part];
         if(bisect){
             // Two coherent halves: attached head/limbs share their half's transform.
             float sign=d==0?-1:1,open=phase.opening(),flow=phase.returnFlow();
-            if(open<=0)return surfacePoint(new Vector3f(p));
+            if(open<=0)return surfacePointInto(p,out);
             float shrink=com.codex.blacklight.combat.CorpseFragmentMotion.shrink(flow),travel=physicalPull?0:smooth((flow-.30F)/.70F);
             Vector3f pivotPiece=pieceCenter[d];
-            Vector3f offset=new Vector3f(side).mul(sign*(spread*.65F+Math.min(fragmentAge,.6F)*.12F)*open)
+            scratchOffset.set(side).mul(sign*(spread*.65F+Math.min(fragmentAge,.6F)*.12F)*open)
                     .fma(com.codex.blacklight.combat.CorpseFragmentMotion.drop(fragmentAge,pieceFloor[d])*open,up);
-            Vector3f result=new Vector3f(p).sub(pivotPiece).rotate(pieceRotation(d))
-                    .mul(1-shrink*.997F).add(pivotPiece).fma(1-travel,offset);
-            return surfacePoint(result.add(new Vector3f(sink).sub(pivotPiece).mul(travel)));
+            out.set(p).sub(pivotPiece).rotate(pieceRotation(d))
+                    .mul(1-shrink*.997F).add(pivotPiece).fma(1-travel,scratchOffset);
+            scratchSink.set(sink).sub(pivotPiece).mul(travel);
+            return surfacePointInto(out.add(scratchSink),out);
         }
         if(headOnly) {
-            if(part!=ConsumeAnatomy.HEAD)return surfacePoint(new Vector3f(p));
+            if(part!=ConsumeAnatomy.HEAD)return surfacePointInto(p,out);
             float flow=phase.returnFlow();
-            return surfacePoint(new Vector3f(p).sub(pivot).mul(1-flow*.999F)
-                    .add(pivot).add(new Vector3f(sink).sub(pivot).mul(flow)));
+            out.set(p).sub(pivot).mul(1-flow*.999F).add(pivot);
+            scratchSink.set(sink).sub(pivot).mul(flow);
+            return surfacePointInto(out.add(scratchSink),out);
         }
         float open=sourcedReceiver?phase.opening():opening(part),flow=phase.returnFlow();
         if(sourcedReceiver&&(phase.style()==Style.HEAD_CRUSH||phase.style()==Style.HEAD_IMPACT))
@@ -292,30 +326,33 @@ public final class ConsumeFracture implements MultiBufferSource {
             // Lash has no spawnGib event. Keep the receiver connected as it
             // contracts into the absorption stream; do not spin every limb apart.
             Vector3f anchor=phase.style()==Style.LASH&&present[ConsumeAnatomy.HEAD]?centers[ConsumeAnatomy.HEAD]:centers[ConsumeAnatomy.BODY];
-            Vector3f local=new Vector3f(p).sub(anchor);
-            if(phase.style()==Style.CHEST_ABSORB&&part==ConsumeAnatomy.BODY)local.z*=1-.20F*open;
-            return surfacePoint(local.mul(1-shrink*.997F)
-                    .add(anchor).add(new Vector3f(sink).sub(anchor).mul(travel)));
+            out.set(p).sub(anchor);
+            if(phase.style()==Style.CHEST_ABSORB&&part==ConsumeAnatomy.BODY)out.z*=1-.20F*open;
+            out.mul(1-shrink*.997F).add(anchor);
+            scratchSink.set(sink).sub(anchor).mul(travel);
+            return surfacePointInto(out.add(scratchSink),out);
         }
 
-        Vector3f radial=new Vector3f(pivot).sub(centers[0]);
-        if(radial.lengthSquared()<.001F)radial.set(0,1,0);else radial.normalize();
-        Vector3f offset=new Vector3f(),local=new Vector3f(p).sub(pivot);
+        scratchRadial.set(pivot).sub(centers[0]);
+        if(scratchRadial.lengthSquared()<.001F)scratchRadial.set(0,1,0);else scratchRadial.normalize();
+        scratchOffset.zero();
+        scratchLocal.set(p).sub(pivot);
         switch(phase.style()){
-            case RIP->{if(part==2||part==3){offset.set(radial).mul(spread*open*1.8F);local.rotateZ((part==2?1:-1)*open*.3F);}else offset.set(radial).mul(spread*.25F*open);}
-            case SEVER->{if(part!=0){offset.set(radial).mul(spread*open);offset.y-=spread*.65F*open*open;local.rotateZ((part%2==0?1:-1)*open*.65F);} }
-            case HEAD_CRUSH->{if(part==1){local.mul(1-open*.72F,1-open*.48F,1-open*.72F);offset.y-=spread*.25F*open;} }
-            case HEAD_IMPACT->{if(part==ConsumeAnatomy.HEAD){local.mul(1+open*.12F,1-open*.82F,1+open*.12F);offset.y-=spread*.18F*open;} }
-            case CRUSH->{offset.set((d&1)==0?-1:1,.2F,(d&2)==0?-1:1).mul(spread*.65F*open);local.y*=1-open*.7F;local.rotateY((d-1.5F)*open*.5F);offset.y-=spread*.45F*open;}
-            case COIL->{float angle=open*(part%2==0?1:-1)*1.6F;local.rotateY(angle).mul(1-open*.55F,1-open*.22F,1-open*.55F);offset.set(radial).rotateY(angle).mul(spread*.4F*open);}
+            case RIP->{if(part==2||part==3){scratchOffset.set(scratchRadial).mul(spread*open*1.8F);scratchLocal.rotateZ((part==2?1:-1)*open*.3F);}else scratchOffset.set(scratchRadial).mul(spread*.25F*open);}
+            case SEVER->{if(part!=0){scratchOffset.set(scratchRadial).mul(spread*open);scratchOffset.y-=spread*.65F*open*open;scratchLocal.rotateZ((part%2==0?1:-1)*open*.65F);} }
+            case HEAD_CRUSH->{if(part==1){scratchLocal.mul(1-open*.72F,1-open*.48F,1-open*.72F);scratchOffset.y-=spread*.25F*open;} }
+            case HEAD_IMPACT->{if(part==ConsumeAnatomy.HEAD){scratchLocal.mul(1+open*.12F,1-open*.82F,1+open*.12F);scratchOffset.y-=spread*.18F*open;} }
+            case CRUSH->{scratchOffset.set((d&1)==0?-1:1,.2F,(d&2)==0?-1:1).mul(spread*.65F*open);scratchLocal.y*=1-open*.7F;scratchLocal.rotateY((d-1.5F)*open*.5F);scratchOffset.y-=spread*.45F*open;}
+            case COIL->{float angle=open*(part%2==0?1:-1)*1.6F;scratchLocal.rotateY(angle).mul(1-open*.55F,1-open*.22F,1-open*.55F);scratchOffset.set(scratchRadial).rotateY(angle).mul(spread*.4F*open);}
             case LASH,ARM_RIP,CHEST_ABSORB->{}
         }
-        Vector3f result=local.mul(1-shrink*.997F).add(pivot).fma(1-travel,offset);
-        result.add(new Vector3f(sink).sub(pivot).mul(travel));
-        return surfacePoint(result);
+        out.set(scratchLocal).mul(1-shrink*.997F).add(pivot).fma(1-travel,scratchOffset);
+        scratchSink.set(sink).sub(pivot).mul(travel);
+        out.add(scratchSink);
+        return surfacePointInto(out,out);
     }
     private void emit(VertexConsumer out,V v,int piece){
-        Vector3f p=displaced(v.p,piece);
+        Vector3f p=displacedInto(v.p,piece,scratchDisplaced);
         int start=(phase.style()==Style.HEAD_CRUSH||phase.style()==Style.HEAD_IMPACT)?ConsumeAnatomy.HEAD:ConsumeAnatomy.BODY;
         float distance=v.p.distance(centers[start]);
         float dark=headOnly&&piece/divisions!=ConsumeAnatomy.HEAD?0:Math.max(phase.returnFlow(),smooth((materialFront-distance/Math.max(.2F,radii[start]+.9F))/.22F)*.8F);
@@ -325,7 +362,7 @@ public final class ConsumeFracture implements MultiBufferSource {
     private void tissueBridges(){
         if(headOnly||bisect)return;
         if(phase.style()!=Style.RIP&&phase.style()!=Style.SEVER)return;
-        var out=target.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));var stack=new PoseStack();
+        var out=target.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));bridgePose.setIdentity();
         for(int a=1;a<centers.length;a++){
             if(!present[a])continue;float open=sourcedReceiver?phase.opening():opening(a),fade=1-smooth((phase.progress()-start(a)-.13F)/.12F);
             if(open<=0||fade<=0)continue;
@@ -333,8 +370,8 @@ public final class ConsumeFracture implements MultiBufferSource {
             for(int strand=0;strand<3;strand++){
                 double side=(strand-1)*.025;
                 Vec3 p=new Vec3(base.x+side,base.y,base.z),q=new Vec3(end.x+side,end.y,end.z);
-                ConsumedMobVisuals.tube(stack,out,0x00900090,p,q,.018*fade,0xff3b181d);
-                ConsumedMobVisuals.tube(stack,out,0x00900090,p,q,.006*fade,0xffa23b40);
+                ConsumedMobVisuals.tube(bridgePose,out,0x00900090,p,q,.018*fade,0xff3b181d);
+                ConsumedMobVisuals.tube(bridgePose,out,0x00900090,p,q,.006*fade,0xffa23b40);
             }
         }
     }
@@ -386,7 +423,9 @@ public final class ConsumeFracture implements MultiBufferSource {
     }
     private static boolean same(Vector3f a,Vector3f b){return a.distanceSquared(b)<.00000004F;}
     private void triangulate(VertexConsumer out,List<Vector3f> loop,int part,Vector3f n){
-        Vector3f u=new Vector3f(n).cross(Math.abs(n.z)>.9F?new Vector3f(0,1,0):new Vector3f(0,0,1)).normalize(),v=new Vector3f(n).cross(u).normalize();
+        scratchCapU.set(n).cross(Math.abs(n.z)>.9F?0:0,Math.abs(n.z)>.9F?1:0,Math.abs(n.z)>.9F?0:1).normalize();
+        scratchCapV.set(n).cross(scratchCapU).normalize();
+        Vector3f u=scratchCapU,v=scratchCapV;
         for(int i=loop.size()-1;i>=0&&loop.size()>3;i--){
             int size=loop.size();if(Math.abs(turn(loop.get((i+size-1)%size),loop.get(i),loop.get((i+1)%size),u,v))<.0000001F)loop.remove(i);
         }
@@ -411,7 +450,7 @@ public final class ConsumeFracture implements MultiBufferSource {
         float x=b.dot(u)-a.dot(u),y=b.dot(v)-a.dot(v);return x*(c.dot(v)-a.dot(v))-y*(c.dot(u)-a.dot(u));
     }
     private void capVertex(VertexConsumer out,Vector3f source,int part,int color){
-        Vector3f p=displaced(source,part);
+        Vector3f p=displacedInto(source,part,scratchDisplaced);
         out.addVertex(p.x,p.y,p.z).setColor(color).setUv(.5F,.5F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0x00c000c0).setNormal(0,1,0);
     }
     static final class V {
@@ -421,7 +460,7 @@ public final class ConsumeFracture implements MultiBufferSource {
     final class Collector implements VertexConsumer,ConsumeAnatomy.Consumer {
         final boolean quads;final List<V> vertices=new ArrayList<>();V current;float[] weights={1,0,0,0,0,0,0};
         Collector(RenderType type){quads=type.mode()==VertexFormat.Mode.QUADS;}
-        @Override public void anatomy(int part){weights=new float[ConsumeAnatomy.COUNT];weights[Math.clamp(part,0,weights.length-1)]=1;}
+        @Override public void anatomy(int part){weights=UNIT_WEIGHTS[Math.clamp(part,0,UNIT_WEIGHTS.length-1)];}
         @Override public void anatomy(ModelPart part){anatomy(modelParts.getOrDefault(part,0));}
         @Override public void anatomy(float[] values){weights=values.clone();float sum=0;for(float value:weights)sum+=value;if(sum<.001F)anatomy(0);else for(int i=0;i<weights.length;i++)weights[i]/=sum;}
         void flush(){if(current!=null){vertices.add(current);current=null;}}
