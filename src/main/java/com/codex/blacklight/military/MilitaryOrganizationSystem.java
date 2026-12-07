@@ -61,11 +61,11 @@ public final class MilitaryOrganizationSystem {
             owner.ifPresent(id->org.removeMember(soldier.getUUID()));soldier.setUnitId(null);return;
         }
         if(owner.isPresent()){
-            var unit=org.unit(owner.get()).orElseThrow();
-            if(unit.faction()==soldier.faction()){
-                soldier.setUnitId(unit.id());soldier.finishDeployment();
-                boolean changed=unit.members().get(soldier.getUUID())!=soldier.rank();org.rank(soldier.getUUID(),soldier.rank());
-                if(changed&&!state.data.commanderManual(unit.id()))appointHighest(org,unit.id());
+            var unitId=owner.get();
+            if(org.factionOfUnit(unitId)==soldier.faction()){
+                soldier.setUnitId(unitId);soldier.finishDeployment();
+                boolean changed=org.rankOfMember(soldier.getUUID())!=soldier.rank();org.rank(soldier.getUUID(),soldier.rank());
+                if(changed&&!state.data.commanderManual(unitId))appointHighest(org,unitId);
                 processRegistration(level,state);return;
             }
             org.removeMember(soldier.getUUID());
@@ -73,14 +73,13 @@ public final class MilitaryOrganizationSystem {
         if(!soldier.deployment().isEmpty()){
             var origin=soldier.deploymentOrigin();String key=level.dimension().location()+":"+soldier.faction().id()+":"+soldier.deployment()+":"+origin;
             var id=UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if(org.unit(id).isEmpty()&&org.create(id,soldier.faction(),MilitaryUnitType.TACTICAL_SQUAD,"garrison-"+id,soldier.deploymentCapacity(),origin))state.data.setCommanderManual(id,false);
+            if(!org.hasUnit(id)&&org.create(id,soldier.faction(),MilitaryUnitType.TACTICAL_SQUAD,"garrison-"+id,soldier.deploymentCapacity(),origin))state.data.setCommanderManual(id,false);
             if(org.assign(id,soldier.getUUID(),soldier.rank())){soldier.setUnitId(id);if(!state.data.commanderManual(id))appointHighest(org,id);soldier.finishDeployment();return;}
             soldier.finishDeployment();
         }
         var hint=soldier.unitId();
         if(hint!=null){
-            var unit=org.unit(hint);
-            if(unit.isPresent()&&unit.get().faction()==soldier.faction()&&org.assign(hint,soldier.getUUID(),soldier.rank())){
+            if(org.factionOfUnit(hint)==soldier.faction()&&org.assign(hint,soldier.getUUID(),soldier.rank())){
                 if(state.data.automatic(hint)&&!state.data.commanderManual(hint))appointHighest(org,hint);
                 processRegistration(level,state);return;
             }
@@ -95,7 +94,7 @@ public final class MilitaryOrganizationSystem {
         if(!(soldier.level() instanceof ServerLevel level))return;
         var state=runtime(level);var org=state.data.organization();
         org.leafOf(soldier.getUUID()).ifPresent(unit->{
-            if(org.unit(unit).orElseThrow().faction()!=soldier.faction())return;
+            if(org.factionOfUnit(unit)!=soldier.faction())return;
             org.rank(soldier.getUUID(),soldier.rank());
             if(!state.data.commanderManual(unit))appointHighest(org,unit);
         });
@@ -109,9 +108,9 @@ public final class MilitaryOrganizationSystem {
             candidates.sort(Comparator.<MilitarySoldier>comparingDouble(soldier::distanceToSqr).thenComparing(MilitarySoldier::getUUID));
             UUID chosen=null;
             for(var candidate:candidates){
-                var unit=org.unit(candidate.unitId());
-                if(unit.isPresent()&&unit.get().faction()==soldier.faction()&&state.data.automatic(unit.get().id())&&unit.get().type().leaf()&&unit.get().members().size()<unit.get().capacity()){
-                    if(org.assign(unit.get().id(),id,soldier.rank())){chosen=unit.get().id();break;}
+                var candUnitId=candidate.unitId();
+                if(candUnitId!=null&&state.data.automatic(candUnitId)&&org.isAutomaticJoinCandidate(candUnitId,soldier.faction())){
+                    if(org.assign(candUnitId,id,soldier.rank())){chosen=candUnitId;break;}
                 }
             }
             if(chosen==null){
@@ -124,11 +123,15 @@ public final class MilitaryOrganizationSystem {
             soldier.setUnitId(chosen);
             if(state.data.automatic(chosen)&&!state.data.commanderManual(chosen))appointHighest(org,chosen);
         }
-        state.forming.entrySet().removeIf(entry->now-entry.getValue()>20||org.unit(entry.getKey()).isEmpty());
+        state.forming.entrySet().removeIf(entry->now-entry.getValue()>20||!org.hasUnit(entry.getKey()));
     }
     public static void appointHighest(MilitaryOrganization org,UUID unit){
-        org.allMembers(unit).stream().min(Comparator.<UUID>comparingInt(id->{var leaf=org.leafOf(id).orElseThrow();return org.unit(leaf).orElseThrow().members().get(id).ordinal();})
-                .reversed().thenComparing(Comparator.naturalOrder())).ifPresent(id->org.appoint(unit,id));
+        UUID best=null;int bestOrdinal=-1;
+        for(var id:org.allMembers(unit)){
+            int ord=org.rankOfMember(id).ordinal();
+            if(best==null||ord>bestOrdinal||(ord==bestOrdinal&&id.compareTo(best)<0)){best=id;bestOrdinal=ord;}
+        }
+        if(best!=null)org.appoint(unit,best);
     }
     public static Optional<UUID> commander(ServerLevel level,UUID unit){
         if(unit==null)return Optional.empty();
@@ -145,7 +148,7 @@ public final class MilitaryOrganizationSystem {
         state.data.replace(draft);
         for(var id:affected)if(level.getEntity(id) instanceof MilitarySoldier soldier){
             var leaf=draft.leafOf(id);soldier.setUnitId(leaf.orElse(null));
-            leaf.ifPresent(unit->soldier.setRank(draft.unit(unit).orElseThrow().members().get(id)));
+            if(leaf.isPresent())soldier.setRank(draft.rankOfMember(id));
         }
         cleanupEmptyAutomatic(state);return true;
     }

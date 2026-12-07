@@ -25,14 +25,27 @@ public final class ConsumeVictimPose {
         var data=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(data.stage())) {
             var form=PowerForm.values()[net.minecraft.util.Mth.clamp(data.form(),0,PowerForm.values().length-1)];
+            float time=entity.level().getGameTime()+partial;
+            if(!data.consuming()){
+                float buck=(float)Math.sin(time*.42F), thrash=(float)Math.sin(time*.67F+.9F);
+                return new ConsumeReaction.Pose(.16F+buck*.24F,thrash*.32F,0,.72F,.45F+buck*.25F,-.25F-buck*.28F,0);
+            }
             float t=data.motionProgress(entity.level().getGameTime(),partial);
-            float hit=data.consuming()?(float)Math.exp(-Math.pow((t-com.codex.blacklight.combat.ConsumeSequence.contact(form,true))*18,2)):0;
-            float twist=switch(form){case BLADE->.8F;case WHIPFIST->-.85F;case MUSCLE_MASS->-.45F;case CLAWS->.45F;default->.15F;};
-            float bend=form==PowerForm.HAMMERFISTS?.85F:form==PowerForm.MUSCLE_MASS?-.55F:.35F;
-            return new ConsumeReaction.Pose(.1F+hit*bend,hit*twist,Math.max(0,t-.7F)*.4F,.6F,hit*.45F,-hit*(form==PowerForm.CLAWS?.95F:.5F),0);
+            float[] beats=com.codex.blacklight.combat.ConsumeSequence.mountedBeatFractions(form);
+            float hit=com.codex.blacklight.combat.ConsumeSequence.mountedImpactPulse(form,t);
+            float shock=com.codex.blacklight.combat.ConsumeSequence.mountedShockEnvelope(form,t);
+            float preStruggle=t<beats[0]?(float)Math.sin(time*.52F)*net.minecraft.util.Mth.clamp((beats[0]-t)*4F,.25F,1F)*.22F:0F;
+            float shudder=shock*(float)Math.sin(t*78F)*.18F;
+            float slump=net.minecraft.util.Mth.clamp((t-beats[1]-.06F)/.45F,0F,1F)*.68F;
+            float twist=switch(form){case BLADE->1.05F;case WHIPFIST->-1.05F;case MUSCLE_MASS->-.70F;case CLAWS->.72F;default->.38F;};
+            float bend=form==PowerForm.HAMMERFISTS?1.08F:form==PowerForm.MUSCLE_MASS?-.78F:.60F;
+            return new ConsumeReaction.Pose(.12F+hit*bend+preStruggle*.5F,hit*twist+preStruggle+shudder,slump,.70F,
+                    shock*.65F+Math.abs(hit)*.35F,-hit*(form==PowerForm.CLAWS?1.05F:.68F)-slump*.25F,0);
         }
-        if(data.stage()==com.codex.blacklight.combat.ConsumeVisual.WHIP_PULL)
-            return new ConsumeReaction.Pose(.1F,0,0,.35F,0,-.1F,0);
+        if(data.stage()==com.codex.blacklight.combat.ConsumeVisual.WHIP_PULL) {
+            float time=entity.level().getGameTime()+partial;
+            return new ConsumeReaction.Pose(.46F,(float)Math.sin(time*.80F)*.32F,0,.85F,(float)Math.sin(time*.95F)*.72F,-.45F,0);
+        }
         if(!data.consuming()) {
             float time=entity.level().getGameTime()+partial;
             float strength=data.stage()==com.codex.blacklight.combat.ConsumeVisual.CAPTURE
@@ -51,8 +64,9 @@ public final class ConsumeVictimPose {
         if(entity instanceof com.codex.blacklight.entity.BlacklightHunter&&NativeReceiverPose.available(entity,partial))return matrix;
         if(com.codex.blacklight.combat.ConsumeSequence.bruteMount(entity)&&com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return matrix;
         if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))
-            return matrix.rotateY((float)Math.toRadians(-entity.yBodyRot)).translate(0,h*.65F,0)
-                    .rotateX(p.bend()*.16F).rotateZ(p.twist()*.20F).translate(0,-h*.65F,0).rotateY((float)Math.toRadians(entity.yBodyRot));
+            return matrix.translate(0,-Math.max(0F,p.bend())*h*.045F-p.slump()*h*.075F,0)
+                    .rotateY((float)Math.toRadians(-entity.yBodyRot)).translate(0,h*.65F,0)
+                    .rotateX(p.bend()*.34F).rotateZ(p.twist()*.36F).translate(0,-h*.65F,0).rotateY((float)Math.toRadians(entity.yBodyRot));
         var nativePose=NativeConsumePose.sample(entity,visual,"victim",partial);
         if(nativePose!=null && com.codex.blacklight.combat.ConsumeSequence.nativeReceiver(entity)) {
             if(entity instanceof net.minecraft.client.player.AbstractClientPlayer) return matrix;
@@ -98,7 +112,13 @@ public final class ConsumeVictimPose {
         return matrix;
     }
     public static void body(LivingEntity entity,PoseStack stack,float partial) {
-        com.codex.blacklight.client.renderer.ConsumeBodyImpact.fallback(entity,ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY),stack,partial);
+        var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
+        com.codex.blacklight.client.renderer.ConsumeBodyImpact.fallback(entity,visual,stack,partial);
+        if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage())&&visual.consuming()){
+            var p=reaction(entity,partial);
+            float squash=net.minecraft.util.Mth.clamp(Math.abs(p.bend())*.55F,0F,.85F);
+            if(squash>.04F)stack.scale(1F+squash*.095F,1F-squash*.11F,1F+squash*.095F);
+        }
         com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,bodyTransform(entity,partial));
     }
     /** Effects follow the posed torso even when Blacklight already applies the pose to its mesh. */

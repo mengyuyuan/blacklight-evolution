@@ -19,12 +19,25 @@ public final class NativeInfection {
     private static final ResourceLocation HEALTH=new ResourceLocation("blacklight","native_infection_health"),ATTACK=new ResourceLocation("blacklight","native_infection_attack"),ARMOR=new ResourceLocation("blacklight","native_infection_armor"),STEP=new ResourceLocation("blacklight","native_colossus_step_height");
     private static final Map<Mob,Integer> TICKED=new WeakHashMap<>();
     private static final Map<Mob,Float> APPLIED_SCALE=new WeakHashMap<>();
+    private record PreserveCache(boolean external,List<? extends String> rules,java.util.Map<EntityType<?>,Boolean> results){}
+    private static volatile PreserveCache PRESERVE_CACHE=new PreserveCache(true,List.of(),new java.util.concurrent.ConcurrentHashMap<>());
     private NativeInfection(){}
     public static boolean preserve(LivingEntity mob){
-        if(mob==null)return false;
-        String ns=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace();
-        return mob instanceof Mob&&!ns.equals("blacklight")&&(InfectionEcologyConfig.value(InfectionEcologyConfig.PRESERVE_EXTERNAL)&&!ns.equals("minecraft")
-                ||InfectionEcologyConfig.matches(mob,InfectionEcologyConfig.value(InfectionEcologyConfig.PRESERVE)));
+        if(!(mob instanceof Mob))return false;
+        EntityType<?> type=mob.getType();
+        boolean external=InfectionEcologyConfig.value(InfectionEcologyConfig.PRESERVE_EXTERNAL);
+        List<? extends String> rules=InfectionEcologyConfig.value(InfectionEcologyConfig.PRESERVE);
+        PreserveCache cache=PRESERVE_CACHE;
+        if(cache.external()!=external||(cache.rules()!=rules&&!Objects.equals(cache.rules(),rules))){
+            cache=new PreserveCache(external,List.copyOf(rules),new java.util.concurrent.ConcurrentHashMap<>());
+            PRESERVE_CACHE=cache;
+        }
+        Boolean cached=cache.results().get(type);
+        if(cached!=null)return cached;
+        String ns=BuiltInRegistries.ENTITY_TYPE.getKey(type).getNamespace();
+        boolean result=!ns.equals("blacklight")&&(external&&!ns.equals("minecraft")||InfectionEcologyConfig.matches(mob,cache.rules()));
+        cache.results().putIfAbsent(type,result);
+        return result;
     }
     public static boolean active(LivingEntity mob){
         // Non-player effect state and server-only preserve policy are not a
@@ -33,7 +46,7 @@ public final class NativeInfection {
         // damage, nutrients, organs or infection on the authoritative server.
         if(mob instanceof Mob nativeMob&&mob.level().isClientSide)
             return !mob.isRemoved()&&NativeTissue.snapshot(nativeMob).getInt("Schema")==1;
-        return preserve(mob)&&BlacklightInfectionSystem.isInfected(mob);
+        return BlacklightInfectionSystem.isInfected(mob)&&preserve(mob);
     }
     public static long age(Mob mob){return Math.max(0,ModAttachments.peekData(mob,ModAttachments.NATIVE_INFECTION_AGE,0L));}
     public static float desiredBodyScale(Mob mob){

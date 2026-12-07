@@ -29,8 +29,10 @@ public final class GreeneProjectileAudio {
         // Retain native pause/resume of the same SoundManager handle. Do not
         // advance envelope/backoff or treat a paused channel as missing.
         if(!mc.isPaused()){
+            var tracked=com.codex.blacklight.client.ClientEntityTracker.greeneProjectiles(mc.level);
+            if(tracked.isEmpty()&&VOICES.isEmpty())return;
             var candidates=new ArrayList<GreeneProjectile>();
-            for(var actor:mc.level.entitiesForRendering())if(actor instanceof GreeneProjectile p&&valid(p,mc)&&!p.finished()){
+            for(var p:tracked)if(valid(p,mc)&&!p.finished()){
                 var profile=GreeneProjectileAudioState.of(p.ammo());
                 if(p.position().distanceToSqr(listener)<profile.maximumDistance()*profile.maximumDistance())candidates.add(p);
             }

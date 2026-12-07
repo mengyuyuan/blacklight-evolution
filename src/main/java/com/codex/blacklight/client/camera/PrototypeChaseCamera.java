@@ -268,6 +268,19 @@ public final class PrototypeChaseCamera {
             targetYBoost = com.codex.blacklight.disguise.MorphBodyManager.morphCameraVerticalOffset(id);
             targetExtraDist = com.codex.blacklight.disguise.MorphBodyManager.morphCameraExtraDistance(id);
         }
+        net.minecraft.world.entity.LivingEntity grappleGiant = null;
+        if ("Grapple".equals(state)) {
+            for (var living : player.level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, player.getBoundingBox().inflate(18))) {
+                var cv = ModAttachments.peekData(living, ModAttachments.CONSUME_VISUAL);
+                if (cv.active() && cv.consumerId() == player.getId() && com.codex.blacklight.combat.ConsumeSequence.large(living)) {
+                    float dim = Math.max(living.getBbWidth(), living.getBbHeight());
+                    targetExtraDist = Math.max(targetExtraDist, Mth.clamp((dim - 1.8F) * 0.95F, 0F, 3.2F));
+                    targetYBoost = Math.max(targetYBoost, Mth.clamp((living.getBbHeight() - 2.0F) * 0.28F, 0F, 1.45F));
+                    grappleGiant = living;
+                    break;
+                }
+            }
+        }
         double morphLerp = 1.0D - Math.exp(-Math.max(0.001D, dt) * 8.0D);
         morphYBoost = Mth.lerp(morphLerp, morphYBoost, targetYBoost);
         morphExtraDist = Mth.lerp(morphLerp, morphExtraDist, targetExtraDist);
@@ -331,6 +344,12 @@ public final class PrototypeChaseCamera {
             Vec3 aim=player.getPosition(partial).add(offset).subtract(camera.getPosition()).normalize();
             if(aim.lengthSqr()>.0001)desiredLook=desiredLook.lerp(aim,actionValues.reAim()).normalize();
         }
+        if(!manual&&grappleGiant!=null) {
+            Vec3 heroTarget=player.getPosition(partial).add(0,player.getBbHeight()*.72,0)
+                    .lerp(com.codex.blacklight.combat.ConsumeSequence.contact(grappleGiant),0.48);
+            Vec3 heroLook=heroTarget.subtract(camera.getPosition()).normalize();
+            if(heroLook.lengthSqr()>.0001)desiredLook=desiredLook.lerp(heroLook,0.32).normalize();
+        }
         filmFrame=film.update(player,partial,dt);
         double roll=0;
         if(filmFrame!=null) {
@@ -345,7 +364,18 @@ public final class PrototypeChaseCamera {
         float finalYaw=(float)Math.toDegrees(Math.atan2(-desiredLook.x,desiredLook.z));
         float finalPitch=(float)-Math.toDegrees(Math.atan2(desiredLook.y,desiredLook.horizontalDistance()));
         setRotation(camera,finalYaw,finalPitch,(float)roll);
-        access.blacklight$setPosition(clearPosition(player,anchor,camera.getPosition()));
+        Vec3 camPos=camera.getPosition();
+        Vec3 camShift=action.translation();
+        if(camShift.lengthSqr()>1e-6){
+            if(camShift.length()>0.14)camShift=camShift.normalize().scale(0.14);
+            Vec3 camRight=desiredLook.cross(new Vec3(0,1,0));
+            if(camRight.lengthSqr()>1e-5){
+                camRight=camRight.normalize();
+                Vec3 camUp=camRight.cross(desiredLook).normalize();
+                camPos=camPos.add(camRight.scale(camShift.x)).add(camUp.scale(camShift.y)).add(desiredLook.scale(camShift.z));
+            }
+        }
+        access.blacklight$setPosition(clearPosition(player,anchor,camPos));
         if(com.codex.blacklight.disguise.DisguiseSystem.active(player)&&!ClientTargetLock.hasValidLock()){
             player.setYRot(yaw);
             player.yHeadRot=yaw;

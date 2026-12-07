@@ -215,38 +215,49 @@ public final class ModAttachments {
         return Collections.unmodifiableMap(ATTACHMENTS.types);
     }
 
+    private static final ResourceLocation ENTITY_STATE_ID = new ResourceLocation(BlacklightNeoMod.MOD_ID, "entity_state");
+
     public static BlacklightAttachments storage(Entity entity) {
-        return entity.getCapability(BlacklightAttachments.CAPABILITY)
-                .orElseThrow(() -> new IllegalStateException("Missing Blacklight entity capability"));
+        BlacklightAttachments direct = fastStorage(entity);
+        if (direct != null) return direct;
+        throw new IllegalStateException("Missing Blacklight entity capability");
+    }
+
+    private static BlacklightAttachments fastStorage(Entity entity) {
+        if (entity == null || entity.isRemoved()) return null;
+        if (entity instanceof com.codex.blacklight.forge.BlacklightAttachmentHolder holder) {
+            BlacklightAttachments direct = holder.blacklight$attachments();
+            if (direct != null && direct.isValid()) return direct;
+        }
+        return entity.getCapability(BlacklightAttachments.CAPABILITY).resolve().orElse(null);
     }
 
     private static java.util.Optional<BlacklightAttachments> resolveStorage(Entity entity) {
-        if (entity == null || entity.isRemoved()) return java.util.Optional.empty();
-        return entity.getCapability(BlacklightAttachments.CAPABILITY).resolve();
+        return java.util.Optional.ofNullable(fastStorage(entity));
     }
 
     public static void clearTransient(Entity entity) {
-        resolveStorage(entity).ifPresent(BlacklightAttachments::clearTransient);
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage != null) storage.clearTransient();
     }
 
     /** Passive hooks must not create/sync state or revive missing/invalid capabilities. */
     public static <T> T peekData(Entity entity, Supplier<AttachmentType<T>> key) {
         AttachmentType<T> type = key.get();
-        if (entity==null || entity.isRemoved()) return type.createDefault();
-        return entity.getCapability(BlacklightAttachments.CAPABILITY).resolve()
-                .filter(storage -> storage.has(type)).map(storage -> storage.get(type))
-                .orElseGet(type::createDefault);
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage == null || !storage.has(type)) return type.createDefault();
+        return storage.get(type);
     }
 
     public static <T> T peekData(Entity entity,Supplier<AttachmentType<T>> key,T fallback){
-        if(entity==null||entity.isRemoved())return fallback;
-        AttachmentType<T> type=key.get();
-        return entity.getCapability(BlacklightAttachments.CAPABILITY).resolve()
-                .filter(storage->storage.has(type)).map(storage->storage.get(type)).orElse(fallback);
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage == null || storage.isEmpty()) return fallback;
+        AttachmentType<T> type = key.get();
+        return storage.peek(type, fallback);
     }
 
     public static boolean available(Entity entity) {
-        return entity!=null && !entity.isRemoved() && entity.getCapability(BlacklightAttachments.CAPABILITY).isPresent();
+        return fastStorage(entity) != null;
     }
 
     public static <T> T getData(Entity entity, Supplier<AttachmentType<T>> key) {
@@ -254,17 +265,16 @@ public final class ModAttachments {
         // Forge invalidates capabilities immediately on Entity#remove, and third-party entities
         // may omit or override getCapability without exposing Blacklight's capability.
         // Return a transient default instead of crashing the server tick thread.
-        var resolved = resolveStorage(entity);
-        if (resolved.isEmpty()) return type.createDefault();
-        BlacklightAttachments storage = resolved.get();
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage == null) return type.createDefault();
         return storage.get(type);
     }
 
     public static <T> T setData(Entity entity, Supplier<AttachmentType<T>> key, T value) {
         AttachmentType<T> type = key.get();
-        var resolved = resolveStorage(entity);
-        if (resolved.isEmpty()) return type.createDefault();
-        T previous = resolved.get().set(type, value);
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage == null) return type.createDefault();
+        T previous = storage.set(type, value);
         boolean immutableUnchanged = (value instanceof Boolean || value instanceof Number || value instanceof String
                 || value instanceof Enum<?> || (value != null && value.getClass().isRecord()))
                 && java.util.Objects.equals(previous, value);
@@ -275,7 +285,8 @@ public final class ModAttachments {
     }
 
     public static boolean hasData(Entity entity, Supplier<? extends AttachmentType<?>> key) {
-        return resolveStorage(entity).map(storage -> storage.has(key.get())).orElse(false);
+        BlacklightAttachments storage = fastStorage(entity);
+        return storage != null && !storage.isEmpty() && storage.has(key.get());
     }
 
     public static void removeData(Entity entity, Supplier<? extends AttachmentType<?>> key) {
@@ -329,20 +340,29 @@ public final class ModAttachments {
     }
 
     public static void syncAll(Entity entity, ServerPlayer observer) {
-        if (!available(entity)) return;
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage == null) return;
+        boolean isPlayer = entity instanceof Player;
+        if (!isPlayer && storage.isEmpty()) return;
         Map<String, byte[]> fields = new LinkedHashMap<>();
-        ATTACHMENTS.types.forEach((name, type) -> {
-            if (type.syncCodec() != null && (!type.ownerOnly() || entity==observer) && (entity instanceof Player || storage(entity).has(type))
-                    && (type != BIOMASS_FORM.get() || com.codex.blacklight.power.BiomassSync.shouldSync(entity)))
-                fields.put(name, encodeField(entity, type));
-        });
+        for (var entry : ATTACHMENTS.types.entrySet()) {
+            AttachmentType<?> type = entry.getValue();
+            if (type.syncCodec() != null && (!type.ownerOnly() || entity == observer) && (isPlayer || storage.has(type))
+                    && (type != BIOMASS_FORM.get() || com.codex.blacklight.power.BiomassSync.shouldSync(entity))) {
+                fields.put(entry.getKey(), encodeField(storage, type));
+            }
+        }
+        if (fields.isEmpty()) return;
         for (var batch : chunkFields(fields, 32_768)) PacketDistributor.sendToPlayer(observer, packet(entity, batch));
     }
 
     private static <T> byte[] encodeField(Entity entity, AttachmentType<T> type) {
+        return encodeField(storage(entity), type);
+    }
+
+    private static <T> byte[] encodeField(BlacklightAttachments storage, AttachmentType<T> type) {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer(128, ForgePayloadRegistrar.MAX_S2C_PACKET_BYTES));
         try {
-            BlacklightAttachments storage = storage(entity);
             type.syncCodec().encode(buffer, storage.has(type) ? storage.get(type) : type.createDefault());
             byte[] encoded = new byte[buffer.readableBytes()];
             buffer.readBytes(encoded);
@@ -355,20 +375,21 @@ public final class ModAttachments {
     /** Invoked solely by the registered PLAY_TO_CLIENT message consumer. */
     public static void applyClientUpdate(Entity entity, Map<String, byte[]> fields) {
         if (!entity.level().isClientSide) throw new IllegalStateException("Client attachment update on server");
-        if (!available(entity)) return; // A late packet cannot repopulate a removed player's state.
+        BlacklightAttachments storage = fastStorage(entity);
+        if (storage == null) return; // A late packet cannot repopulate a removed player's state.
         fields.forEach((name, bytes) -> {
             AttachmentType<?> type = ATTACHMENTS.types.get(name);
             if (type == null || type.syncCodec() == null) throw new DecoderException("Unknown Blacklight attachment");
-            decodeField(entity, type, bytes);
+            decodeField(storage, type, bytes);
         });
     }
 
-    private static <T> void decodeField(Entity entity, AttachmentType<T> type, byte[] bytes) {
+    private static <T> void decodeField(BlacklightAttachments storage, AttachmentType<T> type, byte[] bytes) {
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.wrappedBuffer(bytes));
         try {
             T value = type.syncCodec().decode(buffer);
             if (buffer.isReadable()) throw new DecoderException("Trailing bytes in Blacklight attachment");
-            storage(entity).set(type, value);
+            storage.set(type, value);
         } finally {
             buffer.release();
         }
@@ -377,7 +398,10 @@ public final class ModAttachments {
     @SubscribeEvent
     public static void attach(AttachCapabilitiesEvent<Entity> event) {
         BlacklightAttachments storage = new BlacklightAttachments();
-        event.addCapability(new ResourceLocation(BlacklightNeoMod.MOD_ID, "entity_state"), storage);
+        if (event.getObject() instanceof com.codex.blacklight.forge.BlacklightAttachmentHolder holder) {
+            holder.blacklight$setAttachments(storage);
+        }
+        event.addCapability(ENTITY_STATE_ID, storage);
         event.addListener(storage::invalidate);
     }
 

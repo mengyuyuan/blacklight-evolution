@@ -27,6 +27,7 @@ public final class ClientAttachmentSync {
     private ClientAttachmentSync() {}
 
     public static void accept(AttachmentSyncPayload packet) {
+        if (PENDING.isEmpty() && apply(packet)) return;
         Key key = new Key(packet.entityId(), packet.uuid(), packet.dimension());
         Pending existing = PENDING.get(key);
         Map<String, byte[]> fields = new LinkedHashMap<>();

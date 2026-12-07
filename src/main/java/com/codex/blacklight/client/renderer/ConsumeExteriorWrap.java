@@ -108,8 +108,8 @@ public final class ConsumeExteriorWrap {
                 var pulse=pulse(scene,now,partial);if(pulse.weight>0)actorPulses.put(owner,pulse);
             }
         }
-        for(var e:mc.level.entitiesForRendering()){
-            if(!(e instanceof LivingEntity prey)||prey.isRemoved()||!prey.isAlive()||prey.isInvisible()||prey.distanceToSqr(camera)>64*64)continue;
+        for(var prey:com.codex.blacklight.client.ClientCarryPlacement.activeConsumes()){
+            if(prey.isRemoved()||!prey.isAlive()||prey.isInvisible()||prey.distanceToSqr(camera)>64*64)continue;
             var scene=ModAttachments.peekData(prey, ModAttachments.CONSUME_VISUAL);
             if((scene.stage()!=ConsumeVisual.CONSUME&&scene.stage()!=ConsumeVisual.MOBILE_CONSUME)
                     ||!(mc.level.getEntity(scene.consumerId()) instanceof AbstractClientPlayer owner))continue;

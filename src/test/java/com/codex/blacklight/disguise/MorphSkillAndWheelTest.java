@@ -778,8 +778,13 @@ final class MorphSkillAndWheelTest {
     @SuppressWarnings("unused")
     private static final class DummyModMob {
         public void triggerLaserBeam() {}
+        public void summonBomb() {}
         public void castSpell(Object ctx) {}
         public void moveForward() {}
+        public void moveJumping() {}
+        public void calculateSummons() {}
+        public void regulateSpawns() {}
+        public void spawnWithPoints() {}
         public void refreshController() {}
         public void blockUsingShield() {}
         public void spawnSprintParticle() {}
@@ -795,21 +800,27 @@ final class MorphSkillAndWheelTest {
         List<CapturedSkill> deduped = MorphSkillExtractor.deduplicateSkills(List.of(state1, state2));
         assertEquals(2, deduped.size());
 
-        // 2. collectModdedAttackMethods rejects Object-param and vanilla/substring false positives
+        // 2. collectModdedAttackMethods rejects Object-param, management/move helpers, and vanilla/substring false positives
         List<java.lang.reflect.Method> methods = MorphSkillExtractor.collectModdedAttackMethods(DummyModMob.class, false);
-        assertEquals(List.of("triggerLaserBeam"),
-                methods.stream().map(java.lang.reflect.Method::getName).toList());
+        assertEquals(java.util.Set.of("triggerLaserBeam", "summonBomb"),
+                methods.stream().map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet()));
 
-        // 3. isPlainMeleeGoal keeps non-plain mod combat goals
+        // 3. isPlainMeleeGoal keeps non-plain mod combat goals and ignores navigator/transport goals
         assertFalse(MorphSkillExtractor.isPlainMeleeGoal(null, "com.mod.MagicAttackGoal", "MagicAttackGoal"));
         assertFalse(MorphSkillExtractor.isPlainMeleeGoal(null, "com.mod.VoidAttackGoal", "VoidAttackGoal"));
         assertFalse(MorphSkillExtractor.isPlainMeleeGoal(null, "com.mod.TailAttackGoal", "TailAttackGoal"));
         assertTrue(MorphSkillExtractor.isPlainMeleeGoal(null, "com.mod.MeleeAttackGoal", "MeleeAttackGoal"));
+        assertTrue(MorphSkillExtractor.isIgnoredGoal("com.github.sculkhorde.SoulReapterNavigator", "SoulReapterNavigator"));
+        assertTrue(MorphSkillExtractor.isIgnoredGoal("com.Harbinger.Spore.TransportInfected", "TransportInfected"));
 
-        // 4. needsSkillRefresh keeps @anim= annotated AI goals without false-positive pruning
+        // 4. needsSkillRefresh keeps @anim= annotated AI goals and real MeleeAttackStep goals without false-positive pruning
         assertFalse(MorphSkillExtractor.needsSkillRefresh(List.of(
                 new CapturedSkill("goal:Boss$1@anim=MAGIC_ATTACK", "Magic Attack",
                         CapturedSkill.SkillKind.AI_GOAL, 40, 0, "com.mod.Boss$1@anim=MAGIC_ATTACK"))));
+        CapturedSkill meleeStep = new CapturedSkill("goal:MeleeAttackStep", "Melee Attack Step",
+                CapturedSkill.SkillKind.AI_GOAL, 40, 0, "com.github.sculkhorde.MeleeAttackStep");
+        assertFalse(MorphSkillExtractor.isLegacyPlainMeleeSkill(meleeStep));
+        assertFalse(MorphSkillExtractor.needsSkillRefresh(List.of(meleeStep)));
 
         // 5. resolveCodeSourceFile handles triple-slash Windows jar:file and file: URIs with fragments
         java.io.File winJar = MorphSkillExtractor.resolveCodeSourceFile(new java.net.URI(

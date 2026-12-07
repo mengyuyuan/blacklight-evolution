@@ -31,8 +31,13 @@ final class SourceActionCamera {
     Values update(LocalPlayer player,float partial,double dt,Vec3 camera) {
         Clock clock=clock(player,partial);
         if(clock==null) {
-            if(previous!=null){leaving=current;exitTime=0;exitDuration=Math.max(.001,remainingOut());previous=null;}
-            exitTime+=dt;current=leaving.blend(Values.NEUTRAL,net.minecraft.util.Mth.clamp(exitTime/Math.max(.001,exitDuration),0,1));
+            Values proc=proceduralConsume(player,partial);
+            if(proc!=null){
+                current=proc;previous=null;leaving=proc;exitTime=0;exitDuration=0.25;
+            }else{
+                if(previous!=null){leaving=current;exitTime=0;exitDuration=Math.max(.001,remainingOut());previous=null;}
+                exitTime+=dt;current=leaving.blend(Values.NEUTRAL,net.minecraft.util.Mth.clamp(exitTime/Math.max(.001,exitDuration),0,1));
+            }
         }else {
             boolean same=previous!=null&&clock.key.equals(previous.key)&&clock.started==previous.started;
             if(!same) {
@@ -74,7 +79,29 @@ final class SourceActionCamera {
         smoothedDollyScale+=(targetScale-smoothedDollyScale)*alpha;
         if(Math.abs(targetScale-smoothedDollyScale)<1e-4)smoothedDollyScale=targetScale;
         double dollyScale=smoothedDollyScale*(1+(pulse>0?impactPeak*pulse:0));
-        return dollyScale==1?current:new Values(current.dolly()*dollyScale,current.zoom(),current.reAim(),current.offset());
+        double zoomScale=1+(pulse>0?impactPeak*pulse*0.55:0);
+        return dollyScale==1&&zoomScale==1?current:new Values(current.dolly()*dollyScale,current.zoom()*zoomScale,current.reAim(),current.offset());
+    }
+    private Values proceduralConsume(LocalPlayer player,float partial){
+        if(cachedVictim==null||cachedVictim.isRemoved())return null;
+        var scene=com.codex.blacklight.registry.ModAttachments.getData(cachedVictim, ModAttachments.CONSUME_VISUAL);
+        if(!scene.active()||scene.consumerId()!=player.getId())return null;
+        int stage=scene.stage();
+        if(stage==ConsumeVisual.WHIP_PULL){
+            float p=scene.phaseProgress(player.level().getGameTime(),partial);
+            double dolly=p<0.35F?Mth.lerp(p/0.35F,1.0,0.94):Mth.lerp((p-0.35F)/0.65F,0.94,1.08);
+            return new Values(dolly,1.03,0,Vec3.ZERO);
+        }
+        if(stage==ConsumeVisual.MOUNT_HOLD){
+            return new Values(1.04,1.02,0,Vec3.ZERO);
+        }
+        if(scene.consuming()&&(ConsumeSequence.mountedStage(stage)||stage==ConsumeVisual.CONSUME)){
+            float t=scene.motionProgress(player.level().getGameTime(),partial);
+            double w=ease(t/0.18)*(1.0-ease((t-0.76)/0.22));
+            double peakDolly=ConsumeSequence.mountedStage(stage)?0.10:0.13;
+            return new Values(1.0+peakDolly*w,1.0+0.065*w,0,Vec3.ZERO);
+        }
+        return null;
     }
     private double impactPulse() {
         if(impactTime>=IMPACT_DURATION||impactPeak<=0)return 0;
@@ -127,7 +154,7 @@ final class SourceActionCamera {
             if(!authoredShake||size>=1||payload.intensity()>=.9F)
                 shake.request(authoredShake&&size==0?1:size,Math.max(1,size),player.position(),camera);
             if(payload.combatImpact()) {
-                double nextPeak=com.codex.blacklight.util.MathCompat.clamp(.035+.022*payload.intensity()+(size>=2?.015:0),0,.08);
+                double nextPeak=net.minecraft.util.Mth.clamp(.045+.028*payload.intensity()+(size>=2?.025:0),0,.13);
                 if(impactTime>=IMPACT_DURATION||nextPeak>=impactPeak*impactPulse()*.85) {
                     boolean fresh=impactTime>=IMPACT_DURATION;
                     impactTime=0;

@@ -22,6 +22,10 @@ public final class MilitaryVehicleModel {
     private List<com.codex.blacklight.military.vehicle.VehicleDeformation.Dent> dents=List.of();
     private final JsonObject anchors;
     private final List<ModelPart> primaryBarrel=new ArrayList<>(),secondaryBarrel=new ArrayList<>(),grounded=new ArrayList<>();
+    private final List<ModelPart> leftWheels=new ArrayList<>(),rightWheels=new ArrayList<>();
+    private final List<ModelPart> leftTreads=new ArrayList<>(),rightTreads=new ArrayList<>();
+    private final ModelPart frontLeftWheel,frontRightWheel;
+    private final double wheelRadius,treadPitch;
     private double primaryRecoil,secondaryRecoil;
 
     public MilitaryVehicleModel(String chassis) {
@@ -44,25 +48,57 @@ public final class MilitaryVehicleModel {
             definitions.put(name,owner.addOrReplaceChild(name,CubeListBuilder.create(),PartPose.offset((float)offset.x,(float)offset.y,(float)offset.z)));
             parents.put(name,parent);pivots.put(name,pivots.get(parent).add(offset.scale(1/16.0)));
         }
+        double detectedRadius=0;
+        var leftTreadEntries=new ArrayList<Map.Entry<Integer,ModelPart>>();
+        var rightTreadEntries=new ArrayList<Map.Entry<Integer,ModelPart>>();
+        double leftTreadZ0=Double.NaN,leftTreadZ1=Double.NaN;
         for(var raw:asset.getAsJsonArray("parts")) {
             var part=raw.getAsJsonObject();var box=part.getAsJsonArray("box");var uv=part.getAsJsonArray("uv");
             var owner=definitions.get(part.get("parent").getAsString());
             if(owner==null)throw new IllegalArgumentException("Unknown geometry owner");
             owner.addOrReplaceChild(part.get("name").getAsString(),CubeListBuilder.create().texOffs(uv.get(0).getAsInt(),uv.get(1).getAsInt())
                     .addBox(box.get(0).getAsFloat(),box.get(1).getAsFloat(),box.get(2).getAsFloat(),box.get(3).getAsFloat(),box.get(4).getAsFloat(),box.get(5).getAsFloat()),PartPose.ZERO);
+            if(detectedRadius==0 && part.get("name").getAsString().endsWith("_tire_vertical")) {
+                detectedRadius=box.get(4).getAsDouble()/32.0;
+            }
+            String pName=part.get("name").getAsString();
+            if(pName.equals("track_left_tread_0"))leftTreadZ0=box.get(2).getAsDouble();
+            if(pName.equals("track_left_tread_1"))leftTreadZ1=box.get(2).getAsDouble();
         }
+        this.wheelRadius=detectedRadius>0.05?detectedRadius:0.5;
+        this.treadPitch=(Double.isFinite(leftTreadZ0)&&Double.isFinite(leftTreadZ1)&&Math.abs(leftTreadZ1-leftTreadZ0)>0.1)?Math.abs(leftTreadZ1-leftTreadZ0):0.0;
         root=LayerDefinition.create(mesh,document.get("textureWidth").getAsInt(),document.get("textureHeight").getAsInt()).bakeRoot();
         bones.put("root",root);
         for(var entry:parents.entrySet())bones.put(entry.getKey(),bones.get(entry.getValue()).getChild(entry.getKey()));
         for(var raw:asset.getAsJsonArray("parts")){
             var p=raw.getAsJsonObject();String name=p.get("name").getAsString();
-            String parent=p.get("parent").getAsString();skin.computeIfAbsent(parent,key->new ArrayList<>()).add(bones.get(parent).getChild(name));
-            if(!p.get("parent").getAsString().equals("gun_pitch"))continue;
-            if(name.startsWith("main_barrel")||name.equals("main_muzzle"))primaryBarrel.add(bones.get("gun_pitch").getChild(name));
-            if(name.equals("roof_gun_barrels")||name.equals("roof_gun_muzzle"))secondaryBarrel.add(bones.get("gun_pitch").getChild(name));
+            String parent=p.get("parent").getAsString();
+            ModelPart child=bones.get(parent).getChild(name);
+            skin.computeIfAbsent(parent,key->new ArrayList<>()).add(child);
+            if(name.startsWith("track_left_tread_")){
+                leftTreadEntries.add(Map.entry(Integer.parseInt(name.substring("track_left_tread_".length())),child));
+            } else if(name.startsWith("track_right_tread_")){
+                rightTreadEntries.add(Map.entry(Integer.parseInt(name.substring("track_right_tread_".length())),child));
+            }
+            if(!parent.equals("gun_pitch"))continue;
+            if(name.startsWith("main_barrel")||name.equals("main_muzzle"))primaryBarrel.add(child);
+            if(name.equals("roof_gun_barrels")||name.equals("roof_gun_muzzle"))secondaryBarrel.add(child);
         }
-        for(var e:parents.entrySet())if(e.getValue().equals("body")&&(e.getKey().startsWith("track_")||e.getKey().contains("wheel")))grounded.add(bones.get(e.getKey()));
+        leftTreadEntries.sort(Map.Entry.comparingByKey());
+        rightTreadEntries.sort(Map.Entry.comparingByKey());
+        for(var e:leftTreadEntries)leftTreads.add(e.getValue());
+        for(var e:rightTreadEntries)rightTreads.add(e.getValue());
+        for(var e:parents.entrySet()){
+            String bName=e.getKey();
+            if(e.getValue().equals("body")&&(bName.startsWith("track_")||bName.contains("wheel")))grounded.add(bones.get(bName));
+            if(bName.startsWith("left_wheel_")||bName.startsWith("track_left_wheel_"))leftWheels.add(bones.get(bName));
+            else if(bName.startsWith("right_wheel_")||bName.startsWith("track_right_wheel_"))rightWheels.add(bones.get(bName));
+        }
+        frontLeftWheel=bones.get("left_wheel_1");
+        frontRightWheel=bones.get("right_wheel_1");
     }
+    public double wheelRadius() { return wheelRadius; }
+    public double treadPitch() { return treadPitch; }
     private static Vec3 vector(JsonArray value) { return new Vec3(value.get(0).getAsDouble(),value.get(1).getAsDouble(),value.get(2).getAsDouble()); }
     private static void finite(double value) { if(!Double.isFinite(value) || Math.abs(value)>360000)throw new IllegalArgumentException("Invalid vehicle model pose"); }
     public ModelPart root() { return root; }
@@ -81,12 +117,45 @@ public final class MilitaryVehicleModel {
         stack.popPose();
     }
     public void pose(double turretYaw,double pitch,double wheelTravel) {
-        finite(turretYaw);finite(pitch);finite(wheelTravel);
+        pose(turretYaw,pitch,wheelTravel,wheelTravel,0,0,0);
+    }
+    public void pose(double turretYaw,double pitch,double leftTravel,double rightTravel,double steerRad,double jitterPhase,double jitterAmp) {
+        finite(turretYaw);finite(pitch);finite(leftTravel);finite(rightTravel);finite(steerRad);finite(jitterPhase);finite(jitterAmp);
         root.getAllParts().forEach(ModelPart::resetPose);
         primaryRecoil=secondaryRecoil=0;
         if(bones.containsKey("turret_yaw"))bones.get("turret_yaw").yRot=(float)Math.toRadians(turretYaw);
         if(bones.containsKey("gun_pitch"))bones.get("gun_pitch").xRot=(float)Math.toRadians(pitch);
-        for(var entry:bones.entrySet())if(entry.getKey().contains("wheel"))entry.getValue().xRot=(float)(wheelTravel/.5);
+        float leftRot=(float)(leftTravel/wheelRadius),rightRot=(float)(rightTravel/wheelRadius);
+        for(int i=0;i<leftWheels.size();i++){
+            var w=leftWheels.get(i);w.xRot=leftRot;
+            if(jitterAmp>0)w.y+=(float)(Math.sin(jitterPhase+i*1.73)*jitterAmp*16.0);
+        }
+        for(int i=0;i<rightWheels.size();i++){
+            var w=rightWheels.get(i);w.xRot=rightRot;
+            if(jitterAmp>0)w.y+=(float)(Math.sin(jitterPhase+i*1.73+.85)*jitterAmp*16.0);
+        }
+        if(frontLeftWheel!=null&&frontRightWheel!=null&&Math.abs(steerRad)>1e-4){
+            double clamped=net.minecraft.util.Mth.clamp(steerRad,-.55,.55);
+            if(clamped>0){
+                frontRightWheel.yRot=(float)(clamped*1.12);
+                frontLeftWheel.yRot=(float)(clamped*.90);
+            } else {
+                frontLeftWheel.yRot=(float)(clamped*1.12);
+                frontRightWheel.yRot=(float)(clamped*.90);
+            }
+        }
+        if(treadPitch>0){
+            double leftShift=wrapCentered(-leftTravel*16.0,treadPitch);
+            for(var p:leftTreads)p.z+=(float)leftShift;
+            double rightShift=wrapCentered(-rightTravel*16.0,treadPitch);
+            for(var p:rightTreads)p.z+=(float)rightShift;
+        }
+    }
+    private static double wrapCentered(double value,double period) {
+        double m=value%period;
+        if(m>=period*.5)m-=period;
+        else if(m<-period*.5)m+=period;
+        return m;
     }
     public void feedback(com.codex.blacklight.military.vehicle.VehicleFeedbackMotion.Pose pose){
         primaryRecoil=pose.primaryRecoil();secondaryRecoil=pose.secondaryRecoil();

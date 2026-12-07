@@ -941,14 +941,20 @@ public final class MorphBodyManager {
         CAST_SPAWN_COUNTS.remove(id);
         AimAnchorEntry anchor = AIM_ANCHORS.remove(id);
         if (anchor != null && !anchor.dummy.isRemoved()) anchor.dummy.discard();
-        boolean clearedStats = clearModifiers && (APPLIED_STATS.remove(id) || hasAnyMorphModifier(player));
+        boolean hadBody = rec != null;
+        boolean clearedStats = clearModifiers && APPLIED_STATS.remove(id);
+        if (!hadBody && !clearedStats) {
+            if (clearModifiers) MORPH_HEALTH_SNAPSHOT.remove(id);
+            return;
+        }
+        clearedStats = clearedStats || (clearModifiers && hasAnyMorphModifier(player));
         if (clearedStats) {
             clearMorphStats(player);
             player.refreshDimensions();
         } else if (clearModifiers) {
             MORPH_HEALTH_SNAPSHOT.remove(id);
         }
-        if ((rec != null || clearedStats) && !(player instanceof FakePlayer) && player.connection != null) {
+        if ((hadBody || clearedStats) && !(player instanceof FakePlayer) && player.connection != null) {
             syncBodyId(player, -1);
         }
     }

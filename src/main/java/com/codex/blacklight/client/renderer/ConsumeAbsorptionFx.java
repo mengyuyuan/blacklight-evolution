@@ -53,19 +53,29 @@ public final class ConsumeAbsorptionFx {
         var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
         RenderType segmentType=null;
         com.mojang.blaze3d.vertex.VertexConsumer out=null;
-        for(var entity:mc.level.entitiesForRendering()){
-            if(entity instanceof LivingEntity small&&!small.isRemoved()&&small.distanceToSqr(camera)<=96*96){
-                var v=ModAttachments.peekData(small,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
+        var targets=ClientCarryPlacement.activeConsumes();
+        if(targets.isEmpty())targets=com.codex.blacklight.client.ClientEntityTracker.living(mc.level);
+        for(var mob:targets){
+            if(!mob.isRemoved()&&mob.distanceToSqr(camera)<=96*96){
+                var v=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
                 var bridges=ChestConsumeTendrils.bridges(v);
-                if(bridges!=null&&!bridges.tracks().isEmpty()&&ConsumeSystem.smallDirectReceiver(small)&&mc.level.getEntity(v.consumerId()) instanceof LivingEntity owner){
+                if(bridges!=null&&!bridges.tracks().isEmpty()&&ConsumeSystem.smallDirectReceiver(mob)&&mc.level.getEntity(v.consumerId()) instanceof LivingEntity owner){
                     if(segmentType==null)segmentType=RenderType.entityCutoutNoCull(ConsumeTendrilSegmentMesh.TEXTURE);
-                    ChestConsumeTendrils.draw(stack,buffers.getBuffer(segmentType),mc.getEntityRenderDispatcher().getPackedLightCoords(small,partial),
-                            camera,small,owner,v,bridges,partial);
+                    ChestConsumeTendrils.draw(stack,buffers.getBuffer(segmentType),mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),
+                            camera,mob,owner,v,bridges,partial);
                     continue;
                 }
             }
-            if(!(entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon mob)||mob.distanceToSqr(camera)>96*96)continue;
+            if(mob.distanceToSqr(camera)>96*96)continue;
             var visual=ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);if(!visual.consuming()||mc.level.getEntity(visual.consumerId())==null)continue;
+            boolean mounted=com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage());
+            net.minecraft.client.renderer.entity.EntityRenderer<?> mobRenderer=mc.getEntityRenderDispatcher().getRenderer(mob);
+            boolean custom=!mounted&&!(mobRenderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?>)
+                    &&!com.codex.blacklight.combat.ConsumeSystem.smallDirectReceiver(mob)
+                    &&!(mobRenderer instanceof AnatomicalGeoRenderer<?>)
+                    &&!(mobRenderer instanceof InfectedHostRenderer)
+                    &&!(mobRenderer instanceof SupremeHunterRenderer);
+            if(!mounted&&!custom)continue;
             var phase=ConsumeFracture.phase(mob,partial);if(phase.opening()<=0)continue;
             var placement=ClientCarryPlacement.consumeOffset(mob,partial);
             Vec3 position=mob.getPosition(partial).add(placement).subtract(camera);
@@ -82,7 +92,13 @@ public final class ConsumeAbsorptionFx {
     }
     private static void draw(LivingEntity mob,float partial,PoseStack stack,VertexConsumer out,int light,Vec3 to,ConsumeFracture.Phase phase) {
         Vec3 center=ConsumeSequence.contact(mob).subtract(mob.getPosition(partial));
-        drawPosed(stack,out,light,java.util.List.of(new ConsumeTendrils.Attachment(center,.35)),to,phase,mob.getId());
+        float radius=net.minecraft.util.Mth.clamp(mob.getBbWidth()*.20F,.24F,.55F);
+        java.util.List<ConsumeTendrils.Attachment> roots=mob.getBbWidth()>=1.4F||mob.getBbHeight()>=2.2F
+                ?java.util.List.of(new ConsumeTendrils.Attachment(center,radius),
+                        new ConsumeTendrils.Attachment(center.add(0,mob.getBbHeight()*.32,0),radius*.82),
+                        new ConsumeTendrils.Attachment(center.add(mob.getBbWidth()*.24,mob.getBbHeight()*.16,0),radius*.78))
+                :java.util.List.of(new ConsumeTendrils.Attachment(center,radius));
+        drawPosed(stack,out,light,roots,to,phase,mob.getId());
     }
     /** All inputs share the SAME render frame as the fractured skin, including its
      * skeleton, body projection, network interpolation and final fragment motion. */
@@ -103,7 +119,7 @@ public final class ConsumeAbsorptionFx {
         float age=(phase.progress()-phase.contact())/.14F;
         if(age<=0||age>=1)return;
         float burst=(float)Math.sin(age*Math.PI)*phase.opening();
-        int count=phase.style()==ConsumeFracture.Style.CRUSH?9:5;
+        int count=phase.style()==ConsumeFracture.Style.CRUSH?12:8;
         for(int i=0;i<count;i++){
             Vec3 root=roots.get(i%roots.size()).center();double a=i*2.399963+seed*.17;
             Vec3 velocity=new Vec3(Math.cos(a)*.20,.16+(i%3)*.04,Math.sin(a)*.20);

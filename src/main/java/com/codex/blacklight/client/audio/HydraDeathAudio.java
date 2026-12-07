@@ -34,8 +34,10 @@ public final class HydraDeathAudio {
                 voice.finish();it.remove();
             }
         }
-        var actors=new ArrayList<BlacklightHydra>();
-        for(var entity:mc.level.entitiesForRendering())if(entity instanceof BlacklightHydra hydra&&tracked(hydra,mc))actors.add(hydra);
+        var tracked=com.codex.blacklight.client.ClientEntityTracker.hydras(mc.level);
+        if(tracked.isEmpty())return;
+        var actors=new ArrayList<BlacklightHydra>(tracked.size());
+        for(var hydra:tracked)if(tracked(hydra,mc))actors.add(hydra);
         var camera=mc.gameRenderer.getMainCamera().getPosition();
         actors.sort(Comparator.comparingDouble(h->h.position().distanceToSqr(camera)));
         for(var actor:actors){

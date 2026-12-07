@@ -30,8 +30,8 @@ public final class CombatScale {
         return scaled ? UNITS : 1.0F;
     }
     public static float units(LivingEntity entity){
-        var attribute=entity.getAttribute(Attributes.MAX_HEALTH);
-        return attribute!=null&&attribute.getModifier(modifierId(HEALTH))!=null?UNITS:1;
+        var attributes=entity==null?null:entity.getAttributes();
+        return attributes!=null&&attributes.hasModifier(Attributes.MAX_HEALTH,modifierId(HEALTH))?UNITS:1;
     }
     /** Ordinary creatures have vanilla HP. Authored weapon hits are expressed in Blacklight health units. */
     public static float weaponContact(LivingEntity victim,float authored) {
@@ -78,9 +78,9 @@ public final class CombatScale {
     }
     @SubscribeEvent public static void tick(com.codex.blacklight.combat.ForgeEntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide||!com.codex.blacklight.registry.ModAttachments.available(mob))return;
+        if(mob.tickCount%20!=0&&INFECTION_STATE.containsKey(mob))return;
         if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(mob)
                 ||com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(mob))return;
-        if(mob.tickCount%20!=0&&INFECTION_STATE.containsKey(mob))return;
         boolean infected=com.codex.blacklight.infection.BlacklightInfectionSystem.isInfected(mob);
         Boolean previous=INFECTION_STATE.get(mob);
         if(previous==null||previous!=infected||((units(mob)>1)!=(infected&&!com.codex.blacklight.infection.NativeInfection.preserve(mob)&&!com.codex.blacklight.compat.CultivationCompatibility.nativeHealthUnits(mob)&&!com.codex.blacklight.infection.InfectionStatScaling.nativeHealthUnits(mob))))synchronizeMob(mob);

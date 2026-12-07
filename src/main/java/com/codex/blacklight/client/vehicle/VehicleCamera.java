@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.vehicle;
 
 import com.codex.blacklight.military.vehicle.VehicleDefinition;
+import com.codex.blacklight.military.vehicle.VehicleDrivingAnimation;
 import com.codex.blacklight.mixin.client.PrototypeCameraAccess;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -62,14 +63,21 @@ public final class VehicleCamera {
         var seat=vehicle.seatOf(player.getUUID());
         if(seat==null)return true; // Wait for synchronized seating instead of letting an action camera claim this frame.
         var type=mc.options.getCameraType();
-        var view=view(vehicle.definition(),seat,vehicle.getPosition(partial),Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot()),
-                vehicle.turretYaw(),vehicle.gunPitch(),player.getViewYRot(partial),player.getViewXRot(partial),type.isFirstPerson(),type.isMirrored());
+        var drive=VehicleDrivingAnimation.current(vehicle);
+        var view=view(vehicle.definition(),seat,vehicle.getPosition(partial).add(0,drive.visualYOffset(),0),Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot()),
+                (float)drive.turretYawDeg(),(float)drive.gunPitchDeg(),player.getViewYRot(partial),player.getViewXRot(partial),type.isFirstPerson(),type.isMirrored());
         BiFunction<Vec3,Vec3,Vec3> hit=(from,to)->{
             var result=mc.level.clip(new ClipContext(from,to,ClipContext.Block.VISUAL,ClipContext.Fluid.NONE,player));
             return result.getType()==HitResult.Type.MISS?null:result.getLocation();
         };
         var pivot=clear(view.eye(),view.pivot(),hit);
-        var position=view.enclosed()||type.isFirstPerson()?pivot:clear(pivot,view.position(),hit);
+        Vec3 rawTarget=view.position();
+        if(!view.enclosed()&&!type.isFirstPerson()&&drive.chasePullback()>1e-4){
+            Vec3 away=rawTarget.subtract(view.pivot());
+            double len=away.length();
+            if(len>1e-4)rawTarget=rawTarget.add(away.scale(drive.chasePullback()/len));
+        }
+        var position=view.enclosed()||type.isFirstPerson()?pivot:clear(pivot,rawTarget,hit);
         place(camera,new View(view.eye(),pivot,position,view.yaw(),view.pitch(),view.enclosed()));
         VehicleCombatVisuals.camera(camera,vehicle,partial);
         return true;

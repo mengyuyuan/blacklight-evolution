@@ -40,22 +40,33 @@ public final class MilitaryOrganization {
     }
 
     private final TreeMap<UUID, Unit> units = new TreeMap<>();
+    private final Map<String, Unit> unitsByName = new HashMap<>();
     private final Map<UUID, UUID> owners = new HashMap<>();
     private long revision;
 
+    private static String nameKey(String name) { return name.toLowerCase(java.util.Locale.ROOT); }
     public long revision() { return revision; }
     public boolean create(UUID id, MilitaryFaction faction, MilitaryUnitType type, String name, int capacity, MilitaryOrder.Point origin) {
         if (id == null || faction == null || type == null || name == null || name.isBlank() || name.length() > 64
-                || origin == null || !origin.finite() || units.containsKey(id) || units.size() >= MAX_UNITS
-                || units.values().stream().anyMatch(u -> u.name.equalsIgnoreCase(name))) return false;
+                || origin == null || !origin.finite() || units.containsKey(id) || units.size() >= MAX_UNITS) return false;
+        String key = nameKey(name);
+        if (unitsByName.containsKey(key)) return false;
         if (!type.leaf() && capacity == 0) capacity = type.defaultSize(faction);
         if (capacity < 1 || capacity > (type.leaf() ? MAX_LEAF : MAX_TREE_MEMBERS)) return false;
-        units.put(id, new Unit(id, faction, type, name, capacity, origin)); revision++;
+        var created = new Unit(id, faction, type, name, capacity, origin);
+        units.put(id, created); unitsByName.put(key, created); revision++;
         return true;
     }
 
+    public boolean hasUnit(UUID id) { return id != null && units.containsKey(id); }
+    public MilitaryFaction factionOfUnit(UUID id) { var u = id == null ? null : units.get(id); return u == null ? null : u.faction; }
+    public MilitaryRank rankOfMember(UUID member) { return member == null ? null : rankOf(member); }
+    public boolean isAutomaticJoinCandidate(UUID id, MilitaryFaction faction) {
+        var u = id == null ? null : units.get(id);
+        return u != null && u.faction == faction && u.type.leaf() && u.members.size() < u.capacity;
+    }
     public Optional<UnitView> unit(UUID id) { return id == null ? Optional.empty() : Optional.ofNullable(units.get(id)).map(Unit::view); }
-    public Optional<UnitView> named(String name) { return units.values().stream().filter(u -> u.name.equalsIgnoreCase(name)).findFirst().map(Unit::view); }
+    public Optional<UnitView> named(String name) { return name == null ? Optional.empty() : Optional.ofNullable(unitsByName.get(nameKey(name))).map(Unit::view); }
     public List<UnitView> units() { return units.values().stream().map(Unit::view).toList(); }
     public Optional<UUID> leafOf(UUID member) { return Optional.ofNullable(owners.get(member)); }
 
@@ -122,7 +133,7 @@ public final class MilitaryOrganization {
     /** Remove only an empty node; members and child trees are never silently deleted. */
     public boolean removeUnit(UUID id) {
         var unit = units.get(id); if (unit == null || !unit.members.isEmpty() || !unit.children.isEmpty()) return false;
-        detach(id); units.remove(id); revision++; return true;
+        detach(id); units.remove(id); unitsByName.remove(nameKey(unit.name)); revision++; return true;
     }
 
     public boolean appoint(UUID id, UUID member) {
@@ -164,7 +175,7 @@ public final class MilitaryOrganization {
         for (var original : units.values()) {
             var unit = new Unit(original.id, original.faction, original.type, original.name, original.capacity, original.origin);
             unit.parent = original.parent; unit.commander = original.commander; unit.order = original.order;
-            unit.members.putAll(original.members); unit.children.addAll(original.children); copy.units.put(unit.id, unit);
+            unit.members.putAll(original.members); unit.children.addAll(original.children); copy.units.put(unit.id, unit); copy.unitsByName.put(nameKey(unit.name), unit);
         }
         copy.owners.putAll(owners); copy.revision = revision; return copy;
     }

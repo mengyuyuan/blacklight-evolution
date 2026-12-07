@@ -43,8 +43,8 @@ public record OrganResearch(Map<String,Progress> organs) {
             b.writeVarInt(value.organs.size());new TreeMap<>(value.organs).forEach((id,p)->{b.writeUtf(id,256);b.writeVarInt(p.sample);b.writeVarInt(p.rank);});
         }
     };
-    public int sample(TissueCore core){return sample(core.key());}
-    public int rank(TissueCore core){return rank(core.key());}
+    public int sample(TissueCore core){var p=core==null?null:organs.get(core.key());return p==null?0:p.sample;}
+    public int rank(TissueCore core){var p=core==null?null:organs.get(core.key());return p==null?0:p.rank;}
     public int sample(String id){String key=key(id);var p=key==null?null:organs.get(key);return p==null?0:p.sample;}
     public int rank(String id){String key=key(id);var p=key==null?null:organs.get(key);return p==null?0:p.rank;}
     public OrganResearch discover(TissueCore core,int quality){return discover(core.key(),quality);}

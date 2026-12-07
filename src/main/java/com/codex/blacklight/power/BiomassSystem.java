@@ -33,6 +33,10 @@ public final class BiomassSystem {
     private static final java.util.Map<ServerPlayer,RejectedPrey> REJECTED=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerPlayer,Long> TOGGLE_AT=new java.util.WeakHashMap<>();
     private static final java.util.Set<ServerPlayer> STARTING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private static final java.util.Set<ServerPlayer> SERVER_ABSORBING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private static java.lang.ref.WeakReference<net.minecraft.world.level.Level> clientClaimLevel=new java.lang.ref.WeakReference<>(null);
+    private static long clientClaimTick=Long.MIN_VALUE;
+    private static final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Player> CLIENT_CLAIMS=new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
     public static BiomassState state(Entity p){return ModAttachments.peekData(p,ModAttachments.BIOMASS_FORM,BiomassState.EMPTY);}
     public static boolean active(Entity p){return state(p).active();}
     private static void publish(ServerPlayer p,BiomassState value){
@@ -45,12 +49,15 @@ public final class BiomassSystem {
             oldTarget.removeEffect(com.codex.blacklight.registry.ModEffects.BIOMASS_CONTACT.get());
         ModAttachments.setData(p,ModAttachments.BIOMASS_FORM,value);
         if(value.phase()==BiomassState.ABSORBING){
+            SERVER_ABSORBING.add(p);
             ConsumeControl.releaseControls(p);p.setDeltaMovement(Vec3.ZERO);
             if(p.level().getEntity(value.victim()) instanceof Mob target){
                 BiomassAttachment.attach(p,target);
                 ConsumeControl.releaseControls(target);target.setDeltaMovement(Vec3.ZERO);
                 target.addEffect(new net.minecraft.world.effect.MobEffectInstance(com.codex.blacklight.registry.ModEffects.BIOMASS_CONTACT.get(),8,0,false,true,true));
             }
+        } else {
+            SERVER_ABSORBING.remove(p);
         }
         if(resize)p.refreshDimensions();
     }
@@ -169,10 +176,32 @@ public final class BiomassSystem {
     /** A claim is transient and valid only while its live player is absorbing nearby. */
     public static Player claimant(Entity victim){
         if(!(victim instanceof Mob mob)||!mob.isAlive()||mob.isRemoved())return null;
-        for(var p:victim.level().players()){if(!com.codex.blacklight.registry.ModAttachments.available(p))continue;var s=state(p);
-            if(p.isAlive()&&s.phase()==BiomassState.ABSORBING&&s.victim()==victim.getId()
-                    &&BiomassAttachment.claimInReach(p,mob))return p;
-        }return null;
+        var level=victim.level();
+        if(!level.isClientSide){
+            if(SERVER_ABSORBING.isEmpty())return null;
+            for(var p:SERVER_ABSORBING){
+                if(p.level()!=level||p.isRemoved()||!p.isAlive()||!ModAttachments.available(p))continue;
+                var s=state(p);
+                if(s.phase()==BiomassState.ABSORBING&&s.victim()==victim.getId()&&BiomassAttachment.claimInReach(p,mob))return p;
+            }
+            return null;
+        }
+        long now=level.getGameTime();
+        if(clientClaimLevel.get()!=level||clientClaimTick!=now){
+            clientClaimLevel=new java.lang.ref.WeakReference<>(level);
+            clientClaimTick=now;
+            CLIENT_CLAIMS.clear();
+            for(var p:level.players()){
+                if(!p.isAlive()||!ModAttachments.available(p))continue;
+                var s=state(p);
+                if(s.phase()==BiomassState.ABSORBING&&s.victim()>=0)CLIENT_CLAIMS.put(s.victim(),p);
+            }
+        }
+        if(CLIENT_CLAIMS.isEmpty())return null;
+        Player p=CLIENT_CLAIMS.get(victim.getId());
+        if(p==null||!p.isAlive()||p.level()!=level)return null;
+        var s=state(p);
+        return s.phase()==BiomassState.ABSORBING&&s.victim()==victim.getId()&&BiomassAttachment.claimInReach(p,mob)?p:null;
     }
     @SubscribeEvent public static void tick(PlayerTickEvent e){if(e.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         if(!com.codex.blacklight.registry.ModAttachments.available(e.player))return;
@@ -292,9 +321,9 @@ public final class BiomassSystem {
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e){if(e.getEntity() instanceof ServerPlayer p)recoverSession(p);}
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e){if(e.getEntity() instanceof ServerPlayer p)recoverSession(p);}
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){
-        if(e.getEntity() instanceof ServerPlayer p){BiomassAttachment.clear(p);BiomassReformation.clear(p);REJECTED.remove(p);TOGGLE_AT.remove(p);}
+        if(e.getEntity() instanceof ServerPlayer p){SERVER_ABSORBING.remove(p);BiomassAttachment.clear(p);BiomassReformation.clear(p);REJECTED.remove(p);TOGGLE_AT.remove(p);}
     }
     @SubscribeEvent public static void stopping(net.minecraftforge.event.server.ServerStoppingEvent e){
-        REJECTED.clear();TOGGLE_AT.clear();STARTING.clear();BiomassAttachment.clearAll();
+        SERVER_ABSORBING.clear();CLIENT_CLAIMS.clear();clientClaimTick=Long.MIN_VALUE;REJECTED.clear();TOGGLE_AT.clear();STARTING.clear();BiomassAttachment.clearAll();
     }
 }

@@ -1,6 +1,7 @@
 package com.codex.blacklight.client.camera;
 
 import com.codex.blacklight.combat.GoddessEncounter;
+import com.codex.blacklight.combat.GoddessExecutionCurve;
 import com.codex.blacklight.combat.GoddessActor;
 import com.codex.blacklight.combat.GoddessRig;
 import org.joml.Vector3f;
@@ -18,7 +19,7 @@ import net.minecraftforge.client.event.ViewportEvent;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class GoddessExecutionCamera {
     private static EncounterMob actor;
-    private static float yaw,pitch,shownYaw,shownPitch;
+    private static float yaw,pitch,shownYaw,shownPitch,shownRoll;
     private static double fov,returnWeight;
     private static final float RETURNED=133;
     public static boolean finalHead(){
@@ -126,7 +127,7 @@ public final class GoddessExecutionCamera {
         var offset=part==2?new Vector3f(-.14974F,1.05882F,-.93772F):new Vector3f();
         var source=actor.getPosition(partial).add(new Vec3(new org.joml.Matrix4f(root).mul(pose[joint]).transformPosition(offset)));
         Vec3 right=GoddessActor.point(actor,1,partial),left=GoddessActor.point(actor,4,partial);
-        double frame=80+1.2*t;
+        double frame=80+GoddessExecutionCurve.executionDelta(part,t);
         int start=GoddessRig.flowStart(part);
         double flow=Math.max(0,Math.min(1,(frame-start)/(GoddessRig.flowEnd(part)-start)));
         double close=ease((flow-.25)/.69);
@@ -158,7 +159,13 @@ public final class GoddessExecutionCamera {
             distance=wanted;lastAge=t;viewEye=null;
         }
         double dt=Math.max(0,t-lastAge);lastAge=Math.max(t,lastAge);
-        double follow=1-Math.exp(-.50*dt);
+        float power=GoddessExecutionCurve.stagePower(part);
+        float strain=GoddessExecutionCurve.strain(part,t);
+        float tear=GoddessExecutionCurve.tearImpulse(part,t);
+        float sev=GoddessExecutionCurve.severanceImpulse(part,t);
+        float gulp=GoddessExecutionCurve.gulpWave(part,t);
+        float exitFade=GoddessExecutionCurve.exitFade(t);
+        double follow=1-Math.exp(-(0.50+1.45*(tear+sev))*dt);
         var shift=target.subtract(focus).scale(follow);
         if(shift.length()>1.1*dt && dt>0)shift=shift.normalize().scale(1.1*dt);
         focus=focus.add(shift);
@@ -183,11 +190,14 @@ public final class GoddessExecutionCamera {
         float turn=(float)(1.8*dt);
         yaw=entering?heading:net.minecraft.util.Mth.approachDegrees(yaw,heading,turn);
         pitch=entering?tilt:net.minecraft.util.Mth.approach(pitch,tilt,turn);
-        shownYaw=yaw;shownPitch=pitch;fov=45;returnWeight=0;
+        shownYaw=yaw;shownPitch=pitch;fov=45;returnWeight=0;shownRoll=0;
+        double eyeDamp=1.0,leave=0.0;
         if(finalHead() && t>=86){
             // During the last third of the tissue stream the lens crosses to Greene's eye.
             // Keep the eye on the full-size skull surface: the last moving skin vertices enter the glove.
-            double enter=ease((t-86)/10),leave=ease((t-115)/(RETURNED-115));
+            double enter=ease((t-86)/10);
+            leave=ease((t-115)/(RETURNED-115));
+            eyeDamp=1.0-0.72*enter;
             var victim=mc.player;
             var pupil=GoddessRig.extractionEye(actor,partial);
             var glove=actor.skinOrigin(partial).add(new Vec3(root.transformPosition(GoddessActor.gloveLocal(actor,partial))));
@@ -219,6 +229,38 @@ public final class GoddessExecutionCamera {
                 returnWeight=leave;
             }
         }
+        double screenScale=net.minecraft.util.Mth.clamp(mc.options.screenEffectScale().get(),0.25,1.0);
+        double fovScale=net.minecraft.util.Mth.clamp(mc.options.fovEffectScale().get(),0.25,1.0);
+        double fadeWeight=eyeDamp*(1.0-leave)*exitFade;
+        if(fadeWeight>0.001){
+            double shakeAmp=(0.28*strain+1.15*tear+2.15*sev+0.55*gulp)*power*screenScale*fadeWeight;
+            Vec3 forwardDir=eye.subtract(focus);
+            double flen=forwardDir.length();
+            if(flen>1e-4 && shakeAmp>0.002){
+                Vec3 fwd=forwardDir.scale(1.0/flen);
+                Vec3 camRight=fwd.cross(new Vec3(0,1,0));
+                if(camRight.lengthSqr()>1e-6)camRight=camRight.normalize();
+                else camRight=new Vec3(1,0,0);
+                Vec3 camUp=camRight.cross(fwd).normalize();
+                double shakeX=(Math.sin(t*3.4+0.6)*0.65+Math.cos(t*5.7)*0.35)*0.075*shakeAmp;
+                double shakeY=(Math.cos(t*3.1)*0.65+Math.sin(t*5.3+1.1)*0.35)*0.065*shakeAmp
+                        +0.08*sev*power*screenScale*fadeWeight;
+                Vec3 shaken=eye.add(camRight.scale(shakeX)).add(camUp.scale(shakeY));
+                if(lensClear(mc,shaken))eye=shaken;
+            }
+            double rotNoiseA=0.60*Math.sin(t*3.1+0.4)+0.40*Math.cos(t*5.3);
+            double rotNoiseB=0.60*Math.cos(t*2.9+1.2)+0.40*Math.sin(t*4.8);
+            float yawKick=(float)(rotNoiseA*1.15*shakeAmp+(part==1?-1:1)*1.65*sev*power*screenScale*fadeWeight);
+            float pitchKick=(float)(rotNoiseB*0.95*shakeAmp-(2.40*sev+0.95*tear)*power*screenScale*fadeWeight);
+            shownYaw+=yawKick;
+            shownPitch=net.minecraft.util.Mth.clamp(shownPitch+pitchKick,-89F,89F);
+            float rollSign=part==1?1F:-1F;
+            float rawRoll=(float)((rollSign*3.6F*strain-rollSign*(3.2F*tear+7.2F*sev)+rollSign*1.8F*gulp)
+                    *power*screenScale*fadeWeight);
+            shownRoll=net.minecraft.util.Mth.clamp(rawRoll,-9.5F,9.5F);
+            double fovDelta=(-6.5*strain+6.8*tear+11.2*sev+2.8*gulp)*power*fovScale*fadeWeight;
+            fov=net.minecraft.util.Mth.clamp(fov+fovDelta,32.0,74.0);
+        }
         var access=(PrototypeCameraAccess)camera;
         access.blacklight$setPosition(eye);access.blacklight$setRotation(shownYaw,shownPitch);
     }
@@ -232,10 +274,10 @@ public final class GoddessExecutionCamera {
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void angles(ViewportEvent.ComputeCameraAngles event){
-        if(active()){event.setYaw(shownYaw);event.setPitch(shownPitch);event.setRoll(0);}
+        if(active()){event.setYaw(shownYaw);event.setPitch(shownPitch);event.setRoll(shownRoll);}
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void fov(ViewportEvent.ComputeFov event){if(active() && fov>0 && event.usedConfiguredFov())event.setFOV(fov+(event.getFOV()-fov)*returnWeight);}
-    public static void clearClientState(){actor=null;framed=null;focus=null;axis=null;viewEye=null;fullSize=null;returnWeight=0;stage=-1;}
+    public static void clearClientState(){actor=null;framed=null;focus=null;axis=null;viewEye=null;fullSize=null;returnWeight=0;shownRoll=0;stage=-1;}
     private GoddessExecutionCamera(){}
 }

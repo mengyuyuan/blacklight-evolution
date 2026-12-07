@@ -20,6 +20,8 @@ public final class InfectedMorphology implements AutoCloseable {
     public static final ResourceLocation TEXTURE = new ResourceLocation("blacklight","textures/entity/infected_morphology.png");
     private static final RenderType TYPE = RenderType.entityCutoutNoCull(TEXTURE);
     private static final ThreadLocal<InfectedMorphology> ACTIVE = new ThreadLocal<>();
+    private static boolean anyActive;
+    public static boolean hasActiveContext(){return anyActive;}
     private static final Map<EntityModel<?>,Map<String,Map<ModelPart,Attachment>>> CACHE = new WeakHashMap<>();
     private static final JsonObject DEFINITIONS = definitions();
     private record Bounds(float x,float y,float z,float w,float h,float d) {
@@ -49,6 +51,8 @@ public final class InfectedMorphology implements AutoCloseable {
     private final java.util.Set<AuthoredInfectionParts.Binding> coatGrowth=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
     private final Map<ResourceLocation,ResourceLocation> skins=new HashMap<>();
     private final Map<ResourceLocation,ResourceLocation> glows=new HashMap<>();
+    private final Map<RenderType,RenderType> skinTypeCache=new IdentityHashMap<>();
+    private final Map<RenderType,ResourceLocation> glowKeyCache=new IdentityHashMap<>();
     private final Map<ResourceLocation,GlowMesh> glowMeshes=new HashMap<>();
     private final float apexSkinDarken;
     private int blightLevel,blightVariant;
@@ -108,12 +112,42 @@ public final class InfectedMorphology implements AutoCloseable {
         };
         attachments=anatomical!=null||authored.available()?new IdentityHashMap<>():new IdentityHashMap<>(CACHE.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(profile,k->bind(model,k)));
         ACTIVE.set(this);
+        anyActive=true;
     }
     private void skin(ResourceLocation texture,List<AuthoredInfectionParts.Wound> wounds){
         if(texture==null)return;
         var blight=InfectedWoundTextures.blight(texture,speciesId,wounds,blightLevel,blightVariant);
         if(blight.texture()==null)return;
-        skins.put(texture,blight.texture());if(blight.glow()!=null)glows.put(blight.texture(),blight.glow());
+        var dst=blight.texture();
+        skins.put(texture,dst);
+        if(!texture.equals(dst)){
+            skinTypeCache.put(RenderType.entityCutoutNoCull(texture),RenderType.entityCutoutNoCull(dst));
+            skinTypeCache.put(RenderType.entityCutoutNoCull(texture,false),RenderType.entityCutoutNoCull(dst,false));
+            skinTypeCache.put(RenderType.entityCutout(texture),RenderType.entityCutout(dst));
+            skinTypeCache.put(RenderType.entitySolid(texture),RenderType.entitySolid(dst));
+            skinTypeCache.put(RenderType.entitySmoothCutout(texture),RenderType.entitySmoothCutout(dst));
+            skinTypeCache.put(RenderType.entityCutoutNoCullZOffset(texture),RenderType.entityCutoutNoCullZOffset(dst));
+            skinTypeCache.put(RenderType.entityCutoutNoCullZOffset(texture,false),RenderType.entityCutoutNoCullZOffset(dst,false));
+            skinTypeCache.put(RenderType.entityTranslucent(texture),RenderType.entityTranslucent(dst));
+            skinTypeCache.put(RenderType.entityTranslucent(texture,false),RenderType.entityTranslucent(dst,false));
+            skinTypeCache.put(RenderType.entityTranslucentCull(texture),RenderType.entityTranslucentCull(dst));
+            skinTypeCache.put(RenderType.armorCutoutNoCull(texture),RenderType.armorCutoutNoCull(dst));
+        }
+        if(blight.glow()!=null){
+            var glowTex=blight.glow();
+            glows.put(dst,glowTex);
+            glowKeyCache.put(RenderType.entityCutoutNoCull(texture),glowTex);
+            glowKeyCache.put(RenderType.entityCutoutNoCull(texture,false),glowTex);
+            glowKeyCache.put(RenderType.entityCutout(texture),glowTex);
+            glowKeyCache.put(RenderType.entitySolid(texture),glowTex);
+            glowKeyCache.put(RenderType.entitySmoothCutout(texture),glowTex);
+            glowKeyCache.put(RenderType.entityCutoutNoCullZOffset(texture),glowTex);
+            glowKeyCache.put(RenderType.entityCutoutNoCullZOffset(texture,false),glowTex);
+            glowKeyCache.put(RenderType.entityTranslucent(texture),glowTex);
+            glowKeyCache.put(RenderType.entityTranslucent(texture,false),glowTex);
+            glowKeyCache.put(RenderType.entityTranslucentCull(texture),glowTex);
+            glowKeyCache.put(RenderType.armorCutoutNoCull(texture),glowTex);
+        }
     }
     /** Darkens underlying vanilla proxy colors on late-game Apex Titans into deep chitin-crimson. */
     static float apexDarken(){
@@ -123,17 +157,9 @@ public final class InfectedMorphology implements AutoCloseable {
     /** Skin vertices sent to an infected texture are also kept for the
      * full-bright seam pass, so the glow follows every animated vertex. */
     static VertexConsumer glowSink(RenderType requested){
-        var context=ACTIVE.get();if(context==null||context.glows.isEmpty()||!NativeRenderScope.owns(context.proxy,context.trailHost))return null;
-        for(var entry:context.skins.entrySet()){
-            var a=entry.getKey();var glow=context.glows.get(entry.getValue());if(glow==null)continue;
-            if(requested==RenderType.entityCutoutNoCull(a)||requested==RenderType.entityCutoutNoCull(a,false)||requested==RenderType.entityCutout(a)
-                    ||requested==RenderType.entitySolid(a)||requested==RenderType.entitySmoothCutout(a)
-                    ||requested==RenderType.entityCutoutNoCullZOffset(a)||requested==RenderType.entityCutoutNoCullZOffset(a,false)
-                    ||requested==RenderType.entityTranslucent(a)||requested==RenderType.entityTranslucent(a,false)
-                    ||requested==RenderType.entityTranslucentCull(a)||requested==RenderType.armorCutoutNoCull(a))
-                return context.glowMeshes.computeIfAbsent(glow,k->new GlowMesh());
-        }
-        return null;
+        var context=ACTIVE.get();if(context==null||context.glowKeyCache.isEmpty()||!NativeRenderScope.owns(context.proxy,context.trailHost))return null;
+        ResourceLocation glow=context.glowKeyCache.get(requested);
+        return glow==null?null:context.glowMeshes.computeIfAbsent(glow,k->new GlowMesh());
     }
     private void flushGlow(MultiBufferSource buffers){
         if(glowMeshes.isEmpty())return;
@@ -165,7 +191,7 @@ public final class InfectedMorphology implements AutoCloseable {
             n=-1;
         }
     }
-    @Override public void close(){glowMeshes.clear();pending.clear();authored.clear();coats.forEach(AuthoredInfectionParts.Binding::clear);if(previous==null)ACTIVE.remove();else ACTIVE.set(previous);}
+    @Override public void close(){glowMeshes.clear();pending.clear();authored.clear();coats.forEach(AuthoredInfectionParts.Binding::clear);if(previous==null){ACTIVE.remove();anyActive=false;}else{ACTIVE.set(previous);anyActive=true;}}
     /** Fur must reveal the same bite instead of covering it with an intact outer coat.
      * Only clip the copied coat; do not emit a second set of body mutations. */
     public static void copiedSkinLayer(LivingEntity entity,EntityModel<?> model,ResourceLocation texture){
@@ -377,22 +403,9 @@ public final class InfectedMorphology implements AutoCloseable {
         context.pending.clear();
     }
     public static RenderType skinType(RenderType type){
-        var context=ACTIVE.get();if(context==null||!NativeRenderScope.owns(context.proxy,context.trailHost))return type;
-        for(var entry:context.skins.entrySet()){
-            var a=entry.getKey();var b=entry.getValue();if(a==null||b==null||a.equals(b))continue;
-            if(type==RenderType.entityCutoutNoCull(a))return RenderType.entityCutoutNoCull(b);
-            if(type==RenderType.entityCutoutNoCull(a,false))return RenderType.entityCutoutNoCull(b,false);
-            if(type==RenderType.entityCutout(a))return RenderType.entityCutout(b);
-            if(type==RenderType.entitySolid(a))return RenderType.entitySolid(b);
-            if(type==RenderType.entitySmoothCutout(a))return RenderType.entitySmoothCutout(b);
-            if(type==RenderType.entityCutoutNoCullZOffset(a))return RenderType.entityCutoutNoCullZOffset(b);
-            if(type==RenderType.entityCutoutNoCullZOffset(a,false))return RenderType.entityCutoutNoCullZOffset(b,false);
-            if(type==RenderType.entityTranslucent(a))return RenderType.entityTranslucent(b);
-            if(type==RenderType.entityTranslucent(a,false))return RenderType.entityTranslucent(b,false);
-            if(type==RenderType.entityTranslucentCull(a))return RenderType.entityTranslucentCull(b);
-            if(type==RenderType.armorCutoutNoCull(a))return RenderType.armorCutoutNoCull(b);
-        }
-        return type;
+        var context=ACTIVE.get();if(context==null||context.skinTypeCache.isEmpty()||!NativeRenderScope.owns(context.proxy,context.trailHost))return type;
+        RenderType remapped=context.skinTypeCache.get(type);
+        return remapped!=null?remapped:type;
     }
     private static final int[][] FACES={{0,3,2,1},{4,5,6,7},{1,2,6,5},{0,4,7,3},{3,7,6,2},{0,1,5,4}};
     private static final float[][] NORMALS={{0,0,-1},{0,0,1},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0}};

@@ -19,7 +19,6 @@ import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 @EventBusSubscriber(modid="blacklight", value=Dist.CLIENT)
 public final class VisionPowerRenderer {
     private static PostChain effect;
-    private static com.mojang.blaze3d.pipeline.RenderTarget depthCopy;
     private static int effectMode, width, height;
     private static boolean failed, drawing;
     private static int displayedMode;
@@ -37,9 +36,8 @@ public final class VisionPowerRenderer {
                 : UtilityPowerSystem.active(p, PowerForm.THERMAL_VISION) ? 1 : 0;
     }
     private static void closeEffect() {
-        boolean destroyed = effect != null || depthCopy != null;
+        boolean destroyed = effect != null;
         if (effect != null) { effect.close(); effect = null; }
-        if (depthCopy != null) { depthCopy.destroyBuffers(); depthCopy = null; }
         effectMode = 0;
         width = height = -1;
         if (destroyed) Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
@@ -82,30 +80,21 @@ public final class VisionPowerRenderer {
                 effectMode = mode;
                 width = height = -1;
             }
-            if (width != main.width || height != main.height || (!com.codex.blacklight.client.ShaderPackCompat.active() && (depthCopy == null || depthCopy.isStencilEnabled() != main.isStencilEnabled()))) {
+            if (width != main.width || height != main.height) {
                 width = main.width; height = main.height;
                 effect.resize(width, height);
-                if (depthCopy != null) { depthCopy.destroyBuffers(); depthCopy = null; }
-                if (!com.codex.blacklight.client.ShaderPackCompat.active()) {
-                    depthCopy = new com.mojang.blaze3d.pipeline.TextureTarget(width, height, true, Minecraft.ON_OSX);
-                    if (main.isStencilEnabled()) depthCopy.enableStencil();
-                }
-            } else if (com.codex.blacklight.client.ShaderPackCompat.active() && depthCopy != null) {
-                depthCopy.destroyBuffers();
-                depthCopy = null;
             }
-            if (!com.codex.blacklight.client.ShaderPackCompat.active() && depthCopy != null) {
-                depthCopy.copyDepthFrom(main);
-                savedDepth = true;
+            if (!com.codex.blacklight.client.ShaderPackCompat.active()) {
+                savedDepth = com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
             }
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"Strength", passStrength * passStrength * (3 - 2 * passStrength));
             com.mojang.blaze3d.systems.RenderSystem.disableBlend();
             com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
             com.mojang.blaze3d.systems.RenderSystem.resetTextureMatrix();
             effect.process(partial);
-            if (savedDepth && depthCopy != null) main.copyDepthFrom(depthCopy);
+            if (savedDepth) com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
         } catch (Exception ex) {
-            if (savedDepth && depthCopy != null) main.copyDepthFrom(depthCopy);
+            if (savedDepth) com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             failed = true;
             BlacklightNeoMod.LOGGER.error("Sensory colour pass unavailable; reload resources to retry", ex);
         } finally {

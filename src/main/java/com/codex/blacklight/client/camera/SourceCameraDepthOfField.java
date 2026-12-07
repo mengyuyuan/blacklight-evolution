@@ -1,8 +1,6 @@
 package com.codex.blacklight.client.camera;
 
 import com.codex.blacklight.BlacklightNeoMod;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.pipeline.TextureTarget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.resources.ResourceLocation;
@@ -18,14 +16,12 @@ import net.minecraftforge.client.event.*;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class SourceCameraDepthOfField {
     private static PostChain effect;
-    private static RenderTarget savedDepth;
     private static Object level;
     private static int width,height;
     private static boolean failed;
     private static void close(){
-        boolean destroyed=effect!=null||savedDepth!=null;
+        boolean destroyed=effect!=null;
         if(effect!=null){effect.close();effect=null;}
-        if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
         width=height=-1;
         if(destroyed)Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
     }
@@ -55,15 +51,10 @@ public final class SourceCameraDepthOfField {
             mc.renderBuffers().bufferSource().endBatch();
             if(effect==null){effect=new PostChain(mc.getTextureManager(),mc.getResourceManager(),main,
                     new ResourceLocation("blacklight","shaders/post/source_dof.json"));width=height=-1;}
-            if(width!=main.width||height!=main.height||(preserveDepth&&(savedDepth==null||savedDepth.isStencilEnabled()!=main.isStencilEnabled()))) {
+            if(width!=main.width||height!=main.height) {
                 width=main.width;height=main.height;effect.resize(width,height);
-                if(savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
-                if(preserveDepth){
-                    savedDepth=new TextureTarget(width,height,true,Minecraft.ON_OSX);
-                    if(main.isStencilEnabled())savedDepth.enableStencil();
-                }
-            }else if(!preserveDepth&&savedDepth!=null){savedDepth.destroyBuffers();savedDepth=null;}
-            if(preserveDepth&&savedDepth!=null){savedDepth.copyDepthFrom(main);copied=true;}
+            }
+            if(preserveDepth)copied=com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"Strength",(float)frame.weight());
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FocusDistance",(float)frame.focus());
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FocusRange",(float)frame.range());
@@ -77,7 +68,7 @@ public final class SourceCameraDepthOfField {
         } catch(Exception ex) {
             failed=true;BlacklightNeoMod.LOGGER.error("Source cinematic depth pass unavailable; reload resources to retry",ex);
         } finally {
-            if(copied&&savedDepth!=null)main.copyDepthFrom(savedDepth);
+            if(copied)com.codex.blacklight.client.ClientSharedDepthBuffer.restore(main);
             com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
             if(wasDepth)com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();else com.mojang.blaze3d.systems.RenderSystem.disableDepthTest();
             if(wasBlend)com.mojang.blaze3d.systems.RenderSystem.enableBlend();else com.mojang.blaze3d.systems.RenderSystem.disableBlend();
