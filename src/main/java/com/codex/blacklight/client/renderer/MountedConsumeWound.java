@@ -52,7 +52,7 @@ public final class MountedConsumeWound {
                 ConsumeSequence.contact(PowerForm.values()[visual.form()],true)*(visual.duration()-1)/20.;
         Site candidate=null;
         PowerForm form=PowerForm.values()[visual.form()];
-        boolean fit=!hunter&&!ConsumeSequence.bruteMount(victim)&&(form==PowerForm.NONE||form==PowerForm.MUSCLE_MASS||form==PowerForm.HAMMERFISTS);
+        boolean fit=!hunter&&!ConsumeSequence.bruteMount(victim);
         if(!accepted&&now>=start-(fit?.25:0)&&now<start+.35){
             Vec3[] sites=ConsumeTrauma.mountSites(owner,visual,partial);
             if(fit){
@@ -62,14 +62,14 @@ public final class MountedConsumeWound {
                     if(point!=null)MountedBodyFit.align(owner,victim,visual,start,nearby.world,point,now);
                 }
             }
-            double reach=Math.min(.20,Math.max(.085,owner.getBbWidth()*.22));
+            double reach=Math.min(.65,Math.max(.22,Math.max(owner.getBbWidth()*.35,victim.getBbWidth()*.16)));
             if(observer!=null){
                 Site nearest=closest(streams,world,sites,16,.12,"dent",event,false);
                 Vec3 closestSite=nearest==null?null:Arrays.stream(sites).min(Comparator.comparingDouble(x->x.distanceToSqr(nearest.world))).orElse(null);
                 observer.accept(new Sample(victim.getId(),now,sites.length,streams.values().stream().mapToInt(c->c.vertices.size()).sum(),
                         nearest==null?Double.NaN:Math.sqrt(nearest.gap),nearest==null?null:nearest.world,closestSite,owner.getPosition(partial)));
             }
-            if(now>=start)candidate=closest(streams,world,sites,fit?Math.min(reach,.065):reach,Math.min(.31,Math.max(.12,victim.getBbWidth()*.12)),
+            if(now>=start)candidate=closest(streams,world,sites,fit?Math.min(reach,.24):reach,Math.min(.62,Math.max(.15,victim.getBbWidth()*.16)),
                     ConsumeContactMarks.mountedKind(visual),event,hunter);
         }
         var marks=new ArrayList<>(session.anchors);

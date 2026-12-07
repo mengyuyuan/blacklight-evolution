@@ -14,13 +14,15 @@ import net.minecraft.world.phys.Vec3;
  * Mixed native/converted pairs are validated by reciprocal, transient scene IDs. */
 final class TissueCompetitionFx {
     private record Scene(int target,long start,boolean prey,int duration){}
+    private static final Scene NONE=new Scene(-1,-1,false,TissueCompetition.END_TICKS);
     private TissueCompetitionFx(){}
     private static Scene scene(Mob mob){
-        if(mob instanceof BlacklightInfectedHost h)return new Scene(h.cannibalTargetId(),h.cannibalStarted(),h.cannibalPrey(),h.cannibalDuration());
-        if(!NativeInfection.active(mob))return new Scene(-1,-1,false,TissueCompetition.END_TICKS);
+        if(mob instanceof BlacklightInfectedHost h)return h.cannibalStarted()<0?NONE:new Scene(h.cannibalTargetId(),h.cannibalStarted(),h.cannibalPrey(),h.cannibalDuration());
+        if(!NativeInfection.active(mob))return NONE;
         var s=NativeTissue.snapshot(mob);
+        if(!s.contains("CannibalStarted"))return NONE;
         return new Scene(s.contains("CannibalTarget")?s.getInt("CannibalTarget"):-1,
-                s.contains("CannibalStarted")?s.getLong("CannibalStarted"):-1,s.getBoolean("CannibalPrey"),Math.max(1,s.getInt("CannibalDuration")));
+                s.getLong("CannibalStarted"),s.getBoolean("CannibalPrey"),Math.max(1,s.getInt("CannibalDuration")));
     }
     private static Mob peer(Mob mob){
         var s=scene(mob);

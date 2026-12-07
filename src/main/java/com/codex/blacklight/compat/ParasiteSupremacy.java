@@ -74,10 +74,22 @@ public final class ParasiteSupremacy {
         "寄群", "寄生", "虫咒", "归寄", "诱变", "共生", "菌群", "侵蚀"
     };
 
+    private static final StackWalker WALKER = StackWalker.getInstance();
+    private static final java.util.Map<net.minecraft.world.entity.EntityType<?>, String> ENTITY_NS_CACHE = new ConcurrentHashMap<>();
+    private static final java.util.Map<net.minecraft.world.entity.EntityType<?>, Boolean> PARASITE_TYPE_CACHE = new ConcurrentHashMap<>();
+    private static final java.util.Map<MobEffect, Boolean> BLOCKED_EFFECT_NORMAL = new ConcurrentHashMap<>();
+    private static final java.util.Map<MobEffect, Boolean> BLOCKED_EFFECT_BOSS = new ConcurrentHashMap<>();
+
     private ParasiteSupremacy() {}
 
     public static String entityNamespace(Entity entity) {
-        return entity == null ? "minecraft" : BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getNamespace();
+        if (entity == null) return "minecraft";
+        var type = entity.getType();
+        String cached = ENTITY_NS_CACHE.get(type);
+        if (cached != null) return cached;
+        String ns = BuiltInRegistries.ENTITY_TYPE.getKey(type).getNamespace();
+        ENTITY_NS_CACHE.putIfAbsent(type, ns);
+        return ns;
     }
 
     public static boolean isParasiteNamespace(String namespace) {
@@ -93,7 +105,13 @@ public final class ParasiteSupremacy {
     }
 
     public static boolean isParasiteEntity(Entity entity) {
-        return entity != null && isParasiteNamespace(entityNamespace(entity));
+        if (entity == null) return false;
+        var type = entity.getType();
+        Boolean cached = PARASITE_TYPE_CACHE.get(type);
+        if (cached != null) return cached;
+        boolean result = isParasiteNamespace(entityNamespace(entity));
+        PARASITE_TYPE_CACHE.putIfAbsent(type, result);
+        return result;
     }
 
     public static boolean isBlacklightBoss(Entity entity) {
@@ -149,17 +167,98 @@ public final class ParasiteSupremacy {
         }
         if (!isBlacklightUnit(target)) return false;
         MobEffect effect = instance.getEffect();
+        boolean boss = isBlacklightBoss(target);
+        var cache = boss ? BLOCKED_EFFECT_BOSS : BLOCKED_EFFECT_NORMAL;
+        Boolean cached = cache.get(effect);
+        if (cached != null) return cached;
         ResourceLocation id = ForgeRegistries.MOB_EFFECTS.getKey(effect);
-        return isBlockedEffectId(id, effect.getDescriptionId(), effect.getCategory(), isBlacklightBoss(target));
+        boolean result = isBlockedEffectId(id, effect.getDescriptionId(), effect.getCategory(), boss);
+        cache.putIfAbsent(effect, result);
+        return result;
     }
 
     public static void purgeBlockedEffects(LivingEntity target) {
-        if (target == null || target.level().isClientSide || target.getActiveEffects().isEmpty()) return;
-        for (MobEffectInstance inst : List.copyOf(target.getActiveEffects())) {
-            if (blockedExternalEffect(target, inst)) {
-                target.removeEffect(inst.getEffect());
+        if (target == null || target.level().isClientSide) return;
+        var active = target.getActiveEffects();
+        if (active.isEmpty() || !CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION)
+                || !isBlacklightUnit(target)) {
+            return;
+        }
+        boolean boss = isBlacklightBoss(target);
+        var cache = boss ? BLOCKED_EFFECT_BOSS : BLOCKED_EFFECT_NORMAL;
+        List<MobEffect> toRemove = null;
+        for (MobEffectInstance inst : active) {
+            MobEffect effect = inst.getEffect();
+            Boolean blocked = cache.get(effect);
+            if (blocked == null) {
+                ResourceLocation id = ForgeRegistries.MOB_EFFECTS.getKey(effect);
+                blocked = isBlockedEffectId(id, effect.getDescriptionId(), effect.getCategory(), boss);
+                cache.putIfAbsent(effect, blocked);
+            }
+            if (blocked) {
+                if (toRemove == null) toRemove = new ArrayList<>(4);
+                toRemove.add(effect);
             }
         }
+        if (toRemove != null) {
+            for (MobEffect eff : toRemove) target.removeEffect(eff);
+        }
+    }
+
+    private static int classifyFrame(String cls, String method, boolean allowActuallyHurt) {
+        if (cls.equals(ParasiteSupremacy.class.getName())
+                || cls.startsWith("com.codex.blacklight.mixin.")
+                || method.startsWith("handler$") || method.startsWith("redirect$") || method.startsWith("modify$")) {
+            return 0;
+        }
+        if ((cls.startsWith("net.minecraft.world.entity.") || cls.startsWith("com.codex.blacklight.entity."))
+                && (method.equals("remove") || method.equals("m_142687_")
+                        || method.equals("discard") || method.equals("m_146870_")
+                        || method.equals("setHealth") || method.equals("m_21153_"))) {
+            return 0;
+        }
+        if (cls.startsWith("com.codex.blacklight.")) {
+            return -1;
+        }
+        if (allowActuallyHurt) {
+            if (cls.equals("net.minecraft.world.entity.LivingEntity")
+                    && (method.equals("actuallyHurt") || method.equals("m_6475_") || method.equals("die") || method.equals("m_6667_") || method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
+                return -1;
+            }
+            if (cls.equals("net.minecraft.world.entity.Mob") && (method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
+                return -1;
+            }
+            if (cls.equals("net.minecraft.world.entity.Entity") && (method.equals("load") || method.equals("m_20258_") || method.equals("kill") || method.equals("m_6074_"))) {
+                return -1;
+            }
+            if (cls.startsWith("net.minecraft.server.commands.")) {
+                return -1;
+            }
+        } else {
+            if (cls.equals("net.minecraft.world.entity.Mob") && (method.equals("checkDespawn") || method.equals("m_6043_"))) {
+                return -1;
+            }
+            if (cls.equals("net.minecraft.world.entity.Entity") && (method.equals("kill") || method.equals("m_6074_"))) {
+                return -1;
+            }
+            if (cls.startsWith("net.minecraft.server.commands.")
+                    || cls.startsWith("net.minecraft.server.level.ServerChunkCache")
+                    || cls.startsWith("net.minecraft.server.level.ChunkMap")) {
+                return -1;
+            }
+        }
+        if (cls.startsWith("net.minecraft.server.") && !cls.startsWith("net.minecraft.server.level.ServerLevel")) {
+            return -1;
+        }
+        if (cls.startsWith("net.neoforged.bus.") || cls.startsWith("net.minecraftforge.eventbus.") || cls.equals("java.lang.Thread")) {
+            return -1;
+        }
+        boolean knownSystem = cls.startsWith("net.minecraft.") || cls.startsWith("com.mojang.")
+                || cls.startsWith("java.") || cls.startsWith("javax.") || cls.startsWith("jdk.") || cls.startsWith("sun.")
+                || cls.startsWith("org.spongepowered.") || cls.startsWith("com.llamalad7.")
+                || cls.startsWith("net.neoforged.") || cls.startsWith("net.minecraftforge.")
+                || cls.startsWith("software.bernie.geckolib.");
+        return knownSystem ? 0 : 1;
     }
 
     public static boolean isExternalConversionCaller(List<String> frames, boolean allowActuallyHurt) {
@@ -168,70 +267,21 @@ public final class ParasiteSupremacy {
             int sep = frame.indexOf('#');
             String cls = sep >= 0 ? frame.substring(0, sep) : frame;
             String method = sep >= 0 ? frame.substring(sep + 1) : "";
-            if (cls.equals(ParasiteSupremacy.class.getName())
-                    || cls.startsWith("com.codex.blacklight.mixin.")
-                    || method.startsWith("handler$") || method.startsWith("redirect$") || method.startsWith("modify$")) {
-                continue;
-            }
-            if ((cls.startsWith("net.minecraft.world.entity.") || cls.startsWith("com.codex.blacklight.entity."))
-                    && (method.equals("remove") || method.equals("m_142687_")
-                            || method.equals("discard") || method.equals("m_146870_")
-                            || method.equals("setHealth") || method.equals("m_21153_"))) {
-                continue;
-            }
-            if (cls.startsWith("com.codex.blacklight.")) {
-                return false;
-            }
-            if (allowActuallyHurt) {
-                if (cls.equals("net.minecraft.world.entity.LivingEntity")
-                        && (method.equals("actuallyHurt") || method.equals("m_6475_") || method.equals("die") || method.equals("m_6667_") || method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
-                    return false;
-                }
-                if (cls.equals("net.minecraft.world.entity.Mob") && (method.equals("readAdditionalSaveData") || method.equals("m_7378_"))) {
-                    return false;
-                }
-                if (cls.equals("net.minecraft.world.entity.Entity") && (method.equals("load") || method.equals("m_20258_") || method.equals("kill") || method.equals("m_6074_"))) {
-                    return false;
-                }
-                if (cls.startsWith("net.minecraft.server.commands.")) {
-                    return false;
-                }
-            } else {
-                if (cls.equals("net.minecraft.world.entity.Mob") && (method.equals("checkDespawn") || method.equals("m_6043_"))) {
-                    return false;
-                }
-                if (cls.equals("net.minecraft.world.entity.Entity") && (method.equals("kill") || method.equals("m_6074_"))) {
-                    return false;
-                }
-                if (cls.startsWith("net.minecraft.server.commands.")
-                        || cls.startsWith("net.minecraft.server.level.ServerChunkCache")
-                        || cls.startsWith("net.minecraft.server.level.ChunkMap")) {
-                    return false;
-                }
-            }
-            if (cls.startsWith("net.minecraft.server.") && !cls.startsWith("net.minecraft.server.level.ServerLevel")) {
-                return false;
-            }
-            if (cls.startsWith("net.neoforged.bus.") || cls.startsWith("net.minecraftforge.eventbus.") || cls.equals("java.lang.Thread")) {
-                return false;
-            }
-            boolean knownSystem = cls.startsWith("net.minecraft.") || cls.startsWith("com.mojang.")
-                    || cls.startsWith("java.") || cls.startsWith("javax.") || cls.startsWith("jdk.") || cls.startsWith("sun.")
-                    || cls.startsWith("org.spongepowered.") || cls.startsWith("com.llamalad7.")
-                    || cls.startsWith("net.neoforged.") || cls.startsWith("net.minecraftforge.")
-                    || cls.startsWith("software.bernie.geckolib.");
-            if (!knownSystem) {
-                return true;
-            }
+            int verdict = classifyFrame(cls, method, allowActuallyHurt);
+            if (verdict != 0) return verdict > 0;
         }
         return false;
     }
 
-    private static List<String> walkStack() {
-        return StackWalker.getInstance().walk(stream -> {
-            List<String> out = new ArrayList<>(24);
-            stream.limit(28).forEach(f -> out.add(f.getClassName() + "#" + f.getMethodName()));
-            return out;
+    private static boolean isExternalConversionCallerLive(boolean allowActuallyHurt) {
+        return WALKER.walk(stream -> {
+            var it = stream.limit(28).iterator();
+            while (it.hasNext()) {
+                var f = it.next();
+                int verdict = classifyFrame(f.getClassName(), f.getMethodName(), allowActuallyHurt);
+                if (verdict != 0) return verdict > 0;
+            }
+            return false;
         });
     }
 
@@ -239,7 +289,7 @@ public final class ParasiteSupremacy {
         if (reason != Entity.RemovalReason.DISCARDED || !(entity instanceof LivingEntity living)) return false;
         if (living.level() == null || living.level().isClientSide || !living.isAlive() || living.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(living)) return false;
-        if (isExternalConversionCaller(walkStack(), false)) {
+        if (isExternalConversionCallerLive(false)) {
             com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(living);
             return true;
         }
@@ -250,7 +300,7 @@ public final class ParasiteSupremacy {
         if (nextHealth > 0F || HEALTH_WRITE_TARGET.get() == entity) return false;
         if (entity.level() == null || entity.level().isClientSide || !entity.isAlive() || entity.getHealth() <= 0F) return false;
         if (!CrossModCombatConfig.value(CrossModCombatConfig.IMMUNE_EXTERNAL_CONVERSION) || !isBlacklightUnit(entity)) return false;
-        if (isExternalConversionCaller(walkStack(), true)) {
+        if (isExternalConversionCallerLive(true)) {
             com.codex.blacklight.apex.ApexVirusEngine.triggerExternalTamperRetaliation(entity);
             return true;
         }

@@ -379,8 +379,8 @@ public final class DisguiseSystem {
         return active(p)&&DisguiseAwareness.exposure(p,true)==0&&factionMatches(mob,p);
     }
     private static void dropFooledTargets(ServerPlayer p){
-        if(!active(p))return;
-        for(var mob:p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(24),v->fooled(v,p))){
+        if(!active(p)||DisguiseAwareness.exposure(p,true)!=0)return;
+        for(var mob:p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(24),v->factionMatches(v,p))){
             boolean pursuing=tracking(mob,p);
             if(mob.getTarget()==p)mob.setTarget(null);
             if(mob.getLastHurtByMob()==p)mob.setLastHurtByMob(null);

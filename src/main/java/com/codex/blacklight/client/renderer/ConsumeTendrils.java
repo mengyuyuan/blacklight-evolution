@@ -31,7 +31,7 @@ public final class ConsumeTendrils {
         if(reach<=.001||fade<=.001)return;
         for(int i=0;i<body.size();i++){
             Attachment part=body.get(i);Vec3 delta=part.center.subtract(chest);double length=delta.length();
-            if(length<.035||length>5)continue;
+            if(length<.035||length>14)continue;
             Vec3 axis=delta.scale(1/length),u=axis.cross(new Vec3(0,1,0)).normalize();if(u.lengthSqr()<.1)u=new Vec3(1,0,0);
             Vec3 v=axis.cross(u).normalize();
             for(int strand=0;strand<(connected||grounded?1:2);strand++){

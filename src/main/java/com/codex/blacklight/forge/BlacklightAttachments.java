@@ -21,36 +21,60 @@ import java.util.Objects;
 /** Persistent and transient values live together, but only explicitly serialized fields reach disk. */
 public final class BlacklightAttachments implements ICapabilitySerializable<CompoundTag> {
     public static final Capability<BlacklightAttachments> CAPABILITY = CapabilityManager.get(new CapabilityToken<>() {});
-    private final Map<AttachmentType<?>, Object> values = new IdentityHashMap<>();
-    private LazyOptional<BlacklightAttachments> optional = LazyOptional.of(() -> this);
+    private Map<AttachmentType<?>, Object> values;
+    private @Nullable LazyOptional<BlacklightAttachments> optional;
+    private boolean valid = true;
+
+    @SuppressWarnings("unchecked")
+    public <T> T peek(AttachmentType<T> type, T fallback) {
+        if (values == null) return fallback;
+        Object value = values.get(type);
+        return value == null ? fallback : (T) value;
+    }
 
     @SuppressWarnings("unchecked")
     public <T> T get(AttachmentType<T> type) {
-        return (T) values.computeIfAbsent(type, ignored -> type.createDefault());
+        if (values == null) values = new IdentityHashMap<>(4);
+        Object existing = values.get(type);
+        if (existing != null) return (T) existing;
+        T created = type.createDefault();
+        values.put(type, Objects.requireNonNull(created));
+        return created;
     }
 
     public <T> T set(AttachmentType<T> type, T value) {
-        T previous = get(type);
-        values.put(type, Objects.requireNonNull(value));
+        Objects.requireNonNull(value);
+        if (values == null) values = new IdentityHashMap<>(4);
+        @SuppressWarnings("unchecked")
+        T previous = (T) values.get(type);
+        if (previous == null) previous = type.createDefault();
+        values.put(type, value);
         return previous;
     }
 
-    public boolean has(AttachmentType<?> type) { return values.containsKey(type); }
-    public void remove(AttachmentType<?> type) { values.remove(type); }
-    public void invalidate() { optional.invalidate(); }
+    public boolean isEmpty() { return values == null || values.isEmpty(); }
+    public boolean isValid() { return valid; }
+    public boolean has(AttachmentType<?> type) { return values != null && values.containsKey(type); }
+    public void remove(AttachmentType<?> type) { if (values != null) values.remove(type); }
+    public void invalidate() {
+        valid = false;
+        if (optional != null) optional.invalidate();
+    }
 
     @Override
     public <T> LazyOptional<T> getCapability(Capability<T> capability, @Nullable Direction side) {
         if (capability != CAPABILITY) return LazyOptional.empty();
         // Forge reviveCaps restores access to the dispatcher, but does not revive a provider's LazyOptional.
         // The entity dispatcher gates removed entities; a restored call must expose this same stored state.
-        if (!optional.isPresent()) optional = LazyOptional.of(() -> this);
+        valid = true;
+        if (optional == null || !optional.isPresent()) optional = LazyOptional.of(() -> this);
         return optional.cast();
     }
 
     @Override
     public CompoundTag serializeNBT() {
         CompoundTag output = new CompoundTag();
+        if (values == null || values.isEmpty()) return output;
         for (var field : ModAttachments.types().entrySet()) {
             if (has(field.getValue()) && field.getValue().persistentCodec() != null)
                 writeField(output, field.getKey(), field.getValue());
@@ -66,7 +90,8 @@ public final class BlacklightAttachments implements ICapabilitySerializable<Comp
 
     @Override
     public void deserializeNBT(CompoundTag input) {
-        values.clear();
+        if (values != null) values.clear();
+        if (input == null || input.isEmpty()) return;
         for (var field : ModAttachments.types().entrySet()) {
             if (field.getValue().persistentCodec() != null && input.contains(field.getKey()))
                 readField(input.get(field.getKey()), field.getKey(), field.getValue());
@@ -80,7 +105,9 @@ public final class BlacklightAttachments implements ICapabilitySerializable<Comp
     }
 
     public void copyPersistentFrom(BlacklightAttachments source, boolean death) {
+        if (source == null || source.isEmpty()) return;
         CompoundTag serialized = source.serializeNBT();
+        if (serialized.isEmpty()) return;
         for (var field : ModAttachments.types().entrySet()) {
             AttachmentType<?> type = field.getValue();
             // Decode into a separate object, especially the mutable BlacklightState and disguise NBT.
@@ -90,6 +117,6 @@ public final class BlacklightAttachments implements ICapabilitySerializable<Comp
     }
 
     public void clearTransient() {
-        values.keySet().removeIf(type -> type.persistentCodec() == null);
+        if (values != null) values.keySet().removeIf(type -> type.persistentCodec() == null);
     }
 }

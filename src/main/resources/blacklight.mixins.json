@@ -86,7 +86,8 @@
     "MorphPlayerSoundMixin",
     "MorphBodyRavagerMixin",
     "MorphBodyPufferfishMixin",
-    "MorphBodyServerLevelMixin"
+    "MorphBodyServerLevelMixin",
+    "BlacklightEntityAttachmentMixin"
   ],
   "client": [
     "client.HeavySlowMotionTimerMixin",

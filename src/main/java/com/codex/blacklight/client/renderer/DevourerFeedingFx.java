@@ -22,8 +22,8 @@ public final class DevourerFeedingFx {
                 || level.getEntity(victim.getId()) != victim) return null; // Native appearance proxies are already scaled by their host.
         if (indexedLevel.get() != level || indexedTick != level.getGameTime()) {
             CONSUMERS.clear(); indexedLevel = new java.lang.ref.WeakReference<>(level); indexedTick = level.getGameTime();
-            for (var candidate : level.entitiesForRendering())
-                if (candidate instanceof BlacklightInfectedHost host && host.devourerIdentity() && host.feedingTargetId() >= 0)
+            for (var host : com.codex.blacklight.client.ClientEntityTracker.hosts(level))
+                if (host.devourerIdentity() && host.feedingTargetId() >= 0)
                     CONSUMERS.put(host.feedingTargetId(), host.getId());
         }
         Integer id = CONSUMERS.get(victim.getId());

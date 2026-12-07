@@ -19,13 +19,12 @@ public abstract class ApexSunEclipseMixin {
     @Inject(method = "isSunBurnTick()Z", at = @At("HEAD"), cancellable = true)
     private void blacklight$suppressSunBurnWhenEclipsed(CallbackInfoReturnable<Boolean> cir) {
         Mob self = (Mob) (Object) this;
-        if (!(self.level() instanceof ServerLevel sl)) {
+        if (!(self.level() instanceof ServerLevel sl) || ApexWorldData.get(sl).effectiveSkyStage() < 2) {
             return;
         }
-        boolean protectedMob = ParasiteSupremacy.isBlacklightUnit(self)
+        if (ParasiteSupremacy.isBlacklightUnit(self)
                 || BlacklightInfectionSystem.isInfected(self)
-                || self.getPersistentData().getBoolean("BlacklightMorphBody");
-        if (protectedMob && ApexWorldData.get(sl).effectiveSkyStage() >= 2) {
+                || self.getPersistentData().getBoolean("BlacklightMorphBody")) {
             cir.setReturnValue(false);
         }
     }

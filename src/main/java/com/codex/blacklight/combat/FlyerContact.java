@@ -13,6 +13,8 @@ public final class FlyerContact {
     private record Cube(int bone,Vec3 center,Vec3 half,Matrix4f local){}
     public record Surface(String bone,HydraContact.Box box){}
     private static final List<Cube> CUBES=load();
+    private static final List<String> REGION_BONES=CUBES.stream().map(c->FlyerMotion.table().bones[c.bone]).distinct().toList();
+    private static final List<BodyMass> MASSES=buildMasses();
     private static Vec3 vector(JsonObject o,String key){var a=o.getAsJsonArray(key);return a==null?Vec3.ZERO:new Vec3(a.get(0).getAsDouble(),a.get(1).getAsDouble(),a.get(2).getAsDouble());}
     private static List<Cube> load(){
         try(var in=Objects.requireNonNull(FlyerContact.class.getResourceAsStream("/assets/blacklight/geo/flyer_mc.geo.json"));var r=new InputStreamReader(in,StandardCharsets.UTF_8)){
@@ -33,14 +35,16 @@ public final class FlyerContact {
     public static List<Surface> body(float[][] pose,Vec3 origin,float yaw){
         var table=FlyerMotion.table();var transforms=table.transforms(pose);var result=new ArrayList<Surface>(CUBES.size());
         var base=new Matrix4f().rotateY((float)Math.toRadians(180-yaw));
-        for(var c:CUBES){var m=new Matrix4f(base).mul(transforms[c.bone]).mul(c.local);var center=m.transformPosition(c.center.toVector3f());var axes=new Vec3[3];
-            for(int i=0;i<3;i++){var a=m.transformDirection(new Vector3f(i==0?1:0,i==1?1:0,i==2?1:0)).normalize();axes[i]=new Vec3(a.x,a.y,a.z);}
+        var m=new Matrix4f();var center=new Vector3f();var axis=new Vector3f();var axes=new Vec3[3];
+        for(var c:CUBES){m.set(base).mul(transforms[c.bone]).mul(c.local);center.set((float)c.center.x,(float)c.center.y,(float)c.center.z);m.transformPosition(center);
+            for(int i=0;i<3;i++){axis.set(i==0?1:0,i==1?1:0,i==2?1:0);m.transformDirection(axis).normalize();axes[i]=new Vec3(axis.x,axis.y,axis.z);}
             result.add(new Surface(table.bones[c.bone],HydraContact.oriented(origin.add(center.x,center.y+.01,center.z),c.half,axes[0],axes[1],axes[2])));
         }return result;
     }
-    public static List<String> regionBones(){return CUBES.stream().map(c->FlyerMotion.table().bones[c.bone]).distinct().toList();}
+    public static List<String> regionBones(){return REGION_BONES;}
     public record BodyMass(int bone,Vec3 center,double volume,double radius){}
-    public static List<BodyMass> masses(){
+    public static List<BodyMass> masses(){return MASSES;}
+    private static List<BodyMass> buildMasses(){
         var result=new ArrayList<BodyMass>();
         for(int bone=0;bone<FlyerMotion.table().bones.length;bone++){
             double volume=0;Vec3 center=Vec3.ZERO;
@@ -53,8 +57,9 @@ public final class FlyerContact {
     /** World transforms supplied by the authoritative articulated body. */
     public static List<HydraContact.Box> worldBoxes(int bone,Matrix4f transform){
         var result=new ArrayList<HydraContact.Box>();
-        for(var c:CUBES)if(c.bone==bone){var m=new Matrix4f(transform).mul(c.local);var p=m.transformPosition(c.center.toVector3f());var axes=new Vec3[3];
-            for(int i=0;i<3;i++){var a=m.transformDirection(new Vector3f(i==0?1:0,i==1?1:0,i==2?1:0)).normalize();axes[i]=new Vec3(a.x,a.y,a.z);}
+        var m=new Matrix4f();var p=new Vector3f();var axis=new Vector3f();var axes=new Vec3[3];
+        for(var c:CUBES)if(c.bone==bone){m.set(transform).mul(c.local);p.set((float)c.center.x,(float)c.center.y,(float)c.center.z);m.transformPosition(p);
+            for(int i=0;i<3;i++){axis.set(i==0?1:0,i==1?1:0,i==2?1:0);m.transformDirection(axis).normalize();axes[i]=new Vec3(axis.x,axis.y,axis.z);}
             result.add(HydraContact.oriented(new Vec3(p.x,p.y,p.z),c.half,axes[0],axes[1],axes[2]));
         }return result;
     }

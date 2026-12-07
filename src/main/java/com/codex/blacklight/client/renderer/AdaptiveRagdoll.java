@@ -44,6 +44,8 @@ public final class AdaptiveRagdoll {
     static final int MAX_BASE_PARTS=48, MAX_PARTS=64;
     private static final Object WHOLE=new Object();
     private static final ThreadLocal<Frame> CURRENT=new ThreadLocal<>();
+    private static boolean anyFrameActive;
+    private static final AttachmentScope NOOP_SCOPE=new AttachmentScope(null,null);
     private static final Map<LivingEntity,Pending> PENDING=new LinkedHashMap<>();
     // A server-confirmed fatal contact can arrive before synchronized HEALTH.
     // Never activate this cache while alive or guess a network-delay timeout.
@@ -62,7 +64,7 @@ public final class AdaptiveRagdoll {
     private record History(double time,Map<Object,Node> nodes) {}
     record Node(Object key,Object parent,Vec3 pivot,Quaternionf rotation,int region) {}
     private AdaptiveRagdoll() {}
-    public static void invalidateModels(){PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
+    public static void invalidateModels(){anyFrameActive=false;scene=null;PENDING.clear();NATIVE_FATAL.clear();BODIES.clear();HISTORY.clear();COOLDOWN.clear();RELEASES.clear();QuillWounds.clear();CombatSurfaceWounds.clear();}
 
     /** Preserve a small terrain accommodation when the native renderer takes over,
      * then settle smoothly to that renderer's own pose. Never move gameplay state. */
@@ -84,10 +86,12 @@ public final class AdaptiveRagdoll {
     }
     public static boolean active(LivingEntity e){
         var owner=renderOwner(e);if(owner!=e)return active(owner);
+        if(e.isInvisible()||COOLDOWN.containsKey(e))return false;
+        boolean tracked=BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e)||penetrating(e)!=null;
+        if(!tracked)return false;
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)||com.codex.blacklight.combat.FlyerPhysics.ownsLive(e))return false;
-        if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.getData(e, com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).consuming())return false;
-        return supports(e)&&!e.isInvisible()&&!COOLDOWN.containsKey(e)
-                &&(BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e)||penetrating(e)!=null);
+        if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).consuming())return false;
+        return supports(e);
     }
     private static QuillOrgan penetrating(LivingEntity host) {
         var q=QuillOrgan.extracting(host);
@@ -359,11 +363,11 @@ public final class AdaptiveRagdoll {
             else {while(PENDING.size()>=MAX_BODIES)PENDING.remove(PENDING.keySet().iterator().next());PENDING.put(e,new Pending(new ArrayList<>(List.of(hit)),scene.getGameTime()));}
         }
     }
-    public static boolean hasActiveFrame(){return CURRENT.get()!=null;}
+    public static boolean hasActiveFrame(){return anyFrameActive;}
     /** Called once around the actual dispatcher render, including custom entity renderers. */
     public static Frame begin(Entity entity,PoseStack stack,MultiBufferSource buffers,float partial){
         reset();
-        if(!(entity instanceof LivingEntity e)||e.isInvisible()||scene==null)return null;
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||!(entity instanceof LivingEntity e)||e.isInvisible()||scene==null)return null;
         // Player wounds can follow the standing skin while vanilla keeps control of the pose.
         if(!supports(e)&&!(e instanceof net.minecraft.world.entity.player.Player && CombatSurfaceWounds.active(e)))return null;
         resumeNativeFatal(e);
@@ -373,17 +377,22 @@ public final class AdaptiveRagdoll {
         if(com.codex.blacklight.combat.FlyerPhysics.ownsLive(e)){BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);}
         // Capture/hold/carry uses one connected receiver pose. A prior knockdown
         // must not leave a live held character as independently drifting pieces.
-        if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.getData(e, com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).consuming()){
+        if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).consuming()){
             BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);
         }
         boolean capturing=active(e)||!COOLDOWN.containsKey(e)&&(QuillWounds.has(e)||CombatSurfaceWounds.active(e));
+        if(!capturing){
+            if(VisionPowerRenderer.drawingSilhouettes())return null;
+            if(e.hurtTime<=0&&e.getHealth()>=e.getMaxHealth()-.01F&&!e.isDeadOrDying()
+                    &&e.getDeltaMovement().lengthSqr()<1e-4&&e.walkAnimation.speed()<.05F)return null;
+        }
         var player=Minecraft.getInstance().player;
         double limitSqr=capturing?64*64:24*24;
         if(player==null||player.distanceToSqr(e)>limitSqr)return null;
         if(!capturing){
             var prev=HISTORY.get(e);
             double now=scene.getGameTime()+partial;
-            if(prev!=null&&Math.abs(now-prev.time)<4.0)return null;
+            if(prev!=null&&Math.abs(now-prev.time)<8.0)return null;
         }
         return new Frame(e,stack,buffers,partial,capturing);
     }
@@ -444,7 +453,10 @@ public final class AdaptiveRagdoll {
     static Object attachmentOwner(){var frame=CURRENT.get();return frame==null?null:frame.current;}
     /** Deferred tissue/glow passes must retain the skin's exact bone identity. Never
      * choose the closest body part: that changes ownership as an animated limb moves. */
-    public static AttachmentScope attachment(Object part){return new AttachmentScope(CURRENT.get(),part);}
+    public static AttachmentScope attachment(Object part){
+        var frame=CURRENT.get();
+        return frame==null?NOOP_SCOPE:new AttachmentScope(frame,part);
+    }
     public static final class AttachmentScope implements AutoCloseable {
         private final Frame frame;private final Object previous;
         private AttachmentScope(Frame frame,Object part){
@@ -501,7 +513,7 @@ public final class AdaptiveRagdoll {
             entity=e;this.stack=stack;this.output=output;this.partial=partial;this.capturing=capturing;
             entry=new Matrix4f(stack.last().pose());inverse=new Matrix4f(entry).invert();
             inverseNormal=new Matrix3f(stack.last().normal()).invert();origin=e.getPosition(partial);
-            previous=CURRENT.get();CURRENT.set(this);
+            previous=CURRENT.get();CURRENT.set(this);anyFrameActive=true;
             try {
                 if(!capturing){var offset=recoveryOffset(e,partial);if(offset.lengthSqr()>0){stack.pushPose();placed=true;stack.translate(offset.x,offset.y,offset.z);}}
                 net.minecraft.client.renderer.entity.EntityRenderer<?> renderer=Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(e);
@@ -600,7 +612,7 @@ public final class AdaptiveRagdoll {
         }
         @Override public void close(){
             try{if(!finished)for(var c:collectors.values())c.replay();}
-            finally{if(placed)stack.popPose();if(previous==null)CURRENT.remove();else CURRENT.set(previous);}
+            finally{if(placed)stack.popPose();if(previous==null){CURRENT.remove();anyFrameActive=false;}else{CURRENT.set(previous);anyFrameActive=true;}}
         }
     }
 
@@ -1148,6 +1160,11 @@ public final class AdaptiveRagdoll {
         Vec3 gripOnSkin;
 
         final ConsumeTrauma trauma=new ConsumeTrauma();
+        long settledTick=Long.MIN_VALUE;
+        Vec3[] cachedSettleShifts;
+        final Matrix4f scratchPartMatrix=new Matrix4f();
+        final Matrix3f scratchNormalMatrix=new Matrix3f(),scratchRotNormal=new Matrix3f();
+        final Vector3f scratchPos=new Vector3f(),scratchNorm=new Vector3f();
         double supportTime=Double.NaN,supportTarget=Double.NaN,supportShift;
         double supportedSkin(Vec3[] positions,float partial){
             double clock=scene.getGameTime()+partial;
@@ -2541,6 +2558,15 @@ public final class AdaptiveRagdoll {
             var links=new ArrayList<RagdollJointProjection.Link>();
             for(var j:joints)if(!j.severed)links.add(new RagdollJointProjection.Link(ids.get(j.parent),ids.get(j.child),j.a,j.b));
             var result=RagdollJointProjection.close(poses,links);
+            long tickNow=scene==null?Long.MIN_VALUE:scene.getGameTime();
+            if(!collision&&settledTick==tickNow&&cachedSettleShifts!=null&&cachedSettleShifts.length==parts.size()){
+                for(int i=0;i<parts.size();i++){
+                    Vec3 s=cachedSettleShifts[i];
+                    if(s!=null&&s.lengthSqr()>0)result.positions()[i]=result.positions()[i].add(s);
+                }
+                return result;
+            }
+            Vec3[] shifts=new Vec3[parts.size()];
             // Resolve actual connected skin before choosing vertical support.
             // A shallow toe/slab overlap should not lift every grounded limb.
             var skins=new LinkedHashMap<Integer,List<Vec3>>();
@@ -2560,7 +2586,7 @@ public final class AdaptiveRagdoll {
                 for(var shape:scene.getBlockCollisions(null,box.inflate(.75))){terrain.addAll(shape.toAabbs());if(terrain.size()>256)break;}
                 if(terrain.size()>256){fallback.add(entry.getKey());continue;}
                 var shift=RagdollTerrainSupport.settle(skin,terrain);
-                if(shift.lengthSqr()>0)for(int i=0;i<parts.size();i++)if(result.components()[i]==entry.getKey())result.positions()[i]=result.positions()[i].add(shift);
+                if(shift.lengthSqr()>0)for(int i=0;i<parts.size();i++)if(result.components()[i]==entry.getKey()){result.positions()[i]=result.positions()[i].add(shift);shifts[i]=shift;}
             }
             // Preserve the bounded broad support path for exceptionally large rigs.
             if(!fallback.isEmpty()){
@@ -2570,9 +2596,11 @@ public final class AdaptiveRagdoll {
                     if(floor.getType()==HitResult.Type.BLOCK&&floor.getDirection()==net.minecraft.core.Direction.UP)
                         lift[i]=collision?Math.max(0,floor.getLocation().y+.001+p.extent(turn).y-at.y):meshFloorLift(p.mesh,p::skinPoint,p.center,turn,p.scale,at.y,floor.getLocation().y);
                     lift[i]=Math.max(lift[i],p.terrainSupport(at,turn));
+                    if(lift[i]!=0)shifts[i]=new Vec3(0,lift[i],0);
                 }
                 result.lift(lift);
             }
+            if(tickNow!=Long.MIN_VALUE){settledTick=tickNow;cachedSettleShifts=shifts;}
             return result;
         }
         void recordPoses(long now){
@@ -2606,21 +2634,51 @@ public final class AdaptiveRagdoll {
                 var skins=new ArrayList<List<Vertex>>();skins.add(p.visibleSkin());skins.addAll(p.incisions.values());skins.add(mark);
                 boolean audit=ConsumeSurfaceResponse.observer!=null&&p.compression!=null&&p.compression.mode()!=null;
                 int submitted=0,moved=0;double squared=0,peak=0;Vec3 peakOffset=Vec3.ZERO;
-                if(!trauma.hides(p))for(var skin:skins)for(var v:skin){
-                    Vec3 rest=skin==mark || p.imprint==null?v.p:p.imprint.apply(v.p);
-                    Vec3 posed=p.compression==null?rest:p.compression.point(rest);
-                    if(audit&&skin==skins.get(0)){
-                        Vec3 delta=posed.subtract(rest).scale(p.scale);double distance=delta.lengthSqr();
-                        submitted++;squared+=distance;if(distance>1e-8)moved++;
-                        if(distance>peak){peak=distance;peakOffset=rotate(delta,turn);}
+                boolean rigidFastPath=!audit&&p.imprint==null&&p.compression==null&&receiver==null;
+                RenderType lastType=null;VertexConsumer lastOut=null;
+                if(!trauma.hides(p)){
+                    if(rigidFastPath){
+                        scratchPartMatrix.set(matrix)
+                                .translate((float)(at.x-offset.x),(float)(at.y-offset.y),(float)(at.z-offset.z))
+                                .rotate(turn).scale(p.scale)
+                                .translate((float)-p.center.x,(float)-p.center.y,(float)-p.center.z);
+                        scratchNormalMatrix.set(normalMatrix).mul(scratchRotNormal.set(turn));
+                        for(var skin:skins)for(var v:skin){
+                            scratchPos.set((float)v.p.x,(float)v.p.y,(float)v.p.z);
+                            scratchPartMatrix.transformPosition(scratchPos);
+                            scratchNorm.set((float)v.n.x,(float)v.n.y,(float)v.n.z);
+                            scratchNormalMatrix.transform(scratchNorm).normalize();
+                            int color=v.color;
+                            if(p.flow>0){int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;color=(color&0xff000000)|((int)(r*(1-p.flow*.45F))<<16)|((int)(g*(1-p.flow*.85F))<<8)|(int)(b*(1-p.flow*.8F));}
+                            if(v.type!=lastType){lastType=v.type;lastOut=buffers.getBuffer(lastType);}
+                            lastOut.vertex(scratchPos.x,scratchPos.y,scratchPos.z).color(color).uv(v.u,v.v)
+                                    .overlayCoords(OverlayTexture.pack(v.overlay&0xffff,hurtV)).uv2(light)
+                                    .normal(scratchNorm.x,scratchNorm.y,scratchNorm.z).endVertex();
+                        }
+                    }else{
+                        for(var skin:skins)for(var v:skin){
+                            Vec3 rest=skin==mark || p.imprint==null?v.p:p.imprint.apply(v.p);
+                            Vec3 posed=p.compression==null?rest:p.compression.point(rest);
+                            if(audit&&skin==skins.get(0)){
+                                Vec3 delta=posed.subtract(rest).scale(p.scale);double distance=delta.lengthSqr();
+                                submitted++;squared+=distance;if(distance>1e-8)moved++;
+                                if(distance>peak){peak=distance;peakOffset=rotate(delta,turn);}
+                            }
+                            Vec3 point=transform(matrix,at.add(rotate(posed.subtract(p.center).scale(p.scale),turn)).subtract(offset));
+                            Vec3 surfaceNormal=p.compression==null?v.n:p.compression.normal(rest,v.n);
+                            Vec3 normal=vec(normalMatrix.transform(rotate(surfaceNormal,turn).toVector3f())).normalize();
+                            int color=p.compression==null?v.color:p.compression.shade(posed.distanceTo(rest),v.color);
+                            if(p.flow>0){int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;color=(color&0xff000000)|((int)(r*(1-p.flow*.45F))<<16)|((int)(g*(1-p.flow*.85F))<<8)|(int)(b*(1-p.flow*.8F));}
+                            VertexConsumer out;
+                            if(receiver==null){
+                                if(v.type!=lastType){lastType=v.type;lastOut=buffers.getBuffer(lastType);}
+                                out=lastOut;
+                            }else{
+                                out=receiver.skinBuffer(v.type,p.bind.region,v.p);
+                            }
+                            v.emit(out,point,normal,color,OverlayTexture.pack(v.overlay&0xffff,hurtV),light);
+                        }
                     }
-                    Vec3 point=transform(matrix,at.add(rotate(posed.subtract(p.center).scale(p.scale),turn)).subtract(offset));
-                    Vec3 surfaceNormal=p.compression==null?v.n:p.compression.normal(rest,v.n);
-                    Vec3 normal=vec(normalMatrix.transform(rotate(surfaceNormal,turn).toVector3f())).normalize();
-                    int color=p.compression==null?v.color:p.compression.shade(posed.distanceTo(rest),v.color);
-                    if(p.flow>0){int r=(color>>>16)&255,g=(color>>>8)&255,b=color&255;color=(color&0xff000000)|((int)(r*(1-p.flow*.45F))<<16)|((int)(g*(1-p.flow*.85F))<<8)|(int)(b*(1-p.flow*.8F));}
-                    var out=receiver==null?buffers.getBuffer(v.type):receiver.skinBuffer(v.type,p.bind.region,v.p);
-                    v.emit(out,point,normal,color,OverlayTexture.pack(v.overlay&0xffff,hurtV),light);
                 }
                 if(audit&&submitted>0)ConsumeSurfaceResponse.observer.accept(new ConsumeSurfaceResponse.Sample(entity.getId(),p.compression.actor,
                         p.compression.scene,p.compression.mode().name(),p.bind.region(),clock-p.compression.started,

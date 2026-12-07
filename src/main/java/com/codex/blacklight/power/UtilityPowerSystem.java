@@ -66,20 +66,23 @@ public final class UtilityPowerSystem {
         if(group==DEFENSE)ModWeaponSounds.defense(p,form,(mask & form.bit()) != 0 ? "deploy" : "retract",p.position(),1);
         else p.level().playSound(null, p.blockPosition(), SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, .5F, (mask & form.bit()) != 0 ? .8F : 1.3F);
     }
+    private static final java.util.UUID ARMOR_PLATE_ID = CombatScale.modifierId(new ResourceLocation("blacklight", "armor_plate"));
+    private static final java.util.UUID ARMOR_TOUGHNESS_ID = CombatScale.modifierId(new ResourceLocation("blacklight", "armor_toughness"));
+    private static final java.util.UUID ARMOR_WEIGHT_ID = CombatScale.modifierId(new ResourceLocation("blacklight", "armor_weight"));
+    private static final java.util.UUID ARMOR_STABILITY_ID = CombatScale.modifierId(new ResourceLocation("blacklight", "armor_stability"));
     private static void publish(ServerPlayer p, UtilityState s) { com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_STATE, s); }
-    private static void modifier(ServerPlayer p, Attribute type, String name, double value, AttributeModifier.Operation operation, boolean enabled) {
+    private static void modifier(ServerPlayer p, Attribute type, java.util.UUID id, String debugName, double value, AttributeModifier.Operation operation, boolean enabled) {
         var attribute = p.getAttribute(type); if (attribute == null) return;
-        var id = CombatScale.modifierId(new ResourceLocation("blacklight", name));
-        if (enabled && attribute.getModifier(id)==null) attribute.addTransientModifier(new AttributeModifier(id, "blacklight:"+name, value, operation));
+        if (enabled && attribute.getModifier(id)==null) attribute.addTransientModifier(new AttributeModifier(id, debugName, value, operation));
         else if (!enabled) attribute.removeModifier(id);
     }
     private static void attributes(ServerPlayer p) {
         boolean armor = active(p, PowerForm.ARMOR);
         // Remove RC28 plate bonuses: the new explicit resistance must not stack with them.
-        modifier(p, Attributes.ARMOR, "armor_plate", 0, AttributeModifier.Operation.ADDITION, false);
-        modifier(p, Attributes.ARMOR_TOUGHNESS, "armor_toughness", 0, AttributeModifier.Operation.ADDITION, false);
-        modifier(p, Attributes.MOVEMENT_SPEED, "armor_weight", -.25, AttributeModifier.Operation.MULTIPLY_TOTAL, armor);
-        modifier(p, Attributes.KNOCKBACK_RESISTANCE, "armor_stability", .6, AttributeModifier.Operation.ADDITION, armor);
+        modifier(p, Attributes.ARMOR, ARMOR_PLATE_ID, "blacklight:armor_plate", 0, AttributeModifier.Operation.ADDITION, false);
+        modifier(p, Attributes.ARMOR_TOUGHNESS, ARMOR_TOUGHNESS_ID, "blacklight:armor_toughness", 0, AttributeModifier.Operation.ADDITION, false);
+        modifier(p, Attributes.MOVEMENT_SPEED, ARMOR_WEIGHT_ID, "blacklight:armor_weight", -.25, AttributeModifier.Operation.MULTIPLY_TOTAL, armor);
+        modifier(p, Attributes.KNOCKBACK_RESISTANCE, ARMOR_STABILITY_ID, "blacklight:armor_stability", .6, AttributeModifier.Operation.ADDITION, armor);
     }
     @SubscribeEvent public static void tick(PlayerTickEvent e) {
         if (!com.codex.blacklight.registry.ModAttachments.available(e.player)) { return; }
@@ -87,8 +90,9 @@ public final class UtilityPowerSystem {
         if (!(e.player instanceof ServerPlayer p)) return;
         var state = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE);
         if (!p.isAlive() || !state.isInfected() || !state.isPrototypeMode()) {
-            if (com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_POWERS) != 0) com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, 0);
-            attributes(p);
+            boolean dirty = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_POWERS) != 0;
+            if (dirty) com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, 0);
+            if (dirty || p.tickCount % 20 == 0) attributes(p);
             return;
         }
         var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);

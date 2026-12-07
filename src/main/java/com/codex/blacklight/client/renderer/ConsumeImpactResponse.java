@@ -14,14 +14,16 @@ import net.minecraft.world.phys.Vec3;
 public final class ConsumeImpactResponse {
     enum Impact {
         HAMMER(1.65,.23,3.4), GRIP(1.35,.17,3.2), KNEE(1.2,.16,2.9),
-        LASH_FIRST(.9,.12,4.7), LASH_RETURN(1.45,.22,3.4), NECK(.85,.09,3.7), HUG(1.25,.11,4.8), NELSON(.95,.13,4.15), GUILLOTINE(1.15,.17,3.6), JUGULAR(.75,.19,3.1), CUT(1.05,.075,2.7);
+        LASH_FIRST(.9,.12,4.7), LASH_RETURN(1.45,.22,3.4), NECK(.85,.09,3.7), HUG(1.25,.11,4.8), NELSON(.95,.13,4.15), GUILLOTINE(1.15,.17,3.6), JUGULAR(.75,.19,3.1), CUT(1.05,.075,2.7),
+        MOUNT_HEAVY(1.45,.18,2.8);
         final double stop,travel,rejoin;
         Impact(double stop,double travel,double rejoin){this.stop=stop;this.travel=travel;this.rejoin=rejoin;}
     }
     private static final class Stop {
-        final long scene;final double begin;final Impact impact;
+        final long scene;final double begin;final Impact impact;final int ordinal;
         float contactSeconds=Float.NaN;
-        Stop(long scene,double begin,Impact impact){this.scene=scene;this.begin=begin;this.impact=impact;}
+        Stop(long scene,double begin,Impact impact){this(scene,begin,impact,-1);}
+        Stop(long scene,double begin,Impact impact,int ordinal){this.scene=scene;this.begin=begin;this.impact=impact;this.ordinal=ordinal;}
     }
     private static final Map<LivingEntity,Stop> STOPS=new WeakHashMap<>();
     private final Map<AdaptiveRagdoll.Part,Vec3> atContact=new IdentityHashMap<>();
@@ -45,6 +47,7 @@ public final class ConsumeImpactResponse {
             case "stealth_guillotine" -> Impact.GUILLOTINE;
             case "stealth_jugular" -> Impact.JUGULAR;
             case "claws","blade","muscle","whip" -> Impact.CUT;
+            case "mount_heavy" -> Impact.MOUNT_HEAVY;
             default -> null;
         };
     }
@@ -55,7 +58,7 @@ public final class ConsumeImpactResponse {
     /** NativeConsumePose calls this just before sampling the clip. The wall clock and feet remain live. */
     public static float poseSeconds(LivingEntity entity,ConsumeVisual visual,float partial,float raw){
         Stop hold=STOPS.get(entity);
-        if(hold==null||hold.scene!=visual.started()||visual.stage()!=ConsumeVisual.CONSUME)return raw;
+        if(hold==null||hold.scene!=visual.started()||(visual.stage()!=ConsumeVisual.CONSUME&&visual.stage()!=ConsumeVisual.MOUNT_CONSUME&&visual.stage()!=ConsumeVisual.HUNTER_CONSUME))return raw;
         double age=entity.level().getGameTime()+partial-hold.begin;
         if(age<0)return raw;
         if(age>=hold.impact.stop+hold.impact.rejoin){STOPS.remove(entity);return raw;}
@@ -79,6 +82,20 @@ public final class ConsumeImpactResponse {
         sequence=visual.started();begin=now;impact=hit;
         STOPS.put(actor,new Stop(sequence,now,hit));
         STOPS.put(victim,new Stop(sequence,now,hit));
+    }
+    public static void recordMountedHit(LivingEntity victim,LivingEntity actor,ConsumeVisual visual,float partial){
+        recordMountedHit(victim,actor,visual,0,partial);
+    }
+    public static void recordMountedHit(LivingEntity victim,LivingEntity actor,ConsumeVisual visual,int ordinal,float partial){
+        if(victim==null||actor==null||!visual.consuming())return;
+        Stop existing=STOPS.get(victim);
+        if(existing!=null&&existing.scene==visual.started()&&existing.ordinal==ordinal)return;
+        Impact selected=visual.stage()==ConsumeVisual.HUNTER_CONSUME
+                ?(ordinal==0?Impact.MOUNT_HEAVY:Impact.HAMMER)
+                :(ordinal==0?Impact.CUT:ordinal==1?Impact.MOUNT_HEAVY:Impact.HAMMER);
+        double now=victim.level().getGameTime()+partial;
+        STOPS.put(actor,new Stop(visual.started(),now,selected,ordinal));
+        STOPS.put(victim,new Stop(visual.started(),now,selected,ordinal));
     }
     void hit(LivingEntity victim,LivingEntity actor,ConsumeVisual visual,int strike,Vec3 contact,Vec3 center,
              List<AdaptiveRagdoll.Part> parts,Vec3[] positions,float partial){

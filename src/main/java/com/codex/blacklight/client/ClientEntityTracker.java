@@ -1,0 +1,160 @@
+package com.codex.blacklight.client;
+
+import com.codex.blacklight.entity.BlacklightHydra;
+import com.codex.blacklight.entity.BlacklightInfectedHost;
+import com.codex.blacklight.entity.BlackwatchHelicopter;
+import com.codex.blacklight.entity.EncounterMob;
+import com.codex.blacklight.entity.GreeneProjectile;
+import com.codex.blacklight.entity.MilitaryUav;
+import com.codex.blacklight.entity.MilitaryVehicle;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** Centralized per-type client entity index eliminating repeated full-world entity scans. */
+@Mod.EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
+public final class ClientEntityTracker {
+    private static ClientLevel trackedLevel;
+    private static final Set<LivingEntity> LIVING = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<BlacklightHydra> HYDRAS = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<GreeneProjectile> GREENE_PROJECTILES = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<BlackwatchHelicopter> HELICOPTERS = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<MilitaryUav> UAVS = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<MilitaryVehicle> VEHICLES = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<BlacklightInfectedHost> HOSTS = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Set<EncounterMob> ENCOUNTER_MOBS = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private ClientEntityTracker() {}
+
+    @SubscribeEvent
+    public static void onJoin(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide() || !Minecraft.getInstance().isSameThread()) return;
+        if (event.getLevel() instanceof ClientLevel level) {
+            ensureLevel(level);
+            track(event.getEntity());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLeave(EntityLeaveLevelEvent event) {
+        if (!event.getLevel().isClientSide() || !Minecraft.getInstance().isSameThread()) return;
+        if (event.getLevel() == trackedLevel) {
+            untrack(event.getEntity());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onUnload(LevelEvent.Unload event) {
+        if (event.getLevel() == trackedLevel) {
+            clearClientState();
+        }
+    }
+
+    public static void clearClientState() {
+        trackedLevel = null;
+        clearSets();
+    }
+
+    private static void clearSets() {
+        LIVING.clear();
+        HYDRAS.clear();
+        GREENE_PROJECTILES.clear();
+        HELICOPTERS.clear();
+        UAVS.clear();
+        VEHICLES.clear();
+        HOSTS.clear();
+        ENCOUNTER_MOBS.clear();
+    }
+
+    private static void ensureLevel(ClientLevel level) {
+        if (trackedLevel == level) return;
+        clearSets();
+        trackedLevel = level;
+        if (level != null) {
+            for (Entity entity : level.entitiesForRendering()) {
+                track(entity);
+            }
+        }
+    }
+
+    private static void track(Entity entity) {
+        if (entity instanceof LivingEntity living) LIVING.add(living);
+        if (entity instanceof BlacklightHydra hydra) HYDRAS.add(hydra);
+        if (entity instanceof GreeneProjectile proj) GREENE_PROJECTILES.add(proj);
+        if (entity instanceof BlackwatchHelicopter heli) HELICOPTERS.add(heli);
+        if (entity instanceof MilitaryUav uav) UAVS.add(uav);
+        if (entity instanceof MilitaryVehicle vehicle) VEHICLES.add(vehicle);
+        if (entity instanceof BlacklightInfectedHost host) HOSTS.add(host);
+        if (entity instanceof EncounterMob boss) ENCOUNTER_MOBS.add(boss);
+    }
+
+    private static void untrack(Entity entity) {
+        if (entity instanceof LivingEntity living) LIVING.remove(living);
+        if (entity instanceof BlacklightHydra hydra) HYDRAS.remove(hydra);
+        if (entity instanceof GreeneProjectile proj) GREENE_PROJECTILES.remove(proj);
+        if (entity instanceof BlackwatchHelicopter heli) HELICOPTERS.remove(heli);
+        if (entity instanceof MilitaryUav uav) UAVS.remove(uav);
+        if (entity instanceof MilitaryVehicle vehicle) VEHICLES.remove(vehicle);
+        if (entity instanceof BlacklightInfectedHost host) HOSTS.remove(host);
+        if (entity instanceof EncounterMob boss) ENCOUNTER_MOBS.remove(boss);
+    }
+
+    public static Collection<LivingEntity> living(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return LIVING;
+    }
+
+    public static Collection<BlacklightHydra> hydras(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return HYDRAS;
+    }
+
+    public static Collection<GreeneProjectile> greeneProjectiles(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return GREENE_PROJECTILES;
+    }
+
+    public static Collection<BlackwatchHelicopter> helicopters(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return HELICOPTERS;
+    }
+
+    public static Collection<MilitaryUav> uavs(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return UAVS;
+    }
+
+    public static Collection<MilitaryVehicle> vehicles(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return VEHICLES;
+    }
+
+    public static Collection<BlacklightInfectedHost> hosts(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return HOSTS;
+    }
+
+    public static Collection<EncounterMob> encounterMobs(ClientLevel level) {
+        if (level == null) return Set.of();
+        ensureLevel(level);
+        return ENCOUNTER_MOBS;
+    }
+}

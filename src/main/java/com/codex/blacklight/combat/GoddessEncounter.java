@@ -1,13 +1,20 @@
 package com.codex.blacklight.combat;
 
 import com.codex.blacklight.entity.EncounterMob;
+import com.codex.blacklight.forge.PacketDistributor;
+import com.codex.blacklight.network.PhysicalFeedbackPayload;
+import com.codex.blacklight.registry.ModParticles;
 import com.codex.blacklight.world.BossSiteData;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 import java.util.UUID;
 
 /** The airborne outbreak is played on the original site owner, including all three executions. */
@@ -415,25 +422,101 @@ public final class GoddessEncounter {
         float yaw=actorFacing(0,p.yBodyRot);
         p.setYRot(yaw);p.yBodyRot=yaw;p.yHeadRot=yaw;
     }
+    private static void sendExecutionFeedback(Player player, PhysicalFeedbackPayload.Effect effect, float intensity) {
+        if (player instanceof ServerPlayer server && server.isAlive()) {
+            PacketDistributor.sendToPlayer(server, new PhysicalFeedbackPayload(effect, intensity));
+        }
+    }
+    private Vec3 rupturePoint(int stage) {
+        int joint = stage == 0 ? 7 : stage == 1 ? 21 : 0;
+        int capTick = Math.min(age, GoddessExecutionCurve.separationTick(stage));
+        float frame = 80F + GoddessExecutionCurve.executionDelta(stage, capTick);
+        var offset = stage == 2 ? new Vector3f(-.14974F, 1.05882F, -.93772F) : new Vector3f();
+        var local = GoddessRig.executionOffset(stage, joint, frame)
+                .mul(GoddessRig.idle(joint, 0))
+                .transformPosition(offset);
+        return boss.position().add(new Vec3(GoddessRig.root(boss, 0).transformPosition(local)));
+    }
     private void tickExecution(Player player) {
         if (!committed && (player == null || !player.isAlive() || player.isSpectator())) { release(); return; }
         if(player instanceof ServerPlayer p && p.isAlive())placeActor(p);
-        int tearTick=previousMask==0?62:49;
-        int separationTick=previousMask==0?78:55;
-        int braceTick=previousMask==0?34:35;
-        if(age==braceTick || age==braceTick+9 || age==tearTick || age==separationTick+16){
-            var cue=age==braceTick?SpiderFoley.Cue.CATCH:age==braceTick+9?SpiderFoley.Cue.STRAIN:
-                    age==tearTick?SpiderFoley.Cue.TEAR:SpiderFoley.Cue.GULP;
-            SpiderFoley.play(boss,GoddessActor.point(boss,1,0),cue,age==tearTick?1.8F:1.2F);
+        int stage=Integer.bitCount(previousMask & 3);
+        float power=GoddessExecutionCurve.stagePower(stage);
+        int braceTick=GoddessExecutionCurve.braceTick(stage);
+        int tearTick=GoddessExecutionCurve.tearTick(stage);
+        int separationTick=GoddessExecutionCurve.separationTick(stage);
+        Vec3 glovePos=GoddessActor.point(boss,1,0);
+        Vec3 rupturePos=rupturePoint(stage);
+        Vec3 playerPos=player!=null?player.position():GoddessActor.point(boss,0,0);
+        Vec3 pullDir=glovePos.subtract(rupturePos);
+
+        if (age == braceTick) {
+            SpiderFoley.play(boss,glovePos,SpiderFoley.Cue.CATCH,1.55F);
+            SpiderFoley.ground(boss,playerPos,1.35F*power,SpiderFoley.Cue.BRACE);
+            sendExecutionFeedback(player,PhysicalFeedbackPayload.Effect.SHIELD_BRACE,0.72F*power);
+        } else if (age > braceTick && age < tearTick) {
+            if (age == braceTick + 9 || age == tearTick - 7) {
+                SpiderFoley.play(boss,glovePos,SpiderFoley.Cue.STRAIN,1.48F);
+                if (player != null) TerrainImpactEffects.heldBodyFloor(player, 5);
+            }
+            if ((age - braceTick) % 3 == 0 && boss.level() instanceof ServerLevel level) {
+                SpiderFoley.strands(boss,rupturePos,pullDir,6);
+                level.sendParticles(ModParticles.BIOMASS_SLASH.get(),rupturePos.x,rupturePos.y,rupturePos.z,4,.22,.22,.22,.08);
+            }
+        } else if (age == tearTick) {
+            SpiderFoley.play(boss,rupturePos,SpiderFoley.Cue.TEAR,2.0F);
+            SpiderFoley.play(boss,rupturePos,SpiderFoley.Cue.RUPTURE,1.6F);
+            SpiderFoley.strands(boss,rupturePos,pullDir,16);
+            if (boss.level() instanceof ServerLevel level) {
+                level.sendParticles(ModParticles.BIOMASS_SLASH.get(),rupturePos.x,rupturePos.y,rupturePos.z,14,.32,.32,.32,.14);
+                level.sendParticles(ParticleTypes.CRIMSON_SPORE,rupturePos.x,rupturePos.y,rupturePos.z,18,.35,.3,.35,.12);
+                level.sendParticles(ModParticles.IMPACT_SMOKE.get(),rupturePos.x,rupturePos.y,rupturePos.z,6,.25,.2,.25,.05);
+            }
+            sendExecutionFeedback(player,PhysicalFeedbackPayload.Effect.BOSS_WEAK,1.05F*power);
         }
+
         if (!committed && age >= separationTick) {
             previousMask = life.removed();
             float hp = life.absorb(part,boss.getHealth());
             committed = true;
             boss.setHealth(Math.max(1,hp));
-            SpiderFoley.play(boss,GoddessActor.point(boss,1,0),SpiderFoley.Cue.FRACTURE,1.4F);
+            SpiderFoley.play(boss,rupturePos,SpiderFoley.Cue.FRACTURE,1.85F);
+            SpiderFoley.play(boss,rupturePos,SpiderFoley.Cue.RUPTURE,1.9F);
+            SpiderFoley.ground(boss,playerPos,1.95F*power,SpiderFoley.Cue.PLANT);
+            SpiderFoley.strands(boss,rupturePos,pullDir,24);
+            if (boss.level() instanceof ServerLevel level) {
+                if (!boss.isSilent()) level.playSound(null,rupturePos.x,rupturePos.y,rupturePos.z,
+                        SoundEvents.GENERIC_EXPLODE,SoundSource.HOSTILE,0.95F*power,0.58F);
+                level.sendParticles(ModParticles.DESTRUCTION_BURST.get(),rupturePos.x,rupturePos.y,rupturePos.z,6,.28,.28,.28,.08);
+                level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(),rupturePos.x,rupturePos.y,rupturePos.z,2,.1,.1,.1,.02);
+                level.sendParticles(ModParticles.BIOMASS_SLASH.get(),rupturePos.x,rupturePos.y,rupturePos.z,20,.42,.42,.42,.18);
+                level.sendParticles(ModParticles.IMPACT_SMOKE.get(),rupturePos.x,rupturePos.y,rupturePos.z,10,.35,.28,.35,.07);
+            }
+            sendExecutionFeedback(player,PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.38F*power);
             publish();
         }
+
+        for (int i = 0; i < GoddessExecutionCurve.GULP_COUNT; i++) {
+            if (age == GoddessExecutionCurve.gulpTick(stage, i)) {
+                SpiderFoley.play(boss,glovePos,SpiderFoley.Cue.GULP,1.50F+0.16F*i);
+                SpiderFoley.strands(boss,rupturePos.lerp(glovePos,0.55),pullDir,10+4*i);
+                if (boss.level() instanceof ServerLevel level) {
+                    level.sendParticles(ModParticles.BIOMASS_SLASH.get(),glovePos.x,glovePos.y,glovePos.z,8+4*i,.25,.25,.25,.10);
+                    if (i == GoddessExecutionCurve.GULP_COUNT - 1) {
+                        level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(),glovePos.x,glovePos.y,glovePos.z,2,.12,.12,.12,.03);
+                        level.sendParticles(ModParticles.DESTRUCTION_BURST.get(),glovePos.x,glovePos.y,glovePos.z,4,.22,.22,.22,.06);
+                    }
+                }
+                if (i == GoddessExecutionCurve.GULP_COUNT - 1) {
+                    SpiderFoley.ground(boss,playerPos,1.42F*power,SpiderFoley.Cue.BRACE);
+                    sendExecutionFeedback(player,stage==2?PhysicalFeedbackPayload.Effect.BOSS_BREAK:PhysicalFeedbackPayload.Effect.HAMMER_IMPACT,
+                            (stage==2?1.45F:1.15F)*power);
+                } else {
+                    sendExecutionFeedback(player,PhysicalFeedbackPayload.Effect.CHARGE_SURGE,(0.78F+0.16F*i)*power);
+                }
+            }
+        }
+
         if (age < EXTRACTION_TICKS) return;
         // The paired actor is driven on both sides during the shot. Send one final authoritative position.
         if(player instanceof ServerPlayer p)GoddessHeldMovement.release(p,boss);

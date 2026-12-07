@@ -449,6 +449,16 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
         for(String hem:List.of("role_coat_front_right","role_coat_front_left","role_coat_rear"))
             commandParts[2][1].getChild(hem).setPos(0,-.5F,0);
     }
+    private void applyVehicleDrivingMotion(boolean driver,float steerRad,float bodyPitchDeg,float bodyRollDeg){
+        float swayRoll=net.minecraft.util.Mth.clamp((float)Math.toRadians(bodyRollDeg)*.25F,-.05F,.05F);
+        float swayPitch=net.minecraft.util.Mth.clamp((float)Math.toRadians(bodyPitchDeg)*.20F,-.04F,.04F);
+        body.zRot=swayRoll;body.xRot=swayPitch;head.zRot=swayRoll*.6F;
+        if(driver){
+            float s=net.minecraft.util.Mth.clamp(steerRad*.36F,-.16F,.16F);
+            rightArm.xRot=-1.05F+s;leftArm.xRot=-1.05F-s;
+            rightArm.zRot=s*.35F;leftArm.zRot=s*.35F;
+        }
+    }
     private static double blend(double current,double target,double delta){return current+(target-current)*(1-Math.exp(-Math.max(0,delta)*.3));}
     static P1MilitaryMotion.Frame kneelingFrame(P1MilitaryMotion motion,double crouch,double reload,double shotAge){
         double frame=Math.max(0,Math.min(1,crouch))*Math.min(11,motion.frames("crouch"));
@@ -489,7 +499,11 @@ public final class BlackwatchModel extends HumanoidModel<MilitarySoldier> {
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle){
             state.reset();
             String seat=vehicle.seatOf(entity.getUUID());
-            applyVehicleSeatPose(vehicle.definition().seats().stream().anyMatch(s->s.id().equals(seat)&&s.job()==com.codex.blacklight.military.vehicle.VehicleDefinition.Job.DRIVER),com.codex.blacklight.client.vehicle.VehicleSeatPose.drop(vehicle.definition()));return;
+            boolean driver=vehicle.definition().seats().stream().anyMatch(s->s.id().equals(seat)&&s.job()==com.codex.blacklight.military.vehicle.VehicleDefinition.Job.DRIVER);
+            applyVehicleSeatPose(driver,com.codex.blacklight.client.vehicle.VehicleSeatPose.drop(vehicle.definition()));
+            var drive=com.codex.blacklight.military.vehicle.VehicleDrivingAnimation.current(vehicle);
+            applyVehicleDrivingMotion(driver,(float)drive.steerRad(),(float)drive.pitchDeg(),(float)drive.rollDeg());
+            return;
         }
         if(!entity.equipped()||gun==null||com.codex.blacklight.combat.ConsumeControl.protectedEntity(entity)){
             state.reset();return;

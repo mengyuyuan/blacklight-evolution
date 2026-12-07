@@ -6,8 +6,9 @@ import net.minecraft.world.damagesource.DamageSource;
 
 /** Optional, lazy ABI bridge: Blacklight never requires the independent potion mod. */
 public final class IndependentPassives {
+    private static final boolean INSTALLED = net.minecraftforge.fml.ModList.get().isLoaded("adaptive_passives");
     private IndependentPassives() {}
-    public static boolean installed() { return net.minecraftforge.fml.ModList.get().isLoaded("adaptive_passives"); }
+    public static boolean installed() { return INSTALLED; }
     private static final class Api {
         static final Method OWNS = method("owns", Player.class, int.class);
         static final Method DAMAGE = method("damage", ServerPlayer.class, DamageSource.class, float.class);
@@ -28,7 +29,7 @@ public final class IndependentPassives {
     }
     public static boolean grant(ServerPlayer p, int flag) { return installed() && (boolean)call(Api.GRANT, p, flag, 1); }
     public static boolean migrate(ServerPlayer p, AdaptivePassiveState old) {
-        if (!installed() || old.permanentMask() == 0) return false;
+        if (old.permanentMask() == 0 || !installed()) return false;
         call(Api.MIGRATE, p, old.permanentMask(), old.adaptation(), old.regeneration()); return true;
     }
 }

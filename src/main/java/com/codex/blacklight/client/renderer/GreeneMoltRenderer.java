@@ -566,6 +566,9 @@ public final class GreeneMoltRenderer implements AutoCloseable {
         drawScene(boss,partial,camera,light);
     }
 
+    public static boolean hasPendingWork(){
+        return (scene!=null && !scene.surgeFloors.isEmpty()) || !packedScenes.isEmpty() || !litColonies.isEmpty();
+    }
     public static void finishFrame(Matrix4f view,Matrix4f projection,Vec3 eye,float partial){
         boolean hasSurges=scene!=null && !scene.surgeFloors.isEmpty();
         if(!hasSurges && packedScenes.isEmpty() && litColonies.isEmpty())return;

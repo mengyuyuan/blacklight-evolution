@@ -25,7 +25,8 @@ public final class GoddessActor {
     }
     private static Sample sample(EncounterMob boss,float partial){
         int clip=Integer.bitCount(boss.goddess.poseMask()&3);
-        float frame=boss.goddess.action()==GoddessEncounter.Action.GRIPPED ? 79 : Math.min(248,79+boss.goddess.age(partial)*1.2F);
+        float frame=boss.goddess.action()==GoddessEncounter.Action.GRIPPED ? 79
+                : Math.min(248,79+GoddessExecutionCurve.executionDelta(clip,boss.goddess.age(partial)));
         int index=(int)frame;
         return new Sample(clips[clip],index*STRIDE,Math.min(248,index+1)*STRIDE,frame-index);
     }
@@ -58,7 +59,55 @@ public final class GoddessActor {
     public static BlacklightPose pose(EncounterMob boss,float partial){
         var s=sample(boss,partial);var pose=new BlacklightPose();
         for(int i=0;i<JOINTS.length;i++)pose.orElseEmpty(JOINTS[i]).rotation().set(s.rotation(23+i*4));
+        if(boss.goddess.action()==GoddessEncounter.Action.EXTRACTING){
+            int stage=Integer.bitCount(boss.goddess.poseMask()&3);
+            applyKineticWeight(pose,stage,boss.goddess.age(partial));
+        }
         return pose;
+    }
+    private static void applyKineticWeight(BlacklightPose pose,int stage,float age){
+        float env=GoddessExecutionCurve.entryFade(age)*GoddessExecutionCurve.exitFade(age);
+        if(env<=0.0001F)return;
+        float power=GoddessExecutionCurve.stagePower(stage)*env;
+        float strain=GoddessExecutionCurve.strain(stage,age);
+        float tear=GoddessExecutionCurve.tearImpulse(stage,age);
+        float sev=GoddessExecutionCurve.severanceImpulse(stage,age);
+        float gulp=GoddessExecutionCurve.gulpWave(stage,age);
+        float follow=GoddessExecutionCurve.followThrough(stage,age);
+        float t1=GoddessExecutionCurve.tremor(stage,age,0.7F);
+        float t2=GoddessExecutionCurve.tremor(stage,age,2.9F);
+        float side=stage==1?-1F:1F;
+
+        pose.orElseEmpty("Chest").rotation().rotateXYZ(
+                (-0.13F*strain-0.14F*tear-0.24F*sev-0.10F*gulp+0.07F*follow)*power+0.018F*t1*env,
+                side*(0.09F*strain-0.13F*sev+0.05F*gulp)*power,
+                side*(-0.06F*strain+0.11F*sev)*power+0.014F*t2*env);
+
+        float tearLag=GoddessExecutionCurve.tearImpulse(stage,age-1.8F);
+        float sevLag=GoddessExecutionCurve.severanceImpulse(stage,age-1.8F);
+        float gulpLag=GoddessExecutionCurve.gulpWave(stage,age-1.2F);
+        pose.orElseEmpty("Head").rotation().rotateXYZ(
+                (0.11F*strain-0.16F*tearLag-0.28F*sevLag-0.09F*gulpLag)*power+0.022F*t2*env,
+                -side*(0.08F*strain-0.10F*sevLag)*power,
+                0F);
+
+        pose.orElseEmpty("Arm_R").rotation().rotateXYZ(
+                (-0.10F*strain-0.16F*tear-0.26F*sev-0.14F*gulp)*power+0.028F*t1*env,
+                0F,
+                (-0.08F*sev-0.06F*gulp)*power+0.020F*t2*env);
+        pose.orElseEmpty("Hand_R").rotation().rotateX(
+                (-0.12F*sev-0.16F*gulp)*power+0.032F*GoddessExecutionCurve.tremor(stage,age,5.1F)*env);
+
+        pose.orElseEmpty("Arm_L").rotation().rotateXYZ(
+                (0.08F*strain+0.12F*sev)*power+0.016F*t2*env,
+                0F,
+                (0.11F*strain+0.18F*sev)*power);
+
+        float stance=(strain+0.85F*sev+0.40F*gulp)*power;
+        pose.orElseEmpty("Thigh_R").rotation().rotateX(-0.11F*stance);
+        pose.orElseEmpty("Thigh_L").rotation().rotateX(-0.11F*stance);
+        pose.orElseEmpty("Leg_R").rotation().rotateX(0.18F*stance);
+        pose.orElseEmpty("Leg_L").rotation().rotateX(0.18F*stance);
     }
     private GoddessActor(){}
 }

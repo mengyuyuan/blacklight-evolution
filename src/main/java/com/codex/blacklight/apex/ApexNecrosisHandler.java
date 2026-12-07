@@ -26,6 +26,9 @@ public final class ApexNecrosisHandler {
     private static final double MAX_SHRED = -0.80D;
     private static final ResourceLocation SHRED_ID =
             new ResourceLocation("blacklight", "apex_necrosis_shred");
+    private static final java.util.Map<LivingEntity, Long> NECROTIC =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static volatile boolean hasNecrotic;
 
     private ApexNecrosisHandler() {}
 
@@ -53,8 +56,11 @@ public final class ApexNecrosisHandler {
         }
 
         long now = target.level().getGameTime();
+        long until = now + NECROSIS_TICKS;
         var data = target.getPersistentData();
-        data.putLong(UNTIL_TAG, now + NECROSIS_TICKS);
+        data.putLong(UNTIL_TAG, until);
+        NECROTIC.put(target, until);
+        hasNecrotic = true;
 
         double step = attackerStage >= 5 ? -0.10D : -0.06D;
         double currentShred = data.getDouble(SHRED_TAG);
@@ -86,29 +92,31 @@ public final class ApexNecrosisHandler {
     }
 
     public static boolean isNecrotic(LivingEntity entity) {
-        if (entity == null || entity.level() == null || entity.level().isClientSide) return false;
-        long until = entity.getPersistentData().getLong(UNTIL_TAG);
+        if (!hasNecrotic || entity == null || entity.level() == null || entity.level().isClientSide) return false;
+        Long trackedUntil = NECROTIC.get(entity);
+        long until = trackedUntil != null ? trackedUntil : entity.getPersistentData().getLong(UNTIL_TAG);
         return until > entity.level().getGameTime();
     }
 
     public static double currentShred(LivingEntity entity) {
-        return entity == null ? 0.0D : entity.getPersistentData().getDouble(SHRED_TAG);
+        return !hasNecrotic || entity == null ? 0.0D : entity.getPersistentData().getDouble(SHRED_TAG);
     }
 
     public static boolean blockNecrosisHealWrite(LivingEntity entity, float nextHealth) {
-        if (entity == null || entity.tickCount <= 0) return false;
+        if (!hasNecrotic || entity == null || entity.tickCount <= 0 || entity instanceof Player) return false;
+        if (!Float.isFinite(nextHealth) || nextHealth <= entity.getHealth() + 0.05F) return false;
         if (com.codex.blacklight.combat.ConsumeLastChance.isSettingFinisherHealth()) return false;
-        if (!isNecrotic(entity) || entity instanceof Player) return false;
-        if (!Float.isFinite(nextHealth)) return false;
-        return nextHealth > entity.getHealth() + 0.05F;
+        return isNecrotic(entity);
     }
 
     public static void cleanupExpired(LivingEntity entity) {
-        if (entity == null || entity.level().isClientSide || !entity.isAlive()) return;
-        var data = entity.getPersistentData();
-        long until = data.getLong(UNTIL_TAG);
-        if (until <= 0L) return;
-        if (entity.level().getGameTime() > until + 100L) {
+        if (!hasNecrotic || entity == null || entity.level().isClientSide || !entity.isAlive()) return;
+        Long trackedUntil = NECROTIC.get(entity);
+        if (trackedUntil == null) return;
+        if (entity.level().getGameTime() > trackedUntil + 100L) {
+            NECROTIC.remove(entity);
+            if (NECROTIC.isEmpty()) hasNecrotic = false;
+            var data = entity.getPersistentData();
             data.remove(UNTIL_TAG);
             data.remove(SHRED_TAG);
             CombatScale.modifier(

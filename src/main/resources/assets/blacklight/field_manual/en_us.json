@@ -4,7 +4,7 @@
     "pages": [
       [
         "Mission Overview",
-        "Follow this progression path for a full run:\n\nQuarantine Post / Snowy Village → Cold Storage Sample → Awakening & First Consume → Escaped Host & Convoy → Colossal Hive → Hydra Passage → Futian Recon & Bloodtox Pump → Underground Den.\n\nType /blacklightguide at any time for your live next objective, or sneak-use this manual to read your saved Field Notes."
+        "Follow this progression path for a full run:\n\nQuarantine Post / Snowy Village → Cold Storage Sample → Awakening & First Consume → Escaped Host & Convoy → Colossal Hive → Hydra Passage → Futian Recon & Bloodtox Pump → Underground Den.\n\n1.2 Apex Gene Protocol: On first login, the GENTEK terminal lets you activate Apex Gene Mode (DX-1118) right away, or defer and keep {blacklight:apex_gene_sample} to activate anytime.\n\nType /blacklightguide at any time for your live next objective, or sneak-use this manual to read your saved Field Notes."
       ],
       [
         "Lead 1: Cold Storage",
@@ -73,7 +73,7 @@
     "pages": [
       [
         "First Consume & Growth",
-        "Press B to toggle Prototype mode. Approach livestock or common infected and press Grab (default E):\n· Use (Right-click): consume for 25% of target max HP in both Biomass and Evolution Points;\n· Attack (Left-click): hurl the held victim.\n\nOrdinary prey (<=50 base HP) can be grabbed outright; elite enemies usually require <=15% HP. Press U to open Upgrades."
+        "Press B to toggle Prototype mode. Approach livestock or common infected and press Grab (default E):\n· Use (Right-click): consume for 25% of target max HP in both Biomass and Evolution Points;\n· Attack (Left-click): hurl the held victim.\n\nLarge/Boss creatures (Ender Dragon, Brute, Colossi, and cross-mod / GeckoLib mobs) support mounted executions once weakened: grapple resistance → 3-beat escalating armor-breaking strikes → siphon tendrils & nearby stagger, while third-person, whip-pull, and stealth consumes deliver synchronized hitstop, camera kick, and layered impacts. Ordinary prey (<=50 base HP) can be grabbed outright; elite enemies usually require <=15% HP. Press U to open Upgrades."
       ],
       [
         "Forms, Defense & Lock-On",
@@ -90,6 +90,10 @@
       [
         "Disguise, Stealth & Senses",
         "Consuming eligible mobs stores their identities. Tap Disguise (default X) to swap; hold X to open the Identity Wheel and inspect species abilities.\n\nSecure a military disguise before infiltrating checkpoints, watch out for witnesses, and use rooftops or corner breaks to shake pursuers."
+      ],
+      [
+        "Gene Codex & Universal Morph",
+        "Consuming vanilla, giant, or cross-mod / GeckoLib creatures logs their full DNA profile — preserving scale, land/air/aquatic locomotion, and auto-extracted melee, action, and ranged skills (Y triggers the species ability). Rebind or randomize conflict-free keys inside the Gene Codex.\n\nSkill slots and stat caps scale with Apex Stage:\n· Inactive / Stage I: 2 slots (1,000 HP / 40 DMG)\n· Stage II: 3 slots (5,000 HP / 120 DMG)\n· Stage III: 4 slots (20,000 HP / 300 DMG)\n· Stage IV: 5 slots (60,000 HP / 600 DMG)\n· Stage V: All 6 slots & unrestricted stats."
       ],
       [
         "Aggregate & Death Reconstitution",
@@ -127,6 +131,14 @@
       [
         "Hosts, Lairs & Wild Hydras",
         "· Hosts & Evolved: feeding drives organ competition; assimilating multiple mature organs evolves a host. Hunt Evolved for Ganglia; raid hives for Living Hive Tissue.\n· Underground Military Lairs: look for split fleshy shafts with radiating veins after the first vial breaks (bring safe drop & return gear).\n· Wild vs Planted Hydra: wild Hydras ambush on sight; only player-planted, fed Hydras open dimension portals."
+      ],
+      [
+        "Apex Gene Mode (DX-1118)",
+        "Activating the GENTEK protocol shifts the world into a 5-stage Apex escalation:\n· Sky & Megastructures: the sky dome cycles through viral rifts, blood fog, eclipse, and pulsing veins (toggleable in client graphics), skyscraper buttresses erupt across cities, and tissue maturation / creep growth accelerate up to 8× / 12×.\n· Sample Item: deferring grants {blacklight:apex_gene_sample}; right-click to reopen the terminal, or sneak-use to inspect live stage and gene/ecosystem mass.\n⚠ Activating Apex Gene Mode awakens the global outbreak and far deadlier escalation."
+      ],
+      [
+        "Apex Stages & Domain Pulse",
+        "Advance through Stages I–V via kills, consumes, and hive assimilation:\n· Stage I (Start): suppresses external parasites & speeds up native evolution.\n· Stage II (Mass>=500 / Plunder>=5 / Elite>=1): Plunder stacks & solar eclipse protection.\n· Stage III (Hybrid>=1800 or Eco>=3000): timed 35% consume adaptation & Colossus resistance.\n· Stage IV (Hybrid>=4800 or Eco>=7500): hits inflict 6s Necrosis (blocks healing, shreds up to 80% max HP, and executes <=15% bypassing fake-death).\n· Stage V (Hybrid>=10000 or Eco>=15000): full 6-slot unrestricted morphs & Apex Domain Pulse — outside disguise, press K (12s cooldown) for a 24-block burst stripping buffs, dealing 8% true damage, and hijacking weakened non-boss parasites."
       ]
     ]
   },
@@ -160,7 +172,7 @@
       ],
       [
         "Armored Ground Vehicles",
-        "Deploy chassis items on wide flat ground and use empty-handed to board (Jump brakes, Sneak dismounts). Stop and dismount to apply Repair Parts or ammo.\n\n· Truck: ICI / IFI / ICI (C=Copper Block, F=Furnace, I=Iron Block)\n· AFV: IRI / ITI / IOI (R=Redstone Block, T=Truck Chassis, O=Observer)\n· Tank: IRI / IAI / IDI (A=AFV Chassis, D=Dispenser)\n⚠ Craft any chassis with {minecraft:black_dye} for Blackwatch livery."
+        "Deploy chassis items on wide flat ground and use empty-handed to board (Jump brakes, Sneak dismounts). Ground armor features rolling wheels/treads, acceleration pitch, cornering roll, and live turret aim; stop and dismount to apply Repair Parts or ammo.\n\n· Truck: ICI / IFI / ICI (C=Copper Block, F=Furnace, I=Iron Block)\n· AFV: IRI / ITI / IOI (R=Redstone Block, T=Truck Chassis, O=Observer)\n· Tank: IRI / IAI / IDI (A=AFV Chassis, D=Dispenser)\n⚠ Craft any chassis with {minecraft:black_dye} for Blackwatch livery."
       ],
       [
         "Vehicle Parts & Shells",

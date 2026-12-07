@@ -435,4 +435,5 @@ public final class PigRagdoll {
         var mc=Minecraft.getInstance();if(mc.level==null)return;float partial=event.getPartialTick();
         for(var b:BODIES.values())if(b.level==mc.level&&available(b.entity))b.render(event.getPoseStack(),mc.renderBuffers().bufferSource(),event.getCamera().getPosition(),partial);
     }
+    public static void clearClientState(){PENDING.clear();BODIES.clear();HISTORY.clear();scene=null;}
 }

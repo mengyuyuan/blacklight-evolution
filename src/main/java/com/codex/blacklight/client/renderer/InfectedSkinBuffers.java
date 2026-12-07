@@ -7,11 +7,22 @@ import java.util.*;
 
 /** Retain species pixels beneath authored block anatomy; no random surface spikes. */
 final class InfectedSkinBuffers implements MultiBufferSource {
+    private static final Map<RenderType, Boolean> PASSTHROUGH = new IdentityHashMap<>();
     private final MultiBufferSource delegate;
     InfectedSkinBuffers(MultiBufferSource delegate){this.delegate=delegate;}
+    private static boolean isPassthrough(RenderType type) {
+        Boolean cached = PASSTHROUGH.get(type);
+        if (cached != null) return cached;
+        boolean res = type.isOutline();
+        if (!res) {
+            String name = type.toString().toLowerCase(Locale.ROOT);
+            res = name.contains("eyes") || name.contains("glint") || name.contains("shadow") || name.contains("infected_morphology");
+        }
+        if (PASSTHROUGH.size() < 512) PASSTHROUGH.put(type, res);
+        return res;
+    }
     @Override public VertexConsumer getBuffer(RenderType type){
-        String name=type.toString().toLowerCase(Locale.ROOT);
-        if(type.isOutline()||name.contains("eyes")||name.contains("glint")||name.contains("shadow")||name.contains("infected_morphology"))return delegate.getBuffer(type);
+        if(isPassthrough(type))return delegate.getBuffer(type);
         // Asking for another render type can flush BufferSource's current builder.
         // Never cache a consumer that may have been ended by a copied model layer.
         var out=delegate.getBuffer(InfectedMorphology.skinType(type));

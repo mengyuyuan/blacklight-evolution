@@ -54,6 +54,8 @@ public final class MilitaryVehicle extends Entity {
     private long primaryShot=-1,secondaryShot=-1;
     private long driveAt=Long.MIN_VALUE;
     private float driveLoad;
+    private double driveSpeed;
+    private float driveTurnRate;
     /** This mod's vehicles are fuel-free; dormant fuel inventory must not mute engines. */
     public boolean engineRunning(){return level().isClientSide?entityData.get(STATE).getBoolean("EngineRunning"):
             !destroyed&&!isRemoved()&&mechanicalHealth>0&&!controlLocked()&&crewOperational(occupant(VehicleDefinition.Job.DRIVER));}
@@ -335,14 +337,51 @@ public final class MilitaryVehicle extends Entity {
         }
         if (mechanicalHealth <= 0) { destroyOnce(); return; }
         reconcileCrew();
-        if(controlLocked()){setDeltaMovement(Vec3.ZERO);syncVehicleState();return;}
+        if(controlLocked()){driveSpeed=0;driveTurnRate=0;setDeltaMovement(Vec3.ZERO);syncVehicleState();return;}
         Entity driver = occupant(VehicleDefinition.Job.DRIVER);
         com.codex.blacklight.world.FutianDispatch.drive(this,driver);
         if (driver instanceof ServerPlayer player && crewOperational(player)) {
             var input = controlState(player);
-            if (input.throttle() != 0 || input.steering() != 0) moveVehicle(input.throttle() * definition.maxSpeed(), (float)(input.steering() * 3));
-            else setDeltaMovement(Vec3.ZERO);
-        } else setDeltaMovement(Vec3.ZERO);
+            double maxFwd = definition.maxSpeed(), maxRev = maxFwd * 0.65;
+            double accelRate = chassisId().equals("tank") ? maxFwd / 16.0 : chassisId().equals("apc") ? maxFwd / 12.0 : maxFwd / 9.0;
+            double coastDecel = chassisId().equals("tank") ? maxFwd / 8.0 : chassisId().equals("apc") ? maxFwd / 9.0 : maxFwd / 11.0;
+            double brakeDecel = maxFwd / 3.0;
+            float turnAccel = chassisId().equals("tank") ? 0.55F : chassisId().equals("apc") ? 0.70F : 0.85F;
+            if (input.brake()) {
+                driveSpeed = approachDouble(driveSpeed, 0, brakeDecel);
+                driveTurnRate = approachFloat(driveTurnRate, 0F, turnAccel * 1.4F);
+            } else {
+                if (input.throttle() != 0) {
+                    double target = input.throttle() > 0 ? input.throttle() * maxFwd : input.throttle() * maxRev;
+                    double rate = (Math.signum(target) != 0 && Math.signum(driveSpeed) != 0 && Math.signum(target) != Math.signum(driveSpeed))
+                            ? brakeDecel : accelRate;
+                    driveSpeed = approachDouble(driveSpeed, target, rate);
+                } else {
+                    driveSpeed = approachDouble(driveSpeed, 0, coastDecel);
+                }
+                driveTurnRate = approachFloat(driveTurnRate, (float)(input.steering() * 3.0), turnAccel);
+            }
+            if (Math.abs(driveSpeed) < 1e-4) driveSpeed = 0;
+            if (Math.abs(driveTurnRate) < 1e-3F) driveTurnRate = 0F;
+            if (driveSpeed != 0 || driveTurnRate != 0) {
+                double prevSpeed = driveSpeed;
+                var res = moveVehicle(driveSpeed, driveTurnRate);
+                if (res.reason() == VehicleKinematics.StopReason.BLOCKED
+                        || res.reason() == VehicleKinematics.StopReason.UNSUPPORTED
+                        || res.reason() == VehicleKinematics.StopReason.WATER) {
+                    if (Math.abs(prevSpeed) > maxFwd * 0.45 && level().getGameTime() - impactAt >= 6) {
+                        impactAt = level().getGameTime();
+                        impactStrength = (float)net.minecraft.util.Mth.clamp(Math.abs(prevSpeed) / maxFwd * 0.35, 0.12, 0.35);
+                        impactPush = new Vec3(0, 0, -Math.signum(prevSpeed));
+                        impactLever = new Vec3(0, 0, Math.signum(prevSpeed));
+                    }
+                    driveSpeed = 0;
+                }
+                if (res.reason() == VehicleKinematics.StopReason.ROTATION_BLOCKED) driveTurnRate = 0F;
+            } else {
+                setDeltaMovement(Vec3.ZERO);
+            }
+        } else { driveSpeed = 0; driveTurnRate = 0; setDeltaMovement(Vec3.ZERO); }
         Entity operator = weaponOperator();
         if (operator instanceof ServerPlayer player && crewOperational(player) && !definition.weapons().isEmpty()) {
             var input = controlState(player);
@@ -553,6 +592,13 @@ public final class MilitaryVehicle extends Entity {
         playerOwner=tag.hasUUID("VehiclePlayerOwner")?tag.getUUID("VehiclePlayerOwner"):null;
         destroyed=valid&&tag.getBoolean("VehicleDestructionCommitted");
         if(destroyed)mechanicalHealth=0;
+        driveSpeed=0;driveTurnRate=0;
         lastSyncSignature=null;setNoGravity(true);setBoundingBox(makeBoundingBox());syncVehicleState();
+    }
+    private static double approachDouble(double current,double target,double maxDelta){
+        double delta=target-current;return Math.abs(delta)<=maxDelta?target:current+Math.signum(delta)*maxDelta;
+    }
+    private static float approachFloat(float current,float target,float maxDelta){
+        float delta=target-current;return Math.abs(delta)<=maxDelta?target:current+Math.signum(delta)*maxDelta;
     }
 }
