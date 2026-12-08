@@ -70,6 +70,7 @@ public final class GoddessActor {
         if(env<=0.0001F)return;
         float power=GoddessExecutionCurve.stagePower(stage)*env;
         float strain=GoddessExecutionCurve.strain(stage,age);
+        float tug=GoddessExecutionCurve.tugPulse(stage,age);
         float tear=GoddessExecutionCurve.tearImpulse(stage,age);
         float sev=GoddessExecutionCurve.severanceImpulse(stage,age);
         float gulp=GoddessExecutionCurve.gulpWave(stage,age);
@@ -79,31 +80,32 @@ public final class GoddessActor {
         float side=stage==1?-1F:1F;
 
         pose.orElseEmpty("Chest").rotation().rotateXYZ(
-                (-0.13F*strain-0.14F*tear-0.24F*sev-0.10F*gulp+0.07F*follow)*power+0.018F*t1*env,
-                side*(0.09F*strain-0.13F*sev+0.05F*gulp)*power,
-                side*(-0.06F*strain+0.11F*sev)*power+0.014F*t2*env);
+                (-0.13F*strain-0.16F*tug-0.16F*tear-0.28F*sev-0.12F*gulp+0.08F*follow)*power+0.018F*t1*env,
+                side*(0.09F*strain+0.11F*tug-0.15F*sev+0.05F*gulp)*power,
+                side*(-0.06F*strain-0.07F*tug+0.13F*sev)*power+0.014F*t2*env);
 
+        float tugLag=GoddessExecutionCurve.tugPulse(stage,age-1.4F);
         float tearLag=GoddessExecutionCurve.tearImpulse(stage,age-1.8F);
         float sevLag=GoddessExecutionCurve.severanceImpulse(stage,age-1.8F);
         float gulpLag=GoddessExecutionCurve.gulpWave(stage,age-1.2F);
         pose.orElseEmpty("Head").rotation().rotateXYZ(
-                (0.11F*strain-0.16F*tearLag-0.28F*sevLag-0.09F*gulpLag)*power+0.022F*t2*env,
-                -side*(0.08F*strain-0.10F*sevLag)*power,
+                (0.11F*strain-0.12F*tugLag-0.18F*tearLag-0.31F*sevLag-0.10F*gulpLag)*power+0.022F*t2*env,
+                -side*(0.08F*strain-0.12F*sevLag)*power,
                 0F);
 
         pose.orElseEmpty("Arm_R").rotation().rotateXYZ(
-                (-0.10F*strain-0.16F*tear-0.26F*sev-0.14F*gulp)*power+0.028F*t1*env,
+                (-0.10F*strain-0.18F*tug-0.18F*tear-0.30F*sev-0.16F*gulp)*power+0.028F*t1*env,
                 0F,
-                (-0.08F*sev-0.06F*gulp)*power+0.020F*t2*env);
+                (-0.08F*sev-0.07F*gulp)*power+0.020F*t2*env);
         pose.orElseEmpty("Hand_R").rotation().rotateX(
-                (-0.12F*sev-0.16F*gulp)*power+0.032F*GoddessExecutionCurve.tremor(stage,age,5.1F)*env);
+                (-0.10F*tug-0.14F*sev-0.18F*gulp)*power+0.032F*GoddessExecutionCurve.tremor(stage,age,5.1F)*env);
 
         pose.orElseEmpty("Arm_L").rotation().rotateXYZ(
-                (0.08F*strain+0.12F*sev)*power+0.016F*t2*env,
+                (0.08F*strain+0.11F*tug+0.14F*sev)*power+0.016F*t2*env,
                 0F,
-                (0.11F*strain+0.18F*sev)*power);
+                (0.11F*strain+0.10F*tug+0.20F*sev)*power);
 
-        float stance=(strain+0.85F*sev+0.40F*gulp)*power;
+        float stance=(strain+0.65F*tug+0.95F*sev+0.42F*gulp)*power;
         pose.orElseEmpty("Thigh_R").rotation().rotateX(-0.11F*stance);
         pose.orElseEmpty("Thigh_L").rotation().rotateX(-0.11F*stance);
         pose.orElseEmpty("Leg_R").rotation().rotateX(0.18F*stance);

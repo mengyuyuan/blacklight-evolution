@@ -6,6 +6,7 @@ package com.codex.blacklight.combat;
  * while driving anticipation strain, rupture snap, micro-hitstop freeze, and peristaltic gulp surges.
  */
 public final class GoddessExecutionCurve {
+    public static final int TUG_COUNT = 2;
     public static final int GULP_COUNT = 3;
     public static final float TOTAL_DELTA = GoddessEncounter.EXTRACTION_TICKS * 1.2F;
     private static final int STAGES = 3;
@@ -44,6 +45,15 @@ public final class GoddessExecutionCurve {
 
     public static int braceTick(int stage) {
         return clampStage(stage) == 0 ? 34 : 35;
+    }
+
+    public static int tugTick(int stage, int index) {
+        int s = clampStage(stage);
+        int idx = Math.max(0, Math.min(TUG_COUNT - 1, index));
+        if (s == 0) {
+            return idx == 0 ? 44 : 54;
+        }
+        return idx == 0 ? 40 : 45;
     }
 
     public static int tearTick(int stage) {
@@ -100,6 +110,21 @@ public final class GoddessExecutionCurve {
         float peakDrive = 0.72F * rise + 0.28F * smoothstep((age - brace) / Math.max(4F, tear - brace));
         float drop = 1F - smoothstep((age - (sep - 1F)) / 5F);
         return clamp01(peakDrive * drop) * exitFade(age);
+    }
+
+    public static float tugPulse(int stage, float age) {
+        if (!Float.isFinite(age) || age <= 0F || age >= TICKS) return 0F;
+        int s = clampStage(stage);
+        float sum = 0F;
+        float[] weights = {0.82F, 1.08F};
+        for (int i = 0; i < TUG_COUNT; i++) {
+            float dt = age - tugTick(s, i);
+            if (dt < -1.1F) continue;
+            float attack = smoothstep((dt + 1.1F) / 1.1F);
+            float decay = dt >= 0F ? (float) Math.exp(-dt * 0.42F) : 1F;
+            sum += weights[i] * attack * decay;
+        }
+        return Math.min(1.15F, sum) * exitFade(age);
     }
 
     public static float tearImpulse(int stage, float age) {
@@ -170,6 +195,10 @@ public final class GoddessExecutionCurve {
         float strainPlateau = smoothstep((t - (brace + 2.0F)) / 5.0F)
                 * (1F - smoothstep((t - (tear - 3.5F)) / 4.5F));
         v -= 0.36F * strainPlateau;
+
+        for (int i = 0; i < TUG_COUNT; i++) {
+            v += 0.22F * gaussian(t, tugTick(stage, i), 1.4F);
+        }
 
         float snapMid = (tear + sep) * 0.5F - (stage == 0 ? 0.5F : 0F);
         float snapSigma = stage == 0 ? 4.5F : 2.3F;

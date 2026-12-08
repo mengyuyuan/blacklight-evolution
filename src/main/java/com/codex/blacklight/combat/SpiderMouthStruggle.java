@@ -38,12 +38,12 @@ final class SpiderMouthStruggle {
         float lag=(index%4)*.6F;
         if(!state.getBoolean("Gripped"))return .78F*phrase(time-lag,2,18,36,46);
         int press=state.getInt("PryAt");
-        float clench=phrase(time,36,40,42,47)+.85F*phrase(time,49,53,55,60);
-        float opening=.78F*ease(time-lag,2,18)-.17F*clench;
+        float clench=phrase(time,35,40,42,47)+1.15F*phrase(time,48,53,55,60);
+        float opening=.90F*ease(time-lag,2,16)-.28F*clench;
         if(press>0){
             float t=time-press;
-            return opening+(index>=5?.43F:.16F)*phrase(t-lag,2,12,20,29);
+            return opening+(index>=5?.56F:.22F)*phrase(t-lag,2,12,20,29);
         }
-        return opening-.94F*ease(time-lag*.5F,LAST_PRESS+1,SWALLOWED);
+        return opening-1.08F*ease(time-lag*.45F,LAST_PRESS+1,SWALLOWED-2);
     }
 }

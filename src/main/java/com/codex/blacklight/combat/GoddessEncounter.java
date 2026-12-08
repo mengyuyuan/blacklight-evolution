@@ -459,6 +459,17 @@ public final class GoddessEncounter {
                 SpiderFoley.play(boss,glovePos,SpiderFoley.Cue.STRAIN,1.48F);
                 if (player != null) TerrainImpactEffects.heldBodyFloor(player, 5);
             }
+            for (int ti = 0; ti < GoddessExecutionCurve.TUG_COUNT; ti++) {
+                if (age == GoddessExecutionCurve.tugTick(stage, ti)) {
+                    SpiderFoley.play(boss,rupturePos,ti == 0 ? SpiderFoley.Cue.STRAIN : SpiderFoley.Cue.TEAR,(1.55F+0.25F*ti)*power);
+                    SpiderFoley.strands(boss,rupturePos,pullDir,10);
+                    if (player != null) TerrainImpactEffects.heldBodyFloor(player, 6);
+                    if (boss.level() instanceof ServerLevel level) {
+                        level.sendParticles(ModParticles.BIOMASS_SLASH.get(),rupturePos.x,rupturePos.y,rupturePos.z,8,.28,.28,.28,.12);
+                    }
+                    sendExecutionFeedback(player,PhysicalFeedbackPayload.Effect.MUSCLE_IMPACT,(0.85F+0.15F*ti)*power);
+                }
+            }
             if ((age - braceTick) % 3 == 0 && boss.level() instanceof ServerLevel level) {
                 SpiderFoley.strands(boss,rupturePos,pullDir,6);
                 level.sendParticles(ModParticles.BIOMASS_SLASH.get(),rupturePos.x,rupturePos.y,rupturePos.z,4,.22,.22,.22,.08);
