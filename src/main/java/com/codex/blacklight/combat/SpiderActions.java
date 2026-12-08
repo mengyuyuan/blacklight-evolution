@@ -2,14 +2,18 @@ package com.codex.blacklight.combat;
 
 import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.entity.*;
+import com.codex.blacklight.forge.PacketDistributor;
+import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.codex.blacklight.registry.ModEntities;
 import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.registry.ModParticles;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.*;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.level.ClipContext;
@@ -660,9 +664,10 @@ public final class SpiderActions {
                 var missed=data().copy();missed.putBoolean("Missed",true);boss.spiderData(missed);
                 return;
             }
-            SpiderFoley.play(boss,capture,SpiderFoley.Cue.CATCH,m==Move.SLAM?1.35F:.90F);
+            SpiderFoley.play(boss,capture,SpiderFoley.Cue.CATCH,m==Move.SLAM?1.35F:1.25F);
             var st=data().copy();st.putBoolean("Gripped",true);st.putDouble("Px",p.getX());st.putDouble("Py",p.getY());st.putDouble("Pz",p.getZ());boss.spiderData(st);
             p.getPersistentData().putUUID("GreeneGrasp",boss.getUUID());
+            PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.SHIELD_BRACE,0.85F));
             if(m==Move.SWALLOW){
                 var face=boss.spider.mouth(1).subtract(p.getEyePosition());
                 float yaw=(float)Math.toDegrees(Math.atan2(-face.x,face.z));
@@ -707,15 +712,30 @@ public final class SpiderActions {
                     SpiderFoley.play(boss,next,SpiderFoley.Cue.TEAR,1.32F);
                     set(Move.RECOIL,null,boss.position(),-1);
                 }
+            }else if(t==40 || t==53){
+                var mPos=boss.spider.mouth(1);
+                SpiderFoley.play(boss,mPos,SpiderFoley.Cue.STRAIN,1.35F);
+                SpiderFoley.strands(boss,next.add(0,1.1,0),mPos.subtract(next),6);
+                PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.BOSS_WEAK,t==53?1.0F:0.78F));
             }else if(t==SpiderMouthStruggle.PROMPT){
                 FieldNotes.record(p, Component.translatable("boss.blacklight.greene_spider.escape",Component.keybind("key.jump")));
-                SpiderFoley.play(boss,next,SpiderFoley.Cue.BRACE,1.3F);
+                SpiderFoley.play(boss,next,SpiderFoley.Cue.BRACE,1.45F);
             }else if(t==SpiderMouthStruggle.LAST_PRESS+1){
                 com.codex.blacklight.animation.PlayerActions.get().playVisual(p,"greene_mouth_slip",.04F);
                 FieldNotes.record(p, Component.translatable("boss.blacklight.greene_spider.slip"));
-                SpiderFoley.play(boss,next,SpiderFoley.Cue.SCRAPE,1.06F);
+                SpiderFoley.play(boss,next,SpiderFoley.Cue.TEAR,1.45F);
+                PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.15F));
             }else if(t>=SpiderMouthStruggle.SWALLOWED){
-                SpiderFoley.play(boss,boss.spider.mouth(1),SpiderFoley.Cue.GULP,1.7F);
+                var mPos=boss.spider.mouth(1);
+                SpiderFoley.play(boss,mPos,SpiderFoley.Cue.FRACTURE,1.85F);
+                SpiderFoley.play(boss,mPos,SpiderFoley.Cue.GULP,1.90F);
+                SpiderFoley.strands(boss,mPos,mPos.subtract(next),18);
+                if(boss.level() instanceof ServerLevel srv){
+                    if(!boss.isSilent())srv.playSound(null,mPos.x,mPos.y,mPos.z,SoundEvents.GENERIC_EXPLODE,SoundSource.HOSTILE,0.95F,0.55F);
+                    srv.sendParticles(ModParticles.DESTRUCTION_BURST.get(),mPos.x,mPos.y,mPos.z,5,.3,.3,.3,.08);
+                    srv.sendParticles(ModParticles.BIOMASS_SLASH.get(),mPos.x,mPos.y,mPos.z,16,.35,.35,.35,.15);
+                }
+                PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.50F));
                 releaseGrip();p.hurt(boss.damageSources().genericKill(),Float.MAX_VALUE);rest(54);
             }
         }else if(t==30){

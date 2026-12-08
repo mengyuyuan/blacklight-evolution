@@ -161,11 +161,12 @@ public final class GoddessExecutionCamera {
         double dt=Math.max(0,t-lastAge);lastAge=Math.max(t,lastAge);
         float power=GoddessExecutionCurve.stagePower(part);
         float strain=GoddessExecutionCurve.strain(part,t);
+        float tug=GoddessExecutionCurve.tugPulse(part,t);
         float tear=GoddessExecutionCurve.tearImpulse(part,t);
         float sev=GoddessExecutionCurve.severanceImpulse(part,t);
         float gulp=GoddessExecutionCurve.gulpWave(part,t);
         float exitFade=GoddessExecutionCurve.exitFade(t);
-        double follow=1-Math.exp(-(0.50+1.45*(tear+sev))*dt);
+        double follow=1-Math.exp(-(0.50+0.65*tug+1.45*(tear+sev))*dt);
         var shift=target.subtract(focus).scale(follow);
         if(shift.length()>1.1*dt && dt>0)shift=shift.normalize().scale(1.1*dt);
         focus=focus.add(shift);
@@ -233,7 +234,7 @@ public final class GoddessExecutionCamera {
         double fovScale=net.minecraft.util.Mth.clamp(mc.options.fovEffectScale().get(),0.25,1.0);
         double fadeWeight=eyeDamp*(1.0-leave)*exitFade;
         if(fadeWeight>0.001){
-            double shakeAmp=(0.28*strain+1.15*tear+2.15*sev+0.55*gulp)*power*screenScale*fadeWeight;
+            double shakeAmp=(0.28*strain+0.82*tug+1.15*tear+2.15*sev+0.55*gulp)*power*screenScale*fadeWeight;
             Vec3 forwardDir=eye.subtract(focus);
             double flen=forwardDir.length();
             if(flen>1e-4 && shakeAmp>0.002){
@@ -250,15 +251,15 @@ public final class GoddessExecutionCamera {
             }
             double rotNoiseA=0.60*Math.sin(t*3.1+0.4)+0.40*Math.cos(t*5.3);
             double rotNoiseB=0.60*Math.cos(t*2.9+1.2)+0.40*Math.sin(t*4.8);
-            float yawKick=(float)(rotNoiseA*1.15*shakeAmp+(part==1?-1:1)*1.65*sev*power*screenScale*fadeWeight);
-            float pitchKick=(float)(rotNoiseB*0.95*shakeAmp-(2.40*sev+0.95*tear)*power*screenScale*fadeWeight);
+            float yawKick=(float)(rotNoiseA*1.15*shakeAmp+(part==1?-1:1)*(0.95*tug+1.65*sev)*power*screenScale*fadeWeight);
+            float pitchKick=(float)(rotNoiseB*0.95*shakeAmp-(0.85*tug+0.95*tear+2.40*sev)*power*screenScale*fadeWeight);
             shownYaw+=yawKick;
             shownPitch=net.minecraft.util.Mth.clamp(shownPitch+pitchKick,-89F,89F);
             float rollSign=part==1?1F:-1F;
-            float rawRoll=(float)((rollSign*3.6F*strain-rollSign*(3.2F*tear+7.2F*sev)+rollSign*1.8F*gulp)
+            float rawRoll=(float)((rollSign*3.6F*strain-rollSign*(2.4F*tug+3.2F*tear+7.2F*sev)+rollSign*1.8F*gulp)
                     *power*screenScale*fadeWeight);
             shownRoll=net.minecraft.util.Mth.clamp(rawRoll,-9.5F,9.5F);
-            double fovDelta=(-6.5*strain+6.8*tear+11.2*sev+2.8*gulp)*power*fovScale*fadeWeight;
+            double fovDelta=(-6.5*strain-2.8*tug+6.8*tear+11.2*sev+2.8*gulp)*power*fovScale*fadeWeight;
             fov=net.minecraft.util.Mth.clamp(fov+fovDelta,32.0,74.0);
         }
         var access=(PrototypeCameraAccess)camera;

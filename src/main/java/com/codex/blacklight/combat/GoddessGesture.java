@@ -269,6 +269,7 @@ final class GoddessGesture {
         int stage=Integer.bitCount(fight.poseMask()&3);
         float power=GoddessExecutionCurve.stagePower(stage);
         float strain=GoddessExecutionCurve.strain(stage,t);
+        float tug=GoddessExecutionCurve.tugPulse(stage,t);
         float tear=GoddessExecutionCurve.tearImpulse(stage,t);
         float sev=GoddessExecutionCurve.severanceImpulse(stage,t);
         float gulp=GoddessExecutionCurve.gulpWave(stage,t);
@@ -278,9 +279,9 @@ final class GoddessGesture {
         int support=fight.part()==GoddessVitals.RIGHT_ARM?NEAR:FAR;
         if(GoddessRig.visible(boss,support)){
             float idleGrip=.13F*(1-(float)Math.cos((boss.tickCount+partial)*.16))*(1-GoddessRush.ease(t,0,10));
-            float pressure=Math.min(1.15F,idleGrip+(0.88F*strain+0.55F*tear+0.95F*sev+0.38F*gulp)*power)*fade;
+            float pressure=Math.min(1.15F,idleGrip+(0.88F*strain+0.45F*tug+0.55F*tear+0.95F*sev+0.38F*gulp)*power)*fade;
             digits(b,support,pressure*.56F,pressure*.84F,pressure*.92F,pressure*.72F);
-            float brace=(0.14F*strain+0.22F*sev)*power*fade;
+            float brace=(0.14F*strain+0.12F*tug+0.22F*sev)*power*fade;
             int sign=support==NEAR?1:-1;
             turn(b,support,support+13,0.12F*brace+0.022F*shudder*fade,0F,sign*0.10F*brace);
             turn(b,support+1,support+13,-0.18F*brace,0F,0F);
@@ -288,9 +289,9 @@ final class GoddessGesture {
 
         if(fight.part()!=GoddessVitals.HEAD){
             float side=stage==0?1F:-1F;
-            float headPitch=(-0.11F*strain-0.19F*tear-0.34F*sev-0.10F*gulp+0.08F*follow)*power*fade+0.026F*shudder*fade;
-            float headYaw=side*(0.14F*strain+0.16F*tear+0.28F*sev)*power*fade;
-            float headRoll=-side*(0.09F*strain+0.18F*sev)*power*fade;
+            float headPitch=(-0.11F*strain-0.14F*tug-0.19F*tear-0.34F*sev-0.10F*gulp+0.08F*follow)*power*fade+0.026F*shudder*fade;
+            float headYaw=side*(0.14F*strain+0.15F*tug+0.16F*tear+0.28F*sev)*power*fade;
+            float headRoll=-side*(0.09F*strain+0.10F*tug+0.18F*sev)*power*fade;
             var headPivot=b[0].getTranslation(new Vector3f());
             var headTurn=new Matrix4f().translate(headPivot).rotateYXZ(headYaw,headPitch,headRoll)
                     .translate(-headPivot.x,-headPivot.y,-headPivot.z);

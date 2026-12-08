@@ -73,6 +73,7 @@ public final class GoddessExecutionTracks {
         var xyz=coordinates[stage];
         float power=GoddessExecutionCurve.stagePower(stage);
         float strain=GoddessExecutionCurve.strain(stage,age);
+        float tug=GoddessExecutionCurve.tugPulse(stage,age);
         float tear=GoddessExecutionCurve.tearImpulse(stage,age);
         float sev=GoddessExecutionCurve.severanceImpulse(stage,age);
         float gulp=GoddessExecutionCurve.gulpWave(stage,age);
@@ -98,17 +99,17 @@ public final class GoddessExecutionTracks {
                         double wave=0.5+0.5*Math.sin(u*10.0-age*0.85);
                         widths[j]=baseWidth*(1.0+(0.25+0.55*gulp)*wave*power);
                     }else{
-                        if(strain>0.02F){
-                            double amp=0.024*strain*power*Math.sin(Math.PI*u);
+                        if(strain>0.02F || tug>0.02F){
+                            double amp=(0.024*strain+0.026*tug)*power*Math.sin(Math.PI*u);
                             double phase=age*2.9+i*1.37+u*5.2;
                             points[j]=points[j].add(amp*Math.sin(phase),amp*0.75*Math.cos(phase*1.3),amp*Math.sin(phase*0.85+1.1));
                         }
-                        widths[j]=baseWidth*(1.0+0.24*strain+0.18*tear);
+                        widths[j]=baseWidth*(1.0+0.24*strain+0.28*tug+0.18*tear);
                     }
                 }
                 int tintColor=sleeve
                         ? boostCrimson(colors[i],(0.32F*gulp+0.25F*sev)*power)
-                        : boostCrimson(colors[i],(0.22F*strain+0.58F*tear+0.72F*sev)*power);
+                        : boostCrimson(colors[i],(0.22F*strain+0.42F*tug+0.58F*tear+0.72F*sev)*power);
                 ConsumeTendrilSegmentMesh.draw(stack,out,fibreLight,points,widths,new Vec3(0,1,0),tintColor,false);
             }
             p+=count*4;q+=count*4;
