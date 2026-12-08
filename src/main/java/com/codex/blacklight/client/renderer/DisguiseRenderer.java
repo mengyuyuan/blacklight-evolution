@@ -35,6 +35,10 @@ public final class DisguiseRenderer {
                 var entity=identity.entityType().create(p.level());
                 if(entity instanceof Mob m){
                     try{m.load(identity.appearance().copy());}catch(Throwable ignored){}
+                    if(m instanceof com.codex.blacklight.entity.EncounterMob encounter
+                            && encounter.kind()==com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE){
+                        encounter.applyMorphGreeneForm(identity.greeneForm());
+                    }
                     m.setHealth(m.getMaxHealth());m.setNoAi(true);
                     m.setCustomName(null);m.setCustomNameVisible(false);m.setInvisible(false);
                     m.refreshDimensions();

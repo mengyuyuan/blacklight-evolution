@@ -486,7 +486,16 @@ public final class SpiderPhase {
             if(t.contains("BlastAt") && !t.contains("BlastClosed"))t.putLong("BlastClosed",now());
         }
         t.remove("QuickMeal");t.putLong("NextMeal",now()+(fraction==.02F?240:320));boss.spiderData(t);
-        SpiderFoley.play(boss,mouth(1),SpiderFoley.Cue.GULP,1.6F);
+        var mouthPos=mouth(1);
+        SpiderFoley.play(boss,mouthPos,SpiderFoley.Cue.FRACTURE,1.65F);
+        SpiderFoley.play(boss,mouthPos,SpiderFoley.Cue.RUPTURE,1.55F);
+        SpiderFoley.play(boss,mouthPos,SpiderFoley.Cue.GULP,1.85F);
+        SpiderFoley.ground(boss,mouthPos,1.65F,SpiderFoley.Cue.BRACE);
+        if(boss.level() instanceof ServerLevel level){
+            level.sendParticles(com.codex.blacklight.registry.ModParticles.DESTRUCTION_BURST.get(),mouthPos.x,mouthPos.y,mouthPos.z,5,.3,.3,.3,.08);
+            level.sendParticles(com.codex.blacklight.registry.ModParticles.SPRINT_SHOCKWAVE.get(),mouthPos.x,mouthPos.y,mouthPos.z,2,.15,.15,.15,.03);
+            level.sendParticles(com.codex.blacklight.registry.ModParticles.BIOMASS_SLASH.get(),mouthPos.x,mouthPos.y,mouthPos.z,16,.38,.38,.38,.14);
+        }
 
     }
     public boolean receiveThrown(Mob prey,int part,DamageSource source,double time){
@@ -546,16 +555,22 @@ public final class SpiderPhase {
             long dragAge=now()-data().getLong("DragAt");
             if(dragAge<0)return;
             if(dragAge==0){
-                SpiderFoley.play(boss,mob.getBoundingBox().getCenter(),SpiderFoley.Cue.STRAIN,mob instanceof BlacklightHydra?1.65F:1F);
-                SpiderFoley.strands(boss,mob.getBoundingBox().getCenter(),delta,4);
+                SpiderFoley.play(boss,mob.getBoundingBox().getCenter(),SpiderFoley.Cue.STRAIN,mob instanceof BlacklightHydra?1.65F:1.25F);
+                SpiderFoley.strands(boss,mob.getBoundingBox().getCenter(),delta,7);
+            } else if(dragAge%4==0){
+                var center=mob.getBoundingBox().getCenter();
+                SpiderFoley.strands(boss,center,delta,5);
+                level.sendParticles(com.codex.blacklight.registry.ModParticles.BIOMASS_SLASH.get(),center.x,center.y,center.z,3,.2,.2,.2,.06);
+                if(dragAge%8==0)SpiderFoley.play(boss,center,SpiderFoley.Cue.TEAR,1.05F);
             }
             mob.getNavigation().stop();
             mob.setDeltaMovement(Vec3.ZERO);mob.fallDistance=0;mob.hurtMarked=true;
             if(delta.length()>.52){
                 var before=mob.position();
-                double ramp=.53+.47*SpiderGesture.ease(dragAge,0,5);
+                double ramp=.58+.42*SpiderGesture.ease(dragAge,0,5);
+                double yank=1.0+0.28*Math.max(0.0,Math.sin(dragAge*0.85));
                 double resistance=mob instanceof BlacklightHydra?.87+.13*Math.cos(dragAge*.63):1;
-                var movement=delta.normalize().scale(Math.min(1.45*ramp*resistance,delta.length()));
+                var movement=delta.normalize().scale(Math.min(1.58*ramp*yank*resistance,delta.length()));
                 if(delta.horizontalDistanceSqr()>.15){
                     float face=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
                     mob.yBodyRot=Mth.approachDegrees(mob.yBodyRot,face,6);

@@ -47,6 +47,10 @@ class GoddessExecutionCurveTest {
             float sepT = GoddessExecutionCurve.separationTick(stage);
             assertTrue(GoddessExecutionCurve.tearImpulse(stage, tearT) > 0.9F);
             assertTrue(GoddessExecutionCurve.severanceImpulse(stage, sepT) > 0.9F);
+            for (int ti = 0; ti < GoddessExecutionCurve.TUG_COUNT; ti++) {
+                float tt = GoddessExecutionCurve.tugTick(stage, ti);
+                assertTrue(GoddessExecutionCurve.tugPulse(stage, tt) > 0.70F, "tug " + ti + " stage " + stage);
+            }
             for (int g = 0; g < GoddessExecutionCurve.GULP_COUNT; g++) {
                 float gt = GoddessExecutionCurve.gulpTick(stage, g);
                 assertTrue(GoddessExecutionCurve.gulpWave(stage, gt) > 0.65F, "gulp " + g + " stage " + stage);
@@ -55,6 +59,7 @@ class GoddessExecutionCurveTest {
             float end = GoddessEncounter.EXTRACTION_TICKS;
             assertEquals(0F, GoddessExecutionCurve.exitFade(end), 1e-5F);
             assertEquals(0F, GoddessExecutionCurve.strain(stage, end), 1e-5F);
+            assertEquals(0F, GoddessExecutionCurve.tugPulse(stage, end), 1e-5F);
             assertEquals(0F, GoddessExecutionCurve.tearImpulse(stage, end), 1e-5F);
             assertEquals(0F, GoddessExecutionCurve.severanceImpulse(stage, end), 1e-5F);
             assertEquals(0F, GoddessExecutionCurve.gulpWave(stage, end), 1e-5F);

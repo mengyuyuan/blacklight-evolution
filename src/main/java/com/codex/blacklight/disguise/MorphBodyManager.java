@@ -607,12 +607,13 @@ public final class MorphBodyManager {
         }
         if (body instanceof com.codex.blacklight.entity.EncounterMob em) {
             var move = switch (sid) {
-                case "preset:goliath_eruption" -> com.codex.blacklight.combat.EncounterMove.ERUPTION;
+                case "preset:goliath_eruption", "preset:spider_leg_spikes", "preset:goddess_spike_field" -> com.codex.blacklight.combat.EncounterMove.ERUPTION;
                 case "preset:goliath_charge", "preset:juggernaut_charge" -> com.codex.blacklight.combat.EncounterMove.CHARGE;
                 case "preset:juggernaut_hammer" -> com.codex.blacklight.combat.EncounterMove.HAMMER;
-                case "preset:greene_howl" -> com.codex.blacklight.combat.EncounterMove.HOWL;
-                case "preset:greene_orbs" -> com.codex.blacklight.combat.EncounterMove.ORBS;
+                case "preset:greene_howl", "preset:spider_pain_beam", "preset:goddess_sonic_cry" -> com.codex.blacklight.combat.EncounterMove.HOWL;
+                case "preset:greene_orbs", "preset:greene_boulder_barrage", "preset:spider_flesh_volley", "preset:goddess_needle_rain" -> com.codex.blacklight.combat.EncounterMove.ORBS;
                 case "preset:dragon_dive" -> com.codex.blacklight.combat.EncounterMove.DIVE;
+                case "preset:greene_tendril_sweep", "preset:spider_pincer_scissors", "preset:goddess_palm_combo" -> com.codex.blacklight.combat.EncounterMove.CLAW;
                 default -> charge >= 0.4F
                         ? com.codex.blacklight.combat.EncounterMove.SLAM
                         : com.codex.blacklight.combat.EncounterMove.CLAW;
@@ -867,15 +868,22 @@ public final class MorphBodyManager {
         DisguiseIdentity updatedActive = activeId;
         int inspected = 0;
         for (DisguiseIdentity entry : lib.identities()) {
-            if (entry == null || !entry.valid()
-                    || entry.type().startsWith("minecraft:")
-                    || entry.type().startsWith("blacklight:")) {
+            if (entry == null || !entry.valid() || entry.type().startsWith("minecraft:")) {
                 continue;
             }
+            boolean isGreene = "blacklight:elizabeth_greene".equals(entry.type());
+            if (entry.type().startsWith("blacklight:") && !isGreene) {
+                continue;
+            }
+            boolean staleGreene = isGreene && (entry.profile().skills().size() < MorphProfile.MAX_SKILLS
+                    || entry.profile().skills().stream().noneMatch(sk ->
+                            sk.skillId().startsWith("preset:greene_tendril_sweep")
+                                    || sk.skillId().startsWith("preset:spider_pincer_scissors")
+                                    || sk.skillId().startsWith("preset:goddess_palm_combo")));
             boolean staleSkills = MorphSkillExtractor.needsSkillRefresh(entry.profile().skills());
             boolean staleMethodLabel = hasLegacyUnformattedMethodLabel(entry.profile().skills());
-            boolean noModSkills = entry.profile().skills().stream().noneMatch(MorphSkillExtractor::isRealModSpecificSkill);
-            if (!staleSkills && !staleMethodLabel && (!noModSkills || LOGIN_REFRESH_NOOP_TYPES.contains(entry.type()))) {
+            boolean noModSkills = !isGreene && entry.profile().skills().stream().noneMatch(MorphSkillExtractor::isRealModSpecificSkill);
+            if (!staleGreene && !staleSkills && !staleMethodLabel && (!noModSkills || LOGIN_REFRESH_NOOP_TYPES.contains(entry.type()))) {
                 continue;
             }
             if (++inspected > 32) {
@@ -889,9 +897,13 @@ public final class MorphBodyManager {
                 if (!(probe instanceof Mob mob)) {
                     continue;
                 }
-                long seed = player.getUUID().getLeastSignificantBits() ^ entry.type().hashCode();
+                if (mob instanceof com.codex.blacklight.entity.EncounterMob em
+                        && em.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE) {
+                    em.applyMorphGreeneForm(entry.greeneForm());
+                }
+                long seed = player.getUUID().getLeastSignificantBits() ^ entry.type().hashCode() ^ entry.greeneForm();
                 var extracted = MorphSkillExtractor.extract(mob, true, seed);
-                boolean shouldUpgrade = staleSkills || staleMethodLabel
+                boolean shouldUpgrade = staleGreene || staleSkills || staleMethodLabel
                         || DisguiseLibrary.hasBetterModSkills(entry.profile().skills(), extracted);
                 if (shouldUpgrade && !extracted.isEmpty()) {
                     var newProfile = new MorphProfile(entry.profile().stats(), extracted, entry.profile().favorite())
@@ -1146,6 +1158,10 @@ public final class MorphBodyManager {
             if (!identity.appearance().isEmpty()) {
                 try { body.load(identity.appearance().copy()); } catch (Throwable ignored) {}
             }
+            if (body instanceof com.codex.blacklight.entity.EncounterMob encounter
+                    && encounter.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE) {
+                encounter.applyMorphGreeneForm(identity.greeneForm());
+            }
             var data = body.getPersistentData();
             data.putBoolean(BODY_TAG, true);
             data.putUUID(OWNER_TAG, player.getUUID());
@@ -1352,7 +1368,8 @@ public final class MorphBodyManager {
             return "air".equals(host.family());
         }
         if (body instanceof com.codex.blacklight.entity.EncounterMob encounter) {
-            return encounter.kind() != null && encounter.kind().flying;
+            return encounter.kind() != null && (encounter.kind().flying
+                    || (encounter.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE && encounter.goddess.active()));
         }
         if (body instanceof com.codex.blacklight.entity.MilitaryUav) {
             return true;

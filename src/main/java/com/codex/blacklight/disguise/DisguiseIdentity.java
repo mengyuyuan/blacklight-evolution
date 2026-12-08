@@ -73,7 +73,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         "HandItems", "ArmorItems", "CustomName", "CustomNameVisible", "Profession",
         "Pumpkin", "player_created", "carriedBlockState", "HasChest", "MainGene", "HiddenGene",
         "MooshroomType", "Strength", "DecorItem", "SaddleItem", "Saddle", "ArmorItem", "BodyArmorItem",
-        "MilitaryRank", "MilitaryRole", "MilitaryEquipped", "EvolvedArchetype"
+        "MilitaryRank", "MilitaryRole", "MilitaryEquipped", "EvolvedArchetype", "BlacklightGreeneForm"
     };
 
     private static final String[] HOST_PRESERVED_KEYS = {
@@ -105,7 +105,20 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         return entityType();
     }
 
+    public int greeneForm() {
+        if (!"blacklight:elizabeth_greene".equals(type)) return 0;
+        int f = appearance.getInt("BlacklightGreeneForm");
+        return f <= 0 ? 0 : Math.min(2, f);
+    }
+
     public Component displayName() {
+        if ("blacklight:elizabeth_greene".equals(type)) {
+            return switch (greeneForm()) {
+                case 1 -> Component.translatable("entity.blacklight.greene_spider");
+                case 2 -> Component.translatable("entity.blacklight.greene_goddess");
+                default -> Component.translatable("entity.blacklight.elizabeth_greene");
+            };
+        }
         EntityType<?> primary = entityType();
         EntityType<?> host = hostEntityType();
         if (host != null && primary != null && host != primary) {
@@ -125,7 +138,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
     private static final String[] CANONICAL_DEDUPE_KEYS = {
         "Variant", "variant", "Color", "Sheared", "CatType", "RabbitType",
         "Type", "VillagerData", "CustomName", "Profession", "MooshroomType",
-        "MilitaryRank", "MilitaryRole", "EvolvedArchetype",
+        "MilitaryRank", "MilitaryRole", "EvolvedArchetype", "BlacklightGreeneForm",
         "BlacklightCivilianAppearance", "BlacklightEvolvedState"
     };
 
@@ -389,6 +402,13 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         if (NativeInfection.active(mob)) {
             appearance.putString("BlacklightNativeCore", NativeTissue.coreId(mob));
             appearance.putLong("BlacklightNativeAge", NativeInfection.age(mob));
+        }
+        if (mob instanceof com.codex.blacklight.entity.EncounterMob encounter
+                && encounter.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE) {
+            int form = encounter.greeneMorphForm();
+            if (form > 0) {
+                appearance.putInt("BlacklightGreeneForm", form);
+            }
         }
         float capturedUnits = com.codex.blacklight.power.CombatScale.units(mob);
         if (Float.isFinite(capturedUnits) && capturedUnits >= 1.0F) {

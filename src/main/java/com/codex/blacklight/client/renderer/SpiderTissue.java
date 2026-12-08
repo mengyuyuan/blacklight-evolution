@@ -23,19 +23,22 @@ final class SpiderTissue {
         for(int i=0;i<3;i++){
             String upper=TEETH[i],lower=TEETH[5-i];
             Vec3 a=tooth(b,upper,partial),z=tooth(b,lower,partial);
-            float split=7+i*3;
-            float rest=Mth.clamp((age-split)/7,0,1);
-            double sag=.13+.22*(1-Mth.clamp(age/split,0,1));
-            Vec3 middle=a.lerp(z,.46+i*.06).add(0,-sag,-.09);
-            double thick=.035+.012*i;
+            float split=9+i*3;
+            float rest=Mth.clamp((age-split)/8,0,1);
+            double sag=.18+.28*(1-Mth.clamp(age/split,0,1));
+            double vib=age<split?0.028*Math.sin(age*2.8+i*1.7):0.0;
+            Vec3 middle=a.lerp(z,.46+i*.06).add(vib,-sag,-.09+vib*0.5);
+            double thick=(.048+.015*i)*(age<split?1.18:1.0);
+            int topColor=age<split?0xffcc555d:0xffb58979;
+            int botColor=age<split?0xffa83c48:0xff926659;
             if(age<split){
-                fiber(stack,out,light,a,middle,thick,0xffb58979);
-                fiber(stack,out,light,middle,z,thick*.8,0xff926659);
+                fiber(stack,out,light,a,middle,thick,topColor);
+                fiber(stack,out,light,middle,z,thick*.84,botColor);
             }else{
                 Vec3 fromTip=middle.lerp(a.add(0,-.34,0),rest);
                 Vec3 bottomTip=middle.lerp(z.add(0,-.11,0),rest);
-                fiber(stack,out,light,a,fromTip,thick*.82,0xffb58979);
-                fiber(stack,out,light,z,bottomTip,thick*.67,0xff926659);
+                fiber(stack,out,light,a,fromTip,thick*.86,topColor);
+                fiber(stack,out,light,z,bottomTip,thick*.72,botColor);
             }
         }
     }

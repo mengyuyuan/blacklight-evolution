@@ -1,13 +1,20 @@
 package com.codex.blacklight.disguise;
 
+import com.codex.blacklight.combat.SpiderFoley;
 import com.codex.blacklight.network.MorphPayloads;
+import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.codex.blacklight.registry.ModAttachments;
+import com.codex.blacklight.registry.ModEntities;
+import com.codex.blacklight.registry.ModParticles;
 import com.codex.blacklight.world.FieldNotes;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.level.block.Blocks;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -735,7 +742,7 @@ public final class MorphSkillExecutor {
                 fireBlazeVolley(level, player, eye, look, charge, speedScale);
                 yield true;
             }
-            case "preset:ghast_fireball", "preset:greene_orbs", "preset:supreme_throw" -> {
+            case "preset:ghast_fireball", "preset:supreme_throw" -> {
                 int blastPower = charge >= 0.6F ? 3 : 2;
                 boolean canGrief = canMorphGriefBlocks(player, level);
                 LargeFireball fb = canGrief
@@ -997,8 +1004,334 @@ public final class MorphSkillExecutor {
                 fireSpineVolley(level, player, eye, look, charge, speedScale);
                 yield true;
             }
+            case "preset:greene_tendril_sweep", "preset:greene_orbs", "preset:greene_boulder_barrage",
+                 "preset:greene_feeding_roots", "preset:greene_brood_call",
+                 "preset:spider_pincer_scissors", "preset:spider_pain_beam", "preset:spider_leg_spikes",
+                 "preset:spider_flesh_volley", "preset:spider_heavy_stamp", "preset:spider_devour_swallow",
+                 "preset:goddess_palm_combo", "preset:goddess_gaze_vacuole", "preset:goddess_needle_rain",
+                 "preset:goddess_blood_surf", "preset:goddess_spike_field", "preset:goddess_sonic_cry" -> {
+                yield executeGreenePreset(id, level, player, body, eye, look, charge, powerScale, speedScale);
+            }
             default -> executeNativeMelee(player, body, charge);
         };
+    }
+
+    private static void sendSkillFeedback(ServerPlayer player, PhysicalFeedbackPayload.Effect effect, float intensity) {
+        if (!(player instanceof FakePlayer) && player.connection != null) {
+            PacketDistributor.sendToPlayer(player, new PhysicalFeedbackPayload(effect, intensity));
+        }
+    }
+
+    private static void spawnFanProjectiles(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
+                                            int count, float spreadRad, int blastPower, double speed) {
+        boolean canGrief = canMorphGriefBlocks(player, level);
+        int half = count / 2;
+        for (int i = -half; i <= half; i++) {
+            Vec3 dir = look.yRot(i * spreadRad);
+            LargeFireball fb = canGrief
+                    ? new LargeFireball(level, player, dir, blastPower)
+                    : new LargeFireball(level, player, dir, blastPower) {
+                        @Override
+                        protected void onHit(HitResult result) {
+                            if (result.getType() == HitResult.Type.ENTITY) {
+                                this.onHitEntity((net.minecraft.world.phys.EntityHitResult) result);
+                            }
+                            if (!this.level().isClientSide) {
+                                this.level().explode(this, this.getX(), this.getY(), this.getZ(),
+                                        (float) blastPower, false, Level.ExplosionInteraction.NONE);
+                                this.discard();
+                            }
+                        }
+                    };
+            fb.setOwner(player);
+            fb.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+            fb.setPos(eye.add(dir.scale(1.15D)));
+            fb.setDeltaMovement(dir.scale(speed));
+            level.addFreshEntity(fb);
+        }
+    }
+
+    private static void spawnFangFan(ServerLevel level, ServerPlayer player, Vec3 base, Vec3 horiz,
+                                     int rows, int lanes, float spacing, float laneOffset) {
+        float yawRad = player.getYRot() * 0.017453292F;
+        Vec3 right = new Vec3(-horiz.z, 0.0D, horiz.x);
+        int half = lanes / 2;
+        for (int lane = -half; lane <= half; lane++) {
+            for (int r = 1; r <= rows; r++) {
+                double fx = base.x + horiz.x * (r * spacing) + right.x * (lane * laneOffset);
+                double fz = base.z + horiz.z * (r * spacing) + right.z * (lane * laneOffset);
+                double fy = snapSurfaceY(level, fx, base.y, fz);
+                EvokerFangs fang = new EvokerFangs(level, fx, fy, fz, yawRad, r * 2, player);
+                fang.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                level.addFreshEntity(fang);
+            }
+        }
+    }
+
+    private static boolean executeGreenePreset(String id, ServerLevel level, ServerPlayer player, Mob body,
+                                               Vec3 eye, Vec3 look, float charge, float powerScale, double speedScale) {
+        Vec3 horiz = new Vec3(look.x, 0.0D, look.z);
+        horiz = horiz.lengthSqr() > 1.0E-4D ? horiz.normalize() : Vec3.directionFromRotation(0.0F, player.getYRot());
+        switch (id) {
+            case "preset:greene_tendril_sweep", "preset:spider_pincer_scissors", "preset:goddess_palm_combo" -> {
+                boolean isSpider = "preset:spider_pincer_scissors".equals(id);
+                boolean isGoddess = "preset:goddess_palm_combo".equals(id);
+                double range = (isGoddess ? 6.4D : isSpider ? 5.8D : 5.4D) + charge * 1.6D;
+                double atk = Math.max(8.0D, player.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+                float dmg = (float) Math.max(isGoddess ? 22.0D : isSpider ? 20.0D : 16.0D,
+                        atk * (isGoddess ? 1.45D : isSpider ? 1.35D : 1.25D)) * powerScale * (1.0F + 0.35F * charge);
+                int hits = 0;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class,
+                        player.getBoundingBox().expandTowards(look.scale(range)).inflate(2.2D),
+                        e -> isValidSkillTarget(player, e))) {
+                    Vec3 delta = t.getBoundingBox().getCenter().subtract(eye);
+                    double dist = delta.length();
+                    if (dist > range || (dist > 0.2D && delta.normalize().dot(look) < 0.35D)) continue;
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        hits++;
+                        if (isSpider) {
+                            t.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 0));
+                            t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 50, 1));
+                            Vec3 pull = player.position().subtract(t.position()).normalize();
+                            t.push(pull.x * 0.45D, 0.22D, pull.z * 0.45D);
+                        } else {
+                            t.push(look.x * (isGoddess ? 1.25D : 0.90D) * speedScale, isGoddess ? 0.45D : 0.25D,
+                                    look.z * (isGoddess ? 1.25D : 0.90D) * speedScale);
+                        }
+                    }
+                }
+                Vec3 arc = eye.add(look.scale(2.4D));
+                level.sendParticles(ModParticles.BIOMASS_SLASH.get(), arc.x, arc.y, arc.z, 10, 0.8D, 0.35D, 0.8D, 0.08D);
+                level.sendParticles(ParticleTypes.SWEEP_ATTACK, arc.x, arc.y, arc.z, isGoddess ? 3 : 2, 0.5D, 0.2D, 0.5D, 0.0D);
+                SpiderFoley.play(player, arc, isSpider ? SpiderFoley.Cue.FRACTURE : SpiderFoley.Cue.TEAR, 1.4F);
+                sendSkillFeedback(player, isGoddess ? PhysicalFeedbackPayload.Effect.HAMMER_IMPACT : PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 0.85F + 0.35F * charge);
+                if (hits > 0 && isSpider) player.heal(Math.min(8.0F, hits * 2.0F));
+                return true;
+            }
+            case "preset:greene_orbs" -> {
+                int count = charge >= 0.5F ? 3 : 1;
+                spawnFanProjectiles(level, player, eye, look, count, 0.14F, charge >= 0.5F ? 3 : 2, 1.35D * speedScale);
+                level.sendParticles(ParticleTypes.CRIMSON_SPORE, eye.x + look.x, eye.y + look.y, eye.z + look.z, 24, 0.4D, 0.4D, 0.4D, 0.08D);
+                SpiderFoley.play(player, eye, SpiderFoley.Cue.INHALE, 1.35F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.SPINE_VOLLEY, 0.78F);
+                return true;
+            }
+            case "preset:greene_boulder_barrage" -> {
+                Vec3 impact = eye.add(look.scale(8.5D));
+                for (int s = 1; s <= 12; s++) {
+                    Vec3 pt = eye.add(look.scale(s * 1.3D));
+                    if (level.clip(new ClipContext(eye, pt, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).getType() != HitResult.Type.MISS) {
+                        impact = pt;
+                        break;
+                    }
+                    impact = pt;
+                    level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.COBBLESTONE.defaultBlockState()),
+                            pt.x, pt.y, pt.z, 4, 0.35D, 0.35D, 0.35D, 0.08D);
+                }
+                level.sendParticles(ModParticles.DESTRUCTION_BURST.get(), impact.x, impact.y, impact.z, 6, 0.6D, 0.4D, 0.6D, 0.08D);
+                level.sendParticles(ModParticles.IMPACT_SMOKE.get(), impact.x, impact.y, impact.z, 12, 0.8D, 0.5D, 0.8D, 0.05D);
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, new AABB(impact, impact).inflate(4.2D + charge * 1.5D),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), 22.0F * powerScale)) {
+                        t.push(look.x * 1.15D * speedScale, 0.55D, look.z * 1.15D * speedScale);
+                    }
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.STONE_BREAK, SoundSource.PLAYERS, 1.2F, 0.65F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.HAMMER_IMPACT, 0.92F);
+                return true;
+            }
+            case "preset:greene_feeding_roots" -> {
+                spawnFangFan(level, player, player.position(), horiz, 7, 3, 1.6F, 1.2F);
+                float healTotal = 0.0F;
+                for (LivingEntity t : lineTargets(level, player, eye, horiz, 12.0D, 2.5D)) {
+                    if (t.hurt(level.damageSources().indirectMagic(player, player), 14.0F * powerScale)) {
+                        t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 90, 2));
+                        healTotal += 3.0F;
+                    }
+                }
+                if (healTotal > 0.0F) player.heal(Math.min(12.0F, healTotal));
+                level.sendParticles(ModParticles.BIOMASS_SLASH.get(), player.getX() + horiz.x * 4.0D, player.getY() + 0.4D, player.getZ() + horiz.z * 4.0D,
+                        18, 1.8D, 0.35D, 1.8D, 0.06D);
+                SpiderFoley.play(player, player.position(), SpiderFoley.Cue.GULP, 1.45F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.CHARGE_SURGE, 0.85F);
+                return true;
+            }
+            case "preset:greene_brood_call" -> {
+                LivingEntity target = findConeTarget(level, player, eye, look, 22.0D);
+                int count = charge >= 0.5F ? 3 : 2;
+                for (int i = 0; i < count; i++) {
+                    Mob minion = i == 0 ? ModEntities.BLACKLIGHT_HUNTER.get().create(level) : ModEntities.BLACKLIGHT_STALKER.get().create(level);
+                    if (minion != null) {
+                        minion.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                        minion.setPos(player.getX() + (i - 1) * 1.6D, player.getY() + 0.4D, player.getZ() + horiz.z * 1.5D);
+                        minion.targetSelector.getAvailableGoals().stream()
+                                .map(net.minecraft.world.entity.ai.goal.WrappedGoal::getGoal)
+                                .filter(g -> g instanceof net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal<?>)
+                                .toList()
+                                .forEach(minion.targetSelector::removeGoal);
+                        if (target != null && isValidSkillTarget(player, target)) minion.setTarget(target);
+                        level.addFreshEntity(minion);
+                    }
+                }
+                level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(), player.getX(), player.getY() + 0.5D, player.getZ(), 2, 0.4D, 0.2D, 0.4D, 0.02D);
+                level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 1.0F, 0.72F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.BOSS_WEAK, 0.80F);
+                return true;
+            }
+            case "preset:spider_pain_beam" -> {
+                SpiderFoley.play(player, eye, SpiderFoley.Cue.NEEDLE, 1.5F);
+                level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 0.9F, 1.25F);
+                for (int s = 1; s <= 20; s++) {
+                    Vec3 pt = eye.add(look.scale(s * 1.1D));
+                    level.sendParticles(ParticleTypes.CRIMSON_SPORE, pt.x, pt.y, pt.z, 3, 0.14D, 0.14D, 0.14D, 0.02D);
+                    if ((s & 1) == 0) level.sendParticles(ModParticles.BIOMASS_SLASH.get(), pt.x, pt.y, pt.z, 2, 0.15D, 0.15D, 0.15D, 0.04D);
+                }
+                for (LivingEntity t : lineTargets(level, player, eye, look, 22.0D, 2.0D)) {
+                    if (t.hurt(level.damageSources().indirectMagic(player, player), 26.0F * powerScale)) {
+                        t.setRemainingFireTicks(Math.max(t.getRemainingFireTicks(), 80));
+                        t.push(look.x * 0.95D * speedScale, 0.30D, look.z * 0.95D * speedScale);
+                    }
+                }
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.BOSS_BREAK, 0.98F);
+                return true;
+            }
+            case "preset:spider_leg_spikes", "preset:goddess_spike_field" -> {
+                boolean isGoddess = "preset:goddess_spike_field".equals(id);
+                spawnFangFan(level, player, player.position(), horiz, isGoddess ? 8 : 6, isGoddess ? 5 : 3, 1.55F, 1.45F);
+                double rad = isGoddess ? 10.5D : 8.5D;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(rad),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.distanceToSqr(player) <= rad * rad
+                            && t.hurt(level.damageSources().playerAttack(player), (isGoddess ? 26.0F : 20.0F) * powerScale)) {
+                        t.push(0.0D, isGoddess ? 0.72D : 0.55D, 0.0D);
+                    }
+                }
+                SpiderFoley.play(player, player.position(), SpiderFoley.Cue.RUPTURE, 1.65F);
+                level.sendParticles(ModParticles.DESTRUCTION_BURST.get(), player.getX(), player.getY() + 0.4D, player.getZ(), 8, 2.5D, 0.4D, 2.5D, 0.08D);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.GROUND_SPIKE, isGoddess ? 1.15F : 0.96F);
+                return true;
+            }
+            case "preset:spider_flesh_volley" -> {
+                spawnFanProjectiles(level, player, eye, look, 5, 0.16F, 2, 1.45D * speedScale);
+                SpiderFoley.play(player, eye, SpiderFoley.Cue.RUPTURE, 1.45F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.SPINE_VOLLEY, 0.88F);
+                return true;
+            }
+            case "preset:spider_heavy_stamp" -> {
+                float radius = 8.5F * (1.0F + charge * 0.2F);
+                level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, player.getX(), player.getY() + 0.4D, player.getZ(), 2, 1.0D, 0.3D, 1.0D, 0.0D);
+                level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(), player.getX(), player.getY() + 0.25D, player.getZ(), 3, 0.6D, 0.1D, 0.6D, 0.05D);
+                level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.1F, 0.62F);
+                SpiderFoley.play(player, player.position(), SpiderFoley.Cue.BRACE, 1.7F);
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(radius),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), 28.0F * powerScale)) {
+                        Vec3 away = t.position().subtract(player.position());
+                        Vec3 dir = away.horizontalDistanceSqr() > 1e-4 ? new Vec3(away.x, 0, away.z).normalize() : Vec3.ZERO;
+                        t.push(dir.x * 1.25D * speedScale, 0.82D, dir.z * 1.25D * speedScale);
+                    }
+                }
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.HAMMER_SLAM, 1.18F);
+                return true;
+            }
+            case "preset:spider_devour_swallow" -> {
+                LivingEntity prey = findConeTarget(level, player, eye, look, 14.0D);
+                if (prey != null) {
+                    Vec3 pull = player.position().add(horiz.scale(1.6D)).subtract(prey.position());
+                    prey.setDeltaMovement(pull.scale(0.55D).add(0.0D, 0.32D, 0.0D));
+                    prey.hurtMarked = true;
+                    float executeBonus = prey.getHealth() < prey.getMaxHealth() * 0.45F ? 1.55F : 1.0F;
+                    if (prey.hurt(level.damageSources().playerAttack(player), 26.0F * powerScale * executeBonus)) {
+                        player.heal(10.0F);
+                    }
+                    Vec3 c = prey.getBoundingBox().getCenter();
+                    SpiderFoley.strands(player, c, eye.subtract(c), 14);
+                    level.sendParticles(ModParticles.DESTRUCTION_BURST.get(), c.x, c.y, c.z, 5, 0.3D, 0.3D, 0.3D, 0.06D);
+                }
+                SpiderFoley.play(player, eye, SpiderFoley.Cue.FRACTURE, 1.6F);
+                SpiderFoley.play(player, eye, SpiderFoley.Cue.GULP, 1.6F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.BOSS_BREAK, 1.08F);
+                return true;
+            }
+            case "preset:goddess_gaze_vacuole" -> {
+                HitResult hit = level.clip(new ClipContext(eye, eye.add(look.scale(20.0D)),
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
+                Vec3 center = hit.getType() == HitResult.Type.MISS ? eye.add(look.scale(16.0D)) : hit.getLocation();
+                var victims = level.getEntitiesOfClass(LivingEntity.class, new AABB(center, center).inflate(8.5D),
+                        e -> isValidSkillTarget(player, e));
+                for (LivingEntity t : victims) {
+                    Vec3 pull = center.subtract(t.getBoundingBox().getCenter());
+                    t.setDeltaMovement(pull.scale(0.45D).add(0.0D, 0.35D, 0.0D));
+                    t.hurtMarked = true;
+                    t.hurt(level.damageSources().sonicBoom(player), 36.0F * powerScale);
+                }
+                level.sendParticles(ParticleTypes.SONIC_BOOM, center.x, center.y, center.z, 2, 0.4D, 0.4D, 0.4D, 0.0D);
+                level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y, center.z, 2, 0.6D, 0.6D, 0.6D, 0.0D);
+                level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(), center.x, center.y, center.z, 3, 0.4D, 0.4D, 0.4D, 0.04D);
+                level.sendParticles(ModParticles.DESTRUCTION_BURST.get(), center.x, center.y, center.z, 8, 1.2D, 0.8D, 1.2D, 0.1D);
+                level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.15F, 0.55F);
+                SpiderFoley.play(player, center, SpiderFoley.Cue.RUPTURE, 1.8F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.BOSS_BREAK, 1.25F);
+                return true;
+            }
+            case "preset:goddess_needle_rain" -> {
+                for (int i = -3; i <= 3; i++) {
+                    var arrow = EntityType.ARROW.create(level);
+                    if (arrow != null) {
+                        arrow.setOwner(player);
+                        arrow.getPersistentData().putUUID(MorphBodyManager.OWNER_TAG, player.getUUID());
+                        arrow.setPos(eye.x + look.x * 0.8D, eye.y - 0.05D, eye.z + look.z * 0.8D);
+                        arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+                        arrow.setCritArrow(true);
+                        arrow.setBaseDamage(8.5D + charge * 4.5D);
+                        arrow.shootFromRotation(player, player.getXRot(), player.getYRot() + i * 5.0F, 0.0F,
+                                (float) (3.1F * speedScale), 0.4F);
+                        level.addFreshEntity(arrow);
+                    }
+                }
+                SpiderFoley.play(player, eye, SpiderFoley.Cue.NEEDLE, 1.5F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.SPINE_VOLLEY, 0.90F);
+                return true;
+            }
+            case "preset:goddess_blood_surf" -> {
+                player.setDeltaMovement(look.x * 1.45D * speedScale, Math.max(0.28D, look.y * 0.85D + 0.18D), look.z * 1.45D * speedScale);
+                player.hurtMarked = true;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class,
+                        player.getBoundingBox().expandTowards(look.scale(7.5D)).inflate(2.5D),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), 24.0F * powerScale)) {
+                        t.push(look.x * 1.35D * speedScale, 0.65D, look.z * 1.35D * speedScale);
+                    }
+                }
+                level.sendParticles(ParticleTypes.CRIMSON_SPORE, player.getX(), player.getY() + 0.6D, player.getZ(), 48, 2.0D, 0.6D, 2.0D, 0.14D);
+                level.sendParticles(ModParticles.BIOMASS_SLASH.get(), player.getX() + look.x * 2.5D, player.getY() + 1.0D, player.getZ() + look.z * 2.5D,
+                        16, 1.4D, 0.6D, 1.4D, 0.12D);
+                SpiderFoley.play(player, player.position(), SpiderFoley.Cue.TEAR, 1.6F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.UPPERCUT_LAUNCH, 1.02F);
+                return true;
+            }
+            case "preset:goddess_sonic_cry" -> {
+                float radius = 11.0F * (1.0F + charge * 0.25F);
+                level.sendParticles(ParticleTypes.SONIC_BOOM, player.getX(), player.getY() + 1.2D, player.getZ(), 3, 1.2D, 0.5D, 1.2D, 0.0D);
+                level.sendParticles(ModParticles.SPRINT_SHOCKWAVE.get(), player.getX(), player.getY() + 0.5D, player.getZ(), 4, 0.8D, 0.3D, 0.8D, 0.06D);
+                level.playSound(null, player.blockPosition(), SoundEvents.WARDEN_SONIC_BOOM, SoundSource.PLAYERS, 1.2F, 0.68F);
+                level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.1F, 0.72F);
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(radius),
+                        e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().sonicBoom(player), 32.0F * powerScale)) {
+                        Vec3 away = t.position().subtract(player.position()).normalize();
+                        t.push(away.x * 1.45D * speedScale, 0.62D, away.z * 1.45D * speedScale);
+                        t.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0));
+                        t.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100, 1));
+                    }
+                }
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.BOSS_BREAK, 1.22F);
+                return true;
+            }
+            default -> {
+                return executeNativeMelee(player, body, charge);
+            }
+        }
     }
 
     private static void fireBlazeVolley(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
