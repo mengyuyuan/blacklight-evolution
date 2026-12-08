@@ -100,12 +100,23 @@ public final class SpiderGesture {
                 var state=b.spiderData();
                 float end=state.contains("PryAt")?state.getInt("PryAt")+SpiderMouthStruggle.CLEAR:SpiderMouthStruggle.SWALLOWED;
                 float arch=phrase(t,0,16,state.getBoolean("Gripped")?end-7:36,state.getBoolean("Gripped")?end:46);
+                float clench=state.getBoolean("Gripped")
+                        ?(phrase(t,35,40,42,47)+1.15F*phrase(t,48,53,55,60))
+                        :0F;
+                float snap=state.getBoolean("Gripped") && !state.contains("PryAt") && t>SpiderMouthStruggle.LAST_PRESS
+                        ?phrase(t,SpiderMouthStruggle.LAST_PRESS,72,77,SpiderMouthStruggle.SWALLOWED+4)
+                        :0F;
+                float tremor=clench>0.05F?0.022F*clench*(float)Math.sin(t*3.1F):0F;
                 if(state.contains("PryAt")){
                     float effort=t-state.getInt("PryAt");
-                    roll-=.09F*phrase(effort,2,12,16,25);forward-=.48F*phrase(effort,5,16,18,25);
+                    float yank=phrase(effort,2,12,16,25);
+                    roll-=.14F*yank;forward-=.76F*yank;sink-=.28F*yank;
                 }
-                sink+=.55F*arch;pitch+=.23F*arch;
-                lateral=toward*.25F*phrase(t,15,24,30,43);
+                sink+=.82F*arch-.34F*clench-.52F*snap;
+                pitch+=.34F*arch-.24F*clench-.32F*snap;
+                forward+=.48F*clench+1.05F*snap;
+                roll+=toward*.08F*clench+tremor;
+                lateral=toward*.34F*phrase(t,15,24,30,43);
             }
             case MARCH -> {
                 var state=b.spiderData();boolean blocked=state.contains("RushStopped");
@@ -142,23 +153,27 @@ public final class SpiderGesture {
         }
         var meal=b.spiderData();
         float sinceSwallow=b.level().getGameTime()-meal.getLong("Swallowed")+partial;
-        boolean finishingBite=!b.spider.feeding() && meal.contains("Swallowed") && sinceSwallow>=0 && sinceSwallow<8;
+        boolean finishingBite=!b.spider.feeding() && meal.contains("Swallowed") && sinceSwallow>=0 && sinceSwallow<14;
         if(b.spider.feeding() || finishingBite){
             var s=b.spiderData();float elapsed=b.level().getGameTime()-s.getLong("MealStart")+partial;
             float delay=s.getLong("DragAt")-s.getLong("MealStart");
             float bite=s.getLong("SwallowAt")-s.getLong("MealStart");
             float strain=phrase(elapsed,0,delay,Math.max(delay+1,bite-4),bite+2);
             float side=s.getBoolean("PreyLeft")?1:-1;
-            roll+=side*strain*.085F;sink-=strain*.21F;
+            float heave=phrase(elapsed,delay+2,delay+7,delay+9,delay+14)+phrase(elapsed,delay+14,delay+18,delay+20,delay+25);
+            roll+=side*(strain*.14F+.07F*heave)+0.018F*strain*(float)Math.sin(elapsed*2.6F);
+            sink-=strain*.36F+.18F*heave;
             // Plant the jaws for the actual contact. The abdomen recoils after the server
             // settles a prey, so even a stolen or interrupted meal keeps its original opening.
             float drawPrey=phrase(elapsed,0,Math.max(4,delay),bite-12,bite-5);
-            float biteDown=finishingBite?phrase(sinceSwallow,0,3,4,8):0;
-            twist+=side*(.12F*drawPrey-.15F*biteDown);
-            forward+=.52F*drawPrey-.80F*biteDown;
+            float biteDown=finishingBite?phrase(sinceSwallow,0,3,5,11):0;
+            float gulpHeave=finishingBite?phrase(sinceSwallow,6,9,11,14):0;
+            twist+=side*(.18F*drawPrey-.24F*biteDown+.10F*gulpHeave);
+            forward+=.74F*drawPrey-1.18F*biteDown+.42F*gulpHeave;
+            pitch+=.14F*strain-.26F*biteDown+.16F*gulpHeave;
             if(s.getBoolean("HeavyPrey")){
                 float tug=phrase(elapsed,delay-1,delay+4,delay+7,delay+16);
-                m.translate(side*.42F*tug,0,-.26F*tug);roll+=side*.08F*tug;pitch+=.13F*tug;
+                m.translate(side*.56F*tug,0,-.38F*tug);roll+=side*.12F*tug;pitch+=.18F*tug;
             }
         }
         if(b.spiderData().getBoolean("Struck") && (a.move()==SpiderActions.Move.STAB || a.move()==SpiderActions.Move.SWEEP)){

@@ -328,6 +328,45 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         var side=greeneCloseSide();
         return side==null?-1:side.segment();
     }
+    public int greeneMorphForm() {
+        if (kind != EncounterKind.ELIZABETH_GREENE || !greeneOutbreak()) return 0;
+        return goddess.active() ? 2 : 1;
+    }
+    public void applyMorphGreeneForm(int form) {
+        if (kind != EncounterKind.ELIZABETH_GREENE) return;
+        int clamped = Math.max(0, Math.min(2, form));
+        if (clamped == 0) {
+            entityData.set(GREENE_OUTBREAK, false);
+            return;
+        }
+        entityData.set(GREENE_OUTBREAK, true);
+        if (clamped == 1) {
+            var battle = new CompoundTag();
+            battle.putInt("Version", 4);
+            battle.putInt("Stage", GreeneBattleCycle.GUARDED);
+            battle.putInt("ArmourWave", 1);
+            battle.putInt("WaveCount", 1);
+            if (level().isClientSide) entityData.set(GREENE_BATTLE, battle);
+            else {
+                greeneBattle.load(battle);
+                spider.synchronizeShellHealth();
+            }
+        } else {
+            if (level().isClientSide) {
+                var battle = new CompoundTag();
+                battle.putInt("Stage", GreeneBattleCycle.GUARDED);
+                battle.putInt("ArmourWave", 2);
+                entityData.set(GREENE_BATTLE, battle);
+                var god = new CompoundTag();
+                god.putBoolean("Initialized", true);
+                god.putInt("Action", com.codex.blacklight.combat.GoddessEncounter.Action.FLYING.ordinal());
+                entityData.set(GODDESS, god);
+            } else {
+                greeneBattle.beginGoddessAtSurface();
+                goddess.born();
+            }
+        }
+    }
     public void startGreeneOutbreak() {
         entityData.set(GREENE_OUTBREAK,true);
         spider.synchronizeShellHealth();
@@ -631,7 +670,8 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
             if(exposed())getNavigation().stop();
             else if(entityData.get(EXPOSED)>0)finishGoliathRecovery();
         }
-        if(kind==EncounterKind.ELIZABETH_GREENE){
+        boolean morphBody = com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this);
+        if(kind==EncounterKind.ELIZABETH_GREENE && !morphBody){
             greeneBattle.tick();greeneFeedback.tick(this);
             if(level().isClientSide&&goddess.active())goddess.trackClient();
             if(!level().isClientSide&&isAlive()&&!isNoAi()){
@@ -656,7 +696,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
         }
         if(kind==EncounterKind.FLYER&&FlyerPhysics.hasPose(this)){float bodyYaw=flyerBodyData().getFloat("yaw");setYRot(bodyYaw);yBodyRot=yBodyRotO=bodyYaw;yHeadRot=bodyYaw;}
         if(level().isClientSide||kind!=EncounterKind.FLYER)updateParts();if(level().isClientSide)return;
-        if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)) {
+        if (morphBody) {
             bar.setVisible(false);
             defenseBar.setVisible(false);
             var action = move();

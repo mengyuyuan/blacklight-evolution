@@ -128,7 +128,13 @@ public final class MorphMovementProfile {
                 || (body != null && body.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.WallClimberNavigation)) {
             return true;
         }
-        if (identity == null || !identity.valid()) return false;
+        if (body instanceof com.codex.blacklight.entity.EncounterMob em
+                && em.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE
+                && em.greeneMorphForm() == 1) {
+            return true;
+        }
+        if (identity == null || identity.type() == null || identity.type().isBlank()) return false;
+        if (identity.greeneForm() == 1) return true;
         if (SpeciesTrait.of(identity.type()) == SpeciesTrait.CLIMB) return true;
         return identity.appearance().contains("BlacklightHost", 10)
                 && identity.appearance().getCompound("BlacklightHost").getBoolean("NativeClimbs");
@@ -155,7 +161,8 @@ public final class MorphMovementProfile {
     public static boolean isFullFlier(Mob body, DisguiseIdentity identity) {
         if (isGlider(body, identity)) return false;
         if (MorphBodyManager.isFlyingMorph(body)) return true;
-        if (identity == null || !identity.valid()) return false;
+        if (identity == null || identity.type() == null || identity.type().isBlank()) return false;
+        if (identity.greeneForm() == 2) return true;
         return switch (normalizeTypeId(identity.type())) {
             case "minecraft:bat", "minecraft:bee", "minecraft:parrot", "minecraft:phantom",
                  "minecraft:blaze", "minecraft:ghast", "minecraft:wither", "minecraft:ender_dragon",

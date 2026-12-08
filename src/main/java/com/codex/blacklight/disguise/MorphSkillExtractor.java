@@ -333,8 +333,13 @@ public final class MorphSkillExtractor {
                 addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:goliath_charge", "歌利亚蛮牛冲锋", SkillKind.PRESET_BOSS, 80, "goliath_charge" + animTag);
             }
             case "blacklight:elizabeth_greene" -> {
-                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:greene_orbs", "格林腐化光球", SkillKind.PRESET_BOSS, 65, "greene_orbs" + animTag);
-                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:greene_howl", "母体尖啸震荡", SkillKind.PRESET_BOSS, 130, "greene_howl" + animTag);
+                int greeneForm = (mob instanceof com.codex.blacklight.entity.EncounterMob em
+                        && em.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE)
+                        ? em.greeneMorphForm()
+                        : 0;
+                for (CapturedSkill sk : greenePhasePresets(greeneForm, animTag)) {
+                    tryAdd(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, sk);
+                }
             }
             case "blacklight:juggernaut" -> {
                 addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:juggernaut_charge", "主宰盾冲", SkillKind.PRESET_BOSS, 70, "juggernaut_charge" + animTag);
@@ -350,6 +355,36 @@ public final class MorphSkillExtractor {
             }
         }
         return true;
+    }
+
+    public static List<CapturedSkill> greenePhasePresets(int greeneForm, String animTag) {
+        String tag = animTag == null ? "" : animTag;
+        return switch (Math.max(0, Math.min(2, greeneForm))) {
+            case 1 -> List.of(
+                    new CapturedSkill("preset:spider_pincer_scissors", "螯钳剪咬", SkillKind.NATIVE_MELEE, 14, 0, "spider_pincer_scissors" + tag),
+                    new CapturedSkill("preset:spider_pain_beam", "痛苦射线", SkillKind.PRESET_BOSS, 75, 0, "spider_pain_beam" + tag),
+                    new CapturedSkill("preset:spider_leg_spikes", "巨腿骨刺阵", SkillKind.PRESET_BOSS, 80, 0, "spider_leg_spikes" + tag),
+                    new CapturedSkill("preset:spider_flesh_volley", "血肉爆囊齐射", SkillKind.PRESET_BOSS, 65, 0, "spider_flesh_volley" + tag),
+                    new CapturedSkill("preset:spider_heavy_stamp", "八足震地重踏", SkillKind.PRESET_BOSS, 95, 0, "spider_heavy_stamp" + tag),
+                    new CapturedSkill("preset:spider_devour_swallow", "巨口吞噬汲取", SkillKind.PRESET_BOSS, 110, 0, "spider_devour_swallow" + tag)
+            );
+            case 2 -> List.of(
+                    new CapturedSkill("preset:goddess_palm_combo", "血肉巨掌连击", SkillKind.NATIVE_MELEE, 14, 0, "goddess_palm_combo" + tag),
+                    new CapturedSkill("preset:goddess_gaze_vacuole", "目光空泡裂解", SkillKind.PRESET_BOSS, 95, 0, "goddess_gaze_vacuole" + tag),
+                    new CapturedSkill("preset:goddess_needle_rain", "骨针暴雨", SkillKind.PRESET_BOSS, 60, 0, "goddess_needle_rain" + tag),
+                    new CapturedSkill("preset:goddess_blood_surf", "猩红血浪", SkillKind.PRESET_BOSS, 75, 0, "goddess_blood_surf" + tag),
+                    new CapturedSkill("preset:goddess_spike_field", "天罚地刺矩阵", SkillKind.PRESET_BOSS, 105, 0, "goddess_spike_field" + tag),
+                    new CapturedSkill("preset:goddess_sonic_cry", "女神终焉尖啸", SkillKind.PRESET_BOSS, 130, 0, "goddess_sonic_cry" + tag)
+            );
+            default -> List.of(
+                    new CapturedSkill("preset:greene_tendril_sweep", "触须横扫", SkillKind.NATIVE_MELEE, 12, 0, "greene_tendril_sweep" + tag),
+                    new CapturedSkill("preset:greene_orbs", "腐化光球齐射", SkillKind.PRESET_BOSS, 55, 0, "greene_orbs" + tag),
+                    new CapturedSkill("preset:greene_boulder_barrage", "岩块抛射", SkillKind.PRESET_BOSS, 70, 0, "greene_boulder_barrage" + tag),
+                    new CapturedSkill("preset:greene_howl", "母体尖啸震荡", SkillKind.PRESET_BOSS, 110, 0, "greene_howl" + tag),
+                    new CapturedSkill("preset:greene_feeding_roots", "嗜血根须汲取", SkillKind.PRESET_BOSS, 95, 0, "greene_feeding_roots" + tag),
+                    new CapturedSkill("preset:greene_brood_call", "母巢感染召唤", SkillKind.PRESET_BOSS, 160, 0, "greene_brood_call" + tag)
+            );
+        };
     }
 
     private static boolean addPreset(List<CapturedSkill> out, int maxCount, Set<String> seenIds, Set<String> seenLabels,
