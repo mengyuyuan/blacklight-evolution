@@ -1721,5 +1721,16 @@
   "message.blacklight.pvp_rescue_savior": "成功救援了 %s！",
   "hud.blacklight.assimilation_surge": "基因过载 %s · %s · %ss",
   "message.blacklight.morph_no_effect": "「%s」未命中或没有可用目标，未消耗冷却",
-  "message.blacklight.morph_cast_failed": "「%s」未能施放，未消耗冷却"
+  "message.blacklight.morph_cast_failed": "「%s」未能施放，未消耗冷却",
+  "hud.blacklight.remodel.molt": "蜕变中",
+  "hud.blacklight.remodel.elite": "汲生精英",
+  "hud.blacklight.remodel.armor": "远袭硬化",
+  "hud.blacklight.remodel.rush": "突进",
+  "hud.blacklight.remodel.crush": "重锤",
+  "hud.blacklight.remodel.grip": "捕缚",
+  "hud.blacklight.remodel.venom": "毒刺",
+  "hud.blacklight.remodel.water": "水生鳃叶",
+  "hud.blacklight.remodel.cave": "洞穴探舌",
+  "hud.blacklight.remodel.frost": "霜甲",
+  "hud.blacklight.remodel.nether": "熔腺"
 }

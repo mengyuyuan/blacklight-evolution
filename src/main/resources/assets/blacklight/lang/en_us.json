@@ -1721,5 +1721,16 @@
   "message.blacklight.pvp_rescue_savior": "Rescued %s!",
   "hud.blacklight.assimilation_surge": "SURGE %s · %s · %ss",
   "message.blacklight.morph_no_effect": "%s did not connect or had no valid target. No cooldown spent.",
-  "message.blacklight.morph_cast_failed": "Could not use %s. No cooldown spent."
+  "message.blacklight.morph_cast_failed": "Could not use %s. No cooldown spent.",
+  "hud.blacklight.remodel.molt": "Molting",
+  "hud.blacklight.remodel.elite": "Siphon elite",
+  "hud.blacklight.remodel.armor": "Ranged guard",
+  "hud.blacklight.remodel.rush": "Pounce",
+  "hud.blacklight.remodel.crush": "Club",
+  "hud.blacklight.remodel.grip": "Snare",
+  "hud.blacklight.remodel.venom": "Sting",
+  "hud.blacklight.remodel.water": "Tidal gills",
+  "hud.blacklight.remodel.cave": "Cave tongue",
+  "hud.blacklight.remodel.frost": "Ice shell",
+  "hud.blacklight.remodel.nether": "Ember gland"
 }

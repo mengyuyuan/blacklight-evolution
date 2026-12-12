@@ -24,6 +24,8 @@ public final class AdaptiveTissueRig {
     }
     private final TissueRigLayout layout;
     private final TissueAdaptation growth;
+    private final TissueMolt molt;
+    private final boolean external;
     private final TissueSecondaryMotion motion;
     private final LivingEntity proxy;
     private final BlacklightInfectedHost host;
@@ -58,11 +60,11 @@ public final class AdaptiveTissueRig {
     static AdaptiveTissueRig bind(BlacklightInfectedHost host,LivingEntity proxy,EntityModel<?> model,float partial){
         if(host.hasMultipartBody()||host.isEvolved()||host.devourerIdentity()||host.giantBoss()||host.tissueAge()<TissueGrowth.MATURITY_TICKS)return null;
         boolean nativeMob=host.hostData().getBoolean("NativeVisual");
-        if(!nativeMob&&TissueLineage.family(host.speciesId())>=0&&"ground".equals(host.family()))return null;
+        if(!nativeMob&&TissueLineage.family(host.speciesId())>=0&&"ground".equals(host.family())&&!host.adaptation().active())return null;
         return new AdaptiveTissueRig(host,proxy,model,partial);
     }
     private AdaptiveTissueRig(BlacklightInfectedHost h,LivingEntity mob,EntityModel<?> model,float partial){
-        host=h;proxy=mob;
+        host=h;proxy=mob;external=!h.speciesId().startsWith("minecraft:");
         layout=TissueRigLayout.fit(model,h.family());
         samples=new Sample[layout.sockets.size()];
         var mode=layout.plan.mode();
@@ -72,7 +74,7 @@ public final class AdaptiveTissueRig {
         }
         preserveShape=wearing||!mob.isAlive()||mob.isSleeping()||mob.isPassenger()||mob.isVehicle()||mob instanceof net.minecraft.world.entity.Saddleable saddle&&saddle.isSaddled();
         if(!layout.plan.active()||mob.isBaby()||h.isBaby()||h.isInvisible()||mob.isInvisible()){
-            growth=null;motion=null;return;
+            growth=null;motion=null;molt=null;return;
         }
         int kind=switch(mode){
             case UPRIGHT -> TissueCranium.HUMAN;
@@ -97,9 +99,13 @@ public final class AdaptiveTissueRig {
         }
         boolean head=layout.plan.joints().stream().anyMatch(j->j.role()==TissueTopology.Role.HEAD);
         boolean fluid=mode==TissueTopology.Mode.WINGED||mode==TissueTopology.Mode.MANTLE||mode==TissueTopology.Mode.SWIMMER;
-        replacing=fluid&&!layout.metadata&&!preserveShape&&h.tissueAge()>=TissueGrowth.ANCIENT_TICKS;
-        growth=new TissueAdaptation(mode,f,h.tissueAge(),water,h.tickCount+partial,hit,pace,head,replacing,
-                replacing?TissueVariation.select(h.speciesId(),h.getUUID()):0,h.speciesId());
+        replacing=fluid&&!external&&!layout.metadata&&!preserveShape&&h.tissueAge()>=TissueGrowth.ANCIENT_TICKS;
+        var state=h.adaptation();
+        int variant=state.active()?state.branch():(replacing||external?TissueVariation.select(h.speciesId(),h.getUUID()):0);
+        growth=new TissueAdaptation(mode,f,h.tissueAge(),water,h.tickCount+partial,hit,pace,head,replacing,variant,h.speciesId());
+        growth.structure(layout.plan,layout.metadata);
+        molt=!preserveShape&&state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),
+                actor.tickCount+partial,walk,pace,hit):null;
         motion=new TissueSecondaryMotion(mode,f,growth.stage(),h.tickCount+partial,walk,pace,action,water);
     }
     void coat(EntityModel<?> model){
@@ -111,7 +117,7 @@ public final class AdaptiveTissueRig {
         }
     }
     void transform(ModelPart part,PoseStack stack){
-        if(growth==null||layout.metadata||growth.stage()<=.001F)return;
+        if(growth==null||layout.metadata||(growth.stage()<=.001F&&molt==null))return;
         var joint=layout.binding.get(part);
         if(joint==null)joint=layers.get(part);
         if(joint==null)return;
@@ -119,6 +125,7 @@ public final class AdaptiveTissueRig {
         if(link==null)link=layout.sockets.get(joint.index());
         var raw=growth.pose(joint,link.w,link.h,link.d,preserveShape);
         var shift=motion.apply(joint,raw,preserveShape,link.parentOfFoot);
+        if(molt!=null&&!external)shift=molt.pose(joint,shift,link.parentOfFoot);
         if(shift.pitch()!=0||shift.yaw()!=0||shift.roll()!=0)
             stack.mulPose(new Quaternionf().rotationYXZ(shift.yaw(),shift.pitch(),shift.roll()));
         if(shift.sx()!=1||shift.sy()!=1||shift.sz()!=1)stack.scale(shift.sx(),shift.sy(),shift.sz());
@@ -136,7 +143,7 @@ public final class AdaptiveTissueRig {
         if(emitted)return;
         emitted=true;
         int count=0,boxes=0;
-        if(growth!=null&&growth.stage()>.008F&&!layout.plan.joints().isEmpty()
+        if(growth!=null&&(growth.stage()>.008F||molt!=null)&&!layout.plan.joints().isEmpty()
                 &&samples[layout.plan.joints().get(0).index()]!=null){
             var stack=new PoseStack();
             var sink=new Bounded();
@@ -155,10 +162,19 @@ public final class AdaptiveTissueRig {
                 stack.scale(1/16F,-1/16F,-1/16F);
                 try(var slot=AdaptiveRagdoll.attachment(s.part)){
                     sink.target=LineageRenderer.surface(stack,buffers,sample.overlay,sample.light,sample.alpha);
+                    int trunk=layout.plan.joints().get(0).index();
+                    if(external)growth.anchor(s.node,layout.sockets.get(trunk).node);
                     growth.draw(sink,joint,rest?s.node.w():s.w,rest?s.node.h():s.h,rest?s.node.d():s.d);
+                    if(molt!=null&&joint.index()==trunk&&joint.role()==TissueTopology.Role.TRUNK){
+                        // Do not spend the host's face and foot budget on the dorsal arms.
+                        var limbs=new Bounded();
+                        limbs.target=sink.target;
+                        molt.mount(limbs,0,0,0,s.node.w(),s.node.h(),s.node.d(),external);
+                        boxes+=limbs.cells;
+                    }
                 }
             }
-            boxes=sink.cells;
+            boxes+=sink.cells;
         }
         var result=new Frame(layout.plan,count,boxes,replacing&&count>0);
         REBUILT.remove(proxy);REBUILT.remove(host);

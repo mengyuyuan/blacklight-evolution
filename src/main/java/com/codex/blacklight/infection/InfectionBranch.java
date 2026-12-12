@@ -2,7 +2,7 @@ package com.codex.blacklight.infection;
 
 import com.codex.blacklight.entity.BlacklightInfectedHost;
 
-/** Native-size mutations use the same immutable selector for simulation,
+/** Native-size mutations use the same synchronized selector for simulation,
  * rendering and remote clients. No new NBT or encounter tier is involved. */
 public final class InfectionBranch {
     private InfectionBranch(){}
@@ -10,7 +10,7 @@ public final class InfectionBranch {
         String id=host.speciesId();
         if(!supported(id)||host.giantBoss()||host.evolutionTicks()!=0||host.devourerIdentity()
                 ||host.isEvolved()||host.isMetamorphosing())return -1;
-        return TissueVariation.select(id,host.getUUID());
+        return host.adaptation().branch();
     }
     public static boolean supported(String id){
         return switch(id){
