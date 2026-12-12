@@ -39,7 +39,8 @@ public final class TissueCompetition {
     }
     public static boolean contender(Mob actor,LivingEntity target){
         return target instanceof Mob prey&&prey!=actor&&participant(actor)&&participant(prey)&&ready(actor)
-                &&TissueCompetitionConfig.ENABLED.get()&&actor.level()==prey.level();
+                &&TissueCompetitionConfig.ENABLED.get()&&actor.level()==prey.level()
+                &&TissueEcology.canCompete(actor,prey);
     }
     public static boolean controls(Entity entity){return entity!=null&&!entity.level().isClientSide&&(ACTIVE.containsKey(entity)||CLAIMS.containsKey(entity));}
     public static Mob claimant(Entity prey){if(prey==null||prey.level().isClientSide)return null;var session=CLAIMS.get(prey);return session==null?null:session.actor();}
@@ -48,7 +49,7 @@ public final class TissueCompetition {
         return contender(actor,prey)&&free(actor)&&free(prey)&&!controls(actor)&&!controls(prey)
                 &&!prey.getPersistentData().getBoolean(SETTLED);
     }
-    private static boolean free(Mob host){
+    static boolean free(Mob host){
         return ModAttachments.available(host)&&host.isAlive()&&!host.isNoAi()&&!host.isPassenger()&&!host.isVehicle()&&!host.isLeashed()
                 &&!host.isInvulnerable()&&!ModAttachments.peekData(host,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()
                 &&BiomassSystem.claimant(host)==null&&!ConsumeSystem.grappleProtected(host)
@@ -68,6 +69,14 @@ public final class TissueCompetition {
     }
     public static float finalDamage(LivingEntity target,net.minecraft.world.damagesource.DamageSource source,float amount){
         if(!(target instanceof Mob prey)||prey.level().isClientSide)return amount;
+        // Only the registered final bite bypasses pack restraint. Player damage,
+        // environmental damage and the original interruption policy are untouched.
+        if(source.getEntity() instanceof BlacklightInfectedHost attacker&&prey instanceof BlacklightInfectedHost victim
+                &&attacker!=victim&&!source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)){
+            var claim=CLAIMS.get(prey);
+            if(claim==null||claim.actor()!=attacker||!EXECUTING.contains(claim))
+                amount=TissueEcology.restrain(attacker,victim,amount);
+        }
         if(source.getEntity() instanceof Mob actor&&canSecureMeal(actor,prey)){
             float floor=(float)(prey.getMaxHealth()*TissueCompetitionConfig.weakenedFraction()*.8);
             amount=Math.min(amount,Math.max(0,prey.getHealth()-floor));
@@ -109,35 +118,52 @@ public final class TissueCompetition {
             if(!contender(claimed.actor(),host)||!free(claimed.actor())||!free(host))release(claimed.actor());
             return CLAIMS.containsKey(host);
         }
-        if(!participant(host)||!ready(host)||host.isNoAi()||!TissueCompetitionConfig.ENABLED.get())return false;
-        if(host.getTarget() instanceof Mob prey&&contender(host,prey)){
-            if(tryStart(host,prey))return true;
+        if(host.isNoAi()||!host.isAlive()||host.level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL)return false;
+        if(host.getTarget() instanceof Mob prey&&participant(host)&&tryStart(host,prey))return true;
+        if(host instanceof BlacklightInfectedHost converted&&TissueEcology.manages(converted)){
+            TissueEcology.tick(converted);
+            return false;
         }
-        var current=host.getTarget();
-        // A native host's ongoing source-mod fight keeps priority over a new hunt.
-        if(!(host instanceof BlacklightInfectedHost)&&current!=null&&!contender(host,current))return false;
-        if(current instanceof Mob m&&participant(m)||!free(host)
-                ||current!=null&&(host.hurtTime>0||current instanceof net.minecraft.world.entity.player.Player&&TissueSubject.of(host).evolved()))return false;
-        boolean pressured=current instanceof net.minecraft.world.entity.player.Player&&host.distanceToSqr(current)<24*24;
+        // The source mod retains its target, fallback hunt, Brain and active navigation.
+        // No global target replacement even when a weakened rival is very close.
+        if(!TissueCompetitionConfig.ENABLED.get()||!participant(host)||!ready(host)
+                ||host.getTarget()!=null||!free(host)||TissueEcology.owned(host)
+                ||!(host instanceof BlacklightInfectedHost)&&(!host.getNavigation().isDone()
+                ||NativeInfectionCombat.target(host)!=null||host.isAggressive()))return false;
+        var nearby=survey(host);
+        if(nearby==null)return false;
+        var target=nearby.stream().filter(prey->eligibleRival(host,prey)&&host.hasLineOfSight(prey)
+                        &&(TissueInheritance.weakened(prey.getHealth(),prey.getMaxHealth())||dominates(host,prey)))
+                .min(Comparator.<Mob>comparingDouble(h->h.getHealth()/h.getMaxHealth())
+                        .thenComparingDouble(host::distanceToSqr)).orElse(null);
+        if(target!=null&&host.getTarget()==null){
+            host.setTarget(target);
+            if(host.getTarget()==target)NativeTissueCompetitionGoal.intend(host,target);
+        }
+        return false;
+    }
+    static boolean eligibleRival(Mob host,Mob prey){
+        long now=host.level().getGameTime();
+        return RETRY.getOrDefault(host,0L)<=now&&RECOVERED_UNTIL.getOrDefault(prey,0L)<=now
+                &&(prey.getTarget()==null||prey.getTarget()==host)&&canPursue(host,prey)
+                &&TissueInheritance.sizeFits(host.getBbWidth(),host.getBbHeight(),prey.getBbWidth(),prey.getBbHeight());
+    }
+    // All hunts, including mature pack movement, share the original dimension budget.
+    // A null survey means "wait", not "there is nothing nearby".
+    static List<Mob> survey(Mob host){
         var budget=BUDGETS.computeIfAbsent(host.level(),level->new Budget());long now=host.level().getGameTime();
-        long due=SEARCH_AT.computeIfAbsent(host,h->now+Math.floorMod(h.getId(),30));if(now<due)return false;
+        long due=SEARCH_AT.computeIfAbsent(host,h->now+Math.floorMod(h.getId(),30));if(now<due)return null;
         if(budget.tick!=now){budget.tick=now;budget.searches=0;}
         if(budget.searches>=TissueCompetitionConfig.SEARCHES.get()){
-            // Retry on a different tick instead of starving late-ticked creatures forever.
-            SEARCH_AT.put(host,now+1+Math.floorMod(host.getId()+now,5));return false;
+            SEARCH_AT.put(host,now+1+Math.floorMod(host.getId()+now,5));return null;
         }
         budget.searches++;SEARCH_AT.put(host,now+30+Math.floorMod(host.getId()+now,11));
-        // One bounded nearby query; never force-load chunks or scan the world's entity list.
         int radius=TissueCompetitionConfig.RADIUS.get();
-        var target=host.level().getEntitiesOfClass(Mob.class,host.getBoundingBox().inflate(radius),
-                prey->contender(host,prey)&&!controls(prey)&&free(prey)&&host.hasLineOfSight(prey)
-                        &&TissueInheritance.sizeFits(host.getBbWidth(),host.getBbHeight(),prey.getBbWidth(),prey.getBbHeight())
-                        &&!prey.getPersistentData().getBoolean(SETTLED)
-                        &&(TissueInheritance.weakened(prey.getHealth(),prey.getMaxHealth())||!pressured&&dominates(host,prey)))
-                .stream().min(Comparator.<Mob>comparingDouble(h->h.getHealth()/h.getMaxHealth())
-                        .thenComparingDouble(host::distanceToSqr)).orElse(null);
-        if(target!=null){host.setTarget(target);NativeTissueCompetitionGoal.intend(host,target);}
-        return false;
+        var nearby=new ArrayList<Mob>();
+        host.level().getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(Mob.class),
+                host.getBoundingBox().inflate(radius),m->m!=host&&m.isAlive()&&host.distanceToSqr(m)<=radius*radius,nearby,32);
+        nearby.sort(Comparator.<Mob>comparingDouble(host::distanceToSqr).thenComparing(Mob::getUUID));
+        return nearby;
     }
     private static double potential(Mob host){
         var subject=TissueSubject.of(host);
@@ -145,7 +171,7 @@ public final class TissueCompetition {
         for(var organ:subject.inheritance().organs().values())total+=Math.log1p(organ.integrated())*10;
         return total;
     }
-    private static boolean dominates(Mob actor,Mob prey){
+    static boolean dominates(Mob actor,Mob prey){
         double self=potential(actor),other=potential(prey);
         // A stable tie-break allows equally old mature populations to compete too.
         // It does not reroll on every AI tick or make both creatures choose each other at birth.
@@ -230,7 +256,7 @@ public final class TissueCompetition {
     /** Loading an existing instance must release the old claim as well. */
     public static void reloaded(Entity entity){
         if(entity.level().isClientSide)return;
-        interrupt(entity);
+        interrupt(entity);TissueEcology.forget(entity);
         if(entity instanceof Mob mob&&!(mob instanceof BlacklightInfectedHost)){
             NativeTissueCompetitionGoal.forget(mob);NativeTissueAbilityGoal.clear(mob);NativeTissueDigestion.forget(mob);NativeTissueVitals.forget(mob);NativeTissueDefense.forget(mob);
             if(ModAttachments.available(mob)&&NativeTissue.snapshot(mob).contains("CannibalTarget"))scene(mob,-1,-1,false,END_TICKS);
@@ -241,7 +267,7 @@ public final class TissueCompetition {
         if(session!=null)release(session.actor());
     }
     public static void forget(Mob mob){
-        interrupt(mob);RETRY.remove(mob);SEARCH_AT.remove(mob);RECOVERED_UNTIL.remove(mob);
+        interrupt(mob);TissueEcology.forget(mob);RETRY.remove(mob);SEARCH_AT.remove(mob);RECOVERED_UNTIL.remove(mob);
     }
     @SubscribeEvent public static void leave(EntityLeaveLevelEvent event){
         if(event.getLevel().isClientSide)return;
@@ -252,7 +278,7 @@ public final class TissueCompetition {
         if(!(event.getLevel() instanceof ServerLevel level))return;
         for(var mob:List.copyOf(ACTIVE.keySet()))if(mob.level()==level)release(mob);
         for(var mob:List.copyOf(CLAIMS.keySet()))if(mob.level()==level)interrupt(mob);
-        BUDGETS.remove(level);RETRY.keySet().removeIf(m->m.level()==level);SEARCH_AT.keySet().removeIf(m->m.level()==level);RECOVERED_UNTIL.keySet().removeIf(m->m.level()==level);
+        TissueEcology.unload(level);BUDGETS.remove(level);RETRY.keySet().removeIf(m->m.level()==level);SEARCH_AT.keySet().removeIf(m->m.level()==level);RECOVERED_UNTIL.keySet().removeIf(m->m.level()==level);
     }
-    @SubscribeEvent public static void stopped(ServerStoppedEvent event){ACTIVE.clear();CLAIMS.clear();EXECUTING.clear();BUDGETS.clear();RETRY.clear();SEARCH_AT.clear();RECOVERED_UNTIL.clear();NativeTissueCompetitionGoal.reset();}
+    @SubscribeEvent public static void stopped(ServerStoppedEvent event){ACTIVE.clear();CLAIMS.clear();EXECUTING.clear();TissueEcology.reset();BUDGETS.clear();RETRY.clear();SEARCH_AT.clear();RECOVERED_UNTIL.clear();NativeTissueCompetitionGoal.reset();}
 }

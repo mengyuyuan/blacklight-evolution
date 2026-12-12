@@ -34,7 +34,9 @@ public abstract class CrossModLivingDamageMixin {
         var decision=com.codex.blacklight.infection.NativeTissueDefense.incoming(mob,source,amount);
         float health=mob.getHealth(),absorption=mob.getAbsorptionAmount(),maximum=mob.getMaxHealth();
         original.call(source,decision.damage());
-        if(mob.getHealth()<health||mob.getAbsorptionAmount()<absorption)
+        if(mob.getHealth()<health||mob.getAbsorptionAmount()<absorption){
             com.codex.blacklight.infection.NativeTissueDefense.accepted(mob,decision,maximum);
+            if(mob.getHealth()<health)com.codex.blacklight.infection.TissueRemodeling.nativeReceipt(mob,source);
+        }
     }
 }
