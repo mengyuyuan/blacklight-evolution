@@ -130,6 +130,8 @@ public final class TissueAbilities {
         // Observe the completed foreign override. This controls only our own
         // secondary effects; it never changes that override's return contract.
         if(returned||after.health()<before.health()||after.absorption()<before.absorption()){
+            if(after.health()<before.health()||after.absorption()<before.absorption())
+                TissueRemodeling.onContact(host,target,core);
             if(!(host instanceof BlacklightInfectedHost)){
                 var cue=switch(core){case CHELA,HORN,SADDLE,CLUB,HYDRAULIC->InfectedSoundCue.CRUSH;case BLADE,EXTRAORAL->InfectedSoundCue.TEAR;default->InfectedSoundCue.PIERCE;};
                 com.codex.blacklight.registry.ModInfectedSounds.play(host,cue,target.getBoundingBox().getCenter());

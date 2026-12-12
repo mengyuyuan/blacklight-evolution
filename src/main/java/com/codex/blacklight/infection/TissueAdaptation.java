@@ -21,6 +21,13 @@ public final class TissueAdaptation {
     }
     private final int variant;
     private final String species;
+    private final TissueExomorph external;
+    public void structure(Plan plan,boolean metadata){
+        if(external!=null)external.structure(plan,metadata);
+    }
+    public void anchor(Node node,Node trunk){
+        if(external!=null)external.anchor(node,trunk);
+    }
     public TissueAdaptation(Mode mode,TissueLineage f,long age,float water,float clock,float effort,float speed,
                             boolean separate,boolean replace,int variant,String species){
         this.variant=variant;this.species=species;
@@ -32,11 +39,14 @@ public final class TissueAdaptation {
         breath=sin(clock*.137F+f.side()*.9F)*(.54F+.46F*f.heart());
         flow=stage*(.52F+.23F*f.radial()+.25F*wet);
         charge=stage*(.24F+.33F*f.jaw()+.30F*f.grip()+.13F*f.upright());
+        external=TissueExomorph.accepts(species,mode)
+                ?new TissueExomorph(species,mode,f,variant,age,stage,clock,strike,pace,wet):null;
     }
     private static float sin(float v){return (float)Math.sin(v);}
     private static float unit(float v){return Float.isFinite(v)?Math.min(1,Math.max(0,v)):0;}
     public float stage(){return stage;}
     public Shift pose(Joint j,float w,float h,float d,boolean layered){
+        if(external!=null)return external.pose(j,w,h,d,layered);
         int side=j.side();float major=side==f.side()?1:.41F;
         float x=1,y=1,z=1,rx=0,ry=0,rz=0;
         float wave=sin(clock*.12F-.74F*j.order()+side*.4F)*(.90F+.10F*pace);
@@ -90,6 +100,7 @@ public final class TissueAdaptation {
     public void draw(TissueStride.Cell out,Joint j,float w,float h,float d){
         if(stage<.008F||w+h+d<.075F)return;
         if(Math.min(w,Math.min(h,d))<=.005F&&j.role()!=Role.WING&&j.role()!=Role.FIN&&j.role()!=Role.TAIL)return;
+        if(external!=null){external.draw(out,j,w,h,d);return;}
         if(appendFluid(out,j,w,h,d)||appendNative(out,j,w,h,d))return;
         if(replacing&&j.role()==Role.HEAD){
             float bite=.1F+.5F*strike+.04F*breath;
