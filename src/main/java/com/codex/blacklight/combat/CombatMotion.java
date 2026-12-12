@@ -57,7 +57,7 @@ public final class CombatMotion {
     public static boolean freeFlight(WeaponMove move){return move==WeaponMove.AIR_KICK||move==WeaponMove.AIR_PAIN;}
     /** Only actual aerial pursuit moves may bridge a distant target gap.
      * A grounded combo finisher's small hop is not a travel attack. */
-    public static boolean stationaryWhip(WeaponMove move){return move!=null&&move.uncharged()==WeaponMove.WHIP_AIR;}
+    public static boolean stationaryWhip(WeaponMove move){return move!=null&&(move.uncharged()==WeaponMove.WHIP_AIR||move.uncharged()==WeaponMove.TENDRIL_AIR_WEB);}
     public static boolean canApproach(WeaponMove move){
         return move.aerial()&&!move.airCombo()&&!stationaryWhip(move)
                 &&move!=WeaponMove.AIR_CLAP&&move.uncharged()!=WeaponMove.HAMMER_COMBO_SPECIAL;
@@ -167,6 +167,7 @@ public final class CombatMotion {
     }
     public static double standOff(WeaponMove move){
         if(move.form==PowerForm.WHIPFIST)return move.uncharged()==WeaponMove.WHIP_SWEEP?3.2:4.5;
+        if(move.form==PowerForm.TENDRILS)return 3.6;
         if(move.landingAttack())return .6;
         return 1.15;
     }

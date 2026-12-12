@@ -601,7 +601,7 @@ public final class ClawCombatSystem {
             // The presentation backend synchronizes spectators. This explicit self payload is
             // a reliable visual acknowledgement for the controlling client, whose input
             // and living-motion hooks can otherwise race the ordinary animator packet.
-            PacketDistributor.sendToPlayer(player, new ClawAnimationPayload(visual));
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, new ClawAnimationPayload(player.getId(), visual));
         }
     }
 

@@ -107,6 +107,6 @@ public final class TissueVascular {
     }
     public static void pulse(float[] vertices,CompoundTag state,float time){
         if(state.isEmpty()||vertices.length<48)return;float e=visualExtension(state,(double)state.getLong("Started")+time);if(e==0)return;float x=0,y=0,z=0;for(int i=0;i<24;i+=3){x+=vertices[i]/8;y+=vertices[i+1]/8;z+=vertices[i+2]/8;}
-        for(int i=24;i<vertices.length;i+=3){float t=i/(float)vertices.length,s=1+.045F*(float)Math.sin(time*.6-t*6)*e;vertices[i]=x+(vertices[i]-x)*s;vertices[i+1]=y+(vertices[i+1]-y)*s;vertices[i+2]=z+(vertices[i+2]-z)*s;}
+        for(int i=24;i<vertices.length;i+=3){float t=vertices.length%48==0?((i/24+1)/2)/(float)(vertices.length/48):i/(float)vertices.length,s=1+.045F*(float)Math.sin(time*.6-t*6)*e;vertices[i]=x+(vertices[i]-x)*s;vertices[i+1]=y+(vertices[i+1]-y)*s;vertices[i+2]=z+(vertices[i+2]-z)*s;}
     }
 }

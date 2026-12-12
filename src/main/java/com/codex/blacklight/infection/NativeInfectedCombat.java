@@ -26,34 +26,71 @@ public final class NativeInfectedCombat {
     private final BlacklightInfectedHost host;
     private int cooldown=12,movementCooldown,sequence,repathAt;
     private boolean contacted,withdrawn;
+    private int windupBranch=-1;
+    private Vec3 lockedPoint;
     public NativeInfectedCombat(BlacklightInfectedHost host){this.host=host;}
-    public NativeInfectedProfile profile(){return NativeInfectedProfile.saved(host.speciesId(),host.hostData().getString("NativeCapability"));}
-    public CompoundTag save(){var tag=new CompoundTag();tag.putInt("Cooldown",Math.max(cooldown,host.nativeAction().isEmpty()?0:profile().cooldown));tag.putInt("Sequence",sequence);return tag;}
-    public void load(CompoundTag tag){cooldown=Math.clamp(tag.getInt("Cooldown"),12,200);sequence=Math.max(0,tag.getInt("Sequence"));contacted=false;host.setNativeAction("",null);}
-    public void interrupt(){if(!host.nativeAction().isEmpty()){host.setNativeAction("",null);cooldown=Math.max(cooldown,20);}contacted=false;}
+    public NativeInfectedProfile profile(){
+        var id=host.speciesId();
+        var basic=NativeInfectedProfile.saved(id,host.hostData().getString("NativeCapability"));
+        return id.equals("minecraft:iron_golem")?basic.forBranch(id,InfectionBranch.index(host)):basic;
+    }
+    private int branch(NativeInfectedProfile kind){
+        return switch(kind){
+            case IRON_RUSH -> 1;
+            case IRON_SLAM -> 2;
+            case WITHER,DRAGON,SONIC,SNOW -> InfectionBranch.index(host);
+            default -> -1;
+        };
+    }
+    public CompoundTag save(){var tag=new CompoundTag();tag.putInt("Cooldown",Math.max(cooldown,host.nativeAction().isEmpty()?0:profile().recovery(windupBranch)));tag.putInt("Sequence",sequence);return tag;}
+    public void load(CompoundTag tag){cooldown=Math.clamp(tag.getInt("Cooldown"),12,200);sequence=Math.max(0,tag.getInt("Sequence"));contacted=false;windupBranch=-1;lockedPoint=null;host.setNativeAction("",null);}
+    public void interrupt(){if(!host.nativeAction().isEmpty()){host.setNativeAction("",null);cooldown=Math.max(cooldown,windupBranch>0?Math.max(20,profile().recovery(windupBranch)):20);}contacted=false;windupBranch=-1;lockedPoint=null;}
     public static boolean enemy(BlacklightInfectedHost host,LivingEntity e){return e!=host&&e.isAlive()&&!e.isRemoved()&&e.level()==host.level()&&!host.isAlliedTo(e)
             &&!(e instanceof Player p&&(p.isCreative()||p.isSpectator()))
+            &&(!(host.speciesId().equals("minecraft:snow_golem")||host.hasMultipartBody()&&InfectionBranch.index(host)>0)
+                    ||branchEnemy(host,e))
             &&(!(e instanceof Mob m)||!BlacklightInfectionSystem.isInfected(m)||host.getTarget()==e||TissueCompetition.contender(host,e));}
-    public boolean ownsGroundCombat(){return !host.isEvolved()&&profile().ranged()&&profile()!=NativeInfectedProfile.SONIC;}
+    public boolean ownsGroundCombat(){
+        var kind=profile();
+        return !host.isEvolved()&&(kind.iron()||kind.ranged()&&kind!=NativeInfectedProfile.SONIC);
+    }
     public boolean tick(){
         if(host.level().isClientSide)return false;
         if(cooldown>0)cooldown--;if(movementCooldown>0)movementCooldown--;
         if(host.isEvolved()||host.isMetamorphosing()||!host.isAlive()||host.isNoAi()||host.isPassenger()
                 ||host.level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL){interrupt();return false;}
         var target=host.getTarget();var kind=profile();
-        if(target==null||!enemy(host,target)){interrupt();return false;}
-        if(kind==NativeInfectedProfile.SONIC&&host.tickCount%80==0)net.minecraft.world.entity.monster.warden.Warden.applyDarknessAround((ServerLevel)host.level(),host.position(),host,16);
+        int branch=branch(kind);
+        if(target==null||!enemy(host,target)){
+            interrupt();
+            // Don't fall through to the older aerial basic shot at a rejected target.
+            return target!=null&&branch>0&&host.family().equals("air");
+        }
+        if(kind==NativeInfectedProfile.SONIC&&host.tickCount%80==0){
+            if(branch<=0)net.minecraft.world.entity.monster.warden.Warden.applyDarknessAround((ServerLevel)host.level(),host.position(),host,16);
+            else if(host.distanceToSqr(target)<=256&&host.hasLineOfSight(target))
+                target.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.DARKNESS,100,0,false,false),host);
+        }
         if(kind==NativeInfectedProfile.WITHER&&host.tickCount%40==0)host.heal(1);
         if(!host.nativeAction().isEmpty()){
             float age=host.nativeActionElapsed(0);
-            if(target.getId()!=host.nativeActionTarget()||age>=kind.duration||host.distanceToSqr(target)>Math.pow(kind.range+12,2)){
-                interrupt();cooldown=kind.cooldown;return true;
+            if(target.getId()!=host.nativeActionTarget()||age>=kind.duration||host.distanceToSqr(target)>Math.pow(kind.range+12,2)
+                    ||branch!=windupBranch||!kind.name().equals(host.nativeAction())){
+                int recovery=kind.recovery(windupBranch);
+                interrupt();cooldown=Math.max(1,recovery);return true;
             }
             host.getNavigation().stop();host.setXxa(0);host.setZza(0);face(target);
             brace(target);
-            // Sonic waves intentionally travel through walls, like the native Warden.
-            if(kind!=NativeInfectedProfile.SONIC&&!host.hasLineOfSight(target)){interrupt();return true;}
-            if(age>=kind.contact&&!contacted){contacted=true;release(kind,target);}
+            // Only the original warden ignores walls. A failed windup cannot
+            // hit a replacement target or immediately skip the recovery clock.
+            if((kind!=NativeInfectedProfile.SONIC||branch>0)&&!host.hasLineOfSight(target)){
+                interrupt();if(branch>0)cooldown=Math.max(cooldown,kind.recovery(branch));return true;
+            }
+            if(!contacted&&age<kind.contact&&branch>0)anticipate(kind,branch,target,age);
+            if(age>=kind.contact&&!contacted){
+                contacted=true;
+                if(branch<=0||host.distanceTo(target)<=kind.range+Math.min(8,host.getBbWidth()))release(kind,target);
+            }
             if(contacted&&!withdrawn&&age>=kind.contact+5){withdrawn=true;com.codex.blacklight.registry.ModInfectedSounds.play(host,InfectedSoundCue.RETRACT);}
             return true;
         }
@@ -64,18 +101,31 @@ public final class NativeInfectedCombat {
         if(kind.ranged()&&cooldown>0&&host.distanceToSqr(target)<36&&host.organActionCore()==null&&host.tissueStrikeElapsed(0)<0&&host.organAbilities().tryStart(target))return false;
         if(host.organActionCore()!=null||host.tissueStrikeElapsed(0)>=0)return false;
         double distance=host.distanceTo(target),minimum=kind==NativeInfectedProfile.SONIC?4:0;
-        if(cooldown==0&&distance<=kind.range+Math.min(8,host.getBbWidth())&&distance>=minimum
-                &&(kind==NativeInfectedProfile.SONIC||host.hasLineOfSight(target))){
+        if(cooldown==0&&distance<=kind.range+(kind.iron()?0:Math.min(8,host.getBbWidth()))&&distance>=minimum
+                &&(kind==NativeInfectedProfile.SONIC&&branch<=0||host.hasLineOfSight(target))){
+            windupBranch=branch;lockedPoint=branch==2?target.position():null;
             contacted=false;withdrawn=false;host.setNativeAction(kind.name(),target);host.getNavigation().stop();face(target);
             com.codex.blacklight.registry.ModInfectedSounds.play(host,kind==NativeInfectedProfile.SONIC||kind==NativeInfectedProfile.GUARDIAN?InfectedSoundCue.RESONANCE_CHARGE:InfectedSoundCue.TENSION);
             if(kind==NativeInfectedProfile.SONIC)sound(SoundEvents.WARDEN_SONIC_CHARGE,.55F,.85F);
+            return true;
+        }
+        if(kind.iron()){
+            // We own both chase and recovery. Vanilla MeleeAttackGoal cannot
+            // sneak a second attack into the same swing.
+            face(target);
+            if(!host.hasLineOfSight(target)||!host.isWithinMeleeAttackRange(target)){
+                if(host.tickCount>=repathAt){
+                    host.getNavigation().moveTo(target,branch==1?1.26:1.02);
+                    repathAt=host.tickCount+6;
+                }
+            }else host.getNavigation().stop();
             return true;
         }
         if(kind.ranged()){
             face(target);
             if(!host.hasLineOfSight(target)||distance>kind.range*.82){
                 if(host.family().equals("ground")){
-                    if(host.tickCount>=repathAt||host.getNavigation().isDone()){host.getNavigation().moveTo(target,1.15);repathAt=host.tickCount+5;}
+                    if(host.tickCount>=repathAt||host.getNavigation().isDone()){host.getNavigation().moveTo(target,1.15*host.tissuePursuit(target));repathAt=host.tickCount+5;}
                 }
                 else steer(target,false);
             }else{
@@ -97,11 +147,11 @@ public final class NativeInfectedCombat {
         if(host.family().equals("air")){
             double preferred=host.speciesId().equals("minecraft:ender_dragon")?10:4;
             var h=horizontal(target);double sign=(host.getUUID().getLeastSignificantBits()&1)==0?1:-1;
-            var acceleration=orbit?new Vec3(h.z*sign*.025,Mth.clamp((target.getY()+preferred-host.getY())*.008,-.04,.04),-h.x*sign*.025):d.normalize().scale(.06).add(0,.015,0);
+            var acceleration=orbit?new Vec3(h.z*sign*.025,Mth.clamp((target.getY()+preferred-host.getY())*.008,-.04,.04),-h.x*sign*.025):d.normalize().scale(.06*host.tissuePursuit(target)).add(0,.015,0);
             var next=host.getDeltaMovement().scale(.90).add(acceleration);
             if(host.horizontalCollision)next=next.add(0,.1,0);
             host.setDeltaMovement(limit(next,.55));
-        }else if(host.isInWater())host.setDeltaMovement(limit(host.getDeltaMovement().scale(.8).add(d.normalize().scale(orbit?.015:.065)),.4));
+        }else if(host.isInWater())host.setDeltaMovement(limit(host.getDeltaMovement().scale(.8).add(d.normalize().scale(orbit?.015:.065*host.tissuePursuit(target))),.4));
     }
     private static Vec3 limit(Vec3 v,double max){return v.lengthSqr()>max*max?v.normalize().scale(max):v;}
     private void movement(LivingEntity target){
@@ -131,7 +181,13 @@ public final class NativeInfectedCombat {
         if(!(host.level() instanceof ServerLevel level))return;
         com.codex.blacklight.registry.ModInfectedSounds.play(host,InfectedSoundCue.LAUNCH);
         var from=origin();var aim=target.getBoundingBox().getCenter().subtract(from);
+        if(windupBranch>0&&(kind==NativeInfectedProfile.WITHER||kind==NativeInfectedProfile.DRAGON)){
+            launchTumors(level,kind,target,windupBranch);
+            sequence++;return;
+        }
         switch(kind){
+            case IRON_RUSH,IRON_SLAM -> ironImpact(level,kind,target);
+            case SNOW -> snow(level,target,windupBranch);
             case BOW,CROSSBOW->{
                 var arrow=new Arrow(level,host,new ItemStack(Items.ARROW),null);arrow.setPos(from);arrow.pickup=AbstractArrow.Pickup.DISALLOWED;arrow.setBaseDamage(damage(.55F));
                 if(host.speciesId().equals("minecraft:stray"))arrow.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN,100));
@@ -161,7 +217,10 @@ public final class NativeInfectedCombat {
                 var to=target.getBoundingBox().getCenter();var delta=to.subtract(from);int count=Math.min(48,(int)delta.length()+2);
                 for(int i=0;i<count;i++){var p=from.lerp(to,i/(double)Math.max(1,count-1));level.sendParticles(kind==NativeInfectedProfile.SONIC?ParticleTypes.SONIC_BOOM:ParticleTypes.BUBBLE,p.x,p.y,p.z,1,0,0,0,0);}
                 if(target.hurt(kind==NativeInfectedProfile.SONIC?host.damageSources().sonicBoom(host):host.damageSources().indirectMagic(host,host),damage(kind==NativeInfectedProfile.SONIC?1.6F:1.4F))){
-                    EvolvedCombatEffects.impact(host,target);var d=horizontal(target);target.push(d.x*.65,.2,d.z*.65);target.hurtMarked=true;
+                    EvolvedCombatEffects.impact(host,target);var d=horizontal(target);
+                    double push=windupBranch==2?1.05:windupBranch==1?.38:.65;
+                    target.push(d.x*push,.2,d.z*push);target.hurtMarked=true;
+                    if(windupBranch==2)wave(level,target,target.position(),3.35,true);
                 }
                 sound(kind==NativeInfectedProfile.SONIC?SoundEvents.WARDEN_SONIC_BOOM:SoundEvents.GUARDIAN_ATTACK,1.4F,.7F);
             }
@@ -177,6 +236,144 @@ public final class NativeInfectedCombat {
             case CREEPER->{var tumor=new InfectedTumor(level,host);tumor.configure(damage(1.8F),4);tumor.setPos(host.position().add(0,.2,0));level.addFreshEntity(tumor);tumor.burst();sound(SoundEvents.CREEPER_PRIMED,.9F,.65F);}
             default->{}
         }sequence++;
+    }
+    // These checks also run at physical projectile impact, not just at aim time.
+    private static boolean branchEnemy(BlacklightInfectedHost actor,LivingEntity target){
+        if(target.isInvulnerable()||target.isSpectator()||target.isAlliedTo(actor)
+                ||target instanceof Player p&&p.getAbilities().invulnerable
+                ||target instanceof Mob mob&&BlacklightInfectionSystem.isInfected(mob)&&!TissueCompetition.contender(actor,mob)
+                ||com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(target))return false;
+        var owner=com.codex.blacklight.disguise.MorphBodyManager.ownerOf(actor);
+        if(owner==null)return true;
+        return actor.level() instanceof ServerLevel level&&level.getPlayerByUUID(owner) instanceof net.minecraft.server.level.ServerPlayer player
+                &&com.codex.blacklight.combat.CombatTargeting.damageableFrom(player,target,actor);
+    }
+    private void anticipate(NativeInfectedProfile kind,int branch,LivingEntity target,float age){
+        if(!(host.level() instanceof ServerLevel level))return;
+        int left=kind.contact-(int)age;
+        if(branch==1){
+            if(kind==NativeInfectedProfile.IRON_RUSH||kind==NativeInfectedProfile.SONIC){
+                double gap=host.distanceTo(target)-(host.getBbWidth()+target.getBbWidth())*.5;
+                if(left<=8&&left>1&&host.onGround()&&gap>1){
+                    Vec3 step=horizontal(target).scale(Math.min(gap-.8,kind.iron()?.45:.35));
+                    var ahead=host.getBoundingBox().move(step);
+                    if(level.noCollision(host,ahead)&&!level.noCollision(host,ahead.move(0,-.32,0)))
+                        host.setDeltaMovement(step.x,host.getDeltaMovement().y,step.z);
+                }
+            }else if(kind==NativeInfectedProfile.DRAGON||kind==NativeInfectedProfile.WITHER){
+                boolean dragon=kind==NativeInfectedProfile.DRAGON;
+                var h=horizontal(target);
+                double turn=(sequence&1)==0?1:-1;
+                double dive=dragon?Mth.clamp((target.getY()+3-host.getY())*.054,-.24,.13):0;
+                var wish=dragon&&host.distanceToSqr(target)>64?h.scale(.31).add(0,dive,0)
+                        :new Vec3(h.z*.22*turn,dive,-h.x*.22*turn);
+                host.setDeltaMovement(limit(host.getDeltaMovement().add(wish),dragon?.68:.51));
+            }
+        }else if(kind==NativeInfectedProfile.DRAGON&&host.getY()<target.getY()+12){
+            host.setDeltaMovement(limit(host.getDeltaMovement().add(0,.12,0),.45));
+        }
+        if(branch==2&&left>8)lockedPoint=target.position();
+        if(branch==2&&(left==8||left==3)){
+            Vec3 at=kind==NativeInfectedProfile.IRON_SLAM?host.position():lockedPoint;
+            if(at!=null)warningRing(level,at,kind==NativeInfectedProfile.IRON_SLAM?4:kind==NativeInfectedProfile.SNOW?.72:3.35,kind==NativeInfectedProfile.SNOW);
+        }
+        if(kind.iron()&&left==kind.contact-1)sound(SoundEvents.IRON_GOLEM_ATTACK,.65F,branch==1?1.28F:.62F);
+    }
+    private void warningRing(ServerLevel level,Vec3 point,double size,boolean snow){
+        var mote=snow?ParticleTypes.SNOWFLAKE:ParticleTypes.CRIT;
+        for(int i=0;i<8;i++){
+            double a=i*Math.PI/4;
+            level.sendParticles(mote,point.x+size*Math.cos(a),point.y+.13,point.z+size*Math.sin(a),1,0,0,0,0);
+        }
+    }
+    private boolean visible(ServerLevel level,Vec3 start,Vec3 end){
+        return level.clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,host)).getType()==HitResult.Type.MISS;
+    }
+    private void ironImpact(ServerLevel level,NativeInfectedProfile kind,LivingEntity target){
+        boolean slam=kind==NativeInfectedProfile.IRON_SLAM;
+        host.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        sound(slam?SoundEvents.IRON_GOLEM_STEP:SoundEvents.IRON_GOLEM_ATTACK,.9F,slam?.62F:1.13F);
+        if(!enemy(host,target)||!host.hasLineOfSight(target))return;
+        if(slam){
+            if(Math.abs(target.getY()-host.getY())>1.8||host.distanceToSqr(target)>16)return;
+            level.sendParticles(ParticleTypes.CLOUD,host.getX(),host.getY()+.18,host.getZ(),7,1.5,.1,1.5,.01);
+        }else if(!host.isWithinMeleeAttackRange(target))return;
+        if(!host.doHurtTarget(target))return;
+        var h=horizontal(target);double force=slam?.77:.31;
+        target.push(h.x*force,slam?.21:.46,h.z*force);
+        target.hurtMarked=true;
+        if(slam)wave(level,target,host.position(),4,false);
+    }
+    // Only additional combatants already attacking this host can be caught.
+    // The primary target has already resolved a normal hit, including shielding.
+    private void wave(ServerLevel level,LivingEntity primary,Vec3 center,double radius,boolean sonic){
+        if(!host.isAlive())return;
+        Vec3 from=center.add(0,.65,0);
+        int remaining=3;
+        var zone=new AABB(center,center).inflate(radius,1.8,radius);
+        for(Mob other:level.getEntitiesOfClass(Mob.class,zone,m->m!=primary&&m.getTarget()==host&&enemy(host,m))){
+            if(other.position().distanceToSqr(center)>radius*radius||!host.hasLineOfSight(other)
+                    ||!visible(level,from,other.getBoundingBox().getCenter()))continue;
+            if(!other.hurt(sonic?host.damageSources().sonicBoom(host):host.damageSources().mobAttack(host),damage(.52F)))continue;
+            Vec3 d=other.position().subtract(center).multiply(1,0,1).normalize();
+            other.push(d.x*.56,.19,d.z*.56);other.hurtMarked=true;
+            if(--remaining==0||!host.isAlive())break;
+        }
+    }
+    private void launchTumors(ServerLevel level,NativeInfectedProfile kind,LivingEntity target,int branch){
+        boolean dragon=kind==NativeInfectedProfile.DRAGON,heavy=branch==2;
+        Vec3 from=origin();
+        var h=horizontal(target);
+        var right=new Vec3(h.z,0,-h.x);
+        int shots=heavy?(dragon?1:3):1;
+        double speed=heavy?(dragon?.99:1.11):(dragon?1.42:1.58);
+        float radius=heavy?(dragon?6F:3.6F):3.35F;
+        float amount=damage(heavy?(dragon?1.8F:.91F):(dragon?1.48F:1.22F));
+        // Heavy fire commits to the marked floor eight ticks before contact.
+        // No fireballs, terrain explosions or instantaneous hits in these branches.
+        var aim=heavy&&lockedPoint!=null?lockedPoint.add(0,.19,0):
+                target.getBoundingBox().getCenter().add(limit(target.getDeltaMovement().scale(4),1.8));
+        for(int i=0;i<shots;i++){
+            int lane=i-shots/2;
+            Vec3 muzzle=from.add(right.scale(lane*.51)).add(aim.subtract(from).normalize().scale(.65));
+            if(!visible(level,from,muzzle))continue;
+            Vec3 shot=aim.add(right.scale(lane*2.53)).subtract(muzzle);
+            double flight=Math.min(68,shot.length()/speed);
+            var tumor=new InfectedTumor(level,host);tumor.configure(amount,radius);
+            tumor.setPos(muzzle);
+            tumor.shoot(shot.x,shot.y+.0015*flight*flight,shot.z,(float)speed,0);
+            level.addFreshEntity(tumor);
+        }
+        sound(dragon?SoundEvents.ENDER_DRAGON_SHOOT:SoundEvents.WITHER_SHOOT,1,heavy?.68F:1.18F);
+    }
+    private void snow(ServerLevel level,LivingEntity target,int branch){
+        // Preserve the vanilla snowball's physical trajectory, interception and
+        // damage rules. Only a direct hit with the heavy strain carries a chill.
+        var ball=new Snowball(level,host){
+            @Override protected boolean canHitEntity(Entity e){
+                return super.canHitEntity(e)&&(!(e instanceof LivingEntity l)||getOwner()!=host||enemy(host,l));
+            }
+            @Override protected void onHitEntity(EntityHitResult hit){
+                if(getOwner()==null)return;
+                if(getOwner()!=host||!(hit.getEntity() instanceof LivingEntity victim)){
+                    super.onHitEntity(hit);return;
+                }
+                if(!host.isAlive()||!enemy(host,victim))return;
+                boolean guarded=victim.isBlocking()||victim instanceof Player p&&com.codex.blacklight.power.UtilityPowerSystem.shieldReady(p);
+                super.onHitEntity(hit);
+                if(branch==2&&!guarded&&getOwner()==host&&host.isAlive()&&enemy(host,victim))
+                    victim.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN,28,0),host);
+            }
+        };
+        Vec3 start=origin(),point=target.getBoundingBox().getCenter();
+        if(branch==1)point=point.add(limit(target.getDeltaMovement().scale(3),1.25));
+        Vec3 aim=point.subtract(start);
+        float speed=branch==1?1.72F:branch==2?1.17F:1.32F;
+        double flight=aim.length()/speed;
+        ball.setPos(start);
+        ball.shoot(aim.x,aim.y+.015*flight*flight,aim.z,speed,branch==0?1F:0F);
+        level.addFreshEntity(ball);
+        sound(SoundEvents.SNOW_GOLEM_SHOOT,.74F,branch==2?.77F:1.15F);
     }
     private void spawnFang(ServerLevel level,Vec3 at,int delay){
         for(int y=2;y>=-4;y--){var pos=BlockPos.containing(at).offset(0,y,0);if(!level.hasChunkAt(pos))return;

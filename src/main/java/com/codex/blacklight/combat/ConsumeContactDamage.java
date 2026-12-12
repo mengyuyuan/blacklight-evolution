@@ -13,7 +13,7 @@ import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 /** A committed execution may injure its receiver at each contact. Only settlement delivers the final blow. */
 public final class ConsumeContactDamage {
     public static final ResourceKey<DamageType> TYPE = ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "consume_contact"));
-    private record Strike(Mob victim, DamageSource source, float minimumHealth) {}
+    private record Strike(LivingEntity victim, DamageSource source, float minimumHealth) {}
     private static final ThreadLocal<Strike> CURRENT = new ThreadLocal<>();
     private int next;
     private float startingHealth;
@@ -36,7 +36,7 @@ public final class ConsumeContactDamage {
         return Math.min(damage, Math.max(0, target.getHealth() - current.minimumHealth));
     }
 
-    int strike(ServerPlayer owner, Mob victim, ConsumeReceiverScene.Profile scene, int singleContact, int elapsed, ConsumeVisual visual) {
+    int strike(ServerPlayer owner, LivingEntity victim, ConsumeReceiverScene.Profile scene, int singleContact, int elapsed, ConsumeVisual visual) {
         boolean hunter = visual.stage() == ConsumeVisual.HUNTER_CONSUME;
         boolean mounted = visual.stage() == ConsumeVisual.MOUNT_CONSUME && scene == null;
         int count = hunter ? 2 : mounted ? 3 : scene == null ? 1 : scene.hitSeconds().size();
@@ -69,7 +69,7 @@ public final class ConsumeContactDamage {
         apply(owner,victim,health,ConsumeWound.QUILL_PUNCTURE.damage(health,health));
     }
 
-    private static void apply(ServerPlayer owner,Mob victim,float health,float budget) {
+    private static void apply(ServerPlayer owner,LivingEntity victim,float health,float budget) {
         float amount = budget / com.codex.blacklight.power.CombatScale.units(victim);
         if (amount <= 0 || !victim.isAlive()) return;
         var type = owner.level().registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(TYPE);

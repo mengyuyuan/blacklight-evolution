@@ -327,7 +327,7 @@ public final class HelicopterCombat {
     /** Both player and AI guns keep parent permissions and the contacted bone. */
     private void hurtGunContact(LivingEntity actor,Entity first,LivingEntity victim,Vec3 from,Vec3 to,float damage){
         if(victim instanceof net.minecraft.server.level.ServerPlayer defender
-                &&com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,from,to,damage,4))return;
+                &&com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,actor,from,to,damage,4))return;
         var source=actor.damageSources().mobProjectile(craft,actor);
         var body=AnimatedHurtBody.of(victim);
         boolean damaged;

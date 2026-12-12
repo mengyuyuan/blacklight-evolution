@@ -55,11 +55,20 @@ public final class ImpactSpray {
     static void flesh(PoseStack pose,VertexConsumer out,SprayEmitterPath path,Vec3 camera,
                       InfectedAttackStyle style,FleshStrike strike,boolean charged,boolean lightLash,double ageTicks,
                       float size,long seed,boolean hunter,int light){
+        float detail=com.codex.blacklight.client.PresentationSettings.effects();
+        if(detail>0)flesh(pose,out,path,camera,style,strike,charged,lightLash,ageTicks,size,seed,hunter,light,detail);
+    }
+
+    static void flesh(PoseStack pose,VertexConsumer out,SprayEmitterPath path,Vec3 camera,
+                      InfectedAttackStyle style,FleshStrike strike,boolean charged,boolean lightLash,double ageTicks,
+                      float size,long seed,boolean hunter,int light,float detail){
         if (!Double.isFinite(ageTicks) || ageTicks < 0 || ageTicks > 14) return;
         double age = ageTicks / 20, scale = scale(size)*(charged?1.16:1);
         boolean rupture=strike==FleshStrike.MUSCLE && style==InfectedAttackStyle.BURST;
         var shape=lightLash ? LIGHT_LASH : rupture ? RUPTURE : strike==FleshStrike.FIST && (size>=.78F || charged) ? FIST_FINISH : shape(strike,style);
         int drops=strike==FleshStrike.QUILL && size<.4F ? 4 : shape.drops+(charged?4:0);
+        drops=Math.min(drops,Math.max(2,Math.round(drops*detail)));
+        int strands=Math.round(shape.strands*detail);
         for (int i = 0; i < drops; i++) {
             long s = seed + i * 53L;
             double delay = i == 0 ? 0 : unit(s + 1) * BLOOD_EMISSION * shape.window;
@@ -92,7 +101,7 @@ public final class ImpactSpray {
         }
         // Short torn fluid strands establish the instant of contact before the
         // separated drops fan out. Their thin tails disappear before the spray.
-        for(int i=0;i<shape.strands;i++){
+        for(int i=0;i<strands;i++){
             long s=seed+401+i*29L;double t=age-i*.012,life=.13+unit(s)*.07;
             if(t<0||t>=life)continue;
             var frame=path.at(i*.012);

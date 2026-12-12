@@ -25,6 +25,7 @@ import net.minecraft.world.entity.npc.AbstractVillager;
  * Preserves the legacy 3-argument constructor for saved libraries and unit-test contracts.
  */
 public record DisguiseIdentity(String type, String family, CompoundTag appearance, MorphProfile profile) {
+    public static final String PLAYER_TYPE = "minecraft:player";
     public static final DisguiseIdentity EMPTY = new DisguiseIdentity("", "", new CompoundTag(), MorphProfile.EMPTY);
 
     public DisguiseIdentity(String type, String family, CompoundTag appearance) {
@@ -73,7 +74,8 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         "HandItems", "ArmorItems", "CustomName", "CustomNameVisible", "Profession",
         "Pumpkin", "player_created", "carriedBlockState", "HasChest", "MainGene", "HiddenGene",
         "MooshroomType", "Strength", "DecorItem", "SaddleItem", "Saddle", "ArmorItem", "BodyArmorItem",
-        "MilitaryRank", "MilitaryRole", "MilitaryEquipped", "EvolvedArchetype", "BlacklightGreeneForm"
+        "MilitaryRank", "MilitaryRole", "MilitaryEquipped", "EvolvedArchetype", "BlacklightGreeneForm",
+        "BlacklightPlayerUuid", "BlacklightPlayerName", "BlacklightReplaceName"
     };
 
     private static final String[] HOST_PRESERVED_KEYS = {
@@ -111,7 +113,39 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         return f <= 0 ? 0 : Math.min(2, f);
     }
 
+    public boolean isPlayerDisguise() {
+        return PLAYER_TYPE.equals(type);
+    }
+
+    public java.util.UUID disguisedPlayerUuid() {
+        if (!isPlayerDisguise()) return null;
+        String raw = appearance.getString("BlacklightPlayerUuid");
+        if (raw == null || raw.isBlank()) return null;
+        try { return java.util.UUID.fromString(raw); } catch (IllegalArgumentException ignored) { return null; }
+    }
+
+    public String disguisedPlayerName() {
+        return isPlayerDisguise() ? appearance.getString("BlacklightPlayerName") : "";
+    }
+
+    public boolean replacesNameTag() {
+        return isPlayerDisguise() && appearance.getBoolean("BlacklightReplaceName");
+    }
+
+    public static DisguiseIdentity capturePlayer(net.minecraft.world.entity.player.Player victim, boolean replaceNameTag) {
+        if (victim == null) return EMPTY;
+        CompoundTag app = new CompoundTag();
+        app.putString("BlacklightPlayerUuid", victim.getUUID().toString());
+        app.putString("BlacklightPlayerName", victim.getGameProfile().getName());
+        app.putBoolean("BlacklightReplaceName", replaceNameTag);
+        return new DisguiseIdentity(PLAYER_TYPE, "human", app, MorphProfile.EMPTY);
+    }
+
     public Component displayName() {
+        if (isPlayerDisguise()) {
+            String name = disguisedPlayerName();
+            if (!name.isBlank()) return Component.literal(name);
+        }
         if ("blacklight:elizabeth_greene".equals(type)) {
             return switch (greeneForm()) {
                 case 1 -> Component.translatable("entity.blacklight.greene_spider");
@@ -128,6 +162,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
     }
 
     public boolean valid() {
+        if (isPlayerDisguise()) return disguisedPlayerUuid() != null;
         return entityType() != null && !type.isBlank();
     }
 
@@ -139,7 +174,7 @@ public record DisguiseIdentity(String type, String family, CompoundTag appearanc
         "Variant", "variant", "Color", "Sheared", "CatType", "RabbitType",
         "Type", "VillagerData", "CustomName", "Profession", "MooshroomType",
         "MilitaryRank", "MilitaryRole", "EvolvedArchetype", "BlacklightGreeneForm",
-        "BlacklightCivilianAppearance", "BlacklightEvolvedState"
+        "BlacklightCivilianAppearance", "BlacklightEvolvedState", "BlacklightPlayerUuid"
     };
 
     private static final String[] CANONICAL_HOST_VISUAL_KEYS = {

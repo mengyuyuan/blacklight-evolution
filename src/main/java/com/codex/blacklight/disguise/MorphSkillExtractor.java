@@ -148,7 +148,9 @@ public final class MorphSkillExtractor {
             if (raw.size() < maxCount) {
                 extractBrainBehaviors(mob, animTag, maxCount, raw, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses);
             }
-        } else {
+        } else if (!typeId.startsWith("blacklight:")) {
+            // Our mobs use explicit player abilities. Their autonomous AI orchestrates
+            // an entire encounter, not a single move the player can activate.
             // For modded mobs: prioritize real AI Goals, Brain behaviors, combat methods, and MCreator attack procedures BEFORE generic RangedAttackMob
             if (raw.size() < maxCount) {
                 extractAiGoals(mob, extraGoals, animTag, maxCount, raw, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, hasExactRanged);
@@ -260,6 +262,14 @@ public final class MorphSkillExtractor {
     private static boolean addExactPresets(Mob mob, String typeId, String animTag, int maxCount,
                                            List<CapturedSkill> raw, Set<String> seenIds, Set<String> seenLabels,
                                            EnumSet<SkillFamily> seenFamilies, EnumSet<SkillFamily> seenGenericFamilies, Set<String> seenGoalClasses) {
+        if (mob instanceof com.codex.blacklight.entity.MilitarySoldier
+                || mob instanceof com.codex.blacklight.entity.MilitaryUav) {
+            var playerSkill = MorphIntrinsicSkills.skillFor(typeId);
+            if (playerSkill != null) {
+                tryAdd(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, playerSkill);
+                return true;
+            }
+        }
         switch (typeId) {
             case "minecraft:warden" ->
                 addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:warden_sonic_boom", "监守者音波", SkillKind.PRESET_BOSS, 100, "sonic_boom" + animTag);
@@ -347,6 +357,20 @@ public final class MorphSkillExtractor {
             }
             case "blacklight:blacklight_hydra" ->
                 addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:hydra_lash", "九头蛇触须鞭挞", SkillKind.PRESET_BOSS, 50, "hydra_lash" + animTag);
+            case "blacklight:blacklight_reaver" -> {
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:reaver_cross_slash", "猩红裂镰斩", SkillKind.PRESET_BOSS, 30, "reaver_cross_slash" + animTag);
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:reaver_pounce", "收割者飞扑", SkillKind.PRESET_BOSS, 55, "reaver_pounce" + animTag);
+            }
+            case "blacklight:blacklight_broodmother" -> {
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:broodmother_spore_burst", "腐化孢子爆", SkillKind.PRESET_BOSS, 65, "broodmother_spore_burst" + animTag);
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:broodmother_cocoon_toss", "活体孢囊投射", SkillKind.PRESET_BOSS, 55, "broodmother_cocoon_toss" + animTag);
+            }
+            case "blacklight:blacklight_amalgam" -> {
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:amalgam_seismic_slam", "千手裂地重击", SkillKind.PRESET_BOSS, 75, "amalgam_seismic_slam" + animTag);
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:amalgam_tendril_yank", "骸兽触须牵引", SkillKind.PRESET_BOSS, 50, "amalgam_tendril_yank" + animTag);
+            }
+            case "blacklight:blacklight_swarmer" ->
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:swarmer_leap", "织虫疾扑毒咬", SkillKind.PRESET_BOSS, 30, "swarmer_leap" + animTag);
             default -> {
                 if (mob instanceof BlacklightInfectedHost host && host.isEvolved()) {
                     addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:evolved_surge", "进化者异能爆发", SkillKind.PRESET_BOSS, 70, "evolved_surge" + animTag);
@@ -676,6 +700,7 @@ public final class MorphSkillExtractor {
             return SkillFamily.SWOOP_DIVE;
         }
         if (("ranged_mob".equals(idLow) || "trait:arrow".equals(idLow)
+                || "preset:trooper_strike".equals(idLow) || "preset:heavy_strike".equals(idLow)
                 || "preset:mod_spine_volley".equals(idLow) || "preset:snowball_volley".equals(idLow)
                 || containsAny(combined, "rangedattack", "rangedbow", "rangedcrossbow", "shooterattack", "performrangedattack"))
                 && !containsAny(combined, "scatter", "aerial", "acid", "potion", "wither_skull", "shulker_bullet", "greene_orbs", "supreme_throw", "breeze_wind")) {
@@ -1519,7 +1544,7 @@ public final class MorphSkillExtractor {
     public static boolean isIgnoredGoal(String className, String simpleName) {
         if ("net.minecraft.world.entity.ai.goal.MeleeAttackGoal".equals(className)) return true;
         if (className != null && (className.startsWith("com.codex.blacklight.infection.NativeTissueCompetitionGoal")
-                || className.startsWith("com.codex.blacklight.entity.BlacklightInfectedHost$"))) {
+                || className.startsWith("com.codex.blacklight.entity."))) {
             return true;
         }
         String lower = simpleName == null ? "" : simpleName.toLowerCase(Locale.ROOT);

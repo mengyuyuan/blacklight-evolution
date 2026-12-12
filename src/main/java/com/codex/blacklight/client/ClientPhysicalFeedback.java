@@ -40,6 +40,7 @@ public final class ClientPhysicalFeedback {
 
     public static void accept(PhysicalFeedbackPayload payload) {
         CombatCinematics.accept(payload);
+        com.codex.blacklight.client.audio.MovementAudio.contact(payload);
         if(com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()) {
             com.codex.blacklight.client.camera.PrototypeChaseCamera.impact(payload);return;
         }
@@ -213,6 +214,15 @@ public final class ClientPhysicalFeedback {
         float dive = Mth.lerp(partial, previousDivePressure, divePressure);
         if (amplitude < 0.001F && Math.abs(kick) < 0.001F && running < 0.001F && wall < 0.001F
                 && Math.abs(lateral) < .001F && charge < .001F && dive < .001F) return;
+        float scale=minecraft.options.screenEffectScale().get().floatValue()*PresentationSettings.shake();
+        if(scale<=0)return;
+        amplitude*=scale;
+        kick*=scale;
+        running*=scale;
+        wall*=scale;
+        lateral*=scale;
+        charge*=scale;
+        dive*=scale;
         double time = phase + partial;
         double stride = (minecraft.player.tickCount + partial) * 1.08D;
         event.setPitch(event.getPitch() + kick - Math.abs(lateral) * .38F
@@ -247,8 +257,9 @@ public final class ClientPhysicalFeedback {
         float dive = Mth.lerp(partial, previousDivePressure, divePressure);
         if (impulse < 0.001F && punch < 0.001F && running < 0.001F
                 && wall < 0.001F && charge < 0.001F && dive < 0.001F) return;
-        event.setFOV(event.getFOV() + impulse * 1.65D - punch * 2.1D + running * 4.5D + wall * 3.2D
-                - charge * 2.4D + dive * 3.8D);
+        double offset=impulse * 1.65D - punch * 1.65D + running * 4.5D + wall * 3.2D
+                - charge * 2.4D + dive * 3.8D;
+        event.setFOV(event.getFOV()+offset*minecraft.options.fovEffectScale().get());
     }
 
     private static void reset() {

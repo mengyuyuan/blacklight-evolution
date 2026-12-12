@@ -1,6 +1,7 @@
 #version 150
 uniform sampler2D DiffuseSampler;
 uniform vec2 InSize;
+uniform float BlurStrength;
 uniform float Burst;
 uniform float Retract;
 uniform float Flight;
@@ -34,7 +35,8 @@ void main() {
     // Looking along the drop yields radial flow; looking across it yields
     // upward world flow. Keep the aim/actor centre legible in either view.
     blur+=(axis*FlightAxis*0.055+vec2(FlowX,FlowY)*0.040)*Flight*peripheral*(1.0+1.4*Rush);
-    for(int i=1;i<=6;i++) {
+    blur *= BlurStrength;
+    if(BlurStrength>0.0) for(int i=1;i<=6;i++) {
         float offset=float(i)/6.0-0.5;
         vec2 uv=clamp(warped+blur*offset,vec2(0.001),vec2(0.999));
         float weight=1.0-float(i)*0.08;

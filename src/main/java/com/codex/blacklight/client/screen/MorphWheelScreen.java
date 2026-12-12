@@ -378,7 +378,7 @@ public final class MorphWheelScreen extends Screen {
             g.fill(x + 9, y - 10, x + 10, y + 10, frame);
             var fallbackType = fav.hostEntityType() != null ? fav.hostEntityType() : fav.entityType();
             var egg = fallbackType != null ? SpawnEggItem.byId(fallbackType) : null;
-            g.renderItem(new ItemStack(egg != null ? egg : Items.NETHER_STAR), x - 8, y - 8);
+            g.renderItem(new ItemStack(fav.isPlayerDisguise() ? Items.PLAYER_HEAD : (egg != null ? egg : Items.NETHER_STAR)), x - 8, y - 8);
             return;
         }
         if (slot == 0) {

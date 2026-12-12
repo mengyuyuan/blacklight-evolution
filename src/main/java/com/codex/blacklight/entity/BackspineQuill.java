@@ -78,8 +78,9 @@ public final class BackspineQuill extends ThrowableItemProjectile {
     @Override protected boolean canHitEntity(Entity other){
         if(QuillHarvest.protectedPet(other))return false;
         var owner=getOwner();
-        if(owner!=null&&(owner==other||owner.isAlliedTo(other)))return false;
-        if(owner instanceof Player source&&other instanceof Player target&&!source.canHarmPlayer(target))return false;
+        if(owner!=null&&(owner==other||owner.isAlliedTo(other)
+                ||(owner instanceof Player source&&other instanceof LivingEntity living&&com.codex.blacklight.combat.MultiplayerRules.areAllies(source,living))))return false;
+        if(owner instanceof Player source&&other instanceof Player target&&!com.codex.blacklight.combat.MultiplayerRules.canPvpDamage(source,target))return false;
         return (cutTargets==null||!cutTargets.contains(bodyId(other)))&&super.canHitEntity(other);
     }
     @Override protected void onHitEntity(EntityHitResult hit){

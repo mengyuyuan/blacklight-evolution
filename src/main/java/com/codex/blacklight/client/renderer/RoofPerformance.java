@@ -110,7 +110,7 @@ public final class RoofPerformance {
                 &&(phase==com.codex.blacklight.movement.LocomotionPhase.IDLE||phase.isGroundMovement());
         if (!standing && (standby||groundShot||clock.key().equals("spines_scapula_deploy"))) return 0;
         float gait=PlayerMotionController.spineStride(p,partial);
-        boolean plant=standing&&(groundShot||standby&&gait<.999F);
+        boolean plant=standing&&(groundShot||standby&&clock.bodyWeight>0&&gait<.999F);
         boolean project=clock.bodyWeight>0&&RooftopRig.fullBody(clock.key())&&!p.isPassenger();
         if(!plant&&!project || standby&&gait>=.999F){
             if(standing)aim(p,partial,playerBones,clock);

@@ -1,4 +1,5 @@
 package com.codex.blacklight.client.screen;
+import com.codex.blacklight.client.PresentationSettings;
 
 import com.codex.blacklight.client.SkillBindings;
 import com.codex.blacklight.client.BlacklightUi;
@@ -26,7 +27,7 @@ public final class UpgradeScreen extends Screen {
         Component label(){return Component.translatable("screen.blacklight.section."+name().toLowerCase(java.util.Locale.ROOT));}}
     private record Entry(String id,int cost,String required,boolean free) {}
     private static final List<PowerForm> WEAPONS = List.of(PowerForm.CLAWS, PowerForm.HAMMERFISTS,
-            PowerForm.BLADE, PowerForm.WHIPFIST, PowerForm.MUSCLE_MASS, PowerForm.BACKSPINES);
+            PowerForm.BLADE, PowerForm.WHIPFIST, PowerForm.MUSCLE_MASS, PowerForm.BACKSPINES, PowerForm.TENDRILS);
     private record Row(Entry entry, PowerForm group) {
         boolean header() { return group != null; }
     }
@@ -80,11 +81,11 @@ public final class UpgradeScreen extends Screen {
             case UTILITY -> {
                 if(state()!=null && state().hasUnlocked(PowerForm.GAZE_VACUOLE))
                     entries.add(new Entry(PowerForm.GAZE_VACUOLE.id(),0,null,true));
-                entries.add(new Entry(RicochetRules.ID,0,null,false));for(var u:List.of(PowerForm.SHIELD,PowerForm.ARMOR,PowerForm.THERMAL_VISION,PowerForm.INFECTED_VISION,PowerForm.BIOMASS,PowerForm.SOVEREIGN_WINGS))entries.add(new Entry(u.id(),u.epCost(),null,false));for(var u:CombatSkill.values())if(u.shieldBorer())entries.add(new Entry(u.id(),u.epCost(),u.requires()==null?PowerForm.SHIELD.id():u.requires().id(),false));}
+                entries.add(new Entry(RicochetRules.ID,0,null,false));for(var u:List.of(PowerForm.SHIELD,PowerForm.ARMOR,PowerForm.THERMAL_VISION,PowerForm.INFECTED_VISION,PowerForm.BIOMASS,PowerForm.SOVEREIGN_WINGS))entries.add(new Entry(u.id(),u.epCost(),null,false));for(var u:CombatSkill.values())if(u.shieldBorer()||u==CombatSkill.HELLER_SHIELD_PARRY)entries.add(new Entry(u.id(),u.epCost(),u.requires()==null?PowerForm.SHIELD.id():u.requires().id(),false));}
             case BIOLOGY -> {for(var u:CombatSkill.values())if(u.adaptivePassive())entries.add(new Entry(u.id(),u.epCost(),u.requires()==null?null:u.requires().id(),false));for(var u:GrowthUpgrade.values())entries.add(new Entry(u.id,u.cost,u.requires()==null?null:u.requires().id,false));}
             case ORGANS -> {for(var core:com.codex.blacklight.infection.TissueCore.values())if(core.legacy())entries.add(new Entry(core.id,0,null,false));}
             case EVOLUTION -> {for(var a:EvolutionAttribute.values())entries.add(new Entry(a.id,0,null,false));}
-            case SETTINGS -> {for(String id:List.of("outbreak_tuning","sky_effects","bulletdive_blocks","shield_borer_blocks","prototype_item_pickup","infection_zones","health_hud","wing_speed","wing_appearance","cinematic_combat","cinematic_strength"))entries.add(new Entry(id,0,null,true));}
+            case SETTINGS -> {for(String id:List.of("outbreak_tuning","sky_effects","bulletdive_blocks","shield_borer_blocks","prototype_item_pickup","infection_zones","health_hud","wing_speed","wing_appearance","cinematic_combat","cinematic_strength","camera_shake","motion_blur","extra_effects","dynamic_audio"))entries.add(new Entry(id,0,null,true));}
             default -> {}
         }
         tierEntries.clear();for(var e:entries)tierEntries.put(e.id,e);
@@ -198,6 +199,7 @@ public final class UpgradeScreen extends Screen {
             if(e.id.equals("outbreak_tuning")){minecraft.setScreen(new PresentationSettingsScreen(this,PresentationSettingsScreen.Mode.OUTBREAK_TUNING));return;}
             if(e.id.equals("sky_effects")){var option=com.codex.blacklight.config.PassiveHudConfig.SKY_EFFECTS;option.set(!option.get());com.codex.blacklight.config.PassiveHudConfig.SPEC.save();refreshButton();return;}
             if(e.id.equals("health_hud")||e.id.equals("wing_speed")){minecraft.setScreen(new PresentationSettingsScreen(this,e.id.equals("health_hud")));return;}
+            if(PresentationSettings.local(e.id)){PresentationSettings.cycle(e.id);refreshButton();return;}
             if(e.id.equals("cinematic_combat")){var option=com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_COMBAT;option.set(!option.get());com.codex.blacklight.config.PassiveHudConfig.SPEC.save();refreshButton();return;}
             if(e.id.equals("cinematic_strength")){com.codex.blacklight.config.PassiveHudConfig.cycleCinematicStrength();refreshButton();return;}
             if(e.id.equals("infection_zones")){var option=com.codex.blacklight.config.PassiveHudConfig.SHOW_ZONE;option.set(!option.get());com.codex.blacklight.config.PassiveHudConfig.SPEC.save();refreshButton();return;}
@@ -214,6 +216,7 @@ public final class UpgradeScreen extends Screen {
         if(!owns(e)&&prerequisite(e)&&balance()>=cost(e))PacketDistributor.sendToServer(new UpgradePurchasePayload(e.id));
     }
     private boolean settingEnabled(String id){
+        if(PresentationSettings.local(id))return PresentationSettings.percent(id)>0;
         if(id.equals("wing_appearance"))return minecraft.player!=null&&minecraft.player.getData(ModAttachments.SKILL_SETTINGS).precisionWings();
         if(id.equals("outbreak_tuning")||id.equals("health_hud")||id.equals("wing_speed"))return true;
         if(id.equals("sky_effects"))return com.codex.blacklight.config.PassiveHudConfig.SKY_EFFECTS.get();
@@ -246,6 +249,11 @@ public final class UpgradeScreen extends Screen {
             boolean on=settingEnabled(e.id);
             if(e.id.equals("wing_appearance")){
                 purchase.setMessage(Component.translatable(on?"setting.blacklight.wing_appearance.precision":"setting.blacklight.wing_appearance.classic"));purchase.active=minecraft.player!=null;return;
+            }
+            if(PresentationSettings.local(e.id)){
+                purchase.setMessage(Component.translatable("setting.blacklight.cinematic_strength.value",PresentationSettings.percent(e.id)));
+                purchase.active=true;
+                return;
             }
             if(e.id.equals("cinematic_strength")){
                 purchase.setMessage(Component.translatable("setting.blacklight.cinematic_strength.value",Math.round(com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_STRENGTH.get()*100)));purchase.active=true;return;
@@ -294,7 +302,8 @@ public final class UpgradeScreen extends Screen {
                 g.drawString(font,BlacklightUi.fit(font,name.getString(),listX+listWidth-left-12),left+7,y+5,TEXT,false);
                 var organ=com.codex.blacklight.infection.TissueCore.byId(e.id);
                 var evolution=EvolutionAttribute.byId(e.id);
-                var status=category==Category.SETTINGS&&e.id.equals("outbreak_tuning")?com.codex.blacklight.client.ClientOutbreakTuning.summaryText():
+                var status=category==Category.SETTINGS&&PresentationSettings.local(e.id)?Component.literal(PresentationSettings.percent(e.id)+"%"):
+                        category==Category.SETTINGS&&e.id.equals("outbreak_tuning")?com.codex.blacklight.client.ClientOutbreakTuning.summaryText():
                         category==Category.SETTINGS&&e.id.equals("wing_appearance")?Component.translatable(settingEnabled(e.id)?"setting.blacklight.wing_appearance.row_precision":"setting.blacklight.wing_appearance.row_classic"):
                         evolution!=null?Component.translatable("screen.blacklight.infinite_rank",evolutionRank(evolution)):organ!=null?Component.translatable("screen.blacklight.organ_row",research().rank(organ),research().sample(organ)):
                         Component.translatable(category==Category.SETTINGS?(settingEnabled(e.id)?"screen.blacklight.setting_on":"screen.blacklight.setting_off"):owns(e)?"tutorial.blacklight.learned":prerequisite(e)?"tutorial.blacklight.available":"tutorial.blacklight.locked");

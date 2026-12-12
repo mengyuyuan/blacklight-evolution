@@ -93,7 +93,7 @@ public final class NativeInfectionCombat {
             }else if(inContact()&&mob.tickCount>=attackAt){
                 windup=0;mob.getNavigation().stop();mob.swing(InteractionHand.MAIN_HAND);
             }else if(mob.tickCount%10==0){
-                mob.getNavigation().moveTo(prey,InfectionEcologyConfig.value(InfectionEcologyConfig.FALLBACK_SPEED));
+                mob.getNavigation().moveTo(prey,InfectionEcologyConfig.value(InfectionEcologyConfig.FALLBACK_SPEED)*TissuePursuitSystem.nativeFactor(mob,prey));
             }
         }
     }

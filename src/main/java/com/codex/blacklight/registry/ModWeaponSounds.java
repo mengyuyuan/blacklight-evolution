@@ -86,6 +86,26 @@ public final class ModWeaponSounds {
         player.level().playSound(null,at.x,at.y,at.z,sound,SoundSource.PLAYERS,volume,pitch);
     }
     public static void play(ServerPlayer player,PowerForm form,String cue,Vec3 at,float volume,float pitch){
+        if(form==PowerForm.TENDRILS){
+            var tendril=EVENTS.get("skill.tendril");
+            if(tendril!=null){
+                float tendrilPitch=switch(cue){
+                    case "swing" -> 1.24F;
+                    case "hit" -> 1.02F;
+                    case "heavy" -> 0.78F;
+                    default -> 1.10F;
+                };
+                float tendrilGain=cue.equals("swing")?volume*0.72F:cue.equals("hit")?volume*0.85F:volume;
+                player.level().playSound(null,at.x,at.y,at.z,tendril.get(),SoundSource.PLAYERS,
+                        Math.min(1F,tendrilGain),tendrilPitch*(.97F+player.getRandom().nextFloat()*.06F));
+            }
+            if(cue.equals("hit")||cue.equals("heavy")){
+                var tear=EVENTS.get("consume.tear");
+                if(tear!=null)player.level().playSound(null,at.x,at.y,at.z,tear.get(),SoundSource.PLAYERS,
+                        Math.min(1F,volume*0.52F),0.96F*(.97F+player.getRandom().nextFloat()*.06F));
+            }
+            form=PowerForm.WHIPFIST;
+        }
         var sound=EVENTS.get("weapon."+form.id()+"."+cue);
         if(sound==null)sound=EVENTS.get("weapon.none."+cue);
         if(sound==null)return;

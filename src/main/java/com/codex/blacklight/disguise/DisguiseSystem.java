@@ -86,6 +86,29 @@ public final class DisguiseSystem {
         captured(p, identity, false);
     }
 
+    public static void activateCapturedPlayerDisguise(ServerPlayer p, DisguiseIdentity identity, boolean autoEquip) {
+        if (!canSync(p) || identity == null || !identity.valid() || !identity.isPlayerDisguise()) return;
+        identity = remember(p, identity.compact());
+        if (!autoEquip || !enabled(p) || p.isSpectator()) {
+            captured(p, identity, true);
+            return;
+        }
+        PENDING_SELECT.remove(p.getUUID());
+        DisguiseAwareness.rememberIdentity(p, p.getData(ModAttachments.DISGUISE_IDENTITY).type());
+        MorphBodyManager.removeBody(p, true);
+        p.setData(ModAttachments.DISGUISE_IDENTITY, identity);
+        p.syncData(ModAttachments.DISGUISE_IDENTITY);
+        MorphSkillExecutor.clearCooldowns(p);
+        DisguiseAwareness.newIdentity(p);
+        var state = p.getData(ModAttachments.PLAYER_STATE);
+        state.captureIdentity(identity.type());
+        state.setDisguised(false);
+        p.setData(ModAttachments.PLAYER_STATE, state);
+        p.syncData(ModAttachments.PLAYER_STATE);
+        syncAlert(p);
+        request(p);
+    }
+
     public static void captured(ServerPlayer p,DisguiseIdentity identity, boolean preserveActiveMorph){
         if(!canSync(p)||identity==null||!identity.valid())return;
         identity=remember(p,identity.compact());
@@ -353,7 +376,7 @@ public final class DisguiseSystem {
     private static boolean factionMatches(Mob mob,Player p){
         if(mob instanceof com.codex.blacklight.entity.MilitarySoldier){
             var identity=p.getData(ModAttachments.DISGUISE_IDENTITY);
-            return identity.family().equals("blackwatch")||identity.family().equals("military")||identity.family().equals("civilian")||identity.family().equals("animal");
+            return identity.family().equals("blackwatch")||identity.family().equals("military")||identity.family().equals("civilian")||identity.family().equals("human")||identity.family().equals("animal");
         }
         if(!BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("minecraft"))return false;
         var id=p.getData(ModAttachments.DISGUISE_IDENTITY);
@@ -555,6 +578,7 @@ public final class DisguiseSystem {
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e){
         if(e.getEntity() instanceof ServerPlayer p && canSync(p)){
             var identity=p.getData(ModAttachments.DISGUISE_IDENTITY);if(identity.valid())remember(p,identity);
+            MorphSkillUpgrade.refresh(p);
             MorphBodyManager.refreshStaleModLibraryEntries(p);
             p.syncData(ModAttachments.DISGUISE_IDENTITY);
             p.syncData(ModAttachments.DISGUISE_LIBRARY);DisguiseAwareness.advanceEpoch(p);syncAlert(p);

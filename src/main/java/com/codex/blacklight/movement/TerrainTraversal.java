@@ -81,6 +81,45 @@ public final class TerrainTraversal {
                 player.level(), List.of()).y > -.12 + 1.0e-5;
     }
 
+    /** A sprint vault needs a real lip AND a reachable standing surface beyond
+     * it. Probe near the leading face so narrow posts are not sampled past. */
+    static double hurdleTop(Player player, Vec3 into, double distance) {
+        var area=player.getBoundingBox();
+        double reach=distance+1.08+player.getBbWidth()*.5;
+        Vec3 far=into.scale(reach);
+        if (!player.level().hasChunkAt(net.minecraft.core.BlockPos.containing(player.position().add(far)))) return Double.NaN;
+        // A narrow vertical probe must not land on the far side of a fence.
+        var sensor=area.deflate(player.getBbWidth()*.43, 0, player.getBbWidth()*.43)
+                .move(into.scale(distance+.065)).move(0,1.68,0);
+        if (!player.level().noCollision(player,sensor)) return Double.NaN;
+        double lip=sensor.minY+Entity.collideBoundingBox(player,new Vec3(0,-1.70,0),sensor,player.level(),List.of()).y;
+        double rise=lip-area.minY;
+        if (!(rise >= .88 && rise <= 1.56)) return Double.NaN;
+        // Sweep the entire standing capsule up and over, not just the center
+        // ray. Vanilla collision still resolves each subsequent movement step.
+        double lift=rise+.12;
+        var up=Entity.collideBoundingBox(player,new Vec3(0,lift,0),area,player.level(),List.of());
+        if (up.y < lift-1e-5) return BLOCKED_HURDLE;
+        var raised=area.move(up);
+        var travel=Entity.collideBoundingBox(player,far,raised,player.level(),List.of());
+        if (travel.subtract(far).lengthSqr() > 1e-8) return BLOCKED_HURDLE;
+        var end=raised.move(far);
+        var down=new Vec3(0,-lift-.62,0);
+        double floor=Entity.collideBoundingBox(player,down,end,player.level(),List.of()).y+lift;
+        double center=Entity.collideBoundingBox(player,down,end.deflate(player.getBbWidth()*.35,0,player.getBbWidth()*.35),
+                player.level(),List.of()).y+lift;
+        if (Math.abs(rise-center)<.05) return Double.NaN; // ordinary continuous ledge
+        return validHurdle(rise,floor,center) ? lip : BLOCKED_HURDLE;
+    }
+
+    // Distinguish an unsafe low crossing from a taller surface where the
+    // existing wall-climb and mantle probes should still run.
+    static final double BLOCKED_HURDLE=Double.NEGATIVE_INFINITY;
+
+    static boolean validHurdle(double rise,double floor,double center) {
+        return rise>=.88 && rise<=1.56 && floor>=-.51 && floor<=.51 && Math.abs(floor-center)<.06;
+    }
+
     /** Find a reachable top in front of the body; no teleport or collision bypass. */
     public static double ledgeHeight(Player player, Vec3 into, double distance, double rise, double drop) {
         return ledgeHeight(player, player.getBoundingBox(), into, distance, rise, drop);

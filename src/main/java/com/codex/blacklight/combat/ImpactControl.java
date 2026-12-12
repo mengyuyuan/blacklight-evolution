@@ -135,9 +135,13 @@ public final class ImpactControl {
         if(!control.consume(now)&&mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.isEvolved()
                 &&now-control.flightStarted()>=com.codex.blacklight.infection.EvolvedPoise.MAX_CONTROL_TICKS){cancel(mob);return;}
         if(GroundSpikePin.tick(mob))return;
+        // A held body may still report last frame's floor flag, especially at wall corners.
+        if(control.knockdown()&&HitStop.held(mob))return;
         mob.getNavigation().stop();mob.setXxa(0);mob.setZza(0);
         if(hit.kind()==HitReaction.DOWN){
-            var v=mob.getDeltaMovement();mob.setDeltaMovement(v.x*.45,v.y,v.z*.45);
+            var v=mob.getDeltaMovement();
+            double retention=GroundReaction.horizontalRetention(hit.motion(),age);
+            mob.setDeltaMovement(v.x*retention,v.y,v.z*retention);
             if(age>=hit.duration()){
                 var rise=ReceiverMotions.clip(ReceiverMotions.hitKey(mob,HitReaction.GETUP,ImpactProfile.RISE));
                 int duration=mob instanceof com.codex.blacklight.entity.BlacklightHunter&&rise!=null?Math.round(rise.seconds()*20):16;
@@ -147,8 +151,14 @@ public final class ImpactControl {
         }else if(hit.kind()==HitReaction.GETUP){
             if(age>=hit.duration())recover(mob,control,hit,now);
         }else if(control.knockdown()&&age>=3&&(control.airborne()||age>=hit.duration())&&(mob.onGround()||mob.isInWater()||mob.isInLava())){
-            publish(mob,new HitReaction(now,HeavyBlow.recentlyThrown(mob)?32:18,HitReaction.DOWN,hit.yaw(),ImpactProfile.DOWN));
-            mob.setDeltaMovement(mob.getDeltaMovement().multiply(.3,1,.3));mob.hurtMarked=true;
+            var landing=mob.onGround()&&!mob.isInWater()&&!mob.isInLava()?HeavyBlow.landing(mob):null;
+            int duration=HeavyBlow.recentlyThrown(mob)?32:18;
+            int motion=landing==null?ImpactProfile.DOWN:landing.motion();
+            float yaw=landing==null?hit.yaw():landing.yaw(hit.yaw());
+            publish(mob,new HitReaction(now,duration,HitReaction.DOWN,yaw,motion));
+            mob.setDeltaMovement(GroundReaction.settle(mob.getDeltaMovement(),motion));mob.hurtMarked=true;
+            if(landing!=null&&motion!=ImpactProfile.DOWN)
+                RagdollImpact.send(mob,motion,duration,false,GroundReaction.groundImpulse(landing.incoming(),motion));
             mob.level().playSound(null,mob.blockPosition(),net.minecraft.sounds.SoundEvents.GENERIC_SMALL_FALL,
                     net.minecraft.sounds.SoundSource.HOSTILE,.8F,.65F);
         }else if(age>=hit.duration()||now-control.flightStarted()>controlLimit(mob,control))recover(mob,control,hit,now);

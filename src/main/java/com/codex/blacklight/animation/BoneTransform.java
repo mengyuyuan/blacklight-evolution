@@ -9,7 +9,11 @@ public final class BoneTransform {
     private final Vector3f translation;
     private final Quaternionf rotation;
     private final Vector3f scale;
-    public BoneTransform() { this(new Vector3f(), new Quaternionf(), new Vector3f(1)); }
+    public BoneTransform() {
+        translation = new Vector3f();
+        rotation = new Quaternionf();
+        scale = new Vector3f(1);
+    }
     public BoneTransform(Vector3f translation, Quaternionf rotation, Vector3f scale) {
         this.translation = new Vector3f(translation);
         this.rotation = new Quaternionf(rotation);
@@ -30,8 +34,10 @@ public final class BoneTransform {
     }
     public static BoneTransform blend(BoneTransform from, BoneTransform to, float weight) {
         float t = Math.clamp(weight, 0, 1);
-        return new BoneTransform(new Vector3f(from.translation).lerp(to.translation, t),
-                new Quaternionf(from.rotation).slerp(to.rotation, t).normalize(),
-                new Vector3f(from.scale).lerp(to.scale, t));
+        var result = from.copy();
+        result.translation.lerp(to.translation, t);
+        result.rotation.slerp(to.rotation, t).normalize();
+        result.scale.lerp(to.scale, t);
+        return result;
     }
 }

@@ -19,12 +19,39 @@ public final class DisguiseRenderer {
     private static final Map<Player,Entry> CACHE=new WeakHashMap<>();
     private static final Set<Player> RENDERING=Collections.newSetFromMap(new IdentityHashMap<>());
     private static final Set<String> BROKEN_RENDER_TYPES=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, net.minecraft.client.resources.PlayerSkin> PLAYER_SKIN_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static final class Entry {
         final DisguiseIdentity identity;final Mob avatar;int tick=Integer.MIN_VALUE;
         Entry(DisguiseIdentity i,Mob m){identity=i;avatar=m;}
     }
-    @SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e){CACHE.clear();RENDERING.clear();BROKEN_RENDER_TYPES.clear();}
-    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel().isClientSide()){CACHE.clear();RENDERING.clear();BROKEN_RENDER_TYPES.clear();}}
+    @SubscribeEvent public static void logout(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut e){CACHE.clear();RENDERING.clear();BROKEN_RENDER_TYPES.clear();PLAYER_SKIN_CACHE.clear();}
+    @SubscribeEvent public static void unload(net.neoforged.neoforge.event.level.LevelEvent.Unload e){if(e.getLevel().isClientSide()){CACHE.clear();RENDERING.clear();BROKEN_RENDER_TYPES.clear();PLAYER_SKIN_CACHE.clear();}}
+    public static net.minecraft.client.resources.PlayerSkin disguisedSkin(net.minecraft.client.player.AbstractClientPlayer p) {
+        if (p == null || !DisguiseSystem.active(p)) return null;
+        DisguiseIdentity identity = ModAttachments.peekData(p, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
+        if (!identity.isPlayerDisguise()) return null;
+        UUID targetId = identity.disguisedPlayerUuid();
+        if (targetId == null) return null;
+        var conn = Minecraft.getInstance().getConnection();
+        var info = conn == null ? null : conn.getPlayerInfo(targetId);
+        if (info != null) {
+            var skin = info.getSkin();
+            PLAYER_SKIN_CACHE.put(targetId, skin);
+            return skin;
+        }
+        var cached = PLAYER_SKIN_CACHE.get(targetId);
+        return cached != null ? cached : net.minecraft.client.resources.DefaultPlayerSkin.get(targetId);
+    }
+    @SubscribeEvent public static void renderNameTag(net.neoforged.neoforge.client.event.RenderNameTagEvent e) {
+        if (!(e.getEntity() instanceof Player p) || !DisguiseSystem.active(p)) return;
+        var st = ModAttachments.peekData(p, ModAttachments.PLAYER_STATE, null);
+        if (st != null && st.getAlert() > 0) return;
+        DisguiseIdentity identity = ModAttachments.peekData(p, ModAttachments.DISGUISE_IDENTITY, DisguiseIdentity.EMPTY);
+        if (identity.isPlayerDisguise() && identity.replacesNameTag() && !identity.disguisedPlayerName().isBlank()) {
+            e.setContent(net.minecraft.network.chat.Component.literal(identity.disguisedPlayerName()));
+        }
+    }
     private DisguiseRenderer(){}
     private static Mob avatar(Player p){
         var identity=p.getData(ModAttachments.DISGUISE_IDENTITY);if(!identity.valid())return null;
@@ -133,12 +160,14 @@ public final class DisguiseRenderer {
         boolean disguised=DisguiseSystem.active(p);var morph=p.getData(ModAttachments.DISGUISE_MORPH);
         boolean transition=DisguiseSystem.morphing(p);
         if(!disguised&&!transition){CACHE.remove(p);return;}
+        boolean playerDisguise=disguised&&ModAttachments.peekData(p,ModAttachments.DISGUISE_IDENTITY,DisguiseIdentity.EMPTY).isPlayerDisguise();
+        if(playerDisguise&&!transition)return;
         var mc=Minecraft.getInstance();
         boolean guiPaperdoll=mc!=null&&mc.screen!=null&&e.getPackedLight()==15728880&&Math.abs(e.getPoseStack().last().pose().determinant())>4.0F;
-        Mob liveBody=disguised?com.codex.blacklight.client.ClientMorphState.bodyEntity(p):null;
-        boolean hasLiveBody=disguised&&liveBody!=null&&!guiPaperdoll;
-        Mob avatar=(disguised&&!hasLiveBody)?avatar(p):null;
-        if(disguised&&!hasLiveBody&&avatar==null)return;
+        Mob liveBody=(disguised&&!playerDisguise)?com.codex.blacklight.client.ClientMorphState.bodyEntity(p):null;
+        boolean hasLiveBody=disguised&&!playerDisguise&&liveBody!=null&&!guiPaperdoll;
+        Mob avatar=(disguised&&!playerDisguise&&!hasLiveBody)?avatar(p):null;
+        if(disguised&&!playerDisguise&&!hasLiveBody&&avatar==null)return;
         e.setCanceled(true);var stack=e.getPoseStack();stack.pushPose();RENDERING.add(p);
         try{
             float progress=transition?morph.progress(p.level().getGameTime(),e.getPartialTick()):0;
@@ -152,7 +181,7 @@ public final class DisguiseRenderer {
                     float xz=1F-.03F*weight+.015F*(float)Math.sin(progress*Math.PI*3F)*weight;
                     stack.scale(xz,1F-.02F*weight,xz);
                 }
-                if(disguised){
+                if(disguised && !playerDisguise){
                     if(!hasLiveBody){
                         if(bodyCoat!=null&&bodyCoat[0]>.005F){
                             var coat=new BiomassCoatBuffers(avatar,stack,e.getMultiBufferSource(),

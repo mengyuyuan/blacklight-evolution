@@ -33,8 +33,8 @@ public final class ConsumeSystem {
 
     private static final Map<ServerPlayer, Session> ACTIVE = new HashMap<>();
     private record Absorbing(ServerPlayer owner,Session scene) {}
-    private static final Map<Mob,Absorbing> ABSORBING=new IdentityHashMap<>();
-    private static final Set<Mob> VISUAL_MOBS=Collections.newSetFromMap(new IdentityHashMap<>());
+    private static final Map<LivingEntity,Absorbing> ABSORBING=new IdentityHashMap<>();
+    private static final Set<LivingEntity> VISUAL_MOBS=Collections.newSetFromMap(new IdentityHashMap<>());
     public static final TagKey<EntityType<?>> CONSUMABLE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "consumable"));
     public static final TagKey<EntityType<?>> UNCONSUMABLE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "unconsumable"));
     public static final TagKey<EntityType<?>> PASSIVE = TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("blacklight", "consumable_without_weakening"));
@@ -42,23 +42,60 @@ public final class ConsumeSystem {
     @SubscribeEvent public static void settleSpiderMouths(net.neoforged.neoforge.event.tick.LevelTickEvent.Post event){
         if(event.getLevel() instanceof ServerLevel level)SpiderPhase.settle(level);
     }
-    public static boolean inFlight(Mob mob){return THROWN.containsKey(mob);}
+    public static boolean inFlight(LivingEntity mob){return mob instanceof Mob m && THROWN.containsKey(m);}
     private record Thrown(ServerPlayer owner, int remaining, Vec3 velocity,float damage,float charge) {}
     /** Same scale as block throws so the two charge bars feel alike. */
     public static final int THROW_CHARGE_TICKS=BlockThrowTuning.MAX_CHARGE_TICKS;
     static float chargeFraction(int ticks){return Math.max(0,Math.min(1,ticks/(float)THROW_CHARGE_TICKS));}
-    /** Left button down while holding a body: start or renew the wind-up. */
+    /** Implant key while holding a body keeps the host in hand (Prototype 2); sneak+implant targets nearby enemies. */
     public static void implantHeld(ServerPlayer player){
         var s=ACTIVE.get(player);
-        if(s==null || s.large || !ConsumeVisual.carrying(s.stage) || !valid(player,s) || !SpiderPhase.edible(s.victim))return;
-        if(SpiderPhase.implant(s.victim)){
-            QuillHarvest.plantHeld(player,s.victim);
-            FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.greene_implanted"));
+        if(s!=null && !s.large && ConsumeVisual.carrying(s.stage) && valid(player,s)){
+            if(s.victim instanceof Mob mob && SpiderPhase.edible(mob)){
+                if(SpiderPhase.implant(mob)){
+                    QuillHarvest.plantHeld(player,mob);
+                    FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.greene_implanted"));
+                }
+                return;
+            }
+            if(BioBombSystem.canImplant(player, s.victim)){
+                boolean planted=BioBombSystem.implantInHand(player, s.victim);
+                if(planted && player.isShiftKeyDown()) cancel(player);
+            }
+            return;
+        }
+        if(s==null && player.isShiftKeyDown()){
+            LivingEntity target=BioBombSystem.findStealthTarget(player);
+            if(target!=null) BioBombSystem.implantStealth(player, target);
+        }
+    }
+    /** Release a carried host cleanly without cancel feedback when Bio-Bomb enters convulsion/detonation. */
+    public static void releaseForBioBomb(LivingEntity victim){
+        if(victim==null)return;
+        for(var entry:List.copyOf(ACTIVE.entrySet())){
+            if(entry.getValue().victim==victim){
+                ServerPlayer owner=entry.getKey();
+                Session session=ACTIVE.remove(owner);
+                if(session!=null)clearThrowCharge(owner,session);
+                release(victim);
+                unlock(owner);
+                if(!owner.isRemoved()&&owner.isAlive()&&owner.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())
+                    play(owner,PlayerAction.CLAW_IDLE);
+                break;
+            }
+        }
+    }
+    /** Remove a mob from ballistic THROWN tracking (e.g. when a Bio-Bomb enters convulsion or detonates). */
+    public static void cancelThrown(LivingEntity victim){
+        if(victim instanceof Mob mob && THROWN.remove(mob)!=null){
+            release(mob);
         }
     }
     public static void startThrowCharge(ServerPlayer player){
         var s=ACTIVE.get(player);if (s == null || s.large || s.consumeQueued || s.throwAim != null
                 || !(s.stage == ConsumeVisual.CAPTURE || ConsumeVisual.carrying(s.stage)) || !valid(player,s)) return;
+        float aimYaw = com.codex.blacklight.movement.TraversalSteering.cameraYaw(player);
+        player.setYRot(aimYaw); player.setYHeadRot(aimYaw); player.yBodyRot = aimYaw;
         long now=player.level().getGameTime();
         if(s.chargeStart<0||now-s.chargeInput>25){
             s.chargeStart=now;
@@ -90,20 +127,20 @@ public final class ConsumeSystem {
     }
     private static final class Session {
         final ConsumeContactDamage contactDamage = new ConsumeContactDamage();
-        final Mob victim; final PowerForm form; final float heal; final int biomass, ep; final boolean large, smallDirect; float facing;
+        final LivingEntity victim; final PowerForm form; final float heal; final int biomass, ep; final boolean large, smallDirect; float facing;
         final com.codex.blacklight.power.AssimilationSystem.Yield reward;
         Vec3 start,lastPosition,consumeTargetStart; int started, stage=ConsumeVisual.CAPTURE,stuckTicks,variant;double pullSpeed;boolean releaseLogged,consumeQueued;
         /** Held-throw charge, server game time; repeat START packets renew the lease like block throws. */
         boolean travelRequested, grabQueued, bodyWeaveStarted;
         ThrowAim throwAim;
-        long chargeStart=-1,chargeInput=-1,lastThrowSoundTick=-10;int throwCharge; int landingDelay;
-        Session(Mob v, ServerPlayer p, PowerForm f) {
+        long chargeStart=-1,chargeInput=-1,lastThrowSoundTick=-10;int throwCharge; int landingDelay; int struggleTaps;
+        Session(LivingEntity v, ServerPlayer p, PowerForm f) {
             victim=v; form=f; start=p.position(); started=p.tickCount; large=ConsumeSequence.large(v); facing=ConsumeSequence.bruteMount(v)?v.yBodyRot:p.getYRot();
-            smallDirect=smallDirectReceiver(v);
-            reward=com.codex.blacklight.power.AssimilationSystem.quote(p,v);
+            smallDirect=!(v instanceof ServerPlayer) && smallDirectReceiver(v);
+            reward=v instanceof Mob mob ? com.codex.blacklight.power.AssimilationSystem.quote(p,mob) : new com.codex.blacklight.power.AssimilationSystem.Yield(0,60,0,null,0);
             heal=reward.healing();biomass=reward.biomass();ep=reward.ep();
         }
-        Mob victim(){return victim;} PowerForm form(){return form;}
+        LivingEntity victim(){return victim;} PowerForm form(){return form;}
         Vec3 start(){return start;} int started(){return started;}
         boolean gripSound,absorbSound;
         int returnSoundTick;
@@ -124,6 +161,7 @@ public final class ConsumeSystem {
     }
     /** Direct-grab class, evaluated before the receiver starts shrinking or moving. */
     public static boolean smallDirectReceiver(LivingEntity target) {
+        if (target instanceof net.minecraft.world.entity.player.Player) return false;
         return !ConsumeSequence.large(target)&&!ConsumeSequence.boss(target)
                 &&!(target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host
                     &&com.codex.blacklight.power.AssimilationSystem.requiresCoreWeakening(host))
@@ -147,7 +185,7 @@ public final class ConsumeSystem {
         return Double.isFinite(at)&&at>0?(int)Math.ceil(at*20-1e-4):Integer.MAX_VALUE;
     }
     private static void startTail(ServerPlayer p,Session s){
-        var mob=s.victim;
+        if (!(s.victim instanceof Mob mob)) return;
         var visual=mob.getData(ModAttachments.CONSUME_VISUAL).mobileTail();
         var occupied=new java.util.BitSet();
         for(var old:ABSORBING.values())if(old.owner()==p){
@@ -169,7 +207,8 @@ public final class ConsumeSystem {
         if(ABSORBING.isEmpty())return;
         for(var tail:List.copyOf(ABSORBING.values())){
             if(tail.owner()!=p)continue;
-            var s=tail.scene();var mob=s.victim;
+            var s=tail.scene();
+            if (!(s.victim instanceof Mob mob)) { ABSORBING.remove(s.victim); continue; }
             if(!ModAttachments.available(mob)){ABSORBING.remove(mob);continue;}
             var visual=mob.getData(ModAttachments.CONSUME_VISUAL);
             if(!p.isAlive()||p.isRemoved()||p.isSpectator()||!p.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()
@@ -208,7 +247,13 @@ public final class ConsumeSystem {
         }
     }
     public static boolean active(ServerPlayer player){return ACTIVE.containsKey(player);}
-    static int mealStage(ServerPlayer player,Mob prey){
+    public static boolean isHeldVictim(LivingEntity entity) {
+        if (entity == null || !entity.isAlive() || entity.isRemoved()) return false;
+        var visual = ModAttachments.peekData(entity, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        return visual.active() && visual.consumerId() >= 0 && visual.consumerId() != entity.getId()
+                && visual.stage() != ConsumeVisual.FLIGHT;
+    }
+    static int mealStage(ServerPlayer player,LivingEntity prey){
         var active=ACTIVE.get(player);
         if(active!=null && active.victim==prey)return active.stage;
         var mobile=ABSORBING.get(prey);
@@ -221,7 +266,7 @@ public final class ConsumeSystem {
     /** Existing E claim -> C attack. No acquisition, healing, biomass or assimilation here. */
     public static void attackHeld(ServerPlayer player){
         var s=ACTIVE.get(player);
-        if(s==null||s.stage!=ConsumeVisual.HOLD||s.large||!valid(player,s)||!player.onGround()
+        if(s==null||s.stage!=ConsumeVisual.HOLD||s.large||s.victim instanceof ServerPlayer||!valid(player,s)||!player.onGround()
                 ||player.isInWaterOrBubble()||!ConsumeSequence.humanoid(s.victim)||s.victim.isBaby()
                 ||s.form!=PowerForm.NONE&&s.form!=PowerForm.MUSCLE_MASS||!HeldSlamMotion.available()
                 ||WeaponCombatSystem.busy(player)||com.codex.blacklight.power.BiomassSystem.active(player)
@@ -237,7 +282,7 @@ public final class ConsumeSystem {
     private static void phase(ServerPlayer p,Session s,int stage,int offset) {
         s.stage=stage;s.started=p.tickCount-offset;s.start=p.position();
         if(ConsumeSequence.bruteMount(s.victim)&&ConsumeSequence.mountedStage(stage))ConsumeSequence.mountFacing(s.victim,s.facing);
-        int duration=stage==ConsumeVisual.MOUNT?40:stage==ConsumeVisual.WHIP_PULL?100:stage==ConsumeVisual.CAPTURE?ConsumeVisual.captureDuration(s.form):stage==ConsumeVisual.THROW?14:s.duration();
+        int duration=stage==ConsumeVisual.MOUNT?40:stage==ConsumeVisual.WHIP_PULL?100:stage==ConsumeVisual.CAPTURE?ConsumeVisual.captureDuration(s.form):stage==ConsumeVisual.THROW?GrabThrowMotion.RELEASE_DURATION_TICKS:s.duration();
         s.victim.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(p.getId(),p.level().getGameTime()-offset,duration,s.animationForm().ordinal(),stage,s.facing,s.start,s.variant,s.landingDelay));
         VISUAL_MOBS.add(s.victim);
         s.victim.syncData(ModAttachments.CONSUME_VISUAL);
@@ -264,8 +309,51 @@ public final class ConsumeSystem {
         if(!ConsumeVisual.holding(s.stage))return;
         s.consumeQueued=false;
         // Recheck at confirmation: healing or changed attributes must not bypass the gate.
-        if (!healthReady(player,s.victim)) { message(player,"consume_weaken"); return; }
+        if (!healthReady(player,s.victim)) { weakenMessage(player, s.victim, "consume_weaken"); return; }
         beginConsume(player,s,ConsumeVariant.choose(s.form,s.large,player.getRandom()));
+    }
+    /** Called when a gripped PvP player taps jump to escape before confirmation. */
+    public static void struggle(ServerPlayer victim) {
+        if (victim == null || !victim.isAlive()) return;
+        ServerPlayer consumer = null;
+        Session session = null;
+        for (var entry : List.copyOf(ACTIVE.entrySet())) {
+            if (entry.getValue().victim == victim) {
+                consumer = entry.getKey();
+                session = entry.getValue();
+                break;
+            }
+        }
+        if (consumer == null || session == null || !ConsumeVisual.holding(session.stage) || session.committed()) return;
+        session.struggleTaps++;
+        int required = Math.max(1, com.codex.blacklight.config.MultiplayerConfig.pvpConsumeStruggleTaps());
+        if (session.struggleTaps < required) {
+            FieldNotes.record(victim, Component.translatable("message.blacklight.pvp_struggle_progress", session.struggleTaps, required));
+            return;
+        }
+        ACTIVE.remove(consumer, session);
+        clearRecovery(consumer);
+        clearThrowCharge(consumer, session);
+        BioBombSystem.disarmHeld(consumer, victim);
+        release(victim);
+        unlock(consumer);
+        if (!consumer.isRemoved() && consumer.isAlive() && consumer.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) {
+            play(consumer, PlayerAction.CLAW_IDLE);
+        }
+        MultiplayerRules.recordRegrabImmunity(victim.getUUID(), victim.level().getGameTime());
+        Vec3 push = victim.position().subtract(consumer.position()).multiply(1, 0, 1);
+        Vec3 dir = push.lengthSqr() > 1e-4 ? push.normalize() : Vec3.directionFromRotation(0, consumer.getYRot());
+        victim.setDeltaMovement(dir.scale(0.55D).add(0, 0.22D, 0));
+        victim.hurtMarked = true;
+        consumer.setDeltaMovement(dir.scale(-0.32D).add(0, 0.12D, 0));
+        consumer.hurtMarked = true;
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(consumer,
+                new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT, 0.85F));
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(victim,
+                new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT, 0.85F));
+        FieldNotes.record(victim, Component.translatable("message.blacklight.pvp_struggle_escaped"));
+        FieldNotes.record(consumer, Component.translatable("message.blacklight.pvp_struggle_escaped_consumer", victim.getDisplayName()));
+        victim.level().playSound(null, victim.blockPosition(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, 0.9F, 1.05F);
     }
     private static void escapeFromGrip(ServerPlayer player, Session s, com.codex.blacklight.world.GreeneHost host) {
         if(!host.beginEscape(player)) { cancel(player); return; }
@@ -304,6 +392,11 @@ public final class ConsumeSystem {
             phase(player,s,ConsumeVisual.AIR_THROW);
             PlayerActions.get().playVisual(player,"consume_air_throw_actor",0);
         }else{
+            float throwYaw = com.codex.blacklight.movement.TraversalSteering.cameraYaw(player);
+            s.facing = throwYaw;
+            player.setYRot(throwYaw);
+            player.setYHeadRot(throwYaw);
+            player.yBodyRot = throwYaw;
             phase(player,s,ConsumeVisual.THROW);play(player,s.form==PowerForm.BLADE?PlayerAction.GRAB_BLADE_THROW:PlayerAction.GRAB_THROW);
         }
     }
@@ -312,11 +405,12 @@ public final class ConsumeSystem {
         var v=s.victim;var state=p.getData(ModAttachments.PLAYER_STATE);
         return p.isAlive()&&!p.isSpectator()&&!p.isPassenger()&&state.isInfected()&&state.isPrototypeMode()
                 &&state.getActivePower()==s.form&&v.isAlive()&&!v.isRemoved()&&v.level()==p.level()
-                &&!v.isInvulnerable()&&!v.isPassenger()&&!v.isVehicle()&&!v.isLeashed()
+                &&(!(v instanceof ServerPlayer other) || MultiplayerRules.mayHoldPlayer(p, other))
+                &&!v.isInvulnerable()&&!v.isPassenger()&&!v.isVehicle()&&!(v instanceof Mob leashMob&&leashMob.isLeashed())
                 &&ModAttachments.peekData(v, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).consumerId()==p.getId()
                 &&(s.committed() || (s.large ? p.position().distanceToSqr(ConsumeSequence.mount(v))<=196 && hasGrabSight(p,v) : grabInReach(p,v,s.form==PowerForm.WHIPFIST && (s.stage==ConsumeVisual.CAPTURE||s.stage==ConsumeVisual.WHIP_PULL) ? WHIP_GRAB_RANGE+.5+com.codex.blacklight.power.AssimilationSystem.grabBonus(p) : s.stage==ConsumeVisual.CONSUME&&ConsumeSequence.paired(s.form,false)?10:3.5+com.codex.blacklight.power.AssimilationSystem.grabBonus(p))&&hasGrabSight(p,v)));
     }
-    private static boolean hasGrabSight(ServerPlayer player,Mob target) {
+    private static boolean hasGrabSight(ServerPlayer player,LivingEntity target) {
         if (AnimatedHurtBody.of(target) != null) {
             return player.level() == target.level() && CombatTargeting.visible(player, target);
         }
@@ -328,7 +422,7 @@ public final class ConsumeSystem {
                 net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()
                 ==net.minecraft.world.phys.HitResult.Type.MISS;
     }
-    private static double grabAim(ServerPlayer player,Mob target) {
+    private static double grabAim(ServerPlayer player,LivingEntity target) {
         Vec3 point=AnimatedHurtBody.of(target) != null
                 ? CombatTargeting.closestPoint(player.getEyePosition(), target)
                 : ConsumeSequence.large(target)?ConsumeSequence.contact(target):target.getBoundingBox().getCenter();
@@ -337,7 +431,7 @@ public final class ConsumeSystem {
         // pitch for nearby short mobs; range and block sight still constrain capture.
         return delta.lengthSqr()<1e-6?1:com.codex.blacklight.movement.TraversalSteering.forward(player).dot(delta.normalize());
     }
-    private static boolean grabInReach(ServerPlayer player,Mob target,double range){
+    private static boolean grabInReach(ServerPlayer player,LivingEntity target,double range){
         if (AnimatedHurtBody.of(target) != null) {
             double r2 = range * range + 1e-6;
             return player.level() == target.level()
@@ -347,11 +441,17 @@ public final class ConsumeSystem {
         return player.level()==target.level()&&(ConsumeSequence.large(target)?player.getEyePosition().distanceToSqr(ConsumeSequence.contact(target)):
                 CombatTargeting.distanceSquared(player.getEyePosition(),target.getBoundingBox()))<=range*range+1e-6;
     }
-    private static boolean grabCandidate(ServerPlayer p,Mob mob,double range){
-        return !(mob instanceof com.codex.blacklight.entity.EncounterMob boss && boss.spider.live())
-                && eligible(mob) && CombatTargeting.selectable(p,mob) && grabInReach(p,mob,range) && hasGrabSight(p,mob);
+    private static boolean grabCandidate(ServerPlayer p,LivingEntity target,double range){
+        if (target instanceof ServerPlayer victim) {
+            return MultiplayerRules.canPvpGrab(p, victim) && grabInReach(p, victim, range) && hasGrabSight(p, victim);
+        }
+        if (target instanceof Mob mob) {
+            return !(mob instanceof com.codex.blacklight.entity.EncounterMob boss && boss.spider.live())
+                    && eligible(mob) && CombatTargeting.selectable(p,mob) && grabInReach(p,mob,range) && hasGrabSight(p,mob);
+        }
+        return false;
     }
-    private static boolean withinGrabArc(ServerPlayer p,Mob mob){
+    private static boolean withinGrabArc(ServerPlayer p,LivingEntity mob){
         double alignment=grabAim(p,mob);
         if(alignment>.65)return true;
         double gap=AnimatedHurtBody.of(mob) != null
@@ -363,7 +463,7 @@ public final class ConsumeSystem {
         return !p.serverLevel().getEntitiesOfClass(com.codex.blacklight.entity.EncounterMob.class,
                 p.getBoundingBox().inflate(60),b->b.spider.live()).isEmpty();
     }
-    private static boolean readyToGrab(ServerPlayer p,Mob mob){
+    private static boolean readyToGrab(ServerPlayer p,LivingEntity mob){
         return healthReady(p,mob) || (mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host
                 && host.isEvolved() && !host.giantBoss() && host.getHealth()<=host.getMaxHealth()*.35F && inSpiderFight(p));
     }
@@ -380,15 +480,17 @@ public final class ConsumeSystem {
     private record ThrowAim(Vec3 look, LivingEntity target, TargetSelection selected) {}
 
     /** Take one sight picture on button release, before the hand starts moving. */
-    private static ThrowAim selectThrowAim(ServerPlayer player, Mob body) {
-        Vec3 eye = player.getEyePosition(), look = player.getLookAngle();
+    private static ThrowAim selectThrowAim(ServerPlayer player, LivingEntity body) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = Vec3.directionFromRotation(player.getXRot(),
+                com.codex.blacklight.movement.TraversalSteering.cameraYaw(player));
         LivingEntity locked = CombatTargeting.locked(player);
         Vec3 end = eye.add(look.scale(48));
         if (locked != null && locked != body && CombatTargeting.selectable(player,locked)
                 && CombatTargeting.visibleWithinRange(player,locked,48)){
             var part=CombatTargeting.selectionFor(player,locked);
             if(locked instanceof com.codex.blacklight.entity.EncounterMob boss && boss.spider.feeding()
-                    && part!=null && part.region()==SpiderAnatomy.RIM && SpiderPhase.evolved(body)
+                    && part!=null && part.region()==SpiderAnatomy.RIM && body instanceof Mob mobBody && SpiderPhase.evolved(mobBody)
                     && body.getPersistentData().getBoolean(SpiderPhase.TUMOR)){
                 var sight=TargetSelection.aimedBoss(player,List.of(boss),eye,end,1,48);
                 if(sight!=null && sight.region()==SpiderAnatomy.MOUTH)part=sight;
@@ -427,11 +529,33 @@ public final class ConsumeSystem {
         return new ThrowAim(look,aimed,null);
     }
 
+    static Vec3 freeThrowVelocity(Vec3 look, Vec3 carried, double speed, float charge, boolean grounded) {
+        Vec3 unit = look.lengthSqr() > 1e-6 ? look.normalize() : new Vec3(0, 0, 1);
+        Vec3 horiz = new Vec3(unit.x, 0, unit.z);
+        double horizLen = horiz.length();
+        Vec3 flat = horizLen > 1e-6 ? horiz.scale(1.0 / horizLen) : new Vec3(0, 0, 1);
+        if (grounded && unit.y < 0.0) {
+            if (unit.y >= -0.50) {
+                double t = -unit.y / 0.50;
+                double loft = (0.30 + 0.06 * charge) * (1.0 - 0.35 * t);
+                return flat.scale(speed).add(carried).add(0, loft, 0);
+            }
+            double steep = Math.min(1.0, Math.max(0.0, (-unit.y - 0.50) / 0.28));
+            double dirY = unit.y * steep;
+            double dirH = Math.sqrt(Math.max(0.0, 1.0 - dirY * dirY));
+            Vec3 dir = flat.scale(dirH).add(0, dirY, 0);
+            double loft = (0.195 + 0.039 * charge) * (1.0 - steep);
+            return dir.scale(speed).add(carried).add(0, loft, 0);
+        }
+        double loft = (0.30 + 0.06 * charge) * Math.max(0.0, 1.0 - Math.abs(unit.y));
+        return unit.scale(speed).add(carried).add(0, loft, 0);
+    }
+
     /** The body starts at the moving hand, with gravity and drag applied once per game tick. */
-    private static Vec3 aimThrow(ServerPlayer p,Mob body,ThrowAim intent,double speed,float charge){
+    private static Vec3 aimThrow(ServerPlayer p,LivingEntity body,ThrowAim intent,double speed,float charge){
         Vec3 from=body.position().add(0,body.getBbHeight()*.5,0),look=intent.look();
         Vec3 carried=p.getDeltaMovement().multiply(.5,0,.5);
-        Vec3 free=look.scale(speed).add(carried).add(0,(.28-.1*charge)*(1-Math.abs(look.y)),0);
+        Vec3 free = freeThrowVelocity(look, carried, speed, charge, p.onGround());
         LivingEntity target=intent.target();
         if(target!=null && (!CombatTargeting.selectable(p,target)||!CombatTargeting.visibleWithinRange(p,target,48)))target=null;
         if(target==null)return free;
@@ -441,6 +565,8 @@ public final class ConsumeSystem {
             if(intent.selected().region()==SpiderAnatomy.MOUTH)aim=boss.spider.mouth(1);
             // Reach the selected surface of the giant with a low arc while still sweeping all intervening obstacles.
             speed=Math.max(speed,Math.min(3.0,from.distanceTo(aim)/9.0));
+        } else if (AnimatedHurtBody.of(target) == null) {
+            aim = new Vec3(aim.x, Math.max(aim.y, target.getBoundingBox().minY + body.getBbHeight() * 0.5 + 0.08), aim.z);
         }
         Vec3 motion=target.onGround()?target.getDeltaMovement().multiply(1,0,1):Vec3.ZERO;
         double sum=0,drop=0,pow=1,fall=0;
@@ -452,9 +578,17 @@ public final class ConsumeSystem {
         // Out of reach: throw along the camera, never straight into the floor at the player's feet.
         return free;
     }
-    private static Vec3 anchor(ServerPlayer p,Mob victim) {
+    private static Vec3 anchor(ServerPlayer p,LivingEntity victim) {
         var s=ACTIVE.get(p);
         var visual=ModAttachments.peekData(victim, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        if (s != null && s.stage == ConsumeVisual.HOLD && s.chargeStart >= 0 && s.form != PowerForm.BLADE && !GrappleMotion.greeneGrip(victim, visual)) {
+            return GrabThrowMotion.palmAnchor(p.position(), p.getYRot(), victim,
+                    GrabThrowMotion.CHARGE_KEY, GrabThrowMotion.chargeSeconds(s.chargeStart, p.level().getGameTime(), 0.0F));
+        }
+        if (s != null && s.stage == ConsumeVisual.THROW && s.form != PowerForm.BLADE) {
+            return GrabThrowMotion.palmAnchor(p.position(), s.facing, victim,
+                    GrabThrowMotion.RELEASE_KEY, Math.max(0.0F, (p.tickCount - s.started) / 20.0F));
+        }
         if(GrappleMotion.active(visual)){
             var nativeAnchor=GrappleMotion.carryAnchor(p,victim,visual,p.position(),p.getYRot(),0);
             if(nativeAnchor.isPresent())return nativeAnchor.get();
@@ -465,11 +599,14 @@ public final class ConsumeSystem {
         }
         return GrabPlacement.anchor(p.position(),p.getYRot(),p.getXRot(),victim.getBbWidth(),victim.getBbHeight());
     }
-    private static void carry(ServerPlayer p,Mob v,double speed) {
+    private static void carry(ServerPlayer p,LivingEntity v,double speed) {
         Vec3 delta=anchor(p,v).subtract(v.position());
         v.move(MoverType.SELF,delta.length()>speed?delta.normalize().scale(speed):delta);
         v.setDeltaMovement(Vec3.ZERO);v.fallDistance=0;
         v.setYRot(p.getYRot()+GrappleMotion.receiverTurn(v,ModAttachments.peekData(v, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY)));v.setYHeadRot(v.getYRot());v.yBodyRot=v.getYRot();
+        if (v instanceof ServerPlayer sp && delta.lengthSqr() > 0.0025D) {
+            sp.connection.teleport(sp.getX(), sp.getY(), sp.getZ(), sp.getYRot(), sp.getXRot());
+        }
     }
 
     /** Ordinary human soldiers retain their grab class regardless of armour/health tuning. */
@@ -490,6 +627,7 @@ public final class ConsumeSystem {
     public static boolean healthReady(LivingEntity target) { return healthReady(null,target); }
     public static boolean healthReady(net.minecraft.world.entity.player.Player consumer,LivingEntity target) {
         if(isGreeneShell(target))return false;
+        if(target instanceof net.minecraft.world.entity.player.Player victim)return MultiplayerRules.pvpHealthReady(victim);
         // The claimant keeps the window it opened; claim() itself marks the boss as being consumed.
         if(target instanceof BlacklightHunter infected&&infected.parasite())return infected.parasiteLocked()||consumer!=null&&infected.isAlive()&&infected.consumerId()==consumer.getId();
         if(target instanceof com.codex.blacklight.entity.BlacklightSupremeHunter supreme)return supreme.consumable()||consumer!=null&&supreme.isAlive()&&supreme.consumerId()==consumer.getId();
@@ -532,7 +670,7 @@ public final class ConsumeSystem {
         }
         if(acquiring!=null&&ConsumeVisual.acquiring(acquiring.stage)){cancel(player);return;}
         if (acquiring != null && ConsumeVisual.holding(acquiring.stage)) {
-            if (acquiring.stage == ConsumeVisual.MOUNT_HOLD) cancel(player);
+            cancel(player);
             return;
         }
         var state = player.getData(ModAttachments.PLAYER_STATE);
@@ -563,15 +701,15 @@ public final class ConsumeSystem {
         var previous=ABSORBING.get(locked);
         if(previous!=null&&previous.owner()==player)locked=null;
         // A boss part can remain the throw destination while the hand picks up nearby cargo.
-        Mob target = storyTarget;
-        if (target == null && locked instanceof Mob mob && grabCandidate(player, mob, range)) target = mob;
+        LivingEntity target = storyTarget;
+        if (target == null && locked != null && grabCandidate(player, locked, range)) target = locked;
         if(target==null){
             var nearby=CombatTargeting.candidates(player,player.getBoundingBox().inflate(range),
-                    e->e instanceof Mob mob && grabCandidate(player,mob,range) && withinGrabArc(player,mob))
-                    .stream().map(Mob.class::cast)
-                    .sorted(Comparator.<Mob>comparingDouble(m->-grabAim(player,m))
+                    e->(e instanceof Mob || e instanceof ServerPlayer) && grabCandidate(player,e,range) && withinGrabArc(player,e))
+                    .stream()
+                    .sorted(Comparator.<LivingEntity>comparingDouble(m->-grabAim(player,m))
                             .thenComparingDouble(m->CombatTargeting.distanceSquared(player.getEyePosition(),m))
-                            .thenComparingInt(Mob::getId)).toList();
+                            .thenComparingInt(LivingEntity::getId)).toList();
             for(var candidate:nearby){
                 if(target==null)target=candidate; // Still explain the health threshold if none can be held.
                 if(readyToGrab(player,candidate)){target=candidate;break;}
@@ -586,7 +724,7 @@ public final class ConsumeSystem {
             return;
         }
         if (!readyToGrab(player,target)) {
-            message(player,SpiderPhase.evolved(target) && inSpiderFight(player) ? "greene_grab_weaken" : "consume_weaken");
+            weakenMessage(player, target, target instanceof Mob mobTarget && SpiderPhase.evolved(mobTarget) && inSpiderFight(player) ? "greene_grab_weaken" : "consume_weaken");
             return;
         }
         if(!canStartGroundGrab(player)&&!ConsumeSequence.large(target)) {
@@ -595,7 +733,7 @@ public final class ConsumeSystem {
         if (target instanceof BlacklightHunter hunter && !hunter.claim(player)) return;
         if (target instanceof com.codex.blacklight.entity.BlacklightSupremeHunter supreme && !supreme.claim(player)) return;
         // Check awareness before clearing the target/attack state for the claim.
-        boolean stealth=!(target instanceof com.codex.blacklight.world.GreeneHost) && StealthConsume.canStart(player,target,form);
+        boolean stealth=!(target instanceof com.codex.blacklight.world.GreeneHost) && target instanceof Mob mobStealth && StealthConsume.canStart(player,mobStealth,form);
         ImpactControl.cancel(target);
         if(target instanceof com.codex.blacklight.entity.BlacklightCommonInfected civilian)civilian.cancelAttack();
         if(target instanceof com.codex.blacklight.entity.BlacklightMutant mutant)mutant.cancelAttack();
@@ -603,7 +741,7 @@ public final class ConsumeSystem {
         Session session=new Session(target,player,form);ACTIVE.put(player,session);
         var travel=player.getData(ModAttachments.MOVEMENT_STATE).wallInput();
         session.travelRequested=travel.forward()!=0||travel.sideways()!=0;
-        target.getNavigation().stop();target.setTarget(null);
+        if(target instanceof Mob mobTarget){mobTarget.getNavigation().stop();mobTarget.setTarget(null);}
         var selected=CombatTargeting.selectionFor(player,target);
         boolean pull=form==PowerForm.WHIPFIST&&player.distanceTo(target)>2.5
                 &&(target instanceof BlacklightHunter||target.getBbWidth()*target.getBbWidth()*target.getBbHeight()>4)
@@ -654,7 +792,7 @@ public final class ConsumeSystem {
                 ||!player.isAlive()||!player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()
                 ||player.getData(ModAttachments.WEAPON_VISUAL).spec()!=null||ModAttachments.peekData(player, ModAttachments.CONSUMING, false)))clearRecovery(player);
         Session session = ACTIVE.get(player); if (session == null) return;
-        Mob target = session.victim();
+        LivingEntity target = session.victim();
         // Capture locks travel input, so drift here comes from outside: explosion lift, a launch,
         // another player's heavy hit. Pull the actor back before the reach check instead of dropping the grab.
         if(!session.large && session.stage==ConsumeVisual.CAPTURE && player.isAlive() && player.position().distanceToSqr(session.start)>1){
@@ -748,7 +886,7 @@ public final class ConsumeSystem {
                 phase(player,session,ConsumeVisual.HOLD);
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
                         com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HIT, 0.52F));
-                if(SpiderPhase.edible(target))FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.greene_grip_hint",net.minecraft.network.chat.Component.keybind("key.blacklight.disguise")));
+                if(target instanceof Mob mobTarget && SpiderPhase.edible(mobTarget))FieldNotes.record(player, net.minecraft.network.chat.Component.translatable("message.blacklight.greene_grip_hint",net.minecraft.network.chat.Component.keybind("key.blacklight.disguise")));
                 else message(player,"grab_held");
                 if(session.consumeQueued)consume(player);
                 else if(session.throwAim != null)throwTarget(player);
@@ -756,6 +894,10 @@ public final class ConsumeSystem {
             return;
         }
         if(session.stage==ConsumeVisual.HOLD||session.stage==ConsumeVisual.AIR_HOLD) {
+            if (session.chargeStart >= 0) {
+                float aimYaw = com.codex.blacklight.movement.TraversalSteering.cameraYaw(player);
+                player.setYRot(aimYaw); player.setYHeadRot(aimYaw); player.yBodyRot = aimYaw;
+            }
             carry(player,target,3.2);
             if(session.chargeStart>=0){
                 long now=player.level().getGameTime();
@@ -767,31 +909,50 @@ public final class ConsumeSystem {
                     if(f>=1&&now-session.chargeStart==THROW_CHARGE_TICKS)level.playSound(null,player.blockPosition(),SoundEvents.PLAYER_ATTACK_STRONG,SoundSource.PLAYERS,1F,.55F);
                 }
             }
-            if(target.position().distanceToSqr(anchor(player,target))>1.0){cancel(player);return;}
+            double dropLimit = session.chargeStart >= 0 ? 2.25 : 1.0;
+            if(target.position().distanceToSqr(anchor(player,target))>dropLimit){cancel(player);return;}
             return;
         }
         if(session.stage==ConsumeVisual.THROW||session.stage==ConsumeVisual.AIR_THROW) {
             boolean aerial=session.stage==ConsumeVisual.AIR_THROW;
-            if(aerial){player.setYRot(session.facing);player.setYHeadRot(session.facing);player.yBodyRot=session.facing;}
+            player.setYRot(session.facing);player.setYHeadRot(session.facing);player.yBodyRot=session.facing;
             carry(player,target,3.2);
             // A wall must not leave the body behind while the animation releases it remotely.
             if(aerial&&target.position().distanceToSqr(anchor(player,target))>1){cancel(player);return;}
-            if(elapsed>=(aerial?AerialCarryMotion.releaseTick():6)) {
+            int releaseTick = aerial ? AerialCarryMotion.releaseTick() : (session.form == PowerForm.BLADE ? 6 : GrabThrowMotion.RELEASE_TICK);
+            if(elapsed>=releaseTick) {
                 if(aerial){
                     player.setData(ModAttachments.CONSUME_RECOVERY,target.getData(ModAttachments.CONSUME_VISUAL));
                 }
                 ACTIVE.remove(player);release(target);unlock(player);clearThrowCharge(player,session);
                 if(aerial)play(player,PlayerAction.CLAW_IDLE);
+                double minReleaseY = player.getY() + 0.45;
+                if (target.getY() < minReleaseY) {
+                    target.move(MoverType.SELF, new Vec3(0, minReleaseY - target.getY(), 0));
+                }
                 boolean muscle=session.form==PowerForm.MUSCLE_MASS;float charge=chargeFraction(session.throwCharge);
                 // A full wind-up throws ~1.6x faster and deals ~2.5x damage; a tap keeps the old throw.
                 double speed=(muscle?2.3:1.55)*(1+.6*charge);float damage=(muscle?12:6)*(1+1.5F*charge);
-                target.setOnGround(false);target.setDeltaMovement(aimThrow(player,target,session.throwAim,speed,charge));target.hurtMarked=true;
-                THROWN.put(target,new Thrown(player,40,target.getDeltaMovement(),damage,charge));
-                if(charge>=.9F&&player.level() instanceof net.minecraft.server.level.ServerLevel)
-                    net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.2F));
-                target.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(player.getId(),player.level().getGameTime(),40,session.form.ordinal(),ConsumeVisual.FLIGHT));
-                VISUAL_MOBS.add(target);
-                RagdollImpact.send(target,ImpactProfile.FALL,55,false,target.getDeltaMovement());
+                Vec3 launch = aimThrow(player,target,session.throwAim,speed,charge);
+                if (target instanceof ServerPlayer thrownPlayer) {
+                    MultiplayerRules.recordRegrabImmunity(thrownPlayer.getUUID(), player.level().getGameTime());
+                    thrownPlayer.hurt(thrownPlayer.damageSources().thrown(thrownPlayer, player), damage * 0.5F);
+                    thrownPlayer.setOnGround(false);
+                    thrownPlayer.setDeltaMovement(launch);
+                    thrownPlayer.hurtMarked = true;
+                    BioBombSystem.onHostThrown(player, thrownPlayer);
+                } else if (target instanceof Mob mobTarget) {
+                    mobTarget.setOnGround(false);mobTarget.setDeltaMovement(launch);mobTarget.hurtMarked=true;
+                    THROWN.put(mobTarget,new Thrown(player,40,launch,damage,charge));
+                    if(charge>=.9F&&player.level() instanceof net.minecraft.server.level.ServerLevel)
+                        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.2F));
+                    mobTarget.setData(ModAttachments.CONSUME_VISUAL,new ConsumeVisual(player.getId(),player.level().getGameTime(),40,session.form.ordinal(),ConsumeVisual.FLIGHT));
+                    VISUAL_MOBS.add(mobTarget);
+                    BioBombSystem.onHostThrown(player, mobTarget);
+                    if(!BioBombSystem.isArmed(mobTarget)){
+                        RagdollImpact.send(mobTarget,ImpactProfile.FALL,55,false,launch);
+                    }
+                }
                 if (session.form == PowerForm.WHIPFIST)
                     com.codex.blacklight.registry.ModWeaponSounds.play(player, session.form, "swing", target.getBoundingBox().getCenter(), .58F, 1.28F);
                 else com.codex.blacklight.registry.ModWeaponSounds.play(player, PowerForm.NONE, "swing", target.getBoundingBox().getCenter(), .72F, muscle ? .72F : .84F);
@@ -914,7 +1075,7 @@ public final class ConsumeSystem {
         net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.7F));
     }
     private static boolean mountTick(ServerPlayer player,Session session,int elapsed) {
-        Mob target=session.victim;
+        LivingEntity target=session.victim;
         boolean fixedFacing=ConsumeSequence.bruteMount(target);
         if(fixedFacing)ConsumeSequence.mountFacing(target,session.facing);
         Vec3 goal=ConsumeSequence.mount(target);
@@ -950,7 +1111,7 @@ public final class ConsumeSystem {
         return elapsed>=session.completionTick();
     }
     private static void pairedPlacement(ServerPlayer player,Session session,int elapsed) {
-        Mob target=session.victim;
+        LivingEntity target=session.victim;
         float t=ConsumeSequence.motionProgress(session.form,elapsed/(float)session.duration(),session.duration(),false,session.variant);
         Vec3 actorGoal=ConsumePlacementTrack.actorAnchor(session.start,session.facing,session.form,t,false,session.variant);
         Vec3 before=player.position(),actorDelta=actorGoal.subtract(before);
@@ -968,6 +1129,9 @@ public final class ConsumeSystem {
         target.move(MoverType.SELF,delta.length()>1.25?delta.normalize().scale(1.25):delta);
         target.setDeltaMovement(Vec3.ZERO);target.fallDistance=0;
         target.setYRot(session.facing);target.setYHeadRot(session.facing);target.yBodyRot=session.facing;
+        if (target instanceof ServerPlayer sp && delta.lengthSqr() > 0.0001D) {
+            sp.connection.teleport(sp.getX(), sp.getY(), sp.getZ(), sp.getYRot(), sp.getXRot());
+        }
         if(!session.releaseLogged&&t>=ConsumePlacementTrack.gripEnd(session.form)){
             session.releaseLogged=true;
             com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Consume receiver released: form={} target={} actorDisplacement={} receiverDisplacement={}",session.form,target.getType(),player.position().subtract(session.start),target.position().subtract(session.consumeTargetStart));
@@ -1097,10 +1261,10 @@ public final class ConsumeSystem {
         level.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.10F,.02F,.03F),large?1.40F:1.05F),
                 point.x,point.y,point.z,darkCount,.28,.22,.28,.03);
     }
-    private static void staggerNearbyHostiles(ServerPlayer player,Mob victim,Vec3 center,double radius,double force) {
+    private static void staggerNearbyHostiles(ServerPlayer player,LivingEntity victim,Vec3 center,double radius,double force) {
         var box=new net.minecraft.world.phys.AABB(center,center).inflate(radius);
         for(var other:player.serverLevel().getEntitiesOfClass(LivingEntity.class,box)){
-            if(other==player||other==victim||!other.isAlive()||other.isAlliedTo(player))continue;
+            if(other==victim||!CombatTargeting.damageable(player,other)||grappleProtected(other))continue;
             Vec3 away=other.position().subtract(center);
             double distSq=away.horizontalDistanceSqr();
             if(distSq>radius*radius)continue;
@@ -1111,8 +1275,12 @@ public final class ConsumeSystem {
         }
     }
     private static void finish(ServerPlayer player,Session session) {
-        Mob target=session.victim;
-        var identity=com.codex.blacklight.disguise.DisguiseIdentity.capture(target);
+        LivingEntity target=session.victim;
+        var identity = target instanceof ServerPlayer vp
+                ? com.codex.blacklight.disguise.DisguiseIdentity.capturePlayer(vp, com.codex.blacklight.config.MultiplayerConfig.pvpDisguiseReplaceNameTag())
+                : target instanceof Mob mobTarget
+                        ? com.codex.blacklight.disguise.DisguiseIdentity.capture(mobTarget)
+                        : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
         com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Consume scene finished: form={} target={} large={} elapsed={}",session.form,target.getType(),session.large,player.tickCount-session.started);
         // Release before death callbacks; rewards are only paid once after successful completion.
         boolean paired=session.stage!=ConsumeVisual.MOBILE_CONSUME;
@@ -1124,32 +1292,56 @@ public final class ConsumeSystem {
         }
         var settledScene = target.getData(ModAttachments.CONSUME_VISUAL);
         release(target);
+        com.codex.blacklight.power.PlayerAssimilationSurgeSystem.PendingConsume pendingPvp =
+                target instanceof ServerPlayer victimPlayer
+                        ? com.codex.blacklight.power.PlayerAssimilationSurgeSystem.preDeductVictimEp(player, victimPlayer)
+                        : null;
         if(!defeatForConsume(player,target)){
+            if (target instanceof ServerPlayer victimPlayer && pendingPvp != null && pendingPvp.victimLostEp() > 0) {
+                com.codex.blacklight.power.PlayerAssimilationSurgeSystem.refundVictimEp(victimPlayer, pendingPvp.victimLostEp());
+            }
             if(paired)clearRecovery(player);
             message(player,"consume_cancelled");return;
         }
         if(paired)play(player,PlayerAction.CLAW_IDLE);
-        if(!com.codex.blacklight.power.AssimilationSystem.settle(player,target,session.reward,true))return;
+        if (target instanceof ServerPlayer victimPlayer) {
+            var outcome = com.codex.blacklight.power.PlayerAssimilationSurgeSystem.settlePlayerConsume(player, victimPlayer, pendingPvp);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player, new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CHARGE_SURGE, 0.95F));
+            Vec3 absorbCenter = player.position().add(0, 1.1, 0);
+            player.serverLevel().sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.75F, .12F, .08F), 1.45F),
+                    absorbCenter.x, absorbCenter.y, absorbCenter.z, 18, .45, .45, .45, .04);
+            if (com.codex.blacklight.config.MultiplayerConfig.pvpPlayerDisguiseEnabled()) {
+                com.codex.blacklight.disguise.DisguiseSystem.activateCapturedPlayerDisguise(player, identity, com.codex.blacklight.config.MultiplayerConfig.pvpConsumeAutoDisguise());
+            }
+            ConsumeSounds.phase(player, session.sound("finish"), player.position().add(0, 1, 0), .96F, 1F);
+            FieldNotes.record(player, Component.translatable("message.blacklight.pvp_consume_complete",
+                    outcome.stolenEp(), outcome.biomass(), outcome.durationTicks() / 20));
+            FieldNotes.record(victimPlayer, Component.translatable("message.blacklight.pvp_consume_victim",
+                    player.getDisplayName(), outcome.victimLostEp()));
+            return;
+        }
+        if(!(target instanceof Mob mobTarget) || !com.codex.blacklight.power.AssimilationSystem.settle(player,mobTarget,session.reward,true))return;
         net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,new com.codex.blacklight.network.PhysicalFeedbackPayload(
                 session.large?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.BOSS_BREAK:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CHARGE_SURGE,
                 session.large?1.35F:0.68F));
         if(session.large){
-            TerrainImpactEffects.heldBodyFloor(target,28);
-            staggerNearbyHostiles(player,target,target.position(),5.6,0.62);
+            TerrainImpactEffects.heldBodyFloor(mobTarget,28);
+            staggerNearbyHostiles(player,mobTarget,mobTarget.position(),5.6,0.62);
         }
         Vec3 absorbCenter=player.position().add(0,1.1,0);
         int burstCount=session.large?24:10;
         player.serverLevel().sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.55F,.03F,.04F),session.large?1.6F:1.15F),
                 absorbCenter.x,absorbCenter.y,absorbCenter.z,burstCount,.45,.45,.45,.04);
-        GoddessBrood.settled(player,target);
+        GoddessBrood.settled(player,mobTarget);
         if (session.smallDirect && Float.isFinite(ConsumeGiverEffect.exteriorStart(settledScene))
                 && settledScene.started() >= player.getData(ModAttachments.CONSUME_RESIDUE_VISUAL).started()) {
             player.setData(ModAttachments.CONSUME_RESIDUE_VISUAL, settledScene);
         }
-        com.codex.blacklight.city.MilitaryCampaignSystem.consumed(player,target);
-        com.codex.blacklight.disguise.DisguiseSystem.consumed(player,target);
+        com.codex.blacklight.city.MilitaryCampaignSystem.consumed(player,mobTarget);
+        com.codex.blacklight.disguise.DisguiseSystem.consumed(player,mobTarget);
         com.codex.blacklight.disguise.DisguiseSystem.captured(player,identity);
-        com.codex.blacklight.apex.ApexVirusEngine.awardEvolutionProgress(player, target, true);
+        com.codex.blacklight.apex.ApexVirusEngine.awardEvolutionProgress(player, mobTarget, true);
         ConsumeSounds.phase(player,session.sound("finish"),player.position().add(0,1,0),.96F,1F);
         FieldNotes.record(player, Component.translatable("message.blacklight.consume_complete", session.heal()*com.codex.blacklight.power.CombatScale.units(player), session.biomass(), session.ep()));
     }
@@ -1167,7 +1359,20 @@ public final class ConsumeSystem {
         });
     }
 
-    static boolean defeatForConsume(ServerPlayer player,Mob target) {
+    static boolean defeatForConsume(ServerPlayer player,LivingEntity rawTarget) {
+        if (rawTarget instanceof ServerPlayer victim) {
+            MultiplayerRules.recordRegrabImmunity(victim.getUUID(), victim.level().getGameTime());
+            if (com.codex.blacklight.config.MultiplayerConfig.pvpConsumeLethal()) {
+                victim.invulnerableTime = 0;
+                float lethalDamage = Math.max(1000.0F, victim.getMaxHealth() * 20.0F + victim.getAbsorptionAmount());
+                victim.hurt(victim.damageSources().playerAttack(player), lethalDamage);
+                return !victim.isAlive();
+            }
+            victim.setHealth(Math.max(1.0F, Math.min(victim.getHealth(), 2.0F)));
+            victim.hurtMarked = true;
+            return true;
+        }
+        if (!(rawTarget instanceof Mob target)) return false;
         if(ConsumeSequence.boss(target) || target instanceof com.codex.blacklight.entity.BlacklightHive) {
             boolean accepted = executeConsumption(player, target, (float)Math.min(Float.MAX_VALUE, Math.max(1000.0, (double)target.getMaxHealth()*20.0)));
             // Zero HP (or the dragon's DYING phase) alone does not prove death was accepted.
@@ -1222,7 +1427,11 @@ public final class ConsumeSystem {
             player.setData(ModAttachments.CONSUME_BODY_VISUAL,ConsumeVisual.EMPTY);
         }
         clearThrowCharge(player,session);
+        if (session.victim instanceof ServerPlayer vp && !session.committed()) {
+            MultiplayerRules.recordRegrabImmunity(vp.getUUID(), vp.level().getGameTime());
+        }
         release(session.victim());
+        BioBombSystem.onHostReleased(player, session.victim());
         unlock(player);
         if (!player.isRemoved() && player.isAlive() && player.getData(ModAttachments.PLAYER_STATE).isPrototypeMode())
             play(player, PlayerAction.CLAW_IDLE);
@@ -1234,8 +1443,8 @@ public final class ConsumeSystem {
         if(session==null||session.committed()||onlyMounted&&!session.large)return false;
         cancel(player);return true;
     }
-    private static void release(Mob victim) {
-        if (victim.isRemoved()) return;
+    private static void release(LivingEntity victim) {
+        if (victim == null || victim.isRemoved()) return;
         if(victim.getData(ModAttachments.MOBILE_CONSUME_CARRY).ownerId()>=0){
             victim.setData(ModAttachments.MOBILE_CONSUME_CARRY,MobileConsumeCarry.EMPTY);
         }
@@ -1279,12 +1488,12 @@ public final class ConsumeSystem {
             THROWN.remove(mob);release(mob);return;
         }
         mob.setDeltaMovement(shot.velocity());mob.hurtMarked=true;mob.fallDistance=0;
-        // Native movement may stop first at an entity or a conservative rotated hull envelope.
-        // A later exact geometric contact must not deal remote damage past that real stop.
-        boolean stoppedBeforeContact=mob.position().add(0,mob.getBbHeight()*.5,0).distanceToSqr(contact)>.03*.03;
+        // Ignore minor initial anchor-graze on the very first flight tick; trigger on real obstacle/entity collision.
+        boolean stoppedBeforeContact=shot.remaining()<39
+                && mob.position().add(0,mob.getBbHeight()*.5,0).distanceToSqr(contact)>.05*.05;
         if(stoppedBeforeContact){hit=null;mechanical=null;}
         if(stoppedBeforeContact||hit!=null||mechanical!=null||wall!=null||mob.horizontalCollision||mob.verticalCollision) {
-            THROWN.remove(mob);release(mob);mob.setDeltaMovement(Vec3.ZERO);
+            THROWN.remove(mob);release(mob);mob.setDeltaMovement(Vec3.ZERO);mob.hurtMarked=true;
             if(hit instanceof BlockThrowCollision.AnimatedHit posed && hit.getEntity() instanceof com.codex.blacklight.entity.EncounterMob boss && boss.spider.live()){
                 int part=SpiderAnatomy.NAMES.indexOf(posed.contact().bone());
                 if(part>=0 && boss.spider.receiveThrown(mob,part,mob.damageSources().thrown(mob,shot.owner()),from.distanceTo(contact)/Math.max(1e-6,shot.velocity().length())))return;
@@ -1303,25 +1512,54 @@ public final class ConsumeSystem {
                 if(!RagdollImpact.supportedBody(struck)&&(full||shot.damage()>=struck.getMaxHealth()*1.5F))HeavyBlow.shatter(struck,shot.velocity());
             }
             if(mechanical!=null)com.codex.blacklight.military.vehicle.VehicleDamageBridge.hurtPhysical(shot.owner(),mechanical.vehicle(),shot.damage(),mob,mechanical.point());
-            // The thrown body takes the same hit; a charged throw that kills it bursts it against the wall.
-            // A full wind-up is always lethal for the (already grabbable) body.
-            // Charged throws are executions: the one-time last-chance save must not keep the body intact.
-            float selfDamage=full?Math.max(shot.damage(),mob.getHealth()+1):shot.damage();
-            if(shot.charge()>=.5F)ConsumeLastChance.execute(mob,()->mob.hurt(mob.damageSources().thrown(mob,shot.owner()),selfDamage));
-            else mob.hurt(mob.damageSources().thrown(mob,shot.owner()),selfDamage);
-            boolean slam=hit!=null||mechanical!=null||mob.horizontalCollision&&shot.velocity().horizontalDistance()>.8;
-            if(mob.isAlive())ImpactControl.begin(mob,new ImpactProfile(HitReaction.DOWN,ImpactProfile.DOWN,32,0,0,true),mob.getYRot());
-            RagdollImpact.send(mob,ImpactProfile.FALL,48,false,shot.velocity().scale(.18));
-            if(!RagdollImpact.supportedBody(mob)&&shot.charge()>=.5F&&(slam||full))HeavyBlow.shatter(mob,shot.velocity());
+            boolean slam=hit!=null||mechanical!=null||mob.horizontalCollision&&shot.velocity().horizontalDistance()>.65;
+            if(BioBombSystem.isArmed(mob)){
+                BioBombSystem.triggerImpactConvulsion(mob);
+            }else if(!slam){
+                // Plain ground tumble leaves normal carried mobs battered down rather than instakilled on flat terrain.
+                float tumble=Math.min(shot.damage()*.35F,Math.max(0F,mob.getHealth()-1F));
+                if(tumble>.05F)mob.hurt(mob.damageSources().thrown(mob,shot.owner()),tumble);
+            }else{
+                float selfDamage=shot.damage()*(full?.90F:.60F);
+                mob.hurt(mob.damageSources().thrown(mob,shot.owner()),selfDamage);
+            }
+            if(!BioBombSystem.isArmed(mob)){
+                if(mob.isAlive())ImpactControl.begin(mob,new ImpactProfile(HitReaction.DOWN,ImpactProfile.DOWN,32,0,0,true),mob.getYRot());
+                RagdollImpact.send(mob,ImpactProfile.FALL,48,false,shot.velocity().scale(.18));
+                if(!RagdollImpact.supportedBody(mob)&&shot.charge()>=.5F&&(slam||full))HeavyBlow.shatter(mob,shot.velocity());
+            }
             if(full&&shot.owner() instanceof ServerPlayer owner)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(owner,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.CLAW_HEAVY,1.6F));
             mob.level().playSound(null,mob.blockPosition(),SoundEvents.GENERIC_BIG_FALL,SoundSource.PLAYERS,.8F+.5F*shot.charge(),.8F-.2F*shot.charge());
         } else THROWN.put(mob,new Thrown(shot.owner(),shot.remaining()-1,shot.velocity().add(0,-.08,0).scale(.98),shot.damage(),shot.charge()));
+    }
+    private static void weakenMessage(ServerPlayer player, LivingEntity target, String mobKey) {
+        if (target instanceof ServerPlayer) {
+            double fraction = com.codex.blacklight.config.MultiplayerConfig.pvpConsumeHealthFraction();
+            FieldNotes.record(player, Component.translatable("message.blacklight.pvp_consume_weaken",
+                    MultiplayerRules.healthPercent(fraction)));
+        } else message(player, mobKey);
     }
     private static void message(ServerPlayer p, String key) { FieldNotes.record(p, Component.translatable("message.blacklight." + key)); }
     @SubscribeEvent public static void hurt(LivingDamageEvent.Post event) {
         if (event.getNewDamage() <= 0) return;
         // Ordinary damage cannot silently discard capture/hold. Death still ends it.
-        if (event.getEntity() instanceof ServerPlayer p && !p.isAlive()) cancel(p);
+        if (event.getEntity() instanceof ServerPlayer p) {
+            if (!p.isAlive()) {
+                cancel(p);
+            } else if (event.getNewDamage() >= 4.0F) {
+                Session held = ACTIVE.get(p);
+                if (held != null && held.victim instanceof ServerPlayer victim && !held.committed()
+                        && event.getSource().getEntity() instanceof LivingEntity rescuer
+                        && rescuer != p && rescuer != victim) {
+                    BioBombSystem.disarmHeld(p, victim);
+                    cancel(p);
+                    if (rescuer instanceof ServerPlayer savior) {
+                        FieldNotes.record(savior, Component.translatable("message.blacklight.pvp_rescue_savior", victim.getDisplayName()));
+                        FieldNotes.record(victim, Component.translatable("message.blacklight.pvp_rescue_victim", savior.getDisplayName()));
+                    }
+                }
+            }
+        }
         if (ModAttachments.peekData(event.getEntity(), ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()) {
             for (var entry : List.copyOf(ACTIVE.entrySet())) if (entry.getValue().victim() == event.getEntity() && !event.getEntity().isAlive()) cancel(entry.getKey());
         }
@@ -1336,11 +1574,32 @@ public final class ConsumeSystem {
     }
     @SubscribeEvent public static void protectReceiver(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
         if(ConsumeContactDamage.owns(event.getEntity(), event.getSource())) return;
-        if(ABSORBING.containsKey(event.getEntity())||isActiveVictim(event.getEntity(),true))event.setCanceled(true);
+        if(ABSORBING.containsKey(event.getEntity())||isActiveVictim(event.getEntity(),true)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (event.getSource().getEntity() instanceof net.minecraft.world.entity.player.Player attacker
+                && event.getEntity() instanceof LivingEntity living && attacker != living
+                && MultiplayerRules.areAllies(attacker, living)) {
+            event.setCanceled(true);
+            return;
+        }
+        if (event.getEntity() instanceof net.minecraft.world.entity.player.Player p
+                && com.codex.blacklight.config.MultiplayerConfig.bossExecutionProtectActor()
+                && GoddessEncounter.actorOwner(p, false) != null
+                && event.getSource().getEntity() instanceof net.minecraft.world.entity.player.Player attacker
+                && attacker != p) {
+            event.setCanceled(true);
+        }
     }
     @SubscribeEvent public static void knockback(net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent event) {
         if(ABSORBING.containsKey(event.getEntity())||grappleProtected(event.getEntity())
-                ||isActiveVictim(event.getEntity(),false))event.setCanceled(true);
+                ||isActiveVictim(event.getEntity(),false)
+                ||(event.getEntity() instanceof net.minecraft.world.entity.player.Player p
+                        && com.codex.blacklight.config.MultiplayerConfig.bossExecutionProtectActor()
+                        && GoddessEncounter.actorOwner(p, false) != null)) {
+            event.setCanceled(true);
+        }
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
     @SubscribeEvent public static void dimension(PlayerEvent.PlayerChangedDimensionEvent e) { if (e.getEntity() instanceof ServerPlayer p){cancelTails(p);cancel(p);} }
@@ -1362,9 +1621,9 @@ public final class ConsumeSystem {
     @SubscribeEvent public static void removed(net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent event) {
         if (event.getLevel().isClientSide()) return;
         THROWN.remove(event.getEntity());
-        if (event.getEntity() instanceof Mob m) VISUAL_MOBS.remove(m);
+        if (event.getEntity() instanceof LivingEntity m) VISUAL_MOBS.remove(m);
         if(event.getEntity() instanceof ServerPlayer p)cancelTails(p);
-        else if(event.getEntity() instanceof Mob mob && ABSORBING.remove(mob)!=null)release(mob);
+        else if(event.getEntity() instanceof LivingEntity living && ABSORBING.remove(living)!=null)release(living);
         for (var entry : List.copyOf(ACTIVE.entrySet()))
             if (entry.getValue().victim() == event.getEntity() || entry.getKey() == event.getEntity()) cancel(entry.getKey());
     }
@@ -1381,5 +1640,6 @@ public final class ConsumeSystem {
         for (var player : List.copyOf(ACTIVE.keySet())) cancel(player);
         for(var tail:List.copyOf(ABSORBING.values()))cancelTails(tail.owner());
         THROWN.clear();
+        MultiplayerRules.clearRuntimeState();
     }
 }

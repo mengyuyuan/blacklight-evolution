@@ -8,12 +8,18 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-/** Server acknowledgement that guarantees the controlling client starts the visual action. */
-public record ClawAnimationPayload(Animation animation) implements CustomPacketPayload {
+/** Server acknowledgement that starts the server-approved visual action for the actor and nearby observers. */
+public record ClawAnimationPayload(int entityId, Animation animation) implements CustomPacketPayload {
+    public ClawAnimationPayload(Animation animation) {
+        this(-1, animation);
+    }
+
     public static final Type<ClawAnimationPayload> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(BlacklightNeoMod.MOD_ID, "claw_animation"));
     public static final StreamCodec<RegistryFriendlyByteBuf, ClawAnimationPayload> STREAM_CODEC =
             StreamCodec.composite(
+                    ByteBufCodecs.VAR_INT,
+                    ClawAnimationPayload::entityId,
                     ByteBufCodecs.VAR_INT.map(Animation::byId, Animation::id),
                     ClawAnimationPayload::animation,
                     ClawAnimationPayload::new);

@@ -42,11 +42,15 @@ public final class ClientSessionCleanup {
         SupremeHunterBossBar.clearClientState();
         ConsumeStrikeEffects.clearClientState();
         CombatImpactRenderer.clearClientState();
+        com.codex.blacklight.client.renderer.CityImpactVisuals.clearClientState();
+        com.codex.blacklight.client.audio.MovementAudio.clear();
         TerrainRipple.clearClientState();
         WhipTetherRenderer.clearClientState();
         ConsumeExteriorWrap.clearClientState();
         GoddessExecutionCamera.clearClientState();
         WallRunStreamlineRenderer.clearClientState();
+        com.codex.blacklight.client.renderer.GlideTrailRenderer.clearClientState();
+        ClientLandingVisuals.clearClientState();
         GreeneMoltRenderer.clearClientState();
         HydraCinematicCamera.clearClientState();
         ContactTerrainDebris.clear();
@@ -61,6 +65,12 @@ public final class ClientSessionCleanup {
         ClientWeaponCombat.clearClientState();
         GazeInput.clearClientState();
         ClientCarryPlacement.clearClientState();
+        ClientConsumeActor.clearClientState();
+        ClientConsumeVictim.clearClientState();
+        ClientDevastatorMovement.clearClientState();
+        ClientTerrainGrab.clearClientState();
+        ClientTargetLock.clearClientState();
+        ClientBlockThrowAim.clearClientState();
         com.codex.blacklight.client.renderer.SpiderPainEffect.reset();
         com.codex.blacklight.client.renderer.DevastatorEffectRenderer.clearClientState();
         com.codex.blacklight.client.renderer.InfectionCombatVisuals.clearClientState();

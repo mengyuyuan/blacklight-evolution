@@ -2,6 +2,12 @@ package com.codex.blacklight.client.renderer.layer;
 
 import com.codex.blacklight.BlacklightNeoMod;
 import com.codex.blacklight.client.model.ClawArmModel;
+import com.codex.blacklight.animation.PlayerMotionController;
+import com.codex.blacklight.client.animation.NativeUtilityPose;
+import com.codex.blacklight.combat.WeaponAttackScales.Shape;
+import com.codex.blacklight.power.ShieldGuard;
+import com.codex.blacklight.power.UtilityPowerSystem;
+import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.client.renderer.WeaponMorphTracker;
 import com.codex.blacklight.client.renderer.LiquidBiomassMaterial;
 import com.codex.blacklight.client.animation.BiomassSurface;
@@ -112,10 +118,57 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         renderParts(player,poseStack,buffer,packedLight,poses,partialTicks,-1,true);
     }
 
+    // The existing hand shader and glow share Shape.point and its inverse-transpose
+    // normals. Retain the original elbow seam and taper the distal volume into the cuff.
+    private static final Shape GUARD_CLAW=new Shape(.72F,.88F,.72F,.155F,.067F,.155F);
+    private static final Shape GUARD_FIST=new Shape(.79F,.88F,.79F,.245F,.080F,.245F);
+    private static final Shape GUARD_BIND=new Shape(.74F,.88F,.74F,.29F,.070F,.29F);
+    private static final class GuardEntry {
+        double leftFree=Double.NEGATIVE_INFINITY,rightFree=Double.NEGATIVE_INFINITY;
+        float left,right;
+    }
+    private final java.util.Map<AbstractClientPlayer,GuardEntry> guards=new java.util.WeakHashMap<>();
+    private static float foldWeight(float shield,double elapsed){
+        float t=net.minecraft.util.Mth.clamp(Math.min(shield*1.20F,(float)elapsed/2.4F),0F,1F);
+        return t*t*(3-2*t);
+    }
+    private static boolean stance(String id){
+        return id==null||id.isEmpty()||id.startsWith("basic_idle")||id.equals("basic_walk")
+                ||id.equals("basic_run")||id.equals("basic_sprint")||id.startsWith("utility_shield_");
+    }
+    private static boolean holdingGuard(AbstractClientPlayer player,float partial){
+        // Match the body layer's authority over wall, jump, grab, recovery and attack poses.
+        var pose=NativeUtilityPose.select(player,partial);
+        if(pose==null||pose.plated()||player.swinging||player.getData(ModAttachments.CONSUMING)
+                ||player.getData(ModAttachments.CONSUME_VISUAL).active()||player.getData(ModAttachments.DEVASTATOR_VISUAL).kind()>=0
+                ||!stance(PlayerMotionController.previewKey(player)))return false;
+        var action=player.getData(ModAttachments.PLAYER_ACTION);
+        return stance(action.clipId())||!action.active(PlayerMotionController.actionTime(player,partial));
+    }
+    private GuardEntry guardEntry(AbstractClientPlayer player,float partial,double now){
+        float shield=UtilityPowerSystem.visualWeight(player,PowerForm.SHIELD,partial);
+        if(shield<=.001F||player.isInvisible()){
+            guards.remove(player);
+            return null;
+        }
+        var entry=guards.computeIfAbsent(player,p->new GuardEntry());
+        // The utility clock covers raising/lowering. An in-place swap or a return
+        // from an action has no new raise timestamp, so ease only the newly held arm.
+        if(!holdingGuard(player,partial)){
+            entry.leftFree=entry.rightFree=now;
+            return null;
+        }
+        if(!ShieldGuard.dual(player))entry.rightFree=now;
+        entry.left=foldWeight(shield,now-entry.leftFree);
+        entry.right=foldWeight(shield,now-entry.rightFree);
+        return entry;
+    }
+
     private void renderParts(AbstractClientPlayer player,PoseStack stack,MultiBufferSource buffer,int light,
                              org.joml.Matrix4f[] poses,float partial,int side,boolean thirdPerson) {
         var morph=WeaponMorphTracker.sample(player,partial);
         var parts=morph.parts();
+        var guard=parts.isEmpty()?null:guardEntry(player,partial,morph.materialTime());
         var hammer=com.codex.blacklight.client.renderer.WeaponScaleRenderer.sample(player,partial);
         // All wave frequencies repeat after 50,000 ticks. Reduce before casting
         // to float so old worlds retain sub-tick liquid motion.
@@ -132,9 +185,9 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
             var form=part.form();var mesh=forms.computeIfAbsent(form,
                     f->new ClawArmModel(f==PowerForm.CLAWS?"claw_blender":"form_"+f.id()));
             if(side!=1)renderHand(player,InteractionHand.MAIN_HAND,poses,false,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
-                    form==morph.target()?hammer[0]:null,fit);
+                    form==morph.target()?hammer[0]:null,fit,guard==null?0F:guard.right);
             if(side!=0&&WeaponMorphTiming.arm(form,true))renderHand(player,InteractionHand.OFF_HAND,poses,true,stack,buffer,light,mesh,form,part.surface(),partial,materialTime,
-                    form==morph.target()?hammer[1]:null,fit);
+                    form==morph.target()?hammer[1]:null,fit,guard==null?0F:guard.left);
         }
         if (!player.isInvisible())
             com.codex.blacklight.client.renderer.WeaponMorphTendrils.arms(morph,poses,stack,buffer,light,side,fit);
@@ -148,7 +201,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
                             MultiBufferSource buffer,
                             int packedLight,
                             ClawArmModel model,PowerForm form,BiomassSurface.Frame surface,float partial,float time,
-                            com.codex.blacklight.combat.WeaponAttackScales.Shape hammer,float fit) {
+                            com.codex.blacklight.combat.WeaponAttackScales.Shape hammer,float fit,float fold) {
         float morphProgress=surface.growth();
         if (morphProgress <= 0.001F) return;
         com.codex.blacklight.animation.BlacklightSkeleton armature = com.codex.blacklight.animation.PlayerMotionController.skeleton();
@@ -192,19 +245,49 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         }
         boolean extendingWhip=authoritative&&!mirror&&com.codex.blacklight.client.renderer.WhipTetherRenderer.extended(player);
         float whipLimit=model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)).y+.02F;
-        try(var cutting=com.codex.blacklight.client.renderer.ConsumeBladeContact.begin(player,form,model,mirror?"Hand_L":"Hand_R",poseStack,partial)){
-            renderMesh(model,mirror ? "Hand_L" : "Hand_R",poseStack,buffer,packedLight,morphProgress,
-                    claw ? (float) ClawTransformSettings.talonLength(side) : 1,wristDelta,extendingWhip?(com.codex.blacklight.client.renderer.WhipTetherRenderer.deployedGrab(player)?ClawArmModel.DEPLOYED_GRAB:whipLimit):Float.POSITIVE_INFINITY,hammer,surface,time);
+        boolean extendingTendril=authoritative&&form==PowerForm.TENDRILS
+                &&!com.codex.blacklight.client.renderer.StandalonePlayerRendering.nativeHandPass()
+                &&com.codex.blacklight.client.renderer.WeaponAttackRenderer.tendrilArmExtended(player,mirror,partial);
+        float distalLimit=extendingWhip
+                ?(com.codex.blacklight.client.renderer.WhipTetherRenderer.deployedGrab(player)?ClawArmModel.DEPLOYED_GRAB:whipLimit)
+                :(extendingTendril?0.34F:Float.POSITIVE_INFINITY);
+        if(extendingWhip||extendingTendril||paired||visual.spec()!=null)fold=0;
+        float length=claw?(float)ClawTransformSettings.talonLength(side):1F;
+        boolean foldBlade=fold>.001F&&form==PowerForm.BLADE;
+        if(fold>.001F&&!foldBlade){
+            var cuff=switch(form){
+                case CLAWS -> GUARD_CLAW;
+                case HAMMERFISTS,MUSCLE_MASS -> GUARD_FIST;
+                default -> GUARD_BIND;
+            };
+            hammer=fold>=1F?cuff:(hammer==null?Shape.IDENTITY:hammer).blend(cuff,fold);
+            length+=(1F-length)*fold;
         }
-        if(!mirror&&!extendingWhip&&form==PowerForm.WHIPFIST)
-            renderMesh(model,"Tip_R",poseStack,buffer,packedLight,morphProgress,1,null,Float.POSITIVE_INFINITY,null,surface,time);
+        if(foldBlade)poseStack.pushPose();
+        try{
+            // The blade has a reverse spur reaching behind the elbow (local Y=-1).
+            // A wrist-only scale leaves that spur exposed. Compress both ends about
+            // the middle of the forearm, scoped to the two material passes only.
+            if(foldBlade){
+                poseStack.translate(0,.135F*fold,0);
+                poseStack.scale(1F-.63F*fold,1F-.827F*fold,1F-.63F*fold);
+            }
+            try(var cutting=com.codex.blacklight.client.renderer.ConsumeBladeContact.begin(player,form,model,mirror?"Hand_L":"Hand_R",poseStack,partial)){
+                renderMesh(model,mirror ? "Hand_L" : "Hand_R",poseStack,buffer,packedLight,morphProgress,
+                        length,wristDelta,distalLimit,hammer,surface,time);
+            }
+            if(!mirror&&!extendingWhip&&form==PowerForm.WHIPFIST)
+                renderMesh(model,"Tip_R",poseStack,buffer,packedLight,morphProgress,1,null,Float.POSITIVE_INFINITY,fold>.001F?hammer:null,surface,time);
+        }finally{if(foldBlade)poseStack.popPose();}
         if(authoritative&&mirror && claw && com.codex.blacklight.combat.ConsumeVisual.carrying(player.getData(com.codex.blacklight.registry.ModAttachments.GRAB_STAGE)))
             com.codex.blacklight.client.renderer.WhipTetherRenderer.captureGrip(player,poseStack,model.anchor("palm_L",new org.joml.Vector3f(.00267F,.32362F,.07666F)));
         if(authoritative&&!mirror && form==PowerForm.BLADE)
             com.codex.blacklight.client.renderer.WhipTetherRenderer.captureGrip(player,poseStack,model.anchor("bladeGrip_R",new org.joml.Vector3f(-.0636396F,.68F,-.0636396F)));
         if (authoritative&&!mirror && form==PowerForm.WHIPFIST)
             com.codex.blacklight.client.renderer.WhipTetherRenderer.capture(player, poseStack,model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)));
-        if(authoritative)com.codex.blacklight.client.renderer.WeaponTrailRenderer.capture(player,poseStack,mirror,model);
+        if (authoritative && form==PowerForm.TENDRILS)
+            com.codex.blacklight.client.renderer.WeaponAttackRenderer.captureTendrilArm(player, poseStack, mirror);
+        if(authoritative&&!extendingTendril)com.codex.blacklight.client.renderer.WeaponTrailRenderer.capture(player,poseStack,mirror,model);
         LiquidBiomassRenderer.render(poseStack,buffer,packedLight,surface,.44F,time,true);
         }finally{poseStack.popPose();}
     }

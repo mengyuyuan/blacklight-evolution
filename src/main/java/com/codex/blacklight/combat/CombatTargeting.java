@@ -139,9 +139,9 @@ public final class CombatTargeting {
         return player!=null && origin!=null && target!=null && target!=player && target.level()==origin.level()
                 && !com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(target)
                 && target.isAlive() && !target.isRemoved() && !target.isSpectator() && !target.isInvulnerable()
-                && !player.isAlliedTo(target) && !ModAttachments.peekData(target, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
-                && (!(target instanceof Player other) || !other.getAbilities().invulnerable && player.canHarmPlayer(other)
-                    && (!(player instanceof ServerPlayer server) || server.server.isPvpAllowed()));
+                && !MultiplayerRules.areAllies(player, target)
+                && !ModAttachments.peekData(target, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()
+                && (!(target instanceof Player other) || MultiplayerRules.canPvpDamage(player, other));
     }
     public static boolean selectable(Player player, LivingEntity target) {
         return damageable(player,target) && !target.isInvisibleTo(player);

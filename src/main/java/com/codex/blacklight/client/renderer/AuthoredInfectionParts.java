@@ -293,7 +293,11 @@ public final class AuthoredInfectionParts {
             List<Triangle> skin=new ArrayList<>(),growth=new ArrayList<>(),late=new ArrayList<>();
             if(bone==main)triangles(bone.getAsJsonObject("skin"),inverse,ratio,srcCentre,centre,cube,true,skin,growth);
             if(skin.isEmpty())growth.clear(); // No matching native surface: retain its original cube.
-            triangles(bone.getAsJsonObject("growth"),inverse,ratio,srcCentre,centre,cube,false,skin,growth);
+            var detail=bone.getAsJsonObject("growth");
+            if(detail!=null&&detail.has("vertices")&&name.equals("head")
+                    &&(species.equals("minecraft:cow")||species.equals("minecraft:mooshroom")))
+                detail=bovineHead(detail,bone.getAsJsonObject("reference"));
+            triangles(detail,inverse,ratio,srcCentre,centre,cube,false,skin,growth);
             if(bone.has("lateGrowth"))triangles(bone.getAsJsonObject("lateGrowth"),inverse,ratio,srcCentre,centre,cube,false,skin,late);
             {long voxelSeed=species.hashCode()*31L+name.hashCode();var g=blocky(growth,cube,voxelSeed);var l=blocky(late,cube,voxelSeed+7);growth.clear();growth.addAll(g);late.clear();late.addAll(l);}
             var frame=binding.frames.get(target.part);var sectioned=new ArrayList<Triangle>();
@@ -444,6 +448,38 @@ public final class AuthoredInfectionParts {
         Vector3f normal=new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));
         if(normal.lengthSquared()>1e-8F)normal.normalize();else normal.set(triangle.normal);
         return new Triangle(a,b,c,normal,triangle.color,triangle.face,triangle.uvA,triangle.uvB,triangle.uvC);
+    }
+    // The bovine source was sculpted on a muzzle that the native head cube
+    // does not have. Fit its paired nostrils before voxelisation. Keep the
+    // donor mesh, skin, iris and the middle mushroom stalk untouched.
+    private static JsonObject bovineHead(JsonObject growth,JsonObject reference){
+        var lo=reference.getAsJsonArray("min");var hi=reference.getAsJsonArray("max");
+        float mid=(lo.get(0).getAsFloat()+hi.get(0).getAsFloat())*.5F;
+        float top=hi.get(1).getAsFloat(),front=lo.get(2).getAsFloat();
+        float width=hi.get(0).getAsFloat()-lo.get(0).getAsFloat();
+        float height=top-lo.get(1).getAsFloat(),depth=hi.get(2).getAsFloat()-front;
+        var v=growth.getAsJsonArray("vertices").deepCopy();
+        for(int i=0;i<v.size();i+=3){
+            float x=v.get(i).getAsFloat()-mid,y=v.get(i+1).getAsFloat(),z=v.get(i+2).getAsFloat();
+            if(z<front-.20F*depth&&y<top-.5F*height&&Math.abs(x)<width*.30F){
+                // The inside edge must meet intact skin beside the cheek tear.
+                v.set(i,new JsonPrimitive(mid+x*.79F));
+                v.set(i+2,new JsonPrimitive(front+2*(z-front+.255F*depth)));
+            }else if(y>top&&Math.abs(x)>width*.31F){
+                // Leave the buried socket fixed. Sweep the crown backwards
+                // over the temple and lower its tip to a short armoured hook.
+                float rise=y-top;
+                float t=Math.min(1F,rise/height);
+                float curve=Math.max(0,(t-.48F)/.52F);
+                float hook=Math.max(0,(t-.72F)/.28F);
+                float offset=.30F*rise+depth*(.47F*curve+.63F*hook);
+                v.set(i,new JsonPrimitive(mid+x*(1-.16F*t)+Math.copySign(width*.20F*hook,x)));
+                v.set(i+1,new JsonPrimitive(top+.67F*rise-height*.075F*curve));
+                v.set(i+2,new JsonPrimitive(z+offset));
+            }
+        }
+        var fitted=new JsonObject();fitted.add("vertices",v);fitted.add("triangles",growth.get("triangles"));
+        return fitted;
     }
     private static void triangles(JsonObject data,Matrix4f inverse,Vector3f ratio,Vector3f srcCentre,Vector3f centre,ModelPart.Cube cube,boolean base,List<Triangle> skin,List<Triangle> growth){
         var vs=data.getAsJsonArray("vertices");List<Vector3f> vertices=new ArrayList<>();

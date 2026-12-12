@@ -5,7 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** Server-owned simulation tuning. Combat and infection intensity are independently configurable. */
 public final class GameplayBalanceConfig {
     public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.BooleanValue CONTACT_ENABLED,LINEAGE_GUARANTEES;
+    public static final ModConfigSpec.BooleanValue CONTACT_ENABLED,LINEAGE_GUARANTEES,ECOLOGICAL_ORGANS;
     public static final ModConfigSpec.DoubleValue CONTACT_CHANCE,VIAL_RADIUS,VIAL_CENTER,VIAL_EDGE,VIAL_DIRECT;
     public static final ModConfigSpec.IntValue CONTACT_COOLDOWN;
     public static final ModConfigSpec.DoubleValue GROWTH_SPEED,WORLD_ACCELERATION,WORLD_ACCELERATION_DAYS,INTEGRATION_SPEED,
@@ -64,6 +64,7 @@ public final class GameplayBalanceConfig {
         GROWTH_SPEED=b.comment("总进化速度倍率，同时影响自然生长、食物加速和器官整合；0暂停。").defineInRange("growthSpeedMultiplier",1D,0,100);
         WORLD_ACCELERATION=b.comment("世界天数加速强度；0关闭。速度=总倍率×(1+强度×sqrt(世界天数/基准天数))。").defineInRange("worldAgeAcceleration",1D,0,20);
         WORLD_ACCELERATION_DAYS=b.comment("世界天数加速的基准游戏天数；1天=24000世界日照刻。").defineInRange("worldAgeReferenceDays",7D,1,1000000);
+        ECOLOGICAL_ORGANS=b.comment("允许感染宿主因追猎、受伤、水栖、觅食和群落生活分化器官。关闭只停止新分化，保留既有器官。").define("ecologicalOrgans",true);
         INTEGRATION_SPEED=b.comment("吞噬后器官消化、整合的额外速度倍率。").defineInRange("organIntegrationMultiplier",1D,0,100);
         UNFED_INTEGRATION=b.comment("缺乏养分时器官整合速度占正常速度的比例。").defineInRange("unfedIntegrationFraction",.2,0,1);
         FED_BONUS_TICKS=b.comment("每次代谢更新中，有养分时额外推进的基础生长刻；更新周期仍由服务器控制。").defineInRange("fedBonusGrowthTicks",180,0,24000);

@@ -27,21 +27,35 @@ import java.util.*;
 @EventBusSubscriber(modid="blacklight")
 public final class HeavyBlow {
     private static final class Flight {
+        final java.lang.ref.WeakReference<ServerPlayer> owner;
         final UUID attacker;final Vec3 direction;final float damage;final long started;final boolean full;
         final Set<UUID> bowled=new HashSet<>();Vec3 before=Vec3.ZERO;boolean walled;
         AABB previousBox;
         float vitality;
-        Flight(UUID attacker,Vec3 direction,float damage,long started,boolean full){this.attacker=attacker;this.direction=direction;this.damage=damage;this.started=started;this.full=full;}
+        Flight(ServerPlayer attacker,Vec3 direction,float damage,long started,boolean full){
+            this.owner=new java.lang.ref.WeakReference<>(attacker);this.attacker=attacker.getUUID();this.direction=direction;this.damage=damage;this.started=started;this.full=full;}
     }
     private static final Map<LivingEntity,Flight> FLYING=new WeakHashMap<>();
-    private static final Map<LivingEntity,Long> LANDED=new WeakHashMap<>();
+    record Landing(long at,int motion,Vec3 incoming) {
+        float yaw(float fallback){
+            return motion==ImpactProfile.DOWN?fallback:(float)Math.toDegrees(Math.atan2(-incoming.x,incoming.z));
+        }
+    }
+    private static final Map<LivingEntity,Landing> LANDED=new WeakHashMap<>();
     private HeavyBlow(){}
 
     /** Extra lie-down time for a body that was just thrown by a heavy blow. */
-    public static boolean recentlyThrown(LivingEntity v){var at=LANDED.get(v);return FLYING.containsKey(v)||at!=null&&v.level().getGameTime()-at<6;}
+    public static boolean recentlyThrown(LivingEntity v){return FLYING.containsKey(v)||landing(v)!=null;}
+    static Landing landing(LivingEntity v){
+        var at=LANDED.get(v);
+        return at!=null&&v.level().getGameTime()-at.at()<6?at:null;
+    }
 
     /** Called after the ordinary impact; returns true when the heavy launch took over the knockback. */
     public static boolean apply(ServerPlayer p,LivingEntity v,WeaponMove move,ImpactTier tier,float charge,Vec3 direction,boolean controlled){
+        return apply(p,v,move,tier,charge,direction,controlled,true);
+    }
+    static boolean apply(ServerPlayer p,LivingEntity v,WeaponMove move,ImpactTier tier,float charge,Vec3 direction,boolean controlled,boolean first){
         boolean full=charge>=.9F;
         boolean killed=!v.isAlive()||v.getHealth()<=0;
         float dealt=move.contactDamage(p,QuillHarvest.state(p).getActivePower(),charge);
@@ -62,20 +76,20 @@ public final class HeavyBlow {
         double lift=(full?.42:tier==ImpactTier.FINISHER?.36:.28)*Math.sqrt(mass)*resistance;
         if(move.uncharged()==WeaponMove.COMBO_FLOAT||move.uncharged()==WeaponMove.MUSCLE_UPPERCUT||ImpactProfile.of(move).lift()<0)return false; // launchers/slams keep their own arc
         v.setDeltaMovement(flat.x*speed,Math.max(v.getDeltaMovement().y,lift),flat.z*speed);v.setOnGround(false);v.hurtMarked=true;
-        FLYING.put(v,new Flight(p.getUUID(),flat,dealt,v.level().getGameTime(),full));
+        LANDED.remove(v);FLYING.put(v,new Flight(p,flat,dealt,v.level().getGameTime(),full));
         // Re-store the launch inside any running contact freeze, so it survives the hold.
         if(HitStop.held(v)||full)HitStop.victim(v,full?8:tier.hitstop);
-        if(full){
+        if(full&&first){
             // Prototype's slowMotion/small: a short slow window once the contact freeze lets go.
             HeavySlowMotion.trigger(p,8);
-            // Full charge: the longest freeze plus the heaviest camera hit (prototype_musclemass/hit_freeze + full_charge_attack).
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.6F));
+            // WeaponImpact sends the one form-specific cue shared by this whole sweep.
             v.level().playSound(null,v.getX(),v.getY(),v.getZ(),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.PLAYERS,.55F,1.35F);
         }
         return true;
     }
 
-    @SubscribeEvent public static void before(EntityTickEvent.Pre e){
+    // Read the restored launch on the very first simulation tick after hitstop.
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOW) public static void before(EntityTickEvent.Pre e){
         if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||v.level().isClientSide)return;
         var f = FLYING.get(v);
         if (f != null && !HitStop.held(v)) {
@@ -84,25 +98,33 @@ public final class HeavyBlow {
             f.vitality = v.getHealth() + v.getAbsorptionAmount();
         }
     }
-    @SubscribeEvent public static void after(EntityTickEvent.Post e){
+    // Resolve wall/floor contact before ImpactControl selects a synchronized pose.
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGH) public static void after(EntityTickEvent.Post e){
         if(FLYING.isEmpty()||!(e.getEntity() instanceof LivingEntity v)||!(v.level() instanceof ServerLevel level))return;
         var f=FLYING.get(v);if(f==null)return;
         long age=level.getGameTime()-f.started;
         if(!v.isAlive()||v.isRemoved()||age>45){FLYING.remove(v);return;}
+        var attacker=level.getServer().getPlayerList().getPlayer(f.attacker);
+        if(attacker==null)attacker=f.owner.get();
+        if(attacker==null||attacker.isRemoved()||attacker.level()!=level||!CombatTargeting.damageable(attacker,v)
+                ||GroundSpikePin.held(v)||NativeBossBodyControl.ownsPose(v)){
+            FLYING.remove(v);return;
+        }
         if(HitStop.held(v))return;
         double speed=Math.sqrt(f.before.x*f.before.x+f.before.z*f.before.z);
         var mid=v.position().add(0,v.getBbHeight()*.5,0);
         // Knockback motion trail.
         if(speed>.25&&age%3==0)level.sendParticles(ParticleTypes.CLOUD,mid.x,mid.y,mid.z,1,.08,.08,.08,.005);
-        var attacker=level.getServer().getPlayerList().getPlayer(f.attacker);
-        if(attacker!=null&&attacker.level()!=level)attacker=null;
         if (!f.walled && speed > .35 && v.horizontalCollision) {
             var surface = ThrownBodyWall.find(level, v, f.before);
             if (surface != null) wall(level, v, f, attacker, surface);
         }
-        if(attacker!=null&&speed>.3)bowl(level,v,f,attacker,speed);
+        if(!v.isAlive()||v.isRemoved()||FLYING.get(v)!=f)return;
+        if(speed>.3)bowl(level,v,f,attacker,speed);
         if(age>3&&v.onGround()){
-            FLYING.remove(v);LANDED.put(v,level.getGameTime());
+            FLYING.remove(v);
+            int motion=GroundReaction.landing(speed,-f.before.y,f.walled);
+            LANDED.put(v,new Landing(level.getGameTime(),motion,f.before));
             var floor = level.clip(new ClipContext(v.position().add(0, .04, 0), v.position().add(0, -.10, 0),
                     ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, v));
             if (floor.getType() == HitResult.Type.BLOCK) {
@@ -148,14 +170,22 @@ public final class HeavyBlow {
                 .9F * material.getVolume(), .76F * material.getPitch());
         level.playSound(null, at.x, at.y, at.z, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, .64F, .68F);
         float damage = (float)(f.damage * Math.min(.9, .35 + .35 * surface.speed()));
+        int immunity=v.invulnerableTime;
         v.invulnerableTime=0;
         boolean hurt=com.codex.blacklight.compat.ParasiteSupremacy.hurt(v,attacker!=null?attacker.damageSources().playerAttack(attacker):level.damageSources().flyIntoWall(),com.codex.blacklight.power.CombatScale.weaponContact(v,damage));
+        if(!hurt&&v.invulnerableTime==0)v.invulnerableTime=immunity;
+        if(FLYING.get(v)!=f||v.isRemoved())return;
         if (hurt && attacker!=null)
             PlayerHitEffects.surface(attacker,v,com.codex.blacklight.infection.InfectedAttackStyle.CRUSH,
                     (float)Math.min(1.55,.54+surface.speed()*.55),FleshStrike.HAMMER,false,at,normal.scale(-1),0);
         v.setDeltaMovement(surface.rebound(f.before));
         v.hurtMarked = true;
         HitStop.victim(v,3);
+        if(v.isAlive()&&v instanceof Mob mob&&ImpactControl.knockedDown(mob)){
+            // Cancel inward momentum on the connected rig. The separate tangent remains in vanilla motion.
+            var impulse=normal.scale(Math.min(.82,surface.speed()*.68)).add(0,-.08,0);
+            RagdollImpact.send(v,GroundReaction.WALL,14,false,impulse);
+        }
         if(attacker!=null)net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(attacker,new com.codex.blacklight.network.PhysicalFeedbackPayload(com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.HAMMER_SLAM,1.1F));
     }
     private static void bowl(ServerLevel level,LivingEntity v,Flight f,ServerPlayer attacker,double speed){
@@ -180,7 +210,7 @@ public final class HeavyBlow {
             int immunity = other.invulnerableTime;
             other.invulnerableTime=0;
             if (!com.codex.blacklight.compat.ParasiteSupremacy.hurt(other, attacker.damageSources().playerAttack(attacker), com.codex.blacklight.power.CombatScale.weaponContact(other,f.damage * .35F))) {
-                other.invulnerableTime = immunity;
+                if(other.invulnerableTime==0)other.invulnerableTime = immunity;
                 continue;
             }
             double resist=Math.max(0,1-other.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE));

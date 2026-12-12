@@ -422,9 +422,17 @@ public final class GoddessEncounter {
         float yaw=actorFacing(0,p.yBodyRot);
         p.setYRot(yaw);p.yBodyRot=yaw;p.yHeadRot=yaw;
     }
-    private static void sendExecutionFeedback(Player player, PhysicalFeedbackPayload.Effect effect, float intensity) {
+    private void sendExecutionFeedback(Player player, PhysicalFeedbackPayload.Effect effect, float intensity) {
         if (player instanceof ServerPlayer server && server.isAlive()) {
             PacketDistributor.sendToPlayer(server, new PhysicalFeedbackPayload(effect, intensity));
+        }
+        if (boss.level() instanceof ServerLevel srv) {
+            float nearbyIntensity = intensity * 0.65F;
+            for (ServerPlayer other : srv.players()) {
+                if (other != player && other.isAlive() && other.distanceToSqr(boss) <= 28.0D * 28.0D) {
+                    PacketDistributor.sendToPlayer(other, new PhysicalFeedbackPayload(effect, nearbyIntensity));
+                }
+            }
         }
     }
     private Vec3 rupturePoint(int stage) {
@@ -438,7 +446,7 @@ public final class GoddessEncounter {
         return boss.position().add(new Vec3(GoddessRig.root(boss, 0).transformPosition(local)));
     }
     private void tickExecution(Player player) {
-        if (!committed && (player == null || !player.isAlive() || player.isSpectator())) { release(); return; }
+        if (!committed && (player == null || player.isRemoved() || !player.isAlive() || player.isSpectator())) { release(); return; }
         if(player instanceof ServerPlayer p && p.isAlive())placeActor(p);
         int stage=Integer.bitCount(previousMask & 3);
         float power=GoddessExecutionCurve.stagePower(stage);
