@@ -57,6 +57,13 @@ public final class NativeUtilityPose {
                 com.codex.blacklight.animation.WingTransformationPose.apply(pose,wing.deployed(),wingAge);
                 return;
             }
+            if(UtilityPowerSystem.visualWeight(p,PowerForm.SHIELD,partial)>0) {
+                var defense=select(entity,partial);
+                if(defense!=null&&!defense.plated()) {
+                    DualShieldPose.apply(p,pose,partial);
+                    return;
+                }
+            }
             var morph=com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.POWER_MORPH);
             var animation=morph.key().isEmpty()?null:MotionLibrary.find(morph.key()).orElse(null);
             if(animation!=null&&com.codex.blacklight.movement.WallPoseState.get(p)==null&&morph.visible(p,partial)) {
@@ -77,7 +84,7 @@ public final class NativeUtilityPose {
             }
         }
         Selection selection = select(entity, partial);
-        if (selection == null) return;
+        if (selection == null || selection.plated() && !selection.transition()) return;
         boolean plated=selection.plated(), transition=selection.transition(), moving=selection.moving();
         BlacklightPose source=MotionLibrary.pose("utility_"+selection.key(),selection.time(),false);
         BlacklightPose blended = BlacklightPose.interpolatePose(pose, source, selection.weight());

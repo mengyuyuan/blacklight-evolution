@@ -137,45 +137,72 @@ public final class FlyerPhysics {
     /** Remove internal coplanar voxel seams, never fill holes or staircase gaps.
      * Otherwise a wing straddling two floor blocks can be pushed horizontally
      * out of each block in turn instead of resting on their shared top face. */
-    static ArrayList<AABB> coalesce(List<AABB> input){
-        var boxes=new ArrayList<>(input);
-        if(boxes.size()<2)return boxes;
+    static ArrayList<AABB> coalesce(List<AABB> input) {
+        var boxes = new ArrayList<>(input);
+        if (boxes.size() < 2) return boxes;
+        // Work in box coordinates. Direction.Axis pulls in the direction codecs
+        // on first use, and each box already has all six primitive bounds.
+        boolean[] removed = new boolean[boxes.size()];
         boolean changed;
-        do{
-            changed=false;
-            for(var axis:net.minecraft.core.Direction.Axis.values())changed|=mergeAxis(boxes,axis);
-        }while(changed);
+        do {
+            changed = false;
+            for (int axis = 0; axis < 3; axis++) changed |= mergeAxis(boxes, axis, removed);
+        } while (changed);
         return boxes;
     }
-    private static boolean mergeAxis(ArrayList<AABB> boxes,net.minecraft.core.Direction.Axis axis){
-        var o1=axis==net.minecraft.core.Direction.Axis.X?net.minecraft.core.Direction.Axis.Y:net.minecraft.core.Direction.Axis.X;
-        var o2=axis==net.minecraft.core.Direction.Axis.Z?net.minecraft.core.Direction.Axis.Y:net.minecraft.core.Direction.Axis.Z;
-        boxes.sort((a,b)->{
-            int c=Double.compare(a.min(o1),b.min(o1));if(c!=0)return c;
-            c=Double.compare(a.min(o2),b.min(o2));if(c!=0)return c;
-            return Double.compare(a.min(axis),b.min(axis));
+
+    private static double low(AABB b, int axis) {
+        return axis == 0 ? b.minX : axis == 1 ? b.minY : b.minZ;
+    }
+
+    private static double high(AABB b, int axis) {
+        return axis == 0 ? b.maxX : axis == 1 ? b.maxY : b.maxZ;
+    }
+
+    private static boolean mergeAxis(ArrayList<AABB> boxes, int axis, boolean[] removed) {
+        final double eps = 1e-7;
+        int o1 = axis == 0 ? 1 : 0;
+        int o2 = axis == 2 ? 1 : 2;
+        boxes.sort((a, b) -> {
+            int c = Double.compare(low(a, o1), low(b, o1));
+            if (c != 0) return c;
+            c = Double.compare(low(a, o2), low(b, o2));
+            return c != 0 ? c : Double.compare(low(a, axis), low(b, axis));
         });
-        boolean mergedAny=false;
-        var removed=new boolean[boxes.size()];
-        for(int i=0;i<boxes.size();i++){
-            if(removed[i])continue;
-            var cur=boxes.get(i);
-            for(int j=i+1;j<boxes.size();j++){
-                if(removed[j])continue;
-                var b=boxes.get(j);
-                if(b.min(o1)-cur.min(o1)>1e-7)break;
-                if(Math.abs(cur.max(o1)-b.max(o1))<=1e-7&&Math.abs(cur.min(o2)-b.min(o2))<=1e-7&&Math.abs(cur.max(o2)-b.max(o2))<=1e-7
-                        &&cur.min(axis)<=b.max(axis)+1e-7&&b.min(axis)<=cur.max(axis)+1e-7){
-                    cur=cur.minmax(b);boxes.set(i,cur);removed[j]=true;mergedAny=true;
+        int size = boxes.size();
+        Arrays.fill(removed, 0, size, false);
+        boolean merged = false;
+        int end = 0;
+        for (int i = 0; i < size; i++) {
+            if (removed[i]) continue;
+            var cur = boxes.get(i);
+            double row = low(cur, o1);
+            while (end < size && low(boxes.get(end), o1) - row <= eps) end++;
+            // A flat grid is sorted on the second coordinate within this row.
+            // Near-equal rows need the full tolerance scan, since the second
+            // coordinate can start again at a lower value in the following row.
+            boolean exact = end > i && low(boxes.get(end - 1), o1) == row;
+            for (int j = i + 1; j < end; j++) {
+                if (removed[j]) continue;
+                var b = boxes.get(j);
+                if (low(b, o1) - low(cur, o1) > eps) break;
+                if (exact && low(b, o2) - low(cur, o2) > eps) break;
+                if (Math.abs(high(cur,o1) - high(b,o1)) <= eps
+                        && Math.abs(low(cur,o2) - low(b,o2)) <= eps
+                        && Math.abs(high(cur,o2) - high(b,o2)) <= eps
+                        && low(cur,axis) <= high(b,axis) + eps && low(b,axis) <= high(cur,axis) + eps) {
+                    cur = cur.minmax(b);
+                    boxes.set(i, cur);
+                    removed[j] = merged = true;
                 }
             }
         }
-        if(mergedAny){
-            int write=0;
-            for(int i=0;i<boxes.size();i++)if(!removed[i])boxes.set(write++,boxes.get(i));
-            boxes.subList(write,boxes.size()).clear();
+        if (merged) {
+            int write = 0;
+            for (int i = 0; i < size; i++) if (!removed[i]) boxes.set(write++, boxes.get(i));
+            boxes.subList(write, size).clear();
         }
-        return mergedAny;
+        return merged;
     }
     private boolean collision(Part p,List<AABB> terrain){boolean floor=false;
         Vec3 correction=Vec3.ZERO;

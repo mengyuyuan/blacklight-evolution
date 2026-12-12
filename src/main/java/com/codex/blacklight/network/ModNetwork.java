@@ -19,7 +19,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "forge-1.20.1-57-apex";
+    private static final String PROTOCOL = "forge-1.20.1-59-guard-counter";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(BlacklightNeoMod.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     private static boolean registered;
@@ -118,7 +118,8 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
                             if(payload.cancelled() || !player.isAlive() || player.isSpectator() || player.isDeadOrDying()
-                                    || com.codex.blacklight.combat.GoddessStruggle.controlling(player))
+                                    || com.codex.blacklight.combat.GoddessStruggle.controlling(player)
+                                    || com.codex.blacklight.combat.ConsumeSystem.isHeldVictim(player))
                                 com.codex.blacklight.combat.WeaponCombatSystem.cancelHeldInput(player);
                             else com.codex.blacklight.combat.WeaponCombatSystem.acceptInput(player,payload.attack(),payload.special(),payload.action(),payload.jump());
                         }
@@ -127,7 +128,9 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player && canAct(player)) {
                             var forms=com.codex.blacklight.power.PowerForm.values();
-                            if(payload.formId()>=0 && payload.formId()<forms.length) {
+                            if(payload.formId()==PowerSelectPayload.SWAP_SHIELD) {
+                                com.codex.blacklight.power.PowerFormSystem.swapShield(player);
+                            } else if(payload.formId()>=0 && payload.formId()<forms.length) {
                                 var form=forms[payload.formId()];
                                 var before=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).getActivePower();
                                 if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&before!=form&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())
@@ -242,11 +245,19 @@ public final class ModNetwork {
                 .playToClient(MorphPayloads.MorphBodySyncPayload.class, MorphPayloads.MorphBodySyncPayload.STREAM_CODEC, (payload, context) ->
                     context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptBodySync(payload)))
                 .playToClient(MorphPayloads.MorphCooldownSyncPayload.class, MorphPayloads.MorphCooldownSyncPayload.STREAM_CODEC, (payload, context) ->
-                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptCooldownSync(payload)));
+                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptCooldownSync(payload)))
+                .playToServer(PvpStrugglePayload.class, PvpStrugglePayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player
+                                && player.isAlive() && !player.isDeadOrDying()
+                                && allowRate(STRUGGLE_RATE, player, 4L, 4L)) {
+                            com.codex.blacklight.combat.ConsumeSystem.struggle(player);
+                        }
+                    }));
     }
 
     private static boolean canAct(ServerPlayer player) {
-        return player != null && !com.codex.blacklight.combat.GoddessStruggle.controlling(player) && !com.codex.blacklight.city.HydraTransport.active(player) && !com.codex.blacklight.power.BiomassSystem.active(player) && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying();
+        return player != null && !com.codex.blacklight.combat.GoddessStruggle.controlling(player) && !com.codex.blacklight.combat.ConsumeSystem.isHeldVictim(player) && !com.codex.blacklight.city.HydraTransport.active(player) && !com.codex.blacklight.power.BiomassSystem.active(player) && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying();
     }
 
     private static final java.util.Map<java.util.UUID, long[]> SETTINGS_RATE = new java.util.concurrent.ConcurrentHashMap<>();
@@ -256,6 +267,7 @@ public final class ModNetwork {
     private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> APEX_CHOICE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> STRUGGLE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static boolean allowSettingsPacket(ServerPlayer player) {
         return allowRate(SETTINGS_RATE, player, 10L, 8L);
@@ -282,6 +294,7 @@ public final class ModNetwork {
         LOCK_RATE.remove(id);
         UPGRADE_RATE.remove(id);
         APEX_CHOICE_RATE.remove(id);
+        STRUGGLE_RATE.remove(id);
         if(event.getEntity() instanceof ServerPlayer player)
             com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1);
     }
@@ -295,6 +308,7 @@ public final class ModNetwork {
         LOCK_RATE.clear();
         UPGRADE_RATE.clear();
         APEX_CHOICE_RATE.clear();
+        STRUGGLE_RATE.clear();
     }
 
     @SubscribeEvent

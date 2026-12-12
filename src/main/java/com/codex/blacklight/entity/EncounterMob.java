@@ -1436,6 +1436,7 @@ public final class EncounterMob extends Monster implements GeoEntity,AnimatedHur
                 BossSiteData.participant(this,source.getEntity());
                 if(slot>=0)spider.contact(slot,source,amount,incomingContact);
                 confirmedIncoming(source,amount);
+                spider.actions.rescueSwallow(source,amount);
             }
             if(spiderLethal){spiderLethal=false;greeneBattle.spiderKilled();}
             return accepted;

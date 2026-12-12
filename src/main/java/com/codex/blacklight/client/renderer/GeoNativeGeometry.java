@@ -15,6 +15,11 @@ import java.util.*;
 public final class GeoNativeGeometry extends HierarchicalModel<Mob> implements NativeGeometryMetadata {
     private final ModelPart root;
     private final Map<GeoBone,ModelPart> parts=new IdentityHashMap<>();
+    // Flat surfaces are useful for attachment, never for volume, collision
+    // or the backfilled donor model. Keep them out of the solid cube list.
+    record Membrane(float x,float y,float z,float w,float h,float d){}
+    private final Map<ModelPart,Membrane> membranes=new IdentityHashMap<>();
+    Membrane membrane(ModelPart part){return membranes.get(part);}
     private int cubeCount;
     public GeoNativeGeometry(BakedGeoModel source){
         var children=new LinkedHashMap<String,ModelPart>();
@@ -24,9 +29,17 @@ public final class GeoNativeGeometry extends HierarchicalModel<Mob> implements N
     private ModelPart build(GeoBone bone,int depth){
         if(depth>128)return new ModelPart(List.of(),Map.of());
         var cubes=new ArrayList<ModelPart.Cube>();
+        Membrane plane=null;
+        float largest=0;
         for(var cube:bone.getCubes()){
             var rawSize=cube.size();
-            if(rawSize==null||rawSize.x<.5||rawSize.y<.5||rawSize.z<.5)continue;
+            if(rawSize==null||!Double.isFinite(rawSize.x+rawSize.y+rawSize.z))continue;
+            boolean thin=rawSize.x<.5||rawSize.y<.5||rawSize.z<.5;
+            if(thin){
+                var name=bone.getName().toLowerCase(Locale.ROOT);
+                if(!(name.contains("wing")||name.contains("fin")||name.contains("tail")||name.contains("flipper")||name.contains("elytra")))continue;
+                if((rawSize.x>=.5?1:0)+(rawSize.y>=.5?1:0)+(rawSize.z>=.5?1:0)<2)continue;
+            }
             var pose=new PoseStack();RenderUtils.translateToPivotPoint(pose,cube);RenderUtils.rotateMatrixAroundCube(pose,cube);RenderUtils.translateAwayFromPivotPoint(pose,cube);
             float x=Float.POSITIVE_INFINITY,y=x,z=x,X=-x,Y=-x,Z=-x;
             for(var quad:cube.quads())if(quad!=null)for(var vertex:quad.vertices()){
@@ -35,7 +48,17 @@ public final class GeoNativeGeometry extends HierarchicalModel<Mob> implements N
                 if(!Float.isFinite(a)||!Float.isFinite(b)||!Float.isFinite(c))continue;
                 x=Math.min(x,a);y=Math.min(y,b);z=Math.min(z,c);X=Math.max(X,a);Y=Math.max(Y,b);Z=Math.max(Z,c);
             }
-            if(!Float.isFinite(x)||X-x<.01F||Y-y<.01F||Z-z<.01F)continue;
+            if(!Float.isFinite(x+y+z+X+Y+Z))continue;
+            if(thin){
+                float w=X-x,h=Y-y,d=Z-z;
+                float area=Math.max(w*h,Math.max(h*d,w*d));
+                if(area>largest){
+                    plane=new Membrane((x+X)*.5F,(y+Y)*.5F,(z+Z)*.5F,w,h,d);
+                    largest=area;
+                }
+                continue;
+            }
+            if(X-x<.01F||Y-y<.01F||Z-z<.01F)continue;
             cubes.add(new ModelPart.Cube(0,0,x,y,z,X-x,Y-y,Z-z,0,0,0,false,64,64,EnumSet.allOf(Direction.class)));cubeCount++;
         }
         var children=new LinkedHashMap<String,ModelPart>();
@@ -47,6 +70,7 @@ public final class GeoNativeGeometry extends HierarchicalModel<Mob> implements N
                 initial==null?0:-initial.getRotX(),initial==null?0:initial.getRotY(),initial==null?0:-initial.getRotZ());
         part.setInitialPose(rest);part.loadPose(rest);
         if(initial!=null){part.xScale=initial.getScaleX();part.yScale=initial.getScaleY();part.zScale=initial.getScaleZ();}
+        if(plane!=null&&cubes.isEmpty())membranes.put(part,plane);
         parts.put(bone,part);return part;
     }
     public int cubeCount(){return cubeCount;}

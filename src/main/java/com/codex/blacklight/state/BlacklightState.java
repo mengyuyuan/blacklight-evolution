@@ -135,6 +135,13 @@ public final class BlacklightState {
         evolutionPoints = (int)com.codex.blacklight.util.MathCompat.clamp((long)evolutionPoints + amount, 0, Integer.MAX_VALUE);
     }
 
+    public int spendEvolutionPoints(int amount) {
+        if (amount <= 0 || evolutionPoints <= 0) return 0;
+        int spent = Math.min(amount, evolutionPoints);
+        evolutionPoints -= spent;
+        return spent;
+    }
+
     public boolean buyClawUpgrade(ClawUpgrade upgrade) {
         if (!infected || upgrade == null || !hasUnlocked(PowerForm.CLAWS)
                 || hasClawUpgrade(upgrade) || evolutionPoints < upgrade.epCost()) return false;

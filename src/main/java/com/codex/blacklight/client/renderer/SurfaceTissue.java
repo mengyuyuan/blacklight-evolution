@@ -26,25 +26,18 @@ final class SurfaceTissue {
     private final float partial;
     private final org.joml.Matrix4f rootPose;
     private final Map<ModelPart,Integer> anatomy;
-    private final ModelPart primaryBody;
     private final boolean anatomical;
+    private final ParasiticFrame.Skeleton skeleton;
     private final AnatomicalTissue growthModel;
     private final AuthoredInfectionParts.Binding approved;
-    SurfaceTissue(BlacklightInfectedHost host,EntityModel<?> model,PoseStack.Pose root,float partial,AnatomicalTissue growthModel,AuthoredInfectionParts.Binding approved) {
+    SurfaceTissue(BlacklightInfectedHost host,EntityModel<?> model,PoseStack.Pose root,float partial,AnatomicalTissue growthModel,AuthoredInfectionParts.Binding approved,ParasiticFrame.Skeleton skeleton) {
+        this.skeleton=skeleton;
         this.growthModel=growthModel;this.approved=approved;this.anatomical=growthModel!=null||approved.available();
         this.host=host;this.partial=partial;rootPose=new org.joml.Matrix4f(root.pose());
         anatomy=ConsumeAnatomy.model(model);
-        ModelPart selected=null;float volume=0;
-        for(var entry:anatomy.entrySet())if(entry.getValue()==ConsumeAnatomy.BODY)
-            for(var cube:((ModelPartChildrenAccessor)(Object)entry.getKey()).blacklight$cubes()) {
-                float size=(cube.maxX-cube.minX)*(cube.maxY-cube.minY)*(cube.maxZ-cube.minZ);
-                if(size>volume){volume=size;selected=entry.getKey();}
-            }
-        primaryBody=selected;
         seed = host.getUUID().getMostSignificantBits() ^ host.getUUID().getLeastSignificantBits();
         growth = TissueGrowth.progress(host.tissueAge());
     }
-    boolean replacesBody(ModelPart part) { return !anatomical&&part==primaryBody&&growth>.66F; }
     /** A local compile transform, not a write to the shared species model or its child joints. */
     PoseStack.Pose mutatedPose(ModelPart part,PoseStack.Pose pose) {
         if(anatomical)return pose;
@@ -72,12 +65,19 @@ final class SurfaceTissue {
     }
     void flush(MultiBufferSource buffers) {
         if (pending.isEmpty()) return;
+        if(skeleton!=null)for(var p:pending.values())skeleton.add(p.part,p.pose,buffers,p.light,p.overlay,p.color);
+        var socket=largest(ConsumeAnatomy.BODY);
+        if(socket!=null&&host.tissueAge()>TissueGrowth.MATURITY_TICKS){
+            float bulk=ChimeraTissue.receiverEvolution(host,approved.available(),partial).aggregate().amount();
+            ParasiticFrame.render(host,partial,socket.part,largestCube(socket),socket.pose,buffers,
+                    socket.light,socket.overlay,socket.color,bulk);
+        }
         var out = buffers.getBuffer(RenderType.entityCutoutNoCull(MATERIAL));
         if(anatomical){renderOrgans(out);pending.clear();return;}
         int budget=768;
         Part trunk=largest(ConsumeAnatomy.BODY);
         for (var p : pending.values()) {
-            if(p==trunk)continue; // The trunk grows as one connected volume, never as intersecting sausages.
+            if(p==trunk)continue; // Keep the native trunk and its infection texture.
             if(out instanceof ConsumeAnatomy.Consumer consumer)consumer.anatomy(p.part);
             int role=anatomy.getOrDefault(p.part,ConsumeAnatomy.BODY);
             int count = 0;
@@ -157,10 +157,8 @@ final class SurfaceTissue {
         float bodyScale=host.tissueBodyScale();
         float scale=TissueOrgans.bodyFactor(host.getBbWidth()/bodyScale,host.getBbHeight()/bodyScale)*16/1.12F;
         boolean foreignMetadata=growthModel!=null&&growthModel.isMetadataOnly();
-        if(!foreignMetadata)renderAggregateMantle(out,body,f);
         if(!foreignMetadata&&anatomical&&(growthModel==null||growthModel.procedural()))renderSupportingTentacles(out,body,f,bodyScale);
         // Acquired grasping wrists are rendered on the real forelimb joints by AnatomicalTissue.
-        if(!anatomical)renderBodyEnvelope(out,body,f,side);
         for(int slot=0;slot<TissueOrgans.count(seed);slot++) {
             var organ=TissueOrgans.organ(seed,host.tissueAge(),slot,ChimeraTissue.receiverEvolution(host,false,partial));float g=organ.growth();if(g<=.001F)continue;
             if(anatomical&&organ.kind()!=TissueOrgans.Kind.TENDRIL)continue;
@@ -241,25 +239,6 @@ final class SurfaceTissue {
                 }
             }
         }
-    }
-    /** One closed thoracic volume engulfs the old straight trunk. Coarse rings
-     * define a shoulder mass, narrowed waist and dorsal keel, never tiled cubes. */
-    private void renderAggregateMantle(VertexConsumer out,Part body,Frame f){
-        var form=ChimeraTissue.receiverEvolution(host,approved.available(),partial).aggregate();float a=form.amount();if(a<=.001F)return;
-        if(out instanceof ConsumeAnatomy.Consumer consumer)consumer.anatomy(body.part);
-        boolean upright=host.humanoid()||f.height>=f.length*.85F;
-        Vector3f along=upright?f.up:f.forward,dorsal=upright?new Vector3f(f.forward).negate():f.up;
-        float longSize=upright?f.height:f.length,cross=upright?f.length:f.height;
-        int rings=9;var path=new Vector3f[rings];var widths=new float[rings];var depths=new float[rings];
-        for(int i=0;i<rings;i++){
-            float t=i/(float)(rings-1),shoulder=(float)Math.exp(-Math.pow((t-.70F)/.32F,2));
-            float taper=i==0||i==rings-1?.72F:1;
-            path[i]=new Vector3f(f.center).fma(((t*2-1)*1.025F+a*.14F*form.quadruped()*shoulder)*longSize,along)
-                    .fma(cross*a*.42F*shoulder,dorsal).fma(f.width*a*.10F*form.handedness()*shoulder,f.right);
-            widths[i]=f.width*(.97F+a*(.45F+.72F*shoulder+.15F*form.radial()))*taper;
-            depths[i]=cross*(.97F+a*(.42F+.70F*shoulder))*taper;
-        }
-        tissueTube(out,body,path,widths,depths,f.right,TissueOrgans.Kind.MUSCLE);
     }
     /** Two independently articulated grasping organs, rooted in the posed body surface.
      * The donor's paired hooks remain visible at rest and aim along the real server strike. */
@@ -350,77 +329,6 @@ final class SurfaceTissue {
                 widths[i]=radius*(1-t*.70F);depths[i]=widths[i]*(i==path.length-1?.45F:.85F);
             }
             tissueTube(out,body,path,widths,depths,frame.right,TissueOrgans.Kind.TENDRIL);
-        }
-    }
-    private void renderBodyEnvelope(VertexConsumer out,Part body,Frame f,float dominant) {
-        float muscle=TissueOrgans.organ(seed,host.tissueAge(),1).growth();
-        float secondary=TissueOrgans.organ(seed,host.tissueAge(),3).growth();
-        float plate=TissueOrgans.organ(seed,host.tissueAge(),2).growth();
-        if(muscle<=.001F)return;
-        boolean upright=host.humanoid();
-        float longSize=upright?f.height:f.length,crossSize=upright?f.length:f.height;
-        Vector3f along=upright?f.up:f.forward;
-        Vector3f vertical=upright?new Vector3f(f.forward).negate():f.up;
-        float[] shoulder={0,.08F,.18F,.40F,.65F,.95F,1,.70F,.05F};
-        float[] hump={0,.08F,.24F,.58F,.95F,1,.80F,.34F,0};
-        float rounding=com.codex.blacklight.forge.WingMath.clamp((growth-.64F)/.36F,0,1);
-        // A multiple of eight includes the exact original box corners during the early growth blend.
-        int rings=9,sides=16;
-        Vector3f[][] shell=new Vector3f[rings][sides];
-        for(int ring=0;ring<rings;ring++)for(int side=0;side<sides;side++) {
-            double angle=side*Math.PI*2/sides;
-            float x=(float)Math.cos(angle),y=(float)Math.sin(angle),edge=Math.max(Math.abs(x),Math.abs(y));
-            // Grow out of the original box before rounding its corners; hidden original skin cannot poke through.
-            float roundedX=Math.copySign((float)Math.pow(Math.abs(x),.68),x);
-            float roundedY=Math.copySign((float)Math.pow(Math.abs(y),.68),y);
-            x=net.minecraft.util.Mth.lerp(rounding,x/edge,roundedX);
-            y=net.minecraft.util.Mth.lerp(rounding,y/edge,roundedY);
-            float asym=x*dominant>0?1:.52F;
-            float regional=x*dominant>0?muscle:secondary;
-            float width=f.width*(1.015F+shoulder[ring]*(.29F+.27F*asym)*regional);
-            float height=crossSize*(1.015F+(y>0?.58F*hump[ring]*plate:.15F*shoulder[ring]*muscle));
-            float fibre=(side==0||side==sides/2)?.035F*(float)Math.sin(ring*2.5F)*muscle:0;
-            shell[ring][side]=new Vector3f(f.center).fma(x*(width+f.width*fibre),f.right).fma(y*height,vertical)
-                    .fma((ring/4F-1)*longSize*1.015F,along);
-        }
-        int outlet=dominant>0?0:sides/2;
-        for(int ring=0;ring<rings-1;ring++)for(int side=0;side<sides;side++) {
-            int next=(side+1)%sides;
-            float start=.13F+Math.abs((ring+.5F)/(rings-1)-.66F)*.20F+Math.min(side,sides-side)*.01F;
-            float visible=com.codex.blacklight.forge.WingMath.clamp((growth-start)/.25F,0,1);
-            if(visible<=0)continue;
-            // Large dark dorsal plates frame warmer, exposed flank muscle; no equal-size repeated armour tiles.
-            double angle=(side+.5)*Math.PI*2/sides;
-            double dorsal=Math.sin(angle),flank=Math.abs(Math.cos(angle));
-            int rgb=dorsal>.7?0x50414a:dorsal>.35?0x5d3845:flank>.75?0x874650:0x633a43;
-            if(flank>.75&&ring%3==0)rgb=0x713943;
-            Vector3f[] quad={shell[ring][side],shell[ring+1][side],shell[ring+1][next],shell[ring][next]};
-            Vector3f midpoint=new Vector3f();for(var v:quad)midpoint.add(v);midpoint.mul(.25F);
-            Vector3f[] grown=new Vector3f[4];for(int i=0;i<4;i++)grown[i]=new Vector3f(midpoint).lerp(quad[i],visible);
-            if(growth>.67F&&(ring==5||ring==6)&&(side==outlet||next==outlet))continue;
-            triangle(out,body,grown[0],grown[2],grown[1],rgb);triangle(out,body,grown[0],grown[3],grown[2],rgb);
-        }
-        if(growth>.67F) {
-            // A single connected slit, not four separate square cavities.
-            int left=(outlet+sides-1)%sides,right=(outlet+1)%sides;
-            Vector3f[] border={shell[5][left],shell[5][right],shell[6][right],shell[7][right],shell[7][left],shell[6][left]};
-            Vector3f center=new Vector3f();for(var v:border)center.add(v);center.div(border.length);
-            Vector3f[] inner=new Vector3f[border.length];
-            for(int i=0;i<inner.length;i++)inner[i]=new Vector3f(center).lerp(border[i],.48F).fma(-dominant*f.width*.28F,f.right);
-            Vector3f floor=new Vector3f(center).fma(-dominant*f.width*.32F,f.right);
-            for(int i=0;i<border.length;i++) {
-                int j=(i+1)%border.length;
-                surfaceTriangle(out,body,border[i],border[j],inner[j],0,dominant,0x74434e);
-                surfaceTriangle(out,body,border[i],inner[j],inner[i],0,dominant,0x5c303b);
-                surfaceTriangle(out,body,inner[i],inner[j],floor,0,dominant,0x35252c);
-            }
-        }
-        for(int end:new int[]{0,rings-1}) {
-            Vector3f center=new Vector3f(f.center).fma((end==0?-1:1)*longSize*1.015F,along);
-            for(int s=0;s<sides;s++)if(growth>.65F) {
-                if(end==0)triangle(out,body,center,shell[end][(s+1)%sides],shell[end][s],0x69404a);
-                else triangle(out,body,center,shell[end][s],shell[end][(s+1)%sides],0x69404a);
-            }
         }
     }
     /** Continuous connected flesh, with a stable cross-section so the surface cannot twist into a ribbon. */

@@ -11,7 +11,12 @@ public final class BlacklightUi {
     private BlacklightUi() {}
 
     private static final net.minecraft.resources.ResourceLocation EMBLEMS=new net.minecraft.resources.ResourceLocation("blacklight","textures/gui/weapon_emblems.png");
+    private static final net.minecraft.resources.ResourceLocation TENDRILS_EMBLEM=new net.minecraft.resources.ResourceLocation("blacklight","textures/gui/emblem_tendrils.png");
     public static void emblem(GuiGraphics g,com.codex.blacklight.power.PowerForm form,int x,int y,int size) {
+        if(form==com.codex.blacklight.power.PowerForm.TENDRILS){
+            g.blit(TENDRILS_EMBLEM,x,y,size,size,0,0,32,32,32,32);
+            return;
+        }
         int slot=switch(form){
             case CLAWS->0;case BLADE->1;case HAMMERFISTS->2;case WHIPFIST->3;case MUSCLE_MASS->4;case BACKSPINES->5;
             case SHIELD->7;case ARMOR->8;case THERMAL_VISION,INFECTED_VISION,GAZE_VACUOLE->9;case BIOMASS->10;case SOVEREIGN_WINGS->11;

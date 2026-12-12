@@ -10,7 +10,6 @@ import com.codex.blacklight.combat.FleshStrike;
 import com.codex.blacklight.combat.PlayerHitEffects;
 import com.codex.blacklight.config.PassiveHudConfig;
 import com.codex.blacklight.infection.InfectedAttackStyle;
-import com.codex.blacklight.registry.ModWeaponSounds;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -81,11 +80,12 @@ public final class ConsumeStrikeEffects {
         }
         return true;
     }
-    static void hit(ClientLevel current,LivingEntity victim,ConsumeVisual scene,int ordinal,String cue,
+    static ConsumePresentation.FloorBeat hit(ClientLevel current,LivingEntity victim,ConsumeVisual scene,int ordinal,String cue,
                     Vec3 point,boolean head,boolean intercepted) {
         world(current);
         var owner=current.getEntity(scene.consumerId());
-        if(!(owner instanceof LivingEntity actor) || victim.isInvisible())return;
+        if(!(owner instanceof LivingEntity actor) || victim.isInvisible())return null;
+        Vec3 floorContact=null;
         var wound=ConsumeWound.forCue(cue);
         var front=Vec3.directionFromRotation(0,scene.facing());
         var side=new Vec3(-front.z,0,front.x);
@@ -128,8 +128,8 @@ public final class ConsumeStrikeEffects {
         boolean heavyGround=cue.equals("heel_stamp")||cue.equals("beat_crush")||cue.equals("head_drop")||cue.equals("hammer_press")
                 ||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("mount_fist")||cue.equals("mount_blade")
                 ||cue.equals("mount_claw")||cue.equals("hunter_rend");
+        boolean maul=cue.equals("head_drop")||cue.equals("hammer_press")||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("hunter_rend");
         if(heavyGround){
-            boolean maul=cue.equals("head_drop")||cue.equals("hammer_press")||cue.equals("mount_maul")||cue.equals("mount_heave")||cue.equals("hunter_rend");
             Vec3 probeOrigin=mounted?victim.position().add(0,.35,0):point.add(0,.045,0);
             double reach=mounted?1.15:Math.min(.45,Math.max(.21,victim.getBbWidth()*.52+.06));
             var floor=current.clip(new ClipContext(probeOrigin,probeOrigin.add(0,-reach,0),
@@ -138,9 +138,7 @@ public final class ConsumeStrikeEffects {
                 var load=maul?ConsumeGroundSurface.Load.MAUL:ConsumeGroundSurface.Load.STAMP;
                 var at=floor.getLocation();
                 if(ground(at,load,victim.getId(),scene.started(),random)){
-                    var sound=ModWeaponSounds.event("consume.body_land");
-                    if(sound!=null)ConsumeFoleyPlayback.play(current,sound,ConsumeContactAudio.listenerPoint(actor.getId(),at),at,
-                            maul?1.28F:1.12F,maul?.79F:.89F);
+                    floorContact=at;
                 }
             }
         }
@@ -153,6 +151,7 @@ public final class ConsumeStrikeEffects {
             kickRoll=hand*(wound==ConsumeWound.CUT||wound==ConsumeWound.LACERATION?1.55:quietGrip?.18:.75)*mountScale;
             kickYaw=hand*(mounted?0.75:0.42)*mountScale;
         }
+        return ConsumePresentation.floorBeat(floorContact,mounted,ordinal,maul);
     }
     @SubscribeEvent public static void camera(ViewportEvent.ComputeCameraAngles event){
         var mc=Minecraft.getInstance();
@@ -168,7 +167,7 @@ public final class ConsumeStrikeEffects {
         event.setYaw(event.getYaw()+(float)(kickYaw*envelope));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
-        if(event.getStage()!=ShaderPackCompat.effectStage())return;
+        if(event.getStage()!=ShaderPackCompat.effectStage()||ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         world(Minecraft.getInstance().level);
         if(level==null || (bursts.isEmpty()&&landings.isEmpty()))return;
         double time=(double)level.getGameTime()+event.getPartialTick();
@@ -182,13 +181,15 @@ public final class ConsumeStrikeEffects {
             for(var b:bursts){
                 double age=time-b.born();
                 if(age<0 || camera.distanceToSqr(b.point())>40*40)continue;
+                double distance=camera.distanceTo(b.point());
+                float visibleSize=(float)(b.size()*ConsumePresentation.lens(distance));
                 int light=LevelRenderer.getLightColor(level,BlockPos.containing(b.point()));
-                if(b.metal())ImpactSpray.sparks(pose,out,b.point(),b.axis(),camera,age,b.size(),b.seed(),light);
+                if(b.metal())ImpactSpray.sparks(pose,out,b.point(),b.axis(),camera,age,visibleSize,b.seed(),light);
                 else {
                     ImpactSpray.flesh(pose,out,b.path(),camera,b.rupture()?InfectedAttackStyle.BURST:InfectedAttackStyle.TEAR,
-                            b.strike(),false,false,age,b.size(),b.seed(),false,light);
-                    if(b.rupture())ImpactSpray.flesh(pose,out,b.point().add(0,-.075,0),b.axis().scale(-.6).add(0,.62,0),camera,
-                            InfectedAttackStyle.PIERCE,age-.76,b.size()*.72F,b.seed()+17,true,light);
+                            b.strike(),false,false,age,visibleSize,b.seed(),false,light);
+                    if(b.rupture()&&distance>.6&&distance<24)ImpactSpray.flesh(pose,out,b.point().add(0,-.075,0),b.axis().scale(-.6).add(0,.62,0),camera,
+                            InfectedAttackStyle.PIERCE,age-.76,visibleSize*.72F,b.seed()+17,true,light);
                 }
             }
             for(var g:landings){

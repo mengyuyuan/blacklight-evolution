@@ -11,18 +11,18 @@ public final class WeaponMorphTiming {
             case CLAWS -> 50;
             case BLADE -> 39.33334F;
             case HAMMERFISTS -> 56.66666F;
-            case MUSCLE_MASS,WHIPFIST -> 48.66666F;
+            case MUSCLE_MASS,WHIPFIST,TENDRILS -> 48.66666F;
             default -> 0;
         };
     }
     public static boolean weapon(PowerForm form) {
         return form==PowerForm.CLAWS||form==PowerForm.BLADE||form==PowerForm.HAMMERFISTS
-                ||form==PowerForm.MUSCLE_MASS||form==PowerForm.WHIPFIST;
+                ||form==PowerForm.MUSCLE_MASS||form==PowerForm.WHIPFIST||form==PowerForm.TENDRILS;
     }
     public static boolean hasMorph(PowerForm form) {
         return weapon(form)||form==PowerForm.BACKSPINES;
     }
     public static boolean arm(PowerForm form,boolean left) {
-        return weapon(form)&&(!left||form==PowerForm.CLAWS||form==PowerForm.HAMMERFISTS||form==PowerForm.MUSCLE_MASS);
+        return weapon(form)&&(!left||form==PowerForm.CLAWS||form==PowerForm.HAMMERFISTS||form==PowerForm.MUSCLE_MASS||form==PowerForm.TENDRILS);
     }
 }

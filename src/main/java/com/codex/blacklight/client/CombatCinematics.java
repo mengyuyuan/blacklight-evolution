@@ -1,6 +1,7 @@
 package com.codex.blacklight.client;
 
 import com.codex.blacklight.BlacklightNeoMod;
+import com.codex.blacklight.client.camera.ImpactEnvelope;
 import com.codex.blacklight.config.PassiveHudConfig;
 import com.codex.blacklight.network.PhysicalFeedbackPayload;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -27,8 +28,9 @@ public final class CombatCinematics {
     private static PostChain chain;
     private static boolean failed;
     private static int width=-1,height=-1;
-    private static double start=-10,peak,heavy,hold,decay,side;
+    private static final ImpactEnvelope accent=new ImpactEnvelope();
     private static double deflectStart=-10,deflectPeak;
+    private static double pressureAt=-10;
     private static long passes;
     private CombatCinematics(){}
 
@@ -37,7 +39,7 @@ public final class CombatCinematics {
             deflectStart=seconds();
             deflectPeak=com.codex.blacklight.util.MathCompat.clamp(payload.intensity(),.35,1.25);
         }
-        if(!PassiveHudConfig.CINEMATIC_COMBAT.get())return;
+        if(!PassiveHudConfig.CINEMATIC_COMBAT.get()||payload.intensity()<=0)return;
         double base=switch(payload.effect()){
             case CLAW_HIT -> .34;
             case CLAW_RETURN -> .36;
@@ -65,16 +67,13 @@ public final class CombatCinematics {
         };
         if(base<=0)return;
         double next=Math.min(1.25,base*Math.min(1.2,payload.intensity()+.25));
-        double now=seconds(),current=pulse(now);
-        // A light follow-up never cuts a running heavy accent short.
-        if(next<current*.85)return;
         boolean big=next>=.6;
-        start=now;peak=Math.max(next,current);heavy=big?1:.45;
-        boolean finisher=payload.intensity()>=1.3F;
-        hold=finisher?.11:big?.07:.022;decay=finisher?.62:big?.46:.24;
-        side=payload.lateralSign()<0?-1:1;
+        if(big&&seconds()-pressureAt>.09)pressureAt=seconds();
+        boolean finisher=big&&payload.intensity()>=1.3F;
+        accent.hit(seconds(),next,payload.lateralSign(),big?1:.40,
+                big?.028:.019,finisher?.052:big?.026:.008,finisher?.46:big?.32:.17);
     }
-    public static double pulse(){return pulse(seconds());}
+    public static double pulse(){return accent.value(seconds());}
     public static double deflectPulse(){
         double age=seconds()-deflectStart;
         if(age<0||age>=.18||deflectPeak<=0)return 0;
@@ -83,17 +82,8 @@ public final class CombatCinematics {
     }
     public static long passes(){return passes;}
     private static double seconds(){return System.nanoTime()*1e-9;}
-    private static double pulse(double now){
-        double age=now-start;
-        if(age<0||peak<=0)return 0;
-        if(age<.018)return peak*age/.018;
-        if(age<hold)return peak;
-        double x=(age-hold)/Math.max(.01,decay);
-        if(x>=1)return 0;
-        return peak*(1-x)*(1-x);
-    }
     private static double scale(Minecraft mc){
-        return PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.screenEffectScale().get();
+        return PresentationSettings.effects()*PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.screenEffectScale().get();
     }
     private static boolean blocked(Minecraft mc){
         return mc.player==null||mc.level==null||!mc.player.isAlive()
@@ -106,9 +96,12 @@ public final class CombatCinematics {
         var mc=Minecraft.getInstance();
         if(!event.usedConfiguredFov()||event.getCamera()!=mc.gameRenderer.getMainCamera()||blocked(mc))return;
         if(!PassiveHudConfig.CINEMATIC_COMBAT.get())return;
-        double p=pulse()*heavy*PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.fovEffectScale().get();
+        double now=seconds();
+        double p=accent.value(now)*accent.weight(now)*PresentationSettings.shake()*PassiveHudConfig.CINEMATIC_STRENGTH.get()*mc.options.fovEffectScale().get();
         if(p<.002)return;
-        event.setFOV(event.getFOV()*(1-.06*Math.min(1.25,p)));
+        // Chase mode already moves the camera and narrows the lens on contact.
+        double punch=com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()?.018:.035;
+        event.setFOV(event.getFOV()*(1-punch*Math.min(1.25,p)));
     }
 
     @SubscribeEvent(priority=EventPriority.LOW)
@@ -122,7 +115,8 @@ public final class CombatCinematics {
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||failed)return;
         var mc=Minecraft.getInstance();
         if(mc.screen!=null||blocked(mc)||!PassiveHudConfig.CINEMATIC_COMBAT.get())return;
-        float strength=(float)Math.min(1.4,pulse()*scale(mc));
+        double now=seconds();
+        float strength=(float)Math.min(1.4,accent.value(now)*scale(mc));
         if(strength<.01F)return;
         var main=mc.getMainRenderTarget();
         // Shader packs may own another output here; never sample or rebind over it.
@@ -138,8 +132,10 @@ public final class CombatCinematics {
             if(preserveDepth)copied=ClientSharedDepthBuffer.save(main);
             float partial=event.getPartialTick();
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"Pulse",strength);
-            com.codex.blacklight.client.ClientPostUniforms.set(chain,"Heavy",(float)heavy);
-            com.codex.blacklight.client.ClientPostUniforms.set(chain,"Side",(float)side);
+            com.codex.blacklight.client.ClientPostUniforms.set(chain,"BlurStrength",PresentationSettings.blur());
+            com.codex.blacklight.client.ClientPostUniforms.set(chain,"WaveAge",(float)((now-pressureAt)/.29));
+            com.codex.blacklight.client.ClientPostUniforms.set(chain,"Heavy",(float)accent.weight(now));
+            com.codex.blacklight.client.ClientPostUniforms.set(chain,"Side",(float)accent.direction(now));
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"Time",(float)(seconds()%4096));
             RenderSystem.disableBlend();RenderSystem.disableDepthTest();RenderSystem.resetTextureMatrix();
             chain.process(partial);passes++;
@@ -154,7 +150,7 @@ public final class CombatCinematics {
             if(failed)close();
         }
     }
-    @SubscribeEvent public static void logout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event){close();failed=false;start=-10;deflectStart=-10;deflectPeak=0;}
+    @SubscribeEvent public static void logout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event){close();failed=false;accent.clear();pressureAt=-10;deflectStart=-10;deflectPeak=0;}
     public static void close(){
         boolean destroyed=chain!=null;
         if(chain!=null)chain.close();chain=null;

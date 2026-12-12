@@ -8,9 +8,6 @@ import com.codex.blacklight.movement.WallTraversal;
 import com.codex.blacklight.registry.ModAttachments;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
@@ -49,31 +46,48 @@ public final class WallRunStreamlineRenderer {
     private static final float[] WIDTH_SCALES = { 1.00F, 1.00F, 0.48F, 0.48F };
     private static final float[] LIFE_SCALES = { 1.00F, 1.00F, 0.42F, 0.42F };
     private static final int MAX_TRACKED_PLAYERS = 16;
-    private static final int MAX_SAMPLES_PER_ANCHOR = 36;
-
-    private record Sample(double time, Vec3 pos, float intensity, float life) {}
+    // The render thread emits one ribbon at a time, so all players share scratch space.
+    private static final int MAX_VERTICES = (TrailSampling.CAPACITY + 1) * 2;
+    private static final Vec3[] POSITIONS = new Vec3[MAX_VERTICES], SIDES = new Vec3[MAX_VERTICES];
+    private static final float[] TAIL = new float[MAX_VERTICES], WIDTH = new float[MAX_VERTICES], ALPHA = new float[MAX_VERTICES];
 
     private static final class Track {
         final Vec3[] capturedAnchors = new Vec3[ANCHOR_COUNT];
-        final Vec3[] smoothedHero = new Vec3[2];
-        double smoothedHeroAt = -100.0;
         Vec3 capturedChest;
-        double capturedAt = -100.0;
-        @SuppressWarnings("unchecked")
-        final ArrayDeque<Sample>[] trails = new ArrayDeque[ANCHOR_COUNT];
-
+        double capturedAt = -100;
+        final TrailSampling[] trails = new TrailSampling[ANCHOR_COUNT];
+        Vec3 direction;
+        WallPoseState.Surface wall;
+        float flow;
         Track() {
-            for (int i = 0; i < ANCHOR_COUNT; i++) {
-                trails[i] = new ArrayDeque<>();
-            }
+            for (int i = 0; i < ANCHOR_COUNT; i++) trails[i] = new TrailSampling();
         }
-
-        boolean isEmpty() {
+        boolean expired(double now) {
+            boolean empty = true;
             for (var q : trails) {
-                if (!q.isEmpty()) return false;
+                q.trim(now);
+                if (q.size()!=0) empty = false;
             }
-            return true;
+            return empty && capturedAt != now;
         }
+    }
+
+    private static boolean running(WallPoseState.Surface wall) {
+        return wall != null && !wall.retiring()
+                && (wall.mode() == WallTraversal.Mode.RUN || wall.mode() == WallTraversal.Mode.LEAP);
+    }
+
+    private static float intensity(Player player, WallPoseState.Surface wall, double speed) {
+        if (running(wall)) {
+            float flow = (float) Mth.clamp((speed - .16) / .80, 0, 1);
+            return wall.mode() == WallTraversal.Mode.LEAP && speed > .25 ? Math.max(flow, .85F) : flow;
+        }
+        return player.onGround() && player.isSprinting()
+                ? (float) Mth.clamp((speed - .56) / .48, 0, 1) * .80F : 0;
+    }
+
+    private static Vec3 velocity(Player p) {
+        return p.isControlledByLocalInstance() ? p.getDeltaMovement() : p.position().subtract(p.xo,p.yo,p.zo);
     }
 
     private static final Map<Player, Track> TRACKS = new WeakHashMap<>();
@@ -99,7 +113,7 @@ public final class WallRunStreamlineRenderer {
             return false;
         }
         var state = ModAttachments.peekData(player, ModAttachments.PLAYER_STATE);
-        return state.isInfected() && state.isPrototypeMode();
+        return state!=null && state.isInfected() && state.isPrototypeMode();
     }
 
     /** Captures real posed skeletal joints directly during third-person player rendering. */
@@ -114,6 +128,7 @@ public final class WallRunStreamlineRenderer {
         if (player.distanceToSqr(camera) > 64.0 * 64.0 || !isActivePrototype(player)) {
             return;
         }
+        if (player.level()!=mc.level || intensity(player,WallPoseState.get(player),velocity(player).length())<=.05F) return;
         if (!TRACKS.containsKey(player) && TRACKS.size() >= MAX_TRACKED_PLAYERS) {
             return;
         }
@@ -124,7 +139,7 @@ public final class WallRunStreamlineRenderer {
                     ANCHOR_JOINTS[i], ANCHOR_OFFSETS[i][0], ANCHOR_OFFSETS[i][1], ANCHOR_OFFSETS[i][2]);
         }
         track.capturedChest = transformCapturedBone(skeleton, poses, stack, camera, "Chest", 0.0F, 0.16F, 0.0F);
-        track.capturedAt = player.level().getGameTime() + partial;
+        track.capturedAt = TrailSampling.time(player.level().getGameTime(),partial);
     }
 
     private static Vec3 transformCapturedBone(BlacklightSkeleton skeleton, Matrix4f[] poses, PoseStack stack, Vec3 fallback,
@@ -165,7 +180,7 @@ public final class WallRunStreamlineRenderer {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || ShaderPackCompat.shadowPass()) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || ShaderPackCompat.shadowPass() || VisionPowerRenderer.drawingSilhouettes()) {
             return;
         }
         var mc = Minecraft.getInstance();
@@ -173,86 +188,34 @@ public final class WallRunStreamlineRenderer {
         if (mc.level == null) return;
 
         float partial = event.getPartialTick();
-        double now = mc.level.getGameTime() + partial;
+        double now = TrailSampling.time(mc.level.getGameTime(),partial);
         var camera = event.getCamera().getPosition();
-
-        for (var player : mc.level.players()) {
-            if (player.isInvisible() || player.distanceToSqr(camera) > 64.0 * 64.0 || !isActivePrototype(player)) {
-                continue;
-            }
-            var wall = WallPoseState.get(player);
-            boolean wallRun = wall != null && !wall.retiring()
-                    && (wall.mode() == WallTraversal.Mode.RUN || wall.mode() == WallTraversal.Mode.LEAP);
-            boolean wallLeap = wall != null && !wall.retiring() && wall.mode() == WallTraversal.Mode.LEAP;
-            Vec3 vel = player.isControlledByLocalInstance()
-                    ? player.getDeltaMovement()
-                    : player.position().subtract(player.xo, player.yo, player.zo);
-            double speed = vel.length();
-
-            float intensity = 0.0F;
-            float heroLife = 5.4F;
-            if (wallRun) {
-                intensity = (float) Mth.clamp((speed - 0.16) / 0.80, 0.0, 1.0);
-                if (wallLeap && speed > 0.25) {
-                    intensity = Math.max(intensity, 0.85F);
-                }
-                heroLife = wallLeap ? 6.4F : 5.4F;
-            } else if (player.onGround() && player.isSprinting() && speed > 0.56) {
-                intensity = (float) Mth.clamp((speed - 0.56) / 0.48, 0.0, 1.0) * 0.80F;
-                heroLife = 3.8F;
-            }
-            if (intensity <= 0.05F) continue;
-            if (!TRACKS.containsKey(player) && TRACKS.size() >= MAX_TRACKED_PLAYERS) continue;
-
-            var track = TRACKS.computeIfAbsent(player, ignored -> new Track());
-            if (now - track.capturedAt > 0.5 || track.capturedAt > now + 0.5) {
-                evaluateFallbackBody(player, track, partial, now);
-            }
-
-            boolean resetHeroSmooth = now < track.smoothedHeroAt || now - track.smoothedHeroAt > 1.2;
-            for (int i = 0; i < ANCHOR_COUNT; i++) {
-                Vec3 rawPos = track.capturedAnchors[i];
-                if (rawPos == null) continue;
-
-                Vec3 pos = rawPos;
-                if (IS_HERO[i]) {
-                    Vec3 prev = track.smoothedHero[i];
-                    if (resetHeroSmooth || prev == null || rawPos.distanceToSqr(prev) > 9.0) {
-                        pos = rawPos;
-                    } else {
-                        pos = prev.lerp(rawPos, 0.58);
-                    }
-                    track.smoothedHero[i] = pos;
-                }
-
-                var q = track.trails[i];
-                if (!q.isEmpty()) {
-                    var last = q.getLast();
-                    if (now < last.time || now - last.time > 1.2 || pos.distanceToSqr(last.pos) > 25.0) {
-                        q.clear();
-                    } else if (now - last.time < 0.07) {
-                        continue;
-                    }
-                }
-                q.add(new Sample(now, pos, intensity, heroLife * LIFE_SCALES[i]));
-                while (q.size() > MAX_SAMPLES_PER_ANCHOR) {
-                    q.removeFirst();
-                }
-            }
-            track.smoothedHeroAt = now;
-        }
-
         TRACKS.entrySet().removeIf(entry -> {
-            var p = entry.getKey();
-            if (p.isRemoved() || p.level() != mc.level) return true;
-            var track = entry.getValue();
-            for (var q : track.trails) {
-                while (!q.isEmpty() && now - q.getFirst().time > q.getFirst().life) {
-                    q.removeFirst();
-                }
-            }
-            return track.isEmpty() && now - track.capturedAt > 2.0;
+            var p=entry.getKey();
+            entry.getValue().flow=0;
+            return p.isRemoved() || p.level()!=mc.level || p.isInvisible() || !p.isAlive() || p.isSpectator()
+                    || p.distanceToSqr(camera)>64*64 || entry.getValue().expired(now);
         });
+        for (var player : mc.level.players()) {
+            double distanceSq=player.distanceToSqr(camera);
+            if (player.isInvisible() || distanceSq > 64*64 || !isActivePrototype(player)) continue;
+            var wall = WallPoseState.get(player);
+            Vec3 vel = velocity(player);
+            float flow=intensity(player,wall,vel.length());
+            if (flow<=.05F) continue;
+            float life=running(wall)?(wall.mode()==WallTraversal.Mode.LEAP?6.4F:5.4F):3.8F;
+            if (!TRACKS.containsKey(player) && TRACKS.size()>=MAX_TRACKED_PLAYERS) continue;
+            var track=TRACKS.computeIfAbsent(player, ignored -> new Track());
+            if (track.capturedAt!=now) evaluateFallbackBody(player,track,partial,now);
+            track.flow=flow;
+            track.wall=running(wall)?wall:null;
+            track.direction=vel.normalize();
+            for (int i=0;i<ANCHOR_COUNT;i++) {
+                Vec3 raw=track.capturedAnchors[i];
+                if(raw==null || (!IS_HERO[i] && distanceSq>=44*44))continue;
+                track.trails[i].sample(now,raw.x,raw.y,raw.z,0,0,flow,life*LIFE_SCALES[i],IS_HERO[i],distanceSq>32*32);
+            }
+        }
 
         if (TRACKS.isEmpty()) return;
 
@@ -261,48 +224,26 @@ public final class WallRunStreamlineRenderer {
         var buffers = mc.renderBuffers().bufferSource();
         VertexConsumer out = null;
         boolean localFirstPerson = mc.options.getCameraType().isFirstPerson();
-        List<Sample> pts = new ArrayList<>(MAX_SAMPLES_PER_ANCHOR);
 
         stack.pushPose();
         try {
-            stack.translate(-camera.x, -camera.y, -camera.z);
             for (var entry : TRACKS.entrySet()) {
                 var player = entry.getKey();
                 var track = entry.getValue();
                 boolean hideBodyLocal = localFirstPerson && player == mc.player;
 
+                float detail=(float)TrailSampling.detail(player.distanceToSqr(camera));
                 for (int i = 0; i < ANCHOR_COUNT; i++) {
                     if (hideBodyLocal && IS_HERO[i]) continue;
                     var q = track.trails[i];
-                    if (q.size() < 2) continue;
-                    pts.clear();
-                    pts.addAll(q);
+                    if (q.size()<2 || (!IS_HERO[i] && detail<=.01F))continue;
                     if (out == null) out = buffers.getBuffer(type);
-                    drawSplineRibbon(out, stack, pts, IS_HERO[i], WIDTH_SCALES[i], now, camera);
+                    drawSplineRibbon(out,stack,q,IS_HERO[i],WIDTH_SCALES[i],now,camera,detail);
                 }
-
-                if (!hideBodyLocal && !player.isInvisible() && isActivePrototype(player)) {
-                    var wall = WallPoseState.get(player);
-                    boolean wallRun = wall != null && !wall.retiring()
-                            && (wall.mode() == WallTraversal.Mode.RUN || wall.mode() == WallTraversal.Mode.LEAP);
-                    boolean wallLeap = wall != null && !wall.retiring() && wall.mode() == WallTraversal.Mode.LEAP;
-                    Vec3 vel = player.isControlledByLocalInstance()
-                            ? player.getDeltaMovement()
-                            : player.position().subtract(player.xo, player.yo, player.zo);
-                    double speed = vel.length();
-                    float flow = 0.0F;
-                    if (wallRun) {
-                        flow = (float) Mth.clamp((speed - 0.16) / 0.80, 0.0, 1.0);
-                        if (wallLeap && speed > 0.25) flow = Math.max(flow, 0.85F);
-                    } else if (player.onGround() && player.isSprinting() && speed > 0.56) {
-                        flow = (float) Mth.clamp((speed - 0.56) / 0.48, 0.0, 1.0) * 0.80F;
-                    }
-                    if (flow > 0.25F && speed > 0.05) {
-                        Vec3 bodyAnchor = track.capturedChest != null
-                                ? track.capturedChest : player.getPosition(partial).add(0.0, 1.1, 0.0);
-                        if (out == null) out = buffers.getBuffer(type);
-                        drawLaminarNeedles(out, stack, bodyAnchor, vel.normalize(), wallRun ? wall : null, flow, camera);
-                    }
+                if (!hideBodyLocal && track.flow*detail>.25F && track.capturedChest!=null) {
+                    if (out == null) out = buffers.getBuffer(type);
+                    drawLaminarNeedles(out,stack,track.capturedChest.subtract(camera),track.direction,
+                            track.wall,track.flow*detail,Vec3.ZERO);
                 }
             }
         } finally {
@@ -313,30 +254,35 @@ public final class WallRunStreamlineRenderer {
         }
     }
 
-    private static void drawSplineRibbon(VertexConsumer out, PoseStack stack, List<Sample> pts,
-                                         boolean hero, float widthScale, double now, Vec3 camera) {
-        int n = pts.size();
-        final int subSteps = 2;
-        int m = (n - 1) * subSteps + 1;
-        if (m < 2) return;
+    private static Vec3 local(TrailSampling.Node p,Vec3 camera) {
+        return new Vec3(p.x-camera.x,p.y-camera.y,p.z-camera.z);
+    }
 
-        Vec3[] pos = new Vec3[m];
-        float[] tail = new float[m];
-        float[] wEnv = new float[m];
-        float[] aEnv = new float[m];
+    private static void drawSplineRibbon(VertexConsumer out, PoseStack stack, TrailSampling pts,
+                                         boolean hero, float widthScale, double now, Vec3 camera,float detail) {
+        int n = pts.size();
+        final int subSteps = detail>.4F?2:1;
+        int m = (n-1)*subSteps+1;
+        Vec3[] pos = POSITIONS;
+        float[] tail = TAIL, wEnv = WIDTH, aEnv = ALPHA;
+        for(int i=0;i<n;i++)pos[i*subSteps]=local(pts.get(i),camera);
 
         int k = 0;
         for (int idx = 0; idx < n - 1; idx++) {
-            Sample s0 = pts.get(Math.max(0, idx - 1));
-            Sample s1 = pts.get(idx);
-            Sample s2 = pts.get(idx + 1);
-            Sample s3 = pts.get(Math.min(n - 1, idx + 2));
+            var s1 = pts.get(idx);
+            var s2 = pts.get(idx + 1);
 
             for (int step = (idx == 0 ? 0 : 1); step <= subSteps; step++) {
                 float u = step / (float) subSteps;
-                pos[k] = catmullRom(s0.pos, s1.pos, s2.pos, s3.pos, u);
+                if(step>0 && step<subSteps) {
+                    Vec3 a=pos[k-1], b=pos[k+1];
+                    // The leading edge is updated between fixed knots. Do not let a
+                    // very short final step pull the spline back over itself.
+                    pos[k]=s2.time-s1.time<.12 ? a.lerp(b,u) :
+                            catmullRom(pos[Math.max(0,k-3)],a,b,pos[Math.min(m-1,k+3)],u);
+                }
                 double sampleTime = Mth.lerp(u, s1.time, s2.time);
-                float intensity = Mth.lerp(u, s1.intensity, s2.intensity);
+                float intensity = Mth.lerp(u, s1.intensity, s2.intensity)*(hero?1:detail);
                 float life = Mth.lerp(u, s1.life, s2.life);
                 float age = (float) Math.max(0.0, now - sampleTime);
                 float t = (float) Mth.clamp(1.0 - age / Math.max(0.1F, life), 0.0, 1.0);
@@ -349,12 +295,12 @@ public final class WallRunStreamlineRenderer {
         }
 
         // Miter-averaged billboard side vectors keep consecutive segments 100% seamless.
-        Vec3[] sides = new Vec3[m];
+        Vec3[] sides = SIDES;
         for (int i = 0; i < m; i++) {
             Vec3 tan = (i == 0) ? pos[1].subtract(pos[0])
                     : (i == m - 1) ? pos[m - 1].subtract(pos[m - 2])
                     : pos[i + 1].subtract(pos[i - 1]);
-            Vec3 s = tan.cross(camera.subtract(pos[i]));
+            Vec3 s = pos[i].cross(tan);
             double lenSq = s.lengthSqr();
             if (lenSq > 1.0e-8) {
                 s = s.scale(1.0 / Math.sqrt(lenSq));
@@ -422,11 +368,11 @@ public final class WallRunStreamlineRenderer {
 
         double totalLength = 1.65 + flow * 1.35;
         final int segments = 6;
-        Vec3[] linePts = new Vec3[segments + 1];
-        float[] segFade = new float[segments + 1];
-        Vec3[] sideVecs = new Vec3[segments + 1];
+        Vec3[] linePts = POSITIONS;
+        float[] segFade = TAIL;
+        Vec3[] sideVecs = SIDES;
 
-        for (int sign : new int[]{-1, 1}) {
+        for (int sign=-1;sign<=1;sign+=2) {
             for (int s = 0; s <= segments; s++) {
                 float frac = s / (float) segments;
                 double axial = 0.18 - frac * totalLength;
@@ -490,24 +436,22 @@ public final class WallRunStreamlineRenderer {
         int cb = (Mth.clamp(alphaB, 0, 255) << 24) | (rgbB & 0x00FFFFFF);
         int edgeA = rgbA & 0x00FFFFFF;
         int edgeB = rgbB & 0x00FFFFFF;
-        Vec3 offA = sideA.scale(hwA);
-        Vec3 offB = sideB.scale(hwB);
 
         // Left feathered edge -> core
-        vertex(out, stack, a.subtract(offA), edgeA);
-        vertex(out, stack, a, ca);
-        vertex(out, stack, b, cb);
-        vertex(out, stack, b.subtract(offB), edgeB);
+        vertex(out, stack, a, sideA, -hwA, edgeA);
+        vertex(out, stack, a, sideA, 0, ca);
+        vertex(out, stack, b, sideB, 0, cb);
+        vertex(out, stack, b, sideB, -hwB, edgeB);
 
         // Core -> right feathered edge
-        vertex(out, stack, a, ca);
-        vertex(out, stack, a.add(offA), edgeA);
-        vertex(out, stack, b.add(offB), edgeB);
-        vertex(out, stack, b, cb);
+        vertex(out, stack, a, sideA, 0, ca);
+        vertex(out, stack, a, sideA, hwA, edgeA);
+        vertex(out, stack, b, sideB, hwB, edgeB);
+        vertex(out, stack, b, sideB, 0, cb);
     }
 
-    private static void vertex(VertexConsumer out, PoseStack stack, Vec3 p, int color) {
-        out.vertex(stack.last().pose(), (float) p.x, (float) p.y, (float) p.z)
+    private static void vertex(VertexConsumer out, PoseStack stack, Vec3 p, Vec3 side, double w, int color) {
+        out.vertex(stack.last().pose(), (float)(p.x+side.x*w), (float)(p.y+side.y*w), (float)(p.z+side.z*w))
                 .color(color)
                 .uv(0.5F, 0.5F)
                 .overlayCoords(OverlayTexture.NO_OVERLAY)

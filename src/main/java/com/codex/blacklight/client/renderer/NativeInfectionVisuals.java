@@ -37,7 +37,7 @@ public final class NativeInfectionVisuals {
             }
             if(bodyScale>1.001F)stack.scale(bodyScale,bodyScale,bodyScale);
             var genes=com.codex.blacklight.infection.NativeTissue.inheritance(mob);
-            if(!mob.isSleeping()&&mob.deathTime==0&&mob.isAlive()
+            if(!mob.isSleeping()&&mob.deathTime==0&&mob.isAlive()&&!"ground".equals(com.codex.blacklight.infection.TissueActions.family(mob))
                     &&com.codex.blacklight.infection.TissueChimera.apexTier(genes)>=2
                     &&com.codex.blacklight.infection.TissueChimera.apexArchetype(com.codex.blacklight.infection.ColossusArchetypeCombat.hostPlan(mob),genes)==com.codex.blacklight.infection.TissueChimera.ARCHETYPE_SERAPH){
                 double hover=.28+.08*Math.sin((mob.tickCount+partial)*.08);
@@ -104,20 +104,46 @@ public final class NativeInfectionVisuals {
     public static void maintainWorld(net.minecraft.world.level.Level level){
         if(lastLevel.get()!=level){invalidateModels();lastLevel=new java.lang.ref.WeakReference<>(level);}
     }
-    public static void invalidateModels(){VIEWS.clear();CLIENT_SCALE.clear();GeoNativeVisualAdapter.clearModelCache();CitadelNativeGeometry.clearCache();}
+    public static void invalidateModels(){AdaptiveTissueRig.clear();VIEWS.clear();CLIENT_SCALE.clear();GeoNativeVisualAdapter.clearModelCache();CitadelNativeGeometry.clearCache();}
     public static final class Frame implements AutoCloseable {
         private final InfectedMorphology tissue;private final NativeVisualAdapter.Scope geometry;
         Frame(InfectedMorphology tissue,NativeVisualAdapter.Scope geometry){this.tissue=tissue;this.geometry=geometry;}
         @Override public void close(){try{tissue.close();}finally{geometry.close();}}
     }
+    private static final ClassValue<Boolean> OVERRIDES_RENDER=new ClassValue<>(){
+        @Override protected Boolean computeValue(Class<?> type){
+            try{
+                for(var c=type;c!=null&&c!=net.minecraft.client.renderer.entity.LivingEntityRenderer.class;c=c.getSuperclass()){
+                    if(c.getName().startsWith("net.minecraft."))continue;
+                    for(var m:c.getDeclaredMethods()){
+                        if(m.isSynthetic()||m.getReturnType()!=void.class||m.getParameterCount()!=6)continue;
+                        var p=m.getParameterTypes();
+                        if(LivingEntity.class.isAssignableFrom(p[0])&&p[1]==float.class&&p[2]==float.class
+                                &&p[3]==PoseStack.class&&p[4]==net.minecraft.client.renderer.MultiBufferSource.class&&p[5]==int.class)return true;
+                    }
+                }
+            }catch(SecurityException|LinkageError unsupported){return false;}
+            return false;
+        }
+    };
     @SuppressWarnings({"rawtypes","unchecked"})
     public static Frame beginCustom(net.minecraft.world.entity.Entity entity,net.minecraft.client.renderer.entity.EntityRenderer<?> renderer,
             PoseStack stack,float partial){
-        if(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer || !(entity instanceof Mob mob)
-                ||!NativeInfection.active(mob))return null;
+        if(!(entity instanceof Mob mob)||!NativeInfection.active(mob))return null;
+        if(renderer instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?,?> living){
+            // Foreign renderers may implement the entire pipeline themselves.
+            // Bind at dispatch in that case. A delegated super.render reuses
+            // this context and its wrapped buffer instead of layering it twice.
+            if(!OVERRIDES_RENDER.get(renderer.getClass()))return null;
+            var ctx=begin(mob,living.getModel(),()->((net.minecraft.client.renderer.entity.EntityRenderer)renderer).getTextureLocation(entity),stack,partial);
+            return ctx==null?null:new Frame(ctx,NativeVisualAdapter.Scope.NONE);
+        }
         maintainWorld(mob.level());
         NativeVisualAdapter.Binding selected=null;
-        for(var adapter:ADAPTERS){selected=adapter.bind(mob,renderer,stack,partial);if(selected!=null)break;}
+        for(var adapter:ADAPTERS){
+            try{selected=adapter.bind(mob,renderer,stack,partial);if(selected!=null)break;}
+            catch(RuntimeException|LinkageError unsupported){selected=null;}
+        }
         if(selected==null){
             var field=MODELS.get(renderer.getClass());
             if(field.isPresent()){
@@ -141,7 +167,7 @@ public final class NativeInfectionVisuals {
     }
     public static InfectedMorphology begin(LivingEntity entity,EntityModel<?> model,java.util.function.Supplier<ResourceLocation> skin,
             PoseStack stack,float partial) {
-        if(entity==null||model==null||skin==null||stack==null||entity.isRemoved()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
+        if(entity==null||InfectedMorphology.boundTo(entity)||model==null||skin==null||stack==null||entity.isRemoved()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
         maintainWorld(entity.level());
         if (!(entity instanceof Mob mob) || !entity.level().isClientSide || !NativeInfection.active(entity)) {
             if(entity instanceof Mob mob)VIEWS.remove(mob);

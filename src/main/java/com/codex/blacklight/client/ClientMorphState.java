@@ -1,7 +1,9 @@
 package com.codex.blacklight.client;
 
+import com.codex.blacklight.disguise.CapturedSkill;
 import com.codex.blacklight.disguise.MorphBodyManager;
 import com.codex.blacklight.network.MorphPayloads;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,6 +28,7 @@ public final class ClientMorphState {
     private static final Map<Player, String> DIMENSION_KEYS = new java.util.WeakHashMap<>();
     private static java.lang.ref.WeakReference<Player> lastLocalPlayer = new java.lang.ref.WeakReference<>(null);
     private static String lastLocalDisguiseKey = "";
+    private static List<CapturedSkill> lastLocalSkills = List.of();
     private static int lastCapsBodyId = Integer.MIN_VALUE;
     private static com.codex.blacklight.disguise.DisguiseIdentity lastCapsIdentity = com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
     private static com.codex.blacklight.disguise.MorphMovementProfile.Capabilities lastCaps =
@@ -45,6 +48,7 @@ public final class ClientMorphState {
         DIMENSION_KEYS.clear();
         lastLocalPlayer = new java.lang.ref.WeakReference<>(null);
         lastLocalDisguiseKey = "";
+        lastLocalSkills = List.of();
         lastCapsBodyId = Integer.MIN_VALUE;
         lastCapsIdentity = com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
         lastCaps = com.codex.blacklight.disguise.MorphMovementProfile.Capabilities.NONE;
@@ -206,15 +210,17 @@ public final class ClientMorphState {
             com.codex.blacklight.disguise.DisguiseIdentity localId = localActive
                     ? com.codex.blacklight.registry.ModAttachments.getData(local, com.codex.blacklight.registry.ModAttachments.DISGUISE_IDENTITY)
                     : com.codex.blacklight.disguise.DisguiseIdentity.EMPTY;
-            String localKey = DIMENSION_KEYS.getOrDefault(local, "")
-                    + "#" + (localActive && localId.valid() ? localId.profile().skills().hashCode() : 0);
-            if (lastLocalPlayer.get() != local || !local.isAlive() || !localKey.equals(lastLocalDisguiseKey)) {
+            String localKey = DIMENSION_KEYS.getOrDefault(local, "");
+            var skills = localId.profile().skills();
+            if (lastLocalPlayer.get() != local || !local.isAlive() || !localKey.equals(lastLocalDisguiseKey)
+                    || !MorphSkillInput.sameCooldownSlots(lastLocalSkills, skills)) {
                 lastLocalPlayer = new java.lang.ref.WeakReference<>(local);
                 lastLocalDisguiseKey = localKey;
                 if (!SKILL_COOLDOWNS.isEmpty() || MorphKeyRouter.chargingSlot() >= 0) {
                     clearLocalCooldowns();
                 }
             }
+            lastLocalSkills = skills;
             if (com.codex.blacklight.disguise.DisguiseSystem.active(local)) {
                 tickSpeciesLocomotion(mc, local);
             }

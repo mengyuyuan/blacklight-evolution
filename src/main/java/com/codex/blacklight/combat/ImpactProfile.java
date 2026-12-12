@@ -18,14 +18,18 @@ public record ImpactProfile(int kind,int motion,int stun,double push,double lift
             return new ImpactProfile(HitReaction.LAUNCH,UP,45,.035,.22,true);
         if(m==WeaponMove.AIR_KICK||m==WeaponMove.AIR_PAIN||m==WeaponMove.MUSCLE_SUPERMAN||m==WeaponMove.COMBO_PAIN)
             return new ImpactProfile(HitReaction.HEAVY,FALL,50,1.05,.25,true);
+        if(m==WeaponMove.TENDRIL_BLACK_HOLE||m==WeaponMove.TENDRIL_AIR_WEB)
+            return new ImpactProfile(HitReaction.HEAVY,FALL,45,.45,.22,true);
+        if(m==WeaponMove.TENDRIL_CROSS_TEAR)
+            return new ImpactProfile(HitReaction.HEAVY,CLAW_RIP,36,.55,.18,true);
         if(m==WeaponMove.WHIP_SWEEP||m==WeaponMove.COMBO_SPIN_LEFT||m==WeaponMove.COMBO_CLAP||m==WeaponMove.AIR_CLAP)
             return new ImpactProfile(HitReaction.LASH,BACKHAND,45,charged?.9:.7,.25,true);
         boolean end=m==WeaponMove.CLAW_AUTO3||m==WeaponMove.BLADE_COMBO_D||m==WeaponMove.HAMMER_COMBO_D
                 ||m==WeaponMove.MUSCLE_COMBO_C||m==WeaponMove.COMBO_MACH||m==WeaponMove.WHIP_COMBO_C;
         int motion=switch(m){
             case CLAW_AUTO3 -> CLAW_RIP;
-            case CLAW_AUTO2,BLADE_RETURN,BLADE_COMBO_C2,HAMMER_HOOK,WHIP_RETURN,COMBO_BACKHAND -> LEFT;
-            case CLAW_AUTO1,BLADE_CUT,BLADE_COMBO_C,HAMMER_JAB,WHIP_LASH,MUSCLE_JAB -> RIGHT;
+            case CLAW_AUTO2,BLADE_RETURN,BLADE_COMBO_C2,HAMMER_HOOK,WHIP_RETURN,TENDRIL_SLASH_2,COMBO_BACKHAND -> LEFT;
+            case CLAW_AUTO1,BLADE_CUT,BLADE_COMBO_C,HAMMER_JAB,WHIP_LASH,TENDRIL_SLASH_1,MUSCLE_JAB -> RIGHT;
             case COMBO_AXE,COMBO_AXE_HANDLE -> FALL;
             default -> BODY;
         };

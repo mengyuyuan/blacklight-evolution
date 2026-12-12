@@ -23,31 +23,49 @@ public final class UtilityPowerSystem {
         return state.isInfected() && state.isPrototypeMode() && (ModAttachments.peekData(p, ModAttachments.UTILITY_POWERS) & form.bit()) != 0;
     }
     public static boolean shieldReady(Player p) { return active(p, PowerForm.SHIELD) && !com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE).broken(); }
+    public static boolean perfectParryActive(Player p) {
+        return ShieldGuard.window(p);
+    }
+    static void completeParry(ServerPlayer p, float amount,Vec3 toward,boolean heavy,boolean ranged) {
+        var s = ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
+        long now = p.level().getGameTime();
+        float hp = Math.min(UtilityState.SHIELD_CAPACITY, Math.max(0F, s.shield() + amount));
+        var pulse=ParryPulse.Contact.from(now,toward,p.getYRot(),heavy,ranged);
+        publish(p,s.health(hp,0,now).withGuard(s.guard().consume(pulse)));
+    }
     public static float visualWeight(Player p, PowerForm form, float partial) {
         if (!p.isAlive() || !com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).isInfected() || !com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).isPrototypeMode()) return 0;
         var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
         float age = p.level().getGameTime() - s.changedAt() + partial;
-        // Native shield scale speed is 7/s deploying and 3/s retracting.
+        // The single shield grows at 7/s and retracts at 3/s.
         // Armor body-pose fade is independent from the 121-frame native plate timeline.
         float duration = form == PowerForm.ARMOR ? (active(p, form) ? 2F : 9F) : 20F / (active(p, form) ? 7F : 3F);
+        // Keep hands and upper body visible through the paired shell's 0.4 s retraction.
+        if (form == PowerForm.SHIELD && !active(p, form) && ShieldGuard.dual(p)) duration = 8F;
         float blend = com.codex.blacklight.util.MathCompat.clamp(age / duration, 0, 1);
         float weight = active(p, form) ? blend : (s.previousDefense() & form.bit()) != 0 ? 1 - blend : 0;
         if (form == PowerForm.SHIELD && s.broken()) weight *= 1 - com.codex.blacklight.util.MathCompat.clamp((p.level().getGameTime() - s.hitAt() + partial) / 5F, 0, 1);
         return weight;
     }
     public static Vec3 shieldForward(Player p){
+        if(ShieldGuard.dual(p))return Vec3.directionFromRotation(0,p.getYRot());
         Vec3 velocity=p.getDeltaMovement().multiply(1,0,1);
         var weapon=ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL);
         float facing=weapon.spec()!=null?weapon.yaw():p.onGround()&&velocity.lengthSqr()>.0064
-                ?(float)Math.toDegrees(Math.atan2(-velocity.x,velocity.z)):p.yBodyRot;
+                ?(float)Math.toDegrees(Math.atan2(-velocity.x,velocity.z)):p.getYRot();
         return Vec3.directionFromRotation(0,facing);
     }
     public static boolean shieldFaces(Player p,Vec3 toward){
+        return (ShieldGuard.dual(p) && Double.isFinite(toward.lengthSqr()) && toward.lengthSqr()>1e-6)
+                || shieldFront(p,toward);
+    }
+    /** Timed counters and the single shield both use the original facing arc. */
+    public static boolean shieldFront(Player p,Vec3 toward){
         Vec3 flat=toward.multiply(1,0,1);return flat.lengthSqr()>1e-6&&shieldForward(p).dot(flat.normalize())>=.35;
     }
     public static void spendShield(ServerPlayer p,float amount){
         var s=ModAttachments.getData(p,ModAttachments.UTILITY_STATE);long now=p.level().getGameTime();float hp=Math.max(0,s.shield()-amount);
-        publish(p,new UtilityState(hp,hp<=0?now+UtilityState.REBUILD_TICKS:0,s.changedAt(),s.previousDefense(),now));
+        publish(p,s.health(hp,hp<=0?now+UtilityState.REBUILD_TICKS:0,now));
         if(hp<=0)ModWeaponSounds.defense(p,PowerForm.SHIELD,"break",p.position(),1);
     }
     public static boolean parkourAllowed(Player p) { return !active(p, PowerForm.ARMOR); }
@@ -59,7 +77,9 @@ public final class UtilityPowerSystem {
         int mask = (old & form.bit()) != 0 ? old & ~form.bit() : (old & ~group) | form.bit();
         if (group == DEFENSE) {
             var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
-            publish(p, new UtilityState(s.shield(), s.recoverAt(), p.level().getGameTime(), old & DEFENSE, s.hitAt()));
+            long now=p.level().getGameTime();
+            boolean raise=form==PowerForm.SHIELD && (mask & form.bit())!=0 && !s.broken() && ShieldGuard.dual(p);
+            publish(p,new UtilityState(s.shield(),s.recoverAt(),now,old & DEFENSE,s.hitAt(),s.guard().raise(now,raise)));
         }
         com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.UTILITY_POWERS, mask); attributes(p);
         if(form==PowerForm.SOVEREIGN_WINGS)com.codex.blacklight.movement.WingFlightSystem.transform(p,(mask&form.bit())!=0);
@@ -97,7 +117,7 @@ public final class UtilityPowerSystem {
         }
         var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
         if (s.broken() && p.level().getGameTime() >= s.recoverAt()) {
-            publish(p, new UtilityState(UtilityState.SHIELD_CAPACITY, 0, active(p, PowerForm.SHIELD) ? p.level().getGameTime() : s.changedAt(), active(p, PowerForm.SHIELD) ? 0 : s.previousDefense(), s.hitAt()));
+            publish(p, new UtilityState(UtilityState.SHIELD_CAPACITY, 0, active(p, PowerForm.SHIELD) ? p.level().getGameTime() : s.changedAt(), active(p, PowerForm.SHIELD) ? 0 : s.previousDefense(), s.hitAt(),s.guard().lower()));
             if (active(p, PowerForm.SHIELD)) ModWeaponSounds.defense(p,PowerForm.SHIELD,"deploy",p.position(),1);
         }
         // Native states 0/1 heal only while retracting/retracted. Deployed state 3 does not.
@@ -105,7 +125,7 @@ public final class UtilityPowerSystem {
                 && p.level().getGameTime() - s.hitAt() >= UtilityState.HEAL_DELAY_TICKS) {
             if (p.tickCount % 5 == 0 || s.shield() + UtilityState.HEAL_PER_TICK * 5 >= UtilityState.SHIELD_CAPACITY) {
                 float nextShield = Math.min(UtilityState.SHIELD_CAPACITY, s.shield() + UtilityState.HEAL_PER_TICK * 5);
-                publish(p, new UtilityState(nextShield, 0, s.changedAt(), s.previousDefense(), s.hitAt()));
+                publish(p, s.health(nextShield,0,s.hitAt()));
             }
         }
         if (p.tickCount % 5 == 0) attributes(p);
@@ -118,11 +138,17 @@ public final class UtilityPowerSystem {
         var incoming=center.subtract(from).normalize();
         if (incoming.lengthSqr()<.5) return;
         var point=p.getBoundingBox().clip(from,center).orElse(center);
-        ProjectileDefenseSystem.recordContact(p,point,incoming,Math.min(1.25F,force),shield,force>=.65F);
+        ProjectileDefenseSystem.recordContact(p,point,incoming,Math.min(1.25F,force),shield,force>=.65F || (shield && ShieldGuard.dual(p) && !shieldFront(p,incoming.scale(-1))));
     }
     @SubscribeEvent public static void damage(LivingHurtEvent e) {
         if (!(e.getEntity() instanceof ServerPlayer p) || !Float.isFinite(e.getAmount()) || e.getAmount() <= 0 || e.isCanceled()) return;
         var source = e.getSource();
+        if (source.getEntity() instanceof Player opponent && opponent!=p && shieldReady(p)
+                && (com.codex.blacklight.combat.MultiplayerRules.areAllies(opponent,p)
+                || !opponent.canHarmPlayer(p) || !p.serverLevel().getServer().isPvpAllowed())) {
+            e.setCanceled(true);
+            return;
+        }
         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || source.is(DamageTypeTags.BYPASSES_ARMOR)) return;
         if (active(p, PowerForm.ARMOR)) {
             if(source.getDirectEntity()!=null){
@@ -134,18 +160,59 @@ public final class UtilityPowerSystem {
             }
             e.setAmount(e.getAmount() * .525F); return;
         }
-        if (!shieldReady(p) || com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING)) return;
+        if (ShieldGuard.counter(source) || !shieldReady(p) || com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING)) return;
         Vec3 pos = source.getSourcePosition(); if (pos == null) return;
         Vec3 toward = pos.subtract(p.position()).multiply(1, 0, 1);
-        if (toward.lengthSqr() < 1.0e-6) return;
+        if (toward.lengthSqr() < 1.0e-6) {
+            if (!ShieldGuard.dual(p) || !(source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot)) return;
+            toward=shot.getDeltaMovement().scale(-1);
+        }
         if (!shieldFaces(p,toward)) return;
         var s = com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.UTILITY_STATE);
+        long now = p.level().getGameTime();
+        if (ShieldGuard.accepts(p,shieldFront(p,toward)) && !source.is(DamageTypeTags.IS_PROJECTILE)
+                && !source.is(DamageTypeTags.IS_EXPLOSION) && source.getDirectEntity()==source.getEntity()
+                && source.getEntity() instanceof net.minecraft.world.entity.LivingEntity striker
+                && ShieldGuard.allowReturn(p,striker)) {
+            e.setCanceled(true);
+            boolean heavy=e.getAmount()*CombatScale.units(p)>=10F;
+            completeParry(p, HellerWeaponRules.PARRY_SHIELD_REFUND,toward,heavy,false);
+            meleeContact(p, source, heavy?1.25F:.76F, true);
+            boolean duel=striker instanceof Player;
+            Vec3 dir=toward.normalize();
+            float yaw=(float)Math.toDegrees(Math.atan2(-dir.x,dir.z));
+            if (striker instanceof ServerPlayer other && com.codex.blacklight.combat.WeaponCombatSystem.active(other))
+                com.codex.blacklight.combat.WeaponCombatSystem.cancel(other);
+            // A player never takes a larger launch or a longer stagger for a heavy swing.
+            double push=duel?(heavy?.48:.38):HellerWeaponRules.PARRY_KNOCKBACK*(heavy?1:.78);
+            double lift=duel?.12:heavy?.32:.22;
+            // PlayerPoise supplies the shorter flinch and its existing recovery immunity.
+            com.codex.blacklight.combat.ImpactControl.begin(striker,
+                    new com.codex.blacklight.combat.ImpactProfile(com.codex.blacklight.combat.HitReaction.HEAVY,
+                            com.codex.blacklight.combat.ImpactProfile.BACKHAND, heavy?HellerWeaponRules.PARRY_STUN_TICKS:24,
+                            push,lift,true),yaw);
+            if(!duel)striker.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.WEAKNESS,80,1,false,true));
+            float counter=CombatScale.weaponContact(striker,com.codex.blacklight.item.SymbioteCharm.attackBase(p,
+                    duel?HellerWeaponRules.PARRY_COUNTER_DAMAGE*.5F:HellerWeaponRules.PARRY_COUNTER_DAMAGE));
+            ShieldGuard.respond(p,striker,counter);
+            striker.setDeltaMovement(dir.scale(push).add(0,lift,0));
+            striker.hurtMarked=true;
+            var sparkAt = p.getEyePosition().add(toward.normalize().scale(.88)).subtract(0,.55,0);
+            // The client draws the parry at the moving plates. Keep the world contact small.
+            p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE, sparkAt.x, sparkAt.y, sparkAt.z, 5, .16, .09, .06, .035);
+            ModWeaponSounds.defense(p, PowerForm.SHIELD, heavy?"heavy":"deflect", sparkAt, heavy?1F:.74F);
+            p.level().playSound(null, sparkAt.x, sparkAt.y, sparkAt.z, SoundEvents.SCULK_CATALYST_BLOOM, SoundSource.PLAYERS, heavy?.51F:.29F, heavy?.81F:1.43F);
+            com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p, new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY, heavy?1.25F:.84F));
+            com.codex.blacklight.world.FieldNotes.record(p, net.minecraft.network.chat.Component.translatable("message.blacklight.shield_perfect_parry"));
+            return;
+        }
         float units=Math.max(1.0e-4F,CombatScale.units(p));
         double incoming=(double)e.getAmount()*units;
         float hp = (float)Math.max(0.0, s.shield() - incoming);
-        long now = p.level().getGameTime();
         // Native ShieldPower subtracts absorbed health from the incoming amount; overflow passes through.
-        publish(p, new UtilityState(hp, hp <= 0 ? now + UtilityState.REBUILD_TICKS : 0, s.changedAt(), s.previousDefense(), now));
+        publish(p, s.health(hp,hp<=0?now+UtilityState.REBUILD_TICKS:0,now));
         // Shield durability is in displayed health points. Return overflow to the
         // armor pipeline's original units; CombatScale converts once after armor.
         double remaining = Math.max(0.0, incoming - s.shield())/units;
@@ -153,9 +220,9 @@ public final class UtilityPowerSystem {
         meleeContact(p,source,(float)Math.min(1.25,incoming/20.0),true);
         ModWeaponSounds.defense(p,PowerForm.SHIELD,hp<=0?"break":incoming>=10?"heavy":"hit",p.position(),(float)Math.min(1.0,incoming/20.0));
         var sparkAt=p.getEyePosition().add(toward.normalize().scale(.75)).subtract(0,.35,0);
-        p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,sparkAt.x,sparkAt.y,sparkAt.z,hp<=0?10:6,.18,.18,.18,.2);
+        p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT,sparkAt.x,sparkAt.y,sparkAt.z,hp<=0?5:2,.11,.13,.11,.09);
         com.codex.blacklight.forge.PacketDistributor.sendToPlayer(p,new com.codex.blacklight.network.PhysicalFeedbackPayload(
-                hp<=0?com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE:com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY,
+                com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_BRACE,
                 hp<=0?1.15F:(float)net.minecraft.util.Mth.clamp(incoming/18.0,.55,1.0)));
         // Surface debris is emitted once by each client from the posed shield,
         // instead of spawning unrelated critical-hit particles inside the torso.

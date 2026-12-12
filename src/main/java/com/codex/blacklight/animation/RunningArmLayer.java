@@ -38,7 +38,7 @@ public final class RunningArmLayer {
         float phase = (time % clipDuration) / clipDuration;
         if (phase < 0F) phase += 1F;
         float sprintTime = phase * MotionLibrary.duration("basic_sprint");
-        var sprintPose = MotionLibrary.pose("basic_sprint", sprintTime, true);
+        var sprintPose = LocomotionBlend.loop("basic_sprint", sprintTime, MotionLibrary.duration("basic_sprint"));
         float weight = key.equals("basic_wall_run_up") ? 0.85F : 0.40F;
         var result = pose.copy();
         for (String joint : UPPER) {

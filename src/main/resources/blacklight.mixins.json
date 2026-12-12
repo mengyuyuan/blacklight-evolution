@@ -134,7 +134,8 @@
     "client.ApexSkyAtmosphereMixin",
     "client.ApexCloudSuppressMixin",
     "client.MorphKeyMappingMixin",
-    "client.MorphKeyboardIsolationMixin"
+    "client.MorphKeyboardIsolationMixin",
+    "client.PlayerDisguiseSkinMixin"
   ],
   "injectors": {
     "defaultRequire": 1

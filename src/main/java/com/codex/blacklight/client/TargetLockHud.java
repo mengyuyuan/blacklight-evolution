@@ -128,6 +128,11 @@ public final class TargetLockHud {
             g.fill(x,y,x+w,y+3,0xB0202020);g.fill(x,y,x+(int)(w*com.codex.blacklight.forge.WingMath.clamp(vehicle.health()/vehicle.maxHealth(),0,1)),y+3,0xFFFF6B64);
             g.drawString(mc.font,String.format(java.util.Locale.ROOT,"%.1f / %.0f",vehicle.health(),vehicle.maxHealth()),x+w+5,y-3,0xFFBFAEA8,false);
         }
+        if(ClientClawEvents.targetInfoKey().isDown()&&mc.screen==null&&target instanceof net.minecraft.world.entity.Mob mob){
+            int signal=mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost h?h.tissueNiche():
+                    com.codex.blacklight.infection.NativeTissue.snapshot(mob).getInt("NicheStatus");
+            nichePanel(g,signal);
+        }
         if(ClientClawEvents.targetInfoKey().isDown()&&mc.screen==null&&target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&com.codex.blacklight.power.AssimilationSystem.tissue(host)){
             var core=host.nativeTissueCore();
             int quality=com.codex.blacklight.infection.TissueCore.quality(host.tissueAge());
@@ -144,6 +149,21 @@ public final class TargetLockHud {
             String growthCost=net.minecraft.network.chat.Component.translatable("hud.blacklight.host_growth_cost",String.format(java.util.Locale.ROOT,"%.0f",com.codex.blacklight.infection.TissueMetabolism.phaseFood(host.tissueAge()))).getString();
             panel(g,growthCost,g.guiWidth()/2,g.guiHeight()-96,0xFFB9B0A3);
         }
+    }
+    private static void nichePanel(GuiGraphics g,int signal){
+        var state=com.codex.blacklight.infection.TissueNiche.status(signal);
+        if(state==null)return;
+        var path=net.minecraft.network.chat.Component.translatable("hud.blacklight.niche."+state.path().name().toLowerCase(java.util.Locale.ROOT));
+        var organ=net.minecraft.network.chat.Component.translatable("upgrade.blacklight."+state.core().id);
+        var progress=net.minecraft.network.chat.Component.translatable("hud.blacklight.niche."+state.phase().name().toLowerCase(java.util.Locale.ROOT),state.percent());
+        int tone=switch(state.phase()){
+            case HUNGRY,IMMATURE,WAITING,INTEGRATING->0xFFFAC180;
+            case FORMING->0xFFFF958E;
+            case ACTIVE->0xFF8FE4C5;
+            default->0xFFBED5EB;
+        };
+        var text=net.minecraft.network.chat.Component.translatable("hud.blacklight.niche.line",path,organ,progress).getString();
+        panel(g,text,g.guiWidth()/2,g.guiHeight()-110,tone);
     }
     private static boolean ready(Minecraft mc,net.minecraft.world.entity.Mob mob){return mob.isAlive()&&!mob.isRemoved()&&com.codex.blacklight.combat.ConsumeSystem.eligible(mob)&&(com.codex.blacklight.power.BiomassSystem.active(mc.player)?com.codex.blacklight.power.BiomassSystem.healthReady(mc.player,mob):com.codex.blacklight.combat.ConsumeSystem.healthReady(mc.player,mob));}
     private static void consumeMarkers(GuiGraphics g,Minecraft mc){

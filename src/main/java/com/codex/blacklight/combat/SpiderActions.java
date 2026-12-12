@@ -34,6 +34,7 @@ public final class SpiderActions {
     private UUID observedTarget;
     private long observedTick;
     private Vec3 observedPosition=Vec3.ZERO, walkingVelocity=Vec3.ZERO;
+    private float swallowRescueDamage;
 
     private final EncounterMob boss;
     public SpiderActions(EncounterMob boss){this.boss=boss;}
@@ -42,6 +43,7 @@ public final class SpiderActions {
     public Move move(){int v=data().getInt("Action");return v>=0&&v<Move.values().length?Move.values()[v]:Move.REST;}
     public float age(float partial){return Math.max(0,now()-data().getLong("Start")+partial);}
     private void set(Move move,Entity target,Vec3 aim,int leg){
+        swallowRescueDamage=0F;
         var t=data().copy();
         t.putFloat("IdleOnEntry",SpiderIdle.weight(boss,1));
         float facing=boss.skinYaw(1);
@@ -91,6 +93,7 @@ public final class SpiderActions {
         boss.spiderData(next);
     }
     private void rest(int delay){
+        swallowRescueDamage=0F;
         closingDistance=0;
         if(move()==Move.SWALLOW && actor() instanceof ServerPlayer held && data().getBoolean("Gripped")
                 && ModAttachments.getData(held,ModAttachments.PLAYER_ACTION).clipId().startsWith("greene_mouth_")){
@@ -132,6 +135,43 @@ public final class SpiderActions {
         if(actor() instanceof ServerPlayer p && p.getPersistentData().hasUUID("GreeneGrasp")
             && boss.getUUID().equals(p.getPersistentData().getUUID("GreeneGrasp"))){
             p.getPersistentData().remove("GreeneGrasp");p.fallDistance=0;
+        }
+    }
+    public boolean rescueSwallow(net.minecraft.world.damagesource.DamageSource source, float amount) {
+        if (move() != Move.SWALLOW || !data().getBoolean("Gripped") || data().contains("PryAt")) return false;
+        if (!(actor() instanceof ServerPlayer victim) || !(source.getEntity() instanceof ServerPlayer helper) || helper == victim) return false;
+        swallowRescueDamage += amount;
+        if (swallowRescueDamage < 18.0F) return false;
+        swallowRescueDamage = 0F;
+        if (ModAttachments.getData(victim, ModAttachments.PLAYER_ACTION).clipId().startsWith("greene_mouth_")) {
+            com.codex.blacklight.animation.NativePlayerActionBackend.clear(victim);
+        }
+        Vec3 mouthPos = boss.spider.mouth(1);
+        Vec3 outward = victim.position().subtract(mouthPos).multiply(1, 0, 1);
+        if (outward.lengthSqr() < 1e-4) outward = Vec3.directionFromRotation(0, boss.getYRot());
+        else outward = outward.normalize();
+        releaseGrip();
+        victim.setDeltaMovement(outward.scale(0.55D).add(0, 0.2D, 0));
+        victim.hurtMarked = true;
+        SpiderFoley.play(boss, victim.position(), SpiderFoley.Cue.TEAR, 1.32F);
+        set(Move.RECOIL, null, boss.position(), -1);
+        FieldNotes.record(helper, Component.translatable("message.blacklight.pvp_rescue_savior", victim.getDisplayName()));
+        FieldNotes.record(victim, Component.translatable("message.blacklight.pvp_rescue_victim", helper.getDisplayName()));
+        broadcastFeedback(victim, PhysicalFeedbackPayload.Effect.BOSS_BREAK, 0.85F);
+        return true;
+    }
+    private void broadcastFeedback(ServerPlayer primary, PhysicalFeedbackPayload.Effect effect, float intensity) {
+        if (primary != null && primary.isAlive()) {
+            PacketDistributor.sendToPlayer(primary, new PhysicalFeedbackPayload(effect, intensity));
+        }
+        if (boss.level() instanceof ServerLevel srv) {
+            Vec3 mouthPos = boss.spider.mouth(1);
+            float nearbyIntensity = intensity * 0.65F;
+            for (ServerPlayer other : srv.players()) {
+                if (other != primary && other.isAlive() && other.position().distanceToSqr(mouthPos) <= 24.0D * 24.0D) {
+                    PacketDistributor.sendToPlayer(other, new PhysicalFeedbackPayload(effect, nearbyIntensity));
+                }
+            }
         }
     }
     public static void escape(ServerPlayer p){
@@ -716,7 +756,7 @@ public final class SpiderActions {
                 var mPos=boss.spider.mouth(1);
                 SpiderFoley.play(boss,mPos,SpiderFoley.Cue.STRAIN,1.35F);
                 SpiderFoley.strands(boss,next.add(0,1.1,0),mPos.subtract(next),6);
-                PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.BOSS_WEAK,t==53?1.0F:0.78F));
+                broadcastFeedback(p,PhysicalFeedbackPayload.Effect.BOSS_WEAK,t==53?1.0F:0.78F);
             }else if(t==SpiderMouthStruggle.PROMPT){
                 FieldNotes.record(p, Component.translatable("boss.blacklight.greene_spider.escape",Component.keybind("key.jump")));
                 SpiderFoley.play(boss,next,SpiderFoley.Cue.BRACE,1.45F);
@@ -724,7 +764,7 @@ public final class SpiderActions {
                 com.codex.blacklight.animation.PlayerActions.get().playVisual(p,"greene_mouth_slip",.04F);
                 FieldNotes.record(p, Component.translatable("boss.blacklight.greene_spider.slip"));
                 SpiderFoley.play(boss,next,SpiderFoley.Cue.TEAR,1.45F);
-                PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.15F));
+                broadcastFeedback(p,PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.15F);
             }else if(t>=SpiderMouthStruggle.SWALLOWED){
                 var mPos=boss.spider.mouth(1);
                 SpiderFoley.play(boss,mPos,SpiderFoley.Cue.FRACTURE,1.85F);
@@ -735,7 +775,7 @@ public final class SpiderActions {
                     srv.sendParticles(ModParticles.DESTRUCTION_BURST.get(),mPos.x,mPos.y,mPos.z,5,.3,.3,.3,.08);
                     srv.sendParticles(ModParticles.BIOMASS_SLASH.get(),mPos.x,mPos.y,mPos.z,16,.35,.35,.35,.15);
                 }
-                PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.50F));
+                broadcastFeedback(p,PhysicalFeedbackPayload.Effect.BOSS_BREAK,1.50F);
                 releaseGrip();p.hurt(boss.damageSources().genericKill(),Float.MAX_VALUE);rest(54);
             }
         }else if(t==30){

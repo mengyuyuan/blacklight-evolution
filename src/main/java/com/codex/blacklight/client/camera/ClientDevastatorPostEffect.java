@@ -99,7 +99,8 @@ public final class ClientDevastatorPostEffect {
         var flight=BulletFlightVisualRenderer.sample(player,partial);
         if(visual.kind()==3&&visual.phase()==2)lens=new DevastatorEffectTimeline.Lens(0,0,
                 flight==null?0:flight.optics().strength()*mc.options.screenEffectScale().get());
-        if(!lens.active()){close();return;}
+        float amount=com.codex.blacklight.client.PresentationSettings.effects();
+        if(!lens.active()||amount<=0){close();return;}
         if(failed)return;
         var main=mc.getMainRenderTarget();
         if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
@@ -138,9 +139,10 @@ public final class ClientDevastatorPostEffect {
                 float aspect=width/(float)Math.max(1,height);
                 lastFlowX=viewed.x/aspect;lastFlowY=viewed.y;lastFlightAxis=Math.abs(viewed.z);
             }
-            com.codex.blacklight.client.ClientPostUniforms.set(effect,"Burst",lastBurst);
-            com.codex.blacklight.client.ClientPostUniforms.set(effect,"Retract",lastRetract);
-            com.codex.blacklight.client.ClientPostUniforms.set(effect,"Flight",lastFlight);
+            com.codex.blacklight.client.ClientPostUniforms.set(effect,"BlurStrength",com.codex.blacklight.client.PresentationSettings.blur());
+            com.codex.blacklight.client.ClientPostUniforms.set(effect,"Burst",lastBurst*amount);
+            com.codex.blacklight.client.ClientPostUniforms.set(effect,"Retract",lastRetract*amount);
+            com.codex.blacklight.client.ClientPostUniforms.set(effect,"Flight",lastFlight*amount);
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"CentreX",centreX);com.codex.blacklight.client.ClientPostUniforms.set(effect,"CentreY",centreY);
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlowX",lastFlowX);com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlowY",lastFlowY);
             com.codex.blacklight.client.ClientPostUniforms.set(effect,"FlightAxis",lastFlightAxis);

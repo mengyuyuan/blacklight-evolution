@@ -52,18 +52,62 @@ public final class TissueFeeding {
         if(!player.getAbilities().instabuild){stack.shrink(1);if(!food.remainder.isEmpty()){var remaining=food.remainder.copy();if(stack.isEmpty())player.setItemInHand(hand,remaining);else {player.getInventory().add(remaining);if(!remaining.isEmpty())player.drop(remaining,false);}}}
         sound(host);return true;
     }
+    private static boolean available(BlacklightInfectedHost host,ItemEntity item){
+        if(!item.isAlive()||item.isRemoved()||item.hasPickUpDelay()||item.getItem().isEmpty())return false;
+        var target=((com.codex.blacklight.mixin.ItemPickupTargetAccess)item).blacklight$pickupTarget();
+        return target==null||target.equals(host.getUUID());
+    }
+    private static boolean maySeek(BlacklightInfectedHost host,TissueDigestion.Profile profile){
+        // Mature ground hosts only. No goal or target is installed; combat keeps its own navigation.
+        return (profile.gizzard()>0||profile.ferment()>0)&&host.tissueAge()>=TissueGrowth.MATURITY_TICKS
+                &&host.digestion().queued()==0&&!host.isEvolved()&&host.family().equals("ground")
+                &&host.onGround()&&!host.isInWater()&&!host.isInLava()&&!host.isOnFire()
+                &&host.getTarget()==null&&!host.isAggressive()&&host.hurtTime==0&&!host.isColossusStaggered()
+                &&host.nativeAction().isEmpty()&&!host.isLeashed()&&!host.isVehicle()
+                &&!host.vascular().active()&&!host.vascular().seeking()&&TissueGrapples.owner(host)==null
+                &&host.getNavigation().isDone()&&host.getDeltaMovement().horizontalDistanceSqr()<.0025;
+    }
     public static long scavenge(BlacklightInfectedHost host,long next){
         long now=host.level().getGameTime();if(next>now)return next;
-        if(!free(host)||host.isNoAi()||host.tissueNutrition()>=TissueMetabolism.MAX_RESERVE/4||host.digestion().queued()>=host.digestiveProfile().capacity()
+        if(!free(host)||host.isNoAi()||host.tissueNutrition()>=TissueMetabolism.MAX_RESERVE/4
                 ||host.getTarget()!=null&&host.getTarget().isAlive()&&host.distanceToSqr(host.getTarget())<16)return now+40;
+        var profile=host.digestiveProfile();
+        if(host.digestion().queued()>=profile.capacity())return now+40;
         if(!takeQuery(host.level()))return now+1+Math.floorMod(host.getId(),5);
-        double reach=host.isInWater()&&host.digestiveProfile().filter()>0?2:1.25;
-        var nearby=new ArrayList<ItemEntity>();host.level().getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(ItemEntity.class),host.getBoundingBox().inflate(reach,.7,reach),e->e.isAlive()&&!e.getItem().isEmpty(),nearby,32);
-        for(var item:nearby.stream().sorted(Comparator.comparingDouble(host::distanceToSqr)).limit(16).toList()){
-            var stack=item.getItem();var food=food(host,stack);if(food==null||food.kind==TissueDigestion.Kind.FILTER&&!item.isInWater()||!visible(host,item)||!host.offerTissueFood(food.kind,food.value))continue;
+        if(!net.minecraftforge.event.ForgeEventFactory.getMobGriefingEvent(host.level(),host))return now+40;
+        long retry=now+40+Math.floorMod(host.getId(),13);
+        double reach=host.isInWater()&&profile.filter()>0?2:1.25;
+        var touch=host.getBoundingBox().inflate(reach,.7,reach);
+        boolean seek=maySeek(host,profile);
+        var scan=seek?host.getBoundingBox().inflate(6,1,6):touch;
+        var nearby=new ArrayList<ItemEntity>();
+        host.level().getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(ItemEntity.class),
+                scan,item->available(host,item),nearby,32);
+        nearby.sort(Comparator.comparingDouble(host::distanceToSqr));
+        ItemEntity candidate=null;
+        for(int i=0;i<Math.min(16,nearby.size());i++){
+            var item=nearby.get(i);
+            boolean contact=touch.intersects(item.getBoundingBox());
+            if(!contact&&(!seek||candidate!=null||host.distanceToSqr(item)>36
+                    ||!host.isWithinRestriction(item.blockPosition())||!host.level().hasChunkAt(item.blockPosition())))continue;
+            var stack=item.getItem();var food=food(host,profile,stack);
+            if(food==null||food.kind==TissueDigestion.Kind.FILTER&&!item.isInWater()||!visible(host,item))continue;
+            if(!contact){candidate=item;continue;}
+            // Only the original contact box can pay a meal, even when the search was wider.
+            if(!host.offerTissueFood(food.kind,food.value))continue;
             stack.shrink(1);if(stack.isEmpty())item.discard();else item.setItem(stack.copy());
-            if(!food.remainder.isEmpty())host.spawnAtLocation(food.remainder.copy());sound(host);break;
-        }return now+40+Math.floorMod(host.getId(),13);
+            if(!food.remainder.isEmpty())host.spawnAtLocation(food.remainder.copy());
+            sound(host);return retry;
+        }
+        if(candidate!=null&&available(host,candidate)&&free(host)&&maySeek(host,profile)){
+            // At most one short, complete route per existing query. Never reserve the
+            // item: arrival must pass a new query, sight, ownership and food checks.
+            var navigation=host.getNavigation();
+            var path=navigation.createPath(candidate.blockPosition(),0);
+            if(path!=null&&path.canReach()&&path.getNodeCount()<=10&&host.getTarget()==null&&navigation.isDone())
+                navigation.moveTo(path,.95);
+        }
+        return retry;
     }
     private static void sound(BlacklightInfectedHost host){host.playSound(net.minecraft.sounds.SoundEvents.GENERIC_EAT,.6F,.75F);}
     /** Hosts and colony mouths share the same per-dimension item-query budget. */

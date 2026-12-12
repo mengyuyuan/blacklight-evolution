@@ -85,7 +85,12 @@ public enum WeaponMove {
     DEV_AIR_CRITICAL_PAIN(PowerForm.NONE,"dev_air_critical_pain",120,40,85,50,50,30),
     BULLETDIVE_DROP(PowerForm.NONE,"bulletdive_drop",90,32,40,22,6,360),
     // Append only: existing enum ordinals are network identifiers.
-    GROUND_STOMP(PowerForm.NONE,"ground_stomp",53,27,29,12,2.6,360);
+    GROUND_STOMP(PowerForm.NONE,"ground_stomp",53,27,29,12,2.6,360),
+    TENDRIL_SLASH_1(PowerForm.TENDRILS,"tendril_slash_1",17,6,11,10,5.2,115),
+    TENDRIL_SLASH_2(PowerForm.TENDRILS,"tendril_slash_2",20,7,12,11,5.4,125),
+    TENDRIL_CROSS_TEAR(PowerForm.TENDRILS,"tendril_cross_tear",23,5,12,15,6.0,145),
+    TENDRIL_BLACK_HOLE(PowerForm.TENDRILS,"tendril_black_hole",29,7,17,16,7.0,180),
+    TENDRIL_AIR_WEB(PowerForm.TENDRILS,"tendril_air_web",25,5,14,14,6.5,160);
     public final PowerForm form;
     public final String id;
     public final int duration,start,end;
@@ -110,7 +115,7 @@ public enum WeaponMove {
             return equipped == PowerForm.MUSCLE_MASS ? PowerForm.MUSCLE_MASS : PowerForm.NONE;
         return move.form;
     }
-    public static boolean supports(PowerForm form){return form==PowerForm.NONE||form==PowerForm.CLAWS||form==PowerForm.BLADE||form==PowerForm.HAMMERFISTS||form==PowerForm.WHIPFIST||form==PowerForm.MUSCLE_MASS;}
+    public static boolean supports(PowerForm form){return form==PowerForm.NONE||form==PowerForm.CLAWS||form==PowerForm.BLADE||form==PowerForm.HAMMERFISTS||form==PowerForm.WHIPFIST||form==PowerForm.MUSCLE_MASS||form==PowerForm.TENDRILS;}
     public static boolean controls(PowerForm form,boolean emptyHands){return form==PowerForm.BACKSPINES||supports(form)&&(form!=PowerForm.NONE||emptyHands);}
     public float damageFor(net.minecraft.world.entity.player.Player player, PowerForm active) {
         return com.codex.blacklight.item.SymbioteCharm.attackBase(player, damageFor(active));
@@ -130,7 +135,7 @@ public enum WeaponMove {
     }
     public boolean shared(){return form==PowerForm.NONE;}
     public boolean accepts(PowerForm active){return form==active||shared()&&supports(active)||active==PowerForm.NONE&&form==PowerForm.MUSCLE_MASS;}
-    public boolean aerial(){return name().startsWith("AIR_")||name().startsWith("DEV_AIR_")||this==BULLETDIVE_DROP||this==CLAW_POUNCE||this==BLADE_DIVE||this==HAMMER_DROP||uncharged()==WHIP_AIR||this==MUSCLE_AIR||this==HAMMER_RAM||uncharged()==HAMMER_COMBO_SPECIAL;}
+    public boolean aerial(){return name().startsWith("AIR_")||name().startsWith("DEV_AIR_")||this==BULLETDIVE_DROP||this==CLAW_POUNCE||this==BLADE_DIVE||this==HAMMER_DROP||uncharged()==WHIP_AIR||this==MUSCLE_AIR||this==HAMMER_RAM||uncharged()==HAMMER_COMBO_SPECIAL||this==TENDRIL_AIR_WEB;}
     /** A physical claw or whip edge can still make contact during its three exit ticks. */
     public int evadeRecoveryTick(){return this==CLAW_POUNCE || CombatMotion.stationaryWhip(this)?Math.min(duration,end+3):end;}
     public boolean supportsEvadeRecovery(){
@@ -140,7 +145,7 @@ public enum WeaponMove {
     public boolean airCombo(){return this==AIR_AUTO1||this==AIR_AUTO2||this==AIR_AUTO3||this==AIR_AUTO4;}
     public boolean hammerComboSlam(){return this==HAMMER_COMBO_SPECIAL||this==HAMMER_COMBO_SPECIAL_CHARGED;}
     public boolean aerialHeavy(){
-        return landingAttack() || this==CLAW_POUNCE || this==WHIP_AIR_CHARGED || this==MUSCLE_AIR
+        return landingAttack() || this==CLAW_POUNCE || this==WHIP_AIR_CHARGED || this==MUSCLE_AIR || this==TENDRIL_AIR_WEB
                 || this==AIR_KICK || this==AIR_CLAP || this==AIR_PAIN || this==BULLETDIVE_DROP;
     }
     public boolean divingStrike(){return this==BLADE_DIVE||this==HAMMER_DROP;}
@@ -167,6 +172,7 @@ public enum WeaponMove {
             case BLADE -> air?BLADE_DIVE:input==Input.SPECIAL?BLADE_RUSH:BLADE_CUT;
             case HAMMERFISTS -> air?HAMMER_DROP:input==Input.SPECIAL?(sprint?HAMMER_RAM:HAMMER_QUAKE):HAMMER_JAB;
             case WHIPFIST -> air?WHIP_AIR:input==Input.SPECIAL?WHIP_LONGSHOT:WHIP_LASH;
+            case TENDRILS -> air?TENDRIL_AIR_WEB:input==Input.SPECIAL?TENDRIL_BLACK_HOLE:sprint?TENDRIL_CROSS_TEAR:TENDRIL_SLASH_1;
             case NONE,MUSCLE_MASS -> air?AIR_KICK:input==Input.SPECIAL?COMBO_KNEE:sprint?MUSCLE_RUSH:MUSCLE_JAB;
             default -> null;
         };
@@ -190,6 +196,8 @@ public enum WeaponMove {
             case HAMMER_COMBO_C -> HAMMER_COMBO_D;
             case WHIP_LASH -> WHIP_RETURN;
             case WHIP_RETURN -> WHIP_COMBO_C;
+            case TENDRIL_SLASH_1 -> TENDRIL_SLASH_2;
+            case TENDRIL_SLASH_2 -> TENDRIL_CROSS_TEAR;
             case MUSCLE_JAB -> MUSCLE_CROSS;
             case MUSCLE_CROSS -> MUSCLE_COMBO_C;
             case COMBO_KICK1 -> MUSCLE_COMBO_C;
@@ -216,6 +224,7 @@ public enum WeaponMove {
             case BLADE_CUT,BLADE_RETURN,BLADE_COMBO_C,BLADE_COMBO_C2 -> BLADE_RUSH;
             case HAMMER_JAB,HAMMER_HOOK,HAMMER_COMBO_C -> HAMMER_COMBO_SPECIAL;
             case WHIP_LASH,WHIP_RETURN,WHIP_COMBO_C -> WHIP_SWEEP;
+            case TENDRIL_SLASH_1,TENDRIL_SLASH_2,TENDRIL_CROSS_TEAR -> TENDRIL_BLACK_HOLE;
             default -> null;
         };
     }
@@ -266,8 +275,8 @@ public enum WeaponMove {
     public LocalWeaponMotion.ContactBounds contactBounds(int tick){
         return localMotion==null?null:localMotion.contactBounds().get(tick);
     }
-    public boolean firstCombo(){return this==BLADE_CUT||this==HAMMER_JAB||this==WHIP_LASH||this==MUSCLE_JAB;}
-    public boolean basicCombo(){return firstCombo()||nextAttack()!=null||nextSpecial()!=null||this==BLADE_COMBO_D||uncharged()==HAMMER_COMBO_D||uncharged()==WHIP_COMBO_C||this==MUSCLE_CROSS;}
+    public boolean firstCombo(){return this==BLADE_CUT||this==HAMMER_JAB||this==WHIP_LASH||this==MUSCLE_JAB||this==TENDRIL_SLASH_1;}
+    public boolean basicCombo(){return firstCombo()||nextAttack()!=null||nextSpecial()!=null||this==BLADE_COMBO_D||uncharged()==HAMMER_COMBO_D||uncharged()==WHIP_COMBO_C||this==MUSCLE_CROSS||this==TENDRIL_CROSS_TEAR;}
     public int comboBufferTick(){return form==PowerForm.HAMMERFISTS||form==PowerForm.MUSCLE_MASS||shared()?1:Math.max(1,start-3);}
     /** Source contact bounds mark the low point of a downpunch, independent of a victim. */
     public int groundImpactTick(){

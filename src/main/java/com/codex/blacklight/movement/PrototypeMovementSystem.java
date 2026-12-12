@@ -114,9 +114,12 @@ public final class PrototypeMovementSystem {
             movement.requestEvade(yaw);
         }
         movement.jumpInput().acceptInput(jumpHeld, player, movement.wallTraversal().attached());
-        if (dashPressed && (player.onGround() ? movement.canHop() : airEvade && movement.canAirDash()) && WeaponCombatSystem.cancelableRecovery(player)) {
-            // Recovery frames yield to an explicit dodge: the move's contacts are spent.
-            WeaponCombatSystem.cancel(player);
+        if(dashPressed&&!jumpHeld&&WeaponCombatSystem.active(player)
+                &&(player.onGround()?movement.canHop():airEvade&&movement.canAirDash())){
+            float yaw=com.codex.blacklight.combat.CombatPursuit.inputYaw(movement.cameraYaw(player.getYRot()),forward,sideways);
+            if(!airEvade&&forward==0&&sideways==0)yaw+=180F;
+            if(WeaponCombatSystem.cancelableRecovery(player))WeaponCombatSystem.cancel(player);
+            else WeaponCombatSystem.queueEvade(player,airEvade,yaw);
         }
         if (WeaponCombatSystem.busy(player)&&!com.codex.blacklight.combat.BackspineCombat.busy(player)) {
                 movement.jumpInput().cancelPendingCharge();
@@ -468,6 +471,21 @@ public final class PrototypeMovementSystem {
                 player.getGameProfile().getName(), held, jumpVelocity);
     }
 
+    /** Replay one server-validated edge with its original direction. Recheck the movement budget. */
+    public static boolean recoverEvade(ServerPlayer player,boolean air,float yaw){
+        var movement=com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.MOVEMENT_STATE);
+        if(!WeaponCombatSystem.cancelableRecovery(player)||!Float.isFinite(yaw)||air==player.onGround()
+                ||player.isPassenger()||player.isFallFlying()||player.getAbilities().flying||player.isInLava()
+                ||player.isInWater()&&!WaterRunning.onSurface(player)||movement.jumpHeld()
+                ||movement.wallTraversal().attached()||movement.chargeTicks()!=0||com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.GRAB_STAGE)!=0
+                ||(air?!movement.canAirDash():!movement.canHop()))return false;
+        WeaponCombatSystem.cancel(player);
+        movement.jumpInput().cancelPendingCharge();
+        if(air)movement.requestEvade(yaw);
+        else startTacticalHop(player,movement,Vec3.directionFromRotation(0,yaw));
+        return true;
+    }
+
     private static void startTacticalHop(ServerPlayer player,MovementState movement){
         var input=movement.wallInput();double yaw=Math.toRadians(movement.cameraYaw(player.getYRot()));
         double x=-Math.sin(yaw)*input.forward()-Math.cos(yaw)*input.sideways();
@@ -475,6 +493,10 @@ public final class PrototypeMovementSystem {
         var direction=new Vec3(x,0,z);
         if(direction.lengthSqr()>.01)direction=direction.normalize();
         else direction=new Vec3(Math.sin(yaw),0,-Math.cos(yaw));
+        startTacticalHop(player,movement,direction);
+    }
+
+    private static void startTacticalHop(ServerPlayer player,MovementState movement,Vec3 direction){
         movement.beginHop();movement.endDash();movement.wallTraversal().reset();unpauseServerAnimator(player);syncCharge(player,0);
         player.setYRot((float)Math.toDegrees(Math.atan2(-direction.x,direction.z)));
         player.yBodyRot=player.getYRot();
@@ -495,7 +517,7 @@ public final class PrototypeMovementSystem {
         if(com.codex.blacklight.combat.ShieldBorerSystem.groundDrive(player,movement.wallInput().sprint(),movement.wallInput().forward())){
             wall.reset();syncWallMotion(player,wall);return false;
         }
-        WallTraversal.Frame frame = wall.tick(movement.wallInput(), WallContacts.sample(player, wall),
+        WallTraversal.Frame frame = wall.tick(movement.wallInput(), WallContacts.sample(player, wall, movement.wallInput()),
                 player.getY(), player.getDeltaMovement().horizontalDistance(),
                 MovementTuningSettings.wallClimbVelocity(), MovementUpgrade.wallMultiplier(upgradeMask));
         movement.observeWallRun(previous,frame,player.position());

@@ -60,6 +60,7 @@ public final class MotionLibrary {
             case LAND_HEAVY -> "basic_land_heavy";
             case LAND_DEVASTATING -> "basic_land_devastating";
             case TACTICAL_HOP -> "basic_dodge_roll";
+            case GRAB_THROW -> com.codex.blacklight.combat.GrabThrowMotion.RELEASE_KEY;
             default -> action.name().toLowerCase(java.util.Locale.ROOT);
         };
     }
@@ -150,6 +151,7 @@ public final class MotionLibrary {
             float transition = json.has("blacklight") ? json.getAsJsonObject("blacklight").get("transitionSeconds").getAsFloat() : .06F;
             var matrix = json.has("format") && "ATTRIBUTES".equalsIgnoreCase(json.get("format").getAsString()) ? attributes(json) : json;
             var clip=MatrixMotionClip.parse(matrix);
+            if(id.startsWith("basic_"))clip=clip.stabilizeLegPoles(BlacklightSkeleton.get());
             float nominal=0;
             if(clip.joints().contains("Coord")&&clip.duration()>0) {
                 var start=clip.sample("Coord",0,false).getTranslation(new Vector3f());
@@ -192,6 +194,8 @@ public final class MotionLibrary {
     /** Validate required independent runtime assets at setup rather than silently substituting missing actions. */
     public static void requireInstalled() {
         for(String hand:new String[]{"one","two"})for(String phase:new String[]{"pickup","hold","charge","release"})clip("block_throw_"+hand+"_"+phase);
+        clip(com.codex.blacklight.combat.GrabThrowMotion.CHARGE_KEY);
+        clip(com.codex.blacklight.combat.GrabThrowMotion.RELEASE_KEY);
         boolean extension = skillExtensionInstalled();
         for (var action : PlayerAction.values()) clip(resolve(action));
         for(var form:new com.codex.blacklight.power.PowerForm[]{com.codex.blacklight.power.PowerForm.NONE,com.codex.blacklight.power.PowerForm.CLAWS,com.codex.blacklight.power.PowerForm.WHIPFIST})
@@ -215,7 +219,7 @@ public final class MotionLibrary {
                     .flatMap(com.codex.blacklight.combat.LocalWeaponMotion.Definition::charge)
                     .ifPresent(charge -> clip(charge.animation()));
         }
-        for (String key : new String[]{"utility_armor_transform", "utility_armor_idle", "utility_shield_deploy", "utility_shield_hit", "basic_wall_top", "basic_parkour_small"}) clip(key);
+        for (String key : new String[]{"utility_armor_transform", "utility_armor_idle", "utility_shield_deploy", "utility_shield_hit", "basic_wall_top", "basic_parkour_small", "basic_idle_tendril"}) clip(key);
         if (extension) for (String key : new String[]{"dev_critical_pain_aim_up","dev_critical_pain_aim_down","dev_air_critical_pain_aim_up","dev_air_critical_pain_aim_down"}) clip(key);
         else com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Base motion profile installed; formal Devastators and Bulletdive require the complete skill extension");
     }

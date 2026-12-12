@@ -65,7 +65,11 @@ public final class WoundBlood {
         long tick = scene.getGameTime();
         if (dropTick != tick) { dropTick = tick; contactDrops = 0; }
         var flight = BloodFlight.of(hit.strike(), com.codex.blacklight.infection.InfectedAttackStyle.resolve(hit.style()));
-        int count = Math.min(48 - contactDrops, Math.max(1, Math.round(flight.drops * hit.size()) + (hit.charged() ? 2 : 0)));
+        int pressure=InfectedImpactVisuals.pressure();
+        int budget=pressure>=70 ? 12 : pressure>=40 ? 20 : pressure>=20 ? 32 : 48;
+        float detail=com.codex.blacklight.client.SceneDetail.spray(pressure,player.position().distanceToSqr(point),
+                hit.charged(),com.codex.blacklight.client.PresentationSettings.effects());
+        int count=Math.min(budget-contactDrops,Math.round((flight.drops*hit.size()+(hit.charged()?2:0))*detail));
         if (count <= 0) return;
         contactDrops += count;
         Vec3 axis = direction.lengthSqr() > 1e-8 ? direction.normalize() : new Vec3(0,1,0);

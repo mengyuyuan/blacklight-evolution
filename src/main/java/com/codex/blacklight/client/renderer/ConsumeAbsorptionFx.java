@@ -45,14 +45,15 @@ public final class ConsumeAbsorptionFx {
         return owner.getPosition(partial).add(chest).subtract(victim.getPosition(partial).add(placement));
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
-        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
+        if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                ||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
         if(!com.codex.blacklight.client.ClientCarryPlacement.hasActiveConsume()&&mc.level.players().stream().noneMatch(p->ModAttachments.peekData(p,ModAttachments.CONSUMING,false)))return;
         float partial=event.getPartialTick();
         var camera=event.getCamera().getPosition();var stack=event.getPoseStack();var buffers=mc.renderBuffers().bufferSource();
         var type=RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE);
         RenderType segmentType=null;
-        com.mojang.blaze3d.vertex.VertexConsumer out=null;
+        boolean drewBody=false;
         var targets=ClientCarryPlacement.activeConsumes();
         if(targets.isEmpty())targets=com.codex.blacklight.client.ClientEntityTracker.living(mc.level);
         for(var mob:targets){
@@ -83,15 +84,17 @@ public final class ConsumeAbsorptionFx {
             stack.pushPose();
             try{
                 stack.translate(position.x,position.y,position.z);
-                if(out==null)out=buffers.getBuffer(type);
+                // A small receiver can switch the immediate buffer to the fibre atlas between bodies.
+                var out=buffers.getBuffer(type);
+                drewBody=true;
                 draw(mob,partial,stack,out,mc.getEntityRenderDispatcher().getPackedLightCoords(mob,partial),to,phase);
             }finally{stack.popPose();}
         }
-        if(out!=null)buffers.endBatch(type);
+        if(drewBody)buffers.endBatch(type);
         if(segmentType!=null)buffers.endBatch(segmentType);
     }
     private static void draw(LivingEntity mob,float partial,PoseStack stack,VertexConsumer out,int light,Vec3 to,ConsumeFracture.Phase phase) {
-        Vec3 center=ConsumeSequence.contact(mob).subtract(mob.getPosition(partial));
+        Vec3 center=ConsumePresentation.localSocket(ConsumeSequence.contact(mob),mob.position());
         float radius=net.minecraft.util.Mth.clamp(mob.getBbWidth()*.20F,.24F,.55F);
         java.util.List<ConsumeTendrils.Attachment> roots=mob.getBbWidth()>=1.4F||mob.getBbHeight()>=2.2F
                 ?java.util.List.of(new ConsumeTendrils.Attachment(center,radius),
@@ -106,7 +109,7 @@ public final class ConsumeAbsorptionFx {
         drawPosed(stack,out,light,roots,to,phase,seed,false);
     }
     public static void drawPosed(PoseStack stack,VertexConsumer out,int light,java.util.List<ConsumeTendrils.Attachment> roots,Vec3 to,ConsumeFracture.Phase phase,int seed,boolean grounded){
-        if(roots.isEmpty())return;
+        if(roots.isEmpty()||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var level=Minecraft.getInstance().level;
         boolean sourced=false;
         if(level!=null&&level.getEntity(seed) instanceof LivingEntity small){

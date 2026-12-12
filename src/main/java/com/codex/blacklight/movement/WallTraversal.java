@@ -10,7 +10,11 @@ public final class WallTraversal {
     public record Surface(boolean torso, boolean lower, boolean blockedAbove,
                           double normalX, double normalZ, double approachDot,
                           boolean grounded, boolean centerSupported, double ledgeY,
-                          double overhangOutward) {
+                          double overhangOutward, boolean hurdle) {
+        public Surface(boolean torso, boolean lower, boolean blockedAbove, double normalX, double normalZ,
+                       double approachDot, boolean grounded, boolean centerSupported, double ledgeY, double overhangOutward) {
+            this(torso,lower,blockedAbove,normalX,normalZ,approachDot,grounded,centerSupported,ledgeY,overhangOutward,false);
+        }
         public Surface(boolean torso, boolean lower, boolean blockedAbove,
                        double normalX, double normalZ, double approachDot) {
             this(torso, lower, blockedAbove, normalX, normalZ, approachDot, false, false, Double.NaN, 0.0);
@@ -30,7 +34,8 @@ public final class WallTraversal {
     private int chargeTicks;
     private double leapCharge;
     private double mantleTop = Double.NaN, carrySpeed;
-    private boolean finishedOnTop;
+    private boolean finishedOnTop, hurdle;
+    private int overLipTicks;
     /** Back + jump on a wall turns away and springs off. Unlimited: wall running already climbs freely. */
     public static final double KICK_OUT=.62,KICK_UP=.95;
     static final int VAULT_OUT_TICKS = 3;
@@ -81,11 +86,14 @@ public final class WallTraversal {
         }
         boolean reachableTop = Double.isFinite(surface.ledgeY());
         boolean lowObstacle = !wasAttached && surface.grounded() && input.sprint() && !input.jump()
-                && reachableTop && surface.ledgeY() > y + 1.0 && surface.ledgeY() <= y + 2.05;
+                && reachableTop && !surface.blockedAbove() && surface.ledgeY() <= y + 2.05
+                && (surface.ledgeY() > y + 1.0 || surface.hurdle() && surface.ledgeY() >= y + .88);
         boolean wallTop = wasAttached && !surface.torso() && surface.lower() && reachableTop
                 && surface.ledgeY() >= y - 1.5 && surface.ledgeY() <= y + .85
                 && (input.forward() > 0 || mode == Mode.LEAP);
         if (lowObstacle || wallTop) {
+            hurdle = lowObstacle && surface.hurdle();
+            overLipTicks = 0;
             mode = lowObstacle ? Mode.PARKOUR : input.sprint() ? Mode.TOP : Mode.MANTLE;
             arcTicks = leapTicks = stallTicks = chargeTicks = 0;
             mantleTop = surface.ledgeY();
@@ -134,6 +142,18 @@ public final class WallTraversal {
     }
 
     private Frame finishMantle(Input input, Surface surface, double y) {
+        if (hurdle) {
+            // A thin rail will never support the player's center. Release the
+            // motor after crossing it rather than levitating at the lip height.
+            if (input.forward()<=0 || surface.blockedAbove() || ++arcTicks>9 || overLipTicks>=3) {
+                clearSurface(); detachTicks=2;
+                return idle();
+            }
+            double rise=mantleTop+.07-y;
+            if (rise>.08) return frame(.035,Math.min(.50,rise),0);
+            overLipTicks++;
+            return frame(Math.max(.62,Math.min(.82,carrySpeed)),Math.max(-.10,Math.min(.08,rise)),0);
+        }
         // Finish when the center of the body has genuinely landed on the platform.
         // A timeout only releases a failed/stale route; it never declares a landing.
         if (Double.isFinite(mantleTop) && surface.grounded() && surface.centerSupported()
@@ -176,7 +196,7 @@ public final class WallTraversal {
     private Frame idle() { return new Frame(Mode.NONE, false, 0, 0, 0); }
     private void clearSurface() {
         mode=Mode.NONE;normalX=normalZ=runSpeed=0;lastY=Double.NaN;leapTicks=arcTicks=stallTicks=chargeTicks=0;leapCharge=0;
-        mantleTop=Double.NaN;carrySpeed=0;
+        mantleTop=Double.NaN;carrySpeed=0;hurdle=false;overLipTicks=0;
     }
     public void reset() { clearSurface();previousJump=false;detachTicks=0;finishedOnTop=false;kickedOff=false; }
 }

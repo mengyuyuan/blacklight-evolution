@@ -86,7 +86,8 @@ public final class AdaptiveRagdoll {
     }
     public static boolean active(LivingEntity e){
         var owner=renderOwner(e);if(owner!=e)return active(owner);
-        if(e.isInvisible()||COOLDOWN.containsKey(e))return false;
+        if(e.isInvisible()||COOLDOWN.containsKey(e)
+                ||com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L)return false;
         boolean tracked=BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e)||penetrating(e)!=null;
         if(!tracked)return false;
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)||com.codex.blacklight.combat.FlyerPhysics.ownsLive(e))return false;
@@ -587,7 +588,7 @@ public final class AdaptiveRagdoll {
                         if(pending!=null)for(int i=1;i<pending.hits.size();i++)body.receive(pending.hits.get(i));
                         int count=body.parts.size();for(var other:BODIES.values())count+=other.parts.size();
                         while(!BODIES.isEmpty()&&(BODIES.size()>=MAX_BODIES||count>256)){
-                            count-=BODIES.remove(BODIES.keySet().iterator().next()).parts.size();
+                            count-=BODIES.remove(com.codex.blacklight.client.SceneDetail.expendable(BODIES)).parts.size();
                         }
                         BODIES.put(entity,body);
                         com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic ragdoll built victim={} id={} parts={} joints={} vertices={} meshCuts={} components={}",entity.getType().getDescriptionId(),entity.getId(),body.parts.size(),body.joints.size(),vertices.size(),body.appliedCuts,body.components);
@@ -2197,7 +2198,8 @@ public final class AdaptiveRagdoll {
             var style=hit.fatal()&&!hit.refinement()&&fatalImpact==null?FatalWeaponImpact.fromMotion(hit.motion()):null;
             boolean throughBody=hit.fatal()&&hit.motion()==com.codex.blacklight.combat.QuillImpact.HEAVY;
             double transfer=style!=null?style.bodyTransfer:throughBody?.63:soft?.12:.26;
-            double turn=style!=null?style.turn:throughBody?.52:0;
+            double turn=style!=null?style.turn:throughBody?.52:
+                    hit.fatal()||deadAt>=0?0:com.codex.blacklight.combat.GroundReaction.spin(hit.motion());
             var roll=new Vec3(velocity.z,0,-velocity.x).normalize().scale(turn*Math.min(1,velocity.length()));
             if (style!=null) {
                 Vec3 hinge=new Vec3(velocity.z,0,-velocity.x).normalize();
@@ -2389,6 +2391,7 @@ public final class AdaptiveRagdoll {
             boolean freeFragments=captured&&consumeSplit==com.codex.blacklight.registry.ModAttachments.getData(entity, com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).started();
             Vec3 wrist=freeFragments?actorWrist(1):null;
             boolean recovering=!captured&&!dead;
+            int passes=com.codex.blacklight.client.SceneDetail.passes(entity,BODIES.size(),captured,6);
             boolean fresh=now-targetAge<3 && !plantedBeatdown();Vec3 sink=captured?RagdollDrive.sink(entity,1):Vec3.ZERO;
             for(int sub=0;sub<2;sub++){
                 for(var p:parts){
@@ -2406,7 +2409,7 @@ public final class AdaptiveRagdoll {
                     if (dead && !captured) landing(p);
                     p.predictedPosition=p.pos;p.predictedRotation.set(p.rotation);
                 }
-                for(int i=0;i<6;i++){
+                for(int i=0;i<passes;i++){
                     for(var joint:joints)joint.solve();
                     for(var joint:joints)joint.constrainHinge();
                     if(wrist!=null&&heldFragment!=null&&heldFragment.flow<.55F){
@@ -2747,7 +2750,9 @@ public final class AdaptiveRagdoll {
     @SubscribeEvent public static void tick(ClientTickEvent event){if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         reset();var mc=Minecraft.getInstance();if(scene==null||mc.isPaused())return;long now=scene.getGameTime();
         for(var e:new ArrayList<>(NATIVE_FATAL.keySet()))resumeNativeFatal(e);
-        PENDING.entrySet().removeIf(e->e.getKey().isRemoved()||now-e.getValue().at>40);
+        PENDING.entrySet().removeIf(e->e.getKey().isRemoved()||e.getKey().isInvisible()
+                ||com.codex.blacklight.registry.ModAttachments.peekData(e.getKey(),com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L
+                ||now-e.getValue().at>40);
         COOLDOWN.entrySet().removeIf(e->now>=e.getValue());
         RELEASES.entrySet().removeIf(e->e.getKey().isRemoved()||RagdollDrive.captured(e.getKey())||now-e.getValue().at>=8);
         var iterator=BODIES.values().iterator();
@@ -2762,7 +2767,9 @@ public final class AdaptiveRagdoll {
                 if(at!=null){var offset=at.subtract(b.root.target);if(offset.lengthSqr()>1e-8&&offset.lengthSqr()<=.25*.25)RELEASES.put(b.entity,new Release(offset,now));}
             }
 
-            if(b.entity.level()!=scene||b.entity.isInvisible()||mc.player==null||mc.player.position().distanceToSqr(b.root.pos)>64*64
+            if(b.entity.level()!=scene||b.entity.isInvisible()
+                    ||com.codex.blacklight.registry.ModAttachments.peekData(b.entity,com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L
+                    ||mc.player==null||mc.player.position().distanceToSqr(b.root.pos)>64*64
                     ||!scene.hasChunkAt(BlockPos.containing(b.root.pos))||b.deadAt>=0&&now-b.deadAt>LIFETIME
                     ||b.deadAt<0&&!b.entity.isDeadOrDying()&&!captured&&(b.entity.isRemoved()||now>b.expires+2)
                     ||!captured&&now-b.started>180){iterator.remove();continue;}
@@ -2772,7 +2779,7 @@ public final class AdaptiveRagdoll {
     @SubscribeEvent public static void corpses(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
-        for(var b:BODIES.values())if(b.quill==null&&b.entity.isRemoved()&&b.deadAt>=0&&b.entity.level()==mc.level)
+        for(var b:BODIES.values())if(b.quill==null&&b.entity.isRemoved()&&b.deadAt>=0&&!b.entity.isInvisible()&&b.entity.level()==mc.level)
             b.render(event.getPoseStack().last().pose(),mc.renderBuffers().bufferSource(),event.getCamera().getPosition(),event.getPartialTick());
     }
     @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT,bus=EventBusSubscriber.Bus.MOD)

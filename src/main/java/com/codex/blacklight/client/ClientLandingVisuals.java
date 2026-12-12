@@ -7,14 +7,14 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import com.codex.blacklight.client.renderer.ImpactSprayMaterial;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -24,205 +24,157 @@ import net.minecraftforge.client.event.RenderLevelStageEvent;
 import org.joml.Vector3f;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 /** Synchronized ground-hugging fracture fields that grow and then fade naturally. */
 @EventBusSubscriber(modid = BlacklightNeoMod.MOD_ID, value = Dist.CLIENT)
 public final class ClientLandingVisuals {
-    private static final DustParticleOptions CRACK_DARK =
-            new DustParticleOptions(new Vector3f(0.035F, 0.001F, 0.002F), 0.55F);
-    private static final DustParticleOptions CRACK_RED =
-            new DustParticleOptions(new Vector3f(0.56F, 0.004F, 0.008F), 0.42F);
-    private static final int MAX_ACTIVE_FIELDS = 8;
-    private static final int CRACK_LIFETIME_TICKS = 120;
-    private static final float CRACK_GROWTH_TICKS = 8.0F;
-    private static final ArrayDeque<CrackField> ACTIVE_FIELDS = new ArrayDeque<>();
+    private static final DustParticleOptions SPARK =
+            new DustParticleOptions(new Vector3f(.64F, .016F, .006F), .47F);
+    private static final ArrayDeque<Field> ACTIVE = new ArrayDeque<>();
     private static ClientLevel lastLevel;
+    private static long lastTick = Long.MIN_VALUE;
 
-    private ClientLandingVisuals() {
+    private record Field(Vec3 center, List<LandingFracture.Segment> segments, long born,
+                         int life, double speed, boolean hot) {}
+
+    private ClientLandingVisuals() {}
+
+    public static void clearClientState() {
+        ACTIVE.clear();
+        lastLevel = null;
+        lastTick = Long.MIN_VALUE;
+    }
+
+    private static void world(ClientLevel next) {
+        if (next != lastLevel) {
+            clearClientState();
+            lastLevel = next;
+        }
     }
 
     public static void accept(LandingVisualPayload payload) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || payload.strength() == LandingImpact.Strength.NONE) return;
+        var mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null || payload.strength() == LandingImpact.Strength.NONE) return;
         PrototypeAnimationController.acceptLanding(payload.entityId(), payload.strength());
+        world(level);
+        if (mc.player == null || !Float.isFinite(payload.radius())) return;
 
-        Entity source = minecraft.level.getEntity(payload.entityId());
-        double centerX = source != null ? source.getX() : payload.surfacePos().getX() + 0.5D;
-        double centerZ = source != null ? source.getZ() : payload.surfacePos().getZ() + 0.5D;
-        double radius = Math.max(1.1D, Math.min(7.0D, payload.radius()));
-        Random random = new Random(payload.seed());
-        List<CrackSegment> segments = buildCracks(minecraft.level, centerX, centerZ,
-                payload.surfacePos(), radius, payload.strength(), random);
-        while (ACTIVE_FIELDS.size() >= MAX_ACTIVE_FIELDS) ACTIVE_FIELDS.removeFirst();
-        ACTIVE_FIELDS.addLast(new CrackField(segments,
-                minecraft.level.getGameTime(), CRACK_LIFETIME_TICKS));
+        // The entity may already have moved on by the time a remote landing arrives.
+        BlockPos block = payload.surfacePos();
+        Entity source = level.getEntity(payload.entityId());
+        boolean sameColumn = source != null && source.getBlockX() == block.getX()
+                && source.getBlockZ() == block.getZ();
+        double x = sameColumn ? source.getX() : block.getX() + .5;
+        double z = sameColumn ? source.getZ() : block.getZ() + .5;
+        double range = mc.player.distanceToSqr(x, block.getY() + 1, z);
+        if (range > 48 * 48) return;
+        com.codex.blacklight.client.renderer.CityImpactVisuals.landing(payload);
+        if (payload.strength() != LandingImpact.Strength.LIGHT)
+            com.codex.blacklight.client.audio.MovementAudio.ground(x, block.getY() + 1, z, payload.radius());
+        if (PresentationSettings.effects() <= 0) return;
+        // surfacePos is blockPosition().below(), including when standing on a lower slab.
+        double y = surface(mc, level, x, block.getY() + 1.99, block.getY() + .90, z);
+        if (!Double.isFinite(y)) return;
 
-        double y = surfaceHeight(minecraft.level, payload.surfacePos(), centerX, centerZ);
-        int dust = Mth.clamp(4 + Math.round(payload.fallDistance() * 0.45F), 5, 22);
-        for (int i = 0; i < dust; i++) {
-            minecraft.level.addParticle(ParticleTypes.CLOUD,
-                    centerX + random.nextGaussian() * radius * 0.26D,
-                    y + 0.025D,
-                    centerZ + random.nextGaussian() * radius * 0.26D,
-                    random.nextGaussian() * 0.022D,
-                    0.025D + random.nextDouble() * 0.04D,
-                    random.nextGaussian() * 0.022D);
-        }
-        for (int i = 0; i < segments.size(); i += 3) {
-            CrackSegment segment = segments.get(i);
-            minecraft.level.addParticle(segment.hot() ? CRACK_RED : CRACK_DARK,
-                    segment.x2(), segment.y2() + 0.006D, segment.z2(),
-                    0.0D, 0.0D, 0.0D);
-        }
+        boolean heavy = payload.strength() != LandingImpact.Strength.LIGHT;
+        boolean massive = payload.strength() == LandingImpact.Strength.DEVASTATING;
+        boolean close = range < 22 * 22;
+        int rays = massive ? 14 : heavy ? 10 : 6;
+        double radius = Math.max(1.1, Math.min(7, payload.radius()));
+        var segments = LandingFracture.trace(x, z, radius, close ? rays : rays / 2,
+                massive ? .049 : heavy ? .035 : .021, close, payload.seed(),
+                (sx, sz) -> Math.abs(surface(mc, level, sx, y + .08, y - .08, sz) - y) < .003);
+        if (segments.isEmpty()) return;
+        while (ACTIVE.size() >= 8) ACTIVE.removeFirst();
+        ACTIVE.addLast(new Field(new Vec3(x, y, z), segments, level.getGameTime(),
+                massive ? 94 : heavy ? 60 : 30, massive ? .95 : heavy ? .76 : .58, heavy));
+    }
+
+    private static double surface(Minecraft mc, ClientLevel level, double x, double top, double bottom, double z) {
+        if (!level.hasChunkAt(BlockPos.containing(x, top, z))) return Double.NaN;
+        var hit = level.clip(new ClipContext(new Vec3(x, top, z), new Vec3(x, bottom, z),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, mc.player));
+        if (hit.getType() != HitResult.Type.BLOCK || hit.isInside() || hit.getDirection() != Direction.UP
+                || !level.getFluidState(hit.getBlockPos()).isEmpty()) return Double.NaN;
+        return hit.getLocation().y;
     }
 
     @SubscribeEvent
-    public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event){if(event.phase != net.minecraftforge.event.TickEvent.Phase.END)return;
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.level != lastLevel) {
-            ACTIVE_FIELDS.clear();
-            lastLevel = minecraft.level;
-            if (minecraft.level == null) return;
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        var mc = Minecraft.getInstance();
+        world(mc.level);
+        if (mc.level == null || mc.isPaused() || mc.player == null) return;
+        long now = mc.level.getGameTime();
+        if (now == lastTick) return;
+        lastTick = now;
+        ACTIVE.removeIf(f -> now < f.born || now - f.born >= f.life);
+        // Server dust already covers initial contact. Lift embers only at the advancing front.
+        int remaining = switch (mc.options.particles().get()) {
+            case MINIMAL -> 0;
+            case DECREASED -> 3;
+            default -> 8;
+        };
+        for (var f : ACTIVE) {
+            if (remaining == 0) break;
+            long age = now - f.born;
+            if (!f.hot || age > 10 || mc.player.distanceToSqr(f.center) > 18 * 18) continue;
+            double front = age * f.speed;
+            for (var s : f.segments) {
+                if (!s.ember() || s.end() > front || s.end() <= front - f.speed) continue;
+                mc.level.addParticle(SPARK, s.x() + s.dx(), f.center.y + .03, s.z() + s.dz(),
+                        s.dx() * .062, .023, s.dz() * .062);
+                if (--remaining == 0) break;
+            }
         }
-        long now = minecraft.level.getGameTime();
-        ACTIVE_FIELDS.removeIf(field -> now < field.createdAt() || now - field.createdAt() > field.lifetime());
     }
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != com.codex.blacklight.client.ShaderPackCompat.effectStage()
-                || ACTIVE_FIELDS.isEmpty()) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return;
-
+        if (ACTIVE.isEmpty() || event.getStage() != ShaderPackCompat.effectStage()
+                || ShaderPackCompat.shadowPass()) return;
+        var level = Minecraft.getInstance().level;
+        if (level == null || level != lastLevel) return;
         float partial = event.getPartialTick();
-        long now = minecraft.level.getGameTime();
         Vec3 camera = event.getCamera().getPosition();
-        PoseStack poseStack = event.getPoseStack();
-        poseStack.pushPose();
-        MultiBufferSource.BufferSource buffers = com.codex.blacklight.client.ShaderPackCompat.buffers();
-        try {
-            poseStack.translate(-camera.x, -camera.y, -camera.z);
-            VertexConsumer lines = buffers.getBuffer(RenderType.lines());
-
-            for (CrackField field : ACTIVE_FIELDS) {
-                float age = Math.max(0.0F, now - field.createdAt() + partial);
-                float growth = Mth.clamp(age / CRACK_GROWTH_TICKS, 0.0F, 1.0F);
-                float fade = age < field.lifetime() * 0.58F
-                        ? 1.0F
-                        : 1.0F - (age - field.lifetime() * 0.58F)
-                        / (field.lifetime() * 0.42F);
-                int alpha = Mth.clamp(Math.round(225.0F * fade), 0, 225);
-                if (alpha <= 0) continue;
-                for (CrackSegment segment : field.segments()) {
-                    if (segment.reveal() > growth) continue;
-                    int red = segment.hot() ? 112 : 7;
-                    int green = segment.hot() ? 2 : 0;
-                    int blue = segment.hot() ? 3 : 1;
-                    addLine(lines, poseStack.last(), segment, red, green, blue, alpha);
-                }
-            }
-            buffers.endBatch(RenderType.lines());
-        } finally {
-            poseStack.popPose();
-        }
-    }
-
-    private static List<CrackSegment> buildCracks(ClientLevel level,
-                                                  double centerX, double centerZ,
-                                                  BlockPos origin, double radius,
-                                                  LandingImpact.Strength strength,
-                                                  Random random) {
-        int rays = switch (strength) {
-            case LIGHT -> 6;
-            case HEAVY -> 9;
-            case DEVASTATING -> 13;
-            default -> 0;
-        };
-        int steps = Mth.clamp(5 + (int)Math.ceil(radius * 1.25D), 6, 14);
-        List<CrackSegment> result = new ArrayList<>(rays * steps * 2);
-        double phase = random.nextDouble() * Math.PI * 2.0D;
-        double centerY = surfaceHeight(level, origin, centerX, centerZ);
-        for (int ray = 0; ray < rays; ray++) {
-            double angle = phase + Math.PI * 2.0D * ray / rays
-                    + (random.nextDouble() - 0.5D) * 0.30D;
-            double bend = (random.nextDouble() - 0.5D) * 0.62D;
-            double previousX = centerX;
-            double previousY = centerY;
-            double previousZ = centerZ;
-            for (int step = 1; step <= steps; step++) {
-                float reveal = step / (float)steps;
-                double progress = reveal;
-                double branchAngle = angle + bend * progress
-                        + (random.nextDouble() - 0.5D) * 0.055D;
-                double distance = radius * progress * (0.90D + random.nextDouble() * 0.10D);
-                double x = centerX + Math.cos(branchAngle) * distance;
-                double z = centerZ + Math.sin(branchAngle) * distance;
-                double y = surfaceHeight(level, origin, x, z);
-                boolean hot = strength != LandingImpact.Strength.LIGHT
-                        && (ray + step) % 5 == 0;
-                if (Math.abs(y - previousY) <= 0.76D) {
-                    result.add(new CrackSegment(previousX, previousY, previousZ,
-                            x, y, z, reveal, hot));
-                }
-                if (step > 2 && step < steps && (step + ray) % 3 == 0) {
-                    double side = ((step + ray) & 1) == 0 ? 0.62D : -0.62D;
-                    double branchLength = radius * (0.09D + random.nextDouble() * 0.07D);
-                    double branchX = x + Math.cos(branchAngle + side) * branchLength;
-                    double branchZ = z + Math.sin(branchAngle + side) * branchLength;
-                    double branchY = surfaceHeight(level, origin, branchX, branchZ);
-                    if (Math.abs(branchY - y) <= 0.76D) {
-                        result.add(new CrackSegment(x, y, z, branchX, branchY, branchZ,
-                                reveal, hot));
-                    }
-                }
-                previousX = x;
-                previousY = y;
-                previousZ = z;
+        var buffers = ShaderPackCompat.buffers();
+        VertexConsumer out = null;
+        for (var f : ACTIVE) {
+            double range = camera.distanceTo(f.center);
+            double age = (level.getGameTime() - f.born) + partial;
+            if (range >= 48 || age < 0 || age >= f.life) continue;
+            int alpha = (int)(238 * PresentationSettings.effects() * LandingFracture.fade(age, f.life) * Math.min(1, (48 - range) / 12));
+            if (alpha < 2) continue;
+            if (out == null) out = buffers.getBuffer(ImpactSprayMaterial.type());
+            double front = age * f.speed;
+            float y = (float)(f.center.y + .008 - camera.y);
+            var pose = event.getPoseStack().last();
+            for (var s : f.segments) {
+                if (front <= s.start()) continue;
+                double t = s.visible(front);
+                double x = s.x() - camera.x, z = s.z() - camera.z;
+                double tx = x + s.dx() * t, tz = z + s.dz() * t;
+                double w = s.width(), tip = w + (s.tip() - w) * t;
+                int base = tint(alpha, f.hot, (front - s.start()) / f.speed);
+                int end = tint(alpha, f.hot, Math.max(0, (front - s.end()) / f.speed));
+                vertex(out, pose, x - s.nx()*w, y, z - s.nz()*w, base);
+                vertex(out, pose, x + s.nx()*w, y, z + s.nz()*w, base);
+                vertex(out, pose, tx + s.nx()*tip, y, tz + s.nz()*tip, end);
+                vertex(out, pose, tx - s.nx()*tip, y, tz - s.nz()*tip, end);
             }
         }
-        return result;
+        if (out != null) buffers.endBatch(ImpactSprayMaterial.type());
     }
 
-    private static double surfaceHeight(ClientLevel level, BlockPos origin,
-                                        double x, double z) {
-        int blockX = Mth.floor(x);
-        int blockZ = Mth.floor(z);
-        for (int offset = 2; offset >= -3; offset--) {
-            BlockPos candidate = new BlockPos(blockX, origin.getY() + offset, blockZ);
-            BlockState state = level.getBlockState(candidate);
-            if (!state.isAir() && !state.getCollisionShape(level, candidate).isEmpty()) {
-                return candidate.getY() + 1.012D;
-            }
-        }
-        return origin.getY() + 1.012D;
+    private static int tint(int alpha, boolean hot, double elapsed) {
+        double heat = hot ? LandingFracture.heat(elapsed) : 0;
+        return (alpha << 24) | ((int)(12 + 235 * heat) << 16) | ((int)(3 + 42 * heat * heat) << 8) | 5;
     }
 
-    private static void addLine(VertexConsumer consumer, PoseStack.Pose pose,
-                                CrackSegment segment, int red, int green,
-                                int blue, int alpha) {
-        float dx = (float)(segment.x2() - segment.x1());
-        float dy = (float)(segment.y2() - segment.y1());
-        float dz = (float)(segment.z2() - segment.z1());
-        float length = Mth.sqrt(dx * dx + dy * dy + dz * dz);
-        if (length < 1.0E-4F) return;
-        float nx = dx / length;
-        float ny = dy / length;
-        float nz = dz / length;
-        consumer.vertex((pose).pose(),(float)segment.x1(),(float)segment.y1(),(float)segment.z1())
-                .color(red, green, blue, alpha).normal((pose).normal(),nx,ny,nz).endVertex();
-        consumer.vertex((pose).pose(),(float)segment.x2(),(float)segment.y2(),(float)segment.z2())
-                .color(red, green, blue, alpha).normal((pose).normal(),nx,ny,nz).endVertex();
-    }
-
-    private record CrackField(List<CrackSegment> segments, long createdAt, int lifetime) {
-    }
-
-    private record CrackSegment(double x1, double y1, double z1,
-                                double x2, double y2, double z2,
-                                float reveal, boolean hot) {
+    private static void vertex(VertexConsumer out, PoseStack.Pose pose, double x, float y, double z, int color) {
+        out.vertex(pose.pose(), (float)x, y, (float)z).color(color).uv(.5F, .5F)
+                .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xf000f0).normal(pose.normal(), 0, 1, 0).endVertex();
     }
 }

@@ -101,7 +101,7 @@ public final class BlacklightCommands {
                 }))
                 .then(Commands.literal("form").requires(source -> source.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                         .suggests((context, builder) -> net.minecraft.commands.SharedSuggestionProvider.suggest(
-                                new String[]{"none", "claws", "hammerfists", "blade", "whipfist"}, builder))
+                                new String[]{"none", "claws", "hammerfists", "blade", "whipfist", "muscle_mass", "backspines", "tendrils"}, builder))
                         .executes(context -> {
                             String id = StringArgumentType.getString(context, "id");
                             var form = com.codex.blacklight.power.PowerForm.byId(id);
@@ -157,7 +157,62 @@ public final class BlacklightCommands {
                             context.getSource().sendSuccess(() -> Component.literal(
                                     "已解锁利爪升级：" + id), false);
                             return 1;
-                        }))));
+                        })))
+                .then(Commands.literal("ally")
+                        .then(Commands.argument("target", net.minecraft.commands.arguments.EntityArgument.player())
+                                .executes(context -> {
+                                    ServerPlayer self = context.getSource().getPlayerOrException();
+                                    ServerPlayer target = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "target");
+                                    if (self == target) {
+                                        context.getSource().sendFailure(Component.translatable("command.blacklight.ally_self"));
+                                        return 0;
+                                    }
+                                    var data = com.codex.blacklight.world.BlacklightAllyData.get(self.serverLevel());
+                                    var outcome = data.requestOrAccept(self.getUUID(), target.getUUID(), self.level().getGameTime());
+                                    switch (outcome) {
+                                        case ALREADY_ALLIED -> context.getSource().sendSuccess(() -> Component.translatable("command.blacklight.ally_already", target.getDisplayName()), false);
+                                        case INVITED -> {
+                                            context.getSource().sendSuccess(() -> Component.translatable("command.blacklight.ally_invited", target.getDisplayName()), false);
+                                            target.sendSystemMessage(Component.translatable("command.blacklight.ally_received", self.getDisplayName(), self.getGameProfile().getName()));
+                                        }
+                                        case ALLIED -> {
+                                            context.getSource().sendSuccess(() -> Component.translatable("command.blacklight.ally_formed", target.getDisplayName()), false);
+                                            target.sendSystemMessage(Component.translatable("command.blacklight.ally_formed", self.getDisplayName()));
+                                        }
+                                    }
+                                    return 1;
+                                })))
+                .then(Commands.literal("unally")
+                        .then(Commands.argument("target", net.minecraft.commands.arguments.EntityArgument.player())
+                                .executes(context -> {
+                                    ServerPlayer self = context.getSource().getPlayerOrException();
+                                    ServerPlayer target = net.minecraft.commands.arguments.EntityArgument.getPlayer(context, "target");
+                                    var data = com.codex.blacklight.world.BlacklightAllyData.get(self.serverLevel());
+                                    if (!data.unally(self.getUUID(), target.getUUID())) {
+                                        context.getSource().sendFailure(Component.translatable("command.blacklight.unally_none", target.getDisplayName()));
+                                        return 0;
+                                    }
+                                    context.getSource().sendSuccess(() -> Component.translatable("command.blacklight.unally_done", target.getDisplayName()), false);
+                                    target.sendSystemMessage(Component.translatable("command.blacklight.unally_notice", self.getDisplayName()));
+                                    return 1;
+                                })))
+                .then(Commands.literal("allies").executes(context -> {
+                    ServerPlayer self = context.getSource().getPlayerOrException();
+                    var allies = com.codex.blacklight.world.BlacklightAllyData.get(self.serverLevel()).alliesOf(self.getUUID());
+                    String names = allies.isEmpty() ? "-" : allies.stream()
+                            .map(id -> {
+                                var online = self.server.getPlayerList().getPlayer(id);
+                                return online != null ? online.getGameProfile().getName() : id.toString().substring(0, 8);
+                            }).collect(java.util.stream.Collectors.joining(", "));
+                    context.getSource().sendSuccess(() -> Component.translatable(
+                            "command.blacklight.allies_summary",
+                            names,
+                            com.codex.blacklight.config.MultiplayerConfig.pvpConsumeEnabled() ? "ON" : "OFF",
+                            (int) Math.round(com.codex.blacklight.config.MultiplayerConfig.pvpConsumeHealthFraction() * 100.0),
+                            (int) Math.round(com.codex.blacklight.config.MultiplayerConfig.pvpConsumeEpStealFraction() * 100.0),
+                            com.codex.blacklight.config.MultiplayerConfig.pvpConsumeSurgeDurationTicks() / 20), false);
+                    return 1;
+                })));
     }
 
     /** Same operator-only unlock route as the 1.21.1 branch. */

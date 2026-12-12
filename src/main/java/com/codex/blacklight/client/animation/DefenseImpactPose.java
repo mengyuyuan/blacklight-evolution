@@ -21,6 +21,10 @@ public final class DefenseImpactPose {
         if(!(e instanceof Player p)||!p.isAlive()||BiomassSystem.active(p))return original;
         var s=impact(p);if(Math.abs(s.spring(p.level().getGameTime()+partial))+s.followThrough(p.level().getGameTime()+partial)<.0001)return original;
         if(!UtilityPowerSystem.active(p,s.shield()?PowerForm.SHIELD:PowerForm.ARMOR))return original;
+        // The bilateral pose already catches this impact. Applying the old left-arm spring
+        // again would twist the elbow away from the side/rear guard.
+        if(s.shield()&&(ParryPulse.owns(p,s.at())
+                ||s.braced()&&DualShieldPose.directional(p,partial)))return original;
         var pose=original.copy();var v=local(p,partial);
         if(!s.braced()){
             // The projectile loses: the stance, head and leg cycle stay untouched.
@@ -49,7 +53,7 @@ public final class DefenseImpactPose {
         return pose;
     }
     public static org.joml.Matrix4f shield(Player p,float partial){
-        var s=impact(p);var m=new org.joml.Matrix4f();if(!s.shield())return m;
+        var s=impact(p);var m=new org.joml.Matrix4f();if(!s.shield()||ParryPulse.owns(p,s.at()))return m;
         var v=local(p,partial);
         if(!s.braced())return m.translate(0,0,v[2]*.055F).rotateX(v[0]*.12F).rotateY(v[1]*.14F);
         float stroke=s.followThrough(p.level().getGameTime()+partial);

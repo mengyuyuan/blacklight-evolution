@@ -123,7 +123,7 @@ public final class DevastatorSystem {
         long clock=p.level().getGameTime()-(charging?0:Math.round(offset*20));
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),clock,s.yaw,charging,offset,s.target==null?-1:s.target.getId(),heldPose));
         PlayerActions.get().playWeapon(p,s.move,charging,offset);
-        PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),charging,offset));
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new WeaponAnimationPayload(p.getId(),s.move.ordinal(),charging,offset));
     }
     private static void publish(ServerPlayer p,Session s){
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.DEVASTATOR_VISUAL,new DevastatorVisual(kind(s.move),s.id,s.released,s.phase,s.target==null?-1:s.target.getId(),
