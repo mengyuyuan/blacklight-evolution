@@ -75,7 +75,10 @@ public final class TissueEcology {
      * keep priority over a flank. This method never sets a target or runs a scan. */
     public static boolean permits(BlacklightInfectedHost host,LivingEntity candidate){
         if(!(candidate instanceof Mob mob)||!manages(host))return true;
-        if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||protectedPrey(mob))return false;
+        // Natural-infection exclusions constrain new pack hunts, not ordinary
+        // hostile AI. A villager can still be a combat target before boarding.
+        if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||owned(mob))return false;
+        if(claimed(mob)&&TissueGrapples.owner(mob)!=host&&!TissueCompetition.controls(host))return false;
         if(host.getLastHurtByMob()==candidate||host.getTarget()==candidate)return true;
         var mind=MINDS.get(host);
         if(mind==null||host.level().getGameTime()>=mind.until)return true;

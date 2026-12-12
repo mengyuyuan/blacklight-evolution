@@ -170,6 +170,9 @@ public final class Ecology24GameTest {
             var data=new CompoundTag();tame.saveWithoutId(data);
             data.getCompound("BlacklightHost").putBoolean("Tamed",true);
             tame.readAdditionalSaveData(data);
+            var villager=EntityType.VILLAGER.create(h.getLevel());
+            h.assertTrue(TissueEcology.permits(a,villager),"natural-infection filter suppressed ordinary combat");
+            villager.discard();
             var target=s.dummy(3,13);a.setTarget(target);a.spendTissueNutrition(a.tissueNutrition());
             b.setHealth(b.getMaxHealth()*.05F);
             h.assertTrue(!TissueCompetition.contender(a,tame)&&!TissueEcology.permits(a,tame),"owned body admitted");
