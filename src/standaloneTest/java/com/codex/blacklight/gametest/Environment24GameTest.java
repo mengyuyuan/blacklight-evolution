@@ -81,11 +81,22 @@ public final class Environment24GameTest {
             h.assertTrue(level.addFreshEntity(host),"failed to add "+habitat);
             samples.put(habitat,host);
         }
+        // GameTestInfo iterates its own callback map on every tick. Scheduling
+        // more callbacks into that map inside a running step can invalidate its
+        // iterator. Register the driver once and keep follow-ups local to this arena.
+        final Map<Integer,List<Runnable>> tasks=new HashMap<>();
+        int elapsed;
         void after(int delay,Runnable body){
-            h.runAfterDelay(delay,()->{
-                if(closed)return;
-                try{body.run();}catch(RuntimeException|Error ex){close();throw ex;}
-            });
+            if(delay<=0)throw new IllegalArgumentException("A step must advance time");
+            tasks.computeIfAbsent(elapsed+delay,t->new ArrayList<>()).add(body);
+        }
+        void step(){
+            if(closed)return;
+            var due=tasks.remove(++elapsed);
+            if(due==null)return;
+            try{
+                for(var action:due)if(!closed)action.run();
+            }catch(RuntimeException|Error ex){close();throw ex;}
         }
         void begin(int attempt){
             after(2,()->{
@@ -190,7 +201,7 @@ public final class Environment24GameTest {
             }
         }
         void close(){
-            if(closed)return;closed=true;
+            if(closed)return;closed=true;tasks.clear();
             try{
                 for(var e:entities){TissueGrapples.release(e);e.discard();}
                 var pos=new ArrayList<>(old.keySet());Collections.reverse(pos);
@@ -201,6 +212,6 @@ public final class Environment24GameTest {
     @GameTest(template="wall_test",batch="r24_environments",timeoutTicks=1350)
     public static void waterCaveAndPowderSnowSettleAndGiveRealContactEffects(GameTestHelper h){
         var a=new Arena(h);
-        try{a.setup();h.runAfterDelay(1345,a::close);}catch(RuntimeException|Error ex){a.close();throw ex;}
+        try{a.setup();a.after(1345,a::close);h.onEachTick(a::step);}catch(RuntimeException|Error ex){a.close();throw ex;}
     }
 }
