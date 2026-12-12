@@ -13,12 +13,28 @@ public final class WallContacts {
     private static final double[] UPPER_HEIGHTS = {1.65, 2.25};
     private WallContacts() { }
     public static WallTraversal.Surface sample(Player player, WallTraversal wall) {
+        return sample(player,wall,null);
+    }
+    public static WallTraversal.Surface sample(Player player, WallTraversal wall, WallTraversal.Input input) {
         Vec3 look=TraversalSteering.forward(player);
         Vec3 into=wall.attached() ? new Vec3(-wall.normalX(),0,-wall.normalZ()) : look;
         double probeReach = wall.attached()
                 ? Math.max(MovementTuningSettings.wallDetectDistance(), player.getBbWidth() * 0.5 + 0.68)
                 : MovementTuningSettings.wallDetectDistance();
         BlockHitResult torso=hit(player,into,.78,probeReach),lower=hit(player,into,.16,probeReach);
+        if (input!=null && input.forward()>0 && input.sprint() && !input.detach() && !input.jump()
+                && !wall.attached() && torso!=null && player.onGround() && !player.isShiftKeyDown()
+                && com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)) {
+            Vec3 normal=Vec3.atLowerCornerOf(torso.getDirection().getNormal());
+            double distance=-torso.getLocation().subtract(player.position()).dot(normal);
+            if (look.dot(normal)<-.70 && distance>0 && distance<=player.getBbWidth()*.5+.28) {
+                double lip=TerrainTraversal.hurdleTop(player,normal.scale(-1),distance);
+                if (lip==TerrainTraversal.BLOCKED_HURDLE)
+                    return new WallTraversal.Surface(false,false,false,0,0,0);
+                if (Double.isFinite(lip))
+                    return new WallTraversal.Surface(true,true,false,normal.x,normal.z,look.dot(normal),true,true,lip,0,true);
+            }
+        }
         // Let vanilla step over a ledge before treating it as a wall. Both sides
         // must make this decision, otherwise one frame switches RUN to CLIMB.
         if (!wall.attached() && torso != null && TerrainTraversal.canStepPast(player, into,

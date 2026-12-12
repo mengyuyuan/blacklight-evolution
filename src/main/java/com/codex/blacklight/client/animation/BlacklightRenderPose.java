@@ -147,6 +147,7 @@ public final class BlacklightRenderPose {
         // while the carrier still reports CAPTURE as well.
         if(!actorOwns||ConsumeVisual.carrying(entity.getData(ModAttachments.GRAB_STAGE))||entity.getData(ModAttachments.GRAB_STAGE)==ConsumeVisual.CAPTURE)
             GrabHoldPose.apply(entity,skeleton,pose,partial);
+        if(wall==null) com.codex.blacklight.client.renderer.BioBombContact.fit(entity,skeleton,pose,partial);
         return pose;
     }
     private static void braceLean(LivingEntity entity,BlacklightPose pose,float partial){
@@ -204,6 +205,17 @@ public final class BlacklightRenderPose {
             Float movement=com.codex.blacklight.client.PrototypeAnimationController.movementFacing(player,partial);
             var morph=player.getData(ModAttachments.POWER_MORPH);
             if(morph.visible(player,partial))movement=morph.facing();
+            else if(weapon.spec()==null && player.onGround() && !player.isPassenger()
+                    && player.getData(ModAttachments.GRAB_STAGE)==0 && !player.getData(ModAttachments.CONSUMING)
+                    && com.codex.blacklight.movement.WallPoseState.get(player)==null
+                    && com.codex.blacklight.power.UtilityPowerSystem.shieldReady(player)
+                    && (com.codex.blacklight.power.ShieldGuard.dual(player)
+                        || player.getDeltaMovement().horizontalDistanceSqr()<=.0064)) {
+                float facingGuard=net.minecraft.util.Mth.rotLerp(partial,player.yRotO,player.getYRot());
+                float raised=com.codex.blacklight.power.UtilityPowerSystem.visualWeight(player,
+                        com.codex.blacklight.power.PowerForm.SHIELD,partial);
+                return net.minecraft.util.Mth.rotLerp(raised,movement==null?body:movement,facingGuard);
+            }
             if(player.getData(ModAttachments.GRAB_STAGE)==0&&weapon.spec()==null&&movement!=null)return movement;
             if(player.getData(ModAttachments.GRAB_STAGE)==0&&weapon.spec()==null&&!morph.visible(player,partial))return body;
         }

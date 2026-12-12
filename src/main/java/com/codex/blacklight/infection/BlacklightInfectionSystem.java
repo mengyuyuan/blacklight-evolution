@@ -195,6 +195,7 @@ public final class BlacklightInfectionSystem {
         // A cure during capability invalidation is reconciled on the first live tick.
         if(!isInfected(mob)){if(mob.getPersistentData().contains(NativeInfection.DATA,10))NativeInfection.clear(mob);return;}
         if(NativeInfection.preserve(mob)){NativeInfection.tick(mob,serverLevel);return;}
+        if(mob.getPersistentData().contains(NativeInfection.DATA,10))TissuePursuitSystem.clear(mob);
         if(!com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.CONVERSION_ENABLED))return;
         long onset=ModAttachments.peekData(mob, ModAttachments.INFECTION_START, -1L);
         // Migrate existing saved infections too, without removing infection or other effects.

@@ -87,40 +87,45 @@ public final class WeaponTrailRenderer {
     }
     private static void captureWorld(Player p,int slot,Vec3 inner,Vec3 tip){
         var mc=Minecraft.getInstance();var visual=p.getData(ModAttachments.WEAPON_VISUAL);var move=visual.spec();
-        double now=p.level().getGameTime()+mc.getTimer().getGameTimeDeltaPartialTick(false);
+        double now=(double)p.level().getGameTime()+mc.getTimer().getGameTimeDeltaPartialTick(false);
+        double attackTick=visual.attackPose()>=0?visual.attackPose()*20:now-visual.started();
+        if(move==null||visual.charging()||visual.traveling()||attackTick<move.start-1||attackTick>move.end+1)return;
+        if(move.form==PowerForm.BLADE&&move.contactIndex((int)Math.floor(attackTick))<0)return;
+        if(visual.attackPose()>=0)return;
         var lists=TRAILS.computeIfAbsent(p,k->{
             var slots=new ArrayList<ArrayDeque<Sample>>(SLOTS);
             for(int i=0;i<SLOTS;i++)slots.add(new ArrayDeque<>());
             return List.copyOf(slots);
         });
         var list=lists.get(slot);
-        double attackTick=visual.attackPose()>=0?visual.attackPose()*20:now-visual.started();
-        if(move==null||visual.charging()||visual.traveling()||attackTick<move.start-1||attackTick>move.end+1)return;
-        if(move.form==PowerForm.BLADE&&move.contactIndex((int)Math.floor(attackTick))<0)return;
+        // Captures happen before the render event. Thaw here before stale
+        // samples or a shifted attack start would erase the pose at contact.
+        thaw(p,lists,now,visual.started());
+        if(!list.isEmpty() && list.getLast().action==visual.started() && list.getLast().move==visual.move()
+                && now>=list.getLast().time && now-list.getLast().time<.08)return;
         if(move.form!=PowerForm.WHIPFIST && move.form!=PowerForm.TENDRILS){
             // The added reach is a visible cutting/pressure wake, rooted at the actual limb.
             tip=com.codex.blacklight.combat.AttackReach.visualTip(p,p.getPosition(mc.getTimer().getGameTimeDeltaPartialTick(false)),tip);
             var hit=p.level().clip(new net.minecraft.world.level.ClipContext(inner,tip,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
             if(hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK)tip=hit.getLocation();
         }
-        if(visual.attackPose()>=0)return;
         while(!list.isEmpty()&&now-list.getFirst().time>4.5)list.removeFirst();
         if(!list.isEmpty()){
-            var last=list.getLast();if(now==last.time)return;
+            var last=list.getLast();
             if(now<last.time||tip.distanceToSqr(last.tip)>16||last.action!=visual.started()||last.move!=visual.move()||now-last.time>1.5){list.clear();}
-            else if(now-last.time<.08)return;
         }
         var form=p.getData(ModAttachments.PLAYER_STATE).getActivePower();
         list.add(new Sample(now,visual.started(),visual.move(),form,inner,tip));while(list.size()>45)list.removeFirst();
     }
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public static void render(RenderLevelStageEvent e){
-        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
+        if(e.getStage()!=com.codex.blacklight.client.ShaderPackCompat.effectStage()
+                ||com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var mc=Minecraft.getInstance();if(mc.level==null){TRAILS.clear();FROZEN_AT.clear();return;}
         if(TRAILS.isEmpty()){FROZEN_AT.clear();return;}
-        double now=mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);
-        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=mc.renderBuffers().bufferSource();VertexConsumer out=null;
-        var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();stack.translate(-camera.x,-camera.y,-camera.z);
+        double now=(double)mc.level.getGameTime()+e.getPartialTick().getGameTimeDeltaPartialTick(false);
+        var type=RenderType.entityTranslucent(ConsumedMobVisuals.WHITE);var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();VertexConsumer out=null;
+        var stack=e.getPoseStack();var camera=e.getCamera().getPosition();stack.pushPose();
         try{
             TRAILS.entrySet().removeIf(entry->entry.getKey().isRemoved()||entry.getKey().level()!=mc.level);
             FROZEN_AT.keySet().removeIf(player->player.isRemoved()||player.level()!=mc.level);
@@ -133,26 +138,43 @@ public final class WeaponTrailRenderer {
                 if(hitstop){
                     sampleNow=FROZEN_AT.computeIfAbsent(player,ignored->new Freeze(now,visual.started(),visual.move())).at();
                 }else{
-                    Freeze freeze=FROZEN_AT.remove(player);
-                    if(freeze!=null&&now>freeze.at()){
-                        double delta=now-freeze.at();
-                        for(var samples:entry.getValue())shiftFrozenSamples(samples,freeze.action(),freeze.move(),delta,visual.started());
-                    }
+                    thaw(player,entry.getValue(),now,visual.started());
                 }
+                if(player.distanceToSqr(camera)>96*96)continue;
                 for(var samples:entry.getValue()){
                     if(!hitstop)while(!samples.isEmpty()&&sampleNow-samples.getFirst().time>4.5)samples.removeFirst();
-                    Sample previous=null;for(var sample:samples){
-                        double life=trailLife(sample.form);
-                        if(sampleNow-sample.time>life)continue;
-                        if(previous!=null&&sample.tip.distanceToSqr(previous.tip)>.0009){
+                    if(samples.size()<2)continue;
+                    var it=samples.iterator();
+                    Sample a=null,b=it.next(),c=it.next();
+                    double energy=energy(b,c,camera);
+                    while(true){
+                        Sample d=it.hasNext()?it.next():null;
+                        double nextEnergy=d==null?energy:energy(c,d,camera);
+                        double end=d==null?energy:.5*(energy+nextEnergy);
+                        if(sampleNow-c.time<trailLife(c.form)&&Math.max(energy,end)>.005&&c.tip.distanceToSqr(b.tip)>1e-7){
                             if(out==null)out=buffers.getBuffer(type);
-                            drawSegment(out,stack,previous,sample,sampleNow);
+                            drawArc(out,stack,a,b,c,d,sampleNow,camera,energy,end);
                         }
-                        previous=sample;
+                        if(d==null)break;
+                        a=b;b=c;c=d;
+                        energy=end;
                     }
                 }
             }
         }finally{stack.popPose();if(out!=null)buffers.endBatch(type);}
+    }
+    private static double energy(Sample a,Sample b,Vec3 camera){
+        // Thin and dim the wake as it crosses the lens. Retain the rest of the arc.
+        double near=Math.min(b.inner.distanceToSqr(camera),b.tip.distanceToSqr(camera));
+        return WeaponEffectMotion.sweep(b.tip.distanceToSqr(a.tip),b.time-a.time)
+                *(.20+.80*WeaponEffectMotion.ease((near-.06)/.70));
+    }
+    private static void thaw(Player player,List<ArrayDeque<Sample>> slots,double now,long started){
+        Freeze freeze=FROZEN_AT.remove(player);
+        if(freeze!=null&&now>freeze.at()){
+            double delta=now-freeze.at();
+            for(var samples:slots)shiftFrozenSamples(samples,freeze.action(),freeze.move(),delta,started);
+        }
     }
     static void shiftFrozenSamples(ArrayDeque<Sample> samples,long frozenAction,int frozenMove,double delta,long newAction){
         int count=samples.size();
@@ -170,42 +192,67 @@ public final class WeaponTrailRenderer {
             default -> 2.5;
         };
     }
-    private static void drawSegment(com.mojang.blaze3d.vertex.VertexConsumer out,PoseStack stack,Sample previous,Sample sample,double now){
-        switch(sample.form){
+    private record Edge(Vec3 inner,Vec3 tip,double age,double energy){}
+    private static void drawArc(VertexConsumer out,PoseStack stack,Sample a,Sample b,Sample c,Sample d,
+                                double now,Vec3 camera,double startEnergy,double endEnergy){
+        // Subdivide only long motion steps. Keep the actual samples fixed, even
+        // under hitstop. Subtract the camera before narrowing to float.
+        int steps=b.tip.distanceToSqr(camera)>32*32?1:Math.min(4,1+(int)(b.tip.distanceTo(c.tip)/.42));
+        if(a==null)a=b;
+        if(d==null)d=c;
+        Edge previous=new Edge(b.inner.subtract(camera),b.tip.subtract(camera),now-b.time,startEnergy);
+        for(int i=1;i<=steps;i++){
+            double t=(double)i/steps;
+            Vec3 inner=i==steps?c.inner:WeaponEffectMotion.arc(a.inner,b.inner,c.inner,d.inner,t);
+            Vec3 tip=i==steps?c.tip:WeaponEffectMotion.arc(a.tip,b.tip,c.tip,d.tip,t);
+            Edge next=new Edge(inner.subtract(camera),tip.subtract(camera),
+                    now-b.time-(c.time-b.time)*t,startEnergy+(endEnergy-startEnergy)*t);
+            drawSegment(out,stack,previous,next,c.form);
+            previous=next;
+        }
+    }
+    private static void drawSegment(VertexConsumer out,PoseStack stack,Edge previous,Edge sample,PowerForm form){
+        switch(form){
             case BLADE -> {
-                ribbon(out,stack,previous,sample,now,.18,.64,3.6,130,0x4c171b);
-                ribbon(out,stack,previous,sample,now,.48,1.0,2.8,175,0xc7b5b0);
-                ribbon(out,stack,previous,sample,now,.86,1.0,1.3,200,0xffe4d4);
+                ribbon(out,stack,previous,sample,.18,.64,3.6,130,0x4c171b);
+                ribbon(out,stack,previous,sample,.48,1.0,2.8,175,0xc7b5b0);
+                ribbon(out,stack,previous,sample,.86,1.0,1.3,200,0xffe4d4);
             }
             case CLAWS -> {
-                ribbon(out,stack,previous,sample,now,.18,.78,3.0,165,0x7a141c);
-                ribbon(out,stack,previous,sample,now,.58,1.0,1.6,210,0xf2dcd6);
+                ribbon(out,stack,previous,sample,.18,.78,3.0,165,0x7a141c);
+                ribbon(out,stack,previous,sample,.58,1.0,1.6,210,0xf2dcd6);
             }
             case HAMMERFISTS -> {
-                ribbon(out,stack,previous,sample,now,.08,.75,4.2,175,0x2b211f);
-                ribbon(out,stack,previous,sample,now,.35,1.0,3.2,150,0x8f3a29);
+                ribbon(out,stack,previous,sample,.08,.75,4.2,175,0x2b211f);
+                ribbon(out,stack,previous,sample,.35,1.0,3.2,150,0x8f3a29);
             }
             case WHIPFIST -> {
-                ribbon(out,stack,previous,sample,now,.10,.72,3.4,160,0x6b141a);
-                ribbon(out,stack,previous,sample,now,.45,1.0,2.1,195,0xe8d8d2);
+                ribbon(out,stack,previous,sample,.10,.72,3.4,160,0x6b141a);
+                ribbon(out,stack,previous,sample,.45,1.0,2.1,195,0xe8d8d2);
             }
             case TENDRILS -> {
-                ribbon(out,stack,previous,sample,now,.10,.78,3.4,165,0x261519);
-                ribbon(out,stack,previous,sample,now,.48,1.0,2.0,215,0xe02836);
+                ribbon(out,stack,previous,sample,.10,.78,3.4,165,0x261519);
+                ribbon(out,stack,previous,sample,.48,1.0,2.0,215,0xe02836);
             }
             default -> {
-                ribbon(out,stack,previous,sample,now,.18,.75,2.5,115,0x7d534e);
-                ribbon(out,stack,previous,sample,now,.60,1.0,1.5,155,0xf0e4de);
+                ribbon(out,stack,previous,sample,.18,.75,2.5,115,0x7d534e);
+                ribbon(out,stack,previous,sample,.60,1.0,1.5,155,0xf0e4de);
             }
         }
     }
-    private static void ribbon(com.mojang.blaze3d.vertex.VertexConsumer out,PoseStack stack,Sample old,Sample next,double now,double from,double to,double life,int opacity,int rgb){
-        int a=(int)(opacity*Math.clamp(1-(now-old.time)/life,0,1)),b=(int)(opacity*Math.clamp(1-(now-next.time)/life,0,1));
-        double mid=(from+to)*.5;
-        vertex(out,stack,old.inner.lerp(old.tip,from),rgb);vertex(out,stack,old.inner.lerp(old.tip,mid),a<<24|rgb);
-        vertex(out,stack,next.inner.lerp(next.tip,mid),b<<24|rgb);vertex(out,stack,next.inner.lerp(next.tip,from),rgb);
-        vertex(out,stack,old.inner.lerp(old.tip,mid),a<<24|rgb);vertex(out,stack,old.inner.lerp(old.tip,to),rgb);
-        vertex(out,stack,next.inner.lerp(next.tip,to),rgb);vertex(out,stack,next.inner.lerp(next.tip,mid),b<<24|rgb);
+    private static void ribbon(VertexConsumer out,PoseStack stack,Edge old,Edge next,double from,double to,double life,int opacity,int rgb){
+        double f0=WeaponEffectMotion.fade(old.age,life),f1=WeaponEffectMotion.fade(next.age,life);
+        int a=(int)(opacity*f0*old.energy),b=(int)(opacity*f1*next.energy);
+        if((a|b)==0)return;
+        // As the stroke dissipates the broad pigment contracts toward the edge.
+        double w0=(to-from)*(.14+.86*f0)*(.55+.45*old.energy);
+        double w1=(to-from)*(.14+.86*f1)*(.55+.45*next.energy);
+        Vec3 i0=old.inner.lerp(old.tip,to-w0),m0=old.inner.lerp(old.tip,to-w0*.42),o0=old.inner.lerp(old.tip,to);
+        Vec3 i1=next.inner.lerp(next.tip,to-w1),m1=next.inner.lerp(next.tip,to-w1*.42),o1=next.inner.lerp(next.tip,to);
+        vertex(out,stack,i0,rgb);vertex(out,stack,m0,a<<24|rgb);
+        vertex(out,stack,m1,b<<24|rgb);vertex(out,stack,i1,rgb);
+        vertex(out,stack,m0,a<<24|rgb);vertex(out,stack,o0,rgb);
+        vertex(out,stack,o1,rgb);vertex(out,stack,m1,b<<24|rgb);
     }
     private static void vertex(com.mojang.blaze3d.vertex.VertexConsumer out,PoseStack stack,Vec3 point,int color){
         out.addVertex(stack.last(),(float)point.x,(float)point.y,(float)point.z).setColor(color).setUv(.5F,.5F)

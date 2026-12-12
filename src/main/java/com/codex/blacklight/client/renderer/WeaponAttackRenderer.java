@@ -5,7 +5,7 @@ import com.codex.blacklight.registry.ModAttachments;
 import com.codex.blacklight.power.PowerForm;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.HashMap;
+import java.util.WeakHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -22,8 +22,8 @@ import org.joml.Vector3f;
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class WeaponAttackRenderer {
     private record ArmSocket(Vec3 origin, Vec3 forward, Vec3 right, Vec3 up, long gameTime) {}
-    private static final Map<Integer, ArmSocket> TENDRIL_ARM_R = new HashMap<>();
-    private static final Map<Integer, ArmSocket> TENDRIL_ARM_L = new HashMap<>();
+    private static final Map<net.minecraft.world.entity.player.Player, ArmSocket> TENDRIL_ARM_R = new WeakHashMap<>();
+    private static final Map<net.minecraft.world.entity.player.Player, ArmSocket> TENDRIL_ARM_L = new WeakHashMap<>();
     private static final double MIN_ARM_LEN = 0.86;
 
     public static void captureTendrilArm(AbstractClientPlayer player, PoseStack stack, boolean left) {
@@ -39,7 +39,7 @@ public final class WeaponAttackRenderer {
         Vec3 right = safeNorm(rawRight, forward.cross(fallbackPerp));
         Vec3 up = safeNorm(right.cross(forward), fallbackPerp);
         right = safeNorm(forward.cross(up), right);
-        (left ? TENDRIL_ARM_L : TENDRIL_ARM_R).put(player.getId(), new ArmSocket(origin, forward, right, up, player.level().getGameTime()));
+        (left ? TENDRIL_ARM_L : TENDRIL_ARM_R).put(player, new ArmSocket(origin, forward, right, up, player.level().getGameTime()));
     }
 
     public static boolean tendrilArmExtended(AbstractClientPlayer player, boolean left, float partial) {
@@ -47,8 +47,9 @@ public final class WeaponAttackRenderer {
         var visual = player.getData(ModAttachments.WEAPON_VISUAL);
         var move = visual.spec();
         if (move == null || move.form != PowerForm.TENDRILS || visual.charging() || visual.traveling()) return false;
-        double tick = visual.attackPose() >= 0 ? visual.attackPose() * 20.0 : player.level().getGameTime() + partial - visual.started();
-        if (tick < move.start - 1.0 || tick > move.end + 4.5) return false;
+        double tick = visual.attackPose() >= 0 ? visual.attackPose() * 20.0 : (double) (player.level().getGameTime() - visual.started()) + partial;
+        tick=TendrilCastMesh.contactClock(tick,move.start,visual.attackPose()>=0);
+        if (tick <= move.start - 1.0 || tick >= move.end + 4.4) return false;
         if (move == WeaponMove.TENDRIL_SLASH_1) return left;
         if (move == WeaponMove.TENDRIL_SLASH_2) return !left;
         return true;
@@ -65,11 +66,10 @@ public final class WeaponAttackRenderer {
     }
 
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
+        if(com.codex.blacklight.client.ShaderPackCompat.shadowPass()||VisionPowerRenderer.drawingSilhouettes())return;
         var stage=e.getStage();
         boolean whipStage=stage==RenderLevelStageEvent.Stage.AFTER_ENTITIES;
-        boolean tendrilStage=stage==com.codex.blacklight.client.ShaderPackCompat.effectStage()
-                && !com.codex.blacklight.client.ShaderPackCompat.shadowPass()
-                && !VisionPowerRenderer.drawingSilhouettes();
+        boolean tendrilStage=stage==com.codex.blacklight.client.ShaderPackCompat.effectStage();
         if(!whipStage && !tendrilStage)return;
         var mc=Minecraft.getInstance();if(mc.level==null){TENDRIL_ARM_R.clear();TENDRIL_ARM_L.clear();return;}
         float partial=e.getPartialTick().getGameTimeDeltaPartialTick(false);var camera=e.getCamera().getPosition();
@@ -85,16 +85,16 @@ public final class WeaponAttackRenderer {
             if(visual.traveling())continue;
             if(move.form==PowerForm.WHIPFIST && player instanceof net.minecraft.client.player.AbstractClientPlayer client
                     && WhipTetherRenderer.deployedGrab(client))continue;
-            double tick=visual.attackPose()>=0?visual.attackPose()*20:mc.level.getGameTime()+partial-visual.started();
+            double tick=visual.attackPose()>=0?visual.attackPose()*20:(double)mc.level.getGameTime()+partial-visual.started();
             if(move.form==PowerForm.TENDRILS){
+                tick=TendrilCastMesh.contactClock(tick,move.start,visual.attackPose()>=0);
                 if(!tendrilStage||visual.charging()||tick<move.start-1.0||tick>move.end+4.5)continue;
                 if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
                 var pos=player.getPosition(partial);
                 int light=mc.getEntityRenderDispatcher().getPackedLightCoords(player,partial);
                 stack.pushPose();
                 try{
-                    stack.translate(-camera.x,-camera.y,-camera.z);
-                    renderTendrilAttack(player,visual,move,tick,mc.level.getGameTime()+partial,pos,stack,tendrilBuffers,light);
+                    renderTendrilAttack(player,visual,move,tick,partial,pos,camera,stack,tendrilBuffers,light);
                 }finally{stack.popPose();}
                 continue;
             }
@@ -118,7 +118,7 @@ public final class WeaponAttackRenderer {
                     if(sourceCurve!=null){
                         // Use the exact skeletal clock, including charge holds and
                         // attackPose. Re-applying transition to a held pose detached it.
-                        var clock=com.codex.blacklight.animation.WeaponMotionClock.sample(visual,mc.level.getGameTime()+partial);
+                        var clock=com.codex.blacklight.animation.WeaponMotionClock.sample(visual,(double)mc.level.getGameTime()+partial);
                         double time=clock.seconds();
                         var points=new java.util.ArrayList<>(WhipCurveContact.worldPoints(sourceCurve,time,pos,visual.yaw(),player));
                         var hand=WhipTetherRenderer.capturedHand(player.getId());
@@ -152,293 +152,172 @@ public final class WeaponAttackRenderer {
         }
         if(out!=null)buffers.endBatch(type);
         if(tendrilStage){
-            double now=mc.level.getGameTime()+partial;
+            double now=(double)mc.level.getGameTime()+partial;
             for(var entity:mc.level.entitiesForRendering()){
                 if(entity instanceof com.codex.blacklight.entity.TendrilWebEntity web){
-                    if(web.distanceToSqr(camera)>96*96)continue;
+                    double range=web.webRadius()+48;
+                    if(web.distanceToSqr(camera)>range*range || !e.getFrustum().isVisible(web.getBoundingBox().inflate(web.webRadius()+3)))continue;
                     if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
                     int light=mc.getEntityRenderDispatcher().getPackedLightCoords(web,partial);
                     stack.pushPose();
                     try{
-                        stack.translate(-camera.x,-camera.y,-camera.z);
-                        renderTendrilWebSculpted(web,partial,stack,tendrilBuffers,light);
+                        if (web.bioBombMode() || web.strandFrame().contains(";!A")) {
+                            BioBombWeb.render(web,partial,stack,tendrilBuffers,light,camera);
+                        } else {
+                            stack.translate(-camera.x,-camera.y,-camera.z);
+                            renderTendrilWebSculpted(web,partial,stack,tendrilBuffers,light);
+                        }
                     }finally{stack.popPose();}
                 }else if(entity instanceof net.minecraft.world.entity.LivingEntity living && living.isAlive()){
                     long packed=ModAttachments.peekData(living,ModAttachments.BIO_BOMB_HOST,0L);
-                    if(packed!=0L && living.distanceToSqr(camera)<=96*96){
+                    if(packed!=0L && living.distanceToSqr(camera)<=64*64 && !living.isInvisible()
+                            && e.getFrustum().isVisible(living.getBoundingBox().inflate(2))){
                         if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
                         int light=mc.getEntityRenderDispatcher().getPackedLightCoords(living,partial);
                         stack.pushPose();
                         try{
-                            stack.translate(-camera.x,-camera.y,-camera.z);
-                            renderBioBombHost(living,packed,partial,now,stack,tendrilBuffers,light);
+                            Vec3 origin=living.getPosition(partial).subtract(camera);
+                            stack.translate(origin.x,origin.y + living.getBbHeight()*.571,origin.z);
+                            BioBombSurface.host(new BioBombSkin(stack,tendrilBuffers.getBuffer(BioBombWeb.type()),light)
+                                            .viewedFrom(origin.scale(-1).add(0,-living.getBbHeight()*.571,0)),
+                                    living,packed,now,partial,origin.lengthSqr()<24*24);
                         }finally{stack.popPose();}
                     }
                 }
             }
+            for (var caster:mc.level.players()) {
+                if (caster.isInvisible() || caster.distanceToSqr(camera)>32*32) continue;
+                var cast=BioBombContact.read(caster,partial);
+                if (cast==null) continue;
+                ArmSocket arm=(cast.left()?TENDRIL_ARM_L:TENDRIL_ARM_R).get(caster);
+                Vec3 hand=arm!=null && Math.abs(now-arm.gameTime())<2
+                        ? arm.origin().add(arm.forward().scale(.34)) : null;
+                if (tendrilBuffers==null) tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
+                int light=mc.getEntityRenderDispatcher().getPackedLightCoords(caster,partial);
+                BioBombContact.draw(new BioBombSkin(stack,tendrilBuffers.getBuffer(BioBombWeb.type()),light),
+                        caster,cast,partial,camera,hand);
+            }
+            if (TendrilKnot.pending(mc.level,now)) {
+                if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
+                TendrilKnot.finish(stack,tendrilBuffers,camera,now);
+            }
+            if (BioBombWeb.pending(mc.level,now)) {
+                if(tendrilBuffers==null)tendrilBuffers=com.codex.blacklight.client.ShaderPackCompat.buffers();
+                BioBombWeb.echoes(stack,tendrilBuffers,camera,now);
+            }
         }
         if(tendrilBuffers!=null){
+            tendrilBuffers.endBatch(BioBombWeb.type());
             tendrilBuffers.endBatch(veinType);
             AuthoredDevastatorMesh.finish(tendrilBuffers);
             if(com.codex.blacklight.client.ShaderPackCompat.active())tendrilBuffers.endBatch();
         }
     }
 
+    private static final Map<net.minecraft.world.entity.player.Player,TendrilCastMesh.Binding> TENDRIL_CASTS=new WeakHashMap<>();
+
     private static void renderTendrilAttack(net.minecraft.world.entity.player.Player player,WeaponVisual visual,WeaponMove move,
-                                            double attackTick,double now,Vec3 pos,PoseStack stack,
+                                            double attackTick,float partial,Vec3 pos,Vec3 camera,PoseStack stack,
                                             net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers,int light){
-        double shootRaw=Math.clamp((attackTick-(move.start-1.0))/1.8,0.0,1.0);
-        double shootEase=1.0-Math.pow(1.0-shootRaw,3.0);
-        double overshoot=1.0+0.04*Math.sin(shootRaw*Math.PI);
-        double retractRaw=Math.clamp((move.end+4.5-attackTick)/3.3,0.0,1.0);
-        double retractEase=retractRaw*retractRaw*(3.0-2.0*retractRaw);
-        double stretchFrac=Math.min(1.04,shootEase*overshoot*retractEase);
-        if(stretchFrac<=0.005)return;
-
+        if(player.isInvisible() || attackTick<=move.start-1.0 || attackTick>=move.end+4.4)return;
+        double stretchFrac=TendrilCastMesh.reach(attackTick,move.start,move.end);
+        var style=switch(move){
+            case TENDRIL_CROSS_TEAR -> TendrilCastMesh.Style.CROSS;
+            case TENDRIL_BLACK_HOLE -> TendrilCastMesh.Style.VORTEX;
+            case TENDRIL_AIR_WEB -> TendrilCastMesh.Style.AIR;
+            default -> TendrilCastMesh.Style.LASH;
+        };
+        boolean ranged=move==WeaponMove.TENDRIL_BLACK_HOLE || move==WeaponMove.TENDRIL_AIR_WEB;
+        double reach=ranged ? com.codex.blacklight.power.HellerWeaponRules.BLACK_HOLE_CAST_RANGE : AttackReach.reach(player,move);
         Vec3 fwd=Vec3.directionFromRotation(0,visual.yaw());
-        Vec3 right=new Vec3(-fwd.z,0,fwd.x).normalize();
-        Vec3 fallbackR=pos.add(0,1.18,0).add(right.scale(.32)).add(fwd.scale(.25));
-        Vec3 fallbackL=pos.add(0,1.18,0).subtract(right.scale(.32)).add(fwd.scale(.25));
-        ArmSocket sockR=TENDRIL_ARM_R.get(player.getId());
-        ArmSocket sockL=TENDRIL_ARM_L.get(player.getId());
-
-        float pitch=move==WeaponMove.TENDRIL_AIR_WEB?Math.max(18.0F,player.getXRot()+14.0F):Math.clamp(player.getXRot(),-35.0F,35.0F);
-        Vec3 aimDir=Vec3.directionFromRotation(pitch,visual.yaw());
-        Vec3 aimRight=new Vec3(-aimDir.z,0,aimDir.x);
-        if(aimRight.lengthSqr()<1e-4)aimRight=new Vec3(1,0,0);else aimRight=aimRight.normalize();
-        Vec3 aimUp=aimRight.cross(aimDir).normalize();
-
-        double maxReach=(move==WeaponMove.TENDRIL_BLACK_HOLE||move==WeaponMove.TENDRIL_AIR_WEB)
-                ?com.codex.blacklight.power.HellerWeaponRules.BLACK_HOLE_CAST_RANGE
-                :AttackReach.reach(player,move);
-        Vec3 shoulderCenter=pos.add(0,1.18,0);
-        Vec3 rawFocus=shoulderCenter.add(aimDir.scale(maxReach));
-        Vec3 lockedCenter=null;
-        if(visual.targetId()>=0){
-            var target=player.level().getEntity(visual.targetId());
-            if(target instanceof net.minecraft.world.entity.LivingEntity living && living.isAlive()){
-                Vec3 center=living.getBoundingBox().getCenter();
-                if(center.distanceToSqr(shoulderCenter)<=(maxReach+3.0)*(maxReach+3.0)){
-                    rawFocus=center;
-                    lockedCenter=center;
-                }
+        Vec3 right=new Vec3(-fwd.z,0,fwd.x);
+        Vec3 shoulder=pos.add(0,1.18,0);
+        Vec3 aim=Vec3.directionFromRotation(ranged?player.getXRot():Math.max(-35F,Math.min(35F,player.getXRot())),visual.yaw());
+        Vec3 goal=ranged?player.getEyePosition(partial).add(aim.scale(Math.min(8.5,reach))):shoulder.add(aim.scale(reach));
+        // A nearby entity is not proof of a hit. Only accept a matching web from this cast.
+        com.codex.blacklight.entity.TendrilWebEntity found=null;
+        int tier=ranged?2:move==WeaponMove.TENDRIL_CROSS_TEAR?1:0;
+        if(attackTick>=move.start){
+            var linked=TENDRIL_CASTS.get(player);
+            if(linked!=null && player.level().getEntity(linked.web()) instanceof com.codex.blacklight.entity.TendrilWebEntity current
+                    && !current.isRemoved() && current.ownerId()==player.getId() && !current.bioBombMode()
+                    && current.distanceToSqr(shoulder)<(reach+3)*(reach+3)
+                    && linked.sameCast(current.getId(),current.birthTick(),visual.move(),visual.started()))found=current;
+            if(found==null)for(var web:player.level().getEntitiesOfClass(com.codex.blacklight.entity.TendrilWebEntity.class,
+                    player.getBoundingBox().inflate(reach+3))){
+                if(web.isRemoved() || web.bioBombMode() || web.ownerId()!=player.getId()
+                        || web.distanceToSqr(shoulder)>(reach+3)*(reach+3)
+                        || (web.webTier()!=tier && web.webTier()!=2)
+                        || !TendrilCastMesh.current(web.birthTick(),visual.started(),web.tickCount,attackTick,move.start,move.end))continue;
+                if(found==null || web.birthTick()>found.birthTick())found=web;
             }
+            if(found==null)TENDRIL_CASTS.remove(player);
+            else if(linked==null || linked.web()!=found.getId())
+                TENDRIL_CASTS.put(player,new TendrilCastMesh.Binding(found.getId(),found.birthTick(),visual.move(),visual.started()));
         }
-        Vec3 focus=clipToWorld(player,shoulderCenter,rawFocus);
-
-        String segModel=AuthoredDevastatorMesh.skillModel(player,"tendril_segment");
-        String spikeModel=AuthoredDevastatorMesh.skillModel(player,"tendril_spike");
-
-        // Scan up to 2 nearby live enemies in the front cone for multi-target biomass latches
-        var nearby=new java.util.ArrayList<Vec3>(2);
-        var clientLevel=Minecraft.getInstance().level;
-        if(clientLevel!=null){
-            double scanSq=(maxReach+1.8)*(maxReach+1.8);
-            for(var ent:clientLevel.entitiesForRendering()){
-                if(!(ent instanceof net.minecraft.world.entity.LivingEntity living)||living==player||!living.isAlive()||living.isSpectator())continue;
-                Vec3 lc=living.getBoundingBox().getCenter();
-                Vec3 rel=lc.subtract(shoulderCenter);
-                double dSq=rel.lengthSqr();
-                if(dSq<0.5||dSq>scanSq)continue;
-                if(rel.normalize().dot(aimDir)<0.35)continue;
-                if(lockedCenter!=null&&lc.distanceToSqr(lockedCenter)<0.64)continue;
-                nearby.add(lc);
-                if(nearby.size()>=2)break;
-            }
+        double progress=TendrilCastMesh.smooth((attackTick-move.start)/Math.max(1,move.end-move.start));
+        if(found!=null)goal=found.getPosition(partial);
+        else if(!ranged){
+            double sign=move==WeaponMove.TENDRIL_SLASH_1?-1:move==WeaponMove.TENDRIL_SLASH_2?1:0;
+            double angle=sign*(.42-.88*progress);
+            goal=shoulder.add(aim.scale(reach*Math.cos(angle))).add(right.scale(reach*Math.sin(angle)));
         }
-
-        Vec3 goal=lockedCenter!=null?lockedCenter:focus;
-        if(move==WeaponMove.TENDRIL_SLASH_1 || move==WeaponMove.TENDRIL_SLASH_2){
-            boolean leftHand=move==WeaponMove.TENDRIL_SLASH_1;
-            ArmSocket sock=leftHand?sockL:sockR;
-            Vec3 fallbackOrig=leftHand?fallbackL:fallbackR;
-            Vec3 tip=renderStretchedArm(player,leftHand,sock,fallbackOrig,aimDir,aimRight,aimUp,goal,maxReach,stretchFrac,now,stack,buffers,light,segModel,spikeModel,0xFFE82636,true);
-            Vec3 armOrig=(sock!=null && Math.abs(player.level().getGameTime()-sock.gameTime())<=2L)?sock.origin():fallbackOrig;
-            Vec3 branchOrig=armOrig.lerp(tip,0.68);
-            for(int n=0;n<nearby.size();n++){
-                Vec3 targetPos=clipToWorld(player,branchOrig,branchOrig.lerp(nearby.get(n),Math.min(1.0,stretchFrac)));
-                Vec3 ctrlSub=branchOrig.lerp(targetPos,.48).add(aimUp.scale(0.22*(n==0?1:-1)));
-                AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,branchOrig,ctrlSub,targetPos,0.68,255,now*.26+n);
-                emitSpike(stack,buffers,light,spikeModel,ctrlSub,targetPos,1.35,stretchFrac,n);
-            }
-            return;
-        }
-
-        if(move==WeaponMove.TENDRIL_CROSS_TEAR){
-            for(int side=0;side<2;side++){
-                boolean leftHand=side==1;
-                ArmSocket sock=leftHand?sockL:sockR;
-                Vec3 fallbackOrig=leftHand?fallbackL:fallbackR;
-                Vec3 tip=renderStretchedArm(player,leftHand,sock,fallbackOrig,aimDir,aimRight,aimUp,goal,maxReach,stretchFrac,now,stack,buffers,light,segModel,spikeModel,0xFFE82636,true);
-                if(side<nearby.size()){
-                    Vec3 armOrig=(sock!=null && Math.abs(player.level().getGameTime()-sock.gameTime())<=2L)?sock.origin():fallbackOrig;
-                    Vec3 branchOrig=armOrig.lerp(tip,0.68);
-                    Vec3 nt=clipToWorld(player,branchOrig,branchOrig.lerp(nearby.get(side),Math.min(1.0,stretchFrac)));
-                    Vec3 nc=branchOrig.lerp(nt,.48).add(aimUp.scale(0.20));
-                    AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,branchOrig,nc,nt,0.72,255,now*.28);
-                    emitSpike(stack,buffers,light,spikeModel,nc,nt,1.50,stretchFrac,side);
-                }
-            }
-            return;
-        }
-
-        // TENDRIL_BLACK_HOLE / TENDRIL_AIR_WEB: twin stretching arm-tendrils + 6-way splash crown from arm tips
-        double focusDist=Math.max(2.5,Math.min(shoulderCenter.distanceTo(focus),maxReach));
-        Vec3 vortexCenter=clipToWorld(player,shoulderCenter,shoulderCenter.add(aimDir.scale(focusDist)));
-        Vec3 tipR=renderStretchedArm(player,false,sockR,fallbackR,aimDir,aimRight,aimUp,vortexCenter,maxReach,stretchFrac,now,stack,buffers,light,segModel,spikeModel,0xFFFF2A3B,true);
-        Vec3 tipL=renderStretchedArm(player,true,sockL,fallbackL,aimDir,aimRight,aimUp,vortexCenter,maxReach,stretchFrac,now,stack,buffers,light,segModel,spikeModel,0xFFFF2A3B,true);
-        if(stretchFrac>0.50){
-            Vec3 crownCenter=tipL.lerp(tipR,0.5);
-            double splashGrow=Math.clamp((stretchFrac-0.50)/0.50,0.0,1.0);
-            for(int k=0;k<6;k++){
-                double ka=k*Math.PI/3.0+now*0.18;
-                Vec3 outDir=aimRight.scale(Math.cos(ka)*1.95).add(aimUp.scale(Math.sin(ka)*1.45)).add(aimDir.scale(0.55));
-                Vec3 splashEnd=clipToWorld(player,crownCenter,crownCenter.add(outDir.scale(splashGrow)));
-                Vec3 splashCtrl=crownCenter.lerp(splashEnd,.50).add(aimDir.scale(0.40));
-                AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,crownCenter,splashCtrl,splashEnd,0.82,255,ka);
-                emitSpike(stack,buffers,light,spikeModel,splashCtrl,splashEnd,1.55,splashGrow,ka);
-            }
+        Vec3 focus=clipToWorld(player,shoulder,goal);
+        boolean contact=found!=null && focus.distanceToSqr(goal)<.0001;
+        double detail=com.codex.blacklight.client.PresentationSettings.effects()
+                *(1-TendrilCastMesh.smooth((camera.distanceTo(pos)-14)/19));
+        double phase=(attackTick-move.start)*.46;
+        for(int side=0;side<2;side++){
+            boolean left=side==1;
+            if(style==TendrilCastMesh.Style.LASH && left!=(move==WeaponMove.TENDRIL_SLASH_1))continue;
+            var socket=(left?TENDRIL_ARM_L:TENDRIL_ARM_R).get(player);
+            Vec3 fallback=shoulder.add(right.scale(left?-.32:.32)).add(fwd.scale(.25));
+            renderStretchedArm(player,left,socket,fallback,aim,right,focus,camera,style,stretchFrac,phase,
+                    contact,detail,stack,buffers,light);
         }
     }
 
-    private static Vec3 renderStretchedArm(net.minecraft.world.entity.player.Player player,boolean left,ArmSocket socket,Vec3 fallbackOrigin,
-                                           Vec3 aimDir,Vec3 aimRight,Vec3 aimUp,Vec3 goalPoint,double maxReach,double stretchFrac,double now,
-                                           PoseStack stack,net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers,int light,
-                                           String segModel,String spikeModel,int veinColor,boolean captureTrail){
-        boolean validSocket=socket!=null && Math.abs(player.level().getGameTime()-socket.gameTime())<=2L;
-        Vec3 origin=validSocket?socket.origin():fallbackOrigin;
-        Vec3 armDir=validSocket?socket.forward():aimDir;
-        Vec3 armRight=validSocket?socket.right():aimRight;
-        Vec3 armUp=validSocket?socket.up():aimUp;
-
-        Vec3 rawGoalVec=goalPoint.subtract(origin);
-        Vec3 goalDir=rawGoalVec.lengthSqr()>1e-4?rawGoalVec.normalize():aimDir;
-        double goalDist=Math.max(MIN_ARM_LEN,Math.min(origin.distanceTo(goalPoint),maxReach));
-        double len=MIN_ARM_LEN+(goalDist-MIN_ARM_LEN)*stretchFrac;
-
-        double steer=armDir.dot(goalDir)>-0.25?0.72*Math.min(1.0,stretchFrac):0.0;
-        Vec3 tipDir=safeNorm(armDir.scale(1.0-steer).add(goalDir.scale(steer)),armDir);
-        Vec3 rawTip=origin.add(tipDir.scale(len));
-        Vec3 tip=clipToWorld(player,origin,rawTip);
-        double actualLen=Math.max(0.45,origin.distanceTo(tip));
-        Vec3 ctrl=origin.add(armDir.scale(actualLen*0.46));
-
-        double handSign=left?-1.0:1.0;
-        AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,origin,ctrl,tip,1.52,255,now*0.18+handSign);
-        emitGlowVein(stack,buffers,origin,ctrl,tip,0.040,veinColor,now*0.30+handSign);
-
-        double[] subW={0.84,0.72,0.60};
-        for(int c=0;c<3;c++){
-            double ang=now*0.28+c*2.094+(left?0.0:1.05);
-            Vec3 cOrig=origin.add(armRight.scale(Math.cos(ang)*0.045)).add(armUp.scale(Math.sin(ang)*0.045));
-            double splay=(0.14+0.12*c)*Math.min(1.0,stretchFrac);
-            Vec3 splayVec=armRight.scale(Math.cos(ang)*splay).add(armUp.scale(Math.sin(ang)*splay));
-            double frac=0.88+0.06*c;
-            Vec3 cTip=clipToWorld(player,cOrig,origin.lerp(tip,frac).add(splayVec));
-            double coilR=0.09+0.04*c;
-            Vec3 cCtrl=ctrl.add(armRight.scale(Math.cos(ang+0.7)*coilR)).add(armUp.scale(Math.sin(ang+0.7)*coilR));
-            AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,cOrig,cCtrl,cTip,subW[c],255,now*0.26+c*1.9);
-            if(stretchFrac>0.35 && c<2){
-                emitSpike(stack,buffers,light,spikeModel,cCtrl,cTip,1.45,stretchFrac,ang);
+    private static void renderStretchedArm(net.minecraft.world.entity.player.Player player,boolean left,ArmSocket socket,
+            Vec3 fallback,Vec3 aim,Vec3 right,Vec3 goal,Vec3 camera,TendrilCastMesh.Style style,
+            double stretchFrac,double phase,boolean contact,double detail,PoseStack stack,
+            net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers,int light){
+        boolean valid=socket!=null && Math.abs(player.level().getGameTime()-socket.gameTime())<=2L
+                && socket.origin().distanceToSqr(fallback)<9;
+        Vec3 origin=valid?socket.origin():fallback;
+        Vec3 forward=valid?socket.forward():aim;
+        Vec3 rest=origin.add(forward.scale(MIN_ARM_LEN));
+        Vec3 desired=rest.lerp(goal,stretchFrac);
+        Vec3 tip=clipToWorld(player,origin,desired);
+        boolean bound=contact && tip.distanceToSqr(goal)<.01;
+        Vec3 local=tip.subtract(origin);
+        Vec3 shift=origin.subtract(camera);
+        stack.pushPose();
+        try{
+            stack.translate(shift.x,shift.y,shift.z);
+            var skin=new BioBombSkin(stack,buffers.getBuffer(BioBombWeb.type()),light).viewedFrom(camera.subtract(origin));
+            if (style==TendrilCastMesh.Style.VORTEX || style==TendrilCastMesh.Style.AIR) {
+                Vec3 shoulder=fallback.subtract(aim.scale(.22)).add(0,.18,0);
+                Vec3 elbow=shoulder.lerp(origin,.63).subtract(origin).add(0,-.096,0);
+                Vec3 elbowTip=local.lerp(elbow,TendrilCastMesh.elbowRelease(phase,stretchFrac,left));
+                TendrilCastMesh.elbow(skin,elbow,elbowTip.add(0,-.14*stretchFrac,0),right,left?-1:1,phase,
+                        stretchFrac,detail>.34,(a,b)->clipToWorld(player,origin.add(a),origin.add(b)).subtract(origin));
             }
-        }
-        if(stretchFrac>0.25){
-            emitSpike(stack,buffers,light,spikeModel,ctrl,tip,2.30,stretchFrac,handSign*0.5);
-        }
-        if(captureTrail && stretchFrac>0.15 && tip.distanceToSqr(ctrl)>0.04){
-            Vec3 endDir=tip.subtract(ctrl).normalize();
-            WeaponTrailRenderer.captureWorld(player,left,tip.subtract(endDir.scale(0.70)),tip);
-        }
-        return tip;
-    }
-
-    private static void renderBioBombHost(net.minecraft.world.entity.LivingEntity living,long packed,float partial,double now,
-                                          PoseStack stack,net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers,int light){
-        int stage=com.codex.blacklight.power.HellerWeaponRules.bioBombHostStage(packed);
-        int fuse=Math.max(1,com.codex.blacklight.power.HellerWeaponRules.bioBombHostFuse(packed));
-        long start=com.codex.blacklight.power.HellerWeaponRules.bioBombHostStart(packed);
-        double elapsed=Math.max(0.0,now-start);
-        double progress=Math.clamp(elapsed/fuse,0.0,1.0);
-        double pulse=0.5+0.5*Math.sin(now*(stage>=2?1.85:0.45+1.15*progress));
-
-        Vec3 bodyCenter=living.getPosition(partial).add(0.0,living.getBbHeight()*0.52,0.0);
-        double rx=Math.max(0.28,living.getBbWidth()*0.52);
-        double ry=Math.max(0.42,living.getBbHeight()*0.42);
-        String segModel=AuthoredDevastatorMesh.has("skill_tendril_segment")?"skill_tendril_segment":"tendril_segment";
-        String spikeModel=AuthoredDevastatorMesh.has("skill_tendril_spike")?"skill_tendril_spike":"tendril_spike";
-
-        if(stage<2){
-            // Stage 1: 6 tight dark obsidian tendrils hugging torso/shoulders + thin arterial glow veins
-            double wrapW=0.44+0.18*progress;
-            for(int i=0;i<6;i++){
-                double a0=i*(Math.PI*2.0/6.0)+now*0.24;
-                double a1=a0+1.45;
-                Vec3 p0=bodyCenter.add(Math.cos(a0)*(rx*0.92),-ry*0.50+(i%3)*0.15,Math.sin(a0)*(rx*0.92));
-                Vec3 p1=bodyCenter.add(Math.cos(a1)*(rx*0.98),ry*0.48-((i+1)%3)*0.14,Math.sin(a1)*(rx*0.98));
-                Vec3 c=bodyCenter.add(Math.cos((a0+a1)*0.5)*(rx*1.12),Math.sin(a0)*0.18,Math.sin((a0+a1)*0.5)*(rx*1.12));
-                AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,p0,c,p1,wrapW,255,a0);
-            }
-            // Freshly acquire emissive glow buffer AFTER AuthoredDevastatorMesh.strand (Iris/Sodium safety)
-            for(int v=0;v<4;v++){
-                double va=v*(Math.PI*2.0/4.0)-now*0.32;
-                Vec3 v0=bodyCenter.add(Math.cos(va)*(rx*0.88),-ry*0.42,Math.sin(va)*(rx*0.88));
-                Vec3 v1=bodyCenter.add(Math.cos(va+1.30)*(rx*0.92),ry*0.42,Math.sin(va+1.30)*(rx*0.92));
-                Vec3 vc=bodyCenter.add(Math.cos(va+0.65)*(rx*1.08),0.0,Math.sin(va+0.65)*(rx*1.08));
-                emitGlowVein(stack,buffers,v0,vc,v1,0.020+0.009*pulse,0xDDE02230,now*0.35+v);
-            }
-            VertexConsumer coreOut=buffers.getBuffer(RenderType.entityTranslucentEmissive(BiomassGeometry.TEXTURE));
-            double coreS=0.11+0.08*progress+0.04*pulse;
-            BiomassGeometry.ellipsoid(stack,coreOut,LightTexture.FULL_BRIGHT,bodyCenter,coreS,coreS*1.08,coreS,now*1.5,0xCCEE2434);
-            return;
-        }
-
-        // Stage 2 (Convulsion - Prototype 2 tendril_spikes_out): 8 jagged barbed spikes erupting radially from torso
-        double burstGrow=Math.clamp(0.48+0.65*progress+0.12*pulse,0.48,1.18);
-        for(int k=0;k<8;k++){
-            double a=k*(Math.PI/4.0)+now*0.38;
-            double pitch=(k%2==0?0.42:-0.18);
-            Vec3 dir=new Vec3(Math.cos(a),pitch,Math.sin(a)).normalize();
-            double len=(1.05+0.70*(k%2==0?1.0:0.78))*burstGrow;
-            Vec3 tip=clipToWorld(Minecraft.getInstance().player,bodyCenter,bodyCenter.add(dir.scale(len)));
-            Vec3 ctrl=bodyCenter.lerp(tip,0.45).add(0.0,0.22*(k%2==0?1.0:-0.35),0.0);
-            AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,bodyCenter,ctrl,tip,0.88,255,a);
-            emitSpike(stack,buffers,light,spikeModel,ctrl,tip,1.85,1.0,a);
-            emitGlowVein(stack,buffers,bodyCenter,ctrl,tip,0.032,0xFFFF3644,now*0.5+k);
-        }
-        VertexConsumer coreOut=buffers.getBuffer(RenderType.entityTranslucentEmissive(BiomassGeometry.TEXTURE));
-        double coreS=0.28+0.08*pulse;
-        BiomassGeometry.ellipsoid(stack,coreOut,LightTexture.FULL_BRIGHT,bodyCenter,coreS,coreS,coreS,now*2.2,0xEEFF3E4C);
+            TendrilCastMesh.draw(skin,style,local,forward,right,left,phase,stretchFrac,bound,detail,
+                    (a,b)->clipToWorld(player,origin.add(a),origin.add(b)).subtract(origin));
+        }finally{stack.popPose();}
+        if(stretchFrac>.15 && local.lengthSqr()>.04)
+            WeaponTrailRenderer.captureWorld(player,left,tip.subtract(local.scale(Math.min(1,.70/local.length()))),tip);
     }
 
     private static void renderTendrilWebSculpted(com.codex.blacklight.entity.TendrilWebEntity web,float partial,
                                                  PoseStack stack,net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers,int light){
         String segModel=AuthoredDevastatorMesh.has("skill_tendril_segment")?"skill_tendril_segment":"tendril_segment";
         String spikeModel=AuthoredDevastatorMesh.has("skill_tendril_spike")?"skill_tendril_spike":"tendril_spike";
-        double age=web.tickCount+partial;
-        double progress=Math.clamp(age/Math.max(1.0,web.maxLife()),0.0,1.0);
+        double age=web.tickCount+(double)partial;
         int tier=web.webTier();
         boolean bioBomb=tier>=3;
-        double extend;
-        double tighten;
-        if(bioBomb){
-            // 3-phase Prototype 2 Bio-Bomb web: explosive outward shoot -> muscular cinch -> high-tension writhing
-            if(age<6.0){
-                double shootRaw=Math.clamp(age/6.0,0.10,1.0);
-                extend=(1.0-Math.pow(1.0-shootRaw,2.4))*(1.0+0.06*Math.sin(shootRaw*Math.PI));
-                tighten=1.0;
-            }else if(age<38.0){
-                double cinch=Math.clamp((age-6.0)/32.0,0.0,1.0);
-                extend=1.06-0.06*cinch;
-                tighten=1.0-0.54*cinch;
-            }else{
-                extend=1.0+0.025*Math.sin(age*3.4);
-                tighten=0.46+0.05*Math.sin(age*4.1);
-            }
-        }else{
-            double shootRaw=Math.clamp(age/2.2,0.05,1.0);
-            extend=shootRaw<1.0?(1.0-Math.pow(1.0-shootRaw,2.5))*(1.0+0.05*Math.sin(shootRaw*Math.PI)):1.0;
-            tighten=Math.max(0.45,1.0-0.55*progress);
-        }
+        double extend=WeaponEffectMotion.reach(age,bioBomb);
+        double detail=TendrilWebRenderer.detail(Math.sqrt(web.distanceToSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition())));
         double baseW=bioBomb?1.24:tier==0?0.78:tier==1?0.96:1.12;
         double spikeW=bioBomb?2.40:tier==0?1.45:tier==1?1.85:2.15;
         Vec3 webPos=web.getPosition(partial);
@@ -461,59 +340,36 @@ public final class WeaponAttackRenderer {
             }
         }
 
-        var targets=web.strandOffsets();
-        for(int i=0;i<targets.size();i++){
-            Vec3 off=targets.get(i);
-            if(off.lengthSqr()<0.08)continue;
-            Vec3 end=webPos.add(off.scale(extend));
-            Vec3 span=end.subtract(bundleHub);
-            double len=span.length();
-            if(len<0.15)continue;
-            Vec3 dir=span.scale(1.0/len);
-            Vec3 perp=dir.cross(Math.abs(dir.y)>0.9?new Vec3(1,0,0):new Vec3(0,1,0)).normalize();
-            Vec3 up=perp.cross(dir).normalize();
-            double phase=i*1.73+age*(0.24+0.35*progress);
-            double wave=(bioBomb?0.55:0.42)*tighten;
-            double archLift=Math.max(0.25,Math.min(1.35,len*0.14))*(off.y<=0.18?1.0:0.45);
-            Vec3 ctrl=bundleHub.lerp(end,0.34).add(0.0,archLift,0.0).add(perp.scale(Math.sin(phase)*wave)).add(up.scale(Math.cos(phase*0.8)*wave*0.7));
-            double strandW=baseW*(len>5.5?1.15:0.92);
-            AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,bundleHub,ctrl,end,strandW,255,phase*0.35);
-
-            if(tier>=1 || (i&1)==0){
-                Vec3 ctrl2=bundleHub.lerp(end,0.52).add(0.0,archLift*0.70,0.0).add(perp.scale(-Math.sin(phase+1.2)*wave*0.95)).add(up.scale(Math.sin(phase*0.9)*wave*0.85));
-                AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,bundleHub,ctrl2,end,baseW*0.48,255,-phase*0.45);
+        var strands=TendrilWebRenderer.sample(web,age);
+        for(int i=0;i<strands.length;i++){
+            var strand=strands[i];
+            if(strand==null)continue;
+            Vec3 end=webPos.add(strand.tip());
+            Vec3 ctrl=webPos.add(strand.control());
+            double len=strand.tip().length();
+            double strandW=baseW*(.92+.23*WeaponEffectMotion.ease((len-4.5)/2));
+            AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,bundleHub,ctrl,end,strandW,255,strand.phase()*.35);
+            if(detail>.05 && (tier>=1 || (i&1)==0)){
+                Vec3 ctrl2=webPos.add(strand.tip().scale(.82).subtract(strand.control()))
+                        .add(0,Math.min(1.25,len*.21),0);
+                AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,bundleHub,ctrl2,end,baseW*.48*detail,255,-strand.phase()*.45);
             }
-            if(extend>0.70){
-                emitSpike(stack,buffers,light,spikeModel,ctrl,end,spikeW,extend,i);
+            double spikeGrowth=WeaponEffectMotion.ease((extend-.62)/.38)*WeaponEffectMotion.ease(len/1.15);
+            if(spikeGrowth>.04){
+                emitSpike(stack,buffers,light,spikeModel,ctrl,end,spikeW*spikeGrowth,1,i);
             }
-        }
-        // Interlaced cross-webbing snare net across anchors
-        if((bioBomb || tier>=2) && targets.size()>=3){
-            int n=targets.size();
-            for(int i=0;i<n;i++){
-                Vec3 a=targets.get(i);
-                Vec3 b=targets.get((i+1)%n);
-                if(a.lengthSqr()>=0.16 && b.lengthSqr()>=0.16){
-                    Vec3 ea=webPos.add(a.scale(extend));
-                    Vec3 eb=webPos.add(b.scale(extend));
-                    if(ea.distanceToSqr(eb)<=72.0){
-                        Vec3 ma=bundleHub.lerp(ea,0.44).add(0.0,0.32,0.0);
-                        Vec3 mb=bundleHub.lerp(eb,0.44).add(0.0,0.32,0.0);
-                        Vec3 mc=ma.lerp(mb,0.5).add(0.0,0.14+0.08*Math.sin(age*0.4+i),0.0);
-                        AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,ma,mc,mb,baseW*0.42,255,i*0.9);
-                    }
-                }
-                if(bioBomb && (i&1)==0 && n>=5){
-                    Vec3 b2=targets.get((i+2)%n);
-                    Vec3 ea=webPos.add(a.scale(extend));
-                    Vec3 eb2=webPos.add(b2.scale(extend));
-                    if(ea.distanceToSqr(eb2)<=72.0){
-                        Vec3 ma=bundleHub.lerp(ea,0.58).add(0.0,0.18,0.0);
-                        Vec3 mb=bundleHub.lerp(eb2,0.58).add(0.0,0.18,0.0);
-                        Vec3 mc=ma.lerp(mb,0.5).add(0.0,0.12,0.0);
-                        AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,ma,mc,mb,baseW*0.36,255,i*1.3);
-                    }
-                }
+            // Crosslinks attach to points on the current animated strands.
+            if(tier<2 || strands.length<3 || detail<=.05)continue;
+            for(int step=1;step<=2;step++){
+                if(step==2 && (!bioBomb || (i&1)!=0 || strands.length<5))break;
+                var other=strands[(i+step)%strands.length];
+                if(other==null)continue;
+                double span=strand.tip().distanceToSqr(other.tip());
+                if(span<=.5 || span>=72)continue;
+                double t=step==1?.44:.58;
+                Vec3 ma=webPos.add(strand.at(t)),mb=webPos.add(other.at(t));
+                Vec3 mid=ma.lerp(mb,.5).add(0,step==1?.14+.08*Math.sin(age*.4+i):.12,0);
+                AuthoredDevastatorMesh.strand(stack,buffers,light,segModel,ma,mid,mb,baseW*(step==1?.42:.36)*detail,255,i*.9);
             }
         }
     }
@@ -544,7 +400,7 @@ public final class WeaponAttackRenderer {
         BiomassGeometry.strand(stack,out,LightTexture.FULL_BRIGHT,pts,radius,radius*0.35,color);
     }
 
-    private static Vec3 clipToWorld(net.minecraft.world.entity.player.Player player,Vec3 from,Vec3 to){
+    private static Vec3 clipToWorld(net.minecraft.world.entity.LivingEntity player,Vec3 from,Vec3 to){
         var hit=player.level().clip(new net.minecraft.world.level.ClipContext(from,to,
                 net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player));
         return hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK?hit.getLocation():to;

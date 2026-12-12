@@ -55,6 +55,7 @@ public final class ConsumeContactAudio {
         var sound=ModWeaponSounds.event("consume."+cue.kind());
         var strike=cue.strike();
         boolean mounted=false;
+        ConsumePresentation.FloorBeat floor=null;
         net.minecraft.sounds.SoundEvent hard=null;
         int ordinal=strike.ordinal();
         if(ordinal==ConsumeContactSoundPayload.LANDING){
@@ -68,7 +69,7 @@ public final class ConsumeContactAudio {
                 }
                 ConsumeBodyImpact.contact(victim,scene,ordinal,cue.point());
                 boolean head=cue.region()==1 && cue.surface().equals("crush");
-                ConsumeStrikeEffects.hit(level,victim,scene,ordinal,cue.kind(),cue.point(),head,
+                floor=ConsumeStrikeEffects.hit(level,victim,scene,ordinal,cue.kind(),cue.point(),head,
                         cue.region()!=0 && cue.region()!=1 && cue.surface().equals("dent"));
                 hard=com.codex.blacklight.combat.PlayerHitEffects.hardContactSound(victim,cue.point());
             }
@@ -80,9 +81,12 @@ public final class ConsumeContactAudio {
         float pitch=mounted?cue.pitch()*beatPitch:cue.pitch();
         if(sound!=null)ConsumeFoleyPlayback.play(level,sound,heardAt,cue.point(),gain,pitch);
         if(hard!=null)ConsumeFoleyPlayback.play(level,hard,heardAt,cue.point(),mounted?0.95F:0.85F,pitch);
-        if(mounted){
+        // A single floor layer at the same point as the dust and terrain response.
+        // Looking up a block at the victim's chest used to add a second, stone thud.
+        if(floor!=null){
             var thud=ModWeaponSounds.event("consume.body_land");
-            if(thud!=null)ConsumeFoleyPlayback.play(level,thud,heardAt,cue.point(),ordinal==0?.48F:ordinal==1?.62F:.82F,ordinal==0?.80F:ordinal==1?.72F:.64F);
+            if(thud!=null)ConsumeFoleyPlayback.play(level,thud,listenerPoint(cue.owner(),floor.position()),
+                    floor.position(),floor.gain(),floor.pitch());
         }
     }
     static Vec3 listenerPoint(int owner,Vec3 point){

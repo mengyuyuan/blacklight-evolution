@@ -14,6 +14,34 @@ class MultiplayerRulesAndSurgeTest {
     }
 
     @Test
+    void configuredGripThresholdIsInclusiveAndPreservesFractionalPercents() {
+        assertEquals("30%", MultiplayerRules.healthPercent(0.30));
+        assertEquals("37.5%", MultiplayerRules.healthPercent(0.375));
+        assertEquals("100%", MultiplayerRules.healthPercent(1.0));
+        assertTrue(MultiplayerRules.pvpHealthReady(15, 40, 0.375));
+        assertFalse(MultiplayerRules.pvpHealthReady(Math.nextUp(15F), 40, 0.375));
+        assertFalse(MultiplayerRules.pvpHealthReady(15, 40, 0.30));
+        assertFalse(MultiplayerRules.pvpHealthReady(15, Float.NaN, 0.30));
+    }
+
+    @Test
+    void multiplayerMessagesMatchTheArgumentsPassedByTheUi() throws Exception {
+        for (String locale : new String[]{"en_us", "zh_cn"}) {
+            var path = java.nio.file.Path.of("src/main/resources/assets/blacklight/lang", locale + ".json");
+            var lang = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(path)).getAsJsonObject();
+            String threshold = lang.get("message.blacklight.pvp_consume_weaken").getAsString()
+                    .formatted(MultiplayerRules.healthPercent(0.375));
+            assertTrue(threshold.contains("37.5%"));
+            assertFalse(lang.get("upgrade.blacklight.bio_bomb.desc").getAsString().contains("%"));
+            for (String section : new String[]{"controls", "steps"}) {
+                String tutorial = lang.get("tutorial.blacklight.bio_bomb." + section).getAsString()
+                        .formatted("GrabKey", "DisguiseKey");
+                assertTrue(tutorial.contains("GrabKey") && tutorial.contains("DisguiseKey"));
+            }
+        }
+    }
+
+    @Test
     void stolenEpRespectsFractionMinMaxAndCooldown() {
         assertEquals(50, MultiplayerRules.computeStolenEp(0, false, 0.25D, 50, 5000));
         assertEquals(50, MultiplayerRules.computeStolenEp(100, false, 0.25D, 50, 5000));

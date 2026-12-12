@@ -91,7 +91,8 @@ public final class ClientDevastatorPostEffect {
         var flight=BulletFlightVisualRenderer.sample(player,partial);
         if(visual.kind()==3&&visual.phase()==2)lens=new DevastatorEffectTimeline.Lens(0,0,
                 flight==null?0:flight.optics().strength()*mc.options.screenEffectScale().get());
-        if(!lens.active()){close();return;}
+        float amount=com.codex.blacklight.client.PresentationSettings.effects();
+        if(!lens.active()||amount<=0){close();return;}
         if(failed)return;
         var main=mc.getMainRenderTarget();
         if(GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
@@ -130,9 +131,10 @@ public final class ClientDevastatorPostEffect {
                 float aspect=width/(float)Math.max(1,height);
                 lastFlowX=viewed.x/aspect;lastFlowY=viewed.y;lastFlightAxis=Math.abs(viewed.z);
             }
-            effect.setUniform("Burst",lastBurst);
-            effect.setUniform("Retract",lastRetract);
-            effect.setUniform("Flight",lastFlight);
+            effect.setUniform("BlurStrength",com.codex.blacklight.client.PresentationSettings.blur());
+            effect.setUniform("Burst",lastBurst*amount);
+            effect.setUniform("Retract",lastRetract*amount);
+            effect.setUniform("Flight",lastFlight*amount);
             effect.setUniform("CentreX",centreX);effect.setUniform("CentreY",centreY);
             effect.setUniform("FlowX",lastFlowX);effect.setUniform("FlowY",lastFlowY);
             effect.setUniform("FlightAxis",lastFlightAxis);

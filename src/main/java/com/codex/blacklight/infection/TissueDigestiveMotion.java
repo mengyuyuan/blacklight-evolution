@@ -46,6 +46,14 @@ public final class TissueDigestiveMotion {
     private static float smooth(float value){value=Math.clamp(value,0,1);return value*value*(3-2*value);}
     public static void apply(float[] vertices,Bone bone,TissueCore core,float time,boolean active,float load){
         if(bone==null||!core.digestive()||vertices.length<48)return;
+        if(core==TissueCore.GILL_RAKER) {
+            TissueModuleMotion.gill(vertices,bone,time*.17F,active,true,1F);
+            return;
+        }
+        if(core==TissueCore.GIZZARD||core==TissueCore.FERMENT) {
+            TissueModuleMotion.digest(vertices,bone,time*.17F,active,Float.isFinite(load)?Math.max(0,Math.min(1,load)):0,core==TissueCore.GIZZARD);
+            return;
+        }
         V root=new V(0,0,0);for(int i=0;i<24;i+=3)root=root.add(new V(vertices[i],vertices[i+1],vertices[i+2]));root=root.mul(.125F);
         float fill=Float.isFinite(load)?Math.clamp(load,0,1):0;float pulse=active?(float)Math.sin(time*.17):0;
         for(int i=24;i<vertices.length;i+=3){

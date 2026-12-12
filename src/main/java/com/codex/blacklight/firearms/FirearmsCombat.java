@@ -71,7 +71,7 @@ public final class FirearmsCombat {
                     if(owner instanceof com.codex.blacklight.entity.MilitarySoldier soldier
                             &&soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH
                             &&target instanceof com.codex.blacklight.entity.BlacklightCommonInfected)damage*=4;
-                    if(!(target instanceof net.minecraft.server.level.ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,start,end,damage,4)){
+                    if(!(target instanceof net.minecraft.server.level.ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,owner,start,end,damage,4)){
                         var source=owner.damageSources().mobProjectile(owner,owner);
                         var body=com.codex.blacklight.combat.AnimatedHurtBody.of(target);
                         if(body!=null){

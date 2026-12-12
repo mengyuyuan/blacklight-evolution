@@ -68,7 +68,8 @@ class HellerWeaponsTest {
     void hellerWeaponRulesMathIsDeterministicAndBounded() {
         assertTrue(HellerWeaponRules.isPerfectParryWindow(100, 100));
         assertTrue(HellerWeaponRules.isPerfectParryWindow(104, 100));
-        assertTrue(HellerWeaponRules.isPerfectParryWindow(108, 100));
+        assertTrue(HellerWeaponRules.isPerfectParryWindow(107, 100));
+        assertFalse(HellerWeaponRules.isPerfectParryWindow(108, 100));
         assertFalse(HellerWeaponRules.isPerfectParryWindow(109, 100));
         assertFalse(HellerWeaponRules.isPerfectParryWindow(99, 100));
 

@@ -47,6 +47,14 @@ public final class BiomassSurface {
         return smooth((frame.growth - vertex.axial + .20F) / .36F);
     }
 
+    /** A paired pressure wave runs from shoulder to wrist. It follows the
+     * material clock, so changing the requested form cannot reverse a pulse. */
+    public static float pressure(float time, float axial, float seed) {
+        float phase = time * .0625F - axial * 1.42F + seed * .07F;
+        float crest = smooth((wave(phase) - .28F) / .72F);
+        return crest + .38F * smooth((wave(phase - .36F) - .71F) / .29F);
+    }
+
     /** Writes x/y/z, wetness, ridge and vein into a caller-owned six-float slice.
      * x/y/z already contain ordinary growth. Hammer/wrist transforms follow this
      * stage, preserving their existing attachment and collision presentation. */
@@ -61,7 +69,8 @@ public final class BiomassSurface {
         // Retargeting resets the transition phase, but cannot reset material waves.
         float phase = time * .024F + vertex.axial * 1.8F + vertex.seed;
         float wave = wave(phase), second = wave(phase * .63F + .29F);
-        float bulge = wet * (.016F + .012F * wave);
+        float pressure = pressure(time,vertex.axial,vertex.seed);
+        float bulge = wet * (.013F + .011F * wave + .007F * pressure);
         // A narrow tangential shear joins the broad lobes into flowing tissue;
         // it is bounded independently of weapon size and disappears on hardening.
         float shear = wet * .014F * second;
@@ -71,7 +80,7 @@ public final class BiomassSurface {
         target[offset + 2] = z * rounding + vertex.radialZ * bulge + vertex.radialX * shear;
         target[offset + 3] = wet;
         target[offset + 4] = wet * smooth((wave - .25F) / .75F);
-        target[offset + 5] = wet * smooth((second - .83F) / .17F) * front;
+        target[offset + 5] = wet * smooth((second - .77F) / .23F) * (.56F * front + .44F * pressure);
     }
 
     /** Wet graphite and sparse dark blood channels use the ordinary lit mesh;

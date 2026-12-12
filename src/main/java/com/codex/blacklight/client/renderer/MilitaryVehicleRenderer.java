@@ -51,6 +51,7 @@ public final class MilitaryVehicleRenderer extends EntityRenderer<MilitaryVehicl
             stack.mulPose(Axis.ZP.rotationDegrees((float)drive.terrainRollDeg()));
             var mc=net.minecraft.client.Minecraft.getInstance();
             boolean local=mc.player!=null&&mc.player.getVehicle()==entity&&mc.getCameraEntity()==mc.player&&mc.options.getCameraType().isFirstPerson();
+            if(!local)CityImpactVisuals.rock(stack,at,yaw,partial);
             String seat=local?entity.seatOf(mc.player.getUUID()):null;
             var view=seat==null?null:com.codex.blacklight.client.vehicle.VehicleCamera.view(entity.definition(),seat,Vec3.ZERO,0,(float)drive.turretYawDeg(),(float)drive.gunPitchDeg(),
                     mc.player.getViewYRot(partial)+yaw,mc.player.getViewXRot(partial),true,false);

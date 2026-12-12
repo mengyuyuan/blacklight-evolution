@@ -285,6 +285,7 @@ public final class ChimeraTissue {
             if(module.core.vital())TissueVitalMotion.module(vertices,module.frame,module.core,host.vitalsVisual(),TissueVitalMotion.clock(host.level().getGameTime(),partial));
             if(module.core.defensive())TissueDefense.deform(vertices,module.core,host.defenseVisual(),(double)host.level().getGameTime()+partial);
             if(module.core.colonial()){var link=host.vascularVisual();com.codex.blacklight.infection.TissueVascular.pulse(vertices,link,host.level().getGameTime()-link.getLong("Started")+partial);}
+            if(TissueMorphogenesis.blockContour(module.core))TissueMorphogenesis.blockSteps(vertices);
             var points=new ArrayList<TissueMorphogenesis.V>();for(int i=0;i<vertices.length;i+=3){var v=module.bonePose.transformPosition(new Vector3f(vertices[i],vertices[i+1],vertices[i+2]));points.add(assembly.upper().point(new TissueMorphogenesis.V(v.x,v.y,v.z)));}
             var p=module.rest;var moving=new TissueChimera.Piece(p.species(),p.name(),p.role(),p.pivot(),p.root(),points,p.faces(),p.uv(),p.colors(),p.material());
             var articulated=TissueChimera.pose(moving,growth,walk,speed,attack,animAge,yaw);

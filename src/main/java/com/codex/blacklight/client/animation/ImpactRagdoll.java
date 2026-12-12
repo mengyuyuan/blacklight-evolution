@@ -80,6 +80,7 @@ public final class ImpactRagdoll {
             freezeUntil=Math.max(freezeUntil,entity.level().getGameTime()+Math.clamp(hit.freeze(),0,8));
             if(!soft){light=false;expires=freezeUntil+hit.ticks();}
             impactVelocity=new Vec3(hit.vx(),hit.vy(),hit.vz());
+            Vec3 spin=dead()?Vec3.ZERO:com.codex.blacklight.combat.GroundReaction.angularVelocity(hit.motion(),impactVelocity);
             cutVelocities.clear();
             for(var cut:hit.cuts())cutVelocities.put(cut.region(),new Vec3(cut.x(),cut.y(),cut.z()));
             for(int i=0;i<pos.length;i++){
@@ -92,6 +93,7 @@ public final class ImpactRagdoll {
                 Vec3 jointImpulse=cutVelocities.getOrDefault(REGION[i],impactVelocity);
                 Vec3 kick=jointImpulse.scale((soft?.12:.25)+contact*.45);
                 if(REGION[i]==1||REGION[i]==2||REGION[i]==4)kick=kick.add(0,soft?.015:.035,0);
+                if(spin!=Vec3.ZERO)kick=kick.add(spin.cross(pos[i].subtract(pos[1])));
                 previous[i]=previous[i].subtract(RagdollDrive.limit(kick,.65).scale(.5));
             }
         }
@@ -113,6 +115,7 @@ public final class ImpactRagdoll {
             float flow=RagdollDrive.flow(entity,1);
             double power=captured?RagdollDrive.power(entity):!dead()&&light?.22:0;
             Vec3 sink=captured?RagdollDrive.sink(entity,1):Vec3.ZERO;
+            int passes=com.codex.blacklight.client.SceneDetail.passes(entity,BODIES.size(),captured,7);
             boolean fresh=target!=null&&now-target.time<3;
             for(int sub=0;sub<2;sub++){
                 Vec3[] before=pos.clone();
@@ -124,7 +127,7 @@ public final class ImpactRagdoll {
                     boolean water=!entity.level().getFluidState(net.minecraft.core.BlockPos.containing(pos[i])).isEmpty();
                     pos[i]=pos[i].add(RagdollDrive.limit(velocity,.6)).add(0,(water?-.002:-.02)*(1-flow),0);
                 }
-                for(int iteration=0;iteration<7;iteration++){
+                for(int iteration=0;iteration<passes;iteration++){
                     double contraction=1-.96*flow;
                     for(int i=0;i<LINKS.length;i++)distance(LINKS[i][0],LINKS[i][1],lengths[i]*contraction,1);
                     minimum(2,1,.5*contraction);minimum(5,3,.16*contraction);minimum(6,4,.16*contraction);minimum(9,7,.24*contraction);minimum(10,8,.24*contraction);
@@ -217,7 +220,7 @@ public final class ImpactRagdoll {
         var previousPose=HISTORY.get(e);var authored=sample(h,e,partial);var b=BODIES.get(e);
         if(b==null&&(PENDING.containsKey(e)||RagdollDrive.captured(e))){
             var hit=PENDING.remove(e);
-            if(BODIES.size()>=LIMIT)BODIES.remove(BODIES.keySet().iterator().next());
+            if(BODIES.size()>=LIMIT)BODIES.remove(com.codex.blacklight.client.SceneDetail.expendable(BODIES));
             b=new Body(e,hit!=null&&previousPose!=null&&authored.time-previousPose.time<3?previousPose:authored,hit);BODIES.put(e,b);
             com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Humanoid ragdoll built id={} joints={}",e.getId(),b.pos.length);
         }

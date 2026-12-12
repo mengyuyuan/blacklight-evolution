@@ -3290,5 +3290,45 @@
         "attenuation_distance": 80
       }
     ]
+  },
+  "feel.wind": {
+    "sounds": [
+      "blacklight:feel/wind"
+    ]
+  },
+  "feel.weight": {
+    "sounds": [
+      "blacklight:feel/weight"
+    ]
+  },
+  "feel.shale": {
+    "sounds": [
+      "blacklight:feel/shale"
+    ]
+  },
+  "feel.crystal": {
+    "sounds": [
+      "blacklight:feel/crystal"
+    ]
+  },
+  "feel.loam": {
+    "sounds": [
+      "blacklight:feel/loam"
+    ]
+  },
+  "feel.spray": {
+    "sounds": [
+      "blacklight:feel/spray"
+    ]
+  },
+  "feel.sinew": {
+    "sounds": [
+      "blacklight:feel/sinew"
+    ]
+  },
+  "feel.return": {
+    "sounds": [
+      "blacklight:feel/return"
+    ]
   }
 }

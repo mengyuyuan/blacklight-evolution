@@ -46,16 +46,16 @@ final class ChestConsumeTendrils {
         var rig=PlayerMotionController.skeleton();
         Vec3[] sockets=ConsumeSocketFit.actor(joint(stack,bones,rig.thighR.getId()),joint(stack,bones,rig.thighL.getId()),
                 joint(stack,bones,rig.armR.getId()),joint(stack,bones,rig.armL.getId()));
-        ACTORS.put(actor,new ActorPose(new WeakReference<>(actor.level()),now+partial,sockets));
+        ACTORS.put(actor,new ActorPose(new WeakReference<>(actor.level()),(double)now+partial,sockets));
     }
     private static Vec3 joint(PoseStack stack,Matrix4f[] bones,int index){
         return BlacklightBoneRendering.worldPoint(stack,bones[index].getTranslation(new Vector3f()));
     }
     static Vec3[] actorPoints(LivingEntity owner,float partial){
         var pose=ACTORS.get(owner);
-        if(pose!=null&&pose.level().get()==owner.level()&&Math.abs(owner.level().getGameTime()+partial-pose.clock())<1.2)return pose.points();
+        if(pose!=null&&pose.level().get()==owner.level()&&Math.abs((double)owner.level().getGameTime()+partial-pose.clock())<1.2)return pose.points();
         // The camera can suppress the local player model in first person.
-        Vec3 feet=owner.getPosition(partial),side=left(owner.yBodyRot);
+        Vec3 feet=owner.getPosition(partial),side=left(net.minecraft.util.Mth.rotLerp(partial,owner.yBodyRotO,owner.yBodyRot));
         double h=owner.getBbHeight(),w=owner.getBbWidth();
         Vec3 hip=feet.add(0,h*.48,0),shoulder=feet.add(0,h*.80,0);
         return ConsumeSocketFit.actor(hip.subtract(side.scale(w*.20)),hip.add(side.scale(w*.20)),
@@ -67,7 +67,7 @@ final class ChestConsumeTendrils {
         if(physical!=null)return physical;
         Vec3 base=mob.getPosition(partial).add(ClientCarryPlacement.consumeOffset(mob,partial));
         double h=mob.getBbHeight(),w=mob.getBbWidth();
-        Vec3 hip=new Vec3(0,h*.48,0),side=left(mob.yBodyRot).scale(w*.20);
+        Vec3 hip=new Vec3(0,h*.48,0),side=left(net.minecraft.util.Mth.rotLerp(partial,mob.yBodyRotO,mob.yBodyRot)).scale(w*.20);
         Vec3[] points=ConsumeSocketFit.receiver(hip.subtract(side),hip.add(side),new Vec3(0,h*.80,0));
         for(int i=0;i<points.length;i++)points[i]=base.add(ConsumeVictimPose.effectPoint(mob,points[i],partial));
         return points;
@@ -109,20 +109,23 @@ final class ChestConsumeTendrils {
         var actorSkin=ConsumeSocketFit.actorSkin(roots);
         var receiverSkin=ConsumeSocketFit.receiverSkin(tips);
         Vec3 side=roots[4].subtract(roots[1]).normalize();
-        if(side.lengthSqr()<.1)side=left(owner.yBodyRot);
+        if(side.lengthSqr()<.1)side=left(net.minecraft.util.Mth.rotLerp(partial,owner.yBodyRotO,owner.yBodyRot));
+        double distance=roots[0].distanceTo(camera);
+        boolean jointed=distance<24;
         for(Track tr:cue.tracks()){
             double elapsed=age-tr.delayFrames()/30.0;
             if(elapsed<=0)continue;
             Vec3 root=sourceBone(roots,tr.source()),tip=targetBone(tips,tr.target(),mob,partial);
             Vec3[] points=route(root,tip,side,tr,elapsed);
-            double radius=(1.5/16)*tr.scale()*remaining; // Three MC texels across before the per-track scale.
-            ConsumeSocketFit.clearSkin(points,root,tip,actorSkin,receiverSkin,radius);
+            double radius=(1.5/16)*tr.scale(); // Three MC texels across before the per-track scale.
+            ConsumeSocketFit.clearSkin(points,root,tip,actorSkin,receiverSkin,radius*remaining);
             for(int j=0;j<points.length;j++)points[j]=points[j].subtract(camera);
             int segments=tr.segments();
             double[] widths=new double[points.length];
             for(int j=0;j<=segments;j++)
-                widths[j]=radius;
-            ConsumeTendrilSegmentMesh.draw(stack,out,light,points,widths,side,0xffffffff);
+                widths[j]=radius*ConsumePresentation.bridgeScale(elapsed,j/(double)segments,1-remaining)
+                        *ConsumePresentation.lens(points[j].length());
+            ConsumeTendrilSegmentMesh.draw(stack,out,light,points,widths,side,0xffffffff,jointed);
         }
     }
 }

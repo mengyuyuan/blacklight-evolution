@@ -92,7 +92,26 @@ public final class BioBombSystem {
         if (CombatTargeting.anchoredBody(victim) || (victim instanceof BlacklightInfectedHost host && host.giantBoss())) {
             return false;
         }
-        return !(victim instanceof Player other) || player.canHarmPlayer(other);
+        if (!mayAffectHost(player, victim)) return false;
+        var grip = ModAttachments.peekData(victim, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        return !grip.active() || (grip.consumerId() == player.getId() && ConsumeVisual.carrying(grip.stage()));
+    }
+
+    // CombatTargeting.damageable excludes all carried bodies, including our own held target.
+    private static boolean mayAffectHost(Player owner, LivingEntity victim) {
+        if (owner == null || owner.isRemoved() || owner.isSpectator() || owner.level() != victim.level()
+                || victim.isSpectator() || victim.isInvulnerable()
+                || com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(victim)) return false;
+        return victim instanceof Player other ? MultiplayerRules.canPvpDamage(owner, other)
+                : !MultiplayerRules.areAllies(owner, victim);
+    }
+
+    static void disarmHeld(ServerPlayer player, LivingEntity victim) {
+        ActiveBomb bomb = ACTIVE.get(victim.getUUID());
+        if (bomb != null && bomb.held && bomb.ownerUuid.equals(player.getUUID())) {
+            ACTIVE.remove(victim.getUUID());
+            if (!victim.isRemoved()) victim.setData(ModAttachments.BIO_BOMB_HOST, 0L);
+        }
     }
 
     public static LivingEntity findStealthTarget(ServerPlayer player) {
@@ -129,11 +148,12 @@ public final class BioBombSystem {
         ACTIVE.put(victim.getUUID(), new ActiveBomb(serverLevel, player.getUUID(), victim.getId(), now,
                 fuse, true, false, panicDir));
         COOLDOWNS.put(player.getUUID(), now + HellerWeaponRules.bioBombCooldownTicks(player.getData(ModAttachments.PLAYER_STATE)));
+        player.setData(ModAttachments.BIO_BOMB_CONTACT, (now << 32) | (victim.getId() & 0xffffffffL));
 
         victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, fuse, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
 
         Vec3 vc = victim.position().add(0.0, victim.getBbHeight() * 0.5, 0.0);
-        serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, vc.x, vc.y, vc.z, 22, 0.35, 0.35, 0.35, 0.06);
+        serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, vc.x, vc.y, vc.z, 8, .21, .24, .21, .045);
         ModWeaponSounds.spatial(player, "skill.tendril", vc, 0.90F, 1.12F);
         ModWeaponSounds.spatial(player, "consume.tear", vc, 0.65F, 1.05F);
         PacketDistributor.sendToPlayer(player, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.WHIP_SNAP, 0.55F));
@@ -145,7 +165,7 @@ public final class BioBombSystem {
     public static void onHostThrown(ServerPlayer player, LivingEntity victim) {
         if (victim == null) return;
         ActiveBomb bomb = ACTIVE.get(victim.getUUID());
-        if (bomb == null || bomb.detonated) return;
+        if (bomb == null || bomb.detonated || !bomb.held || !bomb.ownerUuid.equals(player.getUUID())) return;
         bomb.held = false;
         bomb.thrown = true;
         long now = bomb.level.getGameTime();
@@ -161,7 +181,11 @@ public final class BioBombSystem {
     public static void onHostReleased(ServerPlayer player, LivingEntity victim) {
         if (victim == null) return;
         ActiveBomb bomb = ACTIVE.get(victim.getUUID());
-        if (bomb == null || bomb.detonated || !bomb.held) return;
+        if (bomb == null || bomb.detonated || !bomb.held || !bomb.ownerUuid.equals(player.getUUID())) return;
+        if (victim.isRemoved() || !mayAffectHost(player, victim)) {
+            disarmHeld(player, victim);
+            return;
+        }
         bomb.held = false;
         bomb.thrown = false;
         long now = bomb.level.getGameTime();
@@ -212,7 +236,7 @@ public final class BioBombSystem {
         victim.hurtMarked = true;
 
         Vec3 vc = victim.position().add(0.0, victim.getBbHeight() * 0.5, 0.0);
-        serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, vc.x, vc.y, vc.z, 22, 0.35, 0.35, 0.35, 0.06);
+        serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, vc.x, vc.y, vc.z, 8, .21, .24, .21, .045);
         ModWeaponSounds.spatial(player, "skill.tendril", vc, 0.90F, 1.12F);
         ModWeaponSounds.spatial(player, "consume.tear", vc, 0.65F, 1.05F);
         PacketDistributor.sendToPlayer(player, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.WHIP_SNAP, 0.55F));
@@ -230,6 +254,7 @@ public final class BioBombSystem {
         ACTIVE.put(victim.getUUID(), new ActiveBomb(serverLevel, player.getUUID(), victim.getId(), now,
                 HellerWeaponRules.BIO_BOMB_STEALTH_FUSE_TICKS, false, false, panicDir));
         COOLDOWNS.put(player.getUUID(), now + HellerWeaponRules.bioBombCooldownTicks(player.getData(ModAttachments.PLAYER_STATE)));
+        player.setData(ModAttachments.BIO_BOMB_CONTACT, (now << 32) | (victim.getId() & 0xffffffffL));
 
         victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, HellerWeaponRules.BIO_BOMB_STEALTH_FUSE_TICKS, HellerWeaponRules.BIO_BOMB_STAGE_ARMED));
         victim.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, HellerWeaponRules.BIO_BOMB_STEALTH_FUSE_TICKS, 0, false, false));
@@ -239,7 +264,7 @@ public final class BioBombSystem {
         victim.hurtMarked = true;
 
         Vec3 vc = victim.position().add(0.0, victim.getBbHeight() * 0.5, 0.0);
-        serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, vc.x, vc.y, vc.z, 14, 0.25, 0.30, 0.25, 0.04);
+        serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, vc.x, vc.y, vc.z, 6, .17, .25, .17, .03);
         ModWeaponSounds.spatial(player, "consume.tear", vc, 0.55F, 0.85F);
         ModWeaponSounds.spatial(player, "skill.tendril", vc, 0.50F, 1.25F);
         FieldNotes.record(player, Component.translatable("message.blacklight.bio_bomb_stealth_implanted"));
@@ -257,7 +282,14 @@ public final class BioBombSystem {
                 continue;
             }
             Entity entity = bomb.level.getEntity(bomb.victimId);
-            if (!(entity instanceof LivingEntity victim) || victim.isRemoved()) {
+            if (!(entity instanceof LivingEntity victim) || victim.isRemoved() || !entry.getKey().equals(victim.getUUID())) {
+                remove.add(entry.getKey());
+                continue;
+            }
+            // Teams, game modes and PvP permissions can change while the effect is active.
+            Player source = bomb.level.getPlayerByUUID(bomb.ownerUuid);
+            if (!mayAffectHost(source, victim)) {
+                victim.setData(ModAttachments.BIO_BOMB_HOST, 0L);
                 remove.add(entry.getKey());
                 continue;
             }
@@ -276,8 +308,7 @@ public final class BioBombSystem {
                     double rSq = HellerWeaponRules.BIO_BOMB_IMPACT_TRIGGER_RADIUS * HellerWeaponRules.BIO_BOMB_IMPACT_TRIGGER_RADIUS;
                     AABB box = victim.getBoundingBox().inflate(HellerWeaponRules.BIO_BOMB_IMPACT_TRIGGER_RADIUS);
                     for (LivingEntity other : bomb.level.getEntitiesOfClass(LivingEntity.class, box)) {
-                        if (other == victim || !other.isAlive() || other.isSpectator()) continue;
-                        if (other.getUUID().equals(bomb.ownerUuid)) continue;
+                        if (other == victim || !CombatTargeting.damageable(source, other)) continue;
                         if (other.distanceToSqr(victim) <= rSq) {
                             collided = true;
                             break;
@@ -302,7 +333,7 @@ public final class BioBombSystem {
                     AABB lureBox = victim.getBoundingBox().inflate(10.0D);
                     for (Mob bystander : bomb.level.getEntitiesOfClass(Mob.class, lureBox)) {
                         if (bystander == victim || !bystander.isAlive() || bystander.getTarget() != null) continue;
-                        if (CombatTargeting.anchoredBody(bystander)) continue;
+                        if (CombatTargeting.anchoredBody(bystander) || !CombatTargeting.damageable(source, bystander)) continue;
                         bystander.getNavigation().moveTo(victim, 1.05D);
                     }
                 }
@@ -320,8 +351,7 @@ public final class BioBombSystem {
                 victim.hurtMarked = true;
                 victim.setData(ModAttachments.BIO_BOMB_HOST, HellerWeaponRules.packBioBombHost(now, HellerWeaponRules.BIO_BOMB_CONVULSE_TICKS, HellerWeaponRules.BIO_BOMB_STAGE_CONVULSE));
                 Vec3 center = victim.position().add(0.0, victim.getBbHeight() * 0.55, 0.0);
-                Player ownerPlayer = bomb.level.getPlayerByUUID(bomb.ownerUuid);
-                if (ownerPlayer instanceof ServerPlayer sp) {
+                if (source instanceof ServerPlayer sp) {
                     ModWeaponSounds.spatial(sp, "skill.tendril", center, 0.95F, 1.35F);
                     ModWeaponSounds.spatial(sp, "consume.tear", center, 0.85F, 0.90F);
                 }
@@ -335,15 +365,14 @@ public final class BioBombSystem {
                 victim.setDeltaMovement(jx, vy, jz);
                 victim.hurtMarked = true;
                 if (elapsed % 2 == 0) {
-                    bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 16, 0.42, 0.42, 0.42, 0.08);
+                    bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 4, 0.24, 0.32, 0.24, 0.045);
                 }
             } else {
                 int pulseInterval = HellerWeaponRules.bioBombPulseInterval(elapsed, bomb.fuseTicks);
-                if (elapsed % pulseInterval == 0) {
+                if (elapsed > 0 && elapsed % pulseInterval == 0) {
                     float pitch = 0.78F + 0.72F * Math.min(1.0F, (float) elapsed / (float) Math.max(1, bomb.fuseTicks));
-                    bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 10, 0.28, 0.32, 0.28, 0.05);
-                    Player ownerPlayer = bomb.level.getPlayerByUUID(bomb.ownerUuid);
-                    if (ownerPlayer instanceof ServerPlayer sp) {
+                    bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 3, 0.16, 0.24, 0.16, 0.025);
+                    if (source instanceof ServerPlayer sp) {
                         ModWeaponSounds.spatial(sp, "consume.tear", center, 0.55F, pitch);
                     }
                 }
@@ -406,6 +435,7 @@ public final class BioBombSystem {
         Player ownerPlayer = bomb.level.getPlayerByUUID(bomb.ownerUuid);
         ServerPlayer owner = ownerPlayer instanceof ServerPlayer sp ? sp : null;
 
+        if (!mayAffectHost(owner, victim)) return;
         TendrilWebEntity.createBioBomb(bomb.level, owner, center, victim.getId());
 
         boolean bossHost = CombatTargeting.anchoredBody(victim)
@@ -434,15 +464,8 @@ public final class BioBombSystem {
             PlayerHitEffects.emit(owner, victim, InfectedAttackStyle.BURST, 1.80F, WeaponCutContact.Report.NONE);
         }
 
-        bomb.level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y, center.z, 3, 0.45, 0.45, 0.45, 0.05);
-        bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 64, 1.4, 1.0, 1.4, 0.16);
-        var ringDust = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.86F, 0.12F, 0.16F), 1.65F);
-        for (int i = 0; i < 16; i++) {
-            double a = i * (Math.PI * 2.0 / 16.0);
-            bomb.level.sendParticles(ringDust, center.x + Math.cos(a) * 1.4, center.y - 0.65, center.z + Math.sin(a) * 1.4,
-                    2, 0.25, 0.08, 0.25, 0.06);
-        }
-        bomb.level.playSound(null, center.x, center.y, center.z, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.90F, 0.65F);
+        // The client draws the rupture from the actual web origin. Keep the center legible.
+        bomb.level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z, 18, .42, .38, .42, .12);
         if (owner != null) {
             ModWeaponSounds.spatial(owner, "skill.tendril", center, 1.0F, 0.72F);
             ModWeaponSounds.spatial(owner, "consume.crush", center, 0.95F, 0.78F);

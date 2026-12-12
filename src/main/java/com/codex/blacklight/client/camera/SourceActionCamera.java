@@ -23,11 +23,11 @@ final class SourceActionCamera {
     private float facing;
     private LivingEntity cachedVictim;
     private long victimTick=Long.MIN_VALUE;
-    private static final double IMPACT_DURATION=.15;
-    private double impactTime=IMPACT_DURATION,impactPeak,impactRoll;
+    private final ImpactEnvelope contact=new ImpactEnvelope();
+    private double contactTime;
     private double smoothedDollyScale=1;
     private final SourceCameraShake shake=new SourceCameraShake();
-    void reset(){previous=null;current=leaving=entry=Values.NEUTRAL;exitTime=exitDuration=0;entryAt=entryOut=0;highWater=-.000001;cachedVictim=null;victimTick=Long.MIN_VALUE;impactTime=IMPACT_DURATION;impactPeak=0;impactRoll=0;smoothedDollyScale=1;shake.reset();}
+    void reset(){previous=null;current=leaving=entry=Values.NEUTRAL;exitTime=exitDuration=0;entryAt=entryOut=0;highWater=-.000001;cachedVictim=null;victimTick=Long.MIN_VALUE;contactTime=0;contact.clear();smoothedDollyScale=1;shake.reset();}
     Values update(LocalPlayer player,float partial,double dt,Vec3 camera) {
         Clock clock=clock(player,partial);
         if(clock==null) {
@@ -36,7 +36,7 @@ final class SourceActionCamera {
                 current=proc;previous=null;leaving=proc;exitTime=0;exitDuration=0.25;
             }else{
                 if(previous!=null){leaving=current;exitTime=0;exitDuration=Math.max(.001,remainingOut());previous=null;}
-                exitTime+=dt;current=leaving.blend(Values.NEUTRAL,net.minecraft.util.Mth.clamp(exitTime/Math.max(.001,exitDuration),0,1));
+                exitTime+=dt;current=leaving.blend(Values.NEUTRAL,ease(exitTime/Math.max(.001,exitDuration)));
             }
         }else {
             boolean same=previous!=null&&clock.key.equals(previous.key)&&clock.started==previous.started;
@@ -53,23 +53,22 @@ final class SourceActionCamera {
             }
             highWater=Math.max(highWater,clock.seconds);
             SourceCameraEvents.Event active=null;Values from=Values.NEUTRAL;
-            // For a standing chest strike, a source offset of zero targets the action,
-            // while the Minecraft entity origin is at the soles of the feet.
-            double pivotHeight=clock.key.equals("consume_normal_actor")?player.getBbHeight()*.64/player.getScale():0;
+            double bodyHeight=clock.key.startsWith("consume_") && clock.key.endsWith("_actor")
+                    ? player.getBbHeight() / Math.max(.01, player.getScale()) : 0;
             for(var event:events) {
                 if(!event.kind().equals("punchinCamera")||event.start()>clock.seconds)continue;
-                from=active==null?entryValue(event.start()):sample(active,from,event.start(),pivotHeight);active=event;
+                from=active==null?entryValue(event.start()):sample(active,from,event.start(),bodyHeight);active=event;
             }
-            current=active==null?entryValue(clock.seconds):sample(active,from,clock.seconds,pivotHeight);
+            current=active==null?entryValue(clock.seconds):sample(active,from,clock.seconds,bodyHeight);
             previous=clock;facing=clock.facing;leaving=current;exitTime=0;
         }
-        if(dt>0)impactTime=Math.min(IMPACT_DURATION,impactTime+dt);
+        if(dt>0)contactTime+=dt;
         shake.update(dt);
-        double pulse=impactPulse();
+        double push=contact.value(contactTime);
         var visual=player.getData(ModAttachments.WEAPON_VISUAL);
         double targetScale=1;
         if(visual.charging()&&visual.spec()!=null){
-            double age=Math.clamp((player.level().getGameTime()+partial-visual.started())/14D,0D,1D);
+            double age=Math.clamp((player.level().getGameTime()-visual.started()+partial)/14D,0D,1D);
             targetScale=1+.055*age;
         }else if(!player.onGround()&&visual.spec()!=null&&visual.spec().divingStrike()){
             double dive=Math.clamp((-player.getDeltaMovement().y-.15)/1.15,0D,1D);
@@ -78,8 +77,9 @@ final class SourceActionCamera {
         double alpha=1-Math.exp(-Math.max(0,dt)*18D);
         smoothedDollyScale+=(targetScale-smoothedDollyScale)*alpha;
         if(Math.abs(targetScale-smoothedDollyScale)<1e-4)smoothedDollyScale=targetScale;
-        double dollyScale=smoothedDollyScale*(1+(pulse>0?impactPeak*pulse:0));
-        double zoomScale=1+(pulse>0?impactPeak*pulse*0.55:0);
+        double lens=push>0?net.minecraft.client.Minecraft.getInstance().options.fovEffectScale().get():0;
+        double dollyScale=smoothedDollyScale*(1+push*lens);
+        double zoomScale=1+push*.40*lens;
         return dollyScale==1&&zoomScale==1?current:new Values(current.dolly()*dollyScale,current.zoom()*zoomScale,current.reAim(),current.offset());
     }
     private Values proceduralConsume(LocalPlayer player,float partial){
@@ -89,7 +89,7 @@ final class SourceActionCamera {
         int stage=scene.stage();
         if(stage==ConsumeVisual.WHIP_PULL){
             float p=scene.phaseProgress(player.level().getGameTime(),partial);
-            double dolly=p<0.35F?Mth.lerp(p/0.35F,1.0,0.94):Mth.lerp((p-0.35F)/0.65F,0.94,1.08);
+            double dolly=p<0.35F?Mth.lerp(ease(p/0.35F),1.0,0.94):Mth.lerp(ease((p-0.35F)/0.65F),0.94,1.08);
             return new Values(dolly,1.03,0,Vec3.ZERO);
         }
         if(stage==ConsumeVisual.MOUNT_HOLD){
@@ -103,16 +103,25 @@ final class SourceActionCamera {
         }
         return null;
     }
-    private double impactPulse() {
-        if(impactTime>=IMPACT_DURATION||impactPeak<=0)return 0;
-        return impactTime<.03?ease(impactTime/.03):ease(1-(impactTime-.03)/(IMPACT_DURATION-.03));
-    }
     private Values entryValue(double time) {
         if(time<entryAt-.001)return Values.NEUTRAL;
-        return entry.blend(Values.NEUTRAL,Math.clamp((time-entryAt)/Math.max(.001,entryOut),0,1));
+        return entry.blend(Values.NEUTRAL,ease((time-entryAt)/Math.max(.001,entryOut)));
     }
-    private static Values sample(SourceCameraEvents.Event e,Values from,double time,double pivotHeight) {
-        double age=time-e.start();var target=new Values(e.dolly(),e.zoom(),e.reAim()?1:0,e.offset().add(0,pivotHeight,0));
+    /** The authored offsets are torso-relative. The game origin is at the feet.
+     * Keep the upward toss and downward strike distinct, with a soft limit near
+     * either edge of the frame. The chase camera applies actor scale once. */
+    static double aimHeight(double y, double bodyHeight) {
+        if (bodyHeight <= 0) return y;
+        double reach = bodyHeight * (y < 0 ? .34 : .66);
+        return bodyHeight * .64 + reach * Math.tanh(y / reach);
+    }
+
+    private static Values sample(SourceCameraEvents.Event e,Values from,double time,double bodyHeight) {
+        double age=time-e.start();
+        Vec3 offset=e.offset();
+        if (bodyHeight > 0 && e.reAim())
+            offset = new Vec3(offset.x, aimHeight(offset.y, bodyHeight), offset.z);
+        var target=new Values(e.dolly(),e.zoom(),e.reAim()?1:0,offset);
         double in=inSeconds(e.inTime());
         if(age<in)return from.blend(target,ease(age/in));
         if(time<e.end()-e.outTime())return target;
@@ -132,10 +141,13 @@ final class SourceActionCamera {
     private double remainingOut(){return Math.max(lastOut(previous),Math.max(0,entryOut-(previous.seconds-entryAt)));}
     float facing(){return facing;}
     Vec3 rotation(){
-        double pulse=impactPulse();
-        return pulse<=0?shake.rotation():shake.rotation().add(0,0,impactRoll*pulse);
+        double roll=contact.value(contactTime)*contact.direction(contactTime)*13;
+        Vec3 angles=shake.rotation().add(0,0,roll);
+        return angles.scale(net.minecraft.client.Minecraft.getInstance().options.screenEffectScale().get()*com.codex.blacklight.client.PresentationSettings.shake());
     }
-    Vec3 translation(){return shake.translation();}
+    Vec3 translation(){
+        return shake.translation().scale(net.minecraft.client.Minecraft.getInstance().options.screenEffectScale().get()*com.codex.blacklight.client.PresentationSettings.shake());
+    }
     void impact(com.codex.blacklight.network.PhysicalFeedbackPayload payload,LocalPlayer player,Vec3 camera) {
         var move=player.getData(ModAttachments.WEAPON_VISUAL).spec();
         boolean authoredShake=move!=null&&SourceCameraEvents.events(move.id).stream().anyMatch(e->e.kind().equals("cameraShakeRequest"));
@@ -154,15 +166,10 @@ final class SourceActionCamera {
             if(!authoredShake||size>=1||payload.intensity()>=.9F)
                 shake.request(authoredShake&&size==0?1:size,Math.max(1,size),player.position(),camera);
             if(payload.combatImpact()) {
-                double nextPeak=net.minecraft.util.Mth.clamp(.045+.028*payload.intensity()+(size>=2?.025:0),0,.13);
-                if(impactTime>=IMPACT_DURATION||nextPeak>=impactPeak*impactPulse()*.85) {
-                    boolean fresh=impactTime>=IMPACT_DURATION;
-                    impactTime=0;
-                    impactPeak=nextPeak;
-                    if(payload.lateralSign()!=0)
-                        impactRoll=payload.lateralSign()*(.75+.55*Math.min(1.4,payload.intensity()));
-                    else if(fresh)impactRoll=0;
-                }
+                double force=Math.min(1.5,payload.intensity());
+                double push=(size==0?.020:size==1?.039:.060)+.019*force;
+                contact.hit(contactTime,push,payload.lateralSign(),1,
+                        size==0?.024:.035,size==2?.024:.006,size==0?.105:size==1?.155:.215);
             }
         }
     }

@@ -46,6 +46,9 @@ public final class NativeTissueDigestion {
         if(!eligible(mob)||nutrition<=0||kind==null)return false;
         var data=mob.getPersistentData().getCompound(NativeInfection.DATA);
         var digestion=state(mob,data);if(!digestion.offer(kind,nutrition,profile(mob)))return false;
+        var niche=data.getCompound("Niche");
+        TissueNicheSystem.food(niche,kind);
+        if(!niche.isEmpty())data.put("Niche",niche);
         save(mob,data,digestion);mob.getPersistentData().put(NativeInfection.DATA,data);NativeTissue.publish(mob,data);return true;
     }
     /** Called only by the accepted-death receipt, never from a tentative hurt. */
@@ -53,7 +56,16 @@ public final class NativeTissueDigestion {
         if(!eligible(mob)||nutrition<=0)return;
         var subject=TissueSubject.of(mob);
         if(profile(mob).digestive()||subject!=null&&subject.power(TissueCore.EXTRAORAL)>0)offer(mob,TissueDigestion.Kind.MEAT,nutrition);
-        else NativeTissue.feed(mob,nutrition);
+        else {
+            int before=NativeTissue.nutrition(mob);
+            NativeTissue.feed(mob,nutrition);
+            if(NativeTissue.nutrition(mob)>before){
+                var data=mob.getPersistentData().getCompound(NativeInfection.DATA);
+                var niche=data.getCompound("Niche");
+                TissueNicheSystem.food(niche,TissueDigestion.Kind.MEAT);
+                if(!niche.isEmpty())data.put("Niche",niche);
+            }
+        }
     }
     public static CompoundTag visual(Mob mob,CompoundTag data){
         var p=profile(mob);return p.digestive()||data.contains("Digestion",10)?state(mob,data).visual(p):new CompoundTag();

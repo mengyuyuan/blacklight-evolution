@@ -1,6 +1,7 @@
 package com.codex.blacklight.mixin.client;
 
 import com.codex.blacklight.client.animation.ConsumeVictimPose;
+import com.codex.blacklight.client.renderer.BioBombReaction;
 import com.codex.blacklight.client.renderer.LivingRenderScope;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -53,7 +54,7 @@ public abstract class LivingConsumePoseMixin {
              var tissue = hasTissue ? com.codex.blacklight.client.renderer.NativeInfectionVisuals.begin(entity,model,
                      ()->((LivingEntityRenderer)(Object)this).getTextureLocation(entity),stack,partial) : null) {
             try { original.call(entity,yaw,partial,stack,tissue==null?buffer:com.codex.blacklight.client.renderer.NativeInfectionVisuals.buffers(buffer),light); }
-            finally { ConsumeVictimPose.restore(model); }
+            finally { BioBombReaction.restore(model); ConsumeVictimPose.restore(model); }
         }
     }
     @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
@@ -61,6 +62,7 @@ public abstract class LivingConsumePoseMixin {
     private void blacklight$victim(LivingEntity entity,float yaw,float partial,PoseStack stack,MultiBufferSource buffer,int light,CallbackInfo ci) {
         if (com.codex.blacklight.client.ShaderPackCompat.shadowPass()) return;
         ConsumeVictimPose.vanilla(model,entity,partial);
+        BioBombReaction.apply(model,entity,partial);
         com.codex.blacklight.client.renderer.DismemberVisuals.pose(model,entity,partial);
     }
     @Inject(method="render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",

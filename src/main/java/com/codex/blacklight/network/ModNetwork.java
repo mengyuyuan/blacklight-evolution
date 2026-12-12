@@ -20,7 +20,7 @@ public final class ModNetwork {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         // Configurable ecology, consume variants and military payloads share one negotiated layout.
-        event.registrar("standalone-97-apex")
+        event.registrar("standalone-99-guard-counter")
                 .playToClient(ContactEffectsPayload.TYPE,ContactEffectsPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.renderer.ContactEffectsPresentation.accept(payload)))
                 .playToServer(ContextActionPayload.TYPE,ContextActionPayload.STREAM_CODEC,(payload,context)->context.enqueueWork(()->{if(context.player() instanceof ServerPlayer player&&canAct(player))com.codex.blacklight.combat.ContextActionSystem.request(player);}))
                 .playToClient(RagdollImpactPayload.TYPE,RagdollImpactPayload.CODEC,(payload,context)->context.enqueueWork(()->com.codex.blacklight.client.animation.ImpactRagdoll.accept(payload)))
@@ -121,7 +121,9 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player && canAct(player)) {
                             var forms=com.codex.blacklight.power.PowerForm.values();
-                            if(payload.formId()>=0 && payload.formId()<forms.length) {
+                            if(payload.formId()==PowerSelectPayload.SWAP_SHIELD) {
+                                com.codex.blacklight.power.PowerFormSystem.swapShield(player);
+                            } else if(payload.formId()>=0 && payload.formId()<forms.length) {
                                 var form=forms[payload.formId()];
                                 var before=player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).getActivePower();
                                 if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&before!=form&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())

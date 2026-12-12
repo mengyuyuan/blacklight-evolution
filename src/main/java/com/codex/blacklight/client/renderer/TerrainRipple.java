@@ -30,12 +30,22 @@ public final class TerrainRipple {
     public static void acceptAt(double x,double y,double z,double radius,float strength,double started){
         var mc=Minecraft.getInstance();var level=mc.level;if(level==null||!Double.isFinite(x+y+z+radius)||radius<=.5)return;
         radius=Math.min(radius,12);strength=Math.max(0,Math.min(1,strength));
-        var centre=new Vec3(x,y,z);var cells=new ArrayList<Cell>();int r=(int)Math.ceil(radius);
+        var centre=new Vec3(x,y,z);
+        double range=mc.gameRenderer.getMainCamera().getPosition().distanceTo(centre)-radius;
+        if(range>48)return;
+        int budget=switch(mc.options.particles().get()){
+            case MINIMAL -> 40;
+            case DECREASED -> 100;
+            default -> MAX_CELLS;
+        };
+        if(range>24)budget=Math.min(budget,40);
+        else if(range>14)budget=Math.min(budget,100);
+        var cells=new ArrayList<Cell>();int r=(int)Math.ceil(radius);
         var rng=new Random(Double.doubleToLongBits(x)*31+Double.doubleToLongBits(z));
         BlockPos.MutableBlockPos at=new BlockPos.MutableBlockPos();
         for(int dx=-r;dx<=r;dx++)for(int dz=-r;dz<=r;dz++){
             double distance=Math.sqrt((dx+.5-(x-Math.floor(x)))*(dx+.5-(x-Math.floor(x)))+(dz+.5-(z-Math.floor(z)))*(dz+.5-(z-Math.floor(z))));
-            if(distance>radius)continue;
+            if(distance>radius||!GroundPulse.sample(dx,dz,distance,radius,budget))continue;
             int bx=(int)Math.floor(x)+dx,bz=(int)Math.floor(z)+dz;
             if(!level.hasChunkAt(BlockPos.containing(bx,y,bz)))continue;
             for(int dy=2;dy>=-4;dy--){
@@ -52,9 +62,14 @@ public final class TerrainRipple {
             }
         }
         if(cells.isEmpty())return;
-        if(cells.size()>MAX_CELLS){cells.sort(Comparator.comparingDouble(Cell::distance));cells.subList(MAX_CELLS,cells.size()).clear();}
+        if(cells.size()>budget){
+            // Keep the contact patch and a representative sample out to the rim.
+            Collections.shuffle(cells,rng);
+            cells.sort(Comparator.comparingInt(c->c.distance<=1.5?0:1));
+            cells.subList(budget,cells.size()).clear();
+        }
         if(WAVES.size()>=MAX_WAVES)WAVES.remove(0);
-        float height=.18F+.72F*strength;double speed=.8+.35*strength;
+        float height=.18F+.72F*strength;double speed=GroundPulse.speed(strength);
         WAVES.add(new Wave(level,centre,radius,height,speed,started,List.copyOf(cells),false));
     }
 
@@ -78,6 +93,8 @@ public final class TerrainRipple {
         try{
             stack.translate(-camera.x,-camera.y,-camera.z);
             for(var w:WAVES){
+                double range=48+w.radius;
+                if(camera.distanceToSqr(w.centre)>range*range)continue;
                 double age=time-w.started;
                 for(var c:w.cells){
                     double local=age-c.distance/w.speed;if(local<=0||local>=LIFT_TICKS)continue;
@@ -85,6 +102,7 @@ public final class TerrainRipple {
                     double phase=local/LIFT_TICKS;
                     double lift=Math.sin(Math.PI*Math.pow(phase,.6))*(1-.25*phase);
                     double falloff=Math.pow(Math.max(0,1-c.distance/w.radius),.55);
+                    if(!w.exposed)lift*=GroundPulse.liftScale(c.distance,w.radius);
                     float h=(float)(w.height*falloff*c.jitter*lift);if(h<.015F)continue;
                     var out=new Vec3(c.pos.getX()+.5-w.centre.x,0,c.pos.getZ()+.5-w.centre.z);
                     double len=out.length();if(len>1e-4)out=out.scale(1/len);
@@ -96,7 +114,8 @@ public final class TerrainRipple {
                         stack.mulPose(com.mojang.math.Axis.YP.rotation(c.yaw*h));
                         stack.scale(1.002F,1.002F,1.002F);
                         stack.translate(-.5,0,-.5);
-                        var lightingPos=w.exposed?c.pos.above():c.pos;
+                        // The sides are visible above grade. Sampling inside the solid floor makes them black.
+                        var lightingPos=c.pos.above();
                         var chunkType=net.minecraft.client.renderer.ItemBlockRenderTypes.getChunkRenderType(c.state);
                         usedTypes.add(chunkType);
                         dispatcher.renderBatched(c.state,lightingPos,level,stack,buffers.getBuffer(chunkType),false,RANDOM);

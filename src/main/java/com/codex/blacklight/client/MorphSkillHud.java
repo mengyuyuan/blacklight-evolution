@@ -93,7 +93,8 @@ public final class MorphSkillHud {
         int listTop = top + 13;
         int bottom = count > 0 ? listTop + count * cardH + (count - 1) * gap + 2 : top + 12;
 
-        PrototypeHealthHud.reserve(left - 4, top - 3, right + 3, bottom + 2);
+        boolean hint = count > 0 && bottom + 12 <= sh - 36 && MorphKeyRouter.showInteractionHint(mc);
+        PrototypeHealthHud.reserve(left - 4, top - 3, right + 3, bottom + (hint ? 13 : 2));
         g.fill(left - 4, top - 3, right + 3, bottom + 2, 0xC8110D12);
         g.fill(left - 4, top - 3, left - 2, bottom + 2, 0xFFD93B48);
         g.fill(left - 2, top - 3, right + 3, top - 2, 0xFF9C2937);
@@ -103,6 +104,13 @@ public final class MorphSkillHud {
         g.drawString(mc.font, hpText, hpX, top, 0xFFF4ECEE, true);
 
         if (count == 0) return;
+        if (hint) {
+            String use = mc.options.keyShift.getTranslatedKeyMessage().getString() + " + "
+                    + MorphKeyRouter.keyLabel(com.codex.blacklight.disguise.MorphKeyPool.MOUSE_RIGHT)
+                    + "  " + Component.translatable("key.use").getString();
+            g.fill(left - 4, bottom + 2, right + 3, bottom + 13, 0xC8110D12);
+            g.drawString(mc.font, BlacklightUi.fit(mc.font, use, panelW - 4), left + 2, bottom + 3, 0xFFF4ECEE, true);
+        }
         for (int i = 0; i < count; i++) {
             CapturedSkill skill = skills.get(i);
             boolean lockedSlot = i >= maxSlots;

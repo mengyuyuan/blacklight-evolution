@@ -90,6 +90,9 @@ public final class WeaponImpact {
         apply(p,v,move,direction,first,charge,cut,false);
     }
     static void apply(ServerPlayer p,LivingEntity v,WeaponMove move,Vec3 direction,boolean first,float charge,WeaponCutContact.Report cut,boolean fullyCharged) {
+        apply(p,v,move,direction,first,charge,cut,fullyCharged,1);
+    }
+    static void apply(ServerPlayer p,LivingEntity v,WeaponMove move,Vec3 direction,boolean first,float charge,WeaponCutContact.Report cut,boolean fullyCharged,int beat) {
         // A confirmed ordinary hit still has impact feedback when no sharp face touched.
         // Keep that fallback separate from the report allowed to authorize dismemberment.
         var impact=cut;
@@ -123,7 +126,7 @@ public final class WeaponImpact {
             // Every struck victim reacts; only attacker sound/camera is limited to the first.
             if(v.isAlive())HitStop.victim(v,tier.hitstop);
         }
-        HeavyBlow.apply(p,v,move,tier,charge,direction,controlled);
+        HeavyBlow.apply(p,v,move,tier,charge,direction,controlled,first);
         boolean waist=WeaponCutContact.waistFinisher(move,v) && !impact.contacts().isEmpty();
         if(waist)cut=WeaponCutContact.waistSection(v,impact,direction);
         WeaponDismemberment.weapon(v,cut);
@@ -179,7 +182,8 @@ public final class WeaponImpact {
             com.codex.blacklight.registry.ModInfectedSounds.play(v,cue,soundPoint);
         }
         if(first){
-            var payload=feedbackPayload(activeForm,move,tier,slam,fullyCharged);
+            var cue=feedbackPayload(activeForm,move,tier,slam,fullyCharged);
+            var payload=new PhysicalFeedbackPayload(cue.effect(),CombatCadence.strength(form,cue.intensity(),beat));
             PacketDistributor.sendToPlayer(p,payload);
         }
     }

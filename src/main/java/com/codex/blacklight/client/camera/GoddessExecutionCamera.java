@@ -231,8 +231,8 @@ public final class GoddessExecutionCamera {
                 returnWeight=leave;
             }
         }
-        double screenScale=net.minecraft.util.Mth.clamp(mc.options.screenEffectScale().get(),0.25,1.0);
-        double fovScale=net.minecraft.util.Mth.clamp(mc.options.fovEffectScale().get(),0.25,1.0);
+        double screenScale=net.minecraft.util.Mth.clamp(mc.options.screenEffectScale().get(),0.0,1.0)*com.codex.blacklight.client.PresentationSettings.shake();
+        double fovScale=net.minecraft.util.Mth.clamp(mc.options.fovEffectScale().get(),0.0,1.0);
         double fadeWeight=eyeDamp*(1.0-leave)*exitFade;
         if(fadeWeight>0.001){
             double shakeAmp=(0.28*strain+0.82*tug+1.15*tear+2.15*sev+0.55*gulp)*power*screenScale*fadeWeight;

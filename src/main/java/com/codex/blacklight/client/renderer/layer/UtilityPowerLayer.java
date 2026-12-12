@@ -52,33 +52,25 @@ public final class UtilityPowerLayer extends net.minecraft.client.renderer.entit
             finally { stack.popPose(); }
         }
         if(firstPerson)return;
-        if (shield == null) shield = new BlockShieldModel();
-        boolean heller = player.getData(ModAttachments.PLAYER_STATE).hasCombatSkill(CombatSkill.HELLER_SHIELD_PARRY);
-        if (heller && hellerShield == null) hellerShield = new BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");
-        var activeShield = heller ? hellerShield : shield;
-        var joint = com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName("Tool_L");
-        if (joint != null) {
-            stack.pushPose();
-            try {
-                apply(stack, poses[joint.getId()]);
-                com.codex.blacklight.client.animation.NativeShieldGrip.apply(player, stack, partial);
-                activeShield.render(player, stack, buffer, light, partial, false);
-            }
-            finally { stack.popPose(); }
-        }
-        if (heller) {
-            var rightJoint = com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName("Tool_R");
-            if (rightJoint != null) {
+        if(ShieldGuard.dual(player)) {
+            if(hellerShield==null)hellerShield=new BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");
+            for(int arm=0;arm<2;arm++) {
+                boolean right=arm==1;
                 stack.pushPose();
                 try {
-                    apply(stack, poses[rightJoint.getId()]);
-                    stack.scale(-1F, 1F, 1F);
-                    com.codex.blacklight.client.animation.NativeShieldGrip.apply(player, stack, partial);
-                    stack.scale(-1F, 1F, 1F);
-                    hellerShield.render(player, stack, buffer, light, partial, true);
-                }
-                finally { stack.popPose(); }
+                    apply(stack,com.codex.blacklight.client.animation.DualShieldPose.grip(player,poses,partial,right));
+                    hellerShield.render(player,stack,buffer,light,partial,right);
+                } finally {stack.popPose();}
             }
+        } else {
+            if(shield==null)shield=new BlockShieldModel();
+            var joint=com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName("Tool_L");
+            if(joint==null)return;
+            stack.pushPose();
+            try {
+                apply(stack,com.codex.blacklight.client.animation.DualShieldPose.singleGrip(player,poses,partial));
+                shield.render(player,stack,buffer,light,partial,false);
+            } finally {stack.popPose();}
         }
     }
     private static void apply(PoseStack stack, org.joml.Matrix4f matrix) {

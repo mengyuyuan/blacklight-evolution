@@ -146,40 +146,156 @@ public final class TissueMorphogenesis {
         V forward=up.cross(right).unit();if(forward.dot(b.forward)<0)forward=forward.mul(-1);
         return new Bone(b.path,b.role,b.box,up,forward,right,b.modelCentre,b.clearances);
     }
+    // Keep two coincident square rings at each joint. Physiological motion
+    // moves them as one. Only the drawing buffer is converted to rigid steps.
+    private static void shell(List<Mesh> out,TissueCore core,String part,int phase,V across,V normal,Section... nodes){
+        int spans=nodes.length-1;
+        float[][] stages=new float[3][spans*48];
+        V root=nodes[0].centre;
+        for(int ring=0;ring<spans*2;ring++){
+            var node=nodes[(ring+1)/2];
+            for(int j=0;j<8;j++){
+                V p=node.centre.add(across.mul(SQUARE[j][0]*snap(node.width)))
+                        .add(normal.mul(SQUARE[j][1]*snap(node.depth)));
+                for(int stage=0;stage<3;stage++){
+                    V q=root.add(p.sub(root).mul(stage==2?1:stage==1?.36F:.006F));
+                    int offset=24*ring+j*3;
+                    stages[stage][offset]=q.x;stages[stage][offset+1]=q.y;stages[stage][offset+2]=q.z;
+                }
+            }
+        }
+        // Each span becomes one cuboid in model space. Even numbered corners
+        // are the visible vertices. Six closed faces also cover flexing joints.
+        var faces=new ArrayList<float[]>();
+        for(int i=0;i<spans;i++){
+            int a=16*i;
+            boolean soft=core==TissueCore.TENDON||core==TissueCore.VASCULAR||
+                    core==TissueCore.HEART||core==TissueCore.FERMENT||core==TissueCore.GILL_RAKER;
+            int side=soft?(i==1?1:2):(i==1?7:3);
+            for(int j=0;j<8;j+=2){
+                int k=(j+2)&7;
+                int material=j==4?(soft?2:7):j==0?6:side;
+                faces.add(new float[]{a+j,a+k,a+k+8,a+j+8,material,.17F,.55F});
+            }
+            faces.add(new float[]{a,a+6,a+4,a+2,6,.17F,.55F});
+            faces.add(new float[]{a+8,a+10,a+12,a+14,soft?2:3,.17F,.55F});
+        }
+        out.add(new Mesh(core.id+"_"+part,false,phase,"",across.array(),null,stages,faces.toArray(float[][]::new)));
+    }
+    public static boolean blockContour(TissueCore core){
+        return switch(core){
+            case OSTEODERM,NACRE,TENDON,VASCULAR,HEART,GIZZARD,FERMENT,GILL_LAMELLA,GILL_RAKER->true;
+            default->false;
+        };
+    }
+    /** Reconstruct a separate closed box around each deformed joint pair. The
+     * boxes follow the native bone grid even if the host itself turns or bends. */
+    public static void blockSteps(float[] v){
+        for(int i=0;i+47<v.length;i+=48){
+            float x=0,y=0,z=0,u=0,w=0,d=0;
+            for(int j=i;j<i+24;j+=3){
+                x+=v[j];y+=v[j+1];z+=v[j+2];u+=v[j+24];w+=v[j+25];d+=v[j+26];
+            }
+            x*=.125F;y*=.125F;z*=.125F;u*=.125F;w*=.125F;d*=.125F;
+            float rx=0,ry=0,rz=0;
+            for(int j=i;j<i+24;j+=3){
+                rx=Math.max(rx,(Math.abs(v[j]-x)+Math.abs(v[j+24]-u))*.5F);
+                ry=Math.max(ry,(Math.abs(v[j+1]-y)+Math.abs(v[j+25]-w))*.5F);
+                rz=Math.max(rz,(Math.abs(v[j+2]-z)+Math.abs(v[j+26]-d))*.5F);
+            }
+            // Axial overlap is proportional to growth so an emerging bud
+            // cannot pop straight out of the receiving surface at full size.
+            float size=Math.max(rx,Math.max(ry,rz));
+            float pad=Math.min(.18F,.24F*size);
+            float hx=.5F*Math.abs(u-x)+Math.max(.79F*rx,pad);
+            float hy=.5F*Math.abs(w-y)+Math.max(.79F*ry,pad);
+            float hz=.5F*Math.abs(d-z)+Math.max(.79F*rz,pad);
+            x=(x+u)*.5F;y=(y+w)*.5F;z=(z+d)*.5F;
+            for(int j=0;j<16;j++){
+                int k=i+j*3;
+                v[k]=x+SQUARE[j&7][0]*hx;
+                v[k+1]=y+SQUARE[j&7][1]*hy;
+                v[k+2]=z+(j<8?-hz:hz);
+            }
+        }
+    }
+    private static Section section(V c,V x,V y,V z,float side,float rise,float reach,float r,float t){
+        return new Section(c.add(x.mul(side)).add(y.mul(rise)).add(z.mul(reach)),r,t);
+    }
     public static List<Mesh> functional(TissueCore core,Bone b,int plan,long seed){
         var out=new ArrayList<Mesh>();if(b==null||!b.box.usable()||core.legacy())return List.of();
         var f=functionalFrame(b);var box=b.box;V c=box.centre(),up=f.up.unit(),front=f.forward.unit(),right=f.right.unit();
         float w=box.span(principal(right)),h=box.span(principal(up)),d=box.span(principal(front));
         boolean limb=b.role>=2&&b.role<=5,fore=b.role==2||b.role==3;
         float side=b.modelCentre.x<0?-1:1;V outer=right.mul(side);
+        V sx=right.mul(w),sy=up.mul(h),sz=front.mul(d);
         if(core==TissueCore.OSTEODERM&&b.role==0){
-            V normal=plan==0?front.mul(-1):up,along=plan==0?up:front;
-            float length=plan==0?h:d,thickness=plan==0?d:h;
+            V outward=plan==0?front.mul(-1):up;
+            V surface=plan==0?sz.mul(-1):sy,spine=plan==0?sy:sz;
+            float thick=plan==0?d:h;
+            // Paired, swept shoulder shields and a second shorter overlapping scute.
             for(int sign:new int[]{-1,1}){
-                V root=c.add(right.mul(sign*w*.20F)).add(along.mul(length*.30F)).add(normal.mul(thickness*.30F));
-                organ(out,core.id+"_dermal_plate_"+sign,1,"",right,null,List.of(new Section(root,w*.13F,thickness*.08F),
-                        new Section(root.sub(along.mul(length*.18F)).add(normal.mul(thickness*.18F)),w*.23F,thickness*.13F),
-                        new Section(root.sub(along.mul(length*.62F)).add(normal.mul(thickness*.13F)),w*.17F,thickness*.09F)),right,normal,b,seed);
+                V sideAxis=sx.mul(sign);
+                V ridge=outward.add(right.mul(sign*.40F)).unit();
+                V width=right.mul(sign).sub(outward.mul(.40F)).unit();
+                for(int layer=0;layer<2;layer++){
+                    float offset=.39F-.34F*layer;
+                    float lift=layer==0?.95F:.82F;
+                    shell(out,core,"dermal_plate_"+sign+"_"+layer,1,width,ridge,
+                        section(c,sideAxis,surface,spine,.22F,.35F,offset,w*.22F,thick*.115F),
+                        section(c,sideAxis,surface,spine,.34F,.58F,offset-.09F,w*.35F,thick*.185F),
+                        section(c,sideAxis,surface,spine,.41F,lift-.18F,offset-.24F,w*.38F,thick*.155F),
+                        section(c,sideAxis,surface,spine,.43F,lift-.11F,offset-.37F,w*.19F,thick*.09F),
+                        section(c,sideAxis,surface,spine,.50F,lift,offset-.49F,w*.018F,thick*.018F));
+                }
             }
         }else if(core==TissueCore.NACRE&&b.role==0){
-            for(int layer=0;layer<3;layer++){
-                V root=c.add(up.mul(h*(.28F-layer*.17F))).add(front.mul(d*.42F));
-                organ(out,core.id+"_lamella_"+layer,2,"",right,null,List.of(new Section(root,w*.24F,d*.06F),
-                        new Section(root.sub(up.mul(h*.12F)).add(front.mul(d*.18F)),w*.45F,d*.10F),
-                        new Section(root.sub(up.mul(h*.23F)).add(front.mul(d*.10F)),w*.34F,d*.055F)),right,front,b,seed);
+            for(int sign:new int[]{-1,1}){
+                V sideAxis=sx.mul(sign);
+                V ridge=right.mul(sign).add(front.mul(.45F)).unit();
+                V width=front.sub(right.mul(sign*.45F)).unit();
+                shell(out,core,"lamella_"+sign,2,width,ridge,
+                    section(c,sideAxis,sy,sz,.33F,.35F,.27F,d*.14F,w*.085F),
+                    section(c,sideAxis,sy,sz,.65F,.23F,.34F,d*.23F,w*.145F),
+                    section(c,sideAxis,sy,sz,.74F,-.04F,.32F,d*.21F,w*.14F),
+                    section(c,sideAxis,sy,sz,.73F,-.26F,.23F,d*.13F,w*.07F),
+                    section(c,sideAxis,sy,sz,.69F,-.43F,.09F,d*.02F,w*.014F));
             }
+            shell(out,core,"lamella_throat",2,right,front,
+                section(c,sx,sy,sz,0,.18F,.38F,w*.32F,d*.09F),
+                section(c,sx,sy,sz,0,-.16F,.58F,w*.51F,d*.12F),
+                section(c,sx,sy,sz,0,-.41F,.62F,w*.34F,d*.08F),
+                section(c,sx,sy,sz,0,-.54F,.54F,w*.08F,d*.018F));
         }else if(core==TissueCore.VASCULAR&&b.role==0){
-            V root=c.sub(up.mul(h*.22F)).add(front.mul(d*.18F));
-            organ(out,core.id+"_sinus",1,"",right,null,List.of(new Section(root,w*.18F,d*.12F),
-                    new Section(root.sub(up.mul(h*.10F)).add(front.mul(d*.20F)),w*.23F,d*.17F),
-                    new Section(root.sub(up.mul(h*.18F)).add(front.mul(d*.27F)),w*.12F,d*.09F)),right,front,b,seed);
+            for(int sign:new int[]{-1,1}){
+                V sideAxis=sx.mul(sign);
+                shell(out,core,"sinus_"+sign,1,front,right.mul(sign),
+                    section(c,sideAxis,sy,sz,.33F,.35F,-.25F,d*.06F,w*.06F),
+                    section(c,sideAxis,sy,sz,.53F,.22F,-.13F,d*.07F,w*.058F),
+                    section(c,sideAxis,sy,sz,.57F,-.04F,.025F,d*.085F,w*.065F),
+                    section(c,sideAxis,sy,sz,.53F,-.35F,.095F,d*.06F,w*.044F),
+                    section(c,sideAxis,sy,sz,.28F,-.68F,.08F,d*.045F,w*.03F));
+            }
         }else if(core==TissueCore.GILL_LAMELLA&&b.role==1){
             for(int sign:new int[]{-1,1}){
-                V root=c.add(right.mul(sign*w*.30F)).sub(up.mul(h*.22F));
-                organ(out,core.id+"_operculum_"+sign,0,"",right,null,List.of(new Section(root,h*.15F,d*.14F),
-                        new Section(root.add(right.mul(sign*w*.17F)).sub(front.mul(d*.05F)),h*.19F,d*.18F),
-                        new Section(root.add(right.mul(sign*w*.13F)).sub(front.mul(d*.23F)),h*.12F,d*.07F)),up,front,b,seed);
+                V sideAxis=sx.mul(sign);
+                shell(out,core,"operculum_"+sign,0,up,right.mul(sign),
+                    section(c,sideAxis,sy,sz,.35F,-.13F,.19F,h*.13F,w*.10F),
+                    section(c,sideAxis,sy,sz,.54F,-.10F,.02F,h*.245F,w*.14F),
+                    section(c,sideAxis,sy,sz,.80F,.035F,-.22F,h*.30F,w*.12F),
+                    section(c,sideAxis,sy,sz,.96F,.19F,-.49F,h*.20F,w*.073F),
+                    section(c,sideAxis,sy,sz,1.11F,.43F,-1.06F,h*.016F,w*.013F));
             }
+        }else if(core==TissueCore.HEART&&b.role==0){
+            V outward=plan==0?front:up;
+            V surface=plan==0?sz:sy,spine=plan==0?sy:sz;
+            float thick=plan==0?d:h;
+            shell(out,core,"reservoir",1,right,outward,
+                section(c,sx,surface,spine,0,.36F,.24F,w*.14F,thick*.11F),
+                section(c,sx,surface,spine,0,.48F,.08F,w*.24F,thick*.13F),
+                section(c,sx,surface,spine,0,.51F,-.07F,w*.20F,thick*.14F),
+                section(c,sx,surface,spine,0,.46F,-.22F,w*.14F,thick*.10F),
+                section(c,sx,surface,spine,0,.38F,-.35F,w*.056F,thick*.05F));
         }else if(core.vital()&&core!=TissueCore.GILL_LAMELLA&&b.role==0){
             if(core==TissueCore.LUNG||core==TissueCore.AIRFLOW){
                 for(int sign:new int[]{-1,1}){V root=c.add(up.mul(h*.25F)).add(right.mul(sign*w*.16F));
@@ -197,15 +313,18 @@ public final class TissueMorphogenesis {
                     organ(out,core.id+"_pump_"+sign,0,"",right,null,List.of(new Section(root,w*.07F,d*.09F),new Section(root.sub(up.mul(h*.13F)),w*.12F,d*.15F),new Section(root.sub(up.mul(h*.21F)),w*.07F,d*.08F)),right,front,b,seed);
                 }
             }else{
-                V root=c.add(up.mul(h*(core==TissueCore.HEART?.20F:-.08F))).add(right.mul(core==TissueCore.SPLEEN?-w*.24F:0)).add(front.mul(d*.12F));
+                V root=c.add(up.mul(-h*.08F)).add(right.mul(core==TissueCore.SPLEEN?-w*.24F:0)).add(front.mul(d*.12F));
                 organ(out,core.id+"_reservoir",1,"",right,null,List.of(new Section(root,w*.08F,d*.10F),new Section(root.sub(up.mul(h*.14F)),w*.17F,d*.18F),new Section(root.sub(up.mul(h*.25F)),w*.07F,d*.08F)),right,front,b,seed);
             }
         }else if(core==TissueCore.GILL_RAKER&&b.role==1){
-            for(int sign:new int[]{-1,1})for(int fold=0;fold<2;fold++){
-                V root=c.add(right.mul(sign*w*.33F)).add(front.mul(d*(.05F+fold*.18F))).sub(up.mul(h*.22F));
-                organ(out,core.id+"_sieve_"+sign+"_"+fold,0,"",right,null,List.of(new Section(root,w*.08F,d*.09F),
-                        new Section(root.add(right.mul(sign*w*.12F)).sub(up.mul(h*.10F)),w*.10F,d*.12F),
-                        new Section(root.add(front.mul(d*.12F)).sub(up.mul(h*.14F)),w*.035F,d*.05F)),right,front,b,seed);
+            for(int sign:new int[]{-1,1}){
+                V sideAxis=sx.mul(sign);
+                float level=-.32F;
+                shell(out,core,"sieve_"+sign+"_lower",0,up,right.mul(sign),
+                    section(c,sideAxis,sy,sz,.39F,level,.27F,h*.075F,w*.054F),
+                    section(c,sideAxis,sy,sz,.65F,level,.025F,h*.14F,w*.094F),
+                    section(c,sideAxis,sy,sz,.85F,level+.05F,-.25F,h*.108F,w*.062F),
+                    section(c,sideAxis,sy,sz,.99F,level+.035F,-.88F,h*.015F,w*.01F));
             }
         }else if(core==TissueCore.EXTRAORAL&&b.role==1){
             for(int sign:new int[]{-1,1}){
@@ -220,17 +339,20 @@ public final class TissueMorphogenesis {
                 organ(out,core.id+"_pouch",0,"",right,null,List.of(new Section(root,w*.20F,d*.18F),
                         new Section(root.sub(up.mul(h*.16F)).add(front.mul(d*.14F)),w*.30F,d*.29F),
                         new Section(root.sub(up.mul(h*.27F)),w*.19F,d*.18F)),right,front,b,seed);
-            }else if(core==TissueCore.GIZZARD){
-                V root=c.sub(up.mul(h*.22F)).add(front.mul(d*.14F));
-                organ(out,core.id+"_ventral",2,"",right,null,List.of(new Section(root,w*.23F,d*.19F),
-                        new Section(root.sub(up.mul(h*.22F)),w*.32F,d*.26F),
-                        new Section(root.sub(up.mul(h*.31F)),w*.21F,d*.17F)),right,front,b,seed);
-            }else if(core==TissueCore.FERMENT){
-                V root=c.sub(up.mul(h*.23F)).sub(front.mul(d*.16F));
-                organ(out,core.id+"_chamber",1,"",right,null,List.of(new Section(root,w*.24F,d*.17F),
-                        new Section(root.sub(up.mul(h*.18F)).sub(front.mul(d*.11F)),w*.36F,d*.26F),
-                        new Section(root.sub(up.mul(h*.25F)).add(front.mul(d*.13F)),w*.29F,d*.20F),
-                        new Section(root.sub(up.mul(h*.27F)).add(front.mul(d*.27F)),w*.18F,d*.12F)),right,front,b,seed);
+            }else if(core==TissueCore.GIZZARD||core==TissueCore.FERMENT){
+                boolean crop=core==TissueCore.GIZZARD;
+                for(int sign:new int[]{-1,1}){
+                    V sideAxis=sx.mul(sign);
+                    float along=crop?.11F:-.12F;
+                    float r=crop?.16F:.125F;
+                    V face=right.mul(sign).sub(up.mul(.4F)).unit();
+                    shell(out,core,(crop?"ventral_":"chamber_")+sign,crop?2:1,front,face,
+                        section(c,sideAxis,sy,sz,.34F,.10F,along,d*.10F,w*.07F),
+                        section(c,sideAxis,sy,sz,.69F,-.13F,along+.05F,d*r,w*.127F),
+                        section(c,sideAxis,sy,sz,.755F,-.41F,along+.02F,d*r,w*.155F),
+                        section(c,sideAxis,sy,sz,.53F,-.72F,along-.06F,d*.146F,w*.14F),
+                        section(c,sideAxis,sy,sz,.05F,-.88F,along-.14F,d*.096F,w*.076F));
+                }
             }else if(core==TissueCore.ABSORPTIVE){
                 V root=c.sub(up.mul(h*.26F)).add(right.mul(w*.13F));
                 organ(out,core.id+"_fold",1,"",right,null,List.of(new Section(root,w*.14F,d*.14F),
@@ -248,10 +370,16 @@ public final class TissueMorphogenesis {
                         new Section(root.sub(up.mul(h*.28F)),w*.35F,d*.30F)),right,front,b,seed);
             }
         }else if(core==TissueCore.TENDON&&limb){
-            V root=c.add(up.mul(h*.32F)).sub(front.mul(d*.37F));
-            organ(out,core.id+"_cable",2,"",right,null,List.of(new Section(root,w*.22F,d*.11F),
-                    new Section(c.sub(front.mul(d*.48F)),w*.13F,d*.13F),
-                    new Section(c.sub(up.mul(h*.32F)).sub(front.mul(d*.35F)),w*.18F,d*.11F)),right,front,b,seed);
+            V sideAxis=sx.mul(side);
+            V face=outer.sub(front.mul(.54F)).unit();
+            V width=front.add(outer.mul(.54F)).unit();
+            // A developed hock sweeping backwards, tapering to a fixed insertion.
+            shell(out,core,"cable",2,width,face,
+                section(c,sideAxis,sy,sz,.30F,.42F,-.22F,d*.29F,w*.18F),
+                section(c,sideAxis,sy,sz,.80F,.24F,-.67F,d*.64F,w*.39F),
+                section(c,sideAxis,sy,sz,.96F,.035F,-1.25F,d*.48F,w*.28F),
+                section(c,sideAxis,sy,sz,.76F,-.155F,-.93F,d*.24F,w*.17F),
+                section(c,sideAxis,sy,sz,.33F,-.38F,-.31F,d*.15F,w*.13F));
         }else if(core==TissueCore.HYDRAULIC&&limb){
             V root=c.add(up.mul(h*.22F));
             organ(out,core.id+"_pressure",2,"",right,null,List.of(new Section(root,w*.44F,d*.44F),
@@ -705,6 +833,8 @@ public final class TissueMorphogenesis {
      * Atlas: 1 red flesh, 2 dark flesh, 3 charcoal plate, 4 bone, 5 pale flesh, 6 near black, 7 grey. */
     private static int blockMaterial(String name,boolean pointed,boolean tip,int span,int face){
         if(name.equals("palate"))return 6;
+        if(name.startsWith("osteoderm_dermal_plate_"))return face==5?4:face==2?7:face==0?6:3;
+        if(name.startsWith("gill_lamella_operculum_"))return face==5?1:face==2?3:face==0?2:span%2==0?2:1;
         if(name.startsWith("fang"))return 4;
         if(name.contains("gland"))return 2;
         if(name.startsWith("costal"))return face==1?6:face==3?6:3;

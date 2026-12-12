@@ -34,6 +34,8 @@ public final class InfectedMorphology implements AutoCloseable {
     private final BlacklightInfectedHost trailHost;
     private final Map<ModelPart,Integer> trailParts=new IdentityHashMap<>();
     private final SurfaceTissue surface;
+    private final ParasiticFrame.Skeleton skeleton;
+    private final AdaptiveTissueRig adaptive;
     private final AnatomicalTissue anatomical;
     private final AnatomicalTissue lateOrgans;
     private final ChimeraTissue chimera;
@@ -68,10 +70,26 @@ public final class InfectedMorphology implements AutoCloseable {
     }
     public InfectedMorphology(BlacklightInfectedHost host,LivingEntity proxy,EntityModel<?> model,ResourceLocation nativeTexture,PoseStack.Pose root,float partial,org.joml.Matrix4f worldRelativePose){
         this.proxy=proxy;this.partial=partial;this.rootPose=new org.joml.Matrix4f(root.pose());this.rootNormal=new org.joml.Matrix3f(root.normal());trailHost=host;previous=ACTIVE.get();
+        adaptive=AdaptiveTissueRig.bind(host,proxy,model,partial);
+        if(adaptive!=null){
+            // The host still renders its own animated cubes and all its layers.
+            // Do not emit a second donor body on top of an unresolved rig.
+            speciesId=host.speciesId();profile="adaptive";
+            tissueSeed=com.codex.blacklight.infection.TissueOrgans.seed(host.getUUID());
+            tissueGrowth=com.codex.blacklight.infection.TissueGrowth.progress(host.tissueAge());
+            authored=new AuthoredInfectionParts.Binding();attachments=Map.of();
+            chimera=null;skeleton=null;anatomical=null;lateOrgans=null;surface=null;
+            blightVariant=(int)(com.codex.blacklight.infection.TissueGrowth.mix(tissueSeed)&3);
+            boolean external=!speciesId.startsWith("minecraft:");
+            blightLevel=Math.min(external?4:7,InfectedWoundTextures.level(host.tissueAge()));
+            apexSkinDarken=0;
+            skin(nativeTexture,List.of());ACTIVE.set(this);anyActive=true;return;
+        }
         var anatomy=ConsumeAnatomy.model(model);var chosen=new HashMap<Integer,ModelPart>();
         anatomy.forEach((part,role)->{if(role==ConsumeAnatomy.RIGHT_ARM||role==ConsumeAnatomy.LEFT_ARM||role==ConsumeAnatomy.HEAD){var b=bounds(part);var old=chosen.get(role);if(b!=null&&(old==null||b.volume()>bounds(old).volume()))chosen.put(role,part);}});
         chosen.forEach((role,part)->trailParts.put(part,role));
         chimera=ChimeraTissue.bind(host,model,partial);
+        skeleton=chimera==null?ParasiticFrame.Skeleton.fit(host,model,proxy,partial):null;
         String type=host.hostData().getString("Type");speciesId=type;
         var approved=Boolean.getBoolean("blacklight.proceduralTissueOnly")?new AuthoredInfectionParts.Binding():AuthoredInfectionParts.bind(type,model);
         anatomical=approved.available()?null:AnatomicalTissue.bind(host,model,nativeTexture,partial);
@@ -90,7 +108,7 @@ public final class InfectedMorphology implements AutoCloseable {
         float strike=com.codex.blacklight.infection.TissueOrgans.extension(host.tissueStrikeElapsed(partial));
         float effort=host.organActionCore()!=null?com.codex.blacklight.infection.TissueOrganCycle.cycle(host.organActionCore()).effort(host.organActionElapsed(partial)):0F;
         authored.pulse(host.level().getGameTime()+partial,Math.min(1F,Math.max(host.isAggressive()?.22F:0F,Math.max(Math.max(melee,strike)*.85F,effort))));
-        surface=new SurfaceTissue(host,model,root,partial,anatomical,authored);
+        surface=new SurfaceTissue(host,model,root,partial,anatomical,authored,skeleton);
         blightLevel=InfectedWoundTextures.level(host.tissueAge());
         // Evolved/devoured hosts are wholly blighted: chitin and exposed flesh, no vanilla skin patches.
         {var evo=ChimeraTissue.receiverEvolution(host,false,partial);if(evo!=null&&evo.active())blightLevel=InfectedWoundTextures.LEVELS+1;}blightVariant=(int)(com.codex.blacklight.infection.TissueGrowth.mix(tissueSeed)&3);
@@ -197,6 +215,11 @@ public final class InfectedMorphology implements AutoCloseable {
     public static void copiedSkinLayer(LivingEntity entity,EntityModel<?> model,ResourceLocation texture){
         var context=ACTIVE.get();
         if(context==null||context.proxy!=entity)return;
+        if(context.adaptive!=null){
+            context.adaptive.coat(model);
+            if(texture!=null&&texture.getPath().contains("sheep_fur"))context.skin(texture,List.of());
+            return;
+        }
         String path=texture.getPath();
         if(!path.contains("sheep_fur")&&!path.contains("slime")&&!path.contains("drowned_outer_layer")
                 &&!path.contains("stray_overlay")&&!path.contains("bogged_overlay"))return;
@@ -302,12 +325,30 @@ public final class InfectedMorphology implements AutoCloseable {
                 Math.max(.3F,(w.z1-w.z0)*.32F),2));
     }
     /** Compile only selected native cubes through a local face cutter. No shared model mutation. */
+    static boolean boundTo(LivingEntity entity){
+        var c=ACTIVE.get();return c!=null&&c.proxy==entity;
+    }
+    public static void adaptPose(ModelPart part,PoseStack stack){
+        var c=ACTIVE.get();
+        if(c!=null&&c.adaptive!=null&&NativeRenderScope.owns(c.proxy,c.trailHost))c.adaptive.transform(part,stack);
+    }
     public static boolean renderWounded(ModelPart part,PoseStack.Pose pose,VertexConsumer out,int light,int overlay,int color){
         var context=ACTIVE.get();if(context==null||!NativeRenderScope.owns(context.proxy,context.trailHost))return false;
+        if(context.adaptive!=null){
+            EvolvedDonorCapture.joint(part,pose);
+            return context.adaptive.rebuildPart(part,pose,light,overlay,color);
+        }
         var originalPose=pose;
+        if(context.skeleton!=null)pose=context.skeleton.pose(part,pose);
         if(context.chimera!=null){if(context.chimera.nativeWeight(part)<=.0001F)return true;pose=context.chimera.nativePose(part,pose);context.nativeChimeraPoses.put(part,pose);}
         EvolvedDonorCapture.joint(part,pose);
         context.trail(part,pose);
+        // The stock chicken leg texture includes a flat foot on its lower
+        // face. Replace that region once, before any procedural claws bind.
+        if(context.skeleton!=null&&context.skeleton.birdLeg(part)){
+            context.surface.capture(part,pose,light,overlay,color);
+            return true;
+        }
         if(context.chimera!=null)context.chimera.capture(part,pose,light,overlay);
         if(context.anatomical!=null){
             boolean handled=context.anatomical.renderSkin(part,pose,out,light,overlay,color);
@@ -317,9 +358,6 @@ public final class InfectedMorphology implements AutoCloseable {
             return handled;
         }
         pose=context.surface.mutatedPose(part,pose);
-        if(context.surface.replacesBody(part)) {
-            capture(part,pose,light,overlay,color);return true;
-        }
         if(context.authored.renderSkin(part,pose,out,light,overlay,color)){
             if(context.lateOrgans!=null)context.lateOrgans.capture(part,context.authored.pose(part,pose),light,overlay,color);
             context.surface.capture(part,pose,light,overlay,color);return true;
@@ -353,6 +391,10 @@ public final class InfectedMorphology implements AutoCloseable {
     /** Called inside ModelPart.compile, after its complete animated transform. */
     public static void capture(ModelPart part,PoseStack.Pose pose,int light,int overlay,int color){
         var context=ACTIVE.get();if(context==null||!NativeRenderScope.owns(context.proxy,context.trailHost)||context.pending.containsKey(part))return;
+        if(context.adaptive!=null){
+            EvolvedDonorCapture.joint(part,pose);
+            context.adaptive.capture(part,pose,light,overlay,color);return;
+        }
         if(context.chimera!=null){if(context.chimera.nativeWeight(part)<=.0001F)return;var adjusted=context.nativeChimeraPoses.get(part);pose=adjusted==null?context.chimera.nativePose(part,pose):adjusted;}
         EvolvedDonorCapture.joint(part,pose);
         context.trail(part,pose);
@@ -377,6 +419,7 @@ public final class InfectedMorphology implements AutoCloseable {
     public static void flush(LivingEntity entity,MultiBufferSource buffers){
         var context=ACTIVE.get();if(context==null||context.proxy!=entity)return;
         context.flushGlow(buffers);
+        if(context.adaptive!=null){context.adaptive.flush(buffers);return;}
         if(context.chimera!=null)context.chimera.flush(buffers);
         if(context.anatomical!=null){
             boolean emitted=context.anatomical.flush(buffers);

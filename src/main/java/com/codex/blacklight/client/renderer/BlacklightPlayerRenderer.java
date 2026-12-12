@@ -149,8 +149,8 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
             utility.renderFirstPerson(player,stack,buffers,light,view.matrices(),partial,left?1:0);
         }finally{stack.popPose();}
     }
-    public void renderPoweredShield(AbstractClientPlayer player,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light,float partial) {
-        boolean heller=player.getData(com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).hasCombatSkill(com.codex.blacklight.power.CombatSkill.HELLER_SHIELD_PARRY);
+    public void renderPoweredShield(AbstractClientPlayer player,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light,float partial,boolean rightHand) {
+        boolean heller=com.codex.blacklight.power.ShieldGuard.dual(player);
         if(heller&&hellerHandShield==null)hellerHandShield=new com.codex.blacklight.client.model.BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");
         if(!heller&&handShield==null)handShield=new com.codex.blacklight.client.model.BlockShieldModel();
         var activeShield=heller?hellerHandShield:handShield;
@@ -160,7 +160,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
             var frame=new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
             var view=activeShield.projectedItem(frame,com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
             VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial,"native shield item"));
-            activeShield.render(player,stack,buffers,light,partial,false);
+            activeShield.render(player,stack,buffers,light,partial,false,rightHand);
         }finally{stack.popPose();}
     }
     @Override public net.minecraft.resources.ResourceLocation getTextureLocation(AbstractClientPlayer player) {

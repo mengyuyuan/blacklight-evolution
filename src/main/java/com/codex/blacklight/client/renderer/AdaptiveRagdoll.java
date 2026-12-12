@@ -586,7 +586,7 @@ public final class AdaptiveRagdoll {
                         if(pending!=null)for(int i=1;i<pending.hits.size();i++)body.receive(pending.hits.get(i));
                         int count=body.parts.size();for(var other:BODIES.values())count+=other.parts.size();
                         while(!BODIES.isEmpty()&&(BODIES.size()>=MAX_BODIES||count>256)){
-                            count-=BODIES.remove(BODIES.keySet().iterator().next()).parts.size();
+                            count-=BODIES.remove(com.codex.blacklight.client.SceneDetail.expendable(BODIES)).parts.size();
                         }
                         BODIES.put(entity,body);
                         com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Generic ragdoll built victim={} id={} parts={} joints={} vertices={} meshCuts={} components={}",entity.getType().getDescriptionId(),entity.getId(),body.parts.size(),body.joints.size(),vertices.size(),body.appliedCuts,body.components);
@@ -2196,7 +2196,8 @@ public final class AdaptiveRagdoll {
             var style=hit.fatal()&&!hit.refinement()&&fatalImpact==null?FatalWeaponImpact.fromMotion(hit.motion()):null;
             boolean throughBody=hit.fatal()&&hit.motion()==com.codex.blacklight.combat.QuillImpact.HEAVY;
             double transfer=style!=null?style.bodyTransfer:throughBody?.63:soft?.12:.26;
-            double turn=style!=null?style.turn:throughBody?.52:0;
+            double turn=style!=null?style.turn:throughBody?.52:
+                    hit.fatal()||deadAt>=0?0:com.codex.blacklight.combat.GroundReaction.spin(hit.motion());
             var roll=new Vec3(velocity.z,0,-velocity.x).normalize().scale(turn*Math.min(1,velocity.length()));
             if (style!=null) {
                 Vec3 hinge=new Vec3(velocity.z,0,-velocity.x).normalize();
@@ -2388,6 +2389,7 @@ public final class AdaptiveRagdoll {
             boolean freeFragments=captured&&consumeSplit==entity.getData(com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL).started();
             Vec3 wrist=freeFragments?actorWrist(1):null;
             boolean recovering=!captured&&!dead;
+            int passes=com.codex.blacklight.client.SceneDetail.passes(entity,BODIES.size(),captured,6);
             boolean fresh=now-targetAge<3 && !plantedBeatdown();Vec3 sink=captured?RagdollDrive.sink(entity,1):Vec3.ZERO;
             for(int sub=0;sub<2;sub++){
                 for(var p:parts){
@@ -2405,7 +2407,7 @@ public final class AdaptiveRagdoll {
                     if (dead && !captured) landing(p);
                     p.predictedPosition=p.pos;p.predictedRotation.set(p.rotation);
                 }
-                for(int i=0;i<6;i++){
+                for(int i=0;i<passes;i++){
                     for(var joint:joints)joint.solve();
                     for(var joint:joints)joint.constrainHinge();
                     if(wrist!=null&&heldFragment!=null&&heldFragment.flow<.55F){

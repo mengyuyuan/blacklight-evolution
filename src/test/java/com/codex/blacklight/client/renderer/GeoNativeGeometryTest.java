@@ -15,6 +15,18 @@ class GeoNativeGeometryTest {
         var quad=new GeoQuad(points,new Vector3f(0,0,1),Direction.SOUTH);
         b.getCubes().add(new GeoCube(new GeoQuad[]{quad},Vec3.ZERO,new Vec3(0,0,rotation),new Vec3(4,8,4),0,false));return b;
     }
+    @Test void wingPlaneFollowsItsPivotButDoesNotCountAsASolidBody(){
+        var source=new GeoBone(null,"left_wing",false,0D,false,false);
+        source.setPivotX(2);source.saveInitialSnapshot();
+        var points=new GeoVertex[]{new GeoVertex(2/16D,0,0),new GeoVertex(9/16D,0,0),
+                new GeoVertex(9/16D,0,6/16D),new GeoVertex(2/16D,0,6/16D)};
+        var quad=new GeoQuad(points,new Vector3f(0,1,0),Direction.UP);
+        source.getCubes().add(new GeoCube(new GeoQuad[]{quad},Vec3.ZERO,Vec3.ZERO,new Vec3(7,0,6),0,false));
+        var view=new GeoNativeGeometry(new BakedGeoModel(List.of(source),null));
+        assertEquals(0,view.cubeCount());
+        assertEquals(new GeoNativeGeometry.Membrane(3.5F,0,3,7,0,6),view.membrane(view.joint(source)));
+        assertFalse(source.isTrackingMatrices());
+    }
     @Test void asymmetricJointAndAxisConversionMatchRealCubeCoordinates(){
         var source=bone(0);var view=new GeoNativeGeometry(new BakedGeoModel(List.of(source),null));
         var cube=view.joint(source).getRandomCube(RandomSource.create(1));

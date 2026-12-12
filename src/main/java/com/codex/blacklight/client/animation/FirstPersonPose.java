@@ -17,7 +17,7 @@ public final class FirstPersonPose {
     private static final Map<PowerForm,List<Surface>> BIO=new EnumMap<>(PowerForm.class);
     private static List<Surface> armor,shield;
     private FirstPersonPose() { }
-    public static String idle(PowerForm form){return "basic_idle";}
+    public static String idle(PowerForm form){return PlayerStance.REST;}
     public static Result convertArm(Matrix4f[] source,PowerForm form,boolean plated,boolean shielded,Matrix4f shieldGrip,
                                    float width,float talons,Matrix4f projection,Matrix4f nativeArmFrame,float hammerScale,boolean left) {
         return convertArm(source,form,plated,shielded,shieldGrip,width,talons,projection,nativeArmFrame,hammerScale,left,List.of(form),0);
