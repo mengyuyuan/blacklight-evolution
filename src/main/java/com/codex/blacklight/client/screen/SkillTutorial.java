@@ -39,6 +39,9 @@ public record SkillTutorial(String family,String clip,PowerForm form,String inst
             case "backspines" -> of("backspines","spines_ground_return_throw",PowerForm.BACKSPINES,"key.attack","key.use");
             case "quill_reach", "quill_harvest", "quill_orbit" -> new SkillTutorial("backspines","spines_ground_return_throw",PowerForm.BACKSPINES,id,"key.blacklight.grab");
             case "whipfist" -> of("whip","whip_lash",PowerForm.WHIPFIST,"key.blacklight.cycle_form","key.attack","key.use","key.blacklight.grab");
+            case "tendrils" -> new SkillTutorial("barrage","dev_tendril",PowerForm.TENDRILS,"tendrils","key.blacklight.cycle_form","key.attack","key.use");
+            case "bio_bomb" -> new SkillTutorial("barrage","dev_tendril",PowerForm.TENDRILS,"bio_bomb","key.blacklight.grab","key.blacklight.disguise");
+            case "heller_shield_parry" -> new SkillTutorial("shield","basic_run",PowerForm.NONE,"heller_shield_parry","key.blacklight.defense");
             case "muscle_mass" -> of("muscle","muscle_jab",PowerForm.MUSCLE_MASS,"key.blacklight.cycle_form","key.attack","key.use");
             case "armor","shield" -> of(id,"basic_run",PowerForm.NONE,"key.blacklight.cycle_form","key.blacklight.defense");
             case "shield_borer","shield_borer_boost_1","shield_borer_boost_2" -> new SkillTutorial("shield","basic_run",PowerForm.NONE,"shield_borer","key.blacklight.defense","key.forward","key.sprint");

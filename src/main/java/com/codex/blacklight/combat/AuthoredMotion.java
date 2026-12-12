@@ -8,9 +8,13 @@ import java.util.Optional;
 
 /** Project-authored clips shipped independently of optional private motion imports. */
 final class AuthoredMotion {
+    private static final java.util.Set<String> IDS = java.util.Set.of(
+            "claw_pounce", "claw_pounce_charge",
+            "tendril_slash_1", "tendril_slash_2", "tendril_cross_tear",
+            "tendril_black_hole", "tendril_air_web", "basic_idle_tendril");
     private AuthoredMotion() {}
     static Optional<JsonObject> find(String id) {
-        if (!id.equals("claw_pounce") && !id.equals("claw_pounce_charge")) return Optional.empty();
+        if (!IDS.contains(id)) return Optional.empty();
         String path="/assets/blacklight/authored_motions/"+id+".json";
         try (var stream=AuthoredMotion.class.getResourceAsStream(path)) {
             if(stream==null)throw new IllegalStateException("Missing authored motion: "+path);

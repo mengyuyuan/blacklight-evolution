@@ -61,6 +61,12 @@ public final class ClientSessionCleanup {
         ClientWeaponCombat.clearClientState();
         GazeInput.clearClientState();
         ClientCarryPlacement.clearClientState();
+        ClientConsumeActor.clearClientState();
+        ClientConsumeVictim.clearClientState();
+        ClientDevastatorMovement.clearClientState();
+        ClientTerrainGrab.clearClientState();
+        ClientTargetLock.clearClientState();
+        ClientBlockThrowAim.clearClientState();
         com.codex.blacklight.client.renderer.SpiderPainEffect.reset();
         com.codex.blacklight.client.renderer.DevastatorEffectRenderer.clearClientState();
         com.codex.blacklight.client.renderer.InfectionCombatVisuals.clearClientState();

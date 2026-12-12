@@ -111,7 +111,8 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player){
                             if(payload.cancelled() || !player.isAlive() || player.isSpectator() || player.isDeadOrDying()
-                                    || com.codex.blacklight.combat.GoddessStruggle.controlling(player))
+                                    || com.codex.blacklight.combat.GoddessStruggle.controlling(player)
+                                    || com.codex.blacklight.combat.ConsumeSystem.isHeldVictim(player))
                                 com.codex.blacklight.combat.WeaponCombatSystem.cancelHeldInput(player);
                             else com.codex.blacklight.combat.WeaponCombatSystem.acceptInput(player,payload.attack(),payload.special(),payload.action(),payload.jump());
                         }
@@ -230,11 +231,19 @@ public final class ModNetwork {
                 .playToClient(MorphPayloads.MorphBodySyncPayload.TYPE, MorphPayloads.MorphBodySyncPayload.STREAM_CODEC, (payload, context) ->
                     context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptBodySync(payload)))
                 .playToClient(MorphPayloads.MorphCooldownSyncPayload.TYPE, MorphPayloads.MorphCooldownSyncPayload.STREAM_CODEC, (payload, context) ->
-                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptCooldownSync(payload)));
+                    context.enqueueWork(() -> com.codex.blacklight.client.ClientMorphState.acceptCooldownSync(payload)))
+                .playToServer(PvpStrugglePayload.TYPE, PvpStrugglePayload.STREAM_CODEC, (payload, context) ->
+                    context.enqueueWork(() -> {
+                        if (context.player() instanceof ServerPlayer player
+                                && player.isAlive() && !player.isDeadOrDying()
+                                && allowRate(STRUGGLE_RATE, player, 4L, 4L)) {
+                            com.codex.blacklight.combat.ConsumeSystem.struggle(player);
+                        }
+                    }));
     }
 
     private static boolean canAct(ServerPlayer player) {
-        return player != null && !com.codex.blacklight.combat.GoddessStruggle.controlling(player) && !com.codex.blacklight.city.HydraTransport.active(player) && !com.codex.blacklight.power.BiomassSystem.active(player) && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying();
+        return player != null && !com.codex.blacklight.combat.GoddessStruggle.controlling(player) && !com.codex.blacklight.combat.ConsumeSystem.isHeldVictim(player) && !com.codex.blacklight.city.HydraTransport.active(player) && !com.codex.blacklight.power.BiomassSystem.active(player) && player.isAlive() && !player.isSpectator() && !player.isDeadOrDying();
     }
 
     @SubscribeEvent
@@ -247,6 +256,7 @@ public final class ModNetwork {
         LOCK_RATE.remove(id);
         UPGRADE_RATE.remove(id);
         APEX_CHOICE_RATE.remove(id);
+        STRUGGLE_RATE.remove(id);
         if(event.getEntity() instanceof ServerPlayer player)
             com.codex.blacklight.combat.CombatTargeting.requestLock(player,-1);
     }
@@ -263,6 +273,7 @@ public final class ModNetwork {
     private static final java.util.Map<java.util.UUID, long[]> LOCK_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> UPGRADE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<java.util.UUID, long[]> APEX_CHOICE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<java.util.UUID, long[]> STRUGGLE_RATE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static boolean allowRate(java.util.Map<java.util.UUID, long[]> bucket, ServerPlayer player, long windowTicks, long maxCount) {
         long now = player.level().getGameTime();
@@ -284,6 +295,7 @@ public final class ModNetwork {
         LOCK_RATE.clear();
         UPGRADE_RATE.clear();
         APEX_CHOICE_RATE.clear();
+        STRUGGLE_RATE.clear();
     }
 
     @SubscribeEvent

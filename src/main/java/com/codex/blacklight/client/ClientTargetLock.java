@@ -31,6 +31,7 @@ public final class ClientTargetLock {
     private record Focus(net.minecraft.client.player.LocalPlayer player,Entity target,int region,long tick,float partial,
             Vec3 eye,Vec3 targetPosition,Vec3 point) {}
     private static Focus cachedFocus;
+    public static void clearClientState(){previousPlayer=null;cachedFocus=null;lockedTarget=null;lockedRegion=-1;notice="";noticeUntil=0;REQUEST.resetOwner();ACK_TRACE.clear();}
     private ClientTargetLock() {}
     public static boolean active(){return ExplicitTarget.enabled(Minecraft.getInstance().player);}
     public static boolean valid(Entity target){

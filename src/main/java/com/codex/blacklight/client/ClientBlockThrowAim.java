@@ -7,6 +7,7 @@ import net.minecraft.world.level.ClipContext;
 import net.neoforged.neoforge.network.PacketDistributor;
 public final class ClientBlockThrowAim {
  private static int lastTick=-1,lastBlock=-1;
+ public static void clearClientState(){lastTick=-1;lastBlock=-1;}
  private ClientBlockThrowAim(){}
  public static void update(boolean force){
   var mc=Minecraft.getInstance();if(mc.player==null||mc.level==null||mc.screen!=null)return;

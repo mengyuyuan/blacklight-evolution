@@ -111,4 +111,126 @@ public final class MatrixMotionClip {
         }
         return new MatrixMotionClip(tracks, duration);
     }
+
+    MatrixMotionClip stabilizeLegPoles(BlacklightSkeleton skeleton) {
+        if (skeleton == null) return this;
+        String[][] pairs = {{"Thigh_L", "Leg_L"}, {"Thigh_R", "Leg_R"}};
+        Map<String, Track> updatedTracks = null;
+        for (String[] pair : pairs) {
+            Track thighTrack = tracks.get(pair[0]);
+            Track legTrack = tracks.get(pair[1]);
+            BlacklightSkeleton.Bone thighBone = skeleton.searchJointByName(pair[0]);
+            BlacklightSkeleton.Bone legBone = skeleton.searchJointByName(pair[1]);
+            if (thighTrack == null || legTrack == null || thighBone == null || legBone == null
+                    || thighTrack.frames.length < 2) {
+                continue;
+            }
+            Track fixed = stabilizeLegTrack(thighTrack, legTrack, thighBone, legBone);
+            if (fixed != null) {
+                if (updatedTracks == null) updatedTracks = new LinkedHashMap<>(tracks);
+                updatedTracks.put(pair[0], fixed);
+            }
+        }
+        return updatedTracks == null ? this : new MatrixMotionClip(updatedTracks, duration);
+    }
+
+    private static Track stabilizeLegTrack(Track thighTrack, Track legTrack,
+            BlacklightSkeleton.Bone thighBone, BlacklightSkeleton.Bone legBone) {
+        int n = thighTrack.frames.length;
+        Matrix4f thighLocal = thighBone.getLocalTransform();
+        Matrix4f inverseThighLocal = new Matrix4f(thighLocal).invert();
+        Matrix4f inverseLegLocal = legBone.getLocalTransform().invert();
+        BoneTransform[] deltas = new BoneTransform[n];
+        boolean[] validTwist = new boolean[n];
+        float[] rawTwist = new float[n];
+        float[] kneeDeg = new float[n];
+        boolean anyFlip = false;
+        for (int i = 0; i < n; i++) {
+            Matrix4f mThigh = thighTrack.frames[i].interpolate(thighTrack.frames[i], 0);
+            deltas[i] = BoneTransform.fromMatrix(new Matrix4f(inverseThighLocal).mul(mThigh));
+            Quaternionf qT = deltas[i].rotation();
+            validTwist[i] = qT.y * qT.y + qT.w * qT.w >= 1e-10F;
+            rawTwist[i] = validTwist[i]
+                    ? wrapDegrees180((float) Math.toDegrees(2.0 * Math.atan2(qT.y, qT.w)))
+                    : 0.0F;
+            Matrix4f mLeg = legTrack.sample(thighTrack.times[i]);
+            Quaternionf qL = BoneTransform.fromMatrix(new Matrix4f(inverseLegLocal).mul(mLeg)).rotation();
+            kneeDeg[i] = (float) Math.toDegrees(2.0 * Math.acos(Math.min(1.0F, Math.abs(qL.w))));
+            if (validTwist[i] && Math.abs(rawTwist[i]) > 90.0F && kneeDeg[i] < 20.0F) {
+                anyFlip = true;
+            }
+        }
+        if (!anyFlip) return null;
+
+        float[] fixedTwist = rawTwist.clone();
+        for (int i = 0; i < n; i++) {
+            if (validTwist[i] && Math.abs(fixedTwist[i]) > 110.0F && kneeDeg[i] < 20.0F) {
+                fixedTwist[i] = wrapDegrees180(fixedTwist[i] + 180.0F);
+            }
+        }
+        boolean[] bad = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            bad[i] = validTwist[i] && Math.abs(fixedTwist[i]) > 50.0F && kneeDeg[i] < 40.0F;
+        }
+        for (int i = 1; i < n - 1; i++) {
+            if (!bad[i] && validTwist[i] && validTwist[i - 1] && validTwist[i + 1] && kneeDeg[i] < 20.0F
+                    && Math.abs(wrapDegrees180(rawTwist[i] - rawTwist[i - 1])) > 20.0F
+                    && Math.abs(wrapDegrees180(rawTwist[i + 1] - rawTwist[i])) > 20.0F) {
+                bad[i] = true;
+            }
+        }
+        int i = 0;
+        while (i < n) {
+            if (!bad[i]) {
+                i++;
+                continue;
+            }
+            int start = i;
+            while (i < n && bad[i]) i++;
+            int end = i - 1;
+            int left = start - 1;
+            int right = end + 1;
+            if (left >= 0 && right < n) {
+                float t0 = thighTrack.times[left];
+                float t1 = thighTrack.times[right];
+                float v0 = fixedTwist[left];
+                float delta = wrapDegrees180(fixedTwist[right] - v0);
+                for (int k = start; k <= end; k++) {
+                    float u = t1 > t0 ? (thighTrack.times[k] - t0) / (t1 - t0) : 0.5F;
+                    fixedTwist[k] = wrapDegrees180(v0 + delta * u);
+                }
+            } else if (left >= 0) {
+                for (int k = start; k <= end; k++) fixedTwist[k] = fixedTwist[left];
+            } else if (right < n) {
+                for (int k = start; k <= end; k++) fixedTwist[k] = fixedTwist[right];
+            } else {
+                for (int k = start; k <= end; k++) {
+                    fixedTwist[k] = Math.max(-45.0F, Math.min(45.0F, fixedTwist[k]));
+                }
+            }
+        }
+
+        Frame[] newFrames = new Frame[n];
+        for (int f = 0; f < n; f++) {
+            float deltaDeg = wrapDegrees180(fixedTwist[f] - rawTwist[f]);
+            if (!validTwist[f] || Math.abs(deltaDeg) < 1e-4F) {
+                newFrames[f] = thighTrack.frames[f];
+                continue;
+            }
+            Quaternionf qFixed = new Quaternionf(deltas[f].rotation())
+                    .mul(new Quaternionf().rotationY((float) Math.toRadians(deltaDeg)))
+                    .normalize();
+            Matrix4f authoredFixed = new Matrix4f(thighLocal)
+                    .mul(new Matrix4f().translationRotateScale(deltas[f].translation(), qFixed, deltas[f].scale()));
+            BoneTransform trs = BoneTransform.fromMatrix(authoredFixed);
+            newFrames[f] = new Frame(trs.translation(), trs.rotation(), trs.scale());
+        }
+        return new Track(thighTrack.times, newFrames);
+    }
+
+    private static float wrapDegrees180(float degrees) {
+        while (degrees > 180.0F) degrees -= 360.0F;
+        while (degrees <= -180.0F) degrees += 360.0F;
+        return degrees;
+    }
 }

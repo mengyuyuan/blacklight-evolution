@@ -352,7 +352,15 @@ public final class WorldOutbreakSystem {
                 ||!level.getBlockState(pos.below()).isFaceSturdy(level,pos.below(),Direction.UP))return null;
         Mob mob;
         if(hydra)mob=ModEntities.BLACKLIGHT_HYDRA.get().create(level);
-        else if(tier==OutbreakRules.Tier.HUNTER)mob=ModEntities.BLACKLIGHT_HUNTER.get().create(level);
+        else if(tier==OutbreakRules.Tier.HUNTER){
+            int bioRoll=level.random.nextInt(100);
+            int stage=CityEcology.stage(level,pos);
+            if(bioRoll<14)mob=ModEntities.BLACKLIGHT_SWARMER.get().create(level);
+            else if(bioRoll<28)mob=ModEntities.BLACKLIGHT_REAVER.get().create(level);
+            else if(bioRoll<36&&stage>=2)mob=ModEntities.BLACKLIGHT_BROODMOTHER.get().create(level);
+            else if(bioRoll<42&&stage>=3)mob=ModEntities.BLACKLIGHT_AMALGAM.get().create(level);
+            else mob=ModEntities.BLACKLIGHT_HUNTER.get().create(level);
+        }
         else if(tier==OutbreakRules.Tier.FRESH)mob=ModEntities.COMMON_INFECTED.get().create(level);
         else{
             var host=ModEntities.INFECTED_HOST.get().create(level);if(host==null)return null;

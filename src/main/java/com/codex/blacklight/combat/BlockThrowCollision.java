@@ -27,12 +27,16 @@ public final class BlockThrowCollision {
   }
   return true;
  }
+ static boolean isExitingFloorGraze(AABB box, Vec3 a, Vec3 b, Vec3 half) {
+  return box.maxY <= a.y - half.y + 0.05 && b.y > a.y + 1e-4;
+ }
  public static Vec3 block(Level level,Entity owner,Vec3 a,Vec3 b,Vec3 half){
   if(!loaded(level,a,b,half))return a;
   Vec3 best=null;double distance=Double.POSITIVE_INFINITY;
   var swept=new AABB(a,b).inflate(half.x,half.y,half.z);
   for(var shape:level.getBlockCollisions(owner,swept))for(var box:shape.toAabbs()){
    var expanded=box.inflate(Math.max(0,half.x-.015),Math.max(0,half.y-.015),Math.max(0,half.z-.015));
+   if(expanded.contains(a)&&isExitingFloorGraze(box,a,b,half))continue;
    var hit=expanded.contains(a)?java.util.Optional.of(a):expanded.clip(a,b);
    if(hit.isPresent()&&a.distanceToSqr(hit.get())<distance){best=hit.get();distance=a.distanceToSqr(best);}
   }

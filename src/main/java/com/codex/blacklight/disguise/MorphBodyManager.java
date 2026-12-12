@@ -742,7 +742,7 @@ public final class MorphBodyManager {
             return;
         }
         DisguiseIdentity identity = player.getData(ModAttachments.DISGUISE_IDENTITY);
-        if (!identity.valid()) {
+        if (!identity.valid() || identity.isPlayerDisguise()) {
             removeBody(player, true);
             return;
         }
@@ -889,6 +889,7 @@ public final class MorphBodyManager {
             if (++inspected > 32) {
                 break;
             }
+            if (entry.isPlayerDisguise()) continue;
             EntityType<?> et = entry.entityType();
             if (et == null) continue;
             Entity probe = null;

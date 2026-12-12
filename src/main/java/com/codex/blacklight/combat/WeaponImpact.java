@@ -14,7 +14,9 @@ public final class WeaponImpact {
     public static boolean finisher(WeaponMove m) {
         return m.uncharged()==WeaponMove.CLAW_AUTO3||m==WeaponMove.BLADE_COMBO_D
                 ||m.uncharged()==WeaponMove.HAMMER_COMBO_D||m==WeaponMove.MUSCLE_COMBO_C
-                ||m==WeaponMove.AIR_AUTO4||m.id.endsWith("_charged")||m.quake();
+                ||m==WeaponMove.AIR_AUTO4||m==WeaponMove.TENDRIL_CROSS_TEAR
+                ||m==WeaponMove.TENDRIL_BLACK_HOLE||m==WeaponMove.TENDRIL_AIR_WEB
+                ||m.id.endsWith("_charged")||m.quake();
     }
     /** Weight for heavy contacts that do not run through a weapon session: landings, pounces,
      * devastators, groundspikes and thrown bodies. Call after the knockback is set so the hold
@@ -74,7 +76,7 @@ public final class WeaponImpact {
         if(first && owner!=null && (tier==ImpactTier.FINISHER || chargedCrush)) {
             String layer=switch(form){
                 case BLADE -> "consume.slash";
-                case CLAWS,WHIPFIST -> "consume.tear";
+                case CLAWS,WHIPFIST,TENDRILS -> "consume.tear";
                 default -> "consume.crush";
             };
             com.codex.blacklight.registry.ModWeaponSounds.spatial(owner,layer,at,.36F,.86F);
@@ -125,7 +127,7 @@ public final class WeaponImpact {
         boolean waist=WeaponCutContact.waistFinisher(move,v) && !impact.contacts().isEmpty();
         if(waist)cut=WeaponCutContact.waistSection(v,impact,direction);
         WeaponDismemberment.weapon(v,cut);
-        boolean sharp=move.form==PowerForm.BLADE||move.form==PowerForm.CLAWS
+        boolean sharp=move.form==PowerForm.BLADE||move.form==PowerForm.CLAWS||move.form==PowerForm.TENDRILS
                 ||move.form==PowerForm.WHIPFIST&&WeaponCutContact.contactKind(move)!=WeaponCutContact.Kind.BLUNT;
         if(sharp&&v.isDeadOrDying()&&RagdollImpact.supportedBody(v)){
             // Capture connected skin once, including blade-back contacts before an edge crosses it.
@@ -167,11 +169,11 @@ public final class WeaponImpact {
         float pitch = switch (tier) { case LIGHT -> 1.1F; case MEDIUM -> 1F; case HEAVY -> .88F; case FINISHER -> .78F; };
         if (chargedCrush) pitch = Math.min(pitch, .78F);
         contactSound(p,v,soundPoint,form,solidHit,first,solidHit?.88F:.74F,pitch,tier,chargedCrush);
-        if(first && (move==WeaponMove.AIR_KICK || move==WeaponMove.CLAW_POUNCE || move.divingStrike() || move.uncharged()==WeaponMove.WHIP_AIR)
+        if(first && (move==WeaponMove.AIR_KICK || move==WeaponMove.CLAW_POUNCE || move.divingStrike() || move.uncharged()==WeaponMove.WHIP_AIR || move==WeaponMove.TENDRIL_AIR_WEB)
                 && PlayerHitEffects.hardContactSound(v,soundPoint)==null){
             var cue=switch(form){
                 case BLADE -> com.codex.blacklight.infection.InfectedSoundCue.PIERCE;
-                case CLAWS,WHIPFIST -> com.codex.blacklight.infection.InfectedSoundCue.TEAR;
+                case CLAWS,WHIPFIST,TENDRILS -> com.codex.blacklight.infection.InfectedSoundCue.TEAR;
                 default -> com.codex.blacklight.infection.InfectedSoundCue.CRUSH;
             };
             com.codex.blacklight.registry.ModInfectedSounds.play(v,cue,soundPoint);
@@ -205,6 +207,12 @@ public final class WeaponImpact {
         if(move.form==PowerForm.WHIPFIST){
             var effect=base==WeaponMove.WHIP_RETURN?PhysicalFeedbackPayload.Effect.WHIP_RETURN_SNAP:PhysicalFeedbackPayload.Effect.WHIP_SNAP;
             return new PhysicalFeedbackPayload(effect,tier.feedback+(fullyCharged?.15F:0F));
+        }
+        if(move.form==PowerForm.TENDRILS){
+            var effect=base==WeaponMove.TENDRIL_SLASH_2?PhysicalFeedbackPayload.Effect.WHIP_RETURN_SNAP
+                    :base==WeaponMove.TENDRIL_SLASH_1?PhysicalFeedbackPayload.Effect.WHIP_SNAP
+                    :PhysicalFeedbackPayload.Effect.CLAW_HEAVY;
+            return new PhysicalFeedbackPayload(effect,tier.feedback+(fullyCharged?.18F:0F));
         }
         if(move.form==PowerForm.CLAWS){
             var effect=base==WeaponMove.CLAW_AUTO2?PhysicalFeedbackPayload.Effect.CLAW_RETURN

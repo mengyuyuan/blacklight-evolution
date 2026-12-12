@@ -27,7 +27,9 @@ public enum CombatSkill {
     QUILL_WEDGE_2("quill_wedge_2", 1 << 22, 500, QUILL_WEDGE_1),
     QUILL_REACH("quill_reach", 1 << 23, 200, null),
     QUILL_HARVEST("quill_harvest", 1 << 24, 350, null),
-    QUILL_ORBIT("quill_orbit", 1 << 25, 250, null);
+    QUILL_ORBIT("quill_orbit", 1 << 25, 250, null),
+    BIO_BOMB("bio_bomb", 1 << 26, 500, null),
+    HELLER_SHIELD_PARRY("heller_shield_parry", 1 << 27, 450, null);
 
     private final String id;
     private final int bit, epCost;
@@ -48,6 +50,8 @@ public enum CombatSkill {
         if (this == QUILL_REACH || this == QUILL_HARVEST || this == QUILL_ORBIT
                 || this == QUILL_RELAY_1 || this == QUILL_RELAY_2 || this == QUILL_WEDGE_1 || this == QUILL_WEDGE_2)
             return PowerForm.BACKSPINES;
+        if (this == BIO_BOMB) return PowerForm.TENDRILS;
+        if (this == HELLER_SHIELD_PARRY) return PowerForm.SHIELD;
         return shieldBorer() ? PowerForm.SHIELD : blockThrow() ? PowerForm.MUSCLE_MASS : null; }
     public MovementUpgrade movementRequires() { return this == BULLETDIVE_DROP ? MovementUpgrade.GLIDE_1 : null; }
     /** Each verified +400 source-health boost adds one base Devastator cost of storage. */

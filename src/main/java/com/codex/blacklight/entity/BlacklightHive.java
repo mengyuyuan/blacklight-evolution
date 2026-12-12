@@ -132,13 +132,15 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     }
     private boolean ownGuard(Mob m){return m.isAlive()&&m.getPersistentData().hasUUID("BlacklightHiveGuard")&&m.getPersistentData().getUUID("BlacklightHiveGuard").equals(getUUID());}
     /** Strain keys, regrow time after each hatch, and the cap on this sac's living brood. */
-    private static final String[] BROOD_KEYS={"common","stalker","spitter","brute","hunter","flyer"};
-    private static final int[] BROOD_REGROW={20*16,20*20,20*26,20*34,20*40,20*36},BROOD_CAP={3,2,2,1,1,1};
+    private static final String[] BROOD_KEYS={"common","stalker","spitter","brute","hunter","flyer","swarmer","reaver","broodmother","amalgam"};
+    private static final int[] BROOD_REGROW={20*16,20*20,20*26,20*34,20*40,20*36,20*18,20*32,20*44,20*52},BROOD_CAP={3,2,2,1,1,1,3,2,1,1};
     public EntityType<? extends Mob> broodType(){
         return switch(Math.max(0,brood)){
             case 1->ModEntities.BLACKLIGHT_STALKER.get();case 2->ModEntities.BLACKLIGHT_SPITTER.get();
             case 3->ModEntities.BLACKLIGHT_BRUTE.get();case 4->ModEntities.BLACKLIGHT_HUNTER.get();
             case FLYER_BROOD->EncounterEntities.CREATURES.get(EncounterKind.FLYER).get();
+            case 6->ModEntities.BLACKLIGHT_SWARMER.get();case 7->ModEntities.BLACKLIGHT_REAVER.get();
+            case 8->ModEntities.BLACKLIGHT_BROODMOTHER.get();case 9->ModEntities.BLACKLIGHT_AMALGAM.get();
             default->ModEntities.COMMON_INFECTED.get();
         };
     }
@@ -147,9 +149,9 @@ public final class BlacklightHive extends Monster implements GeoEntity {
     static int rollBrood(int stage,int roll,boolean openSky){
         if(openSky && stage>=1 && roll>= (stage==1?90:stage==2?80:70))return FLYER_BROOD;
         if(stage<=0)return roll<75?0:1;
-        if(stage==1)return roll<40?0:roll<70?1:2;
-        if(stage==2)return roll<15?0:roll<35?1:roll<55?2:roll<75?3:4;
-        return roll<20?1:roll<40?2:roll<65?3:4;
+        if(stage==1)return roll<35?0:roll<60?1:roll<76?2:6;
+        if(stage==2)return roll<10?0:roll<24?1:roll<38?2:roll<52?3:roll<64?4:roll<72?6:roll<77?7:8;
+        return roll<14?1:roll<28?2:roll<44?3:roll<56?4:roll<62?7:roll<66?8:9;
     }
     private void applyBroodName(){
         boss.setName(brood<0?Component.translatable("entity.blacklight.blacklight_hive")

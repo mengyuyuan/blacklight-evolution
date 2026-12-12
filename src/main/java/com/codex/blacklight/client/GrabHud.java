@@ -16,7 +16,8 @@ public final class GrabHud {
     private GrabHud() {}
     private static void drawHint(net.minecraft.client.gui.GuiGraphics g,Minecraft mc,Component label,int x,int y,int color) {
         int half=(mc.font.width(label)+1)/2;
-        PrototypeHealthHud.reserve(x-half,y,x+half,y+mc.font.lineHeight);
+        PrototypeHealthHud.reserve(x-half-5,y-2,x+half+5,y+mc.font.lineHeight+2);
+        g.fill(x-half-5,y-2,x+half+5,y+mc.font.lineHeight+2,0xB0120F15);
         g.drawCenteredString(mc.font,label,x,y,color);
     }
     @SubscribeEvent public static void render(RenderGuiEvent.Post event) {
@@ -36,7 +37,13 @@ public final class GrabHud {
         var selected=ClientTerrainGrab.preview();
         if(!selected.isEmpty()){drawHint(event.getGuiGraphics(),mc,Component.translatable("hud.blacklight.terrain_select",selected.size()),mc.getWindow().getGuiScaledWidth()/2,mc.getWindow().getGuiScaledHeight()/2+42,0xffe5ddd7);}
         int stage=mc.player.getData(ModAttachments.GRAB_STAGE);
-        if(!ConsumeVisual.holding(stage))return;
+        if(!ConsumeVisual.holding(stage)){
+            if(mc.player.isShiftKeyDown() && DisguiseControls.hasStealthBioBombTarget(mc.player)){
+                int x=mc.getWindow().getGuiScaledWidth()/2,y=mc.getWindow().getGuiScaledHeight()/2+42;
+                drawHint(event.getGuiGraphics(),mc,Component.translatable("hud.blacklight.bio_bomb_stealth_hint",SkillBindings.label("key.blacklight.disguise")),x,y,0xFFFF6B5E);
+            }
+            return;
+        }
         var block=com.codex.blacklight.combat.BlockThrowSystem.held(mc.player);
         if(block!=null){
             int tier=com.codex.blacklight.combat.BlockThrowSystem.level(mc.player),charge=block.chargeTicks();
@@ -61,5 +68,24 @@ public final class GrabHud {
             g.fill(x-45,y+12,x-45+90*charge/max,y+16,charge>=max?0xffff5a4a:0xffc52c36);
             return;
         }
+        if(ConsumeVisual.carrying(stage)){
+            int x=mc.getWindow().getGuiScaledWidth()/2,y=mc.getWindow().getGuiScaledHeight()/2+40;
+            var g=event.getGuiGraphics();
+            drawHint(g,mc,Component.translatable("hud.blacklight.grab_carry_controls",SkillBindings.label("key.blacklight.grab")),x,y,0xFFF2ECE6);
+            if(isCarryingArmedBioBomb(mc)){
+                drawHint(g,mc,Component.translatable("hud.blacklight.bio_bomb_armed_hint",SkillBindings.label("key.blacklight.grab")),x,y+16,0xFFFFB347);
+            }else if(com.codex.blacklight.power.HellerWeaponRules.canUseBioBomb(mc.player.getData(ModAttachments.PLAYER_STATE))){
+                drawHint(g,mc,Component.translatable("hud.blacklight.bio_bomb_hint",SkillBindings.label("key.blacklight.disguise")),x,y+16,0xFFFF6B5E);
+            }
+        }
+    }
+    private static boolean isCarryingArmedBioBomb(Minecraft mc) {
+        if (mc.level == null || mc.player == null) return false;
+        int selfId = mc.player.getId();
+        for (var e : mc.level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, mc.player.getBoundingBox().inflate(5.0))) {
+            var vis = ModAttachments.peekData(e, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+            if (vis.consumerId() == selfId && ModAttachments.peekData(e, ModAttachments.BIO_BOMB_HOST, 0L) != 0L) return true;
+        }
+        return false;
     }
 }

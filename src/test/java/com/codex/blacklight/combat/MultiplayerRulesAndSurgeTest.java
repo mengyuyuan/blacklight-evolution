@@ -1,0 +1,73 @@
+package com.codex.blacklight.combat;
+
+import com.codex.blacklight.power.PlayerAssimilationSurge;
+import com.codex.blacklight.state.BlacklightState;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MultiplayerRulesAndSurgeTest {
+    @AfterEach
+    void cleanup() {
+        MultiplayerRules.clearRuntimeState();
+    }
+
+    @Test
+    void stolenEpRespectsFractionMinMaxAndCooldown() {
+        assertEquals(50, MultiplayerRules.computeStolenEp(0, false, 0.25D, 50, 5000));
+        assertEquals(50, MultiplayerRules.computeStolenEp(100, false, 0.25D, 50, 5000));
+        assertEquals(500, MultiplayerRules.computeStolenEp(2000, false, 0.25D, 50, 5000));
+        assertEquals(5000, MultiplayerRules.computeStolenEp(100_000, false, 0.25D, 50, 5000));
+
+        assertEquals(0, MultiplayerRules.computeStolenEp(0, true, 0.25D, 50, 5000));
+        assertEquals(25, MultiplayerRules.computeStolenEp(100, true, 0.25D, 50, 5000));
+        assertEquals(500, MultiplayerRules.computeStolenEp(2000, true, 0.25D, 50, 5000));
+        assertEquals(100, MultiplayerRules.computeStolenEp(100, true, 1.0D, 50, 5000));
+    }
+
+    @Test
+    void surgeTierAndTemporaryBonusesExpireCleanly() {
+        assertEquals(1, MultiplayerRules.computeSurgeTier(false, 0, 50));
+        assertEquals(2, MultiplayerRules.computeSurgeTier(true, 0, 50));
+        assertEquals(2, MultiplayerRules.computeSurgeTier(false, 1, 50));
+        assertEquals(2, MultiplayerRules.computeSurgeTier(false, 0, 200));
+        assertEquals(3, MultiplayerRules.computeSurgeTier(true, 3, 120));
+        assertEquals(3, MultiplayerRules.computeSurgeTier(false, 0, 500));
+
+        var surge = new PlayerAssimilationSurge(1000L, 3, 600, "Alex");
+        assertTrue(surge.active(900L));
+        assertEquals(100, surge.remainingTicks(900L));
+        assertEquals(5, surge.remainingSeconds(900L));
+        assertFalse(surge.active(1000L));
+        assertEquals(0, surge.remainingTicks(1000L));
+        assertEquals(0.35D, surge.damageBonus(), 1e-6);
+        assertEquals(0.22D, surge.speedBonus(), 1e-6);
+        assertEquals(12.0D, surge.baseHealthBonus(), 1e-6);
+        assertEquals(6.0D, surge.armorBonus(), 1e-6);
+        assertEquals(0.0D, PlayerAssimilationSurge.EMPTY.damageBonus(), 1e-6);
+        assertEquals(0, PlayerAssimilationSurge.EMPTY.tier());
+        assertEquals(0.0D, PlayerAssimilationSurge.EMPTY.speedBonus(), 1e-6);
+        assertEquals(0.0D, PlayerAssimilationSurge.EMPTY.baseHealthBonus(), 1e-6);
+        assertEquals(0.0D, PlayerAssimilationSurge.EMPTY.armorBonus(), 1e-6);
+    }
+
+    @Test
+    void regrabImmunityAndSpendEvolutionPointsWorkDeterministically() {
+        UUID victimId = UUID.fromString("11111111-2222-3333-4444-555555555555");
+        assertFalse(MultiplayerRules.isRegrabImmune(victimId, 100L));
+        MultiplayerRules.recordRegrabImmunity(victimId, 100L);
+        assertTrue(MultiplayerRules.isRegrabImmune(victimId, 100L));
+        assertTrue(MultiplayerRules.isRegrabImmune(victimId, 299L));
+        assertFalse(MultiplayerRules.isRegrabImmune(victimId, 300L));
+
+        var state = new BlacklightState();
+        state.addEvolutionPoints(120);
+        assertEquals(0, state.spendEvolutionPoints(0));
+        assertEquals(0, state.spendEvolutionPoints(-10));
+        assertEquals(80, state.spendEvolutionPoints(80));
+        assertEquals(40, state.getEvolutionPoints());
+        assertEquals(40, state.spendEvolutionPoints(999));
+        assertEquals(0, state.getEvolutionPoints());
+    }
+}

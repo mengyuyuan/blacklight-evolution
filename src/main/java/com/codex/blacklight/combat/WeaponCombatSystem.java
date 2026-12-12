@@ -238,7 +238,7 @@ public final class WeaponCombatSystem {
         p.getData(ModAttachments.CLAW_COMBAT).begin(ClawCombatState.Action.TRANSFORM);
         p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(move.ordinal(),p.level().getGameTime()-Math.round(clipOffset*20),s.yaw,charging,clipOffset,s.targetId(),s.traveling?CombatMotion.travelPose(move):-1));
         PlayerActions.get().playWeapon(p,move,charging,clipOffset);
-        PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(move.ordinal(),charging,clipOffset));
+        PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new WeaponAnimationPayload(p.getId(),move.ordinal(),charging,clipOffset));
     }
     private static boolean directionalInput(ServerPlayer p,WeaponMove move){
         return CombatMotion.usesDirectionalInput(move)&&p.getData(ModAttachments.MOVEMENT_STATE).wallInput().moving();
@@ -486,7 +486,7 @@ public final class WeaponCombatSystem {
                     p.setDeltaMovement(0,0,0);p.hurtMarked=true;
                     p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(impact*20),s.yaw,false,impact,s.targetId()));
                     PlayerActions.get().playWeapon(p,s.move,false,impact);
-                    PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,impact));
+                    PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new WeaponAnimationPayload(p.getId(),s.move.ordinal(),false,impact));
                 }else{
                     s.previousFeet=p.position();s.previousYaw=s.yaw;
                     return;
@@ -540,7 +540,19 @@ public final class WeaponCombatSystem {
             if(!s.effect){s.effect=true;CombatImpactEffects.swing(p,s.move,s.direction);}
             if(s.move.groundSpike()){
                 if(s.hit.isEmpty()){ClawCombatSystem.eruptGroundSpike(p,s.heldCharge);s.hit.add(p.getUUID());}
-            }else strike(p,s,t);
+            }else {
+                strike(p,s,t);
+                if(currentSession(p,s)&&!s.impactEffect&&(s.move==WeaponMove.TENDRIL_BLACK_HOLE||s.move==WeaponMove.TENDRIL_AIR_WEB)&&t>=s.move.end-1){
+                    s.impactEffect=true;
+                    var eye=p.getEyePosition();var look=p.getLookAngle();
+                    var rayEnd=eye.add(look.scale(s.move.reach));
+                    var blockHit=p.level().clip(new net.minecraft.world.level.ClipContext(eye,rayEnd,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
+                    var center=blockHit.getType()==HitResult.Type.BLOCK?blockHit.getLocation().add(0,.45,0):eye.add(look.scale(Math.min(5.0,s.move.reach*.72)));
+                    com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(),p,center);
+                    com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",center,.95F,.9F);
+                    PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.85F));
+                }
+            }
         }else {
             s.effect=false; // A later active interval can sound again without clearing the target ledger.
             // A visible sharp edge may reach a narrow receiver between authored
@@ -803,12 +815,13 @@ public final class WeaponCombatSystem {
             if(ExplicitTarget.hurtHull(p,hull,damage,point,()->currentSession(p,s)))s.hit.add(hull.getUUID());
             if(!currentSession(p,s))return;
         }
-        if(candidates.isEmpty()&&s.pendingCuts.isEmpty())return;
-        // The authored hit can arrive before a visible edge. Continue its precise contact
-        // in this active interval, including a receiver killed by this same accepted hit.
-        finishPendingCuts(p,s,cutting,whip==null?moveReach+1.0:30.0*AttackReach.scale(p));
-        if(candidates.isEmpty())return;
-        candidates.sort(Comparator.comparingInt((LivingEntity v)->v==s.target?0:1).thenComparingDouble(v->CombatTargeting.distanceSquared(p.getEyePosition(),v)));
+        if (!s.pendingCuts.isEmpty()) {
+            // The authored hit can arrive before a visible edge. Continue its precise contact
+            // in this active interval, including a receiver killed by this same accepted hit.
+            finishPendingCuts(p, s, cutting, whip == null ? moveReach + 1.0 : 30.0 * AttackReach.scale(p));
+        }
+        if (!candidates.isEmpty()) {
+            candidates.sort(Comparator.comparingInt((LivingEntity v)->v==s.target?0:1).thenComparingDouble(v->CombatTargeting.distanceSquared(p.getEyePosition(),v)));
         for(var v:candidates){
             if(!currentSession(p,s))return;
             if(s.hit.size()>=(s.move.quake()?48:8)&&!s.hit.contains(v.getUUID()))continue;
@@ -923,8 +936,85 @@ public final class WeaponCombatSystem {
                 if(s.move.form==com.codex.blacklight.power.PowerForm.HAMMERFISTS&&!s.move.quake()&&!s.impactEffect){
                     s.impactEffect=true;hammerSplash(p,s,v);
                 }
+                if(s.form==com.codex.blacklight.power.PowerForm.TENDRILS){
+                    v.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN,
+                            com.codex.blacklight.power.HellerWeaponRules.TENDRIL_SNAG_SLOW_TICKS,1,false,true));
+                    boolean crossTear=s.move==WeaponMove.TENDRIL_CROSS_TEAR;
+                    if(!resistsControl&&!CombatTargeting.anchoredBody(v)){
+                        var yank=p.getEyePosition().subtract(v.position().add(0,v.getBbHeight()*.5,0));
+                        if(yank.lengthSqr()>1.2){v.setDeltaMovement(v.getDeltaMovement().scale(.6).add(yank.normalize().scale(crossTear?.34:.24)));v.hurtMarked=true;}
+                    }
+                    var vc=v.position().add(0,v.getBbHeight()*.5,0);
+                    p.serverLevel().sendParticles(ParticleTypes.CRIMSON_SPORE,vc.x,vc.y,vc.z,crossTear?18:10,.3,.3,.3,.05);
+                    if(!s.impactEffect){
+                        if(s.move==WeaponMove.TENDRIL_BLACK_HOLE||s.move==WeaponMove.TENDRIL_AIR_WEB||s.fullyCharged){
+                            s.impactEffect=true;
+                            com.codex.blacklight.entity.TendrilWebEntity.createBlackHole(p.serverLevel(),p,v);
+                            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",vc,.98F,.88F);
+                            PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.90F));
+                        } else if(crossTear){
+                            s.impactEffect=true;
+                            com.codex.blacklight.entity.TendrilWebEntity.createCrossTear(p.serverLevel(),p,v);
+                            com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.tendril",vc,.85F,1.02F);
+                            PacketDistributor.sendToPlayer(p,new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY,.80F));
+                        } else if(s.move==WeaponMove.TENDRIL_SLASH_1||s.move==WeaponMove.TENDRIL_SLASH_2){
+                            s.impactEffect=true;
+                            com.codex.blacklight.entity.TendrilWebEntity.createSnare(p.serverLevel(),p,v);
+                        }
+                    }
+                }
             }
         }
+        }
+        if (!preciseOnly && !s.impactEffect
+                && (s.move == WeaponMove.TENDRIL_BLACK_HOLE || s.move == WeaponMove.TENDRIL_AIR_WEB)
+                && tick >= s.move.start + 1 && s.hit.isEmpty()) {
+            launchRangedBlackHole(p, s);
+        }
+    }
+
+    private static void launchRangedBlackHole(ServerPlayer p, Session s) {
+        Vec3 eye = p.getEyePosition();
+        Vec3 look = p.getLookAngle().normalize();
+        double range = com.codex.blacklight.power.HellerWeaponRules.BLACK_HOLE_CAST_RANGE;
+        var clip = p.level().clip(new net.minecraft.world.level.ClipContext(eye, eye.add(look.scale(range)),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, p));
+        Vec3 blockEnd = clip.getLocation();
+        double maxDist = eye.distanceTo(blockEnd);
+
+        LivingEntity best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (LivingEntity cand : CombatTargeting.candidates(p, p.getBoundingBox().expandTowards(look.scale(maxDist)).inflate(2.5),
+                v -> CombatTargeting.damageable(p, v))) {
+            Vec3 center = cand.getBoundingBox().getCenter();
+            Vec3 rel = center.subtract(eye);
+            double along = rel.dot(look);
+            if (along < 0.5 || along > maxDist + 0.8) continue;
+            double perpSq = rel.subtract(look.scale(along)).lengthSqr();
+            if (perpSq <= 2.2 * 2.2 && along < bestDist) {
+                best = cand;
+                bestDist = along;
+            }
+        }
+
+        s.impactEffect = true;
+        Vec3 impactPos;
+        if (best != null && best.isAlive()) {
+            impactPos = best.getBoundingBox().getCenter();
+            float dmg = com.codex.blacklight.power.CombatScale.weaponContact(best, s.move.contactDamage(p, s.form, s.heldCharge));
+            if (com.codex.blacklight.compat.ParasiteSupremacy.hurt(best, p.damageSources().playerAttack(p), dmg)) {
+                s.hit.add(best.getUUID());
+                WeaponImpact.apply(p, best, s.move, look, true, s.heldCharge, WeaponCutContact.Report.NONE, s.fullyCharged);
+            }
+            com.codex.blacklight.entity.TendrilWebEntity.createBlackHole(p.serverLevel(), p, best);
+        } else {
+            double dist = clip.getType() == HitResult.Type.BLOCK ? Math.max(2.0, maxDist - 0.35) : Math.min(8.5, range);
+            impactPos = eye.add(look.scale(dist));
+            if (clip.getType() == HitResult.Type.BLOCK) impactPos = impactPos.add(0, 0.55, 0);
+            com.codex.blacklight.entity.TendrilWebEntity.createBlackHoleAt(p.serverLevel(), p, impactPos);
+        }
+        com.codex.blacklight.registry.ModWeaponSounds.spatial(p, "skill.tendril", impactPos, 1.0F, 0.84F);
+        PacketDistributor.sendToPlayer(p, new PhysicalFeedbackPayload(PhysicalFeedbackPayload.Effect.CLAW_HEAVY, 0.92F));
     }
     /** Refine one accepted hit without repeating server damage, launch, hitstop, sound or rewards. */
     private static void finishPendingCuts(ServerPlayer p,Session s,WeaponCutContact.Sweep cutting,double reach){
@@ -992,7 +1082,7 @@ public final class WeaponCombatSystem {
             p.setDeltaMovement(velocity.x*factor,Math.min(velocity.y,.1),velocity.z*factor);p.hurtMarked=true;
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-s.move.end,s.yaw,false,s.clipOffset,-1));
             PlayerActions.get().playWeapon(p,s.move,false,s.clipOffset);
-            PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,s.clipOffset));
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new WeaponAnimationPayload(p.getId(),s.move.ordinal(),false,s.clipOffset));
         }else{
             p.setDeltaMovement(s.releaseDirection.scale(CombatMotion.speed(s.move,s.chargePower)));p.fallDistance=0;p.hurtMarked=true;
         }
@@ -1021,7 +1111,7 @@ public final class WeaponCombatSystem {
             p.setDeltaMovement(0,0,0);p.hurtMarked=true;
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-Math.round(s.clipOffset*20),s.yaw,false,s.clipOffset,s.targetId()));
             PlayerActions.get().playWeapon(p,s.move,false,s.clipOffset);
-            PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,s.clipOffset));return;
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new WeaponAnimationPayload(p.getId(),s.move.ordinal(),false,s.clipOffset));return;
         }
         if(p.horizontalCollision||p.tickCount-s.travelStarted>4&&p.position().distanceToSqr(s.previousFeet)<.0001)s.stuckTicks++;else s.stuckTicks=0;
         if(s.stuckTicks>=10){p.setDeltaMovement(Vec3.ZERO);p.hurtMarked=true;cancel(p);return;}
@@ -1061,7 +1151,7 @@ public final class WeaponCombatSystem {
             p.setDeltaMovement(0,0,0);p.hurtMarked=true;
             p.setData(ModAttachments.WEAPON_VISUAL,new WeaponVisual(s.move.ordinal(),p.level().getGameTime()-10,s.yaw,false,.5F,s.targetId()));
             PlayerActions.get().playWeapon(p,s.move,false,.5F);
-            PacketDistributor.sendToPlayer(p,new WeaponAnimationPayload(s.move.ordinal(),false,.5F));return;
+            PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new WeaponAnimationPayload(p.getId(),s.move.ordinal(),false,.5F));return;
         }
         if(tick>=9)s.started=p.tickCount-9;
         double speed=available?Math.min(1.15+.25*s.chargePower,Math.max(0,distance-.9)*.48):.8+.2*s.chargePower;

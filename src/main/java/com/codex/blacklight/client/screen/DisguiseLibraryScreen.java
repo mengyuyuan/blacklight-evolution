@@ -1033,7 +1033,7 @@ public final class DisguiseLibraryScreen extends Screen {
             Lighting.setupFor3DItems();
         }
         try {
-            g.renderItem(new ItemStack(egg != null ? egg : Items.SPAWNER), ix, iy);
+            g.renderItem(new ItemStack(identity.isPlayerDisguise() ? Items.PLAYER_HEAD : (egg != null ? egg : Items.SPAWNER)), ix, iy);
         } finally {
             if (!manageLighting) {
                 Lighting.setupForEntityInInventory();
@@ -1042,7 +1042,7 @@ public final class DisguiseLibraryScreen extends Screen {
     }
 
     private Mob getOrCreatePreview(DisguiseIdentity identity) {
-        if (minecraft == null || minecraft.level == null || identity == null || !identity.valid()) return null;
+        if (minecraft == null || minecraft.level == null || identity == null || !identity.valid() || identity.isPlayerDisguise()) return null;
         if (previewLevel != minecraft.level) {
             previewCache.clear();
             previewLevel = minecraft.level;

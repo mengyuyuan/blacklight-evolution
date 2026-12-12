@@ -81,12 +81,35 @@ public final class DisguiseControls {
             PacketDistributor.sendToServer(new com.codex.blacklight.network.ClawActionPayload(com.codex.blacklight.network.ClawActionPayload.Action.IMPLANT_HELD));
             return;
         }
+        if(pressed && valid() && mc.player.isShiftKeyDown() && hasStealthBioBombTarget(mc.player)){
+            pending=false;heldTicks=0;
+            PacketDistributor.sendToServer(new com.codex.blacklight.network.ClawActionPayload(com.codex.blacklight.network.ClawActionPayload.Action.IMPLANT_HELD));
+            return;
+        }
         if(pressed&&valid()){pending=true;heldTicks=0;}
         if(released){
             if(pending&&valid())PacketDistributor.sendToServer(new DisguiseTogglePayload());
             pending=false;heldTicks=0;
         }
     }
+    public static boolean hasStealthBioBombTarget(net.minecraft.world.entity.player.Player player) {
+        if (player == null || player.level() == null || com.codex.blacklight.combat.ConsumeVisual.holding(player.getData(ModAttachments.GRAB_STAGE))) return false;
+        var state = player.getData(ModAttachments.PLAYER_STATE);
+        if (!com.codex.blacklight.power.HellerWeaponRules.canUseBioBomb(state)) return false;
+        double range = com.codex.blacklight.power.HellerWeaponRules.BIO_BOMB_STEALTH_RANGE;
+        double maxSq = range * range;
+        var eye = player.getEyePosition();
+        var look = player.getLookAngle().normalize();
+        for (var e : player.level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, player.getBoundingBox().inflate(range + 0.5))) {
+            if (e == player || !e.isAlive() || e.isSpectator()) continue;
+            if (e instanceof net.minecraft.world.entity.player.Player other && !player.canHarmPlayer(other)) continue;
+            var rel = e.getBoundingBox().getCenter().subtract(eye);
+            double dSq = rel.lengthSqr();
+            if (dSq <= maxSq && dSq > 1e-4 && rel.normalize().dot(look) >= 0.45 && player.hasLineOfSight(e)) return true;
+        }
+        return false;
+    }
+
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.HIGHEST) public static void hand(RenderHandEvent e){
         var p=Minecraft.getInstance().player;
         if(p!=null&&DisguiseSystem.active(p))e.setCanceled(true);

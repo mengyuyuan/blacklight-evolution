@@ -23,6 +23,17 @@ public final class UtilityPowerSystem {
         return p.isAlive() && state.isInfected() && state.isPrototypeMode() && (p.getData(ModAttachments.UTILITY_POWERS) & form.bit()) != 0;
     }
     public static boolean shieldReady(Player p) { return active(p, PowerForm.SHIELD) && !p.getData(ModAttachments.UTILITY_STATE).broken(); }
+    public static boolean perfectParryActive(Player p) {
+        return shieldReady(p)
+                && p.getData(ModAttachments.PLAYER_STATE).hasCombatSkill(CombatSkill.HELLER_SHIELD_PARRY)
+                && HellerWeaponRules.isPerfectParryWindow(p.level().getGameTime(), p.getData(ModAttachments.UTILITY_STATE).changedAt());
+    }
+    public static void refundShield(ServerPlayer p, float amount) {
+        var s = p.getData(ModAttachments.UTILITY_STATE);
+        long now = p.level().getGameTime();
+        float hp = Math.min(UtilityState.SHIELD_CAPACITY, Math.max(0F, s.shield() + amount));
+        publish(p, new UtilityState(hp, 0, s.changedAt(), s.previousDefense(), now));
+    }
     public static float visualWeight(Player p, PowerForm form, float partial) {
         if (!p.isAlive() || !p.getData(ModAttachments.PLAYER_STATE).isInfected() || !p.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()) return 0;
         var s = p.getData(ModAttachments.UTILITY_STATE);
@@ -139,10 +150,42 @@ public final class UtilityPowerSystem {
         if (toward.lengthSqr() < 1.0e-6) return;
         if (!shieldFaces(p,toward)) return;
         var s = p.getData(ModAttachments.UTILITY_STATE);
+        long now = p.level().getGameTime();
+        if (perfectParryActive(p) && !source.is(DamageTypeTags.IS_PROJECTILE)) {
+            e.setCanceled(true);
+            refundShield(p, HellerWeaponRules.PARRY_SHIELD_REFUND);
+            meleeContact(p, source, 1.25F, true);
+            if (source.getEntity() instanceof net.minecraft.world.entity.LivingEntity attacker && attacker != p
+                    && (!(attacker instanceof Player other) || p.canHarmPlayer(other))) {
+                Vec3 pushDir = attacker.position().subtract(p.position()).multiply(1, 0, 1);
+                Vec3 dir = pushDir.lengthSqr() > 1.0E-5 ? pushDir.normalize() : toward.normalize().scale(-1);
+                float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
+                com.codex.blacklight.combat.ImpactControl.begin(attacker,
+                        new com.codex.blacklight.combat.ImpactProfile(com.codex.blacklight.combat.HitReaction.HEAVY,
+                                com.codex.blacklight.combat.ImpactProfile.BACKHAND, HellerWeaponRules.PARRY_STUN_TICKS,
+                                HellerWeaponRules.PARRY_KNOCKBACK, 0.32, true),
+                        yaw);
+                attacker.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.WEAKNESS, 80, 1, false, true));
+                attacker.setDeltaMovement(dir.scale(HellerWeaponRules.PARRY_KNOCKBACK).add(0.0, 0.32, 0.0));
+                attacker.hurtMarked = true;
+                float counter = CombatScale.weaponContact(attacker,
+                        com.codex.blacklight.item.SymbioteCharm.attackBase(p, HellerWeaponRules.PARRY_COUNTER_DAMAGE));
+                attacker.hurt(p.damageSources().playerAttack(p), counter);
+            }
+            var sparkAt = p.getEyePosition().add(toward.normalize().scale(0.85)).subtract(0.0, 0.30, 0.0);
+            p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIT, sparkAt.x, sparkAt.y, sparkAt.z, 18, 0.25, 0.25, 0.25, 0.32);
+            p.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.CRIMSON_SPORE, sparkAt.x, sparkAt.y, sparkAt.z, 14, 0.28, 0.28, 0.28, 0.08);
+            ModWeaponSounds.defense(p, PowerForm.SHIELD, "deflect", p.position(), 1.0F);
+            p.level().playSound(null, sparkAt.x, sparkAt.y, sparkAt.z, SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.45F, 1.45F);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new com.codex.blacklight.network.PhysicalFeedbackPayload(
+                    com.codex.blacklight.network.PhysicalFeedbackPayload.Effect.SHIELD_PARRY, 1.25F));
+            com.codex.blacklight.world.FieldNotes.record(p, net.minecraft.network.chat.Component.translatable("message.blacklight.shield_perfect_parry"));
+            return;
+        }
         float units=Math.max(1.0e-4F,CombatScale.units(p));
         double incoming=(double)e.getAmount()*units;
         float hp=(float)Math.max(0.0,s.shield()-incoming);
-        long now = p.level().getGameTime();
         // Native ShieldPower subtracts absorbed health from the incoming amount; overflow passes through.
         publish(p, new UtilityState(hp, hp <= 0 ? now + UtilityState.REBUILD_TICKS : 0, s.changedAt(), s.previousDefense(), now));
         // Shield durability is in displayed health points. Return overflow to the

@@ -136,7 +136,14 @@ public final class ClientClawEvents {
             event.registerEntityRenderer(ModEntities.GROUND_SPIKE.get(), GroundSpikeRenderer::new);
             for(var type:java.util.List.of(ModEntities.BLACKLIGHT_STALKER,ModEntities.BLACKLIGHT_SPITTER,ModEntities.BLACKLIGHT_BRUTE))
                 event.registerEntityRenderer(type.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightMutant>(context,com.codex.blacklight.entity.BlacklightMutant::asset));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_REAVER.get(),context->new com.codex.blacklight.client.renderer.BioHorrorRenderer<>(context,com.codex.blacklight.entity.BlacklightBioHorror::asset,0.75F));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_BROODMOTHER.get(),context->new com.codex.blacklight.client.renderer.BioHorrorRenderer<>(context,com.codex.blacklight.entity.BlacklightBioHorror::asset,1.25F));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_AMALGAM.get(),context->new com.codex.blacklight.client.renderer.BioHorrorRenderer<>(context,com.codex.blacklight.entity.BlacklightBioHorror::asset,1.05F));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_SWARMER.get(),context->new com.codex.blacklight.client.renderer.BioHorrorRenderer<>(context,com.codex.blacklight.entity.BlacklightBioHorror::asset,0.45F));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_COCOON.get(),context->new com.codex.blacklight.client.renderer.BioHorrorRenderer<>(context,com.codex.blacklight.entity.BlacklightCocoon::asset,0.65F));
+            event.registerEntityRenderer(ModEntities.BLACKLIGHT_SPORE_POD.get(),com.codex.blacklight.client.renderer.SporePodRenderer::new);
             event.registerEntityRenderer(ModEntities.HIVE_TENDRIL.get(),com.codex.blacklight.client.renderer.HiveTendrilRenderer::new);
+            event.registerEntityRenderer(ModEntities.TENDRIL_WEB.get(),com.codex.blacklight.client.renderer.TendrilWebRenderer::new);
             event.registerEntityRenderer(ModEntities.BLACKLIGHT_HIVE.get(),context->new com.codex.blacklight.client.renderer.BlacklightCreatureRenderer<com.codex.blacklight.entity.BlacklightHive>(context,e->"blacklight_hive"));
             event.registerEntityRenderer(ModEntities.BACKSPINE_QUILL.get(),com.codex.blacklight.client.renderer.BackspineQuillRenderer::new);
             event.registerEntityRenderer(ModEntities.QUILL_ORGAN.get(),com.codex.blacklight.client.renderer.QuillOrganRenderer::new);
@@ -374,11 +381,18 @@ public final class ClientClawEvents {
             }
             else if(throwable&&!right){
                 // Hold to wind up, release to throw: same lease scheme as block throws.
-                if(left&&!lastGrabLeft){PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_START));grabThrowCharging=true;grabThrowSentAt=mc.player.tickCount;}
-                else if(left&&grabThrowCharging&&mc.player.tickCount-grabThrowSentAt>=10){PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_START));grabThrowSentAt=mc.player.tickCount;}
+                if(left&&!lastGrabLeft){ClientMovementEvents.sendAttackDirection(mc);grabThrowAimSentAt=mc.player.tickCount;PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_START));grabThrowCharging=true;grabThrowSentAt=mc.player.tickCount;}
+                else if(left&&grabThrowCharging){
+                    if(mc.player.tickCount-grabThrowAimSentAt>=2){ClientMovementEvents.sendAttackDirection(mc);grabThrowAimSentAt=mc.player.tickCount;}
+                    if(mc.player.tickCount-grabThrowSentAt>=10){PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_START));grabThrowSentAt=mc.player.tickCount;}
+                }
                 else if(!left&&lastGrabLeft&&grabThrowCharging&&mc.getConnection()!=null){
+                    boolean camOwned = com.codex.blacklight.client.camera.PrototypeChaseCamera.ownsView()
+                            || com.codex.blacklight.client.camera.CameraCompatibility.externalOwnsView();
+                    float aimYaw = camOwned ? com.codex.blacklight.client.camera.PrototypeChaseCamera.controlYaw() : mc.player.getYRot();
+                    float aimPitch = camOwned ? com.codex.blacklight.client.camera.PrototypeChaseCamera.controlPitch() : mc.player.getXRot();
                     mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(
-                            mc.player.getYRot(), mc.player.getXRot(), mc.player.onGround()));
+                            aimYaw, aimPitch, mc.player.onGround()));
                     ClientMovementEvents.sendAttackDirection(mc);
                     PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB_THROW_RELEASE));grabThrowCharging=false;
                 }
@@ -391,7 +405,7 @@ public final class ClientClawEvents {
         lastGrabLeft=left;lastGrabRight=right;
     }
 
-    private static int deferredGrabTick=-1,grabThrowSentAt;
+    private static int deferredGrabTick=-1,grabThrowSentAt,grabThrowAimSentAt=-10;
     private static boolean grabThrowCharging;
     private static void resetInputOwner(){
         var mc=Minecraft.getInstance();
@@ -425,7 +439,8 @@ public final class ClientClawEvents {
     private static void sendGrab(Minecraft mc){
         ClientMovementEvents.sendAttackDirection(mc);
         ClientTargetLock.sync();
-        if(com.codex.blacklight.combat.BlockThrowSystem.canUse(mc.player)&&com.codex.blacklight.combat.BlockThrowSystem.held(mc.player)==null)ClientTerrainGrab.arm();
+        boolean holding = com.codex.blacklight.combat.ConsumeVisual.holding(mc.player.getData(ModAttachments.GRAB_STAGE));
+        if(!holding&&com.codex.blacklight.combat.BlockThrowSystem.canUse(mc.player)&&com.codex.blacklight.combat.BlockThrowSystem.held(mc.player)==null)ClientTerrainGrab.arm();
         PacketDistributor.sendToServer(new ClawActionPayload(ClawActionPayload.Action.GRAB));
         ClientTerrainGrab.tick();
     }

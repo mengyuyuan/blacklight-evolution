@@ -30,8 +30,11 @@ public final class BlockShieldModel {
     private final int[][] faces;
     private final Vector3f right, up, front;
     public BlockShieldModel() {
-        try (var input = getClass().getResourceAsStream("/assets/blacklight/models/shield_block.json")) {
-            if (input == null) throw new IllegalStateException("Missing rebuilt shield model");
+        this("/assets/blacklight/models/shield_block.json");
+    }
+    public BlockShieldModel(String resourcePath) {
+        try (var input = getClass().getResourceAsStream(resourcePath)) {
+            if (input == null) throw new IllegalStateException("Missing rebuilt shield model: " + resourcePath);
             var root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
             right=vector(root.getAsJsonArray("right"));up=vector(root.getAsJsonArray("up"));front=vector(root.getAsJsonArray("front"));
             faces = new int[root.getAsJsonArray("faces").size()][4];
@@ -65,6 +68,9 @@ public final class BlockShieldModel {
         return new com.codex.blacklight.client.animation.FirstPersonPose.Result(new org.joml.Matrix4f[0],near,x,y);
     }
     public void render(AbstractClientPlayer player, PoseStack stack, MultiBufferSource buffers, int light, float partial) {
+        render(player, stack, buffers, light, partial, false);
+    }
+    public void render(AbstractClientPlayer player, PoseStack stack, MultiBufferSource buffers, int light, float partial, boolean mirror) {
         var data=player.getData(ModAttachments.PLAYER_STATE);
         if(!player.isAlive()||!data.isInfected()||!data.isPrototypeMode()){states.remove(player);return;}
         var utility=player.getData(ModAttachments.UTILITY_STATE);
@@ -84,7 +90,7 @@ public final class BlockShieldModel {
         float step=(float)Math.max(0,now-state.start)*(enabled?7F/20:3F/20);
         state.strength=enabled?Math.min(1,state.from+step):Math.max(0,state.from-step);
         int stage=utility.damageStage();
-        if(!VisionPowerRenderer.drawingSilhouettes() && !com.codex.blacklight.client.ShaderPackCompat.shadowPass() && utility.hitAt()!=state.hit) {
+        if(!mirror && !VisionPowerRenderer.drawingSilhouettes() && !com.codex.blacklight.client.ShaderPackCompat.shadowPass() && utility.hitAt()!=state.hit) {
             if(now-utility.hitAt()>=0&&now-utility.hitAt()<3&&utility.shield()<state.hp) {
                 int emitted=0;
                 for(Part p:parts) {
@@ -104,20 +110,22 @@ public final class BlockShieldModel {
         stack.pushPose();
         stack.mulPose(com.codex.blacklight.client.animation.DefenseImpactPose.shield(player,partial));
         var out=buffers.getBuffer(RenderType.entityCutoutNoCull(BlockArmorModel.TEXTURE));var pose=stack.last();
+        float xSign=mirror?-1F:1F;
         for(Part p:parts) {
             if(p.maxStage<stage)continue;
             float strength=p.attachment&&active&&utility.broken()?1:state.strength;
             if(strength<=.001F)continue;
             // Grow about the wrist-local attachment, independently of the animated grapple.
             float grow=p.attachment?strength:strength*strength*(3-2*strength);
-            for(int f=0;f<faces.length;f++)for(int v=0;v<4;v++) {
+            for(int f=0;f<faces.length;f++)for(int stepV=0;stepV<4;stepV++) {
+                int v=mirror?3-stepV:stepV;
                 var q=p.points[faces[f][v]];var n=p.normals[f];
                 float u=(p.material+((v==1||v==2)?.969F:.031F))/6;
-                out.addVertex(pose,q.x*grow,q.y*grow,q.z*grow).setColor(0xFFFFFFFF)
-                        .setUv(u,v<2?.031F:.969F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,n.x,n.y,n.z);
+                out.addVertex(pose,q.x*grow*xSign,q.y*grow,q.z*grow).setColor(0xFFFFFFFF)
+                        .setUv(u,v<2?.031F:.969F).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose,n.x*xSign,n.y,n.z);
             }
         }
-        if(active&&utility.broken()&&!VisionPowerRenderer.drawingSilhouettes()) {
+        if(!mirror&&active&&utility.broken()&&!VisionPowerRenderer.drawingSilhouettes()) {
             float recovery=utility.rebuildProgress(now);
             // The rebuild remains non-blocking until the server restores shield HP.
             float pulse=.03F+.07F*recovery+(float)Math.sin(now*.65)*.008F;
