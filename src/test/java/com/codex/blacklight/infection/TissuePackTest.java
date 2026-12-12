@@ -24,6 +24,8 @@ final class TissuePackTest {
         assertEquals(IDLE,TissuePack.rivalry(true,true,false,false,false,200));
         assertEquals(CHALLENGE,TissuePack.rivalry(true,true,false,false,true,27));
         assertEquals(DUEL,TissuePack.rivalry(true,true,false,false,true,28));
+        assertEquals(CHALLENGE,TissuePack.rivalry(true,false,true,false,true,27));
+        assertEquals(DUEL,TissuePack.rivalry(true,false,true,false,true,28));
         assertEquals(CHALLENGE,TissuePack.rivalry(false,false,true,false,true,0));
         assertEquals(DUEL,TissuePack.rivalry(false,false,true,false,true,40));
         assertEquals(CHALLENGE,TissuePack.rivalry(true,false,false,true,false,0));

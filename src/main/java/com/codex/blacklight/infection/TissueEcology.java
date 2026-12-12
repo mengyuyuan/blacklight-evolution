@@ -198,12 +198,25 @@ public final class TissueEcology {
             if(m.role==Role.FLANK){m.cancelRoute(h);m.set(Role.IDLE,null,now);}
             return;
         }
-        if(!h.onGround()||!h.getNavigation().isDone())return;
+        boolean walking=!h.getNavigation().isDone();
+        if(!h.onGround()||walking&&(!TissueCompetitionConfig.ENABLED.get()
+                ||h.tissueAge()<TissueGrowth.ANCIENT_TICKS||m!=null&&m.ownsRoute(h)))return;
         var nearby=TissueCompetition.survey(h);
         if(nearby==null)return;
+        // A wander path can remain pending when two mature bodies pin each other.
+        // Keep the existing search limit and never redirect it toward distant prey.
+        if(walking){
+            nearby.removeIf(prey->!crowded(h,prey));
+            if(nearby.isEmpty())return;
+        }
         if(m==null){m=new Mind();MINDS.put(h,m);}
         settle(h,m,level,now);
         decide(h,m,nearby,level,now);
+    }
+
+    private static boolean crowded(BlacklightInfectedHost h,Mob prey){
+        return prey instanceof BlacklightInfectedHost other&&h.speciesId().equals(other.speciesId())
+                &&h.distanceToSqr(other)<=9&&neighbor(h,other);
     }
 
     private static void decide(BlacklightInfectedHost h,Mind m,List<Mob> nearby,ServerLevel level,long now){
@@ -233,7 +246,8 @@ public final class TissueEcology {
                         ||!TissueCompetition.eligibleRival(h,mob)||!h.hasLineOfSight(mob))continue;
                 boolean same=mob instanceof BlacklightInfectedHost other&&h.speciesId().equals(other.speciesId());
                 long challenge=m.role==Role.CHALLENGE&&m.matches(mob)&&now<m.until?now-m.started:0;
-                var action=TissuePack.rivalry(same,hungry,near(m,mob)&&mob==intruder,
+                // Close quarters become contested space only after a sustained warning.
+                var action=TissuePack.rivalry(same,hungry,crowded(h,mob)||near(m,mob)&&mob==intruder,
                         TissueInheritance.weakened(mob.getHealth(),mob.getMaxHealth()),
                         TissueCompetition.dominates(h,mob),challenge);
                 if(action!=Role.IDLE){rival=mob;rivalry=action;}
