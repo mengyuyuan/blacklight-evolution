@@ -479,9 +479,9 @@ public final class PlayerMotionController {
                             case FALL -> "basic_fall";case LAND_LIGHT -> "basic_land_light";
                             case LAND_HEAVY -> "basic_land_heavy";case LAND_DEVASTATING -> "basic_land_devastating";
                             default -> switch(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE).getActivePower()) {
-                                case CLAWS -> "basic_idle_claw";case BLADE -> "basic_idle_blade";
+                                case CLAWS, BACKSPINES -> "basic_idle_claw";case TENDRILS -> "basic_idle_tendril";case BLADE -> "basic_idle_blade";
                                 case HAMMERFISTS -> "basic_idle_hammer";case WHIPFIST -> "basic_idle_whip";
-                                case BACKSPINES -> "basic_idle_claw";default -> "basic_idle";
+                                default -> "basic_idle";
                             };
                         };
             }
@@ -562,7 +562,7 @@ public final class PlayerMotionController {
         pose=RunningArmLayer.harmonizeWallRunArms(pose,key,time,clipDuration);
         if(!(entity instanceof net.minecraft.world.entity.player.Player player))return pose;
         var power=com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE).getActivePower();
-        String guard=switch(power){case CLAWS->"basic_idle_claw";case BLADE->"basic_idle_blade";case HAMMERFISTS->"basic_idle_hammer";case WHIPFIST->"basic_idle_whip";default->"basic_idle";};
+        String guard=switch(power){case CLAWS,BACKSPINES->"basic_idle_claw";case TENDRILS->"basic_idle_tendril";case BLADE->"basic_idle_blade";case HAMMERFISTS->"basic_idle_hammer";case WHIPFIST->"basic_idle_whip";default->"basic_idle";};
         return RunningArmLayer.apply(pose,key,guard);
     }
     private record WeaponPoseIdentity(int move,long started,String key) {}

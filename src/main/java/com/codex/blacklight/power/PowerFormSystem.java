@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /** Selection is server-authoritative; unavailable and busy forms cannot be selected by packets. */
 public final class PowerFormSystem {
-    private static final PowerForm[] FORMS = {PowerForm.NONE, PowerForm.CLAWS, PowerForm.HAMMERFISTS, PowerForm.BLADE, PowerForm.WHIPFIST,PowerForm.MUSCLE_MASS,PowerForm.BACKSPINES};
+    private static final PowerForm[] FORMS = {PowerForm.NONE, PowerForm.CLAWS, PowerForm.HAMMERFISTS, PowerForm.BLADE, PowerForm.WHIPFIST,PowerForm.MUSCLE_MASS,PowerForm.BACKSPINES,PowerForm.TENDRILS};
     private PowerFormSystem() {}
     public static boolean supported(PowerForm form) {
         if(form==PowerForm.BIOMASS||UtilityPowerSystem.supported(form))return true;

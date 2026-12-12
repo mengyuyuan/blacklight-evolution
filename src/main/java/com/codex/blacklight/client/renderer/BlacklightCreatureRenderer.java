@@ -32,7 +32,8 @@ public class BlacklightCreatureRenderer<T extends LivingEntity & GeoEntity> exte
         if(entity instanceof com.codex.blacklight.entity.BlacklightMutant mutant&&mutant.kind()==com.codex.blacklight.entity.BlacklightMutant.Kind.BRUTE&&AdaptiveRagdoll.active(entity))return 0;
         return super.getDeathMaxRotation(entity);
     }
-    public BlacklightCreatureRenderer(EntityRendererProvider.Context context,Function<T,String> asset){super(context,new BlacklightCreatureModel<>(asset));shadowRadius=.65F;}
+    public BlacklightCreatureRenderer(EntityRendererProvider.Context context,Function<T,String> asset){this(context,new BlacklightCreatureModel<>(asset));}
+    protected BlacklightCreatureRenderer(EntityRendererProvider.Context context,software.bernie.geckolib.model.GeoModel<T> model){super(context,model);shadowRadius=.65F;}
     @Override public void renderCubesOfBone(PoseStack stack,software.bernie.geckolib.cache.object.GeoBone bone,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay,float red,float green,float blue,float alpha){
         if (getAnimatable() instanceof com.codex.blacklight.entity.EncounterMob mob
                 && mob.kind()==com.codex.blacklight.entity.EncounterKind.GOLIATH

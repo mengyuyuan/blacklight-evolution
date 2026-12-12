@@ -53,6 +53,10 @@ public final class WeaponTrailRenderer {
             captureClawFinger(p,stack,left?8:6,left,.085F,.42F,.11F,.99F);
             return;
         }
+        if(form==PowerForm.TENDRILS){
+            captureLocal(p,stack,left?1:0,.38F,.85F);
+            return;
+        }
         float tip=form==PowerForm.HAMMERFISTS?.79F:form==PowerForm.NONE?.53F:.67F;
         captureLocal(p,stack,left?1:0,form==PowerForm.HAMMERFISTS?.28F:.40F,tip);
     }
@@ -93,7 +97,7 @@ public final class WeaponTrailRenderer {
         double attackTick=visual.attackPose()>=0?visual.attackPose()*20:now-visual.started();
         if(move==null||visual.charging()||visual.traveling()||attackTick<move.start-1||attackTick>move.end+1)return;
         if(move.form==PowerForm.BLADE&&move.contactIndex((int)Math.floor(attackTick))<0)return;
-        if(move.form!=PowerForm.WHIPFIST){
+        if(move.form!=PowerForm.WHIPFIST && move.form!=PowerForm.TENDRILS){
             // The added reach is a visible cutting/pressure wake, rooted at the actual limb.
             tip=com.codex.blacklight.combat.AttackReach.visualTip(p,p.getPosition(mc.getFrameTime()),tip);
             var hit=p.level().clip(new net.minecraft.world.level.ClipContext(inner,tip,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,p));
@@ -161,7 +165,7 @@ public final class WeaponTrailRenderer {
         return switch(form){
             case HAMMERFISTS -> 4.2;
             case BLADE -> 3.6;
-            case WHIPFIST -> 3.4;
+            case WHIPFIST,TENDRILS -> 3.4;
             case CLAWS -> 3.0;
             default -> 2.5;
         };
@@ -184,6 +188,10 @@ public final class WeaponTrailRenderer {
             case WHIPFIST -> {
                 ribbon(out,stack,previous,sample,now,.10,.72,3.4,160,0x6b141a);
                 ribbon(out,stack,previous,sample,now,.45,1.0,2.1,195,0xe8d8d2);
+            }
+            case TENDRILS -> {
+                ribbon(out,stack,previous,sample,now,.10,.78,3.4,165,0x261519);
+                ribbon(out,stack,previous,sample,now,.48,1.0,2.0,215,0xe02836);
             }
             default -> {
                 ribbon(out,stack,previous,sample,now,.18,.75,2.5,115,0x7d534e);

@@ -39,7 +39,9 @@ public final class FirearmsCombat {
     }
     public static boolean holdingFirearm(LivingEntity owner){return owner!=null&&(owner.getMainHandItem().getItem() instanceof FirearmItem||owner.getOffhandItem().getItem() instanceof FirearmItem);}
     public static boolean protectedTarget(LivingEntity owner,LivingEntity target){
-        return target==owner||owner!=null&&owner.isAlliedTo(target)||target instanceof Player p&&(p.isCreative()||p.isSpectator());
+        return target==owner||owner!=null&&owner.isAlliedTo(target)
+                ||owner instanceof Player allyOwner&&com.codex.blacklight.combat.MultiplayerRules.areAllies(allyOwner,target)
+                ||target instanceof Player p&&(p.isCreative()||p.isSpectator());
     }
     public static void fire(LivingEntity owner,WeaponDefinition definition,Vec3 direction,float scale){
         if(!(owner.level() instanceof ServerLevel level))return;

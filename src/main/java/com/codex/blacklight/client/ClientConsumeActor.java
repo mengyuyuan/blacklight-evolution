@@ -99,5 +99,6 @@ public final class ClientConsumeActor {
         predicted=previous=null;if(++resyncs>MAX_RESYNCS)diverged=true;return false;
     }
 
+    public static void clearClientState(){reset();}
     private static void reset(){sceneOwner=-1;sceneStarted=Long.MIN_VALUE;sceneStage=-1;diverged=false;resyncs=0;predicted=previous=null;}
 }

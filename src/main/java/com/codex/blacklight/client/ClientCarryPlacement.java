@@ -41,8 +41,9 @@ public final class ClientCarryPlacement {
             }
             if(visual.stage()!=ConsumeVisual.HOLD&&visual.stage()!=ConsumeVisual.AIR_HOLD&&visual.stage()!=ConsumeVisual.THROW&&visual.stage()!=ConsumeVisual.AIR_THROW)continue;
             var carrier=mc.level.getEntity(visual.consumerId());if(!(carrier instanceof LivingEntity owner))continue;
-            float yaw=visual.stage()==ConsumeVisual.AIR_THROW?visual.facing():owner.getYRot();
-            float previousYaw=visual.stage()==ConsumeVisual.AIR_THROW?visual.facing():owner.yRotO;
+            boolean throwFacing = visual.stage()==ConsumeVisual.AIR_THROW || visual.stage()==ConsumeVisual.THROW;
+            float yaw=throwFacing?visual.facing():owner.getYRot();
+            float previousYaw=throwFacing?visual.facing():owner.yRotO;
             var next=carryAnchor(owner.position(),yaw,owner.getXRot(),owner,victim,visual,1);
             var offset=next.subtract(victim.position());
             // Never predict through obstacles or bridge a broken/teleported restraint.
@@ -71,7 +72,7 @@ public final class ClientCarryPlacement {
                 return mobile.predictedFeet(victim,owner,visual,partial).subtract(victim.getPosition(partial));
             return Vec3.ZERO;
         }
-        if(visual.stage()!=ConsumeVisual.CONSUME&&visual.stage()!=ConsumeVisual.HOLD&&visual.stage()!=ConsumeVisual.AIR_HOLD&&visual.stage()!=ConsumeVisual.AIR_THROW&&visual.stage()!=ConsumeVisual.GRAB_ATTACK)return Vec3.ZERO;
+        if(visual.stage()!=ConsumeVisual.CONSUME&&visual.stage()!=ConsumeVisual.HOLD&&visual.stage()!=ConsumeVisual.AIR_HOLD&&visual.stage()!=ConsumeVisual.THROW&&visual.stage()!=ConsumeVisual.AIR_THROW&&visual.stage()!=ConsumeVisual.GRAB_ATTACK)return Vec3.ZERO;
         var carrier=victim.level().getEntity(visual.consumerId());if(!(carrier instanceof LivingEntity owner))return Vec3.ZERO;
         var form=PowerForm.values()[net.minecraft.util.Mth.clamp(visual.form(),0,PowerForm.values().length-1)];
         Vec3 current=victim.getPosition(partial);
@@ -84,7 +85,7 @@ public final class ClientCarryPlacement {
             var hit=victim.level().clip(new net.minecraft.world.level.ClipContext(current.add(0,.5,0),goal.add(0,.5,0),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,victim));
             return hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS?correction:Vec3.ZERO;
         }
-        Vec3 goal=ConsumeVisual.holding(visual.stage())||visual.stage()==ConsumeVisual.AIR_THROW
+        Vec3 goal=ConsumeVisual.holding(visual.stage())||visual.stage()==ConsumeVisual.THROW||visual.stage()==ConsumeVisual.AIR_THROW
                 ?carryAnchor(owner.getPosition(partial),GrappleMotion.facing(victim,visual,partial),
                     net.minecraft.util.Mth.lerp(partial,owner.xRotO,owner.getXRot()),owner,victim,visual,partial)
                 :ConsumePlacementTrack.anchor(visual.origin(),visual.facing(),victim,form,visual.motionProgress(victim.level().getGameTime(),partial),visual.variant()).orElse(current);
@@ -120,6 +121,13 @@ public final class ClientCarryPlacement {
                 :GrabPlacement.anchor(feet,yaw,pitch,victim.getBbWidth(),victim.getBbHeight());
     }
     private static Vec3 carryAnchor(Vec3 feet,float yaw,float pitch,LivingEntity owner,LivingEntity victim,ConsumeVisual visual,float partial){
+        long chargeAt=ModAttachments.getData(owner, ModAttachments.GRAB_THROW_CHARGE);
+        if(visual.stage()==ConsumeVisual.HOLD&&chargeAt>=0&&visual.form()!=PowerForm.BLADE.ordinal()&&!GrappleMotion.greeneGrip(victim,visual)){
+            return GrabThrowMotion.palmAnchor(feet,yaw,victim,GrabThrowMotion.CHARGE_KEY,GrabThrowMotion.chargeSeconds(chargeAt,owner.level().getGameTime(),partial));
+        }
+        if(visual.stage()==ConsumeVisual.THROW&&visual.form()!=PowerForm.BLADE.ordinal()){
+            return GrabThrowMotion.palmAnchor(feet,visual.facing(),victim,GrabThrowMotion.RELEASE_KEY,Math.max(0.0F,(owner.level().getGameTime()-visual.started()+partial)/20.0F));
+        }
         if(GrappleMotion.active(visual))return GrappleMotion.carryAnchor(owner,victim,visual,feet,yaw,partial).orElseGet(()->anchor(feet,yaw,pitch,victim,visual.form()));
         return anchor(feet,yaw,pitch,victim,visual.form());
     }

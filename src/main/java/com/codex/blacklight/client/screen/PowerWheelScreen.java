@@ -109,7 +109,10 @@ public final class PowerWheelScreen extends Screen {
     private void confirm(){
         if(!submitted&&selected>=0&&minecraft.player!=null){
             var form=PowerWheel.form(utility,selected);var state=com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE);
-            if(form==PowerForm.NONE||state.hasUnlocked(form)){submitted=true;com.codex.blacklight.client.ClientWeaponCombat.finishWeaponWheel(form);PacketDistributor.sendToServer(new PowerSelectPayload(form.ordinal(),form==heldForm&&heldTicks>=10));}
+            submitted=true;
+            boolean unlocked=form==PowerForm.NONE||state.hasUnlocked(form);
+            if(unlocked)com.codex.blacklight.client.ClientWeaponCombat.finishWeaponWheel(form);
+            PacketDistributor.sendToServer(new PowerSelectPayload(form.ordinal(),unlocked&&form==heldForm&&heldTicks>=10));
         }
         onClose();
     }

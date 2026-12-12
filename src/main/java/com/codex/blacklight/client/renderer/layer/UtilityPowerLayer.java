@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.*;
 
 public final class UtilityPowerLayer extends net.minecraft.client.renderer.entity.layers.RenderLayer<AbstractClientPlayer,PlayerModel<AbstractClientPlayer>> {
     private BlockShieldModel shield;
+    private BlockShieldModel hellerShield;
     public UtilityPowerLayer(net.minecraft.client.renderer.entity.RenderLayerParent<AbstractClientPlayer,PlayerModel<AbstractClientPlayer>> parent){super(parent);}
     @Override public void render(PoseStack stack,MultiBufferSource buffer,int light,AbstractClientPlayer player,float swing,float amount,float partial,float age,float yaw,float pitch) {
         if(!(getParentModel() instanceof com.codex.blacklight.client.model.BlacklightPlayerModel parent))return;
@@ -51,14 +52,33 @@ public final class UtilityPowerLayer extends net.minecraft.client.renderer.entit
         }
         if(firstPerson)return;
         if (shield == null) shield = new BlockShieldModel();
-        var joint = com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName("Tool_L"); if (joint == null) return;
-        stack.pushPose();
-        try {
-            apply(stack, poses[joint.getId()]);
-            com.codex.blacklight.client.animation.NativeShieldGrip.apply(player, stack, partial);
-            shield.render(player, stack, buffer, light, partial);
+        boolean heller = ModAttachments.getData(player, ModAttachments.PLAYER_STATE).hasCombatSkill(CombatSkill.HELLER_SHIELD_PARRY);
+        if (heller && hellerShield == null) hellerShield = new BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");
+        var activeShield = heller ? hellerShield : shield;
+        var joint = com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName("Tool_L");
+        if (joint != null) {
+            stack.pushPose();
+            try {
+                apply(stack, poses[joint.getId()]);
+                com.codex.blacklight.client.animation.NativeShieldGrip.apply(player, stack, partial);
+                activeShield.render(player, stack, buffer, light, partial, false);
+            }
+            finally { stack.popPose(); }
         }
-        finally { stack.popPose(); }
+        if (heller) {
+            var rightJoint = com.codex.blacklight.animation.PlayerMotionController.skeleton().searchJointByName("Tool_R");
+            if (rightJoint != null) {
+                stack.pushPose();
+                try {
+                    apply(stack, poses[rightJoint.getId()]);
+                    stack.scale(-1F, 1F, 1F);
+                    com.codex.blacklight.client.animation.NativeShieldGrip.apply(player, stack, partial);
+                    stack.scale(-1F, 1F, 1F);
+                    hellerShield.render(player, stack, buffer, light, partial, true);
+                }
+                finally { stack.popPose(); }
+            }
+        }
     }
     private static void apply(PoseStack stack, org.joml.Matrix4f matrix) {
         com.codex.blacklight.client.renderer.BlacklightBoneRendering.apply(stack,matrix);

@@ -103,6 +103,10 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<Integer>> GRAB_STAGE = ATTACHMENTS.register(
             "grab_stage", () -> AttachmentType.builder(() -> 0)
                     .sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
+    /** Packed Prototype 2 Bio-Bomb host state (0 = not infected). Transient, synced to watchers for chest tendril/spike eruption. */
+    public static final Supplier<AttachmentType<Long>> BIO_BOMB_HOST = ATTACHMENTS.register(
+            "bio_bomb_host", () -> AttachmentType.builder(() -> 0L)
+                    .sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
     public static final Supplier<AttachmentType<Integer>> QUILL_AIM_TARGET = ATTACHMENTS.register(
             "quill_aim_target", () -> AttachmentType.builder(() -> -1)
                     .sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());
@@ -158,6 +162,10 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<com.codex.blacklight.power.AdrenalineState>> ADRENALINE =
             ATTACHMENTS.register("adrenaline", () -> AttachmentType.builder(() -> com.codex.blacklight.power.AdrenalineState.EMPTY)
                     .syncOwner(com.codex.blacklight.power.AdrenalineState.STREAM_CODEC).build());
+    public static final Supplier<AttachmentType<com.codex.blacklight.power.PlayerAssimilationSurge>> PLAYER_ASSIMILATION_SURGE =
+            ATTACHMENTS.register("player_assimilation_surge", () -> AttachmentType.builder(() -> com.codex.blacklight.power.PlayerAssimilationSurge.EMPTY)
+                    .serialize(com.codex.blacklight.power.PlayerAssimilationSurge.CODEC)
+                    .sync(com.codex.blacklight.power.PlayerAssimilationSurge.STREAM_CODEC).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.combat.DevastatorVisual>> DEVASTATOR_VISUAL =
             ATTACHMENTS.register("devastator_visual", () -> AttachmentType.builder(() -> com.codex.blacklight.combat.DevastatorVisual.EMPTY)
                     .sync(com.codex.blacklight.combat.DevastatorVisual.CODEC).build());

@@ -345,6 +345,20 @@ public final class MorphSkillExtractor {
             }
             case "blacklight:blacklight_hydra" ->
                 addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:hydra_lash", "九头蛇触须鞭挞", SkillKind.PRESET_BOSS, 50, "hydra_lash" + animTag);
+            case "blacklight:blacklight_reaver" -> {
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:reaver_cross_slash", "猩红裂镰斩", SkillKind.PRESET_BOSS, 30, "reaver_cross_slash" + animTag);
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:reaver_pounce", "收割者飞扑", SkillKind.PRESET_BOSS, 55, "reaver_pounce" + animTag);
+            }
+            case "blacklight:blacklight_broodmother" -> {
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:broodmother_spore_burst", "腐化孢子爆", SkillKind.PRESET_BOSS, 65, "broodmother_spore_burst" + animTag);
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:broodmother_cocoon_toss", "活体孢囊投射", SkillKind.PRESET_BOSS, 55, "broodmother_cocoon_toss" + animTag);
+            }
+            case "blacklight:blacklight_amalgam" -> {
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:amalgam_seismic_slam", "千手裂地重击", SkillKind.PRESET_BOSS, 75, "amalgam_seismic_slam" + animTag);
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:amalgam_tendril_yank", "骸兽触须牵引", SkillKind.PRESET_BOSS, 50, "amalgam_tendril_yank" + animTag);
+            }
+            case "blacklight:blacklight_swarmer" ->
+                addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:swarmer_leap", "织虫疾扑毒咬", SkillKind.PRESET_BOSS, 30, "swarmer_leap" + animTag);
             default -> {
                 if (mob instanceof BlacklightInfectedHost host && host.isEvolved()) {
                     addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:evolved_surge", "进化者异能爆发", SkillKind.PRESET_BOSS, 70, "evolved_surge" + animTag);

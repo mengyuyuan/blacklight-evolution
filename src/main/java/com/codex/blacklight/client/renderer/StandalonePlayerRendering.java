@@ -31,7 +31,8 @@ public final class StandalonePlayerRendering {
     @SubscribeEvent public static void hand(RenderHandEvent event) {
         if(com.codex.blacklight.client.camera.GoddessExecutionCamera.active()){event.setCanceled(true);return;}
         var mc=net.minecraft.client.Minecraft.getInstance();var player=mc.player;
-        if(player!=null && com.codex.blacklight.disguise.DisguiseSystem.active(player)) {
+        if(player!=null && com.codex.blacklight.disguise.DisguiseSystem.active(player)
+                && !ModAttachments.peekData(player, ModAttachments.DISGUISE_IDENTITY, com.codex.blacklight.disguise.DisguiseIdentity.EMPTY).isPlayerDisguise()) {
             event.setCanceled(true);
             return;
         }

@@ -102,7 +102,7 @@ public final class CombatImpactEffects {
             default -> .5F;
         };
         var kind=contact.kind();
-        if((contact.contacts().isEmpty() || kind==WeaponCutContact.Kind.NONE && move.aerial())&&(strike==FleshStrike.EDGE||strike==FleshStrike.CLAW||strike==FleshStrike.LASH))
+        if((contact.contacts().isEmpty() || kind==WeaponCutContact.Kind.NONE && (move.aerial() || move.form==PowerForm.TENDRILS))&&(strike==FleshStrike.EDGE||strike==FleshStrike.CLAW||strike==FleshStrike.LASH))
             kind=move==WeaponMove.BLADE_DIVE?WeaponCutContact.Kind.PUNCTURE:WeaponCutContact.contactKind(move);
         PlayerHitEffects.emit(p,v,strike.style(kind),size*ImpactTier.of(move).effectScale,contact,strike,fullyCharged,move);
     }

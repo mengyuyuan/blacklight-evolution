@@ -163,6 +163,14 @@ public final class PrototypeHealthHud {
                             :blocked?mass.adrenalineWaitTicks(now):surge.until()-now)/20D));
             drawStatus(g,hint,x+6,y,w-10,0xFFFFBD53);
         }
+        var pvpSurge=ModAttachments.peekData(p,ModAttachments.PLAYER_ASSIMILATION_SURGE,com.codex.blacklight.power.PlayerAssimilationSurge.EMPTY);
+        if(pvpSurge.active(now)){
+            String roman=switch(pvpSurge.tier()){case 3->"III";case 2->"II";default->"I";};
+            int sy=surge.active(now)?y+Minecraft.getInstance().font.lineHeight+2:y;
+            var label=net.minecraft.network.chat.Component.translatable("hud.blacklight.assimilation_surge",
+                    roman,pvpSurge.victimName(),pvpSurge.remainingSeconds(now));
+            drawStatus(g,label,x+6,sy,w-10,0xFFFF6E64);
+        }
     }
     private static void drawStatus(GuiGraphics g,net.minecraft.network.chat.Component label,int x,int y,int available,int color){
         var font=Minecraft.getInstance().font;

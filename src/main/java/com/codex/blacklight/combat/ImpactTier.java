@@ -30,6 +30,8 @@ public enum ImpactTier {
         if (move.id.startsWith("dev_") || move == WeaponMove.BULLETDIVE_DROP) return FINISHER;
         if (WeaponImpact.finisher(move)) return FINISHER;
         var m = move.uncharged();
+        if (m == WeaponMove.TENDRIL_SLASH_2) return HEAVY;
+        if (m == WeaponMove.TENDRIL_SLASH_1) return MEDIUM;
         if (m == WeaponMove.WHIP_AIR) return HEAVY;
         if (m.airCombo() || m == WeaponMove.AIR_LAUNCH_FOLLOW) return MEDIUM;
         var profile = ImpactProfile.of(move);

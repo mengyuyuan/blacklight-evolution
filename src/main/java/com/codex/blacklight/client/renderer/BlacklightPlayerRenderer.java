@@ -36,6 +36,7 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
     private final net.minecraft.client.model.PlayerModel<AbstractClientPlayer> handModel;
     private final boolean slimHands;
     private com.codex.blacklight.client.model.BlockShieldModel handShield;
+    private com.codex.blacklight.client.model.BlockShieldModel hellerHandShield;
     public BlacklightPlayerRenderer(EntityRendererProvider.Context context,boolean slim) {
         super(context,slim);
         slimHands=slim;handModel=new net.minecraft.client.model.PlayerModel<>(context.bakeLayer(slim?ModelLayers.PLAYER_SLIM:ModelLayers.PLAYER),slim);
@@ -148,14 +149,17 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
         }finally{stack.popPose();}
     }
     public void renderPoweredShield(AbstractClientPlayer player,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource buffers,int light,float partial) {
-        if(handShield==null)handShield=new com.codex.blacklight.client.model.BlockShieldModel();
+        boolean heller=com.codex.blacklight.registry.ModAttachments.getData(player,com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).hasCombatSkill(com.codex.blacklight.power.CombatSkill.HELLER_SHIELD_PARRY);
+        if(heller&&hellerHandShield==null)hellerHandShield=new com.codex.blacklight.client.model.BlockShieldModel("/assets/blacklight/models/shield_heller_spiked.json");
+        if(!heller&&handShield==null)handShield=new com.codex.blacklight.client.model.BlockShieldModel();
+        var activeShield=heller?hellerHandShield:handShield;
         stack.pushPose();
         try {
-            com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,handShield.itemFrame());
+            com.codex.blacklight.client.ClientPoseMatrices.multiply(stack,activeShield.itemFrame());
             var frame=new org.joml.Matrix4f(com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix()).mul(stack.last().pose());
-            var view=handShield.projectedItem(frame,com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
+            var view=activeShield.projectedItem(frame,com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
             VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial,"native shield item"));
-            handShield.render(player,stack,buffers,light,partial);
+            activeShield.render(player,stack,buffers,light,partial,false);
         }finally{stack.popPose();}
     }
     @Override public net.minecraft.resources.ResourceLocation getTextureLocation(AbstractClientPlayer player) {

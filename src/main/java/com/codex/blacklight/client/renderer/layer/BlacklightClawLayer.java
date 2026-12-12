@@ -192,9 +192,15 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         }
         boolean extendingWhip=authoritative&&!mirror&&com.codex.blacklight.client.renderer.WhipTetherRenderer.extended(player);
         float whipLimit=model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)).y+.02F;
+        boolean extendingTendril=authoritative&&form==PowerForm.TENDRILS
+                &&!com.codex.blacklight.client.renderer.StandalonePlayerRendering.nativeHandPass()
+                &&com.codex.blacklight.client.renderer.WeaponAttackRenderer.tendrilArmExtended(player,mirror,partial);
+        float distalLimit=extendingWhip
+                ?(com.codex.blacklight.client.renderer.WhipTetherRenderer.deployedGrab(player)?ClawArmModel.DEPLOYED_GRAB:whipLimit)
+                :(extendingTendril?0.34F:Float.POSITIVE_INFINITY);
         try(var cutting=com.codex.blacklight.client.renderer.ConsumeBladeContact.begin(player,form,model,mirror?"Hand_L":"Hand_R",poseStack,partial)){
             renderMesh(model,mirror ? "Hand_L" : "Hand_R",poseStack,buffer,packedLight,morphProgress,
-                    claw ? (float) ClawTransformSettings.talonLength(side) : 1,wristDelta,extendingWhip?(com.codex.blacklight.client.renderer.WhipTetherRenderer.deployedGrab(player)?ClawArmModel.DEPLOYED_GRAB:whipLimit):Float.POSITIVE_INFINITY,hammer,surface,time);
+                    claw ? (float) ClawTransformSettings.talonLength(side) : 1,wristDelta,distalLimit,hammer,surface,time);
         }
         if(!mirror&&!extendingWhip&&form==PowerForm.WHIPFIST)
             renderMesh(model,"Tip_R",poseStack,buffer,packedLight,morphProgress,1,null,Float.POSITIVE_INFINITY,null,surface,time);
@@ -204,7 +210,9 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
             com.codex.blacklight.client.renderer.WhipTetherRenderer.captureGrip(player,poseStack,model.anchor("bladeGrip_R",new org.joml.Vector3f(-.0636396F,.68F,-.0636396F)));
         if (authoritative&&!mirror && form==PowerForm.WHIPFIST)
             com.codex.blacklight.client.renderer.WhipTetherRenderer.capture(player, poseStack,model.anchor("tether_R",new org.joml.Vector3f(0,.30F,.05F)));
-        if(authoritative)com.codex.blacklight.client.renderer.WeaponTrailRenderer.capture(player,poseStack,mirror,model);
+        if (authoritative && form==PowerForm.TENDRILS)
+            com.codex.blacklight.client.renderer.WeaponAttackRenderer.captureTendrilArm(player, poseStack, mirror);
+        if(authoritative&&!extendingTendril)com.codex.blacklight.client.renderer.WeaponTrailRenderer.capture(player,poseStack,mirror,model);
         LiquidBiomassRenderer.render(poseStack,buffer,packedLight,surface,.44F,time,true);
         }finally{poseStack.popPose();}
     }

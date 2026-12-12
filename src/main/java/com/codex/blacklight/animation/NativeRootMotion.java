@@ -74,10 +74,13 @@ public final class NativeRootMotion {
         var visual = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL);
         // These actions already have authoritative flight/approach/ballistic velocity.
         if (move.aerial() || move == WeaponMove.BLADE_RUSH || visual.charging() || visual.traveling()) return;
-        var definition = LocalWeaponMotion.find(move.id).orElseThrow(
-                () -> new IllegalStateException("Missing independent motion: " + move.id));
-        float previous = weaponClock(elapsedTick - 1, offset, definition.transitionSeconds());
-        float current = weaponClock(elapsedTick, offset, definition.transitionSeconds());
+        var local = LocalWeaponMotion.find(move.id);
+        if (local.isEmpty() && CombatMotion.GroundStep.forMove(move) == null
+                && !MotionLibrary.clip(move.id).joints().contains("Coord")) return;
+        float transition = local.map(LocalWeaponMotion.Definition::transitionSeconds)
+                .orElseGet(() -> MotionLibrary.transition(move.id));
+        float previous = weaponClock(elapsedTick - 1, offset, transition);
+        float current = weaponClock(elapsedTick, offset, transition);
         Vec3 step;
         if (com.codex.blacklight.combat.HammerQuakeContact.owns(move)) {
             // A standalone ground strike follows the authored stride only when the player drives forward.
@@ -92,7 +95,7 @@ public final class NativeRootMotion {
             var travel = CombatMotion.GroundStep.forMove(move);
             if (travel != null) {
                 // Held attacks seek to the actual release. Direct/tap callers start at clip time zero.
-                float release = offset>0 ? offset : definition.charge().map(LocalWeaponMotion.Charge::releaseTime).orElse(0F);
+                float release = offset>0 ? offset : local.flatMap(LocalWeaponMotion.Definition::charge).map(LocalWeaponMotion.Charge::releaseTime).orElse(0F);
                 float begin = Math.max(previous,release+travel.begin);
                 float end = Math.min(current,release+travel.end);
                 if (end > begin) {

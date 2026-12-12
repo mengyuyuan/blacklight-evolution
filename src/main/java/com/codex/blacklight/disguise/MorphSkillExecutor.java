@@ -144,10 +144,11 @@ public final class MorphSkillExecutor {
             return false;
         }
         if (target instanceof net.minecraft.world.entity.player.Player tp
-                && (tp.isCreative() || tp.isSpectator() || !caster.canHarmPlayer(tp))) {
+                && !com.codex.blacklight.combat.MultiplayerRules.canPvpDamage(caster, tp)) {
             return false;
         }
-        if (caster.isAlliedTo(target) || caster.getUUID().equals(MorphBodyManager.ownerOf(target))) {
+        if (com.codex.blacklight.combat.MultiplayerRules.areAllies(caster, target)
+                || caster.getUUID().equals(MorphBodyManager.ownerOf(target))) {
             return false;
         }
         if (target instanceof net.minecraft.world.entity.OwnableEntity ownable
@@ -1000,6 +1001,12 @@ public final class MorphSkillExecutor {
                  "preset:goddess_blood_surf", "preset:goddess_spike_field", "preset:goddess_sonic_cry" -> {
                 yield executeGreenePreset(id, level, player, body, eye, look, charge, powerScale, speedScale);
             }
+            case "preset:reaver_cross_slash", "preset:reaver_pounce",
+                 "preset:broodmother_spore_burst", "preset:broodmother_cocoon_toss",
+                 "preset:amalgam_seismic_slam", "preset:amalgam_tendril_yank",
+                 "preset:swarmer_leap" -> {
+                yield executeBioHorrorPreset(id, level, player, body, eye, look, charge, powerScale, speedScale);
+            }
             default -> executeNativeMelee(player, body, charge);
         };
     }
@@ -1008,6 +1015,102 @@ public final class MorphSkillExecutor {
         if (!(player instanceof FakePlayer) && player.connection != null) {
             PacketDistributor.sendToPlayer(player, new PhysicalFeedbackPayload(effect, intensity));
         }
+    }
+
+    private static boolean executeBioHorrorPreset(String id, ServerLevel level, ServerPlayer player, Mob body,
+                                                  Vec3 eye, Vec3 look, float charge, float powerScale, double speedScale) {
+        Vec3 horiz = new Vec3(look.x, 0.0D, look.z);
+        horiz = horiz.lengthSqr() > 1.0E-4D ? horiz.normalize() : Vec3.directionFromRotation(0.0F, player.getYRot());
+        var redSpore = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0.88F, 0.14F, 0.18F), 1.35F);
+        if (body instanceof com.codex.blacklight.entity.BlacklightBioHorror horror) {
+            horror.triggerMorphVisual("preset:reaver_pounce".equals(id) || "preset:broodmother_spore_burst".equals(id) || "preset:amalgam_tendril_yank".equals(id));
+        }
+        return switch (id) {
+            case "preset:reaver_cross_slash" -> {
+                float dmg = (15.0F + charge * 6.0F) * powerScale;
+                Vec3 center = eye.add(look.scale(2.1D));
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, new net.minecraft.world.phys.AABB(center, center).inflate(2.6D, 1.5D, 2.6D), e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        t.addEffect(new MobEffectInstance(MobEffects.WITHER, 60, 1));
+                        t.knockback(0.55D, -horiz.x, -horiz.z);
+                    }
+                }
+                level.sendParticles(redSpore, center.x, center.y, center.z, 18, 0.9, 0.35, 0.9, 0.06);
+                level.playSound(null, player.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.1F, 0.72F);
+                yield true;
+            }
+            case "preset:reaver_pounce" -> {
+                player.setDeltaMovement(horiz.x * (1.25D + charge * 0.45D) * speedScale, 0.48D, horiz.z * (1.25D + charge * 0.45D) * speedScale);
+                player.hurtMarked = true;
+                float dmg = (14.0F + charge * 5.0F) * powerScale;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().expandTowards(horiz.scale(3.6D)).inflate(1.8D), e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        t.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 1));
+                    }
+                }
+                level.sendParticles(redSpore, player.getX(), player.getY() + 1.0D, player.getZ(), 20, 0.7, 0.5, 0.7, 0.08);
+                level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ATTACK, SoundSource.PLAYERS, 1.0F, 1.25F);
+                yield true;
+            }
+            case "preset:broodmother_spore_burst" -> {
+                float dmg = (12.0F + charge * 5.0F) * powerScale;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(5.2D, 2.5D, 5.2D), e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        t.addEffect(new MobEffectInstance(MobEffects.POISON, 100, 1));
+                        t.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0));
+                    }
+                }
+                level.sendParticles(redSpore, player.getX(), player.getY() + 1.0D, player.getZ(), 32, 2.0, 0.5, 2.0, 0.08);
+                level.playSound(null, player.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 1.15F, 0.7F);
+                yield true;
+            }
+            case "preset:broodmother_cocoon_toss" -> {
+                var pod = new com.codex.blacklight.entity.BlacklightSporePod(level, player);
+                pod.setPos(eye.add(look.scale(1.1D)));
+                pod.shoot(look.x, look.y + 0.12D, look.z, (float) (1.25D * speedScale), 2.0F);
+                level.addFreshEntity(pod);
+                level.playSound(null, player.blockPosition(), SoundEvents.SLIME_SQUISH, SoundSource.PLAYERS, 1.1F, 0.6F);
+                yield true;
+            }
+            case "preset:amalgam_seismic_slam" -> {
+                float dmg = (19.0F + charge * 7.0F) * powerScale;
+                for (LivingEntity t : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(4.8D, 2.2D, 4.8D), e -> isValidSkillTarget(player, e))) {
+                    if (t.hurt(level.damageSources().playerAttack(player), dmg)) {
+                        Vec3 away = t.position().subtract(player.position()).multiply(1, 0, 1);
+                        away = away.lengthSqr() > 1e-4 ? away.normalize() : horiz;
+                        t.setDeltaMovement(t.getDeltaMovement().add(away.x * 0.7D, 0.62D, away.z * 0.7D));
+                        t.hurtMarked = true;
+                    }
+                }
+                level.sendParticles(redSpore, player.getX(), player.getY() + 0.5D, player.getZ(), 36, 2.2, 0.4, 2.2, 0.1);
+                level.playSound(null, player.blockPosition(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 1.2F, 0.75F);
+                sendSkillFeedback(player, PhysicalFeedbackPayload.Effect.HEAVY_LANDING, 0.9F);
+                yield true;
+            }
+            case "preset:amalgam_tendril_yank" -> {
+                LivingEntity hit = findConeTarget(level, player, eye, look, 13.0D + charge * 2.5D);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), 10.0F * powerScale)) {
+                    Vec3 pull = eye.subtract(hit.getBoundingBox().getCenter()).normalize().scale(1.15D).add(0, 0.3D, 0);
+                    hit.setDeltaMovement(pull);
+                    hit.hurtMarked = true;
+                    hit.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 50, 1));
+                }
+                level.sendParticles(redSpore, eye.x + look.x * 3.0D, eye.y + look.y * 3.0D, eye.z + look.z * 3.0D, 16, 0.4, 0.4, 0.4, 0.05);
+                level.playSound(null, player.blockPosition(), SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.PLAYERS, 1.2F, 0.55F);
+                yield true;
+            }
+            case "preset:swarmer_leap" -> {
+                player.setDeltaMovement(horiz.x * 0.95D * speedScale, 0.36D, horiz.z * 0.95D * speedScale);
+                player.hurtMarked = true;
+                LivingEntity hit = findConeTarget(level, player, eye, look, 3.8D + charge * 1.2D);
+                if (hit != null && hit.hurt(level.damageSources().playerAttack(player), 8.0F * powerScale)) {
+                    hit.addEffect(new MobEffectInstance(MobEffects.POISON, 60, 0));
+                }
+                level.playSound(null, player.blockPosition(), SoundEvents.SILVERFISH_AMBIENT, SoundSource.PLAYERS, 1.0F, 1.35F);
+                yield true;
+            }
+            default -> false;
+        };
     }
 
     private static void spawnFanProjectiles(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,

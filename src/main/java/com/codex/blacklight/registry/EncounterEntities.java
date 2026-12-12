@@ -46,6 +46,11 @@ public final class EncounterEntities {
     public static final RegistryObject<Item> STALKER_EGG=legacyEgg("blacklight_stalker",ModEntities.BLACKLIGHT_STALKER,0xFFFFFF,0xFFFFFF);
     public static final RegistryObject<Item> SPITTER_EGG=legacyEgg("blacklight_spitter",ModEntities.BLACKLIGHT_SPITTER,0xFFFFFF,0xFFFFFF);
     public static final RegistryObject<Item> BRUTE_EGG=legacyEgg("blacklight_brute",ModEntities.BLACKLIGHT_BRUTE,0xFFFFFF,0xFFFFFF);
+    public static final RegistryObject<Item> REAVER_EGG=legacyEgg("blacklight_reaver",ModEntities.BLACKLIGHT_REAVER,0xFFFFFF,0xFFFFFF);
+    public static final RegistryObject<Item> BROODMOTHER_EGG=legacyEgg("blacklight_broodmother",ModEntities.BLACKLIGHT_BROODMOTHER,0xFFFFFF,0xFFFFFF);
+    public static final RegistryObject<Item> AMALGAM_EGG=legacyEgg("blacklight_amalgam",ModEntities.BLACKLIGHT_AMALGAM,0xFFFFFF,0xFFFFFF);
+    public static final RegistryObject<Item> SWARMER_EGG=legacyEgg("blacklight_swarmer",ModEntities.BLACKLIGHT_SWARMER,0xFFFFFF,0xFFFFFF);
+    public static final RegistryObject<Item> COCOON_EGG=legacyEgg("blacklight_cocoon",ModEntities.BLACKLIGHT_COCOON,0xFFFFFF,0xFFFFFF);
     public static final RegistryObject<Item> HIVE_EGG=legacyEgg("blacklight_hive",ModEntities.BLACKLIGHT_HIVE,0xFFFFFF,0xFFFFFF);
     public static final RegistryObject<Item> GREENE_SPIDER_EGG=ITEMS.register("greene_spider_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(false,0xFFFFFF,0xFFFFFF,new Item.Properties()));
     public static final RegistryObject<Item> GREENE_GODDESS_EGG=ITEMS.register("greene_goddess_spawn_egg",()->new com.codex.blacklight.item.GreenePhaseSpawnEggItem(true,0xFFFFFF,0xFFFFFF,new Item.Properties()));

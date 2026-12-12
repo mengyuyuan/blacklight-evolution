@@ -27,7 +27,7 @@ public enum FatalWeaponImpact {
     public static FatalWeaponImpact forForm(PowerForm form){
         return switch(form){
             case NONE -> FIST;
-            case WHIPFIST -> WHIP;
+            case WHIPFIST,TENDRILS -> WHIP;
             case HAMMERFISTS -> HAMMER;
             case MUSCLE_MASS -> MUSCLE;
             default -> null;

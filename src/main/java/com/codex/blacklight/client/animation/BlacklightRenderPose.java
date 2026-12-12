@@ -54,6 +54,7 @@ public final class BlacklightRenderPose {
         var skeleton = PlayerMotionController.skeleton();
         var pose = PlayerMotionController.pose(entity, partial);
         if(entity instanceof net.minecraft.world.entity.player.Player p){var throwing=BlockThrowPose.sample(p,partial);if(throwing!=null)return throwing;}
+        if(entity instanceof net.minecraft.world.entity.player.Player p){var mobThrow=GrabThrowPose.sample(p,partial);if(mobThrow!=null)return mobThrow;}
         braceLean(entity,pose,partial);
         NativeHeadLook.apply(entity,pose,partial);
         if (!NativeHitPose.apply(entity, skeleton, pose, partial)) ConsumeVictimPose.epic(entity, pose, partial);
@@ -178,6 +179,7 @@ public final class BlacklightRenderPose {
         if(entity.getVehicle() instanceof com.codex.blacklight.entity.MilitaryVehicle vehicle)return -net.minecraft.util.Mth.rotLerp(partial,vehicle.yRotO,vehicle.getYRot());
         if(entity instanceof net.minecraft.world.entity.player.Player p){var h=com.codex.blacklight.city.HydraTransport.carrier(p);if(h!=null)return h.getYRot();}
         if(entity instanceof net.minecraft.world.entity.player.Player p&&com.codex.blacklight.combat.BlockThrowMotion.active(p))return com.codex.blacklight.combat.BlockThrowMotion.yaw(p,partial);
+        if(entity instanceof net.minecraft.world.entity.player.Player p&&com.codex.blacklight.combat.GrabThrowMotion.active(p,partial))return com.codex.blacklight.combat.GrabThrowMotion.yaw(p,partial);
         return PlayerMotionController.facing(entity,partial);
     }
     public static float rawFacing(LivingEntity entity,float partial) {

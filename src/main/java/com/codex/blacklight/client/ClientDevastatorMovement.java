@@ -20,6 +20,7 @@ import net.minecraftforge.event.TickEvent.PlayerTickEvent;
 public final class ClientDevastatorMovement {
     private static java.lang.ref.WeakReference<net.minecraft.world.level.Level> rootLevel=new java.lang.ref.WeakReference<>(null);
     private static long landingSession=Long.MIN_VALUE;
+    public static void clearClientState(){rootLevel=new java.lang.ref.WeakReference<>(null);landingSession=Long.MIN_VALUE;}
     private ClientDevastatorMovement() { }
     /** The first confirmed impact owns its body pose and position together.
      * Do not interpolate that immediate, zero-blend landing pose from a flight

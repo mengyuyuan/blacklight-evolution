@@ -30,6 +30,7 @@ public enum FleshStrike {
             case MUSCLE_MASS -> equipped == PowerForm.MUSCLE_MASS ? MUSCLE : FIST;
             case HAMMERFISTS -> HAMMER;
             case WHIPFIST -> LASH;
+            case TENDRILS -> CLAW;
             case BLADE -> EDGE;
             case CLAWS -> CLAW;
             default -> GENERIC;

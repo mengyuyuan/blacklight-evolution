@@ -86,7 +86,8 @@ public final class AdaptiveRagdoll {
     }
     public static boolean active(LivingEntity e){
         var owner=renderOwner(e);if(owner!=e)return active(owner);
-        if(e.isInvisible()||COOLDOWN.containsKey(e))return false;
+        if(e.isInvisible()||COOLDOWN.containsKey(e)
+                ||com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L)return false;
         boolean tracked=BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e)||penetrating(e)!=null;
         if(!tracked)return false;
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)||com.codex.blacklight.combat.FlyerPhysics.ownsLive(e))return false;
@@ -2747,7 +2748,9 @@ public final class AdaptiveRagdoll {
     @SubscribeEvent public static void tick(ClientTickEvent event){if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
         reset();var mc=Minecraft.getInstance();if(scene==null||mc.isPaused())return;long now=scene.getGameTime();
         for(var e:new ArrayList<>(NATIVE_FATAL.keySet()))resumeNativeFatal(e);
-        PENDING.entrySet().removeIf(e->e.getKey().isRemoved()||now-e.getValue().at>40);
+        PENDING.entrySet().removeIf(e->e.getKey().isRemoved()||e.getKey().isInvisible()
+                ||com.codex.blacklight.registry.ModAttachments.peekData(e.getKey(),com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L
+                ||now-e.getValue().at>40);
         COOLDOWN.entrySet().removeIf(e->now>=e.getValue());
         RELEASES.entrySet().removeIf(e->e.getKey().isRemoved()||RagdollDrive.captured(e.getKey())||now-e.getValue().at>=8);
         var iterator=BODIES.values().iterator();
@@ -2762,7 +2765,9 @@ public final class AdaptiveRagdoll {
                 if(at!=null){var offset=at.subtract(b.root.target);if(offset.lengthSqr()>1e-8&&offset.lengthSqr()<=.25*.25)RELEASES.put(b.entity,new Release(offset,now));}
             }
 
-            if(b.entity.level()!=scene||b.entity.isInvisible()||mc.player==null||mc.player.position().distanceToSqr(b.root.pos)>64*64
+            if(b.entity.level()!=scene||b.entity.isInvisible()
+                    ||com.codex.blacklight.registry.ModAttachments.peekData(b.entity,com.codex.blacklight.registry.ModAttachments.BIO_BOMB_HOST,0L)!=0L
+                    ||mc.player==null||mc.player.position().distanceToSqr(b.root.pos)>64*64
                     ||!scene.hasChunkAt(BlockPos.containing(b.root.pos))||b.deadAt>=0&&now-b.deadAt>LIFETIME
                     ||b.deadAt<0&&!b.entity.isDeadOrDying()&&!captured&&(b.entity.isRemoved()||now>b.expires+2)
                     ||!captured&&now-b.started>180){iterator.remove();continue;}
@@ -2772,7 +2777,7 @@ public final class AdaptiveRagdoll {
     @SubscribeEvent public static void corpses(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
         var mc=Minecraft.getInstance();if(mc.level==null)return;
-        for(var b:BODIES.values())if(b.quill==null&&b.entity.isRemoved()&&b.deadAt>=0&&b.entity.level()==mc.level)
+        for(var b:BODIES.values())if(b.quill==null&&b.entity.isRemoved()&&b.deadAt>=0&&!b.entity.isInvisible()&&b.entity.level()==mc.level)
             b.render(event.getPoseStack().last().pose(),mc.renderBuffers().bufferSource(),event.getCamera().getPosition(),event.getPartialTick());
     }
     @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT,bus=EventBusSubscriber.Bus.MOD)

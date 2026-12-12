@@ -55,16 +55,32 @@ public final class ProjectileDefenseSystem {
         if(!Double.isFinite(damage)||damage<=0)return;
         double power=RicochetRules.power(damage,speed),capacity=RicochetRules.capacity(level(p),shield);
         Vec3 point=p.getBoundingBox().inflate(.05).clip(projectile.position(),projectile.position().add(velocity)).orElse(projectile.position());
-        boolean canReflect=Double.isFinite(power)&&power<=capacity&&projectile.getPersistentData().getInt(BOUNCES)<8;
-        if(shield&&RicochetRules.shieldCost(damage,CombatScale.units(p),level(p))>ModAttachments.getData(p,ModAttachments.UTILITY_STATE).shield())canReflect=false;
+        boolean perfectParry=shield&&UtilityPowerSystem.perfectParryActive(p);
+        boolean canReflect=perfectParry||(Double.isFinite(power)&&power<=capacity&&projectile.getPersistentData().getInt(BOUNCES)<8);
+        if(shield&&!perfectParry&&RicochetRules.shieldCost(damage,CombatScale.units(p),level(p))>ModAttachments.getData(p,ModAttachments.UTILITY_STATE).shield())canReflect=false;
         Vec3 normal=shield?UtilityPowerSystem.shieldForward(p):point.subtract(p.getBoundingBox().getCenter()).normalize();
         if(normal.lengthSqr()<.1||incoming.dot(normal)>-.08)normal=incoming.scale(-1);
         Vec3 outgoing=incoming.subtract(normal.scale(2*incoming.dot(normal))).normalize();
+        if(perfectParry){
+            var attacker=projectile.getOwner();
+            if(attacker instanceof LivingEntity shooter&&shooter.isAlive()&&shooter!=p)
+                outgoing=shooter.getEyePosition().subtract(point).normalize();
+            else if(p.getLookAngle().lengthSqr()>0.01)
+                outgoing=p.getLookAngle().normalize();
+        }
         feedback(p,point,incoming,outgoing,power,capacity,speed,shield,canReflect);
         if(!canReflect)return; // Shield durability absorbs the hit; only overflow reaches health. Armor retains resistance.
-        if(shield)UtilityPowerSystem.spendShield(p,RicochetRules.shieldCost(damage,CombatScale.units(p),level(p)));
+        if(perfectParry){
+            UtilityPowerSystem.refundShield(p,HellerWeaponRules.PARRY_SHIELD_REFUND);
+            p.level().playSound(null,point.x,point.y,point.z,SoundEvents.ANVIL_LAND,SoundSource.PLAYERS,.45F,1.45F);
+            p.serverLevel().sendParticles(ParticleTypes.CRIMSON_SPORE,point.x,point.y,point.z,12,.2,.2,.2,.08);
+            com.codex.blacklight.world.FieldNotes.record(p,Component.translatable("message.blacklight.shield_perfect_parry"));
+        }else if(shield)UtilityPowerSystem.spendShield(p,RicochetRules.shieldCost(damage,CombatScale.units(p),level(p)));
         event.setCanceled(true);
-        Vec3 reflected=outgoing.scale(Math.max(.15,Math.min(4,speed*(.72+.18*Math.min(1,capacity/Math.max(1,power))))));
+        double reflectedSpeed=perfectParry
+                ?Math.min(4.5,Math.max(1.4,speed*HellerWeaponRules.PARRY_PROJECTILE_SPEED_MULT))
+                :Math.max(.15,Math.min(4,speed*(.72+.18*Math.min(1,capacity/Math.max(1,power)))));
+        Vec3 reflected=outgoing.scale(reflectedSpeed);
         // Keep the original trident owner so Loyalty cannot transfer someone else's item.
         if(!(projectile instanceof ThrownTrident))projectile.setOwner(p);
         projectile.setDeltaMovement(reflected);
@@ -73,7 +89,8 @@ public final class ProjectileDefenseSystem {
         projectile.setXRot((float)Math.toDegrees(Math.atan2(reflected.y,reflected.horizontalDistance())));
         projectile.yRotO=projectile.getYRot();projectile.xRotO=projectile.getXRot();
         projectile.hasImpulse=true;projectile.hurtMarked=true;
-        projectile.getPersistentData().putDouble(AMPLIFY,RicochetRules.multiplier(level(p)));
+        double mult=perfectParry?Math.max(RicochetRules.multiplier(level(p)),HellerWeaponRules.PARRY_PROJECTILE_DAMAGE_MULT):RicochetRules.multiplier(level(p));
+        projectile.getPersistentData().putDouble(AMPLIFY,mult);
         projectile.getPersistentData().putInt(BOUNCES,projectile.getPersistentData().getInt(BOUNCES)+1);
         if(projectile instanceof AbstractHurtingProjectile fireball){
             fireball.xPower=outgoing.x*.1;fireball.yPower=outgoing.y*.1;fireball.zPower=outgoing.z*.1;
@@ -101,18 +118,24 @@ public final class ProjectileDefenseSystem {
         Vec3 incoming=delta.normalize();boolean shield=shield(p,incoming);
         if(!shield&&!UtilityPowerSystem.active(p,PowerForm.ARMOR))return false;
         double power=RicochetRules.power(damage,speed),capacity=RicochetRules.capacity(level(p),shield);
-        boolean accepted=power<=capacity&&(!shield||RicochetRules.shieldCost(damage,CombatScale.units(p),level(p))<=ModAttachments.getData(p,ModAttachments.UTILITY_STATE).shield());
+        boolean perfectParry=shield&&UtilityPowerSystem.perfectParryActive(p);
+        boolean accepted=perfectParry||(power<=capacity&&(!shield||RicochetRules.shieldCost(damage,CombatScale.units(p),level(p))<=ModAttachments.getData(p,ModAttachments.UTILITY_STATE).shield()));
         Vec3 normal=shield?UtilityPowerSystem.shieldForward(p):incoming.scale(-1);
-        Vec3 outgoing=incoming.subtract(normal.scale(2*incoming.dot(normal))).normalize();
+        Vec3 outgoing=perfectParry?origin.subtract(point).normalize():incoming.subtract(normal.scale(2*incoming.dot(normal))).normalize();
         feedback(p,point,incoming,outgoing,power,capacity,speed,shield,accepted);
         if(!accepted)return false; // Existing shield durability / armor resistance handles the damage.
-        if(shield)UtilityPowerSystem.spendShield(p,RicochetRules.shieldCost(damage,CombatScale.units(p),level(p)));
+        if(perfectParry){
+            UtilityPowerSystem.refundShield(p,HellerWeaponRules.PARRY_SHIELD_REFUND);
+            p.level().playSound(null,point.x,point.y,point.z,SoundEvents.ANVIL_LAND,SoundSource.PLAYERS,.45F,1.45F);
+            com.codex.blacklight.world.FieldNotes.record(p,Component.translatable("message.blacklight.shield_perfect_parry"));
+        }else if(shield)UtilityPowerSystem.spendShield(p,RicochetRules.shieldCost(damage,CombatScale.units(p),level(p)));
         Vec3 start=point.add(outgoing.scale(.2)),end=start.add(outgoing.scale(28));
         var wall=p.level().clip(new ClipContext(start,end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
         if(wall.getType()!=HitResult.Type.MISS)end=wall.getLocation();
         var hit=ProjectileUtil.getEntityHitResult(p.level(),p,start,end,new AABB(start,end).inflate(.2),e->e!=p&&e instanceof LivingEntity living&&living.isAlive()&&e.isPickable()&&!p.isAlliedTo(e));
+        double mult=perfectParry?Math.max(RicochetRules.multiplier(level(p)),HellerWeaponRules.PARRY_PROJECTILE_DAMAGE_MULT):RicochetRules.multiplier(level(p));
         if(hit!=null){end=hit.getEntity().getBoundingBox().clip(start,end).orElse(hit.getLocation());if(!(hit.getEntity() instanceof Player other)||p.canHarmPlayer(other))
-            hit.getEntity().hurt(p.damageSources().mobProjectile(p,p),(float)Math.min(Float.MAX_VALUE/16D,damage*RicochetRules.multiplier(level(p))));}
+            hit.getEntity().hurt(p.damageSources().mobProjectile(p,p),(float)Math.min(Float.MAX_VALUE/16D,damage*mult));}
         for(double d=0;d<start.distanceTo(end);d+=3.5){var q=start.add(outgoing.scale(d));p.serverLevel().sendParticles(ParticleTypes.ELECTRIC_SPARK,q.x,q.y,q.z,1,0,0,0,0);}
         return true;
     }
