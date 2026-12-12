@@ -96,7 +96,10 @@ public final class StandalonePlayerRendering {
             weave=null;
         }
         if(event.getHand()==net.minecraft.world.InteractionHand.OFF_HAND){event.setCanceled(true);return;}
-        if(biological||armored)event.setCanceled(true);
+        if(biological||armored||shielded&&!player.isUsingItem()&&
+                (com.codex.blacklight.power.ShieldGuard.dual(player)
+                        || player.getMainHandItem().getItem() instanceof com.codex.blacklight.item.SurvivalManualItem))
+            event.setCanceled(true);
         boolean drawLeft=armored||com.codex.blacklight.client.animation.WeaponMorphTiming.arm(form,true)||morph.visible(true);
         var tetherArm=drawLeft?player.getMainArm():HumanoidArm.RIGHT;
         hands=new HandContext(player,renderer,event.getPartialTick(),tetherArm,weave,false);
@@ -104,7 +107,10 @@ public final class StandalonePlayerRendering {
             if(biological||armored)drawVanillaArm(access,event,HumanoidArm.RIGHT);
             if(drawLeft)
                 drawVanillaArm(access,event,HumanoidArm.LEFT);
-            if(shielded)drawVanillaShield(access,event,renderer);
+            if(shielded) {
+                drawVanillaShield(access,event,renderer,false);
+                if(com.codex.blacklight.power.ShieldGuard.dual(player)) drawVanillaShield(access,event,renderer,true);
+            }
         }finally{hands=null;}
     }
     /** Advance one palm while the other bears weight, also for an unarmed first-person player. */
@@ -155,16 +161,40 @@ public final class StandalonePlayerRendering {
         }
         finally{stack.popPose();}
     }
-    private static void drawVanillaShield(com.codex.blacklight.mixin.client.NativeHandRendererAccess access,RenderHandEvent event,BlacklightPlayerRenderer renderer) {
+    private static void drawVanillaShield(com.codex.blacklight.mixin.client.NativeHandRendererAccess access,RenderHandEvent event,BlacklightPlayerRenderer renderer,boolean mirror) {
         var mc=net.minecraft.client.Minecraft.getInstance();var stack=event.getPoseStack();stack.pushPose();
         try {
             float equip=1-net.minecraft.util.Mth.lerp(event.getPartialTick(),access.blacklight$oldOffHandHeight(),access.blacklight$offHandHeight());
+            if(mirror)stack.scale(-1,1,1);
+            var guard=com.codex.blacklight.registry.ModAttachments.getData(mc.player,com.codex.blacklight.registry.ModAttachments.UTILITY_STATE);
+            float age=mc.player.level().getGameTime()-guard.changedAt()+event.getPartialTick();
+            float hit=mc.player.level().getGameTime()-guard.hitAt()+event.getPartialTick();
+            float swing=(float)Math.sin(Math.PI*net.minecraft.util.Mth.clamp((age-.6F)/5.7F,0F,1F));
+            float closing=com.codex.blacklight.power.ShieldGuard.window(mc.player)
+                    ?.068F*net.minecraft.util.Mth.clamp((8-age)/3,0F,1F):0;
+            float impact=hit>=0&&hit<6&&!com.codex.blacklight.power.ParryPulse.owns(mc.player,guard.hitAt())
+                    ?(float)Math.sin(hit*1.35)*(.074F-hit*.012F):0;
+            if(com.codex.blacklight.power.ShieldGuard.dual(mc.player)){
+                float sweep=com.codex.blacklight.client.animation.DualShieldPose.handSweep(mc.player,event.getPartialTick(),mirror);
+                stack.translate(-.161+closing-impact+swing*.054-.47*sweep,.143+closing*.48+swing*.045-.27*sweep,-.116+impact-.035*sweep);
+                var pulse=com.codex.blacklight.power.ParryPulse.sample(mc.player,event.getPartialTick());
+                if(pulse.active()){
+                    float side=mirror?1:-1;
+                    float focus=(float)Math.sin(pulse.turn())*side;
+                    float drive=pulse.thrust()*(pulse.ranged()?.62F:pulse.heavy()?1.07F:.89F);
+                    float tuck=pulse.compression(),jolt=pulse.vibration();
+                    stack.translate(-focus*.087F*(drive+.44F*tuck)+.036F*drive-.048F*tuck,
+                            .067F*drive-.056F*tuck+.012F*jolt,-.137F*drive+.095F*tuck+.021F*jolt);
+                    stack.mulPose(com.mojang.math.Axis.XP.rotation(.09F*tuck-.10F*drive));
+                }
+                stack.scale(.82F,.82F,.82F);
+            } else stack.translate(-.043+impact,.129+swing*.055,-.04+impact);
             access.blacklight$applyItemArmTransform(stack,HumanoidArm.LEFT,equip);
             var item=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SHIELD);
             var model=mc.getItemRenderer().getModel(item,mc.level,mc.player,mc.player.getId());
             model.getTransforms().getTransform(net.minecraft.world.item.ItemDisplayContext.FIRST_PERSON_LEFT_HAND).apply(true,stack);
             stack.translate(-.5,-.5,-.5);stack.scale(1,-1,-1);
-            renderer.renderPoweredShield(mc.player,stack,event.getMultiBufferSource(),event.getPackedLight(),event.getPartialTick());
+            renderer.renderPoweredShield(mc.player,stack,event.getMultiBufferSource(),event.getPackedLight(),event.getPartialTick(),mirror);
         }finally{stack.popPose();}
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)

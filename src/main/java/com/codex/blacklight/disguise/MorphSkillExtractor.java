@@ -148,7 +148,9 @@ public final class MorphSkillExtractor {
             if (raw.size() < maxCount) {
                 extractBrainBehaviors(mob, animTag, maxCount, raw, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses);
             }
-        } else {
+        } else if (!typeId.startsWith("blacklight:")) {
+            // Our mobs use explicit player abilities. Their autonomous AI orchestrates
+            // an entire encounter, not a single move the player can activate.
             // For modded mobs: prioritize real AI Goals, Brain behaviors, combat methods, and MCreator attack procedures BEFORE generic RangedAttackMob
             if (raw.size() < maxCount) {
                 extractAiGoals(mob, extraGoals, animTag, maxCount, raw, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, hasExactRanged);
@@ -260,6 +262,14 @@ public final class MorphSkillExtractor {
     private static boolean addExactPresets(Mob mob, String typeId, String animTag, int maxCount,
                                            List<CapturedSkill> raw, Set<String> seenIds, Set<String> seenLabels,
                                            EnumSet<SkillFamily> seenFamilies, EnumSet<SkillFamily> seenGenericFamilies, Set<String> seenGoalClasses) {
+        if (mob instanceof com.codex.blacklight.entity.MilitarySoldier
+                || mob instanceof com.codex.blacklight.entity.MilitaryUav) {
+            var playerSkill = MorphIntrinsicSkills.skillFor(typeId);
+            if (playerSkill != null) {
+                tryAdd(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, playerSkill);
+                return true;
+            }
+        }
         switch (typeId) {
             case "minecraft:warden" ->
                 addPreset(raw, maxCount, seenIds, seenLabels, seenFamilies, seenGenericFamilies, seenGoalClasses, "preset:warden_sonic_boom", "监守者音波", SkillKind.PRESET_BOSS, 100, "sonic_boom" + animTag);
@@ -688,6 +698,7 @@ public final class MorphSkillExtractor {
             return SkillFamily.SWOOP_DIVE;
         }
         if (("ranged_mob".equals(idLow) || "trait:arrow".equals(idLow)
+                || "preset:trooper_strike".equals(idLow) || "preset:heavy_strike".equals(idLow)
                 || "preset:mod_spine_volley".equals(idLow) || "preset:snowball_volley".equals(idLow)
                 || containsAny(combined, "rangedattack", "rangedbow", "rangedcrossbow", "shooterattack", "performrangedattack"))
                 && !containsAny(combined, "scatter", "aerial", "acid", "potion", "wither_skull", "shulker_bullet", "greene_orbs", "supreme_throw", "breeze_wind")) {
@@ -1528,7 +1539,7 @@ public final class MorphSkillExtractor {
     public static boolean isIgnoredGoal(String className, String simpleName) {
         if ("net.minecraft.world.entity.ai.goal.MeleeAttackGoal".equals(className)) return true;
         if (className != null && (className.startsWith("com.codex.blacklight.infection.NativeTissueCompetitionGoal")
-                || className.startsWith("com.codex.blacklight.entity.BlacklightInfectedHost$"))) {
+                || className.startsWith("com.codex.blacklight.entity."))) {
             return true;
         }
         String lower = simpleName == null ? "" : simpleName.toLowerCase(Locale.ROOT);

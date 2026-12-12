@@ -8,6 +8,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ModelPart.class)
 public abstract class ConsumeModelPartMixin {
+    // Apply only to the pushed, animated parent transform. Descendants inherit it
+    // once without any mutation of the renderer-owned ModelPart fields.
+    @Inject(method="translateAndRotate",at=@At("TAIL"))
+    private void blacklight$adaptiveJoint(PoseStack stack,CallbackInfo ci){
+        if(com.codex.blacklight.client.renderer.InfectedMorphology.hasActiveContext())
+            com.codex.blacklight.client.renderer.InfectedMorphology.adaptPose((ModelPart)(Object)this,stack);
+    }
     @Inject(method="render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;IIFFFF)V",at=@At("HEAD"))
     private void blacklight$partStart(PoseStack stack,VertexConsumer out,int light,int overlay,float red,float green,float blue,float alpha,CallbackInfo ci){
         if(com.codex.blacklight.client.renderer.AdaptiveRagdoll.hasActiveFrame())

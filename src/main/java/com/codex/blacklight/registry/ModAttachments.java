@@ -107,6 +107,10 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<Long>> BIO_BOMB_HOST = ATTACHMENTS.register(
             "bio_bomb_host", () -> AttachmentType.builder(() -> 0L)
                     .sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
+    /** Accepted implant on the caster. High word = tick, low word = host entity ID. */
+    public static final Supplier<AttachmentType<Long>> BIO_BOMB_CONTACT = ATTACHMENTS.register(
+            "bio_bomb_contact", () -> AttachmentType.builder(() -> 0L)
+                    .sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_LONG).build());
     public static final Supplier<AttachmentType<Integer>> QUILL_AIM_TARGET = ATTACHMENTS.register(
             "quill_aim_target", () -> AttachmentType.builder(() -> -1)
                     .sync(com.codex.blacklight.forge.codec.ByteBufCodecs.VAR_INT).build());

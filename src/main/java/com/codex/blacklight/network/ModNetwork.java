@@ -19,7 +19,7 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class ModNetwork {
-    private static final String PROTOCOL = "forge-1.20.1-57-apex";
+    private static final String PROTOCOL = "forge-1.20.1-59-guard-counter";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(BlacklightNeoMod.MOD_ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     private static boolean registered;
@@ -128,7 +128,9 @@ public final class ModNetwork {
                     context.enqueueWork(()->{
                         if(context.player() instanceof ServerPlayer player && canAct(player)) {
                             var forms=com.codex.blacklight.power.PowerForm.values();
-                            if(payload.formId()>=0 && payload.formId()<forms.length) {
+                            if(payload.formId()==PowerSelectPayload.SWAP_SHIELD) {
+                                com.codex.blacklight.power.PowerFormSystem.swapShield(player);
+                            } else if(payload.formId()>=0 && payload.formId()<forms.length) {
                                 var form=forms[payload.formId()];
                                 var before=com.codex.blacklight.registry.ModAttachments.getData(player, com.codex.blacklight.registry.ModAttachments.PLAYER_STATE).getActivePower();
                                 if(com.codex.blacklight.power.PowerFormSystem.select(player,form,false)&&before!=form&&form!=com.codex.blacklight.power.PowerForm.BIOMASS&&payload.longTransform())

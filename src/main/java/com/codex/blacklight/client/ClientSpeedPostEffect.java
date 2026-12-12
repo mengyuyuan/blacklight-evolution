@@ -58,7 +58,8 @@ public final class ClientSpeedPostEffect {
     public static void onClientTick(ClientTickEvent event){if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END)return;
 
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) {
+        if (minecraft.player == null || minecraft.level == null) {
+            com.codex.blacklight.client.audio.MovementAudio.clear();
             // The world unloaded: release the PostChain so a resource reload can
             // never leave us holding stale shader references.
             closeChain();
@@ -82,7 +83,7 @@ public final class ClientSpeedPostEffect {
             if (running) {
                 double speed = minecraft.player.getDeltaMovement().horizontalDistance();
                 target = PrototypeLocomotion.sprintVisualIntensity(speed,
-                        MovementTuningSettings.sprintMaxSpeed());
+                        MovementTuningSettings.sprintMaxSpeed() * com.codex.blacklight.power.MovementUpgrade.sprintMultiplier(state.getMovementUpgradeMask()));
 
                 Vec3 velocity = minecraft.player.getDeltaMovement().multiply(1.0D, 0.0D, 1.0D);
                 Vec3 view = minecraft.player.getLookAngle().multiply(1.0D, 0.0D, 1.0D);
@@ -97,6 +98,14 @@ public final class ClientSpeedPostEffect {
                             0.0D, 0.018D);
                 }
             }
+            boolean active = state.isInfected() && state.isPrototypeMode() && !minecraft.player.isSpectator();
+            var motion = minecraft.player.getDeltaMovement();
+            if (active && !minecraft.player.onGround() && !minecraft.player.isInWaterOrBubble() && motion.y < -.5) {
+                float dive = (float)Math.min(.82, (-motion.y - .5) * .5);
+                target = Math.max(target, dive);
+                targetBiasY = -.09F * dive;
+            }
+            com.codex.blacklight.client.audio.MovementAudio.tick(minecraft, active, state.getActivePower());
             var wallMode = ClientMovementEvents.wallMode();
             boolean wallRunning = state.isInfected() && state.isPrototypeMode()
                     && (wallMode == com.codex.blacklight.movement.WallTraversal.Mode.RUN
@@ -143,9 +152,17 @@ public final class ClientSpeedPostEffect {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null || minecraft.screen != null) return;
         float partial = event.getPartialTick();
-        if (Mth.lerp(partial, previousIntensity, intensity) < 0.015F
+        if (speedStrength(minecraft, partial) < 0.015F
                 && chain != null && lastResourceManager == minecraft.getResourceManager()) return;
         ShaderPackCompat.afterLevel(() -> apply(event));
+    }
+
+    private static float speedStrength(Minecraft mc, float partial) {
+        // Let the strike take focus instead of layering two full-strength zoom blurs.
+        double screen=mc.options.screenEffectScale().get()*PresentationSettings.effects();
+        double impact=com.codex.blacklight.config.PassiveHudConfig.CINEMATIC_COMBAT.get()
+                ? Math.min(1,CombatCinematics.pulse()*screen) : 0;
+        return (float)(Mth.lerp(partial, previousIntensity, intensity)*screen*(1-.82*impact));
     }
 
     private static void apply(RenderLevelStageEvent event) {
@@ -153,7 +170,7 @@ public final class ClientSpeedPostEffect {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null || minecraft.screen != null) return;
         float partial = event.getPartialTick();
-        float renderedIntensity = Mth.lerp(partial, previousIntensity, intensity);
+        float renderedIntensity = speedStrength(minecraft, partial);
         if (renderedIntensity < 0.015F && chain != null && lastResourceManager == minecraft.getResourceManager()) return;
         // Shader packs/portal renderers may own a different output here. Sampling the
         // main texture and rebinding main would discard their view, even at intensity zero.
@@ -174,6 +191,7 @@ public final class ClientSpeedPostEffect {
             if(preserveDepth)copied=ClientSharedDepthBuffer.save(main);
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"Time", (minecraft.player.tickCount + partial) / 20.0F);
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"Intensity", renderedIntensity);
+            com.codex.blacklight.client.ClientPostUniforms.set(chain,"BlurStrength",PresentationSettings.blur());
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"BiasX", Mth.lerp(partial, previousBiasX, biasX));
             com.codex.blacklight.client.ClientPostUniforms.set(chain,"BiasY", Mth.lerp(partial, previousBiasY, biasY));
 

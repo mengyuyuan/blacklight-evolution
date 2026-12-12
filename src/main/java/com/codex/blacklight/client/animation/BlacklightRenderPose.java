@@ -144,6 +144,7 @@ public final class BlacklightRenderPose {
         // paired actor clip was found.
         if(!actorOwns||ConsumeVisual.carrying(com.codex.blacklight.registry.ModAttachments.getData(entity,ModAttachments.GRAB_STAGE))||com.codex.blacklight.registry.ModAttachments.getData(entity,ModAttachments.GRAB_STAGE)==ConsumeVisual.CAPTURE)
             GrabHoldPose.apply(entity,skeleton,pose,partial);
+        if(wall==null) com.codex.blacklight.client.renderer.BioBombContact.fit(entity,skeleton,pose,partial);
         return pose;
     }
     private static void braceLean(LivingEntity entity,BlacklightPose pose,float partial){
@@ -201,6 +202,17 @@ public final class BlacklightRenderPose {
             Float movement=com.codex.blacklight.client.PrototypeAnimationController.movementFacing(player,partial);
             var morph=com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.POWER_MORPH);
             if(morph.visible(player,partial))movement=morph.facing();
+            else if(weapon.spec()==null && player.onGround() && !player.isPassenger()
+                    && ModAttachments.getData(player, ModAttachments.GRAB_STAGE)==0 && !ModAttachments.getData(player, ModAttachments.CONSUMING)
+                    && com.codex.blacklight.movement.WallPoseState.get(player)==null
+                    && com.codex.blacklight.power.UtilityPowerSystem.shieldReady(player)
+                    && (com.codex.blacklight.power.ShieldGuard.dual(player)
+                        || player.getDeltaMovement().horizontalDistanceSqr()<=.0064)) {
+                float facingGuard=net.minecraft.util.Mth.rotLerp(partial,player.yRotO,player.getYRot());
+                float raised=com.codex.blacklight.power.UtilityPowerSystem.visualWeight(player,
+                        com.codex.blacklight.power.PowerForm.SHIELD,partial);
+                return net.minecraft.util.Mth.rotLerp(raised,movement==null?body:movement,facingGuard);
+            }
             if(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.GRAB_STAGE)==0&&weapon.spec()==null&&movement!=null)return movement;
             if(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.GRAB_STAGE)==0&&weapon.spec()==null&&!morph.visible(player,partial))return body;
         }

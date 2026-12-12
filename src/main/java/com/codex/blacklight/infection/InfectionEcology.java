@@ -7,13 +7,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import java.util.*;
 
 /** Local sources and eligibility; no terrain writes, chunk requests or population removal. */
 public final class InfectionEcology {
     private record Release(BlockPos pos,long until){}
-    private record SourceCell(long time,boolean value){}
+    /** A nearby candidate, never an answer shared between positions. */
+    private record SourceCell(long time,BlockPos source){}
     private static final Map<ServerLevel,Deque<Release>> RELEASES=new WeakHashMap<>();
     private static final Map<ServerLevel,Map<Long,SourceCell>> SOURCE_CELLS=new WeakHashMap<>();
     private InfectionEcology(){}
@@ -51,17 +53,77 @@ public final class InfectionEcology {
         long cellKey=BlockPos.asLong(pos.getX()>>4,pos.getY()>>3,pos.getZ()>>4);
         var cache=SOURCE_CELLS.computeIfAbsent(level,ignored->new HashMap<>());
         var cached=cache.get(cellKey);
-        if(cached!=null&&now>=cached.time()&&now-cached.time()<100)return cached.value();
-        boolean found=false;
-        for(var p:BlockPos.betweenClosed(pos.offset(-r,-r,-r),pos.offset(r,r,r))){
-            if(level.getChunkSource().getChunkNow(p.getX()>>4,p.getZ()>>4)==null||!level.isInWorldBounds(p))continue;
-            var block=level.getBlockState(p);
-            if(block.is(CityBlocks.FLESH.get())||block.is(ModBlocks.BUILDING_CORE.get())||block.is(ModBlocks.TISSUE_ATTACHMENT.get())||block.is(ModBlocks.HIVE_FLESH.get())
-                    ||block.is(ModBlocks.INFECTED_SOIL.get())||block.is(ModBlocks.INFECTED_STONE.get())||block.is(ModBlocks.HIVE_VEIN.get())||block.is(ModBlocks.TISSUE_FIBER.get())
-                    ||block.is(ModBlocks.BUILDING_BIOMASS.get())){found=true;break;}
-        }
+        if(cached!=null && now>=cached.time() && now-cached.time()<100
+                && cached.source().distSqr(pos)<=(double)r*r && loadedTissue(level,cached.source())) return true;
+
+        // Never cache a negative result. The live section palette skips unrelated terrain
+        // while still observing a new source placed in the same tick, even by another mod.
+        BlockPos found=findTissue(level,pos,r);
+        if(found==null)return false;
         if(cache.size()>=1024)cache.clear();
         cache.put(cellKey,new SourceCell(now,found));
-        return found;
+        return true;
+    }
+
+    /** Only physical contact at the feet or directly below them. No proximity or outbreak checks. */
+    public static boolean rooted(ServerLevel level, BlockPos pos) {
+        if(!level.isInWorldBounds(pos))return false;
+        var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+        if(chunk==null)return false;
+        if(rootBlock(chunk.getBlockState(pos)))return true;
+        return pos.getY()>level.getMinBuildHeight() && rootBlock(chunk.getBlockState(pos.below()));
+    }
+
+    private static boolean rootBlock(BlockState state) {
+        return tissue(state)||state.is(CityBlocks.HATCH.get());
+    }
+
+    private static boolean loadedTissue(ServerLevel level,BlockPos pos) {
+        var chunk=level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4);
+        return chunk!=null && tissue(chunk.getBlockState(pos));
+    }
+
+    private static boolean tissue(BlockState state) {
+        return state.is(CityBlocks.FLESH.get())||state.is(ModBlocks.BUILDING_CORE.get())
+                ||state.is(ModBlocks.TISSUE_ATTACHMENT.get())||state.is(ModBlocks.HIVE_FLESH.get())
+                ||state.is(ModBlocks.INFECTED_SOIL.get())||state.is(ModBlocks.INFECTED_STONE.get())
+                ||state.is(ModBlocks.HIVE_VEIN.get())||state.is(ModBlocks.TISSUE_FIBER.get())
+                ||state.is(ModBlocks.BUILDING_BIOMASS.get());
+    }
+
+    /** Radius is configured in [0,8]. Visit at most four loaded chunks and eight sections. */
+    private static BlockPos findTissue(ServerLevel level,BlockPos pos,int radius) {
+        int x=pos.getX(),y=pos.getY(),z=pos.getZ();
+        int minY=Math.max(y-radius,level.getMinBuildHeight());
+        int maxY=Math.min(y+radius,level.getMaxBuildHeight()-1);
+        if(minY>maxY)return null;
+        for(int cx=(x-radius)>>4;cx<=(x+radius)>>4;cx++){
+            for(int cz=(z-radius)>>4;cz<=(z+radius)>>4;cz++){
+                var chunk=level.getChunkSource().getChunkNow(cx,cz);
+                if(chunk==null)continue;
+                int minX=Math.max(x-radius,cx<<4),maxX=Math.min(x+radius,(cx<<4)+15);
+                int minZ=Math.max(z-radius,cz<<4),maxZ=Math.min(z+radius,(cz<<4)+15);
+                for(int sy=minY>>4;sy<=maxY>>4;sy++){
+                    var section=chunk.getSection(chunk.getSectionIndexFromSectionY(sy));
+                    if(section.hasOnlyAir()||!section.maybeHas(InfectionEcology::tissue))continue;
+                    int bottom=Math.max(minY,sy<<4),top=Math.min(maxY,(sy<<4)+15);
+                    for(int by=bottom;by<=top;by++){
+                        int dy=by-y,remaining=radius*radius-dy*dy;
+                        for(int bz=minZ;bz<=maxZ;bz++){
+                            int dz=bz-z,span=remaining-dz*dz;
+                            if(span<0)continue;
+                            for(int bx=minX;bx<=maxX;bx++){
+                                int dx=bx-x;
+                                if(dx*dx<=span && tissue(section.getBlockState(bx&15,by&15,bz&15))){
+                                    BlockPos candidate=new BlockPos(bx,by,bz);
+                                    if(level.isInWorldBounds(candidate))return candidate;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return null;
     }
 }

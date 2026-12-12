@@ -15,6 +15,12 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 public final class DistrictZoneHud {
     private static DistrictZonePayload state;
     private DistrictZoneHud(){}
+    /** Uses the same authoritative zone as the HUD, even when the label is hidden. */
+    public static int localStage(){
+        var level=Minecraft.getInstance().level;
+        if(state==null || level==null || !state.dimension().equals(level.dimension().location()))return 0;
+        return com.codex.blacklight.city.DistrictResponse.growthStage(state.active(),state.zone(),state.stage());
+    }
     public static void accept(DistrictZonePayload value){state=value;}
     @SubscribeEvent public static void disconnected(ClientPlayerNetworkEvent.LoggingOut event){state=null;}
     @SubscribeEvent public static void render(RenderGuiEvent.Post event){

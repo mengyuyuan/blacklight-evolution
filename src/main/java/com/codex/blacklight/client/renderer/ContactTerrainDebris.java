@@ -15,16 +15,20 @@ import java.util.*;
  * Fixed game-tick integration, bounded count and terrain collision; no persistent entities. */
 public final class ContactTerrainDebris {
     private static final List<Piece> PIECES=new ArrayList<>();
+    private static final ContactMix SHATTER = new ContactMix();
     private static final class Piece {
         final BlockState state;final float size;final int life;final double born;final long bornTick;
         Vec3 prevAt,at,velocity;
+        final float yaw, roll;
         Piece(BlockState state,Vec3 at,Vec3 velocity,float size,int life,double born){
+            yaw=(float)Math.toDegrees(Math.atan2(velocity.x,velocity.z));
+            roll=(float)((velocity.x+velocity.z<0?-1:1)*(13+size*25));
             this.state=state;this.prevAt=this.at=at;this.velocity=velocity;this.size=size;this.life=life;this.born=born;this.bornTick=(long)Math.floor(born);
         }
     }
     private ContactTerrainDebris(){}
     public static int activeCount(){return PIECES.size();}
-    public static void clear(){PIECES.clear();}
+    public static void clear(){PIECES.clear();SHATTER.clear();}
     public static void spawn(BlockState state,Vec3 at,Vec3 velocity,float size,int life,double born){
         if(PIECES.size()<64)PIECES.add(new Piece(state,at,velocity,size,life,born));
     }
@@ -49,14 +53,15 @@ public final class ContactTerrainDebris {
         float partial=(float)Math.max(0,Math.min(1,time-Math.floor(time)));
         var buffers=com.codex.blacklight.client.ShaderPackCompat.buffers();pose.pushPose();
         try{
-            pose.translate(-camera.x,-camera.y,-camera.z);
             for(var p:PIECES){
                 double age=Math.max(0,time-p.born);var at=p.prevAt.lerp(p.at,partial);
+                if (at.distanceToSqr(camera) > 40*40 || age >= p.life) continue;
                 pose.pushPose();
                 try{
-                    pose.translate(at.x,at.y,at.z);
-                    pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees((float)age*19));pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees((float)age*11));
-                    pose.scale(p.size,p.size,p.size);pose.translate(-.5,-.5,-.5);
+                    pose.translate(at.x-camera.x,at.y-camera.y,at.z-camera.z);
+                    pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(p.yaw+(float)age*9));pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees((float)age*p.roll));
+                    float size=p.size*(float)Math.min(1,(p.life-age)/3);
+                    pose.scale(size,size*.72F,size*.91F);pose.translate(-.5,-.5,-.5);
                     mc.getBlockRenderer().renderSingleBlock(p.state,pose,buffers,LevelRenderer.getLightColor(mc.level,BlockPos.containing(at)),OverlayTexture.NO_OVERLAY);
                 }finally{pose.popPose();}
             }
@@ -64,8 +69,24 @@ public final class ContactTerrainDebris {
         }finally{pose.popPose();}
     }
     private static void shatter(Piece piece,Vec3 at){
-        var level=Minecraft.getInstance().level;if(level==null)return;
-        for(int i=0;i<6;i++)level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK,piece.state),at.x,at.y,at.z,(level.random.nextDouble()-.5)*.12,.06,(level.random.nextDouble()-.5)*.12);
-        for(int i=0;i<2;i++)level.addParticle(ParticleTypes.CLOUD,at.x,at.y,at.z,0,.015,0);
+        var mc = Minecraft.getInstance();
+        var level = mc.level;
+        if (level == null || mc.player == null) return;
+        double range = mc.player.distanceToSqr(at);
+        int quality = switch (mc.options.particles().get()) {
+            case MINIMAL -> 0;
+            case DECREASED -> 1;
+            default -> 2;
+        };
+        int stride = ContactMix.stride(range, quality);
+        if (stride == 0) return;
+        SHATTER.begin(level.getGameTime());
+        int count = SHATTER.take(5 / stride, quality, ContactMix.Priority.DISTANT);
+        if (count == 0) return;
+        var chip = new BlockParticleOption(ParticleTypes.BLOCK, piece.state);
+        for (int i = 0; i < count; i++) {
+            level.addParticle(chip, at.x, at.y, at.z, piece.velocity.x*.23 + (level.random.nextDouble()-.5)*.12,
+                    .045 + level.random.nextDouble()*.04, piece.velocity.z*.23 + (level.random.nextDouble()-.5)*.12);
+        }
     }
 }

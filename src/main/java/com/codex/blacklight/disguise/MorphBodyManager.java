@@ -100,39 +100,33 @@ public final class MorphBodyManager {
     private static final Map<Class<?>, java.util.Optional<java.lang.reflect.Method>> ANIM_PACKET_METHOD = new ConcurrentHashMap<>();
 
     private static final class ActiveGoalRun {
+        final ServerPlayer player;
         final Mob body;
         final Goal goal;
         final LivingEntity target;
-        final int spawnsBefore;
-        final float hpBefore;
-        final Runnable fallbackAction;
         int ticksLeft;
         int elapsed;
-        boolean fallbackHandled;
-        boolean animObserved;
 
-        ActiveGoalRun(Mob body, Goal goal, LivingEntity target, int ticksLeft,
-                      int spawnsBefore, float hpBefore, Runnable fallbackAction) {
+        ActiveGoalRun(ServerPlayer player, Mob body, Goal goal, LivingEntity target, int ticksLeft) {
+            this.player = player;
             this.body = body;
             this.goal = goal;
             this.target = target;
             this.ticksLeft = ticksLeft;
-            this.spawnsBefore = spawnsBefore;
-            this.hpBefore = hpBefore;
-            this.fallbackAction = fallbackAction;
-            this.fallbackHandled = fallbackAction == null;
         }
     }
 
     private static final class ActiveBehaviorRun {
+        final ServerPlayer player;
         final Mob body;
         final net.minecraft.world.entity.ai.behavior.BehaviorControl<LivingEntity> behavior;
         final LivingEntity target;
         int ticksLeft;
 
-        ActiveBehaviorRun(Mob body, net.minecraft.world.entity.ai.behavior.BehaviorControl<LivingEntity> behavior,
+        ActiveBehaviorRun(ServerPlayer player, Mob body, net.minecraft.world.entity.ai.behavior.BehaviorControl<LivingEntity> behavior,
                           LivingEntity target, int ticksLeft) {
             this.body = body;
+            this.player = player;
             this.behavior = behavior;
             this.target = target;
             this.ticksLeft = ticksLeft;
@@ -332,46 +326,211 @@ public final class MorphBodyManager {
         runGoalWithFallback(player, body, goal, target, ticks, 0, -1.0F, null);
     }
 
-    public static void runGoalWithFallback(ServerPlayer player, Mob body, Goal goal, LivingEntity target, int ticks,
-                                           int spawnsBefore, float hpBefore, Runnable fallbackAction) {
-        if (player == null || body == null || goal == null) return;
-        ActiveGoalRun existing = ACTIVE_GOALS.remove(player.getUUID());
-        if (existing != null) {
-            try { existing.goal.stop(); } catch (Throwable ignored) {}
-            clearGoalAttackStateIfMatches(existing.body, existing.goal);
+    /** One authoritative cast per proxy. A new cast supersedes its predecessor without replaying it. */
+    private static final Map<UUID, PendingCast> PENDING_CASTS = new ConcurrentHashMap<>();
+
+    private static final ThreadLocal<PendingCast> CAST_CALLBACK = new ThreadLocal<>();
+
+    private static final class PendingCast {
+        final ServerPlayer player;
+        final Mob body;
+        final LivingEntity target;
+        final Runnable fallback;
+        final MorphCastWatch watch;
+        boolean delivered;
+
+        PendingCast(ServerPlayer player, Mob body, LivingEntity target, int ticks, Runnable fallback) {
+            this.player = player;
+            this.body = body;
+            this.target = target;
+            this.fallback = fallback;
+            this.watch = new MorphCastWatch(ticks);
         }
-        resetGoalCooldowns(goal);
-        ActiveGoalRun next = new ActiveGoalRun(body, goal, target, Math.max(12, ticks),
-                spawnsBefore, hpBefore, fallbackAction);
-        ACTIVE_GOALS.put(player.getUUID(), next);
-        try {
-            setMorphTarget(body, target);
-            if (target != null) body.getLookControl().setLookAt(target);
-            runWithCastOwner(player.getUUID(), () -> {
-                if (primeGoalAnimationAndState(body, goal)) {
-                    next.animObserved = true;
-                }
-                safeCanUse(goal);
-                goal.start();
-                goal.tick();
-                if (!next.animObserved && isModAnimationActive(body)) {
-                    next.animObserved = true;
-                }
-            });
-            boolean spawned = castSpawnCount(player.getUUID()) > spawnsBefore;
-            boolean damaged = hpBefore > 0.0F && target != null && (!target.isAlive() || target.getHealth() < hpBefore);
-            if (spawned || damaged) {
-                next.fallbackHandled = true;
+
+        private static Map<Object, Integer> snapshot(LivingEntity entity) {
+            if (entity == null || entity.getActiveEffects().isEmpty()) return Map.of();
+            Map<Object, Integer> result = new HashMap<>();
+            for (var effect : entity.getActiveEffects()) result.put(effect.getEffect(), effect.getAmplifier());
+            return result;
+        }
+
+        private static boolean gainedEffect(LivingEntity entity, Map<Object, Integer> before) {
+            if (entity == null) return false;
+            for (var effect : entity.getActiveEffects()) {
+                if (effect.getAmplifier() > before.getOrDefault(effect.getEffect(), -1)) return true;
             }
-        } catch (Throwable ignored) {
-            ACTIVE_GOALS.remove(player.getUUID(), next);
-            setMorphTarget(body, null);
-            if (!next.fallbackHandled && fallbackAction != null) {
-                next.fallbackHandled = true;
-                try { fallbackAction.run(); } catch (Throwable ignoredFallback) {}
+            return false;
+        }
+
+        void observe(Runnable callback) {
+            Vec3 from = player.position(), initialVelocity = player.getDeltaMovement();
+            float health = target == null ? -1 : target.getHealth() + target.getAbsorptionAmount();
+            var targetEffects = snapshot(target);
+            var playerEffects = snapshot(player);
+            try {
+                callback.run();
+            } finally {
+                // Measure changes only inside the matching callback. Walking, unrelated incoming
+                // damage and a second skill from the same player must not confirm this cast.
+                delivered |= player.position().distanceToSqr(from) > .01
+                        || player.getDeltaMovement().distanceToSqr(initialVelocity) > .01
+                        || gainedEffect(player, playerEffects) || gainedEffect(target, targetEffects)
+                        || target != null && !isAimAnchor(target)
+                        && target.getHealth() + target.getAbsorptionAmount() < health;
             }
         }
     }
+
+    private static void runCastCallback(UUID owner, Runnable callback) {
+        var cast = PENDING_CASTS.get(owner);
+        if (cast == null || cast == CAST_CALLBACK.get()) {
+            runWithCastOwner(owner, callback);
+            return;
+        }
+        var previous = CAST_CALLBACK.get();
+        CAST_CALLBACK.set(cast);
+        try {
+            cast.observe(() -> runWithCastOwner(owner, callback));
+        } finally {
+            if (previous == null) CAST_CALLBACK.remove();
+            else CAST_CALLBACK.set(previous);
+        }
+    }
+
+    private static boolean castAllowed(ServerPlayer player, Mob body, LivingEntity target) {
+        if (player == null || body == null || player.isRemoved() || player.isSpectator()
+                || body.level() != player.level() || activeBody(player) != body
+                || !DisguiseSystem.active(player) || DisguiseSystem.busy(player)
+                || com.codex.blacklight.combat.ConsumeSystem.isHeldVictim(player)
+                || com.codex.blacklight.combat.GoddessStruggle.controlling(player)) return false;
+        if (target == null) return true;
+        if (target.level() != player.level() || !target.isAlive() || target.isRemoved()) return false;
+        if (isAimAnchor(target)) return player.getUUID().equals(ownerOf(target));
+        return MorphSkillExecutor.isValidSkillTarget(player, target);
+    }
+
+    /** Track a reflected method, a spell, a behavior, or a goal through its actual server-side effect. */
+    public static boolean runActionWithFallback(ServerPlayer player, Mob body, LivingEntity target, int ticks,
+                                                 java.util.function.BooleanSupplier action, Runnable fallback) {
+        if (action == null || !castAllowed(player, body, target)) return false;
+        UUID owner = player.getUUID();
+        PENDING_CASTS.remove(owner);
+        stopControllers(owner);
+        var cast = new PendingCast(player, body, target, ticks, fallback);
+        PENDING_CASTS.put(owner, cast);
+        boolean[] started = new boolean[1];
+        try {
+            runCastCallback(owner, () -> started[0] = action.getAsBoolean());
+        } catch (RuntimeException | LinkageError failure) {
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Morph cast did not start", failure);
+        }
+        return checkCast(owner, cast, started[0], false);
+    }
+
+    private static boolean checkCast(UUID owner, PendingCast cast, boolean started, boolean advance) {
+        if (PENDING_CASTS.get(owner) != cast) return false;
+        boolean effective = cast.delivered;
+        boolean valid = castAllowed(cast.player, cast.body, cast.target);
+        boolean running = ACTIVE_GOALS.containsKey(owner) || ACTIVE_BEHAVIORS.containsKey(owner)
+                || isModAnimationActive(cast.body);
+        var decision = cast.watch.check(valid, effective, running, started, advance);
+        if (decision == MorphCastWatch.Decision.WAIT) return true;
+        if (decision == MorphCastWatch.Decision.CONFIRMED) return PENDING_CASTS.remove(owner, cast);
+        // Stop the original driver before a replacement can deal damage. Recheck after stop()
+        // because some third-party goals perform a final release from that callback.
+        if (!valid) setMorphTarget(cast.body, null);
+        stopControllers(owner);
+        if (!PENDING_CASTS.remove(owner, cast)) return false;
+        setMorphTarget(cast.body, null);
+        if (cast.delivered) return true;
+        if (decision != MorphCastWatch.Decision.FALLBACK || cast.fallback == null
+                || !castAllowed(cast.player, cast.body, cast.target)) return false;
+        try {
+            cast.fallback.run();
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Morph cast replacement failed", failure);
+            return false;
+        }
+    }
+
+    private static void stopControllers(UUID owner) {
+        ActiveGoalRun goal = ACTIVE_GOALS.remove(owner);
+        if (goal != null) {
+            try { runCastCallback(owner, goal.goal::stop); } catch (Throwable ignored) {}
+            clearGoalAttackStateIfMatches(goal.body, goal.goal);
+        }
+        ActiveBehaviorRun behavior = ACTIVE_BEHAVIORS.remove(owner);
+        if (behavior != null && behavior.body.level() instanceof ServerLevel level) {
+            try { runCastCallback(owner, () -> behavior.behavior.doStop(level, behavior.body, level.getGameTime())); }
+            catch (Throwable ignored) {}
+        }
+    }
+
+    /** A cosmetic display, a pickup, or a dummy target cannot prove that an attack fired. */
+    private static void recordCastSpawn(UUID owner, Entity entity) {
+        if (entity instanceof net.minecraft.world.entity.item.ItemEntity
+                || entity instanceof net.minecraft.world.entity.ExperienceOrb
+                || entity instanceof net.minecraft.world.entity.Display
+                || isMorphBody(entity) || isAimAnchor(entity)) return;
+        CAST_SPAWN_COUNTS.computeIfAbsent(owner, k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+        var cast = PENDING_CASTS.get(owner);
+        if (cast != null && entity.level() == cast.body.level()
+                && (cast == CAST_CALLBACK.get() || ACTIVE_CAST_OWNER.get() == null)) cast.delivered = true;
+    }
+
+    private static void confirmDamage(net.minecraft.world.damagesource.DamageSource source, LivingEntity victim) {
+        if (PENDING_CASTS.isEmpty() || victim.level().isClientSide || isAnyMorphProxy(victim)) return;
+        UUID owner = ACTIVE_CAST_OWNER.get();
+        if (owner == null && isMorphBody(source.getEntity())) owner = ownerOf(source.getEntity());
+        var cast = owner == null ? null : PENDING_CASTS.get(owner);
+        if (cast != null && victim != cast.player && victim.level() == cast.body.level()
+                && (cast == CAST_CALLBACK.get() || ACTIVE_CAST_OWNER.get() == null)) cast.delivered = true;
+    }
+
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onMorphDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
+        if (event.getAmount() > 0) confirmDamage(event.getSource(), event.getEntity());
+    }
+
+    public static boolean runGoalWithFallback(ServerPlayer player, Mob body, Goal goal, LivingEntity target, int ticks,
+                                              int spawnsBefore, float hpBefore, Runnable fallbackAction) {
+        if (player == null || body == null || goal == null) return false;
+        // Older callers snapshot counts before dispatch. Observe only this invocation so unrelated
+        // concurrent damage or projectiles cannot validate it on a later tick.
+        if (fallbackAction != null) {
+            return runActionWithFallback(player, body, target, ticks,
+                    () -> startGoal(player, body, goal, target, ticks), fallbackAction);
+        }
+        return startGoal(player, body, goal, target, ticks);
+    }
+
+    private static boolean startGoal(ServerPlayer player, Mob body, Goal goal, LivingEntity target, int ticks) {
+        if (!castAllowed(player, body, target)) return false;
+        UUID owner = player.getUUID();
+        stopControllers(owner);
+        resetGoalCooldowns(goal);
+        var next = new ActiveGoalRun(player, body, goal, target, Math.max(12, Math.min(85, ticks)));
+        ACTIVE_GOALS.put(owner, next);
+        try {
+            setMorphTarget(body, target);
+            if (target != null) body.getLookControl().setLookAt(target);
+            runCastCallback(owner, () -> {
+                // Initialize modded wind-ups without treating an attack state as a successful cast.
+                primeGoalAnimationAndState(body, goal);
+                safeCanUse(goal);
+                goal.start();
+                goal.tick();
+            });
+            return true;
+        } catch (Throwable ignored) {
+            if (ACTIVE_GOALS.get(owner) == next) stopControllers(owner);
+            setMorphTarget(body, null);
+            return false;
+        }
+    }
+
 
     private static boolean safeCanUse(Goal goal) {
         try {
@@ -397,11 +556,11 @@ public final class MorphBodyManager {
         }
         setMorphTarget(body, target);
         if (target != null) body.getLookControl().setLookAt(target);
-        ActiveBehaviorRun run = new ActiveBehaviorRun(body, matched, target, Math.max(12, ticks));
+        ActiveBehaviorRun run = new ActiveBehaviorRun(player, body, matched, target, Math.max(12, ticks));
         ACTIVE_BEHAVIORS.put(player.getUUID(), run);
         try {
             boolean[] started = new boolean[1];
-            runWithCastOwner(player.getUUID(), () -> started[0] = matched.tryStart(sl, body, sl.getGameTime()));
+            runCastCallback(player.getUUID(), () -> started[0] = matched.tryStart(sl, body, sl.getGameTime()));
             if (!started[0]) {
                 ACTIVE_BEHAVIORS.remove(player.getUUID(), run);
                 return false;
@@ -536,7 +695,8 @@ public final class MorphBodyManager {
     }
 
     public static boolean hasActiveGoal(UUID playerId) {
-        return playerId != null && ACTIVE_GOALS.containsKey(playerId);
+        return playerId != null && (ACTIVE_GOALS.containsKey(playerId) || ACTIVE_BEHAVIORS.containsKey(playerId)
+                || PENDING_CASTS.containsKey(playerId));
     }
 
     public static Goal findAnyMeleeGoal(ServerPlayer player) {
@@ -1130,6 +1290,7 @@ public final class MorphBodyManager {
     }
 
     private static void discardBodyRecord(UUID ownerId, BodyRecord rec) {
+        PENDING_CASTS.remove(ownerId);
         if (rec == null) return;
         Mob body = rec.body();
         ActiveGoalRun gRun = ACTIVE_GOALS.remove(ownerId);
@@ -1728,85 +1889,58 @@ public final class MorphBodyManager {
         MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
         long now = server.overworld().getGameTime();
-        Iterator<Map.Entry<UUID, ActiveGoalRun>> it = ACTIVE_GOALS.entrySet().iterator();
-        while (it.hasNext()) {
-            var entry = it.next();
+        for (var entry : ACTIVE_GOALS.entrySet()) {
             UUID ownerId = entry.getKey();
             ActiveGoalRun run = entry.getValue();
-            boolean finished = run.body.isRemoved() || !run.body.isAlive() || run.ticksLeft <= 0
-                    || (run.elapsed >= 12 && !safeCanContinue(run.goal));
+            boolean valid = castAllowed(run.player, run.body, run.target);
+            boolean finished = !valid || run.ticksLeft <= 0
+                    || run.elapsed >= 12 && !safeCanContinue(run.goal) && !isModAnimationActive(run.body);
             if (finished) {
-                if (!run.fallbackHandled && run.fallbackAction != null) {
-                    run.fallbackHandled = true;
-                    boolean spawned = castSpawnCount(ownerId) > run.spawnsBefore;
-                    boolean damaged = run.hpBefore > 0.0F && run.target != null
-                            && (!run.target.isAlive() || run.target.getHealth() < run.hpBefore);
-                    if (!spawned && !damaged && !run.animObserved) {
-                        try { run.fallbackAction.run(); } catch (Throwable ignored) {}
+                if (ACTIVE_GOALS.remove(ownerId, run)) {
+                    if (!valid) setMorphTarget(run.body, null);
+                    try { runCastCallback(ownerId, run.goal::stop); } catch (Throwable ignored) {}
+                    clearGoalAttackStateIfMatches(run.body, run.goal);
+                    if (!isModAnimationActive(run.body) && !isCastWindowActive(ownerId, now)) {
+                        setMorphTarget(run.body, null);
                     }
                 }
-                try { run.goal.stop(); } catch (Throwable ignored) {}
-                clearGoalAttackStateIfMatches(run.body, run.goal);
-                if (!isModAnimationActive(run.body) && !isCastWindowActive(ownerId, now)) {
-                    setMorphTarget(run.body, null);
-                }
-                it.remove();
                 continue;
             }
             try {
-                if (run.target != null && run.target.isAlive()) {
+                if (run.target != null) {
                     setMorphTarget(run.body, run.target);
                     run.body.getLookControl().setLookAt(run.target);
                 }
-                runWithCastOwner(ownerId, run.goal::tick);
-                if (!run.animObserved && isModAnimationActive(run.body)) {
-                    run.animObserved = true;
-                }
+                runCastCallback(ownerId, run.goal::tick);
             } catch (Throwable ignored) {
                 run.ticksLeft = 0;
             }
             run.elapsed++;
             run.ticksLeft--;
-            if (!run.fallbackHandled && run.elapsed >= 16 && run.fallbackAction != null) {
-                boolean spawned = castSpawnCount(ownerId) > run.spawnsBefore;
-                boolean damaged = run.hpBefore > 0.0F && run.target != null
-                        && (!run.target.isAlive() || run.target.getHealth() < run.hpBefore);
-                if (!spawned && !damaged && !run.animObserved) {
-                    run.fallbackHandled = true;
-                    try { run.goal.stop(); } catch (Throwable ignored) {}
-                    clearGoalAttackStateIfMatches(run.body, run.goal);
-                    if (!isModAnimationActive(run.body) && !isCastWindowActive(ownerId, now)) {
-                        setMorphTarget(run.body, null);
-                    }
-                    it.remove();
-                    try { run.fallbackAction.run(); } catch (Throwable ignored) {}
-                }
-            }
         }
 
-        Iterator<Map.Entry<UUID, ActiveBehaviorRun>> bit = ACTIVE_BEHAVIORS.entrySet().iterator();
-        while (bit.hasNext()) {
-            var entry = bit.next();
+        for (var entry : ACTIVE_BEHAVIORS.entrySet()) {
             UUID ownerId = entry.getKey();
             ActiveBehaviorRun run = entry.getValue();
-            if (run.body.isRemoved() || !run.body.isAlive() || run.ticksLeft <= 0
+            if (!castAllowed(run.player, run.body, run.target) || run.ticksLeft <= 0
                     || !(run.body.level() instanceof ServerLevel sl)) {
-                if (run.body.level() instanceof ServerLevel sl) {
-                    try { run.behavior.doStop(sl, run.body, sl.getGameTime()); } catch (Throwable ignored) {}
+                if (ACTIVE_BEHAVIORS.remove(ownerId, run)) {
+                    setMorphTarget(run.body, null);
+                    if (run.body.level() instanceof ServerLevel level) {
+                        try { runCastCallback(ownerId, () -> run.behavior.doStop(level, run.body, level.getGameTime())); }
+                        catch (Throwable ignored) {}
+                    }
                 }
-                setMorphTarget(run.body, null);
-                bit.remove();
                 continue;
             }
             try {
-                if (run.target != null && run.target.isAlive()) {
+                if (run.target != null) {
                     setMorphTarget(run.body, run.target);
                     run.body.getLookControl().setLookAt(run.target);
                 }
-                runWithCastOwner(ownerId, () -> run.behavior.tickOrStop(sl, run.body, sl.getGameTime()));
+                runCastCallback(ownerId, () -> run.behavior.tickOrStop(sl, run.body, sl.getGameTime()));
                 if (run.behavior.getStatus() == net.minecraft.world.entity.ai.behavior.Behavior.Status.STOPPED) {
-                    setMorphTarget(run.body, null);
-                    bit.remove();
+                    if (ACTIVE_BEHAVIORS.remove(ownerId, run)) setMorphTarget(run.body, null);
                     continue;
                 }
             } catch (Throwable ignored) {
@@ -1814,6 +1948,11 @@ public final class MorphBodyManager {
             }
             run.ticksLeft--;
         }
+
+        for (var entry : PENDING_CASTS.entrySet()) {
+            checkCast(entry.getKey(), entry.getValue(), true, true);
+        }
+
 
         Iterator<Map.Entry<UUID, AimAnchorEntry>> ait = AIM_ANCHORS.entrySet().iterator();
         while (ait.hasNext()) {
@@ -1839,9 +1978,10 @@ public final class MorphBodyManager {
     static boolean shouldBlockOwnedAttack(UUID atkOwner, LivingEntity victim, ServerPlayer owner) {
         if (atkOwner == null || victim == null) return false;
         UUID ownableOwner = victim instanceof net.minecraft.world.entity.OwnableEntity ownable ? ownable.getOwnerUUID() : null;
-        boolean allied = owner != null && owner.isAlliedTo(victim);
-        boolean victimIsPlayer = owner != null && victim instanceof Player;
-        boolean canHarmPlayer = !(victimIsPlayer) || owner.canHarmPlayer((Player) victim);
+        boolean allied = owner != null && com.codex.blacklight.combat.MultiplayerRules.areAllies(owner, victim);
+        boolean victimIsPlayer = victim instanceof Player;
+        boolean canHarmPlayer = !victimIsPlayer || owner != null
+                && com.codex.blacklight.combat.MultiplayerRules.canPvpDamage(owner, (Player) victim);
         return shouldBlockOwnedAttack(atkOwner, victim.getUUID(),
                 isMorphBody(victim) || isAimAnchor(victim),
                 ownerOf(victim), ownableOwner, allied, victimIsPlayer, canHarmPlayer);
@@ -1862,6 +2002,7 @@ public final class MorphBodyManager {
 
         UUID atkOwner = ownerOf(attacker);
         if (atkOwner == null) atkOwner = ownerOf(direct);
+        if (atkOwner == null) atkOwner = ACTIVE_CAST_OWNER.get();
         if (atkOwner != null) {
             ServerPlayer owner = victim.level() instanceof ServerLevel sl
                     ? sl.getServer().getPlayerList().getPlayer(atkOwner)
@@ -1957,7 +2098,7 @@ public final class MorphBodyManager {
                 Player p = sl.getServer().getPlayerList().getPlayer(castOwner);
                 reassignOwner(spawned, p);
                 spawned.getPersistentData().putUUID(OWNER_TAG, castOwner);
-                CAST_SPAWN_COUNTS.computeIfAbsent(castOwner, k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+                recordCastSpawn(castOwner, spawned);
                 return;
             }
         }
@@ -1970,7 +2111,7 @@ public final class MorphBodyManager {
                     Player p = sl.getServer().getPlayerList().getPlayer(ownerId);
                     reassignOwner(spawned, p);
                     spawned.getPersistentData().putUUID(OWNER_TAG, ownerId);
-                    CAST_SPAWN_COUNTS.computeIfAbsent(ownerId, k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+                    recordCastSpawn(ownerId, spawned);
                 }
                 return;
             } else if ((spawned instanceof Projectile
@@ -1990,7 +2131,7 @@ public final class MorphBodyManager {
                         Player p = sl.getServer().getPlayerList().getPlayer(entry.getKey());
                         reassignOwner(spawned, p);
                         spawned.getPersistentData().putUUID(OWNER_TAG, entry.getKey());
-                        CAST_SPAWN_COUNTS.computeIfAbsent(entry.getKey(), k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+                        recordCastSpawn(entry.getKey(), spawned);
                         break;
                     }
                 }
@@ -2177,6 +2318,7 @@ public final class MorphBodyManager {
             discardBodyRecord(e.getKey(), e.getValue());
         }
         ACTIVE_BODIES.clear();
+        PENDING_CASTS.clear();
         ACTIVE_GOALS.clear();
         ACTIVE_BEHAVIORS.clear();
         CAST_WINDOW_UNTIL.clear();

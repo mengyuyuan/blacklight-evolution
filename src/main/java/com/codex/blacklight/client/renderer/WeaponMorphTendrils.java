@@ -2,6 +2,7 @@ package com.codex.blacklight.client.renderer;
 
 import com.codex.blacklight.animation.PlayerMotionController;
 import com.codex.blacklight.client.animation.WeaponMorphTiming;
+import com.codex.blacklight.client.animation.BiomassSurface;
 import com.codex.blacklight.power.PowerForm;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -24,33 +25,46 @@ public final class WeaponMorphTendrils {
         for (int side = 0; side < 2; side++) {
             if (viewSide >= 0 && viewSide != side) continue;
             boolean left = side == 1;
-            var form = morph.projectionForm(left);
-            if (form == PowerForm.NONE) continue;
-            float coverage = morph.coverage(left);
-            boolean forming = WeaponMorphTiming.arm(morph.target(), left);
-            // On a rapid switch the previous weapon is already partly grown.
-            double front = forming ? Math.max(morph.phase(), coverage) : coverage;
+            // The target can change mid-frame. Derive the surface entirely from
+            // continuous amounts; never reset the winding angle or strand count.
+            double uncoated=1, swell=0, mass=0, heavy=0, whip=0;
+            for (var part:morph.parts()) {
+                if (!WeaponMorphTiming.arm(part.form(),left)) continue;
+                double w=part.surface().growth();
+                uncoated*=1-w;
+                mass+=w;
+                if (part.form()==PowerForm.HAMMERFISTS) heavy+=w;
+                if (part.form()==PowerForm.WHIPFIST) whip+=w;
+                swell+=w*(part.form()==PowerForm.HAMMERFISTS?.14:part.form()==PowerForm.MUSCLE_MASS?.085:.045);
+            }
+            if (mass<.001) continue;
+            swell/=mass;
+            double coverage=1-uncoated, front=coverage+.44*coverage*(1-coverage);
+            float time=(float)(morph.materialTime()%1024.0);
             var upper = pose[(left ? rig.armL : rig.armR).getId()];
             var elbow = pose[(left ? rig.handL : rig.handR).getId()];
             var out = buffers.getBuffer(RenderType.entityCutoutNoCull(ConsumeTendrilSegmentMesh.TEXTURE));
-            int strands = form == PowerForm.HAMMERFISTS ? 7 : form == PowerForm.WHIPFIST ? 4 : 5;
+            int strands = heavy > .001 ? 7 : 5;
             for (int lane = 0; lane < strands; lane++) {
+                double thickness = lane >= 5 ? heavy : lane == 4 ? 1-whip : 1;
+                if (thickness < .01) continue;
                 double reach = Math.min(1, front * (1.30 - .055 * (lane % 4)));
                 if (reach < .015) continue;
                 var path = new Vec3[STEPS + 1];
                 var widths = new double[path.length];
                 for (int i = 0; i <= STEPS; i++) {
                     double u = i / (double) STEPS, t = u * reach;
-                    double turn = (lane + .3) * 2 * Math.PI / strands + t * (5.6 + lane % 3)
-                            + .38 * Math.sin(6 * t + lane * 1.9) + .34 * morph.phase();
+                    double strandAngle = lane<5 ? lane+.3 : lane==5 ? .8 : 2.8;
+                    double pulse=BiomassSurface.pressure(time,(float)t,lane);
+                    double turn = strandAngle * 2 * Math.PI / 5 + t * (5.6 + lane % 3)
+                            + .38 * Math.sin(6 * t + lane * 1.9) + .34 * coverage + .12*pulse;
                     if (left) turn = -turn;
                     double x = Math.cos(turn), z = Math.sin(turn);
-                    double swell = form == PowerForm.HAMMERFISTS ? .14 : form == PowerForm.MUSCLE_MASS ? .085 : .045;
                     double radius = fit * (.13 / Math.max(Math.abs(x), Math.abs(z)) + swell * coverage * t
-                            + morph.flow() * (.032 + .031 * Math.sin(Math.PI * u)));
+                            + morph.flow() * (.028 + .028 * Math.sin(Math.PI * u) + .011 * pulse));
                     path[i] = armPoint(upper, elbow, t, radius * x, radius * z, fit);
                     widths[i] = fit * morph.flow() * (lane % 3 == 0 ? .039 : .025)
-                            * Math.pow(Math.sin(Math.PI * u), .62) * (1.25 - .45 * u);
+                            * Math.pow(Math.sin(Math.PI * u), .62) * (1.25 - .45 * u) * thickness * (.86+.32*pulse);
                 }
                 draw(stack, out, light, lane, path, widths);
             }

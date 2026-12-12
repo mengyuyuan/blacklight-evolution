@@ -33,7 +33,10 @@ public abstract class MorphBodyShulkerMixin {
 
     @Inject(method = "onPeekAmountChange()V", at = @At("HEAD"), cancellable = true)
     private void blacklight$morphShulkerNoPeekMoveEntities(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
-        if (MorphBodyManager.isAnyMorphProxy((Shulker) (Object) this)) {
+        // A detached appearance ticks its lid for animation only. Vanilla's
+        // lid displacement can otherwise lift its real host or a bystander.
+        var shell = (Shulker) (Object) this;
+        if (MorphBodyManager.isAnyMorphProxy(shell) || (shell.level().isClientSide && !shell.isAddedToWorld())) {
             ci.cancel();
         }
     }

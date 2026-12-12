@@ -38,7 +38,14 @@ public final class UtilityPowerControls {
         if (UtilityPowerSystem.active(mc.player, PowerForm.ARMOR)) lastDefense = PowerForm.ARMOR;
         if (UtilityPowerSystem.active(mc.player, PowerForm.THERMAL_VISION)) lastSense = PowerForm.THERMAL_VISION;
         if (UtilityPowerSystem.active(mc.player, PowerForm.INFECTED_VISION)) lastSense = PowerForm.INFECTED_VISION;
-        while (DEFENSE.consumeClick()) toggle(mc, lastDefense, lastDefense == PowerForm.SHIELD ? PowerForm.ARMOR : PowerForm.SHIELD);
+        while (DEFENSE.consumeClick()) {
+            var owner=mc.player;
+            if((mc.options.keyShift.isDown() || owner.isShiftKeyDown())
+                    && ModAttachments.getData(owner, ModAttachments.PLAYER_STATE).hasCombatSkill(CombatSkill.HELLER_SHIELD_PARRY)) {
+                lastDefense=PowerForm.SHIELD;
+                PacketDistributor.sendToServer(new PowerSelectPayload(PowerSelectPayload.SWAP_SHIELD));
+            } else toggle(mc,lastDefense,lastDefense==PowerForm.SHIELD?PowerForm.ARMOR:PowerForm.SHIELD);
+        }
         boolean sensePressed=false;
         while(SENSE.consumeClick())sensePressed=true;
         if(SENSE.isDown()) {
@@ -69,11 +76,29 @@ public final class UtilityPowerControls {
             Component line = s.broken() ? Component.translatable("hud.blacklight.shield_rebuild", String.format(java.util.Locale.ROOT,"%.1f",ticks/20F))
                     : Component.translatable("hud.blacklight.shield",Math.round(s.shield()/UtilityState.SHIELD_CAPACITY*100))
                             .append(" · ").append(Component.translatable("hud.blacklight.shield_stage_"+s.damageStage()));
+            boolean paired=ShieldGuard.dual(mc.player);
+            boolean success=ShieldGuard.flash(mc.player),open=ShieldGuard.window(mc.player);
+            boolean allAround=open&&s.guard().allAround(mc.level.getGameTime());
+            int shade=success?0xFFFFC369:allAround?0xFF71F7E2:open?0xFF90CBFF:0xFFCADBE6;
+            if(!s.broken()) {
+                var title=Component.translatable(paired?"hud.blacklight.guard_dual":"hud.blacklight.guard_single");
+                var detail=success?Component.translatable("message.blacklight.shield_perfect_parry"):
+                        open?Component.translatable(allAround?"hud.blacklight.parry_all":"hud.blacklight.parry_open"):Component.translatable("hud.blacklight.shield_stage_"+s.damageStage());
+                line=title.append("  "+Math.round(s.shield()/UtilityState.SHIELD_CAPACITY*100)+"%  ").append(detail);
+            }
             PrototypeHealthHud.reserve(10,y,10+Math.max(100,mc.font.width(line)),y+15);
-            g.drawString(mc.font,line,10,y,s.broken()?0xFFFF795A:0xFFDCE7EF,true);
+            g.drawString(mc.font,line,10,y,s.broken()?0xFFFF795A:shade,true);
             g.fill(10,y+12,110,y+15,0xA0202630);
             float progress=s.broken()?s.rebuildProgress(mc.level.getGameTime()):s.shield()/UtilityState.SHIELD_CAPACITY;
-            g.fill(10,y+12,10+Math.round(100*progress),y+15,s.broken()?0xFFFF795A:0xFFCADBE6);y+=23;
+            g.fill(10,y+12,10+Math.round(100*progress),y+15,s.broken()?0xFFFF795A:shade);
+            if(open) {
+                int remaining=(int)(s.guard().raised()+ShieldGuard.WINDOW-mc.level.getGameTime());
+                int length=100*remaining/ShieldGuard.WINDOW;
+                int split=100*(ShieldGuard.WINDOW-ShieldGuard.FLANK_WINDOW)/ShieldGuard.WINDOW;
+                g.fill(10,y+9,10+Math.min(length,split),y+11,0xFF90CBFF);
+                if(length>split)g.fill(10+split,y+9,10+length,y+11,0xFF71F7E2);
+            }
+            y+=23;
         } else if (UtilityPowerSystem.active(mc.player, PowerForm.ARMOR)) {
             boolean forming=mc.level.getGameTime()-com.codex.blacklight.registry.ModAttachments.getData(mc.player, ModAttachments.UTILITY_STATE).changedAt()<81;
             var label=Component.translatable(forming?"hud.blacklight.armor_forming":"hud.blacklight.armor");

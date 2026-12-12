@@ -94,7 +94,7 @@ public final class HellerWeaponRules {
 
     /** True when shield deployment happened within the 8-tick (0.4s) Perfect Parry window. */
     public static boolean isPerfectParryWindow(long now, long changedAt) {
-        return changedAt >= 0L && now >= changedAt && (now - changedAt) <= PARRY_WINDOW_TICKS;
+        return changedAt >= 0L && now >= changedAt && (now - changedAt) < PARRY_WINDOW_TICKS;
     }
 
     /** Compute smooth inward pull impulse toward the web core without overshooting or throwing past center. */

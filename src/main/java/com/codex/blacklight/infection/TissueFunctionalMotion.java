@@ -8,6 +8,7 @@ public final class TissueFunctionalMotion {
         if(vertices.length<48||bone==null)return;
         if(core==TissueCore.HORN||time<0&&core!=TissueCore.PHARYNX&&core!=TissueCore.TONGUE&&core!=TissueCore.EXTRAORAL)return;
         bone=TissueMorphogenesis.functionalFrame(bone);
+        if(core==TissueCore.TENDON){TissueModuleMotion.tendon(vertices,bone,time);return;}
         V root=new V(0,0,0);for(int i=0;i<24;i+=3)root=root.add(new V(vertices[i],vertices[i+1],vertices[i+2]));root=root.mul(.125F);
         var cycle=TissueOrganCycle.cycle(core);float effort=cycle.effort(time),strike=time<0?0:TissueOrganCycle.smooth((time-cycle.windup())/Math.max(1,cycle.contact()-cycle.windup()));
         if(time>=cycle.retract())strike*=1-TissueOrganCycle.smooth((time-cycle.retract())/(cycle.end()-cycle.retract()));
@@ -19,7 +20,6 @@ public final class TissueFunctionalMotion {
         for(int i=0;i<vertices.length;i+=3){
             int ring=i/24;float t=ring/(float)(rings-1);
             V p=new V(vertices[i],vertices[i+1],vertices[i+2]),d=p.sub(root);float flex=t*t;
-            if(core==TissueCore.TENDON)p=p.add(bone.up().mul(d.dot(bone.up())*-.14F*effort)).add(bone.forward().mul(.7F*effort*flex));
             if(core==TissueCore.HYDRAULIC){float pump=effort*.22F;V along=bone.up().mul(d.dot(bone.up()));p=root.add(along.mul(1+.1F*strike)).add(d.sub(along).mul(1+pump*flex));}
             if(core==TissueCore.HYDROSTAT){
                 float side=bone.modelCentre().x()<0?-1:1;

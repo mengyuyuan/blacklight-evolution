@@ -67,6 +67,7 @@ public final class NativeInfection {
     }
     public static void clear(Mob mob){
         if(mob==null)return;
+        TissuePursuitSystem.clear(mob);
         if(!mob.level().isClientSide)TissueCompetition.forget(mob);
         ColossusArchetypeCombat.forget(mob);
         NativeTissueAbilityGoal.clear(mob);NativeTissueCompetitionGoal.clear(mob);NativeInfectionCombat.clear(mob);NativeTissue.forget(mob);TICKED.remove(mob);
@@ -91,6 +92,7 @@ public final class NativeInfection {
         ColossusPhysics.tickStride(mob,level,bodyScale(mob));
         ColossusArchetypeCombat.tick(mob,level,ColossusArchetypeCombat.hostPlan(mob),NativeTissue.inheritance(mob),BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(),bodyScale(mob),NativeInfectionCombat.target(mob));
         Integer previous=TICKED.put(mob,mob.tickCount);
+        if(previous==null||previous!=mob.tickCount)TissuePursuitSystem.nativeTick(mob);
         // Count actual loaded entity ticks, never offline time or duplicate callbacks.
         int elapsed=previous==null?0:Math.max(0,Math.min(20,mob.tickCount-previous));
         var data=mob.getPersistentData().getCompound(DATA);

@@ -13,6 +13,10 @@ public final class WallContactPose {
     public static void apply(net.minecraft.world.entity.LivingEntity entity,com.codex.blacklight.animation.BlacklightSkeleton armature,BlacklightPose pose,float partial){
         if(!(entity instanceof Player))return;
         var wall=WallPoseState.get(entity);if(wall==null)return;
+        if(wall.mode()==com.codex.blacklight.movement.WallTraversal.Mode.PARKOUR) {
+            if(!wall.retiring()) ParkourHands.apply(entity,armature,pose,partial);
+            return; // The validated low lip is not an infinite vertical plane.
+        }
         var normal=new Vec3(wall.normalX(),0,wall.normalZ());
         var position=entity.getPosition(partial);var start=position.add(0,.78,0);
         var hit=entity.level().clip(new ClipContext(start,start.subtract(normal.scale(1.2)),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,entity));

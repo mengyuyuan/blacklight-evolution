@@ -56,9 +56,13 @@ public final class MultiplayerRules {
         return true;
     }
 
+    // Recheck on each held frame without the "already grabbed" acquisition guard.
+    static boolean mayHoldPlayer(ServerPlayer consumer, ServerPlayer victim) {
+        return MultiplayerConfig.pvpConsumeEnabled() && canPvpDamage(consumer, victim);
+    }
+
     public static boolean canPvpGrab(ServerPlayer consumer, ServerPlayer victim) {
-        if (!MultiplayerConfig.pvpConsumeEnabled()) return false;
-        if (!canPvpDamage(consumer, victim)) return false;
+        if (!mayHoldPlayer(consumer, victim)) return false;
         if (victim.isPassenger() || victim.isVehicle() || victim.isSleeping()) return false;
         if (ModAttachments.peekData(victim, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY).active()) return false;
         if (ModAttachments.peekData(victim, ModAttachments.CONSUMING, false)) return false;
@@ -68,9 +72,15 @@ public final class MultiplayerRules {
 
     public static boolean pvpHealthReady(Player victim) {
         if (victim == null || !victim.isAlive()) return false;
-        float max = victim.getMaxHealth();
-        if (!Float.isFinite(max) || max <= 0.0F) return false;
-        return victim.getHealth() <= max * (float) MultiplayerConfig.pvpConsumeHealthFraction();
+        return pvpHealthReady(victim.getHealth(), victim.getMaxHealth(), MultiplayerConfig.pvpConsumeHealthFraction());
+    }
+
+    static boolean pvpHealthReady(float health, float max, double fraction) {
+        return Float.isFinite(max) && max > 0.0F && health > 0.0F && health <= max * (float) fraction;
+    }
+
+    static String healthPercent(double fraction) {
+        return java.math.BigDecimal.valueOf(fraction).movePointRight(2).stripTrailingZeros().toPlainString() + "%";
     }
 
     public static void recordRegrabImmunity(UUID victimUuid, long now) {

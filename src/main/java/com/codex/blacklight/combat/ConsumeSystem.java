@@ -309,7 +309,7 @@ public final class ConsumeSystem {
         if(!ConsumeVisual.holding(s.stage))return;
         s.consumeQueued=false;
         // Recheck at confirmation: healing or changed attributes must not bypass the gate.
-        if (!healthReady(player,s.victim)) { message(player,s.victim instanceof ServerPlayer?"pvp_consume_weaken":"consume_weaken"); return; }
+        if (!healthReady(player,s.victim)) { weakenMessage(player, s.victim, "consume_weaken"); return; }
         beginConsume(player,s,ConsumeVariant.choose(s.form,s.large,player.getRandom()));
     }
     /** Called when a gripped PvP player taps jump to escape before confirmation. */
@@ -334,6 +334,7 @@ public final class ConsumeSystem {
         ACTIVE.remove(consumer, session);
         clearRecovery(consumer);
         clearThrowCharge(consumer, session);
+        BioBombSystem.disarmHeld(consumer, victim);
         release(victim);
         unlock(consumer);
         if (ModAttachments.available(consumer) && consumer.isAlive()
@@ -406,6 +407,7 @@ public final class ConsumeSystem {
         var v=s.victim;var state=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.PLAYER_STATE);
         return p.isAlive()&&!p.isSpectator()&&!p.isPassenger()&&state.isInfected()&&state.isPrototypeMode()
                 &&state.getActivePower()==s.form&&v.isAlive()&&!v.isRemoved()&&v.level()==p.level()
+                &&(!(v instanceof ServerPlayer other) || MultiplayerRules.mayHoldPlayer(p, other))
                 &&!v.isInvulnerable()&&!v.isPassenger()&&!v.isVehicle()&&!(v instanceof Mob leashMob&&leashMob.isLeashed())
                 &&ModAttachments.peekData(v, ModAttachments.CONSUME_VISUAL).consumerId()==p.getId()
                 &&(s.committed() || (s.large ? p.position().distanceToSqr(ConsumeSequence.mount(v))<=196 && hasGrabSight(p,v) : grabInReach(p,v,s.form==PowerForm.WHIPFIST && (s.stage==ConsumeVisual.CAPTURE||s.stage==ConsumeVisual.WHIP_PULL) ? WHIP_GRAB_RANGE+.5+com.codex.blacklight.power.AssimilationSystem.grabBonus(p) : s.stage==ConsumeVisual.CONSUME&&ConsumeSequence.paired(s.form,false)?10:3.5+com.codex.blacklight.power.AssimilationSystem.grabBonus(p))&&hasGrabSight(p,v)));
@@ -722,8 +724,7 @@ public final class ConsumeSystem {
             return;
         }
         if (!readyToGrab(player,target)) {
-            message(player, target instanceof ServerPlayer ? "pvp_consume_weaken"
-                    : target instanceof Mob mobTarget && SpiderPhase.evolved(mobTarget) && inSpiderFight(player) ? "greene_grab_weaken" : "consume_weaken");
+            weakenMessage(player, target, target instanceof Mob mobTarget && SpiderPhase.evolved(mobTarget) && inSpiderFight(player) ? "greene_grab_weaken" : "consume_weaken");
             return;
         }
         if(!canStartGroundGrab(player)&&!ConsumeSequence.large(target)) {
@@ -939,6 +940,7 @@ public final class ConsumeSystem {
                     thrownPlayer.setOnGround(false);
                     thrownPlayer.setDeltaMovement(launch);
                     thrownPlayer.hurtMarked = true;
+                    BioBombSystem.onHostThrown(player, thrownPlayer);
                 } else if (target instanceof Mob mobTarget) {
                     mobTarget.setOnGround(false);mobTarget.setDeltaMovement(launch);mobTarget.hurtMarked=true;
                     THROWN.put(mobTarget,new Thrown(player,40,launch,damage,charge));
@@ -1262,7 +1264,7 @@ public final class ConsumeSystem {
     private static void staggerNearbyHostiles(ServerPlayer player,LivingEntity victim,Vec3 center,double radius,double force) {
         var box=new net.minecraft.world.phys.AABB(center,center).inflate(radius);
         for(var other:player.serverLevel().getEntitiesOfClass(LivingEntity.class,box)){
-            if(other==player||other==victim||!other.isAlive()||MultiplayerRules.areAllies(player,other))continue;
+            if(other==victim||!CombatTargeting.damageable(player,other)||grappleProtected(other))continue;
             Vec3 away=other.position().subtract(center);
             double distSq=away.horizontalDistanceSqr();
             if(distSq>radius*radius)continue;
@@ -1529,6 +1531,13 @@ public final class ConsumeSystem {
             mob.level().playSound(null,mob.blockPosition(),SoundEvents.GENERIC_BIG_FALL,SoundSource.PLAYERS,.8F+.5F*shot.charge(),.8F-.2F*shot.charge());
         } else THROWN.put(mob,new Thrown(shot.owner(),shot.remaining()-1,shot.velocity().add(0,-.08,0).scale(.98),shot.damage(),shot.charge()));
     }
+    private static void weakenMessage(ServerPlayer player, LivingEntity target, String mobKey) {
+        if (target instanceof ServerPlayer) {
+            double fraction = com.codex.blacklight.config.MultiplayerConfig.pvpConsumeHealthFraction();
+            FieldNotes.record(player, Component.translatable("message.blacklight.pvp_consume_weaken",
+                    MultiplayerRules.healthPercent(fraction)));
+        } else message(player, mobKey);
+    }
     private static void message(ServerPlayer p, String key) { FieldNotes.record(p, Component.translatable("message.blacklight." + key)); }
     @SubscribeEvent public static void hurt(ForgeDamageEvent.Post event) {
         if (event.getNewDamage() <= 0) return;
@@ -1541,6 +1550,7 @@ public final class ConsumeSystem {
                 if (held != null && held.victim instanceof ServerPlayer victim && !held.committed()
                         && event.getSource().getEntity() instanceof LivingEntity rescuer
                         && rescuer != p && rescuer != victim) {
+                    BioBombSystem.disarmHeld(p, victim);
                     cancel(p);
                     if (rescuer instanceof ServerPlayer savior) {
                         FieldNotes.record(savior, Component.translatable("message.blacklight.pvp_rescue_savior", victim.getDisplayName()));

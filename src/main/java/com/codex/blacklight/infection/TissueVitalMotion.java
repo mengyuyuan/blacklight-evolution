@@ -33,12 +33,20 @@ public final class TissueVitalMotion {
     public static Field field(Bone bone,TissueVitals.Profile p,CompoundTag state,float time){return bone==null||!p.active()||bone.role()!=0&&bone.role()!=1?null:new Field(bone,p,state,time);}
     /** Movable vent lips and internal sacs share the surface clock; their first ring stays buried. */
     public static void module(float[] v,Bone bone,TissueCore core,CompoundTag state,float time){
-        if(!core.vital()||bone==null||v.length<48)return;V root=new V(0,0,0);for(int i=0;i<24;i+=3)root=root.add(new V(v[i],v[i+1],v[i+2]));root=root.mul(.125F);
+        if(!core.vital()||bone==null||v.length<48)return;
+        if(core==TissueCore.GILL_LAMELLA) {
+            String route=state.getString("Route");
+            boolean exchange=route.equals("GILL")||route.equals("WATER");
+            TissueModuleMotion.gill(v,bone,time*.11F,exchange,false,state.getBoolean("Working")?1.18F:1F);
+            return;
+        }
+        V root=new V(0,0,0);for(int i=0;i<24;i+=3)root=root.add(new V(v[i],v[i+1],v[i+2]));root=root.mul(.125F);
         float wave=(float)Math.sin(time*.11);boolean wet=state.getString("Route").equals("GILL")||state.getString("Route").equals("WATER");
         float contraction=(float)Math.pow(Math.max(0,Math.sin(time*.22)),5),fill=state.getInt("SpleenCapacity")>0?com.codex.blacklight.forge.WingMath.clamp(state.getInt("Spleen")/(float)state.getInt("SpleenCapacity"),0,1):0;
-        for(int i=24;i<v.length;i+=3){float t=(i/24)/(float)(v.length/24-1);V p=new V(v[i],v[i+1],v[i+2]),delta=p.sub(root);
+        for(int i=24;i<v.length;i+=3){float t=core==TissueCore.HEART&&v.length%48==0
+                    ?((i/24+1)/2)/(float)(v.length/48):(i/24)/(float)(v.length/24-1);V p=new V(v[i],v[i+1],v[i+2]),delta=p.sub(root);
             boolean air=state.getString("Route").equals("AIR");
-            float amount=switch(core){case GILL_LAMELLA->wet?.1F*wave:-.12F;case HEART->-.12F*contraction;case BRANCHIAL_HEART->wet?-.12F*contraction:0;case SPLEEN->-.35F+.35F*fill;case TRACHEA->air||state.getString("Route").equals("VENT")?.05F*wave:0;case AIRFLOW->air?(state.getBoolean("Moving")?.11F:.04F)*wave:0;case BOOK_LUNG->air&&!state.getBoolean("WetBody")?(state.getBoolean("Moving")?.02F:.08F)*wave:0;default->air?.08F*wave:0;};
+            float amount=switch(core){case HEART->-.12F*contraction;case BRANCHIAL_HEART->wet?-.12F*contraction:0;case SPLEEN->-.35F+.35F*fill;case TRACHEA->air||state.getString("Route").equals("VENT")?.05F*wave:0;case AIRFLOW->air?(state.getBoolean("Moving")?.11F:.04F)*wave:0;case BOOK_LUNG->air&&!state.getBoolean("WetBody")?(state.getBoolean("Moving")?.02F:.08F)*wave:0;default->air?.08F*wave:0;};
             p=root.add(delta.mul(1+amount*t));v[i]=p.x();v[i+1]=p.y();v[i+2]=p.z();
         }
     }

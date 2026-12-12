@@ -2,11 +2,11 @@
 
 uniform sampler2D DiffuseSampler;
 uniform vec2 InSize;
+uniform float BlurStrength;
 uniform float Time;
 uniform float Intensity;
 uniform float BiasX;
 uniform float BiasY;
-
 in vec2 texCoord;
 in vec2 oneTexel;
 out vec4 fragColor;
@@ -19,49 +19,49 @@ float hash(float value) {
 }
 
 void main() {
-    vec2 aspect = vec2(InSize.x / max(InSize.y, 1.0), 1.0);
-    vec2 focus = vec2(0.5 + BiasX, 0.5 + BiasY);
-    vec2 delta = (texCoord - focus) * aspect;
+    vec2 invSize = 1.0 / max(InSize, vec2(1.0));
+    vec2 aspect = vec2(InSize.x * invSize.y, 1.0);
+    vec2 delta = (texCoord - vec2(0.5 + BiasX, 0.5 + BiasY)) * aspect;
     float radius = length(delta);
-    vec2 direction = radius > 0.0001 ? delta / radius : vec2(0.0);
+    float safeZone = length((texCoord - vec2(0.5)) * aspect);
+    float edge = smoothstep(0.22, 0.57, safeZone) * smoothstep(0.16, 0.46, radius);
+    vec4 clean = texture(DiffuseSampler, texCoord);
+    float drive = clamp(Intensity, 0.0, 1.0);
+    if (edge <= 0.0 || drive <= 0.0) {
+        // Fog clears carry zero alpha. This pass replaces the entire world colour.
+        fragColor = vec4(clean.rgb, 1.0);
+        return;
+    }
 
-    float aberration = 0.0017 * Intensity * smoothstep(0.18, 0.72, radius);
-    vec3 scene;
-    scene.r = texture(DiffuseSampler, texCoord + direction * aberration).r;
-    scene.g = texture(DiffuseSampler, texCoord).g;
-    scene.b = texture(DiffuseSampler, texCoord - direction * aberration).b;
+    // The displaced vanishing point conveys strafing without blurring the reticle.
+    vec2 direction = delta / max(0.001, radius);
+    vec2 trail = direction * invSize * clamp(InSize.y * 0.006, 3.0, 10.0) * edge * drive;
+    vec3 scene = clean.rgb;
+    if (BlurStrength > 0.0) {
+        vec3 sweep = texture(DiffuseSampler, texCoord - trail * 0.40).rgb * 0.65
+               + texture(DiffuseSampler, texCoord - trail).rgb * 0.35;
+        scene = mix(scene, sweep, drive * edge * 0.28 * BlurStrength);
+    }
 
-    vec3 radialBlur = scene;
-    radialBlur += texture(DiffuseSampler, texCoord - direction * 0.0028 * Intensity).rgb;
-    radialBlur += texture(DiffuseSampler, texCoord - direction * 0.0056 * Intensity).rgb;
-    radialBlur /= 3.0;
-    scene = mix(scene, radialBlur, 0.16 * Intensity);
-
-    float angle01 = (atan(delta.y, delta.x) + PI) / (2.0 * PI);
-    float sector = floor(angle01 * SECTORS);
-    float localAngle = abs(fract(angle01 * SECTORS) - 0.5) * 2.0;
-    float randomA = hash(sector);
-    float randomB = hash(sector + floor(Time * 3.0) * 13.0);
-    float streakActivity = smoothstep(0.57, 0.92, randomA);
-    float angularLine = 1.0 - smoothstep(0.025, 0.13 + randomB * 0.07, localAngle);
-
-    float travel = fract(Time * (2.1 + randomA * 2.8) + randomB * 3.7);
-    float radialPosition = mix(0.16, 0.82, travel);
-    float radialWidth = mix(0.025, 0.09, randomB);
-    float radialSegment = 1.0 - smoothstep(radialWidth, radialWidth * 2.6,
-            abs(radius - radialPosition));
-    float edgeMask = smoothstep(0.15, 0.34, radius) * (1.0 - smoothstep(0.70, 0.90, radius));
-
-    float luminance = dot(scene, vec3(0.2126, 0.7152, 0.0722));
-    float contrast = mix(0.32, 1.0, smoothstep(0.04, 0.72, luminance));
-    float streak = streakActivity * angularLine * radialSegment * edgeMask
-            * contrast * Intensity * 0.92;
-    vec3 streakColor = mix(vec3(0.76, 0.83, 0.85), vec3(0.58, 0.015, 0.025),
-            step(0.82, randomB));
-    scene = mix(scene, streakColor, clamp(streak, 0.0, 0.72));
-
-    float vignette = smoothstep(0.48, 0.88, radius) * Intensity;
-    scene *= 1.0 - vignette * 0.13;
-    scene += vec3(0.085, 0.0, 0.006) * vignette * 0.22;
+    // Each spoke has a stable phase and velocity. Hide the wrap at both ends of travel.
+    float angle = (atan(delta.y, delta.x) + PI) * (SECTORS / (2.0 * PI));
+    float sector = mod(floor(angle), SECTORS);
+    float distanceToLine = abs(fract(angle) - 0.5) * 2.0;
+    float seed = hash(sector);
+    float phase = hash(sector + 281.0);
+    float travel = fract(Time * (1.65 + seed * 1.55) + phase);
+    float centre = mix(0.19, 1.13, travel * (0.80 + 0.20 * travel));
+    float width = mix(0.035, 0.11, phase) * (0.7 + drive * 0.6);
+    float segment = 1.0 - smoothstep(0.0, width * 1.7, abs(radius - centre));
+    float fade = smoothstep(0.0, 0.12, travel) * (1.0 - smoothstep(0.84, 1.0, travel));
+    float line = 1.0 - smoothstep(0.01, 0.10 + phase * 0.09, distanceToLine);
+    float activity = smoothstep(0.53, 0.91, seed);
+    float luma = dot(scene, vec3(0.2126, 0.7152, 0.0722));
+    float contrast = mix(0.34, 1.0, smoothstep(0.05, 0.68, luma));
+    float streak = activity * line * segment * fade * edge * contrast * drive;
+    vec3 tint = mix(vec3(0.82, 0.87, 0.88), vec3(0.56, 0.033, 0.051), step(0.81, phase));
+    scene = mix(scene, tint, streak * 0.54);
+    float vignette = smoothstep(0.48, 0.98, safeZone) * drive;
+    scene *= 1.0 - vignette * 0.10;
     fragColor = vec4(scene, 1.0);
 }

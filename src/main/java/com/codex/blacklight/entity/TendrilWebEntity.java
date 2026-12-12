@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.combat.BioBombBeat;
 import com.codex.blacklight.combat.CombatTargeting;
 import com.codex.blacklight.combat.ConsumeSystem;
 import com.codex.blacklight.combat.HitReaction;
@@ -20,8 +21,6 @@ import com.codex.blacklight.registry.ModEntities;
 import com.codex.blacklight.registry.ModWeaponSounds;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -36,7 +35,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -64,8 +62,75 @@ public final class TendrilWebEntity extends Entity {
 
     private float snapDamage = HellerWeaponRules.BLACK_HOLE_SNAP_DAMAGE;
     private double pullForce = HellerWeaponRules.BLACK_HOLE_PULL_FORCE;
-    private final List<Vec3> fixedAnchors = new ArrayList<>();
+    private Vec3 contactOrigin;
     private boolean anchorsSampled;
+    private List<BioBombAnchor> contacts = List.of();
+    private String anchorFrame = "";
+    private String contactOffsets = "";
+    private String contactTags = "";
+    private final List<Entity> linkedProps = new ArrayList<>(2);
+
+    /** Server contacts are authoritative, including removal and the harmless trailing phase. */
+    public List<BioBombAnchor> surfaceAnchors() {
+        if (level().isClientSide && !strandFrame().equals(anchorFrame)) {
+            anchorFrame = strandFrame();
+            contacts = BioBombAnchor.decode(anchorFrame,position(),strandOffsets());
+        }
+        return contacts;
+    }
+
+    public int ownerId() {
+        return entityData.get(OWNER_ID);
+    }
+
+    public long birthTick() {
+        String frame=strandFrame();
+        int first=frame.lastIndexOf(";@");
+        if (first<0) return Long.MIN_VALUE;
+        int last=frame.indexOf(':',first+2);
+        try { return Long.parseLong(frame,first+2,last<0?frame.length():last,10); }
+        catch (NumberFormatException incomplete) { return Long.MIN_VALUE; }
+    }
+
+    public boolean wallResidue() {
+        return bioBombMode() && (level().isClientSide ? strandFrame().contains(";!R:") : snapped);
+    }
+
+    private boolean hasWall() {
+        for (var a : contacts) if (a.wall()) return true;
+        return false;
+    }
+
+    private void setContacts(List<BioBombAnchor> next) {
+        contacts = List.copyOf(next);
+        contactOrigin = position();
+        var packed = new StringBuilder();
+        var tags = new StringBuilder();
+        for (var contact : contacts) {
+            Vec3 rel = contact.point().subtract(position());
+            // Static offsets are cached. Preserve the exact contact for partial blocks and fences.
+            packed.append(';').append(rel.x).append(',').append(rel.y).append(',').append(rel.z);
+            contact.describe(tags,blockPosition());
+        }
+        if (!bioBombMode() && !contacts.isEmpty()) {
+            packed.append(";#").append(contactOrigin.x).append('/').append(contactOrigin.y).append('/').append(contactOrigin.z);
+        }
+        contactOffsets = packed.toString();
+        contactTags = tags.toString();
+    }
+
+    private boolean dropInvalidContacts(ServerLevel server) {
+        if (contacts.isEmpty() || (tickCount & 1) != 0) return false;
+        List<BioBombAnchor> remaining = null;
+        for (var contact:contacts) {
+            if (contact.intact(server,this)) continue;
+            if (remaining==null) remaining = new ArrayList<>(contacts);
+            remaining.remove(contact);
+        }
+        if (remaining==null) return false;
+        setContacts(remaining);
+        return true;
+    }
     private boolean snapped;
 
     public TendrilWebEntity(EntityType<? extends TendrilWebEntity> type, Level level) {
@@ -173,6 +238,12 @@ public final class TendrilWebEntity extends Entity {
         return Math.max(1.0F, entityData.get(RADIUS));
     }
 
+    // A tagged trailing entry extends the existing offset list. Older renderers ignore it.
+    // Bind the first offsets to live targets and retain the world timestamp for late observers.
+    public String strandFrame() {
+        return entityData.get(STRAND_TARGETS);
+    }
+
     public List<Vec3> strandOffsets() {
         String encoded = entityData.get(STRAND_TARGETS);
         if (encoded == null || encoded.isEmpty()) {
@@ -203,11 +274,6 @@ public final class TendrilWebEntity extends Entity {
             return;
         }
         int tier = webTier();
-        if (!anchorsSampled) {
-            anchorsSampled = true;
-            sampleFixedBlockAnchors(serverLevel, tier);
-        }
-
         int anchorId = entityData.get(ANCHOR_ID);
         if (!bioBombMode() && anchorId >= 0) {
             Entity anchor = serverLevel.getEntity(anchorId);
@@ -217,13 +283,30 @@ public final class TendrilWebEntity extends Entity {
         }
 
         ServerPlayer owner = resolveOwner(serverLevel);
+        if (owner == null || owner.isSpectator()) {
+            discard();
+            return;
+        }
         double radius = webRadius();
         Vec3 center = position();
         boolean bioBomb = bioBombMode();
-        Vec3 bundleCenter = center;
+        if (!anchorsSampled) {
+            anchorsSampled=true;
+            setContacts(BioBombAnchor.find(serverLevel,this));
+        }
+        boolean lostSupport = dropInvalidContacts(serverLevel);
+        if (bioBomb && snapped) {
+            if (tickCount >= maxLife() + BioBombAnchor.RESIDUE_TICKS || !hasWall()) discard();
+            else if (lostSupport) publishStrands(center, List.of(), radius, tier);
+            return;
+        }
+        Vec3 bundleCenter = bioBomb ? center.add(0, BioBombBeat.lift(tickCount, maxLife()), 0) : center;
         List<LivingEntity> victims = findVictims(serverLevel, owner, center, radius);
 
-        if (tickCount == 1 && owner != null) {
+        if (bioBomb && tickCount == 6) {
+            ModWeaponSounds.spatial(owner, "consume.tear", center, .78F, 1.23F);
+        }
+        if (tickCount == 1 && owner != null && !bioBomb) {
             ModWeaponSounds.spatial(owner, "skill.tendril", center, tier >= 2 ? 1.0F : 0.72F, tier >= 2 ? 0.88F : 1.15F);
             ModWeaponSounds.spatial(owner, "consume.tear", center, 0.60F, 1.05F);
         }
@@ -248,15 +331,15 @@ public final class TendrilWebEntity extends Entity {
                     victim.hurtMarked = true;
                 } else if (bioBomb && tickCount > 7 && delta.lengthSqr() <= 3.24D) {
                     Vec3 v = victim.getDeltaMovement();
-                    victim.setDeltaMovement(v.scale(0.28).add(delta.scale(0.14)).add(0.0, 0.04, 0.0));
+                    victim.setDeltaMovement(v.scale(0.28).add(delta.scale(0.22)).add(0.0, 0.09, 0.0));
                     victim.setOnGround(false);
                     victim.hurtMarked = true;
                 } else {
-                    double activeForce = (bioBomb && tickCount <= 7) ? pullForce * 0.45 : pullForce;
+                    double activeForce = bioBomb ? pullForce * BioBombBeat.pull(tickCount) : pullForce;
                     Vec3 pull = HellerWeaponRules.computePullVelocity(delta.x, delta.y, delta.z, radius, activeForce);
                     if (pull.lengthSqr() > 1.0E-6) {
                         double lift = (victim.onGround() || victimCenter.y < bundleCenter.y + 0.35)
-                                ? (bioBomb ? 0.32 : tier >= 2 ? 0.22 : tier == 1 ? 0.16 : 0.11) : 0.0;
+                                ? (bioBomb ? 0.32 * BioBombBeat.pull(tickCount) : tier >= 2 ? 0.22 : tier == 1 ? 0.16 : 0.11) : 0.0;
                         Vec3 next = victim.getDeltaMovement().scale(bioBomb ? 0.45 : 0.55).add(pull.x, Math.max(pull.y, lift), pull.z);
                         victim.setDeltaMovement(next);
                         if (lift > 0.05) victim.setOnGround(false);
@@ -293,7 +376,8 @@ public final class TendrilWebEntity extends Entity {
             }
         }
 
-        if (bioBomb && tickCount > 7) {
+        linkedProps.clear();
+        if (bioBomb && !snapped) {
             AABB looseBox = new AABB(center, center).inflate(radius);
             double rSq = radius * radius;
             for (Entity loose : serverLevel.getEntitiesOfClass(Entity.class, looseBox,
@@ -301,7 +385,9 @@ public final class TendrilWebEntity extends Entity {
                             || e instanceof net.minecraft.world.entity.item.FallingBlockEntity)) {
                 Vec3 d = bundleCenter.subtract(loose.position());
                 double l2 = d.lengthSqr();
-                if (l2 > 0.36D && l2 <= rSq) {
+                if (l2 > 0.36D && l2 <= rSq && BioBombAnchor.clear(serverLevel,this,loose.getBoundingBox().getCenter())) {
+                    if (linkedProps.size()<2) linkedProps.add(loose);
+                    if (tickCount<=7) continue;
                     Vec3 pull = d.normalize().scale(0.32D);
                     loose.setDeltaMovement(loose.getDeltaMovement().scale(0.60).add(pull));
                     loose.hurtMarked = true;
@@ -309,15 +395,15 @@ public final class TendrilWebEntity extends Entity {
             }
         }
 
-        if (tickCount == 1 || tickCount % 2 == 1) {
+        if (lostSupport || tickCount % 2 == 1) {
             publishStrands(center, victims, radius, tier);
         }
 
-        if (tickCount % 4 == 0) {
+        if (!bioBomb && tickCount % 4 == 0) {
             serverLevel.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
                     tier >= 2 ? 16 : 8, radius * 0.25, radius * 0.20, radius * 0.25, 0.04);
         }
-        if (tickCount > 1 && tickCount % 8 == 0) {
+        if (tickCount > 1 && (bioBomb ? tickCount == maxLife() - 8 : tickCount % 8 == 0)) {
             if (owner != null) {
                 ModWeaponSounds.spatial(owner, "consume.tear", center, tier >= 2 ? 0.65F : 0.42F,
                         0.78F + (float) tickCount / maxLife() * 0.42F);
@@ -330,7 +416,10 @@ public final class TendrilWebEntity extends Entity {
         if (tickCount >= maxLife() && !snapped) {
             snapped = true;
             detonateSnap(serverLevel, owner, center, radius, tier, victims);
-            discard();
+            if (bioBomb && hasWall()) {
+                linkedProps.clear();
+                publishStrands(center,List.of(),radius,tier);
+            } else discard();
         }
     }
 
@@ -346,119 +435,55 @@ public final class TendrilWebEntity extends Entity {
         double rSq = radius * radius;
         List<LivingEntity> list = new ArrayList<>();
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (!e.isAlive() || e.isRemoved() || e.isSpectator()) continue;
-            if (owner != null && e == owner) continue;
-            if (e instanceof Player p) {
-                if (p.isCreative()) continue;
-                if (owner != null && !owner.canHarmPlayer(p)) continue;
-            }
-            if (owner != null && owner.isAlliedTo(e)) continue;
-            if (ConsumeSystem.grappleProtected(e)) continue;
-            if (e.position().add(0.0, e.getBbHeight() * 0.5, 0.0).distanceToSqr(center) <= rSq) {
+            if (bioBombMode() && e.getId() == entityData.get(ANCHOR_ID)) continue;
+            // Filter before movement, debuffs, strands and hits. A cancelled hit cannot undo a pull.
+            if (!CombatTargeting.damageable(owner, e) || ConsumeSystem.grappleProtected(e)) continue;
+            Vec3 chest = e.position().add(0.0, e.getBbHeight() * (bioBombMode() ? .55 : .5), 0.0);
+            if (chest.distanceToSqr(center) <= rSq && BioBombAnchor.clear(level, this, chest)) {
                 list.add(e);
             }
         }
         return list;
     }
 
-    private void sampleFixedBlockAnchors(ServerLevel level, int tier) {
-        Vec3 center = position();
-        double r = webRadius() * (tier >= 3 ? 0.92 : 0.88);
-        int cap = tier == 0 ? 6 : tier == 1 ? 10 : tier == 2 ? 16 : 24;
-        long seed = getUUID().getLeastSignificantBits() ^ getUUID().getMostSignificantBits();
-
-        int wallRays = tier >= 3 ? 12 : tier == 2 ? 8 : 6;
-        int wallCap = tier >= 3 ? 6 : tier == 2 ? 4 : 2;
-        for (int i = 0; i < wallRays && fixedAnchors.size() < wallCap; i++) {
-            double j = pseudoHash01(seed, i * 13L + 1L);
-            double a = i * (Math.PI * 2.0 / wallRays) + (j - 0.5) * 0.35;
-            double dy = 0.05 + 0.36 * pseudoHash01(seed, i * 17L + 3L);
-            Vec3 d = new Vec3(Math.cos(a), dy, Math.sin(a)).normalize();
-            for (double step = 1.6; step <= r; step += 0.65) {
-                Vec3 probe = center.add(d.scale(step));
-                BlockPos pos = BlockPos.containing(probe);
-                if (!level.isLoaded(pos)) break;
-                if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) {
-                    fixedAnchors.add(probe.subtract(center));
-                    break;
-                }
-            }
-        }
-
-        int outerCount = tier >= 3 ? 10 : tier == 2 ? 8 : tier == 1 ? 6 : 4;
-        for (int i = 0; i < outerCount && fixedAnchors.size() < cap; i++) {
-            double uA = pseudoHash01(seed, i * 29L + 7L);
-            double uR = pseudoHash01(seed, i * 31L + 11L);
-            double a = i * (Math.PI * 2.0 / outerCount) + (uA - 0.5) * (Math.PI * 0.85 / outerCount);
-            double dist = r * (0.58 + 0.38 * uR);
-            double dx = Math.cos(a) * dist;
-            double dz = Math.sin(a) * dist;
-            double dy = snapToGroundOffset(level, center, dx, dz);
-            fixedAnchors.add(new Vec3(dx, dy, dz));
-        }
-
-        int innerCount = tier >= 3 ? 8 : tier == 2 ? 6 : 2;
-        for (int i = 0; i < innerCount && fixedAnchors.size() < cap; i++) {
-            double uA = pseudoHash01(seed, i * 43L + 19L);
-            double uR = pseudoHash01(seed, i * 47L + 23L);
-            double a = (i + 0.5) * (Math.PI * 2.0 / innerCount) + (uA - 0.5) * 0.38;
-            double dist = 2.0 + 2.6 * uR;
-            double dx = Math.cos(a) * dist;
-            double dz = Math.sin(a) * dist;
-            double dy = snapToGroundOffset(level, center, dx, dz);
-            fixedAnchors.add(new Vec3(dx, dy, dz));
-        }
-    }
-
-    private static double pseudoHash01(long seed, long salt) {
-        long x = seed ^ (salt * 0x9E3779B97F4A7C15L);
-        x = (x ^ (x >>> 30)) * 0xBF58476D1CE4E5B9L;
-        x = (x ^ (x >>> 27)) * 0x94D049BB133111EBL;
-        x = x ^ (x >>> 31);
-        return ((x >>> 11) & ((1L << 53) - 1)) / (double) (1L << 53);
-    }
-
-    private static double snapToGroundOffset(ServerLevel level, Vec3 center, double dx, double dz) {
-        double wx = center.x + dx;
-        double wz = center.z + dz;
-        int topY = (int) Math.floor(center.y + 2.5D);
-        int botY = (int) Math.floor(center.y - 4.5D);
-        for (int y = topY; y >= botY; y--) {
-            BlockPos pos = BlockPos.containing(wx, y, wz);
-            if (!level.isLoaded(pos)) break;
-            var shape = level.getBlockState(pos).getCollisionShape(level, pos);
-            if (!shape.isEmpty()) {
-                double surfY = pos.getY() + shape.max(net.minecraft.core.Direction.Axis.Y);
-                return (surfY + 0.05D) - center.y;
-            }
-        }
-        return -0.88D;
-    }
-
     private void publishStrands(Vec3 center, List<LivingEntity> victims, double radius, int tier) {
+        if (!contacts.isEmpty() && !center.equals(contactOrigin)) setContacts(contacts);
+        int cap = switch (tier) { case 0 -> 5; case 1 -> 7; case 2 -> 10; default -> 16; };
         StringBuilder sb = new StringBuilder();
-        int count = 0;
-        int maxTotal = tier >= 3 ? 36 : tier == 2 ? 26 : tier == 1 ? 14 : 9;
-        int victimCap = tier >= 3 ? 16 : 10;
+        StringBuilder links = new StringBuilder("@").append(level().getGameTime() - tickCount);
+        if (victims.size()>1) victims.sort(java.util.Comparator.comparingInt(Entity::getId));
+        int count=0;
         for (LivingEntity v : victims) {
-            if (count >= victimCap || count >= maxTotal) break;
-            Vec3 rel = v.position().add(0.0, v.getBbHeight() * 0.55, 0.0).subtract(center);
-            if (rel.lengthSqr() > 0.12 && rel.lengthSqr() <= (radius + 2.0) * (radius + 2.0)) {
-                appendVec(sb, rel);
-                count++;
-            }
-        }
-        for (Vec3 anchor : fixedAnchors) {
-            if (count >= maxTotal) break;
-            appendVec(sb, anchor);
+            if (count>=cap) break;
+            Vec3 rel=v.position().add(0,v.getBbHeight()*.55,0).subtract(center);
+            if (rel.lengthSqr()>(radius+2)*(radius+2)) continue;
+            appendVec(sb,rel);
+            links.append(':').append(v.getId());
             count++;
         }
+        for (Entity prop:linkedProps) {
+            if (prop.isRemoved()) continue;
+            appendVec(sb, prop.getBoundingBox().getCenter().subtract(center));
+            links.append(':').append(prop.getId());
+        }
+        sb.append(contactOffsets).append(snapped ? ";!R" : ";!A").append(contactTags);
+        sb.append(';').append(links);
         entityData.set(STRAND_TARGETS, sb.toString());
     }
 
     private static void appendVec(StringBuilder sb, Vec3 v) {
         if (sb.length() > 0) sb.append(';');
-        sb.append(String.format(Locale.ROOT, "%.2f,%.2f,%.2f", v.x, v.y, v.z));
+        appendCoordinate(sb,v.x);
+        appendCoordinate(sb.append(','),v.y);
+        appendCoordinate(sb.append(','),v.z);
+    }
+
+    private static void appendCoordinate(StringBuilder sb, double value) {
+        long q = Math.round(Math.abs(value)*100.0);
+        if (value<0 && q!=0) sb.append('-');
+        sb.append(q/100).append('.');
+        if (q%100 < 10) sb.append('0');
+        sb.append(q%100);
     }
 
     private void detonateSnap(ServerLevel level, ServerPlayer owner, Vec3 center, double radius, int tier, List<LivingEntity> victims) {
@@ -494,13 +519,18 @@ public final class TendrilWebEntity extends Entity {
             }
         }
 
-        if (tier >= 2) {
-            level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y, center.z, 3, 0.4, 0.4, 0.4, 0.05);
+        if (bioBombMode()) {
+            level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
+                    24, .49, .41, .49, .19);
+        } else {
+            if (tier >= 2) {
+                level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y, center.z, 3, 0.4, 0.4, 0.4, 0.05);
+            }
+            level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
+                    tier >= 2 ? 42 : 20, radius * 0.38, radius * 0.28, radius * 0.38, 0.14);
+            level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, center.x, center.y, center.z,
+                    tier >= 2 ? 16 : 8, radius * 0.25, 0.6, radius * 0.25, 0.18);
         }
-        level.sendParticles(ParticleTypes.CRIMSON_SPORE, center.x, center.y, center.z,
-                bioBombMode() ? 80 : tier >= 2 ? 42 : 20, radius * 0.38, radius * 0.28, radius * 0.38, 0.14);
-        level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, center.x, center.y, center.z,
-                bioBombMode() ? 30 : tier >= 2 ? 16 : 8, radius * 0.25, 0.6, radius * 0.25, 0.18);
 
         if (owner != null) {
             ModWeaponSounds.spatial(owner, "skill.tendril", center, tier >= 2 ? 1.0F : 0.75F, tier >= 3 ? 0.68F : 0.82F);

@@ -25,24 +25,16 @@ import org.lwjgl.glfw.GLFW;
  */
 @EventBusSubscriber(modid = "blacklight", value = Dist.CLIENT)
 public final class MorphKeyRouter {
-    public static final int MAX_CHARGE_TICKS = 24;
-    private static int chargingSlot = -1;
-    private static int chargingButton = -1;
-    private static int chargeTicks = 0;
+    public static final int MAX_CHARGE_TICKS = MorphSkillInput.MAX_TICKS;
+    private static final MorphSkillInput HOLD = new MorphSkillInput();
     private static boolean wasIsolated = false;
     private static final java.util.Set<KeyMapping> SUPPRESSED_MAPPINGS =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     private MorphKeyRouter() {}
 
-    private static void clearChargeState() {
-        chargingSlot = -1;
-        chargingButton = -1;
-        chargeTicks = 0;
-    }
-
     public static void clearClientState() {
-        clearChargeState();
+        HOLD.cancel();
         wasIsolated = false;
         flushSuppressedClicks();
     }
@@ -74,15 +66,9 @@ public final class MorphKeyRouter {
         }
     }
 
-    public static int chargingSlot() {
-        return chargingSlot;
-    }
+    public static int chargingSlot() { return HOLD.slot(); }
 
-    public static float chargeProgress() {
-        return chargingSlot < 0 || chargeTicks <= 4
-                ? 0.0F
-                : Math.min(1.0F, (float) (chargeTicks - 4) / (MAX_CHARGE_TICKS - 4));
-    }
+    public static float chargeProgress() { return HOLD.progress(); }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onClientTickPre(TickEvent.ClientTickEvent event) {
@@ -97,27 +83,30 @@ public final class MorphKeyRouter {
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        boolean nowIsolated = isMorphKeyIsolationActive();
-        if (chargingSlot < 0) return;
-        if (!nowIsolated) {
-            clearClientState();
+        if (HOLD.slot() < 0) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (!canRequest(mc)) {
+            HOLD.cancel();
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
         long window = mc.getWindow() != null ? mc.getWindow().getWindow() : 0L;
-        if (window == 0L || GLFW.glfwGetMouseButton(window, chargingButton) != GLFW.GLFW_PRESS) {
-            int slot = chargingSlot;
-            float ratio = chargeProgress();
-            clearChargeState();
-            sendTrigger(slot, ratio);
-        } else {
-            chargeTicks = Math.min(MAX_CHARGE_TICKS, chargeTicks + 1);
-            if (chargeTicks >= MAX_CHARGE_TICKS) {
-                int slot = chargingSlot;
-                clearChargeState();
-                sendTrigger(slot, 1.0F);
-            }
+        if (window == 0L) {
+            HOLD.cancel();
+            return;
         }
+        updateHold(GLFW.glfwGetMouseButton(window, HOLD.button()) == GLFW.GLFW_PRESS);
+    }
+
+    private static void updateHold(boolean down) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!canRequest(mc)) {
+            HOLD.cancel();
+            return;
+        }
+        int slot = slotIndexForKeyAll(MorphKeyPool.encodeMouseButton(HOLD.button()));
+        var form = identity(mc);
+        var cast = HOLD.update(down, slot, form.type(), slot < 0 ? "" : form.profile().skills().get(slot).skillId());
+        if (cast != null) sendTrigger(cast.slot(), cast.charge());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -142,45 +131,42 @@ public final class MorphKeyRouter {
         if (mc == null || mc.player == null || mc.level == null || mc.screen != null) {
             return false;
         }
+        boolean shift = mc.player.isShiftKeyDown() || mc.options.keyShift.isDown();
+        if (!shift) return false;
+        var hit = mc.hitResult;
+        boolean entity = hit instanceof net.minecraft.world.phys.EntityHitResult;
+        boolean block = hit != null && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK;
+        boolean item = button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && !block && !entity
+                && (isVanillaUsableItem(mc.player.getMainHandItem()) || isVanillaUsableItem(mc.player.getOffhandItem()));
+        return MorphSkillInput.passThrough(button, shift, block, entity, item);
+    }
+
+    static boolean showInteractionHint(Minecraft mc) {
+        if (!claimsMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT)) return false;
         if (mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult ehr) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-                if (mc.player.isShiftKeyDown()) return true;
-                net.minecraft.world.entity.Entity target = ehr.getEntity();
-                return target instanceof net.minecraft.world.entity.npc.AbstractVillager
-                        || target instanceof net.minecraft.world.entity.animal.horse.AbstractHorse
-                        || target instanceof net.minecraft.world.entity.TamableAnimal
-                        || target instanceof net.minecraft.world.entity.animal.Sheep
-                        || target instanceof net.minecraft.world.entity.animal.Cow
-                        || target instanceof net.minecraft.world.entity.vehicle.Boat
-                        || target instanceof net.minecraft.world.entity.vehicle.AbstractMinecart
-                        || target instanceof net.minecraft.world.entity.decoration.ItemFrame
-                        || target instanceof net.minecraft.world.entity.decoration.ArmorStand;
-            }
-            return false;
+            net.minecraft.world.entity.Entity target = ehr.getEntity();
+            return target instanceof net.minecraft.world.entity.npc.AbstractVillager
+                    || target instanceof net.minecraft.world.entity.animal.horse.AbstractHorse
+                    || target instanceof net.minecraft.world.entity.TamableAnimal
+                    || target instanceof net.minecraft.world.entity.animal.Sheep
+                    || target instanceof net.minecraft.world.entity.animal.Cow
+                    || target instanceof net.minecraft.world.entity.vehicle.Boat
+                    || target instanceof net.minecraft.world.entity.vehicle.AbstractMinecart
+                    || target instanceof net.minecraft.world.entity.decoration.ItemFrame
+                    || target instanceof net.minecraft.world.entity.decoration.ArmorStand;
         }
         if (mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult bhr
                 && bhr.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                return mc.player.isShiftKeyDown();
-            }
-            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-                if (mc.player.isShiftKeyDown()) return true;
-                net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(bhr.getBlockPos());
-                net.minecraft.world.level.block.Block block = state.getBlock();
-                return state.hasBlockEntity()
-                        || state.getMenuProvider(mc.level, bhr.getBlockPos()) != null
-                        || block instanceof net.minecraft.world.level.block.DoorBlock
-                        || block instanceof net.minecraft.world.level.block.TrapDoorBlock
-                        || block instanceof net.minecraft.world.level.block.FenceGateBlock
-                        || block instanceof net.minecraft.world.level.block.ButtonBlock
-                        || block instanceof net.minecraft.world.level.block.LeverBlock
-                        || block instanceof net.minecraft.world.level.block.BedBlock;
-            }
-            return false;
-        }
-        if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && mc.player.isShiftKeyDown()) {
-            return isVanillaUsableItem(mc.player.getMainHandItem())
-                    || isVanillaUsableItem(mc.player.getOffhandItem());
+            net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(bhr.getBlockPos());
+            net.minecraft.world.level.block.Block block = state.getBlock();
+            return state.hasBlockEntity()
+                    || state.getMenuProvider(mc.level, bhr.getBlockPos()) != null
+                    || block instanceof net.minecraft.world.level.block.DoorBlock
+                    || block instanceof net.minecraft.world.level.block.TrapDoorBlock
+                    || block instanceof net.minecraft.world.level.block.FenceGateBlock
+                    || block instanceof net.minecraft.world.level.block.ButtonBlock
+                    || block instanceof net.minecraft.world.level.block.LeverBlock
+                    || block instanceof net.minecraft.world.level.block.BedBlock;
         }
         return false;
     }
@@ -189,45 +175,32 @@ public final class MorphKeyRouter {
     public static void onMouse(InputEvent.MouseButton.Pre event) {
         int button = event.getButton();
         if (button < 0) return;
-        if (event.getAction() == GLFW.GLFW_PRESS) {
-            if (!isMorphKeyIsolationActive()) return;
-            if (shouldPassthroughVanillaMouse(button)) return;
-            int slot = slotIndexForKeyAll(MorphKeyPool.encodeMouseButton(button));
-            if (slot >= 0) {
-                event.setCanceled(true);
-                Minecraft mc = Minecraft.getInstance();
-                int maxSlots = mc.player != null ? ApexClientState.maxMorphSkillSlots(mc.player) : 0;
-                if (slot >= maxSlots) {
-                    PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, 0.0F));
-                    return;
-                }
-                if (mc.level != null && ClientMorphState.cooldownRemainingTicks(slot, mc.level.getGameTime()) > 0) {
-                    return;
-                }
-                if (chargingSlot >= 0 && chargingButton != button) {
-                    int prevSlot = chargingSlot;
-                    float prevRatio = chargeProgress();
-                    clearChargeState();
-                    sendTrigger(prevSlot, prevRatio);
-                }
-                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-                    chargingSlot = slot;
-                    chargingButton = button;
-                    chargeTicks = 0;
-                } else {
-                    sendTrigger(slot, 0.0F);
-                }
-            }
-        } else if (event.getAction() == GLFW.GLFW_RELEASE) {
-            if (chargingSlot >= 0 && chargingButton == button) {
-                int slot = chargingSlot;
-                float ratio = chargeProgress();
-                clearChargeState();
-                if (isMorphKeyIsolationActive()) {
-                    event.setCanceled(true);
-                    sendTrigger(slot, ratio);
-                }
-            }
+        if (event.getAction() == GLFW.GLFW_RELEASE && HOLD.slot() >= 0 && HOLD.button() == button) {
+            if (isMorphKeyIsolationActive()) event.setCanceled(true);
+            updateHold(false);
+            return;
+        }
+        if (event.getAction() != GLFW.GLFW_PRESS || !isMorphKeyIsolationActive()) return;
+        int slot = slotIndexForKeyAll(MorphKeyPool.encodeMouseButton(button));
+        if (slot < 0 || shouldPassthroughVanillaMouse(button)) return;
+        event.setCanceled(true);
+        Minecraft mc = Minecraft.getInstance();
+        if (!canRequest(mc)) return;
+        if (slot >= ApexClientState.maxMorphSkillSlots(mc.player)) {
+            // Keep the server's stage requirement message.
+            sendTrigger(slot, 0F);
+            return;
+        }
+        if (ClientMorphState.cooldownRemainingTicks(slot, mc.level.getGameTime()) > 0) return;
+        if (HOLD.slot() >= 0) {
+            if (HOLD.button() == button) return;
+            updateHold(false);
+        }
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            var form = identity(mc);
+            HOLD.begin(slot, button, form.type(), form.profile().skills().get(slot).skillId());
+        } else {
+            sendTrigger(slot, 0F);
         }
     }
 
@@ -311,7 +284,7 @@ public final class MorphKeyRouter {
                 || !DisguiseSystem.active(mc.player) || !mc.isWindowActive()) {
             return -1;
         }
-        DisguiseIdentity identity = ModAttachments.getData(mc.player, ModAttachments.DISGUISE_IDENTITY);
+        DisguiseIdentity identity = identity(mc);
         List<CapturedSkill> skills = identity.profile().skills();
         int limit = Math.min(skills.size(), com.codex.blacklight.disguise.MorphProfile.MAX_SKILLS);
         for (int i = 0; i < limit; i++) {
@@ -322,34 +295,29 @@ public final class MorphKeyRouter {
         return -1;
     }
 
-    private static int slotIndexForKey(int keyCode) {
-        int slot = slotIndexForKeyAll(keyCode);
-        if (slot < 0) return -1;
-        Minecraft mc = Minecraft.getInstance();
-        int maxSlots = mc.player != null ? ApexClientState.maxMorphSkillSlots(mc.player) : 0;
-        return slot < maxSlots ? slot : -1;
+    private static DisguiseIdentity identity(Minecraft mc) {
+        return ModAttachments.getData(mc.player, ModAttachments.DISGUISE_IDENTITY);
+    }
+
+    private static boolean canRequest(Minecraft mc) {
+        return isMorphKeyIsolationActive() && mc.getConnection() != null && !mc.isPaused()
+                && !mc.player.isSpectator() && !mc.player.isPassenger()
+                && !DisguiseSystem.morphing(mc.player)
+                && !ModAttachments.peekData(mc.player, ModAttachments.CONSUMING, false);
     }
 
     private static void sendTrigger(int slot, float chargeRatio) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.screen != null || !DisguiseSystem.active(mc.player)) return;
-        mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if (!canRequest(mc) || ClientMorphState.cooldownRemainingTicks(slot, mc.level.getGameTime()) > 0) return;
+        // ServerPlayer.swing(hand, true) already includes the caster on success. LocalPlayer.swing()
+        // would also send a vanilla arm animation before the server has accepted the skill.
         PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, chargeRatio));
     }
 
     private static boolean dispatch(int keyCode) {
         int slot = slotIndexForKeyAll(keyCode);
         if (slot < 0) return false;
-        Minecraft mc = Minecraft.getInstance();
-        int maxSlots = mc.player != null ? ApexClientState.maxMorphSkillSlots(mc.player) : 0;
-        if (slot >= maxSlots) {
-            PacketDistributor.sendToServer(new MorphPayloads.MorphSkillTriggerPayload(slot, 0.0F));
-            return true;
-        }
-        if (mc.level != null && ClientMorphState.cooldownRemainingTicks(slot, mc.level.getGameTime()) > 0) {
-            return true;
-        }
-        sendTrigger(slot, 0.0F);
+        sendTrigger(slot, 0F);
         return true;
     }
 
@@ -360,7 +328,7 @@ public final class MorphKeyRouter {
                 || !DisguiseSystem.active(mc.player)) {
             return false;
         }
-        DisguiseIdentity identity = ModAttachments.getData(mc.player, ModAttachments.DISGUISE_IDENTITY);
+        DisguiseIdentity identity = identity(mc);
         List<CapturedSkill> skills = identity.profile().skills();
         int limit = Math.min(skills.size(), com.codex.blacklight.disguise.MorphProfile.MAX_SKILLS);
         for (int i = 0; i < limit; i++) {

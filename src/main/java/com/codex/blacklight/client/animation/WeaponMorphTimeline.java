@@ -30,7 +30,7 @@ public final class WeaponMorphTimeline {
         float phase=phase(now);
         // A delayed source cue must not freeze the previous liquid pulse for the
         // entire preparation. Settle the carried flow without moving its mesh.
-        float carried=initialFlow*(1-smooth((float)((now-retargetedAt)/6)));
+        float carried=initialFlow*(1-smooth((float)((now-retargetedAt)/Math.min(6,duration))));
         return Math.max(4*phase*(1-phase),carried);
     }
     public float[] weights(double now) {

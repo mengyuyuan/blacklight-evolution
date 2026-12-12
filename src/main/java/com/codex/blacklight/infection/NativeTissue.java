@@ -65,13 +65,24 @@ public final class NativeTissue {
         if(mob.hurtTime>0||data.contains("LastHealth",99)&&mob.getHealth()+.01F<data.getFloat("LastHealth"))
             recovery=TissueMetabolism.repairDelay();
         boolean repair=recovery==0&&mob.getHealth()<mob.getMaxHealth()-.01F;
+        double speed=TissueMetabolism.worldSpeed(level.getServer().overworld().getDayTime())*com.codex.blacklight.apex.ApexWorldData.get(level.getServer()).tissueGrowthMultiplier()*OutbreakData.infectionSpeedMultiplier(level);
         var step=TissueDevelopment.advance(TissueGrowth.clamp(data.getLong("Age")),genes,NativeInfection.seed(mob),
                 knownCore(mob),data.getInt("Nutrition"),data.getInt("Debt"),data.getInt("Cultivation"),fractions,
-                elapsed,TissueMetabolism.worldSpeed(level.getServer().overworld().getDayTime())*com.codex.blacklight.apex.ApexWorldData.get(level.getServer()).tissueGrowthMultiplier()*OutbreakData.infectionSpeedMultiplier(level),true,repair,TissueCompetitionConfig.rules());
+                elapsed,speed,true,repair,TissueCompetitionConfig.rules());
         data.putLong("Age",step.age());data.putInt("Nutrition",step.nutrition());data.putInt("Debt",step.debt());
         data.putInt("Cultivation",step.cultivation());data.putInt("Recovery",recovery);
         fractions=step.fractions();for(int i=0;i<4;i++)data.putDouble(CLOCKS[i],fractions[i]);
-        if(step.inheritance()!=genes)data.put("Genes",TissueInheritanceCodec.write(step.inheritance()));
+        var developed=step.inheritance();
+        if(elapsed==20&&speed>0&&NativeTissueVitals.eligible(mob)){
+            var memory=data.getCompound("Niche");
+            boolean hurt=data.contains("LastHealth",99)&&data.getFloat("LastHealth")-mob.getHealth()>=mob.getMaxHealth()*.01F;
+            var niche=TissueNicheSystem.sample(mob,level,memory,step,knownCore(mob),hurt);
+            if(!memory.isEmpty())data.put("Niche",memory);
+            data.putInt("NicheStatus",niche.display());
+            data.putInt("Nutrition",niche.reserve());
+            developed=niche.genes();
+        }
+        if(developed!=genes)data.put("Genes",TissueInheritanceCodec.write(developed));
         if(step.repairFraction()>0)mob.heal((float)(mob.getMaxHealth()
                 *GameplayBalanceConfig.value(GameplayBalanceConfig.REPAIR_FRACTION)*step.repairFraction()
                 /com.codex.blacklight.power.CombatScale.units(mob)));
@@ -144,6 +155,7 @@ public final class NativeTissue {
         next.putFloat("BodyScale",Math.max(1F,data.getFloat("BodyScale")));
         String core=data.getString("Core");next.putString("Core",core.length()<=256?core:"blacklight:unavailable_native_core");
         next.putInt("Nutrition",TissueMetabolism.clamp(data.getInt("Nutrition")));
+        next.putInt("NicheStatus",data.getInt("NicheStatus"));
         next.put("Genes",wireGenes(readGenes(mob,data)));
         next.put("Digestion",NativeTissueDigestion.visual(mob,data));
         next.put("Vitals",NativeTissueVitals.visual(mob,data));

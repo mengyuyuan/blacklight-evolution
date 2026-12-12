@@ -209,8 +209,8 @@ public final class ClientMovementEvents {
         if(com.codex.blacklight.combat.ShieldBorerSystem.groundDrive(player,sprinting,forward)){
             resetClientWallRun();return false;
         }
-        var frame=CLIENT_WALL.tick(new WallTraversal.Input(forward,sideways,sprinting,jump,detach),
-                WallContacts.sample(player,CLIENT_WALL),player.getY(),player.getDeltaMovement().horizontalDistance(),
+        var input=new WallTraversal.Input(forward,sideways,sprinting,jump,detach);
+        var frame=CLIENT_WALL.tick(input,WallContacts.sample(player,CLIENT_WALL,input),player.getY(),player.getDeltaMovement().horizontalDistance(),
                 MovementTuningSettings.wallClimbVelocity(),MovementUpgrade.wallMultiplier(
                         com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE).getMovementUpgradeMask()));
         com.codex.blacklight.movement.WallPoseState.set(player,CLIENT_WALL.mode(),CLIENT_WALL.normalX(),CLIENT_WALL.normalZ());
@@ -550,14 +550,15 @@ public final class ClientMovementEvents {
                 && com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.PLAYER_STATE).isPrototypeMode();
     }
 
-    /** Mirrors WeaponCombatSystem.cancelableRecovery from the synchronized action clock. */
+    /** Only an input hint. The server waits for all authored contacts and hitstop. */
     static boolean weaponRecovery(Minecraft minecraft) {
         if(minecraft.player==null||minecraft.level==null)return false;
         var visual=com.codex.blacklight.registry.ModAttachments.getData(minecraft.player, ModAttachments.WEAPON_VISUAL);var move=visual.spec();
         if(move==null||visual.charging()||visual.traveling()||!move.supportsEvadeRecovery())return false;
-        if (visual.attackPose()>=0 || move==com.codex.blacklight.combat.WeaponMove.CLAW_POUNCE && visual.clipOffset()<.5F) return false;
+        if (move==com.codex.blacklight.combat.WeaponMove.CLAW_POUNCE && visual.clipOffset()<.5F) return false;
         if (com.codex.blacklight.combat.CombatMotion.freeFlight(move) && visual.targetId()<0 && visual.clipOffset()+.001F<move.end/20F) return false;
-        return minecraft.level.getGameTime()-visual.started()>=move.evadeRecoveryTick();
+        return minecraft.level.getGameTime()-visual.started()>=move.evadeRecoveryTick()
+                -(move.aerial()&&!move.airCombo()?0:com.codex.blacklight.combat.CombatCadence.EVADE_BUFFER);
     }
 
     static boolean weaponOwnsMovement(Minecraft minecraft) {

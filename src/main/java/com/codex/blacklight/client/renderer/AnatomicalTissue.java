@@ -460,6 +460,11 @@ public final class AnatomicalTissue {
     }
     private void draw(Pending p, Mesh mesh, VertexConsumer out, boolean tissue) {
         var graft=grafts.get(mesh);
+        // Authored quadrupeds already have posed feet. The supplementary
+        // organ pass must not add an unrelated row of procedural fingers.
+        // Keep acquired modules and the native grasp specialization.
+        if(organsOnly&&graft==null&&mesh.motion.equals("toe")&&TissueOrganLayout.oldDistalKit(mesh.name)
+                &&host.quadruped()&&host.nativeTissueCore()!=TissueCore.GRASP)return;
         boolean mandible=organsOnly&&mesh.name.equals("mandible")&&(host.nativeTissueCore()==TissueCore.JAW||graft!=null&&graft.core==TissueCore.JAW);
         if(organsOnly&&((mesh.skin&&!mandible)||mesh.name.equals("tendril_gland")))return;
         if (out instanceof ConsumeAnatomy.Consumer c) c.anatomy(p.region.anatomy);
@@ -508,6 +513,8 @@ public final class AnatomicalTissue {
             if(graft.core.defensive())TissueDefense.deform(vertices,graft.core,host.defenseVisual(),(double)host.level().getGameTime()+partial);
             if(graft.core.colonial()){var link=host.vascularVisual();com.codex.blacklight.infection.TissueVascular.pulse(vertices,link,host.level().getGameTime()-link.getLong("Started")+partial);}
         }
+        if(graft!=null&&TissueMorphogenesis.blockContour(graft.core))
+            TissueMorphogenesis.blockSteps(vertices);
         float elapsed=host.tissueStrikeElapsed(partial);
         float melee=elapsed<0?(float)Math.sin(Math.PI*host.getAttackAnim(partial)):0;
         var motion=motionStates[mesh.phase>=0&&mesh.phase<4?mesh.phase:0];
@@ -608,7 +615,10 @@ public final class AnatomicalTissue {
             int debug = tissue && DEBUG_TINT ? debugTint(mesh.name, mesh.skin) : 0;
             float[] faceUv = tissue ? null : mesh.uv[f];
             boolean morphSkin = tissue && mesh.skin;
-            int glowColor = emitGlow ? TissueShading.emissive(p.color, material, reveal, faceJitter, beat, combatCharge, weapon, core) : 0;
+            var organCore=graft==null?core:graft.core;
+            var up=p.region.frame==null?null:p.region.frame.up();
+            float shadeNormal=up==null?ny:-(nx*up.x()+ny*up.y()+nz*up.z());
+            int glowColor = emitGlow ? TissueShading.emissive(p.color, material, reveal, faceJitter, beat, combatCharge, weapon, organCore) : 0;
             if (glowColor != 0 && !mesh.skin) glowColor = (Math.round(((glowColor >>> 24) & 255) * .58F) << 24) | (glowColor & 0x00ffffff);
             float qx0 = 0, qy0 = 0, qz0 = 0, qx1 = 0, qy1 = 0, qz1 = 0, qx2 = 0, qy2 = 0, qz2 = 0, qx3 = 0, qy3 = 0, qz3 = 0;
             float qu0 = 0, qv0 = 0, qu1 = 0, qv1 = 0, qu2 = 0, qv2 = 0, qu3 = 0, qv3 = 0;
@@ -632,7 +642,7 @@ public final class AnatomicalTissue {
                     w = (.5F + offsetV + (j >= 2 ? spanV : 0F)) / 32F;
                 }
                 int col = debug != 0 ? (p.color & 0xff000000) | debug
-                        : tissue ? TissueShading.shade(p.color, material, ny, mesh.skin ? ((j & 1) == 0 ? .35F : 1F) : .55F, reveal, faceJitter, beat, combatCharge, core)
+                        : tissue ? TissueShading.shade(p.color, material, shadeNormal, mesh.skin ? ((j & 1) == 0 ? .35F : 1F) : .55F, reveal, faceJitter, beat, combatCharge, organCore)
                         : p.color;
                 float cr = ((col >>> 16) & 255) / 255F, cg = ((col >>> 8) & 255) / 255F, cb = (col & 255) / 255F, ca = ((col >>> 24) & 255) / 255F;
                 float px = Math.fma(m00, sx, Math.fma(m10, sy, Math.fma(m20, sz, m30)));

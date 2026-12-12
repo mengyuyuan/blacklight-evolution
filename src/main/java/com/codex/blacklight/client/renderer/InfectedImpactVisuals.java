@@ -17,11 +17,12 @@ import java.util.*;
  * At most 128 active impacts; only visible, nearby geometry is submitted. */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
 public final class InfectedImpactVisuals {
-    private record Impact(InfectedImpactPayload data,double at,Vec3 victimAt,HydraWoundAnchor anchor,SprayEmitterPath path,boolean hunter){}
+    private record Impact(InfectedImpactPayload data,double at,Vec3 victimAt,HydraWoundAnchor anchor,SprayEmitterPath path,boolean hunter,float detail){}
     private static final ArrayDeque<Impact> ACTIVE=new ArrayDeque<>();
     private static ClientLevel current;
     private static long accepted;
     private InfectedImpactVisuals(){}
+    static int pressure(){return ACTIVE.size();}
     public static long received(){return accepted;}
     @SubscribeEvent public static void unload(net.minecraftforge.event.level.LevelEvent.Unload event){if(event.getLevel()==current){ACTIVE.clear();current=null;}}
     public static void accept(InfectedImpactPayload data){
@@ -58,6 +59,10 @@ public final class InfectedImpactVisuals {
         var point=new Vec3(data.x(),data.y(),data.z());if(mc.player.position().distanceToSqr(point)>96*96)return;
         if(current!=mc.level){ACTIVE.clear();current=mc.level;}
         while(ACTIVE.size()>=128)ACTIVE.removeFirst();var victim=mc.level.getEntity(data.victim());
+        // Hold the same seeded subset for a contact's lifetime to avoid particle flicker.
+        float detail=com.codex.blacklight.client.SceneDetail.spray(ACTIVE.size(),
+                mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(point),data.charged(),
+                com.codex.blacklight.client.PresentationSettings.effects());
         var anchor=victim instanceof com.codex.blacklight.combat.AnimatedHurtBody hydra&&hydra.animatedHurtBody()?HydraWoundAnchor.capture(hydra,point,new Vec3(data.dx(),data.dy(),data.dz()),(float)Math.max(0,Math.min(1,started-mc.level.getGameTime()))):null;
         if (victim instanceof net.minecraft.world.entity.LivingEntity living) {
             if (living.isInvisible()) return;
@@ -76,9 +81,10 @@ public final class InfectedImpactVisuals {
                 CombatSurfaceWounds.accept(living,data,started);
             WoundBlood.contact(data, point, new Vec3(data.dx(),data.dy(),data.dz()), living);
         }
+        if(detail<=0){accepted++;return;}
         var axis=new Vec3(data.dx(),data.dy(),data.dz());
         var path=new SprayEmitterPath(anchor==null?point:anchor.point(),anchor==null?axis:anchor.normal(),victim!=null);
-        ACTIVE.addLast(new Impact(data,started,victim==null?point:victim.getPosition((float)net.minecraft.util.Mth.clamp(started-mc.level.getGameTime(),0,1)),anchor,path,victim instanceof com.codex.blacklight.entity.BlacklightHunter));accepted++;
+        ACTIVE.addLast(new Impact(data,started,victim==null?point:victim.getPosition((float)net.minecraft.util.Mth.clamp(started-mc.level.getGameTime(),0,1)),anchor,path,victim instanceof com.codex.blacklight.entity.BlacklightHunter,detail));accepted++;
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;
@@ -115,7 +121,7 @@ public final class InfectedImpactVisuals {
                 if(bounds.distanceToSqr(camera)>64*64||!event.getFrustum().isVisible(bounds))continue;
                 int light=LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(end));
                 ImpactSpray.flesh(pose,out,impact.path,camera,InfectedAttackStyle.resolve(p.style()),p.strike(),
-                        p.charged(),p.strike()==com.codex.blacklight.combat.FleshStrike.LASH && p.region()!=0,age,p.size(),p.seed(),impact.hunter,light);
+                        p.charged(),p.strike()==com.codex.blacklight.combat.FleshStrike.LASH && p.region()!=0,age,p.size(),p.seed(),impact.hunter,light,impact.detail);
             }
         }finally{pose.popPose();buffers.endBatch(type);}
     }

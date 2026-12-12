@@ -51,15 +51,16 @@ public final class PlayerMotionController {
         String locomotion;
         LocomotionPhase phase;
         long diagnosticsAt=Long.MIN_VALUE;
-        long changed;
-        boolean contactStrideTransition;
+        final LocomotionBlend gaitBlend = new LocomotionBlend();
+        final com.codex.blacklight.client.animation.LocomotionDetail detail =
+                new com.codex.blacklight.client.animation.LocomotionDetail();
         net.minecraft.world.phys.Vec3 committedPosition;
         final LocomotionClock gait=new LocomotionClock();
         final ChargePoseClock charge=new ChargePoseClock();
         final CombatPoseTransition combat=new CombatPoseTransition();
         final CommittedPoseInterval interval=new CommittedPoseInterval();
         final CombatFacingTransition facing=new CombatFacingTransition();
-        BlacklightPose from,last,spineDrawFrom;
+        BlacklightPose last,spineDrawFrom;
         String previousAction="";
         com.codex.blacklight.combat.WeaponMove lastWeaponMove;
     }
@@ -172,7 +173,7 @@ public final class PlayerMotionController {
         var runtime=state(player);reconcileAction(player,runtime);
         if(runtime.preview!=null)return runtime.preview;
         if(runtime.override==null){
-            String key=clockKey(player,runtime);if(key==null)key="basic_idle";
+            String key=clockKey(player,runtime);if(key==null)key=PlayerStance.REST;
             float seconds=elapsed(player);
             var clock=new Clock();clock.key=key;clock.at=now(player,0);clock.seconds=seconds;
             runtime.override=clock;
@@ -210,13 +211,6 @@ public final class PlayerMotionController {
     public static void seekPreview(LivingEntity player, float seconds) { if (available(player) && STATES.containsKey(player) && state(player).preview != null) seek(player, seconds); }
     public static void clearPreview(LivingEntity player) { if (player != null) { var runtime=STATES.get(player); if(runtime!=null)runtime.preview=null; } }
 
-    /** A looping clip sample with its last frames eased into frame zero, so the cycle seam never pops. */
-    private static BlacklightPose loopedPose(String key,float time,float clipDuration,boolean looping) {
-        var pose=samplePose(key,time,looping);
-        if(!looping||clipDuration<=0)return pose;
-        float cycle=time%clipDuration,window=Math.min(.06F,clipDuration*.25F);
-        return cycle>clipDuration-window?BlacklightPose.interpolatePose(pose,samplePose(key,0,true),(cycle-clipDuration+window)/window):pose;
-    }
     private static BlacklightPose samplePose(String key, float time, boolean loop) {
         var pose = MotionLibrary.pose(key, time, loop);
         var action = key.equals("legacy_claw_groundspike")
@@ -414,7 +408,6 @@ public final class PlayerMotionController {
         float groundLook=entity.onGround()?1F:0F;
         runtime.previousGroundLook=runtime.gait.key()==null?groundLook:runtime.groundLook;
         runtime.groundLook=net.minecraft.util.Mth.approach(runtime.previousGroundLook,groundLook,.22F);
-        var previous=runtime.last;
         var velocity=entity.getDeltaMovement();
         var travel=runtime.committedPosition==null?net.minecraft.world.phys.Vec3.ZERO:entity.position().subtract(runtime.committedPosition);
         // Teleports and large corrections do not become an authored foot cycle.
@@ -422,7 +415,7 @@ public final class PlayerMotionController {
         runtime.committedPosition=entity.position();
         double ticks=runtime.gait.key()==null?1:Math.max(1,tick-runtime.gait.tick());
         double distance=travel.horizontalDistance();
-        String key="basic_idle";boolean ground=false;
+        String key=PlayerStance.REST;boolean ground=false;
         double speed=distance/ticks;
         WallTraversal.Mode wall=WallTraversal.Mode.NONE;
         LocomotionPhase phase=LocomotionPhase.IDLE;
@@ -478,11 +471,7 @@ public final class PlayerMotionController {
                                     :speed>.3?"basic_jump_running":velocity.y<.8?"basic_jump_tactical":"basic_jump_rise";
                             case FALL -> "basic_fall";case LAND_LIGHT -> "basic_land_light";
                             case LAND_HEAVY -> "basic_land_heavy";case LAND_DEVASTATING -> "basic_land_devastating";
-                            default -> switch(com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE).getActivePower()) {
-                                case CLAWS, BACKSPINES -> "basic_idle_claw";case TENDRILS -> "basic_idle_tendril";case BLADE -> "basic_idle_blade";
-                                case HAMMERFISTS -> "basic_idle_hammer";case WHIPFIST -> "basic_idle_whip";
-                                default -> "basic_idle";
-                            };
+                            default -> PlayerStance.REST;
                         };
             }
         }
@@ -497,11 +486,14 @@ public final class PlayerMotionController {
         boolean armored=entity instanceof net.minecraft.world.entity.player.Player p
                 &&com.codex.blacklight.power.UtilityPowerSystem.active(p,com.codex.blacklight.power.PowerForm.ARMOR);
         nominal=GroundGaitPose.nominal(key,nominal,entity.getScale(),armored);
-        if(runtime.gait.commit(tick,key,duration(key),MotionLibrary.looping(key),sameFamily,distance,nominal,GroundGaitPose.rateLimit(key,armored))) {
-            runtime.from=previous;runtime.changed=tick;runtime.contactStrideTransition=groundContactStride;
-        }
+        runtime.gait.commit(tick,key,duration(key),MotionLibrary.looping(key),sameFamily,distance,nominal,GroundGaitPose.rateLimit(key,armored));
+        runtime.gaitBlend.commit(tick,key,runningGuard(entity),groundContactStride,runtime.last);
         runtime.locomotion=key;
-        runtime.last=renderLocomotion(entity,runtime,1).copy();
+        if (entity instanceof AbstractClientPlayer)
+            com.codex.blacklight.client.animation.ParkourHands.commit(entity,wall==WallTraversal.Mode.PARKOUR);
+        runtime.last=renderLocomotion(entity,runtime,1);
+        if (entity instanceof AbstractClientPlayer player)
+            runtime.detail.commit(player,key,travel,runtime.last);
         if(Boolean.getBoolean("blacklight.test.motionDiagnostics")&&entity==Minecraft.getInstance().player
                 &&(runtime.diagnosticsAt==Long.MIN_VALUE||tick-runtime.diagnosticsAt>=20)) {
             runtime.diagnosticsAt=tick;
@@ -515,10 +507,13 @@ public final class PlayerMotionController {
         if(runtime.gait.key()==null) {
             // Initial rendering can precede the first client tick. Establish one
             // idle interval; subsequent render passes cannot advance or reroute it.
-            runtime.gait.commit(entity.tickCount,"basic_idle",duration("basic_idle"),true,false,0,0);
-            runtime.locomotion="basic_idle";runtime.committedPosition=entity.position();
+            runtime.gait.commit(entity.tickCount,PlayerStance.REST,duration(PlayerStance.REST),true,false,0,0);
+            runtime.locomotion=PlayerStance.REST;runtime.committedPosition=entity.position();
         }
-        return renderLocomotion(entity,runtime,partial);
+        var pose=renderLocomotion(entity,runtime,partial);
+        if (entity instanceof AbstractClientPlayer && runtime.preview==null)
+            runtime.detail.apply(skeleton(),pose,partial,entity.getId());
+        return pose;
     }
     public static float spineStride(LivingEntity entity,float partial) {
         var runtime=state(entity);
@@ -530,40 +525,30 @@ public final class PlayerMotionController {
         boolean looping=runtime.gait.looping();
         float clipDuration=runtime.gait.duration();
         float time=runtime.gait.sampleTime(partial);
+        // A low vault crosses in roughly 6 ticks; use the push and recovery
+        // portions of the authored clip while the motor still owns traversal.
+        if (key.equals("basic_parkour_small"))
+            time=clipDuration*Math.min(1,time*20/6.5F);
         if (key.equals("basic_jump_charge")) {
             time = duration(key)*runtime.charge.ratio(partial,MovementTuningSettings.jumpChargeTicks());
 
         }
-        var pose=loopedPose(key,time,clipDuration,looping);
-        if(looping&&clipDuration>0) {
-            // loopedPose already closed the cycle seam.
-        } else if((runtime.phase==LocomotionPhase.RISE||runtime.phase==LocomotionPhase.JUMP_LAUNCH)
+        var pose=looping ? LocomotionBlend.loop(key,time,clipDuration) : samplePose(key,time,false);
+        if(!looping && (runtime.phase==LocomotionPhase.RISE||runtime.phase==LocomotionPhase.JUMP_LAUNCH)
                 &&runtime.gait.seconds(partial)>clipDuration) {
             float age=(float)(runtime.gait.seconds(partial)-clipDuration);
-            var airborne=samplePose("basic_fall",age,true);
+            var airborne=LocomotionBlend.loop("basic_fall",age,duration("basic_fall"));
             pose=BlacklightPose.interpolatePose(pose,airborne,com.codex.blacklight.util.MathCompat.clamp(age/.16F,0,1));
         }
         boolean armored=entity instanceof net.minecraft.world.entity.player.Player p
                 &&com.codex.blacklight.power.UtilityPowerSystem.active(p,com.codex.blacklight.power.PowerForm.ARMOR);
         GroundGaitPose.apply(pose,key,armored);
-        pose=steadyRunningArms(entity,pose,key,time,clipDuration);
-        double blendAge=runtime.gait.tick()-runtime.changed+(double)com.codex.blacklight.util.MathCompat.clamp(partial,0,1);
-        if(runtime.from!=null&&blendAge<2.4) {
-            float weight=(float)com.codex.blacklight.util.MathCompat.clamp(blendAge/2.4,0,1);
-            // Ground contact gives the legs the new stride immediately. Cushioning
-            // may blend the upper body, never the previous airborne planted feet.
-            pose=runtime.contactStrideTransition?NativeLandingPose.blendUpper(pose,runtime.from,1-weight)
-                    :BlacklightPose.interpolatePose(runtime.from,pose,weight);
-        }
-        return pose;
+        return runtime.gaitBlend.apply(pose,key,time,clipDuration,runtime.gait.tick(),partial);
     }
-    /** Weapon runs keep the authored rhythm at reduced amplitude; walking and bare hands are untouched. */
-    private static BlacklightPose steadyRunningArms(LivingEntity entity,BlacklightPose pose,String key,float time,float clipDuration){
-        pose=RunningArmLayer.harmonizeWallRunArms(pose,key,time,clipDuration);
-        if(!(entity instanceof net.minecraft.world.entity.player.Player player))return pose;
+    private static String runningGuard(LivingEntity entity){
+        if(!(entity instanceof net.minecraft.world.entity.player.Player player))return null;
         var power=com.codex.blacklight.registry.ModAttachments.getData(player,ModAttachments.PLAYER_STATE).getActivePower();
-        String guard=switch(power){case CLAWS,BACKSPINES->"basic_idle_claw";case TENDRILS->"basic_idle_tendril";case BLADE->"basic_idle_blade";case HAMMERFISTS->"basic_idle_hammer";case WHIPFIST->"basic_idle_whip";default->"basic_idle";};
-        return RunningArmLayer.apply(pose,key,guard);
+        return PlayerStance.runningGrip(power);
     }
     private record WeaponPoseIdentity(int move,long started,String key) {}
     private record LegacyPoseIdentity(long revision,String key) {}
@@ -604,7 +589,7 @@ public final class PlayerMotionController {
             runtime.previousAction=next;
         }
         runtime.interval.commit(entity.tickCount,partial->utilityPose(entity,(float)partial));
-        runtime.combat.commit(identity,entity.tickCount,renderLocomotion(entity,runtime,0),runtime.interval.sample(1),transition);
+        runtime.combat.commit(identity,entity.tickCount,runtime.combat.needsInitial(identity) ? renderLocomotion(entity,runtime,0) : null,runtime.interval.sample(1),transition);
     }
     public static void acceptRootMotion(NativeRootMotionPayload packet) {
         var minecraft = Minecraft.getInstance(); var player = minecraft.player;

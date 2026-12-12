@@ -34,7 +34,7 @@ public final class SourceCameraViewport {
         if(previousPlayer!=p||previousLevel!=mc.level){reset();previousPlayer=p;previousLevel=mc.level;vertical=event.getFOV();}
         boolean owned=PrototypeChaseCamera.ownsView();
         if(owned!=previousOwned){handoff();previousOwned=owned;}
-        double now=p.level().getGameTime()+event.getPartialTick();
+        double now=(double)p.level().getGameTime()+event.getPartialTick();
         double dt=lastTime<0?0:net.minecraft.util.Mth.clamp((now-lastTime)/20,0,.25);
         // 0x1033a4e0 -> 0x10338fa0: reciprocal zoom scales tan(FOV/2), not the FOV angle.
         if(owned) {

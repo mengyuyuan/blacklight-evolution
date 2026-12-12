@@ -27,6 +27,10 @@ public final class WeaponMorphTracker {
             return largest;
         }
         public boolean visible(boolean left){return coverage(left)>.001F;}
+        /** A transitioning wrist is free until the growing mesh reaches its grip. */
+        public boolean coversGrip(boolean left, boolean usingThisHand) {
+            return !usingThisHand && coverage(left) >= .32F;
+        }
         public PowerForm projectionForm(boolean left) {
             if(WeaponMorphTiming.arm(target,left))return target;
             var selected=PowerForm.NONE;float largest=0;
@@ -36,12 +40,13 @@ public final class WeaponMorphTracker {
     }
     private static final Map<AbstractClientPlayer,Observed> STATES=new WeakHashMap<>();
     private static final class Observed {
+        Sample lastSample;
         WeaponMorphTimeline timeline;long lastLong=Long.MIN_VALUE;boolean longVisible,combatVisible;double lastTime;
         Observed(PowerForm form,double now){timeline=new WeaponMorphTimeline(form,now);lastTime=now;}
     }
     private WeaponMorphTracker() { }
     public static Sample sample(AbstractClientPlayer player,float partial) {
-        double now=player.level().getGameTime()+partial;
+        double now=(double)player.level().getGameTime()+partial;
         if (!player.isAlive() || !ModAttachments.available(player)) {
             STATES.remove(player);
             return new Sample(PowerForm.NONE, PowerForm.NONE, 1, 0, false, false, List.of(), 0, now);
@@ -66,11 +71,15 @@ public final class WeaponMorphTracker {
                 form==PowerForm.BACKSPINES&&action.active(now)&&action.clipId().startsWith("spines_")&&!action.clipId().startsWith("spines_scapula");
         boolean changed=observed.timeline.target()!=form;
         boolean newLong=longVisible&&observed.lastLong!=morph.started();
+        // Hands, attachments and item layers often request the same immutable frame.
+        // Do not reuse it across a same-tick retarget or an interrupting action.
+        if (!changed && !newLong && observed.longVisible == longVisible && observed.combatVisible == combatVisible
+                && observed.lastSample != null && observed.lastSample.materialTime() == now) return observed.lastSample;
         if(changed||newLong) {
             float ticks=longVisible?WeaponMorphTiming.SWITCH_TICKS:form==PowerForm.NONE?WeaponMorphTiming.RETRACT_TICKS
                     :observed.timeline.target()==PowerForm.NONE?WeaponMorphTiming.QUICK_TICKS:WeaponMorphTiming.SWITCH_TICKS;
             if(!longVisible&&combatVisible)ticks=Math.min(ticks,5F);
-            double onset=longVisible?morph.started()+WeaponMorphTiming.onset(form):now;
+            double onset=longVisible?(double)morph.started()+WeaponMorphTiming.onset(form):now;
             observed.timeline.retarget(form,now,onset,ticks,longVisible);
             if(longVisible)observed.lastLong=morph.started();
         }else if(observed.longVisible&&!longVisible&&observed.timeline.transitioning(now)) {
@@ -87,7 +96,7 @@ public final class WeaponMorphTracker {
         var weights=timeline.weights(now);var parts=new ArrayList<Part>(3);
         for(var candidate:PowerForm.values())if(WeaponMorphTiming.weapon(candidate)&&weights[candidate.ordinal()]>.00001F)
             parts.add(new Part(candidate,new BiomassSurface.Frame(weights[candidate.ordinal()],phase,flow,candidate!=form)));
-        return new Sample(timeline.from(),form,phase,flow,timeline.transitioning(now),timeline.longTransform(),List.copyOf(parts),weights[PowerForm.BACKSPINES.ordinal()],now);
+        return observed.lastSample = new Sample(timeline.from(),form,phase,flow,timeline.transitioning(now),timeline.longTransform(),List.copyOf(parts),weights[PowerForm.BACKSPINES.ordinal()],now);
     }
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;

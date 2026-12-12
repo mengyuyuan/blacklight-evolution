@@ -576,6 +576,7 @@ public final class DisguiseSystem {
     @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent e){
         if(e.getEntity() instanceof ServerPlayer p && canSync(p)){
             var identity=ModAttachments.getData(p,ModAttachments.DISGUISE_IDENTITY);if(identity.valid())remember(p,identity);
+            MorphSkillUpgrade.refresh(p);
             MorphBodyManager.refreshStaleModLibraryEntries(p);
             ModAttachments.syncData(p,ModAttachments.DISGUISE_IDENTITY);
             ModAttachments.syncData(p,ModAttachments.DISGUISE_LIBRARY);DisguiseAwareness.advanceEpoch(p);syncAlert(p);

@@ -1,6 +1,7 @@
 package com.codex.blacklight.mixin.client;
 
 import com.codex.blacklight.client.animation.ConsumeVictimPose;
+import com.codex.blacklight.client.renderer.BioBombReaction;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -18,12 +19,13 @@ public abstract class ConsumeLayerPoseMixin {
     private static void blacklight$pose(EntityModel<?> parent,EntityModel<?> model,ResourceLocation texture,PoseStack stack,MultiBufferSource buffer,int light,
             LivingEntity entity,float swing,float amount,float age,float yaw,float pitch,float partial,float red,float green,float blue,CallbackInfo ci) {
         ConsumeVictimPose.vanilla(model,entity,partial);
+        BioBombReaction.apply(model,entity,partial);
         if(buffer instanceof com.codex.blacklight.client.renderer.ConsumeFracture fracture)fracture.bindModel(model);
         com.codex.blacklight.client.renderer.InfectedMorphology.copiedSkinLayer(entity,model,texture);
     }
     @Inject(method="coloredCutoutModelCopyLayerRender",at=@At("RETURN"))
     private static void blacklight$restore(EntityModel<?> parent,EntityModel<?> model,ResourceLocation texture,PoseStack stack,MultiBufferSource buffer,int light,
             LivingEntity entity,float swing,float amount,float age,float yaw,float pitch,float partial,float red,float green,float blue,CallbackInfo ci) {
-        ConsumeVictimPose.restore(model);
+        BioBombReaction.restore(model); ConsumeVictimPose.restore(model);
     }
 }

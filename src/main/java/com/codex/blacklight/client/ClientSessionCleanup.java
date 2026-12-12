@@ -42,11 +42,15 @@ public final class ClientSessionCleanup {
         SupremeHunterBossBar.clearClientState();
         ConsumeStrikeEffects.clearClientState();
         CombatImpactRenderer.clearClientState();
+        com.codex.blacklight.client.renderer.CityImpactVisuals.clearClientState();
+        com.codex.blacklight.client.audio.MovementAudio.clear();
         TerrainRipple.clearClientState();
         WhipTetherRenderer.clearClientState();
         ConsumeExteriorWrap.clearClientState();
         GoddessExecutionCamera.clearClientState();
         WallRunStreamlineRenderer.clearClientState();
+        com.codex.blacklight.client.renderer.GlideTrailRenderer.clearClientState();
+        ClientLandingVisuals.clearClientState();
         GreeneMoltRenderer.clearClientState();
         HydraCinematicCamera.clearClientState();
         ContactTerrainDebris.clear();
