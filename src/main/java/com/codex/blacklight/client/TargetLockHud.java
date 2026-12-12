@@ -132,6 +132,8 @@ public final class TargetLockHud {
             int signal=mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost h?h.tissueNiche():
                     com.codex.blacklight.infection.NativeTissue.snapshot(mob).getInt("NicheStatus");
             nichePanel(g,signal);
+            if(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost||com.codex.blacklight.infection.NativeInfection.active(mob))
+                adaptationPanel(g,mob);
         }
         if(ClientClawEvents.targetInfoKey().isDown()&&mc.screen==null&&target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&com.codex.blacklight.power.AssimilationSystem.tissue(host)){
             var core=host.nativeTissueCore();
@@ -149,6 +151,25 @@ public final class TargetLockHud {
             String growthCost=net.minecraft.network.chat.Component.translatable("hud.blacklight.host_growth_cost",String.format(java.util.Locale.ROOT,"%.0f",com.codex.blacklight.infection.TissueMetabolism.phaseFood(host.tissueAge()))).getString();
             panel(g,growthCost,g.guiWidth()/2,g.guiHeight()-96,0xFFB9B0A3);
         }
+    }
+    private static String growthLabel(String id){
+        return net.minecraft.network.chat.Component.translatable("hud.blacklight.remodel."+id.toLowerCase(java.util.Locale.ROOT)).getString();
+    }
+    private static void adaptationPanel(GuiGraphics g,net.minecraft.world.entity.Mob mob){
+        var state=com.codex.blacklight.infection.TissueRemodeling.state(mob);
+        if(!state.active())return;
+        var info=new java.util.ArrayList<String>();
+        float p=state.progress(mob.level().getGameTime(),0);
+        if(p<1)info.add(growthLabel("molt")+" "+(int)(100*p)+"%");
+        if(state.elite())info.add(growthLabel("elite"));
+        if(state.armored())info.add(growthLabel("armor"));
+        if(!state.donor().isEmpty()){
+            String name=net.minecraft.network.chat.Component.translatableWithFallback("entity."+state.donor().replace(':','.'),state.donor().substring(state.donor().indexOf(':')+1)).getString();
+            info.add(name+" → "+growthLabel(state.trait().name()));
+        }
+        if(state.habitat()!=com.codex.blacklight.infection.TissueAdaptationState.Habitat.NONE)
+            info.add(growthLabel(state.habitat().name()));
+        if(!info.isEmpty())panel(g,String.join("  ·  ",info),g.guiWidth()/2,g.guiHeight()-126,state.elite()?0xFFFFCC82:0xFFE2A0A9);
     }
     private static void nichePanel(GuiGraphics g,int signal){
         var state=com.codex.blacklight.infection.TissueNiche.status(signal);

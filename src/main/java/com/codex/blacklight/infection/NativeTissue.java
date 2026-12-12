@@ -15,7 +15,7 @@ public final class NativeTissue {
     private record CachedGenes(CompoundTag token,long revision,TissueInheritance value) {}
     private static final Map<Mob,CachedGenes> GENES=Collections.synchronizedMap(new WeakHashMap<>());
     private NativeTissue() {}
-    public static void forget(Mob mob){if(mob!=null){GENES.remove(mob);NativeTissueDigestion.forget(mob);NativeTissueVitals.forget(mob);NativeTissueDefense.forget(mob);NativeTissueFeeding.forget(mob);NativeTissueVascular.forget(mob);}}
+    public static void forget(Mob mob){if(mob!=null){GENES.remove(mob);TissueRemodeling.forget(mob);NativeTissueDigestion.forget(mob);NativeTissueVitals.forget(mob);NativeTissueDefense.forget(mob);NativeTissueFeeding.forget(mob);NativeTissueVascular.forget(mob);}}
     private static TissueInheritance readGenes(Mob mob,CompoundTag state){
         if(!state.contains("Genes",10))return TissueInheritance.EMPTY;
         var tag=state.getCompound("Genes");var cached=GENES.get(mob);long revision=tag.getLong("Revision");
@@ -81,6 +81,7 @@ public final class NativeTissue {
             data.putInt("NicheStatus",niche.display());
             data.putInt("Nutrition",niche.reserve());
             developed=niche.genes();
+            TissueRemodeling.nativeStep(mob,level,data,developed,step.age());
         }
         if(developed!=genes)data.put("Genes",TissueInheritanceCodec.write(developed));
         if(step.repairFraction()>0)mob.heal((float)(mob.getMaxHealth()
@@ -156,6 +157,9 @@ public final class NativeTissue {
         String core=data.getString("Core");next.putString("Core",core.length()<=256?core:"blacklight:unavailable_native_core");
         next.putInt("Nutrition",TissueMetabolism.clamp(data.getInt("Nutrition")));
         next.putInt("NicheStatus",data.getInt("NicheStatus"));
+        if(data.contains(TissueAdaptationState.KEY,10))
+            next.put(TissueAdaptationState.KEY,data.getCompound(TissueAdaptationState.KEY).copy());
+        else next.remove(TissueAdaptationState.KEY);
         next.put("Genes",wireGenes(readGenes(mob,data)));
         next.put("Digestion",NativeTissueDigestion.visual(mob,data));
         next.put("Vitals",NativeTissueVitals.visual(mob,data));

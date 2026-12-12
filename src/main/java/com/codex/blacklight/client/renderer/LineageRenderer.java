@@ -92,19 +92,26 @@ final class LineageRenderer implements TissueSkeleton.Rig {
                 OverlayTexture.pack(0,h.hurtTime>0||h.deathTime>0),light,ghost?40:255,f);
         rig.pattern=pattern;
         rig.species=h.speciesId();
-        rig.variant=h.tissueAge()>=TissueGrowth.ANCIENT_TICKS && rig.species.startsWith("minecraft:")
+        var state=h.adaptation();
+        var molt=state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),time,phase,stride,hit):null;
+        if(molt!=null)stack.scale(1,molt.heightScale(),1);
+        var shell=molt==null?null:molt.body(rig,height/per);
+        TissueSkeleton.Rig growing=shell==null?rig:shell;
+        float sink=h.isColossusStaggered()?1:molt==null?0:molt.fold();
+        rig.variant=state.active()?state.branch():h.tissueAge()>=TissueGrowth.ANCIENT_TICKS && rig.species.startsWith("minecraft:")
                 ?TissueVariation.select(rig.species,h.getUUID()):0;
         if(pattern!=null){
-            new TissueRebody(rig,pattern,mode,h.speciesId(),f,time,phase,stride,h.supportStrength(partial),
-                    Mth.clamp(hit,0,1),h.isColossusStaggered()?1:0)
+            new TissueRebody(growing,pattern,mode,h.speciesId(),f,time,phase,stride,h.supportStrength(partial),
+                    Mth.clamp(hit,0,1),sink)
                     .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F),rig.variant);
-            AdaptiveTissueRig.complete(h,mode,pattern,rig.cells);
         }else if(rig.variant!=0){
-            new TissueVariation(rig,rig.species,rig.variant,f,time,phase,stride,h.supportStrength(partial),
-                    Mth.clamp(hit,0,1),h.isColossusStaggered()?1:0)
+            new TissueVariation(growing,rig.species,rig.variant,f,time,phase,stride,h.supportStrength(partial),
+                    Mth.clamp(hit,0,1),sink)
                     .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F));
-        }else new TissueSkeleton(rig,f,time,phase,stride,h.supportStrength(partial),Mth.clamp(hit,0,1),h.isColossusStaggered()?1:0)
+        }else new TissueSkeleton(growing,f,time,phase,stride,h.supportStrength(partial),Mth.clamp(hit,0,1),sink)
                 .draw(Mth.clamp(-look*.015F,-.84F,.84F),Mth.clamp(nod*.012F,-.42F,.47F));
+        if(shell!=null)shell.finish();
+        if(pattern!=null)AdaptiveTissueRig.complete(h,mode,pattern,rig.cells);
         if(fracture!=null)fracture.finish();
     }
     static void mutation(BlacklightInfectedHost h,int branch,float partial,PoseStack stack,MultiBufferSource buffers,int light){
@@ -148,9 +155,19 @@ final class LineageRenderer implements TissueSkeleton.Rig {
             var rig=new LineageRenderer(stack,(fracture==null?buffers:fracture).getBuffer(type),
                     OverlayTexture.pack(0,h.hurtTime>0||h.deathTime>0),light,ghost?40:255,null);
             float yaw=Mth.clamp(-look*.017453293F,-.85F,.85F),pitch=Mth.clamp(nod*.017453293F,-.44F,.49F);
+            var state=h.adaptation();
+            int side=(h.getUUID().getLeastSignificantBits()&1L)==0?1:-1;
+            var molt=state.active()?new TissueMolt(state,side,state.progress(h.level().getGameTime(),partial),time,phase,pace,hit):null;
+            if(molt!=null){
+                branch=state.branch();
+                stack.scale(1,molt.heightScale(),1);
+            }
+            var shell=molt==null?null:molt.body(rig,h.bossProfile().visualHeight());
+            TissueStride.Cell growing=shell==null?rig:shell;
             if(h.family().equals("air"))
-                SkyMutation.draw(rig,h.speciesId(),branch,time,phase,pace,hit,load,yaw,pitch,!h.onGround());
-            else GroundMutation.draw(rig,h.speciesId(),branch,time,phase,pace,hit,load,yaw,pitch,!h.onGround());
+                SkyMutation.draw(growing,h.speciesId(),branch,time,phase,pace,hit,load,yaw,pitch,!h.onGround());
+            else GroundMutation.draw(growing,h.speciesId(),branch,time,phase,pace,hit,load,yaw,pitch,!h.onGround());
+            if(shell!=null)shell.finish();
             if(fracture!=null)fracture.finish();
         }finally{stack.popPose();}
     }

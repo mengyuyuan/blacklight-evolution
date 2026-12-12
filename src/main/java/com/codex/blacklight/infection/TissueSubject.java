@@ -42,7 +42,8 @@ public final class TissueSubject {
     public double power(TissueCore organ){
         if(!valid()||organ==null)return 0;if(host!=null)return host.organPower(organ);
         var genes=inheritance();var primary=core();long age=age();
-        return genes.maturity(organ,primary,age)<1?0:Math.log1p(genes.strength(organ,primary,age)/100)/Math.log(2);
+        double base=genes.maturity(organ,primary,age)<1?0:Math.log1p(genes.strength(organ,primary,age)/100)/Math.log(2);
+        return Math.max(base,TissueRemodeling.state(mob).expression(organ,TissueActions.family(mob).equals("ground")));
     }
     public boolean spend(int amount){return valid()&&!mob.level().isClientSide&&(host!=null?host.spendTissueNutrition(amount):NativeTissue.spend(mob,amount));}
     public Donor donor(){

@@ -4,9 +4,8 @@ import java.util.UUID;
 import static com.codex.blacklight.infection.TissueSkeleton.*;
 import static com.codex.blacklight.infection.TissueCranium.*;
 
-/** The clade is immutable across frames, reloads and organ changes. Maturity,
- * meals and the dominant side still drive the phenotype inside that clade.
- * No additional synced data, world randomness or save migration. */
+/** UUID lineage provides the founding shape. The learned branch is shared with the
+ * server and changes only on a committed remodeling cycle. */
 public final class TissueVariation {
     public static int select(String species,UUID uuid) {
         long seed=uuid.getMostSignificantBits()^Long.rotateLeft(uuid.getLeastSignificantBits(),23);

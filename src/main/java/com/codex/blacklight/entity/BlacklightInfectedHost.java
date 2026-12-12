@@ -5,6 +5,8 @@ import com.codex.blacklight.infection.BlacklightInfectionSystem;
 import com.codex.blacklight.infection.DevourerFeedingSystem;
 import com.codex.blacklight.infection.TissueOrgans;
 import com.codex.blacklight.infection.TissueNiche;
+import com.codex.blacklight.infection.TissueAdaptationState;
+import com.codex.blacklight.infection.TissueRemodeling;
 import com.codex.blacklight.infection.TissueNicheSystem;
 import com.codex.blacklight.infection.TissueGrowth;
 import com.codex.blacklight.infection.TissueEvolution;
@@ -300,6 +302,27 @@ public final class BlacklightInfectedHost extends Monster {
     private static final EntityDataAccessor<Integer> TISSUE_NICHE=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.INT);
     private CompoundTag nicheMemory=new CompoundTag();
     private boolean nicheDamage;
+    private CompoundTag remodelHistory=new CompoundTag();
+    private CompoundTag cachedForm;
+    private TissueAdaptationState expressed;
+    public TissueAdaptationState adaptation(){
+        CompoundTag data=hostData();
+        if(expressed==null||data!=cachedForm){
+            cachedForm=data;
+            expressed=TissueAdaptationState.read(data,speciesId(),getUUID());
+        }
+        return expressed;
+    }
+    private void remodel(ServerLevel level,long age,TissueInheritance genes){
+        var previous=adaptation();
+        var next=TissueRemodeling.observe(this,level,remodelHistory,genes,age,previous);
+        if(next==previous)return;
+        var data=hostData().copy();
+        data.put(TissueAdaptationState.KEY,next.write());
+        entityData.set(HOST,data);
+        vitalsProfile=null;
+        publishDefense();
+    }
     public int tissueNiche(){return entityData.get(TISSUE_NICHE);}
     private final com.codex.blacklight.infection.TissueAbilities organAbilities=new com.codex.blacklight.infection.TissueAbilities(this);
     public com.codex.blacklight.infection.TissueAbilities organAbilities(){return organAbilities;}
@@ -391,12 +414,17 @@ public final class BlacklightInfectedHost extends Monster {
     public TissueCore knownNativeTissueCore(){return hostData().getString("NativeCore").isBlank()?nativeTissueCore():TissueCore.byId(hostData().getString("NativeCore"));}
     public double organPower(TissueCore core){
         double strength=tissueInheritance().strength(core,knownNativeTissueCore(),tissueAge());
-        return tissueInheritance().maturity(core,knownNativeTissueCore(),tissueAge())<1?0:Math.log1p(strength/100)/Math.log(2);
+        double base=tissueInheritance().maturity(core,knownNativeTissueCore(),tissueAge())<1?0:Math.log1p(strength/100)/Math.log(2);
+        if(!hostData().contains(TissueAdaptationState.KEY)||isEvolved()||isMetamorphosing())return base;
+        return Math.max(base,adaptation().expression(core,"ground".equals(family())));
     }
     public float organExpression(TissueCore core,float partial){
         var organ=tissueInheritance().organ(core);
         float born=core==knownNativeTissueCore()?Math.max(core.legacy()?0:.35F*TissueGrowth.progress(tissueAge()),TissueEvolution.attachmentGrowth(tissueAge())):0;
-        return Math.max(born,com.codex.blacklight.infection.TissueGraftLayout.growth(organ,tissueInheritanceVisualWork(partial)));
+        float natural=Math.max(born,com.codex.blacklight.infection.TissueGraftLayout.growth(organ,tissueInheritanceVisualWork(partial)));
+        if(hostData().contains(TissueAdaptationState.KEY)&&!isEvolved()&&!isMetamorphosing()&&adaptation().expression(core,"ground".equals(family()))>0)
+            return Math.max(natural,com.codex.blacklight.infection.TissueOrganCycle.smooth(adaptation().progress(level().getGameTime(),partial)));
+        return natural;
     }
     public int cannibalTargetId(){return entityData.get(CANNIBAL_TARGET);}
     public long cannibalStarted(){return entityData.get(CANNIBAL_STARTED);}
@@ -537,6 +565,7 @@ public final class BlacklightInfectedHost extends Monster {
             entityData.set(TISSUE_NUTRITION,niche.reserve());
             entityData.set(TISSUE_NICHE,niche.display());
             publishInheritance(niche.genes());
+            remodel(habitat,step.age(),niche.genes());
         }else{
             entityData.set(TISSUE_NUTRITION,step.nutrition());
             publishInheritance(step.inheritance());
@@ -639,6 +668,11 @@ public final class BlacklightInfectedHost extends Monster {
         entityData.set(HOST,data);
         entityData.set(TISSUE_AGE,com.codex.blacklight.infection.NativeInfection.age(source));
         var snapshot=com.codex.blacklight.infection.NativeTissue.snapshot(source);
+        if(snapshot.contains(TissueAdaptationState.KEY,10)){
+            var synced=data.copy();
+            synced.put(TissueAdaptationState.KEY,snapshot.getCompound(TissueAdaptationState.KEY).copy());
+            entityData.set(HOST,synced);
+        }
         entityData.set(TISSUE_ACTION,snapshot.getCompound("OrganAction").copy());
         entityData.set(TISSUE_DIGESTION,snapshot.getCompound("Digestion").copy());
         entityData.set(TISSUE_VITALS,snapshot.getCompound("Vitals").copy());
@@ -1058,7 +1092,8 @@ public final class BlacklightInfectedHost extends Monster {
         return com.codex.blacklight.infection.TissuePursuitSystem.converted(this,target,nicheMemory);
     }
     private boolean validTarget(LivingEntity target) {
-        if(target==this||!target.isAlive()||target instanceof HiveTendril)return false;
+        if(target==null||target==this||!target.isAlive()||target instanceof HiveTendril)return false;
+        if(!com.codex.blacklight.infection.TissueEcology.permits(this,target))return false;
         if(DevourerFeedingSystem.isDevourer(this)&&!giantBoss())return false;
         if(DevourerFeedingSystem.isDevourer(this)&&(!(target instanceof Player)
                 ||!DevourerFeedingSystem.withinTerritory(this,target)))return false;
@@ -1464,6 +1499,7 @@ public final class BlacklightInfectedHost extends Monster {
         }
         if(accepted&&!level().isClientSide&&getHealth()<before){
             if(before-getHealth()>=maximum*.01F)nicheDamage=true;
+            TissueRemodeling.receipt(this,source,remodelHistory);
             tissueRecoveryTicks=TissueMetabolism.repairDelay();TissueCompetition.damaged(this,before-getHealth());
             vitals.damaged((before-getHealth())/Math.max(.001,maximum));
             vascular.interrupt(this);
@@ -1536,6 +1572,7 @@ public final class BlacklightInfectedHost extends Monster {
         tag.put("BlacklightEvolvedSpecials",evolvedCombat.saveSpecials());
         var evolution=entityData.get(EVOLVED_STATE).copy();evolution.putInt("Elapsed",evolvedMorphTicks);evolution.remove("SampledAt");tag.put("BlacklightEvolvedState",evolution);
         var frame=tissueFrame();tag.putFloat("BlacklightTissueFrameX",frame.x);tag.putFloat("BlacklightTissueFrameY",frame.y);tag.putFloat("BlacklightTissueFrameZ",frame.z);
+        tag.put(TissueRemodeling.MEMORY,remodelHistory.copy());
         if(!nicheMemory.isEmpty())tag.put("BlacklightNiche",nicheMemory.copy());
         tag.put("BlacklightTissueInheritance",TissueInheritanceCodec.write(tissueInheritance()));
         tag.putInt("BlacklightTissueNutrition",tissueNutrition());tag.putInt("BlacklightTissueNutritionDebt",tissueNutritionDebt);tag.putInt("BlacklightTissueRecovery",tissueRecoveryTicks);
@@ -1582,6 +1619,8 @@ public final class BlacklightInfectedHost extends Monster {
             entityData.set(TISSUE_INHERITANCE,wired);
         }
         setCannibalVisual(-1,-1,false);
+        remodelHistory=tag.getCompound(TissueRemodeling.MEMORY).copy();
+        cachedForm=null;expressed=null;
         nicheMemory=TissueNiche.read(tag.getCompound("BlacklightNiche"));
         nicheDamage=false;entityData.set(TISSUE_NICHE,0);
         entityData.set(TISSUE_NUTRITION,TissueMetabolism.clamp(tag.getInt("BlacklightTissueNutrition")));
