@@ -41,8 +41,11 @@ public final class BlacklightNeoMod {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.power.PlayerEvolutionConfig.SPEC, "blacklight-player-evolution-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.GameplayBalanceConfig.SPEC, "blacklight-gameplay-server.toml");
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Loading event) -> {
-            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
+            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC) {
+                if (event.getConfig().getConfigData() instanceof com.electronwill.nightconfig.core.file.FileConfig)
+                    com.codex.blacklight.config.GameplayBalanceConfig.migrateOutbreakSchedule();
                 com.codex.blacklight.infection.EvolutionTuning.reload();
+            }
         });
         modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Reloading event) -> {
             if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)

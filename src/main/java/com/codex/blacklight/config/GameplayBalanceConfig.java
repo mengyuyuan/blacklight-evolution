@@ -16,6 +16,8 @@ public final class GameplayBalanceConfig {
             SPAWN_MIN,SPAWN_MAX,SPAWN_SAFETY,SPAWN_ATTEMPTS,SPAWN_HEIGHT,EXPOSURE_RADIUS,
             GREEN_BIRTHS,YELLOW_BIRTHS,RED_BIRTHS;
     public static final ForgeConfigSpec.DoubleValue EXPOSURE_BASE,EXPOSURE_PER_STAGE,SEED_CHANCE,EARLY_GROWING,EARLY_PIONEER;
+    public static final ForgeConfigSpec.DoubleValue BLACKWATCH_EARLY_DAMAGE, BLACKWATCH_FINAL_DAMAGE, BLACKWATCH_PRESSURE;
+    private static final ForgeConfigSpec.BooleanValue STAGE_DAYS_MIGRATED;
     public static final ForgeConfigSpec.IntValue[] STAGE_DAYS=new ForgeConfigSpec.IntValue[4];
     public static final ForgeConfigSpec.IntValue[][] TIER_WEIGHTS=new ForgeConfigSpec.IntValue[5][5];
     public static final ForgeConfigSpec.DoubleValue CORE_CHANCE,BROOD_CHANCE,BROOD_COST;
@@ -98,8 +100,12 @@ public final class GameplayBalanceConfig {
         EARLY_GROWING=b.comment("早期保证谱系后的生长宿主比例。").defineInRange("earlyGrowingChance",.25,0,1);
         EARLY_PIONEER=b.comment("早期补足成长谱系的额外尝试概率。").defineInRange("earlyLineageChance",.1,0,1);
         LINEAGE_GUARANTEES=b.comment("优先补足普通补给、成长、成熟谱系名额。关闭后仅按权重出生；权重0不再被名额补足覆盖。").define("lineageGuarantees",true);
-        int[] days={1,3,7,14};
-        for(int i=0;i<4;i++)STAGE_DAYS[i]=b.comment("进入阶段"+(i+1)+"需要的释放病毒后游戏天数；有效值至少比上一阶段多1天。").defineInRange("stage"+(i+1)+"Day",days[i],1,1000000);
+        BLACKWATCH_EARLY_DAMAGE=b.comment("阶段 0 黑色守望步兵对普通感染者和感染宿主的远程伤害倍率。阶段 1～3 在首尾两档之间线性变化。").defineInRange("blackwatchEarlyDamageMultiplier",0.50D,0,4);
+        BLACKWATCH_FINAL_DAMAGE=b.comment("阶段 4 的对应伤害倍率。首尾都设为 1 时使用基础伤害。").defineInRange("blackwatchFinalDamageMultiplier",0.80D,0,4);
+        BLACKWATCH_PRESSURE=b.comment("仍有活感染体或菌落时，黑色守望驻军对街区感染压力的压制倍率。1 为原强度，0 仅取消这部分压制。").defineInRange("blackwatchPressureMultiplier",0.50D,0,1);
+        STAGE_DAYS_MIGRATED=b.comment("首次启动仅将旧默认 1/3/7/14 天整体改为 5/15/35/70 天。若要保留旧默认，请预先设为 true。").define("stageDaysMigrated",false);
+        int[] days={5,15,35,70};
+        for(int i=0;i<4;i++)STAGE_DAYS[i]=b.comment("病毒释放后累计满多少天进入阶段"+(i+1)+"。默认每天 24000 刻，日期至少比上阶段晚 1 天。").defineInRange("stage"+(i+1)+"Day",days[i],1,1000000);
         int[][] weights={{100,0,0,0,0},{75,25,0,0,0},{65,22,9,4,0},{60,22,12,5,1},{60,14,16,8,2}};
         String[] names={"common","growing","mature","hunter","ancient"};
         for(int stage=0;stage<5;stage++){
@@ -166,6 +172,16 @@ public final class GameplayBalanceConfig {
         com.codex.blacklight.infection.EvolutionTuning.define(b);
         SPEC=b.build();
     }
+    /** Upgrade the complete old preset only once. Even one customized date keeps all four. */
+    public static void migrateOutbreakSchedule() {
+        if (STAGE_DAYS_MIGRATED.get()) return;
+        if (STAGE_DAYS[0].get()==1 && STAGE_DAYS[1].get()==3
+                && STAGE_DAYS[2].get()==7 && STAGE_DAYS[3].get()==14) {
+            for (var day : STAGE_DAYS) day.set(day.getDefault());
+        }
+        STAGE_DAYS_MIGRATED.set(true);
+        SPEC.save();
+    }
     public static void updateQuillDefaults() {
         if (QUILL_GROWTH_UPDATED.get() && QUILL_RANGE_DEFAULTS_UPDATED.get()) return;
         if (!QUILL_GROWTH_UPDATED.get()) {
@@ -186,6 +202,10 @@ public final class GameplayBalanceConfig {
     public static <T> T value(ForgeConfigSpec.ConfigValue<T> setting){return SPEC.isLoaded()?setting.get():setting.getDefault();}
     public static int birthsPerPlayer(com.codex.blacklight.city.DistrictThreat.Zone zone){return value(switch(zone){case GREEN->GREEN_BIRTHS;case YELLOW->YELLOW_BIRTHS;case RED->RED_BIRTHS;});}
     public static double exposureChance(int stage){return Math.min(1,value(EXPOSURE_BASE)+com.codex.blacklight.forge.WingMath.clamp(stage,0,4)*value(EXPOSURE_PER_STAGE));}
+    public static double blackwatchDamage(int stage) {
+        double early=value(BLACKWATCH_EARLY_DAMAGE), late=value(BLACKWATCH_FINAL_DAMAGE);
+        return early+(late-early)*(Math.min(4,Math.max(0,stage))/4.0);
+    }
     public static int stageDay(int stage){int day=0;for(int i=0;i<=com.codex.blacklight.forge.WingMath.clamp(stage,0,3);i++)day=Math.max(day+1,value(STAGE_DAYS[i]));return day;}
     public static int[] weights(int stage){var result=new int[5];for(int i=0;i<5;i++)result[i]=value(TIER_WEIGHTS[com.codex.blacklight.forge.WingMath.clamp(stage,0,4)][i]);return result;}
 }

@@ -126,7 +126,7 @@
       ],
       [
         "Outbreak Clock & Districts",
-        "The first shattered virus vial starts the world outbreak clock (default stages unlock on days 0, 1, 3, 7, and 14). Higher stages bring mature hosts, hunters, and flyers.\n\nIn city districts, carry a Field Infection Scanner to ping the nearest threat within 48 blocks, and destroy local hives to suppress neighborhood heat."
+        "The first shattered virus vial starts the world outbreak clock (default stages unlock on days 0, 5, 15, 35, and 70). Higher stages bring mature hosts, hunters, and flyers.\n\nIn city districts, carry a Field Infection Scanner to ping the nearest threat within 48 blocks, and destroy local hives to suppress neighborhood heat."
       ],
       [
         "Hosts, Lairs & Wild Hydras",

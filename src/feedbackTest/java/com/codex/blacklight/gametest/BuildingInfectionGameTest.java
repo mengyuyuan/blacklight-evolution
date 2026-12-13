@@ -21,7 +21,7 @@ public final class BuildingInfectionGameTest {
         var old=new java.util.ArrayList<>(data.colonies);data.colonies.clear();
         var oldCleared=new java.util.LinkedHashSet<>(data.clearedSites);data.clearedSites.clear();
         var storage=level.getServer().overworld().getDataStorage();var outbreak=OutbreakData.get(level.getServer());
-        var active=new OutbreakData();active.start(level.getServer().overworld().getGameTime()-7L*OutbreakConfig.DAY_TICKS.get());storage.set("blacklight_outbreak",active);
+        var active=new OutbreakData();active.start(level.getServer().overworld().getGameTime()-(long)com.codex.blacklight.config.GameplayBalanceConfig.stageDay(2)*OutbreakConfig.DAY_TICKS.get());storage.set("blacklight_outbreak",active);
         var anchor=h.absolutePos(new BlockPos(5,150,5));
         var chunk=new net.minecraft.world.level.ChunkPos(anchor);
         var origin=new BlockPos(chunk.getMiddleBlockX(),anchor.getY(),chunk.getMiddleBlockZ());
