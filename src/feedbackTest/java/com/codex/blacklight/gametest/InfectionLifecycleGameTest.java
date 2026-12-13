@@ -137,10 +137,14 @@ public final class InfectionLifecycleGameTest {
             int meals;
             BlacklightInfectedHost body(EntityType<? extends Mob> type,TissueCore core,long age){
                 var host=ModEntities.INFECTED_HOST.get().create(level);host.setPos(net.minecraft.world.phys.Vec3.atBottomCenterOf(origin));host.inherit(type.create(level));
-                var tag=new CompoundTag();host.saveWithoutId(tag);tag.getCompound("BlacklightHost").putString("NativeCore",core.key());tag.putInt("BlacklightTissueNutrition",2400);host.load(tag);
-                host.advanceTissue(age);host.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);level.addFreshEntity(host);actors.add(host);return host;
+                var tag=new CompoundTag();host.saveWithoutId(tag);tag.getCompound("BlacklightHost").putString("NativeCore",core.key());tag.putInt("BlacklightTissueNutrition",2400);
+                // Fix only the route. The natural gate still requires six captured, integrated donors.
+                if(type==EntityType.COW){
+                    tag.getCompound("BlacklightHost").putByte("EvolvedBranch",EvolvedForm.BRANCH_EVOLVED);
+                }
+                host.load(tag);host.advanceTissue(age);host.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);level.addFreshEntity(host);actors.add(host);return host;
             }
-            final BlacklightInfectedHost actor=body(EntityType.COW,TissueCore.MUSCLE,504000);
+            final BlacklightInfectedHost actor=body(EntityType.COW,TissueCore.MUSCLE,120000);
             void close(){for(var host:actors){TissueCompetition.interrupt(host);host.discard();}}
             void next(){
                 try{
@@ -157,14 +161,23 @@ public final class InfectionLifecycleGameTest {
                         h.assertTrue(restored.isEvolved()&&restored.tissueInheritance().meals()==6&&restored.evolvedChoice().orElseThrow().equals(choice),"reload preserves the evolved body, actual consumption history and exact frozen random choice");restored.discard();close();h.succeed();return;
                     }
                     var core=bladeBias?TissueCore.BLADE:new TissueCore[]{TissueCore.CARAPACE,TissueCore.JAW,TissueCore.GRASP}[meals%3];
-                    var prey=body(meals%2==0?EntityType.PIG:EntityType.SPIDER,core,bladeBias?TissueGrowth.ANCIENT_TICKS:10_000_000);
+                    var prey=body(meals%2==0?EntityType.PIG:EntityType.SPIDER,core,bladeBias?TissueGrowth.ANCIENT_TICKS:72000);
                     prey.setPos(actor.position().add(0,0,(actor.getBbWidth()+prey.getBbWidth())*.5+.05));
+                    h.assertTrue(TissueInheritance.sizeFits(actor.getBbWidth(),actor.getBbHeight(),prey.getBbWidth(),prey.getBbHeight()),
+                            "the mature donor must fit the actual predator at meal "+meals);
                     prey.setHealth(prey.getMaxHealth()*.10F);actor.setNoAi(false);actor.setTarget(prey);
                     h.assertTrue(TissueCompetition.tryStart(actor,prey),"real weakened mature donor can be captured at meal "+meals);
                     h.runAfterDelay(102,()->{
                         try{
                             h.assertTrue(!prey.isAlive()&&actor.tissueInheritance().meals()==meals+1,"the real accepted death settles once");
-                            actor.setNoAi(true);for(int tick=0;tick<3600;tick++)actor.tick();actor.setNoAi(false);
+                            h.assertTrue(EvolutionLedger.meals(actor)==meals+1,"one permanent receipt accompanies each accepted death");
+                            actor.setNoAi(true);
+                            actor.feedApexSpore(TissueMetabolism.MAX_RESERVE-actor.tissueNutrition());
+                            int before=actor.tissueNutrition();
+                            h.assertTrue(before==TissueMetabolism.MAX_RESERVE,"each integration window starts with a funded reserve");
+                            for(int tick=0;tick<3600;tick++)actor.tick();
+                            actor.setNoAi(false);
+                            h.assertTrue(actor.tissueNutrition()<before,"the loaded integration actually spends nutrition at meal "+meals);
                             h.assertTrue(actor.tissueInheritance().readyToHunt(actor.tissueAge()),"new organs finish paid integration before the next consumption");
                             if(meals<5)h.assertTrue(!actor.isEvolved(),"fewer than six real captures cannot produce a human body");
                             meals++;h.runAfterDelay(101,this::next);

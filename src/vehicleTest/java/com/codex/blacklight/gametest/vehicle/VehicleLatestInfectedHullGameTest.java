@@ -7,6 +7,7 @@ import java.util.Map;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraftforge.gametest.*;
 
@@ -41,9 +42,13 @@ public final class VehicleLatestInfectedHullGameTest {
             for(int tick=0;tick<200;tick++)host.tick();
             if(!host.isEvolved()||host.isMetamorphosing())throw new GameTestAssertException("actual metamorphosis must finish before testing its natural combat controller");
         }
-        // Bound the prepared Warden's damage, not the production balance, so the observation
-        // outlives SONIC contact without legitimately destroying its 240-HP test chassis.
-        if(!evolved)host.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(4);
+        // Keep the 240 HP fixture alive for all 150 ticks. A mature BLADE can otherwise
+        // destroy it mid-observation, which legitimately dismounts the passenger.
+        var attack=host.getAttribute(Attributes.ATTACK_DAMAGE);
+        if(!evolved)attack.setBaseValue(4);
+        else if(attack.getValue()>8)attack.addTransientModifier(new AttributeModifier(
+                java.util.UUID.fromString("57741645-ab41-45fd-99be-af0371ebf4d9"),"test_evolved_hull",
+                8.0/attack.getValue()-1.0,AttributeModifier.Operation.MULTIPLY_TOTAL));
         host.setNoAi(false);return host;
     }
     private static String diagnostic(Mob actor,LivingEntity passenger,MilitaryVehicle vehicle){

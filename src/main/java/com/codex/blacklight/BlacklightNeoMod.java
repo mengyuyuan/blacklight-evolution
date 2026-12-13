@@ -40,6 +40,14 @@ public final class BlacklightNeoMod {
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.infection.OutbreakConfig.SPEC, "blacklight-outbreak-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.power.PlayerEvolutionConfig.SPEC, "blacklight-player-evolution-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.GameplayBalanceConfig.SPEC, "blacklight-gameplay-server.toml");
+        modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Loading event) -> {
+            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
+                com.codex.blacklight.infection.EvolutionTuning.reload();
+        });
+        modBus.addListener((net.minecraftforge.fml.event.config.ModConfigEvent.Reloading event) -> {
+            if (event.getConfig().getSpec() == com.codex.blacklight.config.GameplayBalanceConfig.SPEC)
+                com.codex.blacklight.infection.EvolutionTuning.reload();
+        });
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.InfectionEcologyConfig.SPEC, "blacklight-ecology-server.toml");
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(net.minecraftforge.fml.config.ModConfig.Type.SERVER, com.codex.blacklight.config.MultiplayerConfig.SPEC, "blacklight-multiplayer-server.toml");
         com.codex.blacklight.city.CityBlocks.register(modBus);

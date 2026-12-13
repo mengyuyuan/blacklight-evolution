@@ -11,7 +11,7 @@ import net.minecraft.world.entity.*;
  * Do not cache this handle. Capture a value-only Donor before a death callback. */
 public final class TissueSubject {
     public record Donor(TissueInheritance inheritance,long seed,long age,int plan,
-                        TissueCore core,String species,String appearance) {}
+                        TissueCore core,String species,String appearance,EvolutionGain gain) {}
     private final Mob mob;
     private final BlacklightInfectedHost host;
     private TissueSubject(Mob mob){this.mob=mob;host=mob instanceof BlacklightInfectedHost h?h:null;}
@@ -42,7 +42,7 @@ public final class TissueSubject {
     public double power(TissueCore organ){
         if(!valid()||organ==null)return 0;if(host!=null)return host.organPower(organ);
         var genes=inheritance();var primary=core();long age=age();
-        double base=genes.maturity(organ,primary,age)<1?0:Math.log1p(genes.strength(organ,primary,age)/100)/Math.log(2);
+        double base=genes.power(organ,primary,seed(),age);
         return Math.max(base,TissueSpecialty.expression(species(),TissueRemodeling.state(mob),organ,TissueActions.family(mob).equals("ground"),mob.level().getGameTime()));
     }
     public boolean spend(int amount){return valid()&&!mob.level().isClientSide&&(host!=null?host.spendTissueNutrition(amount):NativeTissue.spend(mob,amount));}
@@ -55,15 +55,21 @@ public final class TissueSubject {
             if(text.length()>8192){copy.remove("Visual");text=copy.toString();}
             appearance=text.length()<=8192?text:"";
         }
-        return new Donor(inheritance(),seed(),age(),plan(),core(),species(),appearance);
+        return new Donor(inheritance(),seed(),age(),plan(),core(),species(),appearance,EvolutionLedger.competitionQuote(mob));
     }
     public boolean inherit(UUID operation,Donor donor){
-        if(!valid()||mob.level().isClientSide||donor==null)return false;
-        if(host==null)return NativeTissue.inherit(mob,operation,donor.inheritance(),donor.seed(),donor.age(),
-                donor.plan(),donor.core(),donor.species(),donor.appearance());
+        if(!valid()||mob.level().isClientSide||donor==null||operation==null||EvolutionLedger.received(mob,operation))return false;
+        if(host==null){
+            boolean accepted=NativeTissue.inherit(mob,operation,donor.inheritance(),donor.seed(),donor.age(),
+                    donor.plan(),donor.core(),donor.species(),donor.appearance());
+            if(accepted)EvolutionLedger.accept(mob,operation,donor.gain());
+            return accepted;
+        }
         var before=host.tissueInheritance();
         host.inheritTissue(operation,donor.inheritance(),donor.seed(),donor.age(),donor.plan(),donor.core(),donor.species(),donor.appearance());
-        return host.tissueInheritance()!=before;
+        if(host.tissueInheritance()==before)return false;
+        EvolutionLedger.accept(mob,operation,donor.gain());
+        return true;
     }
     public void scene(int target,long started,boolean prey,int duration){
         if(!ModAttachments.available(mob)||mob.level().isClientSide)return;

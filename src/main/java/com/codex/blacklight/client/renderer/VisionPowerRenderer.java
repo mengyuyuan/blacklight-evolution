@@ -124,7 +124,8 @@ public final class VisionPowerRenderer {
         if (mode == 0 || strength <= 0) return;
         final float passStrength = strength;
         mc.renderBuffers().bufferSource().endBatch();
-        double radius = mode == 2 ? 32 : 24;
+        // Perception affects the vision pass only. Keep the query local, even for very old saves.
+        double radius = Math.min(64, (mode == 2 ? 32 : 24) + com.codex.blacklight.power.PlayerInheritance.perception(mc.player));
         var targets = mc.level.getEntitiesOfClass(LivingEntity.class, mc.player.getBoundingBox().inflate(radius),
                 v -> v != mc.player && v.isAlive() && !v.isSpectator() && !v.isInvisibleTo(mc.player)
                         && v.distanceToSqr(mc.player) < radius * radius);

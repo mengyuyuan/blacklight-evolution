@@ -105,8 +105,8 @@ public final class BackspineQuill extends ThrowableItemProjectile {
         var site = canWedge && owner != null && living != null && intersection.isPresent() && volleySlot() == 0 && !piercingWedge
                 ? QuillWedge.site(receiver, living, from, end, entry) : null;
         boolean wedge = heavy() && site != null && QuillWedge.matches(receiver, owner.getUUID(), site, now);
-        boolean harvestable=owner instanceof net.minecraft.server.level.ServerPlayer p
-                && com.codex.blacklight.combat.QuillHarvest.canHarvestImpact(p,living);
+        var harvest=owner instanceof net.minecraft.server.level.ServerPlayer p
+                ? com.codex.blacklight.combat.QuillHarvest.impactSnapshot(p,living) : null;
         if (ownVolley) living.invulnerableTime = 0;
         boolean accepted = false;
         wedgedTarget = wedge ? living : null;
@@ -118,7 +118,7 @@ public final class BackspineQuill extends ThrowableItemProjectile {
         }
         if (accepted && living != null && owner instanceof net.minecraft.server.level.ServerPlayer player && player.level() == level()) {
             if(living instanceof net.minecraft.world.entity.Mob mob)com.codex.blacklight.combat.SpiderPhase.implant(mob);
-            com.codex.blacklight.combat.QuillHarvest.impact(player,living,entry,roofIndex(),harvestable);
+            com.codex.blacklight.combat.QuillHarvest.impact(player,living,entry,roofIndex(),harvest);
             if (site != null && (!heavy() || wedge)) QuillWedge.accepted(receiver, owner.getUUID(), site, now, heavy());
             com.codex.blacklight.combat.QuillImpact.hit(player, living, site == null ? entry : site.point(),
                     direction, heavy(), volleySlot());

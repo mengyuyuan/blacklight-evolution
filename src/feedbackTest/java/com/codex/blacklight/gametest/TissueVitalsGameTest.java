@@ -169,8 +169,8 @@ public final class TissueVitalsGameTest {
         for(int q=5;q<=9;q++)for(int y=2;y<=6;y++){h.setBlock(new BlockPos(5,y,q),Blocks.GLASS);h.setBlock(new BlockPos(q,y,5),Blocks.GLASS);}
         h.runAfterDelay(140,()->{try{
             int a=land.tissueNutrition(),b=fish.tissueNutrition();
-            h.assertTrue(land.recoverTissueAction(100)==100&&land.tissueNutrition()==a,"branchial pumps do not give a universal land cooldown bonus: "+state(land));
-            h.assertTrue(fish.vitals().route()==TissueVitals.Route.WATER&&fish.recoverTissueAction(100)<100&&fish.tissueNutrition()==b-1,"the native fish's real water exchange enables one paid recovery: "+state(fish));
+            h.assertTrue(land.recoverTissueAction(100)==EvolutionLedger.stats(land).recover(100)&&land.tissueNutrition()==a,"branchial pumps do not give a universal land cooldown bonus: "+state(land));
+            h.assertTrue(fish.vitals().route()==TissueVitals.Route.WATER&&fish.recoverTissueAction(100)<EvolutionLedger.stats(fish).recover(100)&&fish.tissueNutrition()==b-1,"the native fish's real water exchange enables one paid recovery: "+state(fish));
         }finally{clean(land,fish);}h.succeed();});
     }
 
