@@ -20,7 +20,45 @@ public final class TissueEvolution {
             {.56F,.25F,.18F,.08F,.18F},{.56F,.28F,.42F,.08F,.12F},{.68F,.32F,.12F,.08F,.12F},
             {.65F,.32F,.65F,.15F,.20F},{.58F,.28F,.55F,.08F,.20F},
             {.58F,.22F,.38F,.08F,.20F},{.68F,.28F,.15F,.08F,.18F},{.66F,.20F,.12F,.12F,.22F},{.58F,.36F,.12F,.08F,.16F},
-            {.62F,.28F,.10F,.12F,.24F},{.74F,.34F,.12F,.10F,.20F},{.66F,.24F,.22F,.08F,.20F},{.64F,.30F,.14F,.08F,.18F},{.62F,.30F,.12F,.20F,.24F},{.62F,1.15F,.10F,.12F,.18F},{.62F,1.12F,.10F,.12F,.20F}};
+            {.62F,.28F,.10F,.12F,.24F},{.74F,.34F,.12F,.10F,.20F},{.66F,.24F,.22F,.08F,.20F},{.64F,.30F,.14F,.08F,.18F},{.62F,.30F,.12F,.20F,.24F},{.62F,1.15F,.10F,.12F,.18F},{.62F,1.12F,.10F,.12F,.20F},
+            {0.92F,0.47F,0.12F,0.53F,0.14F}, // patagial_wing
+            {0.92F,0.35F,0.12F,0.53F,0.14F}, // caudal_propulsor
+            {0.92F,0.35F,0.12F,0.55F,0.14F}, // setal_pad
+            {0.69F,0.95F,0.11F,0.12F,0.26F}, // mucus_sheath
+            {0.69F,0.95F,0.11F,0.12F,0.28F}, // rolling_shield
+            {0.73F,0.95F,0.11F,0.12F,0.26F}, // autotomy_ring
+            {0.69F,1.01F,0.11F,0.12F,0.26F}, // chromatophore
+            {0.69F,0.95F,0.19F,0.12F,0.26F}, // quill_field
+            {0.62F,0.30F,0.26F,0.18F,0.82F}, // compound_eye
+            {0.62F,0.30F,0.26F,0.08F,0.94F}, // infrared_pit
+            {0.62F,0.30F,0.26F,0.08F,0.82F}, // echolocation
+            {0.62F,0.32F,0.26F,0.08F,0.82F}, // olfactory_turbinate
+            {0.62F,0.30F,0.30F,0.08F,0.82F}, // electroreceptor
+            {0.62F,0.30F,0.26F,0.14F,0.82F}, // lateral_line
+            {0.62F,0.30F,0.26F,0.08F,0.90F}, // vestibular_organ
+            {0.70F,0.29F,0.13F,0.09F,0.19F}, // hepatic_lobe
+            {0.72F,0.29F,0.13F,0.09F,0.19F}, // nephric_filter
+            {0.70F,0.33F,0.13F,0.09F,0.19F}, // salt_gland
+            {0.70F,0.29F,0.19F,0.09F,0.19F}, // malpighian_tubule
+            {0.70F,0.29F,0.13F,0.09F,0.29F}, // electric_organ
+            {0.82F,0.29F,0.13F,0.09F,0.19F}, // countercurrent_rete
+            {0.70F,0.29F,0.13F,0.09F,0.19F}, // adrenal_complex
+            {0.72F,0.36F,0.83F,0.36F,0.19F}, // venom_gland
+            {0.72F,0.36F,0.81F,0.40F,0.19F}, // corrosive_gland
+            {0.72F,0.36F,0.81F,0.36F,0.25F}, // bipartite_reactor
+            {0.80F,0.36F,0.81F,0.36F,0.19F}, // silk_gland
+            {0.72F,0.46F,0.81F,0.36F,0.19F}, // spinneret
+            {0.72F,0.36F,0.93F,0.36F,0.19F}, // adhesive_papilla
+            {0.66F,0.48F,0.12F,0.13F,0.37F}, // alarm_gland
+            {0.66F,0.48F,0.12F,0.13F,0.39F}, // ink_sac
+            {0.70F,0.48F,0.12F,0.13F,0.37F}, // blastema_niche
+            {0.66F,0.54F,0.12F,0.13F,0.37F}, // hematopoietic_marrow
+            {0.66F,0.48F,0.20F,0.13F,0.37F}, // thymic_organ
+            {0.66F,0.48F,0.12F,0.23F,0.37F}, // lymph_node_chain
+            {0.66F,0.48F,0.12F,0.13F,0.49F}, // ecdysial_complex
+            {0.66F,0.48F,0.12F,0.13F,0.37F}, // brood_pouch
+            {0.66F,0.50F,0.12F,0.13F,0.37F} // budding_disc
+    };
     public record Combat(double health,double damage,double armor,double knockback) { }
     private TissueEvolution() {}
 

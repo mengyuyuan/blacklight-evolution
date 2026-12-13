@@ -229,6 +229,57 @@ public final class TissueMorphogenesis {
         boolean limb=b.role>=2&&b.role<=5,fore=b.role==2||b.role==3;
         float side=b.modelCentre.x<0?-1:1;V outer=right.mul(side);
         V sx=right.mul(w),sy=up.mul(h),sz=front.mul(d);
+        if(core.specialized()){
+            // The second end tapers into a real joint rather than floating beside the body.
+            if(core.socketRole()!=b.role&&!(core==TissueCore.SETAL_PAD&&limb))return List.of();
+            float r=Math.min(w,Math.min(d,h));
+            int phase=core.ordinal()%3;
+            if(core==TissueCore.PATAGIAL_WING){
+                for(int sign:new int[]{-1,1}){
+                    V shoulder=c.add(sx.mul(sign*.38F)).add(sy.mul(.21F));
+                    shell(out,core,"fold_"+sign,phase,front,up,
+                        new Section(shoulder,d*.28F,r*.10F),
+                        new Section(shoulder.add(sx.mul(.37F*sign)).sub(sz.mul(.08F)),d*.22F,r*.075F),
+                        new Section(shoulder.add(sx.mul(.52F*sign)).sub(sz.mul(.48F)),d*.10F,r*.05F));
+                }
+            }else if(core==TissueCore.CAUDAL_PROPULSOR||core==TissueCore.AUTOTOMY_RING||core==TissueCore.SPINNERET){
+                float tail=core==TissueCore.CAUDAL_PROPULSOR?.71F:core==TissueCore.SPINNERET?.23F:.37F;
+                V base=c.sub(sz.mul(.39F));
+                shell(out,core,"keel",phase,right,up,new Section(base,w*.24F,h*.2F),
+                    new Section(base.sub(sz.mul(tail*.65F)),w*.12F,h*.14F),
+                    new Section(base.sub(sz.mul(tail)),w*.07F,h*(tail>.5F?.32F:.1F)));
+            }else if(core==TissueCore.SETAL_PAD){
+                V end=c.sub(sy.mul(.41F));
+                shell(out,core,"sole",phase,right,front,new Section(end,w*.44F,d*.46F),
+                    new Section(end.sub(sy.mul(.11F)).add(sz.mul(.09F)),w*.56F,d*.57F));
+            }else if(b.role==1){
+                boolean eye=core.structuralBias()==TissueCore.CREST;
+                for(int sign:new int[]{-1,1}){
+                    V socket=c.add(sx.mul(sign*.29F)).add(sy.mul(eye?.17F:-.25F)).add(sz.mul(.39F));
+                    float length=switch(core){case ECHOLOCATION->.32F;case VENOM_GLAND,CORROSIVE_GLAND->.24F;default->.16F;};
+                    shell(out,core,"canal_"+sign,phase,right,up,new Section(socket,r*.11F,r*.14F),
+                        new Section(socket.add(sz.mul(length)).add(sy.mul(eye?.06F:-.08F)),r*.07F,r*.06F));
+                }
+            }else if(core==TissueCore.QUILL_FIELD||core==TissueCore.ROLLING_SHIELD||core==TissueCore.ECDYSIAL_COMPLEX){
+                boolean quill=core==TissueCore.QUILL_FIELD;
+                for(int i=-1;i<=1;i++){
+                    V seam=c.add(sz.mul(i*.24F)).add(sy.mul(.4F));
+                    shell(out,core,"seam_"+i,phase,right,front,new Section(seam,w*(quill?.08F:.46F),d*.14F),
+                        new Section(seam.add(sy.mul(quill?.34F:.17F)).sub(sz.mul(.09F)),w*(quill?.025F:.39F),d*(quill?.03F:.12F)));
+                }
+            }else{
+                // A shallow lateral channel, ventral reservoir or subcutaneous flow line.
+                boolean ventral=core==TissueCore.BUDDING_DISC||core==TissueCore.BROOD_POUCH||core==TissueCore.SILK_GLAND;
+                float span=core==TissueCore.LATERAL_LINE?.86F:.38F+.06F*phase;
+                for(int sign:new int[]{-1,1}){
+                    V root=c.add(sx.mul(sign*(ventral?.19F:.454F))).sub(sy.mul(ventral?.455F:.08F*phase));
+                    shell(out,core,"channel_"+sign,phase,right,up,new Section(root.add(sz.mul(span*.5F)),r*.05F,r*.06F),
+                        new Section(root,r*(ventral?.15F:.09F),r*(ventral?.125F:.10F)),
+                        new Section(root.sub(sz.mul(span*.5F)),r*.045F,r*.045F));
+                }
+            }
+            return List.copyOf(out);
+        }
         if(core==TissueCore.OSTEODERM&&b.role==0){
             V outward=plan==0?front.mul(-1):up;
             V surface=plan==0?sz.mul(-1):sy,spine=plan==0?sy:sz;
@@ -461,7 +512,7 @@ public final class TissueMorphogenesis {
     }
     public static Bone functionalMount(TissueCore core,Bone body,long seed){
         boolean sided=core==TissueCore.BLADE||core==TissueCore.CHELA||core==TissueCore.HYDROSTAT||core==TissueCore.CLUB||core==TissueCore.SADDLE||core==TissueCore.CNIDOCYTE;
-        int role=(core.defensive()||core.colonial()||core.digestive()&&core!=TissueCore.CROP&&core!=TissueCore.GILL_RAKER||core.vital()&&core!=TissueCore.GILL_LAMELLA)?0:switch(core){case HORN,PHARYNX,TONGUE,CROP,EXTRAORAL,GILL_RAKER,GILL_LAMELLA->1;case TENDON,HYDRAULIC->4;default->2;};
+        int role=core.specialized()?core.socketRole():(core.defensive()||core.colonial()||core.digestive()&&core!=TissueCore.CROP&&core!=TissueCore.GILL_RAKER||core.vital()&&core!=TissueCore.GILL_LAMELLA)?0:switch(core){case HORN,PHARYNX,TONGUE,CROP,EXTRAORAL,GILL_RAKER,GILL_LAMELLA->1;case TENDON,HYDRAULIC->4;default->2;};
         int side=!sided?0:core==TissueCore.BLADE||core==TissueCore.CLUB?TissueOrganLayout.bladeSide(seed):-TissueOrganLayout.bladeSide(seed);
         V c=body.box.centre(),half=body.box.high.sub(body.box.low).mul(sided?.24F:.32F);
         V centre=c.add(body.right.mul(side*span(body.box,body.right)*.38F));

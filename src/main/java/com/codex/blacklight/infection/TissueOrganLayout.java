@@ -13,6 +13,17 @@ public final class TissueOrganLayout {
     public Set<String> sockets(TissueCore core){return mounts.getOrDefault(core,Set.of());}
     public static boolean oldDistalKit(String name){return name.startsWith("claw_")||name.startsWith("blade_")||name.equals("ulnar_blade");}
     public static int bladeSide(long seed){return TissueGrowth.sample(seed,1931)<.5F?-1:1;}
+    /** Compact juvenile rigs reserve a few sockets for the dominant specialized organs.
+     * No inventory mutation. Mature bodies incorporate all systems in their silhouette. */
+    public static List<TissueCore> presentation(Set<TissueCore> organs,TissueCore primary){
+        var ordered=new ArrayList<>(organs);
+        ordered.sort(Comparator.comparingInt((TissueCore c)->c==primary?-1:c.specialized()?0:1)
+                .thenComparingInt(TissueCore::ordinal));
+        int specialized=0;
+        var visible=new ArrayList<TissueCore>();
+        for(var c:ordered)if(!c.specialized()||++specialized<=4)visible.add(c);
+        return List.copyOf(visible);
+    }
     public static TissueOrganLayout fit(List<Bone> source,long seed){
         var bones=source.stream().filter(Objects::nonNull).filter(b->b.box().usable()).sorted(Comparator.comparing(Bone::path)).toList();
         Bone trunk=bones.stream().max(Comparator.comparingDouble(b->b.box().volume()*(b.role()==0?10:1))).orElse(null);
@@ -42,6 +53,14 @@ public final class TissueOrganLayout {
         for(var core:TissueCore.values())if(core.vital())put(assignments,core,core==TissueCore.GILL_LAMELLA?head:trunk.role()==0?trunk:null);
         put(assignments,TissueCore.VASCULAR,trunk.role()==0?trunk:null);
         for(var core:TissueCore.values())if(core.defensive())put(assignments,core,trunk.role()==0?trunk:null);
+        for(var core:TissueCore.values())if(core.specialized()){
+            if(core.socketRole()==4){
+                var pads=new TreeSet<String>();
+                for(Bone b:hind)pads.add(b.path());
+                if(pads.isEmpty())for(Bone b:fore)pads.add(b.path());
+                assignments.put(core,Set.copyOf(pads));
+            }else put(assignments,core,core.socketRole()==1?head:trunk.role()==0?trunk:null);
+        }
         return new TissueOrganLayout(assignments,trunk.path());
     }
     private static void put(Map<TissueCore,Set<String>> map,TissueCore core,Bone bone){map.put(core,bone==null?Set.of():Set.of(bone.path()));}

@@ -25,6 +25,9 @@ public final class TissueAdaptation {
     public void structure(Plan plan,boolean metadata){
         if(external!=null)external.structure(plan,metadata);
     }
+    public void externalMolt(TissueAdaptationState state,float progress){
+        if(external!=null)external.molt(state,progress);
+    }
     public void anchor(Node node,Node trunk){
         if(external!=null)external.anchor(node,trunk);
     }
@@ -265,7 +268,7 @@ public final class TissueAdaptation {
 // Each shape starts in the captured bone frame. Red is living tissue,
     // off-white is exposed keratin; only the eyes use the emissive texel.
     private boolean appendFluid(TissueStride.Cell o,Joint j,float w,float h,float d){
-        if(replacing&&variant!=0&&alternateFluid(o,j,w,h,d,variant,species))return true;
+        if(replacing&&alternateFluid(o,j,w,h,d,variant,species))return true;
         if(mode!=Mode.WINGED&&mode!=Mode.SWIMMER&&mode!=Mode.MANTLE)return false;
         if(j.role()==Role.HEAD)return false;
         int i=j.order(),s=j.side()==0?((i&1)==0?1:-1):j.side();
@@ -708,7 +711,7 @@ public final class TissueAdaptation {
     }
 
     private boolean alternateFluid(TissueStride.Cell o,Joint j,float w,float h,float d,int branch,String id){
-        if((branch!=1&&branch!=2)||id==null||mode!=Mode.WINGED&&mode!=Mode.SWIMMER&&mode!=Mode.MANTLE)return false;
+        if(branch<0||branch>2||id==null||mode!=Mode.WINGED&&mode!=Mode.SWIMMER&&mode!=Mode.MANTLE)return false;
         WaterAir p=switch(id){
             case "minecraft:allay" -> WaterAir.ALLAY;
             case "minecraft:bat" -> WaterAir.BAT;
@@ -734,7 +737,8 @@ public final class TissueAdaptation {
         int i=j.order(),s=j.side()==0?(i%2==0?1:-1):j.side();
         switch(j.role()){
             case TRUNK -> {
-                switch(mode){
+                if(branch==0)balancedBody(o,p,w,h,d);
+                else switch(mode){
                     case WINGED -> alternateBreast(o,p,wide,w,h,d);
                     case SWIMMER -> alternateHull(o,p,wide,w,h,d);
                     case MANTLE -> alternateBell(o,p,wide,w,h,d);
@@ -750,12 +754,98 @@ public final class TissueAdaptation {
                 alternateMuzzle(o,p,wide,w,h,d,0,0);
             }
             case WING -> {if(i<4)alternateWing(o,p,wide,s,i,w,h,d);}
-            case FIN -> {if(i<18)alternateFin(o,p,wide,s,i,w,h,d);}
+            case FIN -> {
+                // Tropical dorsal joints sit above the flattened body. The hull owns its crest.
+                if(i<18&&(p!=WaterAir.TROPICAL||j.side()!=0))alternateFin(o,p,wide,s,i,w,h,d);
+            }
             case TAIL -> {if(i==0)alternateTail(o,p,wide,w,h,d);}
             case TENTACLE -> {if(i<12)alternateWrist(o,p,wide,i,s,w,h,d);}
             default -> {}
         }
         return true;
+    }
+
+    /** The balanced branch retains host-specific optics, hinge thicknesses
+     * and caudal motion. All coordinates remain relative to the native joint. */
+    private void balancedBody(TissueStride.Cell o,WaterAir p,float w,float h,float d){
+        float t=Math.min(h,Math.max(w,.48F*d));
+        float pulse=breath*.06F+.11F*strike;
+        if(mode==Mode.WINGED){
+            boolean flat=p==WaterAir.PHANTOM,bee=p==WaterAir.BEE;
+            float width=w*(flat?1.44F:bee?1.1F:p.spirit()?.84F:1);
+            float high=h*(flat?.66F:bee?.90F:p==WaterAir.PARROT?1.16F:1);
+            float len=Math.max(d,.59F*high)*(flat?1.23F:1);
+            o.box(0,0,0,width,high*.88F,len,-.084F,0,0,HIDE);
+            o.box(0,-.25F*h,.14F*d,width*.77F,high*.66F,len*.67F,-.21F,0,0,FIBRE);
+            float back=-.5F*len;
+            for(int i=0;i<3;i++){
+                float n=i/3F,drop=bee?.08F:p.spirit()?.30F:.15F;
+                float lift=(flat?.19F:-drop)*n+pulse;
+                float mass=1-n*(bee?.65F:.84F);
+                o.box(0,lift*h,back-len*.235F*i,width*.90F*mass,high*mass,.33F*len,
+                        n*.13F,0,0,i%2==0?p.edge:DARK);
+            }
+            for(int s=-1;s<=1;s+=2){
+                float x=s*width;
+                fluidRay(o,.13F*x,-.31F*h,.21F*d,.51F*x,.26F*high,-.18F*len,.26F*width,.30F*high,PLATE);
+                fluidRay(o,.24F*x,-.29F*h,.31F*d,.56F*x,.19F*high,-.11F*len,.106F*width,.15F*high,p.edge);
+                if(flat||p.spirit()){
+                    float tip=(flat?.88F:.54F)*x;
+                    fluidRay(o,.27F*x,0,-.16F*len,tip,(.22F+pulse)*h,-.95F*len,.26F*width,.15F*high,HIDE);
+                    fluidRay(o,tip,(.22F+pulse)*h,-.95F*len,tip*.73F,pulse*h,-1.47F*len,.087F*width,.112F*high,p.edge);
+                }
+            }
+            if(bee)fluidRay(o,0,0,-.89F*len,0,-(.21F+.27F*strike)*h,-1.39F*len,.143F*width,.131F*high,BONE);
+        }else if(mode==Mode.SWIMMER){
+            boolean round=p.sentinel()||p==WaterAir.PUFFER;
+            float g=p==WaterAir.PUFFER?1.12F+pulse*1.52F:1;
+            float width=w*g*(p==WaterAir.TADPOLE?1.24F:.98F),height=h*g*(p==WaterAir.TROPICAL?1.21F:.96F);
+            float fin=p==WaterAir.SALMON?.58F:p==WaterAir.TROPICAL?.89F:p==WaterAir.DOLPHIN?.54F:.32F;
+            float l=d*(p==WaterAir.SALMON?1.2F:p==WaterAir.TADPOLE?.84F:1);
+            o.box(0,.011F*h,.13F*d,width,height,.74F*l,-.05F,0,0,p.sentinel()?PLATE:HIDE);
+            o.box(0,-.21F*h,-.11F*d,.79F*width,.58F*height,.82F*l,.06F,0,0,p.edge);
+            o.box(0,.12F*h,-.28F*d,.82F*width,.65F*height,.64F*l,0,0,0,PLATE);
+            float swing=sin(clock*.23F)*(.046F+.094F*pace)*width;
+            fluidRay(o,0,0,-.11F*l,swing,0,-.73F*l,.51F*width,.54F*height,DARK);
+            if(!round){
+                float lift=.40F*height+fin*t;
+                fluidRay(o,0,.22F*h,.12F*l,swing,lift,-.41F*l,.14F*width,.35F*l,p.edge);
+                fluidRay(o,0,.23F*h,-.18F*l,swing,lift,-.41F*l,.13F*width,.21F*l,PLATE);
+            }
+            for(int s=-1;s<=1;s+=2){
+                float x=s*width;
+                for(int i=0;i<3;i++){
+                    float at=(.36F-.22F*i)*l;
+                    if(round){
+                        float lift=(.49F-.48F*i)*height;
+                        fluidRay(o,.29F*x,.54F*lift,at,.81F*x,lift*1.51F,at-.16F*l,.18F*width,.18F*height,
+                                i==1?p.edge:BONE);
+                    }else{
+                        float hinge=(.56F+pulse+.022F*i)*x;
+                        fluidRay(o,.38F*x,.31F*h,at,hinge,-.21F*h,at-.23F*l,.178F*width,.125F*l,i==1?p.edge:PLATE);
+                        fluidRay(o,.41F*x,.26F*h,at+.021F*d,hinge*1.07F,-.21F*h,at-.18F*l,.092F*width,.066F*l,FIBRE);
+                    }
+                }
+            }
+        }else{
+            boolean broad=p==WaterAir.GHAST;
+            float width=w*(broad?1.13F:1+pulse),height=h*(broad?.91F:1-pulse);
+            o.box(0,-.11F*h,0,width,height*.79F,d,0,0,0,broad?0x9b7978:HIDE);
+            o.box(0,.29F*h,-.071F*d,width*.82F,height*.42F,d*.91F,.16F,0,0,PLATE);
+            o.box(0,-.41F*h,0,width*.92F,height*.28F,.91F*d,0,0,0,DARK);
+            float high=(broad?.54F:.81F+pulse)*height;
+            fluidRay(o,0,.21F*h,0,0,high,-.23F*d,width*.63F,.57F*d,broad?BONE:HIDE);
+            for(int s=-1;s<=1;s+=2){
+                float x=width*s;
+                for(int i=0;i<3;i++){
+                    float z=(.28F-.25F*i)*d;
+                    float a=(.59F+.06F*i+pulse)*x;
+                    fluidRay(o,.32F*x,.21F*h,z,a,-.28F*h,z-.11F*d,.21F*width,.23F*d,PLATE);
+                    fluidRay(o,a,-.28F*h,z-.11F*d,a*.85F,(-.49F+pulse)*h,z+.07F*d,.127F*width,.14F*d,
+                            p==WaterAir.GLOW?0x75fff3:p.edge);
+                }
+            }
+        }
     }
 
     private void alternateMuzzle(TissueStride.Cell o,WaterAir p,boolean wide,float w,float h,float d,float y,float z){
@@ -944,6 +1034,22 @@ public final class TissueAdaptation {
         float v=Math.max(w,Math.max(h,d))*stage;
         boolean fold=w<Math.min(h,d),vertical=d<Math.min(w,h);
         float wave=sin(clock*(p==WaterAir.BEE?.64F:.28F)-.41F*i)*(.085F+.09F*pace);
+        if(p==WaterAir.ALLAY||p==WaterAir.VEX){
+            float lift=wave+(wide?.26F:.53F);
+            float jointX=s*.41F*v,jointY=lift*v,jointZ=-.18F*v;
+            float tipX=s*(wide?1.37F:1.11F)*v,tipY=(lift+.22F+wave)*v,tipZ=-(wide?.66F:1.19F)*v;
+            int color=p==WaterAir.ALLAY?0x71dee4:0xad77d2;
+            fluidRay(o,-.12F*w*s,0,.16F*d,jointX,jointY,jointZ,.16F*v,.15F*v,HIDE);
+            fluidRay(o,jointX,jointY,jointZ,tipX,tipY,tipZ,.141F*v,.124F*v,color);
+            for(int n=0;n<4;n++){
+                float u=n*.286F,tx=jointX+(tipX-jointX)*u,ty=jointY+(tipY-jointY)*u,tz=jointZ+(tipZ-jointZ)*u;
+                float end=tx+s*(.27F-.28F*u)*v,drop=ty-(n%2==1?.49F:.74F)*v,back=tz-(n%2==0?.83F:.47F)*v;
+                fluidRay(o,tx,ty,tz,end,drop,back,.29F*v,.104F*v,n==1?0x793c58:0x385e78);
+                fluidRay(o,tx,ty,tz,end-s*.085F*v,drop-.074F*v,back,.088F*v,.081F*v,n==0?0x75fff3:color);
+            }
+            return;
+        }
+
         if(p==WaterAir.BEE||p==WaterAir.PHANTOM||p==WaterAir.BAT){
             boolean bee=p==WaterAir.BEE,blind=p==WaterAir.PHANTOM;
             float base=-.33F*s*w,len=bee?.74F:blind?1.16F:.90F;
@@ -1004,6 +1110,11 @@ public final class TissueAdaptation {
         fluidRay(o,0,0,-.31F*d,.07F*x*breath,.01F*h,-.59F*d,.54F*x,.52F*y,DARK);
         float span=Math.max(w,Math.min(d,1.5F*h))*k;
         if(wide){
+            if(p==WaterAir.TROPICAL){
+                float ridge=(.73F+.045F*breath)*y;
+                fluidRay(o,0,.19F*y,.14F*d,0,ridge,-.22F*d,.23F*x,.21F*l,PLATE);
+                fluidRay(o,0,.24F*y,-.30F*d,0,ridge,-.22F*d,.17F*x,.15F*l,p.edge);
+            }
             // The ray's broad discs undulate with a phase offset at the tips.
             for(int s=-1;s<=1;s+=2){
                 float root=.37F*x*s,tip=root+s*span*(round?.62F:1.02F);

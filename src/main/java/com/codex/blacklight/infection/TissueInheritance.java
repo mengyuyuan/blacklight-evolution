@@ -57,6 +57,8 @@ public final class TissueInheritance {
     }
     public static final TissueInheritance EMPTY=new TissueInheritance(Map.of(),0,0,false,null,0);
     private final Map<TissueCore,Organ> organs;
+    private final boolean specialized;
+    public boolean specialized(){return specialized;}
     private final Map<String,Organ> dormant;
     private final Map<String,BodySource> sources;
     private final long meals,revision,acquiredOrgans;
@@ -75,7 +77,7 @@ public final class TissueInheritance {
     public TissueInheritance(Map<TissueCore,Organ> organs,long meals,double points,boolean qualified,UUID lastOperation,long revision,long acquiredOrgans,Map<String,Organ> dormant,Map<String,BodySource> sources){
         var copy=new EnumMap<TissueCore,Organ>(TissueCore.class);
         organs.forEach((core,organ)->{if(core!=null&&organ!=null)copy.put(core,organ);});
-        this.organs=Map.copyOf(copy);this.dormant=Map.copyOf(dormant);this.meals=Math.max(0,meals);this.points=number(points);
+        this.organs=Map.copyOf(copy);this.specialized=copy.keySet().stream().anyMatch(TissueCore::specialized);this.dormant=Map.copyOf(dormant);this.meals=Math.max(0,meals);this.points=number(points);
         var bodies=new java.util.TreeMap<String,BodySource>();sources.forEach((id,source)->{if(validSpecies(id)&&source!=null)bodies.put(id,source);});this.sources=Map.copyOf(bodies);
         this.acquiredOrgans=Math.max(0,acquiredOrgans);
         this.qualified=qualified&&this.acquiredOrgans>=MIN_ACQUIRED_ORGANS;this.lastOperation=lastOperation;this.revision=Math.max(0,revision);

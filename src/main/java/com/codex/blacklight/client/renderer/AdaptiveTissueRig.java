@@ -104,8 +104,12 @@ public final class AdaptiveTissueRig {
         int variant=state.active()?state.branch():(replacing||external?TissueVariation.select(h.speciesId(),h.getUUID()):0);
         growth=new TissueAdaptation(mode,f,h.tissueAge(),water,h.tickCount+partial,hit,pace,head,replacing,variant,h.speciesId());
         growth.structure(layout.plan,layout.metadata);
-        molt=!preserveShape&&state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),
-                actor.tickCount+partial,walk,pace,hit):null;
+        float progress=state.progress(h.level().getGameTime(),partial);
+        if(external&&state.active()&&!preserveShape)growth.externalMolt(state,progress);
+        TissueMorphProfile form=!preserveShape&&state.active()
+                ?LineageRenderer.profile(h,actor instanceof net.minecraft.world.entity.Mob mobActor?mobActor:h,state):null;
+        molt=!preserveShape&&state.active()?new TissueMolt(state,f.side(),progress,actor.tickCount+partial,walk,pace,hit,form):null;
+        if(molt!=null)molt.headSocket(head);
         motion=new TissueSecondaryMotion(mode,f,growth.stage(),h.tickCount+partial,walk,pace,action,water);
     }
     void coat(EntityModel<?> model){
@@ -165,6 +169,14 @@ public final class AdaptiveTissueRig {
                     int trunk=layout.plan.joints().get(0).index();
                     if(external)growth.anchor(s.node,layout.sockets.get(trunk).node);
                     growth.draw(sink,joint,rest?s.node.w():s.w,rest?s.node.h():s.h,rest?s.node.d():s.d);
+                    if(molt!=null&&molt.specialized()&&(joint.role()==TissueTopology.Role.HEAD||
+                            joint.role()==TissueTopology.Role.LEG&&joint.order()<4)){
+                        var local=new Bounded();
+                        local.target=sink.target;
+                        if(joint.role()==TissueTopology.Role.HEAD)molt.facial(local,s.node.w(),s.node.h(),s.node.d());
+                        else molt.sole(local,s.w,s.h,s.d);
+                        boxes+=local.cells;
+                    }
                     if(molt!=null&&joint.index()==trunk&&joint.role()==TissueTopology.Role.TRUNK){
                         // Do not spend the host's face and foot budget on the dorsal arms.
                         var limbs=new Bounded();

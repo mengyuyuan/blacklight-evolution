@@ -48,6 +48,7 @@ public final class TissueGrapples {
         }
         return host;
     }
+    public static void releaseTarget(LivingEntity target){if(!target.level().isClientSide)HOLDS.remove(target);}
     public static void release(Mob host){HOLDS.entrySet().removeIf(e->e.getValue().owner.get()==host);}
     @SubscribeEvent public static void tick(EntityTickEvent.Pre event) {
         if(HOLDS.isEmpty()||!(event.getEntity() instanceof LivingEntity target)||target.level().isClientSide)return;
