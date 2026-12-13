@@ -59,7 +59,15 @@ public record EvolutionStats(long age, int branch, double volume, EvolutionGain 
     public double armor() { return factor(4) + permanent.armor() + traits.armorBonus(); }
     public double healing() { return factor(5); }
     public double regen() { return (permanent.regen() + traits.regenBonus()) * healing(); }
-    public double cost() { return factor(6) * EvolutionTuning.mass(volume, 2) / (1 + traits.metabolismBonus()); }
+    public double cost() {
+        // phaseFood already pays for natural size each generation. Charge additional volume
+        // relative to a same-age body, otherwise cubic size consumes a meal in one tick.
+        double ordinary = TissueEvolution.desiredScale(age);
+        double relative = volume / (ordinary * ordinary * ordinary);
+        return factor(6) * EvolutionTuning.mass(relative, 2) / (1 + traits.metabolismBonus());
+    }
+    /** R25 tissue maturation adds support independently of the R26 age bracket. */
+    public double tissueSupport() { return 1.8 * TissueGrowth.progress(age); }
     public double resistance() { return EvolutionTuning.mass(volume, 1) * (1 + traits.resistanceBonus()); }
     public double health() { return permanent.health() + traits.healthBonus(); }
     public double attack() { return permanent.attack() + traits.attackBonus(); }
@@ -71,7 +79,10 @@ public record EvolutionStats(long age, int branch, double volume, EvolutionGain 
 
     /** A victim's innate and banked attributes are distinct from the effects of its traits. */
     static EvolutionGain inherit(EvolutionGain donor) {
-        return new EvolutionGain(donor.health() * EvolutionTuning.rate(0),
+        return inherit(donor, false);
+    }
+    static EvolutionGain inherit(EvolutionGain donor, boolean competition) {
+        return new EvolutionGain(donor.health() * EvolutionTuning.rate(competition ? 6 : 0),
                 donor.attack() * EvolutionTuning.rate(1), donor.armor() * EvolutionTuning.rate(2),
                 donor.toughness() * EvolutionTuning.rate(3), donor.regen() * EvolutionTuning.rate(4),
                 donor.traits().scale(EvolutionTuning.rate(5)));

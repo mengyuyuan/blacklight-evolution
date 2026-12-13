@@ -489,7 +489,7 @@ public final class BlacklightInfectedHost extends Monster {
         var innate=tissueMetabolismActive()?TissueEvolution.combat(TissueOrgans.seed(getUUID()),tissueAge(),nativeTissueCore()):new TissueEvolution.Combat(0,0,0,0);
         var frame=tissueFrame();
         double vitality=tissueMetabolismActive()?tissueBodyPlan().vitality(frame.x,frame.y,frame.z):1;
-        double hp=((profile.healthFactor()+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH);
+        double hp=((profile.healthFactor()+(tissueMetabolismActive()?profile.tissueSupport():0)+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH);
         double attack=(profile.attackFactor()-1+inherited.damage())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ATTACK_GROWTH);
         double armor=(innate.armor()+inherited.armor())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ARMOR_GROWTH);
         // The Evolved total multipliers only enhance the chassis. De-scale absolute rewards once.

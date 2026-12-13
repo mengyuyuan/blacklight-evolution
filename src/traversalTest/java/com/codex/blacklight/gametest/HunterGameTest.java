@@ -3,6 +3,8 @@ package com.codex.blacklight.gametest;
 import com.codex.blacklight.combat.ConsumeSystem;
 import com.codex.blacklight.entity.BlacklightHunter;
 import com.codex.blacklight.infection.BlacklightInfectionSystem;
+import com.codex.blacklight.power.CombatScale;
+import com.codex.blacklight.power.GrowthSystem;
 import com.codex.blacklight.registry.*;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.gametest.framework.*;
@@ -55,6 +57,10 @@ public final class HunterGameTest {
     @GameTest(template="wall_test", timeoutTicks=30)
     public static void consumptionClaimsAndPaysOnlyOnce(GameTestHelper h) {
         var p=player(h);var target=victim(h);int biomass=p.getData(ModAttachments.PLAYER_STATE).getBiomass();
+        // Manual consume ticks bypass the normal player attribute update.
+        GrowthSystem.updateHealth(p);
+        p.setHealth(10);
+        float before=p.getHealth(),maximum=p.getMaxHealth(),units=CombatScale.units(p);
         var quoted=com.codex.blacklight.power.AssimilationSystem.quote(p,target);
         ConsumeSystem.request(p);h.assertTrue(target.isBeingConsumed(),"weakened nearby target must be grabbed");
         var other=player(h);ConsumeSystem.request(other);
@@ -62,9 +68,19 @@ public final class HunterGameTest {
         for(int i=0;i<com.codex.blacklight.combat.ConsumeVisual.captureDuration(p.getData(ModAttachments.PLAYER_STATE).getActivePower());i++){p.tickCount++;ConsumeSystem.tick(new PlayerTickEvent.Post(p));}
         ConsumeSystem.consume(p);ConsumeSystem.consume(p);
         for(int i=0;i<com.codex.blacklight.combat.HunterConsume.COMPLETE_TICKS-1;i++){p.tickCount++;ConsumeSystem.tick(new PlayerTickEvent.Post(p));}
-        h.assertTrue(!target.isRemoved()&&p.getHealth()==10,"no early removal or reward");
+        h.assertTrue(!target.isRemoved()&&p.getHealth()==before&&p.getMaxHealth()==maximum
+                &&p.getData(ModAttachments.GROWTH).absorbed()==0,"no early removal or reward");
         p.tickCount++;ConsumeSystem.tick(new PlayerTickEvent.Post(p));ConsumeSystem.tick(new PlayerTickEvent.Post(p));
-        h.assertTrue(target.isConsumeRemains()&&p.getHealth()==18,"completed consumption removes victim and heals");
+        h.assertTrue(target.isConsumeRemains(),"completed consumption leaves hunter remains");
+        var awarded=p.getData(ModAttachments.GROWTH);
+        h.assertTrue(awarded.absorbed()==1&&awarded.inheritance().equals(quoted.gain()),
+                "single hunter inheritance");
+        // Inheritance preserves the old health fraction before applying the flat heal.
+        double expectedMax=maximum+quoted.gain().totalHealth()*units;
+        double expected=Math.min(expectedMax,before/(double)maximum*expectedMax+8*units);
+        h.assertTrue(quoted.healing()==8&&Math.abs(p.getMaxHealth()-expectedMax)<.001
+                &&Math.abs(p.getHealth()-expected)<.001,
+                "hunter heal expected "+expected+"/"+expectedMax+" got "+p.getHealth()+"/"+p.getMaxHealth());
         h.assertTrue(p.getData(ModAttachments.PLAYER_STATE).getBiomass()==Math.min(com.codex.blacklight.state.BlacklightState.MAX_BIOMASS,biomass+quoted.biomass()) && p.getData(ModAttachments.PLAYER_STATE).getEvolutionPoints()==quoted.ep(),"reward exactly once at the current quoted threat-based yield");
         h.assertTrue(!p.getData(ModAttachments.CONSUMING),"action lock must clear");h.succeed();
     }

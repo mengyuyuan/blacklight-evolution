@@ -77,7 +77,12 @@ public final class EvolutionHost26GameTest {
         Meal snapshot(int id){
             var mob=mature(!nativeActor,TissueCore.HEART,id);
             mob.getAttribute(Attributes.ARMOR_TOUGHNESS).setBaseValue(10);
-            var expected=EvolutionLedger.quote(mob);
+            var standard=EvolutionLedger.quote(mob);
+            var expected=EvolutionLedger.competitionQuote(mob);
+            near(expected.health(),standard.health()*5,"infected competition receives 25% instead of 5% health");
+            check(expected.equals(new EvolutionGain(expected.health(),standard.attack(),standard.armor(),
+                    standard.toughness(),standard.regen(),standard.traits())),
+                    "competition changed non-health inheritance "+standard+" vs "+expected);
             var snapshot=TissueSubject.of(mob).donor();
             check(snapshot!=null&&snapshot.gain().equals(expected)&&expected.health()>0
                     &&expected.traits().constitution()>0,"donor snapshot lost innate traits "+expected);
@@ -204,7 +209,8 @@ public final class EvolutionHost26GameTest {
             f.near(cow.getMaxHealth(),initial+5,"five permanent health points with two multipliers");
             cow.tickCount+=20;
             f.refresh(cow);
-            f.near(cow.getMaxHealth(),initial+5,"refresh compounded foreign multipliers");
+            double maturation=1.8*TissueGrowth.progress(EvolutionLedger.stats(cow).age());
+            f.near(cow.getMaxHealth(),initial*(1+maturation)+5,"refresh compounded foreign multipliers");
             f.near(cow.getHealth()/cow.getMaxHealth(),FRACTION,"native health fraction after receipt");
             f.near(health.getBaseValue(),10,"foreign base value changed");
             f.check(health.getModifier(total.id())==total&&health.getModifier(base.id())==base,
@@ -225,6 +231,13 @@ public final class EvolutionHost26GameTest {
             enhanced.getAttribute(Attributes.ATTACK_DAMAGE).addTransientModifier(attack);
             f.near(enhanced.getMaxHealth(),60,"transient donor health fixture");
             f.near(enhanced.getAttributeValue(Attributes.ATTACK_DAMAGE),24,"transient donor attack fixture");
+            for(Mob prey:List.of(ordinary,enhanced)){
+                f.check(TissueSubject.of(prey)==null,"ordinary prey unexpectedly has tissue");
+                var standard=EvolutionLedger.quote(prey);
+                f.near(standard.health(),1,"ordinary prey gives five percent of 20 base health");
+                f.check(EvolutionLedger.competitionQuote(prey).equals(standard),
+                        "ordinary prey received the infected competition multiplier");
+            }
             var a=(BlacklightInfectedHost)f.create(false);
             var b=(BlacklightInfectedHost)f.create(false);
             a.inherit(ordinary,false);

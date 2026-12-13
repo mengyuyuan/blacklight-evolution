@@ -139,7 +139,7 @@ public final class NativeInfection {
         // Keep foreign attributes intact. Evaluate their baseline without our own previous projection.
         double baseHealth=baseline(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH);
         double baseAttack=baseline(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK);
-        double hp=InfectionStatScaling.health(baseHealth,rules)*(profile.healthFactor()+genes.health())-baseHealth+profile.health();
+        double hp=InfectionStatScaling.health(baseHealth,rules)*(profile.healthFactor()+profile.tissueSupport()+genes.health())-baseHealth+profile.health();
         double atk=InfectionStatScaling.attack(baseHealth,baseAttack,rules)*(profile.attackFactor()+genes.damage())-baseAttack+profile.attack();
         var add=AttributeModifier.Operation.ADD_VALUE;
         CombatScale.exactModifier(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH,

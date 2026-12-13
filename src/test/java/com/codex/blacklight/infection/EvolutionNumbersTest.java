@@ -50,6 +50,27 @@ class EvolutionNumbersTest {
         assertEquals(3000,total.attack(),EPS);
     }
 
+    @Test void competingHostsReceiveOneQuarterOfLifeAndKeepTheNormalOtherRates() {
+        var donor = new EvolutionGain(100,10,5,4,2,TEN);
+        var normal = EvolutionStats.inherit(donor);
+        var captured = EvolutionStats.inherit(donor,true);
+        assertEquals(5,normal.health(),EPS);
+        assertEquals(25,captured.health(),EPS);
+        assertEquals(150,captured.scale(6).health(),EPS);
+        assertEquals(normal.plus(new EvolutionGain(20,0,0,0,0,EvolutionTraits.EMPTY)),captured);
+    }
+
+    @Test void naturalGrowthDoesNotBillTheSameVolumeTwice() {
+        for(long age:new long[]{48000,216000,504000,1440000,14400000}) {
+            double ordinary=Math.pow(TissueEvolution.desiredScale(age),3);
+            var natural=EvolutionStats.of(age,-1,ordinary,EvolutionGain.EMPTY,TissueInheritance.EMPTY,null,0);
+            assertEquals(1,natural.cost(),EPS);
+            var heavier=EvolutionStats.of(age,-1,ordinary*2,EvolutionGain.EMPTY,TissueInheritance.EMPTY,null,0);
+            assertEquals(1.8,heavier.cost(),EPS);
+        }
+        assertEquals(8,EvolutionTuning.mass(10000,2),EPS);
+    }
+
     @Test void stageBoundariesAndEternalCyclesOnlyAffectStartingValues() {
         long[] ages = {0,6000,12000,24000,48000,144000,480000,1440000,2879999,2880000,4320000};
         double[] hp = {1,1.15,1.30,1.6,2,3,5,9,9,9.5,10};

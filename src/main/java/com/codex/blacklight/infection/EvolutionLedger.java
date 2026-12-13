@@ -51,6 +51,16 @@ public final class EvolutionLedger {
     /** Snapshot before a consume session destroys the target. Base values exclude equipment,
      * effects, unit conversion, and our projections. A trait contribution is inherited once. */
     public static EvolutionGain quote(Mob victim) {
+        return quote(victim, false);
+    }
+
+    /** Only a confirmed infected-on-infected capture uses the higher health fraction.
+     * The player and ordinary feeding paths never call this overload. */
+    public static EvolutionGain competitionQuote(Mob victim) {
+        return quote(victim, true);
+    }
+
+    private static EvolutionGain quote(Mob victim, boolean competition) {
         if (victim == null || victim.level().isClientSide) return EvolutionGain.EMPTY;
         double health = base(victim.getAttribute(Attributes.MAX_HEALTH));
         double attack = base(victim.getAttribute(Attributes.ATTACK_DAMAGE));
@@ -58,7 +68,8 @@ public final class EvolutionLedger {
         double toughness = base(victim.getAttribute(Attributes.ARMOR_TOUGHNESS));
         var earned = gain(victim);
         var traits = earned.traits();
-        if (victim instanceof BlacklightInfectedHost || NativeInfection.active(victim)) {
+        boolean tissue = victim instanceof BlacklightInfectedHost || NativeInfection.active(victim);
+        if (tissue) {
             var stats = calculate(victim, earned);
             if (victim instanceof BlacklightInfectedHost host) {
                 var data = host.hostData();
@@ -79,13 +90,13 @@ public final class EvolutionLedger {
                 attack = InfectionStatScaling.attack(health, attack, rules);
                 health = InfectionStatScaling.health(health, rules);
             }
-            health *= stats.healthFactor();
+            health *= stats.healthFactor() + (victim instanceof BlacklightInfectedHost h && h.hasMultipartBody() ? 0 : stats.tissueSupport());
             attack *= stats.attackFactor();
             armor += EvolutionTuning.branch(stats.branch(), 4);
             traits = stats.traits();
         }
         return EvolutionStats.inherit(new EvolutionGain(health + earned.health(), attack + earned.attack(),
-                armor + earned.armor(), toughness + earned.toughness(), earned.regen(), traits));
+                armor + earned.armor(), toughness + earned.toughness(), earned.regen(), traits), competition && tissue);
     }
 
     public static boolean received(Mob eater, UUID operation) {
@@ -204,7 +215,7 @@ public final class EvolutionLedger {
                 s.regen(), value(mob.getAttribute(Attributes.MOVEMENT_SPEED)),
                 control);
         return new EvolutionView(s.stage(), s.quality().ordinal(), s.traits(), score,
-                EvolutionTuning.tier(score), meals(mob)).write();
+                EvolutionTuning.tier(score), meals(mob), s.cost() * TissueMetabolism.phaseFood(s.age())).write();
     }
 
     public static EvolutionView view(Mob mob) {

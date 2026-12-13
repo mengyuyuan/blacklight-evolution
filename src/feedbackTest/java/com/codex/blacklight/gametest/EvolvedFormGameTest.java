@@ -65,14 +65,21 @@ public final class EvolvedFormGameTest {
     public static void superEliteModifiersApplyOnceAndReloadKeepsInjuredHealth(GameTestHelper h){
         var host=host(h);BlacklightInfectedHost restored=null;
         try{
-            float ordinary=host.getMaxHealth();double attack=host.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+            float ordinary=host.getMaxHealth();
             host.setHealth(ordinary*.35F);host.beginEvolvedMetamorphosis();for(int i=0;i<200;i++)host.tick();
             var healthAttribute=host.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
             var elite=healthAttribute.getModifier(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("blacklight","evolved_health"));
             h.assertTrue(elite!=null&&elite.amount()==5,"elite is a named sixfold total multiplier");
             healthAttribute.removeModifier(elite);double sameBody=healthAttribute.getValue();healthAttribute.addPermanentModifier(elite);
             h.assertTrue(Math.abs(host.getMaxHealth()/sameBody-6)<.001,"sixfold tier applies to the final human body, not the larger pre-metamorphosis frame");
-            h.assertTrue(host.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE)>attack*4.9,"attack receives its own elite tier");
+            var profile=EvolutionLedger.stats(host);
+            var damage=net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE;
+            double chassis=host.getAttribute(damage).getBaseValue()*(profile.attackFactor()+host.tissueInheritance().combat().damage());
+            double multiplier=EvolvedBalance.rules().attack()*host.evolvedArchetype().attack;
+            double actual=host.getAttributeValue(damage);
+            h.assertTrue(chassis>0&&profile.attack()>0&&multiplier>1,"the fixture exercises both elite scaling and absolute strength");
+            h.assertTrue(Math.abs((actual-profile.attack())/chassis-multiplier)<.0001,
+                    "only the chassis receives the elite multiplier, got "+actual+" with absolute attack "+profile.attack());
             for(int i=0;i<100;i++)EvolvedBalance.apply(host);
             h.assertTrue(Math.abs(host.getHealth()/host.getMaxHealth()-.35F)<.001,"repeated updates do not refill health");
             float maximum=host.getMaxHealth();var tag=new CompoundTag();host.saveWithoutId(tag);

@@ -55,7 +55,7 @@ public final class TissueSubject {
             if(text.length()>8192){copy.remove("Visual");text=copy.toString();}
             appearance=text.length()<=8192?text:"";
         }
-        return new Donor(inheritance(),seed(),age(),plan(),core(),species(),appearance,EvolutionLedger.quote(mob));
+        return new Donor(inheritance(),seed(),age(),plan(),core(),species(),appearance,EvolutionLedger.competitionQuote(mob));
     }
     public boolean inherit(UUID operation,Donor donor){
         if(!valid()||mob.level().isClientSide||donor==null||operation==null||EvolutionLedger.received(mob,operation))return false;

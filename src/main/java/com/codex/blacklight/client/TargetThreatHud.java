@@ -190,7 +190,7 @@ final class TargetThreatHud {
             lines.add(new Note(text("sample", rank, tr("hud.blacklight.organ_" + condition)), BlacklightUi.GOLD));
         }
         lines.add(new Note(text("reserve", reserve, TissueMetabolism.MAX_RESERVE,
-                ThreatPanelLayout.value(TissueMetabolism.phaseFood(age))), BlacklightUi.MUTED));
+                ThreatPanelLayout.value(view!=null ? view.phaseFood() : TissueMetabolism.phaseFood(age))), BlacklightUi.MUTED));
         if (digest.getInt("Queued") > 0 || digest.getInt("Fat") > 0) {
             lines.add(new Note(tr("hud.blacklight.digestive_reserves", digest.getInt("Queued"), digest.getInt("Fat")), BlacklightUi.MUTED));
         }

@@ -7,7 +7,7 @@ public final class EvolutionTuning {
     private EvolutionTuning() {}
     private record Row(String name, String keys, double[] defaults) {}
     private static final Row[] ROWS = {
-        new Row("inheritance", "health attack armor toughness regen traits", new double[]{0.05, 0.03, 0.02, 0.02, 0.03, 0.03}),
+        new Row("inheritance", "health attack armor toughness regen traits competitionHealth", new double[]{0.05, 0.03, 0.02, 0.02, 0.03, 0.03, 0.25}),
         new Row("perPoint", "strength constitution agility burst defense tenacity regeneration metabolism perception reflex adaptation potential", new double[]{0.2, 2, 0.003, 0.005, 0.1, 0.005, 0.05, 0.005, 0.2, 0.003, 0.005, 0.005}),
         new Row("age", "growth maturity proliferation ancient super catastrophe eternal cycle", new double[]{6000, 12000, 24000, 48000, 144000, 480000, 1440000, 1440000}),
         new Row("stageHealth", "growth maturity proliferation ancient super catastrophe eternal cycle", new double[]{0.15, 0.3, 0.6, 1, 2, 4, 8, 0.5}),
@@ -93,7 +93,7 @@ public final class EvolutionTuning {
         if (!Double.isFinite(volume) || volume <= 0) return row[1];
         int i = 1;
         while (i < 4 && volume > VOLUMES[i]) i++;
-        double t = (Math.max(.5, volume) - VOLUMES[i - 1]) / (VOLUMES[i] - VOLUMES[i - 1]);
+        double t = (Math.min(10, Math.max(.5, volume)) - VOLUMES[i - 1]) / (VOLUMES[i] - VOLUMES[i - 1]);
         return Math.max(.000001, row[i - 1] + t * (row[i] - row[i - 1]));
     }
 }
