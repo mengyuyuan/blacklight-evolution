@@ -27,7 +27,18 @@ public final class TissueInheritanceCodec {
     private static CompoundTag slot(TissueInheritance.Organ organ){
         var slot=new CompoundTag();slot.putDouble("Integrated",organ.integrated());slot.putDouble("Pending",organ.pending());
         slot.putDouble("Work",organ.work());slot.putDouble("MaturityWork",organ.maturityWork());
-        slot.putInt("Weapons",organ.weapons());slot.putLong("Variant",organ.variant());slot.putInt("DonorPlan",organ.donorPlan());return slot;
+        slot.putInt("Weapons",organ.weapons());slot.putLong("Variant",organ.variant());slot.putInt("DonorPlan",organ.donorPlan());
+        if(organ.quality()!=OrganQuality.COMMON)slot.putByte("Quality",(byte)organ.quality().ordinal());
+        if(organ.pendingQuality()!=organ.quality())slot.putByte("PendingQuality",(byte)organ.pendingQuality().ordinal());
+        return slot;
+    }
+    /** Schemas 1–5 had no grade. Keep their earned tissue at the neutral multiplier. */
+    private static TissueInheritance.Organ slot(CompoundTag slot,int schema){
+        var grade=schema>=6&&slot.contains("Quality",99)?OrganQuality.fromIndex(slot.getInt("Quality")):OrganQuality.COMMON;
+        var pending=schema>=6&&slot.contains("PendingQuality",99)?OrganQuality.fromIndex(slot.getInt("PendingQuality")):grade;
+        return new TissueInheritance.Organ(slot.getDouble("Integrated"),slot.getDouble("Pending"),slot.getDouble("Work"),
+                slot.getDouble("MaturityWork"),slot.getInt("Weapons"),slot.getLong("Variant"),
+                slot.contains("DonorPlan")?slot.getInt("DonorPlan"):-1,grade,pending);
     }
     public static TissueInheritance read(CompoundTag tag){
         int schema=tag.getInt("Schema");if(schema<1||schema>TissueInheritance.SCHEMA)return TissueInheritance.EMPTY;
@@ -35,8 +46,7 @@ public final class TissueInheritanceCodec {
         var organs=tag.getCompound("Organs");
         for(String id:new TreeSet<>(organs.getAllKeys()))if(organs.contains(id,10)){
             var key=ResourceLocation.tryParse(id.indexOf(':')<0?"blacklight:"+id:id);if(key==null)continue;
-            var slot=organs.getCompound(id);var organ=new TissueInheritance.Organ(slot.getDouble("Integrated"),slot.getDouble("Pending"),slot.getDouble("Work"),
-                    slot.getDouble("MaturityWork"),slot.getInt("Weapons"),slot.getLong("Variant"),slot.contains("DonorPlan")?slot.getInt("DonorPlan"):-1);
+            var organ=slot(organs.getCompound(id),schema);
             var core=TissueCore.byId(key.toString());if(core!=null)slots.put(core,organ);else dormant.put(key.toString(),organ);
         }
         var operation=tag.hasUUID("LastOperation")?tag.getUUID("LastOperation"):null;
@@ -45,7 +55,7 @@ public final class TissueInheritanceCodec {
         for(String id:new TreeSet<>(bodies.getAllKeys()))if(TissueInheritance.validSpecies(id)&&bodies.contains(id,10)){
             var source=bodies.getCompound(id);var genes=new EnumMap<TissueCore,TissueInheritance.Organ>(TissueCore.class);var g=source.getCompound("Genes");
             for(var core:TissueCore.values())if(g.contains(core.key(),10)){
-                var o=g.getCompound(core.key());genes.put(core,new TissueInheritance.Organ(o.getDouble("Integrated"),o.getDouble("Pending"),o.getDouble("Work"),o.getDouble("MaturityWork"),o.getInt("Weapons"),o.getLong("Variant"),o.getInt("DonorPlan")));
+                genes.put(core,slot(g.getCompound(core.key()),schema));
             }
             sources.put(id,new TissueInheritance.BodySource(source.getInt("Plan"),source.getLong("Variant"),source.getDouble("Work"),source.getLong("Portions"),source.getLong("Age"),source.getString("NativeCore"),state(source.getCompound("Authored")),state(source.getCompound("Procedural")),genes,source.getString("Appearance")));
         }

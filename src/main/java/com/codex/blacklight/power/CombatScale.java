@@ -43,9 +43,16 @@ public final class CombatScale {
     }
     public static float originalMaximum(LivingEntity entity){return entity.getMaxHealth()/units(entity);}
     public static boolean modifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation){
+        return putModifier(attribute,id,amount,operation,1e-3);
+    }
+    /** Permanent receipt projections must apply small per-meal increases immediately. */
+    public static boolean exactModifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation){
+        return putModifier(attribute,id,amount,operation,0);
+    }
+    private static boolean putModifier(AttributeInstance attribute,ResourceLocation id,double amount,AttributeModifier.Operation operation,double tolerance){
         if(attribute==null||!Double.isFinite(amount))return false;
         var old=attribute.getModifier(id);
-        if(old!=null&&old.operation()==operation&&(old.amount()==amount||(amount!=0&&Math.abs(old.amount()-amount)<1e-3)))return false;
+        if(old!=null&&old.operation()==operation&&(old.amount()==amount||(amount!=0&&Math.abs(old.amount()-amount)<tolerance)))return false;
         if(old!=null)attribute.removeModifier(id);
         if(amount!=0)attribute.addPermanentModifier(new AttributeModifier(id,amount,operation));
         return old!=null||amount!=0;

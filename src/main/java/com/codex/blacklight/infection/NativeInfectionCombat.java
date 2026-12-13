@@ -85,11 +85,10 @@ public final class NativeInfectionCombat {
                 mob.getNavigation().stop();
                 if(++windup==8&&inContact()){
                     double base=InfectionEcologyConfig.value(InfectionEcologyConfig.FALLBACK_DAMAGE);
-                    var growth=NativeTissue.combat(mob);
-                    float amount=(float)Math.min(Float.MAX_VALUE/4,base*(1+growth.damage()));
+                    float amount=(float)Math.min(Float.MAX_VALUE/4,EvolutionLedger.fallback(mob,base));
                     if(amount>0&&Float.isFinite(amount))prey.hurt(TissueAttackSource.mobAttack(mob),amount);
                 }
-                if(windup>=14){windup=-1;attackAt=mob.tickCount+20;}
+                if(windup>=14){windup=-1;attackAt=mob.tickCount+EvolutionLedger.stats(mob).recover(20);}
             }else if(inContact()&&mob.tickCount>=attackAt){
                 windup=0;mob.getNavigation().stop();mob.swing(InteractionHand.MAIN_HAND);
             }else if(mob.tickCount%10==0){

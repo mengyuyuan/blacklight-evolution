@@ -22,18 +22,26 @@ public final class TissueDevelopment {
     public static Step advance(long age,TissueInheritance genes,long seed,TissueCore nativeCore,
                                int nutrition,int debt,int cultivation,double[] previousFractions,
                                long elapsed,double speed,boolean active,boolean repairing,TissueInheritance.Rules rules){
+        return advance(age,genes,seed,nativeCore,nutrition,debt,cultivation,previousFractions,
+                elapsed,speed,active,repairing,rules,EvolutionStats.EMPTY);
+    }
+    public static Step advance(long age,TissueInheritance genes,long seed,TissueCore nativeCore,
+                               int nutrition,int debt,int cultivation,double[] previousFractions,
+                               long elapsed,double speed,boolean active,boolean repairing,TissueInheritance.Rules rules,
+                               EvolutionStats evolution){
         if(previousFractions.length!=4)throw new IllegalArgumentException("Four tissue work clocks required");
         double[] fractions=previousFractions.clone();
         for(int i=0;i<fractions.length;i++)fractions[i]=TissueMetabolism.timeFraction(fractions[i]);
         if(elapsed<=0)return new Step(age,genes,TissueMetabolism.clamp(nutrition),debt,cultivation,fractions,0);
         boolean integrating=integrating(genes);
         int demand=active?TissueMetabolism.demand(age,integrating,repairing,speed):0;
+        if(demand>0)demand=(int)Math.max(1,Math.min(Integer.MAX_VALUE,Math.ceil(demand*evolution.cost())));
         var budget=TissueMetabolism.budget(nutrition,debt,demand);
         var developed=genes;
         if(active){
             double unfed=GameplayBalanceConfig.value(GameplayBalanceConfig.UNFED_INTEGRATION);
             developed=genes.digest(time(fractions,2,elapsed,speed*(unfed+(1-unfed)*budget.fraction())
-                            *GameplayBalanceConfig.value(GameplayBalanceConfig.INTEGRATION_SPEED)),
+                            *GameplayBalanceConfig.value(GameplayBalanceConfig.INTEGRATION_SPEED)*evolution.integration()),
                     true,seed,age,rules,nativeCore);
             if(budget.supplied()&&developed.hasMatureInheritance()){
                 var paid=TissueMetabolism.cultivation(cultivation,time(fractions,3,elapsed,speed*budget.fraction()));

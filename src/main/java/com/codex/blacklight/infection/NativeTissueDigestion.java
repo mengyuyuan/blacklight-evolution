@@ -52,20 +52,21 @@ public final class NativeTissueDigestion {
         save(mob,data,digestion);mob.getPersistentData().put(NativeInfection.DATA,data);NativeTissue.publish(mob,data);return true;
     }
     /** Called only by the accepted-death receipt, never from a tentative hurt. */
-    public static void meal(Mob mob,int nutrition){
-        if(!eligible(mob)||nutrition<=0)return;
+    public static void meal(Mob mob,int nutrition){acceptMeal(mob,nutrition);}
+    /** Eating succeeds only when a real portion enters the gut or the reserve increases. */
+    static boolean acceptMeal(Mob mob,int nutrition){
+        if(!eligible(mob)||nutrition<=0)return false;
         var subject=TissueSubject.of(mob);
-        if(profile(mob).digestive()||subject!=null&&subject.power(TissueCore.EXTRAORAL)>0)offer(mob,TissueDigestion.Kind.MEAT,nutrition);
-        else {
-            int before=NativeTissue.nutrition(mob);
-            NativeTissue.feed(mob,nutrition);
-            if(NativeTissue.nutrition(mob)>before){
-                var data=mob.getPersistentData().getCompound(NativeInfection.DATA);
-                var niche=data.getCompound("Niche");
-                TissueNicheSystem.food(niche,TissueDigestion.Kind.MEAT);
-                if(!niche.isEmpty())data.put("Niche",niche);
-            }
-        }
+        if(profile(mob).digestive()||subject!=null&&subject.power(TissueCore.EXTRAORAL)>0)
+            return offer(mob,TissueDigestion.Kind.MEAT,nutrition);
+        int before=NativeTissue.nutrition(mob);
+        NativeTissue.feed(mob,nutrition);
+        if(NativeTissue.nutrition(mob)<=before)return false;
+        var data=mob.getPersistentData().getCompound(NativeInfection.DATA);
+        var niche=data.getCompound("Niche");
+        TissueNicheSystem.food(niche,TissueDigestion.Kind.MEAT);
+        if(!niche.isEmpty())data.put("Niche",niche);
+        return true;
     }
     public static CompoundTag visual(Mob mob,CompoundTag data){
         var p=profile(mob);return p.digestive()||data.contains("Digestion",10)?state(mob,data).visual(p):new CompoundTag();

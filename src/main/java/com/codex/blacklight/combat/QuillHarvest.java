@@ -96,7 +96,14 @@ public final class QuillHarvest {
                         state(p).hasCombatSkill(CombatSkill.QUILL_HARVEST));
     }
 
+    /** Freeze the donor before damage can clear native tissue or unload the body. */
+    public static AssimilationSystem.Snapshot impactSnapshot(ServerPlayer p,LivingEntity target){
+        return target instanceof Mob mob&&canHarvestImpact(p,mob)?AssimilationSystem.Snapshot.capture(p,mob):null;
+    }
     public static void impact(ServerPlayer p,LivingEntity target,Vec3 entry,int socket,boolean harvestable){
+        impact(p,target,entry,socket,harvestable&&target instanceof Mob mob?AssimilationSystem.Snapshot.capture(p,mob):null);
+    }
+    public static void impact(ServerPlayer p,LivingEntity target,Vec3 entry,int socket,AssimilationSystem.Snapshot snapshot){
         if(!isDefeatedTarget(target)){
             if (target instanceof Mob mob && !protectedPet(mob) && CombatTargeting.damageable(p, mob)) {
                 var organ = attach(p, mob, entry, socket);
@@ -109,10 +116,10 @@ public final class QuillHarvest {
                     organ.harvest(false);
                 }
             }
-        }else if(harvestable && target instanceof Mob mob
+        }else if(snapshot!=null && target instanceof Mob mob
                 && ((com.codex.blacklight.mixin.LivingDeathAccess)mob).blacklight$deathAccepted()){
             var carrier=attach(p,mob,entry,socket);
-            if(carrier!=null && carrier.collect(p,mob,AssimilationSystem.quote(p,mob)))carrier.harvest(true);
+            if(carrier!=null && carrier.collect(p,mob,AssimilationSystem.quote(p,mob,snapshot)))carrier.harvest(true);
         }
     }
 

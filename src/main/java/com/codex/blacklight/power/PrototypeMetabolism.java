@@ -41,6 +41,7 @@ public final class PrototypeMetabolism {
         if(!Float.isFinite(health)||health<0)health=0;
         int food=(int)Math.clamp(Math.ceil(health/5),2,20);
         if(target instanceof com.codex.blacklight.entity.BlacklightSupremeHunter)food=20;
-        player.getFoodData().eat(food,.6F);
+        // Saturation keeps the fractional part of even a small metabolism gain.
+        player.getFoodData().eat(food,PlayerInheritance.saturation(player));
     }
 }

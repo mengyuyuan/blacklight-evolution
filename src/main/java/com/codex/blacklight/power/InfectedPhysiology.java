@@ -23,6 +23,10 @@ public final class InfectedPhysiology {
         if(source.is(DamageTypeTags.IS_FALL)){event.setCanceled(true);return;}
         float factor=source.is(DamageTypeTags.IS_FIRE)?.2F:
                 source.is(DamageTypeTags.IS_EXPLOSION)?.8F:!p.getData(ModAttachments.PLAYER_STATE).isPrototypeMode()?.8F:1;
+        if(source.getEntity()==null&&source.getDirectEntity()==null
+                &&(source.is(DamageTypeTags.IS_FIRE)||source.is(net.minecraft.world.damagesource.DamageTypes.FREEZE)
+                ||source.is(net.minecraft.world.damagesource.DamageTypes.DROWN)))
+            factor/=1+PlayerInheritance.gain(p).traits().adaptationBonus();
         event.setAmount(event.getAmount()*factor);
     }
     @SubscribeEvent

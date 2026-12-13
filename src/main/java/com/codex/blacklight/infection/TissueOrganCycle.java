@@ -27,13 +27,15 @@ public final class TissueOrganCycle {
         default->new Cycle(8,12,20,28,46,1);
     };}
     public static float smooth(float t){t=Math.clamp(t,0,1);return t*t*(3-2*t);}
-    public static double boundedPower(double power){return Double.isFinite(power)?Math.clamp(power,0,8):0;}
-    public static double launchSpeed(TissueCore core,double power){double p=boundedPower(power);return switch(core){
+    /** Damage gets the full expressed power. Keep displacement within the existing physics envelope. */
+    public static double boundedPower(double power){return Double.isFinite(power)?Math.max(0,power):0;}
+    private static double motionPower(double power){return Math.min(8,boundedPower(power));}
+    public static double launchSpeed(TissueCore core,double power){double p=motionPower(power);return switch(core){
         case TENDON->.48+.055*p;case HYDRAULIC->.22+.025*p;case HORN->.54+.045*p;default->0;
     };}
     public static float knockback(TissueCore core,double power){return (float)(switch(core){
         case HYDRAULIC->.45;case HORN,SADDLE->.8;case CLUB->1.1;default->.15;
-    }+.06*boundedPower(power));}
+    }+.06*motionPower(power));}
     public static float reach(TissueCore core){return switch(core){case HYDROSTAT->2.4F;case BLADE->1.4F;case CHELA,EXTRAORAL->1.1F;case HYDRAULIC->1.2F;case TONGUE->6F;case SADDLE,CLUB,CNIDOCYTE->1.6F;default->.7F;};}
     public static boolean range(TissueCore core,double gap){return switch(core){
         case TENDON->gap>=1.2&&gap<=6;case HYDRAULIC->gap>=0&&gap<=2.8;
