@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.infection.InfectedAirContact;
 import com.codex.blacklight.combat.GoddessImpact;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.*;
@@ -76,6 +77,12 @@ public final class EvolvedQuill extends ThrowableItemProjectile {
     }
     @Override protected void onHitEntity(EntityHitResult hit){
         super.onHitEntity(hit);if(level().isClientSide||hit.getEntity()==getOwner())return;
+        if(getOwner() instanceof Mob actor && InfectedAirContact.intercepts(actor,hit.getEntity())){
+            var at=hit.getLocation();
+            if(InfectedAirContact.hit(actor,hit.getEntity(),damageSources().thrown(this,actor),damage,at))
+                ((net.minecraft.server.level.ServerLevel)level()).sendParticles(com.codex.blacklight.registry.ModParticles.BIOMASS_SLASH.get(),at.x,at.y,at.z,5,.15,.2,.15,.03);
+            return;
+        }
         if(hit.getEntity() instanceof LivingEntity target&&target.hurt(damageSources().thrown(this,getOwner()),impactDamage(target))){
             var server=(net.minecraft.server.level.ServerLevel)level();server.sendParticles(com.codex.blacklight.registry.ModParticles.BIOMASS_SLASH.get(),target.getX(),target.getY()+target.getBbHeight()*.5,target.getZ(),5,.15,.2,.15,.03);
             // Accepted-hit observer provides the bone/flesh contact sound once.

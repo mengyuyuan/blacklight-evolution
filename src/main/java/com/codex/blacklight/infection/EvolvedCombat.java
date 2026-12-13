@@ -54,6 +54,7 @@ public final class EvolvedCombat {
         boolean changeFooting=gap<=4.5&&(Math.abs(target.getY()-host.getY())>.6 || host.horizontalCollision&&gap>1.7);
         if(host.organActionCore()!=null)return host.organAbilities().tick();
         if(specials.tick(target,host.evolvedAction().isEmpty()&&cooldown==0&&!changeFooting))return true;
+        if(InfectedAirContact.aircraft(target)!=null){host.getNavigation().stop();return true;}
         if(host.evolvedAction().startsWith("taunt_")&&(gap<2.8||gap>8||threatening(target)||!host.hasLineOfSight(target))){
             host.setEvolvedAction("");anchor=null;cooldown=2;pathCooldown=0;
         }

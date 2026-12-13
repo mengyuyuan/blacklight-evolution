@@ -1194,7 +1194,7 @@ public final class BlacklightInfectedHost extends Monster {
         goalSelector.addGoal(6,new WaterAvoidingRandomStrollGoal(this,.8) {
             @Override public boolean canUse() { return !DevourerFeedingSystem.isDevourer(BlacklightInfectedHost.this)&&family().equals("ground")&&super.canUse(); }
         });
-        targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,target->validTarget(target)&&!(target instanceof BlacklightInfectedHost)));
+        targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,target->validTarget(target)&&!(target instanceof BlacklightInfectedHost)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,target)));
     }
     @Override public boolean isWithinMeleeAttackRange(LivingEntity target) {
         if(!hasMultipartBody())return super.isWithinMeleeAttackRange(target);
@@ -1297,6 +1297,7 @@ public final class BlacklightInfectedHost extends Monster {
         com.codex.blacklight.infection.TissueSpecialized.tick(this);
         if(committedOrganPose())return;
         if(nativeCombat.tick())return;
+        if(com.codex.blacklight.infection.InfectedAirContact.aircraft(getTarget())!=null)return;
         if(organAbilities.tick())return;
         if(attackCooldown>0)attackCooldown--;
         if(tickTissueStrike())return;
