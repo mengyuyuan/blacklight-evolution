@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.infection.InfectedAirContact;
 import com.codex.blacklight.infection.NativeInfectedCombat;
 import com.codex.blacklight.registry.ModEntities;
 import com.codex.blacklight.registry.ModParticles;
@@ -39,16 +40,25 @@ public final class InfectedTumor extends ThrowableItemProjectile {
     private BlacklightInfectedHost owner(){return getOwner() instanceof BlacklightInfectedHost h&&h.isAlive()&&h.level()==level()?h:null;}
     @Override protected void onHit(HitResult hit){
         if(erupted())return;
+        if(!level().isClientSide && hit instanceof EntityHitResult entity){
+            var actor=owner();
+            if(InfectedAirContact.intercepts(actor,entity.getEntity()))
+                InfectedAirContact.hit(actor,entity.getEntity(),damageSources().thrown(this,actor),damage,hit.getLocation());
+        }
         // Offset outside the contacted surface so its own support block does not occlude every arm.
         if(hit instanceof BlockHitResult b)setPos(b.getLocation().add(Vec3.atLowerCornerOf(b.getDirection().getNormal()).scale(.07)));
         else setPos(hit.getLocation());
         if(!level().isClientSide)burst();
     }
+    private boolean burstTarget(LivingEntity target){
+        var actor=owner();
+        return actor!=null && !InfectedAirContact.intercepts(actor,target) && NativeInfectedCombat.enemy(actor,target);
+    }
     public void burst(){
         if(level().isClientSide||erupted())return;
         if(owner()==null){discard();return;}
         setDeltaMovement(Vec3.ZERO);setNoGravity(true);var state=new CompoundTag();state.putLong("At",level().getGameTime());var arms=new ListTag();
-        var targets=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(radius),e->NativeInfectedCombat.enemy(owner(),e)&&e.getBoundingBox().getCenter().distanceToSqr(position())<=radius*radius&&visible(e.getBoundingBox().getCenter()));
+        var targets=level().getEntitiesOfClass(LivingEntity.class,getBoundingBox().inflate(radius),e->burstTarget(e)&&e.getBoundingBox().getCenter().distanceToSqr(position())<=radius*radius&&visible(e.getBoundingBox().getCenter()));
         targets.sort(Comparator.comparingDouble(e->e.distanceToSqr(this)));
         for(var target:targets.stream().limit(6).toList())addArm(arms,target.getBoundingBox().getCenter().subtract(position()));
         for(int i=arms.size();i<6;i++){double angle=i*Math.PI/3+getId()*.3;var goal=position().add(Math.cos(angle)*radius,.2+random.nextDouble()*.8,Math.sin(angle)*radius);var trace=level().clip(new ClipContext(position(),goal,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this));addArm(arms,trace.getLocation().subtract(position()));}
@@ -61,7 +71,7 @@ public final class InfectedTumor extends ThrowableItemProjectile {
     private static void addArm(ListTag arms,Vec3 offset){var t=new CompoundTag();t.putDouble("X",offset.x);t.putDouble("Y",offset.y);t.putDouble("Z",offset.z);arms.add(t);}
     private boolean visible(Vec3 end){return level().clip(new ClipContext(position(),end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,this)).getType()==HitResult.Type.MISS;}
     private void hurt(LivingEntity target,float amount){
-        var owner=owner();if(owner==null||!NativeInfectedCombat.enemy(owner,target))return;
+        var owner=owner();if(!burstTarget(target))return;
         if(target.hurt(damageSources().thrown(this,owner),amount)){
             ((ServerLevel)level()).sendParticles(ModParticles.BIOMASS_SLASH.get(),target.getX(),target.getY()+target.getBbHeight()*.5,target.getZ(),4,.18,.22,.18,.025);
             target.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.WITHER,70,0),owner);
@@ -79,7 +89,7 @@ public final class InfectedTumor extends ThrowableItemProjectile {
             pierced=true;var contacts=new HashSet<Integer>();
             for(var offset:tendrils()){
                 var end=position().add(offset);
-                for(var target:level().getEntitiesOfClass(LivingEntity.class,new AABB(position(),end).inflate(.4),e->NativeInfectedCombat.enemy(owner(),e))){
+                for(var target:level().getEntitiesOfClass(LivingEntity.class,new AABB(position(),end).inflate(.4),this::burstTarget)){
                     var box=target.getBoundingBox().inflate(.32);
                     if(!contacts.contains(target.getId())&&(box.contains(position())||box.clip(position(),end).isPresent())&&visible(target.getBoundingBox().getCenter())){contacts.add(target.getId());hurt(target,damage*.85F);}
                 }

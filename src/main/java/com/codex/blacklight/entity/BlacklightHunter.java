@@ -78,8 +78,8 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, .7));
         goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 10));
         targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 10, true, false, this::validCombatTarget));
-        targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, MilitarySoldier.class, 10, true, false, this::validCombatTarget));
+        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 10, true, false, candidate->validCombatTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
+        targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, MilitarySoldier.class, 10, true, false, candidate->validCombatTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
         targetSelector.addGoal(4, new HuntPreyGoal());
     }
     public void triggerMorphVisual(CreatureAttack move) {
