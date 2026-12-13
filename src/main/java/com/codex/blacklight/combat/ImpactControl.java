@@ -58,6 +58,7 @@ public final class ImpactControl {
                     ||player.getData(ModAttachments.CLAW_COMBAT).action()!=ClawCombatState.Action.IDLE;
             int ticks=PlayerPoise.duration(previous.started(),previous.duration(),now,kind,committed);
             if(ticks<=0)return false;
+            ticks=com.codex.blacklight.power.PlayerInheritance.flinch(player,ticks);
             int motion=profile.motion()==ImpactProfile.DOWN||profile.motion()==ImpactProfile.RISE?ImpactProfile.FALL:profile.motion();
             publish(player,new HitReaction(now,ticks,kind,yaw,motion));return true;
         }
@@ -82,6 +83,8 @@ public final class ImpactControl {
             mob.getNavigation().stop();mob.setXxa(0);mob.setZza(0);
         }
         int duration=profile.stun();
+        if(entity instanceof Mob mob && !profile.knockdown() && duration>0)
+            duration=Math.max(1,(int)Math.round(com.codex.blacklight.infection.EvolutionLedger.stats(mob).stagger(duration)));
         if(evolved)duration=profile.kind()==HitReaction.STAGGER?com.codex.blacklight.infection.EvolvedPoise.LIGHT_TICKS:com.codex.blacklight.infection.EvolvedPoise.HEAVY_TICKS;
         if(entity instanceof com.codex.blacklight.entity.BlacklightHunter){
             var source=ReceiverMotions.clip(ReceiverMotions.hitKey(entity,profile.kind(),profile.motion()));

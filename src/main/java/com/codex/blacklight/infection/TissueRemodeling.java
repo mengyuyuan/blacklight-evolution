@@ -133,7 +133,15 @@ public final class TissueRemodeling {
         String species=mob instanceof BlacklightInfectedHost h?h.speciesId():BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         boolean busy=TissueCompetition.controls(mob)||TissueActions.core(mob)!=null||
                 mob instanceof BlacklightInfectedHost h&&(!h.nativeAction().isEmpty()||h.tissueStrikeElapsed(0)>=0);
-        var out=learn(old,memory,genes,species,mob.getUUID(),age,level.getGameTime(),environment(mob,level),busy);
+        var here=environment(mob,level);
+        // Carry fractional observation credit only in the current habitat.
+        if(here!=Habitat.NONE){
+            String key="Evidence"+here.name();
+            double credit=memory.getDouble(key)+EvolutionLedger.stats(mob).traits().adaptationBonus();
+            if(credit>=1)memory.putInt(here.name(),(int)Math.min(SETTLE,memory.getInt(here.name())+Math.floor(credit)));
+            if(credit>0)memory.putDouble(key,credit-Math.floor(credit));
+        }
+        var out=learn(old,memory,genes,species,mob.getUUID(),age,level.getGameTime(),here,busy);
         if(mob instanceof BlacklightInfectedHost h&&h.hasMultipartBody()&&!busy&&out.active()
                 &&old.progress(level.getGameTime(),0)>=1&&memory.contains("LastPrey",8)){
             String prey=memory.getString("LastPrey");memory.remove("LastPrey");

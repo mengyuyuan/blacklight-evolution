@@ -28,11 +28,19 @@ public final class TissueOrganGameTest {
     @GameTest(template="wall_test",timeoutTicks=20,batch="tissue_organs")
     public static void reconstructedCowKeepsStatsAndUpdatesPhysicalEnvelope(GameTestHelper h) {
         var host=ModEntities.INFECTED_HOST.get().create(h.getLevel());host.inherit(EntityType.COW.create(h.getLevel()));
+        // Pin a defensive core so neither strength nor constitution alters this stage comparison.
+        var fixture=new net.minecraft.nbt.CompoundTag();host.saveWithoutId(fixture);
+        fixture.getCompound("BlacklightHost").putString("NativeCore",TissueCore.CARAPACE.key());
+        host.load(fixture);
         host.setNoAi(true);host.setPos(h.absolutePos(new BlockPos(3,30,3)).getCenter());h.getLevel().addFreshEntity(host);
         float width=host.getBbWidth(),height=host.getBbHeight(),health=host.getMaxHealth();double damage=host.getAttributeValue(Attributes.ATTACK_DAMAGE);
         host.advanceTissue(12000);
         h.assertTrue(host.getBbWidth()==width&&host.getBbHeight()==height,"procedural organs preserve the native collider instead of using cow-only dimensions");
-        h.assertTrue(host.getMaxHealth()>health&&host.getAttributeValue(Attributes.ATTACK_DAMAGE)==damage,"mature defensive organs gain durability while attack keeps its existing budget");
+        var frame=host.tissueFrame();
+        double vitality=host.tissueBodyPlan().vitality(frame.x,frame.y,frame.z);
+        h.assertTrue(host.knownNativeTissueCore()==TissueCore.CARAPACE&&!host.adaptation().active(),"the defensive fixture has no additional branch modifier");
+        h.assertTrue(Math.abs(host.getMaxHealth()-health*(1+.30+1.8)*vitality)<.001,"maturity and the stage bonus add to a single chassis before vitality");
+        h.assertTrue(Math.abs(host.getAttributeValue(Attributes.ATTACK_DAMAGE)-damage*1.20)<.0001,"a defensive core receives the mature stage attack increase exactly once");
         h.assertTrue(host.tissueAge()==12000,"mature state is still the saved tissue age");
         var saved=new net.minecraft.nbt.CompoundTag();host.saveWithoutId(saved);
         var restored=ModEntities.INFECTED_HOST.get().create(h.getLevel());restored.load(saved);

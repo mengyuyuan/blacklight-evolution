@@ -82,12 +82,27 @@ public final class TissueMetabolismGameTest {
         var host=host(h,TissueCore.MUSCLE);
         try{
             host.advanceTissue(48000);var saved=new CompoundTag();host.saveWithoutId(saved);saved.putInt("BlacklightTissueNutrition",8);saved.putInt("BlacklightTissueNutritionDebt",65);host.load(saved);host.setHealth(host.getMaxHealth());
-            long age=host.tissueAge();for(int i=0;i<200;i++)host.tick();
-            host.saveWithoutId(saved);h.assertTrue(host.tissueNutrition()==7&&saved.getInt("BlacklightTissueNutritionDebt")==65&&host.tissueAge()==age+200+10*TissueMetabolism.BONUS_TICKS,"later generations still pay fractional food for actual accelerated development");
-            host.setHealth(host.getMaxHealth()*.5F);for(int i=0;i<40;i++)host.tick();host.saveWithoutId(saved);
-            h.assertTrue(host.tissueNutrition()==6&&saved.getInt("BlacklightTissueNutritionDebt")==25,"two actual repair/development seconds pay 60 hundredths, including the existing debt");
+            long age=host.tissueAge();
+            int credit=8*TissueMetabolism.WORK_PER_UNIT-65;
+            for(int second=0;second<12;second++){
+                boolean repairing=second>=10;
+                if(second==10)host.setHealth(host.getMaxHealth()*.5F);
+                // The previous observation owns this bill. A molt on the last tick is for the next bill.
+                double multiplier=EvolutionLedger.stats(host).cost();
+                int demand=TissueMetabolism.demand(host.tissueAge(),false,repairing,1);
+                h.assertTrue(demand==(repairing?30:10),"the first ten growth bills and the next two repair bills use the expected base rate");
+                credit-=(int)Math.ceil(demand*multiplier);
+                for(int i=0;i<20;i++)host.tick();
+                host.saveWithoutId(saved);
+                int debt=saved.getInt("BlacklightTissueNutritionDebt");
+                h.assertTrue(credit>0&&debt>=0&&debt<TissueMetabolism.WORK_PER_UNIT
+                        &&host.tissueNutrition()*TissueMetabolism.WORK_PER_UNIT-debt==credit,
+                        "exact food and carried debt after second "+second+" with cost "+multiplier);
+                h.assertTrue(host.tissueAge()==age+(second+1)*(20L+TissueMetabolism.BONUS_TICKS),"each funded second advances both clocks once");
+            }
             var restored=ModEntities.INFECTED_HOST.get().create(h.getLevel());restored.load(saved);var again=new CompoundTag();restored.saveWithoutId(again);
-            h.assertTrue(again.getInt("BlacklightTissueNutritionDebt")==25&&restored.tissueNutrition()==6,"reloading does not forgive repair/growth costs or refill food");restored.discard();
+            h.assertTrue(again.getInt("BlacklightTissueNutritionDebt")==saved.getInt("BlacklightTissueNutritionDebt")
+                    &&restored.tissueNutrition()==host.tissueNutrition(),"reloading does not forgive repair/growth costs or refill food");restored.discard();
         }finally{host.discard();}h.succeed();
     }
     @GameTest(template="wall_test",timeoutTicks=40,batch="tissue_metabolism")
@@ -146,10 +161,38 @@ public final class TissueMetabolismGameTest {
         try{
             long age=host.tissueAge();for(int i=0;i<20;i++)host.tick();
             h.assertTrue(host.tissueAge()==age+20&&host.tissueNutrition()==0,"no food still permits the existing loaded-time evolution");
-            boss.inherit(EntityType.IRON_GOLEM.create(h.getLevel()));float health=boss.getMaxHealth();double damage=boss.getAttributeValue(Attributes.ATTACK_DAMAGE);
+            boss.inherit(EntityType.IRON_GOLEM.create(h.getLevel()),true);float health=boss.getMaxHealth();double damage=boss.getAttributeValue(Attributes.ATTACK_DAMAGE);
             boss.advanceTissue(10000000);
-            h.assertTrue(boss.hasMultipartBody()&&boss.getMaxHealth()==health&&boss.getAttributeValue(Attributes.ATTACK_DAMAGE)==damage,"multipart encounter evolution never receives ordinary-host bonuses");
+            h.assertTrue(boss.hasMultipartBody()&&boss.giantBoss()&&boss.getMaxHealth()==health&&boss.getAttributeValue(Attributes.ATTACK_DAMAGE)==damage,"colossal encounters never receive ordinary-host bonuses");
             var ordinary=EntityType.COW.create(h.getLevel());h.assertTrue(ordinary.getMaxHealth()==10,"ordinary, uninfected mobs remain unchanged");ordinary.discard();
         }finally{host.discard();boss.discard();}h.succeed();
+    }
+    @GameTest(template="wall_test",timeoutTicks=40,batch="tissue_metabolism")
+    public static void compactGolemKeepsItsBranchesAndStageInsteadOfColossalStats(GameTestHelper h){
+        double[] hp={1,.8,1.6}, attack={1,.9,1.4};
+        for(int branch=0;branch<3;branch++){
+            var body=ModEntities.INFECTED_HOST.get().create(h.getLevel());
+            try{
+                body.inherit(EntityType.IRON_GOLEM.create(h.getLevel()),false);
+                var tag=new CompoundTag();body.saveWithoutId(tag);
+                var anatomy=tag.getCompound("BlacklightHost");
+                anatomy.putString("NativeCore",TissueCore.CARAPACE.key());
+                var form=new TissueAdaptationState(branch,TissueAdaptationState.Trait.NONE,
+                        TissueAdaptationState.Habitat.NONE,false,false,-1,"",1);
+                anatomy.put(TissueAdaptationState.KEY,form.write());
+                tag.putLong("BlacklightTissueAge",TissueGrowth.MATURITY_TICKS);
+                body.load(tag);body.advanceTissue(0);
+                h.assertTrue(body.hasMultipartBody()&&!body.giantBoss()&&body.adaptation().equals(form),
+                        "the compact golem restores branch "+branch);
+                double life=body.getAttribute(Attributes.MAX_HEALTH).getBaseValue();
+                double damage=body.getAttribute(Attributes.ATTACK_DAMAGE).getBaseValue();
+                double actual=com.codex.blacklight.power.CombatScale.originalMaximum(body);
+                h.assertTrue(life>0&&Math.abs(actual-life*1.30*hp[branch])<.001,
+                        "compact golem receives mature health and branch "+branch+" once, got "+actual);
+                h.assertTrue(damage>0&&Math.abs(body.getAttributeValue(Attributes.ATTACK_DAMAGE)-damage*1.20*attack[branch])<.001,
+                        "compact golem receives mature damage and branch "+branch+" once");
+            }finally{body.discard();}
+        }
+        h.succeed();
     }
 }

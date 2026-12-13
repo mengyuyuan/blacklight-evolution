@@ -19,9 +19,26 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 public final class AssimilationSystem {
     private static final String SETTLED="BlacklightAssimilationSettled";
     private static final ResourceLocation CREST=ResourceLocation.fromNamespaceAndPath("blacklight","organ_crest");
-    public record Yield(float healing,int biomass,int ep,TissueCore core,int quality,java.util.Map<TissueCore,Integer> samples) {
+    /** The immutable claim is made against the living donor. Never resample a stripped corpse. */
+    public record Snapshot(java.util.UUID consumer,java.util.UUID donor,EvolutionGain gain) {
+        public static Snapshot capture(ServerPlayer p,Mob target){
+            return new Snapshot(p.getUUID(),target.getUUID(),EvolutionLedger.quote(target));
+        }
+        boolean matches(ServerPlayer p,Mob target){
+            return consumer.equals(p.getUUID())&&donor.equals(target.getUUID());
+        }
+    }
+    public record Yield(float healing,int biomass,int ep,TissueCore core,int quality,
+                        java.util.Map<TissueCore,Integer> samples,Snapshot snapshot) {
         public Yield { samples=java.util.Map.copyOf(samples); }
-        public Yield(float healing,int biomass,int ep,TissueCore core,int quality){this(healing,biomass,ep,core,quality,core==null?java.util.Map.of():java.util.Map.of(core,quality));}
+        public Yield(float healing,int biomass,int ep,TissueCore core,int quality,java.util.Map<TissueCore,Integer> samples){
+            this(healing,biomass,ep,core,quality,samples,null);
+        }
+        public Yield(float healing,int biomass,int ep,TissueCore core,int quality){
+            this(healing,biomass,ep,core,quality,core==null?java.util.Map.of():java.util.Map.of(core,quality));
+        }
+        public EvolutionGain gain(){return snapshot==null?EvolutionGain.EMPTY:snapshot.gain();}
+        public Yield progressOnly(){return new Yield(0,0,ep,core,quality,samples,snapshot);}
     }
     private AssimilationSystem(){}
     public static boolean tissue(Mob target){return target instanceof BlacklightInfectedHost h&&!h.hasMultipartBody()&&!h.devourerIdentity();}
@@ -40,6 +57,9 @@ public final class AssimilationSystem {
         return Float.isFinite(maximum) && maximum > 0 ? Math.round(maximum * 0.25F) : 0;
     }
     public static Yield quote(ServerPlayer p,Mob target){
+        return quote(p,target,Snapshot.capture(p,target));
+    }
+    public static Yield quote(ServerPlayer p,Mob target,Snapshot snapshot){
         boolean hunter=target instanceof BlacklightHunter;
         float health=CombatScale.originalMaximum(target);if(!Float.isFinite(health)||health<0)health=0;
         float heal=hunter?8:Math.clamp(health*.2F,2,6);
@@ -58,6 +78,7 @@ public final class AssimilationSystem {
             core=NativeInfection.core(target);quality=TissueCore.quality(age);
         }
         heal *= 1 + .1F * rank(p, TissueCore.JAW);
+        heal=PlayerInheritance.assimilatedHealing(p,heal);
         var samples=new java.util.EnumMap<TissueCore,Integer>(TissueCore.class);
         if(core!=null&&quality>0)samples.put(core,quality);
         var inherited=tissue(target)?((BlacklightInfectedHost)target).tissueInheritance()
@@ -66,11 +87,13 @@ public final class AssimilationSystem {
             var organ=entry.getValue();
             if(organ.mature()&&organ.integrated()>=100)samples.merge(entry.getKey(),(int)Math.min(3,Math.floor(organ.integrated()/100)),Math::max);
         }
-        return new Yield(heal,reward,reward,core,quality,samples);
+        return new Yield(heal,reward,reward,core,quality,samples,snapshot);
     }
     /** Called only after successful execution/removal. A cancelled attempt pays nothing. */
     public static boolean settle(ServerPlayer p,Mob target,Yield reward,boolean heal){
-        if(p.level().isClientSide||target.level()!=p.level()||!p.isAlive()||target.getPersistentData().getBoolean(SETTLED)
+        if(p.level().isClientSide||target.level()!=p.level()||!p.isAlive()||p.isRemoved()||p.isSpectator()
+                ||reward==null||reward.snapshot()!=null&&!reward.snapshot().matches(p,target)
+                ||target.getPersistentData().getBoolean(SETTLED)
                 ||target.isAlive()&&!target.isRemoved()&&!(target instanceof BlacklightHunter hunter&&hunter.isBeingConsumed()))return false;
         target.getPersistentData().putBoolean(SETTLED,true);
         var research=p.getData(ModAttachments.ORGAN_RESEARCH);int bonus=0;
@@ -84,7 +107,7 @@ public final class AssimilationSystem {
         }
         if(research!=p.getData(ModAttachments.ORGAN_RESEARCH)){p.setData(ModAttachments.ORGAN_RESEARCH,research);}
         var state=p.getData(ModAttachments.PLAYER_STATE);state.addBiomass(reward.biomass());state.addEvolutionPoints(reward.ep());state.addEvolutionPoints(bonus);
-        p.syncData(ModAttachments.PLAYER_STATE);GrowthSystem.consumed(p,target);
+        p.syncData(ModAttachments.PLAYER_STATE);GrowthSystem.consumed(p,target,reward.gain());
         if(heal)CriticalMassSystem.healFromConsume(p,reward.healing());
         PrototypeMetabolism.feed(p,target);
         if (target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host && host.claimGanglion())

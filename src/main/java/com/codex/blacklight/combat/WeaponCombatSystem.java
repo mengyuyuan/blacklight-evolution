@@ -629,13 +629,15 @@ public final class WeaponCombatSystem {
                 &&(travelInput.forward()!=0||travelInput.sideways()!=0)){
             cancel(p);return;
         }
-        if(s.queued!=null&&t>=Math.max(s.move.end,s.move.comboLinkTick())&&canRequest(p)){
+        if(s.queued!=null&&t>=com.codex.blacklight.power.PlayerInheritance.response(
+                p,s.move.end,Math.max(s.move.end,s.move.comboLinkTick()))&&canRequest(p)){
             // Replace the session directly and blend from the current follow-through pose.
             // No idle animation or empty visual packet may interrupt this transition.
             var next=s.move.followUp(s.queued,s.form,!p.onGround(),p.isSprinting());
             var queued=s.queued;s.queued=null;var keys=BUTTONS.get(p);
             if(next!=null)beginInput(p,next,queued,s.queuedHeld&&keys!=null&&keys.held(queued));
-        }else if(t>=s.move.duration){
+        }else if(t>=((s.move.basicCombo()&&!s.move.aerial())
+                ?com.codex.blacklight.power.PlayerInheritance.response(p,s.move.end+2,s.move.duration):s.move.duration)){
             if(s.move.basicCombo())CHAINS.put(p,new Chain(p.tickCount,s.move,s.form,s.target,s.confirmed?s.beat:0,s.confirmedAt));
             finish(p);
         }

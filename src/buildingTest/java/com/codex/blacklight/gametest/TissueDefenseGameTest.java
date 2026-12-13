@@ -55,8 +55,23 @@ public final class TissueDefenseGameTest {
     public static void repeatedAcceptedPuncturesExposeTheUnderlyingHostInsteadOfGrantingPermanentArmour(GameTestHelper h){var x=host(h,TissueCore.NACRE);try{float first=shot(h.getLevel(),x,true,.55);for(int i=0;i<40;i++)shot(h.getLevel(),x,true,.55);float later=shot(h.getLevel(),x,true,.55);h.assertTrue(later>first*1.2F&&x.defense().integrity(TissueCore.NACRE)<.5F,"real repeated accepted damage exhausts the same material: "+first+" / "+later);}finally{x.discard();}h.succeed();}
     @GameTest(template="wall_test",timeoutTicks=40,batch="defense_flying_arrow")
     public static void aRealFlyingArrowHitsTheShieldAtItsActualHeightAndPublishesWear(GameTestHelper h){
-        var x=host(h,TissueCore.NACRE);float old=x.getHealth();var arrow=EntityType.ARROW.create(h.getLevel());arrow.setPos(x.getX(),x.getY()+x.getBbHeight()*.55,x.getZ()+3);arrow.setNoGravity(true);arrow.setBaseDamage(8);arrow.setDeltaMovement(0,0,-.6);h.getLevel().addFreshEntity(arrow);
-        h.runAfterDelay(25,()->{try{h.assertTrue(x.getHealth()<old&&x.defense().integrity(TissueCore.NACRE)<1&&x.defenseVisual().getString("HitCore").equals(TissueCore.NACRE.key()),"the engine-owned flying projectile reaches the actual shield and commits real damage and material wear");}finally{arrow.discard();x.discard();}h.succeed();});
+        var x=host(h,TissueCore.NACRE);
+        // Branch maturation can change maximum HP mid-flight. Growth preserves the
+        // health fraction, so a lower fraction still requires actual health loss.
+        float beforeFraction=x.getHealth()/x.getMaxHealth();
+        var arrow=EntityType.ARROW.create(h.getLevel());
+        arrow.setPos(x.getX(),x.getY()+x.getBbHeight()*.55,x.getZ()+3);
+        arrow.setNoGravity(true);arrow.setBaseDamage(8);arrow.setDeltaMovement(0,0,-.6);
+        h.getLevel().addFreshEntity(arrow);
+        h.runAfterDelay(25,()->{
+            try{
+                h.assertTrue(x.isAlive()&&x.getHealth()/x.getMaxHealth()<beforeFraction,
+                        "the actual hit reduces the living host's health fraction");
+                h.assertTrue(x.defense().integrity(TissueCore.NACRE)<1&&x.defenseVisual().getString("HitCore").equals(TissueCore.NACRE.key()),
+                        "the flying projectile wears the actual shield and publishes the correct material");
+            }finally{arrow.discard();x.discard();}
+            h.succeed();
+        });
     }
     @GameTest(template="wall_test",timeoutTicks=25,batch="defense_iframes")
     public static void changingArmourIntegrityCannotBypassTheOriginalSameHitCooldown(GameTestHelper h){var x=host(h,TissueCore.NACRE);try{

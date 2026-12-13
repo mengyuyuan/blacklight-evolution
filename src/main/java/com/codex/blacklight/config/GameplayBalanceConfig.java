@@ -163,6 +163,7 @@ public final class GameplayBalanceConfig {
         QUILL_AUTO_INTERVAL = b.defineInRange("sortieIntervalTicks", 16, 1, 1200);
         QUILL_AUTO_DAMAGE = b.defineInRange("sortieDamage", 3.0, 0, 1000);
         b.pop();
+        com.codex.blacklight.infection.EvolutionTuning.define(b);
         SPEC=b.build();
     }
     public static void updateQuillDefaults() {

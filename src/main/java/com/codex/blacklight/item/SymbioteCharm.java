@@ -47,7 +47,8 @@ public final class SymbioteCharm extends Item implements Equipable {
         for (ItemStack item : player.getArmorSlots()) {
             if (item.getItem() instanceof SymbioteCharm charm && player.getItemBySlot(charm.slot) == item) pieces++;
         }
-        return rawDamage + pieces * DAMAGE_PER_PIECE / com.codex.blacklight.power.CombatScale.UNITS;
+        return rawDamage + pieces * DAMAGE_PER_PIECE / com.codex.blacklight.power.CombatScale.UNITS
+                + com.codex.blacklight.power.PlayerInheritance.attackBonus(player);
     }
 
     public static boolean wearing(Player player, EquipmentSlot slot) {

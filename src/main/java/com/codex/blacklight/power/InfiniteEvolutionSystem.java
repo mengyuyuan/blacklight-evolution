@@ -4,7 +4,6 @@ import com.codex.blacklight.combat.CrossModCombat;
 import com.codex.blacklight.combat.DevastatorDamage;
 import com.codex.blacklight.registry.ModAttachments;
 import java.util.*;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,7 +16,7 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 @EventBusSubscriber(modid="blacklight")
 public final class InfiniteEvolutionSystem {
-    private static final ResourceLocation SPEED=ResourceLocation.fromNamespaceAndPath("blacklight","infinite_mobility");
+    private static final PlayerInheritance.Projection SPEED=new PlayerInheritance.Projection("infinite_mobility");
     private static final Map<ServerPlayer,Integer> LAST_HURT=new WeakHashMap<>();
     @SubscribeEvent public static void serverStarting(net.neoforged.neoforge.event.server.ServerStartingEvent event) {
         PlayerEvolutionConfig.migratePassiveThresholds();
@@ -42,8 +41,8 @@ public final class InfiniteEvolutionSystem {
         if(cost<=0||balance<cost||rank==Long.MAX_VALUE)return 0;
         return Math.max(1,Math.min(Math.min(requested,MAX_BULK),Math.min((long)balance/cost,Long.MAX_VALUE-rank)));
     }
-    public static double mobility(Player p){return PrototypeMetabolism.active(p)?EvolutionAttribute.mobilityMultiplier(effectiveRank(p,EvolutionAttribute.MOBILITY)):1;}
-    private static void updateMobility(ServerPlayer p){CombatScale.modifier(p.getAttribute(Attributes.MOVEMENT_SPEED),SPEED,mobility(p)-1,AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);}
+    public static double mobility(Player p){return PrototypeMetabolism.active(p)?EvolutionAttribute.mobilityMultiplier(effectiveRank(p,EvolutionAttribute.MOBILITY))+PlayerInheritance.agility(p):1;}
+    private static void updateMobility(ServerPlayer p){SPEED.apply(p.getAttribute(Attributes.MOVEMENT_SPEED),mobility(p)-1,AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);}
     public static double strengthMultiplier(Player player) {
         return PrototypeMetabolism.active(player) ? EvolutionAttribute.attackMultiplier(effectiveRank(player,EvolutionAttribute.STRENGTH)) : 1;
     }
@@ -53,7 +52,7 @@ public final class InfiniteEvolutionSystem {
         double value=amount;
         if(source.getEntity() instanceof Player owner&&PrototypeMetabolism.active(owner)&&CrossModCombat.nativeAttack(source)){
             boolean skill=DevastatorDamage.isTrueDamage(source)||!source.is(com.codex.blacklight.combat.QuillHarvest.VOLLEY_DAMAGE) && source.typeHolder().unwrapKey().map(k->k.location().getNamespace().equals("blacklight")).orElse(false);
-            value*=skill?EvolutionAttribute.skillMultiplier(effectiveRank(owner,EvolutionAttribute.SKILL_POWER)):
+            value*=skill?EvolutionAttribute.skillMultiplier(effectiveRank(owner,EvolutionAttribute.SKILL_POWER))+PlayerInheritance.burst(owner):
                     strengthMultiplier(owner);
         }
         if(victim instanceof Player p&&PrototypeMetabolism.active(p))value*=EvolutionAttribute.defenseMultiplier(effectiveRank(p,EvolutionAttribute.RESILIENCE));

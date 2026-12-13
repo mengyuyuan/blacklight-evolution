@@ -41,7 +41,7 @@ public final class NativeVitalsGameTest {
         h.runAfterDelay(120,()->{try{
             int oxygen=NativeTissueVitals.saved(f.actor).getInt("Oxygen"),food=NativeTissue.nutrition(f.actor);
             int recovery=TissueActions.recover(f.actor,100);
-            h.assertTrue(oxygen>=18&&recovery<100&&recovery>=4&&NativeTissue.nutrition(f.actor)==food-1,"actual air exchange enables paid waiting-period recovery; oxygen="+oxygen+" recovery="+recovery+" food="+food+" after="+NativeTissue.nutrition(f.actor)+" state="+NativeTissueVitals.saved(f.actor)+" visual="+NativeTissue.snapshot(f.actor).getCompound("Vitals"));
+            h.assertTrue(oxygen>=18&&recovery<EvolutionLedger.stats(f.actor).recover(100)&&recovery>=4&&NativeTissue.nutrition(f.actor)==food-1,"actual air exchange enables paid waiting-period recovery; oxygen="+oxygen+" recovery="+recovery+" food="+food+" after="+NativeTissue.nutrition(f.actor)+" state="+NativeTissueVitals.saved(f.actor)+" visual="+NativeTissue.snapshot(f.actor).getCompound("Vitals"));
             h.assertTrue(NativeTissueVitals.saved(f.actor).getInt("Oxygen")==oxygen-18,"recovery consumes shared oxygen instead of speeding source animation frames");
             f.actor.invulnerableTime=0;f.actor.hurt(f.actor.damageSources().generic(),4);
             h.assertTrue(NativeTissueVitals.saved(f.actor).getFloat("Strain")>0,"real accepted health damage creates circulatory strain");

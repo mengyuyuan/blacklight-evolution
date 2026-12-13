@@ -79,6 +79,7 @@ public final class NativeInfection {
         CombatScale.modifier(mob.getAttribute(Attributes.ARMOR),ARMOR,0,AttributeModifier.Operation.ADD_VALUE);
         CombatScale.modifier(mob.getAttribute(Attributes.STEP_HEIGHT),STEP,0,AttributeModifier.Operation.ADD_VALUE);
         mob.setData(ModAttachments.NATIVE_TISSUE,new CompoundTag());
+        EvolutionLedger.clear(mob);
         mob.getPersistentData().remove(DATA);mob.getPersistentData().remove(BlacklightInfectionSystem.FORCED_INFECTION_TAG);mob.setData(ModAttachments.NATIVE_INFECTION_AGE,0L);mob.setData(ModAttachments.INFECTION_START,-1L);TICKED.remove(mob);APPLIED_SCALE.remove(mob);mob.refreshDimensions();CombatScale.preserveHealthFraction(mob,maximum,health);
     }
     public static void tick(Mob mob,ServerLevel level){
@@ -106,7 +107,7 @@ public final class NativeInfection {
         long age=NativeTissue.advance(mob,level,data,work);
         long prevAge=ModAttachments.peekData(mob,ModAttachments.NATIVE_INFECTION_AGE,-1L);
         if(prevAge<0||(age<200?prevAge!=age:Math.abs(age-prevAge)>=100))mob.setData(ModAttachments.NATIVE_INFECTION_AGE,age);
-        float currentScale=Math.max(1F,data.getFloat("BodyScale"));
+        float currentScale=bodyScale(mob);
         float desiredScale=TissueEvolution.applyScaleMultiplier(
                 TissueEvolution.desiredScale(age)*NativeTissue.inheritance(mob).scaleFactor(),
                 EvolvedBalance.infiniteGrowthScaleMultiplier());
@@ -124,19 +125,34 @@ public final class NativeInfection {
             com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(level,800);
         }
         mob.getPersistentData().put(DATA,data);
-        NativeTissue.publish(mob,data);
         if(Math.abs(APPLIED_SCALE.getOrDefault(mob,1F)-currentScale)>.02F){APPLIED_SCALE.put(mob,currentScale);mob.refreshDimensions();}
         NativeInfectionCombat.update(mob);
+        refreshStats(mob);
+    }
+    static void refreshStats(Mob mob){
+        float currentScale=bodyScale(mob);
         float maximum=mob.getMaxHealth(),health=mob.getHealth();
-        double baseHealth=baseline(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH),baseAttack=baseline(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK);
-        var growth=NativeTissue.combat(mob);var rules=InfectionStatScaling.rules();
-        double hp=baseHealth>0?InfectionStatScaling.health(baseHealth,rules)/baseHealth-1+growth.health():0;
-        double atk=baseAttack>0?InfectionStatScaling.attack(baseHealth,baseAttack,rules)/baseAttack-1+growth.damage():0;
-        CombatScale.modifier(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH,hp,AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        CombatScale.modifier(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK,atk,AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        CombatScale.modifier(mob.getAttribute(Attributes.ARMOR),ARMOR,growth.armor(),AttributeModifier.Operation.ADD_VALUE);
+        var profile=EvolutionLedger.refresh(mob);
+        var growth=NativeTissue.combat(mob);
+        var genes=NativeTissue.inheritance(mob).combat();
+        var rules=InfectionStatScaling.rules();
+        // Keep foreign attributes intact. Evaluate their baseline without our own previous projection.
+        double baseHealth=baseline(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH);
+        double baseAttack=baseline(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK);
+        double hp=InfectionStatScaling.health(baseHealth,rules)*(profile.healthFactor()+profile.tissueSupport()+genes.health())-baseHealth+profile.health();
+        double atk=InfectionStatScaling.attack(baseHealth,baseAttack,rules)*(profile.attackFactor()+genes.damage())-baseAttack+profile.attack();
+        var add=AttributeModifier.Operation.ADD_VALUE;
+        CombatScale.exactModifier(mob.getAttribute(Attributes.MAX_HEALTH),HEALTH,
+                com.codex.blacklight.compat.NativeAttributeBaseline.additive(mob.getAttribute(Attributes.MAX_HEALTH),hp),add);
+        CombatScale.exactModifier(mob.getAttribute(Attributes.ATTACK_DAMAGE),ATTACK,
+                com.codex.blacklight.compat.NativeAttributeBaseline.additive(mob.getAttribute(Attributes.ATTACK_DAMAGE),atk),add);
+        CombatScale.exactModifier(mob.getAttribute(Attributes.ARMOR),ARMOR,
+                com.codex.blacklight.compat.NativeAttributeBaseline.additive(mob.getAttribute(Attributes.ARMOR),growth.armor()+profile.armor()),add);
+        EvolutionLedger.apply(mob,profile);
         CombatScale.modifier(mob.getAttribute(Attributes.STEP_HEIGHT),STEP,ColossusPhysics.stepHeightBonus(currentScale),AttributeModifier.Operation.ADD_VALUE);
         CombatScale.preserveHealthFraction(mob,maximum,health);
-        // Native attacks and contact-timed organ goals own damage. Metabolism owns paid repair.
+        var data=mob.getPersistentData().getCompound(DATA);
+        data.put(EvolutionLedger.VIEW,EvolutionLedger.projection(mob));
+        NativeTissue.publish(mob,data);
     }
 }

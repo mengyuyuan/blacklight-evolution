@@ -7,7 +7,7 @@ import java.util.UUID;
 /** Fixed-size genetic inventory. Age growth is derived separately and is never added twice.
  * Numbers describe integrated tissue, not player research ranks or arbitrary entity health. */
 public final class TissueInheritance {
-    public static final int SCHEMA=5, BLADE=1, CLAWS=2, TENDRIL=4;
+    public static final int SCHEMA=6, BLADE=1, CLAWS=2, TENDRIL=4;
     public static final long MIN_ACQUIRED_ORGANS=6;
     public static final double DIGEST_WORK=3600, NEW_MATURITY_WORK=3600;
     public boolean readyToHunt(long age){
@@ -29,7 +29,16 @@ public final class TissueInheritance {
                     new TissueAggregate.Form(Math.min(2,trait(a.amount())),Math.min(1,trait(a.radial())),Math.min(1,trait(a.quadruped())),Math.min(1,trait(a.upright())),Float.isFinite(a.handedness())?Math.clamp(a.handedness(),-1,1):0));
         }
     }
-    public record Organ(double integrated,double pending,double work,double maturityWork,int weapons,long variant,int donorPlan) {
+    /** A superior graft upgrades a working organ only after the paid integration completes. */
+    public record Organ(double integrated,double pending,double work,double maturityWork,int weapons,long variant,
+                        int donorPlan,OrganQuality quality,OrganQuality pendingQuality) {
+        public Organ(double integrated,double pending,double work,double maturityWork,int weapons,long variant,int donorPlan){
+            this(integrated,pending,work,maturityWork,weapons,variant,donorPlan,OrganQuality.COMMON);
+        }
+        public Organ(double integrated,double pending,double work,double maturityWork,int weapons,long variant,
+                     int donorPlan,OrganQuality quality){
+            this(integrated,pending,work,maturityWork,weapons,variant,donorPlan,quality,quality);
+        }
         public Organ(double integrated,double pending,double work,double maturityWork,int weapons,long variant){this(integrated,pending,work,maturityWork,weapons,variant,-1);}
         public Organ {
             integrated=number(integrated);pending=number(pending);
@@ -38,17 +47,21 @@ public final class TissueInheritance {
             weapons&=BLADE|CLAWS|TENDRIL;
             donorPlan=Math.clamp(donorPlan,-1,2);
             if(pending==0)work=0;
+            if(quality==null)quality=OrganQuality.COMMON;
+            pendingQuality=pending==0||pendingQuality==null?quality:OrganQuality.best(quality,pendingQuality);
         }
         public double maturity(){return 1-.8*maturityWork/NEW_MATURITY_WORK;}
         public boolean mature(){return maturityWork==0;}
-        Organ receive(double gain,int donatedWeapons){
-            return new Organ(integrated,add(pending,gain),gain>0?DIGEST_WORK:work,maturityWork,weapons|donatedWeapons,variant,donorPlan);
+        Organ receive(double gain,int donatedWeapons,OrganQuality donatedQuality){
+            return new Organ(integrated,add(pending,gain),gain>0?DIGEST_WORK:work,maturityWork,weapons|donatedWeapons,
+                    variant,donorPlan,quality,OrganQuality.best(pendingQuality,donatedQuality));
         }
         Organ digest(double elapsed){
             double used=Math.min(work,elapsed),gain=work==0?pending:pending*(used/work);
             double remaining=work-used;
             return new Organ(add(integrated,gain),remaining==0?0:Math.max(0,pending-gain),remaining,
-                    Math.max(0,maturityWork-elapsed),weapons,variant,donorPlan);
+                    Math.max(0,maturityWork-elapsed),weapons,variant,donorPlan,
+                    remaining==0?pendingQuality:quality,pendingQuality);
         }
     }
     public record Rules(double fusion,double strong,long meals,double points) {
@@ -107,6 +120,25 @@ public final class TissueInheritance {
         var organ=organs.get(core);
         return add(core==nativeCore?nativeStrength(age):0,organ==null?0:organ.integrated());
     }
+    /** The native copy coexists with the same acquired type in a single slot. */
+    public OrganQuality quality(TissueCore core,TissueCore nativeCore,long seed){
+        if(core==null)return OrganQuality.COMMON;
+        var slot=organs.get(core);
+        if(core!=nativeCore)return slot==null?OrganQuality.COMMON:slot.quality();
+        var born=OrganQuality.forSeed(seed,core);
+        return slot!=null&&slot.integrated()>0&&slot.mature()?OrganQuality.best(born,slot.quality()):born;
+    }
+    /** One common unit per 100 integrated points. No gain is credited for pending grafts. */
+    public double power(TissueCore core,TissueCore nativeCore,long seed,long age){
+        if(core==null)return 0;
+        if(core==nativeCore){
+            if(age<TissueGrowth.MATURITY_TICKS)return 0;
+        }else{
+            var slot=organs.get(core);
+            if(slot==null||!slot.mature())return 0;
+        }
+        return quality(core,nativeCore,seed).apply(strength(core,nativeCore,age));
+    }
     public double maturity(TissueCore core,TissueCore nativeCore,long age){
         return core==nativeCore?TissueGrowth.progress(age):organs.containsKey(core)?organs.get(core).maturity():0;
     }
@@ -124,9 +156,9 @@ public final class TissueInheritance {
         // These are structures actually present in the current native organ vocabulary.
         return TENDRIL|(TissueOrgans.count(seed)==5?BLADE:0)|(core==TissueCore.JAW?CLAWS:0);
     }
+    /** Current inventory never reduces the contribution of the next donor. */
     public static double fusionGain(double current,double prey,double coefficient){
-        current=number(current);prey=number(prey);
-        return number(Math.clamp(number(coefficient),0,1)*prey/(1+current/Math.max(prey,100)));
+        return Math.clamp(number(coefficient),0,1)*number(prey);
     }
     /** Called only after an owned live capture's real death has been accepted. */
     public TissueInheritance inherit(UUID operation,TissueInheritance prey,long selfSeed,long age,long preySeed,long preyAge,Rules rules){
@@ -148,17 +180,18 @@ public final class TissueInheritance {
         for(var core:TissueCore.values()){
             double offered=prey.strength(core,preyCore,preyAge)*prey.maturity(core,preyCore,preyAge);
             Organ existing=result.get(core);
-            double committed=add(strength(core,nativeCore,age),existing==null?0:existing.pending());
-            double gain=fusionGain(committed,offered,rules.fusion());
+            double gain=fusionGain(existing==null?0:existing.integrated(),offered,rules.fusion());
             if(gain<=0)continue;
             // A weapon is inherited from a donor that owns its physical structure, never from an armour score.
             int weapons=core==preyCore?nativeWeapons(preyCore,preySeed,preyAge):0;
             var donor=prey.organs.get(core);if(donor!=null&&donor.mature())weapons|=donor.weapons();
             if(core==preyCore||donor!=null&&donor.mature())collected++;
             boolean nativeDonor=core==preyCore||donor==null;
+            OrganQuality donated=prey.quality(core,preyCore,preySeed);
             if(existing==null)existing=new Organ(0,0,0,core==nativeCore?0:NEW_MATURITY_WORK,0,
-                    nativeDonor?TissueGrowth.mix(preySeed^core.ordinal()):donor.variant(),nativeDonor?donorPlan:donor.donorPlan());
-            result.put(core,existing.receive(gain,weapons));awarded=add(awarded,gain);
+                    nativeDonor?TissueGrowth.mix(preySeed^core.ordinal()):donor.variant(),nativeDonor?donorPlan:donor.donorPlan(),
+                    core==nativeCore?OrganQuality.forSeed(selfSeed,core):donated);
+            result.put(core,existing.receive(gain,weapons,donated));awarded=add(awarded,gain);
         }
         long total=acquiredOrgans>Long.MAX_VALUE-collected?Long.MAX_VALUE:acquiredOrgans+collected;
         var bodies=new java.util.TreeMap<>(sources);
@@ -206,7 +239,7 @@ public final class TissueInheritance {
             var organ=entry.getValue();
             if(organ.mature()&&organ.pending()==0&&organ.integrated()>0){
                 double strength=add(organ.integrated(),20*work);
-                var grown=new Organ(strength,0,0,0,organ.weapons(),organ.variant(),organ.donorPlan());
+                var grown=new Organ(strength,0,0,0,organ.weapons(),organ.variant(),organ.donorPlan(),organ.quality());
                 result.put(entry.getKey(),grown);changed|=!grown.equals(organ);
             }else result.put(entry.getKey(),organ);
         }
@@ -215,9 +248,12 @@ public final class TissueInheritance {
     /** Added attributes use acquired strength only; native-age modifiers already exist. */
     public TissueEvolution.Combat combat(){
         double muscle=level(TissueCore.MUSCLE),armour=level(TissueCore.CARAPACE),jaw=level(TissueCore.JAW),crest=level(TissueCore.CREST);
-        return new TissueEvolution.Combat(.18*muscle+.15*armour,.08*muscle+.10*jaw,1.5*armour,.15*-Math.expm1(-.2*crest));
+        return new TissueEvolution.Combat(.18*muscle+.15*armour,.08*muscle+.10*jaw,1.5*armour,Math.min(.15,.03*crest));
     }
-    private double level(TissueCore core){var organ=organs.get(core);return organ==null?0:Math.log1p(organ.integrated()/100)/Math.log(2);}
+    private double level(TissueCore core){
+        var organ=organs.get(core);
+        return organ==null?0:organ.quality().apply(organ.integrated());
+    }
     public float scaleFactor(){
         double strongest=0,total=0;for(var organ:organs.values()){
             double load=Math.log1p(organ.integrated()/100);strongest=Math.max(strongest,load);total+=load;

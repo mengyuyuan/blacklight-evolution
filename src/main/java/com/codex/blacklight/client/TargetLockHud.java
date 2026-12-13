@@ -104,7 +104,9 @@ public final class TargetLockHud {
         if(!ClientTargetLock.active())return;
         var target=ClientTargetLock.entityTarget();
         if(target==null)return;
-        String name=(ClientTargetLock.pending()?"锁定中 · ":"锁定 · ")+ClientTargetLock.selection(target).label();
+        var selection=ClientTargetLock.selection(target);
+        String name=net.minecraft.network.chat.Component.translatable(ClientTargetLock.pending()
+                ?"hud.blacklight.threat.pending":"hud.blacklight.threat.locked",selection.label()).getString();
         if(worldLevel!=null&&worldLevel==mc.level&&worldFrame==frame) {
             var focus=ClientTargetLock.renderedFocus(target,worldPartial);
             var eye=worldCamera;
@@ -116,8 +118,12 @@ public final class TargetLockHud {
                 brackets(g,x,y,color);
             }
         }
-        String status=name+"  "+Math.round(Math.sqrt(ClientTargetLock.selection(target).distanceSquared(mc.player)))+"m"
-                +(marker==null||!marker.onScreen()?" · 目标在视野外":"");
+        long meters=Math.round(Math.sqrt(selection.distanceSquared(mc.player)));
+        String distance=marker==null||!marker.onScreen()
+                ?net.minecraft.network.chat.Component.translatable("hud.blacklight.threat.outside",meters).getString()
+                :meters+" m";
+        if(target instanceof net.minecraft.world.entity.Mob mob&&TargetThreatHud.render(g,mc,mob,name,distance))return;
+        String status=name+"  "+distance;
         var shown=mc.font.plainSubstrByWidth(status,182);int statusY=g.guiHeight()-108;
         BlacklightUi.hud(g,4,statusY-4,12+Math.min(182,mc.font.width(shown)),statusY+12,BlacklightUi.RED);
         g.drawString(mc.font,shown,8,statusY,0xFFE8DDD6,false);
@@ -126,63 +132,6 @@ public final class TargetLockHud {
             g.fill(x,y,x+w,y+3,0xB0202020);g.fill(x,y,x+(int)(w*Math.clamp(vehicle.health()/vehicle.maxHealth(),0,1)),y+3,0xFFFF6B64);
             g.drawString(mc.font,String.format(java.util.Locale.ROOT,"%.1f / %.0f",vehicle.health(),vehicle.maxHealth()),x+w+5,y-3,0xFFBFAEA8,false);
         }
-        if(ClientClawEvents.targetInfoKey().isDown()&&mc.screen==null&&target instanceof net.minecraft.world.entity.Mob mob){
-            int signal=mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost h?h.tissueNiche():
-                    com.codex.blacklight.infection.NativeTissue.snapshot(mob).getInt("NicheStatus");
-            nichePanel(g,signal);
-            if(mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost||com.codex.blacklight.infection.NativeInfection.active(mob))
-                adaptationPanel(g,mob);
-        }
-        if(ClientClawEvents.targetInfoKey().isDown()&&mc.screen==null&&target instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&com.codex.blacklight.power.AssimilationSystem.tissue(host)){
-            var core=host.nativeTissueCore();
-            int quality=com.codex.blacklight.infection.TissueCore.quality(host.tissueAge());
-            String condition=com.codex.blacklight.combat.ConsumeSystem.healthReady(mc.player,host)?"ready":quality>=2&&host.tissueCoreFracture()<1?"armored":"weaken";
-            var qualityLabel=net.minecraft.network.chat.Component.translatable(quality==0?"hud.blacklight.organ_developing":"hud.blacklight.organ_quality",quality);
-            String info=net.minecraft.network.chat.Component.translatable("hud.blacklight.organ_target",net.minecraft.network.chat.Component.translatable("upgrade.blacklight."+core.id),qualityLabel,
-                    net.minecraft.network.chat.Component.translatable("hud.blacklight.organ_"+condition)).getString();
-            panel(g,info,g.guiWidth()/2,g.guiHeight()-68,0xFFDDA6A1);
-            long generation=com.codex.blacklight.infection.TissueGrowth.generation(host.tissueAge());
-            String evolution=net.minecraft.network.chat.Component.translatable("hud.blacklight.host_evolution",generation,host.tissueNutrition(),com.codex.blacklight.infection.TissueMetabolism.MAX_RESERVE).getString();
-            var digestion=host.digestiveVisual();
-            if(digestion.getInt("Queued")>0||digestion.getInt("Fat")>0)evolution+=" · "+net.minecraft.network.chat.Component.translatable("hud.blacklight.digestive_reserves",digestion.getInt("Queued"),digestion.getInt("Fat")).getString();
-            panel(g,evolution,g.guiWidth()/2,g.guiHeight()-82,0xFFB9B0A3);
-            String growthCost=net.minecraft.network.chat.Component.translatable("hud.blacklight.host_growth_cost",String.format(java.util.Locale.ROOT,"%.0f",com.codex.blacklight.infection.TissueMetabolism.phaseFood(host.tissueAge()))).getString();
-            panel(g,growthCost,g.guiWidth()/2,g.guiHeight()-96,0xFFB9B0A3);
-        }
-    }
-    private static String growthLabel(String id){
-        return net.minecraft.network.chat.Component.translatable("hud.blacklight.remodel."+id.toLowerCase(java.util.Locale.ROOT)).getString();
-    }
-    private static void adaptationPanel(GuiGraphics g,net.minecraft.world.entity.Mob mob){
-        var state=com.codex.blacklight.infection.TissueRemodeling.state(mob);
-        if(!state.active())return;
-        var info=new java.util.ArrayList<String>();
-        float p=state.progress(mob.level().getGameTime(),0);
-        if(p<1)info.add(growthLabel("molt")+" "+(int)(100*p)+"%");
-        if(state.elite())info.add(growthLabel("elite"));
-        if(state.armored())info.add(growthLabel("armor"));
-        if(!state.donor().isEmpty()){
-            String name=net.minecraft.network.chat.Component.translatableWithFallback("entity."+state.donor().replace(':','.'),state.donor().substring(state.donor().indexOf(':')+1)).getString();
-            info.add(name+" → "+growthLabel(state.trait().name()));
-        }
-        if(state.habitat()!=com.codex.blacklight.infection.TissueAdaptationState.Habitat.NONE)
-            info.add(growthLabel(state.habitat().name()));
-        if(!info.isEmpty())panel(g,String.join("  ·  ",info),g.guiWidth()/2,g.guiHeight()-126,state.elite()?0xFFFFCC82:0xFFE2A0A9);
-    }
-    private static void nichePanel(GuiGraphics g,int signal){
-        var state=com.codex.blacklight.infection.TissueNiche.status(signal);
-        if(state==null)return;
-        var path=net.minecraft.network.chat.Component.translatable("hud.blacklight.niche."+state.path().name().toLowerCase(java.util.Locale.ROOT));
-        var organ=net.minecraft.network.chat.Component.translatable("upgrade.blacklight."+state.core().id);
-        var progress=net.minecraft.network.chat.Component.translatable("hud.blacklight.niche."+state.phase().name().toLowerCase(java.util.Locale.ROOT),state.percent());
-        int tone=switch(state.phase()){
-            case HUNGRY,IMMATURE,WAITING,INTEGRATING->0xFFFAC180;
-            case FORMING->0xFFFF958E;
-            case ACTIVE->0xFF8FE4C5;
-            default->0xFFBED5EB;
-        };
-        var text=net.minecraft.network.chat.Component.translatable("hud.blacklight.niche.line",path,organ,progress).getString();
-        panel(g,text,g.guiWidth()/2,g.guiHeight()-110,tone);
     }
     private static boolean ready(Minecraft mc,net.minecraft.world.entity.Mob mob){return mob.isAlive()&&!mob.isRemoved()&&com.codex.blacklight.combat.ConsumeSystem.eligible(mob)&&(com.codex.blacklight.power.BiomassSystem.active(mc.player)?com.codex.blacklight.power.BiomassSystem.healthReady(mc.player,mob):com.codex.blacklight.combat.ConsumeSystem.healthReady(mc.player,mob));}
     private static void consumeMarkers(GuiGraphics g,Minecraft mc){
@@ -241,7 +190,7 @@ public final class TargetLockHud {
             g.fill(px,Math.min(py,py-sy*l),px+2,Math.max(py,py-sy*l)+1,color);
         }
     }
-    private static void panel(GuiGraphics g,String text,int x,int y,int color) {
+    static void panel(GuiGraphics g,String text,int x,int y,int color) {
         var font=Minecraft.getInstance().font;text=font.plainSubstrByWidth(text,Math.max(20,g.guiWidth()-24));
         int w=font.width(text);x=Math.clamp(x,w/2+6,Math.max(w/2+6,g.guiWidth()-w/2-6));
         g.fill(x-w/2-4,y-2,x+w/2+5,y+11,0xA6090B10);

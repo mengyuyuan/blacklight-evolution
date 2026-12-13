@@ -7,6 +7,8 @@ import com.codex.blacklight.infection.TissueOrgans;
 import com.codex.blacklight.infection.TissueNiche;
 import com.codex.blacklight.infection.TissueAdaptationState;
 import com.codex.blacklight.infection.TissueRemodeling;
+import com.codex.blacklight.infection.EvolutionLedger;
+import com.codex.blacklight.infection.NativeTissueMeals;
 import com.codex.blacklight.infection.TissueNicheSystem;
 import com.codex.blacklight.infection.TissueGrowth;
 import com.codex.blacklight.infection.TissueEvolution;
@@ -274,7 +276,7 @@ public final class BlacklightInfectedHost extends Monster {
     public int recoverTissueAction(int normal){
         if(level().isClientSide||!tissueMetabolismActive())return normal;
         var recovery=vitals.recover(normal,vitalsProfile(),tissueNutrition(),getHealth()/Math.max(.001,getMaxHealth()));
-        if(recovery.spent()>0){spendTissueNutrition(recovery.spent());publishVitals();}return recovery.ticks();
+        if(recovery.spent()>0){spendTissueNutrition(recovery.spent());publishVitals();}return EvolutionLedger.stats(this).recover(recovery.ticks());
     }
     private TissueDigestion digestion=new TissueDigestion();
     private long nextTissueForage;
@@ -416,8 +418,7 @@ public final class BlacklightInfectedHost extends Monster {
     /** Unknown future IDs keep their save identity but cannot mint a random functional organ. */
     public TissueCore knownNativeTissueCore(){return hostData().getString("NativeCore").isBlank()?nativeTissueCore():TissueCore.byId(hostData().getString("NativeCore"));}
     public double organPower(TissueCore core){
-        double strength=tissueInheritance().strength(core,knownNativeTissueCore(),tissueAge());
-        double base=tissueInheritance().maturity(core,knownNativeTissueCore(),tissueAge())<1?0:Math.log1p(strength/100)/Math.log(2);
+        double base=tissueInheritance().power(core,knownNativeTissueCore(),TissueOrgans.seed(getUUID()),tissueAge());
         if(!hostData().contains(TissueAdaptationState.KEY)||isEvolved()||isMetamorphosing())return base;
         return Math.max(base,com.codex.blacklight.infection.TissueSpecialty.expression(speciesId(),adaptation(),core,"ground".equals(family()),level().getGameTime()));
     }
@@ -442,6 +443,9 @@ public final class BlacklightInfectedHost extends Monster {
         entityData.set(CANNIBAL_TARGET,target);entityData.set(CANNIBAL_STARTED,started);entityData.set(CANNIBAL_PREY,prey);
         entityData.set(CANNIBAL_DURATION,Math.clamp(duration,40,200));
     }
+    private static final EntityDataAccessor<CompoundTag> EVOLUTION_VIEW=SynchedEntityData.defineId(BlacklightInfectedHost.class,EntityDataSerializers.COMPOUND_TAG);
+    public CompoundTag evolutionProjection(){return entityData.get(EVOLUTION_VIEW);}
+    public void refreshEvolution(){if(!level().isClientSide&&isAlive())updateTissueCombat();}
     private long serverTissueAge=-1L;
     public long tissueAge() { return !level().isClientSide && serverTissueAge>=0 ? serverTissueAge : entityData.get(TISSUE_AGE); }
     public int tissueNutrition() { return entityData.get(TISSUE_NUTRITION); }
@@ -480,20 +484,31 @@ public final class BlacklightInfectedHost extends Monster {
         return !hasMultipartBody()&&!devourerIdentity()&&!DevourerFeedingSystem.isDevourer(this);
     }
     private void updateTissueCombat() {
-        var growth=tissueMetabolismActive()?TissueEvolution.combat(TissueOrgans.seed(getUUID()),tissueAge(),nativeTissueCore()):new TissueEvolution.Combat(0,0,0,0);
+        var profile=EvolutionLedger.refresh(this);
         var inherited=tissueMetabolismActive()?tissueInheritance().combat():new TissueEvolution.Combat(0,0,0,0);
-        var frame=tissueFrame();double vitality=tissueMetabolismActive()?tissueBodyPlan().vitality(frame.x,frame.y,frame.z):1;
-        growth=new TissueEvolution.Combat(((1+growth.health()+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH),
-                (growth.damage()+inherited.damage())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ATTACK_GROWTH),
-                (growth.armor()+inherited.armor())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ARMOR_GROWTH),growth.knockback()+inherited.knockback());
+        var innate=tissueMetabolismActive()?TissueEvolution.combat(TissueOrgans.seed(getUUID()),tissueAge(),nativeTissueCore()):new TissueEvolution.Combat(0,0,0,0);
+        var frame=tissueFrame();
+        double vitality=tissueMetabolismActive()?tissueBodyPlan().vitality(frame.x,frame.y,frame.z):1;
+        double hp=((profile.healthFactor()+(tissueMetabolismActive()?profile.tissueSupport():0)+inherited.health())*vitality-1)*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_HEALTH_GROWTH);
+        double attack=(profile.attackFactor()-1+inherited.damage())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ATTACK_GROWTH);
+        double armor=(innate.armor()+inherited.armor())*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.HOST_ARMOR_GROWTH);
+        // The Evolved total multipliers only enhance the chassis. De-scale absolute rewards once.
+        var rules=com.codex.blacklight.infection.EvolvedBalance.rules();
+        double hpUnits=isEvolved()?rules.health()*evolvedArchetype().health:1;
+        double attackUnits=isEvolved()?rules.attack()*evolvedArchetype().attack:1;
         float maximum=getMaxHealth(),health=getHealth();
-        CombatScale.modifier(getAttribute(Attributes.MAX_HEALTH),TISSUE_HEALTH,growth.health(),AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        CombatScale.modifier(getAttribute(Attributes.ATTACK_DAMAGE),TISSUE_DAMAGE,growth.damage(),AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
-        CombatScale.modifier(getAttribute(Attributes.ARMOR),TISSUE_ARMOR,growth.armor(),AttributeModifier.Operation.ADD_VALUE);
-        CombatScale.modifier(getAttribute(Attributes.KNOCKBACK_RESISTANCE),TISSUE_KNOCKBACK,growth.knockback(),AttributeModifier.Operation.ADD_VALUE);
+        var add=AttributeModifier.Operation.ADD_VALUE;
+        var life=getAttribute(Attributes.MAX_HEALTH);
+        var damage=getAttribute(Attributes.ATTACK_DAMAGE);
+        CombatScale.exactModifier(life,TISSUE_HEALTH,life.getBaseValue()*hp+profile.health()/hpUnits,add);
+        CombatScale.exactModifier(damage,TISSUE_DAMAGE,damage.getBaseValue()*attack+profile.attack()/attackUnits,add);
+        CombatScale.exactModifier(getAttribute(Attributes.ARMOR),TISSUE_ARMOR,armor+profile.armor(),add);
+        CombatScale.modifier(getAttribute(Attributes.KNOCKBACK_RESISTANCE),TISSUE_KNOCKBACK,innate.knockback()+inherited.knockback(),add);
         com.codex.blacklight.infection.EvolvedBalance.apply(this);
+        EvolutionLedger.apply(this,profile);
         updateColossusStepHeight();
         CombatScale.preserveHealthFraction(this,maximum,health);
+        entityData.set(EVOLUTION_VIEW,EvolutionLedger.projection(this));
     }
     private void updateColossusStepHeight(){
         CombatScale.modifier(getAttribute(Attributes.STEP_HEIGHT),TISSUE_STEP_HEIGHT,
@@ -532,7 +547,7 @@ public final class BlacklightInfectedHost extends Monster {
     // earns another meal, repair or cultivation payment. Stop before physical growth
     // would require a fresh collision check or trigger a world milestone.
     private int naturalBatch(long ticks,double speed){
-        if(tissueNutrition()!=0||digestion.queued()!=0||digestion.fat()!=0)return TISSUE_BATCH;
+        if(tissueNutrition()!=0||digestion.queued()!=0||digestion.fat()!=0||EvolutionLedger.stats(this).integration()!=1)return TISSUE_BATCH;
         // Preserve the exact sequence of carry operations for fractional rates.
         double unfed=speed*com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.UNFED_INTEGRATION)
                 *com.codex.blacklight.config.GameplayBalanceConfig.value(com.codex.blacklight.config.GameplayBalanceConfig.INTEGRATION_SPEED);
@@ -560,7 +575,7 @@ public final class BlacklightInfectedHost extends Monster {
         boolean repairing=tissueRecoveryTicks==0&&getHealth()<getMaxHealth()-.01F&&!ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();
         var step=com.codex.blacklight.infection.TissueDevelopment.advance(tissueAge(),tissueInheritance(),
                 TissueOrgans.seed(getUUID()),knownNativeTissueCore(),tissueNutrition(),tissueNutritionDebt,
-                tissueCultivationTicks,tissueTimeFractions,elapsed,speed,tissueMetabolismActive(),repairing,TissueCompetitionConfig.rules());
+                tissueCultivationTicks,tissueTimeFractions,elapsed,speed,tissueMetabolismActive(),repairing,TissueCompetitionConfig.rules(),EvolutionLedger.stats(this));
         tissueNutritionDebt=step.debt();tissueCultivationTicks=step.cultivation();
         System.arraycopy(step.fractions(),0,tissueTimeFractions,0,tissueTimeFractions.length);
         if(observe&&speed>0&&tissueMetabolismActive()&&level() instanceof ServerLevel habitat){
@@ -579,7 +594,8 @@ public final class BlacklightInfectedHost extends Monster {
         if(observe)nicheDamage=false;
         advanceTissue(Math.max(0,step.age()-tissueAge()));
         if(step.repairFraction()>0){
-            heal((float)(getMaxHealth()*com.codex.blacklight.config.GameplayBalanceConfig.REPAIR_FRACTION.get()*step.repairFraction()/CombatScale.units(this)));
+            heal((float)EvolutionLedger.repair(this,CombatScale.originalMaximum(this)
+                    *com.codex.blacklight.config.GameplayBalanceConfig.REPAIR_FRACTION.get(),step.repairFraction()));
             vitals.repaired(step.repairFraction());
         }
     }
@@ -596,17 +612,20 @@ public final class BlacklightInfectedHost extends Monster {
         int meal=TissueMetabolism.meal(CombatScale.originalMaximum(victim),nativeTissueCore());
         if(meal<=0)return accepted;
         victim.getPersistentData().putBoolean(TISSUE_MEAL,true);
+        int previous=tissueNutrition();
         if(hasMultipartBody()){
             TissueRemodeling.rememberPrey(this,remodelHistory,(Mob)victim);
             entityData.set(TISSUE_NUTRITION,TissueMetabolism.add(tissueNutrition(),meal));
+            if(tissueNutrition()>previous)NativeTissueMeals.accepted(this,(Mob)victim);
             return accepted;
         }
-        int previous=tissueNutrition();
-        if(digestiveProfile().digestive()||organPower(TissueCore.EXTRAORAL)>0)offerTissueFood(TissueDigestion.Kind.MEAT,meal);
+        boolean queued=false;
+        if(digestiveProfile().digestive()||organPower(TissueCore.EXTRAORAL)>0)queued=offerTissueFood(TissueDigestion.Kind.MEAT,meal);
         else {
             depositTissueNutrition(meal);
             if(tissueNutrition()>previous)TissueNicheSystem.food(nicheMemory,TissueDigestion.Kind.MEAT);
         }
+        if(queued||tissueNutrition()>previous)NativeTissueMeals.accepted(this,(Mob)victim);
         if(tissueNutrition()>previous)server.sendParticles(new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(.38F,.025F,.035F),1.1F),
                 getX(),getY()+getBbHeight()*.55,getZ(),10,getBbWidth()*.2,getBbHeight()*.15,getBbWidth()*.2,.025);
         return accepted;
@@ -704,7 +723,7 @@ public final class BlacklightInfectedHost extends Monster {
                 .add(Attributes.STEP_HEIGHT,1).add(Attributes.KNOCKBACK_RESISTANCE,0).add(Attributes.ARMOR_TOUGHNESS,0);
     }
     @Override protected void defineSynchedData(SynchedEntityData.Builder b) {
-        super.defineSynchedData(b);b.define(TISSUE_FRAME,new org.joml.Vector3f(1));b.define(TISSUE_AGE,0L);b.define(TISSUE_BODY_SCALE,1F);b.define(TISSUE_CORE_FRACTURE,0F);b.define(COLOSSUS_STAGGERED,false);b.define(TISSUE_STRIKE_TARGET,-1);b.define(TISSUE_STRIKE_STARTED,-1L);b.define(TISSUE_GRIP_RELEASE,-1L);b.define(TISSUE_STRIKE_POINT,new org.joml.Vector3f());b.define(HOST,new CompoundTag());b.define(FEED_TARGET,-1);b.define(FEED_STARTED,-1L);b.define(DEVOURER,false);b.define(NURSERY,new CompoundTag());b.define(FEED_NODE,-1);
+        super.defineSynchedData(b);b.define(EVOLUTION_VIEW,new CompoundTag());b.define(TISSUE_FRAME,new org.joml.Vector3f(1));b.define(TISSUE_AGE,0L);b.define(TISSUE_BODY_SCALE,1F);b.define(TISSUE_CORE_FRACTURE,0F);b.define(COLOSSUS_STAGGERED,false);b.define(TISSUE_STRIKE_TARGET,-1);b.define(TISSUE_STRIKE_STARTED,-1L);b.define(TISSUE_GRIP_RELEASE,-1L);b.define(TISSUE_STRIKE_POINT,new org.joml.Vector3f());b.define(HOST,new CompoundTag());b.define(FEED_TARGET,-1);b.define(FEED_STARTED,-1L);b.define(DEVOURER,false);b.define(NURSERY,new CompoundTag());b.define(FEED_NODE,-1);
         b.define(TISSUE_NUTRITION,0);b.define(TISSUE_DIGESTION,new CompoundTag());b.define(TISSUE_VITALS,new CompoundTag());b.define(TISSUE_VASCULAR,new CompoundTag());b.define(TISSUE_DEFENSE,new CompoundTag());b.define(ORGAN_PULSE,new CompoundTag());
         b.define(TISSUE_INHERITANCE,new CompoundTag());b.define(CANNIBAL_TARGET,-1);b.define(CANNIBAL_STARTED,-1L);b.define(CANNIBAL_PREY,false);b.define(CANNIBAL_DURATION,TissueCompetition.END_TICKS);b.define(TISSUE_ACTION,new CompoundTag());b.define(TISSUE_NICHE,0);
         b.define(EVOLVED_STATE,new CompoundTag());b.define(EVOLVED_ACTION,new CompoundTag());b.define(NATIVE_ACTION,new CompoundTag());
@@ -872,6 +891,8 @@ public final class BlacklightInfectedHost extends Monster {
     public void inherit(Mob source,boolean colossal) {
         CompoundTag data=new CompoundTag();data.putInt("NativeCombatVersion",1);
         com.codex.blacklight.combat.ConsumeLastChance.inherit(source,this);
+        // Preserve the combat profile, but keep transient conversion bonuses out of later transfers.
+        if(!colossal)EvolutionLedger.captureSource(data,this,source);
         float originalHealth=CombatScale.originalMaximum(source);
         double originalAttack=source.getAttribute(Attributes.ATTACK_DAMAGE)==null?0:source.getAttributeValue(Attributes.ATTACK_DAMAGE);
         originalAttack=com.codex.blacklight.compat.CultivationCompatibility.inheritedAttack(source,originalAttack);
