@@ -207,14 +207,19 @@ public final class BlacklightInfectedHost extends Monster {
     // It is client-only and never persisted or used for movement authority.
     private float rebuiltStride;
     public void rebuiltStride(float unit){rebuiltStride=Float.isFinite(unit)&&unit>0?unit:0;}
-    private void advanceFootfall(){
+    /** Live morph bodies are positioned after their own tick. Render-only avatars never tick.
+     * Both sample the owner's step once the renderer's body yaw has been copied. */
+    public void syncMorphFootfall(Player owner){
+        if(!level().isClientSide)return;
+        boolean planted=owner.onGround()&&!owner.isPassenger()&&!owner.isSwimming()&&!owner.getAbilities().flying;
+        advanceFootfall(owner.tickCount,planted?owner.getX()-owner.xo:0,planted?owner.getZ()-owner.zo:0);
+    }
+    private void advanceFootfall(int tick,double dx,double dz){
         var f=tissueLineage();
         if(f==null&&rebuiltStride<=0)return;
         float unit=f==null?rebuiltStride:com.codex.blacklight.infection.TissueFootfall.unit(f.kind(),hostData().getFloat("Height"))
                 *tissueBodyScale()*entityData.get(TISSUE_FRAME).z*com.codex.blacklight.infection.TissueFootfall.depth(f.kind());
-        double angle=Math.toRadians(yBodyRot);
-        double z=getZ()-zo,x=getX()-xo;
-        footfall.advance(z*Math.cos(angle)-x*Math.sin(angle),z*Math.sin(angle)+x*Math.cos(angle),unit);
+        footfall.advanceWorld(tick,dx,dz,yBodyRot,unit);
     }
     private long lineageAge=-1,lineageSeed;
     private TissueInheritance lineageGenes;
@@ -1259,7 +1264,12 @@ public final class BlacklightInfectedHost extends Monster {
         }else super.travel(input);
     }
     @Override public void tick() {
-        super.tick();if(isRemoved()||!ModAttachments.available(this))return;updateParts();if(level().isClientSide){advanceFootfall();return;}
+        super.tick();if(isRemoved()||!ModAttachments.available(this))return;updateParts();
+        if(level().isClientSide){
+            if(!com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(this))
+                advanceFootfall(tickCount,getX()-xo,getZ()-zo);
+            return;
+        }
         if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
         setupNavigation();
         if(tickCount%20==0)refreshInfectionStats();

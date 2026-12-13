@@ -10,6 +10,12 @@ import com.codex.blacklight.power.PowerForm;
 import com.codex.blacklight.power.PowerFormSystem;
 import com.codex.blacklight.power.ParasiteSystem;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.event.TickEvent.PlayerTickEvent;
@@ -66,7 +72,7 @@ public final class PrototypeModeSystem {
             player.setDeltaMovement(horizontal.x, velocity.y, horizontal.z);
             player.hurtMarked = true;
         }
-        synchronizePresentationMode(player, enabled);
+        synchronizeMode(player, enabled);
         PowerForm weapon=enabled ? state.getActivePower() : previous;
         if(weapon==PowerForm.CLAWS)ClawCombatSystem.playPrototypeTransition(player, enabled);
         else {
@@ -91,10 +97,50 @@ public final class PrototypeModeSystem {
         if(event.phase != net.minecraftforge.event.TickEvent.Phase.END)return;
         if (!(event.player instanceof ServerPlayer player)) return;
         BlacklightState state = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
-        synchronizePresentationMode(player, state.isInfected() && state.isPrototypeMode());
+        synchronizeMode(player, state.isInfected() && state.isPrototypeMode());
     }
 
-    private static void synchronizePresentationMode(ServerPlayer player, boolean prototypeMode) {
+    private static void synchronizeMode(ServerPlayer player, boolean prototypeMode) {
         PlayerActions.get().synchronizeMode(player, prototypeMode);
+        updateBenefits(player, prototypeMode && player.isAlive() && !player.isSpectator());
+    }
+
+    // Server-side ownership only. Use vanilla effects on the wire, with no particle cloud.
+    // A finite duration also bounds the lifetime if a save is recovered after a crash.
+    private static final class ModeBenefit extends MobEffectInstance {
+        ModeBenefit(MobEffect effect) {
+            super(effect, 600, 0, true, false, true);
+        }
+    }
+
+    private static void updateBenefits(ServerPlayer player, boolean enabled) {
+        maintain(player, MobEffects.NIGHT_VISION, enabled);
+        maintain(player, MobEffects.DIG_SPEED, enabled);
+    }
+
+    private static void maintain(ServerPlayer player, MobEffect effect, boolean enabled) {
+        var current = player.getEffect(effect);
+        if (!enabled) {
+            if (current instanceof ModeBenefit) player.removeEffect(effect);
+        } else if (current == null || (current instanceof ModeBenefit && current.getDuration() <= 240)) {
+            // Renew before the last 200 ticks, when vanilla night vision starts flashing.
+            player.addEffect(new ModeBenefit(effect));
+        }
+    }
+
+    // Vanilla merges into the existing object. Yield before that merge so even a
+    // shorter beacon or potion effect keeps its own duration when the mode ends.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void yieldToExternalEffect(MobEffectEvent.Applicable event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || event.getResult() == net.minecraftforge.eventbus.api.Event.Result.DENY) return;
+        var incoming = event.getEffectInstance();
+        if (incoming instanceof ModeBenefit) return;
+        var effect = incoming.getEffect();
+        if (player.getEffect(effect) instanceof ModeBenefit) player.removeEffect(effect);
+    }
+
+    @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) updateBenefits(player, false);
     }
 }
