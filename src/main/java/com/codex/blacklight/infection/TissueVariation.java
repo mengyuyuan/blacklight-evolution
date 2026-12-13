@@ -195,9 +195,31 @@ private void tail(){
         }
         out.head(x,y,z,pitch+.04F*breath+.16F*strike,yaw,roll*.14F,scale,.09F+.73F*strike+.043F*breath);
     }
+    private static void rooster(TissueStride.Cell o,float open,boolean high){
+        int comb=0xdb2d35,beak=0xefa343;
+        float lift=high?.29F:0;
+        o.box(0,.16F,-.18F,3.93F,4.51F,3.84F,0,0,0,0x8a7474);
+        o.box(0,.26F,1.42F,3.92F,3.79F,1.09F,0,0,0,0xd5bda6);
+        o.box(0,.89F,-.81F,4.12F,2.58F,2.77F,.09F,0,0,HIDE);
+        for(int s=-1;s<=1;s+=2){
+            o.box(s*1.58F,.88F,1.64F,1.03F,1.01F,1.17F,.04F,0,0,PIT);
+            o.box(s*1.67F,.89F,2.22F,.59F,.46F,.19F,0,0,0,0xff3528);
+            o.box(s*2.01F,-.09F,.29F,.47F,1.54F,2.47F,.23F,0,0,0xb79981);
+        }
+        o.box(0,-.02F,2.69F,3.95F,1.08F,2.33F,.03F,0,0,beak);
+        o.box(0,-.12F,3.94F,3.53F,.81F,.58F,.19F,0,0,0xfbc35b);
+        o.box(0,-.66F-.29F*open,2.59F,3.44F,.27F,1.84F,.28F*open,0,0,PIT);
+        o.box(0,-1.01F-.42F*open,2.53F,3.58F,.58F,2.31F,.39F*open,0,0,0xd17932);
+        o.box(0,-1.87F,.78F,1.76F,1.66F,1.83F,.26F,0,0,comb);
+        o.box(0,-2.69F,1.04F,1.52F,1.03F,1.34F,.19F,0,0,0x9a2532);
+        for(int n=0;n<3;n++)o.box(0,2.42F+lift+.21F*n,1.23F-1.39F*n,
+                1.09F,1.43F+.22F*n+lift,1.27F,.36F,0,0,n==2?0xb41e33:comb);
+    }
+
     public static void skull(TissueStride.Cell o,TissueLineage f,String id,int variant,float stage,float open){
         int k=f.kind();
         boolean high=variant==1;
+        if(k==BIRD){rooster(o,open,high);return;}
         if(k==HUNTER){
             boolean rabbit=id.equals("minecraft:rabbit"),fox=id.equals("minecraft:fox");
             boolean cat=id.equals("minecraft:cat")||id.equals("minecraft:ocelot");
@@ -230,10 +252,6 @@ private void tail(){
                 if(!rabbit)o.box(s*snout*.53F,-1.09F,z-.43F,.43F,cat?1.58F:1.12F,.49F,.09F,0,.14F*s,BONE);
             }
         }else TissueCranium.draw(o,k,f.side(),stage,open,DARK,HIDE,PLATE,RED,BONE);
-        if(k==BIRD){
-            for(int i=0;i<(high?4:2);i++)
-                o.box(0,2.23F+i*.29F,1.22F-1.18F*i,high?1.04F:2.26F,1.45F+.14F*i,1.98F,.49F,0,0,i==0?RED:MEAT);
-        }
         for(int s=-1;s<=1;s+=2){
             boolean lead=s==f.side();
             float t=lead?1:.82F;

@@ -186,6 +186,7 @@ public final class SkyMutation {
         float opening=.53F*breath+1.5F*load-1.04F*strike;
         cord(0,y-8,-2,0,y+5,z,4.11F,4.58F,HIDE);
         box(0,y,-.8F,width*1.60F,7.24F,5.37F,MEAT);
+        if(out instanceof TissueMolt.Body body)body.anchor(0,y,-.8F,width*1.60F,7.24F,5.37F);
         box(0,y+2.45F,0,width*1.89F,3.47F,5.61F,RIDGE);
         box(0,y-.8F,2.1F,width*1.25F,5.74F,2.53F,VOID);
         float heart=2.61F+.21F*beat+.74F*load;
@@ -260,6 +261,7 @@ public final class SkyMutation {
         cord(0,hip,-13,0,y,3,width*1.4F,10.5F,HIDE);
         box(0,hip,-12.1F,width*1.66F,9.66F,9.23F,RIDGE);
         box(0,y,-.28F,width*1.93F,heavy?14.44F:10.83F,12.46F,HIDE);
+        if(out instanceof TissueMolt.Body body)body.anchor(0,y,-.28F,width*1.93F,heavy?14.44F:10.83F,12.46F);
         box(0,y-2.06F,4.31F,width*1.55F,7.91F,7.59F,MEAT);
         box(0,y-2.36F,7.36F,width*.93F,5.29F,3.63F,VOID);
         box(0,y-2.74F,9.12F,1.9F+load*1.2F,3.48F,.82F,load>.72F?EYE:VEIN);

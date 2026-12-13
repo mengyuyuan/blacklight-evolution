@@ -18,7 +18,10 @@ final class TissueExomorph {
     private final Mode mode;
     private final int lead,flesh,edge,streak;
     private final boolean lean,heavy,runner,swollen,ape,beast;
-    private final float mass,g,k,breath,bite,coil,drive,clock,pace;
+    private final TissueNativePattern pattern;
+    private final float mass,g,baseSize,breath,bite,coil,drive,clock,pace;
+    private float k,phase=1,opening,stretch;
+    private int plasma;
     private boolean metadata;
     private int trunkIndex=-1,legs;
     private Node slot,root;
@@ -34,6 +37,7 @@ final class TissueExomorph {
     }
     TissueExomorph(String id,Mode mode,TissueLineage f,int variant,long age,float stage,float time,float hit,float speed,float wet){
         this.mode=mode;
+        pattern=TissueNativePattern.of(id);
         lead=f.side()<0?-1:1;
         lean=variant==1;
         heavy=variant==2;
@@ -51,12 +55,42 @@ final class TissueExomorph {
         // A juvenile first changes proportions. Free ends grow out of the
         // skin after that. Meal-derived stage can accelerate either phase.
         g=ramp(stage*.94F+.43F*ramp((age-12000)/62000F));
-        k=.06F+.94F*g;
+        plasma=streak;
+        baseSize=.06F+.94F*g;
         mass=.86F+.17F*f.bulk()+.12F*f.shell()+(heavy?.18F:lean?-.09F:0);
         breath=sin(clock*.138F+.83F*lead)*(.55F+.45F*f.heart());
         bite=g*(.14F+.08F*breath+.24F*f.jaw()+.55F*hit);
         coil=g*(.55F+.20F*f.grip()+.14F*f.radial()+.11F*wet+.10F*f.spring());
         drive=g*(hit+.09F*pace*sin(clock*.31F));
+    }
+    /** The network state carries the authoritative start tick. Repeated visits
+     * from another camera pass or another frame never advance this process. */
+    void molt(TissueAdaptationState state,float progress){
+        if(state==null||!state.active())return;
+        phase=Float.isFinite(progress)?min(1,max(0,progress)):1;
+        plasma=switch(state.habitat()){
+            case FROST->0xa9dce9;
+            case WATER->0x4cbaba;
+            case NETHER->0xec693c;
+            case CAVE->0xb386c9;
+            default->state.armored()?MARROW:streak;
+        };
+    }
+    // A pressure wave moves from the chest to the free ends. During its
+    // passage the skin draws in, splits open, overshoots, and settles.
+    private void unfold(Joint j,int side){
+        float delay=switch(j.role()){
+            case TRUNK->0;
+            case HEAD->.12F;
+            case WING,ARM->side==lead?.17F:.27F;
+            case LEG->.26F;
+            default->.31F;
+        };
+        float p=max(0,min(1,(phase-delay)/(1-delay)));
+        float tighten=ramp(p/.22F)*(1-ramp((p-.22F)/.28F));
+        opening=ramp((p-.18F)/.31F)*(1-ramp((p-.49F)/.43F));
+        stretch=ramp((p-.38F)/.35F)*(1-ramp((p-.73F)/.27F));
+        k=baseSize*(1-.37F*tighten+.16F*stretch);
     }
     void structure(Plan plan,boolean metadata){
         this.metadata=metadata;
@@ -112,6 +146,7 @@ final class TissueExomorph {
         int side=Math.abs(slot.x()-root.x())>.08F*root.w()?(slot.x()>root.x()?1:-1):j.side();
         if(side==0)side=(j.order()&1)==0?1:-1;
         sink=out;w=width;h=height;d=depth;
+        unfold(j,side);
         unit=min(max(w,h),min(max(h,d),max(w,d)));
         boolean fore=slot.z()<root.z()-.08F*root.d();
         switch(j.role()){
@@ -121,12 +156,149 @@ final class TissueExomorph {
                 else if(mode==Mode.QUADRUPED)spine();
                 else if(mode==Mode.WINGED&&legs>=4){spine();keel();}
                 else abdomen();
+                envelope();
             }
-            case HEAD -> {if(j.order()==0)head();}
-            case ARM -> {if(j.order()<2)arm(side);}
+            case HEAD -> {if(j.order()==0){head();gape();}}
+            case ARM -> {if(j.order()<2){arm(side);wrist(side);}}
             case LEG -> {if(j.order()<8)leg(side,fore,j.order());}
             case WING -> {if(j.order()<2)wing(side);}
             case TAIL,FIN,TENTACLE,SEGMENT -> strand(j,side);
+            default -> {}
+        }
+    }
+    // The added volumes originate within existing animated cubes. Compound
+    // models, with several torso markers, express the phenotype only once.
+    private void envelope(){
+        float b=min(w,max(h,d))*k;
+        float top=.42F*h,z=-.38F*d,x=.38F*w*lead;
+        if(opening>.015F){
+            for(int s=-1;s<=1;s+=2){
+                float lip=s*(.24F*w+.40F*b*opening);
+                ray(MEAT,.20F*w*s,.12F*h,.31F*d,lip,.40F*h,.44F*d+.17F*b*opening,.24F*b,.16F*b);
+                ray(plasma,lip,.40F*h,.44F*d+.17F*b*opening,lip*.72F,.45F*h,.41F*d,
+                        .10F*b*opening,.09F*b*opening);
+            }
+        }
+        if(b<.05F)return;
+        float wave=.11F*breath+.36F*opening+.16F*drive;
+        switch(pattern){
+            case KNIGHT -> {
+                // One scarred fungal crest rises behind the original head.
+                float tip=top+b*(.95F+wave);
+                ray(HIDE,x,.10F*h,z,x+.25F*lead*b,tip,z-.40F*b,.43F*b,.46F*b);
+                ray(edge,x+.25F*lead*b,tip,z-.40F*b,x*.72F,tip+.21F*b,z-.22F*b,.31F*b,.20F*b);
+                ray(plasma,x+.25F*lead*b,tip,z-.19F*b,x+.12F*lead*b,top,z,.11F*b,.12F*b);
+            }
+            case GRIEFER,DECAYING -> {
+                // Crooked ventral siphon vs. a pair of pendulous sporangia.
+                boolean pair=pattern==TissueNativePattern.GRIEFER;
+                for(int i=0;i<(pair?2:1);i++){
+                    int s=i==0?lead:-lead;
+                    float len=(i==0?.85F:.52F)+wave;
+                    float off=s*(.43F*w+.15F*b),drop=-.25F*h-len*b;
+                    float end=(pair?-.30F:.48F)*d;
+                    ray(flesh,.20F*w*s,.14F*h,end*.66F,off,drop,end,.41F*b,.38F*b);
+                    ray(pair?edge:GUM,off,drop,end,off*.84F,drop-.27F*b,end+.08F*b,.29F*b,.31F*b);
+                    ray(plasma,off,drop,end+.16F*b,off*.78F,-.15F*h,end+.10F*b,.12F*b,.13F*b);
+                }
+            }
+            case GORILLA,MUTANT -> {
+                float y=.14F*h+b*(.29F+wave);
+                for(int s=-1;s<=1;s+=2){
+                    float span=s*(.41F*w+b*(s==lead?.41F:.24F));
+                    ray(DARK,s*.21F*w,-.18F*h,z,span,y,z,.58F*b,.71F*b);
+                    ray(flesh,span,y,z,s*.40F*w,top,.24F*d,.50F*b,.54F*b);
+                    ray(GUM,span,y+.22F*b,z,s*.40F*w,top+.18F*b,.24F*d,.15F*b,.18F*b);
+                }
+            }
+            case BEAR,HOUND -> {
+                boolean speed=pattern==TissueNativePattern.HOUND;
+                float hump=top+(speed?.53F:.80F)*b;
+                float tail=z-(speed?1.03F:.24F)*b;
+                ray(flesh,0,.27F*h,.19F*d,x*.35F,hump+wave*b,tail,.50F*b,.55F*b);
+                ray(edge,x*.35F,hump+wave*b,tail,0,hump+.12F*b,tail-.39F*b,.20F*b,.22F*b);
+                if(speed)for(int s=-1;s<=1;s+=2){
+                    float flank=s*(.43F*w+.15F*b);
+                    ray(HIDE,.38F*s*w,.1F*h,.27F*d,flank,.36F*h,z-.64F*b,.29F*b,.25F*b);
+                    ray(plasma,flank,.36F*h,z-.64F*b,flank,.52F*h,z-1.08F*b,.10F*b,.14F*b);
+                }
+            }
+            case RAVAGER,VINDICATOR -> {
+                int count=pattern==TissueNativePattern.RAVAGER?2:1;
+                for(int i=0;i<count;i++){
+                    int s=i==0?lead:-lead;
+                    float p=s*(.39F*w+.26F*b), y=top+(.59F+wave)*b;
+                    ray(DARK,.28F*s*w,.23F*h,z,p,y,z-.31F*b,.37F*b,.41F*b);
+                    for(int a=-1;a<=1;a+=2){
+                        float end=p+a*b*(.19F+.13F*opening);
+                        ray(edge,p,y,z-.31F*b,end,y+.26F*b,z-.46F*b,.18F*b,.20F*b);
+                        ray(plasma,end,y+.26F*b,z-.46F*b,end+.06F*a*b,y+.44F*b,z-.38F*b,.09F*b,.1F*b);
+                    }
+                }
+            }
+            case HIPPOGRYPH,FLY -> {
+                // The thorax of a fly carries a distensible segmented abdomen.
+                // A flying quadruped instead develops a deep, forked keel.
+                boolean fly=pattern==TissueNativePattern.FLY;
+                float rear=fly?z-1.10F*b:.39F*d;
+                float low=fly?.30F*h+.32F*b:-.42F*h-.22F*b;
+                for(int s=-1;s<=1;s+=2){
+                    float tip=s*(.31F*w+(.10F+wave*.3F)*b);
+                    ray(flesh,.20F*w*s,0,rear*.40F,tip,low,rear,.36F*b,.50F*b);
+                    ray(fly?0xb29355:edge,tip,low,rear,tip*.64F,low-(.29F+wave)*b,rear-.38F*b,.25F*b,.26F*b);
+                }
+            }
+            case CREEPER -> {
+                float width=(.41F+.05F*breath+.17F*opening)*b;
+                for(int s=-1;s<=1;s+=2){
+                    float pos=s*(.42F*w+.12F*b);
+                    ray(flesh,x*.1F,.02F*h,.36F*d,pos,.32F*h,.49F*d,width,.58F*b);
+                    ray(0xa8bc68,pos,.32F*h,.49F*d,pos,.12F*h,.47F*d+.20F*b,.22F*b,.20F*b);
+                }
+            }
+            default -> {}
+        }
+    }
+    private void gape(){
+        float b=min(w,max(h,d))*k;
+        if(b<.05F)return;
+        float front=.44F*d;
+        if(pattern==TissueNativePattern.HOUND||pattern==TissueNativePattern.DECAYING
+                ||pattern==TissueNativePattern.HIPPOGRYPH||pattern==TissueNativePattern.CREEPER){
+            float length=pattern==TissueNativePattern.HOUND?.69F:.40F;
+            float z=front+b*(length+.19F*drive);
+            float y=-.36F*h-b*(.08F+.35F*bite+.17F*opening);
+            ray(DARK,0,-.31F*h,.18F*d,0,y,z,.55F*b,.27F*b);
+            ray(GUM,0,-.29F*h,.28F*d,0,y+.10F*b,z+.09F*b,.35F*b,.14F*b);
+            if(pattern==TissueNativePattern.HIPPOGRYPH)
+                ray(MARROW,0,-.16F*h,front,0,y,z+.23F*b,.21F*b,.25F*b);
+        }
+        if(pattern==TissueNativePattern.FLY){
+            for(int s=-1;s<=1;s+=2){
+                float x=s*(.42F*w+.05F*b),y=.18F*h+.14F*opening*b;
+                block(0x773347,x,y,.29F*d,.29F*b,.56F*b,.47F*b,0,.23F*s,.12F*s);
+                block(0xcf8754,x,y+.11F*b,.29F*d+.20F*b,.23F*b,.17F*b,.13F*b,0,.23F*s,.12F*s);
+            }
+        }
+    }
+    private void wrist(int s){
+        if(s!=lead)return;
+        float b=min(max(w,d),h)*k;
+        float x=.34F*s*w,y=-.31F*h;
+        float high=.13F*h+(.24F+stretch*.32F)*b;
+        switch(pattern){
+            case KNIGHT,VINDICATOR -> {
+                float reach=.30F*d+(.89F+.35F*drive+.34F*stretch)*b;
+                ray(HIDE,x,high,-.16F*d,x+s*.61F*b,y,.42F*d,.39F*b,.52F*b);
+                ray(edge,x+s*.61F*b,y,.42F*d,x+.45F*s*b,y-.52F*b,reach,.29F*b,.38F*b);
+                ray(MARROW,x+.45F*s*b,y-.52F*b,reach,x+.32F*s*b,y-.83F*b,reach+.17F*b,.16F*b,.19F*b);
+            }
+            case GRIEFER,MUTANT -> {
+                float tx=x+s*.75F*b,ty=y-.39F*b;
+                ray(flesh,x,high,0,tx,ty,.34F*d,.64F*b,.71F*b);
+                ray(GUM,tx,ty,.34F*d,x,y-.81F*b,.52F*d+.27F*b,.39F*b,.40F*b);
+                ray(edge,tx,ty,.34F*d,tx+.18F*s*b,ty-.5F*b,-.15F*d,.28F*b,.34F*b);
+            }
             default -> {}
         }
     }
@@ -201,7 +373,7 @@ final class TissueExomorph {
         for(int s=-1;s<=1;s+=2){
             float q=s*(.43F*w+(s==lead?.17F:.09F)*b);
             float front=.43F*d+length*(s==lead?1:.81F);
-            float tx=s*(.39F*w+(.08F*bite-.04F)*b);
+            float tx=s*(.39F*w+(.08F*bite+.19F*opening-.04F)*b);
             float base=.35F*d;
             ray(HIDE,s*.37F*w,.11F*h,-.12F*d,q,hinge,base,.31F*b,.35F*b);
             ray(flesh,q,hinge,base,tx,end,front,.24F*b,.27F*b);
@@ -246,7 +418,7 @@ final class TissueExomorph {
         ray(streak,tx+.16F*s*b,-.08F*h,.33F*d,.34F*s*w,ty,.54F*d,.14F*b,.15F*b);
         float wrist=-.44F*h;
         block(flesh,.13F*s*w,wrist,.17F*d,1.31F*b,.82F*b,1.14F*b,.12F,0,.11F*s);
-        float extension=(large?.69F:.39F)+.29F*coil+(lean?.24F:0);
+        float extension=(large?.69F:.39F)+.29F*coil+(lean?.24F:0)+.17F*stretch;
         if(ape)extension*=.62F;
         for(int i=-1;i<=1;i++){
             float ax=.15F*s*w+i*.40F*b;
@@ -340,12 +512,12 @@ final class TissueExomorph {
         if(m<.03F)return;
         float x=w*max(.08F,.46F*g),z=-.29F*d;
         float from=-.28F*w*s,to=x*s;
-        float wave=sin(clock*.34F+.7F*s)*(.054F+.075F*pace);
+        float wave=sin(clock*.34F+.7F*s)*(.054F+.075F*pace)+.30F*opening;
         // A narrow second fork leaves the host's membrane visible, including
         // alpha-cutout and planar wings. Never manufacture a second wing pair.
         ray(flesh,from,0,.15F*d,to,wave*m,z,.18F*m,.24F*m);
         for(int i=0;i<2;i++){
-            float tip=to+s*(i==0?.65F:.38F)*m;
+            float tip=to+s*((i==0?.65F:.38F)+.35F*stretch+(pattern==TissueNativePattern.HIPPOGRYPH?.28F:0))*m;
             float ty=m*(wave+(i==0?.17F:-.18F));
             float tz=z-m*(i==0?.25F:.72F);
             ray(i==0?edge:MEAT,to,wave*m,z,tip,ty,tz,.15F*m,.18F*m);

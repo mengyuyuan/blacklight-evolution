@@ -132,7 +132,7 @@ public final class TissueCompetition {
                 ||NativeInfectionCombat.target(host)!=null||host.isAggressive()))return false;
         var nearby=survey(host);
         if(nearby==null)return false;
-        var target=nearby.stream().filter(prey->eligibleRival(host,prey)&&host.hasLineOfSight(prey)
+        var target=nearby.stream().filter(prey->eligibleRival(host,prey)&&TissueEcology.visible(host,prey)
                         &&(TissueInheritance.weakened(prey.getHealth(),prey.getMaxHealth())||dominates(host,prey)))
                 .min(Comparator.<Mob>comparingDouble(h->h.getHealth()/h.getMaxHealth())
                         .thenComparingDouble(host::distanceToSqr)).orElse(null);

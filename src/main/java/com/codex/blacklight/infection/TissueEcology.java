@@ -11,6 +11,9 @@ import java.lang.ref.WeakReference;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
 import net.minecraft.world.entity.npc.AbstractVillager;
@@ -18,7 +21,7 @@ import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
 import static com.codex.blacklight.infection.TissuePack.Role;
 
-/** Server-only decisions for free, mature ground hosts. No entity or world is
+/** Server-only decisions for free converted hosts. No entity or world is
  * retained by a plan. Native mobs retain their own AI, movement and targets. */
 public final class TissueEcology {
     private TissueEcology(){}
@@ -26,10 +29,12 @@ public final class TissueEcology {
     private static final class Mind {
         Role role=Role.IDLE;
         BlockPos home;
-        long homeUntil,started,until;
+        long homeUntil,started,until,arriveBy,observeUntil;
         int id=-1,mate=-1;
         UUID uuid;
         WeakReference<Path> route;
+        Vec3 waypoint;
+        double pace;
         boolean matches(Entity target){return target!=null&&target.getId()==id&&target.getUUID().equals(uuid);}
         void set(Role next,Mob target,long now){
             if(next!=role||!matches(target))started=now;
@@ -41,15 +46,27 @@ public final class TissueEcology {
         }
         void cancelRoute(BlacklightInfectedHost host){
             if(ownsRoute(host))host.getNavigation().stop();
-            route=null;
+            route=null;waypoint=null;
+        }
+        boolean travelling(BlacklightInfectedHost host,long now){
+            return waypoint!=null&&now<arriveBy||ownsRoute(host)&&!host.getNavigation().isDone();
         }
     }
+    /** Vanilla considers every camel rideable. Distinguish wild camels from
+     * pets and equipped or actively handled animals when recording ownership. */
+    public static boolean domesticated(AbstractHorse horse){
+        if(!(horse instanceof net.minecraft.world.entity.animal.camel.Camel))return horse.isTamed();
+        return horse.getOwnerUUID()!=null||horse.isSaddled()||horse.isLeashed()||horse.isVehicle()||horse.hasCustomName();
+    }
     static boolean owned(Mob mob){
+        return mob.isPassenger()||otherwiseProtected(mob);
+    }
+    private static boolean otherwiseProtected(Mob mob){
         return mob instanceof OwnableEntity pet&&pet.getOwnerUUID()!=null
                 ||mob instanceof TamableAnimal tame&&tame.isTame()
-                ||mob instanceof AbstractHorse horse&&horse.isTamed()
+                ||mob instanceof AbstractHorse horse&&domesticated(horse)
                 ||mob instanceof BlacklightInfectedHost h&&h.hostData().getBoolean("Tamed")
-                ||mob.isLeashed()||mob.isVehicle()||mob.isPassenger()
+                ||mob.isLeashed()||mob.isVehicle()
                 ||MorphBodyManager.isAnyMorphProxy(mob)||MorphBodyManager.ownerOf(mob)!=null;
     }
     private static boolean claimed(Mob mob){
@@ -61,9 +78,20 @@ public final class TissueEcology {
         return !owned(hunter)&&!owned(prey)&&!hunter.isAlliedTo(prey)&&!prey.isAlliedTo(hunter);
     }
     static boolean manages(BlacklightInfectedHost h){
-        return h.tissueAge()>=TissueGrowth.MATURITY_TICKS&&!h.hasMultipartBody()&&"ground".equals(h.family())
+        // Compact bosses guard a native-sized range from birth. Never migrate
+        // boss breeding, an End fight proxy, or a colossal encounter to pack AI.
+        return (h.hasMultipartBody()?h.dragonFightId()==null&&InfectionBranch.index(h)>=0
+                :h.tissueAge()>=TissueGrowth.MATURITY_TICKS)
                 &&!h.isEvolved()&&!h.isMetamorphosing()&&!h.devourerIdentity()&&!DevourerFeedingSystem.isDevourer(h)
                 &&!h.isBaby()&&!h.level().isClientSide&&TissueNicheSystem.enabled();
+    }
+    public static String profile(BlacklightInfectedHost h){return TissueEcotype.of(h.speciesId()).name();}
+    /** Structural eligibility. Momentary combat, NoAI and terrain are separate. */
+    public static boolean enabled(BlacklightInfectedHost h){return manages(h)&&!owned(h);}
+    public static boolean steering(BlacklightInfectedHost h){
+        if(h.level().isClientSide||h.getTarget()!=null||h.isNoAi())return false;
+        var m=MINDS.get(h);long now=h.level().getGameTime();
+        return m!=null&&now<m.until&&m.travelling(h,now);
     }
     private static boolean protectedPrey(Mob mob){
         return owned(mob)||claimed(mob)||mob.getPersistentData().getBoolean("BlacklightNaturalInfectionProtected")
@@ -75,22 +103,29 @@ public final class TissueEcology {
      * keep priority over a flank. This method never sets a target or runs a scan. */
     public static boolean permits(BlacklightInfectedHost host,LivingEntity candidate){
         if(!(candidate instanceof Mob mob)||!manages(host))return true;
-        // Natural-infection exclusions constrain new pack hunts, not ordinary
-        // hostile AI. A villager can still be a combat target before boarding.
-        if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||owned(mob))return false;
+        // Pack hunts and feeding still exclude every passenger via owned().
+        // Only the ordinary selector can hand off a pursuit to a valid hull.
+        if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||otherwiseProtected(mob))return false;
+        if(mob.isPassenger()&&!com.codex.blacklight.military.vehicle.VehicleHullAttackGoal.canPursuePassenger(host,mob))return false;
         if(claimed(mob)&&TissueGrapples.owner(mob)!=host&&!TissueCompetition.controls(host))return false;
         if(host.getLastHurtByMob()==candidate||host.getTarget()==candidate)return true;
+        if(!TissueSensory.visuallyOpen(host,mob))return false;
         var mind=MINDS.get(host);
+        // One bounded first observation before the generic nearest-mob goal
+        // breaks formation. Never delay an assigned target, player or revenge.
+        if(mind!=null&&host.getTarget()==null&&host.level().getGameTime()<mind.observeUntil
+                &&host.distanceToSqr(mob)<=Math.pow(TissueCompetitionConfig.RADIUS.get(),2)
+                &&!protectedPrey(mob))return false;
         if(mind==null||host.level().getGameTime()>=mind.until)return true;
         if(mind.role==Role.FLANK)return false;
         return !(mind.role==Role.HUNT||mind.role==Role.DUEL)||host.getTarget()==null||mind.matches(candidate);
     }
     static boolean movingWithPack(BlacklightInfectedHost h){
-        if(h.isNoAi()||h.getDeltaMovement().horizontalDistanceSqr()<.001)return false;
+        if(h.getDeltaMovement().lengthSqr()<.001||!steering(h))return false;
         var m=MINDS.get(h);
-        return m!=null&&(m.role==Role.RALLY||m.role==Role.FLANK)&&h.level().getGameTime()<m.until
-                &&m.ownsRoute(h)&&!h.getNavigation().isDone()&&h.level().getEntity(m.mate) instanceof BlacklightInfectedHost ally
-                &&ally.isAlive()&&ally.speciesId().equals(h.speciesId())&&h.distanceToSqr(ally)<=256&&h.hasLineOfSight(ally);
+        return (m.role==Role.RALLY||m.role==Role.FLANK)&&h.level().getEntity(m.mate) instanceof BlacklightInfectedHost ally
+                &&ally.isAlive()&&neighbor(h,ally)&&ally.speciesId().equals(h.speciesId())
+                &&h.distanceToSqr(ally)<=256&&visible(h,ally);
     }
     /** A same-species duel can create a real weakened target, never a free
      * kill. The existing contact/capture pipeline still owns the last bite. */
@@ -117,25 +152,35 @@ public final class TissueEcology {
     static void reset(){MINDS.clear();}
 
     private static boolean free(BlacklightInfectedHost h){
-        return !h.isInWater()&&!h.isInLava()&&!h.isOnFire()&&h.hurtTime==0&&!h.isColossusStaggered()
+        return "water".equals(h.family())==h.isInWater()&&!h.isInLava()&&!h.isOnFire()&&h.hurtTime==0&&!h.isColossusStaggered()
                 &&h.nativeAction().isEmpty()&&h.organActionCore()==null&&h.tissueStrikeElapsed(0)<0
                 &&!h.vascular().active()&&!h.vascular().seeking()&&!owned(h)&&TissueCompetition.free(h);
     }
     private static boolean huntable(BlacklightInfectedHost h,Mob prey){
         return !(prey instanceof HiveTendril)&&!prey.isBaby()&&!prey.isInvulnerable()&&!prey.isSpectator()
+                &&(!"water".equals(h.family())||prey.isInWater())
                 &&!prey.isMultipartEntity()&&!protectedPrey(prey)&&!prey.isAlliedTo(h)
                 &&NativeInfectionCombat.validTarget(h,prey)&&h.isWithinRestriction(prey.blockPosition());
+    }
+    static boolean visible(Mob observer,Mob target){
+        return observer.hasLineOfSight(target)&&TissueSensory.visuallyOpen(observer,target);
     }
     private static boolean neighbor(BlacklightInfectedHost h,BlacklightInfectedHost other){
         return manages(other)&&!other.isNoAi()&&!owned(other)&&!claimed(other)
                 &&!other.isInvulnerable()&&other!=h;
     }
-    private static boolean home(ServerLevel level,BlockPos pos){
-        return pos!=null&&InfectionEcology.rooted(level,pos);
+    private static boolean home(BlacklightInfectedHost h,ServerLevel level,BlockPos pos){
+        if(pos==null||!level.hasChunkAt(pos))return false;
+        if(h.hasMultipartBody())return true;
+        // A shoal defends the reef beneath it, a flock the canopy. Check a
+        // single loaded column only. A demolished nest forfeits the claim.
+        int depth=switch(h.family()){case "air" -> 8;case "water" -> 5;default -> 1;};
+        for(int d=0;d<depth;d+=2)if(InfectionEcology.rooted(level,pos.below(d)))return true;
+        return false;
     }
     private static void settle(BlacklightInfectedHost h,Mind m,ServerLevel level,long now){
-        if(m.home!=null&&(now>=m.homeUntil||!home(level,m.home)||m.home.distSqr(h.blockPosition())>256))m.home=null;
-        if(h.onGround()&&home(level,h.blockPosition())){
+        if(m.home!=null&&(now>=m.homeUntil||!home(h,level,m.home)||m.home.distSqr(h.blockPosition())>256))m.home=null;
+        if(home(h,level,h.blockPosition())){
             if(m.home==null)m.home=h.blockPosition().immutable();
             m.homeUntil=now+600;
         }
@@ -143,11 +188,27 @@ public final class TissueEcology {
     private static boolean near(Mind m,Mob prey){return m.home!=null&&m.home.distSqr(prey.blockPosition())<=64;}
     private static boolean resident(BlacklightInfectedHost h,ServerLevel level,long now){
         var m=MINDS.get(h);
-        return h.onGround()&&home(level,h.blockPosition())
-                ||m!=null&&now<m.homeUntil&&near(m,h)&&home(level,m.home);
+        return m!=null&&now<m.homeUntil&&near(m,h)&&home(h,level,m.home)
+                ||("ground".equals(h.family())?h.onGround():h.isInWater()=="water".equals(h.family()))
+                &&home(h,level,h.blockPosition());
     }
     private static boolean route(BlacklightInfectedHost h,Mind m,Vec3 destination,double speed){
         var nav=h.getNavigation();
+        speed*=TissueEcotype.of(h.speciesId()).pace;
+        if(!"ground".equals(h.family())){
+            var delta=destination.subtract(h.position());
+            if(!nav.isDone()||h.getTarget()!=null||delta.lengthSqr()<.25)return false;
+            // Limit a leg, never a teleport. In a shallow pool or under a low
+            // ceiling retry on the current plane rather than beaching the host.
+            if(delta.lengthSqr()>144)delta=delta.normalize().scale(12);
+            if(!clear(h,delta)){
+                delta=delta.multiply(1,0,1);
+                if(delta.lengthSqr()<.25||!clear(h,delta))return false;
+            }
+            m.waypoint=h.position().add(delta);m.arriveBy=h.level().getGameTime()+38;
+            m.pace=speed;
+            return true;
+        }
         var pos=BlockPos.containing(destination);
         if(!h.onGround()||!nav.isDone()||h.getTarget()!=null||!h.isWithinRestriction(pos)
                 ||h.blockPosition().distSqr(pos)>144||!h.level().hasChunkAt(pos))return false;
@@ -155,6 +216,46 @@ public final class TissueEcology {
         if(path==null||!path.canReach()||path.getNodeCount()>18||path.isDone()
                 ||!nav.isDone()||h.getTarget()!=null||!nav.moveTo(path,speed))return false;
         m.route=new WeakReference<>(nav.getPath());
+        return true;
+    }
+    private static boolean clear(BlacklightInfectedHost h,Vec3 delta){
+        var level=h.level();var box=h.getBoundingBox().move(delta);
+        var pos=BlockPos.containing(h.position().add(delta));
+        if(!h.isWithinRestriction(pos)||!level.isInWorldBounds(pos)||!level.getWorldBorder().isWithinBounds(box)
+                ||!level.hasChunksAt(BlockPos.containing(box.minX,box.minY,box.minZ),
+                        BlockPos.containing(box.maxX,box.maxY,box.maxZ))
+                ||level.getBlockCollisions(h,box).iterator().hasNext())return false;
+        return "water".equals(h.family())
+                ?level.getFluidState(BlockPos.containing(box.getCenter())).is(FluidTags.WATER)
+                :!level.containsAnyLiquid(box);
+    }
+    /** Run after native attacks and before idle flight/swimming. Only steer
+     * our own idle waypoints. Vanilla travel resolves collisions and drag. */
+    public static boolean move(BlacklightInfectedHost h){
+        if(h.level().isClientSide||"ground".equals(h.family())||h.getTarget()!=null)return false;
+        var m=MINDS.get(h);
+        if(m==null||m.waypoint==null)return false;
+        long now=h.level().getGameTime();
+        if(now>=m.arriveBy||now>=m.until||!h.getNavigation().isDone()||!manages(h)||!free(h)
+                ||h.level().getDifficulty()==Difficulty.PEACEFUL||TissueCompetition.controls(h)
+                ||m.id!=-1&&(!(h.level().getEntity(m.id) instanceof Mob other)||!m.matches(other)
+                    ||!other.isAlive()||owned(other)||claimed(other))){
+            m.waypoint=null;return false;
+        }
+        var delta=m.waypoint.subtract(h.position());
+        if(delta.lengthSqr()<.36){
+            h.setDeltaMovement(h.getDeltaMovement().scale(.45));
+            m.waypoint=null;return true;
+        }
+        double speed=Math.min("water".equals(h.family())?.32:.39,.26*m.pace);
+        var velocity=h.getDeltaMovement().scale(.72).add(delta.normalize().scale(speed*.36));
+        if(velocity.lengthSqr()>speed*speed)velocity=velocity.normalize().scale(speed);
+        if(!clear(h,velocity.scale(1.6))){m.waypoint=null;return false;}
+        h.setDeltaMovement(velocity);
+        if(delta.horizontalDistanceSqr()>.01){
+            h.setYRot(Mth.rotLerp(.18F,h.getYRot(),(float)(Mth.atan2(-delta.x,delta.z)*Mth.RAD_TO_DEG)));
+            h.yBodyRot=h.getYRot();
+        }
         return true;
     }
     private static Vec3 toward(Mob from,Mob to){
@@ -176,6 +277,7 @@ public final class TissueEcology {
             // Never clear a replacement target chosen by a player, a retaliatory
             // goal, another mod or the source mob. Only our own orders can lapse.
             if(m==null)return;
+            m.observeUntil=0;
             m.cancelRoute(h);
             if(!(current instanceof Mob prey)||!m.matches(prey)||(m.role!=Role.HUNT&&m.role!=Role.DUEL)){
                 m.set(Role.IDLE,null,now);return;
@@ -194,25 +296,30 @@ public final class TissueEcology {
         }
         if(m!=null&&m.role==Role.FLANK){
             if(level.getEntity(m.id) instanceof Mob prey&&m.matches(prey)&&huntable(h,prey)
-                    &&h.distanceToSqr(prey)<=Math.pow(TissueCompetitionConfig.RADIUS.get(),2)&&h.hasLineOfSight(prey)){
-                if(m.ownsRoute(h)&&!h.getNavigation().isDone()&&now-m.started<18&&h.distanceToSqr(prey)>12)return;
+                    &&h.distanceToSqr(prey)<=Math.pow(TissueCompetitionConfig.RADIUS.get(),2)&&visible(h,prey)){
+                if(m.travelling(h,now)&&now-m.started<18&&h.distanceToSqr(prey)>12)return;
                 if(h.getNavigation().isDone()||m.ownsRoute(h))assign(h,m,prey,Role.HUNT,now);
             }
             if(m.role==Role.FLANK){m.cancelRoute(h);m.set(Role.IDLE,null,now);}
             return;
         }
         boolean walking=!h.getNavigation().isDone();
-        if(!h.onGround()||walking&&(!TissueCompetitionConfig.ENABLED.get()
+        if(!h.onGround()&&"ground".equals(h.family())||walking&&(!TissueCompetitionConfig.ENABLED.get()
                 ||h.tissueAge()<TissueGrowth.ANCIENT_TICKS||m!=null&&m.ownsRoute(h)))return;
+        if(m==null){
+            m=new Mind();MINDS.put(h,m);
+            if(!walking)m.observeUntil=now+30;
+        }
         var nearby=TissueCompetition.survey(h);
         if(nearby==null)return;
+        m.observeUntil=0;
         // A wander path can remain pending when two mature bodies pin each other.
         // Keep the existing search limit and never redirect it toward distant prey.
         if(walking){
             nearby.removeIf(prey->!crowded(h,prey));
             if(nearby.isEmpty())return;
         }
-        if(m==null){m=new Mind();MINDS.put(h,m);}
+        m.waypoint=null;
         settle(h,m,level,now);
         decide(h,m,nearby,level,now);
     }
@@ -224,15 +331,17 @@ public final class TissueEcology {
 
     private static void decide(BlacklightInfectedHost h,Mind m,List<Mob> nearby,ServerLevel level,long now){
         boolean hungry=h.tissueNutrition()<=2&&h.digestion().queued()==0;
-        boolean ancient=TissueCompetitionConfig.ENABLED.get()&&h.tissueInheritance().readyToHunt(h.tissueAge());
+        boolean ancient=!h.hasMultipartBody()&&TissueCompetitionConfig.ENABLED.get()&&h.tissueInheritance().readyToHunt(h.tissueAge());
+        var style=TissueEcotype.of(h.speciesId());
         var pack=new ArrayList<BlacklightInfectedHost>();
         BlacklightInfectedHost leader=null,guard=null,intruder=null;
         Mob best=null,rival=null;
+        TissueCore signal=null;
         Role rivalry=Role.IDLE;
         double top=Double.NEGATIVE_INFINITY;
         // One local query. Never recruit a neighbor by changing its goal,
         // target, equipment, team, ownership, or navigation.
-        for(var mob:nearby)if(mob instanceof BlacklightInfectedHost other&&neighbor(h,other)&&h.hasLineOfSight(other)){
+        for(var mob:nearby)if(mob instanceof BlacklightInfectedHost other&&neighbor(h,other)&&visible(h,other)){
             boolean same=h.speciesId().equals(other.speciesId());
             if(same){
                 pack.add(other);
@@ -246,7 +355,8 @@ public final class TissueEcology {
         for(var mob:nearby){
             if(mob instanceof BlacklightInfectedHost||BlacklightInfectionSystem.isInfected(mob)){
                 if(!ancient||rival!=null||mob.getTarget()!=null&&mob.getTarget()!=h
-                        ||!TissueCompetition.eligibleRival(h,mob)||!h.hasLineOfSight(mob))continue;
+                        ||"water".equals(h.family())&&!mob.isInWater()
+                        ||!TissueCompetition.eligibleRival(h,mob)||!visible(h,mob))continue;
                 boolean same=mob instanceof BlacklightInfectedHost other&&h.speciesId().equals(other.speciesId());
                 long challenge=m.role==Role.CHALLENGE&&m.matches(mob)&&now<m.until?now-m.started:0;
                 // Close quarters become contested space only after a sustained warning.
@@ -257,19 +367,29 @@ public final class TissueEcology {
                 continue;
             }
             if(!huntable(h,mob)||!h.hasLineOfSight(mob))continue;
+            boolean seen=TissueSensory.visuallyOpen(h,mob);
+            var detected=TissueSensory.sense(h,mob,seen);
+            if(!seen&&detected==null)continue;
             int hunters=0;
             for(var mate:pack){
                 var other=MINDS.get(mate);
                 if(mate.getTarget()==mob||other!=null&&other.role==Role.FLANK&&other.matches(mob)&&now<other.until)hunters++;
             }
-            double score=TissuePack.hunt(h.distanceTo(mob),mob.getHealth()/mob.getMaxHealth(),hunters,hungry,near(m,mob));
-            if(score>top){top=score;best=mob;}
+            double hp=mob.getHealth()/mob.getMaxHealth();
+            boolean local=near(m,mob);
+            double score=TissuePack.hunt(h.distanceTo(mob),hp,hunters,hungry,local)
+                    +style.preference(hunters,hp,local,mob.getBbWidth(),mob.getDeltaMovement().lengthSqr()>.01)
+                    +(detected==null?0:5);
+            if(score>top){top=score;best=mob;signal=detected;}
         }
         if(best!=null){
-            for(var mate:pack)if(mate.getTarget()==best&&h.distanceToSqr(best)>25){
+            boolean seen=TissueSensory.visuallyOpen(h,best);
+            if(signal!=null&&!TissueSensory.focus(h,best,signal)&&!seen)return;
+            for(var mate:pack)if(seen&&mate.getTarget()==best&&h.distanceToSqr(best)>25){
                 var direction=toward(h,best);
                 int side=mate.getUUID().compareTo(h.getUUID())<0?1:-1;
-                var flank=best.position().subtract(direction.scale(2)).add(-direction.z*side*2.5,0,direction.x*side*2.5);
+                var flank=best.position().subtract(direction.scale(2)).add(-direction.z*side*style.lateral,
+                        style.vertical,direction.x*side*style.lateral);
                 if(route(h,m,flank,1.14)){
                     m.set(Role.FLANK,best,now);m.mate=mate.getId();
                     return;
@@ -296,9 +416,13 @@ public final class TissueEcology {
         }else if(m.home!=null&&m.home.distSqr(h.blockPosition())>16){
             m.set(Role.RETURN,null,now);
             route(h,m,Vec3.atBottomCenterOf(m.home),.89);
-        }else if(leader!=null&&h.distanceToSqr(leader)>25){
+        }else if(leader!=null&&h.distanceToSqr(leader)>style.regroup*style.regroup){
             m.set(Role.RALLY,leader,now);m.mate=leader.getId();
-            route(h,m,leader.position().subtract(toward(h,leader).scale(2.5)),.94);
-        }else m.set(Role.IDLE,null,now);
+            route(h,m,leader.position().subtract(toward(h,leader).scale(style.regroup*.45)),.94);
+        }else{
+            var scent=TissueSensory.trail(h,now);
+            if(scent!=null&&route(h,m,scent,.98))m.set(Role.TRACK,null,now);
+            else m.set(Role.IDLE,null,now);
+        }
     }
 }

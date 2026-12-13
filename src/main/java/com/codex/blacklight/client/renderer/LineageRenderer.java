@@ -26,6 +26,13 @@ final class LineageRenderer implements TissueSkeleton.Rig {
     private TissueRebody.Pattern pattern;
     private int variant;
     private String species;
+    private TissueMolt sockets;
+
+    static TissueMorphProfile profile(BlacklightInfectedHost h,net.minecraft.world.entity.Mob actor,TissueAdaptationState state){
+        var active=TissueSpecialized.pulse(actor);
+        return TissueMorphProfile.sample(h.speciesId(),h.nativeTissueCore(),h.tissueInheritance(),state,
+                active!=null?active:h.organActionCore(),active==null?0:TissueSpecialized.pulseLeft(actor));
+    }
     private int cells;
     private final Quaternionf rotation=new Quaternionf();
     private LineageRenderer(PoseStack stack,VertexConsumer out,int overlay,int light,int alpha,TissueLineage form){
@@ -93,8 +100,10 @@ final class LineageRenderer implements TissueSkeleton.Rig {
         rig.pattern=pattern;
         rig.species=h.speciesId();
         var state=h.adaptation();
-        var molt=state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),time,phase,stride,hit):null;
+        var molt=state.active()?new TissueMolt(state,f.side(),state.progress(h.level().getGameTime(),partial),time,phase,stride,hit,
+                profile(h,h,state)):null;
         if(molt!=null)stack.scale(1,molt.heightScale(),1);
+        rig.sockets=molt;
         var shell=molt==null?null:molt.body(rig,height/per);
         TissueSkeleton.Rig growing=shell==null?rig:shell;
         float sink=h.isColossusStaggered()?1:molt==null?0:molt.fold();
@@ -157,7 +166,8 @@ final class LineageRenderer implements TissueSkeleton.Rig {
             float yaw=Mth.clamp(-look*.017453293F,-.85F,.85F),pitch=Mth.clamp(nod*.017453293F,-.44F,.49F);
             var state=h.adaptation();
             int side=(h.getUUID().getLeastSignificantBits()&1L)==0?1:-1;
-            var molt=state.active()?new TissueMolt(state,side,state.progress(h.level().getGameTime(),partial),time,phase,pace,hit):null;
+            var molt=state.active()?new TissueMolt(state,side,state.progress(h.level().getGameTime(),partial),time,phase,pace,hit,
+                profile(h,h,state)):null;
             if(molt!=null){
                 branch=state.branch();
                 stack.scale(1,molt.heightScale(),1);
@@ -176,9 +186,10 @@ final class LineageRenderer implements TissueSkeleton.Rig {
         try{
             stack.translate(x,y,z);stack.mulPose(rotation.rotationYXZ(yaw,pitch,roll));stack.scale(size,size,size);
             if(pattern!=null)TissueRebody.skull(this,pattern,form,.46F*form.stretch()+.34F*form.load()+.2F*form.old(),open,variant,species);
-            else if(variant!=0)TissueVariation.skull(this,form,species,variant,.46F*form.stretch()+.34F*form.load()+.2F*form.old(),open);
+            else if(variant!=0||form.kind()==TissueCranium.BIRD)TissueVariation.skull(this,form,species,variant,.46F*form.stretch()+.34F*form.load()+.2F*form.old(),open);
             else TissueCranium.draw(this,form.kind(),form.side(),.46F*form.stretch()+.34F*form.load()+.2F*form.old(),open,
                     TissueSkeleton.DARK,TissueSkeleton.HIDE,TissueSkeleton.PLATE,TissueSkeleton.RED,TissueSkeleton.BONE);
+            if(sockets!=null)sockets.facial(this,4.21F,3.64F,4.19F);
         }finally{stack.popPose();}
     }
     @Override public void box(float x,float y,float z,float dx,float dy,float dz,float pitch,float yaw,float roll,int rgb){

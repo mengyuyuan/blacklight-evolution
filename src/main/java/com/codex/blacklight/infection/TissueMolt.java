@@ -9,20 +9,31 @@ import com.codex.blacklight.infection.TissueStride.Cell;
 public final class TissueMolt {
     private static final int BLOOD=0x701c31, EMBER=0xff3528, ICE=0x75fff3;
     private final TissueAdaptationState state;
+    private final TissueMorphProfile profile;
+    private final TissueSystems systems;
+    private boolean headSocket;
     private final int side,accent,edge;
     private final float p,compress,open,extend,spasm,beat,gait,strike;
 
     public TissueMolt(TissueAdaptationState state,int side,float progress,float time,float phase,float pace,float hit){
+        this(state,side,progress,time,phase,pace,hit,null);
+    }
+    public TissueMolt(TissueAdaptationState state,int side,float progress,float time,float phase,float pace,float hit,TissueMorphProfile profile){
+        this.profile=profile;
         this.state=state;
         this.side=side<0?-1:1;
         p=state.active()?unit(progress):1;
-        compress=envelope(.0F,.31F,.59F);
-        open=envelope(.16F,.49F,.89F);
-        extend=envelope(.40F,.74F,1);
-        spasm=(.66F*sin(p*56)+.34F*sin(p*129))*envelope(.02F,.34F,.76F);
-        beat=sin(.145F*time+side);
+        float peak=profile==null?.31F:profile.peak();
+        float tempo=profile==null?1:profile.frame().tempo;
+        compress=envelope(0,peak,peak+.28F);
+        open=envelope(peak-.15F,peak+.18F,.89F);
+        extend=envelope(peak+.09F,.74F,1);
+        spasm=(.66F*sin(p*56*tempo)+.34F*sin(p*129))*envelope(.02F,peak+.03F,.76F);
+        beat=sin(.145F*tempo*time+side);
         gait=sin(phase)*unit(pace);
         strike=unit(hit);
+        systems=profile!=null&&profile.specialized()!=0?
+                new TissueSystems(profile,this.side,time,p,state.stage(),beat,gait,strike,open):null;
         accent=switch(state.habitat()){
             case WATER -> 0x319ca9;
             case CAVE -> 0x81569b;
@@ -41,13 +52,25 @@ public final class TissueMolt {
     private static float unit(float v){return Float.isFinite(v)?Math.max(0,Math.min(1,v)):0;}
     private static float sin(float a){return (float)Math.sin(a);}
     private float envelope(float a,float b,float c){return ramp((p-a)/(b-a))*ramp((c-p)/(c-b));}
-    public float fold(){return .76F*compress;}
+    public float fold(){return Math.min(1,.76F*compress+(systems==null?0:systems.settle()));}
+    public boolean specialized(){return systems!=null;}
+    public void headSocket(boolean present){headSocket=present;}
+    public void facial(Cell out,float w,float h,float d){
+        if(systems!=null)systems.face(out,0,0,0,w,h,d);
+    }
+    public void sole(Cell out,float w,float h,float d){
+        if(systems!=null)systems.pad(out,0,0,0,w,h,d);
+    }
     public float heightScale(){return 1-.143F*compress+.081F*extend+.024F*spasm;}
-    private float bend(){return .26F*compress-.19F*extend+.086F*spasm;}
+    private float bend(){
+        float bend=.26F*compress-.19F*extend+.086F*spasm;
+        if(systems==null)return bend;
+        return bend*(profile.has(TissueCore.VESTIBULAR_ORGAN)?.60F:1)+systems.headAngle();
+    }
 
     /** A native parent of a weight-bearing limb must keep its original transform. */
     public TissueAdaptation.Shift pose(TissueTopology.Joint joint,TissueAdaptation.Shift raw,boolean grounded){
-        if(grounded||p<=0||p>=1)return raw;
+        if(grounded||profile==null&&(p<=0||p>=1))return raw;
         float sx=1,sy=1,pitch=0,yaw=0,roll=0;
         switch(joint.role()){
             case TRUNK -> {
@@ -55,7 +78,35 @@ public final class TissueMolt {
             }
             case HEAD -> {pitch=bend();yaw=.095F*spasm;roll=side*.12F*open;}
             case ARM,WING,FIN -> {pitch=-.44F*bend();roll=joint.side()*(.19F*open+.075F*spasm);}
+            case TENTACLE,TAIL -> {
+                if(profile==null||!profile.fluid())return raw;
+                yaw=.128F*beat*joint.side()+.13F*spasm;
+                pitch=.16F*compress-.22F*extend+.07F*gait;
+            }
             default -> {return raw;}
+        }
+        if(systems!=null){
+            if(joint.role()==TissueTopology.Role.TRUNK){
+                pitch+=.32F*systems.settle();
+                sx+=.12F*systems.settle();sy-=.11F*systems.settle();
+                if(profile.has(TissueCore.CAUDAL_PROPULSOR))yaw+=.088F*beat;
+            }
+            if(profile.has(TissueCore.VESTIBULAR_ORGAN)){yaw*=.38F;roll*=.34F;}
+        }
+        if(profile!=null&&profile.fluid()){
+            var frame=profile.frame();
+            float speed=frame.tempo,swim=.13F*gait+.081F*beat;
+            switch(joint.role()){
+                case TRUNK -> {
+                    sx*=1+.39F*(frame.span-1);sy*=1+.42F*(frame.rise-1);
+                    pitch+=.66F*swim+.092F*strike;
+                    roll+=.063F*gait+.048F*spasm;
+                }
+                case HEAD -> {pitch-=.54F*swim;yaw+=.029F*beat*speed;}
+                case WING -> {roll+=joint.side()*(.16F*beat*speed+.26F*extend-.31F*compress);}
+                case FIN -> roll+=joint.side()*(.19F*beat+.31F*open+.17F*strike);
+                default -> {}
+            }
         }
         return new TissueAdaptation.Shift(raw.sx()*sx,raw.sy()*sy,raw.sz(),raw.pitch()+pitch,raw.yaw()+yaw,raw.roll()+roll);
     }
@@ -67,12 +118,37 @@ public final class TissueMolt {
         private final Rig rig;
         private final float height;
         private float sum,cx,cy,cz,width,depth;
+        private boolean anchored;
+        private final boolean pads=systems!=null&&profile.has(TissueCore.SETAL_PAD);
+        private final float[] toes=pads?new float[12]:null;
+        // Special encounter bodies supply their true articulated breast socket.
+        public void anchor(float x,float y,float z,float w,float h,float d){
+            if(profile==null||anchored)return;
+            anchored=true;
+            mount(rig,x,y,z,w,h,d,false);
+        }
         private Body(Rig rig,float height){this.rig=rig;this.height=Math.max(height,.1F);}
         @Override public void head(float x,float y,float z,float pitch,float yaw,float roll,float size,float jaw){
+            headSocket=true;
+            if(profile!=null){
+                var frame=profile.frame();
+                pitch+=(.051F*beat-.031F*gait)*frame.tempo+.112F*(frame.rise-1);
+                yaw+=.064F*gait*frame.span;
+                roll+=side*(.049F*beat+.054F*strike);
+                if(profile.has(TissueCore.VESTIBULAR_ORGAN)){roll*=.43F;pitch-=.068F*gait;}
+            }
             rig.head(x,y,z,pitch+bend(),yaw+.091F*spasm,roll+side*.11F*open,size,unit(jaw+.47F*open));
         }
         @Override public void box(float x,float y,float z,float w,float h,float d,float rx,float ry,float rz,int rgb){
             rig.box(x,y,z,w,h,d,rx,ry,rz,rgb);
+            if(pads&&Math.abs(x)>.02F*height&&y>0&&y<height*.115F&&Math.abs(y-h*.5F)<.023F*height
+                    &&Math.abs(rx)+Math.abs(rz)<.23F){
+                int n=x>0?6:0;
+                if(w*d>toes[n+3]*toes[n+5]){
+                    toes[n]=x;toes[n+1]=y;toes[n+2]=z;toes[n+3]=w;toes[n+4]=h;toes[n+5]=d;
+                }
+            }
+            if(anchored)return;
             float u=6*x/height,v=5*(y/height-.59F),a=2.5F*z/height;
             float weight=1/(1+u*u+v*v+a*a);
             weight*=weight*w*h*d;
@@ -80,7 +156,9 @@ public final class TissueMolt {
             width+=w*weight;depth+=d*weight;
         }
         public void finish(){
-            if(sum<=0)return;
+            if(pads)for(int n=0;n<12;n+=6)if(toes[n+3]>0)
+                systems.pad(rig,toes[n],Math.max(toes[n+1],toes[n+4]*.5F),toes[n+2],toes[n+3],toes[n+4],toes[n+5]);
+            if(anchored||sum<=0)return;
             float w=Math.min(.64F*height,Math.max(.37F*height,1.32F*width/sum));
             float d=Math.min(.62F*height,Math.max(.34F*height,1.24F*depth/sum));
             mount(rig,cx/sum,cy/sum,cz/sum,w,.44F*height,d,false);
@@ -92,6 +170,14 @@ public final class TissueMolt {
      * skeleton is dorsal only, leaving their own silhouette and forelimbs free. */
     public void mount(Cell out,float x,float y,float z,float w,float h,float d,boolean external){
         if(!state.active()||!Float.isFinite(x+y+z+w+h+d)||Math.min(w,Math.min(h,d))<=.075F)return;
+        if(systems!=null){
+            systems.trunk(out,x,y,z,w,h,d);
+            if(!headSocket)systems.face(out,x,y+.045F*h,z+.235F*d,w*.93F,h*.77F,d*.81F);
+        }
+        if(!external&&profile!=null){
+            new TissueGirdle(out,profile,state,side,p,open,spasm,beat,gait,strike).draw(x,y,z,w,h,d);
+            return;
+        }
         float u=Math.min(w,Math.min(1.08F*h,1.16F*d));
         for(int s=-1;s<=1;s+=2){
             boolean main=s==side;
@@ -217,7 +303,7 @@ public final class TissueMolt {
         o.box(jointX,jointY,jointZ,.179F*k,.181F*k,.179F*k,swing,s*.15F,.18F,accent==0x319ca9?ICE:EMBER);
     }
 
-    private static void link(Cell out,float x,float y,float z,float tx,float ty,float tz,float w,float h,int color){
+    static void link(Cell out,float x,float y,float z,float tx,float ty,float tz,float w,float h,int color){
         float u=tx-x,v=ty-y,a=tz-z,flat=(float)Math.sqrt(u*u+a*a);
         out.box((x+tx)*.5F,(y+ty)*.5F,(z+tz)*.5F,w,h,(float)Math.sqrt(flat*flat+v*v)+Math.min(w,h)*.21F,
                 -(float)Math.atan2(v,flat),(float)Math.atan2(u,a),0,color);

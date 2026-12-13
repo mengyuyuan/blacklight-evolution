@@ -85,6 +85,7 @@ public final class TissueRebody {
                 -(float)Math.atan2(v,flat),(float)Math.atan2(u,q),0);
     }
     public void draw(float yaw,float pitch,int branch){
+        if(type==Pattern.NEWT||type==Pattern.BURROWER){lowWalker(yaw,pitch,branch);return;}
         if(branch==0){draw(yaw,pitch);return;}
         switch(type){
             case GEL,HINGE,ORBIT,INSTAR,WEB,FUSE -> oddVariant(yaw,pitch,branch);
@@ -93,6 +94,7 @@ public final class TissueRebody {
         }
     }
     public static void skull(TissueStride.Cell o,Pattern type,TissueLineage f,float stage,float open,int branch,String id){
+        if(type==Pattern.NEWT||type==Pattern.BURROWER){lowSkull(o,type==Pattern.NEWT,open,branch);return;}
         if(branch==0){skull(o,type,f,stage,open);return;}
         switch(type){
             case GEL,HINGE,ORBIT,INSTAR,WEB -> skull(o,type,f,stage,open);
@@ -102,6 +104,7 @@ public final class TissueRebody {
         }
     }
     public void draw(float yaw,float pitch){
+        if(type==Pattern.NEWT||type==Pattern.BURROWER){lowWalker(yaw,pitch,0);return;}
         switch(type){
             case GEL,HINGE,ORBIT,INSTAR -> TissueAberrants.draw(out,mode,id,f,time,phase,speed,hit,yaw,pitch);
             case WEB -> spider(yaw,pitch);
@@ -171,6 +174,107 @@ public final class TissueRebody {
     private void leg(int s,boolean fore,boolean claw,float x,float y,float z,float footX,float footZ,float mass,float bend,float offset){
         TissueStride.leg(out,s,fore,claw,x,Math.max(3.8F,y),z,footX,footZ,phase+(s>0?0:PI)+offset,plant,mass,bend,DARK,HIDE,PLATE,RED,BONE);
     }
+    // Broad swimming keel versus a compact, banded shell. Both keep the
+    // four articulated foot contacts rather than scaling a standing hound.
+    private void lowWalker(float yaw,float pitch,int branch){
+        boolean water=type==Pattern.NEWT,fast=branch==1,heavy=branch==2;
+        float trunk=water?(fast?2.06F:heavy?2.92F:2.48F):(fast?2.72F:heavy?3.93F:3.35F);
+        float span=water?(fast?5.4F:heavy?3.84F:4.68F):(fast?3.95F:heavy?3.42F:3.1F);
+        float base=(water?2.21F:3.42F)+.23F*bob+.079F*lung+.15F*weight;
+        float wave=sin(time*.16F)*.24F+speed*sin(phase)*.52F;
+        float front=span+.46F*hit;
+        for(int n=0;n<=5;n++){
+            float t=n*.2F,bulge=sin(PI*t);
+            float x=wave*(t-.5F),y=base+.20F*bulge,z=-span+t*(front+span);
+            float width=(.87F+.16F*bulge)*trunk;
+            box(HIDE,x,y,z,width*2,water?2.54F:3.68F,span*.65F,0,0,0);
+            if(water){
+                box(n%2==0?0x994054:0x713146,x,y+.84F,z,width*1.82F,.98F,.55F*span,.02F,0,.071F*lung);
+                box(MUSCLE,x,y+1.23F,z,.92F,.52F,.5F*span,.03F,0,0);
+            }else{
+                float arch=(heavy?3.82F:fast?2.11F:3.03F)*(.48F+.52F*bulge);
+                float angle=.43F*(t-.5F);
+                box(n%2==0?0x744451:0x855055,x,y+1.08F+arch*.5F,z,1.95F*width,arch+1.12F,.52F*span,angle,0,0);
+                box(n%2==0?0xb77862:0x9e644f,x,y+1.57F+arch,z,1.83F*width,.67F,.44F*span,angle,0,0);
+            }
+            for(int s=-1;s<=1;s+=2){
+                if(!water)box(n%2==0?0x995d51:0x865053,x+s*width,y+1.39F,z,.98F,3.34F,.49F*span,
+                        .11F,0,-.37F*s);
+                box(n%2==1?RED:PLATE,x+s*.95F*width,y+.21F,z,.45F,.83F,.44F*span,.14F,0,.19F*s);
+            }
+        }
+        for(int s=-1;s<=1;s+=2)for(int i=0;i<2;i++){
+            boolean fore=i==0;
+            float sc=water?.61F:.79F;
+            float root=(fore?.5F:-.5F)*wave+s*.71F*trunk;
+            float z=fore?front:-span;
+            float px=root+s*(water?2.52F:1.45F);
+            float shift=phase+((fore==(s>0))?PI:0);
+            TissueStride.leg((a,b,c,w,h,d,p,q,r,rgb)->out.box(a*sc,b*sc,c*sc,w*sc,h*sc,d*sc,p,q,r,rgb),
+                    s,fore,true,root/sc,(base+.08F)/sc,z/sc,px/sc,(z+(fore?.69F:-.52F))/sc,shift,
+                    plant,.82F,fore?-1.12F:1.28F,DARK,HIDE,PLATE,MUSCLE,water?0xda7989:BONE);
+        }
+        float x=-wave*.5F,y=base+.15F,z=-span;
+        int count=water?8:4;
+        for(int i=0;i<count;i++){
+            float t=i/(float)count;
+            float xx=x+sin(time*.17F-.54F*i)*(.24F+t*.84F)+wave*.35F;
+            float yy=y+(water?.13F*sin(time*.12F-i*.36F):-.34F);
+            float zz=z-(water?1.59F:1.13F);
+            float breadth=(water?2.54F:1.68F)*(1-.74F*t);
+            ray(i%2==0?HIDE:PLATE,x,y,z,xx,yy,zz,breadth,breadth*.77F);
+            if(water){
+                float top=1.33F-.48F*t;
+                ray(0xb74b65,x,y+.55F,z,xx,yy+top*.46F,zz,.49F,top*1.41F);
+                ray(0xf08292,x,y+top,z,xx,yy+top,zz,.39F,.34F);
+            }
+            x=xx;y=yy;z=zz;
+        }
+        float size=water?(heavy?1.16F:1.01F):(fast?.96F:.92F);
+        float tilt=pitch*.45F+.061F*hit;
+        float ny=Math.max(water?2.72F:3.36F,base+(water?.56F:.21F));
+        float nz=front+(water?2.66F:2.02F)+.49F*hit;
+        float nx=.5F*wave+yaw*1.05F;
+        ray(HIDE,.5F*wave,base,front,nx,ny,nz,trunk*1.27F,water?2.05F:2.59F);
+        out.head(nx,ny,nz,tilt,yaw*.8F,.026F*lung,size,.03F+.72F*hit+.021F*lung);
+    }
+
+    private static void lowSkull(TissueStride.Cell o,boolean aquatic,float open,int branch){
+        boolean fast=branch==1,heavy=branch==2;
+        if(aquatic){
+            float w=fast?2.84F:heavy?3.52F:3.23F;
+            o.box(0,.04F,0,w*2,2.06F,4.02F,.04F,0,0,0x87394e);
+            o.box(0,.53F,.28F,w*1.91F,1.33F,3.81F,.03F,0,0,0xc46673);
+            o.box(0,-.04F,1.81F,1.91F*w,.83F,1.04F,0,0,0,PIT);
+            o.box(0,.23F,2.22F,1.94F*w,.47F,.83F,0,0,0,0xdc8588);
+            o.box(0,-.66F-.39F*open,1.54F,1.91F*w,.61F,2.17F,.27F*open,0,0,0xc36e7b);
+            o.box(0,-.32F-.42F*open,1.86F,w*1.76F,.13F,1.19F,.21F*open,0,0,RED);
+            for(int s=-1;s<=1;s+=2){
+                o.box(.79F*w*s,.68F,1.71F,1.09F,.94F,1.04F,.04F,0,0,DARK);
+                o.box(.80F*w*s,.69F,2.225F,.57F,.51F,.16F,0,0,0,EYE);
+                for(int i=0;i<3;i++){
+                    float tipX=s*(w+(i==0?.99F:i==1?2.34F:1.93F)+.36F*open);
+                    float tipY=i==0?2.16F:i==1?1.13F:.03F,tipZ=-.88F-i*.71F;
+                    TissueMolt.link(o,s*(w-.51F),.30F,-.83F,tipX,tipY,tipZ,.49F,.57F,0xd73859);
+                    TissueMolt.link(o,tipX,tipY,tipZ,tipX+s*.68F,tipY+.46F,tipZ-.29F,.34F,.74F,0xf5899a);
+                }
+            }
+        }else{
+            float w=fast?1.67F:heavy?2.07F:1.89F;
+            o.box(0,0,-.14F,2*w,3.29F,3.37F,0,0,0,0x8f5450);
+            o.box(0,1.36F,-.24F,2.06F*w,1.08F,3.93F,.17F,0,0,0xa96b5b);
+            o.box(0,-.41F,1.82F,1.31F*w,1.33F,1.73F,.11F,0,0,0xd18a72);
+            o.box(0,-.55F,2.68F,w,.83F,.62F,0,0,0,DARK);
+            o.box(0,-1.17F-.27F*open,1.63F,w*1.29F,.49F,1.91F,.26F*open,0,0,MUSCLE);
+            for(int s=-1;s<=1;s+=2){
+                o.box(s*.83F*w,.39F,1.26F,.77F,.79F,.89F,.05F,0,0,PIT);
+                o.box(s*.84F*w,.44F,1.69F,.57F,.31F,.15F,0,0,0,EYE);
+                o.box(s*.82F*w,1.97F,-.49F,.83F,1.63F,.61F,.15F,0,-.31F*s,HIDE);
+                o.box(s*.82F*w,2.02F,-.14F,.47F,1.08F,.28F,.14F,0,-.31F*s,0xd27669);
+            }
+        }
+    }
+
     private void beast(float yaw,float pitch){
         boolean tall=type==Pattern.COURSER||type==Pattern.CAMELID;
         boolean low=type==Pattern.LEAPER||type==Pattern.NEWT||type==Pattern.SHELLBACK||type==Pattern.BURROWER;
@@ -359,6 +463,7 @@ public final class TissueRebody {
     }
     // Keep host-specific landmarks on the same moving cranium as the maw.
     public static void skull(TissueStride.Cell o,Pattern type,TissueLineage f,float stage,float open){
+        if(type==Pattern.NEWT||type==Pattern.BURROWER){lowSkull(o,type==Pattern.NEWT,open,0);return;}
         float bias=f.side();
         if(type==Pattern.WEB||type==Pattern.FUSE){
             boolean web=type==Pattern.WEB;
@@ -658,6 +763,7 @@ public final class TissueRebody {
         }
     }
     public static void beastSkull(TissueStride.Cell o,Pattern type,TissueLineage f,float stage,float open,int branch){
+        if(type==Pattern.NEWT||type==Pattern.BURROWER){lowSkull(o,type==Pattern.NEWT,open,branch);return;}
         if(branch==0){skull(o,type,f,stage,open);return;}
         boolean run=branch==1,horse=type==Pattern.COURSER,camel=type==Pattern.CAMELID;
         boolean bear=type==Pattern.BEAR,turtle=type==Pattern.SHELLBACK,ram=type==Pattern.RAM;
