@@ -16,6 +16,17 @@ public final class TissueFootfall {
         };
     }
     public static float depth(int kind){return kind==TissueCranium.HUMAN?.79F:1;}
+    private int lastSampleTick=Integer.MIN_VALUE;
+
+    /** Sample actual displacement in the rendered body's frame. A paused client or a
+     * second render pass can present the same owner tick more than once. */
+    public void advanceWorld(int tick,double dx,double dz,float bodyYaw,float unit){
+        if(lastSampleTick==tick)return;
+        lastSampleTick=tick;
+        double angle=Math.toRadians(bodyYaw),cos=Math.cos(angle),sin=Math.sin(angle);
+        advance(dz*cos-dx*sin,dz*sin+dx*cos,unit);
+    }
+
     public void advance(double forward,double lateral,float unit){
         if(Math.abs(phase)>256)phase=(float)(phase%TURN);
         previous=phase;oldStrength=strength;
