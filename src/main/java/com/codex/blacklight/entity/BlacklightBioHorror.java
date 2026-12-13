@@ -194,7 +194,7 @@ public final class BlacklightBioHorror extends Monster implements GeoEntity {
         goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.72D));
         goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 14.0F));
         targetSelector.addGoal(1, new HurtByTargetGoal(this));
-        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, LivingEntity.class, 10, true, false, this::validTarget));
+        targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, LivingEntity.class, 10, true, false, candidate->validTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
     }
 
     private boolean restrained() {

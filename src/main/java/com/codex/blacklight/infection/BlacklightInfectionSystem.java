@@ -182,7 +182,23 @@ public final class BlacklightInfectionSystem {
     }
 
     @SubscribeEvent
+    public static void filterFlightTarget(net.minecraftforge.event.entity.living.LivingChangeTargetEvent event) {
+        if (event.getEntity() instanceof Mob actor && !InfectedAirTargets.permits(actor, event.getNewTarget())) {
+            event.setNewTarget(null);
+        }
+    }
+
+    @SubscribeEvent
+    public static void protectFlightCrew(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        if (event.getEntity().isPassenger() && event.getSource().getEntity() instanceof Mob attacker
+                && InfectedAirContact.intercepts(attacker, event.getEntity()) && isInfected(attacker)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onInfectedMobTick(com.codex.blacklight.combat.ForgeEntityTickEvent.Post event) {
+        if(event.getEntity() instanceof Mob actor && !actor.level().isClientSide) InfectedAirTargets.tick(actor);
         if(event.getEntity() instanceof LivingEntity immune&&infectionImmune(immune)){preserveBlackwatch(immune);return;}
         if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(event.getEntity())
                 || com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(event.getEntity())) {
@@ -191,6 +207,10 @@ public final class BlacklightInfectionSystem {
         if (!(event.getEntity() instanceof Mob mob)
                 || !(mob.level() instanceof ServerLevel serverLevel)
                 || !ModAttachments.available(mob) || !mob.isAlive() || mob instanceof com.codex.blacklight.entity.EncounterMob || mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected || mob instanceof com.codex.blacklight.entity.BlacklightHydra || mob instanceof com.codex.blacklight.entity.HiveTendril || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost || mob instanceof com.codex.blacklight.entity.BlacklightHunter || mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || mob instanceof com.codex.blacklight.entity.BlacklightMutant || mob instanceof com.codex.blacklight.entity.BlacklightHive) return;
+        // These native infected own their metamorphosis. Converting them again discards
+        // the active combat AI or replaces the cocoon before it can hatch.
+        if (mob instanceof com.codex.blacklight.entity.BlacklightBioHorror
+                || mob instanceof com.codex.blacklight.entity.BlacklightCocoon) return;
         // A cure during capability invalidation is reconciled on the first live tick.
         if(!isInfected(mob)){if(mob.getPersistentData().contains(NativeInfection.DATA,10))NativeInfection.clear(mob);return;}
         if(NativeInfection.preserve(mob)){NativeInfection.tick(mob,serverLevel);return;}

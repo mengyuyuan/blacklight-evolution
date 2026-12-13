@@ -90,7 +90,7 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
     @Override public boolean isAlliedTo(Entity other){return other instanceof LivingEntity living&&!(other instanceof Player)&&BlacklightInfectionSystem.isInfected(living)||super.isAlliedTo(other);}
     @Override protected void registerGoals(){
         goalSelector.addGoal(0,new FloatGoal(this));goalSelector.addGoal(1,new MoveTowardsRestrictionGoal(this,1.1));goalSelector.addGoal(2,new AssaultGoal());goalSelector.addGoal(5,new WaterAvoidingRandomStrollGoal(this,.7));goalSelector.addGoal(6,new LookAtPlayerGoal(this,Player.class,12));
-        targetSelector.addGoal(1,new HurtByTargetGoal(this));targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,this::validTarget));
+        targetSelector.addGoal(1,new HurtByTargetGoal(this));targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,candidate->validTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
     }
     private boolean restrained(){return ImpactControl.stunned(this)||ModAttachments.peekData(this,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY).active()||com.codex.blacklight.power.BiomassSystem.claimant(this)!=null;}
     public boolean beginAttack(MutantMove move,LivingEntity target){
@@ -98,7 +98,8 @@ public final class BlacklightMutant extends Monster implements GeoEntity {
                 ||level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL||!move.species.equals(kind.name())
                 ||!validTarget(target)||!hasLineOfSight(target)||!isWithinRestriction(target.blockPosition())
                 ||distanceToSqr(target)>Math.pow(move.initiationRange()+target.getBbWidth()*.5,2))return false;
-        aim=target.getBoundingBox().getCenter();direction=aim.subtract(position()).multiply(1,0,1).normalize();
+        var aircraft=com.codex.blacklight.infection.InfectedAirContact.aircraft(target);
+        aim=(aircraft==null?target:aircraft).getBoundingBox().getCenter();direction=aim.subtract(position()).multiply(1,0,1).normalize();
         if(direction.lengthSqr()<.01)direction=getLookAngle().multiply(1,0,1).normalize();
         attackYaw=(float)Math.toDegrees(Math.atan2(-direction.x,direction.z));
         if(kind==Kind.STALKER){
