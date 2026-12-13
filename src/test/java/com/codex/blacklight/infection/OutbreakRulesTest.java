@@ -13,10 +13,26 @@ class OutbreakRulesTest {
         assertEquals(OutbreakRules.Tier.FRESH,OutbreakRules.populationTier(4,1,0,0,0,6,1,0));
     }
     @Test void StagesUseElapsedReleaseTimeAndExactDayBoundaries(){
-        assertEquals(0,OutbreakRules.stage(23999,24000));assertEquals(1,OutbreakRules.stage(24000,24000));
-        assertEquals(2,OutbreakRules.stage(3*24000,24000));assertEquals(3,OutbreakRules.stage(7*24000,24000));
-        assertEquals(4,OutbreakRules.stage(14*24000,24000));assertEquals(4,OutbreakRules.stage(Long.MAX_VALUE,24000));
-        assertEquals(0,OutbreakRules.stage(-1,24000));
+        assertEquals(0,OutbreakRules.stage(-1,24_000));
+        assertEquals(0,OutbreakRules.stage(0,24_000));
+        assertEquals(4,OutbreakRules.stage(Long.MAX_VALUE,24_000));
+        assertTransitions(24_000,120_000L,360_000L,840_000L,1_680_000L);
+    }
+
+    @Test void CustomDayLengthsKeepTheSameCalendarAcrossLongRunningSaves(){
+        for(int dayTicks:new int[]{200,8_159,24_000_000}){
+            assertTransitions(dayTicks,5L*dayTicks,15L*dayTicks,35L*dayTicks,70L*dayTicks);
+            assertEquals(4,OutbreakRules.stage((long)Integer.MAX_VALUE+1,dayTicks));
+            assertEquals(4,OutbreakRules.stage(Long.MAX_VALUE,dayTicks));
+        }
+    }
+
+    private static void assertTransitions(int dayTicks,long... transitions){
+        for(int i=0;i<transitions.length;i++){
+            long tick=transitions[i];
+            assertEquals(i,OutbreakRules.stage(tick-1,dayTicks),"last tick before "+tick);
+            assertEquals(i+1,OutbreakRules.stage(tick,dayTicks),"first tick at "+tick);
+        }
     }
     @Test void EveryLateStageKeepsEarlyInfectedAndAddsMatureBodiesInsteadOfOnlyFreshSpawns(){
         for(int stage=0;stage<=4;stage++){

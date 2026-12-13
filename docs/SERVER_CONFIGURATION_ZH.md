@@ -6,6 +6,8 @@ NeoForge 1.21.1。本体新增统一的 `blacklight-gameplay-server.toml`，把�
 
 ## 放置位置
 
+NeoForge 的服务端配置也可能在实例的 `config/` 中。先查找游戏已经生成的文件，世界专用配置优先。
+
 - 当前单人存档：`<游戏实例>/saves/<世界名>/serverconfig/`。
 - 当前专用服务器世界：`<服务器>/<level-name>/serverconfig/`，通常是 `world/serverconfig/`。
 - 新世界默认模板：`<游戏实例或服务端>/defaultconfigs/`。已有世界不会被该目录覆盖；修改已有世界请修改其 `serverconfig/`。
@@ -46,6 +48,8 @@ keepLegacyPassivesActive = false
 
 ## 常用调整
 
+R27 的感染阶段默认在病毒释放满 5、15、35、70 天后切换。旧默认值的迁移、单人和服务端配置位置见[世界感染阶段](OUTBREAK_SCHEDULE_R27_ZH.md)。
+
 以下是 `blacklight-gameplay-server.toml` 的局部示例，修改已有段落内的同名键即可，不要重复创建同名 TOML 段落。
 
 ```toml
@@ -67,10 +71,10 @@ organIntegrationMultiplier = 1.0
 greenSpawnChancePercent = 12
 yellowSpawnChancePercent = 55
 redSpawnChancePercent = 100
-stage1Day = 1
-stage2Day = 3
-stage3Day = 7
-stage4Day = 14
+stage1Day = 5
+stage2Day = 15
+stage3Day = 35
+stage4Day = 70
 ```
 
 - `infection` 概率使用 0～1；`outbreak` 区域概率使用 0～100。0 与 1／100 的含义见各字段注释。

@@ -25,7 +25,7 @@
 
 `blacklight-city-server.toml`：`cityMobLimit=48`（新含义是非感染体预算）。
 
-`blacklight-gameplay-server.toml` 的 `[outbreak]`：`yellowLocalCap=20`、`spawnPositionAttempts=12`、`greenBirthsPerPlayer=1`、`yellowBirthsPerPlayer=2`、`redBirthsPerPlayer=3`。绿/黄/红概率仍为12/55/100，阶段日期仍为1/3/7/14。
+`blacklight-gameplay-server.toml` 的 `[outbreak]`：`yellowLocalCap=20`、`spawnPositionAttempts=12`、`greenBirthsPerPlayer=1`、`yellowBirthsPerPlayer=2`、`redBirthsPerPlayer=3`。绿/黄/红概率仍为12/55/100。R27 的[世界阶段](OUTBREAK_SCHEDULE_R27_ZH.md)默认在满 5、15、35、70 天时切换。
 
 旧服务器的配置值不会被模组强行覆盖；要采用这组密度，需要手动调整已有配置或使用本轮附带预设。本机试玩实例会备份旧配置后应用这些值，其余设置与存档保留。
 
