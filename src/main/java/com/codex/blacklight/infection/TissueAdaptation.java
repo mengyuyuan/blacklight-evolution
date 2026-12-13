@@ -754,7 +754,10 @@ public final class TissueAdaptation {
                 alternateMuzzle(o,p,wide,w,h,d,0,0);
             }
             case WING -> {if(i<4)alternateWing(o,p,wide,s,i,w,h,d);}
-            case FIN -> {if(i<18)alternateFin(o,p,wide,s,i,w,h,d);}
+            case FIN -> {
+                // Tropical dorsal joints sit above the flattened body. The hull owns its crest.
+                if(i<18&&(p!=WaterAir.TROPICAL||j.side()!=0))alternateFin(o,p,wide,s,i,w,h,d);
+            }
             case TAIL -> {if(i==0)alternateTail(o,p,wide,w,h,d);}
             case TENTACLE -> {if(i<12)alternateWrist(o,p,wide,i,s,w,h,d);}
             default -> {}
@@ -1107,6 +1110,11 @@ public final class TissueAdaptation {
         fluidRay(o,0,0,-.31F*d,.07F*x*breath,.01F*h,-.59F*d,.54F*x,.52F*y,DARK);
         float span=Math.max(w,Math.min(d,1.5F*h))*k;
         if(wide){
+            if(p==WaterAir.TROPICAL){
+                float ridge=(.73F+.045F*breath)*y;
+                fluidRay(o,0,.19F*y,.14F*d,0,ridge,-.22F*d,.23F*x,.21F*l,PLATE);
+                fluidRay(o,0,.24F*y,-.30F*d,0,ridge,-.22F*d,.17F*x,.15F*l,p.edge);
+            }
             // The ray's broad discs undulate with a phase offset at the tips.
             for(int s=-1;s<=1;s+=2){
                 float root=.37F*x*s,tip=root+s*span*(round?.62F:1.02F);
