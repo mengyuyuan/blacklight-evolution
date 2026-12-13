@@ -9,6 +9,7 @@ public final class TissueDefense {
     private float bone=1,shell=1;private int quiet,repair;private long hitAt=-1;private TissueCore hitCore;
     private static double power(double n){return Double.isFinite(n)?com.codex.blacklight.forge.WingMath.clamp(n,0,8):0;}
     private static float fraction(float n){return Float.isFinite(n)?com.codex.blacklight.forge.WingMath.clamp(n,0,1):0;}
+    void molt(){bone=fraction(bone+.24F);shell=fraction(shell+.30F);}
     public float integrity(TissueCore core){return core==TissueCore.OSTEODERM?bone:core==TissueCore.NACRE?shell:1;}
     public Decision reduce(Profile p,float input,boolean physical,boolean piercing,double front,double height){
         if(!Float.isFinite(input)||input<=0||!physical||!Double.isFinite(front+height)||height<.3||height>.82)return new Decision(input,0,0);

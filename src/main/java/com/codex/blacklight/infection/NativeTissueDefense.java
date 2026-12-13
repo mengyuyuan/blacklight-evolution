@@ -24,7 +24,13 @@ public final class NativeTissueDefense {
         cached=new Cached(data,saved,TissueDefense.read(saved),mob.tickCount);data.put("Defense",saved);CACHE.put(mob,cached);return cached;
     }
     private static void save(CompoundTag data,Cached cached){cached.saved=cached.value.write();data.put("Defense",cached.saved);}
+    static void molt(Mob mob){
+        if(!eligible(mob)||!profile(mob).active())return;
+        var data=mob.getPersistentData().getCompound(NativeInfection.DATA);
+        var state=state(mob,data);state.value.molt();save(data,state);NativeTissue.publish(mob,data);
+    }
     public static TissueDefense.Decision incoming(Mob mob,DamageSource source,float amount){
+        amount=TissueSpecialized.incoming(mob,source,amount);
         if(!eligible(mob)||!profile(mob).active())return new TissueDefense.Decision(amount,0,0);
         var data=mob.getPersistentData().getCompound(NativeInfection.DATA);
         return TissueDefenseSystem.incoming(mob,state(mob,data).value,profile(mob),source,amount);

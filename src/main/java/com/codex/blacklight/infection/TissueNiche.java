@@ -21,7 +21,18 @@ public final class TissueNiche {
             var a=this==HUNT&&!ground?TissueCore.TONGUE:first;
             var b=this==HUNT&&!ground?TissueCore.CHELA:second;
             if(a!=nativeCore&&genes.organ(a)==null)return a;
-            return b!=nativeCore&&genes.organ(b)==null?b:null;
+            if(b!=nativeCore&&genes.organ(b)==null)return b;
+            for(var core:sequence())if(core!=nativeCore&&genes.organ(core)==null)return core;
+            return null;
+        }
+        private java.util.List<TissueCore> sequence(){
+            return switch(this){
+                case HUNT->java.util.List.of(TissueCore.OLFACTORY_TURBINATE,TissueCore.ADRENAL_COMPLEX,TissueCore.VENOM_GLAND);
+                case WATER->java.util.List.of(TissueCore.CAUDAL_PROPULSOR,TissueCore.LATERAL_LINE,TissueCore.ELECTRORECEPTOR,TissueCore.ELECTRIC_ORGAN);
+                case GUARD->java.util.List.of(TissueCore.ROLLING_SHIELD,TissueCore.QUILL_FIELD,TissueCore.ECDYSIAL_COMPLEX);
+                case FORAGE->java.util.List.of(TissueCore.HEPATIC_LOBE,TissueCore.NEPHRIC_FILTER,TissueCore.BLASTEMA_NICHE);
+                case COLONY->java.util.List.of(TissueCore.ALARM_GLAND,TissueCore.BROOD_POUCH,TissueCore.BUDDING_DISC);
+            };
         }
     }
     private static final Path[] PATHS=Path.values();
@@ -51,7 +62,7 @@ public final class TissueNiche {
         if(src.getLong("Generation")>0)data.putLong("Generation",src.getLong("Generation"));
         var core=TissueCore.byId(src.getString("Bud"));
         if(core!=null)for(Path p:PATHS)if(p.name().equals(src.getString("Path"))&&
-                (core==p.first||core==p.second||p==Path.HUNT&&core==TissueCore.CHELA)){
+                (core==p.first||core==p.second||p.sequence().contains(core)||p==Path.HUNT&&core==TissueCore.CHELA)){
             data.putString("Bud",core.key());data.putString("Path",p.name());
         }
         return data;

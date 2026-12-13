@@ -1,6 +1,7 @@
 package com.codex.blacklight.infection;
 
 import java.util.*;
+import static com.codex.blacklight.infection.TissueCore.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import com.codex.blacklight.infection.TissueAdaptationState.Habitat;
@@ -129,5 +130,150 @@ class TissueMoltTest {
             forms.add(model.cells.stream().map(b->new Box(b.x,b.y,b.z,b.w,b.h,b.d,b.basis,0)).toList());
         }
         assertEquals(Habitat.values().length,forms.size());
+    }
+
+    private static TissueInheritance genes(double work,TissueCore... cores){
+        Map<TissueCore,TissueInheritance.Organ> entries=new EnumMap<>(TissueCore.class);
+        for(var core:cores)entries.put(core,new TissueInheritance.Organ(61,0,0,work,0,2));
+        return new TissueInheritance(entries,1,0,false,null,1,entries.size());
+    }
+    private static TissueMolt expressed(String id,int branch,float progress,float time,TissueCore action,int remaining,
+                                         boolean elite,TissueCore... cores){
+        var state=new TissueAdaptationState(branch,Trait.NONE,Habitat.NONE,false,elite,10,"",3);
+        var profile=TissueMorphProfile.sample(id,TissueCore.MUSCLE,genes(0,cores),state,action,remaining);
+        return new TissueMolt(state,1,progress,time,time*.38F,.81F,.45F,profile);
+    }
+    private static List<Box> geometry(Model model){
+        return model.cells.stream().map(b->new Box(b.x,b.y,b.z,b.w,b.h,b.d,b.basis,0)).toList();
+    }
+    @Test void everyHostKeepsItsOwnGeometryAndContinuousArticulation(){
+        int count=0,fluid=0;
+        Set<List<Box>> distinct=new HashSet<>();
+        for(var frame:TissueMorphProfile.Frame.values()){
+            if(frame==TissueMorphProfile.Frame.OTHER)continue;
+            String id="minecraft:"+frame.name().toLowerCase(Locale.ROOT);
+            assertEquals(frame,TissueMorphProfile.Frame.of(id));
+            var profile=TissueMorphProfile.sample(id,TissueCore.MUSCLE,TissueInheritance.EMPTY,
+                    new TissueAdaptationState(0,Trait.NONE,Habitat.NONE,false,false,0,"",3),null);
+            if(profile.fluid())fluid++;
+            count++;
+            for(int branch=0;branch<3;branch++){
+                for(int n=0;n<=4;n++){
+                    float t=.25F*n;
+                    var current=draw(expressed(id,branch,t,n*4.1F,null,0,true),false);
+                    assertTrue(current.cells.size()<=44,id);
+                    assertTrue(current.cells.stream().allMatch(c->c.bottom()>=-.001),id);
+                    current.connected();
+                    if(n==4&&branch==0)assertTrue(distinct.add(geometry(current)),id);
+                }
+            }
+        }
+        assertEquals(82,count);assertEquals(17,fluid);
+        assertEquals(TissueMorphProfile.Frame.OTHER,TissueMorphProfile.Frame.of("custom:chicken"));
+    }
+    @Test void activatedSpecialistsDoNotReadPendingOrUnrelatedGenes(){
+        var base=new TissueAdaptationState(0,Trait.NONE,Habitat.NONE,false,false,10,"",3);
+        int count=0;
+        for(var core:TissueCore.values())if(core.specialized()){
+            count++;
+            var previous=TissueMorphProfile.sample("minecraft:cow",TissueCore.MUSCLE,genes(2200,core),base,null);
+            var current=TissueMorphProfile.sample("minecraft:cow",TissueCore.MUSCLE,genes(0,core),base,core,9);
+            assertFalse(previous.has(core));assertTrue(current.has(core));
+            assertEquals(1,Long.bitCount(current.specialized()));
+            assertTrue(current.has(TissueCore.MUSCLE));
+            assertEquals(.45F,current.pulse(),.0001);
+            var v=expressed("minecraft:cow",0,1,8.4F,core,9,false,core);
+            var model=draw(v,false);
+            model.connected();
+            var socket=new Model();
+            socket.box(0,0,0,5,5,5,0,0,0,0);
+            v.facial(socket,5,5,5);v.sole(socket,5,5,5);socket.connected();
+        }
+        assertEquals(37,count);
+    }
+    @Test void independentSystemsChangeTheSameAnimalWithoutChangingItsBranch(){
+        var sets=List.of(new TissueCore[]{PATAGIAL_WING,VESTIBULAR_ORGAN,TENDON},
+                new TissueCore[]{ROLLING_SHIELD,QUILL_FIELD,OSTEODERM},
+                new TissueCore[]{SILK_GLAND,SPINNERET,ADHESIVE_PAPILLA},
+                new TissueCore[]{CAUDAL_PROPULSOR,ELECTRORECEPTOR,LATERAL_LINE});
+        var geometry=new HashSet<List<Box>>();
+        var poses=new HashSet<TissueAdaptation.Shift>();
+        var raw=new TissueAdaptation.Shift(1,1,1,0,0,0);
+        var joint=new TissueTopology.Joint(0,TissueTopology.Role.TRUNK,0,0);
+        for(var set:sets){
+            var v=expressed("minecraft:wolf",1,1,5.37F,null,0,false,set);
+            var model=draw(v,false);model.connected();
+            assertTrue(geometry.add(geometry(model)));
+            assertTrue(poses.add(v.pose(joint,raw,false)));
+            assertSame(raw,v.pose(joint,raw,true));
+            var repeat=expressed("minecraft:wolf",1,1,5.37F,null,0,false,set);
+            assertEquals(model.cells,draw(repeat,false).cells);
+            for(int n=1;n<8;n++)draw(expressed("minecraft:wolf",1,n/8F,n*4,set[0],9,false,set),false).connected();
+        }
+        var quiet=draw(expressed("minecraft:cow",1,1,7,null,0,false,ADHESIVE_PAPILLA),false);
+        var pulse=draw(expressed("minecraft:cow",1,1,7,ADHESIVE_PAPILLA,9,false,ADHESIVE_PAPILLA),false);
+        assertNotEquals(geometry(quiet),geometry(pulse));
+    }
+    @Test void allThreeBranchesRebuildWingedSwimmingAndMantledHosts(){
+        var body=new TissueTopology.Joint(0,TissueTopology.Role.TRUNK,0,0);
+        var state=new TissueAdaptationState(0,Trait.NONE,Habitat.NONE,false,false,1,"",3);
+        int n=0;
+        for(var frame:TissueMorphProfile.Frame.values()){
+            String id="minecraft:"+frame.name().toLowerCase(Locale.ROOT);
+            var f=TissueMorphProfile.sample(id,TissueCore.MUSCLE,TissueInheritance.EMPTY,state,null);
+            if(!f.fluid())continue;
+            n++;
+            var mode=switch(frame.build){
+                case BELL,SQUID -> TissueTopology.Mode.MANTLE;
+                case SHOAL,CETACEAN,LENS -> TissueTopology.Mode.SWIMMER;
+                default -> TissueTopology.Mode.WINGED;
+            };
+            var profile=TissueLineage.expression(TissueCranium.HUNTER,id,2,144000,TissueCore.MUSCLE,TissueInheritance.EMPTY);
+            var distinct=new HashSet<List<Box>>();
+            for(int branch=0;branch<3;branch++){
+                var growth=new TissueAdaptation(mode,profile,144000,1,5,.7F,.81F,false,true,branch,id);
+                var shape=new Model();
+                growth.draw(shape,body,8,7,9);
+                assertTrue(shape.cells.size()>8&&shape.cells.size()<80,id);
+                assertTrue(distinct.add(geometry(shape)),id);
+            }
+        }
+        assertEquals(17,n);
+    }
+
+    @Test void broadSurfacesClearTheShouldersEvenFromTheFront(){
+        // Project onto the horizontal axis of a shallow three-quarter shot.
+        V camera=new V(.809,0,-.588);
+        var combinations=List.of(new TissueCore[]{PATAGIAL_WING,VESTIBULAR_ORGAN,TENDON},
+                new TissueCore[]{ROLLING_SHIELD,QUILL_FIELD,OSTEODERM},
+                new TissueCore[]{SILK_GLAND,SPINNERET,ADHESIVE_PAPILLA},
+                new TissueCore[]{CAUDAL_PROPULSOR,ELECTRORECEPTOR,LATERAL_LINE});
+        for(String id:List.of("minecraft:allay","minecraft:armadillo","minecraft:axolotl")){
+            for(var set:combinations)for(int i=0;i<8;i++){
+                var model=new Model();
+                model.box(0,6,0,8,8,10,0,0,0,0);
+                var v=expressed(id,0,1,i*3,set[0],i*2,false,set);
+                v.headSocket(true);
+                v.mount(model,0,6,0,8,8,10,false);
+                model.connected();
+                double outer=model.cells.get(0).radius(camera);
+                long exposed=model.cells.stream().filter(b->Math.abs(camera.x*b.x+camera.z*b.z)+b.radius(camera)>outer+1).count();
+                assertTrue(exposed>=4,id+" "+set[0]+" "+i);
+                assertTrue(model.cells.stream().allMatch(b->b.bottom()>-.01),id+" "+set[0]);
+            }
+        }
+    }
+    @Test void matureMultiOrganHostsKeepCompletePairsAndEliteBonesInTheTrunkBudget(){
+        for(var frame:TissueMorphProfile.Frame.values()){
+            String id="minecraft:"+frame.name().toLowerCase(Locale.ROOT);
+            for(var trait:List.of(Trait.NONE,Trait.GRIP)){
+                var state=new TissueAdaptationState(2,trait,Habitat.WATER,true,true,10,"",3);
+                var profile=TissueMorphProfile.sample(id,TissueCore.MUSCLE,genes(0,TissueCore.values()),state,ROLLING_SHIELD,8);
+                var molt=new TissueMolt(state,1,1,7,1,.8F,.9F,profile);
+                var mesh=draw(molt,false);
+                mesh.connected();
+                assertTrue(mesh.cells.size()<=129,id+" "+mesh.cells.size());
+            }
+        }
     }
 }

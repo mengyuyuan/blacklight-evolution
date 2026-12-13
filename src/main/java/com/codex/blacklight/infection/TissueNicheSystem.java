@@ -39,8 +39,8 @@ public final class TissueNicheSystem {
         if(mob.isInWater())TissueNiche.record(data,TissueNiche.Path.WATER,2);
         // A real approach with a visible pack mate is also colony evidence.
         // The observer itself never initiates scans, pathfinding or simulated encounters.
-        if(mob.onGround()&&(InfectionEcology.rooted(level,mob.blockPosition())
-                ||mob instanceof BlacklightInfectedHost member&&TissueEcology.movingWithPack(member)))
+        if(mob.onGround()&&InfectionEcology.rooted(level,mob.blockPosition())
+                ||mob instanceof BlacklightInfectedHost member&&TissueEcology.movingWithPack(member))
             TissueNiche.record(data,TissueNiche.Path.COLONY,2);
 
         var result=TissueNiche.develop(data,genes,primary,TissueOrgans.seed(mob.getUUID()),step.age(),

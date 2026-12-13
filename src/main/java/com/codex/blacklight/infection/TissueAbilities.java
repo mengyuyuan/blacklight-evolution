@@ -13,8 +13,30 @@ public final class TissueAbilities {
     private static final List<TissueCore> ACTIONS=List.of(TissueCore.TENDON,TissueCore.HYDRAULIC,TissueCore.HYDROSTAT,TissueCore.BLADE,TissueCore.CHELA,TissueCore.HORN,TissueCore.SADDLE,TissueCore.CLUB,TissueCore.TONGUE,TissueCore.CNIDOCYTE,TissueCore.EXTRAORAL);
     private final net.minecraft.world.entity.Mob host;
     private int cursor,cooldown;
+    private boolean firstAdapted=true;
     private boolean contacted,launched,withdrew,ownsMotion=true;
-    public TissueAbilities(net.minecraft.world.entity.Mob host){this.host=host;lastNativeTick=host.tickCount;}
+    private final TissueNativePattern pattern;
+    public TissueAbilities(net.minecraft.world.entity.Mob host){
+        this.host=host;lastNativeTick=host.tickCount;
+        pattern=host instanceof BlacklightInfectedHost?TissueNativePattern.NONE:TissueNativePattern.of(
+                net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(host.getType()).toString());
+        if(pattern.preferred()!=null)cursor=Math.max(0,ACTIONS.indexOf(pattern.preferred()));
+    }
+    // The no-flags supplement runs alongside an existing native approach.
+    // Let a travelling organ, if learned, still claim motion at its own range.
+    boolean cooperate(LivingEntity target){
+        if(pattern==TissueNativePattern.NONE||target==null||host.getNavigation().isDone())return false;
+        var action=pattern.preferred();
+        if(action==TissueCore.TENDON||action==TissueCore.HORN)return false;
+        double gap=Math.max(0,host.distanceTo(target)-(host.getBbWidth()+target.getBbWidth())*.5);
+        return TissueOrganCycle.range(action,gap)&&TissueActions.power(host,action)>0;
+    }
+    private boolean protectedCompanion(LivingEntity target){
+        if(pattern==TissueNativePattern.NONE||!(host instanceof net.minecraft.world.entity.OwnableEntity own))return false;
+        var owner=own.getOwnerUUID();
+        return owner!=null&&(owner.equals(target.getUUID())
+                ||target instanceof net.minecraft.world.entity.OwnableEntity other&&owner.equals(other.getOwnerUUID()));
+    }
     private int lastNativeTick;
     private void elapseNativeCooldown(){
         if(host instanceof BlacklightInfectedHost)return;
@@ -29,25 +51,42 @@ public final class TissueAbilities {
         com.codex.blacklight.registry.ModInfectedSounds.play(host,InfectedSoundCue.TENSION);
     }
     private static boolean gripping(TissueCore core){return TissueActions.gripping(core);}
+    private boolean oversized(LivingEntity target){
+        return target.getBbWidth()>host.getBbWidth()*2||target.getBbHeight()>host.getBbHeight()*2;
+    }
     public boolean gripActive(){var core=TissueActions.core(host);return gripping(core)&&TissueActions.elapsed(host,0)>=TissueOrganCycle.cycle(core).contact()&&TissueActions.elapsed(host,0)<TissueOrganCycle.cycle(core).retract();}
     /** Called before ordinary melee starts, so close-range organs cannot be
      * starved forever by a fresh vanilla melee animation every recovery. */
     public boolean tryStart(LivingEntity target){return tryStart(target,true);}
     public boolean tryStart(LivingEntity target,boolean motion){
         elapseNativeCooldown();
-        if(host.level().isClientSide||!ModAttachments.available(host)||cooldown>0||TissueActions.core(host)!=null||TissueActions.legacyStrike(host)||!host.isAlive()||host.isNoAi()
-                ||!TissueActions.eligible(host)||host.isPassenger()||!valid(target)||!host.hasLineOfSight(target)
+        if(host.level().isClientSide||!ModAttachments.available(host)||cooldown>0||TissueSpecialized.curled(host)||TissueSecretion.venting(host)||TissueActions.core(host)!=null||TissueActions.legacyStrike(host)||!host.isAlive()||host.isNoAi()
+                ||!TissueActions.eligible(host)||host.isPassenger()||!valid(target)||!host.hasLineOfSight(target)||TissueSecretion.screened(host,target)
                 ||ModAttachments.peekData(host,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()||TissueCompetition.controls(host)
                 ||com.codex.blacklight.combat.ImpactControl.stunned(host)||host.level().getDifficulty()==net.minecraft.world.Difficulty.PEACEFUL)return false;
         double gap=Math.max(0,host.distanceTo(target)-(host.getBbWidth()+target.getBbWidth())*.5);
+        if(firstAdapted&&host instanceof BlacklightInfectedHost h&&h.adaptation().active()){
+            var state=h.adaptation();
+            TissueCore preferred=state.specialty("ground".equals(h.family()));
+            if(preferred==null)preferred=switch(state.habitat()){
+                case FROST->TissueCore.CLUB;
+                case NETHER->TissueCore.EXTRAORAL;
+                case WATER->TissueCore.HYDROSTAT;
+                case CAVE->TissueCore.TONGUE;
+                default->TissueSpecialty.primary(h.speciesId());
+            };
+            if(preferred!=null&&TissueActions.power(host,preferred)>0)cursor=Math.max(0,ACTIONS.indexOf(preferred));
+        }
         for(int offset=0;offset<ACTIONS.size();offset++){
             int index=(cursor+offset)%ACTIONS.size();var candidate=ACTIONS.get(index);
             boolean locomotor=candidate==TissueCore.TENDON||candidate==TissueCore.HYDRAULIC||candidate==TissueCore.HORN;
             if(locomotor&&!motion)continue;
             if(locomotor&&(!host.onGround()||!TissueActions.family(host).equals("ground")))continue;
             if(!locomotor&&TissueActions.family(host).equals("water")&&!host.isInWater())continue;
-            if(TissueActions.power(host,candidate)<=0||!TissueOrganCycle.range(candidate,gap)||!TissueActions.spend(host,TissueOrganCycle.cycle(candidate).cost()))continue;
-            ownsMotion=motion;cursor=(index+1)%ACTIONS.size();contacted=false;launched=false;withdrew=false;
+            if(gripping(candidate)&&(oversized(target)&&candidate!=TissueCore.TONGUE
+                    ||target.isPassenger()||target.isVehicle()))continue;
+            if(!TissueOrganCycle.range(candidate,gap)||TissueActions.power(host,candidate)<=0||!TissueActions.spend(host,TissueOrganCycle.cycle(candidate).cost()))continue;
+            firstAdapted=false;ownsMotion=motion;cursor=(index+1)%ACTIONS.size();contacted=false;launched=false;withdrew=false;
             Vec3 direction=target.position().subtract(host.position()).multiply(1,0,1).normalize();
             TissueActions.set(host,candidate,target.getId(),direction);if(ownsMotion)host.getNavigation().stop();com.codex.blacklight.registry.ModInfectedSounds.play(host,InfectedSoundCue.TENSION);return true;
         }return false;
@@ -92,6 +131,9 @@ public final class TissueAbilities {
                 &&host.getBoundingBox().inflate(TissueOrganCycle.reach(core),.6,TissueOrganCycle.reach(core)).intersects(target.getBoundingBox())&&host.hasLineOfSight(target)){
             contacted=true;
             if(core==TissueCore.BLADE)cleave(target,power);
+            // Small tongues can sting a large target without ever lifting, pinning or pulling it.
+            else if(core==TissueCore.TONGUE&&oversized(target)&&!target.isPassenger()&&!target.isVehicle())
+                hit(target,core,power);
             else if(gripping(core))TissueGrapples.grab(host,target,cycle.retract()-tick);
             else hit(target,core,power);
         }
@@ -113,7 +155,7 @@ public final class TissueAbilities {
         }
         return true;
     }
-    private boolean valid(LivingEntity target){return ModAttachments.available(target)&&target!=null&&target!=host&&target.isAlive()&&!target.isRemoved()&&target.level()==host.level()&&!host.isAlliedTo(target)
+    private boolean valid(LivingEntity target){return ModAttachments.available(target)&&target!=null&&target!=host&&!protectedCompanion(target)&&target.isAlive()&&!target.isRemoved()&&target.level()==host.level()&&!host.isAlliedTo(target)
             &&!(target instanceof Player p&&(p.isCreative()||p.isSpectator()))&&!TissueCompetition.controls(target)
             &&com.codex.blacklight.power.BiomassSystem.claimant(target)==null&&(TissueGrapples.owner(target)==null||TissueGrapples.owner(target)==host)
             &&!ModAttachments.peekData(target,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active();}
@@ -131,13 +173,16 @@ public final class TissueAbilities {
         // secondary effects; it never changes that override's return contract.
         if(returned||after.health()<before.health()||after.absorption()<before.absorption()){
             if(after.health()<before.health()||after.absorption()<before.absorption())
-                TissueRemodeling.onContact(host,target,core);
+                {
+                    TissueRemodeling.onContact(host,target,core);
+                    TissueSecretion.contact(host,target,core);
+                }
             if(!(host instanceof BlacklightInfectedHost)){
                 var cue=switch(core){case CHELA,HORN,SADDLE,CLUB,HYDRAULIC->InfectedSoundCue.CRUSH;case BLADE,EXTRAORAL->InfectedSoundCue.TEAR;default->InfectedSoundCue.PIERCE;};
                 com.codex.blacklight.registry.ModInfectedSounds.play(host,cue,target.getBoundingBox().getCenter());
             }
             if(core==TissueCore.CNIDOCYTE)target.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN,40,1),host);
-            if(core!=TissueCore.EXTRAORAL){Vec3 d=target.position().subtract(host.position());target.knockback(TissueOrganCycle.knockback(core,power),-d.x,-d.z);}
+            if(core!=TissueCore.EXTRAORAL&&!(core==TissueCore.TONGUE&&oversized(target))){Vec3 d=target.position().subtract(host.position());target.knockback(TissueOrganCycle.knockback(core,power),-d.x,-d.z);}
         }
     }
     private void cleave(LivingEntity main,double power){

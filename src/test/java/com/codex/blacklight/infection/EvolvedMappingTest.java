@@ -54,11 +54,15 @@ class EvolvedMappingTest {
         assertEquals(choice,EvolvedChoiceCodec.read(saved).orElseThrow());
         saved.putString("Form","../../broken");assertTrue(EvolvedChoiceCodec.read(saved).isEmpty());
     }
-    @Test void BuiltinMappingCoversAll72DesignIdsWithoutPretendingTheyAreImplemented()throws Exception{
+    @Test void builtinMappingCoversAll72RuntimeOrgansAndTheirSaveIds()throws Exception{
         try(var reader=Files.newBufferedReader(Path.of("src/main/resources/data/blacklight/blacklight/evolved_mapping/default.json"))){
             var table=EvolvedMapping.read(reader);assertEquals(72,table.organs().size());
-            for(var design:TissueOrganCatalog.ALL)assertTrue(table.organs().containsKey(design.id()),design.id());
-            assertEquals(8,table.forms().size());assertEquals(35,TissueOrganCatalog.ALL.stream().filter(TissueOrganCatalog.Definition::implemented).count());
+            for(var design:TissueOrganCatalog.ALL){
+                assertTrue(table.organs().containsKey(design.id()),design.id());
+                assertNotNull(design.runtime(),design.id());
+                assertEquals(design.id(),design.runtime().key());
+            }
+            assertEquals(8,table.forms().size());assertEquals(72,TissueOrganCatalog.ALL.stream().filter(TissueOrganCatalog.Definition::implemented).count());
             assertEquals(8,table.biases().size());
         }
     }
