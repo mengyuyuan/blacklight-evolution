@@ -24,6 +24,20 @@ import net.minecraftforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder("blacklight")
 @PrefixGameTestTemplate(false)
 public final class InfectedAirTargetGameTest {
+    @GameTest(template = "wall_test", batch = "air28_cocoon", timeoutTicks = 90)
+    public static void unhatchedCocoonKeepsItsOwnLifeCycle(GameTestHelper h) {
+        new Scene(h) {
+            com.codex.blacklight.entity.BlacklightCocoon cocoon;
+            @Override void setup() {
+                cocoon = join(ModEntities.BLACKLIGHT_COCOON.get().create(level), base);
+            }
+            @Override boolean observe() {
+                check(cocoon.isAlive() && !cocoon.isRemoved(), "a native cocoon was replaced by a host");
+                return cocoon.ageTicks() >= 12;
+            }
+        }.run();
+    }
+
     @GameTest(template = "wall_test", batch = "air28_melee", timeoutTicks = 310)
     public static void groundHuntersRejectAircraftAndDropAQuarryThatBoards(GameTestHelper h) {
         new Scene(h) {
