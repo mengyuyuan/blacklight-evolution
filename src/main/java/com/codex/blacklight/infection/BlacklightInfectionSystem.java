@@ -208,6 +208,10 @@ public final class BlacklightInfectionSystem {
         if (!(event.getEntity() instanceof Mob mob)
                 || !(mob.level() instanceof ServerLevel serverLevel)
                 || mob.isRemoved() || !mob.isAlive() || mob instanceof com.codex.blacklight.entity.EncounterMob || mob instanceof com.codex.blacklight.entity.BlacklightCommonInfected || mob instanceof com.codex.blacklight.entity.BlacklightHydra || mob instanceof com.codex.blacklight.entity.HiveTendril || mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost || mob instanceof com.codex.blacklight.entity.BlacklightHunter || mob instanceof com.codex.blacklight.entity.BlacklightSupremeHunter || mob instanceof com.codex.blacklight.entity.BlacklightMutant || mob instanceof com.codex.blacklight.entity.BlacklightHive) return;
+        // These native infected own their metamorphosis. Converting them again discards
+        // the active combat AI or replaces the cocoon before it can hatch.
+        if (mob instanceof com.codex.blacklight.entity.BlacklightBioHorror
+                || mob instanceof com.codex.blacklight.entity.BlacklightCocoon) return;
         // A cure during capability invalidation is reconciled on the first live tick.
         if(!isInfected(mob)){if(mob.getPersistentData().contains(NativeInfection.DATA,10))NativeInfection.clear(mob);return;}
         if(NativeInfection.preserve(mob)){NativeInfection.tick(mob,serverLevel);return;}
