@@ -31,7 +31,7 @@ public final class BuildingBiomassGameTest {
         Fixture(GameTestHelper h) {
             level=h.getLevel();data=BuildingInfectionData.get(level);previous=new ArrayList<>(data.colonies);data.colonies.clear();
             cleared=new java.util.LinkedHashSet<>(data.clearedSites);data.clearedSites.clear();
-            outbreak=OutbreakData.get(level.getServer());var active=new OutbreakData();active.start(level.getServer().overworld().getGameTime()-7L*OutbreakConfig.DAY_TICKS.get());
+            outbreak=OutbreakData.get(level.getServer());var active=new OutbreakData();active.start(level.getServer().overworld().getGameTime()-(long)com.codex.blacklight.config.GameplayBalanceConfig.stageDay(2)*OutbreakConfig.DAY_TICKS.get());
             level.getServer().overworld().getDataStorage().set("blacklight_outbreak",active);
             grief=level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);spawns=level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
             level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING).set(true,level.getServer());

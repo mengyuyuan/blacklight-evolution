@@ -68,9 +68,9 @@ public final class FirearmsCombat {
                         &&(!(owner instanceof Player attacker)||!(target instanceof Player playerTarget)
                             ||level.getServer().isPvpAllowed()&&attacker.canHarmPlayer(playerTarget))){
                     float damage=definition.damage()*scale;
-                    if(owner instanceof com.codex.blacklight.entity.MilitarySoldier soldier
-                            &&soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH
-                            &&target instanceof com.codex.blacklight.entity.BlacklightCommonInfected)damage*=4;
+                    if(owner instanceof com.codex.blacklight.entity.MilitarySoldier)
+                        damage=com.codex.blacklight.infection.OutbreakBalance.scale(owner,target,damage,
+                                com.codex.blacklight.infection.WorldOutbreakSystem.stage(level));
                     if(!(target instanceof net.minecraft.server.level.ServerPlayer defender)||!com.codex.blacklight.power.ProjectileDefenseSystem.hitscan(defender,owner,start,end,damage,4)){
                         var source=owner.damageSources().mobProjectile(owner,owner);
                         var body=com.codex.blacklight.combat.AnimatedHurtBody.of(target);

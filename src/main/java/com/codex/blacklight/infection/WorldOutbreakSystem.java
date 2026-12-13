@@ -21,6 +21,10 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 @EventBusSubscriber(modid="blacklight")
 public final class WorldOutbreakSystem {
+    @SubscribeEvent public static void serverStarting(net.neoforged.neoforge.event.server.ServerStartingEvent event) {
+        GameplayBalanceConfig.migrateOutbreakSchedule();
+    }
+
     private static final java.util.Map<ServerLevel,BirthWindow> BIRTHS=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerLevel,Long> PROMOTED_AT=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerLevel,Integer> PROMOTED_AFTER=new java.util.WeakHashMap<>();

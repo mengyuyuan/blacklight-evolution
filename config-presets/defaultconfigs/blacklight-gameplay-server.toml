@@ -76,10 +76,31 @@
 	# Default: 0.2
 	# Range: 0.0 ~ 1.0
 	ambientInfectionBaseChance = 0.2
-	#进入阶段1需要的释放病毒后游戏天数；有效值至少比上一阶段多1天。
-	# Default: 1
+	#阶段 0 黑色守望步兵对普通感染者和感染宿主的远程伤害倍率。阶段 1～3 在首尾两档之间线性变化。
+	blackwatchEarlyDamageMultiplier = 0.5
+	#阶段 4 的对应伤害倍率。首尾都设为 1 时使用基础伤害。
+	blackwatchFinalDamageMultiplier = 0.8
+	#仍有活感染体或菌落时，黑色守望驻军对街区感染压力的压制倍率。1 为原强度，0 仅取消这部分压制。
+	blackwatchPressureMultiplier = 0.5
+	#首次启动仅将旧默认 1/3/7/14 天整体改为 5/15/35/70 天。若要保留旧默认，请预先设为 true。
+	# Default: false
+	stageDaysMigrated = false
+	#病毒释放后累计满多少天进入阶段1。默认每天 24000 刻，日期至少比上阶段晚 1 天。
+	# Default: 5
 	# Range: 1 ~ 1000000
-	stage1Day = 1
+	stage1Day = 5
+	#病毒释放后累计满多少天进入阶段2。默认每天 24000 刻，日期至少比上阶段晚 1 天。
+	# Default: 15
+	# Range: 1 ~ 1000000
+	stage2Day = 15
+	#病毒释放后累计满多少天进入阶段3。默认每天 24000 刻，日期至少比上阶段晚 1 天。
+	# Default: 35
+	# Range: 1 ~ 1000000
+	stage3Day = 35
+	#病毒释放后累计满多少天进入阶段4。默认每天 24000 刻，日期至少比上阶段晚 1 天。
+	# Default: 70
+	# Range: 1 ~ 1000000
+	stage4Day = 70
 	#候选点与玩家最大高度差。
 	# Default: 96
 	# Range: 1 ~ 320
@@ -88,10 +109,6 @@
 	# Default: 100
 	# Range: 0 ~ 100
 	redSpawnChancePercent = 100
-	#进入阶段3需要的释放病毒后游戏天数；有效值至少比上一阶段多1天。
-	# Default: 7
-	# Range: 1 ~ 1000000
-	stage3Day = 7
 	#每次候选位置在绿区允许环境刷怪的百分比，0～100。
 	# Default: 12
 	# Range: 0 ~ 100
@@ -132,14 +149,6 @@
 	# Default: 2
 	# Range: 0 ~ 8
 	yellowBirthsPerPlayer = 2
-	#进入阶段2需要的释放病毒后游戏天数；有效值至少比上一阶段多1天。
-	# Default: 3
-	# Range: 1 ~ 1000000
-	stage2Day = 3
-	#进入阶段4需要的释放病毒后游戏天数；有效值至少比上一阶段多1天。
-	# Default: 14
-	# Range: 1 ~ 1000000
-	stage4Day = 14
 	#环境随机感染查询半径；仅已加载生物。
 	# Default: 64
 	# Range: 1 ~ 128
