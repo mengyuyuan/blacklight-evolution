@@ -87,4 +87,42 @@ class TissueExomorphTest {
         assertTrue(cells(growth,joint,new Node("body",-1,0,0,0,300,4,4),BODY).isEmpty());
         assertTrue(cells(growth,new Joint(3,TRUNK,0,0),BODY,BODY).isEmpty());
     }
+    @Test void nativeMoltTravelsFromTorsoToPawsAndSettlesWithoutChangingTheForeignPose(){
+        var plan=analyze(BEAR,"ground");
+        var trunk=plan.joints().get(0);
+        var paw=plan.joints().stream().filter(i->i.role()==LEG).findFirst().orElseThrow();
+        var local=BEAR.get(paw.index());
+        var rig=rig(plan,"alexsmobs:grizzly_bear",true,0,0,72000);
+        var state=new TissueAdaptationState(0,TissueAdaptationState.Trait.NONE,
+                TissueAdaptationState.Habitat.NONE,false,false,501,"",3);
+        var base=cells(rig,trunk,BODY,BODY);
+        var foot=cells(rig,paw,local,BODY);
+        rig.externalMolt(state,.18F);
+        assertNotEquals(base,cells(rig,trunk,BODY,BODY));
+        assertEquals(foot,cells(rig,paw,local,BODY));
+        rig.externalMolt(state,.51F);
+        var mid=cells(rig,trunk,BODY,BODY);
+        assertTrue(mid.size()>base.size());
+        assertEquals(mid,cells(rig,trunk,BODY,BODY));
+        assertNotEquals(foot,cells(rig,paw,local,BODY));
+        assertEquals(new TissueAdaptation.Shift(1,1,1,0,0,0),rig.pose(trunk,14,15,28,false));
+        rig.externalMolt(state,1);
+        assertEquals(base,cells(rig,trunk,BODY,BODY));
+        rig.externalMolt(state,Float.NaN);
+        assertEquals(base,cells(rig,trunk,BODY,BODY));
+    }
+    @Test void knownForeignSpeciesRequireExactIdsAndUseOnlyContactCapableOrgans(){
+        var ids=List.of("spore:knight","spore:griefer","sculkhorde:sculk_ravager","sculkhorde:sculk_vindicator",
+                "alexsmobs:grizzly_bear","alexsmobs:gorilla","iceandfire:hippogryph",
+                "born_in_chaos_v1:decaying_zombie","born_in_chaos_v1:dread_hound","born_in_chaos_v1:corpse_fly",
+                "mutantmonsters:mutant_creeper","mutantmonsters:mutant_zombie");
+        assertEquals(12,ids.stream().map(TissueNativePattern::of).distinct().count());
+        for(String id:ids){
+            var core=TissueNativePattern.of(id).preferred();
+            assertNotNull(core,id);
+            assertTrue(TissueOrganCycle.cycle(core).cost()>0);
+            assertTrue(TissueOrganCycle.range(core,.4)||TissueOrganCycle.range(core,4));
+            assertNull(TissueNativePattern.of("unrelated:"+id.substring(id.indexOf(':')+1)).preferred());
+        }
+    }
 }

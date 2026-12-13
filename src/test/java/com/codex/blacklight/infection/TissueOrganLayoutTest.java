@@ -45,7 +45,7 @@ class TissueOrganLayoutTest {
         }
         var absent=TissueOrganLayout.fit(List.of(body),42);
         for(var core:TissueCore.values())if(!core.legacy()){
-            if(core.defensive()||core.colonial()||core.digestive()&&core!=TissueCore.CROP&&core!=TissueCore.GILL_RAKER||core.vital()&&core!=TissueCore.GILL_LAMELLA){assertTrue(absent.mounted(core,body));assertFalse(functional(core,body,1,42).isEmpty());}
+            if(core.specialized()&&core.socketRole()==0||core.defensive()||core.colonial()||core.digestive()&&core!=TissueCore.CROP&&core!=TissueCore.GILL_RAKER||core.vital()&&core!=TissueCore.GILL_LAMELLA){assertTrue(absent.mounted(core,body));assertFalse(functional(core,body,1,42).isEmpty());}
             else {assertTrue(absent.fallback(core,body));assertFalse(functionalFallback(core,body,1,42).isEmpty());}
         }
         var unclassified=TissueOrganLayout.fit(List.of(arm),42);assertTrue(unclassified.fallback(TissueCore.GIZZARD,arm));assertFalse(functionalFallback(TissueCore.GIZZARD,arm,1,42).isEmpty());
@@ -71,12 +71,16 @@ class TissueOrganLayoutTest {
     }
     @Test void completeSixSourceLayoutKeepsEveryCategoryWithFewerExternalParts(){
         var bones=rig();var layout=TissueOrganLayout.fit(bones,42);int pieces=0,faces=0;
+        var kit=TissueOrganLayout.presentation(EnumSet.allOf(TissueCore.class),TissueCore.BUDDING_DISC);
+        assertTrue(kit.contains(TissueCore.BUDDING_DISC));assertEquals(4,kit.stream().filter(TissueCore::specialized).count());
         for(var core:TissueCore.values())if(!core.legacy()){
-            int count=0;for(var b:bones)if(layout.mounted(core,b))for(var mesh:functional(core,b,2,42)){count++;faces+=mesh.faces().length;}
-            assertTrue(count>0,core.toString());pieces+=count;
+            int count=0;for(var b:bones)if(layout.mounted(core,b))for(var mesh:functional(core,b,2,42)){
+                count++;if(!core.specialized()){faces+=mesh.faces().length;pieces++;}
+            }
+            assertTrue(count>0,core.toString());
         }
         // smoothed five-ring organ lofts (TissueMorphogenesis.smooth) raise the face budget; piece budget stays.
-        assertTrue(pieces<=56&&faces<2100,"twenty-seven functional categories share a bounded integrated kit rather than duplicating every weapon or stomach on each leg; pieces="+pieces+" faces="+faces);
+        assertTrue(pieces<=56&&faces<2100,"the original functional categories share a bounded integrated kit rather than duplicating every weapon or stomach on each leg; pieces="+pieces+" faces="+faces);
     }
     @Test void retiringOldWeaponKitsIsContinuousAndDoesNotEraseSkinOrMouthParts(){
         assertTrue(TissueOrganLayout.oldDistalKit("claw_0"));assertTrue(TissueOrganLayout.oldDistalKit("blade_1"));assertTrue(TissueOrganLayout.oldDistalKit("ulnar_blade"));

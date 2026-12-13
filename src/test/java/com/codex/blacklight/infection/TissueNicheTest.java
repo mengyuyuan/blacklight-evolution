@@ -62,7 +62,18 @@ class TissueNicheTest {
         var second=step(n,g,24000,95);assertEquals(GILL_RAKER,second.bud());
         assertEquals(g.organ(GILL_LAMELLA),second.genes().organ(GILL_LAMELLA));
         TissueNiche.record(n,WATER,100);
-        var both=integrate(second.genes());assertSame(both,step(n,both,Long.MAX_VALUE,91).genes());
+        var both=integrate(second.genes());
+        assertSame(both,step(n,both,24000,91).genes());
+        int age=24000;
+        for(var organ:new TissueCore[]{CAUDAL_PROPULSOR,LATERAL_LINE,ELECTRORECEPTOR,ELECTRIC_ORGAN}){
+            var next=step(n,both,age+=24000,91);
+            assertEquals(organ,next.bud());assertEquals(87,next.reserve());
+            assertTrue(next.genes().organs().entrySet().containsAll(both.organs().entrySet()));
+            both=integrate(next.genes());
+            TissueNiche.record(n,WATER,100);
+            assertSame(both,step(n,both,age,91).genes());
+        }
+        assertSame(both,step(n,both,Long.MAX_VALUE,91).genes());
     }
     @Test void aerialPredatorsSkipTerrestrialLeapAndExistingOrgans(){
         assertEquals(TONGUE,TissueNiche.develop(ready(HUNT),EMPTY,MUSCLE,1,12000,10,false).bud());

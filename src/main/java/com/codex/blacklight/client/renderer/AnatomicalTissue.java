@@ -219,6 +219,8 @@ public final class AnatomicalTissue {
         var expressed=java.util.EnumSet.noneOf(TissueCore.class);
         for(var core:genome.organs().keySet())if(!core.legacy())expressed.add(core);
         if(host.knownNativeTissueCore()!=null&&!host.knownNativeTissueCore().legacy())expressed.add(host.knownNativeTissueCore());
+        var presentation=TissueOrganLayout.presentation(expressed,nativeCore);
+        int pieces=0;
         var functional=new ArrayList<Region>();int faceBudget=2400-regions.stream().flatMap(r->r.meshes.stream()).mapToInt(m->m.faces.length).sum();
         for(var r:regions){var meshes=new ArrayList<>(r.meshes);
             float replaced=0;
@@ -230,7 +232,7 @@ public final class AnatomicalTissue {
                     else retiring.put(mesh,1-replaced);
                 }
             }
-            if(r.frame!=null)for(var core:expressed){
+            if(r.frame!=null)for(var core:presentation){
                 if(ChimeraTissue.routed(host,core))continue;
                 float expression=host.organExpression(core,partial);if(expression<=.0001F)continue;
                 boolean fallback=layout.fallback(core,r.frame);
@@ -243,7 +245,7 @@ public final class AnatomicalTissue {
                 });
                 var acquired=genome.organ(core);float gain=acquired==null?1:TissueGraftLayout.gain(acquired);
                 var motionFrame=fallback?TissueMorphogenesis.functionalMount(core,r.frame,seed):r.frame;
-                for(var mesh:modules)if(faceBudget>=mesh.faces.length){faceBudget-=mesh.faces.length;meshes.add(mesh);grafts.put(mesh,new Graft(null,expression,gain,core,motionFrame));}
+                for(var mesh:modules)if(pieces<56&&faceBudget>=mesh.faces.length){pieces++;faceBudget-=mesh.faces.length;meshes.add(mesh);grafts.put(mesh,new Graft(null,expression,gain,core,motionFrame));}
             }
             functional.add(new Region(r.name,r.part,r.cube,r.anatomy,List.copyOf(meshes),r.outlet,r.frame,r.groundSupport));
         }regions=List.copyOf(functional);

@@ -65,6 +65,7 @@ public final class GroundMutation {
         block(ROOT,0,hip,-1,sonic?9.8F:8.78F,4.61F,5.81F);
         link(MUSCLE,0,hip,-1,x,y,z,half*1.32F,depth*.81F);
         block(skin,x,y,z,half*2,sonic?9.12F:7.92F,depth);
+        if(out instanceof TissueMolt.Body body)body.anchor(x,y,z,half*2,sonic?9.12F:7.92F,depth);
         block(ROOT,x,y-.25F,z+depth*.43F,half*1.2F,7.19F,2.05F);
         // An exposed vertebral column follows the sloped spine.
         for(int j=0;j<6;j++){

@@ -3,7 +3,7 @@ package com.codex.blacklight.infection;
 /** A survey is already spatially bounded. All scores refer to this one observation. */
 final class TissuePack {
     private TissuePack(){}
-    enum Role { IDLE, RALLY, HUNT, FLANK, GUARD, RETREAT, RETURN, CHALLENGE, DUEL }
+    enum Role { IDLE, RALLY, HUNT, FLANK, GUARD, RETREAT, RETURN, CHALLENGE, DUEL, TRACK }
     static final int WARNING=28, MAX_HUNTERS=3;
     static double hunt(double distance,double health,int hunters,boolean hungry,boolean inTerritory){
         if(!Double.isFinite(distance)||distance<0||!Double.isFinite(health)||health<=0

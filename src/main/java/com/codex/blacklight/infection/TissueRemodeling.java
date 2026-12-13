@@ -45,7 +45,7 @@ public final class TissueRemodeling {
         if(!TissueNicheSystem.enabled()||mob.isPassenger()||mob.isRemoved()||!mob.isAlive()
                 ||mob instanceof OwnableEntity owned&&owned.getOwnerUUID()!=null)return false;
         if(mob instanceof BlacklightInfectedHost h)
-            return !h.isEvolved()&&!h.isMetamorphosing()&&!h.devourerIdentity()&&!h.hasMultipartBody()
+            return !h.isEvolved()&&!h.isMetamorphosing()&&!h.devourerIdentity()
                     &&!h.giantBoss()&&!DevourerFeedingSystem.isDevourer(h);
         return NativeTissueVitals.eligible(mob);
     }
@@ -121,6 +121,11 @@ public final class TissueRemodeling {
         int branch=direction(TissueVariation.select(id,uuid),trait,habitat,guard);
         return new TissueAdaptationState(branch,trait,habitat,guard,elite,now,donor,stage);
     }
+    public static void rememberPrey(BlacklightInfectedHost h,CompoundTag memory,Mob prey){
+        if(!allowed(h)||!h.hasMultipartBody()||h.level().isClientSide||prey.isAlive()||prey.getKillCredit()!=h)return;
+        String id=BuiltInRegistries.ENTITY_TYPE.getKey(prey.getType()).toString();
+        if(id.length()<=256)memory.putString("LastPrey",id);
+    }
     public static TissueAdaptationState observe(Mob mob,ServerLevel level,CompoundTag memory,
             TissueInheritance genes,long age,TissueAdaptationState old){
         if(!allowed(mob)||com.codex.blacklight.config.GameplayBalanceConfig.value(
@@ -129,6 +134,15 @@ public final class TissueRemodeling {
         boolean busy=TissueCompetition.controls(mob)||TissueActions.core(mob)!=null||
                 mob instanceof BlacklightInfectedHost h&&(!h.nativeAction().isEmpty()||h.tissueStrikeElapsed(0)>=0);
         var out=learn(old,memory,genes,species,mob.getUUID(),age,level.getGameTime(),environment(mob,level),busy);
+        if(mob instanceof BlacklightInfectedHost h&&h.hasMultipartBody()&&!busy&&out.active()
+                &&old.progress(level.getGameTime(),0)>=1&&memory.contains("LastPrey",8)){
+            String prey=memory.getString("LastPrey");memory.remove("LastPrey");
+            if(!prey.isBlank()&&prey.length()<=256&&!prey.equals(out.donor())){
+                var trait=classify(prey,new TissueInheritance.BodySource(1,0,0,1));
+                int branch=direction(TissueVariation.select(species,h.getUUID()),trait,out.habitat(),out.armored());
+                out=new TissueAdaptationState(branch,trait,out.habitat(),out.armored(),out.elite(),level.getGameTime(),prey,out.stage());
+            }
+        }
         if(out!=old){
             double size=Math.min(1.1,mob.getBbWidth()*.36);
             level.sendParticles(ParticleTypes.CRIMSON_SPORE,mob.getX(),mob.getY()+mob.getBbHeight()*.6,

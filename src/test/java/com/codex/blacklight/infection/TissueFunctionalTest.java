@@ -28,8 +28,8 @@ class TissueFunctionalTest {
         var old=List.of(TissueCore.MUSCLE,TissueCore.CARAPACE,TissueCore.JAW,TissueCore.GRASP,TissueCore.CREST);
         for(long seed=-1000;seed<1000;seed++)assertEquals(old.get((int)(TissueGrowth.sample(TissueGrowth.mix(seed),846)*5)),TissueCore.forSeed(seed));
         assertEquals(72,TissueOrganCatalog.ALL.size());assertEquals(72,TissueOrganCatalog.ALL.stream().map(TissueOrganCatalog.Definition::id).distinct().count());
-        assertEquals(35,TissueOrganCatalog.ALL.stream().filter(TissueOrganCatalog.Definition::implemented).count());
-        assertNull(TissueOrganCatalog.get("venom_gland").runtime(),"a planned gland cannot pretend to have venom combat");
+        assertEquals(72,TissueOrganCatalog.ALL.stream().filter(TissueOrganCatalog.Definition::implemented).count());
+        assertEquals(TissueCore.VENOM_GLAND,TissueOrganCatalog.get("venom_gland").runtime());
     }
     @Test void newNaturalDonorsAreReachableAndCompatibleWithoutSpeciesWhitelists(){
         var radial=EnumSet.noneOf(TissueCore.class);var quadruped=EnumSet.noneOf(TissueCore.class);
@@ -47,7 +47,7 @@ class TissueFunctionalTest {
     }
     @Test void eachFunctionalModuleHasAnActualBoundedConnectedStructureOnItsOwnSocket(){
         for(var core:TissueCore.values())if(!core.legacy()){
-            int role=(core.colonial()||core.defensive())?0:core.vital()?(core==TissueCore.GILL_LAMELLA?1:0):core.digestive()&&core!=TissueCore.CROP&&core!=TissueCore.GILL_RAKER?0:switch(core){case HORN,PHARYNX,TONGUE,CROP,EXTRAORAL,GILL_RAKER->1;case TENDON->4;default->2;};var b=bone(role);
+            int role=core.specialized()?core.socketRole():(core.colonial()||core.defensive())?0:core.vital()?(core==TissueCore.GILL_LAMELLA?1:0):core.digestive()&&core!=TissueCore.CROP&&core!=TissueCore.GILL_RAKER?0:switch(core){case HORN,PHARYNX,TONGUE,CROP,EXTRAORAL,GILL_RAKER->1;case TENDON->4;default->2;};var b=bone(role);
             var meshes=functional(core,b,0,42);assertFalse(meshes.isEmpty(),core.toString());
             assertTrue(meshes.stream().mapToInt(m->m.faces().length).sum()<200);
             for(var mesh:meshes){
@@ -55,7 +55,7 @@ class TissueFunctionalTest {
                 assertEquals(3,mesh.stages().length);assertTrue(mesh.stages()[2].length>24);
                 for(var stage:mesh.stages())for(float v:stage)assertTrue(Float.isFinite(v)&&Math.abs(v)<64);
             }
-            if((!core.digestive()&&!core.vital()&&!core.colonial()&&!core.defensive())||core==TissueCore.CROP||core==TissueCore.GILL_RAKER||core==TissueCore.GILL_LAMELLA)assertTrue(functional(core,bone(0),0,42).isEmpty(),"no generic thorax lump substitutes for a real joint organ");
+            if(core.specialized()?core.socketRole()!=0:(!core.digestive()&&!core.vital()&&!core.colonial()&&!core.defensive())||core==TissueCore.CROP||core==TissueCore.GILL_RAKER||core==TissueCore.GILL_LAMELLA)assertTrue(functional(core,bone(0),0,42).isEmpty(),"no generic thorax lump substitutes for a real joint organ");
         }
     }
     @Test void locomotorAndWeaponMotionDoesNotDetachTheRootAndActuallyChangesTheDistalStructure(){

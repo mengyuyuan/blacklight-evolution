@@ -14,7 +14,19 @@ public final class NativeTissueAbilityGoal extends Goal {
     private final Mob mob;
     private final TissueAbilities actions;
     private Mode mode=Mode.NONE;
-    private NativeTissueAbilityGoal(Mob mob){this.mob=mob;actions=new TissueAbilities(mob);setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));}
+    private final TissueCore pairedAction;
+    private final boolean checkStart;
+    private int stoodAtStart,lastChecked=-1;
+    private NativeTissueAbilityGoal(Mob mob){
+        this.mob=mob;actions=new TissueAbilities(mob);setFlags(EnumSet.of(Flag.MOVE,Flag.LOOK));
+        var id=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        var pattern=TissueNativePattern.of(id);
+        checkStart=pattern==TissueNativePattern.GRIEFER;
+        pairedAction=switch(pattern){
+            case HOUND,MUTANT->pattern.preferred();
+            default->null;
+        };
+    }
     public static void maintain(Mob mob){
         if(mob instanceof BlacklightInfectedHost)return;
         NativeTissueAbilityGoal found=null;
@@ -40,9 +52,31 @@ public final class NativeTissueAbilityGoal extends Goal {
         }else if(sup1==null){
             mob.goalSelector.addGoal(4,new Supplement(found));
         }
+        found.acknowledgeStart();
         if(TissueActions.core(mob)!=null&&(mob.isNoAi()||mob.isPassenger()||TissueCompetition.controls(mob)
                 ||com.codex.blacklight.combat.ImpactControl.stunned(mob)
                 ||ModAttachments.peekData(mob,ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).active()))found.release();
+    }
+    // With the widened Griefer footprint its ground navigator can repeatedly
+    // issue a zero-length MoveControl order for the first node. Acknowledge
+    // only that exact, already occupied point after successive live ticks.
+    // Never set a destination, replace navigation, or skip an unvisited node.
+    private void acknowledgeStart(){
+        if(!checkStart||lastChecked==mob.tickCount)return;
+        lastChecked=mob.tickCount;
+        var nav=mob.getNavigation();
+        var path=nav.getPath();
+        var target=mob.getTarget();
+        if(mode!=Mode.NONE||target==null||!target.isAlive()||!mob.onGround()||mob.isNoAi()
+                ||mob.isPassenger()||mob.isVehicle()||TissueEcology.owned(mob)||mob.horizontalCollision
+                ||mob.getDeltaMovement().horizontalDistanceSqr()>.00001||TissueCompetition.controls(mob)
+                ||com.codex.blacklight.combat.ImpactControl.stunned(mob)||TissueSpecialized.curled(mob)
+                ||path==null||path.isDone()||path.getNextNodeIndex()!=0||path.getNodeCount()<2
+                ||path.getNextEntityPos(mob).distanceToSqr(mob.position())>.0004
+                ||path.getTarget().distSqr(target.blockPosition())>4){
+            stoodAtStart=0;return;
+        }
+        if(++stoodAtStart>=4){path.advance();stoodAtStart=0;}
     }
     private void release(){mode=Mode.NONE;actions.interrupt();}
     public static void clear(Mob mob){
@@ -69,8 +103,32 @@ public final class NativeTissueAbilityGoal extends Goal {
             if((wrapped.getPriority()<1||!goal.isInterruptable())&&!goal.getFlags().isEmpty())return true;
         }return false;
     }
+    // Some foreign melee controllers continuously reserve MOVE, even before
+    // their windup. A stationary organ may share that real target. Never take
+    // over a jump, flee, float, mounted action, held body or an invalid target.
+    private boolean busyForSupplement(){
+        if(!emergency())return false;
+        if(pairedAction==null||mob.isPassenger()||mob.isVehicle()||mob.isOnFire()||mob.hurtTime>0
+                ||!NativeInfectionCombat.validTarget(mob,mob.getTarget()))return true;
+        for(var wrapped:mob.goalSelector.getAvailableGoals()){
+            if(!wrapped.isRunning())continue;
+            var g=wrapped.getGoal();
+            if(g instanceof net.minecraft.world.entity.ai.goal.FloatGoal
+                    ||g instanceof net.minecraft.world.entity.ai.goal.PanicGoal
+                    // A grounded slam reserves JUMP for the whole gesture.
+                    // A real leap, unlike that reservation, interrupts the organ.
+                    ||g.getFlags().contains(Flag.JUMP)&&(!mob.onGround()||mob.getDeltaMovement().y>.15))return true;
+        }
+        return false;
+    }
     @Override public boolean canUse(){
-        if(!ready()||emergency()||!actions.tryStart(NativeInfectionCombat.target(mob),true))return false;
+        if(!ready()||emergency())return false;
+        var prey=NativeInfectionCombat.target(mob);
+        if(pairedAction!=null&&prey!=null){
+            double gap=Math.max(0,mob.distanceTo(prey)-(mob.getBbWidth()+prey.getBbWidth())*.5);
+            if(TissueOrganCycle.range(pairedAction,gap)&&TissueActions.power(mob,pairedAction)>0)return false;
+        }
+        if(actions.cooperate(prey)||!actions.tryStart(prey,true))return false;
         mode=Mode.BODY;return true;
     }
     @Override public boolean canContinueToUse(){return mode==Mode.BODY&&viable();}
@@ -81,12 +139,12 @@ public final class NativeTissueAbilityGoal extends Goal {
         final NativeTissueAbilityGoal owner;
         Supplement(NativeTissueAbilityGoal owner){this.owner=owner;setFlags(EnumSet.noneOf(Flag.class));}
         @Override public boolean canUse(){
-            if(!owner.ready()||owner.emergency()||!owner.actions.tryStart(NativeInfectionCombat.target(owner.mob),false))return false;
+            if(!owner.ready()||owner.busyForSupplement()||!owner.actions.tryStart(NativeInfectionCombat.target(owner.mob),false))return false;
             owner.mode=Mode.SUPPLEMENT;return true;
         }
         @Override public boolean canContinueToUse(){
             var target=NativeInfectionCombat.target(owner.mob);
-            return owner.mode==Mode.SUPPLEMENT&&owner.viable()&&!owner.emergency()
+            return owner.mode==Mode.SUPPLEMENT&&owner.viable()&&!owner.busyForSupplement()
                     &&target!=null&&target.getId()==TissueActions.target(owner.mob);
         }
         @Override public boolean requiresUpdateEveryTick(){return true;}
