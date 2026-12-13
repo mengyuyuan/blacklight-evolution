@@ -19,7 +19,9 @@ public final class TerrainGrabSelection {
   var hit=pick(p);if(hit.getType()!=HitResult.Type.BLOCK)return false;
   var eye=p.getEyePosition();var end=hit.getLocation();double distance=eye.distanceToSqr(end);
   var query=new net.minecraft.world.phys.AABB(eye,end).inflate(.15);
-  for(var target:CombatTargeting.candidates(p,query,e->e instanceof net.minecraft.world.entity.Mob&&CombatTargeting.selectable(p,e)))
+  for(var target:CombatTargeting.candidates(p,query,e->e instanceof ServerPlayer victim
+          ? MultiplayerRules.canPvpGrab(p,victim)
+          : e instanceof net.minecraft.world.entity.Mob&&CombatTargeting.selectable(p,e)))
    for(var box:CombatTargeting.hitboxes(target)){
     var touch=box.inflate(.08).clip(eye,end);
     if(box.contains(eye)||touch.isPresent()&&eye.distanceToSqr(touch.get())<distance)return false;
