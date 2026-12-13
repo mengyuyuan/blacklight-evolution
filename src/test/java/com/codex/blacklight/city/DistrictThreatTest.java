@@ -5,6 +5,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DistrictThreatTest {
+    @Test void blackwatchPressureOnlySoftensWhileLocalInfectionIsPresent(){
+        assertEquals(0,new DistrictThreat.Signal(4,0,0,0,0,0,0,4).rate());
+        assertEquals(-4,new DistrictThreat.Signal(4,0,0,0,0,0,4,0).rate());
+        assertEquals(2,new DistrictThreat.Signal(0,0,0,1,0,0,0,4).rate());
+        assertEquals(-14,new DistrictThreat.Signal(0,0,0,0,0,0,0,4).rate());
+        assertEquals(-2,new DistrictThreat.Signal(4,0,0,0,0,0,2,2).rate());
+        assertEquals(-4,new DistrictThreat.Signal(4,0,0,0,0,0,0,Integer.MAX_VALUE).rate());
+    }
     @Test void LivingSourcesAndNeighbourPressureDriveBothGrowthAndRecovery(){
         assertTrue(new DistrictThreat.Signal(8,2,0,1,0,0).rate()>0);
         assertTrue(new DistrictThreat.Signal(0,0,0,0,1,0).rate()>0,"one red neighbour can start a slow frontier");

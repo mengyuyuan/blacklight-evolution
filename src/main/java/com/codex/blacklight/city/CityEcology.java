@@ -55,12 +55,16 @@ public final class CityEcology {
         for(var soldier:census.soldiers){
             if(!soldier.isAlive()||soldier.isRemoved()||!level.isPositionEntityTicking(soldier.blockPosition()))continue;
             var k=key(level,soldier.blockPosition());if(!cells.containsKey(k))continue;
-            if(MilitaryCampaignSystem.controllingSoldier(soldier))counts.computeIfAbsent(k,v->new int[5])[4]++;
+            if(MilitaryCampaignSystem.controllingSoldier(soldier)){
+                var c=counts.computeIfAbsent(k,v->new int[6]);
+                if(soldier.faction()==com.codex.blacklight.military.MilitaryFaction.BLACKWATCH)c[5]++;
+                else c[4]++;
+            }
         }
         for(var mob:census.infected){
             if(!mob.isAlive()||mob.isRemoved()||!level.isPositionEntityTicking(mob.blockPosition()))continue;
             var k=key(level,mob.blockPosition());if(!cells.containsKey(k))continue;
-            var c=counts.computeIfAbsent(k,v->new int[5]);
+            var c=counts.computeIfAbsent(k,v->new int[6]);
             if(MilitaryCampaignSystem.controllingSoldier(mob))continue;
             if(!BlacklightInfectionSystem.isInfected(mob))continue;
             c[0]++;
@@ -74,7 +78,7 @@ public final class CityEcology {
             if(!colony.dead&&cells.containsKey(k)&&level.isPositionEntityTicking(colony.origin)
                     &&level.getChunkSource().getChunkNow(colony.origin.getX()>>4,colony.origin.getZ()>>4)!=null
                     &&level.getBlockState(colony.origin).is(com.codex.blacklight.registry.ModBlocks.BUILDING_CORE.get()))
-                counts.computeIfAbsent(k,v->new int[5])[3]+=1+colony.stage;
+                counts.computeIfAbsent(k,v->new int[6])[3]+=1+colony.stage;
         }
         if(CityTravel.isCity(level.dimension())){
             var city=CityData.get(level);
@@ -82,7 +86,7 @@ public final class CityEcology {
                 var port=CitySystem.port(level,hive,0);var k=key(level,port);
                 if(cells.containsKey(k)&&!city.destroyed(hive)&&CityHiveSupply.ready(city,hive)
                         &&level.isPositionEntityTicking(port)&&level.getChunkSource().getChunkNow(port.getX()>>4,port.getZ()>>4)!=null
-                        &&level.getBlockState(port).is(CityBlocks.HATCH.get()))counts.computeIfAbsent(k,v->new int[5])[3]+=4;
+                        &&level.getBlockState(port).is(CityBlocks.HATCH.get()))counts.computeIfAbsent(k,v->new int[6])[3]+=4;
             }
         }
         int observeTicks=(int)Math.min(24000L,Math.round(OutbreakConfig.INTERVAL.get()*OutbreakData.infectionSpeedMultiplier(level)));
@@ -92,8 +96,8 @@ public final class CityEcology {
                 var zone=before.get(new CityEcologyData.Key(k.city(),k.x()+d[0],k.z()+d[1]));
                 if(zone==DistrictThreat.Zone.RED)red++;else if(zone==DistrictThreat.Zone.YELLOW)yellow++;
             }
-            var c=counts.getOrDefault(k,new int[5]);
-            data.observe(k,level.getGameTime(),observeTicks,authoredStage(level,cell.getValue()),OutbreakConfig.DAY_TICKS.get(),new DistrictThreat.Signal(c[0],c[1],c[2],c[3],red,yellow,c[4]));
+            var c=counts.getOrDefault(k,new int[6]);
+            data.observe(k,level.getGameTime(),observeTicks,authoredStage(level,cell.getValue()),OutbreakConfig.DAY_TICKS.get(),new DistrictThreat.Signal(c[0],c[1],c[2],c[3],red,yellow,c[4],c[5]));
         }
     }
     public static int stage(ServerLevel level,BlockPos pos){

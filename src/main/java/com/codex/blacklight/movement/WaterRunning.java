@@ -1,5 +1,6 @@
 package com.codex.blacklight.movement;
 
+import com.codex.blacklight.combat.ConsumeVisual;
 import com.codex.blacklight.registry.ModAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
@@ -12,6 +13,13 @@ import net.minecraft.world.level.material.FlowingFluid;
 public final class WaterRunning {
     private WaterRunning() { }
 
+    // CONSUMING spans the entire grab. Preserve the land movement rules for a running throw.
+    private static boolean grabBlocksTraversal(Player player) {
+        if (!ModAttachments.peekData(player, ModAttachments.CONSUMING, false)) return false;
+        int stage = ModAttachments.peekData(player, ModAttachments.GRAB_STAGE, ConsumeVisual.NONE);
+        return !ConsumeVisual.carrying(stage) && stage != ConsumeVisual.THROW;
+    }
+
     public static boolean canRun(Player player) {
         if (!player.isAlive() || player.isSpectator() || player.isPassenger() || player.isFallFlying()
                 || player.getAbilities().flying || player.isShiftKeyDown() || player.isInLava()) return false;
@@ -21,7 +29,7 @@ public final class WaterRunning {
         var movement = ModAttachments.peekData(player, ModAttachments.MOVEMENT_STATE, null);
         if (!player.isSprinting() && (movement == null || !movement.sprinting() || !movement.forwardHeld())) return false;
         var weapon = ModAttachments.peekData(player, ModAttachments.WEAPON_VISUAL, null);
-        if ((weapon != null && weapon.spec() != null) || ModAttachments.peekData(player, ModAttachments.CONSUMING, false)) return false;
+        if ((weapon != null && weapon.spec() != null) || grabBlocksTraversal(player)) return false;
         BlockPos pos = player.blockPosition();
         FluidState fluid = player.level().getFluidState(pos);
         // Surface support starts only after swimming/riseToSurface clears the water.
@@ -40,7 +48,7 @@ public final class WaterRunning {
                 || player.isShiftKeyDown() || movement.wallInput().detach()
                 || !movement.sprinting() || !movement.forwardHeld()
                 || com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.WEAPON_VISUAL).spec()!=null
-                || com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.CONSUMING))return false;
+                || grabBlocksTraversal(player))return false;
         player.setSprinting(true);
         player.setSwimming(false);
         double up=.28;
