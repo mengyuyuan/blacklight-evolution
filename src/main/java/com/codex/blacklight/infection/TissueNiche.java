@@ -104,7 +104,7 @@ public final class TissueNiche {
         organs.putAll(genes.organs());
         long variant=TissueGrowth.mix(seed^TissueGrowth.mix(candidate.key().hashCode()));
         organs.put(candidate,new TissueInheritance.Organ(0,55,TissueInheritance.DIGEST_WORK,
-                TissueInheritance.NEW_MATURITY_WORK,0,variant,-1));
+                TissueInheritance.NEW_MATURITY_WORK,0,variant,-1,OrganQuality.forSeed(seed,candidate)));
         var next=new TissueInheritance(organs,genes.meals(),genes.points(),genes.qualified(),genes.lastOperation(),
                 TissueGrowth.advance(genes.revision(),1),genes.acquiredOrgans(),genes.dormant(),genes.sources());
         data.putLong("Generation",generation);

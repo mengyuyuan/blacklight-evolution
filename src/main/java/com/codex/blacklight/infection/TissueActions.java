@@ -53,7 +53,7 @@ public final class TissueActions {
     public static double power(Mob mob,TissueCore core){var subject=TissueSubject.of(mob);return subject==null?0:subject.power(core);}
     public static boolean spend(Mob mob,int amount){var subject=TissueSubject.of(mob);return subject!=null&&subject.spend(amount);}
     public static boolean legacyStrike(Mob mob){return mob instanceof BlacklightInfectedHost h&&h.tissueStrikeElapsed(0)>=0;}
-    public static int recover(Mob mob,int ticks){return mob instanceof BlacklightInfectedHost h?h.recoverTissueAction(ticks):NativeTissueVitals.recover(mob,ticks);}
+    public static int recover(Mob mob,int ticks){return mob instanceof BlacklightInfectedHost h?h.recoverTissueAction(ticks):EvolutionLedger.stats(mob).recover(NativeTissueVitals.recover(mob,ticks));}
     public static boolean gripping(TissueCore core){return core==TissueCore.CHELA||core==TissueCore.HYDROSTAT||core==TissueCore.TONGUE||core==TissueCore.EXTRAORAL;}
     public static boolean gripActive(Mob mob){
         var core=core(mob);if(!gripping(core))return false;

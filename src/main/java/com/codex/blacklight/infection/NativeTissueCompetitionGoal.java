@@ -72,7 +72,7 @@ public final class NativeTissueCompetitionGoal {
                     if(mob.getAttribute(Attributes.ATTACK_DAMAGE)!=null)mob.doHurtTarget(target);
                     else{
                         double base=com.codex.blacklight.config.InfectionEcologyConfig.value(com.codex.blacklight.config.InfectionEcologyConfig.FALLBACK_DAMAGE);
-                        float amount=(float)Math.min(Float.MAX_VALUE/4,base*(1+NativeTissue.combat(mob).damage()));
+                        float amount=(float)Math.min(Float.MAX_VALUE/4,EvolutionLedger.fallback(mob,base));
                         if(Float.isFinite(amount)&&amount>0)target.hurt(TissueAttackSource.mobAttack(mob),amount);
                     }
                 }

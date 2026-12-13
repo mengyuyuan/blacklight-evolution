@@ -17,9 +17,9 @@ class TissueInheritanceTest {
     }
     private static long seed(TissueCore core){long seed=0;while(TissueCore.forSeed(seed)!=core)seed++;return seed;}
     private static final long MUSCLE=seed(TissueCore.MUSCLE),GRASP=seed(TissueCore.GRASP);
-    @Test void fusionUsesEffectiveDonorStrengthAndExistingCommittedStrength(){
+    @Test void fusionUsesDonorStrengthEvenWhenTheSameOrganAlreadyExists(){
         var value=TissueInheritance.EMPTY.inherit(UUID.randomUUID(),TissueInheritance.EMPTY,MUSCLE,216000,MUSCLE,1080000,TissueInheritance.Rules.DEFAULT);
-        assertEquals(93.3333333333,value.organ(TissueCore.MUSCLE).pending(),.000001);
+        assertEquals(140,value.organ(TissueCore.MUSCLE).pending(),.000001);
         assertEquals(0,value.organ(TissueCore.MUSCLE).integrated());
         var newCore=TissueInheritance.EMPTY.inherit(UUID.randomUUID(),TissueInheritance.EMPTY,MUSCLE,216000,GRASP,504000,TissueInheritance.Rules.DEFAULT);
         assertEquals(105,newCore.organ(TissueCore.GRASP).pending(),.000001);
@@ -43,14 +43,14 @@ class TissueInheritanceTest {
         var mature=value.digest(18000,false,MUSCLE,216000,TissueInheritance.Rules.DEFAULT);
         assertEquals(105,mature.organ(TissueCore.GRASP).integrated(),.000001);assertTrue(mature.organ(TissueCore.GRASP).mature());
     }
-    @Test void repeatedSmallDonorsNeverWeakenAnOrganOrGrantUnlimitedInstantPendingStrength(){
+    @Test void repeatedSmallDonorsAddTheFullShareButGiveNoInstantIntegratedStrength(){
         var value=TissueInheritance.EMPTY;
         double previous=0;
         for(int i=0;i<1000;i++){
             value=value.inherit(UUID.randomUUID(),TissueInheritance.EMPTY,MUSCLE,216000,GRASP,72000,TissueInheritance.Rules.DEFAULT);
             double strength=value.organ(TissueCore.GRASP).pending();assertTrue(strength>previous);previous=strength;
         }
-        assertTrue(previous<35000);assertEquals(0,value.organ(TissueCore.GRASP).integrated());
+        assertEquals(35000,previous,.000001);assertEquals(0,value.organ(TissueCore.GRASP).integrated());
         value=value.digest(3600,true,MUSCLE,216000,TissueInheritance.Rules.DEFAULT);
         assertTrue(value.strength(TissueCore.GRASP,TissueCore.MUSCLE,216000)>300);
         var copy=value.digest(0,true,MUSCLE,216000,TissueInheritance.Rules.DEFAULT);assertSame(value,copy);

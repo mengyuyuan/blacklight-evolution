@@ -27,6 +27,11 @@ public final class OrdinaryConsumeGameTest {
     public static void everyFormConsumesPassiveAndRewardsOnce(GameTestHelper h) {
         for (var form : new PowerForm[]{PowerForm.NONE,PowerForm.CLAWS,PowerForm.HAMMERFISTS,PowerForm.BLADE,PowerForm.WHIPFIST,PowerForm.MUSCLE_MASS}) {
             var p=player(h,form);var cow=h.spawn(EntityType.COW,3,2,5);cow.setNoAi(true);
+            // Manual consume ticks bypass the normal player attribute update.
+            GrowthSystem.updateHealth(p);
+            p.setHealth(10);
+            float before=p.getHealth(),maximum=p.getMaxHealth(),units=CombatScale.units(p);
+            var quoted=AssimilationSystem.quote(p,cow);
             ConsumeSystem.request(p);var visual=com.codex.blacklight.registry.ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL);
             h.assertTrue(visual.active() && visual.form()==form.ordinal(),"full-health cow accepted with form "+form);
             for(int i=0;i<ConsumeVisual.captureDuration(form)+80;i++)tick(p);
@@ -34,10 +39,20 @@ public final class OrdinaryConsumeGameTest {
             ConsumeSystem.consume(p);ConsumeSystem.consume(p);
             int completion = ConsumeSequence.completionTick(form,false,ModAttachments.getData(cow, ModAttachments.CONSUME_VISUAL).variant());
             for(int i=0;i<completion-1;i++)tick(p);
-            h.assertTrue(!cow.isRemoved()&&p.getHealth()==10,"no early award in "+form);
+            h.assertTrue(!cow.isRemoved()&&p.getHealth()==before&&p.getMaxHealth()==maximum
+                    &&ModAttachments.getData(p,ModAttachments.GROWTH).absorbed()==0,"no early award in "+form);
             tick(p);tick(p);
             h.assertTrue(cow.isRemoved()&&!com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.CONSUMING),"complete releases target and player "+form);
-            h.assertTrue(p.getHealth()==12&&com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getBiomass()==253
+            var awarded=ModAttachments.getData(p,ModAttachments.GROWTH);
+            h.assertTrue(awarded.absorbed()==1&&awarded.inheritance().equals(quoted.gain()),
+                    "single cow inheritance " + form);
+            // Inheritance preserves the old health fraction before applying the flat heal.
+            double expectedMax=maximum+quoted.gain().totalHealth()*units;
+            double expected=Math.min(expectedMax,before/(double)maximum*expectedMax+2*units);
+            h.assertTrue(quoted.healing()==2&&Math.abs(p.getMaxHealth()-expectedMax)<.001
+                    &&Math.abs(p.getHealth()-expected)<.001,
+                    "cow heal expected "+expected+"/"+expectedMax+" got "+p.getHealth()+"/"+p.getMaxHealth());
+            h.assertTrue(com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getBiomass()==253
                     &&com.codex.blacklight.registry.ModAttachments.getData(p, ModAttachments.PLAYER_STATE).getEvolutionPoints()==3,"cow reward once, not hunter reward "+form);
         }
         h.succeed();

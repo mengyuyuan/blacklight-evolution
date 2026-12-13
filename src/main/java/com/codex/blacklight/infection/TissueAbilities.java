@@ -162,9 +162,9 @@ public final class TissueAbilities {
     private void hit(LivingEntity target,TissueCore core,double power){
         float factor=switch(core){case CHELA->1.3F;case HORN->1.35F;case SADDLE->1.8F;case CLUB->2.1F;case TONGUE->.65F;case CNIDOCYTE->.35F;case EXTRAORAL->.55F;default->1;};
         double base=host.getAttribute(Attributes.ATTACK_DAMAGE)==null
-                ?com.codex.blacklight.config.InfectionEcologyConfig.value(com.codex.blacklight.config.InfectionEcologyConfig.FALLBACK_DAMAGE)*(1+NativeTissue.combat(host).damage())
+                ?EvolutionLedger.fallback(host,com.codex.blacklight.config.InfectionEcologyConfig.value(com.codex.blacklight.config.InfectionEcologyConfig.FALLBACK_DAMAGE))
                 :host.getAttributeValue(Attributes.ATTACK_DAMAGE);
-        float amount=(float)Math.min(Float.MAX_VALUE/4,base*factor*(1+.045*TissueOrganCycle.boundedPower(power)));
+        float amount=(float)Math.min(Float.MAX_VALUE/4,base*factor*(1+EvolutionLedger.stats(host).traits().burstBonus())*(1+.045*TissueOrganCycle.boundedPower(power)));
         if(!Float.isFinite(amount)||amount<=0)return;
         var before=com.codex.blacklight.compat.NativeCombatAccess.read(target,false);
         boolean returned=target.hurt(TissueAttackSource.mobAttack(host),amount);

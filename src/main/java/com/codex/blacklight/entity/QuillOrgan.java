@@ -159,7 +159,7 @@ public final class QuillOrgan extends Entity {
     public boolean collect(ServerPlayer p,Mob victim,AssimilationSystem.Yield reward){
         if(collected)return false;
         var identity=com.codex.blacklight.disguise.DisguiseIdentity.capture(victim);
-        var progressOnly=new AssimilationSystem.Yield(0,0,reward.ep(),reward.core(),reward.quality(),reward.samples());
+        var progressOnly=reward.progressOnly();
         if(!AssimilationSystem.settle(p,victim,progressOnly,false))return false;
         double carriedFraction = QUILL_SPLIT.get();
         initial = carriedFraction > 0 && reward.biomass() > 0
@@ -361,7 +361,7 @@ public final class QuillOrgan extends Entity {
                 var source=new net.minecraft.world.damagesource.DamageSource(type,this,p);
                 float damage=QUILL_AUTO_DAMAGE.get().floatValue();
                 var body=AnimatedHurtBody.of(receiver);
-                boolean harvestable=receiver instanceof LivingEntity living && QuillHarvest.canHarvestImpact(p,living);
+                var harvest=receiver instanceof LivingEntity living?QuillHarvest.impactSnapshot(p,living):null;
                 boolean hit;
                 if(body!=null){
                     var end=point.add(point.subtract(from).normalize().scale(.18));
@@ -374,7 +374,7 @@ public final class QuillOrgan extends Entity {
                 }else hit=receiver.hurt(source,damage);
                 if(hit){
                     if(receiver instanceof LivingEntity living){
-                        QuillHarvest.impact(p,living,point,socket(),harvestable);
+                        QuillHarvest.impact(p,living,point,socket(),harvest);
                         var travel=point.distanceToSqr(from)>.0001?point.subtract(from):point.subtract(p.position());
                         QuillImpact.hit(p,living,point,travel.normalize(),false,0);
                     }else sound(InfectedSoundCue.PIERCE,.54F,1.1F);

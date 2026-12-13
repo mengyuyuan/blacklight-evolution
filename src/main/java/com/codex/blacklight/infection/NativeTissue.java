@@ -68,7 +68,7 @@ public final class NativeTissue {
         double speed=TissueMetabolism.worldSpeed(level.getServer().overworld().getDayTime())*com.codex.blacklight.apex.ApexWorldData.get(level.getServer()).tissueGrowthMultiplier()*OutbreakData.infectionSpeedMultiplier(level);
         var step=TissueDevelopment.advance(TissueGrowth.clamp(data.getLong("Age")),genes,NativeInfection.seed(mob),
                 knownCore(mob),data.getInt("Nutrition"),data.getInt("Debt"),data.getInt("Cultivation"),fractions,
-                elapsed,speed,true,repair,TissueCompetitionConfig.rules());
+                elapsed,speed,true,repair,TissueCompetitionConfig.rules(),EvolutionLedger.stats(mob));
         data.putLong("Age",step.age());data.putInt("Nutrition",step.nutrition());data.putInt("Debt",step.debt());
         data.putInt("Cultivation",step.cultivation());data.putInt("Recovery",recovery);
         fractions=step.fractions();for(int i=0;i<4;i++)data.putDouble(CLOCKS[i],fractions[i]);
@@ -84,9 +84,9 @@ public final class NativeTissue {
             TissueRemodeling.nativeStep(mob,level,data,developed,step.age());
         }
         if(developed!=genes)data.put("Genes",TissueInheritanceCodec.write(developed));
-        if(step.repairFraction()>0)mob.heal((float)(mob.getMaxHealth()
-                *GameplayBalanceConfig.value(GameplayBalanceConfig.REPAIR_FRACTION)*step.repairFraction()
-                /com.codex.blacklight.power.CombatScale.units(mob)));
+        if(step.repairFraction()>0)mob.heal((float)EvolutionLedger.repair(mob,
+                com.codex.blacklight.power.CombatScale.originalMaximum(mob)
+                *GameplayBalanceConfig.value(GameplayBalanceConfig.REPAIR_FRACTION),step.repairFraction()));
         if(step.repairFraction()>0)NativeTissueVitals.repaired(mob,step.repairFraction());
         data.putFloat("LastHealth",mob.getHealth());
         return step.age();
@@ -152,6 +152,7 @@ public final class NativeTissue {
     static void publish(Mob mob,CompoundTag data){
         if(!ModAttachments.available(mob))return;
         var next=snapshot(mob).copy();
+        if(data.contains(EvolutionLedger.VIEW,10))next.put(EvolutionLedger.VIEW,data.getCompound(EvolutionLedger.VIEW).copy());
         next.putInt("Schema",1);next.putLong("Age",data.getLong("Age"));
         next.putFloat("BodyScale",Math.max(1F,data.getFloat("BodyScale")));
         String core=data.getString("Core");next.putString("Core",core.length()<=256?core:"blacklight:unavailable_native_core");

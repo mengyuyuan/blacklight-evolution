@@ -33,7 +33,8 @@ public final class BiomassSystem {
     private static final java.util.Map<ServerPlayer,RejectedPrey> REJECTED=new java.util.WeakHashMap<>();
     private static final java.util.Map<ServerPlayer,Long> TOGGLE_AT=new java.util.WeakHashMap<>();
     private static final java.util.Set<ServerPlayer> STARTING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private static final java.util.Set<ServerPlayer> SERVER_ABSORBING=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    // The claim owns the original donor snapshot only until this absorption ends.
+    private static final java.util.Map<ServerPlayer,AssimilationSystem.Snapshot> SERVER_ABSORBING=new java.util.IdentityHashMap<>();
     private static java.lang.ref.WeakReference<net.minecraft.world.level.Level> clientClaimLevel=new java.lang.ref.WeakReference<>(null);
     private static long clientClaimTick=Long.MIN_VALUE;
     private static final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<Player> CLIENT_CLAIMS=new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
@@ -49,9 +50,9 @@ public final class BiomassSystem {
             oldTarget.removeEffect(com.codex.blacklight.registry.ModEffects.BIOMASS_CONTACT.get());
         ModAttachments.setData(p,ModAttachments.BIOMASS_FORM,value);
         if(value.phase()==BiomassState.ABSORBING){
-            SERVER_ABSORBING.add(p);
             ConsumeControl.releaseControls(p);p.setDeltaMovement(Vec3.ZERO);
             if(p.level().getEntity(value.victim()) instanceof Mob target){
+                SERVER_ABSORBING.put(p,AssimilationSystem.Snapshot.capture(p,target));
                 BiomassAttachment.attach(p,target);
                 ConsumeControl.releaseControls(target);target.setDeltaMovement(Vec3.ZERO);
                 target.addEffect(new net.minecraft.world.effect.MobEffectInstance(com.codex.blacklight.registry.ModEffects.BIOMASS_CONTACT.get(),8,0,false,true,true));
@@ -179,7 +180,7 @@ public final class BiomassSystem {
         var level=victim.level();
         if(!level.isClientSide){
             if(SERVER_ABSORBING.isEmpty())return null;
-            for(var p:SERVER_ABSORBING){
+            for(var p:SERVER_ABSORBING.keySet()){
                 if(p.level()!=level||p.isRemoved()||!p.isAlive()||!ModAttachments.available(p))continue;
                 var s=state(p);
                 if(s.phase()==BiomassState.ABSORBING&&s.victim()==victim.getId()&&BiomassAttachment.claimInReach(p,mob))return p;
@@ -250,6 +251,8 @@ public final class BiomassSystem {
         }else if(s.phase()==BiomassState.ABSORBING){
             Entity entity=p.level().getEntity(s.victim());
             if(!(entity instanceof Mob target)||!BiomassAttachment.follow(p,target)||!edible(p,target)){publish(p,s.crawl(now));return;}
+            var snapshot=SERVER_ABSORBING.get(p);
+            if(snapshot!=null&&!snapshot.matches(p,target)){publish(p,s.crawl(now));return;}
             target.getNavigation().stop();target.setDeltaMovement(Vec3.ZERO);
             target.addEffect(new net.minecraft.world.effect.MobEffectInstance(com.codex.blacklight.registry.ModEffects.BIOMASS_CONTACT.get(),8,0,false,true,true));
             if(now-s.changedAt()<ConsumeProgression.absorbTicks(p))return;
@@ -259,7 +262,8 @@ public final class BiomassSystem {
                 // The torn tissue is enough to reform. Greene herself remains alive and grants no identity.
             } else {
                 var capturedIdentity=com.codex.blacklight.disguise.DisguiseIdentity.capture(target,true);
-                var consumeReward=AssimilationSystem.quote(p,target);
+                // Reconstructed claims without a live snapshot still sample before death callbacks.
+                var consumeReward=snapshot==null?AssimilationSystem.quote(p,target):AssimilationSystem.quote(p,target,snapshot);
                 float execution=(float)Math.min(Float.MAX_VALUE,Math.max(10000D,(double)target.getMaxHealth()*20));
                 boolean accepted=ConsumeSystem.executeConsumption(p,target,execution);
                 // hurt/die dispatch synchronous external callbacks. The player may
