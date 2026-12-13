@@ -3,6 +3,49 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TissueFootfallTest {
+    @Test void ownerDisplacementUsesBodyHeadingOncePerTick(){
+        var clock=new TissueFootfall();
+        clock.advanceWorld(10,-.15,0,90,1);
+        float phase=clock.phase(1),strength=clock.strength(1);
+        assertTrue(phase>0&&strength>0);
+        clock.advanceWorld(10,0,0,90,1);
+        assertEquals(phase,clock.phase(1));
+        assertEquals(strength,clock.strength(1));
+        assertEquals(phase*.5F,clock.phase(.5F),1e-6);
+        clock.advanceWorld(11,.15,0,90,1);
+        assertTrue(clock.phase(1)<phase);
+        float reversed=clock.phase(1);
+        clock.advanceWorld(12,0,.15,90,1);
+        assertTrue(clock.phase(1)>reversed);
+        float stopped=clock.phase(1);
+        for(int i=13;i<20;i++)clock.advanceWorld(i,0,0,90,1);
+        assertEquals(stopped,clock.phase(1));
+        assertEquals(0,clock.strength(1));
+        clock.advanceWorld(20,24,12,90,1);
+        assertEquals(0,clock.phase(.5F));
+        assertEquals(0,clock.strength(.5F));
+    }
+
+    @Test void movingMorphActuallyLiftsAndReplantsTheFeet(){
+        for(int kind:new int[]{TissueCranium.BIRD,TissueCranium.BULL,TissueCranium.HUMAN,TissueCranium.HOG}){
+            var clock=new TissueFootfall();
+            float unit=TissueFootfall.unit(kind,1.1F)*TissueFootfall.depth(kind);
+            boolean lifted=false,landed=false;
+            for(int tick=0;tick<32;tick++){
+                clock.advanceWorld(tick,0,.16,0,unit);
+                float[] lowest={Float.POSITIVE_INFINITY};
+                TissueStride.leg((x,y,z,w,h,d,p,q,r,color)->{
+                    if(color==5)lowest[0]=Math.min(lowest[0],y-h*.5F);
+                },1,false,kind==TissueCranium.BIRD,2,7,0,2,0,clock.phase(1),clock.strength(1),
+                        1,-2,1,2,3,4,5);
+                assertTrue(Float.isFinite(lowest[0]));
+                if(lowest[0]>.35F)lifted=true;
+                if(lifted&&Math.abs(lowest[0])<.001F)landed=true;
+            }
+            assertTrue(landed,"No moving foot contact for kind "+kind);
+        }
+    }
+
     @Test void aPlantedFootCancelsTranslationInThePhysicalFrame(){
         for(int kind=0;kind<5;kind++)for(float scale:new float[]{1,2.62F,4.62F,6}){
             var clock=new TissueFootfall();
