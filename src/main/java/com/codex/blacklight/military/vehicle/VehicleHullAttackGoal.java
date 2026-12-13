@@ -59,9 +59,16 @@ public final class VehicleHullAttackGoal extends Goal {
         return actor instanceof BlacklightHunter&&(target instanceof Animal||target instanceof AbstractVillager)
                 &&!BlacklightInfectionSystem.isInfected(target);
     }
+    /** Check a candidate before the ordinary target selector commits to it.
+     * Use the same protections as ongoing pursuit without assigning a target. */
+    public static boolean canPursuePassenger(Mob actor,LivingEntity candidate){
+        return candidate!=null&&candidate.isPassenger()&&hull(actor,candidate)!=null;
+    }
     private static MilitaryVehicle hull(Mob actor){
+        return actor==null?null:hull(actor,actor.getTarget());
+    }
+    private static MilitaryVehicle hull(Mob actor,LivingEntity target){
         if(!operational(actor))return null;
-        var target=actor.getTarget();
         if(!lawful(actor,target)||!(target.getVehicle() instanceof MilitaryVehicle vehicle)
                 ||vehicle.level()!=actor.level()||vehicle.isRemoved()||vehicle.health()<=0
                 ||!vehicle.getPassengers().contains(target)||((ServerLevel)actor.level()).getEntity(vehicle.getUUID())!=vehicle

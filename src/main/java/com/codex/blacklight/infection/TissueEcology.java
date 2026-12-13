@@ -59,11 +59,14 @@ public final class TissueEcology {
         return horse.getOwnerUUID()!=null||horse.isSaddled()||horse.isLeashed()||horse.isVehicle()||horse.hasCustomName();
     }
     static boolean owned(Mob mob){
+        return mob.isPassenger()||otherwiseProtected(mob);
+    }
+    private static boolean otherwiseProtected(Mob mob){
         return mob instanceof OwnableEntity pet&&pet.getOwnerUUID()!=null
                 ||mob instanceof TamableAnimal tame&&tame.isTame()
                 ||mob instanceof AbstractHorse horse&&domesticated(horse)
                 ||mob instanceof BlacklightInfectedHost h&&h.hostData().getBoolean("Tamed")
-                ||mob.isLeashed()||mob.isVehicle()||mob.isPassenger()
+                ||mob.isLeashed()||mob.isVehicle()
                 ||MorphBodyManager.isAnyMorphProxy(mob)||MorphBodyManager.ownerOf(mob)!=null;
     }
     private static boolean claimed(Mob mob){
@@ -100,9 +103,10 @@ public final class TissueEcology {
      * keep priority over a flank. This method never sets a target or runs a scan. */
     public static boolean permits(BlacklightInfectedHost host,LivingEntity candidate){
         if(!(candidate instanceof Mob mob)||!manages(host))return true;
-        // Natural-infection exclusions constrain new pack hunts, not ordinary
-        // hostile AI. A villager can still be a combat target before boarding.
-        if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||owned(mob))return false;
+        // Pack hunts and feeding still exclude every passenger via owned().
+        // Only the ordinary selector can hand off a pursuit to a valid hull.
+        if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||otherwiseProtected(mob))return false;
+        if(mob.isPassenger()&&!com.codex.blacklight.military.vehicle.VehicleHullAttackGoal.canPursuePassenger(host,mob))return false;
         if(claimed(mob)&&TissueGrapples.owner(mob)!=host&&!TissueCompetition.controls(host))return false;
         if(host.getLastHurtByMob()==candidate||host.getTarget()==candidate)return true;
         if(!TissueSensory.visuallyOpen(host,mob))return false;
