@@ -106,7 +106,8 @@ public final class TissueEcology {
         // Pack hunts and feeding still exclude every passenger via owned().
         // Only the ordinary selector can hand off a pursuit to a valid hull.
         if(host.isAlliedTo(mob)||mob.isAlliedTo(host)||otherwiseProtected(mob))return false;
-        if(mob.isPassenger()&&!com.codex.blacklight.military.vehicle.VehicleHullAttackGoal.canPursuePassenger(host,mob))return false;
+        if(mob.isPassenger()&&!com.codex.blacklight.military.vehicle.VehicleHullAttackGoal.canPursuePassenger(host,mob)
+                &&(InfectedAirContact.aircraft(mob)==null||!InfectedAirTargets.permits(host,mob)))return false;
         if(claimed(mob)&&TissueGrapples.owner(mob)!=host&&!TissueCompetition.controls(host))return false;
         if(host.getLastHurtByMob()==candidate||host.getTarget()==candidate)return true;
         if(!TissueSensory.visuallyOpen(host,mob))return false;

@@ -182,7 +182,23 @@ public final class BlacklightInfectionSystem {
     }
 
     @SubscribeEvent
+    public static void filterFlightTarget(net.minecraftforge.event.entity.living.LivingChangeTargetEvent event) {
+        if (event.getEntity() instanceof Mob actor && !InfectedAirTargets.permits(actor, event.getNewTarget())) {
+            event.setNewTarget(null);
+        }
+    }
+
+    @SubscribeEvent
+    public static void protectFlightCrew(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
+        if (event.getEntity().isPassenger() && event.getSource().getEntity() instanceof Mob attacker
+                && InfectedAirContact.intercepts(attacker, event.getEntity()) && isInfected(attacker)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onInfectedMobTick(com.codex.blacklight.combat.ForgeEntityTickEvent.Post event) {
+        if(event.getEntity() instanceof Mob actor && !actor.level().isClientSide) InfectedAirTargets.tick(actor);
         if(event.getEntity() instanceof LivingEntity immune&&infectionImmune(immune)){preserveBlackwatch(immune);return;}
         if (com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(event.getEntity())
                 || com.codex.blacklight.disguise.MorphBodyManager.isAimAnchor(event.getEntity())) {

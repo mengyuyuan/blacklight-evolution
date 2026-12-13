@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.infection.InfectedAirContact;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
 import net.minecraft.world.item.*;
@@ -14,6 +15,11 @@ public final class BlacklightSpit extends ThrowableItemProjectile {
     @Override protected Item getDefaultItem(){return Items.ROTTEN_FLESH;}
     @Override protected void onHitEntity(EntityHitResult hit){
         super.onHitEntity(hit);if(level().isClientSide||hit.getEntity()==getOwner())return;
+        if(getOwner() instanceof Mob actor && InfectedAirContact.intercepts(actor,hit.getEntity())){
+            InfectedAirContact.hit(actor,hit.getEntity(),damageSources().thrown(this,actor),4,
+                    damageContact==null?hit.getLocation():damageContact);
+            return;
+        }
         if(hit.getEntity() instanceof LivingEntity target
                 &&(getOwner() instanceof BlacklightMutant mutant?mutant.validTarget(target):getOwner()==null||!getOwner().isAlliedTo(target))){
             if(target.hurt(damageSources().thrown(this,getOwner()),4))target.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SLOWDOWN,45,0));

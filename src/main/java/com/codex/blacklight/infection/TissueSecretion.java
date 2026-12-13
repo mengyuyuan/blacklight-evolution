@@ -87,7 +87,7 @@ public final class TissueSecretion {
     private static boolean valid(Mob m,LivingEntity victim){
         return victim!=null&&victim.isAlive()&&!victim.isRemoved()&&victim.level()==m.level()
                 &&!victim.isInvulnerable()&&!victim.isSpectator()&&!TissueCompetition.controls(victim)
-                &&NativeInfectionCombat.validTarget(m,victim);
+                &&!InfectedAirContact.intercepts(m,victim)&&NativeInfectionCombat.validTarget(m,victim);
     }
     private static void trace(ServerLevel w,ParticleOptions type,Vec3 a,Vec3 b,int dots){
         for(int i=1;i<=dots;i++){
@@ -132,6 +132,25 @@ public final class TissueSecretion {
             if(!fluid.is(FluidTags.WATER)||p.y-cell.getY()>fluid.getHeight(w,cell))return false;
         }
         return true;
+    }
+    private static boolean electricReach(ServerLevel w,Vec3 origin,Vec3 target,double range){
+        return range<=2.4||range<=6&&conducting(w,origin,target);
+    }
+    /** Probe only. No stock is spent, clocks advanced or targets assigned here.
+     * Neither discharge nor reactor vent can hit a mechanical hull. */
+    public static boolean canEngageAir(Mob m,LivingEntity victim){
+        if(m==null||victim==null||!(m.level() instanceof ServerLevel w)
+                ||m.distanceToSqr(victim)>100||InfectedAirContact.aircraft(victim)!=null)return false;
+        Vec3 origin=m.getEyePosition(),target=victim.getBoundingBox().getCenter();
+        double range=origin.distanceTo(target);
+        if(!(range>=.01&&range<=6)||!able(m)||!valid(m,victim)||!TissueSensory.visuallyOpen(m,victim))return false;
+        var s=STATES.get(m);
+        boolean paid=s!=null&&s.aim!=null&&!s.adhesive&&w.getGameTime()<=s.fireAt
+                &&s.aimId==victim.getId()&&victim.getUUID().equals(s.aimUuid);
+        if(!paid&&(m instanceof BlacklightInfectedHost h?h.tissueNutrition():NativeTissue.nutrition(m))<4)return false;
+        boolean reactor=paid||TissueActions.power(m,BIPARTITE_REACTOR)>0;
+        if(!reactor&&TissueActions.power(m,ELECTRIC_ORGAN)<=0)return false;
+        return intercept(w,m,victim,target)!=null&&(reactor||electricReach(w,origin,target,range));
     }
     private static void sever(State s){
         s.anchor=null;s.victim=-1;s.victimUuid=null;s.block=null;s.face=null;
@@ -288,7 +307,7 @@ public final class TissueSecretion {
         Vec3 contact=intercept(w,m,victim,target);
         if(contact==null)return;
         if(silk&&castFilament(m,w,s,victim,target,now))return;
-        if(electricity&&(range<=2.4||range<=6&&conducting(w,origin,target))&&TissueActions.spend(m,4)){
+        if(electricity&&electricReach(w,origin,target,range)&&TissueActions.spend(m,4)){
             s.charge=now+96;s.fireAt=now;TissueSpecialized.flash(m,ELECTRIC_ORGAN);
             trace(w,ParticleTypes.ELECTRIC_SPARK,origin,contact,8);
             victim.hurt(TissueAttackSource.mobAttack(m),3F);

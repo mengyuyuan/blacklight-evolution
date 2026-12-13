@@ -79,7 +79,7 @@ public final class BlacklightCommonInfected extends Monster implements GreeneMol
                         && ally.hasLineOfSight(attacker)) super.alertOther(ally, attacker);
             }
         }.setAlertOthers());
-        targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,this::validTarget));
+        targetSelector.addGoal(2,new NearestAttackableTargetGoal<>(this,LivingEntity.class,10,true,false,candidate->validTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
     }
     public boolean validTarget(LivingEntity target){
         if(target==null||target==this||!target.isAlive()||isAlliedTo(target))return false;

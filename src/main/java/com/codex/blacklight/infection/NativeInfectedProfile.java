@@ -13,6 +13,15 @@ public enum NativeInfectedProfile {
     NativeInfectedProfile(int duration,int contact,int cooldown,double range){this.duration=duration;this.contact=contact;this.cooldown=cooldown;this.range=range;}
     public boolean iron(){return this==IRON_RUSH||this==IRON_SLAM;}
     public boolean ranged(){return this!=MELEE&&this!=CREEPER&&!iron();}
+    /** A ranged animation alone does not imply a damaging air contact. */
+    boolean airTarget(boolean helicopter){
+        return switch(this){
+            case MELEE,CREEPER,IRON_RUSH,IRON_SLAM,FANGS,SNOW -> false;
+            case POTION -> !helicopter; // splash effects require a living target
+            case WIND -> false; // no breeze projectile in 1.20.1
+            case BOW,CROSSBOW,BLAZE,GHAST,GUARDIAN,SHULKER,TRIDENT,SONIC,WITHER,DRAGON -> true;
+        };
+    }
     public NativeInfectedProfile forBranch(String species,int branch){
         if(!"minecraft:iron_golem".equals(species))return this;
         return branch==1?IRON_RUSH:branch==2?IRON_SLAM:this;
