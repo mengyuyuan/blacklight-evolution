@@ -64,6 +64,12 @@ public final class Specialized25GameTest {
             m.setPos(origin.above(dy).getBottomCenter());m.setOnGround(true);
             m.getAttribute(Attributes.MAX_HEALTH).setBaseValue(160);m.setHealth(m.getMaxHealth());
             m.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
+            // Measure the organ multiplier in isolation. Seed-dependent vanilla armor applies
+            // a nonlinear reduction after the multiplier, so health-loss ratios otherwise drift.
+            var armor=m.getAttribute(Attributes.ARMOR);
+            for(var modifier:List.copyOf(armor.getModifiers()))armor.removeModifier(modifier);
+            armor.setBaseValue(0);
+            check(m.getArmorValue()==0,"armor must not mask the organ ratio");
             m.setYRot(0);m.setYHeadRot(0);m.yBodyRot=0;
             m.tickCount=Math.floorMod(-m.getId(),20);
             for(var c:cores)check(m.organPower(c)>0,"fixture missing "+c);
