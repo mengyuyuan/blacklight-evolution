@@ -239,7 +239,7 @@
   "upgrade.blacklight.heller_shield_parry.desc": "主动举双盾后，前 0.2 秒可全向弹反，正面时机持续至 0.4 秒。每次举盾最多弹反一次，成功恢复 15 点盾值。错过时机仍可全向格挡。",
   "key.blacklight.grab": "抓取（原型模式）",
   "message.blacklight.grab_busy": "当前动作尚未结束，收招后可抓取",
-  "message.blacklight.grab_ground": "靠近地面后可抓取普通生物",
+  "message.blacklight.grab_ground": "请在地面、水中或水面上抓取普通生物",
   "message.blacklight.grab_held": "已抓住目标",
   "screen.blacklight.wheel": "黑光 · 能力圆盘",
   "screen.blacklight.wheel.cancel": "取消",

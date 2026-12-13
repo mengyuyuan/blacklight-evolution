@@ -239,7 +239,7 @@
   "upgrade.blacklight.heller_shield_parry.desc": "Parry once per raise from any direction for 0.2 s or from the front for 0.4 s. Restore 15 shield points on success. Keep guarding in all directions afterward.",
   "key.blacklight.grab": "Grab (Prototype mode)",
   "message.blacklight.grab_busy": "Finish the current action before grabbing",
-  "message.blacklight.grab_ground": "Grab ordinary mobs from the ground",
+  "message.blacklight.grab_ground": "Grab ordinary mobs on land, underwater or on the water surface",
   "message.blacklight.grab_held": "Target grabbed",
   "screen.blacklight.wheel": "BLACKLIGHT / POWERS",
   "screen.blacklight.wheel.cancel": "Cancel",

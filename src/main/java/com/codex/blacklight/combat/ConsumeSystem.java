@@ -1,5 +1,6 @@
 package com.codex.blacklight.combat;
 
+import com.codex.blacklight.movement.WaterRunning;
 import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.entity.BlacklightHunter;
 import com.codex.blacklight.animation.PlayerAction;
@@ -9,6 +10,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.*;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.Vec3;
 import com.codex.blacklight.power.PowerForm;
 import net.minecraft.world.entity.*;
@@ -371,6 +378,11 @@ public final class ConsumeSystem {
         if(s.form==PowerForm.NONE&&(!ConsumeSequence.humanoid(s.victim)||s.victim.isBaby())
                 ||!ConsumeSequence.paired(s.form,s.large,s.variant))s.variant=ConsumeVariant.DEFAULT;
         int gate=ConsumeVisual.groundGate(s.form.ordinal(),s.variant);
+        // A water carry has no reliable floor for the two ground-strike variants.
+        if(!s.large && gate>=0 && (player.isInWaterOrBubble() || WaterRunning.onSurface(player))){
+            s.variant=ConsumeVariant.DEFAULT;
+            gate=-1;
+        }
         s.landingDelay=!s.large && gate>=0?-1:0;
         clearThrowCharge(player,s);
         phase(player,s,s.victim instanceof BlacklightHunter?ConsumeVisual.HUNTER_CONSUME:s.large?ConsumeVisual.MOUNT_CONSUME:ConsumeVisual.CONSUME);
@@ -416,11 +428,17 @@ public final class ConsumeSystem {
         }
         // Use the ability's explicit range, followed by a real block ray trace.
         // LivingEntity.hasLineOfSight has a shorter built-in distance cutoff.
-        return player.level()==target.level() && player.level().clip(new net.minecraft.world.level.ClipContext(
-                player.getEyePosition(),ConsumeSequence.large(target)?ConsumeSequence.contact(target):target.getEyePosition(),
-                net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                net.minecraft.world.level.ClipContext.Fluid.NONE,player)).getType()
-                ==net.minecraft.world.phys.HitResult.Type.MISS;
+        if(player.level()!=target.level())return false;
+        var end=ConsumeSequence.large(target)?ConsumeSequence.contact(target):target.getEyePosition();
+        var ray=new ClipContext(player.getEyePosition(),end,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player) {
+            @Override public VoxelShape getBlockShape(BlockState state, BlockGetter level, net.minecraft.core.BlockPos pos) {
+                // Fluid.NONE still sees the runner's temporary collision surface. Keep waterlogged solids.
+                if(state.getBlock() instanceof LiquidBlock && state.getFluidState().is(net.minecraft.tags.FluidTags.WATER))
+                    return Shapes.empty();
+                return super.getBlockShape(state,level,pos);
+            }
+        };
+        return player.level().clip(ray).getType()==net.minecraft.world.phys.HitResult.Type.MISS;
     }
     private static double grabAim(ServerPlayer player,LivingEntity target) {
         Vec3 point=AnimatedHurtBody.of(target) != null
@@ -467,11 +485,13 @@ public final class ConsumeSystem {
         return healthReady(p,mob) || (mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host
                 && host.isEvolved() && !host.giantBoss() && host.getHealth()<=host.getMaxHealth()*.35F && inSpiderFight(p));
     }
-    /** Arrow knockback can briefly clear onGround without being an aerial move. */
-    private static boolean canStartGroundGrab(ServerPlayer player) {
+    private static boolean canStartOrdinaryGrab(ServerPlayer player) {
         if(player.onGround())return true;
-        if(player.hurtTime<=0||player.isInWater()||player.isInLava()||player.getAbilities().flying
-                ||Math.abs(player.getDeltaMovement().y)>.45)return false;
+        if(player.isInLava()||player.getAbilities().flying||player.isFallFlying())return false;
+        // Surface support can precede vanilla's onGround update by a tick.
+        if(player.isInWaterOrBubble()||WaterRunning.onSurface(player))return true;
+        // Arrow knockback can briefly clear onGround without being an aerial move.
+        if(player.hurtTime<=0||Math.abs(player.getDeltaMovement().y)>.45)return false;
         var feet=player.getBoundingBox();
         var support=new net.minecraft.world.phys.AABB(feet.minX+.05,feet.minY-.65,feet.minZ+.05,
                 feet.maxX-.05,feet.minY+.01,feet.maxZ-.05);
@@ -727,7 +747,7 @@ public final class ConsumeSystem {
             weakenMessage(player, target, target instanceof Mob mobTarget && SpiderPhase.evolved(mobTarget) && inSpiderFight(player) ? "greene_grab_weaken" : "consume_weaken");
             return;
         }
-        if(!canStartGroundGrab(player)&&!ConsumeSequence.large(target)) {
+        if(!canStartOrdinaryGrab(player)&&!ConsumeSequence.large(target)) {
             message(player,"grab_ground");return;
         }
         if (target instanceof BlacklightHunter hunter && !hunter.claim(player)) return;
