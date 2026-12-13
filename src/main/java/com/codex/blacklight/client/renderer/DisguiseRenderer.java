@@ -89,7 +89,9 @@ public final class DisguiseRenderer {
         boolean newTick=entry.tick!=p.tickCount;
         if(newTick){
             entry.tick=p.tickCount;
-            float speed=(float)Math.min(1,p.getDeltaMovement().horizontalDistance()*4);
+            double travel=mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost
+                    ?Math.hypot(p.getX()-p.xo,p.getZ()-p.zo):p.getDeltaMovement().horizontalDistance();
+            float speed=(float)Math.min(1,travel*4);
             if(p.onGround())speed=Math.max(speed,p.walkAnimation.speed());else speed=0;
             mob.walkAnimation.update(speed,.5F);
         }
@@ -139,6 +141,8 @@ public final class DisguiseRenderer {
         mob.yHeadRot=com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(mob,p.yHeadRot);
         mob.yHeadRotO=com.codex.blacklight.disguise.MorphBodyManager.morphBodyYaw(mob,p.yHeadRotO);
         mob.setOnGround(p.onGround());
+        if(newTick&&mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host)
+            host.syncMorphFootfall(p);
         net.minecraft.world.phys.Vec3 avatarVel=p.getDeltaMovement();
         if(p!=Minecraft.getInstance().player&&avatarVel.horizontalDistanceSqr()<1.0E-6D){
             avatarVel=new net.minecraft.world.phys.Vec3(p.getX()-p.xo,p.getY()-p.yo,p.getZ()-p.zo);

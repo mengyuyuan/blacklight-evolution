@@ -277,6 +277,9 @@ public final class ClientMorphState {
         float horizSpeed = Math.max(dispSpeed, player.walkAnimation.speed());
         if (!player.onGround() && !player.isInWater()) horizSpeed *= 0.35F;
         body.walkAnimation.update(horizSpeed, 0.5F);
+        if (body instanceof com.codex.blacklight.entity.BlacklightInfectedHost host) {
+            host.syncMorphFootfall(player);
+        }
     }
 
     private static void tickSpeciesLocomotion(Minecraft mc, Player player) {
