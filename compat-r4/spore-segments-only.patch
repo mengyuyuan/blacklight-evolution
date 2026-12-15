@@ -1,0 +1,163 @@
+diff --git a/build.gradle b/build.gradle
+--- a/build.gradle
++++ b/build.gradle
+@@ -143,6 +143,11 @@
+ repositories {
+     mavenCentral()
+     maven {
++        name = 'Spore compile-time API'
++        url = 'https://www.cursemaven.com'
++        content { includeModule('curse.maven', 'fungal-infection-spore-678295') }
++    }
++    maven {
+         name = 'GeckoLib'
+         url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+         content {
+@@ -304,7 +309,7 @@
+ tasks.withType(Jar).configureEach {
+     archiveClassifier = releaseProfile
+     from(releaseNotices)
+-    manifest.attributes('MixinConfigs': 'blacklight.mixins.json',
++    manifest.attributes('MixinConfigs': 'blacklight.mixins.json,blacklight.spore-segments.mixins.json',
+             'Blacklight-Build-Profile': releaseProfile,
+             'Blacklight-Motion-Source': releaseProfile == 'bundled' ? 'repository' : 'external',
+             'Blacklight-Bundled-Motions': 'true',
+@@ -415,6 +420,7 @@
+ mixin {
+     add sourceSets.main, 'blacklight.refmap.json'
+     config 'blacklight.mixins.json'
++    config 'blacklight.spore-segments.mixins.json'
+     if(project.hasProperty('standaloneVisual'))config 'blacklight.visual-qa.mixins.json'
+     if(project.hasProperty('silentQa'))config 'blacklight.silent-qa.mixins.json'
+ }
+@@ -466,6 +472,7 @@
+ }
+ 
+ dependencies {
++    compileOnly fg.deobf('curse.maven:fungal-infection-spore-678295:8342816')
+     resourceToolsImplementation 'org.tukaani:xz:1.10'
+     // Userdev launches need the ordinary library on Forge's game classpath;
+     // the installable artifact separately embeds it through Jar-in-Jar below.
+diff --git a/src/main/java/com/codex/blacklight/compat/SporeSegmentMixinPlugin.java b/src/main/java/com/codex/blacklight/compat/SporeSegmentMixinPlugin.java
+new file mode 100644
+--- /dev/null
++++ b/src/main/java/com/codex/blacklight/compat/SporeSegmentMixinPlugin.java
+@@ -0,0 +1,43 @@
++package com.codex.blacklight.compat;
++
++import java.util.List;
++import java.util.Set;
++import net.minecraftforge.fml.loading.LoadingModList;
++import org.objectweb.asm.tree.ClassNode;
++import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
++import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
++
++public final class SporeSegmentMixinPlugin implements IMixinConfigPlugin {
++    @Override
++    public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
++        LoadingModList mods = LoadingModList.get();
++        return mods != null && mods.getMods().stream().anyMatch(mod ->
++                "spore".equals(mod.getModId()) && "2.2.0j".equals(mod.getVersion().toString()));
++    }
++
++    @Override
++    public void onLoad(String mixinPackage) {
++    }
++
++    @Override
++    public String getRefMapperConfig() {
++        return null;
++    }
++
++    @Override
++    public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {
++    }
++
++    @Override
++    public List<String> getMixins() {
++        return null;
++    }
++
++    @Override
++    public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
++    }
++
++    @Override
++    public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
++    }
++}
+diff --git a/src/main/java/com/codex/blacklight/mixin/spore/HohlfresserSegmentMixin.java b/src/main/java/com/codex/blacklight/mixin/spore/HohlfresserSegmentMixin.java
+new file mode 100644
+--- /dev/null
++++ b/src/main/java/com/codex/blacklight/mixin/spore/HohlfresserSegmentMixin.java
+@@ -0,0 +1,57 @@
++package com.codex.blacklight.mixin.spore;
++
++import com.Harbinger.Spore.Sentities.BaseEntities.HohlMultipart;
++import com.Harbinger.Spore.Sentities.Calamities.Hohlfresser;
++import org.objectweb.asm.Opcodes;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.Pseudo;
++import org.spongepowered.asm.mixin.Shadow;
++import org.spongepowered.asm.mixin.Unique;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Redirect;
++import org.spongepowered.asm.mixin.injection.Slice;
++
++@Pseudo
++@Mixin(targets = "com.Harbinger.Spore.Sentities.Calamities.Hohlfresser", remap = false)
++abstract class HohlfresserSegmentMixin {
++    private static final String PARTS =
++            "Lcom/Harbinger/Spore/Sentities/Calamities/Hohlfresser;parts:[Lcom/Harbinger/Spore/Sentities/BaseEntities/HohlMultipart;";
++
++    @Shadow
++    private HohlMultipart[] parts;
++
++    // Treat the array as unavailable for this update until Spore can resolve or create its children.
++    @Redirect(
++            method = {"m_8119_()V", "tick()V"},
++            slice = @Slice(
++                    from = @At(value = "INVOKE", target = "Lcom/Harbinger/Spore/Sentities/Calamities/Hohlfresser;shouldReplaceParts()Z"),
++                    to = @At(value = "INVOKE", target = "Lcom/Harbinger/Spore/Sentities/Calamities/Hohlfresser;getAdaptation()Z")),
++            at = @At(value = "FIELD", target = PARTS, opcode = Opcodes.GETFIELD),
++            require = 1, allow = 1, remap = false)
++    private HohlMultipart[] blacklight$adaptationParts(Hohlfresser owner) {
++        return blacklight$completeParts();
++    }
++
++    @Redirect(
++            method = {"m_8119_()V", "tick()V"},
++            slice = @Slice(from = @At(value = "INVOKE",
++                    target = "Lcom/Harbinger/Spore/Sentities/Calamities/Hohlfresser;handleDigIn()V")),
++            at = @At(value = "FIELD", target = PARTS, opcode = Opcodes.GETFIELD, ordinal = 0),
++            require = 1, allow = 1, remap = false)
++    private HohlMultipart[] blacklight$healthParts(Hohlfresser owner) {
++        return blacklight$completeParts();
++    }
++
++    @Unique
++    private HohlMultipart[] blacklight$completeParts() {
++        if (parts == null) {
++            return null;
++        }
++        for (HohlMultipart part : parts) {
++            if (part == null) {
++                return null;
++            }
++        }
++        return parts;
++    }
++}
+diff --git a/src/main/resources/blacklight.spore-segments.mixins.json b/src/main/resources/blacklight.spore-segments.mixins.json
+new file mode 100644
+--- /dev/null
++++ b/src/main/resources/blacklight.spore-segments.mixins.json
+@@ -0,0 +1,8 @@
++{
++  "required": true,
++  "minVersion": "0.8.5",
++  "package": "com.codex.blacklight.mixin.spore",
++  "plugin": "com.codex.blacklight.compat.SporeSegmentMixinPlugin",
++  "compatibilityLevel": "JAVA_17",
++  "mixins": ["HohlfresserSegmentMixin"]
++}
