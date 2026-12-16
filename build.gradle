@@ -143,6 +143,11 @@ tasks.named('processResources', ProcessResources).configure {
 repositories {
     mavenCentral()
     maven {
+        name = 'Spore compile-time API'
+        url = 'https://www.cursemaven.com'
+        content { includeModule('curse.maven', 'fungal-infection-spore-678295') }
+    }
+    maven {
         name = 'GeckoLib'
         url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
         content {
@@ -304,7 +309,7 @@ tasks.named('processResources') {
 tasks.withType(Jar).configureEach {
     archiveClassifier = releaseProfile
     from(releaseNotices)
-    manifest.attributes('MixinConfigs': 'blacklight.mixins.json',
+    manifest.attributes('MixinConfigs': 'blacklight.mixins.json,blacklight.spore-segments.mixins.json',
             'Blacklight-Build-Profile': releaseProfile,
             'Blacklight-Motion-Source': releaseProfile == 'bundled' ? 'repository' : 'external',
             'Blacklight-Bundled-Motions': 'true',
@@ -415,6 +420,7 @@ minecraft {
 mixin {
     add sourceSets.main, 'blacklight.refmap.json'
     config 'blacklight.mixins.json'
+    config 'blacklight.spore-segments.mixins.json'
     if(project.hasProperty('standaloneVisual'))config 'blacklight.visual-qa.mixins.json'
     if(project.hasProperty('silentQa'))config 'blacklight.silent-qa.mixins.json'
 }
@@ -466,6 +472,7 @@ configurations {
 }
 
 dependencies {
+    compileOnly fg.deobf('curse.maven:fungal-infection-spore-678295:8342816')
     resourceToolsImplementation 'org.tukaani:xz:1.10'
     // Userdev launches need the ordinary library on Forge's game classpath;
     // the installable artifact separately embeds it through Jar-in-Jar below.
