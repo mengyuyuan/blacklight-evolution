@@ -44,7 +44,7 @@ def java_class_names(root: Path) -> set[str]:
 
 def production_classes(repo: Path, class_root: Path) -> list[Path]:
     production = {name for name in java_class_names(repo / 'src/main/java')
-                  if name.rsplit('/', 1)[-1] not in ('package-info', 'module-info')}
+                  if name != RETIRED_MODEL and name.rsplit('/', 1)[-1] not in ('package-info', 'module-info')}
     selected = select_source_classes({path.relative_to(class_root).as_posix(): path.read_bytes()
                                       for path in class_root.rglob('*.class')}, repo / 'src/main/java')
     classes = [class_root / name for name in selected]
@@ -172,7 +172,51 @@ def verify_compact_motions(repo: Path, build: Path, jar: Path, profile: Path) ->
         require(result.returncode == 0, f'Exact compact motion restoration failed: {result.stdout}\n{result.stderr}')
 
 
-def geographic_city_selected(repo: Path, archive: ZipFile) -> bool:
+# The optional YSM source assets stay in the checkout. Gradle drops outfit 3.
+RETIRED_MODEL = 'com/codex/blacklight/client/model/MercerArmorMesh'
+RETIRED_RESOURCES = {'assets/blacklight/models/mercer_armor.json',
+                     'assets/blacklight/textures/entity/mercer_armor.png'}
+TUTORIAL_ROOT = 'assets/blacklight/tutorials/'
+GEOMETRY = {'models/greene_fullbody.mesh.gz', 'models/greene_outbreak_fullbody.mesh.gz',
+            'models/greene_execution_strands.bin.gz', 'wing_models/precision_rigid.bin.gz'}
+
+
+def verify_retired_model(repo: Path, names: set[str]) -> None:
+    require((repo / 'src/main/java' / (RETIRED_MODEL + '.java')).is_file(), 'Missing optional model source')
+    require(not any(n == RETIRED_MODEL + '.class' or n.startswith(RETIRED_MODEL + '$') for n in names),
+            'Retired model class leaked into JAR')
+    for name in RETIRED_RESOURCES:
+        require((repo / 'src/main/resources' / name).is_file(), f'Missing optional model input: {name}')
+        require(name not in names, f'Retired model leaked into JAR: {name}')
+
+
+def verify_compact_visuals(repo: Path, build: Path, jar: Path, names: set[str]) -> set[str]:
+    """Only accept replacements checked against every source pixel, delay and decoded mesh byte."""
+    root = repo / 'src/main/resources'
+    clips = {p.relative_to(root).as_posix() for p in (root / TUTORIAL_ROOT).glob('*.gif') if p.is_file()}
+    expected = {n[:-4] + '.blt' for n in clips}
+    require(clips and not clips.intersection(names) and expected == {n for n in names if n.endswith('.blt')},
+            'Missing, duplicate or unexpected tutorial clip')
+    classes = build / 'classes/java/resourceTools'
+    require((classes / 'CompactAssetPacker.class').is_file(), 'Compile resourceTools before checking visuals')
+    for decoder in ('TutorialFrames', 'PackedGeometry'):
+        require(f'com/codex/blacklight/util/{decoder}.class' in names, f'Missing visual decoder: {decoder}')
+    home = os.environ.get('JAVA_HOME')
+    java = str(Path(home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')) if home else shutil.which('java')
+    require(bool(java), 'A Java runtime is required to check visuals')
+    result = subprocess.run([java, '-Xmx384m', '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=2',
+                             '-cp', os.pathsep.join((str(jar), str(classes))),
+                             'CompactAssetPacker', '--verify', str(jar), str(root)],
+                            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600)
+    require(result.returncode == 0, f'Compact visual restoration failed: {result.stdout}\n{result.stderr}')
+    require(re.findall(r'^VERIFIED tutorials=(\d+) ', result.stdout, re.MULTILINE) == [str(len(clips))],
+            'Incomplete tutorial verification')
+    models = set(re.findall(r'^VERIFIED model=(\S+) raw=', result.stdout, re.MULTILINE))
+    require(models == GEOMETRY, 'Incomplete geometry verification')
+    return clips | {'assets/blacklight/' + model for model in models}
+
+
+def geographic_city_selected(repo: Path, archive: ZipFile, verified_maps: set[str] | None = None) -> bool:
     name = 'data/blacklight/city/generation.json'
     names = set(archive.namelist())
     if name not in names:
@@ -190,7 +234,9 @@ def geographic_city_selected(repo: Path, archive: ZipFile) -> bool:
         require(index.get('schema') == 1 and index.get('region') == city and index.get('tiles'), f'Missing geographic city: {city}')
         for tile in index['tiles']:
             tile_name = f"data/blacklight/worldmap/{city}/{tile['x']}_{tile['z']}.json.gz"
-            require(tile_name in names or tile_name[:-3]+'.xz' in names, f'Missing geographic tile: {tile_name}')
+            require(tile_name in names or tile_name[:-3] + '.xz' in names
+                    or (verified_maps is not None and tile_name in verified_maps),
+                    f'Missing geographic tile: {tile_name}')
     require('data/blacklight/city/futian/map.json' in names
             and 'data/blacklight/city/los_angeles/map.json' in names, 'Authored city cores must be retained')
     return True
@@ -215,7 +261,7 @@ def verify_compact_molt(repo: Path, build: Path, jar: Path) -> set[str]:
     return {'assets/blacklight/greene/molt/' + name for name in clips}
 
 
-def verify_compact_maps(repo: Path, build: Path, jar: Path) -> None:
+def verify_compact_maps(repo: Path, build: Path, jar: Path) -> set[str]:
     classes = build / 'classes/java/resourceTools'
     require((classes / 'CompactMapPacker.class').is_file(), 'Compile resourceTools classes before checking compact maps')
     java_home = os.environ.get('JAVA_HOME')
@@ -236,6 +282,14 @@ def verify_compact_maps(repo: Path, build: Path, jar: Path) -> None:
                    'CompactMapPacker', '--verify', str(jar), str(repo / 'src/main/resources')]
         result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600)
         require(result.returncode == 0, f'Exact compact map restoration failed: {result.stdout}\n{result.stderr}')
+    # CompactMapPacker walks these same roots and compares every decoded tile with its source.
+    # Require complete coverage, including tiles stored in multi-tile .bmr regions.
+    root = repo / 'src/main/resources'
+    maps = {p.relative_to(root).as_posix() for folder in ('worldmap', 'city/futian', 'city/los_angeles')
+            for p in (root / 'data/blacklight' / folder).rglob('*.gz') if p.is_file()}
+    require(maps and re.findall(r'^VERIFIED exactMaps=(\d+) ', result.stdout, re.MULTILINE) == [str(len(maps))],
+            'Incomplete logical map verification')
+    return maps
 
 
 def main() -> None:
@@ -295,11 +349,11 @@ def main() -> None:
         else:
             motions = {name[len(motion_prefix):]: digest(archive.read(name)) for name in sorted(names)
                        if name.startswith(motion_prefix) and not name.endswith('/')}
-        geographic_city = geographic_city_selected(repo, archive)
+        verify_retired_model(repo, names)
+        verified_maps = verify_compact_maps(repo, build, jar) if any(n.endswith(('.xz', '.bmr')) for n in names) else set()
+        geographic_city = geographic_city_selected(repo, archive, verified_maps)
+        verified_visuals = verify_compact_visuals(repo, build, jar, names)
         verified_molt = verify_compact_molt(repo, build, jar)
-        compact_maps = any(name.endswith('.xz') for name in names)
-        if compact_maps:
-            verify_compact_maps(repo, build, jar)
 
         require(motions == expected, 'Bundled resources differ from the exact selected input profile/manifest')
         classes = production_classes(repo, build / 'classes/java/main')
@@ -340,20 +394,17 @@ def main() -> None:
                     continue
                 require(not path.is_symlink(), f'Production resource symlink needs explicit review: {name}')
                 data = path.read_bytes()
-                if name == 'data/blacklight/recipes/military_fuel_can.json' or (
+                if name in RETIRED_RESOURCES or name == 'data/blacklight/recipes/military_fuel_can.json' or (
                         name.startswith('data/blacklight/loot_tables/') and name.endswith('.json')
                         and b'blacklight:military_fuel_can' in data):
-                    require(name not in names, f'Disabled fuel acquisition leaked into runtime: {name}')
+                    require(name not in names, f'Inactive resource leaked into runtime: {name}')
                     require(name not in inactive or inactive[name] == digest(data), f'Conflicting inactive resource: {name}')
                     inactive[name] = digest(data)
                     continue
                 require(name not in resources or resources[name] == digest(data), f'Conflicting production resource roots: {name}')
                 resources[name] = digest(data)
-                if name in verified_molt:
-                    continue  # Exact decoded bytes already matched the authored clip.
-                if compact_maps and name.endswith('.gz') and name[:-3]+'.xz' in names:
-                    require(name not in names, f'Both map encodings shipped: {name}')
-                    continue  # Exact complete logical map bytes were verified above.
+                if name in verified_molt or name in verified_visuals or (name in verified_maps and name not in names):
+                    continue  # Decoded from the final JAR and matched against the original input.
                 require(archive.read(name) == data, f'Stale or missing production resource: {name}')
     docs = sorted(path for path in (repo / 'docs').rglob('*') if path.is_file())
     if args.directory_only:
@@ -392,6 +443,7 @@ def main() -> None:
     verified_sources = source_snapshot(repo, None, baseline)
     if args.verify_only:
         print(json.dumps({'profile': args.profile, 'version': version, 'motionFilesVerified': len(motions),
+                          'logicalMapsVerified': len(verified_maps), 'compactVisualsVerified': len(verified_visuals),
                           'repositoryMotionFilesVerified': len(baseline), 'productionClassesVerified': len(classes),
                           'productionResourcesVerified': len(resources), 'inactiveResourcesVerified': inactive, 'sourceFilesVerified': len(verified_sources),
                           'distributionDocumentsVerified': len(docs) + len(notices) + 1,

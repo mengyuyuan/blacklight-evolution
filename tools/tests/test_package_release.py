@@ -187,5 +187,56 @@ class GreeneClipVerificationTest(unittest.TestCase):
                 release.verify_compact_molt(root, root / 'build', jar)
 
 
+class CompactResourcesTest(unittest.TestCase):
+    def test_grouped_atlas_requires_a_verified_logical_tile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            descriptor = 'data/blacklight/city/generation.json'
+            file = root / 'src/main/resources' / descriptor
+            file.parent.mkdir(parents=True)
+            file.write_bytes(b'{"schema":1,"mode":"geographic"}')
+            jar = root / 'sample.jar'
+            with ZipFile(jar, 'w') as archive:
+                archive.writestr(descriptor, file.read_bytes())
+                for city in ('shenzhen', 'los_angeles'):
+                    archive.writestr(f'data/blacklight/worldmap/{city}/index.json', json.dumps(
+                        {'schema': 1, 'region': city, 'tiles': [{'x': -1, 'z': -1}]}))
+                archive.writestr('data/blacklight/worldmap/los_angeles/-1_-1.json.xz', b'test')
+                archive.writestr('data/blacklight/worldmap/shenzhen/region_-1_-1.bmr', b'test')
+                for city in ('futian', 'los_angeles'):
+                    archive.writestr(f'data/blacklight/city/{city}/map.json', b'{}')
+            with ZipFile(jar) as archive:
+                with self.assertRaisesRegex(RuntimeError, 'Missing geographic tile'):
+                    release.geographic_city_selected(root, archive, {'data/blacklight/worldmap/shenzhen/-1_-2.json.gz'})
+                verified = {'data/blacklight/worldmap/shenzhen/-1_-1.json.gz'}
+                self.assertTrue(release.geographic_city_selected(root, archive, verified))
+
+    def test_tutorial_missing_duplicate_and_stale_encoding_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'src/main/resources' / release.TUTORIAL_ROOT
+            source.mkdir(parents=True)
+            (source / 'grab.gif').write_bytes(b'test')
+            clip = release.TUTORIAL_ROOT + 'grab.blt'
+            for names in (set(), {clip, clip[:-4] + '.gif'}, {clip, release.TUTORIAL_ROOT + 'other.blt'}):
+                with self.subTest(names=names), self.assertRaisesRegex(RuntimeError, 'tutorial clip'):
+                    release.verify_compact_visuals(root, root / 'build', root / 'sample.jar', names)
+
+    def test_retired_outfit_stays_source_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / 'src/main/java' / (release.RETIRED_MODEL + '.java')
+            for path in [model, *(root / 'src/main/resources' / n for n in release.RETIRED_RESOURCES)]:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'fixture')
+            release.verify_retired_model(root, set())
+            for name in [*release.RETIRED_RESOURCES, release.RETIRED_MODEL + '.class', release.RETIRED_MODEL + '$Part.class']:
+                with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, 'Retired model'):
+                    release.verify_retired_model(root, {name})
+            model.unlink()
+            with self.assertRaisesRegex(RuntimeError, 'Missing optional model source'):
+                release.verify_retired_model(root, set())
+
+
 if __name__ == '__main__':
     unittest.main()
