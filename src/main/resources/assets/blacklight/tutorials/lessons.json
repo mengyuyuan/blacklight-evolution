@@ -1,0 +1,1939 @@
+{
+  "lessons": {
+    "mode": {
+      "group": "start",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          650,
+          "briefing",
+          "key.blacklight.prototype_mode"
+        ],
+        [
+          1500,
+          "watch"
+        ],
+        [
+          3250,
+          "off",
+          "key.blacklight.prototype_mode"
+        ]
+      ],
+      "book": "trail"
+    },
+    "wheel": {
+      "group": "start",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          350,
+          "wheel",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          1050,
+          "pick",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          2200,
+          "let",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          2550,
+          "belt"
+        ]
+      ],
+      "book": "forms"
+    },
+    "wheel_page": {
+      "group": "start",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          350,
+          "wheel",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          750,
+          "page",
+          "key.blacklight.cycle_form",
+          "fixed.tab"
+        ],
+        [
+          1050,
+          "pick",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          2200,
+          "let",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          2750,
+          "defense"
+        ]
+      ],
+      "book": "forms"
+    },
+    "toggle": {
+      "group": "start",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          500,
+          "tap",
+          "key.blacklight.toggle_claws"
+        ],
+        [
+          1450,
+          "belt"
+        ],
+        [
+          2600,
+          "recall",
+          "key.blacklight.toggle_claws"
+        ]
+      ],
+      "book": "forms"
+    },
+    "lock": {
+      "group": "start",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          600,
+          "lock",
+          "key.blacklight.target_lock"
+        ],
+        [
+          1500,
+          "watch"
+        ],
+        [
+          3700,
+          "unlock",
+          "key.blacklight.target_lock"
+        ]
+      ],
+      "book": "forms"
+    },
+    "sprint": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          250,
+          "sprint",
+          "key.forward",
+          "key.sprint"
+        ],
+        [
+          1200,
+          "release"
+        ],
+        [
+          1600,
+          "reset"
+        ]
+      ],
+      "book": "forms"
+    },
+    "dodge": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          500,
+          "dodge",
+          "key.blacklight.dodge"
+        ],
+        [
+          1350,
+          "reset"
+        ]
+      ],
+      "book": "forms"
+    },
+    "jump": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          350,
+          "charge",
+          "key.jump"
+        ],
+        [
+          950,
+          "jump",
+          "key.jump"
+        ],
+        [
+          1600,
+          "air"
+        ],
+        [
+          2750,
+          "land"
+        ]
+      ],
+      "book": "forms"
+    },
+    "wall": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          250,
+          "sprint",
+          "key.forward",
+          "key.sprint"
+        ],
+        [
+          900,
+          "wall",
+          "key.forward",
+          "key.sprint"
+        ],
+        [
+          1300,
+          "detach",
+          "key.sneak"
+        ],
+        [
+          1950,
+          "fall"
+        ]
+      ],
+      "book": "forms"
+    },
+    "glide": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "fall"
+        ],
+        [
+          100,
+          "glide",
+          "key.jump",
+          "key.forward"
+        ],
+        [
+          650,
+          "hold",
+          "key.jump",
+          "key.forward"
+        ]
+      ],
+      "book": "forms"
+    },
+    "dash": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "air"
+        ],
+        [
+          250,
+          "walk",
+          "key.forward"
+        ],
+        [
+          450,
+          "dash",
+          "key.forward",
+          "key.blacklight.dodge"
+        ],
+        [
+          900,
+          "release"
+        ],
+        [
+          1650,
+          "land"
+        ]
+      ],
+      "book": "forms"
+    },
+    "sovereign_wings": {
+      "group": "move",
+      "form": "SOVEREIGN_WINGS",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          350,
+          "defense",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          950,
+          "rise",
+          "key.jump"
+        ],
+        [
+          1800,
+          "walk",
+          "key.forward"
+        ],
+        [
+          2750,
+          "descend",
+          "key.sneak"
+        ],
+        [
+          3850,
+          "release"
+        ]
+      ],
+      "book": "forms"
+    },
+    "dive": {
+      "group": "move",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "fall"
+        ],
+        [
+          50,
+          "glide",
+          "key.jump",
+          "key.forward"
+        ],
+        [
+          550,
+          "charge",
+          "key.use"
+        ],
+        [
+          1350,
+          "fire",
+          "key.use"
+        ],
+        [
+          2050,
+          "land"
+        ]
+      ],
+      "book": "forms"
+    },
+    "consume": {
+      "group": "grip",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1700,
+          "held"
+        ],
+        [
+          1800,
+          "absorb",
+          "key.use"
+        ],
+        [
+          4800,
+          "healing"
+        ]
+      ],
+      "book": "consume"
+    },
+    "walking": {
+      "group": "grip",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1800,
+          "absorb",
+          "key.use"
+        ],
+        [
+          2100,
+          "walk",
+          "key.forward"
+        ],
+        [
+          3950,
+          "hold",
+          "key.forward"
+        ],
+        [
+          5500,
+          "watch"
+        ]
+      ],
+      "book": "consume"
+    },
+    "grab_throw": {
+      "group": "grip",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1700,
+          "held"
+        ],
+        [
+          2050,
+          "charge",
+          "key.attack"
+        ],
+        [
+          2450,
+          "throw",
+          "key.attack"
+        ]
+      ],
+      "book": "consume"
+    },
+    "bio_bomb": {
+      "group": "grip",
+      "form": "TENDRILS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1800,
+          "arm",
+          "key.blacklight.disguise"
+        ],
+        [
+          2050,
+          "charge",
+          "key.attack"
+        ],
+        [
+          2450,
+          "throw",
+          "key.attack"
+        ],
+        [
+          3550,
+          "fuse"
+        ]
+      ],
+      "book": "finishers"
+    },
+    "whip_grab": {
+      "group": "grip",
+      "form": "WHIPFIST",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          900,
+          "pull"
+        ],
+        [
+          2200,
+          "absorb",
+          "key.use"
+        ],
+        [
+          4700,
+          "reset"
+        ]
+      ],
+      "book": "consume"
+    },
+    "heavy": {
+      "group": "grip",
+      "form": "HAMMERFISTS",
+      "cues": [
+        [
+          0,
+          "weaken"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1000,
+          "held"
+        ],
+        [
+          1300,
+          "absorb",
+          "key.use"
+        ],
+        [
+          2400,
+          "impact"
+        ],
+        [
+          3800,
+          "reset"
+        ]
+      ],
+      "book": "finishers"
+    },
+    "rake": {
+      "group": "grip",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "weaken"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1000,
+          "held"
+        ],
+        [
+          1300,
+          "absorb",
+          "key.use"
+        ],
+        [
+          2600,
+          "impact"
+        ],
+        [
+          3800,
+          "reset"
+        ]
+      ],
+      "book": "finishers"
+    },
+    "flurry": {
+      "group": "grip",
+      "form": "TENDRILS",
+      "cues": [
+        [
+          0,
+          "weaken"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          950,
+          "held"
+        ],
+        [
+          1300,
+          "absorb",
+          "key.use"
+        ],
+        [
+          2350,
+          "impact"
+        ],
+        [
+          3800,
+          "reset"
+        ]
+      ],
+      "book": "finishers"
+    },
+    "stomp": {
+      "group": "context",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          600,
+          "tap",
+          "key.blacklight.context_action"
+        ],
+        [
+          1600,
+          "impact"
+        ],
+        [
+          3000,
+          "reset"
+        ]
+      ],
+      "book": "context"
+    },
+    "held_slam": {
+      "group": "context",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1700,
+          "held"
+        ],
+        [
+          1950,
+          "slam",
+          "key.blacklight.context_action"
+        ],
+        [
+          3500,
+          "impact"
+        ]
+      ],
+      "book": "context"
+    },
+    "block_throw": {
+      "group": "context",
+      "form": "MUSCLE_MASS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          300,
+          "select",
+          "key.blacklight.grab"
+        ],
+        [
+          1350,
+          "lift",
+          "key.blacklight.grab"
+        ],
+        [
+          2450,
+          "charge",
+          "key.attack"
+        ],
+        [
+          3300,
+          "throw",
+          "key.attack"
+        ]
+      ],
+      "book": "field_actions"
+    },
+    "block_slam": {
+      "group": "context",
+      "form": "MUSCLE_MASS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          300,
+          "select",
+          "key.blacklight.grab"
+        ],
+        [
+          1350,
+          "lift",
+          "key.blacklight.grab"
+        ],
+        [
+          2450,
+          "slam",
+          "key.blacklight.context_action"
+        ],
+        [
+          3200,
+          "impact"
+        ]
+      ],
+      "book": "context"
+    },
+    "disguise": {
+      "group": "body",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "target"
+        ],
+        [
+          450,
+          "morph",
+          "key.blacklight.disguise"
+        ],
+        [
+          2000,
+          "watch"
+        ],
+        [
+          3850,
+          "return",
+          "key.blacklight.disguise"
+        ]
+      ],
+      "book": "identity"
+    },
+    "species": {
+      "group": "body",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "target"
+        ],
+        [
+          450,
+          "morph",
+          "key.blacklight.disguise"
+        ],
+        [
+          1950,
+          "look"
+        ],
+        [
+          2500,
+          "skill",
+          "morph.slot1"
+        ],
+        [
+          3200,
+          "impact"
+        ]
+      ],
+      "book": "identity"
+    },
+    "biomass": {
+      "group": "body",
+      "form": "BIOMASS",
+      "cues": [
+        [
+          0,
+          "target"
+        ],
+        [
+          450,
+          "shell",
+          "key.blacklight.disguise"
+        ],
+        [
+          1600,
+          "walk",
+          "key.forward"
+        ],
+        [
+          2600,
+          "watch"
+        ],
+        [
+          3250,
+          "impact"
+        ]
+      ],
+      "book": "reform"
+    },
+    "vision": {
+      "group": "body",
+      "form": "THERMAL_VISION",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          500,
+          "thermal",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          1850,
+          "watch"
+        ],
+        [
+          3100,
+          "infected",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          3800,
+          "watch"
+        ]
+      ],
+      "book": "identity"
+    },
+    "gaze_vacuole": {
+      "group": "body",
+      "form": "GAZE_VACUOLE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          300,
+          "aim",
+          "key.blacklight.gaze"
+        ],
+        [
+          1200,
+          "fire",
+          "key.blacklight.gaze"
+        ],
+        [
+          2100,
+          "watch"
+        ]
+      ],
+      "book": "identity"
+    },
+    "stance": {
+      "group": "weapon",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          350,
+          "switch",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          2150,
+          "switch",
+          "key.blacklight.cycle_form"
+        ],
+        [
+          3700,
+          "switch",
+          "key.blacklight.cycle_form"
+        ]
+      ],
+      "book": "drills"
+    },
+    "claws": {
+      "group": "weapon",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "one",
+          "key.attack"
+        ],
+        [
+          1000,
+          "two",
+          "key.attack"
+        ],
+        [
+          1600,
+          "three",
+          "key.attack"
+        ],
+        [
+          2700,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "groundspike": {
+      "group": "weapon",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          100,
+          "lock",
+          "key.blacklight.target_lock"
+        ],
+        [
+          450,
+          "charge",
+          "key.use"
+        ],
+        [
+          1450,
+          "fire",
+          "key.use"
+        ],
+        [
+          2100,
+          "impact"
+        ]
+      ],
+      "book": "drills"
+    },
+    "slice": {
+      "group": "weapon",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          250,
+          "sprint",
+          "key.forward",
+          "key.sprint"
+        ],
+        [
+          550,
+          "hold",
+          "key.attack"
+        ],
+        [
+          1200,
+          "release",
+          "key.attack"
+        ],
+        [
+          1550,
+          "impact"
+        ]
+      ],
+      "book": "drills"
+    },
+    "pounce": {
+      "group": "weapon",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "air"
+        ],
+        [
+          50,
+          "lock",
+          "key.blacklight.target_lock"
+        ],
+        [
+          300,
+          "hold",
+          "key.use"
+        ],
+        [
+          900,
+          "release",
+          "key.use"
+        ],
+        [
+          1650,
+          "impact"
+        ]
+      ],
+      "book": "drills"
+    },
+    "blade": {
+      "group": "weapon",
+      "form": "BLADE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "one",
+          "key.attack"
+        ],
+        [
+          1000,
+          "two",
+          "key.attack"
+        ],
+        [
+          1600,
+          "three",
+          "key.attack"
+        ],
+        [
+          2750,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "blade_dash": {
+      "group": "weapon",
+      "form": "BLADE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "charge",
+          "key.use"
+        ],
+        [
+          1400,
+          "release",
+          "key.use"
+        ],
+        [
+          2250,
+          "impact"
+        ],
+        [
+          3500,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "reach": {
+      "group": "weapon",
+      "form": "BLADE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "hold",
+          "key.attack"
+        ],
+        [
+          1650,
+          "impact"
+        ],
+        [
+          3050,
+          "release",
+          "key.attack"
+        ]
+      ],
+      "book": "drills"
+    },
+    "hammer": {
+      "group": "weapon",
+      "form": "HAMMERFISTS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "one",
+          "key.attack"
+        ],
+        [
+          1350,
+          "two",
+          "key.attack"
+        ],
+        [
+          2300,
+          "three",
+          "key.attack"
+        ],
+        [
+          3500,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "hammer_slam": {
+      "group": "weapon",
+      "form": "HAMMERFISTS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "charge",
+          "key.use"
+        ],
+        [
+          1400,
+          "release",
+          "key.use"
+        ],
+        [
+          2600,
+          "impact"
+        ],
+        [
+          4000,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "muscle": {
+      "group": "weapon",
+      "form": "MUSCLE_MASS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "one",
+          "key.attack"
+        ],
+        [
+          950,
+          "two",
+          "key.attack"
+        ],
+        [
+          1500,
+          "three",
+          "key.attack"
+        ],
+        [
+          2550,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "muscle_special": {
+      "group": "weapon",
+      "form": "MUSCLE_MASS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "special",
+          "key.use"
+        ],
+        [
+          1400,
+          "release",
+          "key.use"
+        ],
+        [
+          2150,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "whip": {
+      "group": "weapon",
+      "form": "WHIPFIST",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "one",
+          "key.attack"
+        ],
+        [
+          1250,
+          "two",
+          "key.attack"
+        ],
+        [
+          2100,
+          "three",
+          "key.attack"
+        ],
+        [
+          3300,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "whip_stab": {
+      "group": "weapon",
+      "form": "WHIPFIST",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "special",
+          "key.use"
+        ],
+        [
+          1400,
+          "release",
+          "key.use"
+        ],
+        [
+          2500,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "tendrils": {
+      "group": "weapon",
+      "form": "TENDRILS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "one",
+          "key.attack"
+        ],
+        [
+          1100,
+          "two",
+          "key.attack"
+        ],
+        [
+          1800,
+          "three",
+          "key.attack"
+        ],
+        [
+          2850,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "net": {
+      "group": "weapon",
+      "form": "TENDRILS",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "charge",
+          "key.use"
+        ],
+        [
+          1400,
+          "release",
+          "key.use"
+        ],
+        [
+          1900,
+          "impact"
+        ],
+        [
+          3050,
+          "reset"
+        ]
+      ],
+      "book": "drills"
+    },
+    "backspines": {
+      "group": "spine",
+      "form": "BACKSPINES",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "hold",
+          "key.attack"
+        ],
+        [
+          1500,
+          "watch"
+        ],
+        [
+          3050,
+          "release",
+          "key.attack"
+        ]
+      ],
+      "book": "spines"
+    },
+    "quill_heavy": {
+      "group": "spine",
+      "form": "BACKSPINES",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "charge",
+          "key.use"
+        ],
+        [
+          1400,
+          "release",
+          "key.use"
+        ],
+        [
+          2300,
+          "watch"
+        ]
+      ],
+      "book": "spines"
+    },
+    "quill_link": {
+      "group": "spine",
+      "form": "BACKSPINES",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "light",
+          "key.attack"
+        ],
+        [
+          800,
+          "heavy",
+          "key.use"
+        ],
+        [
+          1750,
+          "impact"
+        ]
+      ],
+      "book": "spines"
+    },
+    "quill_mix": {
+      "group": "spine",
+      "form": "BACKSPINES",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          450,
+          "press",
+          "key.attack",
+          "key.use"
+        ],
+        [
+          700,
+          "release"
+        ],
+        [
+          1050,
+          "impact"
+        ]
+      ],
+      "book": "spines"
+    },
+    "quill_recall": {
+      "group": "spine",
+      "form": "BACKSPINES",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "hold",
+          "key.attack"
+        ],
+        [
+          1700,
+          "release",
+          "key.attack"
+        ],
+        [
+          2450,
+          "pluck",
+          "key.blacklight.grab"
+        ],
+        [
+          3150,
+          "watch"
+        ]
+      ],
+      "book": "spines"
+    },
+    "shield": {
+      "group": "guard",
+      "form": "SHIELD",
+      "cues": [
+        [
+          0,
+          "wait"
+        ],
+        [
+          700,
+          "defense",
+          "key.sneak",
+          "key.blacklight.defense"
+        ],
+        [
+          1600,
+          "block"
+        ],
+        [
+          2250,
+          "watch"
+        ]
+      ],
+      "book": "guard"
+    },
+    "parry": {
+      "group": "guard",
+      "form": "SHIELD",
+      "cues": [
+        [
+          0,
+          "wait"
+        ],
+        [
+          700,
+          "raise",
+          "key.blacklight.defense"
+        ],
+        [
+          800,
+          "counter"
+        ],
+        [
+          1600,
+          "block"
+        ]
+      ],
+      "book": "guard"
+    },
+    "back_parry": {
+      "group": "guard",
+      "form": "SHIELD",
+      "cues": [
+        [
+          0,
+          "wait"
+        ],
+        [
+          700,
+          "raise",
+          "key.blacklight.defense"
+        ],
+        [
+          800,
+          "counter"
+        ],
+        [
+          1600,
+          "block"
+        ]
+      ],
+      "book": "guard"
+    },
+    "shield_borer": {
+      "group": "guard",
+      "form": "SHIELD",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          350,
+          "defense",
+          "key.blacklight.defense"
+        ],
+        [
+          850,
+          "sprint",
+          "key.forward",
+          "key.sprint"
+        ],
+        [
+          1500,
+          "impact"
+        ],
+        [
+          1700,
+          "release"
+        ]
+      ],
+      "book": "guard"
+    },
+    "armor": {
+      "group": "guard",
+      "form": "ARMOR",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          400,
+          "defense",
+          "key.blacklight.defense"
+        ],
+        [
+          2250,
+          "watch"
+        ],
+        [
+          4100,
+          "belt"
+        ]
+      ],
+      "book": "guard"
+    },
+    "health": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1800,
+          "absorb",
+          "key.use"
+        ],
+        [
+          5200,
+          "healing"
+        ]
+      ],
+      "book": "spines"
+    },
+    "critical": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "full"
+        ],
+        [
+          400,
+          "grab",
+          "key.blacklight.grab"
+        ],
+        [
+          1800,
+          "absorb",
+          "key.use"
+        ],
+        [
+          3400,
+          "bank"
+        ]
+      ],
+      "book": "spines"
+    },
+    "adrenaline": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          1000,
+          "lethal"
+        ],
+        [
+          1200,
+          "window"
+        ],
+        [
+          2700,
+          "watch"
+        ]
+      ],
+      "book": "spines"
+    },
+    "pound": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          450,
+          "press",
+          "key.attack",
+          "key.use"
+        ],
+        [
+          700,
+          "brief"
+        ],
+        [
+          1500,
+          "impact"
+        ]
+      ],
+      "book": "chords"
+    },
+    "graveyard": {
+      "group": "mass",
+      "form": "CLAWS",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          450,
+          "hold",
+          "key.attack",
+          "key.use"
+        ],
+        [
+          1600,
+          "cast"
+        ],
+        [
+          3400,
+          "impact"
+        ]
+      ],
+      "book": "chords"
+    },
+    "clap": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          450,
+          "press",
+          "key.use",
+          "key.blacklight.grab"
+        ],
+        [
+          700,
+          "brief"
+        ],
+        [
+          1200,
+          "impact"
+        ]
+      ],
+      "book": "chords"
+    },
+    "barrage": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "ready"
+        ],
+        [
+          450,
+          "hold",
+          "key.use",
+          "key.blacklight.grab"
+        ],
+        [
+          1550,
+          "cast"
+        ],
+        [
+          3700,
+          "impact"
+        ]
+      ],
+      "book": "chords"
+    },
+    "strike": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          450,
+          "press",
+          "key.attack",
+          "key.blacklight.grab"
+        ],
+        [
+          700,
+          "brief"
+        ],
+        [
+          1400,
+          "impact"
+        ]
+      ],
+      "book": "chords"
+    },
+    "pain": {
+      "group": "mass",
+      "form": "NONE",
+      "cues": [
+        [
+          0,
+          "look"
+        ],
+        [
+          450,
+          "hold",
+          "key.attack",
+          "key.blacklight.grab"
+        ],
+        [
+          1550,
+          "cast"
+        ],
+        [
+          3300,
+          "impact"
+        ]
+      ],
+      "book": "chords"
+    }
+  },
+  "keys": [
+    [
+      "key.blacklight.upgrades",
+      "start",
+      "mode"
+    ],
+    [
+      "key.blacklight.prototype_mode",
+      "start",
+      "mode"
+    ],
+    [
+      "key.blacklight.cycle_form",
+      "start",
+      "wheel_page"
+    ],
+    [
+      "key.blacklight.toggle_claws",
+      "start",
+      "toggle"
+    ],
+    [
+      "key.blacklight.target_lock",
+      "start",
+      "lock"
+    ],
+    [
+      "key.blacklight.target_info",
+      "start",
+      "lock"
+    ],
+    [
+      "key.attack",
+      "start",
+      "claws"
+    ],
+    [
+      "key.use",
+      "start",
+      "groundspike"
+    ],
+    [
+      "key.forward",
+      "move",
+      "sprint"
+    ],
+    [
+      "key.sprint",
+      "move",
+      "wall"
+    ],
+    [
+      "key.jump",
+      "move",
+      "glide"
+    ],
+    [
+      "key.sneak",
+      "move",
+      "back_parry"
+    ],
+    [
+      "key.blacklight.dodge",
+      "move",
+      "dash"
+    ],
+    [
+      "key.blacklight.grab",
+      "grip",
+      "consume"
+    ],
+    [
+      "key.blacklight.context_action",
+      "grip",
+      "held_slam"
+    ],
+    [
+      "key.blacklight.defense",
+      "guard",
+      "parry"
+    ],
+    [
+      "key.blacklight.senses",
+      "body",
+      "vision"
+    ],
+    [
+      "key.blacklight.disguise",
+      "body",
+      "disguise"
+    ],
+    [
+      "key.blacklight.species_ability",
+      "body",
+      "species"
+    ],
+    [
+      "key.blacklight.gaze",
+      "body",
+      "gaze_vacuole"
+    ],
+    [
+      "key.blacklight.apex_domain",
+      "body",
+      ""
+    ],
+    [
+      "key.blacklight.firearm_reload",
+      "field",
+      ""
+    ],
+    [
+      "key.blacklight.vehicle_next_seat",
+      "field",
+      ""
+    ],
+    [
+      "key.blacklight.vehicle_next_ammo",
+      "field",
+      ""
+    ]
+  ]
+}

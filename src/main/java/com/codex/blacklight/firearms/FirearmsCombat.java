@@ -20,7 +20,12 @@ public final class FirearmsCombat {
         return firstBulletBody(level,owner,owner,from,to,e->true);
     }
     public static EntityHitResult firstBulletBody(ServerLevel level,LivingEntity owner,Entity emitter,Vec3 from,Vec3 to,java.util.function.Predicate<Entity> allowed){
-        return firstSurface(level,emitter,from,to,e->e!=owner.getRootVehicle()&&allowed.test(e)&&bulletCandidate(owner,e));
+        boolean playerShot = owner instanceof net.minecraft.server.level.ServerPlayer;
+        var body = firstSurface(level, emitter, from, to, e -> e != owner.getRootVehicle()
+                && allowed.test(e) && bulletCandidate(owner, e)
+                && (!playerShot || !com.codex.blacklight.combat.ExternalOrdnance.passenger(e)));
+        return owner instanceof net.minecraft.server.level.ServerPlayer shooter
+                ? com.codex.blacklight.combat.ExternalOrdnance.first(shooter, from, to, allowed, body) : body;
     }
     public static EntityHitResult firstSurface(ServerLevel level,Entity emitter,Vec3 from,Vec3 to,java.util.function.Predicate<Entity> allowed){
         var query=new AABB(from,to).inflate(.3);
@@ -60,6 +65,11 @@ public final class FirearmsCombat {
             if(hit!=null){
                 Vec3 rayEnd=end;
                 end=hit.getLocation();
+                if (owner instanceof net.minecraft.server.level.ServerPlayer player
+                        && com.codex.blacklight.combat.ExternalHull.matches(hit.getEntity())) {
+                    com.codex.blacklight.combat.ExternalOrdnance.hit(player, hit.getEntity(), player, start, end,
+                            definition.damage() * scale, false);
+                }
                 if(hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter craft
                         &&com.codex.blacklight.military.vehicle.VehicleDamageBridge.aircraftPermitted(owner,craft))
                     craft.hurtAt(owner.damageSources().mobProjectile(owner,owner),definition.damage()*scale,end);
@@ -83,7 +93,8 @@ public final class FirearmsCombat {
             }
             if(hit==null&&wall.getType()==HitResult.Type.BLOCK&&level.hasChunkAt(wall.getBlockPos()))FirearmBlockDamage.bullet(owner,definition,wall);
             visualEnd=end;
-            if(hit!=null)impact=hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter?3:2;
+            if (hit != null) impact = hit.getEntity() instanceof com.codex.blacklight.entity.BlackwatchHelicopter
+                    || com.codex.blacklight.combat.ExternalHull.matches(hit.getEntity()) ? 3 : 2;
             else if(wall.getType()==HitResult.Type.BLOCK)impact=1;
             if(impact==1)normal=Vec3.atLowerCornerOf(wall.getDirection().getNormal());
         }

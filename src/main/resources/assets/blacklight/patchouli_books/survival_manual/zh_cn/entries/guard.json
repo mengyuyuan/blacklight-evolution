@@ -1,0 +1,44 @@
+{
+  "name": "双盾弹反与铠甲",
+  "category": "blacklight:powers",
+  "sortnum": 4,
+  "icon": "blacklight:heavy_armor_core",
+  "pages": [
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/parry.png"
+      ],
+      "border": true,
+      "text": "迎击时举起双盾。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)第一次弹反$()$(br2)切到双盾后先收盾。攻击即将命中时点防御。正面最长 8 刻，每次举盾只弹反一次，成功恢复 15 点盾值。$(br2)盾破后等待恢复，反复按键不会补满。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/rear.png"
+      ],
+      "border": true,
+      "text": "背后弹反要更早对准时机。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)背后防御$()$(br2)双盾举起后前 4 刻覆盖所有方向。晚一点的攻击仍能被双盾格挡。潜行加防御切回单盾时，记得重新面向来袭方向。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/armor.png"
+      ],
+      "border": true,
+      "text": "铠甲逐步覆盖身体。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)取舍$()$(br2)铠甲和盾牌共用防御位。跑酷或滑翔前收回铠甲。$(br2)学习盾构机并开启破坏设置后，举盾向前疾跑可以开路。请遵守领地保护规则。"
+    }
+  ]
+}

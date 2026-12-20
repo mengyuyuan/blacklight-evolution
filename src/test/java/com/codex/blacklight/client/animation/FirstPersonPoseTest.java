@@ -55,6 +55,36 @@ class FirstPersonPoseTest {
                 .translate(-side*5F/16F,2F/16F,0).rotateZ(side*.1F)
                 .translate(-side*(slim?.5F:1)/16F,-2F/16F,0);
     }
+    @Test void heavyTethersClearTheViewWithoutChangingDepthOrTwistingTheHand() {
+        var rig = BlacklightSkeleton.get();
+        float biggest = 0;
+        for (var move : List.of(com.codex.blacklight.combat.HeavyConsumeMove.FLURRY,
+                com.codex.blacklight.combat.HeavyConsumeMove.BIND, com.codex.blacklight.combat.HeavyConsumeMove.LASH)) {
+            for (boolean left : new boolean[]{true, false}) {
+                if (left && move.weapon() == PowerForm.WHIPFIST) continue;
+                var nativePose = nativeFrame(left, 0, 0, false);
+                int id = rig.searchJointByName(left ? "Hand_L" : "Hand_R").getId();
+                for (int tick = 7; tick < 43; tick += 2) {
+                    var body = rig.getPoseMatrices(HeavyPairPose.sample(move, tick, .77F, 1.18F));
+                    var plain = FirstPersonPose.convertArm(body, move.weapon(), false, false,
+                            new Matrix4f(), 1, 1, PROJECTION, nativePose, 1, left);
+                    var active = FirstPersonPose.convertArm(body, move.weapon(), false, false,
+                            new Matrix4f(), 1, 1, PROJECTION, nativePose, 1, left, List.of(move.weapon()), 0, 1);
+                    var before = new Matrix4f(nativePose).mul(plain.matrices()[id]);
+                    var after = new Matrix4f(nativePose).mul(active.matrices()[id]);
+                    float dx = (left ? -1 : 1) * (after.m30() - before.m30());
+                    assertTrue(dx >= -.0001F && dx <= .4001F);
+                    biggest = Math.max(biggest, dx);
+                    assertEquals(before.m31(), after.m31(), .0001F);
+                    assertEquals(before.m32(), after.m32(), .0001F);
+                    assertEquals(before.m11(), after.m11(), .0001F);
+                    assertEquals(plain.nearestDepth(), active.nearestDepth(), .0001F);
+                }
+            }
+        }
+        assertTrue(biggest > .01F);
+    }
+
     private static boolean poweredSide(Form form,boolean left) {
         return left?form.armor||form.shield||form.form==PowerForm.CLAWS||form.form==PowerForm.HAMMERFISTS||form.form==PowerForm.MUSCLE_MASS:form.form!=PowerForm.NONE||form.armor;
     }

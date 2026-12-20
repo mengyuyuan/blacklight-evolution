@@ -6,11 +6,11 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Use the manual to read. Sneak-use to open your field notes: your current objective, recorded destinations and recent discoveries or field feedback. You can also open the notes with /blacklightguide."
+      "text": "$(l)Field log$()$(br2)Use your manual to read the guide. Sneak and use it for your field log. The /blacklightguide command also shows your current objective.$(br2)$(l:blacklight:controls)Controls and drills$(/l)"
     },
     {
-      "type": "patchouli:text",
-      "text": "Lost your manual? Craft a replacement with one ordinary book and one rotten flesh in any arrangement. You can also enter /blacklightguide without the book to open your field notes and check this character's current lead."
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:survival_manual"
     },
     {
       "type": "patchouli:text",

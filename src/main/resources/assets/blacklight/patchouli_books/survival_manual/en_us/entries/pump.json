@@ -15,7 +15,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "When the shell falls, approach the kneeling Greene in Prototype mode. Aim at her and press Grab (default E). Once caught, she tears free and slips underground, leaving living tissue behind.$(br2)$(l:den)Track the den$(/l)"
+      "text": "When the shell falls, approach the kneeling Greene in Prototype mode. Aim at her and press Grab. Once caught, she tears free and slips underground, leaving living tissue behind.$(br2)$(l:den)Track the den$(/l)"
     }
   ]
 }

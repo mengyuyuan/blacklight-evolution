@@ -204,6 +204,53 @@ public final class WeaponCutContact {
             }
             return null;
         }
+        /** Project the travel of the closest material point, using the same
+         * consecutive samples that produced the hull test. Never extend a hit
+         * or advance the animation clock to obtain an effect direction. */
+        Vec3 plateTravel(Vec3 contact) {
+            double best = Double.POSITIVE_INFINITY;
+            Vec3 travel = Vec3.ZERO;
+            for (int i=1;i<frames.size();i++) {
+                var now=frames.get(i);
+                var prev=frames.get(i-1);
+                if (!now.lash.isEmpty()) {
+                    if (now.lash.size()!=prev.lash.size()) continue;
+                    for (int j=1;j<now.lash.size();j++) {
+                        var a=now.lash.get(j-1);
+                        var b=now.lash.get(j);
+                        var axis=b.subtract(a);
+                        if (axis.lengthSqr()<1e-8) continue;
+                        double t=Math.max(0,Math.min(1,contact.subtract(a).dot(axis)/axis.lengthSqr()));
+                        var point=a.lerp(b,t);
+                        double dist=point.distanceToSqr(contact);
+                        if (dist>=best) continue;
+                        var delta=point.subtract(prev.lash.get(j-1).lerp(prev.lash.get(j),t));
+                        if (delta.lengthSqr()<1e-8) continue;
+                        best=dist;
+                        travel=delta;
+                    }
+                } else if (now.faces.size()==prev.faces.size()) {
+                    for (int j=0;j<now.faces.size();j++) {
+                        var next=now.faces.get(j);
+                        if (!next.sharp) continue;
+                        var old=prev.faces.get(j);
+                        if (!next.edge.equals(old.edge)) continue;
+                        // Adjacent triangles of a blade share the same root and tip.
+                        if (j>0 && next.edge.equals(now.faces.get(j-1).edge) && now.faces.get(j-1).sharp) continue;
+                        var axis=next.tip.subtract(next.root);
+                        double t=Math.max(0,Math.min(1,contact.subtract(next.root).dot(axis)/Math.max(1e-9,axis.lengthSqr())));
+                        var point=next.root.lerp(next.tip,t);
+                        double dist=point.distanceToSqr(contact);
+                        if (dist>=best) continue;
+                        var delta=point.subtract(old.root.lerp(old.tip,t));
+                        if (delta.lengthSqr()<1e-8) continue;
+                        best=dist;
+                        travel=delta;
+                    }
+                }
+            }
+            return travel;
+        }
         Vec3 hullContact(ServerPlayer actor,List<HydraContact.Box> skin,double lashRadius){
             for(var frame:frames){
                 for(int i=1;i<frame.lash.size();i++){

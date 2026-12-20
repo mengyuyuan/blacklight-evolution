@@ -21,12 +21,80 @@ public final class MountedConsumeWound {
     public static java.util.function.Consumer<Response> responseObserver;
     private record Anchor(RenderType layer,int index,int triangle,int count,int region,Vec3 bary,Vec3 tangentBary,double radius,String kind,int event){}
     private record Site(Anchor anchor,Vec3 world,double gap){}
+    /** A skipped strike may still have a real blade or hand pressing on the
+     * skin. Look for it only while the grip is loaded, at most twice (the
+     * victim may render before the actor). A rendered miss stays a miss. */
+    static final class ContactWindow {
+        private boolean sampled;
+        private int lateSamples;
+
+        boolean allow(double delaySeconds, float phase) {
+            if (delaySeconds < -.25) return false;
+            if (delaySeconds < .35) {
+                if (delaySeconds >= 0) sampled = true;
+                return true;
+            }
+            // At .72 the pull has peaked. Never replay the impact on release.
+            if (sampled || delaySeconds >= .80 || phase >= .72f || lateSamples >= 2) return false;
+            lateSamples++;
+            return true;
+        }
+    }
+
     private static final class Session {
+        Vec3 clamp, pull, drawnLeft, drawnRight;
+        HeavyContact trace;
+        Load impulse;
+        final ContactWindow window = new ContactWindow();
         final long start;final int owner;final List<Anchor> anchors=new ArrayList<>();final Map<Anchor,Double> since=new HashMap<>();
         Session(ConsumeVisual v){start=v.started();owner=v.consumerId();}
     }
     private static final Map<LivingEntity,Session> SESSIONS=new WeakHashMap<>();
     private MountedConsumeWound(){}
+    private static Session session(LivingEntity victim, ConsumeVisual scene) {
+        var s = SESSIONS.get(victim);
+        if (s == null || s.start != scene.started() || s.owner != scene.consumerId()) {
+            s = new Session(scene);
+            SESSIONS.put(victim,s);
+        }
+        return s;
+    }
+
+    /** The paired actor samples this immutable load only after a real skin
+     * contact. Never initiate a new session or resample the victim here. */
+    public record Load(float tick, float strength, boolean right, boolean closing, float height, float depth) {}
+
+    public static Load load(LivingEntity victim, ConsumeVisual scene) {
+        var s = SESSIONS.get(victim);
+        if (s == null || s.start != scene.started() || s.owner != scene.consumerId() || s.trace == null) return null;
+        return s.impulse;
+    }
+
+    static HeavyContact history(LivingEntity victim, ConsumeVisual scene) {
+        var s = session(victim,scene);
+        if (s.trace == null) s.trace = new HeavyContact();
+        return s.trace;
+    }
+
+    static void endpoints(LivingEntity victim, ConsumeVisual scene, Vec3 left, Vec3 right) {
+        var s = session(victim,scene);
+        s.drawnLeft = left;
+        s.drawnRight = right;
+    }
+
+    static Vec3 endpoint(LivingEntity victim, ConsumeVisual scene, boolean right) {
+        var s = SESSIONS.get(victim);
+        if (s == null || s.start != scene.started() || s.owner != scene.consumerId()) return null;
+        return right ? s.drawnRight : s.drawnLeft;
+    }
+
+    static Vec3 linkPoint(LivingEntity victim, ConsumeVisual scene, float tick) {
+        var s = SESSIONS.get(victim);
+        if (s == null || s.start != scene.started() || s.owner != scene.consumerId()) return null;
+        if (s.clamp == null) return s.pull;
+        return s.pull == null ? s.clamp : s.clamp.lerp(s.pull, net.minecraft.util.Mth.clamp((tick - 30)/3F, 0, 1));
+    }
+
     private static Vec3 pos(V v){return new Vec3(v.p.x,v.p.y,v.p.z);}
     static int anatomy(V v){
         int best=0;
@@ -35,12 +103,13 @@ public final class MountedConsumeWound {
     }
     private static int mask(int anatomy){return switch(anatomy){case 1->1;case 2->2;case 3->4;case 4->8;case 5->16;default->32;};}
     static void apply(LivingEntity victim,ConsumeVisual visual,float partial,Map<RenderType,Collector> streams,Function<V,Vec3> world){
+        apply(victim,visual,partial,streams,world,null);
+    }
+    static void apply(LivingEntity victim,ConsumeVisual visual,float partial,Map<RenderType,Collector> streams,
+                      Function<V,Vec3> world, HeavySeparation response){
         if(visual.stage()!=ConsumeVisual.MOUNT_CONSUME&&visual.stage()!=ConsumeVisual.HUNTER_CONSUME)return;
         if(!(victim.level().getEntity(visual.consumerId()) instanceof LivingEntity owner))return;
-        var session=SESSIONS.get(victim);
-        if(session==null||session.start!=visual.started()||session.owner!=visual.consumerId()){
-            session=new Session(visual);SESSIONS.put(victim,session);
-        }
+        var session=session(victim,visual);
         int event=0;
         double seconds=visual.elapsed(victim.level().getGameTime(),partial)/20;
         boolean hunter=visual.stage()==ConsumeVisual.HUNTER_CONSUME;
@@ -53,9 +122,13 @@ public final class MountedConsumeWound {
         Site candidate=null;
         PowerForm form=PowerForm.values()[visual.form()];
         boolean fit=!hunter&&!ConsumeSequence.bruteMount(victim);
-        if(!accepted&&now>=start-(fit?.25:0)&&now<start+.35){
-            Vec3[] sites=ConsumeTrauma.mountSites(owner,visual,partial);
-            if(fit){
+        boolean braced = fit && !accepted && HeavyConsume.braced(victim);
+        double delay = now - start;
+        if (!accepted && (braced
+                ? session.window.allow(delay, delay >= .35 ? visual.motionProgress(victim.level().getGameTime(),partial) : 0)
+                : delay >= (fit ? -.25 : 0) && delay < .35)) {
+            Vec3[] sites=ConsumeTrauma.mountSites(owner,victim,visual,partial);
+            if(fit && !braced){
                 Site nearby=closest(streams,world,sites,.70,.12,"dent",event,false);
                 if(nearby!=null){
                     Vec3 point=Arrays.stream(sites).min(Comparator.comparingDouble(v->v.distanceToSqr(nearby.world))).orElse(null);
@@ -81,16 +154,41 @@ public final class MountedConsumeWound {
             if(layer==null||layer.vertices.size()!=mark.count){centers.add(null);directions.add(null);strokes.add(null);continue;}
             var tri=layer.vertices;var a=pos(tri.get(mark.index));var b=pos(tri.get(mark.index+mark.triangle));var c=pos(tri.get(mark.index+mark.triangle+1));
             centers.add(ConsumeContactMarks.weighted(mark.bary,a,b,c));
+            if (HeavyConsumeLinks.active(visual.heavyMove())) {
+                Vec3 point = ConsumeContactMarks.weighted(mark.bary, world.apply(tri.get(mark.index)),
+                        world.apply(tri.get(mark.index+mark.triangle)), world.apply(tri.get(mark.index+mark.triangle+1)));
+                if (mark.event == 0) session.clamp = point;
+                else session.pull = point;
+            }
             strokes.add(ConsumeContactMarks.weighted(mark.tangentBary,a,b,c));
             directions.add(b.subtract(a).cross(c.subtract(a)).normalize().scale(-1));
         }
         for(int n=0;n<marks.size();n++){
             var mark=marks.get(n);if(centers.get(n)==null||directions.get(n).lengthSqr()<.5)continue;
+            if (response != null) {
+                response.trace.attach(response.move,mark.event,response.tick,centers.get(n).toVector3f(),
+                        directions.get(n).toVector3f(),strokes.get(n).toVector3f(),response.left,response.right,mark.region);
+                var hit = response.trace.hit(mark.event);
+                if (hit != null && candidate != null && mark == candidate.anchor) {
+                    var reach = candidate.world.subtract(owner.getPosition(partial));
+                    float scale = Math.max(.10F,.9375F*owner.getScale());
+                    float depth = (float)reach.dot(Vec3.directionFromRotation(0,visual.facing()))/scale;
+                    session.impulse = new Load(hit.time,hit.force,hit.right,mark.event == 1,(float)reach.y/scale,depth);
+                }
+            }
             var layer=streams.get(mark.layer);int before=layer.vertices.size();
-            if(!cut(layer,mark,centers.get(n),directions.get(n),strokes.get(n)))continue;
+            // A glancing contact may have a valid triangle but no room for a
+            // second groove. Keep that load and pin, without claiming a cut.
+            if(!cut(layer,mark,centers.get(n),directions.get(n),strokes.get(n))) {
+                if (response != null && candidate != null && mark == candidate.anchor) {
+                    session.anchors.add(mark);
+                    session.since.put(mark,now);
+                }
+                continue;
+            }
             boolean first=candidate!=null&&mark==candidate.anchor;
             double strike=first?now:session.since.getOrDefault(mark,now);
-            var motion=MountedSurfaceResponse.of(PowerForm.values()[visual.form()],hunter,mark.event);
+            var motion=MountedSurfaceResponse.of(visual.contactForm(),hunter && visual.contactForm()==PowerForm.NONE,mark.event);
             motion.apply(layer.vertices,centers.get(n),directions.get(n),strokes.get(n),mark.radius,(now-strike)*20,
                     victim.getId(),visual,mark.event,mask(mark.region));
             if(first){

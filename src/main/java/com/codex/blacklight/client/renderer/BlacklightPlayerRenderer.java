@@ -137,7 +137,8 @@ public final class BlacklightPlayerRenderer extends PlayerRenderer {
                     (float)com.codex.blacklight.client.tuning.ClawTransformSettings.limbWidth(side),
                     (float)com.codex.blacklight.client.tuning.ClawTransformSettings.talonLength(side),
                     com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix(),frame,form==PowerForm.HAMMERFISTS?hammer.maximumScale():1F,left,
-                    morph.parts().stream().filter(part->part.uses(left)).map(WeaponMorphTracker.Part::form).toList(),.045F*morph.flow());
+                    morph.parts().stream().filter(part->part.uses(left)).map(WeaponMorphTracker.Part::form).toList(),.045F*morph.flow(),
+                    weave != null && HeavyConsumeLinks.active(weave.visual().heavyMove()) ? weave.envelope() : 0);
             VIEWS.put(player,new RenderedView(view,player.level().getGameTime()+partial));
             if(weave!=null){
                 boolean useMesh=plated||morph.visible(left);

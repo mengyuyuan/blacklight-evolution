@@ -235,7 +235,10 @@ public final class HelicopterCombat {
             else if(hit!=null){
                 end=hit.getLocation();impact=2;
                 var target=CombatTargeting.resolveTarget(hit.getEntity());
-                if(hit.getEntity() instanceof BlackwatchHelicopter helicopter
+                if (com.codex.blacklight.combat.ExternalHull.matches(hit.getEntity())) {
+                    impact = 3;
+                    com.codex.blacklight.combat.ExternalOrdnance.hit(player, hit.getEntity(), craft, muzzle, end, definition.damage(), false);
+                } else if(hit.getEntity() instanceof BlackwatchHelicopter helicopter
                         && com.codex.blacklight.military.vehicle.VehicleDamageBridge.aircraftPermitted(player,helicopter)){
                     impact=3;
                     helicopter.hurtAt(player.damageSources().mobProjectile(craft,player),definition.damage(),end);

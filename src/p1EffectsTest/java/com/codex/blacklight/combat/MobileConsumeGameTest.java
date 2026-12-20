@@ -15,6 +15,20 @@ import java.util.UUID;
 
 @GameTestHolder("blacklight") @PrefixGameTestTemplate(false)
 public final class MobileConsumeGameTest {
+    /** Growth preserves the current health fraction when the maximum changes.
+     * An ordinary cow then restores two base health units to a fresh prototype. */
+    private record CowBalance(double fraction, int absorbed) {
+        static CowBalance before(ServerPlayer p) {
+            return new CowBalance((double)p.getHealth() / p.getMaxHealth(), ModAttachments.getData(p, ModAttachments.GROWTH).absorbed());
+        }
+
+        boolean paidOnce(ServerPlayer p) {
+            float expected = (float)(fraction * p.getMaxHealth()) + 2F * com.codex.blacklight.power.CombatScale.units(p);
+            return ModAttachments.getData(p, ModAttachments.GROWTH).absorbed() == absorbed + 1
+                    && Math.abs(p.getHealth() - expected) < .001F;
+        }
+    }
+
     private static ServerPlayer player(GameTestHelper h, PowerForm form) {
         var p=FakePlayerFactory.get(h.getLevel(),new GameProfile(UUID.randomUUID(),"form-consume"));
         p.setPos(h.absoluteVec(new Vec3(3,2,3))); p.setYRot(0);p.setXRot(0);p.setOnGround(true);p.tickCount=100;
@@ -36,6 +50,7 @@ public final class MobileConsumeGameTest {
     @GameTest(template="wall_test",timeoutTicks=130,batch="mobile_carry_surface")
     public static void smallLiveReceiverFollowsWalkStopAndTurnOnTheShoulder(GameTestHelper h){
         var p=player(h,PowerForm.NONE);
+        var balance = CowBalance.before(p);
         var prey=h.spawn(EntityType.COW,3,2,5);prey.setNoAi(true);
         enter(h,p,prey);
         var initial=ModAttachments.getData(prey,ModAttachments.CONSUME_VISUAL);
@@ -73,7 +88,7 @@ public final class MobileConsumeGameTest {
                     h.assertTrue(prey.isAlive()&&p.getHealth()==10,"reward/damage changed before original due tick");
                 }else if(frame==finish){
                     h.assertTrue(path[0]>.80&&stationary[0],"walk/turn/stop not exercised");
-                    h.assertTrue(prey.isRemoved()&&p.getHealth()==12,"settlement did not pay once at original tick");
+                    h.assertTrue(prey.isRemoved() && balance.paidOnce(p),"settlement did not pay once at original tick");
                     org.slf4j.LoggerFactory.getLogger(MobileConsumeGameTest.class).info("mobile_carry_sample handoff={} due={} path={} maxError={} maxStoppedStep={} side={} yaw={}",handoff,finish,path[0],maxError[0],maxStoppedStep[0],lastSide[0],maxRotation[0]);
                     h.succeed();
                 }
@@ -84,6 +99,7 @@ public final class MobileConsumeGameTest {
     @GameTest(template="wall_test",timeoutTicks=135,batch="mobile_consume")
     public static void walkingLinksTwoOrdinaryReceiversAndSettlesEachOnce(GameTestHelper h){
         var p=player(h,PowerForm.NONE);
+        var balance = CowBalance.before(p);
         var first=h.spawn(EntityType.COW,3,2,5);first.setNoAi(true);
         enter(h,p,first);
         var old=ModAttachments.getData(first,ModAttachments.CONSUME_VISUAL);
@@ -91,6 +107,7 @@ public final class MobileConsumeGameTest {
         int finish=ConsumeSequence.completionTick(PowerForm.NONE,false,old.variant());
         h.assertTrue(release>1&&finish>release+2,"fixture must expose a real return-flow interval");
         final Mob[] next={null};
+        final CowBalance[] afterFirst = new CowBalance[1];
         for(int i=1;i<=finish+1;i++){
             final int frame=i;
             h.runAfterDelay(i,()->{
@@ -128,21 +145,36 @@ public final class MobileConsumeGameTest {
                     var consumed = ModAttachments.getData(p,ModAttachments.CONSUME_RESIDUE_VISUAL);
                     h.assertTrue(consumed.active() && consumed.started()==old.started() && ConsumeGiverEffect.residue(consumed,frame/20F)>.85F,
                             "second grab lost the settled first receiver's shoulder mass");
-                    h.assertTrue(first.isRemoved()&&p.getHealth()==12,"first return did not settle exactly once");
+                    h.assertTrue(first.isRemoved() && balance.paidOnce(p), "first return did not settle exactly once");
+                    afterFirst[0] = CowBalance.before(p);
                     h.assertTrue(ModAttachments.getData(next[0],ModAttachments.CONSUME_VISUAL).active()&&ConsumeSystem.active(p),"first completion unlocked the second scene");
                 }
             });
         }
         h.runAfterDelay(finish+2,()->{
             for(int i=0;i<140;i++){tick(p);if(i==8)ConsumeSystem.consume(p);}
-            h.assertTrue(next[0].isRemoved()&&p.getHealth()==14&&!ConsumeSystem.active(p),"second return failed or duplicate payout");
+            h.assertTrue(next[0].isRemoved() && afterFirst[0] != null && afterFirst[0].paidOnce(p) && !ConsumeSystem.active(p),"second return failed or duplicate payout");
             h.succeed();
         });
     }
 
     @GameTest(template="wall_test",timeoutTicks=120,batch="mobile_carry_two_owners")
     public static void crossingOwnersKeepTheirOwnLiveReceiver(GameTestHelper h){
+        // The two cows can spawn on opposite sides of a chunk boundary.
+        // Both chunks must be visible to entity lookups before either grab.
+        var one = h.absolutePos(new net.minecraft.core.BlockPos(3, 2, 5));
+        var two = h.absolutePos(new net.minecraft.core.BlockPos(6, 2, 5));
+        // Start once, outside the delay queue that the crossing itself populates.
+        h.startSequence().thenWaitUntil(() -> h.assertTrue(
+                h.getLevel().isPositionEntityTicking(one) && h.getLevel().isPositionEntityTicking(two),
+                "Both capture sites must be entity ticking"))
+                .thenExecute(() -> runCrossing(h));
+    }
+
+    private static void runCrossing(GameTestHelper h) {
         var first=player(h,PowerForm.NONE);var other=player(h,PowerForm.NONE);
+        var own = CowBalance.before(first);
+        var theirs = CowBalance.before(other);
         other.setPos(first.position().add(3,0,0));
         var a=h.spawn(EntityType.COW,3,2,5);a.setNoAi(true);
         var b=h.spawn(EntityType.COW,6,2,5);b.setNoAi(true);
@@ -170,7 +202,7 @@ public final class MobileConsumeGameTest {
                             && b.position().distanceTo(cb.feet(other.position(),other.yBodyRot,other,b,sb,other.level().getGameTime()))<.025,"live prey picked other actor");
                     if(frame==handoff+8)h.assertTrue(first.position().distanceTo(other.position())<1.2,"actors never crossed within one body width");
                 }
-                if(frame==end){h.assertTrue(a.isRemoved()&&b.isRemoved()&&first.getHealth()==12&&other.getHealth()==12,"overlapping owners duplicated or lost rewards");h.succeed();}
+                if(frame==end){h.assertTrue(a.isRemoved() && b.isRemoved() && own.paidOnce(first) && theirs.paidOnce(other),"overlapping owners duplicated or lost rewards");h.succeed();}
             });
         }
     }
@@ -323,6 +355,7 @@ public final class MobileConsumeGameTest {
     @GameTest(template="wall_test",timeoutTicks=40,batch="mobile_static")
     public static void stationaryConsumeRetainsPairedRecoveryAndNoMobileClock(GameTestHelper h){
         var p=player(h,PowerForm.NONE);
+        var balance = CowBalance.before(p);
         var target=h.spawn(EntityType.COW,3,2,5);target.setNoAi(true);enter(h,p,target);
         var visual=ModAttachments.getData(target,ModAttachments.CONSUME_VISUAL);
         int finish=ConsumeSequence.completionTick(PowerForm.NONE,false,visual.variant());
@@ -340,7 +373,7 @@ public final class MobileConsumeGameTest {
         h.assertTrue(ModAttachments.getData(p,ModAttachments.CONSUME_BODY_VISUAL).equals(visual),"stationary consume never applied the giver material");
         tick(p);
         h.assertTrue(ModAttachments.getData(p,ModAttachments.CONSUME_BODY_VISUAL).equals(visual),"settlement discarded the residual coat");
-        h.assertTrue(target.isRemoved()&&ModAttachments.getData(p,ModAttachments.CONSUME_RECOVERY).active()&&p.getHealth()==12,"stationary recovery or reward lost");
+        h.assertTrue(target.isRemoved()&&ModAttachments.getData(p,ModAttachments.CONSUME_RECOVERY).active() && balance.paidOnce(p),"stationary recovery or reward lost");
         h.succeed();
     }
 

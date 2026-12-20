@@ -5,12 +5,24 @@
   "icon": "blacklight:hive_carapace",
   "pages": [
     {
-      "type": "patchouli:text",
-      "text": "Learn and equip Backspines. Kills accumulate orbiting spines. Lock a target to concentrate a volley; otherwise nearby targets can share it. Invest separately in capacity for a larger stock and duration to retain the stock longer."
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/quills.png"
+      ],
+      "border": true,
+      "text": "Light and heavy quills."
     },
     {
       "type": "patchouli:text",
-      "text": "Learn Critical Mass and the desired devastator. Consume at full health to build the blue reserve. Fully charge attack + use for Graveyard Spikes, use + grab for Tendril Barrage, or attack + grab for Critical Pain. A short reserve can cost health."
+      "text": "$(l)Backspines$()$(br2)Attack for light fire, use for heavy fire. Aim both shots at the same spot. Grab recalls quills while backspines are equipped. Monitor biomass."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Critical reserve$()$(br2)Heal missing health first. After learning Critical Mass, surplus healing from a consume fills the blue reserve. Partial charges can cost health.$(br2)$(l:blacklight:chords)Compare the three chords$(/l)"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Adrenaline$()$(br2)An eligible lethal hit opens a short protective window. Reach safety first. After the effect ends, restore at least half health to rearm."
     }
   ]
 }

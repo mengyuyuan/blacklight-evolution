@@ -92,11 +92,21 @@ public final class TerrainRipple {
     }
 
     static void consume(ClientLevel level,com.codex.blacklight.combat.ConsumeGroundSurface.Surface surface,
-                        com.codex.blacklight.combat.ConsumeGroundSurface.Load load,long seed,double started){
+                        com.codex.blacklight.combat.ConsumeGroundSurface.Load load,long seed,double started,Vec3 support){
         var cells=new ArrayList<Cell>(surface.tiles().size());
         var rng=new Random(seed);
-        for(var tile:surface.tiles())cells.add(new Cell(tile.pos(),tile.state(),tile.distance(),
-                .88F+.22F*rng.nextFloat(),(rng.nextFloat()-.5F)*.24F));
+        for (var tile : surface.tiles()) {
+            float relief = 1;
+            if (support != null) {
+                // The planted actor loads the tiles under its feet. Leave
+                // the outside ring free to lift without burying the wrists.
+                double x = Math.max(0,Math.abs(tile.pos().getX()+.5-support.x)-.50);
+                double z = Math.max(0,Math.abs(tile.pos().getZ()+.5-support.z)-.50);
+                relief = .12F+.88F*HeavyPressure.ease(.42F,1.54F,(float)Math.sqrt(x*x+z*z));
+            }
+            cells.add(new Cell(tile.pos(),tile.state(),tile.distance(),
+                    relief*(.88F+.22F*rng.nextFloat()),(rng.nextFloat()-.5F)*.24F));
+        }
         if(WAVES.size()>=MAX_WAVES)WAVES.remove(0);
         WAVES.add(new Wave(level,surface.contact(),load.radius,load.height,load.speed,started,List.copyOf(cells),true));
     }

@@ -327,7 +327,7 @@ public final class ClawCombatSystem {
                     ignored -> new HashSet<>());
             AABB sweep = player.getBoundingBox().inflate(1.25D, 0.6D, 1.25D);
             for (LivingEntity target : CombatTargeting.candidates(player, sweep,
-                     target -> CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep)
+                     target -> ExplicitTarget.exposed(target) && CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep)
                              && !alreadyHit.contains(target))) {
                 alreadyHit.add(target);
                 if (hurtWithClaws(player,target,sweep,clawDamage(player,state,16F))) {
@@ -363,7 +363,7 @@ public final class ClawCombatSystem {
                         .expandTowards(forward.scale(1.8D));
                 int hitCount = 0;
                 for (LivingEntity target : CombatTargeting.candidates(player, sweep,
-                        target -> CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep)).stream()
+                        target -> ExplicitTarget.exposed(target) && CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep)).stream()
                         .sorted(CombatTargeting.contactPriority(player))
                         .limit(3).toList()) {
                     if (hurtWithClaws(player,target,sweep,clawDamage(player,state,9F))) {
@@ -438,7 +438,7 @@ public final class ClawCombatSystem {
         int maxTargets = ClawDamageRules.comboMaxTargets(action);
 
         var targets = CombatTargeting.candidates(player, sweep,
-                        target -> CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep))
+                        target -> ExplicitTarget.exposed(target) && CombatTargeting.damageable(player,target) && CombatTargeting.visibleContact(player,target,sweep))
                 .stream()
                 .filter(target -> action != ClawCombatState.Action.AUTO_3
                         || !com.codex.blacklight.military.vehicle.VehiclePhysicalDamageBridge.shielded(player,target,attackOrigin))
@@ -498,7 +498,7 @@ public final class ClawCombatSystem {
         double radius = GroundSpikeRules.BASE_DAMAGE_RADIUS * rangeMultiplier;
         AABB hitBox = new AABB(x - radius, y - 0.5D, z - radius,
                 x + radius, y + 6.5D, z + radius);
-        var targets=CombatTargeting.candidates(player,hitBox,target->CombatTargeting.damageable(player,target));
+        var targets=CombatTargeting.candidates(player,hitBox,target->ExplicitTarget.exposed(target) && CombatTargeting.damageable(player,target));
         targets.sort(CombatTargeting.contactPriority(player));
         var anchors=ClawSpikeField.spawn(player,center,master,targets);
         float spikeDamage=clawDamage(player,state,14F)*WeaponMove.chargeMultiplier(heldCharge);
@@ -555,11 +555,12 @@ public final class ClawCombatSystem {
         for(var hull:ExplicitTarget.hullsIn(player,area)){
             if(hits>=limit)break;
             if(alreadyHit.contains(hull))continue;
-            for(var box:ExplicitTarget.hullBoxes(hull)){
+            var skin=ExplicitTarget.hullBoxes(hull);
+            for(var box:skin){
                 if(!box.touches(area))continue;
                 var point=box.contact(area);
                 if(!CombatTargeting.clearRay(player,player.getEyePosition(),point))continue;
-                if(ExplicitTarget.hurtHull(player,hull,damage,point,()->canUseClaws(ModAttachments.getData(player,ModAttachments.PLAYER_STATE)))){
+                if(HullImpact.CLAWS.strike(player,hull,damage,point,skin,0,hits==0,()->canUseClaws(ModAttachments.getData(player,ModAttachments.PLAYER_STATE)))){
                     alreadyHit.add(hull);hits++;
                 }
                 break;

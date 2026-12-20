@@ -27,7 +27,8 @@ public record ConsumeVisual(int consumerId, long started, int duration, int form
     }
     public ConsumeVisual {
         form=com.codex.blacklight.forge.WingMath.clamp(form,0,PowerForm.values().length-1);
-        variant=ConsumeVariant.normalize(PowerForm.values()[form],variant);
+        variant=stage == HUNTER_CONSUME ? HeavyConsumeMove.byId(variant).id()
+                : ConsumeVariant.normalize(PowerForm.values()[form],variant);
         grip=ConsumeGrip.validated(grip);
     }
     public ConsumeVisual(int consumerId,long started,int duration,int form,int stage,float facing,net.minecraft.world.phys.Vec3 origin){this(consumerId,started,duration,form,stage,facing,origin,ConsumeVariant.DEFAULT);}
@@ -48,6 +49,12 @@ public record ConsumeVisual(int consumerId, long started, int duration, int form
     };
     public boolean active() { return consumerId >= 0; }
     public static boolean consumeStage(int stage){return stage==CONSUME||stage==MOBILE_CONSUME||stage==MOUNT_CONSUME||stage==HUNTER_CONSUME;}
+    public HeavyConsumeMove heavyMove() {
+        return stage == HUNTER_CONSUME ? HeavyConsumeMove.byId(variant) : HeavyConsumeMove.ORIGINAL;
+    }
+    public PowerForm contactForm() {
+        return stage == HUNTER_CONSUME ? heavyMove().weapon() : PowerForm.values()[form];
+    }
     public boolean drivesActor(int actorId){return consumerId==actorId && stage!=MOBILE_CONSUME && stage!=FLIGHT;}
     public ConsumeVisual mobileTail(){return new ConsumeVisual(consumerId,started,duration,form,MOBILE_CONSUME,facing,origin,variant,landingDelay,grip);}
     public boolean consuming() { return active() && consumeStage(stage); }

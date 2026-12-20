@@ -1,5 +1,6 @@
 package com.codex.blacklight.client.animation;
 
+import com.codex.blacklight.combat.HeavyConsume;
 import com.codex.blacklight.combat.ConsumeReaction;
 import com.codex.blacklight.combat.ConsumePlacementTrack;
 import com.codex.blacklight.combat.ConsumeSequence;
@@ -31,6 +32,11 @@ public final class ConsumeVictimPose {
                 float buck=(float)Math.sin(time*.42F), thrash=(float)Math.sin(time*.67F+.9F);
                 return new ConsumeReaction.Pose(.16F+buck*.24F,thrash*.32F,0,.72F,.45F+buck*.25F,-.25F-buck*.28F,0);
             }
+            if (data.stage() == ConsumeVisual.HUNTER_CONSUME && HeavyConsume.braced(entity)) {
+                var frame = HunterPairPose.receiver(data, com.codex.blacklight.combat.HunterConsume.seconds(
+                        data, entity.level().getGameTime(), partial));
+                if (frame != null) return frame.reaction();
+            }
             float t=data.motionProgress(entity.level().getGameTime(),partial);
             float[] beats=com.codex.blacklight.combat.ConsumeSequence.mountedBeatFractions(form);
             float hit=com.codex.blacklight.combat.ConsumeSequence.mountedImpactPulse(form,t);
@@ -58,9 +64,24 @@ public final class ConsumeVictimPose {
         return ConsumeReaction.sample(forms[net.minecraft.util.Mth.clamp(data.form(),0,forms.length-1)],data.motionProgress(entity.level().getGameTime(),partial));
     }
     public static org.joml.Matrix4f bodyTransform(LivingEntity entity,float partial) {
+        // Rigs solved at their own hips must not get another standing
+        // rotation around the entity origin. Unrecognised rigs retain a
+        // weight shift even when the renderer exposes no named joints.
+        var visual = ModAttachments.peekData(entity, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        if (visual.stage() == ConsumeVisual.HUNTER_CONSUME && HeavyConsume.braced(entity)) {
+            var body = new org.joml.Matrix4f();
+            if (entity instanceof com.codex.blacklight.entity.BlacklightBioHorror
+                    || entity instanceof net.minecraft.world.entity.animal.IronGolem
+                    || entity instanceof net.minecraft.world.entity.monster.Ravager
+                    || entity instanceof net.minecraft.world.entity.monster.warden.Warden
+                    || entity instanceof net.minecraft.world.entity.monster.EnderMan) return body;
+            var weight = HeavyReceiverMotion.sample(visual, entity.level().getGameTime(), partial);
+            float yaw = (float)Math.toRadians(-visual.facing());
+            return body.rotateY(yaw).rotateX(-.11F*weight.fold()).rotateZ(.12F*weight.bank())
+                    .scale(1, 1 + .065F*weight.rise() - .046F*weight.collapse(), 1).rotateY(-yaw);
+        }
         var p=reaction(entity,partial);float h=entity.getBbHeight(),g=p.grounded();
         var matrix=new org.joml.Matrix4f();
-        var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         if(GrappleMotion.greeneGrip(entity,visual))return matrix;
         if(visual.grip()!=0 && visual.consuming()){
             float time=visual.progress(entity.level().getGameTime(),partial);
@@ -84,6 +105,12 @@ public final class ConsumeVictimPose {
         }
         if(entity instanceof com.codex.blacklight.entity.BlacklightHunter&&NativeReceiverPose.available(entity,partial))return matrix;
         if(com.codex.blacklight.combat.ConsumeSequence.bruteMount(entity)&&com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))return matrix;
+        if(ConsumeSequence.mountedStage(visual.stage()) && HeavyConsume.braced(entity)) {
+            if(HeavyConsume.brood(entity))return matrix;
+            float yaw=(float)Math.toRadians(-visual.facing());
+            return matrix.rotateY(yaw).rotateX(p.bend()*.04F).rotateZ(p.twist()*.035F)
+                    .scale(1,1-.06F*p.slump()-.025F*Math.max(0F,p.bend()),1).rotateY(-yaw);
+        }
         if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage()))
             return matrix.translate(0,-Math.max(0F,p.bend())*h*.045F-p.slump()*h*.075F,0)
                     .rotateY((float)Math.toRadians(-entity.yBodyRot)).translate(0,h*.65F,0)
@@ -135,7 +162,7 @@ public final class ConsumeVictimPose {
     public static void body(LivingEntity entity,PoseStack stack,float partial) {
         var visual=ModAttachments.peekData(entity,ModAttachments.CONSUME_VISUAL,ConsumeVisual.EMPTY);
         com.codex.blacklight.client.renderer.ConsumeBodyImpact.fallback(entity,visual,stack,partial);
-        if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage())&&visual.consuming()){
+        if(com.codex.blacklight.combat.ConsumeSequence.mountedStage(visual.stage())&&visual.consuming() && !HeavyConsume.braced(entity)){
             var p=reaction(entity,partial);
             float squash=net.minecraft.util.Mth.clamp(Math.abs(p.bend())*.55F,0F,.85F);
             if(squash>.04F)stack.scale(1F+squash*.095F,1F-squash*.11F,1F+squash*.095F);
@@ -193,6 +220,15 @@ public final class ConsumeVictimPose {
         var p=reaction(entity,partial);
         var saved=new IdentityHashMap<ModelPart,PartPose>();SAVED.put(model,saved);
         restrain(model,saved);
+        var hold = ModAttachments.peekData(entity, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+        if (ConsumeSequence.mountedStage(hold.stage()) && HeavyConsume.braced(entity)) {
+            if (hold.stage() == ConsumeVisual.HUNTER_CONSUME && HeavyModelPose.apply(model, entity, hold, partial)) {
+                if (model instanceof HumanoidModel<?> h) followClothing(h, saved);
+                return;
+            }
+            braceHeavy(model, saved, p);
+            return;
+        }
         if(applyNative(model,saved,entity,partial)) {
             return;
         }
@@ -229,6 +265,34 @@ public final class ConsumeVictimPose {
             ImpactRagdoll.pose(model,entity,partial,physical);
         }
     }
+    /** Retain the planted bind legs, including all four ravager feet. */
+    private static void braceHeavy(EntityModel<?> model, Map<ModelPart,PartPose> saved, ConsumeReaction.Pose p) {
+        float nod = .32F * p.bend() + .26F * p.slump();
+        float turn = .22F * p.twist();
+        float flinch = -.33F * p.brace() + .15F * p.slump();
+        if (model instanceof HumanoidModel<?> h) {
+            rotate(saved, h.head, nod, turn, 0);
+            rotate(saved, h.hat, nod, turn, 0);
+            rotate(saved, h.body, p.bend()*.11F, turn*.50F, 0);
+            rotate(saved, h.rightArm, flinch, 0, -.14F);
+            rotate(saved, h.leftArm, flinch, 0, .14F);
+            followClothing(h, saved);
+        } else if (model instanceof HierarchicalModel<?> hierarchy) {
+            var root = hierarchy.root();
+            if (root.hasChild("neck")) rotate(saved, root.getChild("neck"), nod*.70F, turn, 0);
+            if (root.hasChild("head")) rotate(saved, root.getChild("head"), nod, turn, 0);
+            if (root.hasChild("body")) rotate(saved, root.getChild("body"), p.bend()*.05F, turn*.35F, 0);
+            if (root.hasChild("right_arm")) rotate(saved, root.getChild("right_arm"), flinch, 0, -.10F);
+            if (root.hasChild("left_arm")) rotate(saved, root.getChild("left_arm"), flinch, 0, .10F);
+        } else if (model instanceof AgeableModelAccessor a) {
+            for (var head : a.blacklight$heads()) rotate(saved, head, nod, turn, 0);
+            for (var part : a.blacklight$body()) {
+                rotate(saved, part, p.bend()*.06F, turn*.35F, 0);
+                break;
+            }
+        }
+    }
+
     private static void quillStruggle(EntityModel<?> model,LivingEntity host,com.codex.blacklight.entity.QuillOrgan organ,float partial){
         float t=organ.age()+partial;
         var local=organ.getPosition(partial).subtract(host.getPosition(partial)).yRot((float)Math.toRadians(host.yBodyRot));

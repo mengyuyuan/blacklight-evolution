@@ -1,0 +1,28 @@
+{
+  "name": "按键与演示入口",
+  "category": "blacklight:powers",
+  "sortnum": 1,
+  "icon": "blacklight:survival_manual",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "text": "$(l)随身手册$()$(br2)使用求生手册，打开「按键」查看当前键位。点「改键」可以直接处理冲突。「招式」有实机慢放和按键时间轴。$(br2)从升级页也能点「手册」查看当前招式。"
+    },
+    {
+      "type": "patchouli:image",
+      "images": [
+        "blacklight:tutorials/plates/wheel.png"
+      ],
+      "border": true,
+      "text": "上为武器，下为辅助。"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)控制与身份$()$(br2)轮盘内按 Tab 切页。普通按键在游戏设置里改，捕获的物种招式在身份收藏里单独设置。$(br2)潜行使用求生手册直接打开行动记录。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:survival_manual"
+    }
+  ]
+}

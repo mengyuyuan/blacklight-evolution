@@ -11,7 +11,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /** Ensures active Prototype players apply 6x damage before foreign Entity.hurt overrides clamp incoming damage. */
-@Mixin(Player.class)
+// One Punch Crafts replaces Player.attack at priority 1000. Mixin only lets
+// a higher-priority injector wrap calls in a method merged by another mixin.
+@Mixin(value = Player.class, priority = 1001)
 public abstract class ApexPlayerAttackMixin {
     @WrapOperation(method = "attack", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z"), require = 0)

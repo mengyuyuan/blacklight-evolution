@@ -3,6 +3,8 @@ package com.codex.blacklight.client.model;
 import com.codex.blacklight.client.animation.ConsumeVictimPose;
 import com.codex.blacklight.client.animation.NativeGeckoConsume;
 import com.codex.blacklight.client.animation.NativeReceiverPose;
+import com.codex.blacklight.combat.ConsumeSequence;
+import com.codex.blacklight.combat.HeavyConsume;
 import com.codex.blacklight.entity.BioHorrorKind;
 import com.codex.blacklight.entity.BlacklightBioHorror;
 import com.codex.blacklight.entity.BlacklightCocoon;
@@ -22,6 +24,7 @@ import java.util.function.Function;
  */
 public final class BioHorrorModel<T extends LivingEntity & GeoEntity> extends GeoModel<T> {
     private final Function<T, String> asset;
+    private final BroodMotion brood = new BroodMotion();
 
     public BioHorrorModel(Function<T, String> asset) {
         this.asset = asset;
@@ -49,6 +52,22 @@ public final class BioHorrorModel<T extends LivingEntity & GeoEntity> extends Ge
     @Override
     public void setCustomAnimations(T entity, long instanceId, AnimationState<T> state) {
         super.setCustomAnimations(entity, instanceId, state);
+        try {
+            pose(entity, state);
+        } finally {
+            // GeckoLib clears its channel markers before custom poses run. Our
+            // offsets belong only to this draw. Leaving a marker set prevents
+            // the NEXT clip from resetting an unkeyed channel (e.g. running
+            // head yaw, tendril roll or sac scale) on the shared baked rig.
+            finishPose(getAnimationProcessor().getRegisteredBones());
+        }
+    }
+
+    static void finishPose(Iterable<? extends CoreGeoBone> bones) {
+        for (var bone : bones) bone.resetStateChanges();
+    }
+
+    private void pose(T entity, AnimationState<T> state) {
         NativeReceiverPose.resetRoot(this);
         float partial = state.getPartialTick();
 
@@ -65,6 +84,10 @@ public final class BioHorrorModel<T extends LivingEntity & GeoEntity> extends Ge
         if (!visual.active()) {
             var hit = ModAttachments.getData(entity, ModAttachments.HIT_REACTION);
             float w = hit.weight(entity.level().getGameTime(), partial);
+            if (entity instanceof BlacklightBioHorror horror && horror.kind() == BioHorrorKind.BROODMOTHER) {
+                brood.pose(this, horror, null, partial, w);
+                return;
+            }
             if (w > 0.0F) {
                 addRot("head", -0.22F * w, 0.0F, 0.08F * w);
                 addRot("torso", -0.14F * w, 0.0F, 0.0F);
@@ -77,6 +100,11 @@ public final class BioHorrorModel<T extends LivingEntity & GeoEntity> extends Ge
             return;
         }
 
+        if (HeavyConsume.brood(entity)
+                && ConsumeSequence.mountedStage(visual.stage())) {
+            brood.pose(this, (BlacklightBioHorror) entity, visual, partial, 0);
+            return;
+        }
         if (NativeGeckoConsume.apply(this, entity, partial)) {
             return;
         }
@@ -112,17 +140,6 @@ public final class BioHorrorModel<T extends LivingEntity & GeoEntity> extends Ge
                     }
                     addRot("mandible_left", 0.08F, -0.22F, -0.18F);
                     addRot("mandible_right", 0.08F, 0.22F, 0.18F);
-                }
-            }
-            case BROODMOTHER -> {
-                float sacBoost = 1.0F + (0.12F + 0.22F * horror.sacFlashWeight(partial)) * beat;
-                for (String s : new String[]{"sac_center", "sac_fl", "sac_fr", "sac_ml", "sac_mr", "sac_bl", "sac_br"}) {
-                    pulseBone(s, sacBoost);
-                }
-                pulseBone("brood_vent", 1.0F + 0.14F * beat);
-                for (int i = 0; i < 4; i++) {
-                    float phase = time * 0.14F + i * 1.3F;
-                    addRot("belly_tendril_" + i, 0.12F * Mth.sin(phase), 0.0F, 0.10F * Mth.cos(phase));
                 }
             }
             case AMALGAM -> {

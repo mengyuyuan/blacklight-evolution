@@ -38,6 +38,10 @@ public final class ConsumeFracture implements MultiBufferSource {
     private final int divisions;
     private final int seed,light;
     private final boolean headOnly;
+    private final HunterReturn pairedReturn;
+    private HeavySeparation separation;
+    private boolean bridged;
+    private final Vector3f normalScratch = new Vector3f();
     private final boolean bisect;
     private final boolean sourcedReceiver;
     private final boolean physicalPull;
@@ -77,7 +81,7 @@ public final class ConsumeFracture implements MultiBufferSource {
             float begin=HunterConsume.EFFECT_BEGIN_SECONDS,reverse=HunterConsume.EFFECT_REVERSE_SECONDS,end=HunterConsume.COMPLETE_SECONDS;
             // Source supplies Head/start/reverse/consume events. Mesh shrink is our shader substitute.
             return new Phase(form,seconds/end,smooth((seconds-begin)/(reverse-begin)),
-                    smooth((seconds-reverse)/(end-reverse)),begin/end,Style.HEAD_CRUSH);
+                    smooth((seconds-reverse)/(end-reverse)),begin/end,mob instanceof com.codex.blacklight.entity.BlacklightHunter ? Style.HEAD_CRUSH : Style.CHEST_ABSORB);
         }
         var scene=com.codex.blacklight.combat.ConsumeReceiverScene.profile(form,large,v.variant());
         if(scene!=null){
@@ -118,7 +122,7 @@ public final class ConsumeFracture implements MultiBufferSource {
     public ConsumeFracture(LivingEntity mob,float partial,PoseStack stack,MultiBufferSource target,Vec3 destination) {
         receiver=mob;renderPartial=partial;
         this.target=target;phase=phase(mob,partial);seed=mob.getId();
-        headOnly=com.codex.blacklight.registry.ModAttachments.getData(mob, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.HUNTER_CONSUME;
+        headOnly=mob instanceof com.codex.blacklight.entity.BlacklightHunter && com.codex.blacklight.registry.ModAttachments.getData(mob, ModAttachments.CONSUME_VISUAL).stage()==ConsumeVisual.HUNTER_CONSUME;
         sourcedReceiver=phase.nativeEvents();
         pairedSkinEffect=ChestConsumeReceiver.effect(ModAttachments.getData(mob,ModAttachments.CONSUME_VISUAL))!=null;
         physicalPull=com.codex.blacklight.client.animation.ImpactRagdoll.absorbing(mob);
@@ -151,6 +155,29 @@ public final class ConsumeFracture implements MultiBufferSource {
         ground=inverse.transformPosition(stack.last().pose().transformPosition(new Vector3f(0,floor,0)));
         sink=inverse.transformPosition(stack.last().pose().transformPosition(new Vector3f((float)destination.x,(float)destination.y,(float)destination.z)));
         spread=net.minecraft.util.Mth.clamp(mob.getBbWidth()*.3F,.18F,.65F);
+        if (visual.stage() == ConsumeVisual.HUNTER_CONSUME && !headOnly
+                && mob.level().getEntity(visual.consumerId()) instanceof LivingEntity actor) {
+            Vec3 grip = ConsumeTrauma.wrist(actor, mob, visual, partial)
+                    .subtract(mob.getPosition(partial).add(com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob, partial)));
+            Vector3f local = inverse.transformPosition(stack.last().pose().transformPosition(grip.toVector3f()));
+            float span = Math.max(mob.getBbWidth() * 1.35F, mob.getBbHeight());
+            var move = visual.heavyMove();
+            boolean splitSkin = !(mob instanceof net.minecraft.world.entity.player.Player)
+                    && com.codex.blacklight.combat.HeavyConsume.braced(mob);
+            float tick = HunterConsume.seconds(visual, mob.level().getGameTime(), partial) * 20F;
+            if (splitSkin) {
+                Vec3 base = mob.getPosition(partial).add(com.codex.blacklight.client.ClientCarryPlacement.consumeOffset(mob,partial));
+                var sockets = ConsumeTrauma.heavySockets(actor, mob, visual, partial);
+                Vector3f left = inverse.transformPosition(stack.last().pose().transformPosition(sockets.left().subtract(base).toVector3f()));
+                Vector3f right = inverse.transformPosition(stack.last().pose().transformPosition(sockets.right().subtract(base).toVector3f()));
+                if (move == com.codex.blacklight.combat.HeavyConsumeMove.ORIGINAL) right.set(local);
+                var history = MountedConsumeWound.history(mob,visual);
+                if (!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) history.hands(tick,left,right);
+                separation = new HeavySeparation(history,move,tick,visual.facing(),span,side,up,spinAxis,ground,
+                        left,right,sink,com.codex.blacklight.combat.HeavyConsume.brood(mob) || mob.getBbWidth() >= .78F * mob.getBbHeight());
+            }
+            pairedReturn = new HunterReturn(local,sink,span,splitSkin ? 0 : HunterConsume.returnFraction(seconds));
+        } else pairedReturn = null;
         divisions=bisect?2:phase.style()==Style.CRUSH?4:1;
         for(int i=0;i<centers.length;i++)centers[i]=new Vector3f(0,mob.getBbHeight()*.5F,0);
     }
@@ -170,6 +197,7 @@ public final class ConsumeFracture implements MultiBufferSource {
     }
     private Vector3f surfacePoint(Vector3f local){return surfacePointInto(local,new Vector3f());}
     public void finishMountedSurface(){
+        if (separation != null) { finish(); return; }
         for(var layer:streams.values())layer.flush();
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,com.codex.blacklight.registry.ModAttachments.getData(receiver,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
@@ -189,6 +217,17 @@ public final class ConsumeFracture implements MultiBufferSource {
         streams.clear();
     }
     public void finish() {
+        // Lock the posed input before the wound patch changes its topology.
+        // Normals must be brought back into the current camera's frame.
+        boolean shadow = com.codex.blacklight.client.ShaderPackCompat.shadowPass();
+        if (separation != null && separation.detached()) {
+            var rotation = frame.getUnnormalizedRotation(new org.joml.Quaternionf()).normalize();
+            for (var entry : streams.entrySet()) {
+                var layer = entry.getValue();
+                layer.flush();
+                separation.trace.lock(entry.getKey(),layer.vertices,layer.quads ? 4 : 3,ground,rotation,shadow);
+            }
+        }
         // One set of posed part pivots for skin, clothing and copied layers.
         Vector3f[] lo=new Vector3f[centers.length],hi=new Vector3f[centers.length];
         for(int i=0;i<lo.length;i++){lo[i]=new Vector3f(Float.MAX_VALUE);hi[i]=new Vector3f(-Float.MAX_VALUE);}
@@ -199,17 +238,31 @@ public final class ConsumeFracture implements MultiBufferSource {
         var camera=net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         var paired=ModAttachments.getData(receiver,ModAttachments.CONSUME_VISUAL);
         renderCamera=camera;recoil=ConsumeBodyImpact.receiver(receiver,com.codex.blacklight.registry.ModAttachments.getData(receiver,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL),renderPartial);
-        if(!com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+        if (!shadow) {
             var inv=com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix();
             MountedConsumeWound.apply(receiver,paired,renderPartial,streams,v->{
-                var p=inv.transform(displaced(v.p,MountedConsumeWound.anatomy(v)*divisions));
+                var p=inv.transform(separation == null ? displaced(v.p,sideOf(v)) : surfacePoint(v.p));
                 return camera.add(p.x,p.y,p.z);
-            });
+            },separation);
         }
-        cutCenter.set(centers[ConsumeAnatomy.BODY]);
+        if (separation != null) {
+            prepareSeparation();
+            if (separation != null && !shadow) updateEndpoints(paired);
+        }
+        if (separation == null) cutCenter.set(centers[ConsumeAnatomy.BODY]);
         if(bisect)preparePieces();
         for(var entry:streams.entrySet()){
             Collector c=entry.getValue();VertexConsumer out=target.getBuffer(entry.getKey());int count=c.quads?4:3;
+            if (separation != null) {
+                if (separation.split()) separateSkin(c, out, count);
+                else for (V vertex : c.vertices) emit(out,vertex,0);
+                continue;
+            }
+            if (pairedReturn != null) {
+                // A continuous surface has no cut planes, caps or detached anatomy.
+                for (V vertex : c.vertices) emit(out, vertex, 0);
+                continue;
+            }
             List<List<Edge>> caps=new ArrayList<>();for(int i=0;i<centers.length*divisions;i++)caps.add(new ArrayList<>());
             for(int i=0;i+count<=c.vertices.size();i+=count){
                 polyBuf.clear();
@@ -251,16 +304,211 @@ public final class ConsumeFracture implements MultiBufferSource {
         }
         tissueBridges();absorption();streams.clear();
     }
+    private int rigidParts;
+
+    // Derive the fracture plane from the contact and the undeformed torso.
+    // Wound tessellation changes vertex counts, so use pre-patch bounds.
+    private void prepareSeparation() {
+        int core = ConsumeAnatomy.BODY;
+        if (!present[core]) {
+            for (int i=1; i<present.length; i++) if (present[i]) { core=i; break; }
+        }
+        if (!present[core]) {
+            separation = null;
+            return;
+        }
+        separation.prepare(centers[core]);
+        cutNormal.set(separation.normal);
+        cutCenter.set(separation.pin);
+        if (separation.split()) {
+            rigidParts = (1 << ConsumeAnatomy.COUNT) - 2;
+            // Keep unstruck appendages intact. The struck region itself
+            // must participate in the seam even if it is a rigid model part.
+            for (int part=1;part<ConsumeAnatomy.COUNT;part++)
+                if (separation.struck(part)) rigidParts &= ~(1 << part);
+            for (var layer : streams.values()) {
+                int count = layer.quads ? 4 : 3;
+                for (int i = 0; i + count <= layer.vertices.size(); i += count) {
+                    int parts = 0;
+                    for (int j = 0; j < count; j++) {
+                        var weights = layer.vertices.get(i + j).weights;
+                        for (int k = 0; k < weights.length; k++) if (weights[k] > .00001F) parts |= 1 << k;
+                    }
+                    if (Integer.bitCount(parts) > 1) rigidParts &= ~parts;
+                }
+            }
+        }
+        for (var layer : streams.values()) for (var v : layer.vertices)
+            separation.weigh(v.p,sideOf(v));
+        separation.release();
+        if (!separation.split()) return;
+        var rotation = frame.getUnnormalizedRotation(new org.joml.Quaternionf()).normalize();
+        var inverseRotation = new org.joml.Quaternionf(rotation).conjugate();
+        for (int d=0; d<2; d++) {
+            pieceSpin[d].set(rotation).mul(separation.spin(d)).mul(inverseRotation).normalize();
+        }
+        for (var layer : streams.values()) for (var v : layer.vertices)
+            separation.support(v.p, sideOf(v));
+    }
+
+    private void updateEndpoints(ConsumeVisual scene) {
+        if (!HeavyConsumeLinks.active(separation.move) || separation.trace.hit(0)==null && separation.trace.hit(1)==null) return;
+        Vector3f l = displaced(cutCenter,0);
+        Vector3f r = separation.split() ? displaced(cutCenter,1) : new Vector3f(l);
+        if (separation.split() && separation.handPart(true)==0) {
+            var tmp = l; l = r; r = tmp;
+        }
+        var inv = com.mojang.blaze3d.systems.RenderSystem.getInverseViewRotationMatrix();
+        inv.transform(l); inv.transform(r);
+        MountedConsumeWound.endpoints(receiver,scene,renderCamera.add(l.x,l.y,l.z),renderCamera.add(r.x,r.y,r.z));
+    }
+
+    private int sideOf(V v) {
+        if (separation == null) return MountedConsumeWound.anatomy(v) * divisions;
+        return !separation.split() || cutCoordinate(v) < 0 ? 0 : 1;
+    }
+
+    private float cutCoordinate(V v) {
+        if (rigidParts != 0) {
+            int part = MountedConsumeWound.anatomy(v);
+            // Keep rigid outlying limbs together with their half. Do not
+            // reclassify any vertices on a smooth skinned joint.
+            if ((rigidParts & (1 << part)) != 0 && present[part])
+                return dotCut(centers[part]) < 0 ? -1 : 1;
+        }
+        return dotCut(v.p);
+    }
+
+    private void separateSkin(Collector layer, VertexConsumer out, int count) {
+        var edges = new ArrayList<Edge>();
+        for (int i = 0; i + count <= layer.vertices.size(); i += count) {
+            float lo = Float.POSITIVE_INFINITY, hi = Float.NEGATIVE_INFINITY;
+            for (int j = 0; j < count; j++) {
+                float coord = cutCoordinate(layer.vertices.get(i + j));
+                lo = Math.min(lo, coord);
+                hi = Math.max(hi, coord);
+            }
+            if (lo >= 0 || hi <= 0) {
+                int side = lo >= 0 ? 1 : 0;
+                for (int j = 0; j < count; j++) emit(out, layer.vertices.get(i + j), side);
+                continue;
+            }
+            polyBuf.clear();
+            for (int j = 0; j < count; j++) polyBuf.add(layer.vertices.get(i + j));
+            // Clip only straddling faces. The two halves share the exact same
+            // edge, including UV/light interpolation on a sloping plate.
+            for (int d = 0; d < 2; d++) {
+                clipBisect(polyBuf, clipBufC, d == 0 ? -1 : 1);
+                int n = clipBufC.size();
+                if (n < 3) continue;
+                if (d == 0) for (int j = 0; j < n; j++) {
+                    var a = clipBufC.get(j).p;
+                    var b = clipBufC.get((j + 1) % n).p;
+                    if (Math.abs(dotCut(a)) < .0001F && Math.abs(dotCut(b)) < .0001F && !same(a,b)) {
+                        edges.add(new Edge(a,b));
+                    }
+                }
+                for (int j = 1; j < n - 1; j++) {
+                    emit(out, clipBufC.get(0), d);
+                    emit(out, clipBufC.get(j), d);
+                    emit(out, clipBufC.get(j + 1), d);
+                    if (layer.quads) emit(out, clipBufC.get(j + 1), d);
+                }
+            }
+        }
+        if (edges.isEmpty()) return;
+        var inner = target.getBuffer(RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
+        // Stitch complete loops only. Bound the existing quadratic stitcher
+        // for very dense third-party geometry.
+        if (edges.size() <= 512) {
+            cap(inner, edges, 0, cutNormal);
+            cap(inner, edges, 1, cutNormal);
+        }
+        if (!bridged && !com.codex.blacklight.client.ShaderPackCompat.shadowPass()) {
+            seamFibres(inner, edges);
+            bridged = true;
+        }
+    }
+
+    private void seamFibres(VertexConsumer out, List<Edge> edges) {
+        if (separation.open <= 0 || separation.age > 10) return;
+        bridgePose.setIdentity();
+        int count = Math.min(7, edges.size());
+        for (int i = 0; i < count; i++) {
+            var edge = edges.get(i * edges.size() / count);
+            var point = new Vector3f(edge.a).lerp(edge.b,.26F+(i%3)*.22F);
+            var a = displaced(point,0);
+            var b = displaced(point,1);
+            float length = a.distance(b);
+            if (length < .025F || length > 2.6F) continue;
+            // Vary strand lengths. Stretch until taut, then retract from the
+            // centre so neither stump floats away from its own cut edge.
+            float strain = length / (.58F + (i%4)*.21F);
+            float recoil = smooth((separation.age - 5.2F - (i%4)*.78F + Math.min(2,strain)) / 1.72F);
+            if (recoil >= 1) continue;
+            var mid = new Vector3f(a).lerp(b,.48F);
+            var down = frame.transformDirection(new Vector3f(up)).normalize();
+            mid.fma(-Math.min(.15F, length*.17F) / (1+strain),down);
+            var p = new Vec3(a.x,a.y,a.z);
+            var q = new Vec3(b.x,b.y,b.z);
+            var m = new Vec3(mid.x,mid.y,mid.z);
+            double r = (.017 + .008 * (i % 3)) * (1-recoil) / Math.sqrt(Math.max(.8F,strain));
+            int color = i % 3 == 0 ? 0xff722429 : 0xff300f18;
+            ConsumedMobVisuals.tube(bridgePose,out,0x00900090,p,m.lerp(p,recoil),r,color);
+            ConsumedMobVisuals.tube(bridgePose,out,0x00900090,q,m.lerp(q,recoil),r*.83,color);
+        }
+    }
+
+    /** Only recess a closed, star-shaped boundary. Never fan across a gap
+     * between limbs or across a concavity in a detailed third-party skin. */
+    private boolean insetSeam(VertexConsumer out,List<Vector3f> loop,int part,Vector3f u,Vector3f v,float winding) {
+        if (loop.size() > 40) return false;
+        var center = new Vector3f();
+        for (var p : loop) center.add(p);
+        center.div(loop.size());
+        float radius = Float.MAX_VALUE;
+        for (int i=0;i<loop.size();i++) {
+            var a = loop.get(i);
+            var b = loop.get((i+1)%loop.size());
+            float area = turn(a,b,center,u,v)*winding;
+            if (area < .000001F) return false;
+            radius = Math.min(radius,area/Math.max(.001F,a.distance(b)));
+        }
+        if (radius < .027F) return false;
+        float depth = (part==0 ? -1 : 1)*Math.min(.096F,radius*.34F)*separation.open;
+        var inside = new Vector3f(center).fma(depth,cutNormal);
+        var rim = new Vector3f[loop.size()];
+        for (int i=0;i<rim.length;i++) {
+            var a = loop.get(i);
+            rim[i] = new Vector3f(a).lerp(center, Math.min(.29F,.075F/a.distance(center))).fma(depth*.46F,cutNormal);
+        }
+        for (int i=0;i<rim.length;i++) {
+            int j = (i+1)%rim.length;
+            // A thin pulled rim around a dark inset instead of one bright plane.
+            int rimColor = i%3==0 ? 0xff581b22 : 0xff39131b;
+            capVertex(out,loop.get(i),part,0xff210f16);
+            capVertex(out,loop.get(j),part,0xff210f16);
+            capVertex(out,rim[j],part,rimColor);
+            capVertex(out,rim[i],part,rimColor);
+            capVertex(out,rim[i],part,0xff2a0f16);
+            capVertex(out,rim[j],part,0xff2a0f16);
+            capVertex(out,inside,part,0xff100c12);
+            capVertex(out,inside,part,0xff100c12);
+        }
+        return true;
+    }
+
     private float dotCut(Vector3f p){return (p.x-cutCenter.x)*cutNormal.x+(p.y-cutCenter.y)*cutNormal.y+(p.z-cutCenter.z)*cutNormal.z;}
     private static void clipWeight(List<V> in,List<V> out,int a,int b){
         out.clear();if(in.isEmpty())return;
         V prev=in.get(in.size()-1);double da=prev.weights[a]-prev.weights[b];
         for(V cur:in){double db=cur.weights[a]-cur.weights[b];if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
     }
+    private float clipDistance(V v) { return separation == null ? dotCut(v.p) : cutCoordinate(v); }
     private void clipBisect(List<V> in,List<V> out,int sx){
         out.clear();if(in.isEmpty())return;
-        V prev=in.get(in.size()-1);double da=dotCut(prev.p)*sx;
-        for(V cur:in){double db=dotCut(cur.p)*sx;if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
+        V prev=in.get(in.size()-1);double da=clipDistance(prev)*sx;
+        for(V cur:in){double db=clipDistance(cur)*sx;if((da>=0)!=(db>=0))out.add(prev.mix(cur,(float)(da/(da-db))));if(db>=0)out.add(cur);prev=cur;da=db;}
     }
     private static void clipAxisX(List<V> in,List<V> out,float cx,int sx){
         out.clear();if(in.isEmpty())return;
@@ -302,6 +550,7 @@ public final class ConsumeFracture implements MultiBufferSource {
     }
     private Vector3f displaced(Vector3f p,int piece){return displacedInto(p,piece,new Vector3f());}
     private Vector3f displacedInto(Vector3f p,int piece,Vector3f out){
+        if (separation != null) return surfacePointInto(separation.position(p, piece, out), out);
         int part=piece/divisions,d=piece%divisions;Vector3f pivot=centers[part];
         if(bisect){
             // Two coherent halves: attached head/limbs share their half's transform.
@@ -316,6 +565,7 @@ public final class ConsumeFracture implements MultiBufferSource {
             scratchSink.set(sink).sub(pivotPiece).mul(travel);
             return surfacePointInto(out.add(scratchSink),out);
         }
+        if (pairedReturn != null) return surfacePointInto(pairedReturn.pull(p, out), out);
         if(headOnly) {
             if(part!=ConsumeAnatomy.HEAD)return surfacePointInto(p,out);
             float flow=phase.returnFlow();
@@ -361,8 +611,21 @@ public final class ConsumeFracture implements MultiBufferSource {
         int start=(phase.style()==Style.HEAD_CRUSH||phase.style()==Style.HEAD_IMPACT)?ConsumeAnatomy.HEAD:ConsumeAnatomy.BODY;
         float distance=v.p.distance(centers[start]);
         float dark=headOnly&&piece/divisions!=ConsumeAnatomy.HEAD?0:Math.max(phase.returnFlow(),smooth((materialFront-distance/Math.max(.2F,radii[start]+.9F))/.22F)*.8F);
+        if (pairedReturn != null) {
+            float phaseFront = phase.opening() * .68F + phase.returnFlow() * .55F;
+            dark = Math.max(phase.returnFlow(), .82F * smooth((phaseFront - pairedReturn.distance(v.p)) / .23F));
+        }
+        float nx = v.nx, ny = v.ny, nz = v.nz;
+        if (separation != null) {
+            var n = normalScratch.set(nx, ny, nz).rotate(pieceSpin[piece]);
+            nx = n.x; ny = n.y; nz = n.z;
+            // Keep the original outer material readable until each piece folds.
+            float flow = separation.flow(piece);
+            float inner = separation.split() ? 1 - smooth(Math.abs(dotCut(v.p)) / .11F) : 0;
+            dark = Math.max(.72F * inner * separation.open, Math.max(dark * .32F, smooth(flow)));
+        }
         if(pairedSkinEffect)dark=0; // The posed receiver owns its advancing tissue layer.
-        out.vertex(p.x,p.y,p.z).color((int)(v.r*(1-dark)+66*dark),(int)(v.g*(1-dark)+12*dark),(int)(v.b*(1-dark)+19*dark),v.a).uv(v.u,v.v).overlayCoords(v.overlay).uv2(v.light).normal(v.nx,v.ny,v.nz).endVertex();
+        out.vertex(p.x,p.y,p.z).color((int)(v.r*(1-dark)+66*dark),(int)(v.g*(1-dark)+12*dark),(int)(v.b*(1-dark)+19*dark),v.a).uv(v.u,v.v).overlayCoords(v.overlay).uv2(v.light).normal(nx,ny,nz).endVertex();
     }
     private void tissueBridges(){
         if(headOnly||bisect)return;
@@ -382,7 +645,16 @@ public final class ConsumeFracture implements MultiBufferSource {
     }
     private void absorption(){
         List<ConsumeTendrils.Attachment> roots=new ArrayList<>();
-        if(bisect)for(int d=0;d<2;d++){
+        if (separation != null) {
+            // Draw from the live contact. The canonical tendrils handle the
+            // earlier cast. No extra chest cables during the initial grab.
+            if (separation.tick < 32 || com.codex.blacklight.client.ShaderPackCompat.shadowPass()) return;
+            for (int d=0; d<separation.count(); d++) {
+                var point=displaced(cutCenter,d);
+                float r=Math.max(.065F,radii[0]*.5F)*(1-smooth(separation.flow(d)));
+                if (r > .012F) roots.add(new ConsumeTendrils.Attachment(new Vec3(point.x,point.y,point.z),r));
+            }
+        } else if(bisect)for(int d=0;d<2;d++){
             var p=displaced(new Vector3f(cutCenter).fma(d==0?-.12F:.12F,cutNormal),d);
             roots.add(new ConsumeTendrils.Attachment(new Vec3(p.x,p.y,p.z),Math.max(.1F,radii[0])*(1-phase.returnFlow())));
         }
@@ -436,6 +708,7 @@ public final class ConsumeFracture implements MultiBufferSource {
         }
         float area=0;for(int i=0;i<loop.size();i++){Vector3f a=loop.get(i),b=loop.get((i+1)%loop.size());area+=a.dot(u)*b.dot(v)-b.dot(u)*a.dot(v);}
         if(Math.abs(area)<.0000001F)return;float winding=Math.signum(area);
+        if (separation != null && insetSeam(out,loop,part,u,v,winding)) return;
         while(loop.size()>=3){
             boolean found=false;
             for(int i=0;i<loop.size();i++){
@@ -445,7 +718,9 @@ public final class ConsumeFracture implements MultiBufferSource {
                 for(Vector3f p:loop){if(p==a||p==b||p==c)continue;
                     if(turn(a,b,p,u,v)*winding>=0&&turn(b,c,p,u,v)*winding>=0&&turn(c,a,p,u,v)*winding>=0){inside=true;break;}}
                 if(inside)continue;
-                capVertex(out,a,part,0xff341a20);capVertex(out,b,part,0xff6b242b);capVertex(out,c,part,0xff341a20);capVertex(out,c,part,0xff341a20);
+                int edge = separation == null ? 0xff341a20 : 0xff1e1016;
+                capVertex(out,a,part,edge);capVertex(out,b,part,separation == null ? 0xff6b242b : 0xff37131a);
+                capVertex(out,c,part,edge);capVertex(out,c,part,edge);
                 loop.remove(i);found=true;break;
             }
             if(!found)break;

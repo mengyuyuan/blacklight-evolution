@@ -1,5 +1,9 @@
 package com.codex.blacklight.client.renderer;
 
+import com.codex.blacklight.combat.ConsumeVisual;
+
+import com.codex.blacklight.client.ClientCarryPlacement;
+
 import com.codex.blacklight.client.animation.BiomassSurface;
 import com.codex.blacklight.client.animation.WeaponMorphTimeline;
 import com.codex.blacklight.client.animation.WeaponMorphTiming;
@@ -80,7 +84,20 @@ public final class WeaponMorphTracker {
         }
         var state=com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE);
         boolean enabled=state.isInfected()&&state.isPrototypeMode()&&player.isAlive()&&!player.isSpectator();
-        var form=enabled&&WeaponMorphTiming.hasMorph(state.getActivePower())?state.getActivePower():PowerForm.NONE;
+        // The bare pairs retract the weapon. A paired weapon strike retains
+        // its current limb without changing the player's gameplay power.
+        boolean gripping = ModAttachments.peekData(player, ModAttachments.GRAB_STAGE, 0)
+                == com.codex.blacklight.combat.ConsumeVisual.HUNTER_CONSUME;
+        if (gripping && enabled) {
+            for (var victim : ClientCarryPlacement.activeConsumes()) {
+                var scene = ModAttachments.peekData(victim, ModAttachments.CONSUME_VISUAL, ConsumeVisual.EMPTY);
+                if (scene.stage() == ConsumeVisual.HUNTER_CONSUME && scene.drivesActor(player.getId())) {
+                    gripping = scene.heavyMove().weapon() != state.getActivePower();
+                    break;
+                }
+            }
+        }
+        var form=enabled&&!gripping&&WeaponMorphTiming.hasMorph(state.getActivePower())?state.getActivePower():PowerForm.NONE;
         var observed=STATES.get(player);
         if(observed==null){observed=new Observed(form,now);STATES.put(player,observed);}
         if(!enabled) {
@@ -105,7 +122,7 @@ public final class WeaponMorphTracker {
         if(changed||newLong) {
             float ticks=longVisible?WeaponMorphTiming.SWITCH_TICKS:form==PowerForm.NONE?WeaponMorphTiming.RETRACT_TICKS
                     :observed.timeline.target()==PowerForm.NONE?WeaponMorphTiming.QUICK_TICKS:WeaponMorphTiming.SWITCH_TICKS;
-            if(!longVisible&&combatVisible)ticks=Math.min(ticks,5F);
+            if(!longVisible&&(gripping||combatVisible))ticks=Math.min(ticks,5F);
             double onset=longVisible?(double)morph.started()+WeaponMorphTiming.onset(form):now;
             observed.timeline.retarget(form,now,onset,ticks,longVisible);
             if(longVisible)observed.lastLong=morph.started();

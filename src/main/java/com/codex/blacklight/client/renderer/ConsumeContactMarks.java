@@ -31,7 +31,12 @@ public final class ConsumeContactMarks {
         if(observer!=null)observer.accept(new Hit(victim,visual,kind,ordinal,world,region,before,after));
     }
     static String mountedKind(ConsumeVisual visual){
-        if(visual.stage()==ConsumeVisual.HUNTER_CONSUME)return "tear";
+        if(visual.stage()==ConsumeVisual.HUNTER_CONSUME) return switch (visual.heavyMove()) {
+            case RAKE -> "slash";
+            case CRUSH, PRESS -> "crush";
+            case KNEE -> "dent";
+            default -> "tear";
+        };
         return switch(PowerForm.values()[visual.form()]){
             case CLAWS,BLADE -> "slash";
             case WHIPFIST,MUSCLE_MASS -> "tear";

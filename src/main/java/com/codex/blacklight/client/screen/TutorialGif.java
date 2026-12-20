@@ -16,7 +16,7 @@ final class TutorialGif implements AutoCloseable {
     private static final java.util.concurrent.Executor DECODER=java.util.concurrent.Executors.newSingleThreadExecutor(task->{
         var thread=new Thread(task,"blacklight-tutorial-decoder");thread.setDaemon(true);return thread;
     });
-    private record Frames(int width,int height,List<int[]> pixels,int[] ends,int duration){}
+    record Frames(int width,int height,List<int[]> pixels,int[] ends,int duration){}
     private CompletableFuture<Frames> loading;
     private java.util.concurrent.atomic.AtomicBoolean cancelled;
     private Frames frames;
@@ -24,11 +24,11 @@ final class TutorialGif implements AutoCloseable {
     private ResourceLocation textureId;
     private String selected="";
     private int last=-1;
-    private long started;
+    int duration() { return frames == null ? 0 : frames.duration; }
     boolean failed;
     void select(String family) {
         if(selected.equals(family))return;
-        close(); selected=family;failed=false;started=System.nanoTime();
+        close(); selected=family;failed=false;
         var manager=Minecraft.getInstance().getResourceManager();
         var resource=new ResourceLocation("blacklight","tutorials/"+family+".gif");
         var cancellation=new java.util.concurrent.atomic.AtomicBoolean();cancelled=cancellation;
