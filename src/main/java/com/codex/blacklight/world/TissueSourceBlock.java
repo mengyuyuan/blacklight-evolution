@@ -1,5 +1,6 @@
 package com.codex.blacklight.world;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.registry.ModBlocks;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.*;
@@ -38,7 +39,7 @@ public final class TissueSourceBlock extends Block {
         if (!level.hasChunkAt(target) || !level.getWorldBorder().isWithinBounds(target)
                 || level.isOutsideBuildHeight(target) || !level.isEmptyBlock(target)
                 || !state.isFaceSturdy(level, pos, outward)) return;
-        if (!tryConsumeBudget(level)) return;
+        if (TerrainWards.protects(level, pos) || TerrainWards.protects(level, target) || !tryConsumeBudget(level)) return;
         if (!com.codex.blacklight.infection.NaturalInfectionPlacement.place(level,target, ModBlocks.TISSUE_ATTACHMENT.get().defaultBlockState()
                 .setValue(TissueAttachmentBlock.FACING, outward.getOpposite())
                 .setValue(TissueAttachmentBlock.VARIANT, random.nextInt(3)))) return;

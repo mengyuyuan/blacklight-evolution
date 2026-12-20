@@ -26,11 +26,22 @@ public final class NaturalInfectionPlacement {
     }
 
     public static boolean place(ServerLevel level, BlockPos pos, BlockState next) {
+        return apply(level, pos, next, false);
+    }
+
+    /** Death cleanup may clear tissue or restore a recorded block even inside a new ward. */
+    static boolean restore(ServerLevel level, BlockPos pos, BlockState original) {
+        return apply(level, pos, original, true);
+    }
+
+    private static boolean apply(ServerLevel level, BlockPos pos, BlockState next, boolean restoring) {
+        if (!restoring && TerrainWards.blocksGrowth(level, pos, next)) return false;
         if (!level.isInWorldBounds(pos) || !level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
         var before = level.getBlockState(pos);
         var snapshot = BlockSnapshot.create(level.dimension(), level, pos);
         if (!permits(level, snapshot, next)) return false;
-        if (!level.getBlockState(pos).equals(before)) return false;
+        // A synchronous placement listener may have changed the field or the target.
+        if (!level.getBlockState(pos).equals(before) || (!restoring && TerrainWards.blocksGrowth(level, pos, next))) return false;
         var previous = PLACING.get();
         PLACING.set(new Placement(level, pos.immutable()));
         boolean changed;

@@ -1,0 +1,86 @@
+{
+  "name": "血毒地形抑制器",
+  "category": "blacklight:ecology",
+  "sortnum": 22,
+  "icon": "blacklight:terrain_inhibitor",
+  "pages": [
+    {
+      "type": "patchouli:text",
+      "title": "保护基地地形",
+      "text": "在普通模式放下血毒地形抑制器，以装置为中心，向东南西北各延伸 32 格，含边界，全高度生效。空手按 $(k:use) 看范围。$(br2)只阻止新的黑光地形感染。已有感染不会消失，怪物仍能出现和感染生物。拆除装置可解除保护，多台能重叠。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:terrain_inhibitor"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "按对角圈地",
+      "text": "手持野战感染探测器，潜行按 $(k:use) 点抑制器，再用同样的方法点两个对角的地面。矩形必须包含装置，各边距装置最多 32 格，完整站为 64 格。第二角选好前，原范围保持生效。$(br2)对空潜行按 $(k:use) 可取消。没有正在标定的区域时，潜行点地面可查这一格是否受保护。"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:field_scanner"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "只有放置者或管理员能调整范围。标定时每一步有 5 分钟时间。拆除后旧的圈地作废。禁止自然生长不会妨碍已死亡的建筑核心恢复原方块。"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "搭建血毒抑制站",
+      "text": "在 5×5 的中心放抑制器。四角各叠 2 个血毒储压罐，抑制器上再叠 2 个。用 8 段抑制站输送管铺成工字形，两端连接四角，中间经过抑制器。$(br2)潜行空手按 $(k:use) 查看缺件，青色标储压罐，金色标输送管。"
+    },
+    {
+      "type": "patchouli:multiblock",
+      "name": "血毒抑制站",
+      "multiblock": {
+        "pattern": [
+          [
+            "     ",
+            "     ",
+            "  F  ",
+            "     ",
+            "     "
+          ],
+          [
+            "T   T",
+            "     ",
+            "  M  ",
+            "     ",
+            "T   T"
+          ],
+          [
+            "B   B",
+            "E   E",
+            "SN0NU",
+            "E   E",
+            "B   B"
+          ]
+        ],
+        "mapping": {
+          "0": "blacklight:terrain_inhibitor[lit=true]",
+          "B": "blacklight:inhibitor_tank[section=base]",
+          "T": "blacklight:inhibitor_tank[section=tank]",
+          "M": "blacklight:inhibitor_tank[section=charged_coil]",
+          "F": "blacklight:inhibitor_tank[section=charged_crown]",
+          "N": "blacklight:inhibitor_conduit[north=true,south=true]",
+          "E": "blacklight:inhibitor_conduit[east=true,west=true]",
+          "S": "blacklight:inhibitor_conduit[east=true,west=true,south=true]",
+          "U": "blacklight:inhibitor_conduit[east=true,west=true,north=true]"
+        },
+        "symmetrical": false
+      }
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "blacklight:inhibitor_tank",
+      "recipe2": "blacklight:inhibitor_conduit"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "启动与维修",
+      "text": "发射器点亮后，默认保护从 65×65 扩大到 129×129 格。已手动圈地时保留原边界，可重新标定更大的范围。$(br2)拆掉配件后，保护会收回到基础范围以内。补齐后自动恢复之前的范围。拆掉控制台才会删除记录。"
+    }
+  ]
+}

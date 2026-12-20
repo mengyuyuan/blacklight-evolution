@@ -1,5 +1,6 @@
 package com.codex.blacklight.entity;
 
+import com.codex.blacklight.infection.TerrainWards;
 import com.codex.blacklight.world.FieldNotes;
 import com.codex.blacklight.registry.*;
 import com.codex.blacklight.infection.AirPopulation;
@@ -170,6 +171,7 @@ public final class BlacklightHive extends Monster implements GeoEntity {
         int radius=2+Math.round(growth()*4);
         for(int i=0;i<3;i++){
             var at=blockPosition().offset(random.nextInt(radius*2+1)-radius,0,random.nextInt(radius*2+1)-radius);
+            if (TerrainWards.protects(level, at)) continue;
             for(int dy=1;dy>=-2;dy--){
                 var ground=at.offset(0,dy-1,0);
                 if(!level.hasChunkAt(ground)||!level.isInWorldBounds(ground))continue;

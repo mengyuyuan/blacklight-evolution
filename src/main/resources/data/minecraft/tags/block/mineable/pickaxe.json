@@ -3,6 +3,9 @@
   "values": [
     "blacklight:infected_stone",
     "blacklight:hive_bone",
-    "blacklight:hive_carapace"
+    "blacklight:hive_carapace",
+    "blacklight:terrain_inhibitor",
+    "blacklight:inhibitor_tank",
+    "blacklight:inhibitor_conduit"
   ]
 }

@@ -66,7 +66,10 @@ class Round3AuditRegressionTest {
 
     @Test
     void buildingCoreLangAndLocatingKeysExistInBothLocales() throws Exception {
-        assertEquals(7, BuildingInfectionSystem.PlacementReject.values().length);
+        assertEquals(java.util.Set.of("SANCTUARY", "CITY_SPREAD_OFF", "NEAR_AUTHORED_HIVE", "NEAR_COLONY",
+                        "NEAR_CLEARED", "COLONY_LIMIT", "CLEARED_LIMIT", "TERRAIN_INHIBITOR"),
+                java.util.Arrays.stream(BuildingInfectionSystem.PlacementReject.values())
+                        .map(Enum::name).collect(java.util.stream.Collectors.toSet()));
         for (String locale : List.of("zh_cn", "en_us")) {
             JsonObject lang = JsonParser.parseString(
                     readResourceOrFile("assets/blacklight/lang/" + locale + ".json")).getAsJsonObject();

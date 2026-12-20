@@ -48,6 +48,7 @@ public final class FieldManualScreen extends Screen {
     private boolean compact, drawer, dragging, hasExtras;
     private Place previous;
     private String tooltip;
+    private StationDiagram stationDiagram;
 
     public static FieldManualScreen handbook(List<String> notes, boolean journal) {
         return new FieldManualScreen(null, notes, journal ? Tab.NOTES : Tab.MANUAL, "");
@@ -392,6 +393,20 @@ public final class FieldManualScreen extends Screen {
                         label ? GOLD : paragraph.startsWith("⚠") ? RED : 0xFFDAD7D2, 13);
             }
             y += 4;
+        }
+        if (tab == Tab.MANUAL && row.entry.equals("terrain_inhibitor")
+                && articles.get(Integer.parseInt(row.id) - 1).recipes().contains("inhibitor_tank")) {
+            if (stationDiagram == null) stationDiagram = new StationDiagram();
+            if (y + 17 >= top && y < bottom)
+                action(g, body, y, Math.min(w, 145), 17, Component.translatable("ward.blacklight.rotate").getString(),
+                        stationDiagram::rotate, true, top + 1, bottom - 1);
+            y += 21;
+            int diagramHeight = stationDiagram.height(w);
+            if (y + diagramHeight >= top && y < bottom) {
+                var tip = stationDiagram.draw(g, body, y, w, mouseX, mouseY);
+                if (tip != null && mouseY >= top && mouseY < bottom) tooltip = tip;
+            }
+            y += diagramHeight;
         }
         var cards = tab == Tab.MANUAL ? recipes.getOrDefault(row.id, List.of()) : List.<ManualRecipe>of();
         if (!cards.isEmpty()) {

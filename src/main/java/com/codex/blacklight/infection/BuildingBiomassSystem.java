@@ -15,7 +15,7 @@ public final class BuildingBiomassSystem {
     public static boolean clearAfterDeath(ServerLevel level,BuildingInfectionData.Colony c,BlockPos pos){
         if(!c.dead)return false;var state=level.getBlockState(pos);if(!state.is(ModBlocks.BUILDING_BIOMASS.get())&&!state.is(ModBlocks.TISSUE_ATTACHMENT.get()))return false;
         boolean updating=UPDATING.get();UPDATING.set(true);
-        try{boolean cleared=NaturalInfectionPlacement.place(level,pos,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());if(cleared&&state.is(ModBlocks.BUILDING_BIOMASS.get()))c.massBlocks=Math.max(0,c.massBlocks-1);return cleared;}
+        try{boolean cleared=NaturalInfectionPlacement.restore(level,pos,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());if(cleared&&state.is(ModBlocks.BUILDING_BIOMASS.get()))c.massBlocks=Math.max(0,c.massBlocks-1);return cleared;}
         finally{if(updating)UPDATING.set(true);else UPDATING.remove();}
     }
     private static boolean mouthCell(BlockPos origin,net.minecraft.core.Direction facing,BlockPos pos){
@@ -57,7 +57,7 @@ public final class BuildingBiomassSystem {
         for (int probe = 0; probe < probes; probe++) {
             var cell=cells.get(Math.floorMod(c.massCursor++,cells.size()));
             var pos=c.origin.offset(cell.x(),cell.y(),cell.z());
-            if(c.severed.contains(pos.asLong())||level.isOutsideBuildHeight(pos)||!level.getWorldBorder().isWithinBounds(pos)
+            if(TerrainWards.protects(level,pos)||c.severed.contains(pos.asLong())||level.isOutsideBuildHeight(pos)||!level.getWorldBorder().isWithinBounds(pos)
                     ||Math.abs(cell.x())>BuildingInfectionConfig.RADIUS.get()||Math.abs(cell.z())>BuildingInfectionConfig.RADIUS.get()
                     ||Math.abs(cell.y())>BuildingInfectionConfig.HEIGHT.get()||!level.hasChunkAt(pos)||!level.isPositionEntityTicking(pos)
                     ||!BuildingInfectionSystem.allowedSite(level,pos))continue;
@@ -88,7 +88,7 @@ public final class BuildingBiomassSystem {
                     if(c.severed.size()<BuildingBiomassPlan.CELL_LIMIT)c.severed.add(pos.asLong());
                     return false;
                 }
-                if(!level.getBlockState(pos).equals(before))return false;
+                if(!level.getBlockState(pos).equals(before)||TerrainWards.protects(level,pos))return false;
             }
             if(!level.setBlock(pos,next,3))return false;
             if(!level.getBlockState(pos).equals(next))return false;

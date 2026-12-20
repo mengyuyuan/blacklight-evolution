@@ -1,0 +1,25 @@
+{
+  "variants": {
+    "section=single": {
+      "model": "blacklight:block/inhibitor_single"
+    },
+    "section=base": {
+      "model": "blacklight:block/inhibitor_base"
+    },
+    "section=tank": {
+      "model": "blacklight:block/inhibitor_tank"
+    },
+    "section=coil": {
+      "model": "blacklight:block/inhibitor_coil"
+    },
+    "section=crown": {
+      "model": "blacklight:block/inhibitor_crown"
+    },
+    "section=charged_coil": {
+      "model": "blacklight:block/inhibitor_charged_coil"
+    },
+    "section=charged_crown": {
+      "model": "blacklight:block/inhibitor_charged_crown"
+    }
+  }
+}
