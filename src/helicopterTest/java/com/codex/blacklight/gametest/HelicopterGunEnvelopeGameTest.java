@@ -39,7 +39,7 @@ public final class HelicopterGunEnvelopeGameTest {
         var crew=f.crew(craft);for(int i=0;i<crew.size();i++)if(i<2)crew.get(i).setNoAi(false);else crew.get(i).discard();
         var caller=ModEntities.BLACKWATCH_OFFICER.get().create(level);h.assertTrue(caller!=null,"caller type exists");
         caller.setPos(at.add(-12,0,0));caller.setAutomaticUnitJoin(false);level.addFreshEntity(caller);caller.setTarget(target);
-        h.assertTrue(craft.deployTo(at),"real radio sortie established");craft.combat().supportCall(caller);caller.discard();
+        h.assertTrue(craft.deployTo(at.add(0,0,12)),"the actual landing footprint clears the observed target");craft.combat().supportCall(caller);caller.discard();
         craft.combat().circle().begin(.5);
         var saved=new CompoundTag();craft.saveWithoutId(saved);saved.putInt("FlightPhase",BlackwatchHelicopter.Phase.STRAFE.ordinal());
         var combat=saved.getCompound("AirCombat");combat.putUUID("Target",target.getUUID());combat.putInt("Age",1);

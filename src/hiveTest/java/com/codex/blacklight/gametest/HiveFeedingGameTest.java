@@ -85,12 +85,23 @@ public final class HiveFeedingGameTest {
     @GameTest(template="wall_test",timeoutTicks=600,batch="hive_feeding_footprint")
     public static void brokenActivePortAbortsEvenWithOtherNodes(GameTestHelper h){
         var s=scene(h,2);
-        h.runAfterDelay(45,()->h.getLevel().setBlock(HiveFeedingMotion.node(s.home,0),Blocks.AIR.defaultBlockState(),3));
-        h.runAfterDelay(48,()->{
-            h.assertTrue(DevourerHabitat.liveNodes(s.host)==3,"remaining supply is still sufficient");
-            h.assertTrue(s.prey.isAlive()&&!s.prey.isNoGravity()&&!DevourerFeedingSystem.active(s.host),"destroyed active mouth must release immediately");
-            h.assertTrue(DevourerFeedingSystem.biomass(s.host)==0,"destroyed mouth grants no credit");s.cleanup();h.succeed();
-        });
+        h.startSequence().thenWaitUntil(()->h.assertTrue(DevourerFeedingSystem.active(s.host)
+                &&s.host.feedingNode()>=0&&s.prey.isNoGravity(),"waiting for an actual port to hold the prey"))
+            .thenExecute(()->{
+                int port=s.host.feedingNode();
+                h.assertTrue(DevourerHabitat.liveNodes(s.host)==4,"all four nutrient nodes start intact");
+                DevourerHabitat.clear(s.host);
+                h.assertTrue((DevourerHabitat.nodeMask(s.host)&(1<<port))!=0,"cache the live port before breaking it");
+                h.getLevel().setBlock(HiveFeedingMotion.node(s.home,port),Blocks.AIR.defaultBlockState(),3);
+                h.runAfterDelay(2,()->{
+                    try{
+                        h.assertTrue(DevourerHabitat.liveNodes(s.host)==3,"remaining supply is still sufficient");
+                        h.assertTrue(s.prey.isAlive()&&!s.prey.isNoGravity()&&!DevourerFeedingSystem.active(s.host),"destroyed active mouth must release immediately");
+                        h.assertTrue(DevourerFeedingSystem.biomass(s.host)==0,"destroyed mouth grants no credit");
+                    }finally{s.cleanup();}
+                    h.succeed();
+                });
+            });
     }
     @GameTest(template="wall_test",timeoutTicks=150,batch="hive_feeding_footprint")
     public static void solidWallPreventsAcquisition(GameTestHelper h){

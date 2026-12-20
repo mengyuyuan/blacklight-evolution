@@ -16,15 +16,15 @@ import net.minecraft.world.phys.Vec3;
 
 /** Server-only fleet coordinator. UUID lookup never loads entities, chunks, bases, or dimensions. */
 public final class VehicleFleetSystem {
-    private static final int ROAD_STEP=2;
     private static final Map<ServerLevel,Runtime> RUNTIMES=new WeakHashMap<>();
     private static final Map<MinecraftServer,VehicleWorkBudget> BUDGETS=new WeakHashMap<>();
     private static final class Driving {
         final ArrayDeque<Vec3> route=new ArrayDeque<>();
         Vec3 destination,lastPosition;
+        VehicleRouteSearch search;
         long failureSince=-1,lastProgress;
         int failures;
-        void reset(){route.clear();destination=null;failureSince=-1;failures=0;lastPosition=null;}
+        void reset(){route.clear();search=null;destination=null;failureSince=-1;failures=0;lastPosition=null;}
     }
     private static final class Combat {
         final Map<UUID,Vec3> goals=new LinkedHashMap<>();
@@ -50,9 +50,6 @@ public final class VehicleFleetSystem {
         Runtime(ServerLevel level){data=VehicleFleetSavedData.get(level);}
     }
     private record Request(VehicleFleet fleet,MilitaryVehicle vehicle,Vec3 destination,double speed){}
-    private record Node(int x,int z,int y,int heading,double cost,double estimate,Node parent,Vec3 position){}
-    private record Cell(int x,int z,int y,int heading){}
-    private record Search(List<Vec3> route,int nodes){}
     private record Deployment(UUID fleet,UUID vehicle,UUID unit,String originalOrder,Vec3 objective){}
     public record DeploymentView(MilitaryVehicle vehicle,Vec3 objective,boolean returning){}
     private static Runtime runtime(ServerLevel level){return RUNTIMES.computeIfAbsent(level,Runtime::new);}
@@ -227,7 +224,7 @@ public final class VehicleFleetSystem {
                             else{drive.failures=0;drive.failureSince=-1;}
                         }else{
                             drive.destination=goal;requests.put(vehicle.getUUID(),new Request(fleet,vehicle,goal,speed));
-                            if(drive.route.isEmpty())budget.enqueue(vehicle.getUUID(),now);
+                            if(drive.route.isEmpty())budget.enqueue(vehicle.getUUID(),now,drive.search!=null);
                         }
                     }
                     if(!settled)combat.parkedSince=-1;
@@ -284,13 +281,17 @@ public final class VehicleFleetSystem {
                     Vec3 heading=previous.position().subtract(vehicle.position()).normalize();goal=previous.position().subtract(heading.scale(spacing));
                 }
                 var drive=state.driving.computeIfAbsent(vehicle.getUUID(),ignored->new Driving());
-                if(drive.destination==null||drive.destination.distanceToSqr(goal)>16){drive.route.clear();drive.destination=goal;}
+                if(drive.destination==null||drive.destination.distanceToSqr(goal)>16){drive.route.clear();drive.search=null;drive.destination=goal;}
                 requests.put(vehicle.getUUID(),new Request(fleet,vehicle,goal,speed));
-                if(drive.route.isEmpty())budget.enqueue(vehicle.getUUID(),now);
+                if(drive.route.isEmpty())budget.enqueue(vehicle.getUUID(),now,drive.search!=null);
                 previous=vehicle;
             }
         }
-        for(var fleet:state.data.fleets())for(var id:fleet.vehicles())if(!requests.containsKey(id))budget.cancel(id);
+        for(var fleet:state.data.fleets())for(var id:fleet.vehicles())if(!requests.containsKey(id)){
+            budget.cancel(id);
+            var stopped = state.driving.get(id);
+            if (stopped != null) stopped.search = null;
+        }
         for(var id:budget.drainEligible(now,requests.keySet())){
             var request=requests.get(id);if(request==null)continue;
             var drive=state.driving.get(id);
@@ -303,11 +304,26 @@ public final class VehicleFleetSystem {
                 request=new Request(request.fleet,request.vehicle,Vec3.atBottomCenterOf(home.position()),request.speed);requests.put(id,request);drive.destination=request.destination;state.homes.put(id,home);
             }
             if(returning(state,request.fleet)&&returnHome(state,request.fleet,request.vehicle)&&request.vehicle.position().distanceToSqr(request.destination)<.0025&&VehicleGarageService.parked(level,request.vehicle,state.homes.get(id).id())){
-                drive.route.clear();request.vehicle.setDeltaMovement(Vec3.ZERO);continue;
+                drive.route.clear();drive.search=null;request.vehicle.setDeltaMovement(Vec3.ZERO);continue;
             }
-            var search=search(request.vehicle,request.destination,returning(state,request.fleet)&&returnHome(state,request.fleet,request.vehicle));budget.recordSearch(search.nodes);
-            if(search.route.isEmpty()){if(returning(state,request.fleet)&&returnHome(state,request.fleet,request.vehicle))state.homes.remove(id);failed(state,request.fleet,drive,now);}
-            else{drive.route.addAll(search.route);drive.lastPosition=request.vehicle.position();drive.lastProgress=now;}
+            boolean docking=returning(state,request.fleet)&&returnHome(state,request.fleet,request.vehicle);
+            long deadline=System.nanoTime()+VehicleRouteSearch.SLICE_NS;
+            int before=0;
+            if(drive.search==null||!drive.search.matches(request.vehicle,request.destination,docking)){
+                drive.search=new VehicleRouteSearch(request.vehicle,request.destination,docking);
+            }else before=drive.search.visited();
+            var route=drive.search.advance(request.vehicle,deadline);
+            budget.recordSearch(drive.search.visited()-before);
+            if(route==null)continue;
+            drive.search=null;
+            if(route.isEmpty()){
+                if(docking)state.homes.remove(id);
+                failed(state,request.fleet,drive,now);
+            }else{
+                drive.route.addAll(route);
+                drive.lastPosition=request.vehicle.position();
+                drive.lastProgress=now;
+            }
         }
         for(var request:requests.values()){
             if(request.fleet.status()==VehicleFleet.Status.BLOCKED)continue;
@@ -393,90 +409,5 @@ public final class VehicleFleetSystem {
     private static MilitaryOrder.Point point(Vec3 p){return new MilitaryOrder.Point(p.x,p.y,p.z);}
     private static Vec3 vector(MilitaryOrder.Point p){return new Vec3(p.x(),p.y(),p.z());}
 
-    /** A* has no chunk-loading world access. Every edge checks full hull/turn and nine supports. */
-    private static Search search(MilitaryVehicle vehicle,Vec3 destination,boolean docking){
-        Vec3 start=vehicle.position();Vec3 direction=destination.subtract(start);double horizontal=Math.sqrt(direction.horizontalDistanceSqr());
-        Vec3 goal=horizontal>88?start.add(direction.scale(88/horizontal)):destination;
-        var queue=new PriorityQueue<Node>(Comparator.comparingDouble(Node::estimate).thenComparingDouble(Node::cost));
-        var best=new HashMap<Cell,Double>();int heading=Math.floorMod(Math.round(vehicle.getYRot()/45),8);
-        var first=new Node(0,0,Mth.floor(start.y*2),heading,0,start.distanceTo(goal),null,start);queue.add(first);best.put(new Cell(0,0,first.y,heading),0D);
-        int visited=0;var shape=VehicleHullShape.from(vehicle.definition(),vehicle.turretYaw(),vehicle.gunPitch());
-        long deadline=System.nanoTime()+3_000_000L;
-        while(!queue.isEmpty()&&visited<VehicleWorkBudget.MAX_NODES&&(visited==0||System.nanoTime()<deadline)){
-            var node=queue.poll();var cell=new Cell(node.x,node.z,node.y,node.heading);if(node.cost>best.getOrDefault(cell,Double.POSITIVE_INFINITY))continue;visited++;
-            if(node.position.distanceToSqr(goal)<=16){
-                Vec3 tail=node.position.distanceToSqr(goal)<=1e-8?node.position:edge(vehicle,shape,node.position,goal,node.parent==null?vehicle.getYRot():node.heading*45);
-                if(!docking||tail!=null&&tail.distanceToSqr(goal)<=1e-8){
-                    var points=new ArrayDeque<Vec3>();for(var current=node;current.parent!=null;current=current.parent)points.addFirst(current.position);
-                    if(docking&&node.position.distanceToSqr(goal)>1e-8)points.add(goal);
-                    else if(points.isEmpty()&&node.position.distanceToSqr(goal)>1e-4&&tail!=null)points.add(goal);
-                    return new Search(List.copyOf(points),visited);
-                }
-            }
-            for(int next=0;next<8;next++){
-                int dx=(int)Math.round(Math.sin(Math.toRadians(next*45))),dz=(int)Math.round(Math.cos(Math.toRadians(next*45)));
-                int nx=node.x+dx,nz=node.z+dz;if(nx*nx+nz*nz>(VehicleWorkBudget.SEARCH_RADIUS/ROAD_STEP)*(VehicleWorkBudget.SEARCH_RADIUS/ROAD_STEP))continue;
-                var candidate=new Vec3(start.x+nx*ROAD_STEP,node.position.y,start.z+nz*ROAD_STEP);
-                Vec3 at=edge(vehicle,shape,node.position,candidate,node.parent==null?vehicle.getYRot():node.heading*45);if(at==null)continue;
-                double cost=node.cost+node.position.distanceTo(at)+Math.abs(Mth.wrapDegrees(next*45-node.heading*45))*.02;
-                var key=new Cell(nx,nz,Mth.floor(at.y*2),next);if(cost>=best.getOrDefault(key,Double.POSITIVE_INFINITY))continue;
-                best.put(key,cost);queue.add(new Node(nx,nz,key.y,next,cost,cost+at.distanceTo(goal),node,at));
-            }
-        }
-        return new Search(List.of(),visited);
-    }
-    private static Vec3 edge(MilitaryVehicle vehicle,VehicleHullShape shape,Vec3 from,Vec3 to,float oldYaw){
-        var delta=to.subtract(from);float yaw=(float)Math.toDegrees(Math.atan2(delta.x,delta.z));
-        float turn=Mth.wrapDegrees(yaw-oldYaw);
-        if(Math.abs(turn)>1e-3F){
-            for(var envelope:shape.sweepRotation(local(from),oldYaw,oldYaw+turn))if(VehicleKinematics.checkEnvelope(vehicle,envelope)!=VehicleKinematics.StopReason.NONE)return null;
-        }
-        Vec3 previous=from;int steps=Math.max(1,(int)Math.ceil(delta.horizontalDistance()/1));
-        for(int i=1;i<=steps;i++){
-            double t=(double)i/steps,x=from.x+delta.x*t,z=from.z+delta.z*t;
-            double ground=ground(vehicle,x,previous.y,z,yaw);if(!Double.isFinite(ground))return null;
-            var at=new Vec3(x,ground,z);var bend=ground>previous.y?new Vec3(previous.x,ground,previous.z):new Vec3(x,previous.y,z);
-            if(VehicleKinematics.clearTranslation(vehicle,shape,previous,bend,yaw)!=VehicleKinematics.StopReason.NONE)return null;
-            if(VehicleKinematics.clearTranslation(vehicle,shape,bend,at,yaw)!=VehicleKinematics.StopReason.NONE)return null;
-            previous=at;
-        }
-        return previous;
-    }
-    private static double ground(MilitaryVehicle vehicle,double x,double y,double z,float yaw){
-        var level=(ServerLevel)vehicle.level();var view=new RoadView(level);double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY;
-        double angle=Math.toRadians(yaw),sin=Math.sin(angle),cos=Math.cos(angle);
-        for(double dx:new double[]{-vehicle.definition().width()/2+1e-5,0,vehicle.definition().width()/2-1e-5})
-            for(double dz:new double[]{-vehicle.definition().length()/2+1e-5,0,vehicle.definition().length()/2-1e-5}){
-                double px=x+dx*cos+dz*sin,pz=z+dz*cos-dx*sin;var chunk=level.getChunkSource().getChunkNow(Mth.floor(px)>>4,Mth.floor(pz)>>4);if(chunk==null)return Double.NaN;
-                double top=Double.NEGATIVE_INFINITY;int bx=Mth.floor(px),bz=Mth.floor(pz);
-                for(int by=Mth.floor(y-1)-1;by<=Mth.floor(y+1);by++){
-                    var position=new BlockPos(bx,by,bz);var state=chunk.getBlockState(position);if(!state.getFluidState().isEmpty())return Double.NaN;
-                    for(var box:state.getCollisionShape(view,position).toAabbs()){
-                        double height=by+box.maxY;if(height<y-1-1e-5||height>y+1+1e-5)continue;
-                        if(px>=bx+box.minX-1e-5&&px<=bx+box.maxX+1e-5&&pz>=bz+box.minZ-1e-5&&pz<=bz+box.maxZ+1e-5)top=Math.max(top,height);
-                    }
-                }
-                if(view.unknownRead)return Double.NaN;
-                if(!Double.isFinite(top))return Double.NaN;min=Math.min(min,top);max=Math.max(max,top);
-            }
-        return max-min<=1+1e-5?max:Double.NaN;
-    }
-    private static final class RoadView implements net.minecraft.world.level.BlockGetter {
-        private final ServerLevel level;boolean unknownRead;
-        RoadView(ServerLevel level){this.level=level;}
-        @Override public net.minecraft.world.level.block.state.BlockState getBlockState(BlockPos position){
-            if(level.isOutsideBuildHeight(position))return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
-            var chunk=level.getChunkSource().getChunkNow(position.getX()>>4,position.getZ()>>4);
-            if(chunk==null){unknownRead=true;return net.minecraft.world.level.block.Blocks.BARRIER.defaultBlockState();}return chunk.getBlockState(position);
-        }
-        @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos position){return getBlockState(position).getFluidState();}
-        @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos position){
-            var chunk=level.getChunkSource().getChunkNow(position.getX()>>4,position.getZ()>>4);
-            if(chunk==null){unknownRead=true;return null;}return chunk.getBlockEntity(position,net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.CHECK);
-        }
-        @Override public int getHeight(){return level.getHeight();}
-        @Override public int getMinBuildHeight(){return level.getMinBuildHeight();}
-    }
-    private static VehicleDefinition.Vec3 local(Vec3 p){return new VehicleDefinition.Vec3(p.x,p.y,p.z);}
     private VehicleFleetSystem(){}
 }

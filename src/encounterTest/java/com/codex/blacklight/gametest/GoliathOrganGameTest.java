@@ -67,6 +67,13 @@ public final class GoliathOrganGameTest {
                 hit(mob,"left_hand",100);
                 h.assertTrue(mob.phase()==2&&mob.goliathWindow()==GoliathWindow.ARM_FALL,"strike the planted wrist to break the arm");
                 h.assertTrue(!GoliathLockPart.RIGHT_ARM.available(mob)&&mob.hurtRegions(0).stream().filter(r->GoliathLockPart.forSkin(r.bone())==GoliathLockPart.RIGHT_ARM).allMatch(r->r.boxes().isEmpty()),"broken arm loses all lock and contact surfaces");
+                var severed=new CompoundTag();mob.saveWithoutId(severed);
+                var loaded=EncounterEntities.CREATURES.get(EncounterKind.GOLIATH).get().create(h.getLevel());
+                try{
+                    loaded.load(severed);
+                    h.assertTrue(loaded.phase()==2&&loaded.broken(0)&&loaded.broken(1)&&loaded.move()==EncounterMove.NONE,
+                            "both severed organs persist without replaying the pending attack");
+                }finally{loaded.discard();}
                 reached[2]=true;
             }
             if(reached[2]&&!reached[3]&&mob.goliathWindow()==GoliathWindow.NONE){

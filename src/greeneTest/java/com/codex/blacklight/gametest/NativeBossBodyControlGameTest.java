@@ -38,8 +38,8 @@ public final class NativeBossBodyControlGameTest {
             h.assertTrue(mob.hurt(h.getLevel().damageSources().generic(),10),kind+" still accepts damage under native pose ownership");
             if(kind==EncounterKind.ELIZABETH_GREENE){var saved=new net.minecraft.nbt.CompoundTag();mob.saveWithoutId(saved);
                 h.assertTrue(mob.getHealth()==hp,"guarded Greene retains core immunity under native pose ownership");
-                for(int slot=0;slot<3;slot++)h.assertTrue(!mob.broken(slot)&&Math.abs(saved.getFloat("EncounterArmor"+slot)-(mob.greeneSegmentMaximum()-2))<.001,
-                        "each attached limb receives its own two-point share against the current wave's armor");
+                for(int slot=0;slot<3;slot++)h.assertTrue(!mob.broken(slot)&&Math.abs(saved.getFloat("EncounterArmor"+slot)-(mob.greeneSegmentMaximum()-2*com.codex.blacklight.power.CombatScale.units(mob)))<.001,
+                        "each attached limb receives its two-point share in scaled health units");
             }else h.assertTrue(mob.getHealth()<hp,kind+" still takes own body damage");
             h.assertTrue(RagdollImpact.supportedBody(mob),kind+" remains eligible for its eventual corpse skin");mob.discard();
         }h.succeed();
@@ -58,11 +58,24 @@ public final class NativeBossBodyControlGameTest {
     public static void actualConsumeAcquisitionOwnsBodyUntilCancelWithoutChangingOtherSpecies(GameTestHelper h){
         for(int x=0;x<16;x++)for(int z=0;z<16;z++){h.setBlock(x,1,z,Blocks.STONE);for(int y=2;y<16;y++)h.setBlock(x,y,z,Blocks.AIR);}
         for(var kind:KINDS){var mob=boss(h,kind);mob.setHealth(1);
+            if(kind==EncounterKind.GOLIATH){
+                var saved=mob.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+                saved.putInt("EncounterBroken",3);
+                saved.putInt("GoliathWindow",com.codex.blacklight.combat.GoliathWindow.FINISH.ordinal());
+                mob.load(saved);
+                h.assertTrue(mob.goliathFinisherReady(),"the actual Goliath finisher window is open");
+            }
             var player=FakePlayerFactory.get(h.getLevel(),new GameProfile(java.util.UUID.randomUUID(),"native-boss-grab"));
             player.setPos(ConsumeSequence.contact(mob).add(0,-player.getEyeHeight(),-2));player.setYRot(0);player.setXRot(0);player.setOnGround(true);player.tickCount=100;
             h.getLevel().addNewPlayer(player);
             try{var state=ModAttachments.getData(player,ModAttachments.PLAYER_STATE);state.infect();state.setPrototypeMode(true);state.unlock(PowerForm.CLAWS);state.activate(PowerForm.CLAWS);ModAttachments.setData(player,ModAttachments.PLAYER_STATE,state);
                 ConsumeSystem.request(player);var visual=ModAttachments.getData(mob,ModAttachments.CONSUME_VISUAL);
+                if(kind==EncounterKind.ELIZABETH_GREENE){
+                    h.assertTrue(!visual.active() && !ConsumeSystem.healthReady(player,mob)
+                            && !ConsumeSystem.eligibleBiomass(mob) && NativeBossBodyControl.ownsPose(mob),
+                            "Greene's outer shell never hands off to a generic grab before the human phase");
+                    continue;
+                }
                 h.assertTrue(visual.consumerId()==player.getId()&&visual.stage()==ConsumeVisual.MOUNT,kind+" real low-health request acquires mounted scene");
                 h.assertTrue(!NativeBossBodyControl.ownsPose(mob),kind+" accepts the live dedicated consume owner");
                 ConsumeSystem.cancel(player);

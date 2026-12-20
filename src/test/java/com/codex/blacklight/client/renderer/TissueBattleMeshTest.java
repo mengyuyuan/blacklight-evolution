@@ -100,7 +100,22 @@ class TissueBattleMeshTest {
         assertThrows(UnsupportedOperationException.class,()->first.wounds().add(new AuthoredInfectionParts.Wound(0,0,1,1)));
         first.evolution(24000L,.5F);
         assertEquals(0L,second.age());
-        for(var name:new String[]{"writer","pending","remodelBuf","vitalFields","replacedCubes"}){
+        // Geometry and bindings never retain writable draw scratch. Nested passes need
+        // distinct arrays even if a callback re-enters the same model.
+        var type = AuthoredInfectionParts.TriangleWriter.class;
+        for (var member : AuthoredInfectionParts.Binding.class.getDeclaredFields())
+            assertNotEquals(type, member.getType(), "writer cannot outlive its pass");
+        try (var one = AuthoredInfectionParts.TriangleWriter.acquire();
+             var two = AuthoredInfectionParts.TriangleWriter.acquire()) {
+            one.ensureCapacity(12);
+            two.ensureCapacity(12);
+            for (var name : new String[]{"local","posed","position","normal"}) {
+                var field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                assertNotSame(field.get(one), field.get(two), name);
+            }
+        }
+        for(var name:new String[]{"pending","remodelBuf","vitalFields","replacedCubes"}){
             var field=AuthoredInfectionParts.Binding.class.getDeclaredField(name);
             field.setAccessible(true);
             assertNotSame(field.get(first),field.get(second),name);

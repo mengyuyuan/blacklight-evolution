@@ -38,6 +38,7 @@ public final class DevastatorSystem {
         final WeaponMove.Input input;final LocalWeaponMotion.Definition definition;
         DevastatorTiming timing;int phase=CHARGE,phaseTick,hits;long released=-1;
         boolean requestedRelease,spent,landed,feedback,bodyRecovered,targetsSelected;float yaw;double highest,peakDown,landingFallSpeed;
+        TargetSelection painFocus;
         Vec3 origin,direction;Entity target;final Set<UUID> struck=new HashSet<>();
         final Map<Integer,Set<UUID>> directStruck=new HashMap<>();
         final List<TargetPlan> targets=new ArrayList<>();
@@ -156,10 +157,9 @@ public final class DevastatorSystem {
                 s.phase=RELEASE;s.phaseTick=p.tickCount;s.released=p.level().getGameTime();s.origin=p.position();
                 com.codex.blacklight.BlacklightNeoMod.LOGGER.debug("Devastator release {} session={} chargeTicks={} released={}",
                         s.move.id,s.id,age,s.released);
-                if(kind(s.move)==2&&s.target!=null&&s.target.isAlive()&&ExplicitTarget.visibleWithinRange(p,s.target,s.timing.radius()))
-                    s.direction=ExplicitTarget.point(p,s.target).subtract(p.getEyePosition()).normalize();
-                if(s.move!=WeaponMove.BULLETDIVE_DROP && s.move!=WeaponMove.DEV_AIR_GROUNDSPIKE) {
-                    String cue=switch(kind(s.move)){case 0->"groundspike";case 1->"tendril";default->"pain";};
+                if(kind(s.move)==2)aim(p,s);
+                else if(s.move!=WeaponMove.BULLETDIVE_DROP && s.move!=WeaponMove.DEV_AIR_GROUNDSPIKE) {
+                    String cue=kind(s.move)==0?"groundspike":"tendril";
                     com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill."+cue,s.origin,1F,1F);
                 }
                 play(p,s,false,charge.releaseTime(),-1);publish(p,s);
@@ -225,17 +225,29 @@ public final class DevastatorSystem {
             p.setDeltaMovement(0,-.015,0);p.hurtMarked=true;
         }else if(!s.bodyRecovered&&p.onGround()){var v=p.getDeltaMovement();p.setDeltaMovement(0,v.y,0);}
         double age=(p.level().getGameTime()-s.released)/20D;
-        // Native DevastatorAction starts by sending UsedMessage, then selecting
-        // targets. The preceding cinematic antic does not spend health.
+        boolean pain=kind(s.move)==2;
+        if(pain&&!s.bodyRecovered&&age<=s.timing.damageEnd())aim(p,s);
         if(!s.spent&&s.move!=WeaponMove.BULLETDIVE_DROP&&age>=DevastatorCollision.spendAt(s.move,s.timing)){
-            if(!CriticalMassSystem.spend(p)||!eligible(p)||ACTIVE.get(p)!=s){cancel(p);return;}
+            // Critical Pain needs a primary contact. Resolve the actual lock at commit,
+            // before touching either resource, then keep that actor and body region.
+            if(pain&&!preparePain(p,s)){
+                var held=INPUT.get(p);
+                cancel(p);
+                if(held!=null)INPUT.put(p,held); // holding the chord must not start a second cast
+                p.displayClientMessage(net.minecraft.network.chat.Component.translatable("message.blacklight.pain_no_lock"),true);
+                return;
+            }
+            if(!eligible(p)||ACTIVE.get(p)!=s||!CriticalMassSystem.spend(p)||!eligible(p)||ACTIVE.get(p)!=s){cancel(p);return;}
             s.spent=true;
+            if(pain){
+                com.codex.blacklight.registry.ModWeaponSounds.spatial(p,"skill.pain",s.origin,1F,1F);
+                publish(p,s);
+            }
         }
-        if(kind(s.move)==2&&!s.bodyRecovered&&age<=s.timing.damageEnd())aim(p,s);
         if(!s.targetsSelected&&(s.spent||s.move==WeaponMove.BULLETDIVE_DROP&&s.landed)){
             selectTargets(p,s);s.targetsSelected=true;publish(p,s);
         }
-        if(!s.feedback&&age>=s.timing.effectStart()){
+        if(!s.feedback&&(!pain||s.spent)&&age>=s.timing.effectStart()){
             s.feedback=true;CombatImpactEffects.ground(p,s.move,s.direction);
         }
         if(s.move==WeaponMove.BULLETDIVE_DROP||s.spent){
@@ -256,12 +268,27 @@ public final class DevastatorSystem {
         if(age>=DevastatorEffectTimeline.visibleEnd(kind(s.move),s.timing.effectStart(),s.timing.effectEnd())
                 &&clip>=s.definition.durationTicks()/20D){cancel(p);}
     }
+    private static boolean preparePain(ServerPlayer p,Session s){
+        if(s.painFocus==null||s.target==null||s.target.level()!=p.level())return false;
+        if(s.target instanceof LivingEntity living){
+            if(!ExplicitTarget.exposed(living))return false;
+            selectTargets(p,s);
+            if(s.targets.isEmpty())return false;
+        }else if(!ExplicitTarget.mechanical(s.target))return false;
+        s.targetsSelected=true;
+        return true;
+    }
+
     private static void aim(ServerPlayer p,Session s){
-        var locked=CombatTargeting.lockedEntity(p);
-        s.target=locked!=null&&ExplicitTarget.visibleWithinRange(p,locked,s.timing.radius())?locked:null;
-        Vec3 ray=s.target!=null?ExplicitTarget.point(p,s.target)
+        var prior=s.target;
+        if(!s.spent){
+            var focus=CombatTargeting.lockedSelection(p);
+            s.painFocus=focus!=null&&focus.visibleWithinRange(p,s.timing.radius())?focus:null;
+            s.target=s.painFocus==null?null:s.painFocus.target();
+        }else if(s.painFocus==null||!s.painFocus.selectable(p))return;
+        Vec3 ray=s.painFocus!=null?s.painFocus.point(p)
                 .subtract(p.getEyePosition()).normalize():Vec3.directionFromRotation(p.getXRot(),com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.MOVEMENT_STATE).cameraYaw(p.getYRot()));
-        if(ray.distanceToSqr(s.direction)<.000001&&p.tickCount%10!=0)return;
+        if(prior==s.target&&ray.distanceToSqr(s.direction)<.000001&&p.tickCount%10!=0)return;
         s.direction=ray;s.yaw=(float)Math.toDegrees(Math.atan2(-ray.x,ray.z));
         var v=com.codex.blacklight.registry.ModAttachments.getData(p,ModAttachments.WEAPON_VISUAL);
         com.codex.blacklight.registry.ModAttachments.setData(p,ModAttachments.WEAPON_VISUAL,new WeaponVisual(v.move(),v.started(),s.yaw,v.charging(),v.clipOffset(),s.target==null?-1:s.target.getId(),v.travelPose(),v.attackPose()));
@@ -285,9 +312,13 @@ public final class DevastatorSystem {
     private static void strike(ServerPlayer p,Session s,double age){
         int kind=kind(s.move);double radius=s.timing.radius();
         var origin=kind==2?p.getEyePosition():s.origin;
-        var mechanicalTargets=ExplicitTarget.hullsIn(p,new net.minecraft.world.phys.AABB(origin,origin).inflate(radius));
-        var ordered=new ArrayList<>(mechanicalTargets);
-        ordered.sort(Comparator.comparingInt(hull->hull==s.target?0:1));
+        // A focused beam cannot transfer its primary damage to a different hull.
+        List<Entity> ordered;
+        if(kind==2)ordered=s.target!=null&&ExplicitTarget.mechanical(s.target)?List.of(s.target):List.of();
+        else{
+            ordered=new ArrayList<>(ExplicitTarget.hullsIn(p,new net.minecraft.world.phys.AABB(origin,origin).inflate(radius)));
+            ordered.sort(Comparator.comparingInt(hull->hull==s.target?0:1));
+        }
         for(var vehicle:ordered){
             if(ACTIVE.get(p)!=s)return;
             if(s.struck.contains(vehicle.getUUID())
@@ -370,6 +401,7 @@ public final class DevastatorSystem {
                     ? CombatTargeting.closestPoint(p.getEyePosition(),target) : target.getBoundingBox().getCenter())
                     : CombatTargeting.positionNear(s.origin,target);
             double distance=point.distanceTo(kind==2?p.getEyePosition():s.origin);if(distance>radius)continue;
+            if(kind==2&&!CombatTargeting.clearRay(p,p.getEyePosition(),point))continue;
             Vec3 anchor=kind==0?GroundSpikePin.groundAt(p,point):null;
             if(kind==0&&anchor==null)continue;
             double contact=kind==2?Math.max(s.timing.targetStart(),s.timing.effectStart()+

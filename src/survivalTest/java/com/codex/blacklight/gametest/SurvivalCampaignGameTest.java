@@ -41,10 +41,12 @@ public final class SurvivalCampaignGameTest {
         BlacklightInfectedHost evolved;
         BlacklightHydra hydra;
         EncounterMob mother;
+        Vec3 convoyDrop;
+        EncounterMob convoyBoss;
         GreeneHost human;
         BlockPos console, latch, convoyPad, gate;
         final java.util.List<Runnable> releaseTickets = new java.util.ArrayList<>();
-        ItemStack manifest, starter;
+        ItemStack manifest, starter, decoder;
 
         Run(GameTestHelper helper) {
             h = helper;
@@ -57,8 +59,56 @@ public final class SurvivalCampaignGameTest {
             var records = findQuarantinePost();
             player.setItemInHand(HAND,take(records,ModItems.STATION_RECORD.get()));
             player.getInventory().add(take(records,Items.COPPER_INGOT));
-            var map = player.getMainHandItem().getItem().use(home,player,HAND).getObject();
-            h.assertTrue(map.is(Items.FILLED_MAP),"quarantine shipping record decodes to a station map");
+            h.assertTrue(player.getMainHandItem().getItem().use(home,player,HAND).getResult().consumesAction(),
+                    "station search was accepted");
+            h.startSequence()
+                    .thenWaitUntil(()->h.assertTrue(player.getMainHandItem().is(Items.FILLED_MAP),
+                            "quarantine shipping record decodes to a station map"))
+                    .thenExecute(this::prepareCamp)
+                    .thenWaitUntil(()->h.assertTrue(ready(home,floor),"survivor's initial area is ticking"))
+                    .thenIdle(5).thenExecute(()->{
+                        player.setXRot(90);
+                        h.assertTrue(player.gameMode.useItem(player,home,player.getMainHandItem(),HAND).consumesAction(),"throw a physical vial");
+                    }).thenWaitUntil(()->h.assertTrue(BlacklightInfectionSystem.isInfected(player),"shatter the cold-storage sample at the survivor's feet, player="+player.position()+" camp="+floor+" alive="+player.isAlive()+" vials="+home.getEntitiesOfClass(BlacklightVirusVialEntity.class,new AABB(floor).inflate(8)).size()))
+                    .thenExecute(this::releaseEvolved)
+                    .thenWaitUntil(this::findEscapee)
+                    .thenExecute(this::followManifest)
+                    .thenWaitUntil(()->h.assertTrue(player.getMainHandItem().is(Items.FILLED_MAP),
+                            "actual manifest decodes to a convoy map"))
+                    .thenExecute(this::locateLatch)
+                    .thenWaitUntil(()->h.assertTrue(ready(home,convoyPad),"approach the loaded convoy"))
+                    .thenExecute(this::openConvoy)
+                    .thenWaitUntil(this::findConvoyBoss)
+                    .thenExecute(this::defeatConvoyBoss)
+                    .thenIdle(1).thenExecute(this::recoverConvoyCore)
+                    .thenExecute(() -> PrototypeModeSystem.handle(player,true))
+                    .thenWaitUntil(() -> {
+                        // An embedded player sends no movement packets to advance the claw morph.
+                        com.codex.blacklight.combat.ClawCombatSystem.onPlayerTick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,player));
+                        h.assertTrue(ModAttachments.getData(player,ModAttachments.CLAW_COMBAT).action() == com.codex.blacklight.combat.ClawCombatState.Action.IDLE,
+                                "finish transforming before attacking the hive");
+                    }).thenExecute(this::plantHiveLoot)
+                    .thenWaitUntil(()->h.assertTrue(hydra.feeds()==5,"planted tissue has eaten five living animals, feeds="+hydra.feeds()))
+                    .thenWaitUntil(this::takeGateway)
+                    .thenExecute(()->holdChunks(player.serverLevel(),player.blockPosition()))
+                    .thenWaitUntil(()->h.assertTrue(!HydraTransport.active(player),"arrival has released its passenger"))
+                    .thenExecute(this::approachPump)
+                    .thenWaitUntil(()->h.assertTrue(ready(player.serverLevel(),console),"pump street is ticking"))
+                    .thenWaitUntil(this::interceptCargo)
+                    .thenExecute(this::startPump)
+                    .thenWaitUntil(this::findMother)
+                    .thenWaitUntil(this::fightMother)
+                    .thenExecute(this::findReturnedHuman)
+                    .thenIdle(24).thenExecute(this::consumeHuman)
+                    .thenWaitUntil(this::finishMeal)
+                    .thenExecute(()->{
+                        var trophy = drop(player.serverLevel(),human.position(),ModItems.GREENE_TISSUE.get());
+                        h.assertTrue(trophy.getCount()==1 && player.isAlive(),"one tissue sample after Greene escapes");
+                        releaseTickets.forEach(Runnable::run);
+                        player.server.getPlayerList().remove(player);
+                    }).thenSucceed();
+        }
+        private void prepareCamp() {
             var marker = BlockPos.of(player.getPersistentData().getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG)
                     .getLong("blacklight_on_research_station_maps"));
             var structure = home.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
@@ -96,42 +146,6 @@ public final class SurvivalCampaignGameTest {
                 if (!home.isEmptyBlock(at)) home.setBlockAndUpdate(at,Blocks.AIR.defaultBlockState());
             standAt(floor.above().east(2));
             holdChunks(home,floor);
-            h.startSequence().thenWaitUntil(()->h.assertTrue(ready(home,floor),"survivor's initial area is ticking"))
-                    .thenIdle(5).thenExecute(()->{
-                        player.setXRot(90);
-                        h.assertTrue(player.gameMode.useItem(player,home,player.getMainHandItem(),HAND).consumesAction(),"throw a physical vial");
-                    }).thenWaitUntil(()->h.assertTrue(BlacklightInfectionSystem.isInfected(player),"shatter the cold-storage sample at the survivor's feet, player="+player.position()+" camp="+floor+" alive="+player.isAlive()+" vials="+home.getEntitiesOfClass(BlacklightVirusVialEntity.class,new AABB(floor).inflate(8)).size()))
-                    .thenExecute(this::releaseEvolved)
-                    .thenWaitUntil(this::findEscapee)
-                    .thenExecute(this::followManifest)
-                    .thenWaitUntil(()->h.assertTrue(ready(home,convoyPad),"approach the loaded convoy"))
-                    .thenExecute(this::recoverConvoyCore)
-                    .thenExecute(() -> PrototypeModeSystem.handle(player,true))
-                    .thenWaitUntil(() -> {
-                        // An embedded player sends no movement packets to advance the claw morph.
-                        com.codex.blacklight.combat.ClawCombatSystem.onPlayerTick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,player));
-                        h.assertTrue(ModAttachments.getData(player,ModAttachments.CLAW_COMBAT).action() == com.codex.blacklight.combat.ClawCombatState.Action.IDLE,
-                                "finish transforming before attacking the hive");
-                    }).thenExecute(this::plantHiveLoot)
-                    .thenWaitUntil(()->h.assertTrue(hydra.feeds()==5,"planted tissue has eaten five living animals, feeds="+hydra.feeds()))
-                    .thenWaitUntil(this::takeGateway)
-                    .thenExecute(()->holdChunks(player.serverLevel(),player.blockPosition()))
-                    .thenWaitUntil(()->h.assertTrue(!HydraTransport.active(player),"arrival has released its passenger"))
-                    .thenExecute(this::approachPump)
-                    .thenWaitUntil(()->h.assertTrue(ready(player.serverLevel(),console),"pump street is ticking"))
-                    .thenWaitUntil(this::interceptCargo)
-                    .thenExecute(this::startPump)
-                    .thenWaitUntil(this::findMother)
-                    .thenWaitUntil(this::fightMother)
-                    .thenExecute(this::findReturnedHuman)
-                    .thenIdle(24).thenExecute(this::consumeHuman)
-                    .thenWaitUntil(this::finishMeal)
-                    .thenExecute(()->{
-                        var trophy = drop(player.serverLevel(),human.position(),ModItems.GREENE_TISSUE.get());
-                        h.assertTrue(trophy.getCount()==1 && player.isAlive(),"one tissue sample after Greene escapes");
-                        releaseTickets.forEach(Runnable::run);
-                        player.server.getPlayerList().remove(player);
-                    }).thenSucceed();
         }
         private net.minecraft.world.Container findQuarantinePost() {
             var registry = home.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
@@ -166,12 +180,13 @@ public final class SurvivalCampaignGameTest {
         }
         private void followManifest() {
             SurvivalEncounterGameTest.finishWithMelee(player, evolved);
-            var decoder = SurvivalEncounterGameTest.craft(player,"containment_decoder",
+            decoder = SurvivalEncounterGameTest.craft(player,"containment_decoder",
                     drop(home,evolved.position(),ModItems.EVOLVED_GANGLION.get()),
                     take(player.getInventory(),Items.COPPER_INGOT),take(player.getInventory(),Items.REDSTONE));
             player.setItemInHand(HAND,manifest);
-            var map = manifest.getItem().use(home,player,HAND).getObject();
-            h.assertTrue(map.is(Items.FILLED_MAP),"actual manifest decodes to a convoy map");
+            h.assertTrue(manifest.getItem().use(home,player,HAND).getResult().consumesAction(),"manifest search was accepted");
+        }
+        private void locateLatch() {
             var marker = BlockPos.of(player.getPersistentData().getCompound(net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG).getLong("blacklight_lost_convoy"));
             var structure = home.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
                     .get(new net.minecraft.resources.ResourceLocation("blacklight","lost_convoy"));
@@ -186,12 +201,27 @@ public final class SurvivalCampaignGameTest {
             holdChunks(home,convoyPad);
             player.setItemInHand(HAND,decoder);
         }
-        private void recoverConvoyCore() {
+        private void openConvoy() {
             String outcome = BossSiteBlock.activate(home,latch,player);
             h.assertTrue(outcome.equals("convoy_started"),"earned decoder opens convoy: "+outcome+" at "+latch);
-            var boss = home.getEntitiesOfClass(EncounterMob.class,new AABB(convoyPad).inflate(5)).get(0);
-            SurvivalEncounterGameTest.finishConvoyFight(h,boss,player);
-            player.getInventory().add(drop(home,boss.position(),ModItems.HEAVY_ARMOR_CORE.get()));
+        }
+        private void findConvoyBoss() {
+            var bosses=home.getEntitiesOfClass(EncounterMob.class,new AABB(convoyPad).inflate(5),
+                    candidate -> candidate.isAlive() && candidate.getPersistentData().contains("BlacklightBossConsole")
+                            && candidate.getPersistentData().getLong("BlacklightBossConsole")==latch.asLong());
+            h.assertTrue(bosses.size()==1,"expected one live convoy boss for "+latch+" at "+convoyPad
+                    +", local actors "+home.getEntitiesOfClass(EncounterMob.class,new AABB(convoyPad).inflate(12)));
+            convoyBoss=bosses.get(0);
+        }
+        private void defeatConvoyBoss() {
+            SurvivalEncounterGameTest.finishConvoyFight(h,convoyBoss,player);
+            convoyDrop=convoyBoss.position();
+        }
+        private void recoverConvoyCore() {
+            h.assertTrue(SurvivalEncounterGameTest.done(player,"convoy_cleared"),
+                    "the registered boss must award the convoy advancement before collecting its drop");
+            h.assertTrue(player.getInventory().add(drop(home,convoyDrop,ModItems.HEAVY_ARMOR_CORE.get())),
+                    "the surviving operator must have space for the real convoy core");
             h.assertTrue(SurvivalEncounterGameTest.done(player,"convoy_cleared") && player.getMainHandItem().is(ModItems.CONTAINMENT_DECODER.get()),"credit and reusable decoder");
             standAt(floor.above().east(2));
         }

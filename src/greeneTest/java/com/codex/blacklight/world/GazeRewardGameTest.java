@@ -34,6 +34,8 @@ public final class GazeRewardGameTest {
             SurvivalGuide.outbreak(tick);
             h.assertTrue(!sites.occupied(site),"arriving without pump credit cannot start the encounter");
             com.codex.blacklight.power.GrowthSystem.award(player,"plaza_cleared");
+            // SurvivalGuide can issue the starter manual. Reproduce the empty inventory after loss.
+            player.getInventory().clearContent();
             h.assertTrue(player.getInventory().isEmpty(),"credited participant carries no items");
         }).thenWaitUntil(()->{
             SurvivalGuide.outbreak(tick);

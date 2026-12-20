@@ -243,6 +243,68 @@ public final class QuillPriorityGameTest {
         checkHunterHarvest(h,true);
     }
 
+    @GameTest(template="wall_test",timeoutTicks=190,batch="quill_veto_world_time")
+    public static void hunterVetoExpiresOnRealWorldTimeWithoutRepeatedPayout(GameTestHelper h){
+        var level=h.getLevel();
+        var p=join(h,"QuillWorldTime");
+        var boss=com.codex.blacklight.registry.ModEntities.SUPREME_HUNTER.get().create(level);
+        var cell=h.absolutePos(BlockPos.ZERO);
+        p.setPos((cell.getX()&~15)+5.5,165,(cell.getZ()&~15)+5.5);
+        p.setNoGravity(true);
+        var state=QuillHarvest.state(p);state.infect();state.setPrototypeMode(true);
+        state.unlock(PowerForm.BACKSPINES);state.activate(PowerForm.BACKSPINES);state.addEvolutionPoints(5000);
+        h.assertTrue(state.buyCombatSkill(com.codex.blacklight.power.CombatSkill.QUILL_HARVEST),"automatic harvest unlocked");
+        boss.setPos(p.position().add(4,0,0));boss.setNoGravity(true);boss.setPersistenceRequired();
+        level.addFreshEntity(boss);boss.setHealth(boss.getMaxHealth());
+        QuillHarvest.plant(p,boss,boss.getBoundingBox().getCenter(),0);
+        var root=(QuillOrgan)level.getEntity(QuillHarvest.mark(boss).getUUID("organ"));
+        boss.hurt(p.damageSources().playerAttack(p),boss.getMaxHealth()*100);
+        h.assertTrue(ConsumeLastChance.awaitingFinisher(boss),"living boss is reserved");
+        QuillHarvest.recall(p);
+        h.assertTrue(root.phase()==QuillOrgan.EXTRACT,"starting the original extraction");
+        var veto=new Object(){
+            @net.minecraftforge.eventbus.api.SubscribeEvent public void vetoRealClock(net.minecraftforge.event.entity.living.LivingDeathEvent event){
+                if(event.getEntity()==boss && ConsumeLastChance.executing(boss)){
+                    event.setCanceled(true);boss.setHealth(1);
+                }
+            }
+        };
+        int before=state.getEvolutionPoints();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(veto);
+        try{releaseHarvest(root);}finally{net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(veto);}
+        long start=level.getGameTime();
+        h.assertTrue(root.phase()==QuillOrgan.ROOT&&QuillHarvest.mark(boss).getLong("harvestCooldownUntil")==start+100,
+                "veto restores the real cooldown and claim");
+        boss.setNoAi(true);
+        int[] observed={0},paid={-1};
+        Runnable clear=()->{root.discard();boss.discard();level.getServer().getPlayerList().remove(p);};
+        h.onEachTick(()->{
+            long dt=level.getGameTime()-start;
+            try{
+                if(dt<100){
+                    h.assertTrue(boss.isAlive()&&root.phase()==QuillOrgan.ROOT&&!root.isRemoved()&&state.getEvolutionPoints()==before,
+                            "vetoed host stays alive without collection or credit, tick="+dt);
+                    if(dt==99){
+                        QuillHarvest.recall(p);
+                        h.assertTrue(root.phase()==QuillOrgan.ROOT,"manual recall at tick 99 is blocked");observed[0]|=1;
+                    }
+                }else if(dt==100){
+                    ConsumeSystem.request(p);
+                    h.assertTrue(root.phase()==QuillOrgan.EXTRACT,"manual E at tick 100 starts a fresh extraction");observed[0]|=2;
+                }else if(dt==101){
+                    QuillHarvest.recall(p);
+                    h.assertTrue(root.phase()==QuillOrgan.EXTRACT&&state.getEvolutionPoints()==before,"tick 101 cannot duplicate extraction");observed[0]|=4;
+                }else if(dt>=128){
+                    h.assertTrue(observed[0]==7&&!boss.isAlive()&&state.getEvolutionPoints()>before,"one real release settles after the retry");
+                    if(paid[0]<0)paid[0]=state.getEvolutionPoints();
+                    h.assertTrue(state.getEvolutionPoints()==paid[0],"only one payment for the claim");
+                    if(dt==132)QuillHarvest.recall(p);
+                    if(dt>=152){clear.run();h.succeed();}
+                }
+            }catch(RuntimeException|Error ex){clear.run();throw ex;}
+        });
+    }
+
     private static void checkHunterHarvest(GameTestHelper h,boolean vetoFirst){
         var p=join(h,vetoFirst?"HunterVeto":"HunterHarvest");
         var level=h.getLevel();
@@ -277,8 +339,18 @@ public final class QuillPriorityGameTest {
                 for(int i=0;i<5;i++){boss.tickCount+=20;QuillHarvest.tick(new ForgeEntityTickEvent.Post(boss));}
                 h.assertTrue(root.phase()==QuillOrgan.ROOT,"subsequent pulses do not replay a vetoed extraction");
                 net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(veto);
+                var mark=QuillHarvest.mark(boss);
+                long now=level.getGameTime();
+                h.assertTrue(boss.isAlive() && boss.getHealth()==1 && mark.getLong("harvestCooldownUntil")==now+100,
+                        "a death veto must leave a living host and a 100-tick manual retry window");
+                QuillHarvest.recall(p);
+                h.assertTrue(root.phase()==QuillOrgan.ROOT,"immediate retry remains blocked");
+                mark.putLong("harvestCooldownUntil",now+1);
+                QuillHarvest.recall(p);
+                h.assertTrue(root.phase()==QuillOrgan.ROOT,"manual retry at tick 99 remains blocked");
+                mark.putLong("harvestCooldownUntil",now);
                 ConsumeSystem.request(p);
-                h.assertTrue(root.phase()==QuillOrgan.EXTRACT,"E can retry when the veto is lifted");
+                h.assertTrue(root.phase()==QuillOrgan.EXTRACT,"E retries exactly at tick 100 after the veto");
             }
             releaseHarvest(root);
             h.assertTrue(!boss.isAlive() && root.phase()==QuillOrgan.RETURN && root.supply()>0 && !boss.isBeingConsumed(),

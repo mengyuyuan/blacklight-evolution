@@ -37,16 +37,36 @@ public final class EncounterDossierItem extends Item {
         final ServerLevel level;
         final UUID playerId;
         final EncounterDossierItem item;
-        final InteractionHand hand;
+        final ItemStack document;
+        long nextNotice;
         final List<Candidate> candidates;
         int checked;
-        SearchJob(ServerLevel level, UUID playerId, EncounterDossierItem item, InteractionHand hand, List<Candidate> candidates) {
-            this.level = level; this.playerId = playerId; this.item = item; this.hand = hand; this.candidates = candidates;
+        SearchJob(ServerLevel level, UUID playerId, EncounterDossierItem item, ItemStack document, List<Candidate> candidates) {
+            this.level = level; this.playerId = playerId; this.item = item; this.document = document; this.candidates = candidates;
+            this.nextNotice = level.getGameTime() + 40;
         }
         boolean step() {
             var player = level.getServer().getPlayerList().getPlayer(playerId);
-            if (player == null || player.isRemoved() || !player.isAlive() || player.level() != level) return true;
-            for (int budget = 0; budget < 2 && checked < candidates.size(); budget++) {
+            if (player == null || player.isRemoved()) return true;
+            if (!player.isAlive() || player.isSpectator() || player.level() != level) {
+                player.displayClientMessage(Component.translatable("survival.blacklight.survey_interrupted"), true);
+                return true;
+            }
+            if (documentSlot(player, item, document) < 0) {
+                player.displayClientMessage(Component.translatable("survival.blacklight.document_missing"), true);
+                return true;
+            }
+            // Another reader may have found the destination while this request waited.
+            var cached = CACHE.get(new SiteKey(level.dimension(), item.site));
+            if (cached != null && cached.distSqr(player.blockPosition()) <= 4096.0 * 4096.0) {
+                deliverMap(level, player, item, document, cached);
+                return true;
+            }
+            if (level.getGameTime() >= nextNotice) {
+                player.displayClientMessage(Component.translatable("survival.blacklight.survey_progress", checked, candidates.size()), true);
+                nextNotice = level.getGameTime() + 40;
+            }
+            for (int budget = 0; budget < DossierSchedule.CANDIDATES_PER_PLAYER && checked < candidates.size(); budget++) {
                 Candidate candidate = candidates.get(checked++);
                 ChunkPos pos = candidate.chunk();
                 var genState = level.getChunkSource().getGeneratorState();
@@ -61,20 +81,19 @@ public final class EncounterDossierItem extends Item {
                     presence = level.structureManager().checkStructurePresence(pos, candidate.structure().value(), false);
                 }
                 if (presence == StructureCheckResult.START_NOT_PRESENT) continue;
-                BlockPos dest = null;
-                if (presence == StructureCheckResult.START_PRESENT) {
-                    dest = candidate.placement().getLocatePos(pos);
-                } else {
+                if (presence != StructureCheckResult.START_PRESENT) {
                     var generator = level.getChunkSource().getGenerator();
                     var context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(),
                             level.getChunkSource().randomState(), level.getStructureManager(), level.getSeed(), pos, level,
                             candidate.structure().value().biomes()::contains);
                     var stub = candidate.structure().value().findValidGenerationPoint(context);
-                    if (stub.isPresent()) dest = stub.get().position();
+                    if (stub.isEmpty()) continue;
                 }
-                if (dest == null) continue;
+                // A rotated jigsaw's reference block may fall outside its start chunk.
+                // Match the native locator for both existing and newly validated starts.
+                BlockPos dest = candidate.placement().getLocatePos(pos);
                 CACHE.put(new SiteKey(level.dimension(), item.site), dest.immutable());
-                deliverMap(level, player, item, hand, dest);
+                deliverMap(level, player, item, document, dest);
                 return true;
             }
             if (checked >= candidates.size()) {
@@ -87,7 +106,7 @@ public final class EncounterDossierItem extends Item {
     }
 
     private static final Map<SiteKey, BlockPos> CACHE = new HashMap<>();
-    private static final Map<UUID, SearchJob> JOBS = new HashMap<>();
+    private static final LinkedHashMap<UUID, SearchJob> JOBS = new LinkedHashMap<>();
     private final String site;
     private final TagKey<Structure> destinations;
 
@@ -134,26 +153,24 @@ public final class EncounterDossierItem extends Item {
                     });
             return InteractionResultHolder.consume(stack);
         }
-        BlockPos cached = CACHE.get(new SiteKey(level.dimension(), site));
-        if (cached != null && cached.distSqr(player.blockPosition()) <= 4096.0 * 4096.0) {
-            var map = buildMap(server, cached, site);
-            SurvivalGuide.remember(reader, site, cached);
-            return InteractionResultHolder.success(ItemUtils.createFilledResult(stack, player, map));
-        }
         if (JOBS.containsKey(reader.getUUID())) {
             reader.displayClientMessage(Component.translatable("survival.blacklight.locating"), true);
             return InteractionResultHolder.consume(stack);
         }
-        var candidates = collectCandidates(server, reader.blockPosition());
-        if (candidates.isEmpty()) {
-            FieldNotes.record(player, Component.translatable("survival.blacklight.no_site"));
+        if (!server.getServer().getWorldData().worldGenOptions().generateStructures()) {
+            reader.displayClientMessage(Component.translatable("survival.blacklight.survey_disabled"), true);
             return InteractionResultHolder.fail(stack);
         }
-        var job = new SearchJob(server, reader.getUUID(), this, hand, candidates);
-        if (!job.step()) {
-            JOBS.put(reader.getUUID(), job);
-            reader.displayClientMessage(Component.translatable("survival.blacklight.locating"), true);
+        BlockPos cached = CACHE.get(new SiteKey(level.dimension(), site));
+        boolean nearby = cached != null && cached.distSqr(player.blockPosition()) <= 4096.0 * 4096.0;
+        var candidates = nearby ? List.<Candidate>of() : collectCandidates(server, reader.blockPosition());
+        if (!nearby && candidates.isEmpty()) {
+            FieldNotes.record(player, Component.translatable("survival.blacklight.no_site"));
+            reader.displayClientMessage(Component.translatable("survival.blacklight.no_site"), true);
+            return InteractionResultHolder.fail(stack);
         }
+        JOBS.put(reader.getUUID(), new SearchJob(server, reader.getUUID(), this, stack, candidates));
+        reader.displayClientMessage(Component.translatable("survival.blacklight.locating"), true);
         return InteractionResultHolder.consume(player.getItemInHand(hand));
     }
 
@@ -195,34 +212,51 @@ public final class EncounterDossierItem extends Item {
         return map;
     }
 
-    private static boolean consumeDossier(ServerPlayer player, EncounterDossierItem item, InteractionHand preferred) {
-        if (player.getAbilities().instabuild) return true;
-        var primary = player.getItemInHand(preferred);
-        if (primary.is(item)) { primary.shrink(1); return true; }
-        var other = player.getItemInHand(preferred == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
-        if (other.is(item)) { other.shrink(1); return true; }
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            var s = player.getInventory().getItem(i);
-            if (s.is(item)) { s.shrink(1); return true; }
+    private static int documentSlot(ServerPlayer player, EncounterDossierItem item, ItemStack document) {
+        if (document.isEmpty() || !document.is(item)) return -1;
+        var inventory = player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            if (inventory.getItem(i) == document) return i;
         }
-        return false;
+        return -1;
     }
 
-    private static void deliverMap(ServerLevel server, ServerPlayer player, EncounterDossierItem item, InteractionHand hand, BlockPos dest) {
-        if (!consumeDossier(player, item, hand)) return;
-        var map = buildMap(server, dest, item.site);
+    private static boolean consumeDossier(ServerPlayer player, EncounterDossierItem item, ItemStack document, ItemStack map) {
+        // Documents are unstackable. Replace the exact copy, including in a full
+        // offhand inventory. Never spend a different dossier or drop the reward.
+        int slot = documentSlot(player, item, document);
+        if (slot < 0) {
+            player.displayClientMessage(Component.translatable("survival.blacklight.document_missing"), true);
+            return false;
+        }
+        var inventory = player.getInventory();
+        if (!player.getAbilities().instabuild && document.getCount() == 1) {
+            inventory.setItem(slot, map);
+        } else {
+            if (!inventory.add(map)) {
+                player.displayClientMessage(Component.translatable("survival.blacklight.map_full"), true);
+                return false;
+            }
+            if (!player.getAbilities().instabuild) document.shrink(1);
+        }
+        inventory.setChanged();
+        return true;
+    }
+
+    private static void deliverMap(ServerLevel server, ServerPlayer player, EncounterDossierItem item, ItemStack document, BlockPos dest) {
+        if ((player.getAbilities().instabuild || document.getCount() > 1) && player.getInventory().getFreeSlot() < 0) {
+            player.displayClientMessage(Component.translatable("survival.blacklight.map_full"), true);
+            return;
+        }
+        if (!consumeDossier(player, item, document, buildMap(server, dest, item.site))) return;
         SurvivalGuide.remember(player, item.site, dest);
-        if (!player.getInventory().add(map)) player.drop(map, false);
+        player.displayClientMessage(Component.translatable("survival.blacklight.survey_complete"), true);
     }
 
     @SubscribeEvent public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         com.codex.blacklight.city.MotherPlazaStructure.tickCharts();
-        if (JOBS.isEmpty()) return;
-        for (var id : List.copyOf(JOBS.keySet())) {
-            var job = JOBS.get(id);
-            if (job != null && job.step()) JOBS.remove(id);
-        }
+        DossierSchedule.tick(JOBS, SearchJob::step, System::nanoTime);
     }
 
     @SubscribeEvent public static void unload(LevelEvent.Unload event) {

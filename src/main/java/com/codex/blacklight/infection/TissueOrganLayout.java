@@ -5,6 +5,7 @@ import static com.codex.blacklight.infection.TissueMorphogenesis.*;
 
 /** One anatomical assignment per functional socket. Acquired powers remain in the server inventory. */
 public final class TissueOrganLayout {
+    private static final TissueCore[] CORES = TissueCore.values();
     private final Map<TissueCore,Set<String>> mounts;
     private final String body;
     private TissueOrganLayout(Map<TissueCore,Set<String>> mounts,String body){this.mounts=Map.copyOf(mounts);this.body=body;}
@@ -64,10 +65,10 @@ public final class TissueOrganLayout {
         for(var core:new TissueCore[]{TissueCore.GIZZARD,TissueCore.FERMENT,TissueCore.ABSORPTIVE,TissueCore.PANCREAS,TissueCore.FAT})put(assignments,core,trunk.role()==0?trunk:null);
         put(assignments,TissueCore.CROP,head);
         put(assignments,TissueCore.EXTRAORAL,head);put(assignments,TissueCore.GILL_RAKER,head);
-        for(var core:TissueCore.values())if(core.vital())put(assignments,core,core==TissueCore.GILL_LAMELLA?head:trunk.role()==0?trunk:null);
+        for(var core:CORES)if(core.vital())put(assignments,core,core==TissueCore.GILL_LAMELLA?head:trunk.role()==0?trunk:null);
         put(assignments,TissueCore.VASCULAR,trunk.role()==0?trunk:null);
-        for(var core:TissueCore.values())if(core.defensive())put(assignments,core,trunk.role()==0?trunk:null);
-        for(var core:TissueCore.values())if(core.specialized()){
+        for(var core:CORES)if(core.defensive())put(assignments,core,trunk.role()==0?trunk:null);
+        for(var core:CORES)if(core.specialized()){
             if(core.socketRole()==4){
                 var pads=new TreeSet<String>();
                 for(Bone b:hind)pads.add(b.path());

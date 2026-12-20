@@ -23,6 +23,14 @@
     {
       "type": "patchouli:text",
       "text": "$(l)Growth$()$(br2)Open Upgrades for movement and weapons. Check the prerequisites of locked powers.$(br2)$(l:blacklight:evolution)Organ research and evolution$(/l)"
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Consume or kill$()$(br2)For ordinary prey, base consume EP is 25% of max HP, rounded. By default a kill pays half of this, rounded again. A 100 HP target gives 25 or 13 EP. Organ bonuses and permanent stats are separate."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "$(l)Player vs player$()$(br2)By default, consuming the same player again within 6,000 ticks (about 5 minutes) awards no EP and takes none from them. Server rules can change this."
     }
   ]
 }

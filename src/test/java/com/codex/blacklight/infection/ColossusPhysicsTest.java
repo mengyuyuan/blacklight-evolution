@@ -4,6 +4,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ColossusPhysicsTest {
+    @Test void unlocatedDamageCannotCritOrOverflow(){
+        assertEquals(1F, ColossusPhysics.weakPointMultiplier(ColossusPhysics.HitZone.NONE, true));
+        assertEquals(Float.MAX_VALUE, ColossusPhysics.scaleHit(Float.MAX_VALUE, 1.75F));
+        assertEquals(14F, ColossusPhysics.scaleHit(8F, 1.75F));
+        assertEquals(0F, ColossusPhysics.scaleHit(Float.POSITIVE_INFINITY, 1.75F));
+        assertEquals(0F, ColossusPhysics.scaleHit(Float.NaN, 1F));
+    }
     @Test void stepHeightScalesAndCapsForGiants() {
         assertEquals(0.0, ColossusPhysics.stepHeightBonus(1.0F), 0.0001);
         assertEquals(0.0, ColossusPhysics.stepHeightBonus(Float.NaN), 0.0001);

@@ -6,6 +6,7 @@ import static com.codex.blacklight.infection.TissueMorphogenesis.*;
  * The same bounded field develops skin, sockets, jaws and hard organs. Native
  * joints keep their animation; feet and inter-leg walking corridors stay clear. */
 public final class TissueAggregate {
+    private static final TissueCore[] CORES = TissueCore.values();
     public record Form(float amount,float radial,float quadruped,float upright,float handedness) {
         public static final Form NONE=new Form(0,0,0,0,0);
         public boolean active(){return amount>0;}
@@ -13,7 +14,7 @@ public final class TissueAggregate {
     private TissueAggregate(){}
     public static Form sample(TissueInheritance inventory,TissueCore born,double visualWork){
         float formed=0,radial=0,quadruped=0,upright=0,weight=0,diversity=0,handedness=0;
-        for(var core:TissueCore.values()){
+        for(var core:CORES){
             // A tendon, pincer or hydraulic joint has its own socket and cannot mint a generic giant thorax/head.
             if(!core.legacy())continue;
             var organ=inventory.organ(core);if(organ==null||core==born||organ.integrated()+organ.pending()<=0)continue;

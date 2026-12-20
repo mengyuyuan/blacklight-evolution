@@ -180,7 +180,7 @@
       ],
       [
         "Large targets",
-        "Prey with a base maximum of 50 HP or more usually needs to be at 15% health or below. Story targets, bosses, immunities and assimilation upgrades may change eligibility.\nWeaken first. Move close and grab with {key.blacklight.grab}, then press {key.use} after the grip settles. Weapon and target size affect the finisher. Let it finish before the next move."
+        "Prey with a base maximum of 50 HP or more usually needs to be at 15% health or below. Story targets, bosses, immunities and assimilation upgrades may change eligibility.\nWeaken first. Move close and grab with {key.blacklight.grab}, then press {key.use} after the grip settles. Weapon and target size affect the finisher. Let it finish before the next move.\nBy default, consuming the same player again within 6,000 ticks (about 5 minutes) awards no EP and takes none from them. Server rules can change this."
       ],
       [
         "Implant and throw",
@@ -208,7 +208,7 @@
       ],
       [
         "Backspines and recall",
-        "Watch your biomass. Tap {key.attack} for light fire or {key.use} for heavy fire. Link a light shot into a heavy follow-up and aim at the same region after learning Wedge.\nPress {key.blacklight.grab} to recall nearby quills. Upgrades change recall range and orbit time.\n⚠ Backspines take priority over the attack and use chord. Change weapons before casting Graveyard."
+        "Watch your biomass. Tap {key.attack} for light fire or {key.use} for heavy fire. Link a light shot into a heavy follow-up and aim at the same region after learning Wedge.\nPress {key.blacklight.grab} to recall nearby quills. Upgrades affect reach and orbit time. If harvest is blocked, wait 5 seconds before trying again manually.\n⚠ Backspines take priority over the attack and use chord. Change weapons before casting Graveyard."
       ],
       [
         "Blocking and parrying",
@@ -244,7 +244,7 @@
       ],
       [
         "Pound and Graveyard",
-        "# {key.attack} + {key.use}\nTap together and let go early for the ordinary combo.\nAfter learning the matching Devastator, build reserve and hold both controls through the full charge. An early release falls back to the ordinary combo.\nTap attack and use together, then release early. Holding can start Graveyard. Backspines have a separate chord.\nCompare the two recordings to see the timing difference."
+        "# {key.attack} + {key.use}\nTap both inputs together and release early for a ground pound.\nLearn Graveyard, build critical reserve and hold both inputs until the move releases.\n⚠ Backspines use this chord for the shoulder combo. Switch to another form before trying Graveyard."
       ],
       [
         "Clap and Barrage",
@@ -252,7 +252,7 @@
       ],
       [
         "Pain strike and Critical Pain",
-        "# {key.attack} + {key.blacklight.grab}\nTap together and let go early for the ordinary combo.\nAfter learning the matching Devastator, build reserve and hold both controls through the full charge. An early release falls back to the ordinary combo.\nTap attack and grab together and release early while facing a nearby target.\nCompare the two recordings to see the timing difference."
+        "# {key.attack} + {key.blacklight.grab}\nTap both controls together and release early for a quick strike.\nLearn Critical Pain and build critical reserve. Lock onto a target in range with {key.blacklight.target_lock}, then hold both controls until release.\nKeep the target in sight. If the lock is invalid when the strike starts, you keep your charge."
       ],
       [
         "Identity and skill slots",

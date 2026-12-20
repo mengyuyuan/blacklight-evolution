@@ -71,11 +71,20 @@ public final class TissueGrowthGameTest {
         }
         h.succeed();
     }
-    @GameTest(template="wall_test",timeoutTicks=40,batch="tissue")
+    @GameTest(template="wall_test",timeoutTicks=40,batch="tissue_spread_budget")
     public static void spreadHonorsGriefingAndDoesNotReplaceBlocks(GameTestHelper h) {
         var level=h.getLevel();var pos=h.absolutePos(new BlockPos(5,25,5));
         var rule=level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING);boolean previous=rule.get();
         var source=ModBlocks.INFECTED_SOIL.get().defaultBlockState();
+        var storage=level.getServer().overworld().getDataStorage();
+        var previousOutbreak=com.codex.blacklight.infection.OutbreakData.get(level.getServer());
+        var outbreak=new com.codex.blacklight.infection.OutbreakData();
+        outbreak.start(level.getServer().overworld().getGameTime());
+        storage.set("blacklight_outbreak",outbreak);
+        Runnable restore=()->{
+            rule.set(previous,level.getServer());
+            storage.set("blacklight_outbreak",previousOutbreak);
+        };
         try {
             level.setBlock(pos,source,3);
             for(var d:Direction.values())level.setBlock(pos.relative(d),Blocks.AIR.defaultBlockState(),3);
@@ -90,10 +99,19 @@ public final class TissueGrowthGameTest {
             for(int i=0;i<300;i++)source.randomTick(level,pos,random);
             h.assertTrue(level.getBlockState(pos.above()).is(Blocks.CHEST),"growth never replaces existing blocks or inventories");
             int count=0;for(var d:Direction.values())if(level.getBlockState(pos.relative(d)).is(ModBlocks.TISSUE_ATTACHMENT.get()))count++;
-            h.assertTrue(count==5,"exposed infected terrain seeds its five free faces");
-            for(var d:Direction.values())h.assertTrue(level.getBlockState(pos.relative(d,2)).equals(outer.get(d)),"attachments do not recursively spread");
-        } finally {rule.set(previous,level.getServer());}
-        h.succeed();
+            h.assertTrue(count>0&&count<=4,"first spread stays inside the per-world four-placement budget");
+            h.runAfterDelay(1,()->{
+                try {
+                    for(int i=0;i<1200;i++)source.randomTick(level,pos,random);
+                    int filled=0;
+                    for(var d:Direction.values())if(level.getBlockState(pos.relative(d)).is(ModBlocks.TISSUE_ATTACHMENT.get()))filled++;
+                    h.assertTrue(filled==5,"remaining free faces fill when the world budget reopens");
+                    h.assertTrue(level.getBlockState(pos.above()).is(Blocks.CHEST),"no replacement after the budget reopens");
+                    for(var d:Direction.values())h.assertTrue(level.getBlockState(pos.relative(d,2)).equals(outer.get(d)),"attachments do not recursively spread");
+                } finally {restore.run();}
+                h.succeed();
+            });
+        } catch(RuntimeException|Error problem) {restore.run();throw problem;}
     }
     @GameTest(template="wall_test",timeoutTicks=180,batch="tissue_attack")
     public static void matureCowActuallyAttacks(GameTestHelper h) {

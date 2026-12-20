@@ -18,7 +18,6 @@ import com.codex.blacklight.military.vehicle.*;
 import com.codex.blacklight.military.aircraft.HelicopterMissileFlight;
 import java.util.UUID;
 import java.util.HashSet;
-import java.util.Optional;
 
 /** Vehicle projectiles retain their explicit weapon ID instead of resolving only by Kind. */
 public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
@@ -75,6 +74,10 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
     private static Vec3 guidancePoint(Entity body){return body instanceof MilitaryVehicle hull?hull.position().add(0,hull.definition().height()*.45,0):body.getBoundingBox().getCenter();}
     @Override protected Item getDefaultItem(){return Items.FIRE_CHARGE;}
     @Override protected boolean canHitEntity(Entity entity){
+        // Defer aircraft to the structural sweep. Vanilla would stop at the outer AABB.
+        return !(entity instanceof com.codex.blacklight.entity.BlackwatchHelicopter) && mayStrike(entity);
+    }
+    private boolean mayStrike(Entity entity){
         if(entity.getUUID().equals(originVehicle)||entity.getVehicle()!=null&&entity.getVehicle().getUUID().equals(originVehicle))return false;
         var vehicle=VehicleDamageBridge.vehicle(entity);
         // Native entity ray queries see the conservative outer AABB. The native tick's
@@ -116,15 +119,19 @@ public final class VehicleOrdnanceProjectile extends ThrowableItemProjectile {
                 ordinary=new EntityHitResult(target,impact);
             }
         }
-        // Aircraft have a yaw-dependent envelope wider than a vanilla entity query's
-        // small search padding. Sweep the native body explicitly, keeping the same
-        // first-block/first-actor ordering and the unchanged native impact hook.
-        for(var target:level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,new AABB(sweepFrom,sweepTo).inflate(8),h->h.health()>0&&!h.isRemoved())){
-            if(!canHitEntity(target))continue;
-            var box=target.getBoundingBox().inflate(half.x,half.y,half.z);
-            var clipped=box.contains(sweepFrom)?Optional.of(sweepFrom):box.clip(sweepFrom,sweepTo);
-            if(clipped.isEmpty())continue;double distance=sweepFrom.distanceTo(clipped.get());
-            if(distance<nearest-1e-6){nearest=distance;ordinary=new EntityHitResult(target,length<1e-9?from:from.lerp(to,distance/length));}
+        // Compare distance along the path, but place the blast on the struck panel.
+        // An impact on an empty corner of the outer box used to spend the missile and
+        // could put the fuselage outside even the first blast ring.
+        for (var target : level.getEntitiesOfClass(com.codex.blacklight.entity.BlackwatchHelicopter.class,
+                new AABB(sweepFrom,sweepTo).inflate(8), h -> h.health()>0 && !h.isRemoved())) {
+            if (!mayStrike(target)) continue;
+            var panel = com.codex.blacklight.military.aircraft.HelicopterSkinContact.sweep(target, sweepFrom, sweepTo, half);
+            if (panel == null) continue;
+            double distance = length * panel.fraction();
+            if (distance < nearest - 1e-6) {
+                nearest = distance;
+                ordinary = new EntityHitResult(target, panel.point());
+            }
         }
         return ordinary;
     }

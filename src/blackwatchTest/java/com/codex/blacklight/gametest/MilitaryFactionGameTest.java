@@ -61,7 +61,11 @@ public final class MilitaryFactionGameTest {
         }
     }
     private static net.minecraft.server.level.ServerPlayer player(GameTestHelper h, MilitarySoldier member, boolean disguised) {
-        var player = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "military-fixture"));
+        // DisguiseSystem deliberately ignores non-player automation. Use a server
+        // player with a test connection, including normal identity synchronization.
+        var profile = new GameProfile(UUID.randomUUID(), "military-fixture");
+        var player = new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile);
+        player.connection = FakePlayerFactory.get(h.getLevel(), profile).connection;
         player.setGameMode(GameType.SURVIVAL); player.setPos(member.position().add(0, 0, -2));
         player.setYRot(0); player.setXRot(0); player.yBodyRot = 0; player.setOnGround(true);
         var state = com.codex.blacklight.registry.ModAttachments.getData(player, ModAttachments.PLAYER_STATE); state.infect(); state.setPrototypeMode(true);
@@ -108,25 +112,29 @@ public final class MilitaryFactionGameTest {
     }
     private static void cadence(GameTestHelper h, boolean heavy) {
         arena(h); firingCell(h); var member = soldier(h, 6, 3, true, heavy); var infected = target(h); member.setTarget(infected);
-        float initialHealth=infected.getHealth(); // Production CombatScale may multiply infected health on level join.
-        var starts = new ArrayList<Long>(); int[] previous = {-1}; float[] beforeLast = {-1};
+        member.getPersistentData().putLong("RadioReady",h.getLevel().getGameTime()+300);
+        member.initializeWeapon();
+        int initialAmmo=member.magazineAmmo();
+        int fireAt=member.profile().aimTicks();
+        var starts = new ArrayList<Long>(); boolean[] previous = {false}, hit = {false};
         h.onEachTick(() -> {
             long now = h.getLevel().getGameTime(); int phase = member.phase();
-            if (phase == 1 && previous[0] != 1) starts.add(now);
-            previous[0] = phase;
+            // The rifle may be visually aligning before the squad grants fire.
+            boolean granted=com.codex.blacklight.entity.BlackwatchSquadSystem.squad(member).hasFirePermit(member.getUUID(),now);
+            if (granted && !previous[0]) starts.add(now);
+            previous[0] = granted;
             if (starts.size() == 1) {
                 long age = now - starts.get(0);
-                if (age < 16) h.assertTrue(infected.getHealth() == initialHealth, "military first shot waits sixteen aiming ticks; age=" + age
-                        + " health=" + infected.getHealth() + " max=" + infected.getMaxHealth() + " phase=" + phase + " aim=" + member.profile().aimTicks());
-                if (age == 31) beforeLast[0] = infected.getHealth();
-                if (age == 32) {
-                    h.assertTrue(phase == 2 && beforeLast[0] > infected.getHealth(), "military permission covers the actual third shot at32");
-                }
+                h.assertTrue(fireAt==16,"military aim window");
+                if(age<fireAt)h.assertTrue(member.magazineAmmo()==initialAmmo,"no ammunition before the first shot; initial="+initialAmmo+" ammo="+member.magazineAmmo()+" age="+age);
+                if(age==fireAt+8)h.assertTrue(phase==2&&member.magazineAmmo()<=initialAmmo-3,
+                        "authorized shots at 16/20/24; phase="+phase+" rounds="+(initialAmmo-member.magazineAmmo()));
+                if (infected.hurtTime>0 && infected.getLastHurtByMob()==member) hit[0]=true;
             }
         });
         h.runAtTickTime(190, () -> {
-            h.assertTrue(starts.size() >= 2 && starts.get(1) - starts.get(0) == (heavy ? 84 : 72), "actual military cycle matches its profile");
-            h.assertTrue(beforeLast[0] > 0, "last-shot window was actually observed"); h.succeed();
+            h.assertTrue(starts.size() >= 2 && starts.get(1) - starts.get(0) == (heavy ? 84 : 72), "actual military cycle matches its profile: "+starts);
+            h.assertTrue(hit[0], "first burst actually hit the intended target"); h.succeed();
         });
     }
     @GameTest(template = "blackwatch_arena", timeoutTicks = 210)

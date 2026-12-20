@@ -13,12 +13,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
-import net.minecraft.world.level.levelgen.structure.templatesystem.LiquidSettings;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
@@ -49,12 +49,17 @@ public final class BlackwatchFacilityGameTest {
 
     @GameTest(template = "blackwatch_facility_arena", timeoutTicks = 300)
     public static void scannerCanBeCraftedFromMilitaryCircuit(GameTestHelper h) {
-        var input = CraftingInput.of(3, 3, List.of(ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
+        var stacks=List.of(ItemStack.EMPTY, new ItemStack(Items.IRON_INGOT), ItemStack.EMPTY,
                 new ItemStack(ModItems.MILITARY_CIRCUIT.get()), new ItemStack(Items.GLASS), new ItemStack(ModItems.MILITARY_CIRCUIT.get()),
-                ItemStack.EMPTY, new ItemStack(Items.REDSTONE), ItemStack.EMPTY));
+                ItemStack.EMPTY, new ItemStack(Items.REDSTONE), ItemStack.EMPTY);
+        var input=new TransientCraftingContainer(new AbstractContainerMenu(null,-1){
+                public ItemStack quickMoveStack(net.minecraft.world.entity.player.Player player,int slot){return ItemStack.EMPTY;}
+                public boolean stillValid(net.minecraft.world.entity.player.Player player){return true;}
+            },3,3);
+        for(int slot=0;slot<9;slot++)input.setItem(slot,stacks.get(slot));
         var recipe = h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, h.getLevel());
         h.assertTrue(recipe.isPresent(), "actual crafting grid matches a loaded recipe");
-        h.assertTrue(recipe.orElseThrow().value().assemble(input, h.getLevel().registryAccess()).is(ModItems.FIELD_SCANNER.get()),
+        h.assertTrue(recipe.orElseThrow().assemble(input, h.getLevel().registryAccess()).is(ModItems.FIELD_SCANNER.get()),
                 "recipe actually creates the field scanner");
         h.succeed();
     }
@@ -80,7 +85,7 @@ public final class BlackwatchFacilityGameTest {
         var origin = base.offset(-zeroBox.minX(), -zeroBox.minY(), -zeroBox.minZ());
         var box = element.getBoundingBox(manager, origin, rotation);
         h.assertTrue(element.place(manager, level, level.structureManager(), level.getChunkSource().getGenerator(),
-                origin, origin, rotation, box, RandomSource.create(71), LiquidSettings.APPLY_WATERLOGGING, false),
+                origin, origin, rotation, box, RandomSource.create(71), false),
                 "native jigsaw pool placement succeeds");
         var soldiers = level.getEntitiesOfClass(MilitarySoldier.class, AABB.of(box));
         int expected = army?(width==21?8:4):width == 25 ? 5 : 3;
@@ -104,9 +109,9 @@ public final class BlackwatchFacilityGameTest {
             }
             if (!(level.getBlockEntity(pos) instanceof ChestBlockEntity chest)) continue;
             h.assertTrue(!level.getBlockState(pos.above()).isRedstoneConductor(level, pos.above()), "chest lid is usable");
-            var table = chest.getLootTable();
+            var table = net.minecraft.resources.ResourceLocation.tryParse(chest.saveWithoutMetadata().getString("LootTable"));
             h.assertTrue(table != null, "native chest retains its deferred loot table");
-            var lootId = table.location();
+            var lootId = table;
             int circuitCount = 0, total = 0;
             for (int slot = 0; slot < chest.getContainerSize(); slot++) {
                 var stack = chest.getItem(slot); // Opens the real deferred loot table, not a JSON inspection.

@@ -42,6 +42,14 @@ public final class LocalWeaponMotion {
         return LOADED.computeIfAbsent(id, LocalWeaponMotion::read);
     }
 
+    /** Read-only view for the pose parser. Only reuse the same bundled profile.
+     * Authored files and explicit overrides retain their independent lookup order. */
+    public static synchronized Optional<JsonObject> loadedProfile(String id) {
+        if (AuthoredMotion.contains(id) || System.getProperty(DIRECTORY_PROPERTY) != null) return Optional.empty();
+        var known = LOADED.get(id);
+        return known == null ? Optional.empty() : known.map(Definition::animation);
+    }
+
     private static Optional<Definition> read(String id) {
         var authored=AuthoredMotion.find(id);
         if(authored.isPresent())return Optional.of(parse(authored.orElseThrow()));

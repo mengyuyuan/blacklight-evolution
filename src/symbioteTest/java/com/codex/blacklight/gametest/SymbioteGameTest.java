@@ -230,11 +230,22 @@ public final class SymbioteGameTest {
                 h.assertTrue(!target.isAlive()&&!com.codex.blacklight.combat.ConsumeLastChance.used(target),"first strike against villager: "+form);
                 target.discard();
             }
-            for(float maximum:new float[]{20,49,50,51}){
+            // Repeated lethal attacks above have already registered this species.
+            // A known species only gets this ordinary opening when the player needs healing.
+            p.setHealth(p.getMaxHealth()*.70F);
+            var healthy=villager(h,50);
+            healthy.hurt(p.damageSources().playerAttack(p),200);
+            h.assertTrue(!healthy.isAlive()&&!com.codex.blacklight.combat.ConsumeLastChance.used(healthy),
+                    "a healthy player has no ordinary opening against a known species");
+            healthy.discard();
+            for(float maximum:new float[]{20,49,50,51,100}){
+                p.setHealth(p.getMaxHealth()*.69F);
                 var target=villager(h,maximum);
                 target.hurt(p.damageSources().playerAttack(p),200);
-                h.assertTrue(maximum<=50 ? !target.isAlive()&&!com.codex.blacklight.combat.ConsumeLastChance.used(target)
-                        : target.getHealth()==1 && com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(target),"lethal cutoff "+maximum);
+                h.assertTrue(maximum<50 ? !target.isAlive()&&!com.codex.blacklight.combat.ConsumeLastChance.used(target)
+                        : target.getHealth()==1 && com.codex.blacklight.combat.ConsumeLastChance.awaitingFinisher(target),"lethal cutoff "+maximum+" health="+target.getHealth()+" max="+target.getMaxHealth()
+                                +" protected="+com.codex.blacklight.combat.ConsumeLastChance.used(target)
+                                +" mode="+state.isPrototypeMode()+" ready="+com.codex.blacklight.combat.ConsumeSystem.smallHealthTarget(target));
                 target.discard();
             }
         } finally { p.server.getPlayerList().remove(p); }
@@ -243,8 +254,22 @@ public final class SymbioteGameTest {
     private static net.minecraft.world.entity.npc.Villager villager(GameTestHelper h,float hp){
         var v=net.minecraft.world.entity.EntityType.VILLAGER.create(h.getLevel());
         v.setNoAi(true);v.getAttribute(Attributes.MAX_HEALTH).setBaseValue(hp);v.setHealth(hp);
-        v.setPos(Vec3.atCenterOf(h.absolutePos(new BlockPos(3,3,3))));h.getLevel().addFreshEntity(v);
+        v.moveTo(Vec3.atCenterOf(h.absolutePos(new BlockPos(3,3,3))));
+        h.assertTrue(h.getLevel().addFreshEntity(v),"villager must join the combat level");
         return v;
+    }
+
+    private static Vec3 swingLane(GameTestHelper h) {
+        // The template starts at the bottom of the build range. A relative Y of 30
+        // can place the attack and victim inside terrain in noise-generated worlds.
+        var start=h.absolutePos(new BlockPos(5,260,5));
+        for (int x=-2;x<=2;x++) for (int z=-1;z<=5;z++) {
+            var at=start.offset(x,0,z);
+            h.getLevel().setBlock(at.below(),net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),2);
+            for (int y=0;y<=3;y++)
+                h.getLevel().setBlock(at.above(y),net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),2);
+        }
+        return Vec3.atBottomCenterOf(start);
     }
 
     @GameTest(template="wall_test",timeoutTicks=60)
@@ -277,11 +302,11 @@ public final class SymbioteGameTest {
                 var state=com.codex.blacklight.combat.QuillHarvest.state(p);
                 state.infect();state.setPrototypeMode(true);state.unlock(form);state.activate(form);
                 p.setItemInHand(InteractionHand.MAIN_HAND,ItemStack.EMPTY);
-                var origin=Vec3.atCenterOf(h.absolutePos(new BlockPos(5,30,5)));
-                p.setPos(origin);p.setOnGround(true);p.setDeltaMovement(Vec3.ZERO);
+                var origin=swingLane(h);
+                p.moveTo(origin.x,origin.y,origin.z,0,0);p.setOnGround(true);p.setDeltaMovement(Vec3.ZERO);
                 p.setYRot(0);p.setXRot(0);p.setYHeadRot(0);p.yBodyRot=p.yBodyRotO=0;
                 target.setNoGravity(true);
-                target.setPos(origin.add(0,0,form==com.codex.blacklight.power.PowerForm.WHIPFIST?4:1.55));
+                target.moveTo(origin.add(0,0,form==com.codex.blacklight.power.PowerForm.WHIPFIST?4:1.55));
                 com.codex.blacklight.combat.WeaponCombatSystem.request(p,false);
                 var move=com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.WEAPON_VISUAL).spec();
                 h.assertTrue(move!=null,form+" accepts opening swing");
@@ -319,10 +344,10 @@ public final class SymbioteGameTest {
                             com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.EVOLUTION_MILESTONES,com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.EVOLUTION_MILESTONES).grant(com.codex.blacklight.state.EvolutionMilestones.INFINITE));
                             com.codex.blacklight.registry.ModAttachments.setData(p,com.codex.blacklight.registry.ModAttachments.INFINITE_EVOLUTION,com.codex.blacklight.registry.ModAttachments.getData(p,com.codex.blacklight.registry.ModAttachments.INFINITE_EVOLUTION).buy(com.codex.blacklight.power.EvolutionAttribute.STRENGTH,5));
                         }
-                        var origin=Vec3.atCenterOf(h.absolutePos(new BlockPos(5,30,5)));
-                        p.setPos(origin);p.setOnGround(!air);p.setDeltaMovement(Vec3.ZERO);
+                        var origin=swingLane(h);
+                        p.moveTo(origin.x,origin.y,origin.z,0,0);p.setOnGround(!air);p.setDeltaMovement(Vec3.ZERO);
                         p.setYRot(0);p.setYHeadRot(0);p.setXRot(0);p.yBodyRot=p.yBodyRotO=0;
-                        target.setNoGravity(true);target.setPos(origin.add(0,0,4));
+                        target.setNoGravity(true);target.moveTo(origin.add(0,0,4));
                         for(int t=0;t<120 && target.getHealth()==1000;t++){
                             com.codex.blacklight.combat.WeaponCombatSystem.acceptInput(p,false,t==0||hold);
                             p.tickCount++;

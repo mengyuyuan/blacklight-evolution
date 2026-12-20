@@ -52,10 +52,15 @@ public final class BlackwatchHelicopter extends Entity {
     private int phaseAge,blockedTicks,missionAge;
     private int lerpSteps;private double lerpX,lerpY,lerpZ;private float lerpYaw;
     private float rotorAngle,previousRotorAngle;
+    private final HelicopterRotor driveRotor=new HelicopterRotor();
+    private void restoreRotor(float speed){
+        driveRotor.restore(speed,phase()!=Phase.IDLE);
+        entityData.set(ROTOR,driveRotor.speed());
+    }
     public BlackwatchHelicopter(EntityType<? extends BlackwatchHelicopter> type,Level level){super(type,level);setNoGravity(true);}
     @Override protected void defineSynchedData(){entityData.define(PHASE,0);entityData.define(HEALTH,MAX_HEALTH);entityData.define(HULL_DAMAGE,new CompoundTag());entityData.define(ROTOR,0F);entityData.define(BANK,0F);entityData.define(GUN_YAW,0F);entityData.define(GUN_PITCH,0F);entityData.define(GUN_RANGE,30F);entityData.define(AIR_SHOTS,0);entityData.define(CONTROL,new CompoundTag());entityData.define(AUDIO_VELOCITY,0F);entityData.define(AUDIO_THROTTLE,0F);entityData.define(DEPLOYMENT,new CompoundTag());}
     public Phase phase(){return Phase.values()[Mth.clamp(entityData.get(PHASE),0,Phase.values().length-1)];}
-    public float health(){return entityData.get(HEALTH);}public float rotor(){return entityData.get(ROTOR);}public float bank(){return entityData.get(BANK);}
+    public float health(){return entityData.get(HEALTH);}public float rotor(){return level().isClientSide?entityData.get(ROTOR):driveRotor.speed();}public float bank(){return entityData.get(BANK);}
     public boolean audioRunning(){return health()>0&&phase()!=Phase.IDLE&&phase()!=Phase.CRASH;}
     public float audioVelocity(){return entityData.get(AUDIO_VELOCITY);}public float audioThrottle(){return entityData.get(AUDIO_THROTTLE);}
     public boolean doorsOpen(){return phase()==Phase.DESCEND||phase()==Phase.UNLOAD;}
@@ -70,7 +75,7 @@ public final class BlackwatchHelicopter extends Entity {
     public boolean deployRappellingTo(Vec3 ground){
         if(!(level() instanceof ServerLevel)||health()<=0||pilot.owned()||!deployment.safeSite(ground))return false;
         home=position();landing=ground;missionAge=0;deployment.enable();
-        boolean grounded=safeLanding(home);entityData.set(ROTOR,grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
+        boolean grounded=safeLanding(home);restoreRotor(grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
     }
     public boolean redirectRappel(Vec3 ground){
         if(level().isClientSide||!deployment.enabled()||pilot.owned()||!deployment.safeSite(ground))return false;
@@ -164,7 +169,7 @@ public final class BlackwatchHelicopter extends Entity {
     public boolean deployTo(Vec3 destination){
         if(!(level() instanceof ServerLevel)||health()<=0||!HelicopterFlight.finite(destination)||!safeLanding(destination))return false;
         deployment.disable();home=position();landing=destination;missionAge=0;
-        boolean grounded=safeLanding(home);entityData.set(ROTOR,grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
+        boolean grounded=safeLanding(home);restoreRotor(grounded?0F:1F);phase(grounded?Phase.SPIN_UP:Phase.CLIMB);return true;
     }
     /** Check the entire fuselage/rotor envelope plus a supported, dry landing footprint. */
     public boolean safeLanding(Vec3 point){
@@ -252,8 +257,8 @@ public final class BlackwatchHelicopter extends Entity {
         Vec3 audioStart=position(),audioBefore=getDeltaMovement();long audioEpoch=destructionEpoch;
         try {
         phaseAge++;if(phase()!=Phase.IDLE)missionAge++;
-        float nextRotor=Mth.clamp(rotor()+(phase()==Phase.IDLE||phase()==Phase.CRASH?-.018F:.0125F),0,1);
-        if(Math.abs(nextRotor-rotor())>=0.03F||(nextRotor==0F&&rotor()!=0F)||(nextRotor==1F&&rotor()!=1F))entityData.set(ROTOR,nextRotor);
+        driveRotor.tick(phase()!=Phase.IDLE&&phase()!=Phase.CRASH);
+        if(driveRotor.shouldSync(entityData.get(ROTOR)))entityData.set(ROTOR,driveRotor.speed());
         deployment.tick();
         if(pilot.tick()){positionPassengers();return;}
         if(phase()!=Phase.IDLE&&phase()!=Phase.CRASH&&missionAge>5&&getPassengers().stream().limit(2).noneMatch(p->!p.getPersistentData().getBoolean("HelicopterTroop")&&MilitaryVehicle.crewOperational(p)))phase(Phase.CRASH);
@@ -442,6 +447,7 @@ public final class BlackwatchHelicopter extends Entity {
     @Override public void lerpTo(double x,double y,double z,float yaw,float pitch,int steps,boolean teleport){lerpX=x;lerpY=y;lerpZ=z;lerpYaw=yaw;lerpSteps=Math.max(1,steps);}
     @Override protected void addAdditionalSaveData(CompoundTag tag){
         combat.save(tag);pilot.save(tag);deployment.save(tag);
+        tag.putFloat("RotorSpeed",rotor());
         tag.putBoolean("CrashExplosionCommitted",crashExploded);
         tag.put("AirframeDents",VehicleDeformation.write(dents()));tag.putFloat("MechanicalHealth",health());tag.putInt("FlightPhase",phase().ordinal());tag.putInt("PhaseAge",phaseAge);tag.putInt("MissionAge",missionAge);
         if(home!=null){tag.putDouble("HomeX",home.x);tag.putDouble("HomeY",home.y);tag.putDouble("HomeZ",home.z);}
@@ -461,7 +467,7 @@ public final class BlackwatchHelicopter extends Entity {
         if(!tag.contains("AirDeployment")&&tag.getCompound("AirCombat").getBoolean("Enabled")&&!pilot.owned()&&health()>0){
             deployment.enable();if(phase()==Phase.DESCEND||phase()==Phase.UNLOAD)phase(Phase.APPROACH);
         }
-        entityData.set(ROTOR,phase()==Phase.IDLE?0F:1F);setNoGravity(true);
+        restoreRotor(tag.contains("RotorSpeed",99)?tag.getFloat("RotorSpeed"):Float.NaN);setNoGravity(true);
     }
     private static Vec3 readPoint(CompoundTag tag,String prefix){
         if(!tag.contains(prefix+"X")||!tag.contains(prefix+"Y")||!tag.contains(prefix+"Z"))return null;

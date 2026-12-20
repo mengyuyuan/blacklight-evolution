@@ -104,35 +104,67 @@ public final class ConsumeControlGameTest {
         h.assertTrue(!ConsumeControl.protectedEntity(p),"completion releases all temporary control protection");
         release(h,p);h.succeed();
     }
-    @GameTest(template="wall_test",timeoutTicks=30)
+    @GameTest(template="wall_test",timeoutTicks=195,batch="biomass_spore_protection")
     public static void biomassAbsorptionHasTheSameControlProtection(GameTestHelper h){
-        var p=player(h);var attacker=spore(h);var cow=h.spawn(EntityType.COW,3,2,3);cow.setNoAi(true);
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.BIOMASS_FORM,new BiomassState(BiomassState.ABSORBING,h.getLevel().getGameTime(),true,"","claws",cow.getId()));
-        cow.addEffect(new MobEffectInstance(ModEffects.BIOMASS_CONTACT.get(),100));
-        p.setDeltaMovement(Vec3.ZERO);cow.setDeltaMovement(Vec3.ZERO);
-        pull(attacker,p);p.setDeltaMovement(2,1,0);cow.push(2,1,0);cow.setDeltaMovement(new Vec3(1,2,0));
-        h.assertTrue(p.getDeltaMovement().lengthSqr()==0&&cow.getDeltaMovement().lengthSqr()==0,"slime and claimed prey resist direct displacement");
-        h.assertTrue(!p.startRiding(attacker,true)&&!cow.startRiding(attacker,true),"neither member can be stolen into a forced mount");
-        com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.BIOMASS_FORM,BiomassState.EMPTY);cow.removeEffect(ModEffects.BIOMASS_CONTACT.get());
-        cow.push(1,0,0);h.assertTrue(cow.getDeltaMovement().lengthSqr()>0,"prey is fully released on cancel");
-        release(h,p);h.succeed();
+        observeClaim(h,"minecraft:cow",true);
     }
-    @GameTest(template="wall_test",timeoutTicks=30)
+    @GameTest(template="wall_test",timeoutTicks=195,batch="biomass_spore_basic")
     public static void biomassCanFinishRealSporePreyAndRestoreBody(GameTestHelper h){
-        for(String id:new String[]{"spore:inf_human","spore:slasher"}){
-            var p=player(h);long now=h.getLevel().getGameTime();
-            var prey=(Mob)h.spawn(BuiltInRegistries.ENTITY_TYPE.get(new ResourceLocation(id)),3,2,3);prey.setNoAi(true);
-            com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.BIOMASS_FORM,new BiomassState(BiomassState.CRAWLING,now-20,true,"","claws",-1));
-            BiomassSystem.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
-            h.assertTrue(BiomassSystem.state(p).phase()==BiomassState.ABSORBING,"real proximity claims "+id);
-            com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.BIOMASS_FORM,new BiomassState(BiomassState.ABSORBING,now-BiomassState.ABSORB_TICKS,true,"","claws",prey.getId()));
-            BiomassSystem.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
-            h.assertTrue(BiomassSystem.state(p).consumed()&&!prey.isAlive(),"actual Spore death and consume commit complete for "+id);
-            com.codex.blacklight.registry.ModAttachments.setData(p, ModAttachments.BIOMASS_FORM,new BiomassState(BiomassState.REFORMING,now-BiomassState.REFORM_TICKS,true,"","claws",-1));
-            BiomassSystem.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
-            h.assertTrue(!BiomassSystem.active(p)&&!ConsumeControl.protectedEntity(p),"body restoration releases protection after "+id);
-            release(h,p);
-        }
-        h.succeed();
+        observeClaim(h,"spore:inf_human",true);
+    }
+    @GameTest(template="wall_test",timeoutTicks=195,batch="biomass_spore_slasher")
+    public static void biomassRequiresAWeakenedSlasherBeforeClaimingIt(GameTestHelper h){
+        observeClaim(h,"spore:slasher",false);
+    }
+
+    private static void observeClaim(GameTestHelper h,String id,boolean edibleAtFullHealth){
+        var p=player(h);
+        p.setNoGravity(true);
+        p.setPos(h.absolutePos(new net.minecraft.core.BlockPos(4,22,4)).getCenter());
+        var attacker=spore(h);
+        attacker.setNoGravity(true);
+        attacker.setPos(p.position().add(7,0,0));
+        var prey=(Mob)BuiltInRegistries.ENTITY_TYPE.get(new ResourceLocation(id)).create(h.getLevel());
+        prey.setNoAi(true);prey.setNoGravity(true);prey.setPos(p.position().add(4,0,0));
+        h.assertTrue(h.getLevel().addFreshEntity(prey),"real victim entered the arena: "+id);
+        h.assertTrue(BiomassSystem.begin(p,true),"start the actual fatal transformation");
+        long started=h.getLevel().getGameTime();
+        boolean[] checkpoints=new boolean[3];
+        Runnable cleanup=()->{prey.discard();attacker.discard();release(h,p);};
+        h.onEachTick(()->{
+            long age=h.getLevel().getGameTime()-started;
+            try{
+                if(age==46){
+                    h.assertTrue(BiomassSystem.state(p).phase()==BiomassState.CRAWLING,"the body has shattered");
+                    prey.setPos(p.position());
+                    h.assertTrue(BiomassSystem.edible(p,prey)==edibleAtFullHealth,"full-health rule for "+id);
+                    if(!edibleAtFullHealth)prey.setHealth(1);
+                    h.assertTrue(BiomassSystem.edible(p,prey),"eligible victim before claim "+id);
+                }
+                BiomassSystem.tick(new net.minecraftforge.event.TickEvent.PlayerTickEvent(net.minecraftforge.event.TickEvent.Phase.END,p));
+                if(age==46){
+                    h.assertTrue(BiomassSystem.state(p).phase()==BiomassState.ABSORBING
+                            &&BiomassSystem.claimant(prey)==p,"real proximity owns "+id);
+                    checkpoints[0]=true;
+                }else if(age==49){
+                    p.setDeltaMovement(Vec3.ZERO);prey.setDeltaMovement(Vec3.ZERO);
+                    pull(attacker,p);
+                    p.setDeltaMovement(2,1,0);prey.push(2,1,0);prey.setDeltaMovement(new Vec3(1,2,0));
+                    h.assertTrue(p.getDeltaMovement().lengthSqr()==0&&prey.getDeltaMovement().lengthSqr()==0,
+                            "real slime and claimed prey resist direct displacement");
+                    h.assertTrue(!p.startRiding(attacker,true)&&!prey.startRiding(attacker,true),
+                            "neither member can be stolen into a forced mount");
+                    checkpoints[1]=true;
+                }else if(age==110){
+                    h.assertTrue(BiomassSystem.state(p).consumed()&&!prey.isAlive(),"death and reward commit for "+id);
+                    checkpoints[2]=true;
+                }else if(age>=163){
+                    h.assertTrue(checkpoints[0]&&checkpoints[1]&&checkpoints[2]
+                            &&!BiomassSystem.active(p)&&!ConsumeControl.protectedEntity(p)&&BiomassSystem.claimant(prey)==null,
+                            "reforming releases temporary control and ownership after "+id);
+                    cleanup.run();h.succeed();
+                }
+            }catch(RuntimeException|Error ex){cleanup.run();throw ex;}
+        });
     }
 }

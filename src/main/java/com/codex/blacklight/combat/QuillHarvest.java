@@ -220,6 +220,10 @@ public final class QuillHarvest {
     }
     public static boolean blockHarvestHealWrite(LivingEntity entity, float nextHealth) {
         if (ConsumeLastChance.isSettingFinisherHealth()) return false;
+        // A death listener may cancel the execution and restore a living HP value.
+        // Blocking that write leaves a zero-HP mob that dies on the next tick.
+        if (entity instanceof Mob victim && nextHealth > 0 && victim.getHealth() <= 0
+                && ConsumeLastChance.executing(victim)) return false;
         return entity != null && entity.level() != null && !entity.level().isClientSide
                 && !(entity instanceof net.minecraft.world.entity.player.Player)
                 && Float.isFinite(nextHealth) && nextHealth > entity.getHealth() + 0.01F
@@ -254,10 +258,16 @@ public final class QuillHarvest {
         double radius = range(p);
         long now = p.level().getGameTime();
         var selected=new ArrayList<QuillOrgan>();
+        long retryAfter=Long.MAX_VALUE;
         for (Mob mob : p.serverLevel().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(radius))) {
             var mark = mark(mob);
             if (!mark.hasUUID("owner") || !p.getUUID().equals(mark.getUUID("owner"))
-                    || now < mark.getLong("harvestCooldownUntil") || !available(p,mob)) continue;
+                    || !available(p,mob)) continue;
+            long until=mark.getLong("harvestCooldownUntil");
+            if(now<until){
+                retryAfter=Math.min(retryAfter,until-now);
+                continue;
+            }
             var q = organ(p.serverLevel(),mob,mark);
             if(q!=null && q.phase()==QuillOrgan.ROOT) selected.add(q);
         }
@@ -284,6 +294,10 @@ public final class QuillHarvest {
             }
         }
         if(selected.isEmpty()) {
+            if (retryAfter!=Long.MAX_VALUE) {
+                FieldNotes.record(p, Component.translatable("message.blacklight.quill_retry",1+(retryAfter-1)/20));
+                return;
+            }
             FieldNotes.record(p, Component.translatable("message.blacklight.no_quill_recall",(int)radius));
             return;
         }
@@ -323,6 +337,7 @@ public final class QuillHarvest {
         boolean harvest = owner!=null && available(owner,mob) && state(owner).hasCombatSkill(CombatSkill.QUILL_HARVEST);
         if (owner!=null && owner.level()==level && !CombatTargeting.damageable(owner,mob)) return;
         boolean harvestBlocked = isRetryBlocked(mark.getBoolean("harvestRejected"), now, mark.getLong("harvestCooldownUntil"));
+        if (harvestBlocked) return;
         if (ConsumeLastChance.awaitingFinisher(mob)) {
             if (shouldAutoHarvest(harvest, true, harvestBlocked)) q.harvest(false);
             return;

@@ -114,12 +114,17 @@ public final class CrowdDetail {
                     var first=posed[indices[f*4]];
                     if(backFacing(normal.x,normal.y,normal.z,first.x,first.y,first.z))continue;
                 }
-                int packed=stream!=null?CrowdStream.packNormal(normal.x,normal.y,normal.z):0;
+                int base=f*4;
+                float[] u=face.u(),v=face.v();
+                if(stream!=null){
+                    stream.quad(posed[indices[base]],posed[indices[base+1]],posed[indices[base+2]],posed[indices[base+3]],
+                            tint,overlay,light,CrowdStream.packNormal(normal.x,normal.y,normal.z),
+                            u[0],v[0],u[1],v[1],u[2],v[2],u[3],v[3]);
+                    continue;
+                }
                 for(int i=0;i<4;i++){
-                    var position=posed[indices[f*4+i]];
-                    if(stream!=null)
-                        stream.packed(position.x,position.y,position.z,tint,face.u()[i],face.v()[i],overlay,light,packed);
-                    else out.vertex(position.x,position.y,position.z,r,g,b,a,face.u()[i],face.v()[i],
+                    var position=posed[indices[base+i]];
+                    out.vertex(position.x,position.y,position.z,r,g,b,a,u[i],v[i],
                             overlay,light,normal.x,normal.y,normal.z);
                 }
             }

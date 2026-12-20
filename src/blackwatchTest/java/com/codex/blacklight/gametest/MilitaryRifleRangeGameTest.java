@@ -66,6 +66,8 @@ public final class MilitaryRifleRangeGameTest {
             h.assertTrue(soldier.initializeLoadout(MilitaryLoadoutProfile.forDuty(duty),"rifle-range-fixture"),"finite native-duty gun issued");
             h.assertTrue(h.getLevel().addFreshEntity(soldier),"real soldier enters level");entities.add(soldier);soldier.adoptFieldPost();
             soldier.getRandom().setSeed(434911L);
+            // The independent radio suite covers calls; keep the weapon range measurement uninterrupted.
+            soldier.getPersistentData().putLong("RadioReady",h.getLevel().getGameTime()+700);
             enemy=ModEntities.COMMON_INFECTED.get().create(h.getLevel());enemy.setPos(h.absoluteVec(new Vec3(8.5,2,31.5)));
             enemy.setNoAi(true);enemy.setPersistenceRequired();enemy.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);enemy.setHealth(1000);
             enemy.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
@@ -110,7 +112,7 @@ public final class MilitaryRifleRangeGameTest {
                 f.range(31);
                 h.assertTrue(f.ammunition()==f.ammunition&&f.enemy.getHealth()==f.health,"leaving the shoot bank cancels remaining burst bullets without spending rounds");
                 if(f.age-f.at>=35){
-                    h.assertTrue(f.soldier.phase()==MilitaryFireControl.IDLE&&!Float.isFinite(f.soldier.gunAimYaw(1)),"out-of-range target releases phase and synchronized gun aim");
+                    h.assertTrue(f.soldier.phase()==MilitaryFireControl.IDLE&&!Float.isFinite(f.soldier.gunAimYaw(1)),"out-of-range target releases phase and synchronized gun aim; phase="+f.soldier.phase()+" yaw="+f.soldier.gunAimYaw(1)+" target="+f.soldier.getTarget()+" distance="+f.soldier.distanceTo(f.enemy)+" tick="+f.soldier.tickCount);
                     f.moveTarget(30);f.stage=2;
                 }
             }else{

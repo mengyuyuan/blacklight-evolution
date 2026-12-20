@@ -98,31 +98,33 @@ public final class InfectedImpactVisuals {
         try{
             var out=buffers.getBuffer(type);
             pose.translate(-camera.x,-camera.y,-camera.z);
-            for(var impact:ACTIVE){var p=impact.data;var origin=new Vec3(p.x(),p.y(),p.z());
-                float age=(float)(now-impact.at);
-                if(age<0||age>14)continue;
-                if(!impact.path.complete()){
-                    var victim=mc.level.getEntity(p.victim());
-                    var axis=new Vec3(p.dx(),p.dy(),p.dz());
-                    if(impact.anchor!=null&&victim instanceof com.codex.blacklight.combat.AnimatedHurtBody body&&body.animatedHurtBody()){
-                        impact.anchor.update(body,(float)partial,age);
-                        origin=impact.anchor.point();
-                        axis=impact.anchor.normal();
-                    }else if(victim!=null){
-                        origin=origin.add(victim.getPosition((float)partial).subtract(impact.victimAt));
-                    }else{
-                        var last=impact.path.last();
-                        origin=last.point();
-                        axis=last.axis();
+            try(var spray=ShaderQuads.beginSpray(out)){
+                for(var impact:ACTIVE){var p=impact.data;var origin=new Vec3(p.x(),p.y(),p.z());
+                    float age=(float)(now-impact.at);
+                    if(age<0||age>14)continue;
+                    if(!impact.path.complete()){
+                        var victim=mc.level.getEntity(p.victim());
+                        var axis=new Vec3(p.dx(),p.dy(),p.dz());
+                        if(impact.anchor!=null&&victim instanceof com.codex.blacklight.combat.AnimatedHurtBody body&&body.animatedHurtBody()){
+                            impact.anchor.update(body,(float)partial,age);
+                            origin=impact.anchor.point();
+                            axis=impact.anchor.normal();
+                        }else if(victim!=null){
+                            origin=origin.add(victim.getPosition((float)partial).subtract(impact.victimAt));
+                        }else{
+                            var last=impact.path.last();
+                            origin=last.point();
+                            axis=last.axis();
+                        }
+                        impact.path.sample(age,origin,axis);
                     }
-                    impact.path.sample(age,origin,axis);
+                    var end=impact.path.last().point();
+                    var bounds=new net.minecraft.world.phys.AABB(impact.path.at(0).point(),end).inflate(3);
+                    if(bounds.distanceToSqr(camera)>64*64||!event.getFrustum().isVisible(bounds))continue;
+                    int light=LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(end));
+                    ImpactSpray.flesh(pose,out,impact.path,camera,InfectedAttackStyle.resolve(p.style()),p.strike(),
+                            p.charged(),p.strike()==com.codex.blacklight.combat.FleshStrike.LASH && p.region()!=0,age,p.size(),p.seed(),impact.hunter,light,impact.detail);
                 }
-                var end=impact.path.last().point();
-                var bounds=new net.minecraft.world.phys.AABB(impact.path.at(0).point(),end).inflate(3);
-                if(bounds.distanceToSqr(camera)>64*64||!event.getFrustum().isVisible(bounds))continue;
-                int light=LevelRenderer.getLightColor(mc.level,net.minecraft.core.BlockPos.containing(end));
-                ImpactSpray.flesh(pose,out,impact.path,camera,InfectedAttackStyle.resolve(p.style()),p.strike(),
-                        p.charged(),p.strike()==com.codex.blacklight.combat.FleshStrike.LASH && p.region()!=0,age,p.size(),p.seed(),impact.hunter,light,impact.detail);
             }
         }finally{pose.popPose();buffers.endBatch(type);}
     }

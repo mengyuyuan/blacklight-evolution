@@ -22,9 +22,11 @@ public final class HelicopterHellfireGameTest {
         BlackwatchSoldier owner;BlackwatchHelicopter origin;BlacklightCommonInfected target;VehicleOrdnanceProjectile missile,second;
         boolean initialized,done,reloaded,checked;int frame;float health;Vec3 expected,frozen;
         Fixture(GameTestHelper h,int index){this.h=h;area=new HelicopterPilotGameTest.Fixture(h,270000+index*512);start=new Vec3(area.x,100,0);
-            for(int cx=(area.x>>4)-4;cx<=(area.x>>4)+4;cx++)for(int cz=-4;cz<=4;cz++){long key=ChunkPos.asLong(cx,cz);area.forced.putIfAbsent(key,area.level.getForcedChunks().contains(key));area.level.setChunkForced(cx,cz,true);}
+            for(int cx=(area.x>>4)-4;cx<=(area.x>>4)+4;cx++)for(int cz=-4;cz<=4;cz++){long key=ChunkPos.asLong(cx,cz);area.forced.putIfAbsent(key,area.level.getForcedChunks().contains(key));area.level.setChunkForced(cx,cz,true);area.level.getChunk(cx,cz);}
         }
-        boolean ready(){if(initialized)return true;if(!area.level.isPositionEntityTicking(BlockPos.containing(start))||!area.level.isPositionEntityTicking(BlockPos.containing(start.add(60,0,30))))return false;
+        boolean ready(){if(initialized)return true;if(!area.level.isPositionEntityTicking(BlockPos.containing(start))||!area.level.isPositionEntityTicking(BlockPos.containing(start.add(60,0,30)))){
+                java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);return false;
+            }
             initialized=true;origin=area.craft(16);origin.setPos(start.add(-10,0,-12));
             owner=ModEntities.BLACKWATCH_SOLDIER.get().create(area.level);owner.setPos(start.add(-15,-19,-10));owner.setNoAi(true);owner.setAutomaticUnitJoin(false);area.level.addFreshEntity(owner);area.entities.add(owner);
             target=ModEntities.COMMON_INFECTED.get().create(area.level);target.setNoAi(true);target.setNoGravity(true);target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);target.setHealth(1000);targetAt(new Vec3(40,0,0));area.level.addFreshEntity(target);area.entities.add(target);owner.setTarget(target);return true;

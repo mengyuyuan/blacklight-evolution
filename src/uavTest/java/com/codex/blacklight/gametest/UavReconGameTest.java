@@ -41,6 +41,20 @@ public final class UavReconGameTest {
         MilitaryUav drone(double offset){var d=EncounterEntities.UAV.get().create(level);d.setPersistenceRequired();d.setPos(x+offset,86,0);level.addFreshEntity(d);actors.add(d);return d;}
         int age(){return (int)(level.getGameTime()-start);}
         List<BlackwatchHelicopter> aircraft(){return level.getEntitiesOfClass(BlackwatchHelicopter.class,new AABB(x-96,65,-96,x+96,128,96));}
+        void trackRappel(){
+            if(aircraft==null)return;
+            // A sortie brings two pilots. Each of six soldiers enters the world
+            // at its own rope release. Follow only observed members of this wave.
+            for(var troop:aircraft.deployment().descending()){
+                if(deliveredCrew.add(troop.getUUID()))
+                    helper.assertTrue(troop.hasBattleAmmunition(),"the new rappel soldier has a real issued loadout");
+            }
+            for(UUID id:deliveredCrew){
+                if(level.getEntity(id) instanceof MilitarySoldier s&&!s.isPassenger()
+                        &&!com.codex.blacklight.military.aircraft.HelicopterRappel.active(s)&&s.getTarget()==infected)
+                    handedOff.add(id);
+            }
+        }
         void wall(){for(int y=81;y<=104;y++)for(int d=-2;d<=2;d++){level.setBlock(new BlockPos(x-2,y,5+d),Blocks.STONE.defaultBlockState(),2);level.setBlock(new BlockPos(x+2,y,5+d),Blocks.STONE.defaultBlockState(),2);level.setBlock(new BlockPos(x+d,y,3),Blocks.STONE.defaultBlockState(),2);level.setBlock(new BlockPos(x+d,y,7),Blocks.STONE.defaultBlockState(),2);}for(int a=-2;a<=2;a++)for(int b=3;b<=7;b++)level.setBlock(new BlockPos(x+a,104,b),Blocks.STONE.defaultBlockState(),2);}
         void close(){done=true;actors.forEach(e->{if(e instanceof net.minecraft.server.level.ServerPlayer p)level.getServer().getPlayerList().remove(p);else e.discard();});for(var e:level.getEntitiesOfClass(Entity.class,new AABB(x-110,60,-110,x+110,140,110),e->!(e instanceof net.minecraft.world.entity.player.Player)))e.discard();forced.forEach((key,value)->{var c=new ChunkPos(key);level.setChunkForced(c.x,c.z,value);});}
         void pass(){close();helper.succeed();}
@@ -124,15 +138,14 @@ public final class UavReconGameTest {
         if(f.age()==80){h.assertTrue(f.drone.scanTargetId()==player.getId()&&f.drone.scanProgress()==60,"actual infected player is acquired instead of nearer healthy pig");h.assertTrue(!com.codex.blacklight.disguise.DisguiseSystem.fooled(observer,player)&&player.getPersistentData().getCompound("BlacklightDisguiseAwareness").getInt("Identity")>0,"native scanner reports viral exposure through disguise");h.assertTrue(f.aircraft().isEmpty(),"exposure precedes completed transmission");f.pass();}
     });}
     @GameTest(template="blackwatch_arena",batch="uavSortie",timeoutTicks=1200)
-    public static void confirmedScanCallsOneRealCrewAndHandsTheTargetToAllFourDeliveredTroops(GameTestHelper h){run(h,0,f->{
+    public static void confirmedScanHandsTheTargetToSixActualRappellingTroops(GameTestHelper h){run(h,0,f->{
         if(f.age()<50)h.assertTrue(!HelicopterSupport.request(f.drone,f.infected)&&f.aircraft().isEmpty(),"incomplete scan cannot bypass the request boundary");
         if(f.aircraft==null&&!f.aircraft().isEmpty()){
-            f.aircraft=f.aircraft().get(0);h.assertTrue(f.aircraft.getPassengers().size()==6,"two pilots and four finite real troops");
+            f.aircraft=f.aircraft().get(0);h.assertTrue(f.aircraft.getPassengers().size()==2,"only the two pilots are seated at dispatch");
             h.assertTrue(f.aircraft.getPassengers().stream().allMatch(e->e instanceof MilitarySoldier s&&s.hasBattleAmmunition()),"real finite issued inventories");
-            f.aircraft.getPassengers().stream().filter(e->e.getPersistentData().getBoolean("HelicopterTroop")).forEach(e->f.deliveredCrew.add(e.getUUID()));
         }
-        if(f.aircraft!=null)for(var troop:f.level.getEntitiesOfClass(MilitarySoldier.class,new AABB(f.x-96,65,-96,f.x+96,128,96)))if(f.deliveredCrew.contains(troop.getUUID())&&!troop.isPassenger()&&troop.getTarget()==f.infected)f.handedOff.add(troop.getUUID());
-        if(f.handedOff.size()==4||f.age()==750){h.assertTrue(f.aircraft!=null&&f.drone.supportCooldown()>2900,"one completed request starts the saved sortie lease");h.assertTrue(f.handedOff.size()==4,"all four actual unloaded troops acquire the detected target: "+f.handedOff.size());h.assertTrue(f.aircraft().size()<=1,"no recurring duplicate aircraft");f.pass();}
+        f.trackRappel();
+        if(f.handedOff.size()==6||f.age()==750){h.assertTrue(f.aircraft!=null&&f.drone.supportCooldown()>2900,"one completed request starts the saved sortie lease");h.assertTrue(f.handedOff.size()==6,"real rappel handoffs for all six soldiers: "+f.handedOff.size()+" released="+f.deliveredCrew.size());h.assertTrue(f.aircraft().size()<=1,"no recurring duplicate aircraft");f.pass();}
     });}
     @GameTest(template="blackwatch_arena",batch="uavReservation",timeoutTicks=1200)
     public static void scannerAlreadyAtNewReservationEdgeRetreatsAndAllowsRealTroopDelivery(GameTestHelper h){run(h,7,f->{
@@ -141,10 +154,9 @@ public final class UavReconGameTest {
             // A newly reserved pad catches a nearby scanner at its margin: it must be
             // able to leave, while retaining the helicopter's full collision checks.
             f.drone.setPos(pad.add(-7.8,3,0));
-            f.aircraft.getPassengers().stream().filter(e->e.getPersistentData().getBoolean("HelicopterTroop")).forEach(e->f.deliveredCrew.add(e.getUUID()));
         }
-        for(UUID id:f.deliveredCrew)if(f.level.getEntity(id) instanceof MilitarySoldier s&&!s.isPassenger()&&s.getTarget()==f.infected)f.handedOff.add(id);
-        if(f.handedOff.size()==4||f.age()==750){h.assertTrue(f.handedOff.size()==4,"scanner retreats from a new reservation and all four troops deploy");f.pass();}
+        f.trackRappel();
+        if(f.handedOff.size()==6||f.age()==750){h.assertTrue(f.handedOff.size()==6,"scanner retreats from the reservation and all six troops deploy: "+f.handedOff.size()+" released="+f.deliveredCrew.size());f.pass();}
     });}
     @GameTest(template="blackwatch_arena",batch="uavOcclusion",timeoutTicks=350)
     public static void wallInterruptsTransmissionBeforeAnySupportIsCreated(GameTestHelper h){run(h,1,f->{
@@ -167,7 +179,7 @@ public final class UavReconGameTest {
     @GameTest(template="blackwatch_arena",batch="uavUnavailable",timeoutTicks=350)
     public static void noSupportedLandingDoesNotSpawnTroopsOrRetryEveryTick(GameTestHelper h){run(h,4,f->{
         if(f.age()==150){h.assertTrue(f.drone.scanProgress()==60&&f.aircraft().isEmpty(),"virus is detected even when support cannot land");
-            h.assertTrue(f.drone.supportCooldown()>100&&f.drone.getPersistentData().getString("AirSupportLastResult").equals("no_supported_landing"),"unavailable terrain starts bounded retry delay");
+            h.assertTrue(f.drone.supportCooldown()>100&&f.drone.getPersistentData().getString("AirSupportLastResult").equals("no_supported_rappel_site"),"unavailable terrain starts bounded retry delay");
             h.assertTrue(f.level.getEntitiesOfClass(MilitarySoldier.class,new AABB(f.x-96,65,-96,f.x+96,128,96)).isEmpty(),"no unsupported infantry teleport");f.pass();}
     });}
     @GameTest(template="blackwatch_arena",batch="uavDisabled",timeoutTicks=350)

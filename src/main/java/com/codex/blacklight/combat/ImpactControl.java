@@ -111,10 +111,17 @@ public final class ImpactControl {
     public static boolean knockedDown(Mob mob){
         return stunned(mob) && ACTIVE.get(mob).knockdown();
     }
+    // A save or an ownership handoff can restore a reaction without restoring
+    // its transient controller. Only the live native pose may clear that stale hit.
+    private static void clearOrphanedBossHit(Mob mob) {
+        if (mob instanceof com.codex.blacklight.entity.EncounterMob && mob.isAlive() && !mob.isRemoved()
+                && ModAttachments.peekData(mob,ModAttachments.HIT_REACTION,HitReaction.EMPTY).duration()>0
+                && NativeBossBodyControl.ownsPose(mob)) cancel(mob);
+    }
     public static boolean stunned(Mob mob){
         if(mob.level().isClientSide)return false;
-        if(ACTIVE.isEmpty())return false;
-        var control=ACTIVE.get(mob);if(control==null)return false;
+        var control=ACTIVE.isEmpty()?null:ACTIVE.get(mob);
+        if(control==null){clearOrphanedBossHit(mob);return false;}
         if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return false;}
         var hit=ModAttachments.peekData(mob,ModAttachments.HIT_REACTION,HitReaction.EMPTY);long now=mob.level().getGameTime();
         boolean evolvedLimit=!control.consume(now)&&mob instanceof com.codex.blacklight.entity.BlacklightInfectedHost host&&host.isEvolved()
@@ -127,9 +134,9 @@ public final class ImpactControl {
     }
     @SubscribeEvent public static void tick(com.codex.blacklight.combat.ForgeEntityTickEvent.Post event){
         if(!(event.getEntity() instanceof Mob mob)||mob.level().isClientSide)return;
-        if(ACTIVE.isEmpty())return;
+        if(ACTIVE.isEmpty()){clearOrphanedBossHit(mob);return;}
         if(!ModAttachments.available(mob)){GroundSpikePin.forget(mob);ACTIVE.remove(mob);return;}
-        var control=ACTIVE.get(mob);if(control==null)return;
+        var control=ACTIVE.get(mob);if(control==null){clearOrphanedBossHit(mob);return;}
         if(NativeBossBodyControl.ownsPose(mob)){cancel(mob);return;}
         if(!mob.onGround()&&!control.airborne()){control=new Control(control.knockdown(),control.flightStarted(),true,control.consumeUntil());ACTIVE.put(mob,control);}
         var hit=ModAttachments.peekData(mob, ModAttachments.HIT_REACTION, HitReaction.EMPTY);long now=mob.level().getGameTime(),age=now-hit.started();

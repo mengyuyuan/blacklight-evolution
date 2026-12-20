@@ -58,7 +58,7 @@ public final class HandheldOrdnanceBodyGameTest {
                 h.getLevel().getChunk(x,z);
             }
             hydra=ModEntities.BLACKLIGHT_HYDRA.get().create(h.getLevel());
-            hydra.setNoAi(true);hydra.setNoGravity(true);hydra.setBodySize(2);
+            hydra.setNoAi(true);hydra.setPersistenceRequired();hydra.setNoGravity(true);hydra.setBodySize(BlacklightHydra.MAX_BODY_SIZE);
             hydra.setPos(Vec3.atBottomCenterOf(center));add(hydra);hydra.updateParts();
             owner=EntityType.PIG.create(h.getLevel());owner.setNoAi(true);owner.setNoGravity(true);
             owner.setPos(hydra.position().add(20,0,20));add(owner);
@@ -72,14 +72,17 @@ public final class HandheldOrdnanceBodyGameTest {
                 for(var outward:List.of(new Vec3(0,1,0),new Vec3(1,0,0),new Vec3(-1,0,0),new Vec3(0,0,1),new Vec3(0,0,-1))){
                     var contact=HydraHurtContact.ray(regions,box.center.add(outward.scale(12)),box.center,InfectedAttackStyle.CRUSH);
                     if(contact==null||!contact.bone().equals("head")||contact.point().distanceTo(hydra.position())<=radius+1
-                            ||CombatTargeting.distanceSquared(contact.point(),hydra.getBoundingBox())<=radius*radius)continue;
+                            ||CombatTargeting.distanceSquared(contact.point(),hydra.getBoundingBox())<=1)continue;
                     Vec3 from=contact.point().add(outward.scale(1)),to=box.center;
                     if(h.getLevel().clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,owner)).getType()!=HitResult.Type.MISS)continue;
                     var pick=ProjectileUtil.getEntityHitResult(h.getLevel(),owner,from,to,new AABB(from,to).inflate(.3),e->FirearmsCombat.bulletCandidate(owner,e));
                     if(pick==null||pick.getEntity()==hydra||CombatTargeting.resolveTarget(pick.getEntity())!=hydra||pick.getLocation().distanceTo(contact.point())>.002)continue;
                     return new Ray(from,to.subtract(from).normalize(),contact.point());
                 }
-            throw new AssertionError("fixture requires an exposed actual head surface outside the old root-box blast query");
+            // Direct impact is measured from the root origin. The separate splash
+            // case below checks a blast entirely outside the physical root box.
+            double gap=regions.stream().filter(r->r.bone().equals("head")).flatMap(r->r.boxes().stream()).flatMap(b->b.points.stream()).mapToDouble(p->Math.sqrt(CombatTargeting.distanceSquared(p,hydra.getBoundingBox()))).max().orElse(-1);
+            h.assertTrue(false,"exposed head surface missing max gap="+gap+" radius="+radius+" size="+hydra.getBoundingBox());return null;
         }
         void launch(Vec3 from,Vec3 direction){
             shot=new OrdnanceProjectile(h.getLevel(),owner,WeaponDefinition.Kind.THERMOBARIC);
@@ -109,7 +112,8 @@ public final class HandheldOrdnanceBodyGameTest {
                 var ray=f.headRay();f.hydra.setHealth(1);DEATH_WATCH.put(f.hydra.getUUID(),f);f.launch(ray.from(),ray.direction());
             }
             if(f.stage==0&&f.shot.isRemoved()){
-                h.assertTrue(!f.hydra.isAlive()&&f.hydra.nativeDying()&&f.hydra.nativeDeathKind()==HydraDeath.THERMOBARIC,"actual far-head projectile blast reaches the body and selects native thermal death");
+                h.assertTrue(!f.hydra.isAlive()&&f.hydra.nativeDying()&&f.hydra.nativeDeathKind()==HydraDeath.THERMOBARIC,"actual far-head projectile blast reaches the body and selects native thermal death; removed="+f.hydra.getRemovalReason()
+                        +" hp="+f.hydra.getHealth()+" kind="+f.hydra.nativeDeathKind()+" projectile="+f.shot.getRemovalReason());
                 h.assertTrue(f.deaths==1&&f.spent!=null&&f.spent.getBoolean("OrdnanceDetonated"),"fatal callback sees one already committed impact");
                 h.assertTrue(f.impact.distanceTo(f.hydra.position())>WeaponCatalog.THERMOBARIC.radius(),"blast callback position is on the high part, outside root-distance reception");
                 var tag=f.spent.copy();tag.remove("UUID");
@@ -122,6 +126,29 @@ public final class HandheldOrdnanceBodyGameTest {
         });
     }
 
+    @GameTest(template="blackwatch_facility_arena",batch="handheldThermalSurface",timeoutTicks=70)
+    public static void aRealSplashBeyondTheRootBoxStillReachesTheHead(GameTestHelper h){
+        run(h,f->{
+            if(f.age==0){
+                var root=f.hydra.getBoundingBox();
+                var tip=f.hydra.hurtRegions(0).stream().filter(r->r.bone().equals("head"))
+                        .flatMap(r->r.boxes().stream()).flatMap(b->b.points.stream())
+                        .max(Comparator.comparingDouble(p->p.y)).orElseThrow();
+                double radius=WeaponCatalog.THERMOBARIC.radius();
+                int y=(int)Math.ceil(root.maxY+radius+1);
+                var underside=new Vec3(tip.x,y-.04,tip.z);
+                h.assertTrue(CombatTargeting.distanceSquared(underside,root)>radius*radius&&tip.distanceTo(underside)<radius,
+                        "blast reaches only protruding skin, head="+tip+" blast="+underside+" root="+root);
+                f.stone(BlockPos.containing(tip.x,y,tip.z));
+                f.launch(underside.add(0,-1,0),new Vec3(0,1,0));
+            }
+            if(f.shot.isRemoved()){
+                h.assertTrue(f.hydra.getHealth()<f.health&&f.hydra.incomingEffects()>f.effects,
+                        "exposed head confirms splash despite missing root-box intersection");
+                f.pass();
+            }
+        });
+    }
     @GameTest(template="blackwatch_facility_arena",batch="handheldThermalCover",timeoutTicks=70)
     public static void realTerrainImpactCannotBlastNearbyBodyThroughSolidCeiling(GameTestHelper h){
         run(h,f->{

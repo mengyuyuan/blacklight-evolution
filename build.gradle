@@ -909,6 +909,7 @@ if (['nativeFrameworkTest', 'nativeFrameworkLiveTest'].any { project.hasProperty
 
 apply from: 'gradle/greene-molt-resources.gradle'
 apply from: 'gradle/compact-assets.gradle'
+apply from: 'gradle/verify-gametest.gradle'
 
 // Private reference exports are never release inputs, including stale incremental output.
 tasks.withType(Jar).configureEach {

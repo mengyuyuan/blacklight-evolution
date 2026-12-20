@@ -10,7 +10,13 @@ minecraft {
         configureEach { workingDirectory project.file('run'); mods { adaptive_passives { source sourceSets.main } } }
         client { if (project.hasProperty('clientRunDirectory')) workingDirectory file(project.property('clientRunDirectory')); if (project.hasProperty('quickPlayWorld')) args '--quickPlaySingleplayer', project.property('quickPlayWorld').toString() }
         server { args '--nogui'; if (project.hasProperty('serverRunDirectory')) workingDirectory file(project.property('serverRunDirectory')) }
-        gameTestServer { jvmArgs '-Xmx1G'; property 'forge.enabledGameTestNamespaces', 'adaptive_passives' }
+        gameTestServer {
+            workingDirectory project.file(project.findProperty('gameTestRunDirectory') ?: 'run')
+            // Integration also loads the parent mod's complete motion library and maps.
+            def heap = project.findProperty('gameTestMaxHeap') ?: (project.hasProperty('passiveCompat') ? '2G' : '1G')
+            jvmArgs '-Xmx' + heap
+            property 'forge.enabledGameTestNamespaces', 'adaptive_passives'
+        }
     }
 }
 mixin { add sourceSets.main, 'adaptive_passives.refmap.json'; config 'adaptive_passives.mixins.json' }
@@ -28,6 +34,7 @@ tasks.named('assemble') { dependsOn 'reobfJar' }
 
 // Optional integration fixtures use the parent's already-built classes; not a production dependency.
 if (project.hasProperty('passiveCompat')) {
+    apply from: '../gradle/verify-gametest.gradle'
     sourceSets {
         blacklightCompat {
             java.srcDirs = []; resources.srcDirs = []
@@ -44,6 +51,8 @@ if (project.hasProperty('passiveCompat')) {
     dependencies {
         runtimeOnly fg.deobf('software.bernie.geckolib:geckolib-forge-1.20.1:4.8.4')
         runtimeOnly 'io.github.llamalad7:mixinextras-forge:0.4.1'
+        // The compatibility source set loads unpackaged classes, without Blacklight's nested XZ jar.
+        minecraftLibrary 'org.tukaani:xz:1.10'
     }
 }
 tasks.named('jar') { exclude 'data/adaptive_passives/structure/empty.nbt', 'data/adaptive_passives/structures/empty.nbt' }

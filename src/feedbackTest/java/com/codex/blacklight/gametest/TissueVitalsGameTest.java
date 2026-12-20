@@ -27,7 +27,19 @@ public final class TissueVitalsGameTest {
         for(int x=1;x<=9;x++)for(int z=1;z<=9;z++)for(int y=2;y<=7;y++)h.setBlock(new BlockPos(x,y,z),Blocks.WATER);
     }
     private static BlacklightInfectedHost actor(GameTestHelper h,EntityType<? extends Mob> type,TissueCore core,int x,int z){
-        var host=ModEntities.INFECTED_HOST.get().create(h.getLevel());long id=host.getId();host.setUUID(new UUID(id,id^42));host.inherit(type.create(h.getLevel()));
+        var host=ModEntities.INFECTED_HOST.get().create(h.getLevel());long id=host.getId();
+        UUID identity=new UUID(id,id^42);
+        if(core==TissueCore.HEART&&type==EntityType.COW){
+            // Equal organ seeds do not guarantee equal movement branches.
+            // Compare matched heart phenotypes while keeping independent UUIDs.
+            for(int trial=0;trial<128;trial++){
+                long key=(id<<8)+trial;
+                identity=new UUID(key,key^42);
+                if(com.codex.blacklight.infection.TissueVariation.select("minecraft:cow",identity)==0
+                        &&!com.codex.blacklight.infection.TissueAdaptationState.rare(identity))break;
+            }
+        }
+        host.setUUID(identity);host.inherit(type.create(h.getLevel()));
         var t=new CompoundTag();host.saveWithoutId(t);t.getCompound("BlacklightHost").putString("NativeCore",core==null?"future_inert":core.key());
         t.putInt("BlacklightTissueNutrition",100);host.readAdditionalSaveData(t);host.advanceTissue(216000);
         host.setHealth(host.getMaxHealth());host.setNoAi(true);host.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);com.codex.blacklight.gametest.ForgeTestPositions.moveTo(host,net.minecraft.world.phys.Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(x,2,z))),0,0);host.setOnGround(true);
@@ -127,6 +139,9 @@ public final class TissueVitalsGameTest {
         h.runAfterDelay(305,()->{
             h.assertTrue(host.vitals().oxygen()>=50&&control.vitals().oxygen()>=50&&host.tissueNutrition()>0,
                     "real air exchange and nutrition are available before combat: "+state(host)+state(control));
+            h.assertTrue(host.adaptation().branch()==control.adaptation().branch()
+                    &&EvolutionLedger.stats(host).cadence()==EvolutionLedger.stats(control).cadence(),
+                    "one dose is the only difference in the measured recovery");
             // Exactly one dose buys one recovery. Both hosts keep breathing in the same environment.
             host.spendTissueNutrition(host.tissueNutrition()-1);
             control.spendTissueNutrition(control.tissueNutrition());
@@ -153,7 +168,8 @@ public final class TissueVitalsGameTest {
         }
     }
     private static void beginHeartCombat(GameTestHelper h,BlacklightInfectedHost host,Mob prey){
-        double distance=(host.getBbWidth()+prey.getBbWidth())*.5+host.tissueOrganReach()*.75;
+        // The east wall starts at x=9. Long mature organs can reach beyond it.
+        double distance=Math.min(4.4,(host.getBbWidth()+prey.getBbWidth())*.5+host.tissueOrganReach()*.75);
         prey.setPos(host.position().add(distance,0,0));
         h.assertTrue(!host.isWithinMeleeAttackRange(prey)&&host.hasLineOfSight(prey),"only the extended organ can reach this prey");
         host.setTarget(prey);
