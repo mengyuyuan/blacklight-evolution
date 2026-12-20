@@ -14,5 +14,12 @@ public final class BlackwatchRenderer extends MobRenderer<MilitarySoldier,Blackw
         super(context,new BlackwatchModel(BlackwatchModel.layer(heavy,military).bakeRoot(),military),.5F);
         texture=texture("textures/entity/"+(military?"military":"blackwatch")+"_soldier_layered.png");
     }
+    @Override public boolean shouldRender(MilitarySoldier actor,net.minecraft.client.renderer.culling.Frustum frustum,double x,double y,double z){
+        return super.shouldRender(actor,frustum,x,y,z)&&!CrowdOcclusion.hidden(actor,x,y,z,2);
+    }
+    @Override public void render(MilitarySoldier actor,float yaw,float partial,com.mojang.blaze3d.vertex.PoseStack pose,
+                                 net.minecraft.client.renderer.MultiBufferSource source,int light){
+        super.render(actor,yaw,partial,pose,BattleFrames.actor(source,texture),light);
+    }
     @Override public ResourceLocation getTextureLocation(MilitarySoldier entity) { return texture; }
 }

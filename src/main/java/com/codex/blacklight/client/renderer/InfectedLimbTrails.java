@@ -52,8 +52,22 @@ public final class InfectedLimbTrails {
             world=com.codex.blacklight.combat.HunterContactPose.hand(hunter.attackMove(),hunter.attackAge(partial),left,hunter.getPosition(partial),net.minecraft.util.Mth.rotLerp(partial,hunter.yBodyRotO,hunter.yBodyRot)).tip();
         }
         var q=STATES.computeIfAbsent(mob,k->new HashMap<>()).computeIfAbsent(slot,k->new ArrayDeque<>());
-        if(!q.isEmpty()){var previous=q.getLast();if(now-previous.at<.08)return;if(now<previous.at||now-previous.at>1.5||world.distanceToSqr(previous.point)>9)q.clear();}
+        if(!q.isEmpty()){var previous=q.getLast();if(now<previous.at||now-previous.at>1.5||world.distanceToSqr(previous.point)>9)q.clear();
+            else if(now-previous.at<(BattleFrames.dense()&&world.distanceToSqr(mc.gameRenderer.getMainCamera().getPosition())>18*18?.36:.08))return;}
         q.add(new Sample(now,world));while(q.size()>24)q.removeFirst();
+    }
+    // A narrow trail has no visible rear profile at distance. Keep both the red
+    // body and full-bright core, aligned to the same two live limb samples.
+    private static void trail(PoseStack pose,VertexConsumer out,int light,Vec3 a,Vec3 b,double radius,int color,Vec3 camera){
+        if(!BattleFrames.busy()||camera.distanceToSqr(a)<=18*18){
+            ConsumedMobVisuals.tube(pose,out,light,a,b,radius,color);return;
+        }
+        var face=camera.subtract(a).normalize();
+        var side=b.subtract(a).cross(face).normalize().scale(radius);
+        ConsumedMobVisuals.vertex(pose,out,light,a.subtract(side),face,color,.5F,.5F);
+        ConsumedMobVisuals.vertex(pose,out,light,a.add(side),face,color,.5F,.5F);
+        ConsumedMobVisuals.vertex(pose,out,light,b.add(side),face,color,.5F,.5F);
+        ConsumedMobVisuals.vertex(pose,out,light,b.subtract(side),face,color,.5F,.5F);
     }
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_ENTITIES)return;var mc=Minecraft.getInstance();if(mc.level==null){STATES.clear();return;}
@@ -66,11 +80,11 @@ public final class InfectedLimbTrails {
             pose.translate(-camera.x,-camera.y,-camera.z);
             for(var state:STATES.entrySet())for(var q:state.getValue().values()){
                 while(!q.isEmpty()&&now-q.getFirst().at>2.8)q.removeFirst();Sample old=null;
-                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(outOuter==null)outOuter=buffers.getBuffer(outerType);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=Math.min(200,Math.round(fade*185));ConsumedMobVisuals.tube(pose,outOuter,0x00b000b0,old.point,sample.point,.024+fade*.042,(a<<24)|0x4a0c16);}old=sample;}
+                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(outOuter==null)outOuter=buffers.getBuffer(outerType);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=Math.min(200,Math.round(fade*185));trail(pose,outOuter,0x00b000b0,old.point,sample.point,.024+fade*.042,(a<<24)|0x4a0c16,camera);}old=sample;}
             }
             for(var state:STATES.entrySet())for(var q:state.getValue().values()){
                 Sample old=null;
-                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(outInner==null)outInner=buffers.getBuffer(innerType);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=Math.min(235,Math.round(fade*225));ConsumedMobVisuals.tube(pose,outInner,LightTexture.FULL_BRIGHT,old.point,sample.point,.008+fade*.018,(a<<24)|0xff2e40);}old=sample;}
+                for(var sample:q){if(old!=null&&old.point.distanceToSqr(sample.point)>.0002){if(outInner==null)outInner=buffers.getBuffer(innerType);float fade=(float)Math.clamp(1-(now-old.at)/2.8,0,1);int a=Math.min(235,Math.round(fade*225));trail(pose,outInner,LightTexture.FULL_BRIGHT,old.point,sample.point,.008+fade*.018,(a<<24)|0xff2e40,camera);}old=sample;}
             }
         }finally{pose.popPose();if(outOuter!=null)buffers.endBatch(outerType);if(outInner!=null)buffers.endBatch(innerType);}
     }

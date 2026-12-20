@@ -1,0 +1,157 @@
+package com.codex.blacklight.client.renderer;
+
+import com.codex.blacklight.client.ShaderPackCompat;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.geom.ModelPart;
+
+/** Screen-space detail for opaque world passes only. Capture consumers, portraits,
+ * nearby actors and zoomed views retain their original geometry. */
+public final class CrowdDetail {
+    private static final boolean FULL=Boolean.getBoolean("blacklight.fullCrowdDetail");
+    private CrowdDetail(){}
+
+    public static boolean distant(VertexConsumer out,Matrix4f pose){
+        if(FULL||!(out instanceof BufferBuilder)||!(pose.m32()<-13F)||(ShaderPackCompat.active()&&!BattleFrames.shaderView()))return false;
+        Matrix4f p=RenderSystem.getProjectionMatrix();
+        if(p.m23()!=-1F||p.m33()!=0F)return false;
+        float scale2=Math.max(axis(pose.m00(),pose.m01(),pose.m02()),Math.max(
+                axis(pose.m10(),pose.m11(),pose.m12()),axis(pose.m20(),pose.m21(),pose.m22())));
+        return small(-pose.m32(),scale2,p.m11(),Minecraft.getInstance().getWindow().getHeight());
+    }
+
+    private static float axis(float x,float y,float z){return x*x+y*y+z*z;}
+
+    static boolean small(float depth,float scaleSquared,float focal,int height){
+        if(!(depth>13&&scaleSquared>0&&focal>0&&height>0))return false;
+        // The model unit is 1/16 of a block. Project its largest scaled axis.
+        float projection=height*focal;
+        float limit=depth*32*1.65F;
+        return projection*projection*scaleSquared < limit*limit;
+    }
+    /** A rigid, closed trim or uniform box. Never hold a buffer or actor between draws. */
+    public static final class Box {
+        private final AuthoredInfectionParts.Face[] faces;
+        private final Vector3f normal=new Vector3f();
+        private final Vector3f[] local,posed;
+        private final int[] indices=new int[24];
+        private boolean solid;
+
+        // A cutout uniform can have holes. Light may pass through those holes
+        // to the opposite face, so only filter boxes proven solid by this pack.
+        public boolean checkCoverage(com.mojang.blaze3d.platform.NativeImage texture){
+            solid=false;
+            if(texture==null)return false;
+            for(var face:faces){
+                float u0=1,v0=1,u1=0,v1=0;
+                for(int i=0;i<4;i++){
+                    u0=Math.min(u0,face.u()[i]);u1=Math.max(u1,face.u()[i]);
+                    v0=Math.min(v0,face.v()[i]);v1=Math.max(v1,face.v()[i]);
+                }
+                if(!covered(texture,u0,v0,u1,v1))return false;
+            }
+            solid=true;
+            return true;
+        }
+
+        static boolean covered(com.mojang.blaze3d.platform.NativeImage texture,float u0,float v0,float u1,float v1){
+            if(!(u0>=0&&u1<=1&&v0>=0&&v1<=1&&u1>u0&&v1>v0))return false;
+            int width=texture.getWidth(),height=texture.getHeight();
+            int left=(int)(u0*width),right=(int)Math.ceil(u1*width);
+            int top=(int)(v0*height),bottom=(int)Math.ceil(v1*height);
+            if(left>=right||top>=bottom||(right-left)*(bottom-top)>16384)return false;
+            for(int y=top;y<bottom;y++)for(int x=left;x<right;x++)
+                if((texture.getPixelRGBA(x,y)>>>24)!=255)return false;
+            return true;
+        }
+
+        private Box(java.util.List<AuthoredInfectionParts.Face> source){
+            faces=source.toArray(AuthoredInfectionParts.Face[]::new);
+            // Positions can be shared across faces. UVs and normals cannot.
+            var corners=new java.util.ArrayList<Vector3f>(8);
+            int slot=0;
+            for(var face:faces)for(var vertex:face.positions()){
+                int index=corners.indexOf(vertex);
+                if(index<0){
+                    index=corners.size();
+                    corners.add(vertex);
+                }
+                indices[slot++]=index;
+            }
+            local=new Vector3f[corners.size()];
+            posed=new Vector3f[corners.size()];
+            for(int i=0;i<local.length;i++){
+                local[i]=new Vector3f(corners.get(i)).mul(1F/16);
+                posed[i]=new Vector3f();
+            }
+        }
+        public static Box bake(ModelPart.Cube cube){
+            if(cube.minX>=cube.maxX||cube.minY>=cube.maxY||cube.minZ>=cube.maxZ)return null;
+            var source=AuthoredInfectionParts.captureFaces(cube);
+            return source.size()==6?new Box(source):null;
+        }
+        public void draw(PoseStack.Pose pose,VertexConsumer out,int light,int overlay,float r,float g,float b,float a){
+            draw(pose,out,light,overlay,r,g,b,a,true);
+        }
+        public void draw(PoseStack.Pose pose,VertexConsumer out,int light,int overlay,float r,float g,float b,float a,boolean cull){
+            draw(pose,out,light,overlay,r,g,b,a,cull,false);
+        }
+        public void draw(PoseStack.Pose pose,VertexConsumer out,int light,int overlay,float r,float g,float b,float a,boolean cull,boolean sun){
+            var stream=ShaderQuads.sink(out);
+            int color=CrowdStream.argb(r,g,b,a);
+            int tint=stream!=null?CrowdStream.abgr(color):0;
+            var matrix=pose.pose();
+            for(int i=0;i<local.length;i++)matrix.transformPosition(local[i],posed[i]);
+            for(int f=0;f<faces.length;f++){
+                var face=faces[f];
+                pose.transformNormal(face.normal(),normal);
+                if(sun&&solid&&normal.z<-.0001F)continue;
+                if(cull){
+                    var first=posed[indices[f*4]];
+                    if(backFacing(normal.x,normal.y,normal.z,first.x,first.y,first.z))continue;
+                }
+                int packed=stream!=null?CrowdStream.packNormal(normal.x,normal.y,normal.z):0;
+                for(int i=0;i<4;i++){
+                    var position=posed[indices[f*4+i]];
+                    if(stream!=null)
+                        stream.packed(position.x,position.y,position.z,tint,face.u()[i],face.v()[i],overlay,light,packed);
+                    else out.addVertex(position.x,position.y,position.z,color,face.u()[i],face.v()[i],
+                            overlay,light,normal.x,normal.y,normal.z);
+                }
+            }
+        }
+    }
+
+    // Only a closed lineage rendered with entityCutout (GPU back-face culling).
+    // Do not use the camera's direction for light maps, no-cull skins or portals.
+    static boolean opaqueView(VertexConsumer out,Matrix4f matrix){
+        if(FULL||!(out instanceof BufferBuilder)||!BattleFrames.shaderView())return false;
+        return ordinaryPerspective(matrix,RenderSystem.getProjectionMatrix());
+    }
+    static boolean ordinaryPerspective(Matrix4f model,Matrix4f projection){
+        return model.m32()<-4F&&model.determinant3x3()>0F&&projection.m23()==-1F
+                &&projection.m33()==0&&projection.m00()>0&&projection.m11()>0
+                &&projection.m20()==0F&&projection.m21()==0F;
+    }
+
+    public static boolean sunlight(Matrix4f model,Matrix4f projection){
+        // Orthographic shadow camera looking down -Z. Reject perspective,
+        // oblique, flipped and reversed-depth passes.
+        return model.determinant3x3()>0F&&projection.m33()==1F&&projection.m23()==0F
+                &&projection.m00()>0&&projection.m11()>0&&projection.m22()<0
+                &&projection.m02()==0F&&projection.m12()==0F
+                &&projection.m20()==0F&&projection.m21()==0F
+                &&projection.m03()==0F&&projection.m13()==0F
+                &&projection.m01()==0F&&projection.m10()==0F;
+    }
+
+    static boolean backFacing(float nx,float ny,float nz,float x,float y,float z){
+        // Leave grazing faces intact. Coordinates and normals are both in view space.
+        return nx*x+ny*y+nz*z>.025F;
+    }
+}

@@ -12,7 +12,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.*;
 
-/** Depth-aware Minecraft post pass, enabled only by an original CAM DFEN track.
+/** Depth-aware Minecraft post pass, opt-in for paired absorption and supported camera tracks.
  * Preserves scene depth for the later sensory silhouettes and never blurs the HUD.
  */
 @EventBusSubscriber(modid="blacklight",value=Dist.CLIENT)
@@ -41,18 +41,18 @@ public final class SourceCameraDepthOfField {
     @SubscribeEvent(priority=EventPriority.HIGH) public static void render(RenderLevelStageEvent e) {
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL)return;
         if(com.codex.blacklight.client.ShaderPackCompat.active()){if(effect!=null)close();return;}
-        var frame=PrototypeChaseCamera.filmFrame();
-        if(frame==null||frame.dof()<.5||frame.weight()<=0){if(effect!=null)close();return;}
+        var frame=PrototypeChaseCamera.depthShot();
+        if(frame==null||frame.weight()<=0){if(effect!=null)close();return;}
         com.codex.blacklight.client.ShaderPackCompat.afterLevel(()->apply(e));
     }
     private static void apply(RenderLevelStageEvent e) {
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||com.codex.blacklight.client.ShaderPackCompat.active())return;
-        var frame=PrototypeChaseCamera.filmFrame();
-        if(frame==null||frame.dof()<.5||frame.weight()<=0){if(effect!=null)close();return;}
+        var frame=PrototypeChaseCamera.depthShot();
+        if(frame==null||frame.weight()<=0){if(effect!=null)close();return;}
         var mc=Minecraft.getInstance();if(failed||mc.level==null)return;
         var main=mc.getMainRenderTarget();
         if(org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId)return;
-        boolean preserveDepth=!com.codex.blacklight.client.ShaderPackCompat.active();
+        if(main.width<=0||main.height<=0||main.getDepthTextureId()<=0)return;
         boolean copied=false;
         boolean wasBlend=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_BLEND);
         boolean wasDepth=org.lwjgl.opengl.GL11.glIsEnabled(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
@@ -63,7 +63,8 @@ public final class SourceCameraDepthOfField {
             if(width!=main.width||height!=main.height) {
                 width=main.width;height=main.height;effect.resize(width,height);
             }
-            if(preserveDepth)copied=com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
+            copied=com.codex.blacklight.client.ClientSharedDepthBuffer.save(main);
+            if(!copied)return;
             effect.setUniform("Strength",(float)frame.weight());
             effect.setUniform("FocusDistance",(float)frame.focus());
             effect.setUniform("FocusRange",(float)frame.range());

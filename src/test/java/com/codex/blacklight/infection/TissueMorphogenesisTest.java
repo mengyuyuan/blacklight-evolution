@@ -113,4 +113,55 @@ class TissueMorphogenesisTest {
         assertFalse(b.meshes().stream().anyMatch(m->m.motion().equals("split")),"radial mandibles do not receive the humanoid head joints");
         assertTrue(a.meshes().stream().flatMap(m->Arrays.stream(m.faces())).anyMatch(f->f[4]==0),"retain some host skin");
     }
+
+    @Test void preparedSkeletonOwnsNoVariantVertices(){
+        var input=new ArrayList<>(biped());
+        var rig=prepareRig(input);
+        input.clear();
+        var gson=new Gson();
+        for(int seed:new int[]{0,1,278,777}){
+            int donor=seed%4-1;
+            var expected=generate(seed,biped(),true,donor);
+            var grown=generatePrepared(seed,rig,true,donor);
+            assertEquals(gson.toJson(expected),gson.toJson(grown));
+            var mesh=grown.regions().get(0).meshes().get(0);
+            mesh.stages()[0][0]+=100;
+            mesh.faces()[0][0]+=10;
+            assertEquals(gson.toJson(expected),gson.toJson(generatePrepared(seed,rig,true,donor)));
+        }
+    }
+
+    private static V pointOf(float[] positions,int i){
+        return new V(positions[3*i],positions[3*i+1],positions[3*i+2]);
+    }
+
+    @Test void matureBlockFacesPointOutOfTheirOwnSegment(){
+        var rig=prepareRig(biped());
+        int blocks=0;
+        for(int seed=0;seed<12;seed++)for(var region:generatePrepared(seed,rig,true,-1).regions()){
+            for(var mesh:region.meshes()){
+                // Planted toes are clipped against the ground plane after extrusion.
+                if(mesh.skin()||"toe".equals(mesh.motion()))continue;
+                float[] vertices=mesh.stages()[2];
+                if(vertices.length%48!=0||mesh.faces().length!=10*(vertices.length/48))continue;
+                for(int index=0;index<vertices.length/48;index++){
+                    V centre=new V(0,0,0);
+                    int base=index*16;
+                    for(int i=0;i<16;i++)centre=centre.add(pointOf(vertices,base+i));
+                    centre=centre.mul(1F/16F);
+                    for(int i=0;i<10;i++){
+                        float[] face=mesh.faces()[10*index+i];
+                        for(int n=0;n<4;n++)assertTrue(face[n]>=base&&face[n]<base+16,mesh.name());
+                        V a=pointOf(vertices,(int)face[0]),b=pointOf(vertices,(int)face[1]);
+                        V c=pointOf(vertices,(int)face[2]),d=pointOf(vertices,(int)face[3]);
+                        var normal=b.sub(a).cross(c.sub(a));
+                        var outward=a.add(b).add(c).add(d).mul(.25F).sub(centre);
+                        assertTrue(normal.dot(outward)>=-1.e-4F,mesh.name());
+                    }
+                    blocks++;
+                }
+            }
+        }
+        assertTrue(blocks>20);
+    }
 }

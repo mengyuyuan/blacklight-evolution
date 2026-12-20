@@ -20,6 +20,9 @@ public record ParryPulse(float age, float turn, boolean heavy, boolean ranged, f
             float heading=toward.horizontalDistanceSqr()<1e-8?yaw:(float)Math.atan2(-toward.x,toward.z);
             return new Contact(at,heading,yaw,heavy,ranged);
         }
+        public ParryPulse sample(float ticks,float yawDegrees,DefenseImpact impact) {
+            return interrupted(at,impact.at(),impact.shield(),impact.braced())?NONE:sample(ticks,yawDegrees);
+        }
         public ParryPulse sample(float ticks,float yawDegrees) {
             if(at<0||ticks<0||ticks>=DURATION||!Float.isFinite(ticks))return NONE;
             // Hold the chosen side as the player turns across the +/-180 seam during a rear catch.
@@ -68,7 +71,6 @@ public record ParryPulse(float age, float turn, boolean heavy, boolean ranged, f
         long elapsed=p.level().getGameTime()-c.at();
         if(elapsed<0||elapsed>=DURATION||!ShieldGuard.dual(p)||!UtilityPowerSystem.shieldReady(p))return NONE;
         var impact=p.getData(ModAttachments.DEFENSE_IMPACT);
-        if(interrupted(c.at(),impact.at(),impact.shield(),impact.braced()))return NONE;
-        return c.sample(elapsed+partial,Mth.rotLerp(partial,p.yRotO,p.getYRot()));
+        return c.sample(elapsed+partial,Mth.rotLerp(partial,p.yRotO,p.getYRot()),impact);
     }
 }

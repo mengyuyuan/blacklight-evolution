@@ -1,6 +1,9 @@
 package com.codex.blacklight.client.animation;
 
 import com.codex.blacklight.animation.MotionLibrary;
+import com.codex.blacklight.animation.PlayerMotionController;
+import com.codex.blacklight.movement.LocomotionPhase;
+import com.codex.blacklight.movement.LocomotionVisualState;
 import com.codex.blacklight.power.*;
 import com.codex.blacklight.registry.ModAttachments;
 import net.minecraft.world.entity.player.Player;
@@ -10,17 +13,33 @@ import com.codex.blacklight.animation.BlacklightPose;
 public final class NativeUtilityPose {
     public record Selection(String key, float time, float weight, boolean plated, boolean transition, boolean moving) { }
     private static boolean moving(Player p) {
-        var visual=com.codex.blacklight.movement.LocomotionVisualState.get(p.getId());
+        var visual=LocomotionVisualState.get(p.getId());
         return visual.phase().isGroundMovement()||visual.speed()>.018||p.getDeltaMovement().horizontalDistance()>.018;
     }
-    public static Selection select(net.minecraft.world.entity.LivingEntity entity, float partial) {
-        if (!(entity instanceof Player p) || !p.onGround()
-                || com.codex.blacklight.movement.WallPoseState.get(p) != null
+    private static boolean occupied(Player p,float partial) {
+        return com.codex.blacklight.movement.WallPoseState.get(p) != null
                 || p.getData(ModAttachments.WEAPON_VISUAL).spec() != null
                 || p.getData(ModAttachments.GRAB_STAGE) != 0
                 || p.getData(ModAttachments.CONSUME_RECOVERY).active()
                 || p.getData(ModAttachments.HIT_REACTION).weight(p.level().getGameTime(), partial) > 0
-                || p.getData(ModAttachments.JUMP_CHARGE) > 0) return null;
+                || p.getData(ModAttachments.JUMP_CHARGE) > 0;
+    }
+    static boolean jumping(LocomotionPhase phase,String action) {
+        return (phase==LocomotionPhase.JUMP_LAUNCH||phase==LocomotionPhase.RISE||phase==LocomotionPhase.FALL)
+                &&(action.isEmpty()||action.equals("basic_fall")
+                    ||action.startsWith("basic_jump_")&&!action.equals("basic_jump_charge"));
+    }
+    private static boolean jumpGuard(Player p,float partial) {
+        if(!ShieldGuard.dual(p)||occupied(p,partial)||p.isPassenger()||p.isSwimming()||p.isInWater()
+                ||p.isFallFlying()||p.getAbilities().flying||p.getData(ModAttachments.WING_FLIGHT).flying()
+                ||p.getData(ModAttachments.CONSUMING)||p.getData(ModAttachments.POWER_MORPH).visible(p,partial)
+                ||p.getData(ModAttachments.GLIDE_UNTIL)>=p.level().getGameTime())return false;
+        var action=p.getData(ModAttachments.PLAYER_ACTION);
+        return jumping(LocomotionVisualState.get(p.getId()).phase(),
+                action.active(PlayerMotionController.actionTime(p,partial))?action.clipId():"");
+    }
+    public static Selection select(net.minecraft.world.entity.LivingEntity entity, float partial) {
+        if (!(entity instanceof Player p) || !p.onGround() || occupied(p,partial)) return null;
         var s = p.getData(ModAttachments.UTILITY_STATE);
         float armor = UtilityPowerSystem.visualWeight(p, PowerForm.ARMOR, partial);
         float shield = UtilityPowerSystem.visualWeight(p, PowerForm.SHIELD, partial);
@@ -59,7 +78,7 @@ public final class NativeUtilityPose {
             }
             if(UtilityPowerSystem.visualWeight(p,PowerForm.SHIELD,partial)>0) {
                 var defense=select(entity,partial);
-                if(defense!=null&&!defense.plated()) {
+                if((defense!=null&&!defense.plated())||(!p.onGround()&&jumpGuard(p,partial))) {
                     DualShieldPose.apply(p,pose,partial);
                     return;
                 }

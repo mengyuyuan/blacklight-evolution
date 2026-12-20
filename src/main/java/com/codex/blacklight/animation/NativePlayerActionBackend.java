@@ -38,8 +38,13 @@ public final class NativePlayerActionBackend implements PlayerActionBackend {
     private static void publish(ServerPlayer player, String id, float transition, float offset, boolean loop) {
         float duration = LandingMotionPolicy.leaseDuration(id,MotionLibrary.duration(id));
         var previous = player.getData(ModAttachments.PLAYER_ACTION);
+        float yaw=player.getYRot();
+        if(LandingMotionPolicy.ROLL.equals(id)){
+            var travel=player.getData(ModAttachments.MOVEMENT_STATE).landingTravel(player.getDeltaMovement());
+            if(travel.horizontalDistanceSqr()>.01)yaw=(float)Math.toDegrees(Math.atan2(-travel.x,travel.z));
+        }
         var state = new NativeActionState(id, player.level().getGameTime(), Math.min(duration, offset),
-                transition, duration, player.getYRot(), loop, -1, previous.revision() + 1);
+                transition, duration, yaw, loop, -1, previous.revision() + 1);
         player.setData(ModAttachments.PLAYER_ACTION, state);
     }
 

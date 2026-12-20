@@ -96,6 +96,19 @@ public final class NativeInfectionVisuals {
         }
     };
     private static volatile java.util.List<NativeVisualAdapter> ADAPTERS=java.util.List.of(new GeoNativeVisualAdapter());
+    /** Shared by native mobs and the detached render proxies of converted hosts. */
+    static NativeVisualAdapter.Binding bindAdapter(Mob mob,net.minecraft.client.renderer.entity.EntityRenderer<?> renderer,
+                                                    PoseStack stack,float partial){
+        for(var adapter:ADAPTERS){
+            try{
+                var binding=adapter.bind(mob,renderer,stack,partial);
+                if(binding!=null)return binding;
+            }catch(RuntimeException|LinkageError unsupported){
+                // Keep the original renderer when the optional geometry API is absent.
+            }
+        }
+        return null;
+    }
     public static synchronized void register(NativeVisualAdapter adapter){
         java.util.Objects.requireNonNull(adapter);java.util.Objects.requireNonNull(adapter.id());
         if(ADAPTERS.size()>=24||ADAPTERS.stream().anyMatch(a->a.id().equals(adapter.id())))throw new IllegalArgumentException("Duplicate or excessive native visual adapter: "+adapter.id());
@@ -139,11 +152,7 @@ public final class NativeInfectionVisuals {
             return ctx==null?null:new Frame(ctx,NativeVisualAdapter.Scope.NONE);
         }
         maintainWorld(mob.level());
-        NativeVisualAdapter.Binding selected=null;
-        for(var adapter:ADAPTERS){
-            try{selected=adapter.bind(mob,renderer,stack,partial);if(selected!=null)break;}
-            catch(RuntimeException|LinkageError unsupported){selected=null;}
-        }
+        NativeVisualAdapter.Binding selected=bindAdapter(mob,renderer,stack,partial);
         if(selected==null){
             var field=MODELS.get(renderer.getClass());
             if(field.isPresent()){
@@ -167,14 +176,18 @@ public final class NativeInfectionVisuals {
     }
     public static InfectedMorphology begin(LivingEntity entity,EntityModel<?> model,java.util.function.Supplier<ResourceLocation> skin,
             PoseStack stack,float partial) {
-        if(entity==null||InfectedMorphology.boundTo(entity)||model==null||skin==null||stack==null||entity.isRemoved()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
+        if(entity==null||CrowdSkin.bound(entity)||InfectedMorphology.boundTo(entity)||model==null||skin==null||stack==null||entity.isRemoved()||com.codex.blacklight.client.ShaderPackCompat.shadowPass())return null;
         maintainWorld(entity.level());
         if (!(entity instanceof Mob mob) || !entity.level().isClientSide || !NativeInfection.active(entity)) {
             if(entity instanceof Mob mob)VIEWS.remove(mob);
             return null;
         }
-        var view=VIEWS.computeIfAbsent(mob,key->ModEntities.INFECTED_HOST.get().create(key.level()));
-        if(view==null)return null;
+        var view=VIEWS.get(mob);
+        if(view==null){
+            view=ModEntities.INFECTED_HOST.get().create(mob.level());
+            if(view==null)return null;
+            VIEWS.put(mob,view);
+        }
         ResourceLocation texture=null;
         try{texture=skin.get();}catch(RuntimeException ignored){}
         if(texture==null)texture=ConsumedMobVisuals.WHITE;

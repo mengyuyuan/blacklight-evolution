@@ -49,30 +49,28 @@ public final class InfectionEcologyConfig {
     }
     private InfectionEcologyConfig(){}
     public static <T>T value(ModConfigSpec.ConfigValue<T> setting){return SPEC.isLoaded()?setting.get():setting.getDefault();}
-    public static boolean matches(LivingEntity mob,List<? extends String> rules){
-        var id=BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType());
-        for(String raw:rules){
-            String rule=raw.trim();
-            if(rule.equals(id.toString())||rule.equals(id.getNamespace()+":*"))return true;
-            if(rule.startsWith("#")){var tag=ResourceLocation.tryParse(rule.substring(1));if(tag!=null&&mob.getType().is(TagKey.create(Registries.ENTITY_TYPE,tag)))return true;}
-        }
-        return false;
+    private static final EntityRuleSet.Cache IMMUNE_CACHE = new EntityRuleSet.Cache();
+    private static final EntityRuleSet.Cache PRESERVE_CACHE = new EntityRuleSet.Cache();
+    private static final EntityRuleSet.Cache ADDITIONAL_CACHE = new EntityRuleSet.Cache();
+    private static final TagKey<EntityType<?>> INFECTION_IMMUNE_TAG=TagKey.create(Registries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("blacklight","infection_immune"));
+
+    public static boolean matches(LivingEntity mob, List<? extends String> rules) {
+        return ADDITIONAL_CACHE.matches(mob.getType(), rules);
     }
-    private static final TagKey<net.minecraft.world.entity.EntityType<?>> INFECTION_IMMUNE_TAG=TagKey.create(Registries.ENTITY_TYPE,ResourceLocation.fromNamespaceAndPath("blacklight","infection_immune"));
-    private record ImmuneCache(List<? extends String> rules,java.util.Map<net.minecraft.world.entity.EntityType<?>,Boolean> results){}
-    private static volatile ImmuneCache IMMUNE_CACHE=new ImmuneCache(List.of(),new java.util.concurrent.ConcurrentHashMap<>());
-    public static boolean immune(LivingEntity mob){
-        var type=mob.getType();
-        if(type.is(INFECTION_IMMUNE_TAG))return true;
-        List<? extends String> rules=value(IMMUNE);
-        var cache=IMMUNE_CACHE;
-        if(cache.rules()!=rules&&!java.util.Objects.equals(cache.rules(),rules)){
-            cache=new ImmuneCache(List.copyOf(rules),new java.util.concurrent.ConcurrentHashMap<>());
-            IMMUNE_CACHE=cache;
-        }
-        var activeRules=cache.rules();
-        return cache.results().computeIfAbsent(type,t->matches(mob,activeRules));
+
+    public static boolean immune(LivingEntity mob) {
+        var type = mob.getType();
+        return type.is(INFECTION_IMMUNE_TAG) || IMMUNE_CACHE.matches(type, value(IMMUNE));
     }
+
+    public static boolean preserveNative(EntityType<?> type) {
+        var id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+        String namespace = id.getNamespace();
+        if (namespace.equals("blacklight")) return false;
+        if (!namespace.equals("minecraft") && value(PRESERVE_EXTERNAL)) return true;
+        return PRESERVE_CACHE.resolve(value(PRESERVE)).matches(id, type);
+    }
+
     public static boolean naturalDimension(ServerLevel level){return !value(EXCLUDED_DIMENSIONS).contains(level.dimension().location().toString());}
     public static int dimensionCap(ServerLevel level){return Math.min(com.codex.blacklight.infection.OutbreakConfig.DIMENSION_CAP.get(),value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_CAP:WORLD_CAP));}
     public static int regionalCap(ServerLevel level,int population,int districtCap){return Math.min(districtCap,Math.max(1,(int)Math.floor(Math.max(16,population)*value(com.codex.blacklight.city.CityTravel.isCity(level.dimension())?CITY_SHARE:WORLD_SHARE))));}

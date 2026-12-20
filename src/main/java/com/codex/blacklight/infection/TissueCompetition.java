@@ -278,7 +278,7 @@ public final class TissueCompetition {
         if(!(event.getLevel() instanceof ServerLevel level))return;
         for(var mob:List.copyOf(ACTIVE.keySet()))if(mob.level()==level)release(mob);
         for(var mob:List.copyOf(CLAIMS.keySet()))if(mob.level()==level)interrupt(mob);
-        TissueEcology.unload(level);BUDGETS.remove(level);RETRY.keySet().removeIf(m->m.level()==level);SEARCH_AT.keySet().removeIf(m->m.level()==level);RECOVERED_UNTIL.keySet().removeIf(m->m.level()==level);
+        TissueEcology.unload(level);InfectedPursuit.unload(level);HiveAlarm.unload(level);BUDGETS.remove(level);RETRY.keySet().removeIf(m->m.level()==level);SEARCH_AT.keySet().removeIf(m->m.level()==level);RECOVERED_UNTIL.keySet().removeIf(m->m.level()==level);
     }
-    @SubscribeEvent public static void stopped(ServerStoppedEvent event){ACTIVE.clear();CLAIMS.clear();EXECUTING.clear();TissueEcology.reset();BUDGETS.clear();RETRY.clear();SEARCH_AT.clear();RECOVERED_UNTIL.clear();NativeTissueCompetitionGoal.reset();}
+    @SubscribeEvent public static void stopped(ServerStoppedEvent event){ACTIVE.clear();CLAIMS.clear();EXECUTING.clear();TissueEcology.reset();InfectedPursuit.reset();HiveAlarm.reset();BUDGETS.clear();RETRY.clear();SEARCH_AT.clear();RECOVERED_UNTIL.clear();NativeTissueCompetitionGoal.reset();}
 }

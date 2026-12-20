@@ -94,6 +94,11 @@ public final class ModAttachments {
     public static final Supplier<AttachmentType<Long>> BIO_BOMB_HOST = ATTACHMENTS.register(
             "bio_bomb_host", () -> AttachmentType.builder(() -> 0L)
                     .sync(net.minecraft.network.codec.ByteBufCodecs.VAR_LONG).build());
+    /** Server-set expiry shared with the owner's HUD, including respawns and reconnects. */
+    public static final Supplier<AttachmentType<Long>> BIO_BOMB_READY_AT = ATTACHMENTS.register(
+            "bio_bomb_ready_at", () -> AttachmentType.builder(() -> 0L)
+                    .serialize(com.mojang.serialization.Codec.LONG).copyOnDeath()
+                    .sync((holder,to)->holder==to,net.minecraft.network.codec.ByteBufCodecs.VAR_LONG).build());
     /** Accepted implant on the caster. High word = tick, low word = host entity ID. */
     public static final Supplier<AttachmentType<Long>> BIO_BOMB_CONTACT = ATTACHMENTS.register(
             "bio_bomb_contact", () -> AttachmentType.builder(() -> 0L)
@@ -141,6 +146,8 @@ public final class ModAttachments {
     /** ParasiteSystem bits: 1 suppressed, 2 apex. Survives death and is synced for the HUD. */
     public static final Supplier<AttachmentType<Integer>> PARASITE=ATTACHMENTS.register("parasite",()->AttachmentType.builder(()->0).serialize(com.mojang.serialization.Codec.INT).copyOnDeath().sync((holder,to)->holder==to,net.minecraft.network.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<Integer>> UTILITY_POWERS=ATTACHMENTS.register("utility_powers",()->AttachmentType.builder(()->0).sync(net.minecraft.network.codec.ByteBufCodecs.VAR_INT).build());
+    // Ephemeral. The owner reannounces after login and respawn, and tracking supplies the snapshot.
+    public static final Supplier<AttachmentType<Integer>> PUBLIC_JACKET=ATTACHMENTS.register("public_jacket",()->AttachmentType.builder(()->0).sync(net.minecraft.network.codec.ByteBufCodecs.VAR_INT).build());
     public static final Supplier<AttachmentType<com.codex.blacklight.power.PowerMorph>> POWER_MORPH=ATTACHMENTS.register("power_morph",()->AttachmentType.builder(()->com.codex.blacklight.power.PowerMorph.NONE).sync(com.codex.blacklight.power.PowerMorph.CODEC).build());
 
     /** Successful consume overflow persists through logout, but is lost on death. */

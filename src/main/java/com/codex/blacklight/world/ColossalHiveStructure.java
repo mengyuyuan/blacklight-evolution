@@ -1,6 +1,7 @@
 package com.codex.blacklight.world;
 
 import com.codex.blacklight.registry.ModWorldgen;
+import com.codex.blacklight.infection.OutbreakConfig;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
@@ -15,6 +16,9 @@ public final class ColossalHiveStructure extends Structure {
     public static final MapCodec<ColossalHiveStructure> CODEC=simpleCodec(ColossalHiveStructure::new);
     public ColossalHiveStructure(StructureSettings settings) { super(settings); }
     @Override public Optional<GenerationStub> findGenerationPoint(GenerationContext context) {
+        // A single seed-stable decision for both locate and generation. Already saved starts are unaffected.
+        if (!HiveSiting.colossal(context.seed(), context.chunkPos().x, context.chunkPos().z,
+                OutbreakConfig.colossalHiveChance())) return Optional.empty();
         int x=context.chunkPos().getMiddleBlockX(),z=context.chunkPos().getMiddleBlockZ();
         int centreGround=context.chunkGenerator().getBaseHeight(x,z,Heightmap.Types.OCEAN_FLOOR_WG,
                 context.heightAccessor(),context.randomState());

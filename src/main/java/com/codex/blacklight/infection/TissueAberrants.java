@@ -15,12 +15,16 @@ public final class TissueAberrants {
 
     public static void draw(Cell out,Mode mode,String id,TissueLineage f,float time,float phase,
                             float pace,float hit,float yaw,float pitch) {
+        draw(out,mode,id,f,time,phase,pace,hit,yaw,pitch,pace,MorphPosture.Motion.REST);
+    }
+    static void draw(Cell out,Mode mode,String id,TissueLineage f,float time,float phase,
+                     float pace,float hit,float yaw,float pitch,float plant,MorphPosture.Motion motion) {
         var body=new TissueAberrants(out,f,time,phase,pace,hit,yaw,pitch);
         switch(mode) {
             case ELASTIC -> body.elastic("minecraft:magma_cube".equals(id));
             case SHELLED -> body.shell();
             case ORBITAL -> body.vortex("minecraft:breeze".equals(id));
-            case SEGMENTED -> body.crawler("minecraft:endermite".equals(id));
+            case SEGMENTED -> body.crawler("minecraft:endermite".equals(id),plant,motion);
             default -> { }
         }
     }
@@ -230,7 +234,8 @@ public final class TissueAberrants {
 
     /** The travelling compression starts at the head. Successive leg pairs
      * return on alternating strokes while the other side bears weight. */
-    private void crawler(boolean mite) {
+    private void crawler(boolean mite,float plant,MorphPosture.Motion motion) {
+        var axis=out.strideAxis();
         int count=mite?6:7;
         float step=mite?1.94F:2.08F;
         float first=mite?4.36F:5.15F;
@@ -238,7 +243,7 @@ public final class TissueAberrants {
         for(int i=0;i<count;i++){
             float t=i/(float)(count-1),arc=sin(t*PI);
             float pulse=walk-i*.91F;
-            float x=(.22F+.66F*pace)*sin(pulse)+.24F*sin(.13F*time-i*.71F)+look*(1-t);
+            float x=(.22F+.66F*pace)*sin(pulse)+.24F*sin(.13F*time-i*.71F)+look*(1-t)+motion.turn()*(t-.4F)*2.2F;
             float y=3.22F+arc*(mite?1.14F:.76F)-.49F*t+.22F*pace*sin(2*pulse)-.31F*hit*(1-t);
             float z=first-step*i+.72F*(1-t)*hit;
             float w=(mite?3.15F:2.96F)+.61F*arc-1.64F*t*t+.25F*bulk;
@@ -257,10 +262,11 @@ public final class TissueAberrants {
                 box(x+s*(.91F*w+.33F),y+.81F,z+.31F,.84F,1.57F,1.66F,-.41F,turn,.23F*s,PLATE);
                 if(i<count-2)box(x+s*(.92F*w+.64F),y+.50F,z+.51F,.45F,.74F,1.16F,-.31F,turn,.19F*s,RED);
                 float swing=walk-i*2.37F+(s<0?PI:0);
-                float lift=unit(-sin(swing));lift=lift*lift*.93F*pace;
-                float fore=cos(swing)*.91F*pace;
-                float kx=x+s*(w+1.12F+strong),ky=y+.33F+.45F*lift,kz=z+.46F+fore*.5F;
-                float toe=s*(w+1.93F+strong)+.35F*look*(1-t),tip=z-.52F+fore;
+                var contact=TissueStride.step(swing,plant);
+                float lift=.93F*contact.lift()+.98F*motion.lift();
+                float fore=axis.z()*contact.travel(),across=axis.x()*contact.travel();
+                float kx=x+s*(w+1.12F+strong)+across*.49F,ky=y+.33F+.45F*lift,kz=z+.46F+fore*.5F;
+                float toe=s*(w+1.93F+strong-.69F*motion.lift()+.36F*motion.crouch())+across,tip=z-.52F+fore;
                 link(x+s*.78F*w,y,z,kx,ky,kz,1.18F,1.08F,DARK);
                 link(kx,ky,kz,toe,.81F+lift,tip,.81F,.78F,PLATE);
                 box(kx,ky,kz,1.18F,.95F,1.34F,.22F,-s*.31F,.18F*s,HIDE);

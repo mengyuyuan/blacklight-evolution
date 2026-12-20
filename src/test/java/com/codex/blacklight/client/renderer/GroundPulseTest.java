@@ -4,6 +4,50 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class GroundPulseTest {
+    @Test void openedPitRetiresOnlyUnsupportedCracksAndStopsCheckingThem(){
+        var a=new net.minecraft.world.phys.Vec3(-2.5,72.018,-.25);
+        var b=a.add(6,0,0);
+        var inner=new GroundPulse.Footing(a,b);
+        var outer=new GroundPulse.Footing(b,b.add(3,0,0));
+        var samples=new java.util.ArrayList<net.minecraft.core.BlockPos>();
+        assertTrue(inner.supported(samples::add));
+        assertEquals(7,samples.size());
+        assertTrue(samples.stream().allMatch(p->p.getY()==71&&p.getZ()==-1));
+        assertFalse(inner.supported(p->p.getX()!=0));
+        assertTrue(outer.supported(p->p.getX()!=0));
+        assertFalse(inner.supported(p->{throw new AssertionError("rechecked an expired segment");}));
+    }
+    @Test void blockUpdatesBetweenRendersCanRemoveTheSupportImmediately(){
+        var a=new net.minecraft.world.phys.Vec3(.5,66.018,.5);
+        var foot=new GroundPulse.Footing(a,a.add(1,0,0));
+        var removed=new java.util.HashSet<net.minecraft.core.BlockPos>();
+        java.util.function.Predicate<net.minecraft.core.BlockPos> solid=p->!removed.contains(p);
+        assertTrue(foot.supported(solid));
+        removed.add(new net.minecraft.core.BlockPos(1,65,0));
+        assertFalse(foot.supported(solid));
+        removed.clear();
+        assertFalse(foot.supported(solid),"a new block must not bring an expired mark back");
+    }
+    @Test void slabContactChecksTheSupportingBlockAndBothEnds(){
+        var low=new net.minecraft.world.phys.Vec3(.3,-18.482,.5);
+        var segment=new GroundPulse.Footing(low,low.add(3,0,0));
+        assertTrue(segment.supported(p->p.getY()==-19));
+        assertFalse(segment.supported(p->p.getX()!=3));
+        assertFalse(new GroundPulse.Footing(low,low.add(3,0,0)).supported(p->p.getX()!=0));
+    }
+
+    @Test void diveWaveTravelsBeyondTheOldVisualLimitWithinItsLifetime(){
+        float previous=0;
+        for(int h:new int[]{32,80,160,320,512,640,1024,2048}){
+            var plan=com.codex.blacklight.combat.BulletdiveTerrain.plan(h);
+            var hit=com.codex.blacklight.network.CombatImpactPayload.dive(0,70,0,plan.radius(),h);
+            assertTrue(hit.radius()>previous&&hit.radius()>=plan.radius());
+            assertTrue(GroundPulse.speed(hit.dx(),hit.radius())*15>hit.radius()*1.15);
+            previous=hit.radius();
+        }
+        assertEquals(12,new com.codex.blacklight.network.CombatImpactPayload(0,0,0,100,true).radius());
+        assertEquals(64,com.codex.blacklight.network.CombatImpactPayload.dive(0,0,0,1000,99999).radius());
+    }
     @Test void crackIsContinuousBetweenSamplesAndHeatFollowsTheWave() {
         for(double strength : new double[]{0, .35, 1}) {
             double speed = GroundPulse.speed(strength);

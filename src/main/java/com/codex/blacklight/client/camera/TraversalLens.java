@@ -24,6 +24,11 @@ final class TraversalLens {
 
     double dive() { return dive; }
 
+    static float underCeiling(float distance,double headroom){
+        if(distance<=2.2F||!Double.isFinite(headroom))return distance;
+        return (float)(distance-Math.min(1.4,distance-2.2)*(1-smooth((headroom-.25)/1.25)));
+    }
+
     static int shoulder(double center, double left, double right, int previous) {
         // Discourage swapping shoulders repeatedly near thin geometry.
         double l = left + (previous == -1 ? .12 : 0);

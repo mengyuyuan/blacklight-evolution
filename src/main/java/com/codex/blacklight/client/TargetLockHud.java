@@ -46,12 +46,7 @@ public final class TargetLockHud {
         int margin = Math.min(g.guiWidth()/2, mc.font.width(label)/2 + 3);
         int x = net.minecraft.util.Mth.clamp(Math.round((1+bearing.x)*g.guiWidth()*.5F),margin,g.guiWidth()-margin);
         int y = net.minecraft.util.Mth.clamp(Math.round((1-bearing.y)*g.guiHeight()*.5F),8,g.guiHeight()-34);
-        for (int row = -4; row <= 4; row++) {
-            int edge = 4 - Math.abs(row);
-            g.fill(x-edge, y+row, x+edge+1, y+row+1, 0xD52E1722);
-            g.fill(x-edge, y+row, x-edge+1, y+row+1, 0xFFF39EAD);
-            g.fill(x+edge, y+row, x+edge+1, y+row+1, 0xFFF39EAD);
-        }
+        signalDiamond(g,x,y);
         g.drawCenteredString(mc.font,label,x,y+7,0xFFF5D6DA);
     }
     private static long frame;
@@ -168,12 +163,7 @@ public final class TargetLockHud {
             var screen=WorldHudProjection.project(worldView,worldProjection,eye.x,eye.y,eye.z,p.x,p.y,p.z,g.guiWidth(),g.guiHeight());
             if(!screen.onScreen())continue;readyCount++;int x=Math.round(screen.x()),y=Math.round(screen.y());
             int pulse=205+(int)(35*Math.sin((mc.level.getGameTime()+worldPartial)*.16)),red=pulse<<24|0xFF5650;
-            for(int i=0;i<TWIST.length;i++){
-                int yy=y-6+i*2,dx=TWIST[i];
-                g.fill(x+dx-1,yy-1,x+dx+3,yy+3,0x99000000);g.fill(x-dx-1,yy-1,x-dx+3,yy+3,0x99000000);
-                g.fill(x+dx,yy,x+dx+2,yy+2,red);g.fill(x-dx,yy,x-dx+2,yy+2,red);
-                if(i%2==0)g.fill(x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
-            }
+            consumeMarker(g,x,y,red);
         }
     }
     private static boolean canRecall(Minecraft mc,net.minecraft.world.entity.Mob mob){
@@ -182,13 +172,36 @@ public final class TargetLockHud {
                 && !com.codex.blacklight.combat.QuillHarvest.protectedPet(mob)
                 && mc.player.distanceToSqr(mob)<=quillRadius*quillRadius && com.codex.blacklight.combat.CombatTargeting.damageable(mc.player,mob);
     }
+    private static void signalDiamond(GuiGraphics g,int x,int y){
+        g.drawManaged(()->{
+            for (int row = -4; row <= 4; row++) {
+                int edge = 4 - Math.abs(row);
+                g.fill(x-edge, y+row, x+edge+1, y+row+1, 0xD52E1722);
+                g.fill(x-edge, y+row, x-edge+1, y+row+1, 0xFFF39EAD);
+                g.fill(x+edge, y+row, x+edge+1, y+row+1, 0xFFF39EAD);
+            }
+        });
+    }
+    private static void consumeMarker(GuiGraphics g,int x,int y,int red){
+        // One GUI batch per marker. All translucent pixels keep their original draw order.
+        g.drawManaged(()->{
+            for(int i=0;i<TWIST.length;i++){
+                int yy=y-6+i*2,dx=TWIST[i];
+                g.fill(x+dx-1,yy-1,x+dx+3,yy+3,0x99000000);g.fill(x-dx-1,yy-1,x-dx+3,yy+3,0x99000000);
+                g.fill(x+dx,yy,x+dx+2,yy+2,red);g.fill(x-dx,yy,x-dx+2,yy+2,red);
+                if(i%2==0)g.fill(x-Math.abs(dx)+1,yy+1,x+Math.abs(dx)+1,yy+2,0xCCFFB0A4);
+            }
+        });
+    }
     private static void brackets(GuiGraphics g,int x,int y,int color) {
         int r=9,l=5;
-        for(int sx:BRACKET_SIGNS)for(int sy:BRACKET_SIGNS) {
-            int px=x+sx*r,py=y+sy*r;
-            g.fill(Math.min(px,px-sx*l),py,Math.max(px,px-sx*l)+1,py+2,color);
-            g.fill(px,Math.min(py,py-sy*l),px+2,Math.max(py,py-sy*l)+1,color);
-        }
+        g.drawManaged(()->{
+            for(int sx:BRACKET_SIGNS)for(int sy:BRACKET_SIGNS) {
+                int px=x+sx*r,py=y+sy*r;
+                g.fill(Math.min(px,px-sx*l),py,Math.max(px,px-sx*l)+1,py+2,color);
+                g.fill(px,Math.min(py,py-sy*l),px+2,Math.max(py,py-sy*l)+1,color);
+            }
+        });
     }
     static void panel(GuiGraphics g,String text,int x,int y,int color) {
         var font=Minecraft.getInstance().font;text=font.plainSubstrByWidth(text,Math.max(20,g.guiWidth()-24));

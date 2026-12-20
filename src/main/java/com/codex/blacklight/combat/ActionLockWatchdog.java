@@ -27,39 +27,48 @@ public final class ActionLockWatchdog {
     static final int CONSUME_LOCK_LIMIT = 260;
     static final int DEVASTATOR_GROUND_LIMIT = 320;
     static final int ORPHAN_GRACE = 3;
-    private static final Map<ServerPlayer, int[]> ORPHANS = new WeakHashMap<>();
+    private static final class LockAges {
+        int weapon,grab,grounded;
+    }
+    private static final Map<ServerPlayer,LockAges> AGES=new WeakHashMap<>();
+
+    /** A long dive can legitimately outlast the entire grounded timeout.
+     * Count only consecutive grounded lock ticks and never inherit time from a prior session. */
+    static int groundedAge(int previous,int sessionAge,boolean lockedOnGround) {
+        return lockedOnGround && sessionAge>=0 ? Math.min(previous+1,sessionAge) : 0;
+    }
 
     private ActionLockWatchdog() { }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void tick(PlayerTickEvent.Post event) {
         if (!(event.getEntity() instanceof ServerPlayer p) || p.isRemoved()) return;
-        int[] orphan = ORPHANS.computeIfAbsent(p, k -> new int[2]);
+        var age = AGES.computeIfAbsent(p, k -> new LockAges());
 
         // 1. Weapon visual without any owning session: the client keeps clearing input.
         var visual = p.getData(ModAttachments.WEAPON_VISUAL);
         if (visual.spec() != null && !WeaponCombatSystem.active(p) && !DevastatorSystem.active(p)) {
-            if (++orphan[0] >= ORPHAN_GRACE) {
+            if (++age.weapon >= ORPHAN_GRACE) {
                 warn(p, "orphaned weapon visual " + visual.spec().id);
                 p.setData(ModAttachments.WEAPON_VISUAL, WeaponVisual.EMPTY);
                 if (p.getData(ModAttachments.CLAW_COMBAT).action() == ClawCombatState.Action.TRANSFORM)
                     p.getData(ModAttachments.CLAW_COMBAT).reset();
                 NativePlayerActionBackend.clear(p);
-                orphan[0] = 0;
+                age.weapon = 0;
             }
-        } else orphan[0] = 0;
+        } else age.weapon = 0;
 
         // 2. Grab/consume flag without a consume session or a held block.
         boolean consuming = p.getData(ModAttachments.CONSUMING);
         int stage = p.getData(ModAttachments.GRAB_STAGE);
         if ((consuming || stage != ConsumeVisual.NONE) && !ConsumeSystem.active(p)
                 && BlockThrowSystem.held(p) == null) {
-            if (++orphan[1] >= ORPHAN_GRACE) {
+            if (++age.grab >= ORPHAN_GRACE) {
                 warn(p, "orphaned grab lock consuming=" + consuming + " stage=" + stage);
                 BlockThrowSystem.clear(p);
-                orphan[1] = 0;
+                age.grab = 0;
             }
-        } else orphan[1] = 0;
+        } else age.grab = 0;
 
         // 3. Owned but runaway sessions.
         int weaponAge = WeaponCombatSystem.sessionAge(p);
@@ -72,9 +81,10 @@ public final class ActionLockWatchdog {
             warn(p, "consume stage " + stage + " held input for " + consumeAge + " ticks");
             ConsumeSystem.cancel(p);
         }
-        int devastatorAge = DevastatorSystem.sessionAge(p);
-        if (devastatorAge > DEVASTATOR_GROUND_LIMIT && DevastatorSystem.busy(p) && p.onGround()) {
-            warn(p, "devastator kept a grounded body for " + devastatorAge + " ticks");
+        int sessionAge = DevastatorSystem.sessionAge(p);
+        age.grounded = groundedAge(age.grounded,sessionAge,sessionAge>=0 && p.onGround() && DevastatorSystem.busy(p));
+        if (age.grounded > DEVASTATOR_GROUND_LIMIT) {
+            warn(p, "devastator kept a grounded body for " + age.grounded + " ticks");
             DevastatorSystem.cancel(p);
         }
     }
@@ -110,7 +120,7 @@ public final class ActionLockWatchdog {
         }
         p.getData(ModAttachments.CLAW_COMBAT).reset();
         com.codex.blacklight.movement.PrototypeMovementSystem.suspendForTransport(p);
-        ORPHANS.remove(p);
+        AGES.remove(p);
     }
 
     private static void warn(ServerPlayer p, String reason) {

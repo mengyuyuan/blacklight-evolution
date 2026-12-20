@@ -186,12 +186,10 @@ public final class DevastatorSystem {
                 com.codex.blacklight.registry.ModWeaponSounds.spatial(p,
                         s.move==WeaponMove.BULLETDIVE_DROP?"skill.dive":"skill.groundspike",s.origin,1F,.98F);
                 if(s.move==WeaponMove.BULLETDIVE_DROP){
-                    var terrain=BulletdiveTerrain.begin(p,s.id,s.origin,Math.max(0,s.highest-s.origin.y));
-                    { // Bulletdive shockwave ring: the surface buckles outward from the crater.
-                        double fall=Math.max(0,s.highest-s.origin.y);float strength=(float)Math.max(.5,Math.min(1,.5+fall/36));
-                        float ring=(float)Math.max(7,Math.min(16,terrain.radius()+4+fall/10));
-                        net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,new com.codex.blacklight.network.CombatImpactPayload(s.origin.x,s.origin.y,s.origin.z,ring,true,false,strength,1,0));
-                    }
+                    double fall=Math.max(0,s.highest-s.origin.y);
+                    var terrain=BulletdiveTerrain.begin(p,s.id,s.origin,fall);
+                    net.neoforged.neoforge.network.PacketDistributor.sendToPlayersTrackingEntityAndSelf(p,
+                            com.codex.blacklight.network.CombatImpactPayload.dive(s.origin.x,s.origin.y,s.origin.z,terrain.radius(),fall));
                     s.timing=new DevastatorTiming(s.timing.effectStart(),s.timing.effectEnd(),s.timing.damageStart(),s.timing.damageEnd(),
                             s.timing.targetStart(),s.timing.targetStop(),Math.max(6F,(float)terrain.radius()+2F),s.timing.damage(),s.timing.targets());
                 }

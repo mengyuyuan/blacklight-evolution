@@ -55,11 +55,14 @@ public final class SurvivalGuide {
     }
     @SubscribeEvent public static void captive(net.neoforged.neoforge.event.tick.EntityTickEvent.Post event){
         if(event.getEntity() instanceof net.minecraft.world.entity.Mob mob && !mob.level().isClientSide){
-            com.codex.blacklight.combat.GreeneMolt.orphanCheck(mob);
-            com.codex.blacklight.combat.GoddessAttacks.releaseBrood(mob);
-            if(mob.getPersistentData().getBoolean("GreeneBroodFall")){
+            // Only a boss's marked captives need these routines. Ordinary spawns
+            // should never have to load either encounter's AI on their first tick.
+            var data=mob.getPersistentData();
+            if(data.hasUUID("GreeneMoltOwner"))com.codex.blacklight.combat.GreeneMolt.orphanCheck(mob);
+            if(data.contains("GoddessReleaseAt"))com.codex.blacklight.combat.GoddessAttacks.releaseBrood(mob);
+            if(data.getBoolean("GreeneBroodFall")){
                 mob.fallDistance=0;
-                if(mob.onGround())mob.getPersistentData().remove("GreeneBroodFall");
+                if(mob.onGround())data.remove("GreeneBroodFall");
             }
         }
     }

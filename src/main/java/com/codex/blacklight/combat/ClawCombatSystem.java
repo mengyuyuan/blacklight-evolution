@@ -71,13 +71,16 @@ public final class ClawCombatSystem {
 
         if ((request==ClawActionPayload.Action.GRAB || request==ClawActionPayload.Action.CONSUME)
                 && !ConsumeSystem.active(player) && GoddessEncounter.input(player,request==ClawActionPayload.Action.CONSUME)) return;
-        if (request == ClawActionPayload.Action.GRAB || request == ClawActionPayload.Action.CONSUME) {
+        if (request == ClawActionPayload.Action.CONSUME) {
+            ConsumeSystem.confirmConsume(player);
+            return;
+        }
+        if (request == ClawActionPayload.Action.GRAB) {
             long now = player.level().getGameTime();
             Long last = GRAB_REQUEST_AT.get(player);
             if (last != null && now >= last && now - last < 4) return;
             GRAB_REQUEST_AT.put(player, now);
-            if (request == ClawActionPayload.Action.GRAB) ConsumeSystem.request(player);
-            else ConsumeSystem.consume(player);
+            ConsumeSystem.request(player);
             return;
         }
         if (request == ClawActionPayload.Action.THROW) { ConsumeSystem.throwTarget(player); return; }

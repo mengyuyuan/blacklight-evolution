@@ -24,9 +24,15 @@ import java.util.*;
  * Shared definitions are immutable;
  * matrices and growth belong to this render only. Native UVs survive body reconstruction. */
 public final class AnatomicalTissue {
-    private static final ResourceLocation MATERIAL = ResourceLocation.fromNamespaceAndPath("blacklight", "textures/entity/tissue_anatomy.png");
+    static final ResourceLocation MATERIAL = ResourceLocation.fromNamespaceAndPath("blacklight", "textures/entity/tissue_anatomy.png");
     private static final Map<String, Optional<JsonObject>> SOURCES = new HashMap<>();
     private static final Set<String> DUMPED=new HashSet<>();
+    private static final TissueCore[] LEGACY_CORES=Arrays.stream(TissueCore.values()).filter(TissueCore::legacy).toArray(TissueCore[]::new);
+    private static final TissueCore[] DISTAL={TissueCore.BLADE,TissueCore.CHELA,TissueCore.HYDROSTAT,TissueCore.CLUB};
+    private static boolean legacyOwns(String name){
+        for(var core:LEGACY_CORES)if(TissueGraftLayout.owns(core,name))return true;
+        return false;
+    }
     /** QA only: colour each tissue system/organ family so screenshots identify the source. */
     static final boolean DEBUG_TINT=Boolean.getBoolean("blacklight.debugTint");
     private static int debugTint(String name,boolean skin){
@@ -38,12 +44,40 @@ public final class AnatomicalTissue {
         return 0xffffff; // white: other organs
     }
     private static final Map<EntityModel<?>, Map<String, List<Region>>> CACHE = new WeakHashMap<>();
-    private record ModuleKey(TissueCore core,int plan,boolean fallback,int side){}
-    private static final Map<TissueMorphogenesis.Bone,Map<ModuleKey,List<Mesh>>> MODULES=new WeakHashMap<>();
-    private record Face(float[] position, float[] uv, Vector3f normal) {}
+    private record ModuleKey(TissueCore core,int plan,boolean fallback,int side){
+        @Override public int hashCode(){return ((core.ordinal()*31+plan)*2+(fallback?1:0))*3+side;}
+        @Override public boolean equals(Object o){
+            return o instanceof ModuleKey k&&core==k.core&&plan==k.plan&&fallback==k.fallback&&side==k.side;
+        }
+    }
+    // Each bound region owns a particular rest frame. Weak identity keys let
+    // it go with the model and avoid recursively hashing every clearance vector.
+    private static final Map<TissueMorphogenesis.Bone,Map<ModuleKey,List<Mesh>>> MODULES=
+            new com.google.common.collect.MapMaker().concurrencyLevel(1).weakKeys().makeMap();
+    // Each native cube has a fixed UV basis, shared by all of its growth stages.
+    private static final class Face {
+        final Vector3f origin,ab,ad,normal;
+        final float[] uv;
+        final float ab2,ad2;
+        Face(float[] p,float[] uv,Vector3f normal){
+            origin=new Vector3f(p[0],p[1],p[2]);
+            ab=new Vector3f(p[3],p[4],p[5]).sub(origin);
+            ad=new Vector3f(p[9],p[10],p[11]).sub(origin);
+            ab2=ab.lengthSquared();ad2=ad.lengthSquared();
+            this.uv=uv;this.normal=normal;
+        }
+    }
+    // Only skin meshes ever use the host's UVs. Variants of one cube share its rest faces.
+    private static final float[][] NO_UVS=new float[0][];
+    private static final Map<ModelPart.Cube,List<Face>> REST_FACES=new WeakHashMap<>();
     private record Mesh(String name, boolean skin, int phase, float[][] pivots, float[][] parentPivots, String motion, Vector3f axis,
                         float[][] stages, float[][] faces, float[][] uv) {}
-    private record Region(String name, ModelPart part, ModelPart.Cube cube, int anatomy, List<Mesh> meshes, float[][] outlet,TissueMorphogenesis.Bone frame,boolean groundSupport) {}
+    private record Region(String name, ModelPart part, ModelPart.Cube cube, int anatomy, List<Mesh> meshes, float[][] outlet,TissueMorphogenesis.Bone frame,boolean groundSupport) {
+        boolean hasSkin(){
+            for(int i=0;i<meshes.size();i++)if(meshes.get(i).skin)return true;
+            return false;
+        }
+    }
     private record Pending(Region region, PoseStack.Pose pose, int light, int overlay, int color) {}
     private final BlacklightInfectedHost host;
     private List<Region> regions;
@@ -52,8 +86,9 @@ public final class AnatomicalTissue {
     }
     private final Map<Mesh,Graft> grafts=new IdentityHashMap<>();
     private final Map<Mesh,Float> retiring=new IdentityHashMap<>();
-    private record Resolved(List<Region> source,long revision,List<Region> regions,Map<Mesh,Graft> grafts){}
-    private static final Map<UUID,Resolved> MATURE_GRAFTS=new LinkedHashMap<>(32,.75F,true){
+    private record Resolved(List<Region> source,long revision,TissueCore core,TissueCore known,int plan,
+                            long seed,long growthKey,List<Region> regions,Map<Mesh,Graft> grafts){}
+    private static final Map<UUID,Resolved> RESOLVED_GRAFTS=new LinkedHashMap<>(32,.75F,true){
         @Override protected boolean removeEldestEntry(Map.Entry<UUID,Resolved> entry){return size()>64;}
     };
     private final Map<Region, Pending> pending = new IdentityHashMap<>();
@@ -107,7 +142,7 @@ public final class AnatomicalTissue {
         digestiveState=host.digestiveVisual();
         digestiveProfile=host.digestiveProfile();
         vitalProfile=host.vitalsProfile();vitalState=host.vitalsVisual();vitalClock=TissueVitalMotion.clock(host.level().getGameTime(),partial);
-        seed = TissueOrgans.seed(host.getUUID()); growth = organsOnly?TissueEvolution.attachmentGrowth(host.tissueAge()):
+        seed = host.tissueSeed(); growth = organsOnly?TissueEvolution.attachmentGrowth(host.tissueAge()):
                 host.hostData().getBoolean("NativeVisual")?.24F+.76F*TissueGrowth.progress(host.tissueAge()):TissueGrowth.progress(host.tissueAge());
         this.procedural=procedural;this.organsOnly=organsOnly;
         var rawEvo=organsOnly?ChimeraTissue.receiverEvolution(host,true,partial):procedural?ChimeraTissue.receiverEvolution(host,false,partial):TissueEvolution.sample(seed,0);
@@ -131,15 +166,68 @@ public final class AnatomicalTissue {
         for(int phase=0;phase<motionStates.length;phase++)motionStates[phase]=TissueMotion.sample(seed,
                 host.level().getGameTime()+partial,TissueAnatomy.local(seed,growth,phase),melee,elapsed);
     }
-    static void reload() { SOURCES.clear(); CACHE.clear(); MATURE_GRAFTS.clear(); MODULES.clear(); ChimeraTissue.reload(); EvolvedBodyRenderer.reload(); }
-    public static void clearClientState() { MATURE_GRAFTS.clear(); DUMPED.clear(); }
+    private static final Map<EntityModel<?>,Map<String,List<Region>>> PREPARED=new WeakHashMap<>();
+
+    private record Warm(String species,java.lang.ref.WeakReference<EntityModel<?>> model,int variant){}
+    private static final Deque<Warm> QUEUE=new ArrayDeque<>();
+    private static int delay;
+    // One cold layout per quiet frame. Never build live model parts on a worker thread.
+    static void warmNext(){
+        if(delay>0){delay--;return;}
+        if(QUEUE.isEmpty())return;
+        long begin=System.nanoTime();
+        var job=QUEUE.removeFirst();
+        var model=job.model.get();
+        if(model==null)return;
+        String key="procedural#"+job.variant;
+        try{
+            var cache=CACHE.computeIfAbsent(model,k->new HashMap<>());
+            if(!cache.containsKey(key)){
+                var regions=build(job.species,model,false,true,job.variant,false);
+                if(!regions.isEmpty()){
+                    cache.put(key,regions);
+                    PREPARED.computeIfAbsent(model,k->new HashMap<>()).put(key,regions);
+                }
+            }
+        }catch(RuntimeException error){
+            com.codex.blacklight.BlacklightNeoMod.LOGGER.warn("Skipping optional infection variant for {}",job.species,error);
+            QUEUE.removeIf(p->p.model.get()==model);
+        }
+        if(System.nanoTime()-begin>3_000_000L)delay=3;
+    }
+
+    // Forge loads many other models at the same time. Keep one growth layout
+    // per common host ready, then cover each structural family in quiet frames.
+    static int prepare(String species,EntityModel<?> model){
+        int variant=TissueCore.visualSeed(0L);
+        var regions=build(species,model,false,true,variant,false);
+        if(regions.isEmpty())return 0;
+        String key="procedural#"+variant;
+        PREPARED.put(model,new HashMap<>(Map.of(key,regions)));
+        ReceiverModelPose.root(model);
+        var reference=new java.lang.ref.WeakReference<EntityModel<?>>(model);
+        // Warm one representative per structural bias. The other variants stay on demand.
+        for(var core:LEGACY_CORES){
+            int seed=TissueCore.visualSeed(core,0);
+            if(seed!=variant)QUEUE.addLast(new Warm(species,reference,seed));
+        }
+        CACHE.computeIfAbsent(model,k->new HashMap<>()).put(key,regions);
+        return 1;
+    }
+    static void clearPrepared(){PREPARED.clear();QUEUE.clear();delay=0;}
+    static void reload() {
+        REST_FACES.clear(); SOURCES.clear(); CACHE.clear(); RESOLVED_GRAFTS.clear(); MODULES.clear();
+        ChimeraTissue.reload(); EvolvedBodyRenderer.reload();
+        PREPARED.forEach((model,entries)->CACHE.put(model,new HashMap<>(entries)));
+    }
+    public static void clearClientState() { RESOLVED_GRAFTS.clear(); DUMPED.clear(); }
     static TissueChimera.Body donorBody(EntityModel<?> model,TissueInheritance.BodySource source){
         var nativeBody=ProceduralTissueBlueprint.snapshot(model);var core=TissueCore.byId(source.nativeCore());if(nativeBody==null||core==null)return null;
         var regions=build("",model,false,true,TissueCore.visualSeed(core,source.variant()),false);var result=new ArrayList<TissueChimera.Part>();
         for(var region:regions){var matrix=nativeBody.transforms().get(region.part);if(matrix==null||region.frame==null)continue;
             var points=new ArrayList<TissueMorphogenesis.V>();var faces=new ArrayList<int[]>();var colors=new ArrayList<Integer>();
             for(var mesh:region.meshes){
-                if(!core.legacy()&&!mesh.skin&&Arrays.stream(TissueCore.values()).filter(TissueCore::legacy).anyMatch(c->TissueGraftLayout.owns(c,mesh.name)))continue;
+                if(!core.legacy()&&!mesh.skin&&legacyOwns(mesh.name))continue;
                 float g=TissueAnatomy.local(source.variant(),TissueGrowth.progress(source.age()),mesh.phase);float[] vertices=new float[mesh.stages[0].length];
                 for(int i=0;i<vertices.length;i++)vertices[i]=TissueAnatomy.coordinate(mesh.stages,i,g,TissueGrowth.overgrowth(source.age()));
                 TissueEvolution.organ(vertices,region.frame,mesh.name,source.procedural(),region.groundSupport);
@@ -164,8 +252,8 @@ public final class AnatomicalTissue {
     private static AnatomicalTissue bind(BlacklightInfectedHost host,EntityModel<?> model,ResourceLocation skin,float partial,boolean coat,boolean organsOnly) {
         if(model==null||host.hasMultipartBody())return null;
         boolean authored=!organsOnly&&!coat&&Boolean.getBoolean("blacklight.authoredCowTissue")&&host.speciesId().equals("minecraft:cow")&&!host.isBaby();
-        int variant=TissueCore.visualSeed(host.nativeTissueCore(),TissueOrgans.seed(host.getUUID()));
-        String key=authored?host.speciesId()+(TissueOrgans.dominantArm(TissueOrgans.seed(host.getUUID()))==ConsumeAnatomy.RIGHT_ARM?"#right":"#left")
+        int variant=TissueCore.visualSeed(host.nativeTissueCore(),host.tissueSeed());
+        String key=authored?host.speciesId()+(TissueOrgans.dominantArm(host.tissueSeed())==ConsumeAnatomy.RIGHT_ARM?"#right":"#left")
                 :"procedural#"+variant+(coat?"#coat":"");
         var regions=CACHE.computeIfAbsent(model,k->new HashMap<>()).computeIfAbsent(key,k->build(host.speciesId(),model,authored&&k.endsWith("#right"),!authored,variant,coat));
         if(regions.isEmpty())return null;
@@ -178,15 +266,25 @@ public final class AnatomicalTissue {
     private void inherit(EntityModel<?> model){
         var genome=host.tissueInheritance();TissueCore nativeCore=host.nativeTissueCore();
         if(genome.organs().isEmpty()&&nativeCore.legacy())return;
-        boolean mature=(nativeCore.legacy()||TissueEvolution.attachmentGrowth(host.tissueAge())>=.999F)&&genome.organs().values().stream().allMatch(TissueInheritance.Organ::mature);
+        // A developing host without donors has the same grafts for the whole
+        // growth tick. Never cache an interpolating molt or an immature donor.
+        boolean nativeOnly=genome.organs().isEmpty()&&genome.sources().isEmpty();
+        boolean mature=(nativeCore.legacy()||TissueEvolution.attachmentGrowth(host.tissueAge())>=.999F)
+                &&(nativeOnly||genome.organs().values().stream().allMatch(TissueInheritance.Organ::mature));
+        boolean reuse=(nativeOnly||mature)&&!host.hostData().contains(TissueAdaptationState.KEY);
+        long growthKey=mature?-1:host.tissueAge();
         var original=regions;
-        var cached=mature?MATURE_GRAFTS.get(host.getUUID()):null;
-        if(cached!=null&&cached.source==original&&cached.revision==genome.revision()){
+        var cached=reuse?RESOLVED_GRAFTS.get(host.getUUID()):null;
+        if(cached!=null&&cached.source==original&&cached.revision==genome.revision()&&cached.core==nativeCore
+                &&cached.known==host.knownNativeTissueCore()&&cached.plan==host.nativeTissuePlan()
+                &&cached.seed==seed&&cached.growthKey==growthKey){
             regions=cached.regions;grafts.putAll(cached.grafts);return;
         }
         if(!nativeCore.legacy()){
             var stripped=new ArrayList<Region>();for(var r:regions){
-                var meshes=r.meshes.stream().filter(m->m.skin||TissueEvolution.supportingMesh(nativeCore,m.name)||java.util.Arrays.stream(TissueCore.values()).filter(TissueCore::legacy).noneMatch(c->TissueGraftLayout.owns(c,m.name))).toList();
+                var kept=new ArrayList<Mesh>(r.meshes.size());
+                for(var m:r.meshes)if(m.skin||TissueEvolution.supportingMesh(nativeCore,m.name)||!legacyOwns(m.name))kept.add(m);
+                var meshes=List.copyOf(kept);
                 stripped.add(new Region(r.name,r.part,r.cube,r.anatomy,meshes,r.outlet,r.frame,r.groundSupport));
             }regions=List.copyOf(stripped);
         }
@@ -215,16 +313,22 @@ public final class AnatomicalTissue {
             }
             regions=List.copyOf(resolved);
         }
-        var layout=TissueOrganLayout.fit(regions.stream().map(Region::frame).filter(Objects::nonNull).toList(),seed);
+        var bones=new ArrayList<TissueMorphogenesis.Bone>(regions.size());
+        int faceBudget=2400;
+        for(var region:regions){
+            if(region.frame!=null)bones.add(region.frame);
+            for(var mesh:region.meshes)faceBudget-=mesh.faces.length;
+        }
+        var layout=TissueOrganLayout.fit(bones,seed);
         var expressed=java.util.EnumSet.noneOf(TissueCore.class);
         for(var core:genome.organs().keySet())if(!core.legacy())expressed.add(core);
         if(host.knownNativeTissueCore()!=null&&!host.knownNativeTissueCore().legacy())expressed.add(host.knownNativeTissueCore());
         var presentation=TissueOrganLayout.presentation(expressed,nativeCore);
         int pieces=0;
-        var functional=new ArrayList<Region>();int faceBudget=2400-regions.stream().flatMap(r->r.meshes.stream()).mapToInt(m->m.faces.length).sum();
+        var functional=new ArrayList<Region>(regions.size());
         for(var r:regions){var meshes=new ArrayList<>(r.meshes);
             float replaced=0;
-            if(r.frame!=null)for(var weapon:new TissueCore[]{TissueCore.BLADE,TissueCore.CHELA,TissueCore.HYDROSTAT,TissueCore.CLUB})
+            if(r.frame!=null)for(var weapon:DISTAL)
                 if(!ChimeraTissue.routed(host,weapon)&&(layout.mounted(weapon,r.frame)||layout.fallback(weapon,r.frame)))replaced=Math.max(replaced,host.organExpression(weapon,partial));
             if(replaced>.0001F){
                 for(var iterator=meshes.iterator();iterator.hasNext();){var mesh=iterator.next();if(mesh.skin||!TissueOrganLayout.oldDistalKit(mesh.name))continue;
@@ -240,7 +344,7 @@ public final class AnatomicalTissue {
                 var modules=MODULES.computeIfAbsent(r.frame,k->new HashMap<>()).computeIfAbsent(new ModuleKey(core,host.nativeTissuePlan(),fallback,fallback?TissueOrganLayout.bladeSide(seed):0),k->{
                     var source=fallback?TissueMorphogenesis.functionalFallback(core,r.frame,host.nativeTissuePlan(),seed):TissueMorphogenesis.functional(core,r.frame,host.nativeTissuePlan(),seed);
                     var result=new ArrayList<Mesh>();for(var m:source)
-                        result.add(new Mesh(m.name(),false,m.phase(),m.pivots(),null,m.motion(),new Vector3f(m.axis()),m.stages(),m.faces(),new float[m.faces().length][8]));
+                        result.add(new Mesh(m.name(),false,m.phase(),m.pivots(),null,m.motion(),new Vector3f(m.axis()),m.stages(),m.faces(),NO_UVS));
                     return List.copyOf(result);
                 });
                 var acquired=genome.organ(core);float gain=acquired==null?1:TissueGraftLayout.gain(acquired);
@@ -251,10 +355,11 @@ public final class AnatomicalTissue {
         }regions=List.copyOf(functional);
         if(Boolean.getBoolean("blacklight.chimeraDump")&&DUMPED.add(host.getUUID()+"|"+expressed)){System.out.println("[organs] host="+host.speciesId()+" uuid="+host.getUUID()+" expressed="+expressed);
             for(var r:regions)for(var m:r.meshes){var g=grafts.get(m);if(!m.skin)System.out.println("[organs]  "+r.name+" "+m.name+" faces="+m.faces.length+(g==null?"":" core="+g.core()+" expr="+g.progress()));}}
-        if(mature)MATURE_GRAFTS.put(host.getUUID(),new Resolved(original,genome.revision(),regions,Map.copyOf(grafts)));
+        if(reuse)RESOLVED_GRAFTS.put(host.getUUID(),new Resolved(original,genome.revision(),nativeCore,
+                host.knownNativeTissueCore(),host.nativeTissuePlan(),seed,growthKey,regions,new IdentityHashMap<>(grafts)));
     }
     AnatomicalTissue coat(EntityModel<?> model,ResourceLocation texture){return bind(host,model,texture,partial,true);}
-    boolean owns(ModelPart part){return regions.stream().anyMatch(r->r.part==part);}
+    boolean owns(ModelPart part){for(var r:regions)if(r.part==part)return true;return false;}
     Vector3f tendrilRoot(ModelPart part){for(var r:regions)if(r.part==part&&r.outlet!=null)return sample(r.outlet,TissueAnatomy.local(seed,growth,0),r);return null;}
     boolean procedural(){return procedural;}
     boolean isMetadataOnly(){return metadataOnly;}
@@ -270,27 +375,38 @@ public final class AnatomicalTissue {
     }
     /** Replace only the selected cube, preserving udder, horns, equipment and child parts. */
     boolean renderSkin(ModelPart part, PoseStack.Pose pose, VertexConsumer out, int light, int overlay, int color) {
-        var selected=regions.stream().filter(r->r.part==part).toList();
-        if(selected.isEmpty())return false;
-        PoseStack.Pose posed = pose(selected.getFirst(), pose);
-        // The native block grows with the same field as its plates, ribs and
-        // claws, so they stay attached instead of floating outside an old box.
-        PoseStack.Pose grown=grown(selected,posed);
-        for (var cube : ((ModelPartChildrenAccessor)(Object)part).blacklight$cubes())
-            if(selected.stream().noneMatch(r->r.cube==cube&&r.meshes.stream().anyMatch(Mesh::skin)))cube.compile(grown, out, light, overlay, color);
-        for(var region:selected)pending.putIfAbsent(region,new Pending(region,pose(region,pose),light,overlay,color));
+        Region first=null,body=null;
+        for(var r:regions){
+            if(r.part!=part)continue;
+            if(first==null)first=r;
+            if(r.frame!=null&&!r.hasSkin()){body=r;break;}
+        }
+        if(first==null)return false;
+        var posed=pose(first,pose);
+        var grown=grown(body,posed);
+        // A model part can contain several cubes. Skin replacement is per cube.
+        cubes: for(var cube:((ModelPartChildrenAccessor)(Object)part).blacklight$cubes()){
+            for(var r:regions)if(r.part==part&&r.cube==cube&&r.hasSkin())continue cubes;
+            cube.compile(grown,out,light,overlay,color);
+        }
+        for(var r:regions)if(r.part==part&&!pending.containsKey(r))
+            pending.put(r,new Pending(r,r==first?posed:pose(r,pose),light,overlay,color));
         return true;
     }
     /** Per-axis affine of the region's real cube under the evolution field.
      * The field is separable, so the grown block is still a block. */
-    private PoseStack.Pose grown(List<Region> selected,PoseStack.Pose posed){
+    private PoseStack.Pose grown(Region r,PoseStack.Pose posed){
         if(!procedural||organsOnly||!evolution.active())return posed;
-        Region r=selected.stream().filter(x->x.frame!=null&&x.meshes.stream().noneMatch(Mesh::skin)).findFirst().orElse(null);
         if(r==null)return posed;var c=r.cube;
         float[] lo={Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY,Float.POSITIVE_INFINITY},hi={Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY,Float.NEGATIVE_INFINITY};
+        var field=new TissueEvolution.GrowthField(r.frame,evolution,r.groundSupport);
         for(int i=0;i<8;i++){
-            var v=TissueEvolution.develop(r.frame,new TissueMorphogenesis.V((i&1)==0?c.minX:c.maxX,(i&2)==0?c.minY:c.maxY,(i&4)==0?c.minZ:c.maxZ),evolution,r.groundSupport);
-            float[] a={v.x(),v.y(),v.z()};for(int k=0;k<3;k++){if(!Float.isFinite(a[k]))return posed;lo[k]=Math.min(lo[k],a[k]);hi[k]=Math.max(hi[k],a[k]);}
+            var v=field.point(new TissueMorphogenesis.V((i&1)==0?c.minX:c.maxX,(i&2)==0?c.minY:c.maxY,(i&4)==0?c.minZ:c.maxZ));
+            for(int k=0;k<3;k++){
+                float value=v.get(k);
+                if(!Float.isFinite(value))return posed;
+                lo[k]=Math.min(lo[k],value);hi[k]=Math.max(hi[k],value);
+            }
         }
         float[] oldLo={c.minX,c.minY,c.minZ},oldHi={c.maxX,c.maxY,c.maxZ},scale=new float[3];
         for(int k=0;k<3;k++){float span=oldHi[k]-oldLo[k];scale[k]=span<.01F?1:Math.clamp((hi[k]-lo[k])/span,.5F,3F);if(span<.01F)lo[k]=oldLo[k];}
@@ -300,7 +416,7 @@ public final class AnatomicalTissue {
         return stack.last();
     }
     void capture(ModelPart part, PoseStack.Pose pose, int light, int overlay, int color) {
-        for (var r : regions) if (r.part == part) pending.putIfAbsent(r, new Pending(r, pose(r, pose), light, overlay, color));
+        for (var r : regions) if(r.part==part&&!pending.containsKey(r))pending.put(r,new Pending(r,pose(r,pose),light,overlay,color));
     }
     private PoseStack.Pose pose(Region r, PoseStack.Pose original) {
         if(organsOnly)return original; // The dedicated body already folded this limb once.
@@ -346,13 +462,17 @@ public final class AnatomicalTissue {
         // Emit complete passes. Requesting another buffer may end the previous builder.
         if(!organsOnly&&!metadataOnly&&skin!=null){
             var nativeOut = buffers.getBuffer(RenderType.entityCutoutNoCull(skin));
-            for (var p : pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
-                for (var m : p.region.meshes) if (m.skin) draw(p, m, nativeOut, false);
+            try(var batch=beginQuads(nativeOut)){
+                for(var p:pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
+                    for(var m:p.region.meshes)if(m.skin)draw(p,m,nativeOut,batch,false);
+                }
             }
         }
-        var tissueOut = buffers.getBuffer(RenderType.entityCutoutNoCull(MATERIAL));
-        for (var p : pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
-            for (var m : p.region.meshes) if(!metadataOnly||!m.skin) draw(p, m, tissueOut, true);
+        var tissueOut = BattleFrames.solid(buffers,RenderType.entityCutoutNoCull(MATERIAL));
+        try(var batch=beginQuads(tissueOut)){
+            for(var p:pending.values())try(var owner=AdaptiveRagdoll.attachment(p.region.part)){
+                for(var m:p.region.meshes)if(!metadataOnly||!m.skin)draw(p,m,tissueOut,batch,true);
+            }
         }
         if(!emissiveQuads.isEmpty()){
             var glowOut=buffers.getBuffer(RenderType.entityTranslucentEmissive(MATERIAL));
@@ -457,7 +577,13 @@ public final class AnatomicalTissue {
                     color,.5F,.5F,overlay,light,nx,ny,nz);
         }
     }
-    private void draw(Pending p, Mesh mesh, VertexConsumer out, boolean tissue) {
+    // One scope per render type. Wrapped skins, capture and detached limbs
+    // need their original per-vertex callbacks, including the glow copy.
+    private static ShaderQuads beginQuads(VertexConsumer out){
+        if(AdaptiveRagdoll.hasActiveFrame()||EvolvedDonorCapture.capturing())return null;
+        return ShaderQuads.begin(out);
+    }
+    private void draw(Pending p, Mesh mesh, VertexConsumer out, ShaderQuads batch, boolean tissue) {
         var graft=grafts.get(mesh);
         // Authored quadrupeds already have posed feet. The supplementary
         // organ pass must not add an unrelated row of procedural fingers.
@@ -619,6 +745,12 @@ public final class AnatomicalTissue {
             float shadeNormal=up==null?ny:-(nx*up.x()+ny*up.y()+nz*up.z());
             int glowColor = emitGlow ? TissueShading.emissive(p.color, material, reveal, faceJitter, beat, combatCharge, weapon, organCore) : 0;
             if (glowColor != 0 && !mesh.skin) glowColor = (Math.round(((glowColor >>> 24) & 255) * .58F) << 24) | (glowColor & 0x00ffffff);
+            int even=debug!=0?(p.color&0xff000000)|debug:tissue
+                    ?TissueShading.shade(p.color,material,shadeNormal,mesh.skin?.35F:.55F,reveal,faceJitter,beat,combatCharge,organCore)
+                    :p.color;
+            int odd=mesh.skin&&tissue&&debug==0
+                    ?TissueShading.shade(p.color,material,shadeNormal,1F,reveal,faceJitter,beat,combatCharge,organCore)
+                    :even;
             float qx0 = 0, qy0 = 0, qz0 = 0, qx1 = 0, qy1 = 0, qz1 = 0, qx2 = 0, qy2 = 0, qz2 = 0, qx3 = 0, qy3 = 0, qz3 = 0;
             float qu0 = 0, qv0 = 0, qu1 = 0, qv1 = 0, qu2 = 0, qv2 = 0, qu3 = 0, qv3 = 0;
             for (int j = 0; j < 4; j++) {
@@ -640,13 +772,12 @@ public final class AnatomicalTissue {
                     u = (tile * 16 + .5F + offsetU + (j == 1 || j == 2 ? spanU : 0F)) / 128F;
                     w = (.5F + offsetV + (j >= 2 ? spanV : 0F)) / 32F;
                 }
-                int col = debug != 0 ? (p.color & 0xff000000) | debug
-                        : tissue ? TissueShading.shade(p.color, material, shadeNormal, mesh.skin ? ((j & 1) == 0 ? .35F : 1F) : .55F, reveal, faceJitter, beat, combatCharge, organCore)
-                        : p.color;
+                int col=(j&1)==0?even:odd;
                 float px = Math.fma(m00, sx, Math.fma(m10, sy, Math.fma(m20, sz, m30)));
                 float py = Math.fma(m01, sx, Math.fma(m11, sy, Math.fma(m21, sz, m31)));
                 float pz = Math.fma(m02, sx, Math.fma(m12, sy, Math.fma(m22, sz, m32)));
-                out.addVertex(px, py, pz, col, u, w, p.overlay, p.light, tnx, tny, tnz);
+                if(batch!=null)batch.vertex(px,py,pz,col,u,w,p.overlay,p.light,tnx,tny,tnz);
+                else out.addVertex(px,py,pz,col,u,w,p.overlay,p.light,tnx,tny,tnz);
                 if (glowColor != 0) {
                     if (j == 0) { qx0 = px; qy0 = py; qz0 = pz; qu0 = u; qv0 = w; }
                     else if (j == 1) { qx1 = px; qy1 = py; qz1 = pz; qu1 = u; qv1 = w; }
@@ -669,39 +800,45 @@ public final class AnatomicalTissue {
         return build(species,model,mirror,procedural,variant,coat,-1);
     }
     private static List<Region> build(String species,EntityModel<?> model,boolean mirror,boolean procedural,int variant,boolean coat,int donorPlan) {
-        Optional<JsonObject> source;Map<String,ModelPart> parts=new HashMap<>();
-        if(procedural){
-            try {
-                var generated=ProceduralTissueBlueprint.generate(model,variant,coat,donorPlan);source=Optional.of(generated.source());parts.putAll(generated.parts());
-            } catch(Exception ex){BlacklightNeoMod.LOGGER.error("Cannot generate tissue for model {}",model.getClass().getName(),ex);return List.of();}
-        } else {
-            source=SOURCES.computeIfAbsent(species,AnatomicalTissue::load);if(source.isEmpty())return List.of();
-            ModelPart root=ReceiverModelPose.root(model);if(root==null)return List.of();collect(root,"root",parts);
-        }
         List<Region> result=new ArrayList<>();
         try {
-            if(source.get().get("format").getAsInt()!=1)throw new IllegalArgumentException("Unsupported anatomy format");
+            Map<String,ModelPart> parts;
+            List<ProceduralTissueBlueprint.RegionSpec> specs;
+            if(procedural){
+                var generated=ProceduralTissueBlueprint.generate(model,variant,coat,donorPlan);
+                specs=generated.regions();
+                parts=generated.parts();
+            }else{
+                var source=SOURCES.computeIfAbsent(species,AnatomicalTissue::load);
+                if(source.isEmpty())return List.of();
+                ModelPart root=ReceiverModelPose.root(model);if(root==null)return List.of();
+                parts=new HashMap<>();collect(root,"root",parts);
+                specs=authoredRegions(source.get(),mirror);
+            }
             int totalFaces=0;
-            for(var entry:source.get().getAsJsonArray("regions")) {
-                JsonObject region=entry.getAsJsonObject(); String name=region.get("name").getAsString();
-                String target=region.get("part").getAsString();
-                if(mirror)target=target.replace("left","TEMP").replace("right","left").replace("TEMP","right");
+            var projection=new Projection();
+            for(var spec:specs){
+                var region=spec.data();
+                String target=targetPart(region.part(),mirror);
                 var part=parts.get(target); if(part==null) return List.of();
                 var cubes=((ModelPartChildrenAccessor)(Object)part).blacklight$cubes();
-                int slot=region.has("cubeSlot")?region.get("cubeSlot").getAsInt():-1;
+                int slot=spec.cubeSlot();
                 if(slot>=cubes.size())throw new IllegalArgumentException("Invalid source cube slot");
                 var cube=slot>=0?cubes.get(slot):cubes.stream().max(Comparator.comparingDouble(c->(c.maxX-c.minX)*(c.maxY-c.minY)*(c.maxZ-c.minZ))).orElseThrow();
-                float[] reference=floats(region.getAsJsonArray("reference"));
+                float[] reference=region.reference();
                 if(reference.length!=6)throw new IllegalArgumentException("Invalid reference bounds");
                 for(int i=0;i<3;i++)if(!Float.isFinite(reference[i])||!Float.isFinite(reference[i+3])||reference[i+3]<=reference[i])throw new IllegalArgumentException("Empty reference bounds");
                 float[] low={cube.minX,cube.minY,cube.minZ}, high={cube.maxX,cube.maxY,cube.maxZ};
                 List<Mesh> meshes=new ArrayList<>();
-                for(var item:region.getAsJsonArray("meshes")) {
-                    var m=item.getAsJsonObject();int count=m.getAsJsonArray("stages").size();
+                List<Face> nativeFaces=null;
+                for(var m:region.meshes()){
+                    int count=m.stages().length;
                     if(count!=3&&count!=5)throw new IllegalArgumentException("Invalid number of shape keys");
-                    float[][] stages=new float[count][];
+                    // Procedural plans are fresh for this bind. Only the skeleton is
+                    // cached. Keep authored shape keys immutable, even when mirrored.
+                    float[][] stages=procedural?m.stages():new float[count][];
                     for(int stage=0;stage<count;stage++) {
-                        stages[stage]=floats(m.getAsJsonArray("stages").get(stage).getAsJsonArray());
+                        if(!procedural)stages[stage]=m.stages()[stage].clone();
                         if(stages[stage].length%3!=0||stages[stage].length>12288||stage>0&&stages[stage].length!=stages[0].length)throw new IllegalArgumentException("Invalid shape keys");
                         for(int i=0;i<stages[stage].length;i++) {
                             int axis=i%3;float v=stages[stage][i];if(!Float.isFinite(v)||Math.abs(v)>80)throw new IllegalArgumentException("Invalid vertex");
@@ -709,37 +846,88 @@ public final class AnatomicalTissue {
                             stages[stage][i]=low[axis]+(v-reference[axis])*(high[axis]-low[axis])/(reference[axis+3]-reference[axis]);
                         }
                     }
-                    var fs=m.getAsJsonArray("faces"); totalFaces+=fs.size(); if(totalFaces>1800)throw new IllegalArgumentException("Anatomy face budget exceeded");
-                    float[][] faces=new float[fs.size()][],uv=new float[fs.size()][];
-                    List<Face> nativeFaces=nativeFaces(cube);
+                    var fs=m.faces();totalFaces+=fs.length;if(totalFaces>1800)throw new IllegalArgumentException("Anatomy face budget exceeded");
+                    float[][] faces=mirror?new float[fs.length][]:fs,uv=m.skin()?new float[fs.length][]:NO_UVS;
+                    if(m.skin()&&nativeFaces==null)nativeFaces=REST_FACES.computeIfAbsent(cube,AnatomicalTissue::nativeFaces);
                     for(int i=0;i<faces.length;i++) {
-                        faces[i]=floats(fs.get(i).getAsJsonArray());if(faces[i].length!=7)throw new IllegalArgumentException("Invalid face");
+                        if(mirror)faces[i]=fs[i].clone();
+                        if(faces[i].length!=7)throw new IllegalArgumentException("Invalid face");
                         for(int j=0;j<4;j++)if(faces[i][j]<0||faces[i][j]>=stages[0].length/3||faces[i][j]!=(int)faces[i][j])throw new IllegalArgumentException("Invalid index");
                         if(faces[i][4]<0||faces[i][4]>7||faces[i][4]!=(int)faces[i][4]||!Float.isFinite(faces[i][5])||!Float.isFinite(faces[i][6])||faces[i][6]<=faces[i][5])throw new IllegalArgumentException("Invalid material or reveal interval");
                         if(mirror){float a=faces[i][1];faces[i][1]=faces[i][3];faces[i][3]=a;}
-                        uv[i]=nativeUv(faces[i],stages[0],stages[2],nativeFaces);
+                        if(m.skin())uv[i]=projection.nativeUv(faces[i],stages[0],stages[2],nativeFaces);
                     }
-                    float[][] pivots=pivots(m,"pivots","pivot",reference,low,high,mirror);
-                    float[][] parents=m.has("parentPivots")||m.has("parentPivot")?pivots(m,"parentPivots","parentPivot",reference,low,high,mirror):null;
-                    Vector3f axis=new Vector3f(1,0,0);
-                    if(m.has("axis")){float[] values=floats(m.getAsJsonArray("axis"));if(values.length!=3)throw new IllegalArgumentException("Invalid motion axis");axis.set(values);if(!axis.isFinite()||axis.lengthSquared()<1e-8F)throw new IllegalArgumentException("Invalid motion axis");axis.normalize();}
-                    meshes.add(new Mesh(m.get("name").getAsString(),m.has("skin")&&m.get("skin").getAsBoolean(),m.get("phase").getAsInt(),pivots,parents,m.has("motion")?m.get("motion").getAsString():"",axis,stages,faces,uv));
+                    float[][] pivots=pivots(m.pivots(),reference,low,high,mirror);
+                    var parent=spec.parents().get(m);
+                    float[][] parents=parent==null?null:pivots(parent,reference,low,high,mirror);
+                    var axis=new Vector3f(1,0,0);
+                    if(m.axis()!=null){
+                        if(m.axis().length!=3)throw new IllegalArgumentException("Invalid motion axis");
+                        axis.set(m.axis());
+                        if(!axis.isFinite()||axis.lengthSquared()<1e-8F)throw new IllegalArgumentException("Invalid motion axis");
+                        axis.normalize();
+                    }
+                    meshes.add(new Mesh(m.name(),m.skin(),m.phase(),pivots,parents,m.motion()==null?"":m.motion(),axis,stages,faces,uv));
                 }
-                float[][] outlet=region.has("outlet")?pivots(region,"outlet","outletFallback",reference,low,high,mirror):null;
-                var frame=region.has("frame")?new Gson().fromJson(region.get("frame"),TissueMorphogenesis.Bone.class):null;
-                result.add(new Region(name,part,cube,region.has("anatomy")?region.get("anatomy").getAsInt():ConsumeAnatomy.named(target,ConsumeAnatomy.BODY),List.copyOf(meshes),outlet,frame,region.has("groundSupport")&&region.get("groundSupport").getAsBoolean()));
+                float[][] outlet=region.outlet()==null?null:pivots(region.outlet(),reference,low,high,mirror);
+                result.add(new Region(region.name(),part,cube,region.anatomy(),List.copyOf(meshes),outlet,region.frame(),region.groundSupport()));
             }
-            BlacklightNeoMod.LOGGER.info("Bound {} tissue growth {}: {} regions, {} source faces, variant={}, coat={}",procedural?"procedural":"authored",species,result.size(),totalFaces,variant,coat);
+            BlacklightNeoMod.LOGGER.debug("Bound {} tissue growth {}: {} regions, {} source faces, variant={}, coat={}",procedural?"procedural":"authored",species,result.size(),totalFaces,variant,coat);
             return List.copyOf(result);
         } catch(Exception ex){BlacklightNeoMod.LOGGER.error("Cannot bind tissue anatomy {}",species,ex);return List.of();}
     }
     private static float[] floats(JsonArray a){float[] values=new float[a.size()];for(int i=0;i<values.length;i++)values[i]=a.get(i).getAsFloat();return values;}
-    private static float[][] pivots(JsonObject m,String keys,String fallback,float[] reference,float[] low,float[] high,boolean mirror){
-        int count=m.has(keys)?m.getAsJsonArray(keys).size():3;
+    private static float[][] rows(JsonArray array){
+        float[][] result=new float[array.size()][];
+        for(int i=0;i<result.length;i++)result[i]=floats(array.get(i).getAsJsonArray());
+        return result;
+    }
+    private static float[][] keys(JsonObject m,String field,String fallback){
+        if(m.has(field))return rows(m.getAsJsonArray(field));
+        var single=m.has(fallback)?floats(m.getAsJsonArray(fallback)):new float[3];
+        return new float[][]{single,single,single};
+    }
+    private static String targetPart(String path,boolean mirror){
+        return mirror?path.replace("left","TEMP").replace("right","left").replace("TEMP","right"):path;
+    }
+    // File-backed anatomy can also specify parent pivots and single-key fallbacks.
+    // Both sources use the same coordinate, shape, face and material validation below.
+    private static List<ProceduralTissueBlueprint.RegionSpec> authoredRegions(JsonObject source,boolean mirror){
+        if(source.get("format").getAsInt()!=1)throw new IllegalArgumentException("Unsupported anatomy format");
+        var result=new ArrayList<ProceduralTissueBlueprint.RegionSpec>();
+        int total=0;
+        for(var entry:source.getAsJsonArray("regions")){
+            var r=entry.getAsJsonObject();
+            var meshes=new ArrayList<TissueMorphogenesis.Mesh>();
+            var parents=new IdentityHashMap<TissueMorphogenesis.Mesh,float[][]>();
+            for(var item:r.getAsJsonArray("meshes")){
+                var m=item.getAsJsonObject();
+                var faces=m.getAsJsonArray("faces");
+                total+=faces.size();
+                if(total>1800)throw new IllegalArgumentException("Anatomy face budget exceeded");
+                var mesh=new TissueMorphogenesis.Mesh(m.get("name").getAsString(),m.has("skin")&&m.get("skin").getAsBoolean(),
+                        m.get("phase").getAsInt(),m.has("motion")?m.get("motion").getAsString():"",
+                        m.has("axis")?floats(m.getAsJsonArray("axis")):new float[]{1,0,0},
+                        keys(m,"pivots","pivot"),rows(m.getAsJsonArray("stages")),rows(faces));
+                if(m.has("parentPivots")||m.has("parentPivot"))parents.put(mesh,keys(m,"parentPivots","parentPivot"));
+                meshes.add(mesh);
+            }
+            String part=r.get("part").getAsString();
+            int anatomy=r.has("anatomy")?r.get("anatomy").getAsInt():ConsumeAnatomy.named(targetPart(part,mirror),ConsumeAnatomy.BODY);
+            var region=new TissueMorphogenesis.Region(r.get("name").getAsString(),part,anatomy,floats(r.getAsJsonArray("reference")),
+                    List.copyOf(meshes),r.has("outlet")?keys(r,"outlet","outletFallback"):null,
+                    r.has("frame")?new Gson().fromJson(r.get("frame"),TissueMorphogenesis.Bone.class):null,
+                    r.has("groundSupport")&&r.get("groundSupport").getAsBoolean());
+            result.add(new ProceduralTissueBlueprint.RegionSpec(region,r.has("cubeSlot")?r.get("cubeSlot").getAsInt():-1,parents));
+        }
+        return result;
+    }
+    private static float[][] pivots(float[][] keys,float[] reference,float[] low,float[] high,boolean mirror){
+        int count=keys==null?3:keys.length;
         if(count!=3&&count!=5)throw new IllegalArgumentException("Invalid number of joint keys");
         float[][] result=new float[count][];
         for(int k=0;k<count;k++){
-            result[k]=m.has(keys)?floats(m.getAsJsonArray(keys).get(k).getAsJsonArray()):m.has(fallback)?floats(m.getAsJsonArray(fallback)):new float[3];
+            result[k]=keys==null?new float[3]:keys[k].clone();
             if(result[k].length!=3)throw new IllegalArgumentException("Invalid joint pivot");
             for(float value:result[k])if(!Float.isFinite(value)||Math.abs(value)>80)throw new IllegalArgumentException("Invalid joint coordinate");
             for(int axis=0;axis<3;axis++){float v=mirror&&axis==0?-result[k][axis]:result[k][axis];result[k][axis]=low[axis]+(v-reference[axis])*(high[axis]-low[axis])/(reference[axis+3]-reference[axis]);}
@@ -777,24 +965,38 @@ public final class AnatomicalTissue {
             @Override public VertexConsumer setNormal(float x,float y,float z){return this;}
         },0,0,-1);return result;
     }
-    private static Vector3f point(float[] vertices,int index){return new Vector3f(vertices[index*3],vertices[index*3+1],vertices[index*3+2]);}
-    private static float[] nativeUv(float[] face,float[] vertices,float[] mature,List<Face> nativeFaces) {
-        Vector3f a=point(vertices,(int)face[0]),b=point(vertices,(int)face[1]),c=point(vertices,(int)face[2]);
-        Vector3f normal=new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a));
-        // Original bevels collapse onto native box edges. Project their UVs
-        // using the mature outward normal, rather than always choosing +Y.
-        if(normal.lengthSquared()<1e-8)normal=point(mature,(int)face[1]).sub(point(mature,(int)face[0]))
-                .cross(point(mature,(int)face[2]).sub(point(mature,(int)face[0])));
-        if(normal.lengthSquared()<1e-8)normal.set(0,1,0);else normal.normalize();
-        Vector3f projectionNormal=normal;
-        Face match=nativeFaces.stream().max(Comparator.comparingDouble(f->projectionNormal.dot(f.normal))).orElseThrow();
-        Vector3f origin=point(match.position,0),ab=point(match.position,1).sub(origin),ad=point(match.position,3).sub(origin);
-        float[] uv=new float[8];
-        for(int j=0;j<4;j++) {
-            var v=point(vertices,(int)face[j]).sub(origin);float s=Math.clamp(v.dot(ab)/ab.lengthSquared(),0,1),t=Math.clamp(v.dot(ad)/ad.lengthSquared(),0,1);
-            uv[j*2]=match.uv[0]+s*(match.uv[2]-match.uv[0])+t*(match.uv[6]-match.uv[0]);
-            uv[j*2+1]=match.uv[1]+s*(match.uv[3]-match.uv[1])+t*(match.uv[7]-match.uv[1]);
+    private static final class Projection {
+        private final Vector3f a=new Vector3f(),b=new Vector3f(),c=new Vector3f();
+        private static Vector3f read(Vector3f out,float[] positions,int index){
+            int i=index*3;
+            return out.set(positions[i],positions[i+1],positions[i+2]);
         }
-        return uv;
+        private Vector3f normal(float[] vertices,float[] face){
+            read(a,vertices,(int)face[0]);
+            read(b,vertices,(int)face[1]).sub(a);
+            return b.cross(read(c,vertices,(int)face[2]).sub(a));
+        }
+        float[] nativeUv(float[] face,float[] vertices,float[] mature,List<Face> nativeFaces){
+            Vector3f n=normal(vertices,face);
+            // Bevels can collapse onto box edges in the first growth stage.
+            if(n.lengthSquared()<1e-8)n=normal(mature,face);
+            if(n.lengthSquared()<1e-8)n.set(0,1,0);else n.normalize();
+            Face match=nativeFaces.get(0);
+            float best=n.dot(match.normal);
+            for(int i=1;i<nativeFaces.size();i++){
+                var candidate=nativeFaces.get(i);
+                float score=n.dot(candidate.normal);
+                if(Float.compare(score,best)>0){match=candidate;best=score;}
+            }
+            float[] uv=new float[8];
+            for(int j=0;j<4;j++){
+                var v=read(a,vertices,(int)face[j]).sub(match.origin);
+                float s=Math.clamp(v.dot(match.ab)/match.ab2,0,1);
+                float t=Math.clamp(v.dot(match.ad)/match.ad2,0,1);
+                uv[j*2]=match.uv[0]+s*(match.uv[2]-match.uv[0])+t*(match.uv[6]-match.uv[0]);
+                uv[j*2+1]=match.uv[1]+s*(match.uv[3]-match.uv[1])+t*(match.uv[7]-match.uv[1]);
+            }
+            return uv;
+        }
     }
 }

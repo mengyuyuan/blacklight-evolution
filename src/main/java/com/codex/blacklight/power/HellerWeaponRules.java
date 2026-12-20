@@ -63,12 +63,26 @@ public final class HellerWeaponRules {
         return (state != null && state.hasCombatSkill(CombatSkill.BIO_BOMB)) ? 1.20F : 1.0F;
     }
 
+    // One watcher update carries both clocks. 43 bits of level time (>13,000 years
+    // at 20 TPS), 8 bits of carry history, 10 bits of duration and 2 of stage.
+    private static final long STAGE_TIME_MASK = (1L << 43) - 1;
+
     public static long packBioBombHost(long startTick, int fuseTicks, int stage) {
+        return packHost(startTick, fuseTicks, stage, 0L);
+    }
+
+    /** Released from a grip. A zero-duration grip still has a distinct free hand. */
+    public static long packBioBombHost(long startTick, int fuseTicks, int stage, long implantedAt) {
+        long elapsed = Math.min(254L, Math.max(0L, startTick - Math.max(0L, implantedAt)));
+        return packHost(startTick, fuseTicks, stage, elapsed + 1);
+    }
+
+    private static long packHost(long startTick, int fuseTicks, int stage, long carryHistory) {
         if (stage <= 0) return 0L;
         long s = (long) (stage & 3);
         long f = (long) Math.max(1, Math.min(1023, fuseTicks));
-        long t = Math.max(0L, startTick) & ((1L << 51) - 1L);
-        return (t << 12) | (f << 2) | s;
+        long t = Math.max(0L, startTick) & STAGE_TIME_MASK;
+        return (carryHistory << 55) | (t << 12) | (f << 2) | s;
     }
 
     public static int bioBombHostStage(long packed) {
@@ -80,7 +94,15 @@ public final class HellerWeaponRules {
     }
 
     public static long bioBombHostStart(long packed) {
-        return packed == 0L ? 0L : (packed >>> 12);
+        return (packed >>> 12) & STAGE_TIME_MASK;
+    }
+
+    public static long bioBombImplantedAt(long packed) {
+        return bioBombHostStart(packed) - Math.max(0L, (packed >>> 55) - 1);
+    }
+
+    public static boolean bioBombFromGrip(long packed) {
+        return bioBombHostFuse(packed) == BIO_BOMB_HELD_MAX_TICKS || (packed >>> 55) != 0;
     }
 
     // --- Heller Dual-Arm Spiked Shield & Perfect Parry ---

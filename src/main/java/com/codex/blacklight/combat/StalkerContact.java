@@ -66,11 +66,26 @@ public final class StalkerContact {
     public static boolean canReach(MutantMove move,Vec3 origin,float yaw,AABB target){
         double radians=Math.toRadians(yaw),cos=Math.cos(radians),sin=Math.sin(radians);var p=target.getCenter().subtract(origin);
         var local=new Vec3(p.x*cos+p.z*sin,p.y,p.z*cos-p.x*sin);
-        var box=HydraContact.oriented(local,new Vec3(target.getXsize()/2,target.getYsize()/2,target.getZsize()/2),new Vec3(cos,0,-sin),new Vec3(0,1,0),new Vec3(sin,0,cos));
-        for(var claw:Reach.samples.getOrDefault(move,List.of()))if(claw.touches(box))return true;return false;
+        var bounds=Reach.bounds.get(move);
+        if(bounds==null)return false;
+        double x=target.getXsize()/2,y=target.getYsize()/2,z=target.getZsize()/2;
+        double ex=Math.abs(cos)*x+Math.abs(sin)*z,ez=Math.abs(sin)*x+Math.abs(cos)*z;
+        if(!bounds.intersects(local.x-ex,local.y-y,local.z-ez,local.x+ex,local.y+y,local.z+ez))return false;
+        var box=HydraContact.oriented(local,new Vec3(x,y,z),new Vec3(cos,0,-sin),new Vec3(0,1,0),new Vec3(sin,0,cos));
+        for(var claw:Reach.samples.get(move))if(claw.touches(box))return true;
+        return false;
     }
+    public static void prepare(){Reach.bounds.size();}
     private static final class Reach {
         static final Map<MutantMove,List<HydraContact.Box>> samples=build();
+        static final Map<MutantMove,AABB> bounds=limits();
+        private static Map<MutantMove,AABB> limits(){
+            var result=new EnumMap<MutantMove,AABB>(MutantMove.class);
+            samples.forEach((move,boxes)->{
+                for(var box:boxes)result.merge(move,box.bounds.inflate(.00001),AABB::minmax);
+            });
+            return result;
+        }
         private static Map<MutantMove,List<HydraContact.Box>> build(){var result=new EnumMap<MutantMove,List<HydraContact.Box>>(MutantMove.class);
             for(var move:new MutantMove[]{MutantMove.STALKER_CLAW,MutantMove.STALKER_DOUBLE}){var boxes=new ArrayList<HydraContact.Box>();for(var w:windows(move))for(float t=w.start;t<=w.end;t+=.25F)for(var c:claws(move,t,Vec3.ZERO,0))if(owns(w,c.bone))boxes.add(c.box);result.put(move,List.copyOf(boxes));}return result;
         }

@@ -5,6 +5,25 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class BioBombReactionTest {
+    @Test void releasePreservesTheGrowthCurveAndNeverRepeatsTheInitialFlinch() {
+        long held=packBioBombHost(100,BIO_BOMB_HELD_MAX_TICKS,BIO_BOMB_STAGE_ARMED);
+        for(int ticks:new int[]{3,11,15,120}) {
+            long released=packBioBombHost(100+ticks,BIO_BOMB_STEALTH_FUSE_TICKS,BIO_BOMB_STAGE_ARMED,100);
+            for(double t:new double[]{0,.5,2.8,8,12})
+                assertEquals(BioBombSurface.growth(held,100+ticks+t),BioBombSurface.growth(released,100+ticks+t),1e-8);
+            if(ticks>=11){
+                assertEquals(1,BioBombSurface.growth(released,100+ticks),1e-8);
+                var releasedPose=BioBombReaction.sample(released,102+ticks,.8F,1);
+                var firstContact=BioBombReaction.sample(held,102,.8F,1);
+                assertTrue(releasedPose.chest()<firstContact.chest());
+                assertNotSame(BioBombReaction.REST,BioBombReaction.sample(released,169+ticks,.99F,1));
+                assertSame(BioBombReaction.REST,BioBombReaction.sample(released,170+ticks,0,1));
+            }
+        }
+        long thrown=packBioBombHost(103,BIO_BOMB_FUSE_TICKS,BIO_BOMB_STAGE_ARMED,100);
+        assertEquals(1,BioBombSurface.growth(thrown,103),1e-8);
+    }
+
     @Test void inactiveAndExpiredLeaveModelsUntouched() {
         long host=packBioBombHost(200,35,BIO_BOMB_STAGE_ARMED);
         assertSame(BioBombReaction.REST,BioBombReaction.sample(0,200,0,1));

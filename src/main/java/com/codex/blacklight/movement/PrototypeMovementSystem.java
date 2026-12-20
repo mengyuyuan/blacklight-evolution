@@ -143,6 +143,7 @@ public final class PrototypeMovementSystem {
     }
 
     private static void beginChargedJump(ServerPlayer player, MovementState movement) {
+        WeaponCombatSystem.clearCombo(player);
         if(movement.sprinting()&&movement.forwardHeld())movement.beginRunningCharge();else movement.beginCharge();
         // The crouch is an ActionAnimation played from the server: every client
         // sees it and Epic Fight's own tick never replaces an action with IDLE.
@@ -223,6 +224,7 @@ public final class PrototypeMovementSystem {
                 || movement.wallTraversal().attached() || movement.dashTicks() > 0) {
             clearGlideTrail(player);
         }
+        movement.approach(player.tickCount,player.position(),player.onGround());
         LandingImpact.Observation landing = movement.observeLanding(
                 player.onGround(), player.getDeltaMovement().y, player.getY());
         if (WeaponCombatSystem.busy(player)) {
@@ -253,11 +255,25 @@ public final class PrototypeMovementSystem {
         if (player.onGround()) {
             movement.land();
             LandingImpact.Profile impact = WaterRunning.onSurface(player) ? LandingImpact.Profile.NONE
-                    : PrototypeMovementEffects.onLanding(player, landing);
+                    : LandingImpact.profile(landing.fallDistance(),landing.downwardSpeed());
             LandingImpact.Strength strength = impact.strength();
             if (strength != LandingImpact.Strength.NONE) {
                 movement.beginLandingRecovery(strength);
-                play(player, strength==LandingImpact.Strength.LIGHT
+                var incoming=movement.landingTravel(player.getDeltaMovement());
+                var input=movement.wallInput();
+                boolean free=!movement.hopping()&&!movement.jumpHeld()&&!movement.wallTraversal().attached()
+                        &&!player.horizontalCollision&&!player.isCrouching()&&player.hurtTime==0
+                        &&!com.codex.blacklight.power.UtilityPowerSystem.shieldReady(player)
+                        &&com.codex.blacklight.power.UtilityPowerSystem.parkourAllowed(player)
+                        &&ModAttachments.peekData(player,ModAttachments.GRAB_STAGE,0)==0;
+                boolean roll=com.codex.blacklight.animation.LandingMotionPolicy.movingRoll(strength,incoming.horizontalDistance(),
+                        input.sprint()&&input.forward()>0,free);
+                var direction=roll?incoming.multiply(1,0,1).normalize():Vec3.ZERO;
+                roll=roll&&player.level().noCollision(player,player.getBoundingBox().expandTowards(direction.scale(.85)));
+                PrototypeMovementEffects.onLanding(player,impact,roll?direction:Vec3.ZERO);
+                if(roll){
+                    PlayerActions.get().playVisual(player,com.codex.blacklight.animation.LandingMotionPolicy.ROLL,0);
+                }else play(player, strength==LandingImpact.Strength.LIGHT
                         &&player.getDeltaMovement().horizontalDistance()>.12
                         ?PlayerAction.LAND_MOVING:landingAnimation(strength));
                 PacketDistributor.sendToPlayersTrackingEntityAndSelf(player,
@@ -494,6 +510,7 @@ public final class PrototypeMovementSystem {
     }
 
     private static void startTacticalHop(ServerPlayer player,MovementState movement,Vec3 direction){
+        WeaponCombatSystem.clearCombo(player);
         movement.beginHop();movement.endDash();movement.wallTraversal().reset();unpauseServerAnimator(player);syncCharge(player,0);
         player.setYRot((float)Math.toDegrees(Math.atan2(-direction.x,direction.z)));
         player.yBodyRot=player.getYRot();
@@ -627,6 +644,7 @@ public final class PrototypeMovementSystem {
         player.setDeltaMovement(horizontal.x,
                 Math.max(velocity.y, -MovementTuningSettings.glideFallSpeed()
                         * MovementUpgrade.glideFallScale(upgradeMask)), horizontal.z);
+        movement.observeGlide(player.getY(), player.getDeltaMovement().y);
         player.resetFallDistance();
         player.hurtMarked = true;
         movement.setMode(MovementState.Mode.GLIDE);
@@ -827,6 +845,9 @@ public final class PrototypeMovementSystem {
         Vec3 velocity = player.getDeltaMovement();
         double damping = movement.landingStrength() == LandingImpact.Strength.DEVASTATING
                 ? 0.52D : 0.68D;
+        var landing=player.getData(ModAttachments.PLAYER_ACTION);
+        if(com.codex.blacklight.animation.LandingMotionPolicy.ROLL.equals(landing.clipId())
+                &&landing.active(player.level().getGameTime())&&movement.forwardHeld())damping=.88D;
         player.setDeltaMovement(velocity.x * damping, velocity.y, velocity.z * damping);
         player.hurtMarked = true;
         movement.tickLandingRecovery();

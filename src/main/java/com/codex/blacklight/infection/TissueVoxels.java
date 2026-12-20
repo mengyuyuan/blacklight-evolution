@@ -19,7 +19,15 @@ public final class TissueVoxels {
      * @param minProtrusion components staying within this distance of the cube stay smooth (wound beds)
      */
     public static List<Tri> convert(float[][] tris,int[] colors,float[] low,float[] high,float minProtrusion,long seed){
-        int n=tris.length;if(n==0)return List.of();
+        return convert(tris,colors,low,high,minProtrusion,seed,false).full();
+    }
+
+    public record Surfaces(List<Tri> full,List<Tri> distantShell,int smoothCount) {}
+
+    /** Optionally emit a second solid shell from exactly the same cells before
+     * pixel shading splits flat, same-material faces. Smooth wounds stay separate. */
+    public static Surfaces convert(float[][] tris,int[] colors,float[] low,float[] high,float minProtrusion,long seed,boolean withDistant){
+        int n=tris.length;if(n==0)return new Surfaces(List.of(),List.of(),0);
         // Connected components by shared vertex positions.
         int[] parent=new int[n];for(int i=0;i<n;i++)parent[i]=i;
         Map<Long,Integer> owner=new HashMap<>();
@@ -39,15 +47,17 @@ public final class TissueVoxels {
             if(out>=minProtrusion)blocky.addAll(group);
             else for(int t:group)result.add(smooth(tris[t],colors[t]));
         }
-        if(!blocky.isEmpty())result.addAll(voxels(tris,colors,blocky,low,cell,seed));
-        return result;
+        int smooth=result.size();
+        List<Tri> distantShell=withDistant?new ArrayList<>():null;
+        if(!blocky.isEmpty())result.addAll(voxels(tris,colors,blocky,low,cell,seed,distantShell));
+        return new Surfaces(result,withDistant?distantShell:List.of(),smooth);
     }
     private static Tri smooth(float[] p,int color){
         float ax=p[3]-p[0],ay=p[4]-p[1],az=p[5]-p[2],bx=p[6]-p[0],by=p[7]-p[1],bz=p[8]-p[2];
         float nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,l=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
         if(l<1e-9F)l=1;return new Tri(p.clone(),nx/l,ny/l,nz/l,color);
     }
-    private static List<Tri> voxels(float[][] tris,int[] colors,List<Integer> group,float[] cube,float cell,long seed){
+    private static List<Tri> voxels(float[][] tris,int[] colors,List<Integer> group,float[] cube,float cell,long seed,List<Tri> distantShell){
         float[] min={Float.MAX_VALUE,Float.MAX_VALUE,Float.MAX_VALUE},max={-Float.MAX_VALUE,-Float.MAX_VALUE,-Float.MAX_VALUE};
         for(int t:group)for(int j=0;j<3;j++)for(int a=0;a<3;a++){min[a]=Math.min(min[a],tris[t][j*3+a]);max[a]=Math.max(max[a],tris[t][j*3+a]);}
         // Grid aligned to the owning cube, so blocks sit on its native pixels.
@@ -76,37 +86,46 @@ public final class TissueVoxels {
             }
         }
         // Flood the outside; any empty cell it cannot reach is solid interior.
-        boolean[] outside=new boolean[grid.length];var queue=new ArrayDeque<Integer>();
+        boolean[] outside=new boolean[grid.length];
+        // Mark before enqueue, so each pass needs at most one slot per cell.
+        int[] queue=new int[grid.length];int head=0,tail=0;
         for(int z=0;z<sz;z++)for(int y=0;y<sy;y++)for(int x=0;x<sx;x++)
-            if((x==0||y==0||z==0||x==sx-1||y==sy-1||z==sz-1)){int idx=(z*sy+y)*sx+x;if(grid[idx]<0&&!outside[idx]){outside[idx]=true;queue.add(idx);}}
+            if((x==0||y==0||z==0||x==sx-1||y==sy-1||z==sz-1)){int idx=(z*sy+y)*sx+x;if(grid[idx]<0&&!outside[idx]){outside[idx]=true;queue[tail++]=idx;}}
         int[][] dirs={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-        while(!queue.isEmpty()){
-            int idx=queue.poll(),x=idx%sx,y=idx/sx%sy,z=idx/(sx*sy);
-            for(int[] d:dirs){int X=x+d[0],Y=y+d[1],Z=z+d[2];if(X<0||Y<0||Z<0||X>=sx||Y>=sy||Z>=sz)continue;int k=(Z*sy+Y)*sx+X;if(grid[k]<0&&!outside[k]){outside[k]=true;queue.add(k);}}
+        while(head<tail){
+            int idx=queue[head++],x=idx%sx,y=idx/sx%sy,z=idx/(sx*sy);
+            for(int[] d:dirs){int X=x+d[0],Y=y+d[1],Z=z+d[2];if(X<0||Y<0||Z<0||X>=sx||Y>=sy||Z>=sz)continue;int k=(Z*sy+Y)*sx+X;if(grid[k]<0&&!outside[k]){outside[k]=true;queue[tail++]=k;}}
         }
-        var fill=new ArrayDeque<Integer>();
-        for(int i=0;i<grid.length;i++)if(grid[i]>=0)fill.add(i);
-        while(!fill.isEmpty()){
-            int idx=fill.poll(),x=idx%sx,y=idx/sx%sy,z=idx/(sx*sy);
-            for(int[] d:dirs){int X=x+d[0],Y=y+d[1],Z=z+d[2];if(X<0||Y<0||Z<0||X>=sx||Y>=sy||Z>=sz)continue;int k=(Z*sy+Y)*sx+X;if(grid[k]<0&&!outside[k]){grid[k]=grid[idx];fill.add(k);}}
+        head=tail=0;
+        for(int i=0;i<grid.length;i++)if(grid[i]>=0)queue[tail++]=i;
+        while(head<tail){
+            int idx=queue[head++],x=idx%sx,y=idx/sx%sy,z=idx/(sx*sy);
+            for(int[] d:dirs){int X=x+d[0],Y=y+d[1],Z=z+d[2];if(X<0||Y<0||Z<0||X>=sx||Y>=sy||Z>=sz)continue;int k=(Z*sy+Y)*sx+X;if(grid[k]<0&&!outside[k]){grid[k]=grid[idx];queue[tail++]=k;}}
         }
+        if(distantShell!=null)distantShell.addAll(shell(grid,sx,sy,sz,origin,cell));
         // Pixel-art value noise: three steps per block, stable for the species.
         for(int i=0;i<grid.length;i++)if(grid[i]>=0){
             float s=TissueGrowth.sample(seed,i*7+13);float f=s<.28F?.86F:s>.80F?1.09F:1;
             grid[i]=scale(grid[i],f);
         }
+        return shell(grid,sx,sy,sz,origin,cell);
+    }
+    private static List<Tri> shell(int[] grid,int sx,int sy,int sz,float[] origin,float cell){
         var out=new ArrayList<Tri>();
+        int[] dim={sx,sy,sz},stride={1,sx,sx*sy};
         for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2){
-            int u=(axis+1)%3,v=(axis+2)%3;int[] dim={sx,sy,sz};
+            int u=(axis+1)%3,v=(axis+2)%3;
             int[] mask=new int[dim[u]*dim[v]];
             for(int layer=0;layer<dim[axis];layer++){
                 Arrays.fill(mask,-1);
-                for(int j=0;j<dim[v];j++)for(int i=0;i<dim[u];i++){
-                    int[] c=new int[3];c[axis]=layer;c[u]=i;c[v]=j;
-                    int here=grid[(c[2]*sy+c[1])*sx+c[0]];if(here<0)continue;
-                    int[] nb=c.clone();nb[axis]+=sign;
-                    boolean open=nb[axis]<0||nb[axis]>=dim[axis]||grid[(nb[2]*sy+nb[1])*sx+nb[0]]<0;
-                    if(open)mask[j*dim[u]+i]=here;
+                boolean boundary=layer+sign<0||layer+sign>=dim[axis];
+                int step=sign*stride[axis];
+                for(int j=0;j<dim[v];j++){
+                    int index=layer*stride[axis]+j*stride[v];
+                    for(int i=0;i<dim[u];i++,index+=stride[u]){
+                        int here=grid[index];
+                        if(here>=0&&(boundary||grid[index+step]<0))mask[j*dim[u]+i]=here;
+                    }
                 }
                 for(int j=0;j<dim[v];j++)for(int i=0;i<dim[u];){
                     int color=mask[j*dim[u]+i];if(color<0){i++;continue;}

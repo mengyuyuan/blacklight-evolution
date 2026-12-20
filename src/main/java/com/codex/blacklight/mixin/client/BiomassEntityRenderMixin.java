@@ -66,8 +66,9 @@ public abstract class BiomassEntityRenderMixin {
         try(var renderScope=com.codex.blacklight.client.renderer.NativeRenderScope.enter(entity);
             var breath=infectedHostOrNative?com.codex.blacklight.client.renderer.NativeInfectionVisuals.breath(entity,stack,partial):null;
             var scene=infectedHostOrNative?com.codex.blacklight.client.renderer.NativeInfectionVisuals.competition(entity,stack,buffers,partial,light):null;
-            var tissue=infectedHostOrNative?com.codex.blacklight.client.renderer.NativeInfectionVisuals.beginCustom(entity,renderer,stack,partial):null){
-            var base=scene==null?buffers:scene.buffers();
+            var far=infectedHostOrNative?com.codex.blacklight.client.renderer.CrowdSkin.nativeMob(entity,renderer,stack,buffers):null;
+            var tissue=infectedHostOrNative&&far==null?com.codex.blacklight.client.renderer.NativeInfectionVisuals.beginCustom(entity,renderer,stack,partial):null){
+            var base=far!=null?far:scene==null?buffers:scene.buffers();
             var source=tissue==null?base:com.codex.blacklight.client.renderer.NativeInfectionVisuals.buffers(base);
             var owner=entity instanceof LivingEntity?BiomassSystem.claimant(entity):null;
             var extracting=entity instanceof LivingEntity living?com.codex.blacklight.entity.QuillOrgan.extracting(living):null;

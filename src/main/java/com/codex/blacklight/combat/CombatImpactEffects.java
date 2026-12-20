@@ -32,7 +32,7 @@ public final class CombatImpactEffects {
         if(hit.getType()!=HitResult.Type.BLOCK||hit.getDirection()!=net.minecraft.core.Direction.UP)return false;
         float scale=Math.clamp(heightScale,1F,1.85F);
         var level=p.serverLevel();var center=hit.getLocation();float radius=(float)((move.quake()?AttackReach.reach(p,move):(move==move.uncharged()?1.65:2.2)*AttackReach.scale(p))*(1F+(scale-1F)*.3F));
-        if(!TerrainImpactEffects.emit(p,hit,radius,move.quake()))return false;
+        if(!TerrainImpactEffects.emitWeapon(p,hit,radius,move))return false;
         hammerEmitters(p,move,center,radius,scale);
         var form = com.codex.blacklight.registry.ModWeaponSounds.forMove(p,move);
         boolean hammer = form == PowerForm.HAMMERFISTS;

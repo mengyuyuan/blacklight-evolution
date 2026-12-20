@@ -10,6 +10,8 @@ import org.joml.Vector3d;
  * do not inherit the actor's forward stride a second time. Native limb proportions
  * still require IK and a small pelvis adjustment; this is not the original skin. */
 final class BlackwatchLegPose {
+    private static final String[] FOOT_JOINTS={"Pelvis","Knee_R","Knee_L","Ankle_R","Ankle_L"};
+    private static final Vec THIGH=new Vec(0,6,0),SHIN=new Vec(0,5,0),ZERO=new Vec(0,0,0);
     private static final double SOURCE_SCALE=13,GROUND=24.05;
     private record Goal(Vec hip,Vec ankle,Vec knee,Quaterniond boot){}
     private record Leg(Vec hip,Vec thigh,Vec shin,Vec foot){}
@@ -17,16 +19,20 @@ final class BlackwatchLegPose {
     static Pose support(Pose base){
         Leg r=supported(base.rightLegPosition(),base.rightLegRotation(),base.rightKneeRotation(),base.rightFootRotation());
         Leg l=supported(base.leftLegPosition(),base.leftLegRotation(),base.leftKneeRotation(),base.leftFootRotation());
+        // No correction on either side. All pose records are immutable.
+        if(r==null&&l==null)return base;
+        if(r==null)r=new Leg(base.rightLegPosition(),base.rightLegRotation(),base.rightKneeRotation(),base.rightFootRotation());
+        if(l==null)l=new Leg(base.leftLegPosition(),base.leftLegRotation(),base.leftKneeRotation(),base.leftFootRotation());
         return new Pose(base.right(),base.left(),base.torsoPosition(),base.torsoRotation(),base.carryPosition(),base.carryRotation(),
                 base.headPosition(),base.headRotation(),r.hip,r.thigh,l.hip,l.thigh,r.shin,l.shin,r.foot,l.foot,
                 base.leftHanded(),base.supportWeight(),base.weight());
     }
     private static Leg supported(Vec hip,Vec thigh,Vec shin,Vec foot){
         Quaterniond upper=rotation(thigh),lower=new Quaterniond(upper).mul(rotation(shin)),boot=new Quaterniond(lower).mul(rotation(foot));
-        Vec knee=hip.add(transform(upper,new Vec(0,6,0))),ankle=knee.add(transform(lower,new Vec(0,5,0)));
+        Vec knee=hip.add(transform(upper,THIGH)),ankle=knee.add(transform(lower,SHIN));
         double penetration=ankle.y()+lowestSole(boot)-GROUND;
-        if(penetration<=.00001)return new Leg(hip,thigh,shin,foot);
-        return solve(new Goal(hip,ankle.add(new Vec(0,-penetration,0)),knee,boot),new Vec(0,0,0));
+        if(penetration<=.00001)return null;
+        return solve(new Goal(hip,ankle.add(new Vec(0,-penetration,0)),knee,boot),ZERO);
     }
     static Pose original(Pose base,P1MilitaryMotion.Frame frame,double influence){
         return original(base,frame,influence,16);
@@ -38,29 +44,29 @@ final class BlackwatchLegPose {
     private static Pose original(Pose base,P1MilitaryMotion.Frame frame,double influence,double rootScale){
         double weight=Double.isFinite(influence)?Math.max(0,Math.min(1,influence)):0;
         if(weight==0)return base;
-        for(String joint:new String[]{"Pelvis","Knee_R","Knee_L","Ankle_R","Ankle_L"})if(frame.joint(joint)==null)return base;
+        for(String joint:FOOT_JOINTS)if(frame.joint(joint)==null)return base;
         boolean mirror=base.leftHanded();
         Vec pelvis=delta(frame,"Pelvis",mirror,rootScale).mul(weight);
         Goal right=goal(base,frame,true,mirror,weight,pelvis,rootScale),left=goal(base,frame,false,mirror,weight,pelvis,rootScale);
         // Lower the shared pelvis only enough to keep both fixed-length chains reachable.
         double drop=Math.max(requiredDrop(right),requiredDrop(left));drop=Math.min(6,Math.max(0,drop));
-        Vec adjustment=pelvis.add(new Vec(0,drop,0));
-        Leg r=solve(right,new Vec(0,drop,0)),l=solve(left,new Vec(0,drop,0));
+        Vec shift=new Vec(0,drop,0),adjustment=pelvis.add(shift);
+        Leg r=solve(right,shift),l=solve(left,shift);
         return new Pose(shift(base.right(),adjustment),shift(base.left(),adjustment),base.torsoPosition().add(adjustment),base.torsoRotation(),
                 base.carryPosition(),base.carryRotation(),base.headPosition().add(adjustment),base.headRotation(),
                 r.hip,r.thigh,l.hip,l.thigh,r.shin,l.shin,r.foot,l.foot,base.leftHanded(),base.supportWeight(),base.weight());
     }
     private static Goal goal(Pose base,P1MilitaryMotion.Frame frame,boolean right,boolean mirror,double weight,Vec pelvis,double rootScale){
-        String side=right!=mirror?"R":"L";
+        String ankleJoint=right!=mirror?"Ankle_R":"Ankle_L",kneeJoint=right!=mirror?"Knee_R":"Knee_L";
         Vec oldHip=right?base.rightLegPosition():base.leftLegPosition();
         Quaterniond oldUpper=rotation(right?base.rightLegRotation():base.leftLegRotation());
         Quaterniond oldLower=new Quaterniond(oldUpper).mul(rotation(right?base.rightKneeRotation():base.leftKneeRotation()));
         Quaterniond oldBoot=new Quaterniond(oldLower).mul(rotation(right?base.rightFootRotation():base.leftFootRotation()));
-        Vec oldKnee=oldHip.add(transform(oldUpper,new Vec(0,6,0)));
-        Vec oldAnkle=oldKnee.add(transform(oldLower,new Vec(0,5,0)));
-        Vec sourceAnkle=new Vec(right?-1.9:1.9,23,0).add(delta(frame,"Ankle_"+side,mirror,rootScale));
-        Vec sourceKnee=new Vec(right?-1.9:1.9,18,0).add(delta(frame,"Knee_"+side,mirror,rootScale));
-        Quaterniond boot=oldBoot.slerp(sourceRotation(frame,"Ankle_"+side,mirror),weight).normalize();
+        Vec oldKnee=oldHip.add(transform(oldUpper,THIGH));
+        Vec oldAnkle=oldKnee.add(transform(oldLower,SHIN));
+        Vec sourceAnkle=new Vec(right?-1.9:1.9,23,0).add(delta(frame,ankleJoint,mirror,rootScale));
+        Vec sourceKnee=new Vec(right?-1.9:1.9,18,0).add(delta(frame,kneeJoint,mirror,rootScale));
+        Quaterniond boot=oldBoot.slerp(sourceRotation(frame,ankleJoint,mirror),weight).normalize();
         Vec ankle=mix(oldAnkle,sourceAnkle,weight);
         // Keep the complete sole above the actor's supporting plane, including toe roll.
         ankle=new Vec(ankle.x(),Math.min(ankle.y(),GROUND-lowestSole(boot)),ankle.z());
@@ -91,9 +97,13 @@ final class BlackwatchLegPose {
         q.set(-q.x,q.y,-q.z,q.w);if(mirror)q.set(q.x,-q.y,-q.z,q.w);return q.normalize();
     }
     private static double lowestSole(Quaterniond boot){
-        double result=-Double.MAX_VALUE;
-        for(double x:new double[]{-2.1,2.1})for(double y:new double[]{.45,1.05})for(double z:new double[]{-2.55,2.2})result=Math.max(result,transform(boot,new Vec(x,y,z)).y());
-        return result;
+        // Y is linear in all three local axes. Select the supporting corner
+        // first and then run the same JOML transform as the eight-corner scan.
+        var v=new Vector3d();
+        double x=boot.transform(v.set(1,0,0)).y<0?-2.1:2.1;
+        double y=boot.transform(v.set(0,1,0)).y<0?.45:1.05;
+        double z=boot.transform(v.set(0,0,1)).y<0?-2.55:2.2;
+        return boot.transform(v.set(x,y,z)).y;
     }
     private static Quaterniond pointDown(Vec direction){return new Quaterniond().rotationTo(new Vector3d(0,1,0),new Vector3d(direction.x(),direction.y(),direction.z()).normalize());}
     private static Quaterniond rotation(Vec r){return new Quaterniond().rotationZYX(r.z(),r.y(),r.x());}

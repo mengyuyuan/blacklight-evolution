@@ -89,7 +89,8 @@ public final class ConsumeFracture implements MultiBufferSource {
             return new Phase(form,Math.clamp(seconds/scene.finishSeconds(),0,1),
                     smooth((seconds-scene.deformSeconds())/scene.settleSeconds()),
                     smooth((seconds-flowStart)/(flowEnd-flowStart)),
-                    (scene.style().equals("SEVER")?scene.deformSeconds():scene.effectSeconds())/scene.finishSeconds(),Style.valueOf(scene.style()),true);
+                    (scene.style().equals("SEVER")?scene.deformSeconds():scene.effectSeconds())/scene.finishSeconds(),
+                    v.grip()!=0?Style.CHEST_ABSORB:Style.valueOf(scene.style()),true);
         }
         float t=v.motionProgress(mob.level().getGameTime(),partial),hit=ConsumeSequence.contact(form,large);
         // prototype_consume / blades / receiver: two spawnGib records and
@@ -121,7 +122,7 @@ public final class ConsumeFracture implements MultiBufferSource {
         pairedSkinEffect=ChestConsumeReceiver.effect(mob.getData(ModAttachments.CONSUME_VISUAL))!=null;
         physicalPull=com.codex.blacklight.client.animation.ImpactRagdoll.absorbing(mob);
         var materialScene=com.codex.blacklight.combat.ConsumeReceiverScene.profile(phase.form(),ConsumeSequence.mountedStage(mob.getData(ModAttachments.CONSUME_VISUAL).stage()),mob.getData(ModAttachments.CONSUME_VISUAL).variant());
-        float seconds=(mob.level().getGameTime()-mob.getData(ModAttachments.CONSUME_VISUAL).started()+partial)/20F;
+        float seconds=mob.getData(ModAttachments.CONSUME_VISUAL).elapsed(mob.level().getGameTime(),partial)/20F;
         materialFront=materialScene==null?phase.opening():Math.clamp((seconds-materialScene.effectSeconds())*1.4F,0,1);
         boolean vertical=phase.style()==Style.ARM_RIP;
         bisect=(vertical||phase.style()==Style.SEVER)&&!ConsumeSequence.mountedStage(mob.getData(ModAttachments.CONSUME_VISUAL).stage());

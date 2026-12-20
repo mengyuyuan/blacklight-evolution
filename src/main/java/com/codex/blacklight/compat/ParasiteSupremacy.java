@@ -18,7 +18,6 @@ import com.codex.blacklight.infection.TissueCompetition;
 import com.codex.blacklight.mixin.LivingDeathAccess;
 import com.codex.blacklight.power.PrototypeMetabolism;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -523,15 +522,8 @@ public final class ParasiteSupremacy {
             }
         }
         if (accepted && target.isAlive() && isParasiteEntity(target)
-                && wrapped.getEntity() instanceof LivingEntity attacker && !(attacker instanceof Player)
-                && !target.hasCustomName()
-                && !(target instanceof net.minecraft.world.entity.OwnableEntity own && own.getOwnerUUID() != null)
-                && target.level() instanceof ServerLevel sl) {
-            double infectChance = com.codex.blacklight.infection.OutbreakData.scaleChance(
-                    1.0D, com.codex.blacklight.infection.OutbreakData.infectionChanceMultiplier(sl));
-            if (infectChance > 0.0D && (infectChance >= 1.0D || sl.random.nextDouble() < infectChance)) {
-                BlacklightInfectionSystem.infect(target, attacker);
-            }
+                && target.getHealth() + target.getAbsorptionAmount() < beforePool) {
+            BlacklightInfectionSystem.tryContact(target, wrapped);
         }
         return accepted;
     }
@@ -550,16 +542,20 @@ public final class ParasiteSupremacy {
                 mob.setTarget(null);
                 current = null;
             }
-            if (current == null && !mob.isNoAi() && mob.tickCount % 20 == 0 && isParasiteEntity(mob)) {
-                Mob prey = mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(20.0D),
-                        cand -> cand != mob && cand.isAlive() && !BlacklightInfectionSystem.isInfected(cand)
-                                && (cand instanceof Enemy || isParasiteEntity(cand)) && mob.canAttack(cand))
-                        .stream()
-                        .min(Comparator.comparingDouble(mob::distanceToSqr))
-                        .orElse(null);
-                if (prey != null) {
-                    mob.setTarget(prey);
+            // A horde can arrive on the same tick. Distribute the once-per-second
+            // fallback search while keeping the original 20-block area and nearest prey.
+            if (current == null && !mob.isNoAi() && (mob.tickCount + mob.getId()) % 20 == 0 && isParasiteEntity(mob)) {
+                Mob prey = null;
+                double best = Double.POSITIVE_INFINITY;
+                for (Mob candidate : mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(20.0D),
+                        cand -> cand != mob && cand.isAlive() && (cand instanceof Enemy || isParasiteEntity(cand)))) {
+                    double distance = mob.distanceToSqr(candidate);
+                    if (distance < best && !BlacklightInfectionSystem.isInfected(candidate) && mob.canAttack(candidate)) {
+                        best = distance;
+                        prey = candidate;
+                    }
                 }
+                if (prey != null) mob.setTarget(prey);
             }
         }
     }

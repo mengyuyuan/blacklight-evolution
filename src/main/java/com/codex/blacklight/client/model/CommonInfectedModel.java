@@ -12,7 +12,27 @@ import net.minecraft.world.entity.HumanoidArm;
 /** Block-person proportions, continuous clothing UVs and a few connected, early-stage tissue patches. */
 public final class CommonInfectedModel extends HumanoidModel<BlacklightCommonInfected>{
     private final ModelPart elbowR,elbowL,kneeR,kneeL;
-    public CommonInfectedModel(ModelPart root){super(root);elbowR=rightArm.getChild("forearm");elbowL=leftArm.getChild("forearm");kneeR=rightLeg.getChild("shin");kneeL=leftLeg.getChild("shin");}
+    private final ModelPart[] poseParts;
+    private final BlackwatchParts[] renderParts;
+    @Override public void renderToBuffer(PoseStack stack,com.mojang.blaze3d.vertex.VertexConsumer out,int light,int overlay,int color){
+        if(renderParts!=null&&!young&&(color>>>24)==255&&!com.codex.blacklight.client.renderer.AdaptiveRagdoll.hasActiveFrame()
+                &&!com.codex.blacklight.client.renderer.InfectedMorphology.hasActiveContext()
+                &&out instanceof com.mojang.blaze3d.vertex.BufferBuilder){
+            boolean distant=com.codex.blacklight.client.renderer.CrowdDetail.distant(out,stack.last().pose());
+            try(var page=com.codex.blacklight.client.renderer.ShaderQuads.begin(out)){
+                if(page==null&&!distant)super.renderToBuffer(stack,out,light,overlay,color);
+                else for(var p:renderParts)p.draw(stack,out,light,overlay,color,distant,false);
+            }
+        }else super.renderToBuffer(stack,out,light,overlay,color);
+    }
+    public CommonInfectedModel(ModelPart root){
+        super(root);
+        renderParts=(Object)root instanceof com.codex.blacklight.mixin.client.ModelPartChildrenAccessor
+                ?BlackwatchParts.collect(headParts(),bodyParts()):null;
+        // The baked hierarchy is shared, but the previous actor's joint offsets are not.
+        poseParts=java.util.stream.Stream.of(head,body,rightArm,leftArm,rightLeg,leftLeg)
+                .flatMap(ModelPart::getAllParts).toArray(ModelPart[]::new);
+        elbowR=rightArm.getChild("forearm");elbowL=leftArm.getChild("forearm");kneeR=rightLeg.getChild("shin");kneeL=leftLeg.getChild("shin");}
     public static LayerDefinition layer(){
         var mesh=HumanoidModel.createMesh(CubeDeformation.NONE,0);var root=mesh.getRoot();
         var right=root.addOrReplaceChild("right_arm",CubeListBuilder.create().texOffs(40,16).addBox(-3,-2,-2,4,6,4),PartPose.offset(-5,2,0));
@@ -33,8 +53,7 @@ public final class CommonInfectedModel extends HumanoidModel<BlacklightCommonInf
         return LayerDefinition.create(mesh,128,64);
     }
     @Override public void setupAnim(BlacklightCommonInfected e,float swing,float amount,float age,float yaw,float pitch){
-        head.getAllParts().forEach(ModelPart::resetPose);body.getAllParts().forEach(ModelPart::resetPose);
-        for(var limb:new ModelPart[]{rightArm,leftArm,rightLeg,leftLeg})limb.getAllParts().forEach(ModelPart::resetPose);
+        for(var part:poseParts)part.resetPose();
         hat.resetPose();hat.visible=true;
         float partial=Math.clamp(age-e.tickCount,0,1);
         float attack=e.attackStarted()<0?-1:(float)(e.level().getGameTime()-e.attackStarted())+partial;

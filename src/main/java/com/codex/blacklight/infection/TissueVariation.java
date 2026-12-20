@@ -132,18 +132,26 @@ public final class TissueVariation {
     private void wing(int s,float shift){
         float x=roll+s*shoulder,beat=sin(clock*.19F+shift*.14F)*(.32F+.39F*pace);
         float y=throat+.22F,z=front-.22F;
-        float ex=x+s*(high?1.74F:3.35F),ey=y+(high?.57F:1.34F)+beat,ez=z-(high?2.33F:.42F);
+        float unfold=out.wingSpread();
+        float ex=x+s*((high?1.74F:3.35F)+1.2F*unfold),ey=y+(high?.57F:1.34F)+beat+.61F*unfold,ez=z-(high?2.33F:.42F);
         float wx=ex+s*(high?.38F:1.17F),wy=ey-(high?1.4F:2.67F),wz=ez+(high?2.15F:2.34F)+drive;
+        wx+=s*unfold*2.3F;wy+=unfold*(high?1.63F:2.26F);wz-=unfold*1.65F;
         line(MEAT,roll,throat,front,ex,ey,ez,1.77F,1.89F);
         line(HIDE,ex,ey,ez,wx,wy,wz,1.68F,1.51F);
         for(int i=0;i<(high?3:6);i++){
             float u=i/(high?2F:5F);
             float x0=ex+(wx-ex)*u,y0=ey+(wy-ey)*u,z0=ez+(wz-ez)*u;
             float dx=x0+s*(high?.74F:2.08F-u),dy=y0-(high?1.36F:1.42F)+u*beat,dz=z0-(high?3.71F:5.73F)-u;
+            dx+=s*unfold*(1.33F+2.3F*u);dy+=unfold*(1.12F+.53F*u);dz+=unfold*(.6F+u);
             line(i==0?crest:i%2==0?HIDE:PLATE,x0,y0,z0,dx,dy,dz,1.32F,1.15F);
             line(i%2==0?VEIN:DARK,dx,dy,dz,dx-s*.2F,dy+.21F,dz-1.24F-.77F*u,.89F,.72F);
         }
-        if(!high)TissueStride.hand(out,s,wx,Math.max(4.1F,wy),wz,s*7.13F,4.95F,phase+shift+PI,plant,.88F,-1.3F,DARK,HIDE,PLATE,MEAT,BONE,0);
+        if(!high){
+            float lift=unfold*3.13F;
+            TissueStride.Cell arm=lift==0?out:(ax,ay,az,w,h,d,rx,ry,rz,rgb)->out.box(ax,ay+lift,az,w,h,d,rx,ry,rz,rgb);
+            TissueStride.hand(arm,s,wx,Math.max(4.1F,wy-lift),wz,s*(7.13F+unfold*2.3F),4.95F-unfold*2,
+                    phase+shift+PI,plant*(1-unfold),.88F,-1.3F,DARK,HIDE,PLATE,MEAT,BONE,0);
+        }
     }
     private void hook(int s,float shift){
         float m=s==bias?1:.76F,a=sin(phase+shift)*pace,grasp=drive*m;

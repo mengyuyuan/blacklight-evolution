@@ -6,13 +6,16 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 /** Transient phase snapshot; capture/holding never advance the dissolve clock. */
-public record ConsumeVisual(int consumerId, long started, int duration, int form, int stage,float facing,net.minecraft.world.phys.Vec3 origin,int variant,int landingDelay) {
+public record ConsumeVisual(int consumerId, long started, int duration, int form, int stage,float facing,net.minecraft.world.phys.Vec3 origin,int variant,int landingDelay,int grip) {
+    public ConsumeVisual(int owner,long start,int duration,int form,int stage,float facing,net.minecraft.world.phys.Vec3 origin,int packedVariant,int landingDelay){
+        this(owner,start,duration,form,stage,facing,origin,packedVariant&255,landingDelay,packedVariant>>>8);
+    }
     public ConsumeVisual(int consumerId,long started,int duration,int form,int stage,float facing,net.minecraft.world.phys.Vec3 origin,int variant){
         this(consumerId,started,duration,form,stage,facing,origin,variant,0);
     }
     public float elapsed(long now,float partial){
         float age=now-started+partial;
-        return landingDelay<0?Math.min(age,groundGate(form,variant)):age-landingDelay;
+        return landingDelay<0?Math.min(age,groundGate(form,variant)):ConsumeGrip.clock(grip,age-landingDelay);
     }
     public static int groundGate(int form,int variant){
         if(form!=PowerForm.NONE.ordinal())return -1;
@@ -20,11 +23,12 @@ public record ConsumeVisual(int consumerId, long started, int duration, int form
         return switch(variant){case ConsumeVariant.BEATDOWN -> 20; case ConsumeVariant.HEAD_STOMP -> 17; default -> -1;};
     }
     public ConsumeVisual landed(int delay){
-        return new ConsumeVisual(consumerId,started,duration,form,stage,facing,origin,variant,delay);
+        return new ConsumeVisual(consumerId,started,duration,form,stage,facing,origin,variant,delay,grip);
     }
     public ConsumeVisual {
         form=Math.clamp(form,0,PowerForm.values().length-1);
         variant=ConsumeVariant.normalize(PowerForm.values()[form],variant);
+        grip=ConsumeGrip.validated(grip);
     }
     public ConsumeVisual(int consumerId,long started,int duration,int form,int stage,float facing,net.minecraft.world.phys.Vec3 origin){this(consumerId,started,duration,form,stage,facing,origin,ConsumeVariant.DEFAULT);}
     public ConsumeVisual(int consumerId,long started,int duration,int form,int stage,float facing){this(consumerId,started,duration,form,stage,facing,net.minecraft.world.phys.Vec3.ZERO);}
@@ -40,12 +44,12 @@ public record ConsumeVisual(int consumerId, long started, int duration, int form
     public ConsumeVisual(int owner,long start,int duration,int form) { this(owner,start,duration,form,CONSUME); }
     public static final StreamCodec<RegistryFriendlyByteBuf, ConsumeVisual> CODEC = new StreamCodec<>() {
         public ConsumeVisual decode(RegistryFriendlyByteBuf b){return new ConsumeVisual(b.readVarInt(),b.readVarLong(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readFloat(),new net.minecraft.world.phys.Vec3(b.readDouble(),b.readDouble(),b.readDouble()),b.readVarInt(),b.readVarInt());}
-        public void encode(RegistryFriendlyByteBuf b,ConsumeVisual v){b.writeVarInt(v.consumerId);b.writeVarLong(v.started);b.writeVarInt(v.duration);b.writeVarInt(v.form);b.writeVarInt(v.stage);b.writeFloat(v.facing);b.writeDouble(v.origin.x);b.writeDouble(v.origin.y);b.writeDouble(v.origin.z);b.writeVarInt(v.variant);b.writeVarInt(v.landingDelay);}
+        public void encode(RegistryFriendlyByteBuf b,ConsumeVisual v){b.writeVarInt(v.consumerId);b.writeVarLong(v.started);b.writeVarInt(v.duration);b.writeVarInt(v.form);b.writeVarInt(v.stage);b.writeFloat(v.facing);b.writeDouble(v.origin.x);b.writeDouble(v.origin.y);b.writeDouble(v.origin.z);b.writeVarInt(v.variant | v.grip<<8);b.writeVarInt(v.landingDelay);}
     };
     public boolean active() { return consumerId >= 0; }
     public static boolean consumeStage(int stage){return stage==CONSUME||stage==MOBILE_CONSUME||stage==MOUNT_CONSUME||stage==HUNTER_CONSUME;}
     public boolean drivesActor(int actorId){return consumerId==actorId && stage!=MOBILE_CONSUME && stage!=FLIGHT;}
-    public ConsumeVisual mobileTail(){return new ConsumeVisual(consumerId,started,duration,form,MOBILE_CONSUME,facing,origin,variant,landingDelay);}
+    public ConsumeVisual mobileTail(){return new ConsumeVisual(consumerId,started,duration,form,MOBILE_CONSUME,facing,origin,variant,landingDelay,grip);}
     public boolean consuming() { return active() && consumeStage(stage); }
     public float phaseProgress(long now,float partial) { return Math.clamp(elapsed(now,partial)/Math.max(1,duration),0,1); }
     public float progress(long now,float partial) { return consuming()?phaseProgress(now,partial):0; }

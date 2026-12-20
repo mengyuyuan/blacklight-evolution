@@ -94,26 +94,32 @@ public final class PrototypeHealthHud {
         if(NativeHealthHud.render(g,x,y,w,health/maximum,trail/maximum,p.getAbsorptionAmount()/maximum)){
             renderAdrenalineStatus(g,p,x,y+BIOMASS_Y+BIOMASS_HEIGHT,w,mc.level.getGameTime());return;
         }
+        fallbackBar(g,p,x,y,w,health,maximum,trail);
+        renderAdrenalineStatus(g,p,x,y+BIOMASS_Y+BIOMASS_HEIGHT,w,mc.level.getGameTime());
+    }
+    private static void fallbackBar(GuiGraphics g,LocalPlayer p,int x,int y,int w,float health,float maximum,float trail){
         boolean critical=health>0&&health/maximum<.25F;
         int accent=critical?0xFFFF5948:0xFFDB352E;
-        cut(g,x-2,y-2,w+4,24,0xB5090C0F);
-        renderCriticalMassBacking(g,p,x,y,w,false);
-        g.fill(x,y,x+2,y+18,accent);
-        int bx=x+6,by=y+2,bw=w-10,bh=15;
-        cut(g,bx-1,by-1,bw+2,bh+2,0xFF61252A);
-        cut(g,bx,by,bw,bh,0xFF1C1118);
-        meter(g,bx,by,bw,bh,trail/maximum,0xFFE99666,0xFF9F443A);
-        int top=p.hasEffect(MobEffects.POISON)?0xFF86BA51:p.hasEffect(MobEffects.WITHER)?0xFF927B9E:accent;
-        meter(g,bx,by,bw,bh,health/maximum,top,0xFF711520);
-        for(int i=1;i<5;i++){int sx=bx+bw*i/5;g.fill(sx,by+2,sx+1,by+bh-2,0x5010060C);}
-        g.fill(bx+4,by+1,bx+bw-5,by+2,0x32FFE5D5);
-        // Absorption has its own meter instead of extra heart rows or inflating HP.
-        float absorb=p.getAbsorptionAmount();
-        if(absorb>0){
-            g.fill(bx,by+bh+3,bx+bw,by+bh+5,0xFF302419);
-            g.fill(bx,by+bh+3,bx+Math.max(1,Math.round(bw*Math.min(1,absorb/maximum))),by+bh+5,0xFFF1C66D);
-        }
-        renderAdrenalineStatus(g,p,x,y+BIOMASS_Y+BIOMASS_HEIGHT,w,mc.level.getGameTime());
+        // Submit the fallback bar in one group before drawing text or changing render types.
+        g.drawManaged(()->{
+            cut(g,x-2,y-2,w+4,24,0xB5090C0F);
+            renderCriticalMassBacking(g,p,x,y,w,false);
+            g.fill(x,y,x+2,y+18,accent);
+            int bx=x+6,by=y+2,bw=w-10,bh=15;
+            cut(g,bx-1,by-1,bw+2,bh+2,0xFF61252A);
+            cut(g,bx,by,bw,bh,0xFF1C1118);
+            meter(g,bx,by,bw,bh,trail/maximum,0xFFE99666,0xFF9F443A);
+            int top=p.hasEffect(MobEffects.POISON)?0xFF86BA51:p.hasEffect(MobEffects.WITHER)?0xFF927B9E:accent;
+            meter(g,bx,by,bw,bh,health/maximum,top,0xFF711520);
+            for(int i=1;i<5;i++){int sx=bx+bw*i/5;g.fill(sx,by+2,sx+1,by+bh-2,0x5010060C);}
+            g.fill(bx+4,by+1,bx+bw-5,by+2,0x32FFE5D5);
+            // Absorption has its own meter instead of extra heart rows or inflating HP.
+            float absorb=p.getAbsorptionAmount();
+            if(absorb>0){
+                g.fill(bx,by+bh+3,bx+bw,by+bh+5,0xFF302419);
+                g.fill(bx,by+bh+3,bx+Math.max(1,Math.round(bw*Math.min(1,absorb/maximum))),by+bh+5,0xFFF1C66D);
+            }
+        });
     }
     private static void renderBiomass(GuiGraphics g, LocalPlayer p, int x, int y, int width) {
         if (p == null) return;

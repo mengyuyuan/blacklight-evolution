@@ -4,7 +4,6 @@ import com.codex.blacklight.infection.InfectedAttackStyle;
 import com.codex.blacklight.combat.FleshStrike;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.phys.Vec3;
 
 /** Authored translucent geometry inspired by P1's directional blood and spark sprites.
@@ -240,10 +239,7 @@ public final class ImpactSpray {
 
     private static void vertex(PoseStack pose, VertexConsumer out, Vec3 p, Vec3 normal,
                                int rgb, int alpha, int light) {
-        out.addVertex(pose.last(), (float) p.x, (float) p.y, (float) p.z)
-                .setColor((alpha << 24) | rgb).setUv(.5F, .5F)
-                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
-                .setNormal(pose.last(), (float) normal.x, (float) normal.y, (float) normal.z);
+        ConsumedMobVisuals.vertex(pose,out,light,p,normal,(alpha<<24)|rgb,.5F,.5F);
     }
 
     private static Vec3 direction(Vec3 v, Vec3 fallback) {

@@ -1,5 +1,7 @@
 package com.codex.blacklight.movement;
 
+import net.minecraft.world.phys.Vec3;
+
 /** Transient authoritative movement state; deliberately not persisted across logout/death. */
 public final class MovementState {
     public enum Mode { NORMAL, CHARGING_JUMP, WALL_RUN, WALL_CLIMB, WALL_LEAP, GLIDE, AIR_DASH }
@@ -89,8 +91,30 @@ public final class MovementState {
     private double wallNormalX;
     private double wallNormalZ;
     private boolean airborne;
-    private double peakFallSpeed;
+    private double peakFallSpeed, previousFallSpeed;
     private double airborneApexY = Double.NaN;
+    private Vec3 lastAirPosition, priorAirPosition, landingTravel;
+    private int lastAirTick;
+
+    /** The client may already have applied drag and ground friction to velocity.
+     * Measure the last two horizontal steps instead. Ignore jumps across gaps in sampling. */
+    void approach(int tick,Vec3 feet,boolean grounded){
+        landingTravel=null;
+        if(lastAirPosition!=null && (tick-lastAirTick!=1 || feet.distanceToSqr(lastAirPosition)>16)){
+            lastAirPosition=priorAirPosition=null;
+        }
+        if(grounded){
+            if(priorAirPosition!=null){
+                landingTravel=feet.subtract(priorAirPosition).multiply(.5,0,.5);
+            }
+            lastAirPosition=priorAirPosition=null;
+        }else{
+            priorAirPosition=lastAirPosition;
+            lastAirPosition=feet;
+            lastAirTick=tick;
+        }
+    }
+    public Vec3 landingTravel(Vec3 fallback){return landingTravel!=null?landingTravel:fallback;}
     private int landingRecoveryTicks;
     private LandingImpact.Strength landingStrength = LandingImpact.Strength.NONE;
     private int wallStallTicks;
@@ -229,23 +253,22 @@ public final class MovementState {
         wallNormalZ = 0.0D;
         if (chargeTicks == 0) mode = Mode.NORMAL;
     }
-    /**
-     * Records the fastest downward velocity while airborne and returns it once on
-     * the first grounded tick. This edge-triggered value drives landing feedback
-     * without manufacturing a grounded state or trusting the already-zeroed
-     * velocity on the landing tick.
-     */
+    /** Keep the last two airborne samples. Collision can zero velocity one tick
+     * before grounded contact, but a distant peak must not survive braking. */
     public double observeGroundContact(boolean onGround, double verticalVelocity) {
         return observeLanding(onGround, verticalVelocity, Double.NaN).downwardSpeed();
     }
     public LandingImpact.Observation observeLanding(boolean onGround, double verticalVelocity,
                                                     double currentY) {
         if (!onGround) {
-            if (!airborne && Double.isFinite(currentY)) airborneApexY = currentY;
-            airborne = true;
-            if (Double.isFinite(verticalVelocity)) {
-                peakFallSpeed = Math.max(peakFallSpeed, Math.max(0.0D, -verticalVelocity));
+            if (!airborne) {
+                previousFallSpeed = 0;
+                airborneApexY = currentY;
             }
+            airborne = true;
+            double down = Double.isFinite(verticalVelocity) ? Math.max(0, -verticalVelocity) : 0;
+            peakFallSpeed = Math.max(previousFallSpeed, down);
+            previousFallSpeed = down;
             if (Double.isFinite(currentY)) {
                 airborneApexY = Double.isFinite(airborneApexY)
                         ? Math.max(airborneApexY, currentY) : currentY;
@@ -257,9 +280,16 @@ public final class MovementState {
         double impactSpeed = peakFallSpeed;
         double fallDistance = Double.isFinite(currentY) && Double.isFinite(airborneApexY)
                 ? Math.max(0.0D, airborneApexY - currentY) : 0.0D;
-        peakFallSpeed = 0.0D;
+        peakFallSpeed = previousFallSpeed = 0.0D;
         airborneApexY = Double.NaN;
         return new LandingImpact.Observation(impactSpeed, fallDistance);
+    }
+    /** Called after the glide motor limits this tick's fall. Only a subsequent
+     * free drop can contribute height to the next landing. */
+    void observeGlide(double y, double velocityY) {
+        if (!airborne) return;
+        airborneApexY = y;
+        peakFallSpeed = previousFallSpeed = Double.isFinite(velocityY) ? Math.max(0, -velocityY) : 0;
     }
     public double peakFallSpeed() { return peakFallSpeed; }
     public void beginLandingRecovery(LandingImpact.Strength strength) {
@@ -278,7 +308,7 @@ public final class MovementState {
     }
     public Mode mode() { return mode; }
     public void setMode(Mode mode) { if (dashTicks == 0 && chargeTicks == 0) this.mode = mode; }
-    public void reset() { evadeRequested=evading=false; wallRunOrigin=null; hopTicks=hopCooldown=0; clearSprintDrive(); cameraYaw=Float.NaN; jumpInput.reset(); wallTraversal.reset();forwardInput=sidewaysInput=0;detachHeld=false; jumpHeld = false; previousJumpHeld = false; dashRequested = false; forwardHeld = false; sprinting = false; chargeTicks = 0; chargeOffGroundTicks = 0; dashTicks = 0; airDashes = maxAirDashes; dashDirectionX = 0.0D; dashDirectionZ = 0.0D; runningAnimation = false; sprintColliding = false; wallNormalX = 0.0D; wallNormalZ = 0.0D; airborne = false; peakFallSpeed = 0.0D; airborneApexY = Double.NaN; landingRecoveryTicks = 0; landingStrength = LandingImpact.Strength.NONE; wallStallTicks = 0; lastWallY = Double.NaN; wallJumpCooldownTicks = 0; wallChargeTicks = 0; wallVaultTicks = 0; mode = Mode.NORMAL; }
+    public void reset() { lastAirPosition=priorAirPosition=landingTravel=null; evadeRequested=evading=false; wallRunOrigin=null; hopTicks=hopCooldown=0; clearSprintDrive(); cameraYaw=Float.NaN; jumpInput.reset(); wallTraversal.reset();forwardInput=sidewaysInput=0;detachHeld=false; jumpHeld = false; previousJumpHeld = false; dashRequested = false; forwardHeld = false; sprinting = false; chargeTicks = 0; chargeOffGroundTicks = 0; dashTicks = 0; airDashes = maxAirDashes; dashDirectionX = 0.0D; dashDirectionZ = 0.0D; runningAnimation = false; sprintColliding = false; wallNormalX = 0.0D; wallNormalZ = 0.0D; airborne = false; peakFallSpeed = 0.0D; airborneApexY = Double.NaN; landingRecoveryTicks = 0; landingStrength = LandingImpact.Strength.NONE; wallStallTicks = 0; lastWallY = Double.NaN; wallJumpCooldownTicks = 0; wallChargeTicks = 0; wallVaultTicks = 0; mode = Mode.NORMAL; }
     /** Preserve cooldowns and spent air-dash budget when toggling Prototype mode cleanly. */
     public void resetForModeToggle() { int savedCooldown = hopCooldown; int savedDashes = Math.min(airDashes, maxAirDashes); reset(); hopCooldown = savedCooldown; airDashes = savedDashes; }
 }

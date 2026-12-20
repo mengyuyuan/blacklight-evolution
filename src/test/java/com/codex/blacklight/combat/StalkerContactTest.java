@@ -11,6 +11,26 @@ class StalkerContactTest {
         assertEquals(4,parts.size());assertEquals(2,parts.stream().filter(c->c.bone().equals("right_arm")).count());
         for(var c:parts){assertEquals(1/16.0,c.box().bounds.getXsize(),1e-6);assertEquals(1.5/16,c.box().bounds.getYsize(),1e-6);assertEquals(3/16.0,c.box().bounds.getZsize(),1e-6);assertEquals(-9.5/16,c.box().center.z,1e-6);}
     }
+    @Test void broadPhaseAgreesWithBothSampledAttacksAtDifferentHeights(){
+        StalkerContact.prepare();
+        var origin=new Vec3(110.125,71,-220.375);
+        for(var move:new MutantMove[]{MutantMove.STALKER_CLAW,MutantMove.STALKER_DOUBLE}){
+            for(float yaw:new float[]{0,-54,90,177}){
+                var samples=new java.util.ArrayList<HydraContact.Box>();
+                for(var w:StalkerContact.windows(move))
+                    for(float t=w.start();t<=w.end();t+=.25F)
+                        for(var c:StalkerContact.claws(move,t,origin,yaw))
+                            if(StalkerContact.owns(w,c.bone()))samples.add(c.box());
+                for(double y:new double[]{-.5,.3,1.1,3.2})
+                    for(double dx:new double[]{-1.4,-.4,.8,2.5}){
+                        var p=origin.add(dx,y,.55);
+                        var target=new AABB(p.x-.33,p.y,p.z-.4,p.x+.33,p.y+1.2,p.z+.4);
+                        boolean expected=samples.stream().anyMatch(box->box.touches(target));
+                        assertEquals(expected,StalkerContact.canReach(move,origin,yaw,target),move+" at "+p);
+                    }
+            }
+        }
+    }
     @Test void closeTargetCanBeReachedButOldDamageConeCannot(){
         assertTrue(StalkerContact.canReach(MutantMove.STALKER_CLAW,Vec3.ZERO,0,cow(1.25)));
         assertFalse(StalkerContact.canReach(MutantMove.STALKER_CLAW,Vec3.ZERO,0,cow(2.1)));

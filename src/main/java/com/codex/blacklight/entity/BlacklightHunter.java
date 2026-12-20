@@ -82,6 +82,10 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
         targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, MilitarySoldier.class, 10, true, false, candidate->validCombatTarget(candidate)&&com.codex.blacklight.infection.InfectedAirTargets.permits(this,candidate)));
         targetSelector.addGoal(4, new HuntPreyGoal());
     }
+    public void interruptMorphVisual(CreatureAttack move) {
+        if (!level().isClientSide && com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this)
+                && committedAttack() && attackMove() == move) cancelAttack();
+    }
     public void triggerMorphVisual(CreatureAttack move) {
         if (level().isClientSide || move == null || move == CreatureAttack.NONE) return;
         committedYaw = getYRot();
@@ -306,19 +310,7 @@ public final class BlacklightHunter extends Monster implements GeoEntity, Greene
     }
     private void slamGround(float age){
         if(!(level() instanceof net.minecraft.server.level.ServerLevel level))return;
-        net.minecraft.world.phys.BlockHitResult hit=null;
-        float from=Math.max(14,previousAttackAge);
-        // The lowest point can fall between two 20 Hz ticks. Sweep the palm as
-        // well as the claw tips; a tip-only ray misses the fist contacting flat ground.
-        search:for(int step=0;step<=4;step++){
-            float t=from+(age-from)*step/4;
-            var hand=HunterContactPose.hand(CreatureAttack.SLAM,t,false,previousAttackPosition.lerp(position(),age==previousAttackAge?1:(t-previousAttackAge)/(age-previousAttackAge)),committedYaw);
-            for(int point=0;point<=2;point++){
-                var center=hand.palm().lerp(hand.tip(),point*.5);
-                var candidate=level.clip(new net.minecraft.world.level.ClipContext(center.add(0,hand.radius(),0),center.add(0,-hand.radius(),0),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,this));
-                if(candidate.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&candidate.getDirection()==net.minecraft.core.Direction.UP){hit=candidate;break search;}
-            }
-        }
+        var hit=HunterContactPose.slamGround(this,previousAttackAge,age,previousAttackPosition,position(),committedYaw);
         if(hit==null)return;
         groundImpact=hit.getLocation();var state=level.getBlockState(hit.getBlockPos());
         com.codex.blacklight.combat.TerrainImpactEffects.emit(this,hit,2.4F,true);

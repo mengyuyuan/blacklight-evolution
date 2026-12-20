@@ -82,6 +82,10 @@ public final class AdaptiveRagdoll {
         // Frame; vanilla humanoids must not silently use a different corpse path.
         return RagdollImpact.supportedBody(e);
     }
+    private static boolean pairedHold(LivingEntity e){
+        var scene=com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY);
+        return scene.active() && scene.grip()!=0;
+    }
     public static boolean active(LivingEntity e){
         var owner=renderOwner(e);if(owner!=e)return active(owner);
         if(e.isInvisible()||COOLDOWN.containsKey(e)
@@ -89,7 +93,7 @@ public final class AdaptiveRagdoll {
         boolean tracked=BODIES.containsKey(e)||PENDING.containsKey(e)||RagdollDrive.captured(e)||penetrating(e)!=null;
         if(!tracked)return false;
         if(com.codex.blacklight.combat.NativeBossBodyControl.ownsPose(e)||com.codex.blacklight.combat.FlyerPhysics.ownsLive(e))return false;
-        if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).consuming())return false;
+        if(pairedHold(e)||RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).consuming())return false;
         return supports(e);
     }
     private static QuillOrgan penetrating(LivingEntity host) {
@@ -376,6 +380,11 @@ public final class AdaptiveRagdoll {
         if(com.codex.blacklight.combat.FlyerPhysics.ownsLive(e)){BODIES.remove(e);PENDING.remove(e);}
         // Capture/hold/carry uses one connected receiver pose. A prior knockdown
         // must not leave a live held character as independently drifting pieces.
+        // The grip rig and connected skin contraction own this receiver, including its return tail.
+        if(pairedHold(e)){
+            BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);
+            return null;
+        }
         if(RagdollDrive.captured(e)&&!com.codex.blacklight.registry.ModAttachments.peekData(e,com.codex.blacklight.registry.ModAttachments.CONSUME_VISUAL,com.codex.blacklight.combat.ConsumeVisual.EMPTY).consuming()){
             BODIES.remove(e);PENDING.remove(e);RELEASES.remove(e);
         }

@@ -86,7 +86,7 @@ public final class MorphBodyManager {
     private static final ResourceLocation MORPH_BLOCK_REACH_ID = ResourceLocation.fromNamespaceAndPath("blacklight", "morph_block_reach");
 
     private record BodyRecord(Mob body, DisguiseIdentity identity, Map<String, Goal> skillGoals,
-                              MorphMovementProfile.Capabilities capabilities) {}
+                              MorphMovementProfile.Capabilities capabilities, MorphImpact impact) {}
     private record GoalFieldMeta(java.lang.reflect.Field field, boolean seeTime, boolean isLong) {}
 
     private static final List<java.lang.reflect.Field> BRAIN_MAP_FIELDS = computeBrainMapFields();
@@ -396,6 +396,23 @@ public final class MorphBodyManager {
             if (previous == null) CAST_CALLBACK.remove();
             else CAST_CALLBACK.set(previous);
         }
+    }
+
+    static boolean impactCommitted(ServerPlayer player) {
+        BodyRecord rec = ACTIVE_BODIES.get(player.getUUID());
+        return rec != null && (rec.impact().committed() || rec.impact().organ.committed());
+    }
+
+    static boolean beginOrgan(ServerPlayer player, Mob body, CapturedSkill skill, float charge) {
+        BodyRecord rec = ACTIVE_BODIES.get(player.getUUID());
+        return rec != null && rec.body() == body && !rec.impact().active() && castAllowed(player, body, null)
+                && rec.impact().organ.begin(player, body, rec.identity(), skill, charge);
+    }
+
+    static boolean beginImpact(ServerPlayer player, Mob body, MorphImpact.Move move, float charge) {
+        BodyRecord rec = ACTIVE_BODIES.get(player.getUUID());
+        return rec != null && rec.body() == body && player.isAlive() && castAllowed(player, body, null)
+                && rec.impact().begin(player, body, move, charge);
     }
 
     private static boolean castAllowed(ServerPlayer player, Mob body, LivingEntity target) {
@@ -920,13 +937,14 @@ public final class MorphBodyManager {
                 ACTIVE_BODIES.put(player.getUUID(), rec);
                 identity = maybeUpgradeCapturedSkills(player, rec.body(), rec.skillGoals().values(), identity);
                 MorphMovementProfile.Capabilities caps = MorphMovementProfile.resolve(rec.body(), identity);
-                rec = new BodyRecord(rec.body(), identity, rec.skillGoals(), caps);
+                rec = new BodyRecord(rec.body(), identity, rec.skillGoals(), caps, rec.impact());
                 ACTIVE_BODIES.put(player.getUUID(), rec);
                 if (!(player instanceof net.neoforged.neoforge.common.util.FakePlayer) && player.connection != null) {
                     player.syncData(ModAttachments.DISGUISE_IDENTITY);
                     player.syncData(ModAttachments.PLAYER_STATE);
                 }
                 syncBodyId(player, rec.body().getId());
+                MorphSkillExecutor.restoreSlots(player,identity);
                 applyMorphStats(player, rec.body(), identity);
                 player.refreshDimensions();
             } else {
@@ -939,6 +957,8 @@ public final class MorphBodyManager {
         if (rec == null) return;
 
         syncBodyTick(player, rec.body(), rec.capabilities());
+        if (rec.impact().active()) rec.impact().tick(player, rec.body(), castAllowed(player, rec.body(), null));
+        if (rec.impact().organ.active()) rec.impact().organ.tick(player, rec.body(), castAllowed(player, rec.body(), null));
         if ((player.tickCount % 20) == 0) {
             applyMorphStats(player, rec.body(), identity);
         }
@@ -959,7 +979,7 @@ public final class MorphBodyManager {
         boolean upgradedStats = !baseStats.fullCapture();
         MorphStatsSnapshot effectiveStats = upgradedStats ? baseStats.asFullCapture() : baseStats;
         long seed = body.getUUID().getMostSignificantBits() ^ player.getUUID().getLeastSignificantBits();
-        var extracted = MorphSkillExtractor.extract(body, true, seed, savedGoals);
+        var extracted = MorphOrgans.fresh(MorphSkillExtractor.extract(body, true, seed, savedGoals), identity.appearance());
         boolean hasNewPreset = extracted.stream().anyMatch(sk ->
                 sk.skillId().startsWith("preset:")
                         && existingSkills.stream().noneMatch(e -> e.skillId().equals(sk.skillId())));
@@ -1061,7 +1081,7 @@ public final class MorphBodyManager {
                     em.applyMorphGreeneForm(entry.greeneForm());
                 }
                 long seed = player.getUUID().getLeastSignificantBits() ^ entry.type().hashCode() ^ entry.greeneForm();
-                var extracted = MorphSkillExtractor.extract(mob, true, seed);
+                var extracted = MorphOrgans.fresh(MorphSkillExtractor.extract(mob, true, seed),entry.appearance());
                 boolean shouldUpgrade = staleGreene || staleSkills || staleMethodLabel
                         || DisguiseLibrary.hasBetterModSkills(entry.profile().skills(), extracted);
                 if (shouldUpgrade && !extracted.isEmpty()) {
@@ -1316,7 +1336,7 @@ public final class MorphBodyManager {
             preData.putBoolean(BODY_TAG, true);
             preData.putUUID(OWNER_TAG, player.getUUID());
             if (!identity.appearance().isEmpty()) {
-                try { body.load(identity.appearance().copy()); } catch (Throwable ignored) {}
+                try { body.load(identity.bodyTag()); } catch (Throwable ignored) {}
             }
             if (body instanceof com.codex.blacklight.entity.EncounterMob encounter
                     && encounter.kind() == com.codex.blacklight.entity.EncounterKind.ELIZABETH_GREENE) {
@@ -1357,10 +1377,13 @@ public final class MorphBodyManager {
                     String coreId = identity.appearance().getString("BlacklightNativeCore");
                     if (coreId.isBlank()) coreId = NativeTissue.coreId(body);
                     tissue.putString("Core", coreId);
+                    identity.restoreNativeGenes(tissue);
                     tissue.putLong("SampledAt", level.getGameTime());
                     body.setData(ModAttachments.NATIVE_TISSUE, tissue);
 
                     CompoundTag nativeData = body.getPersistentData().getCompound("BlacklightNativeInfection").copy();
+                    if(tissue.contains("Genes",10))nativeData.put("Genes",tissue.getCompound("Genes").copy());
+                    if(tissue.contains("MorphSeed",4))nativeData.putLong("MorphSeed",tissue.getLong("MorphSeed"));
                     nativeData.putString("Core", coreId);
                     nativeData.putLong("Age", tissue.getLong("Age"));
                     body.getPersistentData().put("BlacklightNativeInfection", nativeData);
@@ -1379,7 +1402,7 @@ public final class MorphBodyManager {
             if (restoredNativeTissue) {
                 body.syncData(ModAttachments.NATIVE_TISSUE);
             }
-            return new BodyRecord(body, identity, goalMap, MorphMovementProfile.resolve(body, identity));
+            return new BodyRecord(body, identity, goalMap, MorphMovementProfile.resolve(body, identity), new MorphImpact());
         } catch (Throwable failure) {
             com.codex.blacklight.BlacklightNeoMod.LOGGER.warn("Failed spawning morph body {}", identity.type(), failure);
             return null;
@@ -1513,7 +1536,9 @@ public final class MorphBodyManager {
                 && rec.body().level() == player.level() && rec.identity().matchesAppearance(id))
                 ? rec.capabilities()
                 : MorphMovementProfile.resolve(null, id);
-        return caps.fullFlier() || caps.glider() || caps.wallClimber();
+        return caps.fullFlier() || caps.glider() || caps.wallClimber()
+                || (rec!=null && rec.body().isAlive() && rec.body().level()==player.level()
+                && rec.identity().matchesAppearance(id) && rec.impact().organ.gliding());
     }
 
     public static boolean allowsHighSpeedPacketBudget(ServerPlayer player) {
@@ -1626,7 +1651,7 @@ public final class MorphBodyManager {
         double stepTarget = MorphMovementProfile.targetStepHeight(body, s);
         applyTargetAttribute(player, Attributes.STEP_HEIGHT, MORPH_STEP_ID, stepTarget);
 
-        double jumpTarget = MorphMovementProfile.jumpStrength(body, s, identity.type());
+        double jumpTarget = MorphMovementProfile.jumpStrength(body, s, resolvedSpeciesType(identity));
         applyTargetAttribute(player, Attributes.JUMP_STRENGTH, MORPH_JUMP_ID, jumpTarget);
 
         double reachBonus = reachBonusFor(identity.type(), s);

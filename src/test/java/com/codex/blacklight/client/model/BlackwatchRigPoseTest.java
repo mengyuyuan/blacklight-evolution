@@ -118,4 +118,20 @@ class BlackwatchRigPoseTest {
             }
         }
     }
+
+    @Test void soleSupportMatchesAllEightTransformedCorners() throws ReflectiveOperationException {
+        var method=BlackwatchLegPose.class.getDeclaredMethod("lowestSole",org.joml.Quaterniond.class);
+        method.setAccessible(true);
+        var rand=new java.util.Random(0x74aa33L);
+        for(int i=0;i<1024;i++){
+            var q=new org.joml.Quaterniond().rotationZYX(
+                    i<8?0:rand.nextDouble()*6-3,i<8?0:rand.nextDouble()*6-3,
+                    i<8?i*Math.PI/4:rand.nextDouble()*6-3);
+            double expected=Double.NEGATIVE_INFINITY;
+            for(double x:new double[]{-2.1,2.1})for(double y:new double[]{.45,1.05})
+                for(double z:new double[]{-2.55,2.2})
+                    expected=Math.max(expected,q.transform(new org.joml.Vector3d(x,y,z)).y);
+            assertEquals(expected,(double)method.invoke(null,q),0D);
+        }
+    }
 }
