@@ -8,6 +8,33 @@ import static org.junit.jupiter.api.Assertions.*;
 
 final class OutbreakTuningTest {
     @Test
+    void olderOpacAttemptsCanBeConfirmedOnceWithoutResettingProgress(){
+        var legacy=new net.minecraft.nbt.CompoundTag();
+        legacy.putBoolean("active",true);
+        legacy.putLong("started",454L);
+        legacy.putInt("spawnRatePercent",330);
+        var seeded=new net.minecraft.nbt.ListTag();
+        String overworld="minecraft:overworld",other="minecraft:the_nether";
+        seeded.add(net.minecraft.nbt.StringTag.valueOf(overworld));
+        seeded.add(net.minecraft.nbt.StringTag.valueOf(other));
+        legacy.put("seeded",seeded);
+        var data=OutbreakData.load(legacy,null);
+        assertTrue(data.seeded(overworld));
+        assertTrue(data.unconfirmed(overworld));
+        assertFalse(data.unconfirmed("minecraft:the_end"));
+        data.markSeeded(overworld);
+        assertTrue(data.isDirty());
+        var saved=data.save(new net.minecraft.nbt.CompoundTag(),null);
+        var reloaded=OutbreakData.load(saved,null);
+        assertTrue(reloaded.seeded(overworld));
+        assertFalse(reloaded.unconfirmed(overworld));
+        assertTrue(reloaded.unconfirmed(other));
+        assertEquals(330,reloaded.spawnRatePercent());
+        assertEquals(546L,reloaded.elapsed(1000L));
+        reloaded.markSeeded(other);
+        assertFalse(OutbreakData.load(reloaded.save(new net.minecraft.nbt.CompoundTag(),null),null).unconfirmed(other));
+    }
+    @Test
     void outbreakDataDefaultsClampAndPreserveLegacySaves() {
         var fresh = new OutbreakData();
         assertEquals(100, fresh.spawnRatePercent());

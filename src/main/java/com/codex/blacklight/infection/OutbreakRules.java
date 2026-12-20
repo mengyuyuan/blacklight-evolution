@@ -27,8 +27,14 @@ public final class OutbreakRules {
         return ambientTier(stage,common,developed,mature,ancient,reserve,cap,Math.floorMod(roll,100)/100D);
     }
     public static Tier ambientTier(int stage,int common,int developed,int mature,int ancient,int reserve,int cap,double roll){
-        // Continuous player clearing must not turn the early replenishment pool into 100% zombies.
-        if(value(GameplayBalanceConfig.LINEAGE_GUARANTEES)&&stage<=0&&developed<lineageFloor(stage,reserve,cap)&&roll>=1-value(GameplayBalanceConfig.EARLY_PIONEER))return Tier.GROWING;
+        // Repeated clearing can hold the common count below its reserve indefinitely.
+        // Use the existing pioneer roll for one missing lineage, never for an extra birth.
+        if (value(GameplayBalanceConfig.LINEAGE_GUARANTEES) && developed < lineageFloor(stage,reserve,cap)
+                && roll >= 1 - value(GameplayBalanceConfig.EARLY_PIONEER)) {
+            if (stage <= 0) return Tier.GROWING;
+            if (developed == 0 && common < reserve)
+                return populationTier(stage,reserve,developed,mature,ancient,reserve,cap,roll);
+        }
         return populationTier(stage,common,developed,mature,ancient,reserve,cap,roll);
     }
     public static int stage(long elapsed,int dayTicks){

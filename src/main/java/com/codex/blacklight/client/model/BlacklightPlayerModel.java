@@ -143,9 +143,7 @@ public final class BlacklightPlayerModel extends PlayerModel<AbstractClientPlaye
                         :net.minecraft.util.Mth.clamp((1.36F-clock.seconds())/.045F,0,1);
             }
         }
-        mercerFrame=MercerPlayerMesh.active(player)?MercerPlayerMesh.get().sample(player,partial,matrices):null;
-        var ysmFrame=com.codex.blacklight.client.compat.YsmAppearanceBridge.frame(player);
-        if(ysmFrame!=null)mercerFrame=ysmFrame;
+        mercerFrame=com.codex.blacklight.client.compat.YsmAppearanceBridge.frame(player);
         // Ordinary equipment layers copy ModelPart transforms. Project the same
         // authored pose into their native frame so equipment follows the body.
         project(head,headBone);project(hat,headBone);project(body,chestBone);project(jacket,chestBone);

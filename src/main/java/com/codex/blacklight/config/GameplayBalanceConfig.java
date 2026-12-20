@@ -5,6 +5,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 /** Server-owned simulation tuning. Combat and infection intensity are independently configurable. */
 public final class GameplayBalanceConfig {
     public static final ModConfigSpec SPEC;
+    private static final ModConfigSpec.BooleanValue DENSITY_MIGRATED;
     public static final ModConfigSpec.BooleanValue CONTACT_ENABLED,LINEAGE_GUARANTEES,ECOLOGICAL_ORGANS;
     public static final ModConfigSpec.DoubleValue CONTACT_CHANCE,EXTERNAL_HOSTILE_FLOOR,PARASITE_CONTACT_CHANCE,VIAL_RADIUS,VIAL_CENTER,VIAL_EDGE,VIAL_DIRECT;
     public static final ModConfigSpec.IntValue CONTACT_COOLDOWN;
@@ -67,7 +68,7 @@ public final class GameplayBalanceConfig {
         CONTACT_ENABLED=b.comment("允许感染生物的近战攻击传播病毒。").define("contactEnabled",true);
         CONTACT_CHANCE=b.comment("每个接触冷却窗口的基础近战感染概率。0 关闭全部接触感染，包括跨模组和穿透攻击。").defineInRange("contactChance",.08,0,1);
         EXTERNAL_HOSTILE_FLOOR=b.comment("其他模组普通敌对生物的接触感染概率下限。设为 0 跟随基础概率。").defineInRange("externalHostileContactFloor",.35,0,1);
-        PARASITE_CONTACT_CHANCE=b.comment("识别为寄生类的生物单独使用此接触感染概率。0 关闭该类接触感染。仍受全局倍率、保护、冷却和生态上限约束。").defineInRange("parasiteContactChance",1.0,0,1);
+        PARASITE_CONTACT_CHANCE=b.comment("寄生类接触感染概率。0 关闭。全局倍率结算后达到 100% 时，未命名且未驯服的寄生生物可被直接转化，仍遵守免疫、领地和世界开关。").defineInRange("parasiteContactChance",1.0,0,1);
         CONTACT_COOLDOWN=b.comment("同一受害者两次接触感染尝试的间隔；失败也进入冷却。").defineInRange("contactCooldownTicks",200,1,240000);
         VIAL_RADIUS=b.comment("摔瓶感染半径，单位方块；仍检查墙壁与真实距离。").defineInRange("vialRadius",16D,1,64);
         VIAL_DIRECT=b.comment("直接命中可感染生物时的概率；默认必定。玩家觉醒仍为自愿。").defineInRange("vialDirectHitChance",1D,0,1);
@@ -91,32 +92,34 @@ public final class GameplayBalanceConfig {
         HOST_ATTACK_GROWTH=b.comment("感染宿主成长及继承带来的额外攻击增益倍率。").defineInRange("hostAttackGrowthMultiplier",1D,0,100);
         HOST_ARMOR_GROWTH=b.comment("感染宿主成长及继承带来的额外护甲增益倍率。").defineInRange("hostArmorGrowthMultiplier",1D,0,100);b.pop();
         b.comment("自然环境出生与感染。种群上限、总开关、批次与一天长度见blacklight-outbreak-server.toml。").push("outbreak");
-        GREEN_CHANCE=b.comment("每次候选位置在绿区允许环境刷怪的百分比，0～100。").defineInRange("greenSpawnChancePercent",6,0,100);
-        YELLOW_CHANCE=b.comment("黄区环境刷怪百分比。").defineInRange("yellowSpawnChancePercent",30,0,100);
-        RED_CHANCE=b.comment("红区环境刷怪百分比。").defineInRange("redSpawnChancePercent",65,0,100);
-        GREEN_CAP=b.comment("绿区局部感染体软上限，仍受总局部上限约束。").defineInRange("greenLocalCap",4,0,128);
-        YELLOW_CAP=b.comment("黄区局部感染体软上限。").defineInRange("yellowLocalCap",10,0,128);
+        GREEN_CHANCE=b.comment("绿区每批环境刷怪的概率，0～100。").defineInRange("greenSpawnChancePercent",12,0,100);
+        YELLOW_CHANCE=b.comment("黄区环境刷怪百分比。").defineInRange("yellowSpawnChancePercent",55,0,100);
+        RED_CHANCE=b.comment("红区环境刷怪百分比。").defineInRange("redSpawnChancePercent",100,0,100);
+        GREEN_CAP=b.comment("绿区局部感染体软上限，仍受总局部上限约束。").defineInRange("greenLocalCap",8,0,128);
+        YELLOW_CAP=b.comment("黄区局部感染体软上限。").defineInRange("yellowLocalCap",20,0,128);
         GREEN_BIRTHS=b.comment("每名玩家每轮在绿区最多成功补充的感染体数，0关闭该玩家区域的补怪；仍受维度共享预算限制。").defineInRange("greenBirthsPerPlayer",1,0,8);
-        YELLOW_BIRTHS=b.comment("黄区每名玩家每轮最多补充的感染体数。").defineInRange("yellowBirthsPerPlayer",1,0,8);
-        RED_BIRTHS=b.comment("红区每名玩家每轮最多补充的感染体数。").defineInRange("redBirthsPerPlayer",2,0,8);
+        YELLOW_BIRTHS=b.comment("黄区每名玩家每轮最多补充的感染体数。").defineInRange("yellowBirthsPerPlayer",2,0,8);
+        RED_BIRTHS=b.comment("红区每名玩家每轮最多补充的感染体数。").defineInRange("redBirthsPerPlayer",3,0,8);
         SPAWN_MIN=b.comment("候选刷怪点到玩家的最小水平距离。").defineInRange("minimumSpawnDistance",28,1,128);
         SPAWN_MAX=b.comment("候选刷怪点的最大水平距离；小于最小值时按最小值处理，不加载未加载区块。").defineInRange("maximumSpawnDistance",64,1,128);
         SPAWN_SAFETY=b.comment("刷怪点必须远离所有玩家的安全距离。").defineInRange("playerSpawnSafetyDistance",24,0,128);
         SPAWN_ATTEMPTS=b.comment("每名玩家每批次寻找候选点的最大尝试次数；受共享出生预算约束。").defineInRange("spawnPositionAttempts",12,1,32);
         SPAWN_HEIGHT=b.comment("候选点与玩家最大高度差。").defineInRange("maximumSpawnHeightDifference",96,1,320);
         EXPOSURE_RADIUS=b.comment("环境随机感染查询半径；仅已加载生物。").defineInRange("ambientInfectionRadius",64,1,128);
-        EXPOSURE_BASE=b.comment("每批次环境感染尝试的基础概率；还要通过所在区域概率检查。").defineInRange("ambientInfectionBaseChance",.08,0,1);
-        EXPOSURE_PER_STAGE=b.comment("每个世界阶段增加的环境感染概率，最终不超过1。").defineInRange("ambientInfectionChancePerStage",.1,0,1);
+        EXPOSURE_BASE=b.comment("每批次环境感染尝试的基础概率；还要通过所在区域概率检查。").defineInRange("ambientInfectionBaseChance",.2,0,1);
+        EXPOSURE_PER_STAGE=b.comment("每个世界阶段增加的环境感染概率，最终不超过1。").defineInRange("ambientInfectionChancePerStage",.2,0,1);
         SEED_CHANCE=b.comment("非绿区成功自然出生后播种组织的概率。").defineInRange("tissueSeedChance",.25,0,1);
         EARLY_GROWING=b.comment("早期保证谱系后的生长宿主比例。").defineInRange("earlyGrowingChance",.25,0,1);
-        EARLY_PIONEER=b.comment("早期补足成长谱系的额外尝试概率。").defineInRange("earlyLineageChance",.1,0,1);
+        EARLY_PIONEER=b.comment("连续清剿后补足当地阶段允许的成长谱系的概率，沿用本次刷怪名额。").defineInRange("earlyLineageChance",.1,0,1);
         LINEAGE_GUARANTEES=b.comment("优先补足普通补给、成长、成熟谱系名额。关闭后仅按权重出生；权重0不再被名额补足覆盖。").define("lineageGuarantees",true);
         BLACKWATCH_EARLY_DAMAGE=b.comment("阶段 0 黑色守望步兵对普通感染者和感染宿主的远程伤害倍率。阶段 1～3 在首尾两档之间线性变化。").defineInRange("blackwatchEarlyDamageMultiplier",0.50D,0,4);
         BLACKWATCH_FINAL_DAMAGE=b.comment("阶段 4 的对应伤害倍率。首尾都设为 1 时使用基础伤害。").defineInRange("blackwatchFinalDamageMultiplier",0.80D,0,4);
         BLACKWATCH_PRESSURE=b.comment("仍有活感染体或菌落时，黑色守望驻军对街区感染压力的压制倍率。1 为原强度，0 仅取消这部分压制。").defineInRange("blackwatchPressureMultiplier",0.50D,0,1);
+        DENSITY_MIGRATED=b.comment("仅首次加载时将低密度预设值恢复到 1.1.1，保留其他数值。设置为 true 可跳过此文件的迁移。",
+                "One-time restoration of 1.1.1 density. Set true before upgrading to keep the sparse preset.").define("densityDefaultsMigrated",false);
         STAGE_DAYS_MIGRATED=b.comment("首次启动仅将旧默认 1/3/7/14 天整体改为 5/15/35/70 天。若要保留旧默认，请预先设为 true。").define("stageDaysMigrated",false);
         int[] days={5,15,35,70};
-        for(int i=0;i<4;i++)STAGE_DAYS[i]=b.comment("病毒释放后累计满多少天进入阶段"+(i+1)+"。默认每天 24000 刻，日期至少比上阶段晚 1 天。").defineInRange("stage"+(i+1)+"Day",days[i],1,1000000);
+        for(int i=0;i<4;i++)STAGE_DAYS[i]=b.comment("病毒释放后累计满多少天进入阶段"+(i+1)+"，也是上位基因激活后自动升至第 "+(i+2)+" 阶段的最早天数，仍需满足进化条件。默认每天 24000 刻，日期至少比上阶段晚 1 天。").defineInRange("stage"+(i+1)+"Day",days[i],1,1000000);
         int[][] weights={{100,0,0,0,0},{75,25,0,0,0},{65,22,9,4,0},{60,22,12,5,1},{60,14,16,8,2}};
         String[] names={"common","growing","mature","hunter","ancient"};
         for(int stage=0;stage<5;stage++){
@@ -126,7 +129,7 @@ public final class GameplayBalanceConfig {
         }b.pop();
         b.comment("组织占领建筑与繁殖；空间范围、工作预算、成熟时间和开关见blacklight-building-infection-server.toml。").push("buildings");
         CORE_CHANCE=b.comment("自然组织尝试建立建筑核心的概率。").defineInRange("naturalCoreChance",.0625,0,1);
-        BROOD_TICKS=b.comment("成熟建筑两轮繁殖尝试的间隔刻数；有养分且可生长时计时。").defineInRange("broodIntervalTicks",1200,20,240000);
+        BROOD_TICKS=b.comment("成熟建筑两轮繁殖尝试的间隔刻数；有养分且可生长时计时。").defineInRange("broodIntervalTicks",600,20,240000);
         BROOD_CHANCE=b.comment("每轮到期繁殖尝试概率；失败不消耗养分，0关闭繁殖。").defineInRange("broodChance",1D,0,1);
         HUNTER_EVERY=b.comment("每多少次建筑出生优先尝试猎手，仍需世界阶段允许；0关闭此优先项。").defineInRange("hunterEveryBirths",4,0,10000);
         BROOD_COST=b.comment("建筑繁殖养分费用倍率；最终至少1。").defineInRange("broodNutrientCostMultiplier",1D,.01,100);
@@ -219,4 +222,21 @@ public final class GameplayBalanceConfig {
     }
     public static int stageDay(int stage){int day=0;for(int i=0;i<=Math.clamp(stage,0,3);i++)day=Math.max(day+1,value(STAGE_DAYS[i]));return day;}
     public static int[] weights(int stage){var result=new int[5];for(int i=0;i<5;i++)result[i]=value(TIER_WEIGHTS[Math.clamp(stage,0,4)][i]);return result;}
+
+    /** Only replace entries that still have the old sparse value. The marker also protects later edits. */
+    public static void migrateDensityDefaults() {
+        if (DENSITY_MIGRATED.get()) return;
+        if (GREEN_CHANCE.get() == 6) GREEN_CHANCE.set(GREEN_CHANCE.getDefault());
+        if (YELLOW_CHANCE.get() == 30) YELLOW_CHANCE.set(YELLOW_CHANCE.getDefault());
+        if (RED_CHANCE.get() == 65) RED_CHANCE.set(RED_CHANCE.getDefault());
+        if (GREEN_CAP.get() == 4) GREEN_CAP.set(GREEN_CAP.getDefault());
+        if (YELLOW_CAP.get() == 10) YELLOW_CAP.set(YELLOW_CAP.getDefault());
+        if (YELLOW_BIRTHS.get() == 1) YELLOW_BIRTHS.set(YELLOW_BIRTHS.getDefault());
+        if (RED_BIRTHS.get() == 2) RED_BIRTHS.set(RED_BIRTHS.getDefault());
+        if (EXPOSURE_BASE.get() == .08) EXPOSURE_BASE.set(EXPOSURE_BASE.getDefault());
+        if (EXPOSURE_PER_STAGE.get() == .1) EXPOSURE_PER_STAGE.set(EXPOSURE_PER_STAGE.getDefault());
+        if (BROOD_TICKS.get() == 1200) BROOD_TICKS.set(BROOD_TICKS.getDefault());
+        DENSITY_MIGRATED.set(true);
+        SPEC.save();
+    }
 }

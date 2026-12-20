@@ -1,4 +1,5 @@
 import com.codex.blacklight.util.AtlasTileCodec;
+import static com.codex.blacklight.util.AtlasTileCodec.*;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -18,12 +19,15 @@ final class AtlasTileFilter {
 
     private byte[] filter() throws IOException {
         var skeleton = new ByteArrayOutputStream();
-        var numbers = new ByteArrayOutputStream();
+        var lanes = new ByteArrayOutputStream[LANES];
+        for (int n = 0; n < LANES; n++) lanes[n] = new ByteArrayOutputStream();
+        var fields = new int[3];
+        int startX = 0, startZ = 0;
         int from = 0;
         boolean quoted = false, escaped = false;
         for (int i = 0; i < source.length; i++) {
             int ch = source[i];
-            if (ch == AtlasTileCodec.HEIGHTS || ch == AtlasTileCodec.COORDINATES) return source;
+            if (ch >= 0 && ch <= FIELD_H) return source;
             if (quoted) {
                 if (escaped) escaped = false;
                 else if (ch == '\\') escaped = true;
@@ -31,6 +35,30 @@ final class AtlasTileFilter {
                 continue;
             }
             if (ch == '"') { quoted = true; continue; }
+            if (ch == ':' && i >= 4 && source[i - 1] == '"') {
+                int marker = source[i - 3] == '"' ? switch (source[i - 2]) {
+                    case 'y' -> FIELD_Y;
+                    case 'h' -> FIELD_H;
+                    default -> -1;
+                } : source[i - 4] == '"' && source[i - 3] == 'i' && source[i - 2] == 'd' ? FIELD_ID : -1;
+                if (marker >= 0 && i + 1 < source.length && digit(source[i + 1])) {
+                    int p = i + 1;
+                    long v = 0;
+                    while (p < source.length && digit(source[p]) && v <= Integer.MAX_VALUE)
+                        v = v * 10 + source[p++] - '0';
+                    if (v <= Integer.MAX_VALUE && (source[i + 1] != '0' || p == i + 2)
+                            && p < source.length && (source[p] == ',' || source[p] == '}')) {
+                        skeleton.write(source, from, i + 1 - from);
+                        skeleton.write(marker);
+                        int key = marker - FIELD_ID;
+                        delta(lanes[key], (int) v - fields[key]);
+                        fields[key] = (int) v;
+                        i = p - 1;
+                        from = p;
+                    }
+                }
+                continue;
+            }
             if (ch != '[') continue;
             boolean heights = i >= 4 && source[i - 4] == '"' && source[i - 3] == 'e'
                     && source[i - 2] == '"' && source[i - 1] == ':';
@@ -38,26 +66,65 @@ final class AtlasTileFilter {
             if (end < 0) continue;
             skeleton.write(source, from, i - from);
             skeleton.write(heights ? AtlasTileCodec.HEIGHTS : AtlasTileCodec.COORDINATES);
-            if (!heights) varInt(numbers, count);
-            for (int j = 0; j < count; j++) {
-                int predicted = heights ? AtlasTileCodec.predict(values, j) : (j < 2 ? 0 : values[j - 2]);
-                int delta = values[j] - predicted;
-                varInt(numbers, (delta << 1) ^ (delta >> 31));
+            if (heights) {
+                for (int j = 0; j < count; j++)
+                    delta(lanes[ELEVATION], values[j] - predict(values, j));
+            } else {
+                boolean closed = count >= 8 && values[0] == values[count-2] && values[1] == values[count-1];
+                int n = closed ? count - 2 : count;
+                varInt(lanes[LENGTHS], closed ? n + 1 : n);
+                delta(lanes[ORIGINS], values[0] - startX);
+                delta(lanes[ORIGINS], values[1] - startZ);
+                startX = values[0];
+                startZ = values[1];
+                int firstX = 0, firstZ = 0, dx = 0, dz = 0;
+                for (int j = 2; j < n; j += 2) {
+                    int vx = values[j] - values[j-2], vz = values[j+1] - values[j-1];
+                    if (!closed || j == 2) {
+                        delta(lanes[EDGES], vx);
+                        delta(lanes[EDGES], vz);
+                        firstX = vx;
+                        firstZ = vz;
+                    } else if (n == 8 && j == 6) {
+                        // The fourth corner of a quadrilateral often completes a parallelogram.
+                        delta(lanes[ERRORS], vx + firstX);
+                        delta(lanes[ERRORS], vz + firstZ);
+                    } else {
+                        boolean vertical = Math.abs(dx) >= Math.abs(dz);
+                        int major = vertical ? vz : vx, minor = vertical ? vx : vz;
+                        boolean last = (n & 3) == 0 && j == n - 2;
+                        int base = last ? closing(vertical, firstX, firstZ,
+                                startX - values[j-2], startZ - values[j-1]) : 0;
+                        delta(lanes[last ? ERRORS : EDGES], major - base);
+                        delta(lanes[ERRORS], minor - turn(vertical, dx, dz, major));
+                    }
+                    dx = vx;
+                    dz = vz;
+                }
             }
             i = end;
             from = i + 1;
         }
         if (from == 0) return source;
         skeleton.write(source, from, source.length - from);
-        if (12L + skeleton.size() + numbers.size() >= source.length) return source;
-        var packed = new ByteArrayOutputStream(12 + skeleton.size() + numbers.size());
+        int size = 12 + skeleton.size() + 4 * LANES;
+        for (var lane : lanes) size += lane.size();
+        if (size >= source.length) return source;
+        var packed = new ByteArrayOutputStream(size);
         var header = new DataOutputStream(packed);
-        header.writeInt(AtlasTileCodec.MAGIC);
+        header.writeInt(MAGIC2);
         header.writeInt(source.length);
         header.writeInt(skeleton.size());
         skeleton.writeTo(packed);
-        numbers.writeTo(packed);
+        for (var lane : lanes) {
+            header.writeInt(lane.size());
+            lane.writeTo(packed);
+        }
         return packed.toByteArray();
+    }
+
+    private static void delta(ByteArrayOutputStream out, int difference) {
+        varInt(out, (difference << 1) ^ (difference >> 31));
     }
 
     // Accept only decimal spellings which our decoder will reproduce byte for byte.

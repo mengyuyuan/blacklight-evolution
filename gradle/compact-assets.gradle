@@ -1,0 +1,41 @@
+// Keep original capture files in the source tree. Only the generated resources enter the jar.
+sourceSets.resourceTools.java.include 'com/codex/blacklight/util/TutorialFrames.java',
+        'com/codex/blacklight/util/PackedGeometry.java',
+        'CompactAssetPacker.java', 'CompactGeometryPacker.java', 'CompactTutorialPacker.java'
+
+def sourceResources = file('src/main/resources')
+def compactSources = fileTree(sourceResources) {
+    include 'assets/blacklight/tutorials/*.gif', 'assets/blacklight/wing_models/precision_rigid.bin.gz',
+            'assets/blacklight/models/greene_fullbody.mesh.gz', 'assets/blacklight/models/greene_outbreak_fullbody.mesh.gz',
+            'assets/blacklight/models/greene_execution_strands.bin.gz'
+}
+def originals = compactSources.files
+def generated = layout.buildDirectory.dir('generated/compactVisualAssets')
+def packAssets = tasks.register('encodeCompactVisualAssets', JavaExec) {
+    classpath = sourceSets.resourceTools.runtimeClasspath
+    mainClass = 'CompactAssetPacker'
+    args sourceResources.absolutePath, generated.get().asFile.absolutePath
+    inputs.files(compactSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generated)
+    maxHeapSize = '384m'
+    jvmArgs '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=3'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+sourceSets.main.resources {
+    srcDir(packAssets)
+    exclude { entry -> originals.contains(entry.file) }
+}
+def verifyVisuals = tasks.register('verifyCompactVisualAssets', JavaExec) {
+    group = 'verification'
+    dependsOn tasks.named('jar')
+    classpath = sourceSets.resourceTools.runtimeClasspath
+    mainClass = 'CompactAssetPacker'
+    maxHeapSize = '384m'
+    jvmArgs '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=3'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+    doFirst {
+        setArgs(['--verify', tasks.named('jar', Jar).get().archiveFile.get().asFile.absolutePath,
+                sourceResources.absolutePath])
+    }
+}
+tasks.named('assemble') { dependsOn verifyVisuals }

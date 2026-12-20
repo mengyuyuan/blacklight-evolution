@@ -173,13 +173,7 @@ public final class BlacklightClawLayer extends net.minecraft.client.renderer.ent
         // All wave frequencies repeat after 50,000 ticks. Reduce before casting
         // to float so old worlds retain sub-tick liquid motion.
         float materialTime=(float)(morph.materialTime()%50_000D);
-        // Fit only this character's third-person weapons. Keep attachment positions,
-        // first-person projections and the existing armour's proportions unchanged.
-        float fit=1F;
-        if(thirdPerson&&com.codex.blacklight.client.model.MercerPlayerMesh.active(player)) {
-            float armor=com.codex.blacklight.power.UtilityPowerSystem.visualWeight(player,PowerForm.ARMOR,partial);
-            fit=net.minecraft.util.Mth.lerp(net.minecraft.util.Mth.clamp(armor,0F,1F),.82F,1F);
-        }
+        final float fit=1F;
         if(morph.transitioning()){
             var viewer=net.minecraft.client.Minecraft.getInstance();
             boolean simple=thirdPerson&&player!=viewer.player&&com.codex.blacklight.client.renderer.CombatDetail.at(

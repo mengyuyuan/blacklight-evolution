@@ -15,7 +15,12 @@ public final class PopulationGuard {
     static boolean trimmable(boolean ambient,boolean named,boolean hasTarget,boolean passenger,double nearestPlayerSq,int trimDistance){
         return ambient&&!named&&!hasTarget&&!passenger&&nearestPlayerSq>(double)trimDistance*trimDistance;
     }
-    private static boolean infected(Mob mob){return mob.isAlive()&&BlacklightInfectionSystem.isInfected(mob);}
+    static boolean occupant(Mob mob) {
+        return mob.isAlive() && !(mob instanceof com.codex.blacklight.entity.BlacklightHive);
+    }
+    static boolean infected(Mob mob) {
+        return occupant(mob) && BlacklightInfectionSystem.isInfected(mob);
+    }
     public static boolean allowsPlayerCrowd(ServerLevel level,net.minecraft.core.BlockPos pos){
         double spawnMult=OutbreakData.spawnRateMultiplier(level);
         if(spawnMult<=0.0D)return false;

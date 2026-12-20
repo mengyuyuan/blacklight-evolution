@@ -312,7 +312,6 @@ public final class StandalonePlayerRendering {
         @SubscribeEvent public static void layers(EntityRenderersEvent.AddLayers event) {
             com.codex.blacklight.client.model.BlockArmorModel.invalidate();
             com.codex.blacklight.client.model.MercerPlayerMesh.invalidate();
-            com.codex.blacklight.client.model.MercerArmorMesh.invalidate();
             com.codex.blacklight.client.compat.YsmAppearanceBridge.invalidate();
             com.codex.blacklight.client.tuning.MercerAppearance.invalidate();
             RENDERERS.clear();

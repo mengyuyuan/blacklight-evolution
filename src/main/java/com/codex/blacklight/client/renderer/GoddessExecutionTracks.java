@@ -7,8 +7,7 @@ import com.codex.blacklight.combat.GoddessRig;
 import com.codex.blacklight.entity.EncounterMob;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.io.*;
-import java.util.Objects;
-import java.util.zip.GZIPInputStream;
+import com.codex.blacklight.util.PackedGeometry;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.Vec3;
@@ -27,25 +26,29 @@ public final class GoddessExecutionTracks {
     private static final int stride;
     static {
         var file=GoddessExecutionTracks.class.getResourceAsStream("/assets/blacklight/models/greene_execution_strands.bin.gz");
-        try(var in=new DataInputStream(new BufferedInputStream(new GZIPInputStream(Objects.requireNonNull(file))))){
-            if(in.readInt()!=0x47584632 || in.readInt()!=FRAMES || in.readInt()!=STRANDS || in.readInt()!=3)
+        try {
+            var in = java.nio.ByteBuffer.wrap(PackedGeometry.read(file));
+            if(in.getInt()!=0x47584632 || in.getInt()!=FRAMES || in.getInt()!=STRANDS || in.getInt()!=3)
                 throw new IOException("Invalid execution strand track");
             int width=0;
-            for(int i=0;i<STRANDS;i++){lengths[i]=in.readUnsignedShort();colors[i]=in.readInt();width+=lengths[i]*4;}
+            for(int i=0;i<STRANDS;i++){lengths[i]=Short.toUnsignedInt(in.getShort());colors[i]=in.getInt();width+=lengths[i]*4;}
+            if ((long) width * FRAMES * 3 * Short.BYTES != in.remaining())
+                throw new IOException("Incorrect execution strand length");
             stride=width;
+            var samples = in.asShortBuffer();
             for(int stage=0;stage<3;stage++){
                 var xyz=coordinates[stage]=new short[width*FRAMES];
+                samples.get(xyz);
                 for(int frame=0;frame<FRAMES;frame++){
                     int pos=frame*width;
                     for(int lane=0;lane<STRANDS;lane++){
                         for(int j=0;j<lengths[lane];j++,pos+=4){
-                            for(int v=0;v<4;v++)xyz[pos+v]=in.readShort();
                             active[stage][frame*STRANDS+lane]|=Short.toUnsignedInt(xyz[pos+3]);
                         }
                     }
                 }
             }
-        }catch(IOException e){throw new ExceptionInInitializerError(e);}
+        }catch(IOException | java.nio.BufferUnderflowException e){throw new ExceptionInInitializerError(e);}
     }
     private static float frame(EncounterMob boss,float partial,int stage){
         return Math.min(FRAMES-1,Math.max(0,GoddessExecutionCurve.executionDelta(stage,boss.goddess.age(partial))));

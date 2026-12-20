@@ -14,7 +14,22 @@ class JacketVisibilityTest {
         p.setProperty("mercer","true");
         p.setProperty("other","77");
         p.setProperty("jacket","0");
-        assertEquals(new JacketPreference(3,false,true),JacketPreference.read(p));
+        assertEquals(JacketPreference.DEFAULT,JacketPreference.read(p));
+        p.setProperty("jacket","1");
+        assertEquals(0,JacketPreference.read(p).outfit());
+        p.setProperty("outfit","3");
+        p.setProperty("shareJacket","true");
+        p.setProperty("showJackets","false");
+        var retired=JacketPreference.read(p);
+        assertEquals(0,retired.outfit());
+        assertTrue(retired.share());
+        assertFalse(retired.showOthers());
+        assertEquals(0,retired.publicChoice());
+        retired.write(p);
+        assertEquals("0",p.getProperty("outfit"));
+        assertEquals("77",p.getProperty("other"));
+        assertFalse(p.containsKey("mercer"));
+        p.remove("outfit");p.remove("shareJacket");p.remove("showJackets");
         p.setProperty("mercer","false");
         p.setProperty("jacket","2");
         assertEquals(new JacketPreference(2,false,true),JacketPreference.read(p));
@@ -28,8 +43,17 @@ class JacketVisibilityTest {
         p.setProperty("outfit","99");
         assertEquals(0,JacketPreference.read(p).publicChoice());
     }
-    @Test void bothEndsControlVisibilityAndLegacyOutfitNeverLeavesThisClient(){
-        for(int choice=-1;choice<=4;choice++){
+    @Test void savedOutfitIdsStayStableAcrossRetirement(){
+        for(int id:new int[]{-1,0,1,2,3,4,5,6,100}){
+            var v=new JacketPreference(id,true,true);
+            var p=new Properties();
+            v.write(p);
+            assertEquals(id==1||id==2||id==4||id==5?id:0,v.outfit());
+            assertEquals(v,JacketPreference.read(p));
+        }
+    }
+    @Test void bothEndsControlVisibilityAndLocalOutfitsNeverLeaveThisClient(){
+        for(int choice=-1;choice<=5;choice++){
             var local=new JacketPreference(choice,false,true);
             var publicLook=new JacketPreference(choice,true,false);
             int expected=choice==1||choice==2?choice:0;

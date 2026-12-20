@@ -348,7 +348,7 @@ public final class BuildingInfectionSystem {
         double spawnMult=OutbreakData.spawnRateMultiplier(level);
         if(spawnMult<=0.0D)return false;
         if(CityTravel.isCity(level.dimension())&&(!CityConfig.SPAWNS.get()||!CityData.get(level).population)) return false;
-        if(level.getEntitiesOfClass(Mob.class,new AABB(c.origin).inflate(48),Entity::isAlive).size()>=OutbreakData.scaleCap(BuildingInfectionConfig.MOB_LIMIT.get(),spawnMult)) return false;
+        if(level.getEntitiesOfClass(Mob.class,new AABB(c.origin).inflate(48),PopulationGuard::occupant).size()>=OutbreakData.scaleCap(BuildingInfectionConfig.MOB_LIMIT.get(),spawnMult)) return false;
         if(!WorldOutbreakSystem.populationRoom(level,c.origin)) return false;
         int worldStage=CityEcology.stage(level,c.origin);
         int hunterEvery=com.codex.blacklight.config.GameplayBalanceConfig.HUNTER_EVERY.get();
