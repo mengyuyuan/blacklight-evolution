@@ -300,8 +300,10 @@ public final class CityImpactVisuals {
         for(var m:MARKS)if(frustum.isVisible(m.bounds()))CitySurfaceMarks.draw(pose,out,camera,m,now,scale);
         for(var m:GROWTH)if(frustum.isVisible(m.bounds()))CitySurfaceMarks.draw(pose,out,camera,m,now,scale);
         for(var p:PAPER)CitySurfaceMarks.paper(pose,out,camera,p,now,scale);
-        for(var d:DUST)if(d.at.distanceToSqr(camera)<24*24)
-            ImpactSpray.groundDust(pose,out,Vec3.ZERO,d.at.subtract(camera),now-d.born,d.color,d.size,d.seed,d.light);
+        try(var spray=ShaderQuads.beginSpray(out)){
+            for(var d:DUST)if(d.at.distanceToSqr(camera)<24*24)
+                ImpactSpray.groundDust(pose,out,Vec3.ZERO,d.at.subtract(camera),now-d.born,d.color,d.size,d.seed,d.light);
+        }
         buffers.endBatch(type);
     }
 }

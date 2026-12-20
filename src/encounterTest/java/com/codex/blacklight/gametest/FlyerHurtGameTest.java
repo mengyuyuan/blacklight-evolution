@@ -132,9 +132,21 @@ public final class FlyerHurtGameTest {
                 aim(p,center.add(lateral,.65,1.5),center.add(lateral,.65,0));
                 p.setOnGround(true);p.tickCount+=100;
                 int effects=m.incomingEffects();start.invoke(null,p,move,false,WeaponMove.Input.ATTACK,0F);int began=p.tickCount;
-                for(int t=0;t<=move.duration+3;t++){p.tickCount=began+t;p.setOnGround(true);WeaponCombatSystem.tick(new net.neoforged.neoforge.event.tick.PlayerTickEvent.Post(p));}
-                h.assertTrue(m.getHealth()<m.getMaxHealth()&&m.incomingEffects()>effects,"real "+move.id+" session reaches actual wing");
-                h.assertTrue(m.hurtRegions(0).stream().flatMap(r->r.boxes().stream()).anyMatch(b->b.nearest(m.incomingPoint()).distanceTo(m.incomingPoint())<.08),"weapon feedback stays on an actual animated receiving surface");
+                // The hit can switch the flyer into a different pose immediately.
+                // Compare the first contact with the receiving skin at the start of that hit.
+                boolean touched=false;
+                for(int t=0;t<=move.duration+3;t++){
+                    var before=m.hurtRegions(0);
+                    p.tickCount=began+t;p.setOnGround(true);WeaponCombatSystem.tick(new net.neoforged.neoforge.event.tick.PlayerTickEvent.Post(p));
+                    if(!touched&&m.incomingEffects()>effects){
+                        var at=m.incomingPoint();
+                        double gap=before.stream().flatMap(r->r.boxes().stream())
+                                .mapToDouble(b->b.nearest(at).distanceTo(at)).min().orElse(Double.POSITIVE_INFINITY);
+                        h.assertTrue(gap<.08,"confirmed "+move.id+" contact on receiving skin; gap="+gap+" at tick "+t);
+                        touched=true;
+                    }
+                }
+                h.assertTrue(m.getHealth()<m.getMaxHealth()&&touched,"real "+move.id+" session reaches actual wing");
             }h.succeed();
         }finally{WeaponCombatSystem.actorHitstop(old);cleanup(m,p);}
     }

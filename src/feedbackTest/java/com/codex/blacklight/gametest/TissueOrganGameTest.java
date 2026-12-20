@@ -140,11 +140,19 @@ public final class TissueOrganGameTest {
     private static Pair tentacleHost(GameTestHelper h) {
         var pair=prepare(h,true);long seed=1;
         while(com.codex.blacklight.infection.TissueEvolution.tentacles(com.codex.blacklight.infection.TissueEvolution.sample(seed,120000))<.99F)seed++;
-        pair.host.setUUID(new java.util.UUID(0,seed));
-        var pinned=new net.minecraft.nbt.CompoundTag();pair.host.saveWithoutId(pinned);pinned.getCompound("BlacklightHost").putString("NativeCore",TissueCore.GRASP.key());pair.host.readAdditionalSaveData(pinned);
+        // Pin the tissue seed without changing the UUID of a registered entity.
+        var pinned=new net.minecraft.nbt.CompoundTag();pair.host.saveWithoutId(pinned);
+        pinned.getCompound("BlacklightHost").putLong("MorphSeed",seed);
+        pinned.getCompound("BlacklightHost").putString("NativeCore",TissueCore.GRASP.key());pair.host.readAdditionalSaveData(pinned);
         pair.host.advanceTissue(108000);
         pair.host.removeAllGoals(goal->true);pair.host.setNoAi(false);pair.prey.removeAllGoals(goal->true);pair.prey.setNoAi(false);
-        pair.prey.setPos(pair.host.position().add((pair.host.getBbWidth()+pair.prey.getBbWidth())*.5+pair.host.tissueOrganReach()*.8,0,0));
+        double range=(pair.host.getBbWidth()+pair.prey.getBbWidth())*.5+pair.host.tissueOrganReach()*.8;
+        // Evolved tendrils now reach beyond the original six-block floor.
+        for(int x=6;x<=Math.ceil(range)+1;x++)for(int z=-1;z<=1;z++)
+            h.getLevel().setBlock(pair.host.blockPosition().offset(x,-1,z),Blocks.STONE.defaultBlockState(),2);
+        pair.prey.setPos(pair.host.position().add(range,0,0));
+        h.assertTrue(pair.host.hasLineOfSight(pair.prey)&&!pair.host.isWithinMeleeAttackRange(pair.prey),
+                "the grasp starts from open ground outside ordinary melee");
         // This fixture verifies the tether lifecycle; contact infection has a
         // separate allegiance-transition test above and must not reroll here.
         pair.prey.getPersistentData().putLong(com.codex.blacklight.infection.InfectionRules.NEXT_CONTACT_EXPOSURE,Long.MAX_VALUE);

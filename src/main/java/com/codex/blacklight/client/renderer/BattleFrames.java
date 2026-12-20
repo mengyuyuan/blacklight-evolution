@@ -199,11 +199,13 @@ public final class BattleFrames {
         return group.buffer();
     }
     static boolean sceneBuffer(MultiBufferSource source){
-        if(source==Minecraft.getInstance().renderBuffers().bufferSource())return true;
-        // The shader dispatcher decorates the source with its entity identifier.
-        // Keep that decorator and never accept arbitrary portrait/consume buffers.
-        return shaderView()&&source.getClass().isSynthetic()
-                &&source.getClass().getNestHost()==net.minecraft.client.renderer.entity.EntityRenderDispatcher.class;
+        var scene=Minecraft.getInstance().renderBuffers().bufferSource();
+        if(source==scene)return true;
+        if(source==null||!shaderView())return false;
+        // Preserve the actual decorator so shader entity IDs and flush order survive.
+        return (source.getClass().isSynthetic()
+                &&source.getClass().getNestHost()==net.minecraft.client.renderer.entity.EntityRenderDispatcher.class)
+                ||IrisSceneBuffer.wraps(source,scene);
     }
     static MultiBufferSource actor(MultiBufferSource source,net.minecraft.resources.ResourceLocation skin){
         if(!world||!sceneBuffer(source))return source;

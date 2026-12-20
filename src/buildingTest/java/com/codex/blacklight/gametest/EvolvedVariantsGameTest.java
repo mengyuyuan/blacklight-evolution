@@ -141,9 +141,41 @@ public final class EvolvedVariantsGameTest {
     }
     @GameTest(template="wall_test",timeoutTicks=180,batch="variant_tendril")
     public static void lashActuallyPullsAndALaterWallStopsContact(GameTestHelper h){
-        var body=host(h,EvolvedArchetype.TENDRIL);var target=enemy(h,body,8);target.setNoAi(false);target.goalSelector.removeAllGoals(g->true);target.targetSelector.removeAllGoals(g->true);body.setNoAi(false);body.setTarget(target);double start=target.getZ();var actions=new java.util.ArrayList<String>();
-        for(int i=1;i<70;i++)h.runAfterDelay(i,()->{String action=body.evolvedAction();if(actions.isEmpty()||!actions.getLast().equals(action))actions.add(action);});
-        h.runAfterDelay(70,()->{try{h.assertTrue(target.getZ()<start-.4&&target.getHealth()<100000,"the physical tendon pulls and hurts its real target; start="+start+" now="+target.getZ()+" hp="+target.getHealth()+" moves="+actions);h.assertTrue(body.evolvedAction().isEmpty()||!body.evolvedAction().equals(EvolvedSpecialMove.LASH.key),"the first lash withdraws and releases, rather than permanently capturing");}finally{body.discard();target.discard();}h.succeed();});
+        var body=host(h,EvolvedArchetype.TENDRIL);
+        var target=enemy(h,body,8);
+        target.goalSelector.removeAllGoals(g->true);
+        target.targetSelector.removeAllGoals(g->true);
+        // A loaded neighbour can receive damage before it actually ticks movement.
+        // Ensure the victim has ticked, then count the entire 70-tick attack window.
+        h.startSequence().thenWaitUntil(()->{
+            if(target.tickCount==0||!h.getLevel().isPositionEntityTicking(target.blockPosition())){
+                java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+                h.assertTrue(false,"waiting for the real tendon victim to tick at "+target.blockPosition());
+            }
+        }).thenExecute(()->{
+            target.setNoAi(false);
+            body.setNoAi(false);
+            body.setTarget(target);
+            double start=target.getZ();
+            int firstTick=target.tickCount;
+            boolean[] pulled={false};
+            for(int i=1;i<70;i++)h.runAfterDelay(i,()->{
+                if(EvolvedSpecialMove.LASH.key.equals(body.evolvedAction())&&target.getZ()<start-.4
+                        &&target.getHealth()<100000)pulled[0]=true;
+            });
+            h.runAfterDelay(70,()->{
+                try{
+                    h.assertTrue(pulled[0]&&target.getZ()<start-.4&&target.getHealth()<100000,
+                            "the tendon pulls and hurts its real target during the lash; start="+start+" now="+target.getZ()
+                                    +" hp="+target.getHealth()+" active ticks="+(target.tickCount-firstTick));
+                    h.assertTrue(!EvolvedSpecialMove.LASH.key.equals(body.evolvedAction()),"the first lash withdraws and releases");
+                }finally{
+                    body.discard();
+                    target.discard();
+                }
+                h.succeed();
+            });
+        });
     }
     @GameTest(template="wall_test",timeoutTicks=150,batch="variant_mend")
     public static void supportUsesRealNutritionAndHealsAnActualWoundedInfectedAlly(GameTestHelper h){

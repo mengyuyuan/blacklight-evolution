@@ -100,15 +100,25 @@ public final class SporeCompatibilityGameTest {
     @GameTest(template="wall_test",timeoutTicks=120)
     public static void blacklightCanInfectAndConvertSpore(GameTestHelper h) {
         var mob=human(h);
+        var uuid=mob.getUUID();
+        var type=mob.getClass();
+        var navigation=mob.getNavigation();
         h.assertTrue(BlacklightInfectionSystem.canInfect(mob),"Spore is not blacklisted from infection");
         h.assertTrue(BlacklightInfectionSystem.infect(mob,null),"Spore must accept the Blacklight infection");
         h.runAtTickTime(70,()->{
-            h.assertTrue(mob.isRemoved(),"original Spore host is replaced after incubation");
-            var hosts=h.getLevel().getEntitiesOfClass(BlacklightInfectedHost.class,mob.getBoundingBox().inflate(4),
-                    host->host.speciesId().equals("spore:inf_human"));
-            h.assertTrue(!hosts.isEmpty(),"converted host retains Spore species identity");
+            try{
+                h.assertTrue(mob.isAlive()&&h.getLevel().getEntity(uuid)==mob&&mob.getClass()==type
+                        &&mob.getNavigation()==navigation,"native infection keeps the real Spore body and navigation");
+                h.assertTrue(com.codex.blacklight.infection.NativeInfection.active(mob),"infection is actually active");
+                h.assertTrue(h.getLevel().getEntitiesOfClass(BlacklightInfectedHost.class,mob.getBoundingBox().inflate(4),
+                        host->host.speciesId().equals("spore:inf_human")).isEmpty(),"no second host is created");
+                var tag=new net.minecraft.nbt.CompoundTag();mob.saveWithoutId(tag);
+                var restored=(Mob)mob.getType().create(h.getLevel());restored.load(tag);
+                h.assertTrue(restored.getUUID().equals(uuid)&&restored.getClass()==type&&restored.isAlive()
+                        &&com.codex.blacklight.infection.NativeInfection.active(restored),"reload preserves the infected host");
+                restored.discard();
+            }finally{mob.discard();}
             h.succeed();
         });
     }
-
 }

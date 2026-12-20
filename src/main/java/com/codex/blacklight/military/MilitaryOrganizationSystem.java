@@ -39,7 +39,11 @@ public final class MilitaryOrganizationSystem {
     public static MilitarySavedData data(ServerLevel level){return runtime(level).data;}
     public static MilitaryWorkBudget budget(ServerLevel level){return runtime(level).budget;}
     public static void track(MilitarySoldier soldier){
+        if(com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(soldier))return;
         if(!(soldier.level() instanceof ServerLevel level)||soldier.isRemoved())return;
+        track(level,soldier);
+    }
+    private static void track(ServerLevel level,MilitarySoldier soldier){
         var s=runtime(level);long key=net.minecraft.world.level.ChunkPos.asLong(soldier.blockPosition().getX()>>4,soldier.blockPosition().getZ()>>4);
         var old=s.locations.put(soldier.getUUID(),key);if(old!=null&&old==key)return;
         if(old!=null){var cell=s.cells.get(old);if(cell!=null){cell.remove(soldier.getUUID());if(cell.isEmpty())s.cells.remove(old);}}
@@ -54,8 +58,9 @@ public final class MilitaryOrganizationSystem {
     }
 
     public static void ensureMember(MilitarySoldier soldier){
+        if(com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(soldier))return;
         if(!(soldier.level() instanceof ServerLevel level)||!soldier.isAlive()||soldier.isRemoved())return;
-        track(soldier);
+        track(level,soldier);
         var state=runtime(level);var org=state.data.organization();var owner=org.leafOf(soldier.getUUID());
         if(BlacklightInfectionSystem.isInfected(soldier)){
             owner.ifPresent(id->org.removeMember(soldier.getUUID()));soldier.setUnitId(null);return;

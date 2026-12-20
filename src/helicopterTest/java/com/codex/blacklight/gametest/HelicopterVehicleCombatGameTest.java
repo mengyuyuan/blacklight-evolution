@@ -68,7 +68,9 @@ public final class HelicopterVehicleCombatGameTest {
         }f.observe();
         if(!infected&&rocket&&f.projectileSeen&&!f.sortieStopped){f.attacker.combat().finish();f.sortieStopped=true;}
         if(f.hullHealth()<f.health){
-            double expected=rocket?(air?20:10):(air?4:.4);h.assertTrue(Math.abs(f.health-f.hullHealth()-expected)<.01,"one direct hit applies weapon damage/armor exactly once, expected="+expected+" actual="+(f.health-f.hullHealth()));
+            // The gunship fires the 20-damage 30 mm autocannon. The four-damage
+            // coaxial gun belongs to ground vehicles. Heavy armor retains 30% vs 50%.
+            double expected=air?20:(rocket?10:6);h.assertTrue(Math.abs(f.health-f.hullHealth()-expected)<.01,"one direct hit applies weapon damage/armor exactly once, expected="+expected+" actual="+(f.health-f.hullHealth()));
             h.assertTrue(!f.passengerHurt,"hull absorbs direct and explosive contact without hurting seated occupant");
             h.assertTrue(rocket?f.projectileSeen&&f.attacker.combat().rocketShots()==1&&f.attacker.combat().gunShots()==0:f.attacker.combat().gunShots()==1&&f.attacker.combat().rocketShots()==0,"actual selected armament fired once");
             h.assertTrue(f.attacker.combat().rounds()==240&&f.attacker.combat().rockets()==8,"AI shots preserve finite player stores");

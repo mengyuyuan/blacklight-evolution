@@ -60,10 +60,14 @@ public final class MilitaryFireLineGameTest {
         void start(){
             soldier=new Actor(h.getLevel());soldier.setPos(h.absoluteVec(new Vec3(8.5,2,3.5)));
             soldier.setNoAi(true);soldier.setPersistenceRequired();soldier.setAutomaticUnitJoin(false);
+            // Keep this raycast actor alive across unrelated ambient attacks, as for the target below.
+            soldier.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);
+            soldier.setHealth(soldier.getMaxHealth());
             soldier.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0);
             soldier.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
             h.assertTrue(soldier.initializeLoadout(MilitaryLoadoutProfile.forDuty(MilitaryLoadoutProfile.Duty.RIFLE),"fire-line-fixture"),"real finite rifle issued");
             add(soldier);soldier.adoptFieldPost();soldier.getRandom().setSeed(133177L);
+            soldier.getPersistentData().putLong("RadioReady",h.getLevel().getGameTime()+500);
             enemy=ModEntities.COMMON_INFECTED.get().create(h.getLevel());enemy.setPos(h.absoluteVec(new Vec3(8.5,2,13.5)));
             enemy.setNoAi(true);enemy.setPersistenceRequired();enemy.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000);enemy.setHealth(1000);
             enemy.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);add(enemy);
@@ -74,7 +78,7 @@ public final class MilitaryFireLineGameTest {
         Vec3 muzzle(){return soldier.getEyePosition().add(0,-.18,0);}
         EntityHitResult pick(LivingEntity target){
             Vec3 from=muzzle(),to=target.getBoundingBox().getCenter();
-            return ProjectileUtil.getEntityHitResult(h.getLevel(),soldier,from,to,new AABB(from,to).inflate(.3),e->FirearmsCombat.bulletCandidate(soldier,e));
+            return FirearmsCombat.firstBulletBody(h.getLevel(),soldier,from,to);
         }
         void startGoal(){soldier.setNoAi(false);soldier.setTarget(enemy);}
         void capture(){at=age;ammunition=ammunition();health=enemy.getHealth();}
@@ -103,7 +107,8 @@ public final class MilitaryFireLineGameTest {
             }else if(f.stage==1){
                 h.assertTrue(f.ammunition()==f.ammunition&&f.enemy.getHealth()==f.health&&f.craft.health()==f.blockerHealth,"protected nonliving blocker stops remaining rounds, not merely their damage");
                 if(f.age-f.at>=35){
-                    h.assertTrue(f.soldier.phase()==MilitaryFireControl.IDLE,"blocked fire permit has been relinquished");
+                    h.assertTrue(!com.codex.blacklight.entity.BlackwatchSquadSystem.squad(f.soldier)
+                            .hasFirePermit(f.soldier.getUUID(),h.getLevel().getGameTime()),"blocked fire permit has been relinquished");
                     f.craft.discard();f.capture();f.stage=2;
                 }
             }else if(f.stage==2&&f.ammunition()<f.ammunition&&f.enemy.getHealth()<f.health){
@@ -117,8 +122,12 @@ public final class MilitaryFireLineGameTest {
     public static void alliedHydraSkinBlocksTheGoalAndItsOwnHostilePartsRemainValidTargets(GameTestHelper h){
         run(h,f->{
             if(f.age==0){
+                // The line-of-fire test keeps a stationary rifleman in the open.
+                // Ambient attacks otherwise trigger suppression and the cover goal.
+                // Damage, suppression and cover have their own live combat fixtures.
+                f.soldier.setInvulnerable(true);
                 f.hydra=ModEntities.BLACKLIGHT_HYDRA.get().create(h.getLevel());
-                f.hydra.setPos(h.absoluteVec(new Vec3(8,5,8)));f.hydra.setNoAi(true);f.hydra.setNoGravity(true);f.add(f.hydra);f.hydra.updateParts();
+                f.hydra.setPos(h.absoluteVec(new Vec3(8,5,8)));f.hydra.setNoAi(true);f.hydra.setPersistenceRequired();f.hydra.setNoGravity(true);f.add(f.hydra);f.hydra.updateParts();
                 // Source idle root/base channels are constant. Use an actual base
                 // cube for a stable receiving lane, not the nonpickable parent box.
                 var base=f.hydra.hurtRegions(0).stream().filter(r->r.bone().equals("base")).findFirst().orElseThrow();
@@ -154,7 +163,11 @@ public final class MilitaryFireLineGameTest {
             }else if(f.ammunition()<f.ammunition&&f.hydra.getHealth()<f.blockerHealth){
                 h.assertTrue(f.soldier.getTarget()==f.hydra,"own hostile multipart target is not rejected as an unrelated blocker");f.pass();
             }
-            h.assertTrue(f.age<300,"real goal changes from protected part to lawful parent-target fire");
+            h.assertTrue(f.age<300,"real goal changes from protected part to lawful parent-target fire; stage="+f.stage
+                    +" gone="+f.hydra.getRemovalReason()+" self="+f.soldier.getRemovalReason()+" valid="+f.soldier.validTarget(f.hydra)
+                    +" suppressedUntil="+f.soldier.getPersistentData().getLong("SuppressedUntil")+" now="+h.getLevel().getGameTime()
+                    +" phase="+f.soldier.phase()+" target="+f.soldier.getTarget()+" health="+f.hydra.getHealth()
+                    +"/"+f.blockerHealth+" ammo="+f.ammunition()+"/"+f.ammunition);
         });
     }
 }

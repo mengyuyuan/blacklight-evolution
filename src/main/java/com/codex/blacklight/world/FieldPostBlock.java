@@ -63,8 +63,7 @@ public final class FieldPostBlock extends HorizontalDirectionalBlock {
             if (!level.getBlockState(end.below()).isFaceSturdy(level,end.below(),Direction.UP) || !level.getBlockState(end).isAir())
                 end = level.getHeightmapPos(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, end);
             if (!level.getFluidState(end.below()).isEmpty()) continue;
-            var host = com.codex.blacklight.infection.EvolvedSamplePreset.matureHost(level,
-                    com.codex.blacklight.infection.EvolvedArchetype.PREDATOR);
+            var host = com.codex.blacklight.infection.EvolvedSamplePreset.quarantineEscapee(level);
             if (host == null) return;
             host.moveTo(end.getX()+.5, end.getY(), end.getZ()+.5, direction.toYRot(), 0);
             if (!level.noCollision(host, host.getBoundingBox()) || !host.beginEvolvedMetamorphosis()) continue;

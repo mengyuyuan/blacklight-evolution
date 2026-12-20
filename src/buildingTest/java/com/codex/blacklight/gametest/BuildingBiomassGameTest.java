@@ -141,7 +141,13 @@ public final class BuildingBiomassGameTest {
             for(long seed : new long[]{1, 4, 0}) {
                 var plan=BuildingBiomassPlan.find(f.level,f.origin,net.minecraft.core.Direction.NORTH,seed);
                 h.assertTrue(plan!=null,"full-height facade accepts seed "+seed);
-                counts.add(plan.stems.stream().filter(stem->stem.parent()<0).count());
+                // Freestanding street buttresses also have no parent, but their
+                // supports are in the pavement. Only count roots on the wall.
+                long trunks=0;
+                for(int i=0;i<plan.stems.size();i++){
+                    if(plan.stems.get(i).parent()<0&&plan.supports.get(i).getZ()==f.origin.getZ()+1)trunks++;
+                }
+                counts.add(trunks);
             }
             h.assertTrue(counts.equals(java.util.Set.of(1L,2L,3L)),"seeded plans exercise all primary trunk counts: "+counts);
         }h.succeed();
@@ -161,11 +167,14 @@ public final class BuildingBiomassGameTest {
     @GameTest(template="wall_test",timeoutTicks=200,batch="biomass_bridge")
     public static void streetCableRequiresAndTracksTheOtherBuilding(GameTestHelper h) {
         try(var f=new Fixture(h)) {
-            h.assertTrue(f.colony.mass.supports.stream().noneMatch(p->p.getZ()<f.origin.getZ()-8),"no imaginary street anchor without a second building");
+            h.assertTrue(f.colony.mass.supports.stream().noneMatch(p->p.getZ()<f.origin.getZ()-8&&p.getY()>=f.origin.getY()),"no imaginary street anchor without a second building");
             for(int x=-7;x<=7;x++)for(int y=0;y<=30;y++)f.block(f.origin.offset(x,y,-22),Blocks.STONE_BRICKS.defaultBlockState());
             f.colony.mass=null;f.colony.massAttempt=0;BuildingBiomassSystem.step(f.level,f.colony);
             int cable=-1;
-            for(int i=0;i<f.colony.mass.supports.size();i++)if(f.colony.mass.supports.get(i).getZ()<f.origin.getZ()-8)cable=i;
+            for(int i=0;i<f.colony.mass.supports.size();i++){
+                var support=f.colony.mass.supports.get(i);
+                if(support.getZ()==f.origin.getZ()-22&&support.getY()>f.origin.getY())cable=i;
+            }
             h.assertTrue(cable>=0,"real second facade receives a continuous anchored cable");
             var stem=f.colony.mass.stems.get(cable);h.assertTrue(stem.parent()>=0,"cable is rooted in a primary trunk");
             var middle=stem.points().get(1);

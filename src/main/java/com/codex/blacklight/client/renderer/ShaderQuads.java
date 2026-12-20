@@ -26,6 +26,8 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     private VertexConsumer target;
     private Object writer;
     private int used;
+    final ImpactSpray.PackedRing sprayRing = new ImpactSpray.PackedRing();
+    final GunplayGeometry.PackedShape rounds = new GunplayGeometry.PackedShape(this);
     private boolean unsupported;
 
     private ShaderQuads(MethodHandle lookup,MethodHandle push){this.lookup=lookup;this.push=push;}
@@ -91,8 +93,18 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
         if(writing(out))active.flush();
     }
     public static ShaderQuads begin(VertexConsumer out){
+        return begin(out,false);
+    }
+
+    /** Only the NEW_ENTITY quads of ImpactSprayMaterial or GunplayVisuals, after the
+     * entity pass. Close before requesting the next material or ending a batch. */
+    static ShaderQuads beginSpray(VertexConsumer out){
+        return begin(out,true);
+    }
+
+    private static ShaderQuads begin(VertexConsumer out,boolean spray){
         if(DISABLED||active!=null||!(out instanceof BufferBuilder)
-                ||(!BattleFrames.shaderView()&&!ShaderPackCompat.shadowPass()))return null;
+                ||(spray ? !ShaderPackCompat.active() : !BattleFrames.shaderView()&&!ShaderPackCompat.shadowPass()))return null;
         var batch=OptionalApi.INSTANCE;
         if(batch==null||batch.unsupported)return null;
         try{batch.writer=(Object)batch.lookup.invokeExact(out);}
@@ -115,7 +127,27 @@ public final class ShaderQuads implements AutoCloseable,PackedFaces {
     }
     @Override public void packed(float x,float y,float z,int rgba,float u,float v,int overlay,int light,int normal){
         if(used==COUNT)flush();
-        int i=used++*WORDS;
+        put(used++*WORDS,x,y,z,rgba,u,v,overlay,light,normal);
+    }
+    @Override public void quad(org.joml.Vector3f a,org.joml.Vector3f b,org.joml.Vector3f c,org.joml.Vector3f d,
+                               int color,int overlay,int light,int normal,
+                               float u0,float v0,float u1,float v1,float u2,float v2,float u3,float v3){
+        // Reserve four complete vertices at once. Partial quads still use the checked path.
+        if(used>COUNT-4){
+            if((used&3)!=0){
+                PackedFaces.super.quad(a,b,c,d,color,overlay,light,normal,u0,v0,u1,v1,u2,v2,u3,v3);
+                return;
+            }
+            flush();
+        }
+        int i=used*WORDS;
+        used+=4;
+        put(i,        a.x,a.y,a.z,color,u0,v0,overlay,light,normal);
+        put(i+WORDS,  b.x,b.y,b.z,color,u1,v1,overlay,light,normal);
+        put(i+WORDS*2,c.x,c.y,c.z,color,u2,v2,overlay,light,normal);
+        put(i+WORDS*3,d.x,d.y,d.z,color,u3,v3,overlay,light,normal);
+    }
+    private void put(int i,float x,float y,float z,int rgba,float u,float v,int overlay,int light,int normal){
         page[i]=Float.floatToRawIntBits(x);
         page[i+1]=Float.floatToRawIntBits(y);
         page[i+2]=Float.floatToRawIntBits(z);

@@ -1,6 +1,7 @@
 package com.codex.blacklight.military.aircraft;
 
 import com.codex.blacklight.combat.HydraContact;
+import com.codex.blacklight.combat.ProjectileSphereContact;
 import com.codex.blacklight.entity.BlackwatchHelicopter;
 import com.google.gson.*;
 import com.codex.blacklight.military.vehicle.VehicleDeformation;
@@ -115,6 +116,23 @@ public final class HelicopterSkinContact {
         }
         var pos=craft.position();
         return VehicleCollisionShapes.shape(cached.geometry(),query.move(-pos.x,-pos.y,-pos.z).inflate(1e-7)).move(pos.x,pos.y,pos.z);
+    }
+
+    /** The enclosing airframe box contains large empty corners. Sweep the projectile
+     * against posed structural panels and retain both entry time and actual skin point. */
+    public static ProjectileSphereContact.Hit sweep(BlackwatchHelicopter craft, Vec3 from, Vec3 to, Vec3 half) {
+        return firstContact(boxes(craft), from, to, half);
+    }
+
+    static ProjectileSphereContact.Hit firstContact(List<HydraContact.Box> panels, Vec3 from, Vec3 to, Vec3 half) {
+        var path = new AABB(from, to).inflate(half.x + 1e-6, half.y + 1e-6, half.z + 1e-6);
+        ProjectileSphereContact.Hit first = null;
+        for (var panel : panels) {
+            if (!path.intersects(panel.bounds)) continue;
+            var hit = panel.sweepBox(from, to, half);
+            if (hit != null && (first == null || hit.fraction() < first.fraction())) first = hit;
+        }
+        return first;
     }
 
     public static Optional<Vec3> raycast(BlackwatchHelicopter craft,Vec3 from,Vec3 to){

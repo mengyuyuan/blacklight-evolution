@@ -157,7 +157,6 @@ public final class AuthoredInfectionParts {
         private final Map<TissueMorphogenesis.Bone,TissueVitalMotion.Field> vitalFields=new IdentityHashMap<>();
         private final Set<ModelPart.Cube> replacedCubes=Collections.newSetFromMap(new IdentityHashMap<>());
         private final float[] remodelBuf=new float[9];
-        private final TriangleWriter writer=new TriangleWriter();
         private float renderClock,combatCharge;
         public void growth(float value,long seed){growth=Math.max(0,Math.min(1,value));growthSeed=seed;staged=true;}
         public void pulse(float clock,float charge){renderClock=clock;combatCharge=Math.max(0,Math.min(1,charge));}
@@ -198,13 +197,15 @@ public final class AuthoredInfectionParts {
             var boneFrame=frames.get(part);
             int skinTint=!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS
                     ?(LEGACY_COVER?TissueSkin.tint(color,growthSeed,matches.get(0).anatomy,TissueEvolution.attachmentGrowth(age)):shade(color,TissueEvolution.attachmentGrowth(age))):0;
-            for(var p:matches)if(!p.skin.isEmpty()&&replacedCubes.add(p.cube)) {
-                // The host's own blighted texture now carries late infection;
-                // the old stripe cover replaced the whole species once ancient.
-                if(!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS) {
-                    int tint=LEGACY_COVER?TissueSkin.tint(color,growthSeed,p.anatomy,TissueEvolution.attachmentGrowth(age)):skinTint;
-                    if(cover&&p.cover!=null)writer.drawCover(p,this,boneFrame,posed,out,light,overlay,tint);
-                    else writer.drawSkin(p.surface,this,boneFrame,posed,out,light,overlay,tint);
+            try (var writer = TriangleWriter.acquire()) {
+                for(var p:matches)if(!p.skin.isEmpty()&&replacedCubes.add(p.cube)) {
+                    // The host's own blighted texture now carries late infection;
+                    // the old stripe cover replaced the whole species once ancient.
+                    if(!LEGACY_COVER||age<TissueGrowth.ANCIENT_TICKS) {
+                        int tint=LEGACY_COVER?TissueSkin.tint(color,growthSeed,p.anatomy,TissueEvolution.attachmentGrowth(age)):skinTint;
+                        if(cover&&p.cover!=null)writer.drawCover(p,this,boneFrame,posed,out,light,overlay,tint);
+                        else writer.drawSkin(p.surface,this,boneFrame,posed,out,light,overlay,tint);
+                    }
                 }
             }
             if(replacedCubes.isEmpty())return false;
@@ -225,12 +226,12 @@ public final class AuthoredInfectionParts {
         public void flush(MultiBufferSource buffers,boolean omitBody,boolean onlyBody){
             if(pending.isEmpty())return;
             var out=BattleFrames.solid(buffers,RenderType.entityCutoutNoCull(ConsumedMobVisuals.WHITE));
-            try(var page=ShaderQuads.begin(out)){
-                growthPass(out,omitBody,onlyBody);
+            try(var page=ShaderQuads.begin(out);var writer=TriangleWriter.acquire()){
+                growthPass(writer,out,omitBody,onlyBody);
             }
             coverPass(buffers,omitBody,onlyBody);
         }
-        private void growthPass(VertexConsumer out,boolean omitBody,boolean onlyBody){
+        private void growthPass(TriangleWriter writer,VertexConsumer out,boolean omitBody,boolean onlyBody){
             float beat=TissueShading.heartbeat(renderClock,TissueGrowth.sample(growthSeed,977));
             float late=TissueLateBody.progress(age);
             for(var e:pending.entrySet())try(var owner=AdaptiveRagdoll.attachment(e.getKey())){
@@ -283,6 +284,7 @@ public final class AuthoredInfectionParts {
         var binding=bind(species,model);var nativeBody=ProceduralTissueBlueprint.snapshot(model);
         if(!binding.available()||nativeBody==null)return null;
         var result=new ArrayList<TissueChimera.Part>();
+        var writer=new TriangleWriter(); // Standalone donor export may run off the render thread.
         for(var entry:binding.pieces.entrySet()){
             var matrix=nativeBody.transforms().get(entry.getKey());if(matrix==null)continue;
             for(var piece:entry.getValue()){
@@ -295,7 +297,7 @@ public final class AuthoredInfectionParts {
                 var points=new ArrayList<TissueMorphogenesis.V>();var faces=new ArrayList<int[]>();var colors=new ArrayList<Integer>();
                 for(int i=0;i<triangles.size();i++){
                     var triangle=triangles.get(i);
-                    if(i>=lateStart)triangle=binding.writer.grow(triangle,piece.cube,late);
+                    if(i>=lateStart)triangle=writer.grow(triangle,piece.cube,late);
                     var evolved=develop(triangle,binding.frames.get(entry.getKey()),source.authored());
                     int first=points.size();for(var v:List.of(evolved.a,evolved.b,evolved.c))points.add(value(matrix.transformPosition(new Vector3f(v))));
                     faces.add(new int[]{first,first+1,first+2,first+2});colors.add(i<piece.skin.size()?0xff4a2c31:0xff000000|evolved.color);
@@ -654,22 +656,45 @@ public final class AuthoredInfectionParts {
     }
     // Each binding owns its scratch space. A nested render or a donor snapshot must never
     // retain vectors that are about to be overwritten by the next face.
-    private static final class TriangleWriter {
+    /** A lease spans a complete skin or growth pass. No entity, mesh or pose is cached.
+     * A nested draw borrows a different writer until the outer pass has finished. */
+    static final class TriangleWriter implements AutoCloseable {
+        private static final ThreadLocal<TriangleWriter> FREE = new ThreadLocal<>();
+        static final int MAX_RETAINED = 3 * 16_384; // 384 KiB for both arrays per thread
+
+        static TriangleWriter acquire() {
+            var writer = FREE.get();
+            if (writer == null) return new TriangleWriter();
+            FREE.set(null);
+            return writer;
+        }
+
+        @Override public void close() {
+            var prior = FREE.get();
+            if (local.length <= MAX_RETAINED && (prior == null || prior.local.length < local.length)) {
+                FREE.set(this);
+            }
+        }
+
+        void ensureCapacity(int count) {
+            if (local.length >= count) return;
+            int capacity = count > MAX_RETAINED ? count : Math.min(MAX_RETAINED, Math.max(192, count + count / 2));
+            local = new float[capacity];
+            posed = new float[capacity];
+        }
+
         private final Vector3f position=new Vector3f(),normal=new Vector3f(),edge=new Vector3f();
         private final Vector3f a=new Vector3f(),b=new Vector3f(),c=new Vector3f(),faceNormal=new Vector3f();
 
         private final Vector3f secondNormal=new Vector3f();
         private float[] local=new float[0],posed=new float[0];
 
-        // Each unique position grows, breathes and transforms once per part. These arrays
-        // belong to this binding, never to cached geometry or to another entity.
+        // Every active element is overwritten. Growth, tissue and vital motion use
+        // the vertex count, never the retained capacity from an earlier, larger part.
         private boolean prepare(GrowthMesh mesh,ModelPart.Cube cube,float amount,Binding actor,
                                 TissueMorphogenesis.Bone frame,PoseStack.Pose pose){
             int count=mesh.points.length*3;
-            if(local.length<count){
-                local=new float[count];
-                posed=new float[count];
-            }
+            ensureCapacity(count);
             boolean evolve=frame!=null&&actor.evolution.active();
             boolean grounded=evolve&&support(frame);
             boolean remodel=frame!=null&&(frame.role()==0||frame.role()==1)

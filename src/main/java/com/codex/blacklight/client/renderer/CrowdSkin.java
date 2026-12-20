@@ -42,13 +42,13 @@ public final class CrowdSkin implements MultiBufferSource,AutoCloseable {
         if(!BattleFrames.sceneBuffer(source)||actor.level()!=mc.level
                 ||mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(actor.position())<=144)return false;
         var projection=RenderSystem.getProjectionMatrix();
+        float depth=CrowdDetail.eyeDepth(stack.last().pose());
         if(projection.m23()!=-1||projection.m33()!=0
-                ||!small(-stack.last().pose().m32(),actor.getBbHeight(),projection.m11(),mc.getWindow().getHeight()))return false;
+                ||!small(depth,actor.getBbHeight(),projection.m11(),mc.getWindow().getHeight()))return false;
         // Fresh native infections still use the moving donor. Their scars remain
         // in the atlas until close enough to need individual raised edges.
         if(!BattleFrames.dense()){
             float span=actor.getBbHeight()*projection.m11()*mc.getWindow().getHeight();
-            float depth=-stack.last().pose().m32();
             // A partial first wave may have fewer than sixteen networked actors.
             // Only reuse an atlas in a small group when the host is under 48 px.
             if(!group&&(depth<22||span>depth*2*48))return false;

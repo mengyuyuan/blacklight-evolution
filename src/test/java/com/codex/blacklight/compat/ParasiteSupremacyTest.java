@@ -11,6 +11,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ParasiteSupremacyTest {
     @Test
+    void skipsOnlyTheVictimsOwnForwardingMethods() {
+        var type = net.minecraft.world.entity.animal.Cow.class;
+        String owner = type.getName();
+        String base = type.getSuperclass().getName();
+        assertTrue(ParasiteSupremacy.isEntityForwarder(type, owner, "remove", false));
+        assertTrue(ParasiteSupremacy.isEntityForwarder(type, base, "m_142687_", false));
+        assertTrue(ParasiteSupremacy.isEntityForwarder(type, owner, "m_21153_", true));
+        assertFalse(ParasiteSupremacy.isEntityForwarder(type, owner, "remove", true));
+        assertFalse(ParasiteSupremacy.isEntityForwarder(type, owner, "setHealth", false));
+        assertFalse(ParasiteSupremacy.isEntityForwarder(type, owner, "assimilate", false));
+        assertFalse(ParasiteSupremacy.isEntityForwarder(type, "third.party.Effect", "remove", false));
+        assertTrue(ParasiteSupremacy.isExternalConversionCaller(List.of(
+                owner+"#remove", "third.party.Effect#remove", "com.codex.blacklight.Cleanup#run"), false));
+    }
+
+    @Test
     void blocksCallOfTheHiveAndParasiteEffectsWhileAllowingVanillaAndBlacklight() {
         assertTrue(ParasiteSupremacy.isBlockedEffectId(
                 ResourceLocation.tryParse("srparasites:coth"), "effect.srparasites.coth", MobEffectCategory.HARMFUL, false));

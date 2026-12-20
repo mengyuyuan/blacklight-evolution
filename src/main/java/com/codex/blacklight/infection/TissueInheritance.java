@@ -7,6 +7,7 @@ import java.util.UUID;
 /** Fixed-size genetic inventory. Age growth is derived separately and is never added twice.
  * Numbers describe integrated tissue, not player research ranks or arbitrary entity health. */
 public final class TissueInheritance {
+    private static final TissueCore[] CORES = TissueCore.values();
     public static final int SCHEMA=6, BLADE=1, CLAWS=2, TENDRIL=4;
     public static final long MIN_ACQUIRED_ORGANS=6;
     public static final double DIGEST_WORK=3600, NEW_MATURITY_WORK=3600;
@@ -177,7 +178,7 @@ public final class TissueInheritance {
         if(operation==null||operation.equals(lastOperation)||preyAge<TissueGrowth.MATURITY_TICKS)return this;
         var result=new EnumMap<TissueCore,Organ>(TissueCore.class);result.putAll(organs);
         double awarded=0;long collected=0;
-        for(var core:TissueCore.values()){
+        for(var core:CORES){
             double offered=prey.strength(core,preyCore,preyAge)*prey.maturity(core,preyCore,preyAge);
             Organ existing=result.get(core);
             double gain=fusionGain(existing==null?0:existing.integrated(),offered,rules.fusion());

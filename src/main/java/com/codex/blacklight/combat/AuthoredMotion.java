@@ -13,6 +13,7 @@ final class AuthoredMotion {
             "tendril_slash_1", "tendril_slash_2", "tendril_cross_tear",
             "tendril_black_hole", "tendril_air_web", "basic_idle_tendril");
     private AuthoredMotion() {}
+    static boolean contains(String id) { return IDS.contains(id); }
     static Optional<JsonObject> find(String id) {
         if (!IDS.contains(id)) return Optional.empty();
         String path="/assets/blacklight/authored_motions/"+id+".json";

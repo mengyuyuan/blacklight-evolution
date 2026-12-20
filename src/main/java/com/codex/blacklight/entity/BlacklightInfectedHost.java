@@ -671,8 +671,12 @@ public final class BlacklightInfectedHost extends Monster {
                 getX(),getY()+getBbHeight()*.55,getZ(),10,getBbWidth()*.2,getBbHeight()*.15,getBbWidth()*.2,.025);
         return accepted;
     }
+    // A candidate may be discarded by collision checks or a cancelled join.
+    // Its size can be prepared early, but only a living world actor earns credit.
+    private boolean pendingGrowthMilestone;
+
     private void growTissueBody() {
-        if(hasMultipartBody())return;
+        if(hasMultipartBody() || isMetamorphosing())return;
         float current=tissueBodyScale(),desired=desiredTissueScale();
         if(desired<=current+.01F)return;
         var candidate=EntityDimensions.scalable(getBbWidth()*desired/current,getBbHeight()*desired/current).makeBoundingBox(position());
@@ -681,15 +685,23 @@ public final class BlacklightInfectedHost extends Monster {
         if(isAddedToLevel()&&!com.codex.blacklight.infection.ColossusPhysics.hasRoomToGrow(level(),this,candidate,desired))return;
         entityData.set(TISSUE_BODY_SCALE,desired);
         updateColossusStepHeight();
-        if(level() instanceof ServerLevel server){
-            if(desired>=4.0F&&!getPersistentData().getBoolean("BlacklightApexMilestone4")){
-                getPersistentData().putBoolean("BlacklightApexMilestone4",true);
-                com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(server,350);
-            }
-            if(desired>=8.0F&&!getPersistentData().getBoolean("BlacklightApexMilestone8")){
-                getPersistentData().putBoolean("BlacklightApexMilestone8",true);
-                com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(server,800);
-            }
+        if (desired >= 4F) settleGrowthMilestone();
+    }
+
+    private void settleGrowthMilestone() {
+        if (!(level() instanceof ServerLevel server) || !isAlive() || isRemoved()) return;
+        // getEntity is the live index. It does not grant a chunk ticket.
+        pendingGrowthMilestone = server.getEntity(getId()) != this;
+        if (pendingGrowthMilestone || com.codex.blacklight.disguise.MorphBodyManager.isAnyMorphProxy(this)) return;
+        float scale = tissueBodyScale();
+        var data = getPersistentData();
+        if (scale >= 4F && !data.getBoolean("BlacklightApexMilestone4")) {
+            data.putBoolean("BlacklightApexMilestone4",true);
+            com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(server,350);
+        }
+        if (scale >= 8F && !data.getBoolean("BlacklightApexMilestone8")) {
+            data.putBoolean("BlacklightApexMilestone8",true);
+            com.codex.blacklight.apex.ApexVirusEngine.awardEcosystemEvolution(server,800);
         }
     }
     private float desiredTissueScale(){
@@ -1324,6 +1336,7 @@ public final class BlacklightInfectedHost extends Monster {
             return;
         }
         if(com.codex.blacklight.disguise.MorphBodyManager.isMorphBody(this))return;
+        if (pendingGrowthMilestone) settleGrowthMilestone();
         setupNavigation();
         if(tickCount%20==0)refreshInfectionStats();
         TissueDefenseSystem.tick(this);
@@ -1578,11 +1591,17 @@ public final class BlacklightInfectedHost extends Monster {
         if(encounterBoss()&&source.getEntity()==this)return false;
         var hitZone=com.codex.blacklight.infection.ColossusPhysics.HitZone.NONE;
         float hitMult=1.0F;
-        if(!level().isClientSide&&!hasMultipartBody()&&tissueBodyScale()>=com.codex.blacklight.infection.ColossusPhysics.WEAKPOINT_MIN_SCALE){
-            double impactY=source.getSourcePosition()!=null?source.getSourcePosition().y:(source.getDirectEntity()!=null?source.getDirectEntity().getEyeY():getY()+getBbHeight()*.5);
+        if(!level().isClientSide&&!hasMultipartBody()&&tissueBodyScale()>=com.codex.blacklight.infection.ColossusPhysics.WEAKPOINT_MIN_SCALE
+                &&!com.codex.blacklight.combat.CrossModCombat.administrative(source)&&source.getSourcePosition()!=null){
+            // A missing origin (e.g. starvation) is not a chest strike. For
+            // melee the vanilla source is the attacker's feet, not the blade.
+            var contact=source.getSourcePosition();
+            var direct=source.getDirectEntity();
+            double impactY=direct instanceof LivingEntity&&direct==source.getEntity()&&contact.equals(direct.position())
+                    ?direct.getEyeY():contact.y;
             hitZone=com.codex.blacklight.infection.ColossusPhysics.classifyHit(getY(),getBbHeight(),impactY,tissueBodyScale());
             hitMult=com.codex.blacklight.infection.ColossusPhysics.weakPointMultiplier(hitZone,colossusStaggerTicks>0);
-            amount*=hitMult;
+            amount=com.codex.blacklight.infection.ColossusPhysics.scaleHit(amount,hitMult);
         }
         float before=getHealth(),maximum=getMaxHealth();boolean accepted=super.hurt(source,amount);
         if(accepted&&!level().isClientSide&&getHealth()<before&&hitMult>1.0F&&level() instanceof ServerLevel wpServer){

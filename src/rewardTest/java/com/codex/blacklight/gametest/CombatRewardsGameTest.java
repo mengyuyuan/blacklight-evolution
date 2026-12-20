@@ -28,11 +28,69 @@ public final class CombatRewardsGameTest {
         return p;
     }
     private static BlacklightState state(ServerPlayer p){return p.getData(ModAttachments.PLAYER_STATE);}
-    private static Zombie mob(GameTestHelper h){var m=EntityType.ZOMBIE.create(h.getLevel());m.setNoAi(true);m.moveTo(h.absolutePos(new BlockPos(7,30,5)).getCenter());h.getLevel().addFreshEntity(m);return m;}
+    private static Zombie mob(GameTestHelper h){var m=EntityType.ZOMBIE.create(h.getLevel());m.setNoAi(true);m.setPersistenceRequired();m.moveTo(h.absolutePos(new BlockPos(7,30,5)).getCenter());h.getLevel().addFreshEntity(m);return m;}
     private static void kill(ServerPlayer p,Mob m){m.invulnerableTime=0;m.hurt(p.damageSources().playerAttack(p),1000000);}
     private static int bio(AssimilationSystem.Yield q){return CombatRewards.fraction(q.biomass(),.5);}
     private static int ep(AssimilationSystem.Yield q){return CombatRewards.fraction(q.ep(),.5);}
     private static void expect(GameTestHelper h,ServerPlayer p,int biomass,int points){h.assertTrue(state(p).getBiomass()==biomass&&state(p).getEvolutionPoints()==points,"bank mismatch: bio="+state(p).getBiomass()+" EP="+state(p).getEvolutionPoints()+" expected="+biomass+"/"+points);}
+    @GameTest(template="wall_test",timeoutTicks=40,batch="pvp_assimilation")
+    public static void actualPvpBalancesIncludeOnlyOneGrantAndNoCooldownDebit(GameTestHelper h) {
+        // Defaults: 25%, minimum 50, maximum 5,000. A grant is not victim debt.
+        for (int[] row : new int[][]{{0,50,0},{10,50,10},{2_000,500,500},{40_000,5_000,5_000}}) {
+            var consumer=player(h,true,true);
+            var victim=player(h,true,true);
+            state(victim).addEvolutionPoints(row[0]);
+            var pending=PlayerAssimilationSurgeSystem.preDeductVictimEp(consumer,victim);
+            var paid=PlayerAssimilationSurgeSystem.settlePlayerConsume(consumer,victim,pending);
+            h.assertTrue(paid.stolenEp()==row[1] && paid.victimLostEp()==row[2]
+                    && paid.grantedEp()==row[1]-row[2] && !paid.sameTargetCooldown(),
+                    "reported transfer must distinguish stolen and granted EP for balance "+row[0]);
+            var duplicate=PlayerAssimilationSurgeSystem.settlePlayerConsume(consumer,victim,pending);
+            PlayerAssimilationSurgeSystem.cancelPlayerConsume(consumer,victim,pending);
+            var repeat=PlayerAssimilationSurgeSystem.settlePlayerConsume(consumer,victim);
+            h.assertTrue(duplicate.stolenEp()==0 && repeat.sameTargetCooldown()
+                    && repeat.stolenEp()==0 && repeat.victimLostEp()==0 && repeat.biomass()==0
+                    && repeat.durationTicks()==0 && state(consumer).getEvolutionPoints()==row[1]
+                    && state(victim).getEvolutionPoints()==row[0]-row[2],
+                    "a second callback or immediate repeat must not alter either balance");
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=40,batch="pvp_assimilation")
+    public static void cancelledAndMisdirectedReservationsCannotSpendOrRepayTwice(GameTestHelper h) {
+        var consumer=player(h,true,true);
+        var victim=player(h,true,true);
+        var other=player(h,true,true);
+        state(victim).addEvolutionPoints(2_000);
+        var pending=PlayerAssimilationSurgeSystem.preDeductVictimEp(consumer,victim);
+        var rejected=PlayerAssimilationSurgeSystem.settlePlayerConsume(other,victim,pending);
+        PlayerAssimilationSurgeSystem.cancelPlayerConsume(consumer,other,pending);
+        h.assertTrue(rejected.stolenEp()==0 && state(other).getEvolutionPoints()==0
+                && state(victim).getEvolutionPoints()==1_500,"reservation belongs to the original pair");
+        PlayerAssimilationSurgeSystem.cancelPlayerConsume(consumer,victim,pending);
+        PlayerAssimilationSurgeSystem.cancelPlayerConsume(consumer,victim,pending);
+        PlayerAssimilationSurgeSystem.settlePlayerConsume(consumer,victim,pending);
+        h.assertTrue(state(consumer).getEvolutionPoints()==0 && state(victim).getEvolutionPoints()==2_000,
+                "cancel must restore the exact debit once, even if settlement arrives late");
+        h.succeed();
+    }
+
+    @GameTest(template="wall_test",timeoutTicks=40,batch="pvp_assimilation")
+    public static void anotherRewardDuringVictimDeathRefundsUncreditableEp(GameTestHelper h) {
+        var consumer=player(h,true,true);
+        var victim=player(h,true,true);
+        state(victim).addEvolutionPoints(2_000);
+        var pending=PlayerAssimilationSurgeSystem.preDeductVictimEp(consumer,victim);
+        h.assertTrue(state(victim).getEvolutionPoints()==1_500,"pre-death reservation is real");
+        state(consumer).addEvolutionPoints(Integer.MAX_VALUE-1);
+        var paid=PlayerAssimilationSurgeSystem.settlePlayerConsume(consumer,victim,pending);
+        h.assertTrue(paid.stolenEp()==1 && paid.victimLostEp()==1 && paid.grantedEp()==0
+                && state(consumer).getEvolutionPoints()==Integer.MAX_VALUE
+                && state(victim).getEvolutionPoints()==1_999,"only the one credited point may leave the victim");
+        h.succeed();
+    }
+
     @GameTest(template="wall_test",timeoutTicks=40,batch="hunter_max_health_rewards")
     public static void actualHunterMaximumDeterminesBothCurrencies(GameTestHelper h) {
         var p = player(h, true, true);
@@ -68,7 +126,9 @@ public final class CombatRewardsGameTest {
         var p=player(h,true,true);var m=mob(h);var q=AssimilationSystem.quote(p,m);
         var veto=new Object(){@SubscribeEvent(priority=EventPriority.LOWEST) public void stop(LivingDeathEvent e){if(e.getEntity()==m){e.setCanceled(true);m.setHealth(1);}}};
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.register(veto);kill(p,m);
-        h.runAfterDelay(3,()->{expect(h,p,0,0);net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(veto);m.setHealth(m.getMaxHealth());kill(p,m);});
+        h.runAfterDelay(3,()->{expect(h,p,0,0);net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(veto);h.assertTrue(!m.isRemoved()&&m.isAlive(),"death veto must leave a living target: "+m.getRemovalReason());
+            m.setHealth(m.getMaxHealth());kill(p,m);
+            h.assertTrue(!m.isAlive(),"second real death after veto; health="+m.getHealth()+" removed="+m.getRemovalReason());});
         h.runAfterDelay(6,()->{try{expect(h,p,bio(q),ep(q));h.succeed();}finally{net.neoforged.neoforge.common.NeoForge.EVENT_BUS.unregister(veto);m.discard();p.discard();}});
     }
     @GameTest(template="wall_test",timeoutTicks=40,batch="rewards_consume")
@@ -100,7 +160,10 @@ public final class CombatRewardsGameTest {
         var p=player(h,true,true);var a=mob(h);var b=mob(h);var q=AssimilationSystem.quote(p,b);
         boolean enabled=GameplayBalanceConfig.KILL_REWARDS.get();double biomass=GameplayBalanceConfig.KILL_BIOMASS.get(),points=GameplayBalanceConfig.KILL_EP.get();
         GameplayBalanceConfig.KILL_REWARDS.set(false);kill(p,a);
-        h.runAfterDelay(3,()->{expect(h,p,0,0);GameplayBalanceConfig.KILL_REWARDS.set(true);GameplayBalanceConfig.KILL_BIOMASS.set(.25);GameplayBalanceConfig.KILL_EP.set(0D);kill(p,b);});
+        h.runAfterDelay(3,()->{expect(h,p,0,0);GameplayBalanceConfig.KILL_REWARDS.set(true);GameplayBalanceConfig.KILL_BIOMASS.set(.25);GameplayBalanceConfig.KILL_EP.set(0D);
+            h.assertTrue(!b.isRemoved()&&b.isAlive(),"second target must still be attackable: "+b.getRemovalReason());
+            kill(p,b);
+            h.assertTrue(!b.isAlive(),"second target dies with updated settings; health="+b.getHealth());});
         h.runAfterDelay(6,()->{try{expect(h,p,CombatRewards.fraction(q.biomass(),.25),0);h.succeed();}finally{GameplayBalanceConfig.KILL_REWARDS.set(enabled);GameplayBalanceConfig.KILL_BIOMASS.set(biomass);GameplayBalanceConfig.KILL_EP.set(points);a.discard();b.discard();p.discard();}});
     }
 }

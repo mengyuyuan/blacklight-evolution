@@ -6,6 +6,11 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CompactJsonTest {
+    @Test void signedZeroAndUnitAxesKeepTheirExactSourceSpelling()throws Exception{
+        var row = "[0,0.0,-0,-0.0,1,1.0,-1,-1.0,1.00,1e0,1E-9,0,0.0,1.0,0,-1]";
+        var raw = ("[" + (row+",").repeat(64) + row + "]").getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(raw, CompactJson.decode(CompactJson.encode(raw), raw.length));
+    }
     @Test void RestoresOriginalFormattingNumbersStringsAndUnicodeExactly()throws Exception{
         String value="{ \"text\":\"汉字😀 -1.2e-03 \\\"quoted\\\" \\\\ \\u0000\",\"values\":[0,-0.0,1,1.0,0.00001,1e-05,1.0E-5,1e+20,1000000.0,9999999999999999999999999999,4.9E-324,5e-324,3.4028234663852886e38]}\n";
         byte[] raw=value.getBytes(StandardCharsets.UTF_8);assertArrayEquals(raw,CompactJson.decode(CompactJson.encode(raw),raw.length));

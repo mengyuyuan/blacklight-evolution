@@ -42,6 +42,8 @@ public final class BlackwatchSquadGameTest {
     private static BlackwatchSoldier soldier(GameTestHelper h, int x, int z, boolean heavy) {
         var entity = (heavy ? ModEntities.BLACKWATCH_HEAVY : ModEntities.BLACKWATCH_SOLDIER).get().create(h.getLevel());
         entity.setPersistenceRequired();
+        // A radio call is tested separately and deliberately interrupts a fire lease.
+        entity.getPersistentData().putLong("RadioReady", h.getLevel().getGameTime()+1000);
         entity.setPos(h.absoluteVec(new Vec3(x + .5, 2, z + .5)));
         h.assertTrue(h.getLevel().addFreshEntity(entity), "fixture soldier enters the real level");
         return entity;
@@ -70,7 +72,11 @@ public final class BlackwatchSquadGameTest {
     }
 
     private static ServerPlayer player(GameTestHelper h, BlackwatchSoldier identity, boolean disguise) {
-        var player = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "squad-fixture"));
+        // DisguiseSystem deliberately ignores non-player automation. Use a server
+        // player with a test connection, including normal identity synchronization.
+        var profile = new GameProfile(UUID.randomUUID(), "squad-fixture");
+        var player = new net.minecraft.server.level.ServerPlayer(h.getLevel().getServer(), h.getLevel(), profile, net.minecraft.server.level.ClientInformation.createDefault());
+        player.connection = FakePlayerFactory.get(h.getLevel(), profile).connection;
         player.setGameMode(GameType.SURVIVAL);
         player.setPos(identity.position().add(0, 0, -2));
         player.setYRot(0); player.setXRot(0); player.yBodyRot = 0; player.setOnGround(true);
@@ -230,11 +236,14 @@ public final class BlackwatchSquadGameTest {
             h.assertTrue(unit.equals(a.unitId()) && unit.equals(b.unitId()), unitDiagnostic);
             int shooters = 0;
             for (var member : List.of(a, b)) {
-                if (member.phase() == 1 || member.phase() == 2) shooters++;
+                // An actor turning its rifle can still be in AIM while its partner fires.
+                boolean leased=BlackwatchSquadSystem.squad(member).hasFirePermit(member.getUUID(),h.getLevel().getGameTime());
+                if (leased) shooters++;
+                h.assertTrue(member.phase()!=2 || leased,"a firing soldier must own the current permit");
                 if (member.phase() == 2) fired.add(member.getUUID());
                 if (member.phase() == com.codex.blacklight.military.MilitaryFireControl.RECOVER) recovered.add(member.getUUID());
             }
-            String diagnostic="pair never simultaneously occupies both aim/burst slots";
+            String diagnostic="pair never simultaneously owns both fire permits";
             if(shooters>1){
                 long now=h.getLevel().getGameTime();
                 var aSquad=BlackwatchSquadSystem.squad(a);var bSquad=BlackwatchSquadSystem.squad(b);
@@ -302,16 +311,20 @@ public final class BlackwatchSquadGameTest {
         });
     }
 
-    @GameTest(template = "blackwatch_arena", timeoutTicks = 80)
+    @GameTest(template = "blackwatch_arena", timeoutTicks = 360)
     public static void recoveringSoldierCanActuallyWalkToAnotherFiringPosition(GameTestHelper h) {
         arena(h);
         var member = soldier(h, 6, 3, false);
         var target = infected(h, 6, 12); member.setTarget(target);
-        var start = new Vec3[]{member.position()};
-        h.runAtTickTime(32, () -> start[0] = member.position());
-        h.runAtTickTime(62, () -> {
-            h.assertTrue(member.position().distanceTo(start[0]) > .8, "reload positioning must not be canceled by the next AI tick");
-            h.succeed();
+        // Native crouch deliberately holds position. Observe an actual standing recovery.
+        Vec3[] start = {null};
+        h.onEachTick(() -> {
+            if(member.phase()!=com.codex.blacklight.military.MilitaryFireControl.RECOVER||member.isCrouching()){
+                start[0]=null;
+                return;
+            }
+            if(start[0]==null)start[0]=member.position();
+            if(member.position().distanceTo(start[0])>.8)h.succeed();
         });
     }
 
@@ -471,7 +484,8 @@ public final class BlackwatchSquadGameTest {
         var member = soldier(h, 6, 3, false); var target = infected(h, 6, 12);
         member.setTarget(target);
         boolean[] interrupted = {false}; long[] resumedAt = {-1};
-        float health = target.getHealth();
+        member.initializeWeapon();
+        int ammunition=member.magazineAmmo();
         h.onEachTick(() -> {
             long now = h.getLevel().getGameTime();
             if (!interrupted[0] && member.phase() == 1) {
@@ -484,13 +498,14 @@ public final class BlackwatchSquadGameTest {
             }
             if (!interrupted[0]) return;
             if (com.codex.blacklight.combat.ImpactControl.stunned(member)) {
-                h.assertTrue(member.phase() == 0 && target.getHealth() == health, "controlled soldier cannot keep aiming or fire");
+                h.assertTrue(member.phase() == 0 && member.magazineAmmo() == ammunition && target.getLastHurtByMob()!=member, "controlled soldier cannot keep aiming or fire");
                 return;
             }
             if (member.phase() == 1 && resumedAt[0] < 0) resumedAt[0] = now;
             if (member.phase() == 2) {
                 h.assertTrue(resumedAt[0] >= 0 && now - resumedAt[0] >= 12, "recovery performs twelve new aiming ticks");
-                h.assertTrue(target.getHealth() < health, "recovered soldier actually fires after a complete aim");
+                if (member.magazineAmmo() == ammunition || target.getLastHurtByMob()!=member) return;
+                h.assertTrue(target.hurtTime>0, "recovered soldier actually fires after a complete aim");
                 h.succeed();
             }
         });

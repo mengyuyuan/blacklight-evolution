@@ -1,6 +1,12 @@
 package com.codex.blacklight.animation;
 
 import com.codex.blacklight.combat.MotionResources;
+import com.codex.blacklight.combat.LocalWeaponMotion;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executors;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -144,7 +150,7 @@ public final class MotionLibrary {
     private static Optional<Definition> read(String id) {
         Optional<JsonObject> data = id.startsWith("legacy_")
                 ?resource("/assets/blacklight/native_animations/biped/combat/"+id.substring(7)+".json")
-                :MotionResources.read(id+".json",8*1024*1024);
+                :LocalWeaponMotion.loadedProfile(id).or(() -> MotionResources.read(id+".json",8*1024*1024));
         if (data.isEmpty()&&!id.startsWith("legacy_")) data = resource("/assets/blacklight/authored_motions/" + id + ".json");
         if (data.isEmpty()) data = resource("/assets/blacklight/native_animations/biped/combat/" + id + ".json");
         if (data.isEmpty()) data = resource("/assets/blacklight/native_animations/biped/action/" + id + ".json");
@@ -194,35 +200,70 @@ public final class MotionLibrary {
     }
     /** Validate required independent runtime assets at setup rather than silently substituting missing actions. */
     public static void requireInstalled() {
-        for(String hand:new String[]{"one","two"})for(String phase:new String[]{"pickup","hold","charge","release"})clip("block_throw_"+hand+"_"+phase);
-        clip(com.codex.blacklight.combat.GrabThrowMotion.CHARGE_KEY);
-        clip(com.codex.blacklight.combat.GrabThrowMotion.RELEASE_KEY);
+        long start = System.nanoTime();
+        var required = new LinkedHashSet<String>();
+        for(String hand:new String[]{"one","two"})for(String phase:new String[]{"pickup","hold","charge","release"})required.add("block_throw_"+hand+"_"+phase);
+        required.add(com.codex.blacklight.combat.GrabThrowMotion.CHARGE_KEY);
+        required.add(com.codex.blacklight.combat.GrabThrowMotion.RELEASE_KEY);
         boolean extension = skillExtensionInstalled();
-        for (var action : PlayerAction.values()) clip(resolve(action));
+        for (var action : PlayerAction.values()) required.add(resolve(action));
         for(var form:new com.codex.blacklight.power.PowerForm[]{com.codex.blacklight.power.PowerForm.NONE,com.codex.blacklight.power.PowerForm.CLAWS,com.codex.blacklight.power.PowerForm.WHIPFIST})
             for(int variant:com.codex.blacklight.combat.ConsumeVariant.variants(form)) {
                 String key=com.codex.blacklight.combat.ConsumeSequence.key(form,variant);
-                clip("consume_"+key+"_actor");clip("consume_"+key+"_victim");
+                required.add("consume_"+key+"_actor");required.add("consume_"+key+"_victim");
                 if(com.codex.blacklight.combat.ConsumeReceiverScene.profile(form,false,variant)==null)
                     throw new IllegalStateException("Missing consume scene events: "+key);
             }
-        clip("consume_leg_slam_actor");clip("consume_leg_slam_victim");
-        for(String key:new String[]{"carry_sprint","carry_air","air_throw"})for(String role:new String[]{"actor","victim"})clip("consume_"+key+"_"+role);
-        com.codex.blacklight.combat.AerialCarryMotion.releaseTick();
+        required.add("consume_leg_slam_actor");required.add("consume_leg_slam_victim");
+        for(String key:new String[]{"carry_sprint","carry_air","air_throw"})for(String role:new String[]{"actor","victim"})required.add("consume_"+key+"_"+role);
         for(boolean two:new boolean[]{false,true}){
-            clip(com.codex.blacklight.combat.BlockThrowMotion.key(two,"slam"));
-            com.codex.blacklight.combat.BlockSlamMotion.releaseTick(two);
+            required.add(com.codex.blacklight.combat.BlockThrowMotion.key(two,"slam"));
         }
-        for (var move : com.codex.blacklight.combat.WeaponMove.values()) {
+        var moves = com.codex.blacklight.combat.WeaponMove.values();
+        long indexed = System.nanoTime();
+        for (var move : moves) {
             if (!extension && skillMotion(move.id)) continue;
-            clip(move.id);
-            com.codex.blacklight.combat.LocalWeaponMotion.find(move.id)
-                    .flatMap(com.codex.blacklight.combat.LocalWeaponMotion.Definition::charge)
-                    .ifPresent(charge -> clip(charge.animation()));
+            required.add(move.id);
+            LocalWeaponMotion.find(move.id)
+                    .flatMap(LocalWeaponMotion.Definition::charge)
+                    .ifPresent(charge -> required.add(charge.animation()));
         }
-        for (String key : new String[]{"utility_armor_transform", "utility_armor_idle", "utility_shield_deploy", "utility_shield_hit", "basic_wall_top", "basic_parkour_small", "basic_idle_tendril"}) clip(key);
-        if (extension) for (String key : new String[]{"dev_critical_pain_aim_up","dev_critical_pain_aim_down","dev_air_critical_pain_aim_up","dev_air_critical_pain_aim_down"}) clip(key);
+        for (String key : new String[]{"utility_armor_transform", "utility_armor_idle", "utility_shield_deploy", "utility_shield_hit", "basic_wall_top", "basic_parkour_small", "basic_idle_tendril"}) required.add(key);
+        if (extension) for (String key : new String[]{"dev_critical_pain_aim_up","dev_critical_pain_aim_down","dev_air_critical_pain_aim_up","dev_air_critical_pain_aim_down"}) required.add(key);
         else com.codex.blacklight.BlacklightNeoMod.LOGGER.info("Base motion profile installed; formal Devastators and Bulletdive require the complete skill extension");
+        loadRequired(required);
+        com.codex.blacklight.combat.AerialCarryMotion.releaseTick();
+        for (boolean two : new boolean[]{false, true}) com.codex.blacklight.combat.BlockSlamMotion.releaseTick(two);
+        com.codex.blacklight.BlacklightNeoMod.LOGGER.info(
+                "Validated {} required motions (profiles and scene events {} ms, poses and release timings {} ms)",
+                required.size(), (indexed - start) / 1_000_000L, (System.nanoTime() - indexed) / 1_000_000L);
+    }
+
+    /** Only read immutable motion data here. All tasks finish before setup returns,
+     * including on failure. Keep a serial path for small dedicated servers. */
+    private static void loadRequired(Set<String> keys) {
+        int workers = Math.min(3, Runtime.getRuntime().availableProcessors() / 2);
+        if (workers < 2) {
+            keys.forEach(MotionLibrary::clip);
+            return;
+        }
+        BlacklightSkeleton.get();
+        var pool = Executors.newFixedThreadPool(workers, work -> {
+            var thread = new Thread(work, "blacklight-motion-setup");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            var jobs = keys.stream().map(key -> CompletableFuture.runAsync(() -> clip(key), pool))
+                    .toArray(CompletableFuture<?>[]::new);
+            CompletableFuture.allOf(jobs).join();
+        } catch (CompletionException failure) {
+            if (failure.getCause() instanceof RuntimeException cause) throw cause;
+            if (failure.getCause() instanceof Error cause) throw cause;
+            throw failure;
+        } finally {
+            pool.shutdown();
+        }
     }
     private static boolean skillMotion(String id) { return id.startsWith("dev_") || id.equals("bulletdive_drop"); }
     /** Absence is a supported baseline; a partially supplied extension is an installation error. */

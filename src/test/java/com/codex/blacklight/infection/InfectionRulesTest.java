@@ -2,6 +2,13 @@ package com.codex.blacklight.infection;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class InfectionRulesTest {
+ @Test void capacityRetryNeverExtendsTheNormalCooldownOrAllowsSameTickRerolls() {
+  assertEquals(20,InfectionRules.capacityRetry(200,20));
+  assertEquals(7,InfectionRules.capacityRetry(7,20));
+  assertEquals(1,InfectionRules.capacityRetry(200,0));
+  assertEquals(200,InfectionRules.capacityRetry(200,200));
+ }
+
  @Test void deliberateVialOutbreakIsWideAndFallsOffWithoutChangingContactSpread() {
   assertEquals(16,InfectionRules.VIAL_RADIUS);
   float last=1;

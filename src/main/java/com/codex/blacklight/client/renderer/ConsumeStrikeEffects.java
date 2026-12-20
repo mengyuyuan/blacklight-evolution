@@ -217,23 +217,25 @@ public final class ConsumeStrikeEffects {
         try{
             pose.translate(-camera.x,-camera.y,-camera.z);
             var buffers=ShaderPackCompat.buffers();var type=ImpactSprayMaterial.type();var out=buffers.getBuffer(type);
-            for(var b:bursts){
-                double age=time-b.born();
-                if(age<0 || camera.distanceToSqr(b.point())>40*40)continue;
-                double distance=camera.distanceTo(b.point());
-                float visibleSize=(float)(b.size()*ConsumePresentation.lens(distance));
-                int light=LevelRenderer.getLightColor(level,BlockPos.containing(b.point()));
-                if(b.metal())ImpactSpray.sparks(pose,out,b.point(),b.axis(),camera,age,visibleSize,b.seed(),light);
-                else {
-                    ImpactSpray.flesh(pose,out,b.path(),camera,b.rupture()?InfectedAttackStyle.BURST:InfectedAttackStyle.TEAR,
-                            b.strike(),false,false,age,visibleSize,b.seed(),false,light);
-                    if(b.rupture()&&distance>.6&&distance<24)ImpactSpray.flesh(pose,out,b.point().add(0,-.075,0),b.axis().scale(-.6).add(0,.62,0),camera,
-                            InfectedAttackStyle.PIERCE,age-.76,visibleSize*.72F,b.seed()+17,true,light);
+            try(var spray=ShaderQuads.beginSpray(out)){
+                for(var b:bursts){
+                    double age=time-b.born();
+                    if(age<0 || camera.distanceToSqr(b.point())>40*40)continue;
+                    double distance=camera.distanceTo(b.point());
+                    float visibleSize=(float)(b.size()*ConsumePresentation.lens(distance));
+                    int light=LevelRenderer.getLightColor(level,BlockPos.containing(b.point()));
+                    if(b.metal())ImpactSpray.sparks(pose,out,b.point(),b.axis(),camera,age,visibleSize,b.seed(),light);
+                    else {
+                        ImpactSpray.flesh(pose,out,b.path(),camera,b.rupture()?InfectedAttackStyle.BURST:InfectedAttackStyle.TEAR,
+                                b.strike(),false,false,age,visibleSize,b.seed(),false,light);
+                        if(b.rupture()&&distance>.6&&distance<24)ImpactSpray.flesh(pose,out,b.point().add(0,-.075,0),b.axis().scale(-.6).add(0,.62,0),camera,
+                                InfectedAttackStyle.PIERCE,age-.76,visibleSize*.72F,b.seed()+17,true,light);
+                    }
                 }
-            }
-            for(var g:landings){
-                if(camera.distanceToSqr(g.point())<=40*40)ImpactSpray.groundDust(pose,out,camera,g.point(),time-g.born(),
-                        g.color(),g.size(),g.seed(),LevelRenderer.getLightColor(level,BlockPos.containing(g.point().add(0,.06,0))));
+                for(var g:landings){
+                    if(camera.distanceToSqr(g.point())<=40*40)ImpactSpray.groundDust(pose,out,camera,g.point(),time-g.born(),
+                            g.color(),g.size(),g.seed(),LevelRenderer.getLightColor(level,BlockPos.containing(g.point().add(0,.06,0))));
+                }
             }
             buffers.endBatch(type);
         }finally{pose.popPose();}

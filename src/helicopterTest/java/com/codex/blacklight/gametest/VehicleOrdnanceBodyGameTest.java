@@ -45,11 +45,22 @@ public final class VehicleOrdnanceBodyGameTest {
     @GameTest(template="helicopter_arena",batch="ordnanceBody",timeoutTicks=80)
     public static void hellfireInnerSphereFindsAnAppendageOutsideTheParentRootBox(GameTestHelper h){
         var f=new HelicopterPilotGameTest.Fixture(h,301000);var player=HelicopterPilotGameTest.player(h,f,false);var boss=greene(f);
+        // The standing weak extremity passes through the feet plane. Elevate
+        // this contact-only rig so the initial wave does not start in stone.
+        boss.setNoGravity(true);
+        boss.setPos(f.x,85,16);
         h.runAfterDelay(30,()->{
             try(f){
                 var point=boss.hurtRegions(0).stream().filter(r->r.bone().startsWith("weak_")).flatMap(r->r.boxes().stream())
-                        .map(b->b.center).max(java.util.Comparator.comparingDouble(p->CombatTargeting.distanceSquared(p,boss.getBoundingBox()))).orElseThrow();
-                h.assertTrue(CombatTargeting.distanceSquared(point,boss.getBoundingBox())>1.01,"one-unit inner sphere lies outside the ordinary root damage box");
+                        .flatMap(b->b.points.stream()).max(java.util.Comparator.comparingDouble(p->CombatTargeting.distanceSquared(p,boss.getBoundingBox()))).orElseThrow();
+                // A one-block shockwave can contact a limb without its center
+                // being inside the limb. Extend from the nearest point on the root.
+                var skin=point;
+                var direction=skin.subtract(CombatTargeting.closestPoint(skin,boss.getBoundingBox())).normalize();
+                point=skin.add(direction.scale(.92));
+                h.assertTrue(point.distanceToSqr(skin)<1&&CombatTargeting.distanceSquared(point,boss.getBoundingBox())>1.01,
+                        "the first sphere reaches only protruding tissue: skin="+skin+" root="+boss.getBoundingBox()+" blast="+point);
+                h.assertTrue(CombatTargeting.clearRay(player,point,skin),"a solid floor cannot be an exposed contact");
                 var blast=HellfireBlastEntity.start(f.level,player,point,new Vec3(0,1,0));h.assertTrue(blast!=null,"real Hellfire blast starts");f.entities.add(blast);
                 h.assertTrue(damaged(boss),"inner wave at real limb skin damages that limb before later wider rings");
             }

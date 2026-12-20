@@ -99,8 +99,8 @@ public final class ConsumeLastChance {
         if (source.getEntity() instanceof ServerPlayer player) {
             boolean isBoss = ConsumeSequence.boss(target)
                     || com.codex.blacklight.power.BiomassSystem.isBoss(target);
-            if (!isBoss && source.getDirectEntity() instanceof BackspineQuill
-                    && QuillHarvest.canHarvestImpact(player, target)) {
+            if (!isBoss && source.getDirectEntity() instanceof BackspineQuill shot
+                    && shot.ownsHarvestContact(target)) {
                 return false;
             }
             boolean isLocked = CombatTargeting.lockedEntity(player) == target;

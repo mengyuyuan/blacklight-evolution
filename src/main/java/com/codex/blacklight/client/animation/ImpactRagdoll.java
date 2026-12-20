@@ -226,6 +226,7 @@ public final class ImpactRagdoll {
         }
         if(b==null)return false;b.target=authored;
         float weight=b.weight(partial);if(weight<=0)return false;
+        if(saved==null)saved=ConsumeVictimPose.physicalParts(model);
         var inverse=RagdollDrive.frame(e,partial).invert();Vec3[] p=new Vec3[15];
         for(int i=0;i<p.length;i++){var v=RagdollDrive.transform(inverse,b.point(i,partial));p[i]=new Vec3(-v.x*16,(1.501-v.y)*16,v.z*16);}
         segment(h.body,p[0],p[1],weight,saved);

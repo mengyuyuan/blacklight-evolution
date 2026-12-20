@@ -8,6 +8,36 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MultiplayerRulesAndSurgeTest {
+    @Test void cappedCreditAndDebitBalanceEvenIfTheReceiverChangesDuringDeathHooks() {
+        int full = Integer.MAX_VALUE;
+        var before = MultiplayerRules.planTransfer(500, full-1, 2000, true);
+        assertEquals(1, before.credit());
+        assertEquals(1, before.debit());
+        assertEquals(0, before.subsidy());
+        var after = MultiplayerRules.planTransfer(before.credit(), full, before.debit(), true);
+        assertEquals(0, after.credit());
+        assertEquals(1, before.debit()-after.debit());
+        assertEquals(40, MultiplayerRules.planTransfer(50, 0, 10, true).subsidy());
+        assertEquals(50, MultiplayerRules.planTransfer(50, 0, 0, true).subsidy());
+        assertEquals(500, MultiplayerRules.planTransfer(500, 0, 2000, false).subsidy());
+        for(int balance:new int[]{0,100,full-50,full-1,full}) {
+            for(int victim:new int[]{0,10,50,100,2000,full}) {
+                var transfer=MultiplayerRules.planTransfer(500,balance,victim,true);
+                assertTrue(transfer.credit()<=full-balance);
+                assertTrue(transfer.debit()<=victim);
+                assertEquals(transfer.credit(),transfer.debit()+transfer.subsidy());
+            }
+        }
+    }
+
+    @Test void cooldownCanStopAllTransfersOrUseTheProportionalRuleWithoutMinimum() {
+        assertEquals(0, MultiplayerRules.computeStolenEp(1500,true,.25,50,5000,false));
+        assertEquals(375, MultiplayerRules.computeStolenEp(1500,true,.25,50,5000,true));
+        assertEquals(0, MultiplayerRules.computeStolenEp(0,true,.25,50,5000,true));
+        assertEquals(15, MultiplayerRules.computeStolenEp(1,false,.25,50,15,false));
+        assertEquals(500, MultiplayerRules.computeStolenEp(2000,false,.25,50,5000,false));
+    }
+
     @AfterEach
     void cleanup() {
         MultiplayerRules.clearRuntimeState();

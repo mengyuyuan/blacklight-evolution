@@ -11,7 +11,9 @@ neoForge {
         client { client(); if (project.hasProperty('clientRunDirectory')) gameDirectory = file(project.property('clientRunDirectory')); if (project.hasProperty('quickPlayWorld')) programArguments.addAll '--quickPlaySingleplayer', project.property('quickPlayWorld').toString() }
         server { server(); programArgument '--nogui'; if (project.hasProperty('serverRunDirectory')) gameDirectory = file(project.property('serverRunDirectory')) }
         gameTestServer {
-            jvmArgument '-Xmx1G'; type = 'gameTestServer'
+            // Integration also loads the parent mod's complete motion library and maps.
+            def heap = project.findProperty('gameTestMaxHeap') ?: (project.hasProperty('passiveCompat') ? '2G' : '1G')
+            jvmArgument '-Xmx' + heap; type = 'gameTestServer'
             if (project.hasProperty('gameTestRunDirectory')) gameDirectory = file(project.property('gameTestRunDirectory'))
             systemProperty 'neoforge.enabledGameTestNamespaces', 'adaptive_passives'
         }
@@ -26,6 +28,7 @@ tasks.named('jar') { from 'LICENSE'; exclude '**/gametest/**' }
 
 // Optional integration fixtures use the parent's already-built classes; not a production dependency.
 if (project.hasProperty('passiveCompat')) {
+    apply from: '../gradle/verify-gametest.gradle'
     sourceSets {
         blacklightCompat {
             java.srcDirs = []; resources.srcDirs = []

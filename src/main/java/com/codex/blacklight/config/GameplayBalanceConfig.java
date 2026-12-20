@@ -9,6 +9,7 @@ public final class GameplayBalanceConfig {
     public static final ModConfigSpec.BooleanValue CONTACT_ENABLED,LINEAGE_GUARANTEES,ECOLOGICAL_ORGANS;
     public static final ModConfigSpec.DoubleValue CONTACT_CHANCE,EXTERNAL_HOSTILE_FLOOR,PARASITE_CONTACT_CHANCE,VIAL_RADIUS,VIAL_CENTER,VIAL_EDGE,VIAL_DIRECT;
     public static final ModConfigSpec.IntValue CONTACT_COOLDOWN;
+    public static final ModConfigSpec.IntValue CONTACT_CAPACITY_RETRY;
     public static final ModConfigSpec.DoubleValue GROWTH_SPEED,WORLD_ACCELERATION,WORLD_ACCELERATION_DAYS,INTEGRATION_SPEED,
             UNFED_INTEGRATION,FOOD_COST,FOOD_BASE,FOOD_PER_GENERATION,MEAL_MULTIPLIER,REPAIR_FRACTION,
             HOST_HEALTH_GROWTH,HOST_ATTACK_GROWTH,HOST_ARMOR_GROWTH;
@@ -69,7 +70,8 @@ public final class GameplayBalanceConfig {
         CONTACT_CHANCE=b.comment("每个接触冷却窗口的基础近战感染概率。0 关闭全部接触感染，包括跨模组和穿透攻击。").defineInRange("contactChance",.08,0,1);
         EXTERNAL_HOSTILE_FLOOR=b.comment("其他模组普通敌对生物的接触感染概率下限。设为 0 跟随基础概率。").defineInRange("externalHostileContactFloor",.35,0,1);
         PARASITE_CONTACT_CHANCE=b.comment("寄生类接触感染概率。0 关闭。全局倍率结算后达到 100% 时，未命名且未驯服的寄生生物可被直接转化，仍遵守免疫、领地和世界开关。").defineInRange("parasiteContactChance",1.0,0,1);
-        CONTACT_COOLDOWN=b.comment("同一受害者两次接触感染尝试的间隔；失败也进入冷却。").defineInRange("contactCooldownTicks",200,1,240000);
+        CONTACT_COOLDOWN=b.comment("同一受害者接触感染的普通冷却，概率未命中也计入。").defineInRange("contactCooldownTicks",200,1,240000);
+        CONTACT_CAPACITY_RETRY=b.comment("仅因感染数量或当刻预算已满而失败时，最早可再次接触尝试的间隔。上限为普通冷却。").defineInRange("contactCapacityRetryTicks",20,1,240000);
         VIAL_RADIUS=b.comment("摔瓶感染半径，单位方块；仍检查墙壁与真实距离。").defineInRange("vialRadius",16D,1,64);
         VIAL_DIRECT=b.comment("直接命中可感染生物时的概率；默认必定。玩家觉醒仍为自愿。").defineInRange("vialDirectHitChance",1D,0,1);
         VIAL_CENTER=b.comment("溅射中心感染概率。").defineInRange("vialCenterChance",1D,0,1);

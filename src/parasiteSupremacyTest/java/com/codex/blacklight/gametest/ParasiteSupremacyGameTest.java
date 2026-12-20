@@ -35,8 +35,11 @@ public final class ParasiteSupremacyGameTest {
         return h.absolutePos(new BlockPos(5, 130, 5)).getCenter();
     }
 
-    private static FakePlayer prototypePlayer(ServerLevel level, Vec3 pos) {
-        FakePlayer p = FakePlayerFactory.get(level, new GameProfile(UUID.randomUUID(), "ApexProto"));
+    private static net.minecraft.server.level.ServerPlayer prototypePlayer(ServerLevel level, Vec3 pos) {
+        var profile = new GameProfile(UUID.randomUUID(), "ApexProto");
+        var p = new net.minecraft.server.level.ServerPlayer(level.getServer(),level,profile,net.minecraft.server.level.ClientInformation.createDefault());
+        p.connection = FakePlayerFactory.get(level,profile).connection;
+        p.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
         p.setPos(pos);
         p.setHealth(p.getMaxHealth());
         BlacklightInfectionSystem.awaken(p);

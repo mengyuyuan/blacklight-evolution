@@ -147,7 +147,8 @@ public final class MilitaryVehicleGameTest {
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6",timeoutTicks=100)
     public static void heldNextSeatDoesNotRepeatWhenActualPlayerReceivesNewLease(GameTestHelper h){
-        try(var f=new Fixture(h,188000)){
+        var f=new Fixture(h,187700);
+        try {
             var v=ModEntities.MILITARY_APC.get().create(f.level);v.setPos(f.x+.5,81,.5);f.level.addFreshEntity(v);f.entities.add(v);
             var player=mockPlayer(h);f.entities.add(player);player.setPos(v.getX(),81,v.getZ());
             h.assertTrue(player.startRiding(v)&&"driver".equals(v.seatOf(player.getUUID())),"actual APC player starts in driver seat");
@@ -156,8 +157,15 @@ public final class MilitaryVehicleGameTest {
             h.assertTrue(v.acceptControl(player,next,1,0,0,0,0,8),"held bit in a new sequence is a valid authenticated input");
             h.assertTrue("gunner".equals(v.seatOf(player.getUUID())),"holding NEXT_SEAT across the same real passenger's new lease must not repeat the seat transition");
             h.assertTrue(v.acceptControl(player,next,2,0,0,0,0,0)&&v.acceptControl(player,next,3,0,0,0,0,8),"release and a new edge are accepted");
-            h.assertTrue(!"gunner".equals(v.seatOf(player.getUUID())),"a later real edge may advance to the next free actual seat");
-        }h.succeed();
+            h.assertTrue("gunner".equals(v.seatOf(player.getUUID())),"a new press cannot skip the four-tick cooldown");
+            h.assertTrue(!v.acceptControl(player,old,4,0,0,0,0,8),"stale driver lease cannot queue a switch");
+            h.runAfterDelay(5,()->{
+                try(f) {
+                    h.assertTrue(!"gunner".equals(v.seatOf(player.getUUID())),"a later real edge must advance after cooldown");
+                }
+                h.succeed();
+            });
+        } catch (RuntimeException | Error problem) { f.close(); throw problem; }
     }
     @GameTest(template="blackwatch_arena",batch="vehicle6",timeoutTicks=100)
     public static void actualSevenWideGatePassesAndWaterEdgeStopsHull(GameTestHelper h){

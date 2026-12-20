@@ -1,6 +1,5 @@
 package com.codex.blacklight.client.renderer;
 
-import com.codex.blacklight.client.ShaderPackCompat;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -16,19 +15,30 @@ public final class CrowdDetail {
     private static final boolean FULL=Boolean.getBoolean("blacklight.fullCrowdDetail");
     private CrowdDetail(){}
 
+    // In 1.21 the world pose is camera-relative, but its axes are still world axes.
+    // Take the Z row of view * pose. A raw -pose.m32() changes sign when turning south.
+    static float eyeDepth(Matrix4f view,Matrix4f pose){
+        return -(view.m02()*pose.m30()+view.m12()*pose.m31()+view.m22()*pose.m32()+view.m32());
+    }
+    static float eyeDepth(Matrix4f pose){
+        return eyeDepth(RenderSystem.getModelViewMatrix(),pose);
+    }
+
     public static boolean distant(VertexConsumer out,Matrix4f pose){
-        if(FULL||!(out instanceof BufferBuilder)||!(pose.m32()<-13F)||(ShaderPackCompat.active()&&!BattleFrames.shaderView()))return false;
+        if(FULL||!(out instanceof BufferBuilder)||(!BattleFrames.inWorld()&&!BattleFrames.shaderView()))return false;
+        float depth=eyeDepth(pose);
+        if(!(depth>13F))return false;
         Matrix4f p=RenderSystem.getProjectionMatrix();
         if(p.m23()!=-1F||p.m33()!=0F)return false;
         float scale2=Math.max(axis(pose.m00(),pose.m01(),pose.m02()),Math.max(
                 axis(pose.m10(),pose.m11(),pose.m12()),axis(pose.m20(),pose.m21(),pose.m22())));
-        return small(-pose.m32(),scale2,p.m11(),Minecraft.getInstance().getWindow().getHeight());
+        return small(depth,scale2,p.m11(),Minecraft.getInstance().getWindow().getHeight());
     }
 
     private static float axis(float x,float y,float z){return x*x+y*y+z*z;}
 
     static boolean small(float depth,float scaleSquared,float focal,int height){
-        if(!(depth>13&&scaleSquared>0&&focal>0&&height>0))return false;
+        if(!(depth>13&&Float.isFinite(depth)&&scaleSquared>0&&focal>0&&height>0))return false;
         // The model unit is 1/16 of a block. Project its largest scaled axis.
         float projection=height*focal;
         float limit=depth*32*1.65F;
@@ -115,12 +125,17 @@ public final class CrowdDetail {
                     var first=posed[indices[f*4]];
                     if(backFacing(normal.x,normal.y,normal.z,first.x,first.y,first.z))continue;
                 }
-                int packed=stream!=null?CrowdStream.packNormal(normal.x,normal.y,normal.z):0;
+                int base=f*4;
+                float[] u=face.u(),v=face.v();
+                if(stream!=null){
+                    stream.quad(posed[indices[base]],posed[indices[base+1]],posed[indices[base+2]],posed[indices[base+3]],
+                            tint,overlay,light,CrowdStream.packNormal(normal.x,normal.y,normal.z),
+                            u[0],v[0],u[1],v[1],u[2],v[2],u[3],v[3]);
+                    continue;
+                }
                 for(int i=0;i<4;i++){
-                    var position=posed[indices[f*4+i]];
-                    if(stream!=null)
-                        stream.packed(position.x,position.y,position.z,tint,face.u()[i],face.v()[i],overlay,light,packed);
-                    else out.addVertex(position.x,position.y,position.z,color,face.u()[i],face.v()[i],
+                    var position=posed[indices[base+i]];
+                    out.addVertex(position.x,position.y,position.z,color,u[i],v[i],
                             overlay,light,normal.x,normal.y,normal.z);
                 }
             }
@@ -131,10 +146,13 @@ public final class CrowdDetail {
     // Do not use the camera's direction for light maps, no-cull skins or portals.
     static boolean opaqueView(VertexConsumer out,Matrix4f matrix){
         if(FULL||!(out instanceof BufferBuilder)||!BattleFrames.shaderView())return false;
-        return ordinaryPerspective(matrix,RenderSystem.getProjectionMatrix());
+        var view=RenderSystem.getModelViewMatrix();
+        // A pure camera rotation preserves dot(normal,position). Other passes must keep all faces.
+        return view.m30()==0F&&view.m31()==0F&&view.m32()==0F&&view.determinant3x3()>0F
+                &&ordinaryPerspective(matrix,RenderSystem.getProjectionMatrix(),eyeDepth(view,matrix));
     }
-    static boolean ordinaryPerspective(Matrix4f model,Matrix4f projection){
-        return model.m32()<-4F&&model.determinant3x3()>0F&&projection.m23()==-1F
+    static boolean ordinaryPerspective(Matrix4f model,Matrix4f projection,float depth){
+        return depth>4F&&Float.isFinite(depth)&&model.determinant3x3()>0F&&projection.m23()==-1F
                 &&projection.m33()==0&&projection.m00()>0&&projection.m11()>0
                 &&projection.m20()==0F&&projection.m21()==0F;
     }

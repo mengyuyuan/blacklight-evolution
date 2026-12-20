@@ -18,6 +18,39 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CrowdDetailTest {
+    private static boolean perspectiveFromIdentity(org.joml.Matrix4f pose,org.joml.Matrix4f projection){
+        return CrowdDetail.ordinaryPerspective(pose,projection,CrowdDetail.eyeDepth(new org.joml.Matrix4f(),pose));
+    }
+
+    @Test void worldPoseDepthFollowsTheCameraOnEveryHeading(){
+        var pose=new org.joml.Matrix4f();
+        var view=new org.joml.Matrix4f();
+        var composed=new org.joml.Matrix4f();
+        for(int yaw=0;yaw<360;yaw+=45){
+            for(int pitch:new int[]{-32,0,27,62}){
+                view.rotationX((float)Math.toRadians(pitch)).rotateY((float)Math.toRadians(yaw));
+                pose.set(view).invert().translate(2,1,-28).scale(1.15F);
+                float depth=CrowdDetail.eyeDepth(view,pose);
+                assertEquals(28F,depth,.0001F);
+                assertEquals(-view.mul(pose,composed).m32(),depth,.0001F);
+                assertTrue(CrowdSkin.small(depth,1.6F,1.07F,1080));
+                pose.set(view).invert().translate(0,0,-11);
+                assertFalse(CrowdSkin.small(CrowdDetail.eyeDepth(view,pose),1,1,1080));
+                pose.set(view).invert().translate(0,0,28);
+                assertFalse(CrowdSkin.small(CrowdDetail.eyeDepth(view,pose),1,1,1080));
+            }
+        }
+    }
+
+    @Test void southFacingCrowdIncludesCameraPitchAndTranslation(){
+        var view=new org.joml.Matrix4f().rotationX((float)Math.toRadians(27)).rotateY((float)Math.PI);
+        var pose=new org.joml.Matrix4f().translation(-1.06F,-16.62F,23);
+        assertEquals(28.03847F,CrowdDetail.eyeDepth(view,pose),.001F);
+        assertEquals(26.03847F,CrowdDetail.eyeDepth(view.m32(2),pose),.001F);
+        assertFalse(CrowdDetail.small(Float.POSITIVE_INFINITY,1,1,1080));
+        assertFalse(CrowdDetail.small(Float.NaN,1,1,1080));
+    }
+
     @Test void extraShadowDetailTierLeavesSmallGroupsAlone(){
         assertFalse(BattleFrames.massed(false,64));
         assertFalse(BattleFrames.massed(false,95));
@@ -59,11 +92,11 @@ class CrowdDetailTest {
     @Test void closeCullingRequiresARegularPerspectiveAndAnUnmirroredBody(){
         var model=new org.joml.Matrix4f().translation(0,0,-6);
         var perspective=new org.joml.Matrix4f().perspective(1F,1.6F,.05F,600F);
-        assertTrue(CrowdDetail.ordinaryPerspective(model,perspective));
-        assertFalse(CrowdDetail.ordinaryPerspective(model,new org.joml.Matrix4f().ortho(-20,20,-20,20,.05F,500)));
-        assertFalse(CrowdDetail.ordinaryPerspective(new org.joml.Matrix4f(model).scale(-1,1,1),perspective));
-        assertFalse(CrowdDetail.ordinaryPerspective(new org.joml.Matrix4f().translation(0,0,-2),perspective));
-        assertFalse(CrowdDetail.ordinaryPerspective(model,new org.joml.Matrix4f(perspective).m20(.05F)));
+        assertTrue(perspectiveFromIdentity(model,perspective));
+        assertFalse(perspectiveFromIdentity(model,new org.joml.Matrix4f().ortho(-20,20,-20,20,.05F,500)));
+        assertFalse(perspectiveFromIdentity(new org.joml.Matrix4f(model).scale(-1,1,1),perspective));
+        assertFalse(perspectiveFromIdentity(new org.joml.Matrix4f().translation(0,0,-2),perspective));
+        assertFalse(perspectiveFromIdentity(model,new org.joml.Matrix4f(perspective).m20(.05F)));
     }
 
     @Test void tinyShadowFilterKeepsLongClawsAndInvalidGeometry(){
